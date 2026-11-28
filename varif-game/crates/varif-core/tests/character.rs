@@ -59,9 +59,9 @@ fn the_pylgrym_starts_from_the_base() {
 
     let sheet = player.sheet.as_ref().unwrap();
     assert_eq!(sheet.role, Role::Player);
-    assert_eq!(sheet.primary, varif_core::FactionId::Player);
+    assert_eq!(sheet.primary, varif_core::FactionId::PLAYER);
     assert!(sheet.secondary.is_empty());
-    assert_eq!(sheet.faction_label(), "Player");
+    assert_eq!(sheet.faction_label(&world), "Player");
     assert_eq!(sheet.age, 20);
     assert_eq!(sheet.blood, Blood::Red);
     assert_eq!(sheet.heritage, Heritage::Shentzi);
@@ -382,9 +382,9 @@ fn an_npc_keeps_follower_status_and_a_faction() {
     let guide = world.followers().next().unwrap().sheet.as_ref().unwrap();
     assert_eq!(guide.role.attitude(), Some(varif_core::BASE_ATTITUDE));
     assert!(guide.role.is_follower());
-    assert_eq!(guide.primary, varif_core::FactionId::Ecumenci);
-    assert_eq!(guide.secondary, vec![varif_core::FactionId::Player]);
-    assert_eq!(guide.faction_label(), "Ecumenci");
+    assert_eq!(guide.primary, varif_core::FactionId::ECUMENCI);
+    assert_eq!(guide.secondary, vec![varif_core::FactionId::PLAYER]);
+    assert_eq!(guide.faction_label(&world), "Ecumenci");
 }
 
 #[test]

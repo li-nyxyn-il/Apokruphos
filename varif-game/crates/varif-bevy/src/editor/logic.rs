@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use varif_core::{
-    check_person_file, load_world_with_people, person_file_of, person_file_text, unreachable_nodes,
+    check_person_file, load_world_with, person_file_of, person_file_text, unreachable_nodes,
     Akstada, Blood, Character, FactionId, Heritage, PersonFile, PersonId, Role, Tongue,
     BASE_ATTITUDE,
 };
@@ -85,7 +85,7 @@ pub fn blank_sheet() -> Character {
         Akstada::Thief,
         vec![Tongue::Shentz],
         "ASSUMPTION: to be written",
-        FactionId::Ecumenci,
+        FactionId::ECUMENCI,
         Vec::new(),
     )
     .expect("the blank sheet is valid")
@@ -106,8 +106,8 @@ pub fn blank_person(key: &str, place: &str, site: Option<&str>) -> PersonFile {
 }
 
 /// Reads the person with `key` back out of the main data file alone.
-pub fn person_from_main(main: &str, key: &str) -> Option<PersonFile> {
-    let world = load_world_with_people(main, &[]).ok()?;
+pub fn person_from_main(main: &str, factions: Option<&str>, key: &str) -> Option<PersonFile> {
+    let world = load_world_with(main, factions, &[]).ok()?;
     let index = world.people.iter().position(|person| person.key == key)?;
     Some(person_file_of(&world, PersonId(index as u32)))
 }
@@ -115,8 +115,12 @@ pub fn person_from_main(main: &str, key: &str) -> Option<PersonFile> {
 /// Everyone in the world made from the main file and the people files,
 /// except the player. A people file replaces a main-file person with the
 /// same key.
-pub fn people_from(main: &str, disk: &[(String, String)]) -> Result<Vec<PersonFile>, String> {
-    let world = load_world_with_people(main, disk).map_err(|error| error.to_string())?;
+pub fn people_from(
+    main: &str,
+    factions: Option<&str>,
+    disk: &[(String, String)],
+) -> Result<Vec<PersonFile>, String> {
+    let world = load_world_with(main, factions, disk).map_err(|error| error.to_string())?;
     Ok(world
         .people
         .iter()
@@ -132,12 +136,16 @@ pub type Named = (String, String);
 /// Splits the people files into those that load alongside the main file
 /// and those that do not, with the load error for each of the latter. One
 /// bad file therefore cannot stop the rest from being edited.
-pub fn split_people_files(main: &str, files: Vec<Named>) -> (Vec<Named>, Vec<Named>) {
+pub fn split_people_files(
+    main: &str,
+    factions: Option<&str>,
+    files: Vec<Named>,
+) -> (Vec<Named>, Vec<Named>) {
     let mut good: Vec<(String, String)> = Vec::new();
     let mut broken = Vec::new();
     for file in files {
         good.push(file);
-        if let Err(error) = load_world_with_people(main, &good) {
+        if let Err(error) = load_world_with(main, factions, &good) {
             let file = good.pop().expect("just pushed");
             broken.push((file.0, error.to_string()));
         }
@@ -149,9 +157,9 @@ pub fn split_people_files(main: &str, files: Vec<Named>) -> (Vec<Named>, Vec<Nam
 pub type SplitFiles = (Vec<(String, String)>, Vec<(String, String)>);
 
 /// Reads `data/people/` and splits it as [`split_people_files`] does.
-pub fn read_disk(data_dir: &Path, main: &str) -> io::Result<SplitFiles> {
+pub fn read_disk(data_dir: &Path, main: &str, factions: Option<&str>) -> io::Result<SplitFiles> {
     let files = varif_core::read_people_dir(&people_dir(data_dir))?;
-    Ok(split_people_files(main, files))
+    Ok(split_people_files(main, factions, files))
 }
 
 /// Checks one person the way a load would, and adds the warnings a load
@@ -160,6 +168,7 @@ pub fn read_disk(data_dir: &Path, main: &str) -> io::Result<SplitFiles> {
 /// save must not overwrite.
 pub fn find_problems(
     main: &str,
+    factions: Option<&str>,
     disk: &[(String, String)],
     file: &PersonFile,
     other_keys: &[&str],
@@ -182,7 +191,7 @@ pub fn find_problems(
             file.key
         ));
     }
-    if let Err(error) = check_person_file(main, disk, file) {
+    if let Err(error) = check_person_file(main, factions, disk, file) {
         problems.errors.push(error.to_string());
     }
     if let Some(tree) = &file.tree {
@@ -265,7 +274,7 @@ mod tests {
 
     /// The first place and, if it has sites, its first site.
     fn first_place() -> (String, Option<String>) {
-        let world = load_world_with_people(MAIN, &[]).unwrap();
+        let world = load_world_with(MAIN, None, &[]).unwrap();
         let place = &world.places[0];
         (
             place.key.clone(),
@@ -323,19 +332,19 @@ mod tests {
 
     #[test]
     fn main_file_people_exclude_the_player_and_include_jonnoj() {
-        let people = people_from(MAIN, &[]).unwrap();
+        let people = people_from(MAIN, None, &[]).unwrap();
         assert!(people.iter().any(|p| p.key == "jonnoj"));
         assert!(people
             .iter()
             .all(|p| !matches!(p.sheet.as_ref().map(|s| s.role), Some(Role::Player))));
-        assert!(person_from_main(MAIN, "jonnoj").is_some());
-        assert!(person_from_main(MAIN, "nobody").is_none());
+        assert!(person_from_main(MAIN, None, "jonnoj").is_some());
+        assert!(person_from_main(MAIN, None, "nobody").is_none());
     }
 
     #[test]
     fn a_blank_person_has_no_problems() {
         let file = blank_at_start(NEW_KEY);
-        let problems = find_problems(MAIN, &[], &file, &[], &[]);
+        let problems = find_problems(MAIN, None, &[], &file, &[], &[]);
         assert_eq!(problems, Problems::default());
         let sheet = file.sheet.unwrap();
         assert_eq!(sheet.age, 30);
@@ -344,19 +353,19 @@ mod tests {
 
     #[test]
     fn an_untouched_main_file_person_has_no_problems() {
-        let file = person_from_main(MAIN, "jonnoj").unwrap();
-        let problems = find_problems(MAIN, &[], &file, &[], &[]);
+        let file = person_from_main(MAIN, None, "jonnoj").unwrap();
+        let problems = find_problems(MAIN, None, &[], &file, &[], &[]);
         assert!(problems.errors.is_empty(), "{:?}", problems.errors);
     }
 
     #[test]
     fn problems_report_an_unknown_place_and_a_taken_key() {
         let mut file = blank_person(NEW_KEY, "nowhere", None);
-        let problems = find_problems(MAIN, &[], &file, &[], &[]);
+        let problems = find_problems(MAIN, None, &[], &file, &[], &[]);
         assert_eq!(problems.errors.len(), 1, "{:?}", problems.errors);
 
         file = blank_at_start(NEW_KEY);
-        let problems = find_problems(MAIN, &[], &file, &[NEW_KEY], &[]);
+        let problems = find_problems(MAIN, None, &[], &file, &[NEW_KEY], &[]);
         assert_eq!(problems.errors.len(), 1, "{:?}", problems.errors);
         assert!(problems.errors[0].contains("already has the key"));
     }
@@ -364,7 +373,7 @@ mod tests {
     #[test]
     fn problems_report_a_bad_key_without_checking_further() {
         let file = blank_at_start("Bad Key");
-        let problems = find_problems(MAIN, &[], &file, &[], &[]);
+        let problems = find_problems(MAIN, None, &[], &file, &[], &[]);
         assert_eq!(problems.errors.len(), 1);
     }
 
@@ -380,7 +389,7 @@ mod tests {
         // What was written loads back alongside the main file.
         let disk = varif_core::read_people_dir(&people_dir(&dir)).unwrap();
         assert!(is_saved(&disk, "test-writer"));
-        let world = load_world_with_people(MAIN, &disk).unwrap();
+        let world = load_world_with(MAIN, None, &disk).unwrap();
         assert!(world.people.iter().any(|p| p.key == "test-writer"));
 
         assert!(delete_person(&dir, "test-writer").unwrap());
@@ -393,7 +402,7 @@ mod tests {
         let dir = scratch_dir();
         write_person(&dir, &blank_at_start("fine")).unwrap();
         fs::write(person_path(&dir, "broken"), "this is not ron").unwrap();
-        let (good, broken) = read_disk(&dir, MAIN).unwrap();
+        let (good, broken) = read_disk(&dir, MAIN, None).unwrap();
         assert_eq!(good.len(), 1);
         assert_eq!(good[0].0, "fine");
         assert_eq!(broken.len(), 1);

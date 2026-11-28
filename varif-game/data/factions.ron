@@ -1,0 +1,94 @@
+// The factions of Varif, and how each feels toward the others.
+//
+// The first four are the factions the game began with, with their old
+// numbers. A hostility entry is this faction's index toward the one named:
+// 0 is the most hostile and 100 the least. Any pair not named here uses
+// `default_hostility`. `head` is the key of the person who leads a faction.
+#![enable(implicit_some)]
+(
+    default_hostility: 50,
+    factions: [
+        (
+            key: "ecumenci",
+            name: "Ecumenci",
+            joinable: true,
+            hostility: {
+                "audsen": 50,
+                "bandit": 0,
+                "drakonyk": 0,
+                "player": 50,
+            },
+        ),
+        (
+            key: "bandit",
+            name: "Bandit",
+            joinable: true,
+            hostility: {
+                "audsen": 0,
+                "drakonyk": 0,
+                "ecumenci": 0,
+                "khaskylil": 0,
+                "player": 0,
+                "reilgyn": 0,
+                "swords": 0,
+            },
+        ),
+        (
+            key: "audsen",
+            name: "Audsen Line",
+            joinable: true,
+            hostility: {
+                "bandit": 0,
+                "ecumenci": 50,
+                "player": 70,
+            },
+        ),
+        (
+            key: "player",
+            name: "Player",
+            joinable: false,
+            hostility: {
+                "audsen": 50,
+                "bandit": 50,
+                "ecumenci": 50,
+            },
+        ),
+        (
+            key: "reilgyn",
+            name: "Reilgyn Crown",
+            joinable: true,
+            notes: "ASSUMPTION: starting hostility and joinable are placeholders from the design.",
+            hostility: {
+                "bandit": 0,
+            },
+        ),
+        (
+            key: "khaskylil",
+            name: "Khaskylil",
+            joinable: true,
+            notes: "ASSUMPTION: starting hostility and joinable are placeholders from the design.",
+            hostility: {
+                "bandit": 0,
+            },
+        ),
+        (
+            key: "drakonyk",
+            name: "Drakonyk Knights",
+            joinable: true,
+            notes: "ASSUMPTION: starting hostility and joinable are placeholders from the design.",
+            hostility: {
+                "bandit": 0,
+                "ecumenci": 0,
+            },
+        ),
+        (
+            key: "swords",
+            name: "Swords of the Birds",
+            joinable: true,
+            notes: "ASSUMPTION: starting hostility and joinable are placeholders from the design.",
+            hostility: {
+                "bandit": 0,
+            },
+        ),
+    ],
+)

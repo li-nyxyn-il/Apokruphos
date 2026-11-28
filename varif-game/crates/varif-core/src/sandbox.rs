@@ -6,7 +6,7 @@
 
 use crate::calendar::HOURS_PER_DAY;
 use crate::character::{Role, MAX_ATTITUDE, MIN_ATTITUDE};
-use crate::data::{load_world_with_people, with_person_file, DataError, PersonFile};
+use crate::data::{load_world_with, with_person_file, DataError, PersonFile};
 use crate::faction::{FactionId, MAX_HOSTILITY, MIN_HOSTILITY};
 use crate::ids::{PersonId, PlaceId};
 use crate::world::{TimeMode, World};
@@ -43,6 +43,7 @@ pub struct SandboxSetup {
 /// the player's is left as it is, and `Interact` then answers `NotAnNpc`.
 pub fn sandbox(
     main: &str,
+    factions: Option<&str>,
     people: &[(String, String)],
     file: &PersonFile,
     setup: &SandboxSetup,
@@ -50,7 +51,7 @@ pub fn sandbox(
     if file.sheet.is_none() {
         return Err(DataError::NoSheet(file.key.clone()));
     }
-    let mut world = load_world_with_people(main, &with_person_file(people, file))?;
+    let mut world = load_world_with(main, factions, &with_person_file(people, file))?;
     let index = world
         .people
         .iter()
@@ -92,10 +93,11 @@ pub fn sandbox(
             };
         }
         sheet.adopt_player_faction();
-        let primary = sheet.primary;
-        if primary != FactionId::Player {
+        if sheet.primary != FactionId::PLAYER {
             let index = setup.hostility.clamp(MIN_HOSTILITY, MAX_HOSTILITY);
-            world.hostility.set(primary, FactionId::Player, index);
+            world
+                .hostility
+                .set(&sheet.primary, &FactionId::PLAYER, index);
         }
     }
 

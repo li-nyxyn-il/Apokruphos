@@ -204,8 +204,7 @@ mod tests {
     use super::*;
     use crate::editor::logic::{people_from, TEST_MAIN};
     use varif_core::{
-        check_person_file, load_world_with_people, Effect, EffectKind, EffectPayload, Item,
-        ItemType,
+        check_person_file, load_world_with, Effect, EffectKind, EffectPayload, Item, ItemType,
     };
 
     fn span(hours: u32) -> SpanData {
@@ -244,7 +243,7 @@ mod tests {
     }
 
     fn context() -> EditorContext {
-        let world = load_world_with_people(TEST_MAIN, &[]).unwrap();
+        let world = load_world_with(TEST_MAIN, None, &[]).unwrap();
         EditorContext {
             places: world
                 .places
@@ -258,6 +257,7 @@ mod tests {
                 })
                 .collect(),
             hostility: world.hostility.clone(),
+            factions: world.factions.clone(),
             general: world.dialogue.clone(),
         }
     }
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn bren_with_a_seal_and_an_extra_span_passes_the_check() {
         let context = context();
-        let mut bren = people_from(TEST_MAIN, &[])
+        let mut bren = people_from(TEST_MAIN, None, &[])
             .unwrap()
             .into_iter()
             .find(|person| person.key == "bren")
@@ -296,6 +296,6 @@ mod tests {
         extra.hours = 4;
         bren.schedule.spans.push(extra);
 
-        check_person_file(TEST_MAIN, &[], &bren).unwrap();
+        check_person_file(TEST_MAIN, None, &[], &bren).unwrap();
     }
 }

@@ -5,14 +5,14 @@ use crate::character::Character;
 use crate::dialogue::{
     default_tree, Action, Choice, Condition, DialogueTree, Sprite, DEFAULT_START,
 };
-use crate::faction::{FactionId, Hostility};
+use crate::faction::{legacy_factions, Faction, FactionId, Hostility};
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::npc::{DialogueLine, Standing};
 use crate::rng::Rng;
 use crate::schedule::{Schedule, Whereabouts};
 use crate::sky::Sky;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -372,10 +372,17 @@ pub struct World {
     #[serde(default)]
     pub journey: Option<Journey>,
     /// How hostile each faction is toward each other faction right now.
-    /// A new world starts from [`FactionId::starting_hostility`], and the
-    /// numbers change with the world.
+    /// A new world starts from its starting table, and the numbers change
+    /// with the world.
     #[serde(default)]
     pub hostility: Hostility,
+    /// The factions of this world, in the order they are shown. A save keeps
+    /// its own. One from before factions were data gets the four old ones.
+    #[serde(default = "legacy_factions")]
+    pub factions: Vec<Faction>,
+    /// The live head of each faction that has one.
+    #[serde(default)]
+    pub heads: BTreeMap<FactionId, PersonId>,
     /// Lines any NPC can be offered, when the bucket the line needs is open.
     #[serde(default)]
     pub dialogue: Vec<DialogueLine>,
@@ -618,7 +625,7 @@ impl World {
     pub fn standing(&self, id: PersonId) -> Option<Standing> {
         let sheet = self.person(id)?.sheet.as_ref()?;
         let attitude = sheet.role.attitude()?;
-        let hostility = self.hostility_toward(sheet.primary, FactionId::Player);
+        let hostility = self.hostility_toward(&sheet.primary, &FactionId::PLAYER);
         Some(Standing::new(attitude, hostility, sheet.role.is_follower()))
     }
 
@@ -808,8 +815,30 @@ impl World {
     }
 
     /// How hostile `from` is toward `toward` at this moment.
-    pub fn hostility_toward(&self, from: FactionId, toward: FactionId) -> u32 {
+    pub fn hostility_toward(&self, from: &FactionId, toward: &FactionId) -> u32 {
         self.hostility.get(from, toward)
+    }
+
+    /// The faction with this key, if the world has one.
+    pub fn faction(&self, id: &FactionId) -> Option<&Faction> {
+        self.factions.iter().find(|faction| &faction.id == id)
+    }
+
+    /// The person who heads the faction, if it has one.
+    pub fn head_of(&self, faction: &FactionId) -> Option<PersonId> {
+        self.heads.get(faction).copied()
+    }
+
+    /// The faction's name, or its key if the world doesn't know it.
+    pub fn faction_name(&self, id: &FactionId) -> String {
+        self.faction(id)
+            .map_or_else(|| id.key().to_string(), |faction| faction.name.clone())
+    }
+
+    /// True when the player can potentially join this faction. False for a
+    /// faction the world doesn't know.
+    pub fn joinable(&self, id: &FactionId) -> bool {
+        self.faction(id).is_some_and(|faction| faction.joinable)
     }
 
     /// Gives every follower the Player faction, if they do not already have it.

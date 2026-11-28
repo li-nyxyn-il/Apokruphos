@@ -11,7 +11,7 @@ mod editor;
 use bevy::prelude::*;
 use bevy_egui::EguiPlugin;
 use std::{env, fs, path::Path, process};
-use varif_core::{load_world_with_people, World as VarifWorld};
+use varif_core::{load_world_with, read_factions_file, World as VarifWorld};
 
 const DEFAULT_DATA: &str = "data/first_leg.ron";
 
@@ -91,7 +91,14 @@ fn load_game_world(path: &str) -> VarifWorld {
             process::exit(1);
         }
     };
-    match load_world_with_people(&text, &people) {
+    let factions = match read_factions_file(Path::new(path)) {
+        Ok(factions) => factions,
+        Err(error) => {
+            eprintln!("Could not read the factions file beside {path}: {error}");
+            process::exit(1);
+        }
+    };
+    match load_world_with(&text, factions.as_deref(), &people) {
         Ok(world) => world,
         Err(error) => {
             eprintln!("Could not load {path}: {error}");

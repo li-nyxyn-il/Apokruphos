@@ -1,10 +1,10 @@
 //! The action builder: an editor for one dialogue [`Action`], used by the
 //! Dialogue tab for the actions of a choice.
 
-use super::widgets::{enum_combo, item_editor, new_item, ItemEditorOptions};
+use super::widgets::{faction_combo, item_editor, new_item, ItemEditorOptions};
 use bevy_egui::egui;
 use std::hash::Hash;
-use varif_core::{Action, FactionId};
+use varif_core::{Action, Faction, FactionId};
 
 const NAMES: [&str; 12] = [
     "Change attitude by",
@@ -45,8 +45,8 @@ pub fn default_of(index: usize) -> Action {
         0 => Action::ChangeAttitude(5),
         1 => Action::SetAttitude(50),
         2 => Action::ChangeHostility {
-            from: FactionId::Ecumenci,
-            toward: FactionId::Player,
+            from: FactionId::ECUMENCI,
+            toward: FactionId::PLAYER,
             by: 5,
         },
         3 => Action::GiveItem {
@@ -83,7 +83,12 @@ pub fn switch_variant(old: Action, to: usize) -> Action {
 }
 
 /// Edits `action`. `id_salt` keeps two editors on screen apart.
-pub fn ui(ui: &mut egui::Ui, id_salt: impl Hash + std::fmt::Debug, action: &mut Action) {
+pub fn ui(
+    ui: &mut egui::Ui,
+    id_salt: impl Hash + std::fmt::Debug,
+    action: &mut Action,
+    factions: &[Faction],
+) {
     ui.push_id(id_salt, |ui| {
         let mut chosen = variant_index(action);
         ui.horizontal_wrapped(|ui| {
@@ -97,7 +102,7 @@ pub fn ui(ui: &mut egui::Ui, id_salt: impl Hash + std::fmt::Debug, action: &mut 
             if chosen != variant_index(action) {
                 *action = switch_variant(action.clone(), chosen);
             }
-            fields(ui, action);
+            fields(ui, action, factions);
         });
         // The item editor is tall, so it gets the rows below.
         if let Action::GrantItem(item) = action {
@@ -112,7 +117,7 @@ fn name_field(ui: &mut egui::Ui, text: &mut String, hint: &str) {
     ui.add(egui::TextEdit::singleline(text).hint_text(hint));
 }
 
-fn fields(ui: &mut egui::Ui, action: &mut Action) {
+fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
     match action {
         Action::ChangeAttitude(by) => {
             ui.add(egui::DragValue::new(by).range(-100..=100));
@@ -121,9 +126,9 @@ fn fields(ui: &mut egui::Ui, action: &mut Action) {
             ui.add(egui::DragValue::new(to).range(0..=100));
         }
         Action::ChangeHostility { from, toward, by } => {
-            enum_combo(ui, "from", from, &FactionId::ALL, FactionId::name);
+            faction_combo(ui, "from", from, factions);
             ui.label("toward");
-            enum_combo(ui, "toward", toward, &FactionId::ALL, FactionId::name);
+            faction_combo(ui, "toward", toward, factions);
             ui.label("by");
             ui.add(egui::DragValue::new(by).range(-100..=100));
         }

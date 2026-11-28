@@ -6,6 +6,7 @@
 //! still leave the sheet empty.
 
 use crate::faction::FactionId;
+use crate::world::World;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -633,7 +634,7 @@ impl fmt::Display for SheetError {
                 )
             }
             SheetError::FactionRepeated(faction) => {
-                write!(f, "the faction {} is listed twice", faction.name())
+                write!(f, "the faction {} is listed twice", faction.key())
             }
             SheetError::FollowerWithoutPlayerFaction => {
                 write!(f, "a follower does not carry the Player faction")
@@ -732,7 +733,7 @@ fn base_level() -> u32 {
     BASE_LEVEL
 }
 fn default_primary() -> FactionId {
-    FactionId::Player
+    FactionId::PLAYER
 }
 
 /// Integer floor of `sqrt(x * y)`. The product is widened so two large
@@ -835,14 +836,14 @@ impl Character {
                 return Err(SheetError::AttitudeOutOfRange(attitude));
             }
         }
-        let mut seen = vec![self.primary];
+        let mut seen = vec![&self.primary];
         for faction in &self.secondary {
-            if seen.contains(faction) {
-                return Err(SheetError::FactionRepeated(*faction));
+            if seen.contains(&faction) {
+                return Err(SheetError::FactionRepeated(faction.clone()));
             }
-            seen.push(*faction);
+            seen.push(faction);
         }
-        if self.role.is_follower() && !self.belongs_to(FactionId::Player) {
+        if self.role.is_follower() && !self.belongs_to(&FactionId::PLAYER) {
             return Err(SheetError::FollowerWithoutPlayerFaction);
         }
         Ok(())
@@ -929,28 +930,28 @@ impl Character {
 
     /// True when the faction is this character's primary or one of their
     /// secondaries.
-    pub fn belongs_to(&self, faction: FactionId) -> bool {
-        self.primary == faction || self.secondary.contains(&faction)
+    pub fn belongs_to(&self, faction: &FactionId) -> bool {
+        &self.primary == faction || self.secondary.contains(faction)
     }
 
     /// Gives a follower the Player faction as a secondary, unless they
     /// already belong to it.
     pub fn adopt_player_faction(&mut self) {
-        if self.role.is_follower() && !self.belongs_to(FactionId::Player) {
-            self.secondary.push(FactionId::Player);
+        if self.role.is_follower() && !self.belongs_to(&FactionId::PLAYER) {
+            self.secondary.push(FactionId::PLAYER);
         }
     }
 
-    /// The primary faction's name.
-    pub fn faction_label(&self) -> &str {
-        self.primary.name()
+    /// The primary faction's name, from the world's faction table.
+    pub fn faction_label(&self, world: &World) -> String {
+        world.faction_name(&self.primary)
     }
 
-    /// The secondary factions, in the order they were taken.
-    pub fn secondary_list(&self) -> String {
+    /// The secondary factions' names, in the order they were taken.
+    pub fn secondary_list(&self, world: &World) -> String {
         self.secondary
             .iter()
-            .map(|faction| faction.name())
+            .map(|faction| world.faction_name(faction))
             .collect::<Vec<_>>()
             .join(", ")
     }

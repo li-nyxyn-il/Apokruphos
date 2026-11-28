@@ -9,7 +9,9 @@
 mod action;
 mod condition;
 mod dialogue;
+mod faction_doc;
 mod factions;
+mod factions_mode;
 mod inventory;
 mod location;
 mod logic;
@@ -24,7 +26,11 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use varif_core::{load_world_with_people, Hostility, PersonFile};
+use varif_core::{
+    load_world_with, parse_factions_file, read_factions_file, Faction, Hostility, PersonFile,
+};
+
+use faction_doc::FactionDoc;
 
 pub use sprites::SpritePreviews;
 
@@ -66,6 +72,14 @@ impl Tab {
     }
 }
 
+/// What the editor is editing: the people, or the factions file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    People,
+    Factions,
+}
+
 /// A place's key and name, with its sites' keys and names.
 pub type PlaceInfo = (String, String, Vec<(String, String)>);
 
@@ -77,6 +91,8 @@ pub struct EditorContext {
     pub places: Vec<PlaceInfo>,
     /// The live hostility table, for showing how factions stand.
     pub hostility: Hostility,
+    /// The loaded factions, in file order.
+    pub factions: Vec<Faction>,
     /// The data file's general dialogue lines, which a new tree starts from.
     pub general: Vec<varif_core::DialogueLine>,
 }
@@ -89,6 +105,9 @@ const DEFAULT_DATA_FILE: &str = "first_leg.ron";
 pub struct EditorState {
     /// The text of the main data file, which every check loads against.
     pub main_text: String,
+    /// The text of `factions.ron`, when there is one. Every check loads
+    /// against it too.
+    pub factions_text: Option<String>,
     /// The main data file's name, for messages.
     pub data_file: String,
     /// The folder the data file is in. People are saved to `people/` in it.
@@ -109,6 +128,18 @@ pub struct EditorState {
     pub disk: Vec<(String, String)>,
     pub selected: Option<usize>,
     pub tab: Tab,
+    pub mode: Mode,
+    /// `factions.ron` as it is being edited.
+    pub faction_doc: FactionDoc,
+    pub selected_faction: Option<String>,
+    /// The key typed into the rename field.
+    pub rename_to: String,
+    /// Keys of people a faction rename changed, until Save factions writes them.
+    pub renamed_people: Vec<String>,
+    /// What is wrong with the factions file as it stands, when it is.
+    pub faction_problems: Option<String>,
+    /// True when `faction_problems` needs working out again.
+    pub faction_stale: bool,
     /// True when the selected person's problems need working out again.
     /// The check reloads the whole data file, so it only runs after a
     /// change.
@@ -135,7 +166,13 @@ impl EditorState {
             .map(Path::to_path_buf)
             .filter(|dir| !dir.as_os_str().is_empty())
             .unwrap_or_else(|| PathBuf::from("."));
-        let (mut state, context) = EditorState::from_parts(main_text, data_dir)
+        let factions_text = read_factions_file(path).map_err(|error| {
+            format!(
+                "Could not read the factions file beside {}: {error}",
+                path.display()
+            )
+        })?;
+        let (mut state, context) = EditorState::from_parts(main_text, factions_text, data_dir)
             .map_err(|error| format!("Could not load {}: {error}", path.display()))?;
         if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
             state.data_file = name.to_string();
@@ -149,14 +186,16 @@ impl EditorState {
     /// editor can still be used to fix it.
     pub fn from_parts(
         main_text: String,
+        factions_text: Option<String>,
         data_dir: PathBuf,
     ) -> Result<(EditorState, EditorContext), String> {
-        let main_keys: Vec<String> = people_from(&main_text, &[])?
+        let main_keys: Vec<String> = people_from(&main_text, factions_text.as_deref(), &[])?
             .into_iter()
             .map(|file| file.key)
             .collect();
         let mut status = String::new();
-        let (disk, broken) = match logic::read_disk(&data_dir, &main_text) {
+        let (disk, broken) = match logic::read_disk(&data_dir, &main_text, factions_text.as_deref())
+        {
             Ok(split) => split,
             Err(error) => {
                 status = format!("Could not read data/people/: {error}");
@@ -169,8 +208,9 @@ impl EditorState {
                 broken.len()
             );
         }
-        let world = load_world_with_people(&main_text, &disk).map_err(|error| error.to_string())?;
-        let people = people_from(&main_text, &disk)?;
+        let world = load_world_with(&main_text, factions_text.as_deref(), &disk)
+            .map_err(|error| error.to_string())?;
+        let people = people_from(&main_text, factions_text.as_deref(), &disk)?;
 
         let context = EditorContext {
             places: world
@@ -186,7 +226,12 @@ impl EditorState {
                 })
                 .collect(),
             hostility: world.hostility.clone(),
+            factions: world.factions.clone(),
             general: world.dialogue.clone(),
+        };
+        let faction_file = match factions_text.as_deref() {
+            Some(text) => parse_factions_file(text).map_err(|error| error.to_string())?,
+            None => factions_mode::legacy_file(),
         };
         let state = EditorState {
             from_file: people
@@ -198,12 +243,20 @@ impl EditorState {
             main_keys,
             people,
             main_text,
+            factions_text,
             data_file: DEFAULT_DATA_FILE.to_string(),
             data_dir,
             disk,
             broken,
             selected: None,
             tab: Tab::Sheet,
+            mode: Mode::People,
+            faction_doc: FactionDoc::new(faction_file),
+            selected_faction: None,
+            rename_to: String::new(),
+            renamed_people: Vec::new(),
+            faction_problems: None,
+            faction_stale: true,
             dirty: false,
             problems: Vec::new(),
             has_error: false,
@@ -260,9 +313,22 @@ impl EditorState {
         let Some(index) = self.selected else {
             return;
         };
+        // A renamed person's old file goes when the new one is written, so
+        // the check must not see it.
+        let old_key = &self.saved_key[index];
+        let disk: Vec<(String, String)> = if *old_key != self.people[index].key {
+            self.disk
+                .iter()
+                .filter(|(stem, _)| stem != old_key)
+                .cloned()
+                .collect()
+        } else {
+            self.disk.clone()
+        };
         let found = find_problems(
             &self.main_text,
-            &self.disk,
+            self.factions_text.as_deref(),
+            &disk,
             &self.people[index],
             &self.keys_except(index),
             &self.set_aside_stems(),
@@ -284,7 +350,11 @@ impl EditorState {
     /// Reads `data/people/` again. On failure the old list stays and the
     /// error says so.
     fn reload_disk(&mut self) -> Result<(), String> {
-        match logic::read_disk(&self.data_dir, &self.main_text) {
+        match logic::read_disk(
+            &self.data_dir,
+            &self.main_text,
+            self.factions_text.as_deref(),
+        ) {
             Ok((disk, broken)) => {
                 self.disk = disk;
                 self.broken = broken;
@@ -335,6 +405,18 @@ impl EditorState {
         let Some(index) = self.selected else {
             return;
         };
+        let old_key = self.saved_key[index].clone();
+        if old_key != self.people[index].key {
+            let headed = self.factions_headed_by(&old_key);
+            if !headed.is_empty() {
+                self.status = format!(
+                    "Not saved: {} heads {}; choose another head in Factions mode first.",
+                    self.people[index].name,
+                    headed.join(", ")
+                );
+                return;
+            }
+        }
         // An edit made this frame may not have been checked yet.
         self.refresh_problems();
         if self.has_error {
@@ -390,6 +472,15 @@ impl EditorState {
             return;
         };
         let key = self.people[index].key.clone();
+        let headed = self.factions_headed_by(&key);
+        if !headed.is_empty() {
+            self.status = format!(
+                "Not deleted: {} heads {}; choose another head in Factions mode first.",
+                self.people[index].name,
+                headed.join(", ")
+            );
+            return;
+        }
         if !is_saved(&self.disk, &key) {
             if self.from_file[index] {
                 self.status = "Not in data/people/ \u{2014} nothing to delete".to_string();
@@ -406,7 +497,9 @@ impl EditorState {
                     self.status.push(' ');
                     self.status.push_str(&message);
                 }
-                match self.from_file[index].then(|| person_from_main(&self.main_text, &key)) {
+                match self.from_file[index]
+                    .then(|| person_from_main(&self.main_text, self.factions_text.as_deref(), &key))
+                {
                     Some(Some(original)) => {
                         self.people[index] = original;
                         self.saved_key[index] = key.clone();
@@ -455,7 +548,7 @@ enum Action {
 fn editor_ui(
     mut contexts: EguiContexts,
     mut state: ResMut<EditorState>,
-    context: Res<EditorContext>,
+    mut context: ResMut<EditorContext>,
     mut previews: ResMut<SpritePreviews>,
     server: Res<AssetServer>,
     images: Res<Assets<Image>>,
@@ -466,8 +559,10 @@ fn editor_ui(
     });
     let state = &mut *state;
     state.refresh_problems();
+    state.refresh_faction_problems();
 
     let mut actions: Vec<Action> = Vec::new();
+    let mut faction_actions: Vec<factions_mode::FactionAction> = Vec::new();
     let mut root = egui::Ui::new(
         egui_ctx.clone(),
         "editor_root".into(),
@@ -478,7 +573,16 @@ fn editor_ui(
 
     egui::Panel::left("people_panel")
         .default_size(280.0)
-        .show(&mut root, |ui| people_panel(ui, state, &mut actions));
+        .show(&mut root, |ui| {
+            if let Some(mode) = factions_mode::mode_switch(ui, state.mode) {
+                state.set_mode(mode);
+            }
+            ui.separator();
+            match state.mode {
+                Mode::People => people_panel(ui, state, &mut actions),
+                Mode::Factions => factions_mode::panel(ui, state, &mut faction_actions),
+            }
+        });
     egui::Panel::bottom("status_panel").show(&mut root, |ui| {
         ui.label(if state.status.is_empty() {
             "Ready."
@@ -486,11 +590,12 @@ fn editor_ui(
             &state.status
         });
     });
-    egui::CentralPanel::default().show(&mut root, |ui| {
-        central_panel(ui, state, &context, &mut previews)
+    egui::CentralPanel::default().show(&mut root, |ui| match state.mode {
+        Mode::People => central_panel(ui, state, &context, &mut previews),
+        Mode::Factions => factions_mode::central(ui, state, &mut faction_actions),
     });
 
-    if state.confirm_delete {
+    if state.mode == Mode::People && state.confirm_delete {
         if let Some(index) = state.selected {
             let key = state.people[index].key.clone();
             egui::Window::new("Delete person")
@@ -521,6 +626,9 @@ fn editor_ui(
         .first()
         .map(|(key, _, sites)| (key.clone(), sites.first().map(|(site, _)| site.clone())))
         .unwrap_or_default();
+    for action in faction_actions {
+        state.run_faction_action(action, &mut context);
+    }
     for action in actions {
         match action {
             Action::Select(index) => state.select(Some(index)),
@@ -636,6 +744,7 @@ fn central_panel(
         dirty,
         edited,
         main_text,
+        factions_text,
         disk,
         ..
     } = state;
@@ -649,7 +758,9 @@ fn central_panel(
     if *tab == Tab::Dialogue {
         egui::Panel::right("test_pane")
             .default_size(320.0)
-            .show(ui, |ui| test_pane::ui(ui, file, main_text, disk));
+            .show(ui, |ui| {
+                test_pane::ui(ui, file, main_text, factions_text.as_deref(), disk)
+            });
     }
 
     egui::Grid::new("person_header")
@@ -715,9 +826,10 @@ pub fn combo<T: Copy + PartialEq>(
 mod tests {
     use super::logic::{scratch_dir, TEST_MAIN};
     use super::*;
+    use varif_core::{factions_file_text, parse_factions_file, FactionId};
 
     fn state_in(dir: &Path) -> EditorState {
-        EditorState::from_parts(TEST_MAIN.to_string(), dir.to_path_buf())
+        EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf())
             .unwrap()
             .0
     }
@@ -898,7 +1010,7 @@ mod tests {
         let dir = scratch_dir();
         fs::create_dir_all(logic::people_dir(&dir)).unwrap();
         fs::write(person_path(&dir, "broken"), "this is not ron").unwrap();
-        let plain = people_from(TEST_MAIN, &[]).unwrap().len();
+        let plain = people_from(TEST_MAIN, None, &[]).unwrap().len();
 
         let state = state_in(&dir);
         assert_eq!(state.broken.len(), 1);
@@ -941,7 +1053,7 @@ mod tests {
     #[test]
     fn a_broken_main_file_is_an_error() {
         let dir = scratch_dir();
-        assert!(EditorState::from_parts("nonsense".to_string(), dir.to_path_buf()).is_err());
+        assert!(EditorState::from_parts("nonsense".to_string(), None, dir.to_path_buf()).is_err());
     }
 
     #[test]
@@ -952,5 +1064,324 @@ mod tests {
         fs::write(logic::people_dir(&dir), "not a folder").unwrap();
         let error = state.reload_disk().unwrap_err();
         assert!(error.contains("Could not re-read"));
+    }
+
+    #[test]
+    fn factions_mode_loads_factions_ron_beside_the_data_file() {
+        let dir = scratch_dir();
+        let mut file = parse_factions_file(include_str!("../../../../data/factions.ron")).unwrap();
+        file.factions.push(varif_core::FactionEntry {
+            key: "zzz-extra".to_string(),
+            name: "Extra".to_string(),
+            ..Default::default()
+        });
+        fs::write(dir.join("first_leg.ron"), TEST_MAIN).unwrap();
+        fs::write(dir.join("factions.ron"), factions_file_text(&file)).unwrap();
+        let (state, context) = EditorState::load(&dir.join("first_leg.ron")).unwrap();
+        assert_eq!(state.mode, Mode::People);
+        assert_eq!(state.faction_doc.file, file);
+        assert!(!state.faction_doc.is_dirty());
+        assert!(context.factions.iter().any(|f| f.id.key() == "zzz-extra"));
+    }
+
+    #[test]
+    fn a_missing_factions_file_starts_from_the_legacy_four() {
+        let dir = scratch_dir();
+        let state = state_in(&dir);
+        let keys: Vec<&str> = state
+            .faction_doc
+            .file
+            .factions
+            .iter()
+            .map(|f| f.key.as_str())
+            .collect();
+        assert_eq!(keys, ["ecumenci", "bandit", "audsen", "player"]);
+        let file = &state.faction_doc.file;
+        assert_eq!(file.default_hostility, 50);
+        assert_eq!(file.factions[0].hostility.get("bandit"), Some(&0));
+        assert_eq!(file.factions[2].hostility.get("player"), Some(&70));
+        assert!(!file.factions[3].joinable);
+        assert!(!state.faction_doc.is_dirty());
+    }
+
+    #[test]
+    fn open_person_switches_mode_and_selects() {
+        let dir = scratch_dir();
+        let mut state = state_in(&dir);
+        state.mode = Mode::Factions;
+        let key = state.people[1].key.clone();
+        state.open_person(&key);
+        assert_eq!(state.mode, Mode::People);
+        assert_eq!(state.selected, Some(1));
+        state.mode = Mode::Factions;
+        state.open_person("nobody-here");
+        assert_eq!(state.selected, Some(1));
+        assert!(state.status.contains("nobody-here"));
+    }
+
+    #[test]
+    fn saving_factions_refreshes_the_context() {
+        let dir = scratch_dir();
+        let (mut state, mut context) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        let key = state.faction_doc.new_faction();
+        let person = state.people.iter().position(|p| p.sheet.is_some()).unwrap();
+        state.people[person]
+            .sheet
+            .as_mut()
+            .unwrap()
+            .secondary
+            .push(FactionId::new(key.clone()));
+        state.select(Some(person));
+        state.refresh_problems();
+        assert!(state.has_error, "the faction is not saved yet");
+
+        state.save_factions(&mut context);
+        assert!(dir.join("factions.ron").exists(), "{}", state.status);
+        assert!(!state.faction_doc.is_dirty());
+        assert!(state.factions_text.is_some());
+        assert!(context.factions.iter().any(|f| f.id.key() == key));
+        state.dirty = true;
+        state.refresh_problems();
+        assert!(!state.has_error, "{:?}", state.problems);
+    }
+
+    #[test]
+    fn renaming_a_faction_with_a_saved_member_saves_both_files_together() {
+        let dir = scratch_dir();
+        let (mut state, mut context) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        // A person saved to disk, with the new faction as primary.
+        let key = state.faction_doc.new_faction();
+        state.save_factions(&mut context);
+        let place = context.places[0].clone();
+        let mut person =
+            logic::blank_person("moved", &place.0, place.2.first().map(|s| s.0.as_str()));
+        person.sheet.as_mut().unwrap().primary = FactionId::new(key.clone());
+        logic::write_person(&dir, &person).unwrap();
+        state.reload_disk().unwrap();
+        state.people.push(person);
+        state.from_file.push(false);
+        state.edited.push(false);
+        state.saved_key.push("moved".to_string());
+
+        state.selected_faction = Some(key.clone());
+        state.rename_to = "renamed".to_string();
+        state.rename_faction();
+        let at = index_of(&state, "moved");
+        assert!(state.edited[at], "{}", state.status);
+        state.faction_stale = true;
+        state.refresh_faction_problems();
+        assert_eq!(state.faction_problems, None);
+
+        state.save_factions(&mut context);
+        assert_eq!(state.status, "Saved factions.ron and 1 renamed person.");
+        let factions = fs::read_to_string(dir.join("factions.ron")).unwrap();
+        let people = varif_core::read_people_dir(&dir.join("people")).unwrap();
+        load_world_with(TEST_MAIN, Some(&factions), &people).unwrap();
+        let loaded = logic::people_from(TEST_MAIN, Some(&factions), &people).unwrap();
+        let moved = loaded.iter().find(|p| p.key == "moved").unwrap();
+        assert_eq!(moved.sheet.as_ref().unwrap().primary.key(), "renamed");
+        assert!(!state.edited[at]);
+        assert!(state.renamed_people.is_empty());
+        assert!(context.factions.iter().any(|f| f.id.key() == "renamed"));
+    }
+
+    /// Writes a person who is a primary member of `faction` and adds them
+    /// to the editor's list as saved.
+    fn add_saved_member(
+        state: &mut EditorState,
+        context: &EditorContext,
+        key: &str,
+        faction: &str,
+    ) {
+        let place = context.places[0].clone();
+        let mut person = logic::blank_person(key, &place.0, place.2.first().map(|s| s.0.as_str()));
+        person.sheet.as_mut().unwrap().primary = FactionId::new(faction);
+        logic::write_person(&state.data_dir, &person).unwrap();
+        state.reload_disk().unwrap();
+        state.people.push(person);
+        state.from_file.push(false);
+        state.edited.push(false);
+        state.saved_key.push(key.to_string());
+    }
+
+    fn assert_files_load(dir: &Path, state: &EditorState) {
+        assert!(is_saved(&state.disk, "moved"), "{}", state.status);
+        assert!(state.broken.is_empty(), "{:?}", state.broken);
+        let factions = fs::read_to_string(dir.join("factions.ron")).unwrap();
+        let people = varif_core::read_people_dir(&logic::people_dir(dir)).unwrap();
+        load_world_with(TEST_MAIN, Some(&factions), &people).unwrap();
+    }
+
+    #[test]
+    fn a_failed_check_writes_nothing() {
+        let dir = scratch_dir();
+        let (mut state, mut context) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        // A saved member of a faction that is then renamed, so a people file
+        // would be written if the check let it through.
+        let key = state.faction_doc.new_faction();
+        state.save_factions(&mut context);
+        add_saved_member(&mut state, &context, "moved", &key);
+        let before = fs::read_to_string(person_path(&dir, "moved")).unwrap();
+        let factions_before = fs::read_to_string(dir.join("factions.ron")).unwrap();
+
+        state.selected_faction = Some(key.clone());
+        state.rename_to = "renamed".to_string();
+        state.rename_faction();
+        state.faction_doc.file.factions[0].key = "Bad Key".to_string();
+        state.save_factions(&mut context);
+
+        assert!(state.status.starts_with("Not saved"), "{}", state.status);
+        assert_eq!(
+            fs::read_to_string(dir.join("factions.ron")).unwrap(),
+            factions_before
+        );
+        assert_eq!(
+            fs::read_to_string(person_path(&dir, "moved")).unwrap(),
+            before
+        );
+        let names: Vec<_> = varif_core::read_people_dir(&logic::people_dir(&dir))
+            .unwrap()
+            .into_iter()
+            .map(|(stem, _)| stem)
+            .collect();
+        assert_eq!(names, ["moved"]);
+    }
+
+    #[test]
+    fn a_failed_check_writes_no_files_at_all() {
+        let dir = scratch_dir();
+        let mut state = state_in(&dir);
+        let (_, mut context) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        state.faction_doc.file.factions[0].key = "Bad Key".to_string();
+        state.save_factions(&mut context);
+        assert!(!dir.join("factions.ron").exists());
+        assert!(!logic::people_dir(&dir).exists());
+    }
+
+    #[test]
+    fn renaming_a_faction_twice_in_one_session_keeps_the_member_saved() {
+        let dir = scratch_dir();
+        let (mut state, mut context) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        let key = state.faction_doc.new_faction();
+        state.save_factions(&mut context);
+        add_saved_member(&mut state, &context, "moved", &key);
+
+        state.selected_faction = Some(key);
+        state.rename_to = "renamed".to_string();
+        state.rename_faction();
+        state.save_factions(&mut context);
+        assert_eq!(state.status, "Saved factions.ron and 1 renamed person.");
+        assert_files_load(&dir, &state);
+
+        state.rename_to = "renamed-again".to_string();
+        state.rename_faction();
+        state.save_factions(&mut context);
+        assert_eq!(state.status, "Saved factions.ron and 1 renamed person.");
+        assert_files_load(&dir, &state);
+        let people = varif_core::read_people_dir(&logic::people_dir(&dir)).unwrap();
+        let moved = people.iter().find(|(stem, _)| stem == "moved").unwrap();
+        assert!(moved.1.contains("renamed-again"), "{}", moved.1);
+    }
+
+    /// A state with a saved person who heads the faction `bandit`, with the
+    /// head either saved in `factions.ron` or only in the document.
+    fn state_with_head(dir: &Path, save_head: bool) -> (EditorState, EditorContext) {
+        let (mut state, mut context) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        add_saved_member(&mut state, &context, "chief", "bandit");
+        state
+            .faction_doc
+            .set_head("bandit", Some("chief".to_string()));
+        if save_head {
+            state.save_factions(&mut context);
+            assert!(!state.faction_doc.is_dirty(), "{}", state.status);
+        }
+        (state, context)
+    }
+
+    fn clear_head(state: &mut EditorState, context: &mut EditorContext, saved: bool) {
+        state.faction_doc.set_head("bandit", None);
+        if saved {
+            state.save_factions(context);
+            assert!(!state.faction_doc.is_dirty(), "{}", state.status);
+        }
+    }
+
+    #[test]
+    fn a_head_cannot_be_renamed_saved_or_in_the_document() {
+        for save_head in [true, false] {
+            let dir = scratch_dir();
+            let (mut state, mut context) = state_with_head(&dir, save_head);
+            let at = index_of(&state, "chief");
+            state.select(Some(at));
+            state.people[at].key = "chief-moved".to_string();
+            state.dirty = true;
+            state.save();
+
+            assert!(
+                state.status.contains("heads") && state.status.contains("choose another head"),
+                "{}",
+                state.status
+            );
+            assert!(person_path(&dir, "chief").exists());
+            assert!(!person_path(&dir, "chief-moved").exists());
+
+            clear_head(&mut state, &mut context, save_head);
+            state.dirty = true;
+            state.save();
+            assert!(
+                person_path(&dir, "chief-moved").exists(),
+                "{}",
+                state.status
+            );
+            assert!(!person_path(&dir, "chief").exists(), "{}", state.status);
+            if save_head {
+                let factions = fs::read_to_string(dir.join("factions.ron")).unwrap();
+                let people = varif_core::read_people_dir(&logic::people_dir(&dir)).unwrap();
+                load_world_with(TEST_MAIN, Some(&factions), &people).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_head_cannot_be_deleted_saved_or_in_the_document() {
+        for save_head in [true, false] {
+            let dir = scratch_dir();
+            let (mut state, mut context) = state_with_head(&dir, save_head);
+            let at = index_of(&state, "chief");
+            state.select(Some(at));
+            state.delete();
+            assert!(
+                state.status.contains("heads") && state.status.contains("choose another head"),
+                "{}",
+                state.status
+            );
+            assert!(person_path(&dir, "chief").exists());
+
+            clear_head(&mut state, &mut context, save_head);
+            let at = index_of(&state, "chief");
+            state.select(Some(at));
+            state.delete();
+            assert!(!person_path(&dir, "chief").exists(), "{}", state.status);
+        }
+    }
+
+    #[test]
+    fn a_rename_is_checked_without_the_old_file() {
+        let dir = scratch_dir();
+        let (mut state, context) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        add_saved_member(&mut state, &context, "chief", "bandit");
+        let at = index_of(&state, "chief");
+        state.select(Some(at));
+        state.people[at].key = "chief-moved".to_string();
+        state.dirty = true;
+        state.refresh_problems();
+        assert!(!state.has_error, "{:?}", state.problems);
     }
 }

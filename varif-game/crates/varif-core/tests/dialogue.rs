@@ -3,8 +3,8 @@
 
 use varif_core::{
     default_tree, load_world, Action, Band, Bucket, Choice, Command, CommandError, Compare,
-    Condition, DialogueLine, DEFAULT_START,
-    DialogueTree, Entry, Event, FactionId, Item, ItemType, Node, PersonId, Rarity, World,
+    Condition, DialogueLine, DialogueTree, Entry, Event, FactionId, Item, ItemType, Node, PersonId,
+    Rarity, World, DEFAULT_START,
 };
 
 const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
@@ -170,15 +170,15 @@ fn faction_hostility_condition_reads_the_table() {
     let mut world = first_leg();
     let hest = person(&world, "hest");
     let cond = |cmp| Condition::FactionHostility {
-        from: FactionId::Ecumenci,
-        toward: FactionId::Player,
+        from: FactionId::ECUMENCI,
+        toward: FactionId::PLAYER,
         cmp,
     };
     assert!(cond(Compare::Between(50, 50)).holds(&world, hest));
     world
         .apply(Command::SetHostility {
-            from: FactionId::Ecumenci,
-            toward: FactionId::Player,
+            from: FactionId::ECUMENCI,
+            toward: FactionId::PLAYER,
             index: 20,
         })
         .unwrap();
@@ -313,8 +313,8 @@ fn entry_chosen_by_hostility() {
     world.apply(Command::EndConversation).unwrap();
     world
         .apply(Command::SetHostility {
-            from: FactionId::Ecumenci,
-            toward: FactionId::Player,
+            from: FactionId::ECUMENCI,
+            toward: FactionId::PLAYER,
             index: 20,
         })
         .unwrap();
@@ -402,8 +402,8 @@ fn change_attitude_clamps() {
 #[test]
 fn change_hostility_moves_the_faction_index() {
     let actions = vec![Action::ChangeHostility {
-        from: FactionId::Ecumenci,
-        toward: FactionId::Player,
+        from: FactionId::ECUMENCI,
+        toward: FactionId::PLAYER,
         by: -30,
     }];
     let (mut world, hest) = with_tree(one_choice(actions, None));
@@ -413,7 +413,7 @@ fn change_hostility_moves_the_faction_index() {
         .iter()
         .any(|e| matches!(e, Event::HostilityChanged { index: 20, .. })));
     assert_eq!(
-        world.hostility_toward(FactionId::Ecumenci, FactionId::Player),
+        world.hostility_toward(&FactionId::ECUMENCI, &FactionId::PLAYER),
         20
     );
 }
@@ -486,8 +486,8 @@ fn actions_are_all_or_nothing() {
     let actions = vec![
         Action::SetFlag("a".into()),
         Action::ChangeHostility {
-            from: FactionId::Player,
-            toward: FactionId::Player,
+            from: FactionId::PLAYER,
+            toward: FactionId::PLAYER,
             by: -10,
         },
     ];
@@ -511,7 +511,11 @@ fn recruit_and_start_combat() {
     let person = &world.people[hest.index()];
     assert!(person.in_party);
     assert!(person.is_follower());
-    assert!(person.sheet.as_ref().unwrap().belongs_to(FactionId::Player));
+    assert!(person
+        .sheet
+        .as_ref()
+        .unwrap()
+        .belongs_to(&FactionId::PLAYER));
 
     let (mut world, hest) = with_tree(one_choice(vec![Action::StartCombat], Some("after")));
     world.apply(Command::Interact { person: hest }).unwrap();
@@ -604,9 +608,10 @@ fn a_default_line_with_a_reply_moves_to_it_and_offers_the_lines_again() {
     let index = before
         .iter()
         .position(|option| {
-            start.choices.iter().any(|c| {
-                c.text == option.text && c.next.as_deref() != Some(DEFAULT_START)
-            })
+            start
+                .choices
+                .iter()
+                .any(|c| c.text == option.text && c.next.as_deref() != Some(DEFAULT_START))
         })
         .expect("a line with a reply");
     let events = world.apply(Command::Say { line: index }).unwrap();
@@ -650,7 +655,7 @@ fn default_tree_makes_a_start_node_and_a_node_per_reply() {
     assert_eq!(start.choices[1].next.as_deref(), Some(DEFAULT_START));
     assert_eq!(tree.node("reply-1").unwrap().line, "Hi");
     assert_eq!(tree.node("reply-1").unwrap().choices, start.choices);
-    assert_eq!(varif_core::check_tree(&tree, &[], &[]), Ok(()));
+    assert_eq!(varif_core::check_tree(&tree, &[], &[], &[]), Ok(()));
 }
 
 #[test]
@@ -720,8 +725,8 @@ fn tree_npc_too_hostile_still_will_not_talk() {
     let (mut world, hest) = with_tree(one_choice(vec![], None));
     world
         .apply(Command::SetHostility {
-            from: FactionId::Ecumenci,
-            toward: FactionId::Player,
+            from: FactionId::ECUMENCI,
+            toward: FactionId::PLAYER,
             index: 0,
         })
         .unwrap();

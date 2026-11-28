@@ -31,11 +31,13 @@ use eframe::egui;
 use layout::MapLayout;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{env, fs, path::Path, process};
+#[cfg(not(target_arch = "wasm32"))]
+use varif_core::read_factions_file;
 use varif_core::{
-    load_world_with_people, Akstada, Blood, Command, EffectKind, Event, FactionId, Heritage,
-    Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Route, SiteId, SiteKind, Tongue,
-    World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE, MAX_TIME_SCALE,
-    MIN_AGE, MIN_TIME_SCALE,
+    load_world_with, Akstada, Blood, Command, EffectKind, Event, FactionId,
+    Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Route, SiteId,
+    SiteKind, Tongue, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE,
+    MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -94,6 +96,7 @@ fn main() {
 
     const WEB_DATA: &str = include_str!("../../../data/first_leg.ron");
     const WEB_LAYOUT: &str = include_str!("../../../data/map_layout.ron");
+    const WEB_FACTIONS: &str = include_str!("../../../data/factions.ron");
     // The people files in data/people, embedded by build.rs as a slice
     // expression.
     const PEOPLE: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/people.rs"));
@@ -107,7 +110,7 @@ fn main() {
         .iter()
         .map(|(key, text)| (key.to_string(), text.to_string()))
         .collect();
-    let world = load_world_with_people(WEB_DATA, &people)
+    let world = load_world_with(WEB_DATA, Some(WEB_FACTIONS), &people)
         .expect("the built-in data file and people files should load");
     let (layout, layout_note) = match MapLayout::from_text(WEB_LAYOUT) {
         Ok(layout) => (layout, None),
@@ -163,7 +166,9 @@ fn read_data(path: &str) -> Result<World, String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let people = varif_core::read_people_dir(&Path::new(path).with_file_name("people"))
         .map_err(|e| format!("could not read the people files beside {path}: {e}"))?;
-    load_world_with_people(&text, &people).map_err(|e| e.to_string())
+    let factions = read_factions_file(Path::new(path))
+        .map_err(|e| format!("could not read the factions file beside {path}: {e}"))?;
+    load_world_with(&text, factions.as_deref(), &people).map_err(|e| e.to_string())
 }
 
 /// Something a click asks for. Drawing only collects one of these; it is
@@ -233,7 +238,7 @@ impl Creator {
             akstada: sheet.akstada,
             tongues: sheet.tongues.clone(),
             background: sheet.background.clone(),
-            primary: sheet.primary,
+            primary: sheet.primary.clone(),
             secondary: sheet.secondary.clone(),
             error: String::new(),
         }
@@ -248,7 +253,7 @@ impl Creator {
             akstada: Akstada::Pylgrym,
             tongues: vec![Tongue::Shentz],
             background: String::new(),
-            primary: FactionId::Player,
+            primary: FactionId::PLAYER,
             secondary: Vec::new(),
             error: String::new(),
         }
@@ -561,7 +566,7 @@ impl App {
         sheet.akstada = self.creator.akstada;
         sheet.tongues = self.creator.tongues.clone();
         sheet.background = self.creator.background.trim().to_string();
-        sheet.primary = self.creator.primary;
+        sheet.primary = self.creator.primary.clone();
         sheet.secondary = self.creator.secondary.clone();
         if let Err(error) = sheet.check() {
             self.creator.error = error.to_string();
@@ -692,23 +697,29 @@ impl App {
                         .desired_rows(3)
                         .desired_width(ui.available_width().min(360.0)),
                 );
-                choice(ui, "primary_faction", "Primary faction", self.creator.primary.name(), |ui| {
-                    for faction in FactionId::ALL {
-                        ui.selectable_value(&mut self.creator.primary, faction, faction.name());
+                let primary_name = self.world.faction_name(&self.creator.primary);
+                choice(ui, "primary_faction", "Primary faction", &primary_name, |ui| {
+                    for faction in &self.world.factions {
+                        ui.selectable_value(
+                            &mut self.creator.primary,
+                            faction.id.clone(),
+                            &faction.name,
+                        );
                     }
                 });
                 self.creator.secondary.retain(|faction| *faction != self.creator.primary);
                 ui.add_space(8.0);
                 ui.label("Secondary factions");
-                for faction in FactionId::ALL {
+                for entry in &self.world.factions {
+                    let faction = entry.id.clone();
                     if faction == self.creator.primary {
                         continue;
                     }
                     let mut on = self.creator.secondary.contains(&faction);
-                    let label = if faction.joinable() {
-                        faction.name().to_string()
+                    let label = if self.world.joinable(&faction) {
+                        entry.name.clone()
                     } else {
-                        format!("{} (not open)", faction.name())
+                        format!("{} (not open)", entry.name)
                     };
                     if ui.checkbox(&mut on, label).changed() {
                         if on {
@@ -1327,9 +1338,9 @@ fn party_panel(
             ""
         };
         ui.weak(format!("Role: {}{follower}", sheet.role.name()));
-        ui.weak(format!("Faction: {}", sheet.faction_label()));
+        ui.weak(format!("Faction: {}", sheet.faction_label(world)));
         if !sheet.secondary.is_empty() {
-            ui.weak(format!("Also: {}", sheet.secondary_list()));
+            ui.weak(format!("Also: {}", sheet.secondary_list(world)));
         }
         if let Some(attitude) = sheet.role.attitude() {
             ui.weak(format!("Attitude: {attitude}"));
@@ -1948,9 +1959,17 @@ fn describe(world: &World, event: &Event) -> String {
             index,
         } => format!(
             "The {}'s hostility toward {} is now {index}.",
-            from.name(),
-            toward.name()
+            world.faction_name(from),
+            world.faction_name(toward)
         ),
+        Event::FactionHeadChanged { faction, head } => match head {
+            Some(person) => format!(
+                "{} now leads the {}.",
+                person_name(world, *person),
+                world.faction_name(faction)
+            ),
+            None => format!("The {} no longer has a head.", world.faction_name(faction)),
+        },
         Event::AttitudeChanged { person, index } => format!(
             "{}'s attitude toward the player is now {index}.",
             person_name(world, *person)

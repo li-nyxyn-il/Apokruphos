@@ -147,7 +147,7 @@ fn sandbox_lets_the_tree_be_walked() {
     let world = load_world(FIRST_LEG).unwrap();
     let mut file = person_file_of(&world, PersonId(index_of(&world, "hest") as u32));
     file.tree = Some(gated_tree());
-    let (mut world, hest) = sandbox(FIRST_LEG, &[], &file, &setup(95, false)).unwrap();
+    let (mut world, hest) = sandbox(FIRST_LEG, None, &[], &file, &setup(95, false)).unwrap();
     assert_eq!(world.hour, 7);
     assert!(world.flags.contains("seen"));
     world.apply(Command::Interact { person: hest }).unwrap();
@@ -162,7 +162,7 @@ fn sandbox_hides_a_gated_choice_at_low_attitude() {
     let world = load_world(FIRST_LEG).unwrap();
     let mut file = person_file_of(&world, PersonId(index_of(&world, "hest") as u32));
     file.tree = Some(gated_tree());
-    let (mut world, hest) = sandbox(FIRST_LEG, &[], &file, &setup(60, false)).unwrap();
+    let (mut world, hest) = sandbox(FIRST_LEG, None, &[], &file, &setup(60, false)).unwrap();
     world.apply(Command::Interact { person: hest }).unwrap();
     assert_eq!(world.dialogue_options(hest).len(), 1);
 }
@@ -172,7 +172,7 @@ fn sandbox_stands_a_follower_with_the_party() {
     let world = load_world(FIRST_LEG).unwrap();
     let mut file = person_file_of(&world, PersonId(index_of(&world, "syla") as u32));
     file.tree = Some(gated_tree());
-    let (mut world, syla) = sandbox(FIRST_LEG, &[], &file, &setup(50, true)).unwrap();
+    let (mut world, syla) = sandbox(FIRST_LEG, None, &[], &file, &setup(50, true)).unwrap();
     assert!(world.nearby_npcs().contains(&syla));
     let sheet = world.people[syla.index()].sheet.as_ref().unwrap();
     assert!(sheet.role.is_follower());
@@ -189,7 +189,7 @@ fn sandbox_needs_a_sheet() {
         ..PersonFile::default()
     };
     assert_eq!(
-        sandbox(FIRST_LEG, &[], &file, &setup(50, false)).err(),
+        sandbox(FIRST_LEG, None, &[], &file, &setup(50, false)).err(),
         Some(DataError::NoSheet("ghost".into()))
     );
 }
@@ -198,9 +198,9 @@ fn sandbox_needs_a_sheet() {
 fn check_person_file_is_the_save_gate() {
     let world = load_world(FIRST_LEG).unwrap();
     let mut file = person_file_of(&world, PersonId(index_of(&world, "hest") as u32));
-    assert_eq!(check_person_file(FIRST_LEG, &[], &file), Ok(()));
+    assert_eq!(check_person_file(FIRST_LEG, None, &[], &file), Ok(()));
     file.at = "nowhere".into();
-    assert!(check_person_file(FIRST_LEG, &[], &file).is_err());
+    assert!(check_person_file(FIRST_LEG, None, &[], &file).is_err());
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn sandbox_person_without_a_site_is_still_nearby() {
     file.tree = Some(gated_tree());
     file.site = None;
     file.in_party = true; // an unrelated `at` and in_party must not matter
-    let (mut world, hest) = sandbox(FIRST_LEG, &[], &file, &setup(60, false)).unwrap();
+    let (mut world, hest) = sandbox(FIRST_LEG, None, &[], &file, &setup(60, false)).unwrap();
     assert!(!world.people[hest.index()].in_party);
     assert!(world.nearby_npcs().contains(&hest));
     world.apply(Command::Interact { person: hest }).unwrap();
@@ -250,7 +250,7 @@ fn sandbox_moves_the_party_to_the_person() {
     let mut file = first_leg_file("hest");
     file.tree = Some(gated_tree());
     file.in_party = true;
-    let (world, hest) = sandbox(FIRST_LEG, &[], &file, &setup(60, true)).unwrap();
+    let (world, hest) = sandbox(FIRST_LEG, None, &[], &file, &setup(60, true)).unwrap();
     let yhlgrym = world.find_place("yhlgrym").unwrap();
     assert_eq!(world.party_at, yhlgrym);
     assert_eq!(world.people[hest.index()].at, yhlgrym);
@@ -262,7 +262,7 @@ fn sandbox_applies_the_whole_setup() {
     use varif_core::{FactionId, Role, TimeMode};
     let mut file = first_leg_file("hest");
     file.tree = Some(gated_tree());
-    let (world, hest) = sandbox(FIRST_LEG, &[], &file, &setup(42, true)).unwrap();
+    let (world, hest) = sandbox(FIRST_LEG, None, &[], &file, &setup(42, true)).unwrap();
     let sheet = world.people[hest.index()].sheet.as_ref().unwrap();
     assert_eq!(
         sheet.role,
@@ -271,8 +271,11 @@ fn sandbox_applies_the_whole_setup() {
             attitude: 42
         }
     );
-    assert!(sheet.belongs_to(FactionId::Player));
-    assert_eq!(world.hostility_toward(sheet.primary, FactionId::Player), 80);
+    assert!(sheet.belongs_to(&FactionId::PLAYER));
+    assert_eq!(
+        world.hostility_toward(&sheet.primary, &FactionId::PLAYER),
+        80
+    );
     assert_eq!(world.time_mode, TimeMode::TurnBased);
     assert!(world.journey.is_none() && !world.camped);
     assert!(world.conversation.is_none());
@@ -283,10 +286,10 @@ fn sandbox_leaves_the_players_own_hostility_alone() {
     use varif_core::FactionId;
     let mut file = first_leg_file("hest");
     file.tree = Some(gated_tree());
-    file.sheet.as_mut().unwrap().primary = FactionId::Player;
-    let (world, _) = sandbox(FIRST_LEG, &[], &file, &setup(50, false)).unwrap();
+    file.sheet.as_mut().unwrap().primary = FactionId::PLAYER;
+    let (world, _) = sandbox(FIRST_LEG, None, &[], &file, &setup(50, false)).unwrap();
     assert_eq!(
-        world.hostility_toward(FactionId::Player, FactionId::Player),
+        world.hostility_toward(&FactionId::PLAYER, &FactionId::PLAYER),
         100
     );
 }

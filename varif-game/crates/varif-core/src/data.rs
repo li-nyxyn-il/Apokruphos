@@ -6,7 +6,9 @@
 use crate::calendar::{Date, HOURS_PER_DAY};
 use crate::character::{Character, SheetError};
 use crate::dialogue::{Action, Condition, DialogueTree, Sprite};
-use crate::faction::{FactionId, Hostility};
+use crate::faction::{
+    legacy_factions, Faction, FactionId, Hostility, MAX_HOSTILITY, MIN_HOSTILITY,
+};
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::npc::DialogueLine;
 use crate::rng::Rng;
@@ -128,6 +130,9 @@ pub enum TreeProblem {
     BlankItemName,
     /// An item to grant that could not be carried, with the reason.
     BadGrantedItem(String),
+    /// A condition or action names a faction that is not in the factions
+    /// file.
+    UnknownFaction(String),
 }
 
 impl fmt::Display for TreeProblem {
@@ -144,12 +149,13 @@ impl fmt::Display for TreeProblem {
             TreeProblem::HostilityTowardItself(faction) => write!(
                 f,
                 "a hostility change is from {} toward itself",
-                faction.name()
+                faction.key()
             ),
             TreeProblem::BlankItemName => write!(f, "an item to give or take has no name"),
             TreeProblem::BadGrantedItem(reason) => {
                 write!(f, "an item to grant cannot be carried: {reason}")
             }
+            TreeProblem::UnknownFaction(key) => write!(f, "there is no faction \"{key}\""),
         }
     }
 }
@@ -236,6 +242,42 @@ pub enum DataError {
     },
     /// The person has no character sheet, so there is no one to talk to.
     NoSheet(String),
+    /// The factions file could not be read.
+    FactionsParse(String),
+    /// Two factions share this key.
+    DuplicateFaction(String),
+    /// A faction key that is empty or holds anything but lower-case
+    /// letters, digits, `_` and `-`.
+    BadFactionKey(String),
+    /// A faction with no name. The value is its key.
+    BlankFactionName(String),
+    /// The factions file has no `player` faction.
+    NoPlayerFaction,
+    /// The `player` faction is marked joinable.
+    PlayerJoinable,
+    /// A faction key that is not in the factions file. `owner` says where
+    /// it was found: a person key, "<faction> hostility", or
+    /// "<person>'s dialogue".
+    UnknownFaction {
+        owner: String,
+        key: String,
+    },
+    /// A hostility index outside 0 to 100.
+    HostilityOutOfRange {
+        from: String,
+        toward: String,
+        index: u32,
+    },
+    /// A faction's head is not a person in the world.
+    UnknownHead {
+        faction: String,
+        person: String,
+    },
+    /// A faction's head does not belong to that faction.
+    HeadNotMember {
+        faction: String,
+        person: String,
+    },
 }
 
 impl fmt::Display for DataError {
@@ -306,24 +348,233 @@ impl fmt::Display for DataError {
                 )
             }
             DataError::NoSheet(key) => write!(f, "{key} has no character sheet"),
+            DataError::FactionsParse(message) => {
+                write!(f, "the factions file could not be read: {message}")
+            }
+            DataError::DuplicateFaction(key) => {
+                write!(f, "two factions share the key \"{key}\"")
+            }
+            DataError::BadFactionKey(key) => write!(
+                f,
+                "the faction key \"{key}\" is not valid: use lower-case letters, digits, _ and -"
+            ),
+            DataError::BlankFactionName(key) => write!(f, "the faction \"{key}\" has no name"),
+            DataError::NoPlayerFaction => {
+                write!(f, "the factions file has no \"player\" faction")
+            }
+            DataError::PlayerJoinable => write!(f, "the \"player\" faction cannot be joinable"),
+            DataError::UnknownFaction { owner, key } => write!(
+                f,
+                "{owner} names a faction \"{key}\" that is not in the factions file"
+            ),
+            DataError::HostilityOutOfRange {
+                from,
+                toward,
+                index,
+            } => write!(
+                f,
+                "the hostility of \"{from}\" toward \"{toward}\" is {index}, not from 0 to 100"
+            ),
+            DataError::UnknownHead { faction, person } => write!(
+                f,
+                "the head of \"{faction}\" is \"{person}\", who is not in the world"
+            ),
+            DataError::HeadNotMember { faction, person } => write!(
+                f,
+                "the head of \"{faction}\" is \"{person}\", who is not a member"
+            ),
         }
     }
 }
 
 impl std::error::Error for DataError {}
 
-/// Builds a [`World`] from the text of a data file.
-pub fn load_world(text: &str) -> Result<World, DataError> {
-    load_world_with_people(text, &[])
+/// The factions file as it is written: the table of factions, their heads,
+/// and the hostility each holds toward the others. This is the type an
+/// editor reads and writes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactionsFile {
+    pub factions: Vec<FactionEntry>,
+    /// The hostility of any pair no entry names.
+    #[serde(default = "fifty")]
+    pub default_hostility: u32,
 }
 
-/// Builds a [`World`] from the text of a data file and any people files.
-/// Each pair is a file name without `.ron` and the text of the file, which
-/// holds one [`PersonFile`]. A people file replaces the person with the same
-/// key in the main file, keeping their place in the table; a new key is
+/// One faction in the factions file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactionEntry {
+    pub key: String,
+    pub name: String,
+    #[serde(default)]
+    pub joinable: bool,
+    /// The key of the person who leads the faction.
+    #[serde(default)]
+    pub head: Option<String>,
+    #[serde(default)]
+    pub notes: String,
+    /// This faction's hostility toward each faction named, by key.
+    #[serde(default)]
+    pub hostility: BTreeMap<String, u32>,
+}
+
+fn fifty() -> u32 {
+    50
+}
+
+/// Reads the text of a factions file, without checking what it says.
+pub fn parse_factions_file(text: &str) -> Result<FactionsFile, DataError> {
+    ron::from_str(text).map_err(|e| DataError::FactionsParse(e.to_string()))
+}
+
+/// The text of a factions file, in pretty RON. `load_world_with` reads it
+/// back unchanged.
+pub fn factions_file_text(file: &FactionsFile) -> String {
+    ron::ser::to_string_pretty(file, ron::ser::PrettyConfig::default())
+        .expect("a factions file is plain data and always serialises")
+}
+
+/// Reads `factions.ron` from the folder of `data_file`. `None` when the
+/// file is not there, since the factions file is optional.
+pub fn read_factions_file(data_file: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(data_file.with_file_name("factions.ron")) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The factions file once it has been checked.
+struct FactionTable {
+    factions: Vec<Faction>,
+    hostility: Hostility,
+    /// Each faction that has a head, with the person's key.
+    heads: Vec<(FactionId, String)>,
+}
+
+impl FactionTable {
+    fn legacy() -> FactionTable {
+        FactionTable {
+            factions: legacy_factions(),
+            hostility: Hostility::legacy(),
+            heads: Vec::new(),
+        }
+    }
+
+    fn ids(&self) -> Vec<FactionId> {
+        self.factions.iter().map(|f| f.id.clone()).collect()
+    }
+}
+
+fn good_faction_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+/// Reads the factions file and checks it by itself: keys, names, the
+/// `player` faction, and the hostility entries.
+fn parse_factions(text: &str) -> Result<FactionTable, DataError> {
+    let file = parse_factions_file(text)?;
+    let mut keys: BTreeSet<&str> = BTreeSet::new();
+    for entry in &file.factions {
+        if !good_faction_key(&entry.key) {
+            return Err(DataError::BadFactionKey(entry.key.clone()));
+        }
+        if !keys.insert(&entry.key) {
+            return Err(DataError::DuplicateFaction(entry.key.clone()));
+        }
+        if entry.name.trim().is_empty() {
+            return Err(DataError::BlankFactionName(entry.key.clone()));
+        }
+    }
+    match file
+        .factions
+        .iter()
+        .find(|f| f.key == FactionId::PLAYER.key())
+    {
+        None => return Err(DataError::NoPlayerFaction),
+        Some(entry) if entry.joinable => return Err(DataError::PlayerJoinable),
+        Some(_) => {}
+    }
+    if file.default_hostility > MAX_HOSTILITY {
+        return Err(DataError::HostilityOutOfRange {
+            from: "the default".to_string(),
+            toward: "the default".to_string(),
+            index: file.default_hostility,
+        });
+    }
+    let mut hostility = Hostility::new(file.default_hostility);
+    for entry in &file.factions {
+        for (toward, index) in &entry.hostility {
+            if !keys.contains(toward.as_str()) {
+                return Err(DataError::UnknownFaction {
+                    owner: format!("{} hostility", entry.key),
+                    key: toward.clone(),
+                });
+            }
+            if !(MIN_HOSTILITY..=MAX_HOSTILITY).contains(index) {
+                return Err(DataError::HostilityOutOfRange {
+                    from: entry.key.clone(),
+                    toward: toward.clone(),
+                    index: *index,
+                });
+            }
+            hostility.set(&FactionId::new(&entry.key), &FactionId::new(toward), *index);
+        }
+    }
+    let heads = file
+        .factions
+        .iter()
+        .filter_map(|e| Some((FactionId::new(&e.key), e.head.clone()?)))
+        .collect();
+    let factions = file
+        .factions
+        .into_iter()
+        .map(|e| Faction {
+            id: FactionId::new(e.key),
+            name: e.name,
+            joinable: e.joinable,
+            notes: e.notes,
+        })
+        .collect();
+    Ok(FactionTable {
+        factions,
+        hostility,
+        heads,
+    })
+}
+
+/// Builds a [`World`] from the text of a data file, with the four old
+/// factions.
+pub fn load_world(text: &str) -> Result<World, DataError> {
+    load_world_with(text, None, &[])
+}
+
+/// Builds a [`World`] from the text of a data file and any people files,
+/// with the four old factions. See [`load_world_with`].
+pub fn load_world_with_people(text: &str, people: &[(String, String)]) -> Result<World, DataError> {
+    load_world_with(text, None, people)
+}
+
+/// Builds a [`World`] from the text of a data file, the text of the factions
+/// file, and any people files. `None` for the factions file gives the four
+/// old factions with their old hostility.
+///
+/// Each people pair is a file name without `.ron` and the text of the file,
+/// which holds one [`PersonFile`]. A people file replaces the person with the
+/// same key in the main file, keeping their place in the table; a new key is
 /// added at the end. A file whose name is not its key, or two files with one
 /// key, are refused.
-pub fn load_world_with_people(text: &str, people: &[(String, String)]) -> Result<World, DataError> {
+pub fn load_world_with(
+    text: &str,
+    factions: Option<&str>,
+    people: &[(String, String)],
+) -> Result<World, DataError> {
+    let table = match factions {
+        Some(text) => parse_factions(text)?,
+        None => FactionTable::legacy(),
+    };
     let mut data: WorldData = ron::from_str(text).map_err(|e| DataError::Parse(e.to_string()))?;
     let mut from_files: BTreeSet<String> = BTreeSet::new();
     for (file, file_text) in people {
@@ -345,13 +596,18 @@ pub fn load_world_with_people(text: &str, people: &[(String, String)]) -> Result
             None => data.people.push(person),
         }
     }
-    build_world(data, &from_files)
+    build_world(data, table, &from_files)
 }
 
 /// Checks the parsed data and turns it into a [`World`]. `from_files` holds
 /// the keys of the people who came from people files, so that a problem with
 /// one of them names the file.
-fn build_world(data: WorldData, from_files: &BTreeSet<String>) -> Result<World, DataError> {
+fn build_world(
+    data: WorldData,
+    table: FactionTable,
+    from_files: &BTreeSet<String>,
+) -> Result<World, DataError> {
+    let faction_ids = table.ids();
     // A BTreeMap keeps its keys in order, so nothing here depends on the
     // arbitrary ordering a HashMap would have.
     let mut place_ids: BTreeMap<String, PlaceId> = BTreeMap::new();
@@ -445,6 +701,14 @@ fn build_world(data: WorldData, from_files: &BTreeSet<String>) -> Result<World, 
                 person: person.name.clone(),
                 error,
             })?;
+            for faction in std::iter::once(&sheet.primary).chain(&sheet.secondary) {
+                if !faction_ids.contains(faction) {
+                    return Err(DataError::UnknownFaction {
+                        owner: person.key.clone(),
+                        key: faction.key().to_string(),
+                    });
+                }
+            }
             if sheet.role.is_player() {
                 if seen_player {
                     return Err(DataError::TwoPlayers);
@@ -483,10 +747,18 @@ fn build_world(data: WorldData, from_files: &BTreeSet<String>) -> Result<World, 
         }
         if let Some(tree) = &person.tree {
             let sites: Vec<String> = place.sites.iter().map(|s| s.key.clone()).collect();
-            check_tree(tree, &person.sprites, &sites).map_err(|problem| DataError::BadTree {
-                person: person.key.clone(),
-                problem,
-            })?;
+            check_tree(tree, &person.sprites, &sites, &faction_ids).map_err(
+                |problem| match problem {
+                    TreeProblem::UnknownFaction(key) => DataError::UnknownFaction {
+                        owner: format!("{}'s dialogue", person.name),
+                        key,
+                    },
+                    problem => DataError::BadTree {
+                        person: person.key.clone(),
+                        problem,
+                    },
+                },
+            )?;
         }
         Ok(Person {
             key: person.key,
@@ -523,6 +795,27 @@ fn build_world(data: WorldData, from_files: &BTreeSet<String>) -> Result<World, 
         people.push(built?);
     }
 
+    let mut heads = BTreeMap::new();
+    for (faction, key) in &table.heads {
+        let Some(index) = people.iter().position(|p| &p.key == key) else {
+            return Err(DataError::UnknownHead {
+                faction: faction.key().to_string(),
+                person: key.clone(),
+            });
+        };
+        if !people[index]
+            .sheet
+            .as_ref()
+            .is_some_and(|sheet| sheet.belongs_to(faction))
+        {
+            return Err(DataError::HeadNotMember {
+                faction: faction.key().to_string(),
+                person: key.clone(),
+            });
+        }
+        heads.insert(faction.clone(), PersonId(index as u32));
+    }
+
     Ok(World {
         date,
         hour: start.hour,
@@ -539,7 +832,9 @@ fn build_world(data: WorldData, from_files: &BTreeSet<String>) -> Result<World, 
         camped: false,
         journal: Vec::new(),
         journey: None,
-        hostility: Hostility::starting(),
+        hostility: table.hostility,
+        factions: table.factions,
+        heads,
         dialogue: data.dialogue,
         conversation: None,
         conversation_node: None,
@@ -604,12 +899,13 @@ fn load_schedule(
 }
 
 /// Checks a dialogue tree and reports the first problem found. `sprites` are
-/// the person's pictures and `place_sites` the keys of the sites in their
-/// place.
+/// the person's pictures, `place_sites` the keys of the sites in their
+/// place, and `factions` the factions the world has.
 pub fn check_tree(
     tree: &DialogueTree,
     sprites: &[Sprite],
     place_sites: &[String],
+    factions: &[FactionId],
 ) -> Result<(), TreeProblem> {
     if tree.entries.is_empty() {
         return Err(TreeProblem::NoEntries);
@@ -630,7 +926,7 @@ pub fn check_tree(
         }
     }
     for entry in &tree.entries {
-        check_condition(&entry.when, place_sites)?;
+        check_condition(&entry.when, place_sites, factions)?;
     }
     for node in &tree.nodes {
         if let Some(name) = &node.sprite {
@@ -639,9 +935,9 @@ pub fn check_tree(
             }
         }
         for choice in &node.choices {
-            check_condition(&choice.when, place_sites)?;
+            check_condition(&choice.when, place_sites, factions)?;
             for action in &choice.actions {
-                check_action(action)?;
+                check_action(action, factions)?;
             }
         }
     }
@@ -657,13 +953,19 @@ fn check_flag(flag: &str) -> Result<(), TreeProblem> {
 }
 
 /// Reports an action that would fail every time it is picked.
-fn check_action(action: &Action) -> Result<(), TreeProblem> {
+fn check_action(action: &Action, factions: &[FactionId]) -> Result<(), TreeProblem> {
     match action {
+        Action::ChangeHostility { from, .. } if !factions.contains(from) => {
+            Err(TreeProblem::UnknownFaction(from.key().to_string()))
+        }
+        Action::ChangeHostility { toward, .. } if !factions.contains(toward) => {
+            Err(TreeProblem::UnknownFaction(toward.key().to_string()))
+        }
         Action::SetFlag(flag) | Action::ClearFlag(flag) => check_flag(flag),
         Action::WriteJournal(text) if text.trim().is_empty() => Err(TreeProblem::BlankJournal),
         Action::WriteJournal(_) => Ok(()),
         Action::ChangeHostility { from, toward, .. } if from == toward => {
-            Err(TreeProblem::HostilityTowardItself(*from))
+            Err(TreeProblem::HostilityTowardItself(from.clone()))
         }
         Action::ChangeHostility { .. } => Ok(()),
         Action::GiveItem { item, .. } | Action::TakeItem { item, .. } if item.trim().is_empty() => {
@@ -682,12 +984,25 @@ fn check_action(action: &Action) -> Result<(), TreeProblem> {
 }
 
 /// Walks a condition and everything nested inside it.
-fn check_condition(condition: &Condition, place_sites: &[String]) -> Result<(), TreeProblem> {
+fn check_condition(
+    condition: &Condition,
+    place_sites: &[String],
+    factions: &[FactionId],
+) -> Result<(), TreeProblem> {
     match condition {
         Condition::All(inner) | Condition::Any(inner) => inner
             .iter()
-            .try_for_each(|c| check_condition(c, place_sites)),
-        Condition::Not(inner) => check_condition(inner, place_sites),
+            .try_for_each(|c| check_condition(c, place_sites, factions)),
+        Condition::Not(inner) => check_condition(inner, place_sites, factions),
+        Condition::FactionHostility { from, toward, .. } => {
+            match [from, toward].into_iter().find(|f| !factions.contains(f)) {
+                Some(unknown) => Err(TreeProblem::UnknownFaction(unknown.key().to_string())),
+                None => Ok(()),
+            }
+        }
+        Condition::IsFactionHead(faction) if !factions.contains(faction) => {
+            Err(TreeProblem::UnknownFaction(faction.key().to_string()))
+        }
         Condition::Flag(flag) => check_flag(flag),
         Condition::HourBetween { from, to } => {
             match [*from, *to].into_iter().find(|h| *h >= HOURS_PER_DAY) {
@@ -704,7 +1019,7 @@ fn check_condition(condition: &Condition, place_sites: &[String]) -> Result<(), 
         | Condition::Hostility(_)
         | Condition::Friendliness(_)
         | Condition::Bucket(_)
-        | Condition::FactionHostility { .. }
+        | Condition::IsFactionHead(_)
         | Condition::IsFollower
         | Condition::InParty
         | Condition::Recruitable
@@ -821,8 +1136,20 @@ pub(crate) fn with_person_file(
 /// is wrong. This is the editor's gate before it writes a file.
 pub fn check_person_file(
     main: &str,
+    factions: Option<&str>,
     people: &[(String, String)],
     file: &PersonFile,
 ) -> Result<(), DataError> {
-    load_world_with_people(main, &with_person_file(people, file)).map(|_| ())
+    load_world_with(main, factions, &with_person_file(people, file)).map(|_| ())
+}
+
+/// Loads the main file with `factions` as the factions file, and reports
+/// what is wrong. This is the editor's gate before it writes the factions
+/// file: every sheet, tree and head is checked against it.
+pub fn check_factions_file(
+    main: &str,
+    factions: &str,
+    people: &[(String, String)],
+) -> Result<(), DataError> {
+    load_world_with(main, Some(factions), people).map(|_| ())
 }

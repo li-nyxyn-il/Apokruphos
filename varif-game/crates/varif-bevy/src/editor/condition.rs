@@ -1,18 +1,20 @@
 //! The condition builder: a recursive editor for a dialogue
 //! [`Condition`], used by the Dialogue tab for entries and choices.
 
-use super::widgets::enum_combo;
+use super::widgets::{enum_combo, faction_combo};
 use bevy_egui::egui;
 use std::hash::Hash;
-use varif_core::{Band, Bucket, Compare, Condition, FactionId};
+use varif_core::{Band, Bucket, Compare, Condition, Faction, FactionId};
 
 /// What the condition editor needs to know beyond the condition itself.
 pub struct ConditionContext {
     /// The sites of the person's place, as (key, name).
     pub sites: Vec<(String, String)>,
+    /// The loaded factions, in file order.
+    pub factions: Vec<Faction>,
 }
 
-const NAMES: [&str; 17] = [
+const NAMES: [&str; 18] = [
     "Always",
     "All of",
     "Any of",
@@ -30,6 +32,7 @@ const NAMES: [&str; 17] = [
     "Flag is set",
     "Hour between",
     "Party is at site",
+    "Is the head of a faction",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -52,6 +55,7 @@ fn variant_index(condition: &Condition) -> usize {
         Condition::Flag(_) => 14,
         Condition::HourBetween { .. } => 15,
         Condition::PartyAtSite(_) => 16,
+        Condition::IsFactionHead(_) => 17,
     }
 }
 
@@ -67,8 +71,8 @@ fn default_of(index: usize) -> Condition {
         6 => Condition::Friendliness(Compare::AtLeast(50)),
         7 => Condition::Bucket(Bucket::Follower),
         8 => Condition::FactionHostility {
-            from: FactionId::Ecumenci,
-            toward: FactionId::Player,
+            from: FactionId::ECUMENCI,
+            toward: FactionId::PLAYER,
             cmp: Compare::AtLeast(50),
         },
         9 => Condition::IsFollower,
@@ -84,7 +88,8 @@ fn default_of(index: usize) -> Condition {
         },
         14 => Condition::Flag(String::new()),
         15 => Condition::HourBetween { from: 8, to: 18 },
-        _ => Condition::PartyAtSite(String::new()),
+        16 => Condition::PartyAtSite(String::new()),
+        _ => Condition::IsFactionHead(FactionId::ECUMENCI),
     }
 }
 
@@ -305,10 +310,13 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
         }
         Condition::Bucket(bucket) => bucket_editor(ui, bucket),
         Condition::FactionHostility { from, toward, cmp } => {
-            enum_combo(ui, "from", from, &FactionId::ALL, FactionId::name);
+            faction_combo(ui, "from", from, &context.factions);
             ui.label("toward");
-            enum_combo(ui, "toward", toward, &FactionId::ALL, FactionId::name);
+            faction_combo(ui, "toward", toward, &context.factions);
             compare_editor(ui, "compare", cmp);
+        }
+        Condition::IsFactionHead(faction) => {
+            faction_combo(ui, "head_of", faction, &context.factions)
         }
         Condition::PlayerHas { item, count } | Condition::NpcHas { item, count } => {
             ui.label("at least");
