@@ -421,6 +421,11 @@ fn fifty() -> u32 {
     50
 }
 
+/// Reads the text of a factions file, without checking what it says.
+pub fn parse_factions_file(text: &str) -> Result<FactionsFile, DataError> {
+    ron::from_str(text).map_err(|e| DataError::FactionsParse(e.to_string()))
+}
+
 /// The text of a factions file, in pretty RON. `load_world_with` reads it
 /// back unchanged.
 pub fn factions_file_text(file: &FactionsFile) -> String {
@@ -470,8 +475,7 @@ fn good_faction_key(key: &str) -> bool {
 /// Reads the factions file and checks it by itself: keys, names, the
 /// `player` faction, and the hostility entries.
 fn parse_factions(text: &str) -> Result<FactionTable, DataError> {
-    let file: FactionsFile =
-        ron::from_str(text).map_err(|e| DataError::FactionsParse(e.to_string()))?;
+    let file = parse_factions_file(text)?;
     let mut keys: BTreeSet<&str> = BTreeSet::new();
     for entry in &file.factions {
         if !good_faction_key(&entry.key) {

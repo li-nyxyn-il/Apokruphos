@@ -9,6 +9,8 @@
 mod action;
 mod condition;
 mod dialogue;
+#[allow(dead_code)] // until the faction editor UI is built over it
+mod faction_doc;
 mod factions;
 mod inventory;
 mod location;
