@@ -70,8 +70,8 @@ fn donold_audsen_travels_with_the_party_from_the_start() {
     assert_eq!(world.person(donold).unwrap().name, "Donold Audsen");
     assert!(world.person(donold).unwrap().in_party);
     assert!(sheet.role.is_follower());
-    assert_eq!(sheet.primary, FactionId::Audsen);
-    assert!(sheet.belongs_to(FactionId::Player));
+    assert_eq!(sheet.primary, FactionId::AUDSEN);
+    assert!(sheet.belongs_to(&FactionId::PLAYER));
 
     walk(&mut world, &["falls"]);
     assert_eq!(world.person(donold).unwrap().at, world.party_at);
@@ -126,8 +126,8 @@ fn recruiting_jonnoj_makes_him_a_follower() {
     assert!(!him.recruitable);
     let sheet = him.sheet.as_ref().unwrap();
     assert!(sheet.role.is_follower());
-    assert_eq!(sheet.primary, FactionId::Ecumenci);
-    assert!(sheet.belongs_to(FactionId::Player));
+    assert_eq!(sheet.primary, FactionId::ECUMENCI);
+    assert!(sheet.belongs_to(&FactionId::PLAYER));
     assert_eq!(world.party().count(), 3);
 
     // He walks with the party, and is not offered again.

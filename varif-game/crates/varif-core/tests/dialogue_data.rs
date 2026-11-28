@@ -149,7 +149,7 @@ fn hostility_toward_itself_is_refused() {
         bad_tree(&tree_with_actions(
             "ChangeHostility(from: Bandit, toward: Bandit, by: 1)"
         )),
-        TreeProblem::HostilityTowardItself(varif_core::FactionId::Bandit)
+        TreeProblem::HostilityTowardItself(varif_core::FactionId::BANDIT)
     );
 }
 

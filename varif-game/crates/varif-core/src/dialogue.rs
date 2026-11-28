@@ -255,7 +255,7 @@ impl Condition {
             Condition::Friendliness(cmp) => standing.is_some_and(|s| cmp.holds(s.friendliness)),
             Condition::Bucket(bucket) => standing.is_some_and(|s| s.buckets().contains(bucket)),
             Condition::FactionHostility { from, toward, cmp } => {
-                cmp.holds(world.hostility_toward(*from, *toward))
+                cmp.holds(world.hostility_toward(from, toward))
             }
             Condition::IsFollower => person.is_some_and(|p| p.is_follower()),
             Condition::InParty => person.is_some_and(|p| p.in_party),

@@ -92,10 +92,11 @@ pub fn sandbox(
             };
         }
         sheet.adopt_player_faction();
-        let primary = sheet.primary;
-        if primary != FactionId::Player {
+        if sheet.primary != FactionId::PLAYER {
             let index = setup.hostility.clamp(MIN_HOSTILITY, MAX_HOSTILITY);
-            world.hostility.set(primary, FactionId::Player, index);
+            world
+                .hostility
+                .set(&sheet.primary, &FactionId::PLAYER, index);
         }
     }
 

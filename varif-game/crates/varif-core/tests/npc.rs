@@ -275,8 +275,8 @@ fn an_npc_too_hostile_to_talk_to_would_start_combat() {
     // Hostility 1 and attitude 50: friendliness 7, below 10.
     world
         .apply(Command::SetHostility {
-            from: FactionId::Ecumenci,
-            toward: FactionId::Player,
+            from: FactionId::ECUMENCI,
+            toward: FactionId::PLAYER,
             index: 1,
         })
         .unwrap();
@@ -303,8 +303,8 @@ fn friendliness_of_exactly_ten_is_enough_to_talk() {
     stand_with(&mut world, "jonnoj");
     world
         .apply(Command::SetHostility {
-            from: FactionId::Ecumenci,
-            toward: FactionId::Player,
+            from: FactionId::ECUMENCI,
+            toward: FactionId::PLAYER,
             index: 2,
         })
         .unwrap();

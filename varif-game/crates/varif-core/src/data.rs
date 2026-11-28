@@ -6,7 +6,7 @@
 use crate::calendar::{Date, HOURS_PER_DAY};
 use crate::character::{Character, SheetError};
 use crate::dialogue::{Action, Condition, DialogueTree, Sprite};
-use crate::faction::{FactionId, Hostility};
+use crate::faction::{legacy_factions, FactionId, Hostility};
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::npc::DialogueLine;
 use crate::rng::Rng;
@@ -144,7 +144,7 @@ impl fmt::Display for TreeProblem {
             TreeProblem::HostilityTowardItself(faction) => write!(
                 f,
                 "a hostility change is from {} toward itself",
-                faction.name()
+                faction.key()
             ),
             TreeProblem::BlankItemName => write!(f, "an item to give or take has no name"),
             TreeProblem::BadGrantedItem(reason) => {
@@ -539,7 +539,9 @@ fn build_world(data: WorldData, from_files: &BTreeSet<String>) -> Result<World, 
         camped: false,
         journal: Vec::new(),
         journey: None,
-        hostility: Hostility::starting(),
+        hostility: Hostility::legacy(),
+        factions: legacy_factions(),
+        heads: BTreeMap::new(),
         dialogue: data.dialogue,
         conversation: None,
         conversation_node: None,
@@ -663,7 +665,7 @@ fn check_action(action: &Action) -> Result<(), TreeProblem> {
         Action::WriteJournal(text) if text.trim().is_empty() => Err(TreeProblem::BlankJournal),
         Action::WriteJournal(_) => Ok(()),
         Action::ChangeHostility { from, toward, .. } if from == toward => {
-            Err(TreeProblem::HostilityTowardItself(*from))
+            Err(TreeProblem::HostilityTowardItself(from.clone()))
         }
         Action::ChangeHostility { .. } => Ok(()),
         Action::GiveItem { item, .. } | Action::TakeItem { item, .. } if item.trim().is_empty() => {

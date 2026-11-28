@@ -271,8 +271,11 @@ fn sandbox_applies_the_whole_setup() {
             attitude: 42
         }
     );
-    assert!(sheet.belongs_to(FactionId::Player));
-    assert_eq!(world.hostility_toward(sheet.primary, FactionId::Player), 80);
+    assert!(sheet.belongs_to(&FactionId::PLAYER));
+    assert_eq!(
+        world.hostility_toward(&sheet.primary, &FactionId::PLAYER),
+        80
+    );
     assert_eq!(world.time_mode, TimeMode::TurnBased);
     assert!(world.journey.is_none() && !world.camped);
     assert!(world.conversation.is_none());
@@ -283,10 +286,10 @@ fn sandbox_leaves_the_players_own_hostility_alone() {
     use varif_core::FactionId;
     let mut file = first_leg_file("hest");
     file.tree = Some(gated_tree());
-    file.sheet.as_mut().unwrap().primary = FactionId::Player;
+    file.sheet.as_mut().unwrap().primary = FactionId::PLAYER;
     let (world, _) = sandbox(FIRST_LEG, &[], &file, &setup(50, false)).unwrap();
     assert_eq!(
-        world.hostility_toward(FactionId::Player, FactionId::Player),
+        world.hostility_toward(&FactionId::PLAYER, &FactionId::PLAYER),
         100
     );
 }

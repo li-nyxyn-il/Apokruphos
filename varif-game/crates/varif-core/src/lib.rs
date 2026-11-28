@@ -43,7 +43,7 @@ pub use dialogue::{
     default_tree, Action, Choice, Compare, Condition, DialogueTree, Entry, Frame, Node, Sprite,
     DEFAULT_START,
 };
-pub use faction::{FactionId, Hostility, MAX_HOSTILITY, MIN_HOSTILITY};
+pub use faction::{legacy_factions, Faction, FactionId, Hostility, MAX_HOSTILITY, MIN_HOSTILITY};
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use npc::{friendliness, Band, Bucket, DialogueLine, Standing, MIN_FRIENDLINESS_TO_TALK};
 pub use rng::Rng;

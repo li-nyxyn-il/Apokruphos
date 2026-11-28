@@ -693,7 +693,7 @@ impl World {
         if !(MIN_HOSTILITY..=MAX_HOSTILITY).contains(&index) {
             return Err(CommandError::IndexOutOfRange);
         }
-        self.hostility.set(from, toward, index);
+        self.hostility.set(&from, &toward, index);
         Ok(vec![Event::HostilityChanged {
             from,
             toward,
@@ -836,10 +836,10 @@ impl World {
             }
             Action::SetAttitude(index) => self.set_attitude(npc, *index),
             Action::ChangeHostility { from, toward, by } => {
-                let current = self.hostility_toward(*from, *toward);
+                let current = self.hostility_toward(from, toward);
                 let index = (i64::from(current) + i64::from(*by))
                     .clamp(i64::from(MIN_HOSTILITY), i64::from(MAX_HOSTILITY));
-                self.set_hostility(*from, *toward, index as u32)
+                self.set_hostility(from.clone(), toward.clone(), index as u32)
             }
             Action::GiveItem { count: 0, .. } | Action::TakeItem { count: 0, .. } => Ok(vec![]),
             Action::GiveItem { item, count } => {
