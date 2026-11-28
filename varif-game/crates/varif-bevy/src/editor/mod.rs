@@ -134,6 +134,8 @@ pub struct EditorState {
     pub selected_faction: Option<String>,
     /// The key typed into the rename field.
     pub rename_to: String,
+    /// Keys of people a faction rename changed, until Save factions writes them.
+    pub renamed_people: Vec<String>,
     /// What is wrong with the factions file as it stands, when it is.
     pub faction_problems: Option<String>,
     /// True when `faction_problems` needs working out again.
@@ -252,6 +254,7 @@ impl EditorState {
             faction_doc: FactionDoc::new(faction_file),
             selected_faction: None,
             rename_to: String::new(),
+            renamed_people: Vec::new(),
             faction_problems: None,
             faction_stale: true,
             dirty: false,
@@ -1108,5 +1111,57 @@ mod tests {
         state.dirty = true;
         state.refresh_problems();
         assert!(!state.has_error, "{:?}", state.problems);
+    }
+
+    #[test]
+    fn renaming_a_faction_with_a_saved_member_saves_both_files_together() {
+        let dir = scratch_dir();
+        let (mut state, mut context) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        // A person saved to disk, with the new faction as primary.
+        let key = state.faction_doc.new_faction();
+        state.save_factions(&mut context);
+        let place = context.places[0].clone();
+        let mut person =
+            logic::blank_person("moved", &place.0, place.2.first().map(|s| s.0.as_str()));
+        person.sheet.as_mut().unwrap().primary = FactionId::new(key.clone());
+        logic::write_person(&dir, &person).unwrap();
+        state.reload_disk().unwrap();
+        state.people.push(person);
+        state.from_file.push(false);
+        state.edited.push(false);
+        state.saved_key.push("moved".to_string());
+
+        state.selected_faction = Some(key.clone());
+        state.rename_to = "renamed".to_string();
+        state.rename_faction();
+        let at = index_of(&state, "moved");
+        assert!(state.edited[at], "{}", state.status);
+        state.faction_stale = true;
+        state.refresh_faction_problems();
+        assert_eq!(state.faction_problems, None);
+
+        state.save_factions(&mut context);
+        assert_eq!(state.status, "Saved factions.ron and 1 renamed person.");
+        let factions = fs::read_to_string(dir.join("factions.ron")).unwrap();
+        let people = varif_core::read_people_dir(&dir.join("people")).unwrap();
+        load_world_with(TEST_MAIN, Some(&factions), &people).unwrap();
+        let loaded = logic::people_from(TEST_MAIN, Some(&factions), &people).unwrap();
+        let moved = loaded.iter().find(|p| p.key == "moved").unwrap();
+        assert_eq!(moved.sheet.as_ref().unwrap().primary.key(), "renamed");
+        assert!(!state.edited[at]);
+        assert!(state.renamed_people.is_empty());
+        assert!(context.factions.iter().any(|f| f.id.key() == "renamed"));
+    }
+
+    #[test]
+    fn a_failed_check_writes_nothing() {
+        let dir = scratch_dir();
+        let mut state = state_in(&dir);
+        let (_, mut context) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        state.faction_doc.file.factions[0].key = "Bad Key".to_string();
+        state.save_factions(&mut context);
+        assert!(!dir.join("factions.ron").exists());
     }
 }

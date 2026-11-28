@@ -6,10 +6,11 @@
 
 use bevy_egui::egui;
 use varif_core::{
-    factions_file_text, legacy_factions, load_world_with, FactionEntry, FactionsFile, Hostility,
-    MAX_HOSTILITY, MIN_HOSTILITY,
+    factions_file_text, legacy_factions, load_world_with, person_file_text, FactionEntry,
+    FactionsFile, Hostility, MAX_HOSTILITY, MIN_HOSTILITY,
 };
 
+use super::logic::{is_saved, write_person};
 use super::{EditorContext, EditorState, Mode};
 
 /// The key of the faction every follower belongs to.
@@ -89,11 +90,43 @@ impl EditorState {
             return;
         }
         self.faction_stale = false;
-        self.faction_problems = self.faction_doc.problems(&self.main_text, &self.disk);
+        let people = self.faction_check_people();
+        self.faction_problems = self.faction_doc.problems(&self.main_text, &people);
     }
 
-    /// Writes `factions.ron` and gives the people tabs and the checks the new
-    /// factions at once.
+    /// Indexes of the saved people a faction rename changed and Save factions
+    /// should write: still on disk under the key they hold.
+    fn renamed_saved_people(&self) -> Vec<usize> {
+        self.people
+            .iter()
+            .enumerate()
+            .filter(|(index, file)| {
+                self.renamed_people.contains(&file.key)
+                    && self.saved_key[*index] == file.key
+                    && is_saved(&self.disk, &file.key)
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// The people files the factions file is checked against: those on disk,
+    /// with the renamed people as edited, since they are written with it.
+    fn faction_check_people(&self) -> Vec<(String, String)> {
+        let renamed = self.renamed_saved_people();
+        self.disk
+            .iter()
+            .map(
+                |(stem, text)| match renamed.iter().find(|&&i| self.people[i].key == *stem) {
+                    Some(&i) => (stem.clone(), person_file_text(&self.people[i])),
+                    None => (stem.clone(), text.clone()),
+                },
+            )
+            .collect()
+    }
+
+    /// Writes `factions.ron`, and in the same step the people a rename
+    /// changed, after checking them together. Nothing is written if the
+    /// check fails. The people tabs and the checks see the result at once.
     pub fn save_factions(&mut self, context: &mut EditorContext) {
         self.faction_stale = true;
         self.refresh_faction_problems();
@@ -101,25 +134,51 @@ impl EditorState {
             self.status = format!("Not saved: {problem}");
             return;
         }
+        let renamed = self.renamed_saved_people();
+        let check = self.faction_check_people();
         if let Err(error) = self
             .faction_doc
-            .save(&self.data_dir, &self.main_text, &self.disk)
+            .save(&self.data_dir, &self.main_text, &check)
         {
             self.status = format!("Could not save factions.ron: {error}");
             return;
         }
+        let mut written = 0;
+        let mut failures = Vec::new();
+        for &index in &renamed {
+            match write_person(&self.data_dir, &self.people[index]) {
+                Ok(_) => {
+                    written += 1;
+                    self.edited[index] = false;
+                    let key = self.people[index].key.clone();
+                    self.renamed_people.retain(|k| *k != key);
+                }
+                Err(error) => failures.push(format!("{}: {error}", self.people[index].key)),
+            }
+        }
+        let mut status = match written {
+            0 => "Saved factions.ron.".to_string(),
+            1 => "Saved factions.ron and 1 renamed person.".to_string(),
+            n => format!("Saved factions.ron and {n} renamed people."),
+        };
+        if !failures.is_empty() {
+            status.push_str(&format!(" Could not save: {}.", failures.join("; ")));
+        }
         let text = factions_file_text(&self.faction_doc.file);
+        if let Err(message) = self.reload_disk() {
+            status.push(' ');
+            status.push_str(&message);
+        }
         match load_world_with(&self.main_text, Some(&text), &self.disk) {
             Ok(world) => {
                 context.factions = world.factions;
                 context.hostility = world.hostility;
-                self.status = "Saved factions.ron.".to_string();
             }
             Err(error) => {
-                self.status =
-                    format!("Saved factions.ron, but the world does not load with it: {error}");
+                status.push_str(&format!(" The world does not load with it: {error}"));
             }
         }
+        self.status = status;
         self.factions_text = Some(text);
         self.dirty = true;
     }
@@ -177,7 +236,7 @@ impl EditorState {
         }
     }
 
-    fn rename_faction(&mut self) {
+    pub(super) fn rename_faction(&mut self) {
         let Some(old) = self.selected_faction.clone() else {
             return;
         };
@@ -190,6 +249,9 @@ impl EditorState {
                 for (index, file) in self.people.iter().enumerate() {
                     if changed.contains(&file.key) {
                         self.edited[index] = true;
+                        if !self.renamed_people.contains(&file.key) {
+                            self.renamed_people.push(file.key.clone());
+                        }
                     }
                 }
                 self.dirty = true;
@@ -197,7 +259,7 @@ impl EditorState {
                     format!("Renamed {old} to {new}. It is not saved yet.")
                 } else {
                     format!(
-                        "Renamed {old} to {new}. These people changed and need saving, after Save factions: {}.",
+                        "Renamed {old} to {new}. These people changed and are saved with Save factions: {}.",
                         changed.join(", ")
                     )
                 };
@@ -340,6 +402,10 @@ pub fn central(ui: &mut egui::Ui, state: &mut EditorState, actions: &mut Vec<Fac
     });
     ui.separator();
 
+    // The default above may have changed even when no faction is picked.
+    if faction_doc.file != before {
+        *faction_stale = true;
+    }
     let Some(key) = selected_faction.clone() else {
         ui.label("Pick a faction from the list, or start a New one.");
         return;
