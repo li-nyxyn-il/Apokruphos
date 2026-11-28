@@ -170,6 +170,12 @@ pub enum Command {
         toward: FactionId,
         index: u32,
     },
+    /// Name a faction's head, or clear it with `None`. The head must be a
+    /// member of the faction.
+    SetFactionHead {
+        faction: FactionId,
+        person: Option<PersonId>,
+    },
     /// Set an NPC's attitude toward the player, from [`MIN_ATTITUDE`] to
     /// [`MAX_ATTITUDE`]. The player has no attitude.
     SetAttitude { person: PersonId, index: u32 },
@@ -328,6 +334,11 @@ pub enum Event {
         toward: FactionId,
         index: u32,
     },
+    /// A faction's head changed. `None` means it has none now.
+    FactionHeadChanged {
+        faction: FactionId,
+        head: Option<PersonId>,
+    },
     /// An NPC's attitude toward the player changed.
     AttitudeChanged {
         person: PersonId,
@@ -467,6 +478,13 @@ pub enum CommandError {
     NowhereToWalk,
     UnknownSite(SiteId),
     UnknownPerson(PersonId),
+    /// The world has no faction with this key.
+    UnknownFaction(FactionId),
+    /// The person is not a member of the faction, so cannot head it.
+    NotAMember {
+        faction: FactionId,
+        person: PersonId,
+    },
     AlreadyInParty,
     /// The person is somewhere other than where the party stands.
     NotHere,
@@ -552,6 +570,13 @@ impl fmt::Display for CommandError {
             CommandError::NowhereToWalk => write!(f, "there is nowhere to walk to here"),
             CommandError::UnknownSite(id) => write!(f, "there is no site with id {} here", id.0),
             CommandError::UnknownPerson(id) => write!(f, "there is no person with id {}", id.0),
+            CommandError::UnknownFaction(id) => write!(f, "there is no faction \"{}\"", id.key()),
+            CommandError::NotAMember { faction, person } => write!(
+                f,
+                "person {} is not a member of the faction \"{}\"",
+                person.0,
+                faction.key()
+            ),
             CommandError::AlreadyInParty => write!(f, "they are already in the party"),
             CommandError::NotHere => write!(f, "they are not here"),
             CommandError::NotRecruitable => write!(f, "they will not join the party"),
@@ -642,6 +667,7 @@ impl World {
                     | Command::SetTimeMode { .. }
                     | Command::SetTimeScale { .. }
                     | Command::SetHostility { .. }
+                    | Command::SetFactionHead { .. }
                     | Command::SetAttitude { .. }
                     | Command::Equip { .. }
                     | Command::Unequip { .. }
@@ -666,6 +692,7 @@ impl World {
                 toward,
                 index,
             } => self.set_hostility(from, toward, index),
+            Command::SetFactionHead { faction, person } => self.set_faction_head(faction, person),
             Command::SetAttitude { person, index } => self.set_attitude(person, index),
             Command::Equip { item, slot } => self.equip(item, slot),
             Command::Unequip { slot } => self.unequip(slot),
@@ -698,6 +725,36 @@ impl World {
             from,
             toward,
             index,
+        }])
+    }
+
+    fn set_faction_head(
+        &mut self,
+        faction: FactionId,
+        person: Option<PersonId>,
+    ) -> Result<Vec<Event>, CommandError> {
+        if self.faction(&faction).is_none() {
+            return Err(CommandError::UnknownFaction(faction));
+        }
+        match person {
+            Some(id) => {
+                let who = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
+                let member = who.sheet.as_ref().is_some_and(|s| s.belongs_to(&faction));
+                if !member {
+                    return Err(CommandError::NotAMember {
+                        faction,
+                        person: id,
+                    });
+                }
+                self.heads.insert(faction.clone(), id);
+            }
+            None => {
+                self.heads.remove(&faction);
+            }
+        }
+        Ok(vec![Event::FactionHeadChanged {
+            faction,
+            head: person,
         }])
     }
 

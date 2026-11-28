@@ -824,6 +824,11 @@ impl World {
         self.factions.iter().find(|faction| &faction.id == id)
     }
 
+    /// The person who heads the faction, if it has one.
+    pub fn head_of(&self, faction: &FactionId) -> Option<PersonId> {
+        self.heads.get(faction).copied()
+    }
+
     /// The faction's name, or its key if the world doesn't know it.
     pub fn faction_name(&self, id: &FactionId) -> String {
         self.faction(id)

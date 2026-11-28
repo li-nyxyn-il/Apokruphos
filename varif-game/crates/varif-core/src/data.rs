@@ -996,6 +996,9 @@ fn check_condition(
                 None => Ok(()),
             }
         }
+        Condition::IsFactionHead(faction) if !factions.contains(faction) => {
+            Err(TreeProblem::UnknownFaction(faction.key().to_string()))
+        }
         Condition::Flag(flag) => check_flag(flag),
         Condition::HourBetween { from, to } => {
             match [*from, *to].into_iter().find(|h| *h >= HOURS_PER_DAY) {
@@ -1012,6 +1015,7 @@ fn check_condition(
         | Condition::Hostility(_)
         | Condition::Friendliness(_)
         | Condition::Bucket(_)
+        | Condition::IsFactionHead(_)
         | Condition::IsFollower
         | Condition::InParty
         | Condition::Recruitable

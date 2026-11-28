@@ -155,6 +155,8 @@ pub enum Condition {
         toward: FactionId,
         cmp: Compare,
     },
+    /// The NPC is the head of this faction.
+    IsFactionHead(FactionId),
     IsFollower,
     InParty,
     Recruitable,
@@ -257,6 +259,7 @@ impl Condition {
             Condition::FactionHostility { from, toward, cmp } => {
                 cmp.holds(world.hostility_toward(from, toward))
             }
+            Condition::IsFactionHead(faction) => world.head_of(faction) == Some(npc),
             Condition::IsFollower => person.is_some_and(|p| p.is_follower()),
             Condition::InParty => person.is_some_and(|p| p.in_party),
             Condition::Recruitable => person.is_some_and(|p| p.recruitable),
