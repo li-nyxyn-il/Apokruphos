@@ -101,6 +101,25 @@ fn hostility_can_change_and_the_other_direction_stays() {
 }
 
 #[test]
+fn hostility_toward_or_from_an_unknown_faction_is_refused() {
+    let nope = FactionId::new("nope");
+    let mut world = world();
+    let before = world.clone();
+    for (from, toward) in [
+        (nope.clone(), FactionId::PLAYER),
+        (FactionId::PLAYER, nope.clone()),
+    ] {
+        let result = world.apply(Command::SetHostility {
+            from,
+            toward,
+            index: 10,
+        });
+        assert_eq!(result, Err(CommandError::UnknownFaction(nope.clone())));
+    }
+    assert_eq!(world.hostility, before.hostility);
+}
+
+#[test]
 fn the_player_faction_is_not_joinable() {
     let world = world();
     assert!(!world.joinable(&FactionId::PLAYER));

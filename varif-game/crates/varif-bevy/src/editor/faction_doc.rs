@@ -68,13 +68,40 @@ fn condition_names(condition: &Condition, key: &str) -> bool {
         Condition::Not(inner) => condition_names(inner, key),
         Condition::FactionHostility { from, toward, .. } => names(from, key) || names(toward, key),
         Condition::IsFactionHead(faction) => names(faction, key),
-        _ => false,
+        // Every variant is listed, so a new one that carries a faction
+        // fails to compile here instead of skipping the check.
+        Condition::Always
+        | Condition::Attitude(_)
+        | Condition::Hostility(_)
+        | Condition::Friendliness(_)
+        | Condition::Bucket(_)
+        | Condition::IsFollower
+        | Condition::InParty
+        | Condition::Recruitable
+        | Condition::PlayerHas { .. }
+        | Condition::NpcHas { .. }
+        | Condition::Flag(_)
+        | Condition::HourBetween { .. }
+        | Condition::PartyAtSite(_) => false,
     }
 }
 
 fn action_names(action: &Action, key: &str) -> bool {
-    matches!(action, Action::ChangeHostility { from, toward, .. }
-        if names(from, key) || names(toward, key))
+    match action {
+        Action::ChangeHostility { from, toward, .. } => names(from, key) || names(toward, key),
+        // Listed in full so a new faction-carrying variant must be handled.
+        Action::ChangeAttitude(_)
+        | Action::SetAttitude(_)
+        | Action::GiveItem { .. }
+        | Action::TakeItem { .. }
+        | Action::GrantItem(_)
+        | Action::Recruit
+        | Action::SetRecruitable(_)
+        | Action::SetFlag(_)
+        | Action::ClearFlag(_)
+        | Action::WriteJournal(_)
+        | Action::StartCombat => false,
+    }
 }
 
 fn rename_id(id: &mut FactionId, old: &str, new: &str) -> bool {
@@ -96,7 +123,20 @@ fn rename_in_condition(condition: &mut Condition, old: &str, new: &str) -> bool 
             rename_id(from, old, new) | rename_id(toward, old, new)
         }
         Condition::IsFactionHead(faction) => rename_id(faction, old, new),
-        _ => false,
+        // Listed in full so a new faction-carrying variant must be handled.
+        Condition::Always
+        | Condition::Attitude(_)
+        | Condition::Hostility(_)
+        | Condition::Friendliness(_)
+        | Condition::Bucket(_)
+        | Condition::IsFollower
+        | Condition::InParty
+        | Condition::Recruitable
+        | Condition::PlayerHas { .. }
+        | Condition::NpcHas { .. }
+        | Condition::Flag(_)
+        | Condition::HourBetween { .. }
+        | Condition::PartyAtSite(_) => false,
     }
 }
 
@@ -108,8 +148,21 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
     for choice in tree.nodes.iter_mut().flat_map(|n| &mut n.choices) {
         hit |= rename_in_condition(&mut choice.when, old, new);
         for action in &mut choice.actions {
-            if let Action::ChangeHostility { from, toward, .. } = action {
-                hit |= rename_id(from, old, new) | rename_id(toward, old, new);
+            match action {
+                Action::ChangeHostility { from, toward, .. } => {
+                    hit |= rename_id(from, old, new) | rename_id(toward, old, new);
+                }
+                Action::ChangeAttitude(_)
+                | Action::SetAttitude(_)
+                | Action::GiveItem { .. }
+                | Action::TakeItem { .. }
+                | Action::GrantItem(_)
+                | Action::Recruit
+                | Action::SetRecruitable(_)
+                | Action::SetFlag(_)
+                | Action::ClearFlag(_)
+                | Action::WriteJournal(_)
+                | Action::StartCombat => {}
             }
         }
     }

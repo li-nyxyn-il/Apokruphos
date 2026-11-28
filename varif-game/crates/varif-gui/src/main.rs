@@ -31,8 +31,10 @@ use eframe::egui;
 use layout::MapLayout;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{env, fs, path::Path, process};
+#[cfg(not(target_arch = "wasm32"))]
+use varif_core::read_factions_file;
 use varif_core::{
-    load_world_with, read_factions_file, Akstada, Blood, Command, EffectKind, Event, FactionId,
+    load_world_with, Akstada, Blood, Command, EffectKind, Event, FactionId,
     Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Route, SiteId,
     SiteKind, Tongue, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE,
     MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,

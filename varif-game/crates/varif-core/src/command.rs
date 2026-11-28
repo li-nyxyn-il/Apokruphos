@@ -720,6 +720,11 @@ impl World {
         if !(MIN_HOSTILITY..=MAX_HOSTILITY).contains(&index) {
             return Err(CommandError::IndexOutOfRange);
         }
+        for faction in [&from, &toward] {
+            if self.faction(faction).is_none() {
+                return Err(CommandError::UnknownFaction(faction.clone()));
+            }
+        }
         self.hostility.set(&from, &toward, index);
         Ok(vec![Event::HostilityChanged {
             from,

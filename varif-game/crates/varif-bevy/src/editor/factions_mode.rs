@@ -165,6 +165,10 @@ impl EditorState {
             status.push_str(&format!(" Could not save: {}.", failures.join("; ")));
         }
         let text = factions_file_text(&self.faction_doc.file);
+        // The saved text first: the people folder is split against it, and
+        // a person just written with a renamed faction does not load against
+        // the old one.
+        self.factions_text = Some(text.clone());
         if let Err(message) = self.reload_disk() {
             status.push(' ');
             status.push_str(&message);
@@ -179,7 +183,6 @@ impl EditorState {
             }
         }
         self.status = status;
-        self.factions_text = Some(text);
         self.dirty = true;
     }
 
@@ -234,6 +237,24 @@ impl EditorState {
                 self.status = format!("Cannot delete {key}: {}", reasons.join(" "));
             }
         }
+    }
+
+    /// The names of the factions that have `key` as their head, in the saved
+    /// `factions.ron` or in the document being edited.
+    pub(super) fn factions_headed_by(&self, key: &str) -> Vec<String> {
+        let saved = self
+            .factions_text
+            .as_deref()
+            .and_then(|text| varif_core::parse_factions_file(text).ok());
+        let mut found = Vec::new();
+        for file in saved.iter().chain(std::iter::once(&self.faction_doc.file)) {
+            for entry in &file.factions {
+                if entry.head.as_deref() == Some(key) && !found.contains(&entry.name) {
+                    found.push(entry.name.clone());
+                }
+            }
+        }
+        found
     }
 
     pub(super) fn rename_faction(&mut self) {
