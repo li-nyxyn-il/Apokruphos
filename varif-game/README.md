@@ -67,9 +67,9 @@ Inside `varif-core/src`:
 | `dialogue.rs` | Dialogue trees: entries, nodes and choices, with their `Condition`s and `Action`s |
 | `sandbox.rs` | A world to try one person's conversation in, for the editor's test pane |
 
-## Editing NPCs
+## Editing NPCs and factions
 
-The Bevy front end has an editor for people and their conversations:
+The Bevy front end has an editor for people, their conversations and the factions:
 
 ```
 cargo bevy -- --edit                    # edit the people in data/first_leg.ron
@@ -79,6 +79,12 @@ cargo bevy -- --edit path/to/data.ron   # or another data file
 Plain `cargo bevy` is still the game. The editor lists everyone on the left, with New, Duplicate and Delete, and the selected person's problems under the list. Its tabs are Sheet, Inventory, Location (with the schedule), Factions, Sprites and Dialogue. Save is refused while the person has an error.
 
 **Where files go.** Save writes one file per person, `data/people/<key>.ron`, beside the data file. The editor never writes `data/first_leg.ron`, so its comments stay. A people file replaces the person with the same key in `first_leg.ron`: to change someone who is already there, such as Jonnoj, open them, edit, and save. The editor then says the copy in `first_leg.ron` is shadowed, and you can delete it by hand. Two files with the same key, or a file whose name is not its key, is a load error. The command-line program, the window and the Bevy game all read `data/people/`, and the web build embeds it.
+
+**Factions.** `data/factions.ron` lists every faction. Each has a `key` (lowercase letters, digits, `-` and `_`; people and dialogue refer to it), a `name`, `joinable`, an optional `head` (the key of the person who leads it), free-text `notes`, and a `hostility` map of this faction's index toward each faction named by key. `default_hostility` is the index of any pair the file does not name. 0 is the most hostile and 100 the least, and a faction toward itself is always 100. The `player` faction must be there; it cannot be joined, renamed or deleted. If the file is missing, the game and the editor use the four old factions with their old numbers. A head must belong to the faction, as primary or secondary.
+
+**Factions mode.** The selector at the top of the left panel switches between People and Factions. Factions mode lists the factions with New, Duplicate and Delete, and the file's problems under the list. The right side edits the selected faction: its key (Rename changes it in every person and conversation that names it), name, joinable, notes and head; its members, where a click opens that person in People mode; and a hostility grid with this faction toward each other faction and each other faction toward this one, each a number from 0 to 100. A grey number is the default; set it to give the pair a number of its own, and reset to go back. The file's default is at the top. Save factions is refused while the file has a problem or nothing has changed. Delete is refused while a person, a conversation or the main data file still names the faction, and the status line says which. A rename that changes people marks them as edited; save factions first, then save each of them with the person Save. The editor never edits the main data file, so a faction it names cannot be renamed here.
+
+**Saves keep their own factions.** A saved game carries its own faction table and hostility, so editing `factions.ron` affects new games only.
 
 **Sprites.** Put images in `assets/sprites/`. In the Sprites tab, give each sprite a name ("portrait", "token", "hostile"), pick its file, and set a frame grid if the image is a sheet. A dialogue node can name one of these to be shown while it is on screen. The game does not draw them yet.
 

@@ -9,9 +9,9 @@
 mod action;
 mod condition;
 mod dialogue;
-#[allow(dead_code)] // until the faction editor UI is built over it
 mod faction_doc;
 mod factions;
+mod factions_mode;
 mod inventory;
 mod location;
 mod logic;
@@ -26,7 +26,11 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use varif_core::{load_world_with, read_factions_file, Faction, Hostility, PersonFile};
+use varif_core::{
+    load_world_with, parse_factions_file, read_factions_file, Faction, Hostility, PersonFile,
+};
+
+use faction_doc::FactionDoc;
 
 pub use sprites::SpritePreviews;
 
@@ -66,6 +70,14 @@ impl Tab {
             Tab::Dialogue => "Dialogue",
         }
     }
+}
+
+/// What the editor is editing: the people, or the factions file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    People,
+    Factions,
 }
 
 /// A place's key and name, with its sites' keys and names.
@@ -116,6 +128,16 @@ pub struct EditorState {
     pub disk: Vec<(String, String)>,
     pub selected: Option<usize>,
     pub tab: Tab,
+    pub mode: Mode,
+    /// `factions.ron` as it is being edited.
+    pub faction_doc: FactionDoc,
+    pub selected_faction: Option<String>,
+    /// The key typed into the rename field.
+    pub rename_to: String,
+    /// What is wrong with the factions file as it stands, when it is.
+    pub faction_problems: Option<String>,
+    /// True when `faction_problems` needs working out again.
+    pub faction_stale: bool,
     /// True when the selected person's problems need working out again.
     /// The check reloads the whole data file, so it only runs after a
     /// change.
@@ -205,6 +227,10 @@ impl EditorState {
             factions: world.factions.clone(),
             general: world.dialogue.clone(),
         };
+        let faction_file = match factions_text.as_deref() {
+            Some(text) => parse_factions_file(text).map_err(|error| error.to_string())?,
+            None => factions_mode::legacy_file(),
+        };
         let state = EditorState {
             from_file: people
                 .iter()
@@ -222,6 +248,12 @@ impl EditorState {
             broken,
             selected: None,
             tab: Tab::Sheet,
+            mode: Mode::People,
+            faction_doc: FactionDoc::new(faction_file),
+            selected_faction: None,
+            rename_to: String::new(),
+            faction_problems: None,
+            faction_stale: true,
             dirty: false,
             problems: Vec::new(),
             has_error: false,
@@ -480,7 +512,7 @@ enum Action {
 fn editor_ui(
     mut contexts: EguiContexts,
     mut state: ResMut<EditorState>,
-    context: Res<EditorContext>,
+    mut context: ResMut<EditorContext>,
     mut previews: ResMut<SpritePreviews>,
     server: Res<AssetServer>,
     images: Res<Assets<Image>>,
@@ -491,8 +523,10 @@ fn editor_ui(
     });
     let state = &mut *state;
     state.refresh_problems();
+    state.refresh_faction_problems();
 
     let mut actions: Vec<Action> = Vec::new();
+    let mut faction_actions: Vec<factions_mode::FactionAction> = Vec::new();
     let mut root = egui::Ui::new(
         egui_ctx.clone(),
         "editor_root".into(),
@@ -503,7 +537,16 @@ fn editor_ui(
 
     egui::Panel::left("people_panel")
         .default_size(280.0)
-        .show(&mut root, |ui| people_panel(ui, state, &mut actions));
+        .show(&mut root, |ui| {
+            if let Some(mode) = factions_mode::mode_switch(ui, state.mode) {
+                state.set_mode(mode);
+            }
+            ui.separator();
+            match state.mode {
+                Mode::People => people_panel(ui, state, &mut actions),
+                Mode::Factions => factions_mode::panel(ui, state, &mut faction_actions),
+            }
+        });
     egui::Panel::bottom("status_panel").show(&mut root, |ui| {
         ui.label(if state.status.is_empty() {
             "Ready."
@@ -511,11 +554,12 @@ fn editor_ui(
             &state.status
         });
     });
-    egui::CentralPanel::default().show(&mut root, |ui| {
-        central_panel(ui, state, &context, &mut previews)
+    egui::CentralPanel::default().show(&mut root, |ui| match state.mode {
+        Mode::People => central_panel(ui, state, &context, &mut previews),
+        Mode::Factions => factions_mode::central(ui, state, &mut faction_actions),
     });
 
-    if state.confirm_delete {
+    if state.mode == Mode::People && state.confirm_delete {
         if let Some(index) = state.selected {
             let key = state.people[index].key.clone();
             egui::Window::new("Delete person")
@@ -546,6 +590,9 @@ fn editor_ui(
         .first()
         .map(|(key, _, sites)| (key.clone(), sites.first().map(|(site, _)| site.clone())))
         .unwrap_or_default();
+    for action in faction_actions {
+        state.run_faction_action(action, &mut context);
+    }
     for action in actions {
         match action {
             Action::Select(index) => state.select(Some(index)),
@@ -743,6 +790,7 @@ pub fn combo<T: Copy + PartialEq>(
 mod tests {
     use super::logic::{scratch_dir, TEST_MAIN};
     use super::*;
+    use varif_core::{factions_file_text, parse_factions_file, FactionId};
 
     fn state_in(dir: &Path) -> EditorState {
         EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf())
@@ -980,5 +1028,85 @@ mod tests {
         fs::write(logic::people_dir(&dir), "not a folder").unwrap();
         let error = state.reload_disk().unwrap_err();
         assert!(error.contains("Could not re-read"));
+    }
+
+    #[test]
+    fn factions_mode_loads_factions_ron_beside_the_data_file() {
+        let dir = scratch_dir();
+        let mut file = parse_factions_file(include_str!("../../../../data/factions.ron")).unwrap();
+        file.factions.push(varif_core::FactionEntry {
+            key: "zzz-extra".to_string(),
+            name: "Extra".to_string(),
+            ..Default::default()
+        });
+        fs::write(dir.join("first_leg.ron"), TEST_MAIN).unwrap();
+        fs::write(dir.join("factions.ron"), factions_file_text(&file)).unwrap();
+        let (state, context) = EditorState::load(&dir.join("first_leg.ron")).unwrap();
+        assert_eq!(state.mode, Mode::People);
+        assert_eq!(state.faction_doc.file, file);
+        assert!(!state.faction_doc.is_dirty());
+        assert!(context.factions.iter().any(|f| f.id.key() == "zzz-extra"));
+    }
+
+    #[test]
+    fn a_missing_factions_file_starts_from_the_legacy_four() {
+        let dir = scratch_dir();
+        let state = state_in(&dir);
+        let keys: Vec<&str> = state
+            .faction_doc
+            .file
+            .factions
+            .iter()
+            .map(|f| f.key.as_str())
+            .collect();
+        assert_eq!(keys, ["ecumenci", "bandit", "audsen", "player"]);
+        let file = &state.faction_doc.file;
+        assert_eq!(file.default_hostility, 50);
+        assert_eq!(file.factions[0].hostility.get("bandit"), Some(&0));
+        assert_eq!(file.factions[2].hostility.get("player"), Some(&70));
+        assert!(!file.factions[3].joinable);
+        assert!(!state.faction_doc.is_dirty());
+    }
+
+    #[test]
+    fn open_person_switches_mode_and_selects() {
+        let dir = scratch_dir();
+        let mut state = state_in(&dir);
+        state.mode = Mode::Factions;
+        let key = state.people[1].key.clone();
+        state.open_person(&key);
+        assert_eq!(state.mode, Mode::People);
+        assert_eq!(state.selected, Some(1));
+        state.mode = Mode::Factions;
+        state.open_person("nobody-here");
+        assert_eq!(state.selected, Some(1));
+        assert!(state.status.contains("nobody-here"));
+    }
+
+    #[test]
+    fn saving_factions_refreshes_the_context() {
+        let dir = scratch_dir();
+        let (mut state, mut context) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        let key = state.faction_doc.new_faction();
+        let person = state.people.iter().position(|p| p.sheet.is_some()).unwrap();
+        state.people[person]
+            .sheet
+            .as_mut()
+            .unwrap()
+            .secondary
+            .push(FactionId::new(key.clone()));
+        state.select(Some(person));
+        state.refresh_problems();
+        assert!(state.has_error, "the faction is not saved yet");
+
+        state.save_factions(&mut context);
+        assert!(dir.join("factions.ron").exists(), "{}", state.status);
+        assert!(!state.faction_doc.is_dirty());
+        assert!(state.factions_text.is_some());
+        assert!(context.factions.iter().any(|f| f.id.key() == key));
+        state.dirty = true;
+        state.refresh_problems();
+        assert!(!state.has_error, "{:?}", state.problems);
     }
 }
