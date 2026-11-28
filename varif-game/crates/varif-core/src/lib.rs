@@ -35,9 +35,10 @@ pub use command::{
     PACK_UP_HOURS, REST_HOURS, UNTIRED_HOURS,
 };
 pub use data::{
-    check_person_file, check_tree, load_world, load_world_with_people, person_file_of,
-    person_file_text, read_people_dir, unreachable_nodes, DataError, PersonFile, ScheduleData,
-    SpanData, TreeProblem,
+    check_factions_file, check_person_file, check_tree, factions_file_text, load_world,
+    load_world_with, load_world_with_people, person_file_of, person_file_text, read_factions_file,
+    read_people_dir, unreachable_nodes, DataError, FactionEntry, FactionsFile, PersonFile,
+    ScheduleData, SpanData, TreeProblem,
 };
 pub use dialogue::{
     default_tree, Action, Choice, Compare, Condition, DialogueTree, Entry, Frame, Node, Sprite,

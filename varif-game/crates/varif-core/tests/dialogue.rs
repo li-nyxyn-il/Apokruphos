@@ -3,8 +3,8 @@
 
 use varif_core::{
     default_tree, load_world, Action, Band, Bucket, Choice, Command, CommandError, Compare,
-    Condition, DialogueLine, DEFAULT_START,
-    DialogueTree, Entry, Event, FactionId, Item, ItemType, Node, PersonId, Rarity, World,
+    Condition, DialogueLine, DialogueTree, Entry, Event, FactionId, Item, ItemType, Node, PersonId,
+    Rarity, World, DEFAULT_START,
 };
 
 const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
@@ -608,9 +608,10 @@ fn a_default_line_with_a_reply_moves_to_it_and_offers_the_lines_again() {
     let index = before
         .iter()
         .position(|option| {
-            start.choices.iter().any(|c| {
-                c.text == option.text && c.next.as_deref() != Some(DEFAULT_START)
-            })
+            start
+                .choices
+                .iter()
+                .any(|c| c.text == option.text && c.next.as_deref() != Some(DEFAULT_START))
         })
         .expect("a line with a reply");
     let events = world.apply(Command::Say { line: index }).unwrap();
@@ -654,7 +655,7 @@ fn default_tree_makes_a_start_node_and_a_node_per_reply() {
     assert_eq!(start.choices[1].next.as_deref(), Some(DEFAULT_START));
     assert_eq!(tree.node("reply-1").unwrap().line, "Hi");
     assert_eq!(tree.node("reply-1").unwrap().choices, start.choices);
-    assert_eq!(varif_core::check_tree(&tree, &[], &[]), Ok(()));
+    assert_eq!(varif_core::check_tree(&tree, &[], &[], &[]), Ok(()));
 }
 
 #[test]

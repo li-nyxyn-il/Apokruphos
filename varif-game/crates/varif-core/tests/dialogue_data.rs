@@ -242,7 +242,7 @@ fn unreachable_nodes_are_reported() {
         ],
     };
     assert_eq!(unreachable_nodes(&tree), vec!["lost".to_string()]);
-    assert_eq!(check_tree(&tree, &[], &[]), Ok(()));
+    assert_eq!(check_tree(&tree, &[], &[], &[]), Ok(()));
 }
 
 fn hest_id(world: &World) -> PersonId {
