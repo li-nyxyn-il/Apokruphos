@@ -4,7 +4,9 @@
 
 use bevy_egui::egui;
 use std::hash::Hash;
-use varif_core::{Effect, EffectKind, EffectPayload, EquipSlot, Item, ItemType, Rarity};
+use varif_core::{
+    Effect, EffectKind, EffectPayload, EquipSlot, Faction, FactionId, Item, ItemType, Rarity,
+};
 
 /// A dropdown over a fixed list of choices.
 pub fn enum_combo<T: Copy + PartialEq>(
@@ -45,6 +47,28 @@ pub fn key_combo(
             ui.selectable_value(value, None, "none");
             for (key, name) in options {
                 ui.selectable_value(value, Some(key.clone()), name);
+            }
+        });
+}
+
+/// A dropdown over the loaded factions, in file order. A faction that is
+/// not in `factions` is shown by its key.
+pub fn faction_combo(
+    ui: &mut egui::Ui,
+    id: impl Hash + std::fmt::Debug,
+    value: &mut FactionId,
+    factions: &[Faction],
+) {
+    let shown = factions
+        .iter()
+        .find(|faction| faction.id == *value)
+        .map(|faction| faction.name.clone())
+        .unwrap_or_else(|| value.key().to_string());
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for faction in factions {
+                ui.selectable_value(value, faction.id.clone(), &faction.name);
             }
         });
 }

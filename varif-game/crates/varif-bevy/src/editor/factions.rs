@@ -1,9 +1,19 @@
 //! The Factions tab: the primary faction, the secondaries, and how each
 //! faction currently stands toward the player.
 
-use super::{combo, EditorContext};
+use super::widgets::faction_combo;
+use super::EditorContext;
 use bevy_egui::egui;
-use varif_core::{FactionId, PersonFile};
+use varif_core::{Faction, FactionId, PersonFile};
+
+/// The factions a person can hold as secondaries: every loaded faction
+/// except their primary, in file order.
+pub fn secondary_choices<'a>(factions: &'a [Faction], primary: &FactionId) -> Vec<&'a Faction> {
+    factions
+        .iter()
+        .filter(|faction| faction.id != *primary)
+        .collect()
+}
 
 pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, context: &EditorContext) {
     let Some(sheet) = file.sheet.as_mut() else {
@@ -13,29 +23,20 @@ pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, context: &EditorContext) {
 
     ui.horizontal(|ui| {
         ui.label("Primary");
-        combo(
-            ui,
-            "primary_faction",
-            &mut sheet.primary,
-            &FactionId::ALL,
-            FactionId::name,
-        );
+        faction_combo(ui, "primary_faction", &mut sheet.primary, &context.factions);
     });
-    let primary = sheet.primary;
+    let primary = sheet.primary.clone();
     sheet.secondary.retain(|faction| *faction != primary);
 
     ui.separator();
     ui.label("Secondary factions");
-    for faction in FactionId::ALL {
-        if faction == primary {
-            continue;
-        }
-        let mut member = sheet.secondary.contains(&faction);
-        if ui.checkbox(&mut member, faction.name()).changed() {
+    for faction in secondary_choices(&context.factions, &primary) {
+        let mut member = sheet.secondary.contains(&faction.id);
+        if ui.checkbox(&mut member, &faction.name).changed() {
             if member {
-                sheet.secondary.push(faction);
+                sheet.secondary.push(faction.id.clone());
             } else {
-                sheet.secondary.retain(|other| *other != faction);
+                sheet.secondary.retain(|other| *other != faction.id);
             }
         }
     }
@@ -45,22 +46,58 @@ pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, context: &EditorContext) {
     egui::Grid::new("faction_hostility")
         .num_columns(2)
         .show(ui, |ui| {
-            for faction in FactionId::ALL {
-                let role = if faction == primary {
+            for faction in &context.factions {
+                let role = if faction.id == primary {
                     " (primary)"
-                } else if sheet.secondary.contains(&faction) {
+                } else if sheet.secondary.contains(&faction.id) {
                     " (secondary)"
                 } else {
                     ""
                 };
-                ui.label(format!("{}{role}", faction.name()));
+                ui.label(format!("{}{role}", faction.name));
                 ui.label(
                     context
                         .hostility
-                        .get(faction, FactionId::Player)
+                        .get(&faction.id, &FactionId::PLAYER)
                         .to_string(),
                 );
                 ui.end_row();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::logic::TEST_MAIN;
+    use crate::editor::EditorState;
+
+    const FACTIONS: &str = include_str!("../../../../data/factions.ron");
+
+    #[test]
+    fn the_factions_tab_lists_the_loaded_factions() {
+        let dir = crate::editor::logic::scratch_dir();
+        let (_, context) = EditorState::from_parts(
+            TEST_MAIN.to_string(),
+            Some(FACTIONS.to_string()),
+            dir.to_path_buf(),
+        )
+        .unwrap();
+        assert_eq!(context.factions.len(), 8);
+        assert!(context
+            .factions
+            .iter()
+            .any(|faction| faction.id.key() == "reilgyn"));
+
+        let choices = secondary_choices(&context.factions, &FactionId::ECUMENCI);
+        let keys: Vec<&str> = choices.iter().map(|faction| faction.id.key()).collect();
+        let expected: Vec<&str> = context
+            .factions
+            .iter()
+            .map(|faction| faction.id.key())
+            .filter(|key| *key != "ecumenci")
+            .collect();
+        assert_eq!(keys.len(), 7);
+        assert_eq!(keys, expected);
+    }
 }

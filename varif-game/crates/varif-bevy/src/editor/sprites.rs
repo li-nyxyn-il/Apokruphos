@@ -411,7 +411,7 @@ mod tests {
 
     #[test]
     fn jonnoj_with_a_portrait_and_a_token_passes_the_check() {
-        let mut jonnoj = people_from(TEST_MAIN, &[])
+        let mut jonnoj = people_from(TEST_MAIN, None, &[])
             .unwrap()
             .into_iter()
             .find(|person| person.key == "jonnoj")
@@ -428,10 +428,10 @@ mod tests {
                 frame: Some(frame(4, 2, 5)),
             },
         ];
-        check_person_file(TEST_MAIN, &[], &jonnoj).unwrap();
+        check_person_file(TEST_MAIN, None, &[], &jonnoj).unwrap();
 
         // Two sprites with one name are refused by the loader.
         jonnoj.sprites[1].name = "portrait".to_string();
-        assert!(check_person_file(TEST_MAIN, &[], &jonnoj).is_err());
+        assert!(check_person_file(TEST_MAIN, None, &[], &jonnoj).is_err());
     }
 }

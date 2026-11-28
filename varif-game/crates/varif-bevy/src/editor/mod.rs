@@ -24,7 +24,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use varif_core::{load_world_with_people, Hostility, PersonFile};
+use varif_core::{load_world_with, read_factions_file, Faction, Hostility, PersonFile};
 
 pub use sprites::SpritePreviews;
 
@@ -77,6 +77,8 @@ pub struct EditorContext {
     pub places: Vec<PlaceInfo>,
     /// The live hostility table, for showing how factions stand.
     pub hostility: Hostility,
+    /// The loaded factions, in file order.
+    pub factions: Vec<Faction>,
     /// The data file's general dialogue lines, which a new tree starts from.
     pub general: Vec<varif_core::DialogueLine>,
 }
@@ -89,6 +91,9 @@ const DEFAULT_DATA_FILE: &str = "first_leg.ron";
 pub struct EditorState {
     /// The text of the main data file, which every check loads against.
     pub main_text: String,
+    /// The text of `factions.ron`, when there is one. Every check loads
+    /// against it too.
+    pub factions_text: Option<String>,
     /// The main data file's name, for messages.
     pub data_file: String,
     /// The folder the data file is in. People are saved to `people/` in it.
@@ -135,7 +140,13 @@ impl EditorState {
             .map(Path::to_path_buf)
             .filter(|dir| !dir.as_os_str().is_empty())
             .unwrap_or_else(|| PathBuf::from("."));
-        let (mut state, context) = EditorState::from_parts(main_text, data_dir)
+        let factions_text = read_factions_file(path).map_err(|error| {
+            format!(
+                "Could not read the factions file beside {}: {error}",
+                path.display()
+            )
+        })?;
+        let (mut state, context) = EditorState::from_parts(main_text, factions_text, data_dir)
             .map_err(|error| format!("Could not load {}: {error}", path.display()))?;
         if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
             state.data_file = name.to_string();
@@ -149,14 +160,16 @@ impl EditorState {
     /// editor can still be used to fix it.
     pub fn from_parts(
         main_text: String,
+        factions_text: Option<String>,
         data_dir: PathBuf,
     ) -> Result<(EditorState, EditorContext), String> {
-        let main_keys: Vec<String> = people_from(&main_text, &[])?
+        let main_keys: Vec<String> = people_from(&main_text, factions_text.as_deref(), &[])?
             .into_iter()
             .map(|file| file.key)
             .collect();
         let mut status = String::new();
-        let (disk, broken) = match logic::read_disk(&data_dir, &main_text) {
+        let (disk, broken) = match logic::read_disk(&data_dir, &main_text, factions_text.as_deref())
+        {
             Ok(split) => split,
             Err(error) => {
                 status = format!("Could not read data/people/: {error}");
@@ -169,8 +182,9 @@ impl EditorState {
                 broken.len()
             );
         }
-        let world = load_world_with_people(&main_text, &disk).map_err(|error| error.to_string())?;
-        let people = people_from(&main_text, &disk)?;
+        let world = load_world_with(&main_text, factions_text.as_deref(), &disk)
+            .map_err(|error| error.to_string())?;
+        let people = people_from(&main_text, factions_text.as_deref(), &disk)?;
 
         let context = EditorContext {
             places: world
@@ -186,6 +200,7 @@ impl EditorState {
                 })
                 .collect(),
             hostility: world.hostility.clone(),
+            factions: world.factions.clone(),
             general: world.dialogue.clone(),
         };
         let state = EditorState {
@@ -198,6 +213,7 @@ impl EditorState {
             main_keys,
             people,
             main_text,
+            factions_text,
             data_file: DEFAULT_DATA_FILE.to_string(),
             data_dir,
             disk,
@@ -262,6 +278,7 @@ impl EditorState {
         };
         let found = find_problems(
             &self.main_text,
+            self.factions_text.as_deref(),
             &self.disk,
             &self.people[index],
             &self.keys_except(index),
@@ -284,7 +301,11 @@ impl EditorState {
     /// Reads `data/people/` again. On failure the old list stays and the
     /// error says so.
     fn reload_disk(&mut self) -> Result<(), String> {
-        match logic::read_disk(&self.data_dir, &self.main_text) {
+        match logic::read_disk(
+            &self.data_dir,
+            &self.main_text,
+            self.factions_text.as_deref(),
+        ) {
             Ok((disk, broken)) => {
                 self.disk = disk;
                 self.broken = broken;
@@ -406,7 +427,9 @@ impl EditorState {
                     self.status.push(' ');
                     self.status.push_str(&message);
                 }
-                match self.from_file[index].then(|| person_from_main(&self.main_text, &key)) {
+                match self.from_file[index]
+                    .then(|| person_from_main(&self.main_text, self.factions_text.as_deref(), &key))
+                {
                     Some(Some(original)) => {
                         self.people[index] = original;
                         self.saved_key[index] = key.clone();
@@ -636,6 +659,7 @@ fn central_panel(
         dirty,
         edited,
         main_text,
+        factions_text,
         disk,
         ..
     } = state;
@@ -649,7 +673,9 @@ fn central_panel(
     if *tab == Tab::Dialogue {
         egui::Panel::right("test_pane")
             .default_size(320.0)
-            .show(ui, |ui| test_pane::ui(ui, file, main_text, disk));
+            .show(ui, |ui| {
+                test_pane::ui(ui, file, main_text, factions_text.as_deref(), disk)
+            });
     }
 
     egui::Grid::new("person_header")
@@ -717,7 +743,7 @@ mod tests {
     use super::*;
 
     fn state_in(dir: &Path) -> EditorState {
-        EditorState::from_parts(TEST_MAIN.to_string(), dir.to_path_buf())
+        EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf())
             .unwrap()
             .0
     }
@@ -898,7 +924,7 @@ mod tests {
         let dir = scratch_dir();
         fs::create_dir_all(logic::people_dir(&dir)).unwrap();
         fs::write(person_path(&dir, "broken"), "this is not ron").unwrap();
-        let plain = people_from(TEST_MAIN, &[]).unwrap().len();
+        let plain = people_from(TEST_MAIN, None, &[]).unwrap().len();
 
         let state = state_in(&dir);
         assert_eq!(state.broken.len(), 1);
@@ -941,7 +967,7 @@ mod tests {
     #[test]
     fn a_broken_main_file_is_an_error() {
         let dir = scratch_dir();
-        assert!(EditorState::from_parts("nonsense".to_string(), dir.to_path_buf()).is_err());
+        assert!(EditorState::from_parts("nonsense".to_string(), None, dir.to_path_buf()).is_err());
     }
 
     #[test]

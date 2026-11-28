@@ -77,11 +77,13 @@ impl Session {
 /// again with the same inputs is how a restart is done.
 pub fn start(
     main: &str,
+    factions: Option<&str>,
     disk: &[(String, String)],
     file: &PersonFile,
     setup: &SandboxSetup,
 ) -> Result<Session, String> {
-    let (world, person) = sandbox(main, disk, file, setup).map_err(|error| error.to_string())?;
+    let (world, person) =
+        sandbox(main, factions, disk, file, setup).map_err(|error| error.to_string())?;
     let mut session = Session {
         world,
         person,
@@ -147,7 +149,13 @@ impl PaneState {
 
 /// Draws the pane. It reads the person and the editor's data and changes
 /// neither.
-pub fn ui(ui: &mut egui::Ui, file: &PersonFile, main: &str, disk: &[(String, String)]) {
+pub fn ui(
+    ui: &mut egui::Ui,
+    file: &PersonFile,
+    main: &str,
+    factions: Option<&str>,
+    disk: &[(String, String)],
+) {
     let id = egui::Id::new(("test_pane", file.key.as_str()));
     let mut pane: PaneState = ui.data_mut(|data| data.get_temp(id)).unwrap_or_default();
 
@@ -173,7 +181,7 @@ pub fn ui(ui: &mut egui::Ui, file: &PersonFile, main: &str, disk: &[(String, Str
         "Start"
     };
     if ui.button(label).clicked() {
-        match start(main, disk, file, &pane.setup()) {
+        match start(main, factions, disk, file, &pane.setup()) {
             Ok(session) => {
                 pane.session = Some(session);
                 pane.error.clear();
@@ -245,7 +253,7 @@ mod tests {
     }
 
     fn person_with(entry: Condition) -> PersonFile {
-        let mut file = people_from(TEST_MAIN, &[])
+        let mut file = people_from(TEST_MAIN, None, &[])
             .unwrap()
             .into_iter()
             .find(|p| p.key == "jonnoj")
@@ -281,20 +289,20 @@ mod tests {
     #[test]
     fn a_gated_choice_shows_only_at_high_attitude() {
         let file = person_with(Condition::Always);
-        let low = start(TEST_MAIN, &[], &file, &setup(40)).unwrap();
+        let low = start(TEST_MAIN, None, &[], &file, &setup(40)).unwrap();
         assert_eq!(low.line().as_deref(), Some("Well met."));
         assert_eq!(low.options(), vec!["Hello.".to_string()]);
         assert!(!low.log.is_empty());
         assert!(low.log.iter().all(|l| !l.error));
 
-        let high = start(TEST_MAIN, &[], &file, &setup(80)).unwrap();
+        let high = start(TEST_MAIN, None, &[], &file, &setup(80)).unwrap();
         assert_eq!(high.options().len(), 2);
     }
 
     #[test]
     fn saying_a_choice_logs_its_events_and_ends_the_conversation() {
         let file = person_with(Condition::Always);
-        let mut session = start(TEST_MAIN, &[], &file, &setup(80)).unwrap();
+        let mut session = start(TEST_MAIN, None, &[], &file, &setup(80)).unwrap();
         let before = session.log.len();
         say(&mut session, 1);
         assert!(session.log.len() > before);
@@ -306,7 +314,7 @@ mod tests {
     #[test]
     fn an_entry_that_does_not_hold_logs_an_error() {
         let file = person_with(Condition::Flag("never".to_string()));
-        let session = start(TEST_MAIN, &[], &file, &setup(50)).unwrap();
+        let session = start(TEST_MAIN, None, &[], &file, &setup(50)).unwrap();
         let last = session.log.last().unwrap();
         assert!(last.error, "{:?}", session.log);
         assert!(last.text.contains("nothing to say"), "{}", last.text);
@@ -317,7 +325,7 @@ mod tests {
         let file = person_with(Condition::Flag("met".to_string()));
         let mut flagged = setup(50);
         flagged.flags = parse_flags("met");
-        let mut session = start(TEST_MAIN, &[], &file, &flagged).unwrap();
+        let mut session = start(TEST_MAIN, None, &[], &file, &flagged).unwrap();
         assert!(session.log.iter().all(|l| !l.error));
         say(&mut session, 9);
         assert!(session.log.last().unwrap().error);
@@ -326,22 +334,30 @@ mod tests {
     #[test]
     fn the_session_notices_edits_and_a_new_start_picks_them_up() {
         let mut file = person_with(Condition::Always);
-        let session = start(TEST_MAIN, &[], &file, &setup(50)).unwrap();
+        let session = start(TEST_MAIN, None, &[], &file, &setup(50)).unwrap();
         assert!(!session.is_stale(&file));
         file.tree.as_mut().unwrap().nodes[0].line = "Changed.".to_string();
         assert!(session.is_stale(&file));
-        let again = start(TEST_MAIN, &[], &file, &setup(50)).unwrap();
+        let again = start(TEST_MAIN, None, &[], &file, &setup(50)).unwrap();
         assert_eq!(again.line().as_deref(), Some("Changed."));
     }
 
     #[test]
     fn testing_leaves_the_editor_state_and_disk_alone() {
         let dir = scratch_dir();
-        let (state, _) = EditorState::from_parts(TEST_MAIN.to_string(), dir.to_path_buf()).unwrap();
+        let (state, _) =
+            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
         let people = state.people.clone();
         let disk = state.disk.clone();
         let file = person_with(Condition::Always);
-        let mut session = start(&state.main_text, &state.disk, &file, &setup(80)).unwrap();
+        let mut session = start(
+            &state.main_text,
+            state.factions_text.as_deref(),
+            &state.disk,
+            &file,
+            &setup(80),
+        )
+        .unwrap();
         say(&mut session, 0);
         assert_eq!(state.people, people);
         assert_eq!(state.disk, disk);

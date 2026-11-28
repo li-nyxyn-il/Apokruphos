@@ -13,8 +13,8 @@ use super::{
 use bevy_egui::egui;
 use std::fmt;
 use varif_core::{
-    default_tree, unreachable_nodes, Action, Choice, Condition, DialogueLine, DialogueTree,
-    Entry, Node, PersonFile,
+    default_tree, unreachable_nodes, Action, Choice, Condition, DialogueLine, DialogueTree, Entry,
+    Node, PersonFile,
 };
 
 /// The key of the first node of a new tree.
@@ -257,7 +257,10 @@ pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, context: &EditorContext) {
         .find(|(key, _, _)| key == &file.at)
         .map(|(_, _, sites)| sites.clone())
         .unwrap_or_default();
-    let cctx = ConditionContext { sites };
+    let cctx = ConditionContext {
+        sites,
+        factions: context.factions.clone(),
+    };
     let sprites: Vec<(String, String)> = file
         .sprites
         .iter()
@@ -527,7 +530,7 @@ fn node_editor(
                     ui.label("offered when");
                     ui.vertical(|ui| condition::ui(ui, "when", &mut choice.when, cctx));
                 });
-                actions_editor(ui, &mut choice.actions);
+                actions_editor(ui, &mut choice.actions, &cctx.factions);
                 ui.horizontal(|ui| {
                     ui.label("then go to");
                     next_picker(ui, "next", &mut choice.next, keys);
@@ -543,7 +546,7 @@ fn node_editor(
     }
 }
 
-fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, factions: &[varif_core::Faction]) {
     ui.label("Actions, in order");
     let mut remove = None;
     for (index, act) in actions.iter_mut().enumerate() {
@@ -551,7 +554,7 @@ fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
             if ui.small_button("Remove").clicked() {
                 remove = Some(index);
             }
-            ui.vertical(|ui| action::ui(ui, ("action", index), act));
+            ui.vertical(|ui| action::ui(ui, ("action", index), act, factions));
         });
     }
     if let Some(index) = remove {
@@ -780,7 +783,7 @@ mod tests {
 
     #[test]
     fn create_tree_from_the_default_converts_the_flat_lines() {
-        let mut hest = people_from(TEST_MAIN, &[])
+        let mut hest = people_from(TEST_MAIN, None, &[])
             .unwrap()
             .into_iter()
             .find(|p| p.key == "hest")
@@ -796,12 +799,15 @@ mod tests {
             reply: String::new(),
         }];
         tree_from_default(&mut hest, &general);
-        assert!(hest.dialogue.is_empty(), "the flat lines moved into the tree");
+        assert!(
+            hest.dialogue.is_empty(),
+            "the flat lines moved into the tree"
+        );
         let tree = hest.tree.as_ref().unwrap();
         let start = tree.node("start").unwrap();
         let texts: Vec<&str> = start.choices.iter().map(|c| c.text.as_str()).collect();
         assert_eq!(texts, ["General", "Own"]);
-        check_person_file(TEST_MAIN, &[], &hest).expect("the converted tree loads");
+        check_person_file(TEST_MAIN, None, &[], &hest).expect("the converted tree loads");
 
         let mut empty = hest.clone();
         empty.tree = None;
@@ -811,7 +817,7 @@ mod tests {
 
     #[test]
     fn a_tree_built_with_the_ops_checks_and_plays_on_hest() {
-        let mut hest = people_from(TEST_MAIN, &[])
+        let mut hest = people_from(TEST_MAIN, None, &[])
             .unwrap()
             .into_iter()
             .find(|p| p.key == "hest")
@@ -819,7 +825,7 @@ mod tests {
         let tree = hest_tree();
         assert!(unreachable_nodes(&tree).is_empty());
         hest.tree = Some(tree);
-        check_person_file(TEST_MAIN, &[], &hest).expect("the tree loads cleanly");
+        check_person_file(TEST_MAIN, None, &[], &hest).expect("the tree loads cleanly");
 
         let setup = |attitude: u32, hostility: u32| SandboxSetup {
             attitude,
@@ -830,7 +836,7 @@ mod tests {
         };
 
         // Friendly, trusting: the greeting, and the gated choice is offered.
-        let (mut world, id) = sandbox(TEST_MAIN, &[], &hest, &setup(80, 100)).unwrap();
+        let (mut world, id) = sandbox(TEST_MAIN, None, &[], &hest, &setup(80, 100)).unwrap();
         let events = world.apply(Command::Interact { person: id }).unwrap();
         assert!(events.iter().any(|e| matches!(
             e,
@@ -850,7 +856,7 @@ mod tests {
         assert_eq!(world.conversation, None, "Farewell ends it");
 
         // Lukewarm: the gated choice is not offered.
-        let (mut world, id) = sandbox(TEST_MAIN, &[], &hest, &setup(50, 100)).unwrap();
+        let (mut world, id) = sandbox(TEST_MAIN, None, &[], &hest, &setup(50, 100)).unwrap();
         world.apply(Command::Interact { person: id }).unwrap();
         let options: Vec<String> = world
             .dialogue_options(id)
@@ -860,7 +866,7 @@ mod tests {
         assert_eq!(options, ["Never mind."]);
 
         // Hostile but still willing to talk: the hostile greeting wins.
-        let (mut world, id) = sandbox(TEST_MAIN, &[], &hest, &setup(100, 25)).unwrap();
+        let (mut world, id) = sandbox(TEST_MAIN, None, &[], &hest, &setup(100, 25)).unwrap();
         let events = world.apply(Command::Interact { person: id }).unwrap();
         assert!(events.iter().any(|e| matches!(
             e,

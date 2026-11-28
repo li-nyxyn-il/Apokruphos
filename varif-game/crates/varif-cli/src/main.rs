@@ -8,8 +8,9 @@ use std::path::Path;
 use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::{
-    game_minutes, load_world_with_people, AdvanceKind, Command, EquipSlot, Event, Itinerary,
-    MemberFatigue, PersonId, Place, PlaceId, TimeMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    game_minutes, load_world_with, read_factions_file, AdvanceKind, Command, EquipSlot, Event,
+    Itinerary, MemberFatigue, PersonId, Place, PlaceId, TimeMode, World, MAX_TIME_SCALE,
+    MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/first_leg.ron";
@@ -89,7 +90,14 @@ fn main() {
             process::exit(1);
         }
     };
-    let mut world = match load_world_with_people(&text, &people) {
+    let factions = match read_factions_file(Path::new(&path)) {
+        Ok(factions) => factions,
+        Err(error) => {
+            eprintln!("Could not read the factions file beside {path}: {error}");
+            process::exit(1);
+        }
+    };
+    let mut world = match load_world_with(&text, factions.as_deref(), &people) {
         Ok(world) => world,
         Err(error) => {
             eprintln!("Could not load {path}: {error}");
@@ -688,9 +696,17 @@ fn describe(world: &World, event: &Event) -> String {
             index,
         } => format!(
             "The {}'s hostility toward {} is now {index}.",
-            from.name(),
-            toward.name()
+            world.faction_name(from),
+            world.faction_name(toward)
         ),
+        Event::FactionHeadChanged { faction, head } => match head {
+            Some(person) => format!(
+                "{} now leads the {}.",
+                person_name(world, *person),
+                world.faction_name(faction)
+            ),
+            None => format!("The {} no longer has a head.", world.faction_name(faction)),
+        },
         Event::AttitudeChanged { person, index } => format!(
             "{}'s attitude toward the player is now {index}.",
             person_name(world, *person)
@@ -837,9 +853,9 @@ fn sheet(world: &World) {
 
     println!("{}", person.name);
     println!("  Role: {}", sheet.role.name());
-    println!("  Faction: {}", sheet.faction_label());
+    println!("  Faction: {}", sheet.faction_label(world));
     if !sheet.secondary.is_empty() {
-        println!("  Also: {}", sheet.secondary_list());
+        println!("  Also: {}", sheet.secondary_list(world));
     }
     if let Some(attitude) = sheet.role.attitude() {
         println!("  Attitude: {attitude}");
