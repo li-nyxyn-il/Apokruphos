@@ -427,8 +427,12 @@
     // (the map has five), each pair of towns is given its own road through it.
     //
     // Every distance is measured along the road as drawn on the map, with
-    // one measuring stick: Maphlamar to Klate, by Corvus, is 80 leagues. That
-    // makes a league about 1.74 pixels of the map image.
+    // one measuring stick: Maphlamar to Klate, by Corvus, is 80 leagues. On the
+    // full 2770 x 2316 map image (the pixels map_layout.ron uses), the straight
+    // line Klate - Corvus - Maphlamar alone is about 258 pixels, so a league is
+    // at least about 3.2 pixels of the map image, a little more where a road
+    // winds. (An earlier figure of 1.74 pixels was probably measured on a
+    // smaller screenshot.)
     //
     // ASSUMPTION: something is added to the measured length where a road
     // winds (the canyon of the Yhl, the hill tracks), and Yhlgrym's two
