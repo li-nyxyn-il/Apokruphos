@@ -6,7 +6,7 @@
 //! camera is put on whole canvas pixels from it each frame, so nothing is
 //! rounded except at render time.
 
-use bevy::camera::Projection;
+use bevy::camera::{CameraProjection, Projection, ScalingMode};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::layout::MapLayout;
@@ -159,7 +159,10 @@ impl Plugin for StrategicViewPlugin {
                 )
                     .chain()
                     .in_set(GameSet::Presentation)
-                    .run_if(resource_exists::<PlaceSpots>),
+                    .run_if(resource_exists::<PlaceSpots>)
+                    // The canvas image is replaced after this asks for the
+                    // tier's shape, so the new picture matches the window.
+                    .before(super::camera::resize_canvas),
             );
     }
 }
@@ -379,20 +382,36 @@ fn shape_canvas(windows: Query<&Window, With<PrimaryWindow>>, mut canvas: ResMut
 
 /// Puts the world camera on the view's centre, rounded to whole canvas
 /// pixels, at the zoom's scale.
+///
+/// The projection is fixed to the canvas. A portrait window would otherwise
+/// keep the 480 × 270 projection the canvas was created with, and the map
+/// would be stretched into the upright picture.
 fn place_camera(
     view: Res<MapView>,
     zoom: Res<MapZoom>,
+    canvas: Res<CanvasSize>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<WorldCamera>>,
 ) {
     let scale = zoom.scale();
     let at = camera_point(&view, *zoom);
+    let width = canvas.0.x as f32;
+    let height = canvas.0.y as f32;
     for (mut transform, mut projection) in &mut cameras {
         if transform.translation.truncate() != at {
             transform.translation = at.extend(transform.translation.z);
         }
         if let Projection::Orthographic(ortho) = projection.as_mut() {
-            if ortho.scale != scale {
+            // ScalingMode has no equality, so the fixed width and height
+            // are read out of the variant.
+            let already = matches!(
+                ortho.scaling_mode,
+                ScalingMode::Fixed { width: fixed_width, height: fixed_height }
+                    if fixed_width == width && fixed_height == height
+            );
+            if ortho.scale != scale || !already {
                 ortho.scale = scale;
+                ortho.scaling_mode = ScalingMode::Fixed { width, height };
+                CameraProjection::update(ortho, width, height);
             }
         }
     }
@@ -561,6 +580,23 @@ mod tests {
         let mut app = map_app(1080, 2340);
         leave_title(&mut app);
         assert_eq!(app.world().resource::<CanvasSize>().0, UVec2::new(360, 640));
+        // The picture shows 360 × 640 world units, the canvas's own shape.
+        // A 480 × 270 projection left over from startup is what stretched
+        // the map on a phone.
+        let world = app.world_mut();
+        let projection = world
+            .query_filtered::<&Projection, With<WorldCamera>>()
+            .single(world)
+            .unwrap();
+        let Projection::Orthographic(ortho) = projection else {
+            panic!("the world camera is orthographic");
+        };
+        let ScalingMode::Fixed { width, height } = ortho.scaling_mode else {
+            panic!("the world camera is fixed to the canvas");
+        };
+        assert_eq!((width, height), (360.0, 640.0));
+        assert_eq!(ortho.area.width(), 360.0);
+        assert_eq!(ortho.area.height(), 640.0);
     }
 
     #[test]

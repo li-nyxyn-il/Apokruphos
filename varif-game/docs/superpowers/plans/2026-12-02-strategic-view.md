@@ -123,6 +123,24 @@ Checkpoint: the map and dots are done, and input comes next.
   just pressed but no longer pressed, so the tap was lost. A press now
   counts for the frame it began in, whether it is a mouse button or a
   touch. There is a test for it.
+- **A phone stretches the map, and drag and pinch do nothing.** The
+  canvas image is created at 480 × 270. Turning it upright with
+  `Image::resize` changes the sprite's shape, but Bevy has already taken
+  the image's bytes, so the GPU texture stays 480 × 270 and the portrait
+  sprite stretches it. The camera also reads the asset event a stage too
+  early to adopt the new size. Replacing the image, and fixing the
+  projection to the canvas, shows 360 × 640 world units on an upright
+  phone.
+  - `touch-action` is not inherited. It was set on the page, not on the
+    canvas, so the browser kept the drag and the pinch. A tap still got
+    through, which is why the title could be left. It is now on the canvas.
+  - The web build was Bevy's full default, 3D and audio included. The
+    copy on GitHub Pages is 46 MB. Without 3D and audio it is 38 MB,
+    about 12 MB gzipped. A phone still compiles that before the first
+    frame, so the wait gets shorter and does not go away. Bevy's 2D
+    feature still links gizmos, post-processing and the asset stack.
+  - A portrait browser window of this build shows a 5 × 5 marker, and a
+    touch drag and a pinch both move the map.
 - **The web build in the browser pane** draws the map, the dots, the lines,
   the party's marker and the HUD after a click on the title. Pan, zoom and
   select could not be checked there, though.
