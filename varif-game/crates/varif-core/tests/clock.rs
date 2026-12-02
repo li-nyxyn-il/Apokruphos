@@ -164,12 +164,13 @@ fn one_hour_of_travel_is_one_league() {
         .unwrap();
     assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(9));
     assert_eq!(world.hour, 9);
-    assert_eq!(fatigue(&world, "pylgrym").0, 100);
-    assert_eq!(fatigue(&world, "donold").0, 100);
+    // Nine hours on foot at half a point an hour (ASSUMPTION): 4.5 points.
+    assert_eq!(fatigue(&world, "pylgrym").0, 96);
+    assert_eq!(fatigue(&world, "donold").0, 96);
 }
 
 #[test]
-fn extra_hours_cost_the_triangular_sum_once() {
+fn travel_costs_fatigue_by_the_minute_however_long_the_order() {
     let road_hours = |hours: u32| {
         let mut world = first_leg();
         let falls = road_out(&world);
@@ -190,28 +191,27 @@ fn extra_hours_cost_the_triangular_sum_once() {
         (world, traveled)
     };
 
-    // Eight hours or fewer: no fatigue from this rule.
+    // ASSUMPTION: half a point an hour on foot on a road. Eight hours cost 4:
+    // the first hours of an order are no longer free.
     let (world, traveled) = road_hours(8);
     assert_eq!(traveled.unwrap().0, 8);
-    assert_eq!(fatigue(&world, "pylgrym"), (100, false));
-    assert_eq!(fatigue(&world, "donold"), (100, false));
+    assert_eq!(fatigue(&world, "pylgrym"), (96, false));
+    assert_eq!(fatigue(&world, "donold"), (96, false));
 
-    // One extra hour costs 1, once.
+    // Nine hours cost 4.5: four whole points, and half a point carried.
     let (world, traveled) = road_hours(9);
     let (leagues, spent, after) = traveled.unwrap();
     assert_eq!((leagues, spent), (9, 9));
     assert_eq!(after.len(), 2);
-    assert!(after.iter().all(|entry| entry.fatigue == 99));
-    assert_eq!(fatigue(&world, "pylgrym"), (99, false));
-    assert_eq!(fatigue(&world, "donold"), (99, false));
+    assert!(after.iter().all(|entry| entry.fatigue == 96));
+    assert_eq!(fatigue(&world, "pylgrym"), (96, false));
 
-    // Three extra hours cost 1 + 2 + 3 = 6, once, not per league.
+    // Eleven hours cost 5.5, at the same rate: no extra for a long order.
     let (world, traveled) = road_hours(11);
     let (leagues, _, after) = traveled.unwrap();
     assert_eq!(leagues, 11);
-    assert!(after.iter().all(|entry| entry.fatigue == 94));
-    assert_eq!(fatigue(&world, "pylgrym"), (94, false));
-    assert_eq!(fatigue(&world, "donold"), (94, false));
+    assert!(after.iter().all(|entry| entry.fatigue == 95));
+    assert_eq!(fatigue(&world, "donold"), (95, false));
     assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(11));
 }
 
@@ -222,42 +222,43 @@ fn a_travel_order_that_would_pass_zero_fatigue_is_refused() {
     set_fatigue(&mut world, "pylgrym", 0);
     set_fatigue(&mut world, "donold", 100);
 
-    // One extra hour costs 1, and 0 cannot pay it.
+    // Two hours cost a whole point, and 0 cannot pay it.
     let before = world.clone();
     assert_eq!(
         world.apply(Command::Travel {
             to: falls,
-            time: GameMinutes::from_hours(9),
+            time: GameMinutes::from_hours(2),
         }),
         Err(CommandError::TooTired)
     );
     assert_eq!(world, before, "a refused order changes nothing");
 
-    // Three extra hours cost 6. Five cannot pay it.
+    // Twelve hours cost 6. Five cannot pay it.
     set_fatigue(&mut world, "pylgrym", 5);
     set_fatigue(&mut world, "donold", 5);
     let before = world.clone();
     assert_eq!(
         world.apply(Command::Travel {
             to: falls,
-            time: GameMinutes::from_hours(11),
+            time: GameMinutes::from_hours(12),
         }),
         Err(CommandError::TooTired)
     );
     assert_eq!(world, before);
 
-    // Eight hours cost nothing, so fatigue of 0 is still allowed.
+    // One hour is half a point, not yet a whole one, so 0 may still walk it.
     set_fatigue(&mut world, "pylgrym", 0);
     set_fatigue(&mut world, "donold", 0);
     world
         .apply(Command::Travel {
             to: falls,
-            time: GameMinutes::from_hours(8),
+            time: GameMinutes::from_hours(1),
         })
         .unwrap();
-    assert_eq!(fatigue(&world, "pylgrym"), (0, false));
-    assert_eq!(fatigue(&world, "donold"), (0, false));
-    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(8));
+    // Travelling below 50 sets the road rest debt.
+    assert_eq!(fatigue(&world, "pylgrym"), (0, true));
+    assert_eq!(fatigue(&world, "donold"), (0, true));
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(1));
 }
 
 #[test]

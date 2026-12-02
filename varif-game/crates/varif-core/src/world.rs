@@ -6,6 +6,7 @@ use crate::dialogue::{
     default_tree, Action, Choice, Condition, DialogueTree, Sprite, DEFAULT_START,
 };
 use crate::faction::{legacy_factions, Faction, FactionId, Hostility};
+use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::npc::{DialogueLine, Standing};
 use crate::region::{legacy_regions, Region, RegionId};
@@ -13,7 +14,7 @@ use crate::rng::Rng;
 use crate::schedule::{Schedule, Whereabouts};
 use crate::sky::Sky;
 use crate::town::{CellPos, TownGrid, TownWalk, INTERACTION_RANGE};
-use crate::units::{time_on_foot, Distance, GameMinutes};
+use crate::units::{time_on_foot, Distance, GameMinutes, Terrain, TravelMode};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -207,6 +208,11 @@ impl Road {
         time_on_foot(self.length)
     }
 
+    /// How long the road takes in `mode`.
+    pub fn time_by(self, mode: TravelMode) -> GameMinutes {
+        mode.time_for(Terrain::Road, self.length)
+    }
+
     /// The far end of the road as seen from `from`, if the road touches it.
     pub fn other_end(&self, from: PlaceId) -> Option<PlaceId> {
         if self.a == from {
@@ -225,7 +231,7 @@ pub struct Route {
     pub to: PlaceId,
     /// The total length of the route.
     pub length: Distance,
-    /// How long the walk takes on foot.
+    /// How long it takes in the party's travel mode.
     pub time: GameMinutes,
     /// How many roads the route walks.
     pub roads: u32,
@@ -241,7 +247,7 @@ pub struct Itinerary {
     /// the place it sets out from is left out.
     pub stops: Vec<PlaceId>,
     pub length: Distance,
-    /// How long the walk takes on foot.
+    /// How long it takes in the party's travel mode.
     pub time: GameMinutes,
 }
 
@@ -504,6 +510,14 @@ pub struct World {
     /// `Some`, the next travel order continues toward `to`.
     #[serde(default)]
     pub journey: Option<Journey>,
+    /// How the party travels: on foot, on horseback or by caravan. Change it
+    /// with [`crate::Command::SetTravelMode`].
+    #[serde(default)]
+    pub travel_mode: TravelMode,
+    /// What the party is doing while a command moves the clock, for fatigue.
+    /// Idle between commands, so it is not saved.
+    #[serde(skip)]
+    pub activity: Activity,
     /// How hostile each faction is toward each other faction right now.
     /// A new world starts from its starting table, and the numbers change
     /// with the world.
@@ -614,7 +628,7 @@ impl World {
                 for &next in &stops {
                     let road = self.road_between(at, next).expect("the search walks roads");
                     length += road.length;
-                    time += road.time_on_foot();
+                    time += road.time_by(self.travel_mode);
                     at = next;
                 }
                 Itinerary {
@@ -684,7 +698,7 @@ impl World {
                 let candidate = Route {
                     to,
                     length: here.length + road.length,
-                    time: here.time + road.time_on_foot(),
+                    time: here.time + road.time_by(self.travel_mode),
                     roads: here.roads + 1,
                     first_step: if here.roads == 0 { to } else { here.first_step },
                 };

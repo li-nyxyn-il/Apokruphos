@@ -9,6 +9,7 @@ use crate::dialogue::{Action, Condition, DialogueTree, Sprite};
 use crate::faction::{
     legacy_factions, Faction, FactionId, Hostility, MAX_HOSTILITY, MIN_HOSTILITY,
 };
+use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::npc::DialogueLine;
 use crate::region::{legacy_regions, Region};
@@ -16,7 +17,7 @@ use crate::rng::Rng;
 use crate::schedule::{RoadLeg, Schedule, Span, Whereabouts};
 use crate::sky::Sky;
 use crate::town::{check_town, CellPos, TownGrid};
-use crate::units::Distance;
+use crate::units::{Distance, TravelMode};
 use crate::world::{Person, Place, Road, SiteKind, TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1141,6 +1142,8 @@ fn build_world(
         camped: false,
         journal: Vec::new(),
         journey: None,
+        travel_mode: TravelMode::OnFoot,
+        activity: Activity::Idle,
         hostility: table.hostility,
         factions: table.factions,
         regions: data.regions,

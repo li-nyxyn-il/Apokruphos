@@ -1,4 +1,4 @@
-//! Fatigue: a long travel order, camping on the road, and a night at an inn.
+//! Fatigue: travel by the minute, camping on the road, and a night at an inn.
 
 use varif_core::{
     load_world, time_on_foot, Command, CommandError, Event, GameMinutes, ItemType, MemberFatigue,
@@ -102,6 +102,8 @@ fn road_camping_restores_five_and_holds_the_ceiling() {
     on_the_canyon(&mut world);
 
     // Already at the cap: +5 does not pass 100.
+    set_fatigue(&mut world, "pylgrym", 100, false);
+    set_fatigue(&mut world, "donold", 100, false);
     let events = camp_the_night(&mut world);
     assert!(matches!(
         events.iter().find(|event| matches!(event, Event::Rested { .. })),
@@ -192,11 +194,20 @@ fn an_inn_night_follows_the_examples_and_lifts_the_ceiling() {
     assert_eq!(world.apply(Command::Sleep), Err(CommandError::CannotAfford));
     assert_eq!(world, before);
 
-    // The ceiling is gone, so a later camp on the road may pass 50.
-    on_the_canyon(&mut world);
+    // The debt is gone. Eight hours toward the falls cost 4 (ASSUMPTION:
+    // half a point an hour on foot), which stays above 50, and a camp on the
+    // road then adds its 5.
+    let falls = world.find_place("falls").unwrap();
+    world
+        .apply(Command::Travel {
+            to: falls,
+            time: GameMinutes::from_hours(8),
+        })
+        .unwrap();
+    assert_eq!(fatigue(&world, "pylgrym"), (61, false));
     camp_the_night(&mut world);
-    assert_eq!(fatigue(&world, "pylgrym"), (70, false));
-    assert_eq!(fatigue(&world, "donold"), (75, false));
+    assert_eq!(fatigue(&world, "pylgrym"), (66, false));
+    assert_eq!(fatigue(&world, "donold"), (71, false));
 }
 
 #[test]
@@ -237,7 +248,8 @@ fn travel_fatigue_skips_a_member_without_a_sheet() {
         .unwrap()
         .sheet = None;
 
-    // Nine hours is one extra hour, which costs 1, and only the Pylgrym pays.
+    // Nine hours cost 4.5 (ASSUMPTION: half a point an hour on foot), and
+    // only the Pylgrym pays.
     let events = world
         .apply(Command::Travel {
             to: falls,
@@ -248,8 +260,8 @@ fn travel_fatigue_skips_a_member_without_a_sheet() {
         Event::Traveled { fatigue, .. } => Some(fatigue),
         _ => None,
     });
-    assert_eq!(fatigue.unwrap().as_slice(), &levels(99, 99)[..1]);
-    assert_eq!(fatigue_pair_pylgrym(&world), (99, false));
+    assert_eq!(fatigue.unwrap().as_slice(), &levels(96, 96)[..1]);
+    assert_eq!(fatigue_pair_pylgrym(&world), (96, false));
     assert!(world
         .people
         .iter()

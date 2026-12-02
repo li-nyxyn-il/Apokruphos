@@ -672,13 +672,17 @@ pub struct Character {
     /// [`BASE_HEALTH`]. A used or consumed restore never raises it above that.
     #[serde(default = "base_health")]
     pub health: u32,
-    /// How much road the body has left in it. A new character starts at
-    /// [`BASE_FATIGUE`], and rest never raises it above that. A travel order
-    /// past eight hours spends it. Camping on the road and a night at an inn
-    /// or residence restore some.
+    /// How much road the body has left in it, in whole points. A new
+    /// character starts at [`BASE_FATIGUE`], and rest never raises it above
+    /// that. Travel spends it by the game minute (see [`crate::fatigue`]).
+    /// Camping on the road and a night at an inn or residence restore some.
     #[serde(default = "base_fatigue")]
     pub fatigue: u32,
-    /// Set when a travel order has left fatigue below 50. While it is set,
+    /// Fatigue already spent toward the next whole point, in
+    /// [`crate::FATIGUE_UNITS_PER_POINT`]ths of a point.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fatigue_carry: u32,
+    /// Set when travel has left fatigue below 50. While it is set,
     /// camping on the road will not raise fatigue above 50. A night at an
     /// inn or a residence clears it.
     #[serde(default)]
@@ -723,6 +727,9 @@ pub struct Character {
 fn base_health() -> u32 {
     BASE_HEALTH
 }
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
 fn base_fatigue() -> u32 {
     BASE_FATIGUE
 }
@@ -766,6 +773,7 @@ impl Character {
             akstada,
             health: base_health(),
             fatigue: base_fatigue(),
+            fatigue_carry: 0,
             road_rest_debt: false,
             resilience: base_resilience(),
             resilience_max: base_resilience(),

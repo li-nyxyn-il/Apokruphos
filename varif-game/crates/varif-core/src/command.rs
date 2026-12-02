@@ -7,6 +7,9 @@ use crate::character::{
 };
 use crate::dialogue::{Action, DialogueTree};
 use crate::faction::{FactionId, MAX_HOSTILITY, MIN_HOSTILITY};
+use crate::fatigue::{
+    self, recovered, Activity, CAMP_RECOVERY_PER_MINUTE, INN_RECOVERY_PER_MINUTE,
+};
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::npc::Standing;
 use crate::schedule::Schedule;
@@ -14,7 +17,7 @@ use crate::sky::SKY_TURNS_AT_HOUR;
 use crate::town::{
     walk_minutes, CellPos, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
 };
-use crate::units::{on_foot, time_on_foot, Distance, GameMinutes};
+use crate::units::{Distance, GameMinutes, Terrain, TravelMode};
 use crate::world::{
     BeforeJoining, JournalEntry, Journey, Place, PlaceKind, Road, SiteKind, Stay, TimeMode, World,
 };
@@ -30,9 +33,6 @@ pub const PACK_UP_HOURS: u32 = 1;
 /// A night at an inn or a residence takes eight hours, the same length as
 /// sleeping in camp. The date rolls only when those hours cross midnight.
 const INN_HOURS: u32 = REST_HOURS;
-/// Hours of one travel order that add no fatigue. Each hour past this costs
-/// the next whole number, summed once for the order.
-pub const UNTIRED_HOURS: u32 = 8;
 /// The shortest wait the player can order.
 pub const MIN_WAIT_HOURS: u32 = 1;
 /// The longest wait the player can order. Zero and anything above this are
@@ -109,17 +109,6 @@ pub fn real_ms_until_next_game_minute(carry_real_ms: u128, scale: u32) -> u128 {
     left_game.div_ceil(scale).max(1)
 }
 
-/// Fatigue one travel order of `hours` costs. Eight hours or fewer cost
-/// nothing. `n` hours past that cost `n * (n + 1) / 2`, once, not per league.
-pub fn travel_fatigue(hours: u32) -> u32 {
-    let extra = hours.saturating_sub(UNTIRED_HOURS);
-    extra.saturating_mul(extra.saturating_add(1)) / 2
-}
-
-/// Fatigue a night camped beside the road restores, and never past [`BASE_FATIGUE`].
-const ROAD_CAMP_RESTORE: u32 = 5;
-/// Fatigue a night at an inn or a residence restores, and never past [`BASE_FATIGUE`].
-const INN_RESTORE: u32 = 15;
 /// After fatigue has fallen below this, road camping stops here until a night
 /// at an inn or a residence.
 const ROAD_REST_CEILING: u32 = 50;
@@ -135,14 +124,18 @@ const INN_COPPER: u32 = 5;
 /// Something the player asks the world to do.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Command {
-    /// Walk along the road to `to` for `time`, covering what is walked on
-    /// foot in it ([`crate::on_foot`]), then stop. The order ends early at
-    /// the destination. `to` is a neighbour, or the place the current
-    /// journey is already bound for. Whole hours walked past
-    /// [`UNTIRED_HOURS`] cost [`travel_fatigue`] once for the order. Refused
-    /// when that cost would drop any member who has a sheet below zero; the
-    /// world is left unchanged.
+    /// Travel along the road to `to` for `time`, in the party's
+    /// [`World::travel_mode`], covering what that mode covers in it
+    /// ([`crate::TravelMode::distance_in`]), then stop. The order ends early
+    /// at the destination. `to` is a neighbour, or the place the current
+    /// journey is already bound for. Fatigue accrues by the minute
+    /// ([`crate::fatigue`]). Refused when the order would drop any member who
+    /// has a sheet below zero; the world is left unchanged.
     Travel { to: PlaceId, time: GameMinutes },
+    /// Travel from now on in `mode`: on foot, on horseback or by caravan.
+    /// ASSUMPTION: every mode is open to the party; mounts and wagons are
+    /// not items yet.
+    SetTravelMode { mode: TravelMode },
     /// Walk to a site inside the place where the party is. In a place with a
     /// town grid this walks to the site's cell, as [`Command::MoveTo`] does.
     /// In a place without one the party is there at once.
@@ -357,6 +350,10 @@ pub enum Event {
         person: PersonId,
         at: PlaceId,
         on: Date,
+    },
+    /// The party travels in `mode` from now on.
+    TravelModeChanged {
+        mode: TravelMode,
     },
     /// A follower was sent away at `at`, where they stay for now.
     Dismissed {
@@ -717,6 +714,7 @@ impl World {
                     | Command::Step
                     | Command::SetTimeMode { .. }
                     | Command::SetTimeScale { .. }
+                    | Command::SetTravelMode { .. }
                     | Command::SetHostility { .. }
                     | Command::SetFactionHead { .. }
                     | Command::SetAttitude { .. }
@@ -730,6 +728,10 @@ impl World {
         }
         match command {
             Command::Travel { to, time } => self.travel(to, time),
+            Command::SetTravelMode { mode } => {
+                self.travel_mode = mode;
+                Ok(vec![Event::TravelModeChanged { mode }])
+            }
             Command::Walk { to } => self.walk(to),
             Command::MoveTo { cell } => self.move_to(cell),
             Command::MakeCamp => self.make_camp(),
@@ -1231,15 +1233,18 @@ impl World {
             };
 
         let left = length - walked;
-        // The order stops at the destination. Fatigue is for the whole hours
-        // actually walked, once, not for each league and not for time the
-        // road does not take.
-        let time = ordered.min(time_on_foot(left));
+        let mode = self.travel_mode;
+        // The order stops at the destination, so it is never longer than the
+        // time the rest of the road takes in this mode.
+        let time = ordered.min(mode.time_for(Terrain::Road, left));
         if time.is_zero() {
             return Err(CommandError::AlreadyThere);
         }
-        let cost = travel_fatigue(time.whole_hours());
-        if !self.can_afford_fatigue(cost) {
+        let activity = Activity::Travel {
+            mode,
+            terrain: Terrain::Road,
+        };
+        if !self.can_afford_fatigue(activity, time.minutes()) {
             return Err(CommandError::TooTired);
         }
 
@@ -1264,18 +1269,16 @@ impl World {
             encounter_chance,
         });
 
+        // Fatigue accrues by the minute while the clock moves, so a pause
+        // that stops the order early pays only for the minutes travelled.
+        self.activity = activity;
         let moved = self.advance(time.minutes(), AdvanceKind::Pass);
+        self.activity = Activity::Idle;
         let spent_time = GameMinutes::new(moved.minutes);
-        // The check above used the full order. A pause may have stopped the
-        // walk early, so only the hours actually walked are paid.
-        let spent = travel_fatigue(spent_time.whole_hours());
-        if spent > 0 {
-            self.spend_fatigue(spent);
-        }
         let fatigue = self.member_fatigue();
         events.extend(moved.events);
 
-        let distance = on_foot(spent_time);
+        let distance = mode.distance_in(Terrain::Road, spent_time);
         let walked = walked + distance;
         let left = length - walked;
         events.push(Event::Traveled {
@@ -1595,6 +1598,16 @@ impl World {
         while left > 0 {
             let chunk = left.min(MINUTES_PER_HOUR - self.minute);
             self.add_minutes(chunk, events);
+            self.accrue_fatigue(self.activity, chunk);
+            // Walking across a town is walking: on foot, as on a road.
+            let walking = self.town_walk_minutes_left().min(chunk);
+            self.accrue_fatigue(
+                Activity::Travel {
+                    mode: TravelMode::OnFoot,
+                    terrain: Terrain::Road,
+                },
+                walking,
+            );
             self.walk_for(chunk, events);
             self.npcs_walk_for(chunk);
             left -= chunk;
@@ -1602,6 +1615,14 @@ impl World {
                 self.start_npc_walks();
             }
         }
+    }
+
+    /// Whole game minutes the party's town walk still needs, rounded up.
+    fn town_walk_minutes_left(&self) -> u32 {
+        let pace = WALK_CELLS_PER_MINUTE * SUBCELLS_PER_CELL as u32;
+        self.town_walk
+            .as_ref()
+            .map_or(0, |walk| (walk.length() - walk.walked).div_ceil(pace))
     }
 
     /// Moves every NPC walk `minutes` along and drops the walks that arrive.
@@ -1765,34 +1786,36 @@ impl World {
         Ok(events)
     }
 
-    /// True when every party member who has a sheet can pay `cost`.
-    fn can_afford_fatigue(&self, cost: u32) -> bool {
+    /// True when every party member who has a sheet can pay for `minutes`
+    /// of `activity` without falling below zero.
+    fn can_afford_fatigue(&self, activity: Activity, minutes: u32) -> bool {
         self.people
             .iter()
             .filter(|person| person.in_party)
             .filter_map(|person| person.sheet.as_ref())
-            .all(|sheet| sheet.fatigue >= cost)
+            .all(|sheet| {
+                fatigue::cost(sheet.fatigue_carry, activity, minutes) <= sheet.fatigue
+            })
     }
 
-    fn spend_fatigue(&mut self, cost: u32) -> Vec<MemberFatigue> {
-        let mut fatigue = Vec::new();
-        for (index, person) in self.people.iter_mut().enumerate() {
-            if !person.in_party {
-                continue;
-            }
+    /// Spends `minutes` of `activity` from every party member who has a
+    /// sheet. Falling below 50 sets the road rest debt.
+    fn accrue_fatigue(&mut self, activity: Activity, minutes: u32) {
+        if minutes == 0 || activity.strain_per_minute() == 0 {
+            return;
+        }
+        for person in self.people.iter_mut().filter(|person| person.in_party) {
             let Some(sheet) = person.sheet.as_mut() else {
                 continue;
             };
-            sheet.fatigue = sheet.fatigue.saturating_sub(cost);
+            let (left, carry) =
+                fatigue::spend(sheet.fatigue, sheet.fatigue_carry, activity, minutes);
+            sheet.fatigue = left;
+            sheet.fatigue_carry = carry;
             if sheet.fatigue < ROAD_REST_CEILING {
                 sheet.road_rest_debt = true;
             }
-            fatigue.push(MemberFatigue {
-                person: PersonId(index as u32),
-                fatigue: sheet.fatigue,
-            });
         }
-        fatigue
     }
 
     fn restore_on_road(&mut self) -> Vec<MemberFatigue> {
@@ -1805,7 +1828,8 @@ impl World {
                 continue;
             };
             let current = sheet.fatigue;
-            let restored = current.saturating_add(ROAD_CAMP_RESTORE).min(BASE_FATIGUE);
+            let night = recovered(CAMP_RECOVERY_PER_MINUTE, hours_as_minutes(REST_HOURS));
+            let restored = current.saturating_add(night).min(BASE_FATIGUE);
             sheet.fatigue = if sheet.road_rest_debt {
                 restored.min(ROAD_REST_CEILING.max(current))
             } else {
@@ -1828,13 +1852,11 @@ impl World {
             let Some(sheet) = person.sheet.as_mut() else {
                 continue;
             };
+            let night = recovered(INN_RECOVERY_PER_MINUTE, hours_as_minutes(INN_HOURS));
             let restored = if sheet.fatigue < ROAD_REST_CEILING {
-                sheet
-                    .fatigue
-                    .saturating_add(INN_RESTORE)
-                    .max(ROAD_REST_CEILING)
+                sheet.fatigue.saturating_add(night).max(ROAD_REST_CEILING)
             } else {
-                sheet.fatigue.saturating_add(INN_RESTORE)
+                sheet.fatigue.saturating_add(night)
             };
             sheet.fatigue = restored.min(BASE_FATIGUE);
             sheet.road_rest_debt = false;
