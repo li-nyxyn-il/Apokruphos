@@ -1859,6 +1859,7 @@ impl World {
             region,
             temple: None,
             sites: Vec::new(),
+            unconnected: false,
         });
         self.roads.push(Road {
             a: from,

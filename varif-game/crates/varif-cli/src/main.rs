@@ -2,6 +2,11 @@
 //!
 //! Run it from the workspace folder with `cargo run`, or pass a data file:
 //! `cargo run -- data/world`.
+//!
+//! `cargo run -- check-data [--strict] [data folder]` checks the data instead
+//! and prints its errors and warnings.
+
+mod check;
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -73,6 +78,10 @@ Commands:
   quit            leave";
 
 fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.get(1).map(String::as_str) == Some("check-data") {
+        process::exit(check::run(&args[2..]));
+    }
     let path = env::args()
         .nth(1)
         .unwrap_or_else(|| DEFAULT_DATA.to_string());

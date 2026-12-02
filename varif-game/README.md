@@ -10,7 +10,11 @@ Install Rust from <https://rustup.rs>, then from this folder:
 cargo test     # run the tests
 cargo gui      # open the window
 cargo run      # walk the road at the command line
+cargo run -- check-data           # check the data in data/: errors and warnings
+cargo run -- check-data --strict  # the same, but warnings fail too
 ```
+
+`check-data` loads the data the way the game does. Errors are what the game refuses to load; warnings are worth a look but do not stop it (a place no road reaches, a gate that faces a place with no road to it, a person stored somewhere their schedule does not put them, a gap in the map layout). A place no road is meant to reach can be marked `unconnected: true` in `data/world/places.ron` to silence its warning. CI runs the check on every pull request.
 
 The window opens by asking for a new game or a saved one. A new game is a character: name, age, blood, heritage, akstada, tongues, background and faction. Health, fatigue, resilience and level stay at their base, and the inventory starts empty. After that, click a place on the map or a road button to travel, a site to walk to it, and answer the question under the map when one appears. The first `cargo gui` takes a few minutes while the window library compiles.
 
