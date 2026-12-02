@@ -85,12 +85,12 @@ pub use town::{
     walk_minutes, CellPos, TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT,
     SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
 };
-pub use trip::{NpcPosition, NPC_MODE};
+pub use trip::NpcPosition;
 pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, WALK_MINUTES_PER_LEAGUE,
 };
 pub use world::{
-    BeforeJoining, DialogueOption, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind,
+    BeforeJoining, DialogueOption, Homeward, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind,
     Road, Route, Site, SiteKind, Stay, Temple, TimeMode, World,
 };
 pub use world_dir::{read_world_dir, read_world_text, world_text_from_parts, WORLD_FILES};

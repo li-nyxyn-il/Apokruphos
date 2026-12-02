@@ -128,6 +128,10 @@ pub struct PersonFile {
     /// The pictures the tree may show.
     #[serde(default)]
     pub sprites: Vec<Sprite>,
+    /// How they travel when they choose their own way. On foot when left
+    /// out.
+    #[serde(default, skip_serializing_if = "crate::world::is_on_foot")]
+    pub travel_mode: TravelMode,
 }
 
 /// A schedule as a data file writes it.
@@ -1110,6 +1114,8 @@ fn build_world(
             dismissed: false,
             before_joining: None,
             stay: None,
+            homeward: None,
+            travel_mode: person.travel_mode,
         })
     };
 
@@ -1545,6 +1551,7 @@ pub fn person_file_of(world: &World, id: PersonId) -> PersonFile {
         schedule: ScheduleData { spans },
         tree: person.tree.clone(),
         sprites: person.sprites.clone(),
+        travel_mode: person.travel_mode,
     }
 }
 

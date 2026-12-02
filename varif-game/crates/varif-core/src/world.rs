@@ -301,9 +301,36 @@ pub struct Person {
     /// dismissal can give it back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_joining: Option<BeforeJoining>,
-    /// Where a dismissed follower stays until their schedule next moves them.
+    /// Where a dismissed follower stays until their schedule next moves
+    /// them. Saves from before step 12a only: dismissal now sets
+    /// [`Person::homeward`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stay: Option<Stay>,
+    /// A dismissed follower's way home ([`crate::trip`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homeward: Option<Homeward>,
+    /// How they travel when they choose their own way: home after being
+    /// dismissed, or round a closed crossing. On foot unless their data
+    /// says otherwise.
+    #[serde(default, skip_serializing_if = "is_on_foot")]
+    pub travel_mode: TravelMode,
+}
+
+/// Travel modes are on foot unless written otherwise.
+pub(crate) fn is_on_foot(mode: &TravelMode) -> bool {
+    *mode == TravelMode::OnFoot
+}
+
+/// A dismissed follower's way home: from where they were dismissed to where
+/// their schedule, or their post, had them at that minute.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Homeward {
+    pub from: PlaceId,
+    pub from_site: Option<SiteId>,
+    pub to: PlaceId,
+    pub to_site: Option<SiteId>,
+    /// The minute they set off, counted from minute 0 of year 0.
+    pub since: u64,
 }
 
 /// What joining the party overwrites, saved when someone joins.
@@ -794,6 +821,9 @@ impl World {
         let absolute_hour = minute / 60;
         if person.in_party {
             return Some((person.at, person.site));
+        }
+        if let Some(position) = self.homeward_position(person, minute) {
+            return position.site();
         }
         if let Some(stay) = person.stay {
             if absolute_hour < stay.until_hour {

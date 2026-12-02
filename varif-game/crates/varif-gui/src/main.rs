@@ -2001,10 +2001,20 @@ fn describe(world: &World, event: &Event) -> String {
             to.y,
             reveal_source(world, source)
         ),
-        Event::Dismissed { person, at, .. } => format!(
+        Event::Dismissed {
+            person, at, home, ..
+        } if home == at => format!(
             "{} leaves the party and stays at {}.",
             person_name(world, *person),
             world.place_name(*at)
+        ),
+        Event::Dismissed {
+            person, at, home, ..
+        } => format!(
+            "{} leaves the party at {} and sets off for {}.",
+            person_name(world, *person),
+            world.place_name(*at),
+            world.place_name(*home)
         ),
         Event::HostilityChanged {
             from,
