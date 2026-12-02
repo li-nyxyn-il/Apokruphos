@@ -1,0 +1,130 @@
+//! Regions are data: the world file lists them, places name them by key, and
+//! a new region needs no change to the code.
+
+mod common;
+use common::FIRST_LEG;
+use varif_core::{
+    check_world_file, legacy_regions, load_world, parse_world_file, world_file_text, DataError,
+    Region, RegionId, WorldFile,
+};
+
+fn file() -> WorldFile {
+    parse_world_file(FIRST_LEG).unwrap()
+}
+
+fn region(key: &str, name: &str) -> Region {
+    Region {
+        key: RegionId::new(key),
+        name: name.to_string(),
+        notes: String::new(),
+    }
+}
+
+#[test]
+fn the_four_pynumbra_load_from_the_regions_file() {
+    let world = load_world(FIRST_LEG).unwrap();
+    let keys: Vec<&str> = world.regions.iter().map(|r| r.key.key()).collect();
+    assert_eq!(keys, ["aphlora", "maphlia", "shentzlia", "ptormia"]);
+    let yhlgrym = world.find_place("yhlgrym").unwrap();
+    assert_eq!(world.region_name_of(yhlgrym), Some("Shentzlia"));
+    // Sthepenhall, where the game starts, is counted in Maphlia.
+    assert_eq!(world.region_name_of(world.party_at), Some("Maphlia"));
+}
+
+#[test]
+fn a_fifth_region_needs_no_code() {
+    let mut file = file();
+    file.regions.push(region("kamlor", "Kamlor"));
+    let lytzvia = file.places.iter_mut().find(|p| p.key == "lytzvia").unwrap();
+    lytzvia.region = Some(RegionId::new("kamlor"));
+    assert_eq!(check_world_file(&file, None, &[]), Ok(()));
+    let world = load_world(&world_file_text(&file)).unwrap();
+    let lytzvia = world.find_place("lytzvia").unwrap();
+    assert_eq!(world.region_name_of(lytzvia), Some("Kamlor"));
+}
+
+#[test]
+fn a_place_in_an_unknown_region_is_refused() {
+    let mut file = file();
+    let place = file.places.iter_mut().find(|p| p.key == "yhlgrym").unwrap();
+    place.region = Some(RegionId::new("atlantis"));
+    assert_eq!(
+        check_world_file(&file, None, &[]),
+        Err(DataError::UnknownRegion {
+            place: "yhlgrym".to_string(),
+            region: "atlantis".to_string(),
+        })
+    );
+}
+
+#[test]
+fn two_regions_with_one_key_are_refused() {
+    let mut file = file();
+    file.regions.push(region("shentzlia", "Shentzlia again"));
+    assert_eq!(
+        check_world_file(&file, None, &[]),
+        Err(DataError::DuplicateRegion("shentzlia".to_string()))
+    );
+}
+
+#[test]
+fn a_region_key_must_be_lower_case() {
+    let mut file = file();
+    file.regions.push(region("Kamlor", "Kamlor"));
+    assert_eq!(
+        check_world_file(&file, None, &[]),
+        Err(DataError::BadRegionKey("Kamlor".to_string()))
+    );
+}
+
+#[test]
+fn a_region_needs_a_name() {
+    let mut file = file();
+    file.regions.push(region("kamlor", "  "));
+    assert_eq!(
+        check_world_file(&file, None, &[]),
+        Err(DataError::BlankRegionName("kamlor".to_string()))
+    );
+}
+
+#[test]
+fn a_world_file_without_regions_gets_the_four() {
+    let text = r#"(
+        start: (year: 192, month: 1, day: 1, seed: 1, party_at: "yhlgrym"),
+        places: [(key: "yhlgrym", name: "Yhlgrym", kind: TempleCity, region: Some("shentzlia"))],
+    )"#;
+    let world = load_world(text).unwrap();
+    assert_eq!(world.regions, legacy_regions());
+}
+
+#[test]
+fn the_old_region_names_still_load() {
+    let text = r#"(
+        start: (year: 192, month: 1, day: 1, seed: 1, party_at: "yhlgrym"),
+        places: [(key: "yhlgrym", name: "Yhlgrym", kind: TempleCity, region: Some(Shentzlia))],
+    )"#;
+    let world = load_world(text).unwrap();
+    let yhlgrym = world.find_place("yhlgrym").unwrap();
+    assert_eq!(
+        world.place(yhlgrym).unwrap().region,
+        Some(RegionId::SHENTZLIA)
+    );
+}
+
+#[test]
+fn a_new_place_takes_the_region_of_where_the_party_stands() {
+    let mut world = load_world(FIRST_LEG).unwrap();
+    // From Yhlgrym, in Shentzlia, so the new place is not in the start's region.
+    let here = world.find_place("yhlgrym").unwrap();
+    world.party_at = here;
+    world.party_site = None;
+    world
+        .apply(varif_core::Command::AddPlace {
+            name: "Old Mill".to_string(),
+            leagues: 2,
+        })
+        .unwrap();
+    let mill = world.find_place("old-mill").unwrap();
+    assert_eq!(world.region_name_of(mill), world.region_name_of(here));
+    assert!(world.region_name_of(mill).is_some());
+}

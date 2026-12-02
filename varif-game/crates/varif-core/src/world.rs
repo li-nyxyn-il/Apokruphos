@@ -8,6 +8,7 @@ use crate::dialogue::{
 use crate::faction::{legacy_factions, Faction, FactionId, Hostility};
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::npc::{DialogueLine, Standing};
+use crate::region::{legacy_regions, Region, RegionId};
 use crate::rng::Rng;
 use crate::schedule::{Schedule, Whereabouts};
 use crate::sky::Sky;
@@ -21,15 +22,6 @@ pub enum PlaceKind {
     TempleCity,
     Town,
     Landmark,
-}
-
-/// The four Pynumbra.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Region {
-    Aphlora,
-    Maphlia,
-    Shentzlia,
-    Ptormia,
 }
 
 /// What makes a temple city a story hub.
@@ -88,9 +80,10 @@ pub struct Place {
     pub key: String,
     pub name: String,
     pub kind: PlaceKind,
-    /// `None` where the region is not decided.
+    /// The key of the region the place is in, from the world's list of
+    /// regions. `None` where the region is not decided.
     #[serde(default)]
-    pub region: Option<Region>,
+    pub region: Option<RegionId>,
     #[serde(default)]
     pub temple: Option<Temple>,
     /// The locations inside the place. Empty for a place with nowhere to walk
@@ -380,6 +373,10 @@ pub struct World {
     /// its own. One from before factions were data gets the four old ones.
     #[serde(default = "legacy_factions")]
     pub factions: Vec<Faction>,
+    /// The regions of this world, in the order they are listed. A save keeps
+    /// its own. One from before regions were data gets the four Pynumbra.
+    #[serde(default = "legacy_regions")]
+    pub regions: Vec<Region>,
     /// The live head of each faction that has one.
     #[serde(default)]
     pub heads: BTreeMap<FactionId, PersonId>,
@@ -419,6 +416,18 @@ impl World {
     pub fn place_name(&self, id: PlaceId) -> &str {
         self.place(id)
             .map_or("an unknown place", |p| p.name.as_str())
+    }
+
+    /// The region with this key, if the world has it.
+    pub fn region(&self, key: &RegionId) -> Option<&Region> {
+        self.regions.iter().find(|r| &r.key == key)
+    }
+
+    /// The name of the region a place is in, or `None` when the place has no
+    /// region or is not in the table.
+    pub fn region_name_of(&self, place: PlaceId) -> Option<&str> {
+        let key = self.place(place)?.region.as_ref()?;
+        self.region(key).map(|r| r.name.as_str())
     }
 
     /// Finds a place by its key or its name, ignoring case.

@@ -1,5 +1,5 @@
 // Part of the world data in data/world: every road between two places.
-// The loader joins start, places, roads, cast and dialogue into one
+// The loader joins start, regions, places, roads, cast and dialogue into one
 // world file (varif_core::read_world_dir); this file holds one value.
 //
 // The roads follow the map. Where three roads meet at a fork with no town

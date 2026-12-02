@@ -22,10 +22,7 @@ mod widgets;
 
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 use varif_core::{
     load_world_with, parse_factions_file, read_factions_file, Faction, Hostility, PersonFile,
 };
@@ -832,6 +829,7 @@ pub fn combo<T: Copy + PartialEq>(
 mod tests {
     use super::logic::{scratch_dir, TEST_MAIN};
     use super::*;
+    use std::fs;
     use varif_core::{factions_file_text, parse_factions_file, FactionId};
 
     fn state_in(dir: &Path) -> EditorState {

@@ -51,5 +51,5 @@ fn a_missing_part_names_the_file() {
     let error = read_world_dir(&dir).unwrap_err();
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
-    assert!(error.to_string().contains("places.ron"), "{error}");
+    assert!(error.to_string().contains("regions.ron"), "{error}");
 }
