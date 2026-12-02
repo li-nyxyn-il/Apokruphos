@@ -1,7 +1,7 @@
 //! A Bevy front end for the world model.
 //!
 //! Run it from the workspace folder with `cargo bevy`, or pass a data file:
-//! `cargo bevy -- data/first_leg.ron`.
+//! `cargo bevy -- data/world`.
 //!
 //! Add `--edit` to open the NPC editor instead of the game:
 //! `cargo bevy -- --edit [data file]`.
@@ -10,10 +10,10 @@ mod editor;
 
 use bevy::prelude::*;
 use bevy_egui::EguiPlugin;
-use std::{env, fs, path::Path, process};
+use std::{env, path::Path, process};
 use varif_core::{load_world_with, read_factions_file, World as VarifWorld};
 
-const DEFAULT_DATA: &str = "data/first_leg.ron";
+const DEFAULT_DATA: &str = "data/world";
 
 /// The Varif world, held as a Bevy resource. Named apart from Bevy's own
 /// [`World`] so the two do not collide.
@@ -77,7 +77,7 @@ fn main() {
 
 /// Loads the world and the people files, or says why not and exits.
 fn load_game_world(path: &str) -> VarifWorld {
-    let text = match fs::read_to_string(path) {
+    let text = match varif_core::read_world_text(Path::new(path)) {
         Ok(text) => text,
         Err(error) => {
             eprintln!("Could not open {path}: {error}");

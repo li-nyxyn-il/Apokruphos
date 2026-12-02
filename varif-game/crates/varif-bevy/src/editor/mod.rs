@@ -97,8 +97,9 @@ pub struct EditorContext {
     pub general: Vec<varif_core::DialogueLine>,
 }
 
-/// The data file's name when the editor is built from text, not a path.
-const DEFAULT_DATA_FILE: &str = "first_leg.ron";
+/// Where the main file's people live when the editor is built from text,
+/// not a path: the cast file of the world folder.
+const DEFAULT_DATA_FILE: &str = "world/cast.ron";
 
 /// Everything the editor is holding.
 #[derive(Resource)]
@@ -159,7 +160,7 @@ pub struct EditorState {
 impl EditorState {
     /// Reads the data file and the people files beside it.
     pub fn load(path: &Path) -> Result<(EditorState, EditorContext), String> {
-        let main_text = fs::read_to_string(path)
+        let main_text = varif_core::read_world_text(path)
             .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
         let data_dir = path
             .parent()
@@ -175,7 +176,12 @@ impl EditorState {
         let (mut state, context) = EditorState::from_parts(main_text, factions_text, data_dir)
             .map_err(|error| format!("Could not load {}: {error}", path.display()))?;
         if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
-            state.data_file = name.to_string();
+            // In a world folder the people of the main file are in its cast file.
+            state.data_file = if path.is_dir() {
+                format!("{name}/cast.ron")
+            } else {
+                name.to_string()
+            };
         }
         Ok((state, context))
     }
@@ -850,7 +856,7 @@ mod tests {
         state.save();
 
         assert!(person_path(&dir, "jonnoj").exists(), "{}", state.status);
-        assert!(state.status.contains("first_leg.ron is now shadowed"));
+        assert!(state.status.contains("world/cast.ron is now shadowed"));
         assert!(!state.is_unsaved_main_person(at));
         assert!(!state.edited[at]);
     }
@@ -903,7 +909,7 @@ mod tests {
         assert!(
             state
                 .status
-                .contains("entry for jonnoj in first_leg.ron still exists"),
+                .contains("entry for jonnoj in world/cast.ron still exists"),
             "{}",
             state.status
         );

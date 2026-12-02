@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
-/// The world data file as it is written (`first_leg.ron`): the start, the
+/// The world data file as it is written (joined from `data/world`): the start, the
 /// places and their sites, the roads, the cast and the general dialogue, with
 /// everything named by key. This is the type an editor reads and writes; see
 /// [`parse_world_file`], [`check_world_file`] and [`world_file_text`].

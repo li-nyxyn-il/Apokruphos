@@ -6,7 +6,8 @@ use varif_core::{
     FactionEntry, FactionId, FactionsFile, Node, PersonFile, PersonId, TreeProblem,
 };
 
-const MAIN: &str = include_str!("../../../data/first_leg.ron");
+mod common;
+const MAIN: &str = common::FIRST_LEG;
 const FACTIONS: &str = include_str!("../../../data/factions.ron");
 
 fn file() -> FactionsFile {

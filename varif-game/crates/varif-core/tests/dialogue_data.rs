@@ -5,7 +5,8 @@ use varif_core::{
     Node, PersonId, TreeProblem, World,
 };
 
-const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
+mod common;
+use common::FIRST_LEG;
 
 /// First Leg with `extra` person fields added to Hest.
 fn with_hest(extra: &str) -> String {

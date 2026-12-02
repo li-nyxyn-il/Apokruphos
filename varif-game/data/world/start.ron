@@ -1,0 +1,24 @@
+// Part of the world data in data/world: where and when a new game starts.
+// The loader joins start, places, roads, cast and dialogue into one
+// world file (varif_core::read_world_dir); this file holds one value.
+//
+// The first leg of the Pylgrymage, Yhlgrym to Atzhaim, and the lands around
+// it: Shentzlia, Maphlia, the bay of Aphlora and the nearer Triadyk coast.
+//
+// Names, Krypts, rites and nedias come from "the city temples.txt", the map
+// and the vault notes. Everything marked ASSUMPTION is a placeholder to replace.
+//
+// The places and roads follow the map as drawn in "Triadic-Atzchil Region
+// Updates.psdc" (the screenshot of 31 May 2026). Places are spelled as the
+// map labels them.
+//
+(
+    // 192 zdy is the year of the Reflections on the Pylgrymage.
+    // ASSUMPTION: the month and day the walk begins.
+    year: 192,
+    month: 1,
+    day: 1,
+    // Change the seed to get a different run of road encounters.
+    seed: 192,
+    party_at: "sthepenhall",
+)

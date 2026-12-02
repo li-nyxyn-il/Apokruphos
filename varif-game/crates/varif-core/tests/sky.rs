@@ -6,7 +6,8 @@ use varif_core::{
     MINORS_PER_NIGHT, MINOR_CONSTELLATIONS,
 };
 
-const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
+mod common;
+use common::FIRST_LEG;
 /// The seed in the first-leg data file.
 const FIRST_LEG_SEED: u64 = 192;
 

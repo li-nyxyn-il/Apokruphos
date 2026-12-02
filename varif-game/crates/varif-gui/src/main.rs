@@ -1,7 +1,7 @@
 //! A simple desktop window for the world model, built on egui.
 //!
 //! Run it from the workspace folder with `cargo run -p varif-gui`, or pass a
-//! data file: `cargo run -p varif-gui -- data/first_leg.ron`.
+//! data file: `cargo run -p varif-gui -- data/world`.
 //!
 //! The same window also runs in a web browser: see `index.html` and the
 //! README for the web build. There the data file is built in and saves go to
@@ -30,7 +30,7 @@ use background::MapBackground;
 use eframe::egui;
 use layout::MapLayout;
 #[cfg(not(target_arch = "wasm32"))]
-use std::{env, fs, path::Path, process};
+use std::{env, path::Path, process};
 #[cfg(not(target_arch = "wasm32"))]
 use varif_core::read_factions_file;
 use varif_core::{
@@ -41,7 +41,7 @@ use varif_core::{
 };
 
 #[cfg(not(target_arch = "wasm32"))]
-const DEFAULT_DATA: &str = "data/first_leg.ron";
+const DEFAULT_DATA: &str = "data/world";
 /// Looked for beside the data file.
 #[cfg(not(target_arch = "wasm32"))]
 const LAYOUT_FILE: &str = "map_layout.ron";
@@ -94,7 +94,13 @@ fn main() -> eframe::Result {
 fn main() {
     use eframe::wasm_bindgen::JsCast as _;
 
-    const WEB_DATA: &str = include_str!("../../../data/first_leg.ron");
+    const WEB_DATA: &str = varif_core::world_text!(
+        include_str!("../../../data/world/start.ron"),
+        include_str!("../../../data/world/places.ron"),
+        include_str!("../../../data/world/roads.ron"),
+        include_str!("../../../data/world/cast.ron"),
+        include_str!("../../../data/world/dialogue.ron"),
+    );
     const WEB_LAYOUT: &str = include_str!("../../../data/map_layout.ron");
     const WEB_FACTIONS: &str = include_str!("../../../data/factions.ron");
     // The people files in data/people, embedded by build.rs as a slice
@@ -163,7 +169,7 @@ fn main() {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read_data(path: &str) -> Result<World, String> {
-    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let text = varif_core::read_world_text(Path::new(path)).map_err(|e| e.to_string())?;
     let people = varif_core::read_people_dir(&Path::new(path).with_file_name("people"))
         .map_err(|e| format!("could not read the people files beside {path}: {e}"))?;
     let factions = read_factions_file(Path::new(path))

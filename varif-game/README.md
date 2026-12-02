@@ -45,7 +45,7 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `crates/varif-bevy` | A Bevy front end (the `varif-bevy` program); run with `cargo bevy` |
 | `crates/varif-gui/index.html` | The page the web build runs in |
 | `crates/varif-bevy/src/editor/` | The NPC editor, run with `cargo bevy -- --edit` |
-| `data/first_leg.ron` | The first leg of the Pylgrymage, Yhlgrym to Atzhaim, as data |
+| `data/world/` | The world data, split into five files the loader joins into one world file: `start.ron`, `places.ron`, `roads.ron`, `cast.ron` and `dialogue.ron` |
 | `data/people/` | One file per person made or edited in the NPC editor, `<key>.ron` |
 | `data/map_layout.ron` | Where each place is drawn on the window's map, in pixels of the Umbara map |
 | `data/umbara_roads_only.png` | The Umbara roads-only map, built into the window as the map's background |
@@ -72,13 +72,13 @@ Inside `varif-core/src`:
 The Bevy front end has an editor for people, their conversations and the factions:
 
 ```
-cargo bevy -- --edit                    # edit the people in data/first_leg.ron
-cargo bevy -- --edit path/to/data.ron   # or another data file
+cargo bevy -- --edit                    # edit the people in data/world
+cargo bevy -- --edit path/to/world      # or another world folder (or a single world file)
 ```
 
 Plain `cargo bevy` is still the game. The editor lists everyone on the left, with New, Duplicate and Delete, and the selected person's problems under the list. Its tabs are Sheet, Inventory, Location (with the schedule), Factions, Sprites and Dialogue. Save is refused while the person has an error.
 
-**Where files go.** Save writes one file per person, `data/people/<key>.ron`, beside the data file. The editor never writes `data/first_leg.ron`, so its comments stay. A people file replaces the person with the same key in `first_leg.ron`: to change someone who is already there, such as Jonnoj, open them, edit, and save. The editor then says the copy in `first_leg.ron` is shadowed, and you can delete it by hand. Two files with the same key, or a file whose name is not its key, is a load error. The command-line program, the window and the Bevy game all read `data/people/`, and the web build embeds it.
+**Where files go.** Save writes one file per person, `data/people/<key>.ron`, beside the world folder. The editor never writes the files in `data/world`, so their comments stay. A people file replaces the person with the same key in `data/world/cast.ron`: to change someone who is already there, such as Jonnoj, open them, edit, and save. The editor then says the copy in `world/cast.ron` is shadowed, and you can delete it by hand. Two files with the same key, or a file whose name is not its key, is a load error. The command-line program, the window and the Bevy game all read `data/people/`, and the web build embeds it.
 
 **Factions.** `data/factions.ron` lists every faction. Each has a `key` (lowercase letters, digits, `-` and `_`; people and dialogue refer to it), a `name`, `joinable`, an optional `head` (the key of the person who leads it), free-text `notes`, and a `hostility` map of this faction's index toward each faction named by key. `default_hostility` is the index of any pair the file does not name. 0 is the most hostile and 100 the least, and a faction toward itself is always 100. The `player` faction must be there; it cannot be joined, renamed or deleted. If the file is missing, the game and the editor use the four old factions with their old numbers. A head must belong to the faction, as primary or secondary.
 
@@ -109,10 +109,10 @@ Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, Grant
 These are marked `ASSUMPTION` in the code and data:
 
 - **Travel speed:** one league an hour. An order of eight hours or fewer adds no fatigue. Each hour past that costs the next number, summed once for the order: 1 extra costs 1, 2 extra cost 3, 3 extra cost 6, so `n` extra hours cost `n * (n + 1) / 2`. Pitching camp takes an hour, sleeping in camp takes eight, a night at an inn or a residence takes eight, packing up takes an hour, and a wait is from 1 to 24 hours. Camp, rest, sleep, pack, travel, and wait all call `World::advance` and do not bump the date or the hour themselves. A wait or a travel that would pass a road encounter stops there. An NPC's whereabouts are a repeating cycle of spans on that person, looked up from the absolute hour, and a lookup does not tick every NPC.
-- **Distances and encounter chances:** every road in `data/first_leg.ron`.
+- **Distances and encounter chances:** every road in `data/world/roads.ron`.
 - **Start date:** 1 Jhuze 192 zdy.
 - **The cast:** one stand-in person, "The Pylgrym".
-- **The player's sheet:** the player, primary faction Player, age 20, red blood, Shentzi, born under the Pylgrym, speaking Shentz and Maphlian. Health, fatigue and resilience are 100, level is 1, and the inventory is empty. All of that is in `data/first_leg.ron`.
+- **The player's sheet:** the player, primary faction Player, age 20, red blood, Shentzi, born under the Pylgrym, speaking Shentz and Maphlian. Health, fatigue and resilience are 100, level is 1, and the inventory is empty. All of that is in `data/world/cast.ron`.
 - **Starting hostility:** 100 is least hostile and 0 is most hostile. Each faction starts at 100 toward itself. The other numbers a new world copies into its own table are in `faction.rs`. Ecumenci starts at 50 toward the player and the Audsen Line and 0 toward bandits. The Audsen Line starts at 70 toward the player, 50 toward the Ecumenci and 0 toward bandits. Bandits start at 0 toward the other three. The player starts at 50 toward the other three. An NPC's attitude starts at 50. Both can change, and a save keeps the change. A faction's index toward itself stays at 100.
 
 ## Adding to it

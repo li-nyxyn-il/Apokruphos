@@ -1,5 +1,7 @@
 //! Tests for finding the ways between places that no single road joins.
 
+mod common;
+
 use varif_core::{load_world, Command, World};
 
 /// A small map with a loop and a dead end:
@@ -93,7 +95,7 @@ fn a_cut_off_place_has_no_routes() {
 
 #[test]
 fn atzhaim_can_be_reached_by_the_road_or_through_maphlia() {
-    let world = load_world(include_str!("../../../data/first_leg.ron")).unwrap();
+    let world = load_world(common::FIRST_LEG).unwrap();
     let yhlgrym = world.find_place("yhlgrym").unwrap();
     let atzhaim = world.find_place("atzhaim").unwrap();
     let routes = world.routes_between(yhlgrym, atzhaim);

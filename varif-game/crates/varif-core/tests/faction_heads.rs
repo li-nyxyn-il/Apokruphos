@@ -5,7 +5,8 @@ use varif_core::{
     Event, FactionId, FactionsFile, Node, PersonId, TreeProblem, World,
 };
 
-const MAIN: &str = include_str!("../../../data/first_leg.ron");
+mod common;
+const MAIN: &str = common::FIRST_LEG;
 const FACTIONS: &str = include_str!("../../../data/factions.ron");
 
 fn person(world: &World, key: &str) -> PersonId {
