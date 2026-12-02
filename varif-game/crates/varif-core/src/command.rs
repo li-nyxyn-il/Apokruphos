@@ -1027,7 +1027,7 @@ impl World {
         if person.in_party {
             return Err(CommandError::AlreadyInParty);
         }
-        if person.at != at {
+        if self.current_site_of(person).map(|(place, _)| place) != Some(at) {
             return Err(CommandError::NotHere);
         }
         if !person.recruitable {
