@@ -13,7 +13,10 @@ use varif_core::layout::MapLayout;
 use varif_core::{PlaceId, World as VarifWorld};
 
 use super::camera::{canvas_to_world, CanvasFit, CanvasSize, WorldCamera};
+use super::hud::{on_panel, BlocksTaps};
 use super::strategic::*;
+use crate::game::playback::{PlaybackQueue, Shown, Spot};
+use crate::game::travel::HudNote;
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
 
@@ -23,9 +26,7 @@ pub struct MapView {
     pub centre: Vec2,
 }
 
-/// The place the player has picked on the map, if any.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SelectedPlace(pub Option<PlaceId>);
+pub use crate::game::travel::SelectedPlace;
 
 /// The positions of the places, from `map_layout.ron` unless the app is
 /// given another.
@@ -96,18 +97,34 @@ pub fn party_point(world: &VarifWorld, spots: &PlaceSpots) -> Vec2 {
     }
 }
 
-/// The placeholder HUD's text: where the party is, the selected place, and
-/// how to move the map.
-pub fn hud_text(world: &VarifWorld, selected: Option<PlaceId>) -> String {
+/// Where a shown spot is on the map.
+pub fn spot_point(spot: Spot, spots: &PlaceSpots) -> Vec2 {
+    match spot {
+        Spot::Place(place) => spots.of(place),
+        Spot::Road { from, to, fraction } => spots.of(from).lerp(spots.of(to), fraction),
+    }
+}
+
+/// The placeholder HUD's text: where the party is and when, as playback
+/// shows it; the selected place; why the last thing asked for did not
+/// happen; and how to move the map.
+pub fn hud_text(
+    world: &VarifWorld,
+    shown: &Shown,
+    selected: Option<PlaceId>,
+    note: Option<&str>,
+) -> String {
     let name = |place: PlaceId| world.place(place).map_or("?", |place| place.name.as_str());
-    let mut lines = vec![match &world.journey {
-        Some(journey) => format!(
-            "On the road from {} to {}",
-            name(journey.from),
-            name(journey.to)
-        ),
-        None => format!("At {}", name(world.party_at)),
-    }];
+    let moment = shown.moment;
+    let mut lines = vec![
+        match shown.spot {
+            Spot::Road { from, to, .. } => {
+                format!("On the road from {} to {}", name(from), name(to))
+            }
+            Spot::Place(place) => format!("At {}", name(place)),
+        },
+        format!("{}, {:02}:{:02}", moment.date, moment.hour, moment.minute),
+    ];
     if let Some(place) = selected.and_then(|id| world.place(id)) {
         let region = place
             .region
@@ -117,6 +134,7 @@ pub fn hud_text(world: &VarifWorld, selected: Option<PlaceId>) -> String {
             .unwrap_or_default();
         lines.push(format!("Selected: {}{region}", place.name));
     }
+    lines.extend(note.map(str::to_string));
     lines.push(HUD_HINT.to_string());
     lines.join("\n")
 }
@@ -266,7 +284,7 @@ fn lay_out_map(
         .with_child(rim(PARTY_SIDE));
 
     commands.spawn((
-        Text::new(hud_text(world, None)),
+        Text::new(hud_text(world, &Shown::of(world), None, None)),
         TextFont::from_font_size(16.0),
         TextColor(Color::srgb(0.93, 0.9, 0.82)),
         BackgroundColor(Color::srgba(0.02, 0.02, 0.06, 0.75)),
@@ -278,6 +296,7 @@ fn lay_out_map(
             ..default()
         },
         Hud,
+        BlocksTaps,
     ));
 
     commands.insert_resource(MapView {
@@ -304,6 +323,7 @@ fn use_gestures(
     mut view: ResMut<MapView>,
     mut zoom: ResMut<MapZoom>,
     mut selected: ResMut<SelectedPlace>,
+    panels: Query<(&ComputedNode, &UiGlobalTransform), With<BlocksTaps>>,
 ) {
     let Ok(window) = windows.single() else {
         gestures.clear();
@@ -312,6 +332,12 @@ fn use_gestures(
     // Logical window pixels to canvas pixels.
     let to_canvas = window.scale_factor() / fit.scale as f32;
     for gesture in gestures.read() {
+        // A tap on the HUD is for the HUD.
+        if let PointerGesture::Tap { at } = gesture {
+            if on_panel(&panels, *at * window.scale_factor()) {
+                continue;
+            }
+        }
         let scale = zoom.scale();
         let world_at = |at: Vec2| {
             fit.window_to_canvas(at * window.scale_factor(), canvas.0)
@@ -348,16 +374,17 @@ fn use_gestures(
     }
 }
 
-/// Keeps the HUD's text up to date.
+/// Keeps the HUD's text up to date with what playback shows.
 fn update_hud(
     game: Res<GameWorld>,
+    queue: Option<Res<PlaybackQueue>>,
     selected: Res<SelectedPlace>,
+    note: Option<Res<HudNote>>,
     mut huds: Query<&mut Text, With<Hud>>,
 ) {
-    if !game.is_changed() && !selected.is_changed() {
-        return;
-    }
-    let text = hud_text(&game.0, selected.0);
+    let shown = queue.map_or_else(|| Shown::of(&game.0), |queue| queue.0.shown);
+    let note = note.as_ref().and_then(|note| note.0.as_deref());
+    let text = hud_text(&game.0, &shown, selected.0, note);
     for mut hud in &mut huds {
         if hud.0 != text {
             hud.0 = text.clone();
@@ -455,10 +482,15 @@ fn show_zoom(
 /// Keeps the party's marker where the party is.
 fn follow_party(
     game: Res<GameWorld>,
+    queue: Option<Res<PlaybackQueue>>,
     spots: Res<PlaceSpots>,
     mut markers: Query<&mut Transform, With<PartyMarker>>,
 ) {
-    let at = party_point(&game.0, &spots);
+    // Where playback shows the party, which may be behind the world.
+    let at = match queue {
+        Some(queue) => spot_point(queue.0.shown.spot, &spots),
+        None => party_point(&game.0, &spots),
+    };
     for mut transform in &mut markers {
         if transform.translation.truncate() != at {
             transform.translation = at.extend(transform.translation.z);
@@ -775,13 +807,19 @@ mod tests {
     #[test]
     fn the_hud_says_where_the_party_is_and_what_is_selected() {
         let world = first_leg();
-        let text = hud_text(&world, None);
+        let shown = Shown::of(&world);
+        let text = hud_text(&world, &shown, None, None);
         assert!(text.starts_with("At Sthepenhall"), "{text}");
         assert!(!text.contains("Selected"));
+        // The second line is the date and the time.
+        let moment = shown.moment;
+        let when = format!("{}, {:02}:{:02}", moment.date, moment.hour, moment.minute);
+        assert_eq!(text.lines().nth(1), Some(when.as_str()));
 
         let yhlgrym = world.find_place("yhlgrym").unwrap();
-        let text = hud_text(&world, Some(yhlgrym));
+        let text = hud_text(&world, &shown, Some(yhlgrym), Some("Refused: no."));
         assert!(text.contains("Selected: Yhlgrym"), "{text}");
+        assert!(text.contains("Refused: no."), "{text}");
 
         let mut world = world;
         let (next, _) = world.neighbours(world.party_at).into_iter().next().unwrap();
@@ -793,7 +831,7 @@ mod tests {
             })
             .unwrap();
         if world.journey.is_some() {
-            let text = hud_text(&world, None);
+            let text = hud_text(&world, &Shown::of(&world), None, None);
             assert!(
                 text.starts_with(&format!("On the road from Sthepenhall to {name}")),
                 "{text}"

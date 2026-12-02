@@ -119,7 +119,7 @@ impl Plugin for PointerPlugin {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn read_pointer(
+pub(crate) fn read_pointer(
     windows: Query<&Window, With<PrimaryWindow>>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
     touches: Option<Res<Touches>>,

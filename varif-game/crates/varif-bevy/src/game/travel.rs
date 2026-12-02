@@ -1,0 +1,423 @@
+//! What the player asks for from the HUD, turned into commands: travel
+//! toward the selected place leg by leg, camp, rest, pack up, and the
+//! playback controls.
+//!
+//! Commands wait while the playback queue plays (design, "The sync
+//! layer"). Skip and Continue are for the queue itself, so they always work.
+
+use bevy::prelude::*;
+use varif_core::{time_on_foot, Command, GameMinutes, PlaceId, World as VarifWorld};
+
+use super::commands::{CommandRefused, CoreEvent, GameCommand};
+use super::playback::PlaybackQueue;
+use super::world_res::GameWorld;
+use super::GameSet;
+
+/// The longest single travel order, as the first-leg test walks: a party
+/// too tired for it camps and rests. ASSUMPTION.
+pub const LONGEST_ORDER: GameMinutes = GameMinutes::from_hours(8);
+
+/// The place the player has picked on the map, if any.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SelectedPlace(pub Option<PlaceId>);
+
+/// The stops still ahead on the way to the selected place, next first.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct TravelPlan(pub Vec<PlaceId>);
+
+/// Something the player pressed on the HUD.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HudAction {
+    Travel,
+    MakeCamp,
+    Rest,
+    PackUp,
+    /// Switch between turn-based and real time.
+    ToggleClock,
+    /// Play the queue at once.
+    Skip,
+    /// Close the encounter card.
+    Continue,
+}
+
+/// A line for the HUD: why the last thing asked for did not happen.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct HudNote(pub Option<String>);
+
+/// Why there is no travel order to give.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TravelProblem {
+    /// No place is selected and no way is planned.
+    NoDestination,
+    /// The selected place is where the party is.
+    AlreadyThere,
+    /// No road leads there.
+    NoWay,
+}
+
+impl TravelProblem {
+    pub fn note(self) -> &'static str {
+        match self {
+            TravelProblem::NoDestination => "Tap a place on the map to travel there.",
+            TravelProblem::AlreadyThere => "The party is already there.",
+            TravelProblem::NoWay => "No road leads there.",
+        }
+    }
+}
+
+/// The next travel order toward `selected`, keeping the way in `plan`.
+///
+/// A journey already on a road continues to its own end. Otherwise the way
+/// is the road straight there, or the shortest of the routes. Each order
+/// walks at most [`LONGEST_ORDER`], and no further than the next stop.
+pub fn next_travel(
+    world: &VarifWorld,
+    plan: &mut Vec<PlaceId>,
+    selected: Option<PlaceId>,
+) -> Result<Command, TravelProblem> {
+    if let Some(journey) = world.journey {
+        if plan.first() != Some(&journey.to) {
+            *plan = vec![journey.to];
+        }
+        return Ok(Command::Travel {
+            to: journey.to,
+            time: time_on_foot(journey.left()).min(LONGEST_ORDER),
+        });
+    }
+
+    let here = world.party_at;
+    if let Some(wanted) = selected {
+        if wanted == here {
+            plan.clear();
+            return Err(TravelProblem::AlreadyThere);
+        }
+        if plan.last() != Some(&wanted) {
+            *plan = if world.road_between(here, wanted).is_some() {
+                vec![wanted]
+            } else {
+                world
+                    .routes_between(here, wanted)
+                    .into_iter()
+                    .next()
+                    .ok_or(TravelProblem::NoWay)?
+                    .stops
+            };
+        }
+    }
+    while plan.first() == Some(&here) {
+        plan.remove(0);
+    }
+
+    let next = *plan.first().ok_or(TravelProblem::NoDestination)?;
+    let road = world.road_between(here, next).ok_or(TravelProblem::NoWay)?;
+    Ok(Command::Travel {
+        to: next,
+        time: time_on_foot(road.length).min(LONGEST_ORDER),
+    })
+}
+
+/// Reads the HUD's actions, outside the core, as commands or playback
+/// controls.
+pub struct TravelPlugin;
+
+impl Plugin for TravelPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<SelectedPlace>()
+            .init_resource::<TravelPlan>()
+            .init_resource::<HudNote>()
+            .add_message::<HudAction>()
+            .add_systems(
+                Update,
+                perform_actions
+                    .in_set(GameSet::Input)
+                    .run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                note_outcomes
+                    .in_set(GameSet::Sync)
+                    .run_if(resource_exists::<GameWorld>),
+            );
+    }
+}
+
+/// Turns the HUD's actions into commands. Only Skip and Continue work while
+/// the queue plays.
+pub(crate) fn perform_actions(
+    mut actions: MessageReader<HudAction>,
+    game: Res<GameWorld>,
+    selected: Res<SelectedPlace>,
+    mut plan: ResMut<TravelPlan>,
+    mut queue: Option<ResMut<PlaybackQueue>>,
+    mut note: ResMut<HudNote>,
+    mut commands: MessageWriter<GameCommand>,
+) {
+    for action in actions.read() {
+        let busy = queue.as_ref().is_some_and(|queue| queue.0.busy());
+        let command = match action {
+            HudAction::Skip => {
+                if let Some(queue) = queue.as_mut() {
+                    queue.0.skip();
+                }
+                continue;
+            }
+            HudAction::Continue => {
+                if let Some(queue) = queue.as_mut() {
+                    queue.0.continue_after_card();
+                }
+                continue;
+            }
+            _ if busy => continue,
+            HudAction::Travel => match next_travel(&game.0, &mut plan.0, selected.0) {
+                Ok(command) => command,
+                Err(problem) => {
+                    note.0 = Some(problem.note().to_string());
+                    continue;
+                }
+            },
+            HudAction::MakeCamp => Command::MakeCamp,
+            HudAction::Rest => Command::Rest,
+            HudAction::PackUp => Command::PackUp,
+            HudAction::ToggleClock => Command::SetTimeMode {
+                mode: game.0.time_mode.other(),
+            },
+        };
+        commands.write(GameCommand(command));
+    }
+}
+
+/// A refusal is shown until something is done.
+fn note_outcomes(
+    mut refused: MessageReader<CommandRefused>,
+    mut events: MessageReader<CoreEvent>,
+    mut note: ResMut<HudNote>,
+) {
+    if events.read().count() > 0 {
+        note.set_if_neq(HudNote(None));
+    }
+    if let Some(CommandRefused(error)) = refused.read().last() {
+        note.0 = Some(format!("Refused: {error}."));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::testing::first_leg;
+
+    fn place(world: &VarifWorld, key: &str) -> PlaceId {
+        world.find_place(key).unwrap()
+    }
+
+    #[test]
+    fn nothing_selected_is_no_destination() {
+        let world = first_leg();
+        assert_eq!(
+            next_travel(&world, &mut Vec::new(), None),
+            Err(TravelProblem::NoDestination)
+        );
+    }
+
+    #[test]
+    fn the_party_s_own_place_is_already_there() {
+        let world = first_leg();
+        assert_eq!(
+            next_travel(&world, &mut Vec::new(), Some(world.party_at)),
+            Err(TravelProblem::AlreadyThere)
+        );
+    }
+
+    #[test]
+    fn a_far_place_is_reached_by_the_shortest_route_one_leg_at_a_time() {
+        let world = first_leg();
+        let atzhaim = place(&world, "atzhaim");
+        let mut plan = Vec::new();
+        let order = next_travel(&world, &mut plan, Some(atzhaim)).unwrap();
+        let (falls, yhlgrym) = (place(&world, "falls"), place(&world, "yhlgrym"));
+        assert_eq!(plan, vec![falls, yhlgrym, atzhaim]);
+        assert_eq!(
+            order,
+            Command::Travel {
+                to: falls,
+                time: LONGEST_ORDER
+            }
+        );
+    }
+
+    #[test]
+    fn a_journey_continues_to_its_own_end_for_no_longer_than_is_left() {
+        let mut world = first_leg();
+        let atzhaim = place(&world, "atzhaim");
+        let falls = place(&world, "falls");
+        let mut plan = Vec::new();
+        let order = next_travel(&world, &mut plan, Some(atzhaim)).unwrap();
+        world.apply(order).unwrap();
+        let left = world.journey.unwrap().left();
+
+        // Picking another place does not turn the party around mid-road.
+        let order = next_travel(&world, &mut plan, Some(world.party_at)).unwrap();
+        assert_eq!(
+            order,
+            Command::Travel {
+                to: falls,
+                time: time_on_foot(left).min(LONGEST_ORDER)
+            }
+        );
+    }
+
+    #[test]
+    fn a_stop_reached_is_dropped_from_the_plan() {
+        let mut world = first_leg();
+        let atzhaim = place(&world, "atzhaim");
+        let (falls, yhlgrym) = (place(&world, "falls"), place(&world, "yhlgrym"));
+        let mut plan = vec![falls, yhlgrym, atzhaim];
+        world.party_at = falls;
+        let order = next_travel(&world, &mut plan, Some(atzhaim)).unwrap();
+        assert_eq!(plan, vec![yhlgrym, atzhaim]);
+        let length = world.road_between(falls, yhlgrym).unwrap().length;
+        assert_eq!(
+            order,
+            Command::Travel {
+                to: yhlgrym,
+                time: time_on_foot(length).min(LONGEST_ORDER)
+            }
+        );
+    }
+}
+
+/// The roadmap's done-when for step 17: the route walked from the HUD, and
+/// the same history as the core gives the commands directly, as the CLI
+/// applies them.
+#[cfg(test)]
+mod route {
+    use super::*;
+    use crate::game::playback::PlaybackPlugin;
+    use crate::game::testing::first_leg;
+    use crate::game::{GameLog, GamePlugin, InsertWorld};
+    use varif_core::{CommandError, Event, ReplayEntry};
+
+    /// Every event the app's world gave, in order.
+    #[derive(Resource, Default)]
+    struct Seen(Vec<Event>);
+
+    fn record(mut incoming: MessageReader<CoreEvent>, mut seen: ResMut<Seen>) {
+        seen.0.extend(incoming.read().map(|event| event.0.clone()));
+    }
+
+    fn route_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, GamePlugin, PlaybackPlugin, TravelPlugin))
+            .init_resource::<Seen>()
+            .add_systems(Update, record.after(GameSet::Command))
+            .insert_world(first_leg());
+        app.update();
+        app
+    }
+
+    fn press(app: &mut App, action: HudAction) {
+        app.world_mut().write_message(action);
+        app.update();
+    }
+
+    fn refused(app: &App) -> Vec<CommandError> {
+        let messages = app.world().resource::<Messages<CommandRefused>>();
+        let mut cursor = messages.get_cursor();
+        cursor
+            .read(messages)
+            .map(|refused| refused.0.clone())
+            .collect()
+    }
+
+    fn world(app: &App) -> &VarifWorld {
+        &app.world().resource::<GameWorld>().0
+    }
+
+    fn queue(app: &App) -> &PlaybackQueue {
+        app.world().resource::<PlaybackQueue>()
+    }
+
+    #[test]
+    fn sthepenhall_to_atzhaim_by_yhlgrym_matches_the_core() {
+        let mut app = route_app();
+        let atzhaim = world(&app).find_place("atzhaim").unwrap();
+        let yhlgrym = world(&app).find_place("yhlgrym").unwrap();
+        app.world_mut().resource_mut::<SelectedPlace>().0 = Some(atzhaim);
+
+        let mut encounters = 0;
+        for _ in 0..400 {
+            let arrived = world(&app).party_at == atzhaim && world(&app).journey.is_none();
+            if queue(&app).0.card().is_some() {
+                encounters += 1;
+                press(&mut app, HudAction::Continue);
+            } else if queue(&app).0.busy() {
+                press(&mut app, HudAction::Skip);
+            } else if arrived {
+                break;
+            } else {
+                press(&mut app, HudAction::Travel);
+                if refused(&app).contains(&CommandError::TooTired) {
+                    for action in [HudAction::MakeCamp, HudAction::Rest, HudAction::PackUp] {
+                        press(&mut app, HudAction::Skip);
+                        press(&mut app, action);
+                        assert!(refused(&app).is_empty(), "{action:?}: {:?}", refused(&app));
+                    }
+                }
+            }
+        }
+        assert_eq!(world(&app).party_at, atzhaim);
+        assert!(world(&app).journey.is_none());
+
+        let seen = &app.world().resource::<Seen>().0;
+        // The way went through Yhlgrym, and the road met the party.
+        assert!(seen
+            .iter()
+            .any(|event| matches!(event, Event::Arrived { at, .. } if *at == yhlgrym)));
+        assert!(encounters > 0);
+
+        // The CLI applies each command to the world in turn. The same
+        // commands from the same start give the same events and world.
+        let log = &app.world().resource::<GameLog>().0;
+        let mut direct = log.start.clone();
+        let mut direct_events = Vec::new();
+        for entry in &log.entries {
+            let ReplayEntry::Command(command) = entry else {
+                panic!("turn-based play logs only commands");
+            };
+            direct_events.extend(direct.apply(command.clone()).unwrap());
+        }
+        assert_eq!(&direct_events, seen);
+        assert!(&direct == world(&app));
+    }
+
+    #[test]
+    fn commands_wait_while_the_queue_plays() {
+        let mut app = route_app();
+        let atzhaim = world(&app).find_place("atzhaim").unwrap();
+        app.world_mut().resource_mut::<SelectedPlace>().0 = Some(atzhaim);
+        press(&mut app, HudAction::Travel);
+        assert!(queue(&app).0.busy());
+        let entries = app.world().resource::<GameLog>().0.entries.len();
+        press(&mut app, HudAction::MakeCamp);
+        assert_eq!(app.world().resource::<GameLog>().0.entries.len(), entries);
+    }
+
+    #[test]
+    fn a_refusal_is_noted_and_cleared_by_the_next_thing_done() {
+        let mut app = route_app();
+        press(&mut app, HudAction::Rest);
+        let note = app.world().resource::<HudNote>().0.clone();
+        assert!(note.is_some_and(|note| note.starts_with("Refused:")));
+        press(&mut app, HudAction::ToggleClock);
+        assert_eq!(app.world().resource::<HudNote>().0, None);
+    }
+
+    #[test]
+    fn travel_with_nothing_selected_says_how() {
+        let mut app = route_app();
+        press(&mut app, HudAction::Travel);
+        assert_eq!(
+            app.world().resource::<HudNote>().0.as_deref(),
+            Some(TravelProblem::NoDestination.note())
+        );
+    }
+}
