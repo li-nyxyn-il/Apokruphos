@@ -1,6 +1,12 @@
-# Builds the Varif window for the web and publishes it to GitHub Pages on
-# every push to main, so the latest build can be opened from a phone at
-# https://li-nyxyn-il.github.io/Apokruphos/
+# Builds the two web versions of the game, and on every push to main
+# publishes both to GitHub Pages, so the latest builds can be opened from a
+# phone:
+#
+#   the egui window  https://li-nyxyn-il.github.io/Apokruphos/
+#   the Bevy game    https://li-nyxyn-il.github.io/Apokruphos/bevy/
+#
+# A pull request only builds them, to show they still compile for the
+# browser.
 #
 # One-time setup: in the repository's Settings > Pages, set Source to
 # "GitHub Actions".
@@ -12,6 +18,10 @@ on:
     paths:
       - "varif-game/**"
       - ".github/workflows/web.yml"
+  pull_request:
+    paths:
+      - "varif-game/**"
+      - ".github/workflows/web.yml"
   # Lets you publish by hand from the Actions tab too.
   workflow_dispatch:
 
@@ -20,19 +30,30 @@ permissions:
   pages: write
   id-token: write
 
-# Only one publish at a time. A newer push waits rather than cancelling one
-# that is halfway through publishing.
+# On main, only one publish at a time: a newer push waits rather than
+# cancelling one that is halfway through publishing. On a pull request, a
+# newer push cancels the build still going.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
-    name: trunk build
+    name: trunk build ${{ matrix.crate }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Served at the root of the site.
+          - crate: varif-gui
+            under: ""
+          # Served under /bevy/.
+          - crate: varif-bevy
+            under: "bevy/"
     defaults:
       run:
-        working-directory: varif-game/crates/varif-gui
+        working-directory: varif-game/crates/${{ matrix.crate }}
     steps:
       - uses: actions/checkout@v4
 
@@ -43,7 +64,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: varif-game
-          key: web
+          key: web-${{ matrix.crate }}
 
       # Trunk builds the crate for the browser and fetches the matching
       # wasm-bindgen and wasm-opt itself.
@@ -52,23 +73,45 @@ jobs:
           curl -sSL https://github.com/trunk-rs/trunk/releases/latest/download/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
 
       # Tells the build which path the site is served from (/Apokruphos/).
+      # A pull request may not be allowed to read the Pages settings, so it
+      # falls back to the same path.
       - id: pages
         uses: actions/configure-pages@v5
+        continue-on-error: true
 
       - name: Build
-        run: trunk build --release --public-url "${{ steps.pages.outputs.base_path }}/"
+        run: trunk build --release --public-url "${{ steps.pages.outputs.base_path || '/Apokruphos' }}/${{ matrix.under }}"
 
-      - uses: actions/upload-pages-artifact@v3
+      - name: Report the size
+        run: ls -lh dist
+
+      - uses: actions/upload-artifact@v4
         with:
-          path: varif-game/crates/varif-gui/dist
+          name: ${{ matrix.crate }}
+          path: varif-game/crates/${{ matrix.crate }}/dist
 
   deploy:
     name: publish
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: varif-gui
+          path: site
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: varif-bevy
+          path: site/bevy
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
       - id: deployment
         uses: actions/deploy-pages@v4
