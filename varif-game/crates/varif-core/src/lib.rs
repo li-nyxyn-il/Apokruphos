@@ -21,6 +21,7 @@ pub mod sandbox;
 pub mod schedule;
 pub mod sky;
 pub mod world;
+pub mod world_dir;
 
 pub use calendar::{Date, DAYS_PER_WEEK, HOURS_PER_DAY, MINUTES_PER_HOUR};
 pub use character::{
@@ -58,3 +59,4 @@ pub use world::{
     DialogueOption, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind, Region, Road,
     Route, Site, SiteKind, Temple, TimeMode, World,
 };
+pub use world_dir::{read_world_dir, read_world_text, world_text_from_parts, WORLD_FILES};

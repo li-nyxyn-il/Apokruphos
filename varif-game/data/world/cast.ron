@@ -1,0 +1,257 @@
+// Part of the world data in data/world: the people of the world, in the order the game numbers them.
+// The loader joins start, places, roads, cast and dialogue into one
+// world file (varif_core::read_world_dir); this file holds one value.
+//
+[
+    // A stand-in for the player. Followers, prelates and governors go
+    // here once the cast of the era is decided.
+    // ASSUMPTION: the whole sheet, until character creation chooses it.
+    // Health, fatigue, resilience and level are left out, so they stay
+    // at their base. The pack is the party's starting supplies, three
+    // sample item effects, and one item for each equipment slot.
+    // Weight, value and durability are 1 until a rule names them.
+    // Food, water, wood and copper start at Basic rarity.
+    // Food restores 10 health when a camp consumes it, never past 100.
+    // The Hearth Stone
+    // raises max resilience by 10 while it is carried. The Pulse Cord
+    // adds 5 vitality while it is worn, after the derived floor of
+    // sqrt(health * fatigue). Worn items are not in this pack until
+    // they are taken off.
+    (
+        key: "pylgrym",
+        name: "The Pylgrym",
+        title: "Pylgrym",
+        at: "sthepenhall",
+        in_party: true,
+        sheet: (
+            role: Player,
+            age: 20,
+            blood: Red,
+            heritage: Shentzi,
+            akstada: Pylgrym,
+            tongues: [Shentz, Maphlian],
+            background: "Pylgrym",
+            primary: Player,
+            inventory: [
+                (name: "Wood", type: Wood, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic),
+                (name: "Water", type: Water, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic),
+                (
+                    name: "Food",
+                    type: Food,
+                    weight: 1,
+                    value: 1,
+                    count: 5,
+                    durability: 1,
+                    rarity: Basic,
+                    effects: [(kind: Consumed, payload: RestoreHealth(amount: 10))],
+                ),
+                (name: "Copper", type: Copper, weight: 1, value: 1, count: 10, durability: 1, rarity: Basic),
+                (
+                    name: "Hearth Stone",
+                    type: Goods,
+                    weight: 1,
+                    value: 1,
+                    count: 1,
+                    durability: 1,
+                    rarity: Basic,
+                    effects: [(kind: Inventory, payload: RaiseMaxResilience(amount: 10))],
+                ),
+                (
+                    name: "Pulse Cord",
+                    type: Goods,
+                    weight: 1,
+                    value: 1,
+                    count: 1,
+                    durability: 1,
+                    rarity: Basic,
+                    slot: Neck,
+                    effects: [(kind: Equipment, payload: AddVitality(amount: 5))],
+                ),
+                (name: "Trail Shoes", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Shoes),
+                (name: "Trail Breeches", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Legs),
+                (name: "Trail Coat", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Body),
+                (name: "Trail Bracers", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Arms),
+                (name: "Trail Gloves", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Gloves),
+                (name: "Trail Hood", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Head),
+                (name: "Trail Roll", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Back),
+                (name: "Trail Staff", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: MainHand),
+                (name: "Trail Knife", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: OffHand),
+                (name: "Trail Robes", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Robes),
+                (name: "Trail Torc", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Neck),
+            ],
+        ),
+    ),
+
+    // ---- Followers ----
+    // Template followers, to try out the party. ASSUMPTION: both sheets.
+    (
+        // Travels with the Pylgrym from the start.
+        key: "donold",
+        name: "Donold Audsen",
+        title: "Follower",
+        at: "sthepenhall",
+        in_party: true,
+        sheet: (
+            role: Npc(follower: true),
+            age: 18,
+            blood: Red,
+            heritage: Aphlian,
+            akstada: Bastion,
+            tongues: [Aphlian],
+            background: "Nivaer",
+            // An Audsen who already follows the player. Attitude stays at its base.
+            primary: Audsen,
+            secondary: [Player],
+        ),
+    ),
+    (
+        // Waits at the Krypt of Grymsiere and asks to join when the party
+        // comes into Yhlgrym.
+        key: "jonnoj",
+        name: "Kraiark Jonnoj",
+        title: "Kraiark",
+        at: "yhlgrym",
+        site: "krypt",
+        recruitable: true,
+        sheet: (
+            role: Npc(follower: false),
+            age: 51,
+            blood: Red,
+            heritage: Shentzi,
+            akstada: Acolyte,
+            tongues: [Shentz, Ecumene],
+            background: "Kraiark of the Krypt of Grymsiere",
+            primary: Ecumenci,
+        ),
+        // Lines only Jonnoj has, on top of the general dialogue below.
+        dialogue: [
+            (
+                bucket: Attitude(Average),
+                text: "What does a Kraiark do in Yhlgrym?",
+                reply: "Keeps the Krypt, and keeps an eye on pylgryms like you.",
+            ),
+        ],
+    ),
+
+    // Sample residents of Yhlgrym, each at one site, so that "nearby"
+    // can be tried inside the city. ASSUMPTION: the people and the
+    // market and palace they stand in.
+    (
+        key: "hest",
+        name: "Hest",
+        title: "Gatewarden",
+        at: "yhlgrym",
+        site: "gate",
+        sheet: (
+            role: Npc(follower: false),
+            age: 34,
+            blood: Red,
+            heritage: Shentzi,
+            akstada: Bastion,
+            tongues: [Shentz],
+            background: "Warden of the North Gate of Yhlgrym",
+            primary: Ecumenci,
+        ),
+    ),
+    (
+        key: "syla",
+        name: "Syla",
+        title: "Merchant",
+        at: "yhlgrym",
+        site: "market",
+        sheet: (
+            role: Npc(follower: false),
+            age: 29,
+            blood: Red,
+            heritage: Shentzi,
+            akstada: Lamb,
+            tongues: [Shentz],
+            background: "Keeps a stall in the market of Yhlgrym",
+            primary: Ecumenci,
+        ),
+    ),
+    (
+        key: "mael",
+        name: "Mael",
+        title: "Steward",
+        at: "yhlgrym",
+        site: "palace",
+        sheet: (
+            role: Npc(follower: false),
+            age: 46,
+            blood: Red,
+            heritage: Shentzi,
+            akstada: Crow,
+            tongues: [Shentz],
+            background: "Steward of the palace of Yhlgrym",
+            primary: Ecumenci,
+        ),
+    ),
+
+    // A one-day round of the sites of Yhlgrym: the fields, the inn, and
+    // the market. The schedule repeats every 24 hours. ASSUMPTION: the
+    // person, until the cast of the era is decided.
+    (
+        key: "bren",
+        name: "Bren",
+        title: "Farmer",
+        at: "yhlgrym",
+        site: "farms",
+        sheet: (
+            role: Npc(follower: false),
+            age: 38,
+            blood: Red,
+            heritage: Shentzi,
+            akstada: Hare,
+            tongues: [Shentz],
+            background: "Farms the fields around the Krypt of Yhlgrym",
+            primary: Ecumenci,
+        ),
+        schedule: (
+            spans: [
+                (hours: 10, place: "yhlgrym", site: Some("farms")),
+                (hours: 6, place: "yhlgrym", site: Some("inn")),
+                (hours: 8, place: "yhlgrym", site: Some("market")),
+            ],
+        ),
+    ),
+    // A month on the road across the neck and back: a stay in Yhlgrym,
+    // the canyon to Atzhaim, a stay there, and the canyon home.
+    // 540 + 60 + 540 + 60 = 1200 hours, which is fifty days.
+    // ASSUMPTION: the person, until the cast of the era is decided.
+    (
+        key: "iorvyn",
+        name: "Iorvyn",
+        title: "Courier",
+        at: "yhlgrym",
+        site: "inn",
+        sheet: (
+            role: Npc(follower: false),
+            age: 31,
+            blood: Red,
+            heritage: Shentzi,
+            akstada: Fox,
+            tongues: [Shentz, Maphlian],
+            background: "Carries letters across the neck, Yhlgrym to Atzhaim and back",
+            primary: Ecumenci,
+        ),
+        schedule: (
+            spans: [
+                (hours: 540, place: "yhlgrym", site: Some("inn")),
+                (
+                    hours: 60,
+                    place: "atzhaim",
+                    road_from: Some("yhlgrym"),
+                    road_to: Some("atzhaim"),
+                ),
+                (hours: 540, place: "atzhaim", site: Some("market")),
+                (
+                    hours: 60,
+                    place: "yhlgrym",
+                    road_from: Some("atzhaim"),
+                    road_to: Some("yhlgrym"),
+                ),
+            ],
+        ),
+    ),
+]
