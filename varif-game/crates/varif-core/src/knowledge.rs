@@ -37,8 +37,8 @@ impl MapCell {
 /// Something the player can come to know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Knowledge {
-    /// One crossing, by its key. Crossings become data in step 12; until
-    /// then any key that is not blank is accepted.
+    /// One crossing, by its key. Revealing a crossing the world does not
+    /// have is refused.
     Crossing(String),
     /// Every map cell in the rectangle between two corners, ends included.
     /// The corners may be given in either order.
@@ -234,6 +234,9 @@ impl World {
         knowledge.check()?;
         let events = match knowledge {
             Knowledge::Crossing(key) => {
+                if self.crossing(key).is_none() {
+                    return Err(CommandError::UnknownCrossing(key.clone()));
+                }
                 if self.known.crossings.insert(key.clone()) {
                     vec![Event::CrossingRevealed {
                         crossing: key.clone(),

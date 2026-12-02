@@ -1977,6 +1977,13 @@ fn describe(world: &World, event: &Event) -> String {
             format!("{} joins the party.", person_name(world, *person))
         }
         Event::TravelModeChanged { mode } => format!("The party travels {}.", mode.name()),
+        Event::CrossingStateChanged { crossing, state } => format!(
+            "{} is now {}.",
+            world
+                .crossing(crossing)
+                .map_or(crossing.as_str(), |c| c.name.as_str()),
+            state.name()
+        ),
         Event::CrossingRevealed { crossing, source } => format!(
             "You learn of the crossing {crossing}{}.",
             reveal_source(world, source)

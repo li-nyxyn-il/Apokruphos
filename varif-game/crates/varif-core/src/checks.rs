@@ -7,9 +7,12 @@
 //! in the map layout. `varif check-data` prints them, and fails on them only
 //! with `--strict`.
 
+use crate::character::EffectPayload;
 use crate::data::DataError;
+use crate::dialogue::{Action, Condition};
 use crate::ids::PlaceId;
-use crate::world::{SiteKind, World};
+use crate::knowledge::Knowledge;
+use crate::world::{Person, SiteKind, World};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -32,6 +35,9 @@ pub enum DataWarning {
     NoMapPosition { place: String },
     /// The map layout puts this place outside the map image.
     OffTheMap { place: String, x: i64, y: i64 },
+    /// A person's dialogue or items name a crossing no road has, so the
+    /// reveal would be refused.
+    UnknownCrossing { person: String, crossing: String },
 }
 
 impl fmt::Display for DataWarning {
@@ -55,6 +61,10 @@ impl fmt::Display for DataWarning {
             DataWarning::OffTheMap { place, x, y } => {
                 write!(f, "the map layout puts \"{place}\" at ({x}, {y}), off the map")
             }
+            DataWarning::UnknownCrossing { person, crossing } => write!(
+                f,
+                "{person} names the crossing \"{crossing}\", which no road has"
+            ),
         }
     }
 }
@@ -113,7 +123,61 @@ pub fn world_warnings(world: &World) -> Vec<DataWarning> {
         }
     }
 
+    for person in &world.people {
+        for crossing in crossings_named(person) {
+            if world.crossing(crossing).is_none() {
+                warnings.push(DataWarning::UnknownCrossing {
+                    person: person.key.clone(),
+                    crossing: crossing.to_string(),
+                });
+            }
+        }
+    }
+
     warnings
+}
+
+/// The crossing keys a person's dialogue tree and items name, in tree
+/// order, then pack and worn items.
+fn crossings_named(person: &Person) -> Vec<&str> {
+    let mut named = Vec::new();
+    if let Some(tree) = &person.tree {
+        for entry in &tree.entries {
+            condition_crossings(&entry.when, &mut named);
+        }
+        for choice in tree.nodes.iter().flat_map(|node| &node.choices) {
+            condition_crossings(&choice.when, &mut named);
+            for action in &choice.actions {
+                if let Action::Reveal(Knowledge::Crossing(key)) = action {
+                    named.push(key.as_str());
+                }
+            }
+        }
+    }
+    if let Some(sheet) = &person.sheet {
+        let worn = sheet.equipped.iter().map(|worn| &worn.item);
+        for item in sheet.inventory.iter().chain(worn) {
+            for effect in &item.effects {
+                if let EffectPayload::Reveal(Knowledge::Crossing(key)) = &effect.payload {
+                    named.push(key.as_str());
+                }
+            }
+        }
+    }
+    named
+}
+
+fn condition_crossings<'a>(condition: &'a Condition, named: &mut Vec<&'a str>) {
+    match condition {
+        Condition::All(inner) | Condition::Any(inner) => {
+            for condition in inner {
+                condition_crossings(condition, named);
+            }
+        }
+        Condition::Not(inner) => condition_crossings(inner, named),
+        Condition::Knows(Knowledge::Crossing(key)) => named.push(key.as_str()),
+        _ => {}
+    }
 }
 
 /// The warnings for a map layout file (place key to pixel position) against
