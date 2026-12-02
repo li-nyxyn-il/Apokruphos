@@ -27,6 +27,8 @@ fn the_four_pynumbra_load_from_the_regions_file() {
     assert_eq!(keys, ["aphlora", "maphlia", "shentzlia", "ptormia"]);
     let yhlgrym = world.find_place("yhlgrym").unwrap();
     assert_eq!(world.region_name_of(yhlgrym), Some("Shentzlia"));
+    // Sthepenhall, where the game starts, is counted in Maphlia.
+    assert_eq!(world.region_name_of(world.party_at), Some("Maphlia"));
 }
 
 #[test]
@@ -112,7 +114,7 @@ fn the_old_region_names_still_load() {
 #[test]
 fn a_new_place_takes_the_region_of_where_the_party_stands() {
     let mut world = load_world(FIRST_LEG).unwrap();
-    // Sthepenhall, where the game starts, has no region; Yhlgrym is in Shentzlia.
+    // From Yhlgrym, in Shentzlia, so the new place is not in the start's region.
     let here = world.find_place("yhlgrym").unwrap();
     world.party_at = here;
     world.party_site = None;

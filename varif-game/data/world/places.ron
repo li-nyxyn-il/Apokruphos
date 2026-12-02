@@ -162,11 +162,12 @@
         region: "maphlia",
     ),
     (
-        // A town of Yhlmahni. The region is left out: Yhlmahni is not one
-        // of the four Pynumbra.
+        // A town of Yhlmahni, on the southwestern outskirt of Maphlia, and
+        // counted in Maphlia (Casimir, 1 Dec 2026).
         key: "sthepenhall",
         name: "Sthepenhall",
         kind: Town,
+        region: "maphlia",
         sites: [
             (key: "gate", name: "Gate", kind: Gate), // ASSUMPTION
             (key: "palace", name: "Palace", kind: Palace), // ASSUMPTION
