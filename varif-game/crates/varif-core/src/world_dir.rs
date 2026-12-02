@@ -1,8 +1,8 @@
 //! The world data split into files.
 //!
 //! The world file (see [`crate::WorldFile`]) is kept in a folder, `data/world`,
-//! as five files that each hold one value: `start.ron`, `places.ron`,
-//! `roads.ron`, `cast.ron` (the people) and `dialogue.ron`. Each keeps its own
+//! as six files that each hold one value: `start.ron`, `regions.ron`,
+//! `places.ron`, `roads.ron`, `cast.ron` (the people) and `dialogue.ron`. Each keeps its own
 //! comments. They are joined into the text of one world file, with
 //! [`read_world_dir`] at run time or with [`world_text!`](crate::world_text)
 //! at compile time for builds that have no files to read (the web build and
@@ -17,24 +17,27 @@ use std::io;
 use std::path::Path;
 
 /// The files of a world folder, in the order they are joined.
-pub const WORLD_FILES: [&str; 5] = [
+pub const WORLD_FILES: [&str; 6] = [
     "start.ron",
+    "regions.ron",
     "places.ron",
     "roads.ron",
     "cast.ron",
     "dialogue.ron",
 ];
 
-/// Joins the texts of the five world files, at compile time, into the text
+/// Joins the texts of the six world files, at compile time, into the text
 /// of one world file. Each argument must be a string literal or a macro that
 /// gives one, such as `include_str!`. [`world_text_from_parts`] gives the
 /// same text at run time.
 #[macro_export]
 macro_rules! world_text {
-    ($start:expr, $places:expr, $roads:expr, $cast:expr, $dialogue:expr $(,)?) => {
+    ($start:expr, $regions:expr, $places:expr, $roads:expr, $cast:expr, $dialogue:expr $(,)?) => {
         concat!(
             "#![enable(implicit_some)]\n(\n    start: ",
             $start,
+            ",\n    regions: ",
+            $regions,
             ",\n    places: ",
             $places,
             ",\n    roads: ",
@@ -48,21 +51,22 @@ macro_rules! world_text {
     };
 }
 
-/// Joins the texts of the five world files into the text of one world file,
+/// Joins the texts of the six world files into the text of one world file,
 /// exactly as [`world_text!`](crate::world_text) does at compile time.
 pub fn world_text_from_parts(
     start: &str,
+    regions: &str,
     places: &str,
     roads: &str,
     cast: &str,
     dialogue: &str,
 ) -> String {
     format!(
-        "#![enable(implicit_some)]\n(\n    start: {start},\n    places: {places},\n    roads: {roads},\n    people: {cast},\n    dialogue: {dialogue},\n)\n"
+        "#![enable(implicit_some)]\n(\n    start: {start},\n    regions: {regions},\n    places: {places},\n    roads: {roads},\n    people: {cast},\n    dialogue: {dialogue},\n)\n"
     )
 }
 
-/// Reads the five world files in `dir` and joins them into the text of one
+/// Reads the six world files in `dir` and joins them into the text of one
 /// world file. Line endings are read as `\n`. A missing or unreadable file
 /// is an error that names it.
 pub fn read_world_dir(dir: &Path) -> io::Result<String> {
@@ -74,7 +78,7 @@ pub fn read_world_dir(dir: &Path) -> io::Result<String> {
         parts.push(text.replace("\r\n", "\n"));
     }
     Ok(world_text_from_parts(
-        &parts[0], &parts[1], &parts[2], &parts[3], &parts[4],
+        &parts[0], &parts[1], &parts[2], &parts[3], &parts[4], &parts[5],
     ))
 }
 

@@ -1,5 +1,5 @@
 // Part of the world data in data/world: every place, its sites and its temple, in the order the game numbers them.
-// The loader joins start, places, roads, cast and dialogue into one
+// The loader joins start, regions, places, roads, cast and dialogue into one
 // world file (varif_core::read_world_dir); this file holds one value.
 //
 [
@@ -7,7 +7,7 @@
         key: "yhlgrym",
         name: "Yhlgrym",
         kind: TempleCity,
-        region: Shentzlia,
+        region: "shentzlia",
         temple: (
             krypt_of: "Grymsiere",
             rite: "Holy Oath and Unification Ceremony",
@@ -28,25 +28,25 @@
         key: "falls",
         name: "Hylvynhani Falls",
         kind: Town,
-        region: Shentzlia,
+        region: "shentzlia",
     ),
     (
         key: "hylhaim",
         name: "Hylhaim-Shentzli",
         kind: Town,
-        region: Shentzlia,
+        region: "shentzlia",
     ),
     (
         key: "heedhaim",
         name: "Heedhaim",
         kind: Town,
-        region: Shentzlia,
+        region: "shentzlia",
     ),
     (
         key: "atzhaim",
         name: "Atzhaim",
         kind: TempleCity,
-        region: Shentzlia,
+        region: "shentzlia",
         temple: (
             krypt_of: "Phionyx",
             rite: "Rites of Consummation",
@@ -83,7 +83,7 @@
         key: "drazihaim",
         name: "Drazihaim",
         kind: TempleCity,
-        region: Shentzlia,
+        region: "shentzlia",
         temple: (
             krypt_of: "Drake",
             nedia: ["Law"],
@@ -103,7 +103,7 @@
         key: "khoratzh",
         name: "Khoratzh",
         kind: TempleCity,
-        region: Shentzlia,
+        region: "shentzlia",
         temple: (
             krypt_of: "Khaska",
         ),
@@ -121,7 +121,7 @@
         key: "maphlamar",
         name: "Maphlamar",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
         temple: (
             krypt_of: "Khaska",
         ),
@@ -141,7 +141,7 @@
         key: "klate",
         name: "Klate",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
         temple: (
             krypt_of: "Khaska",
         ),
@@ -159,7 +159,7 @@
         key: "seawalt",
         name: "The Seawalt",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
     (
         // A town of Yhlmahni. The region is left out: Yhlmahni is not one
@@ -185,20 +185,20 @@
         key: "atzch-midili",
         name: "Atzch-Midili",
         kind: Town,
-        region: Shentzlia,
+        region: "shentzlia",
     ),
     (
         key: "coplahaim",
         name: "Coplahaim",
         kind: Town,
-        region: Shentzlia,
+        region: "shentzlia",
     ),
     (
         // Atzchelm-Ivhaan in the list of the towns of Shentzlia.
         key: "atzchhelm-ivhaan",
         name: "Atzchhelm-Ivhaan",
         kind: Town,
-        region: Shentzlia,
+        region: "shentzlia",
     ),
 
     // The Triadyk coast of Ptormia (Vhinhelm in the old lists).
@@ -207,26 +207,26 @@
         key: "ulugrozt",
         name: "Ulugrozt",
         kind: Town,
-        region: Ptormia,
+        region: "ptormia",
     ),
     (
         key: "vhimyst",
         name: "Vhimyst",
         kind: Town,
-        region: Ptormia,
+        region: "ptormia",
     ),
     (
         key: "trystzor",
         name: "Trystzor",
         kind: Town,
-        region: Ptormia,
+        region: "ptormia",
     ),
     (
         // In the mountains north of Khoratzh.
         key: "vinniv-pti",
         name: "Vinniv'pti",
         kind: Town,
-        region: Ptormia,
+        region: "ptormia",
     ),
 
     // Aphlora, the lowlands around the bay. The old list of the towns of
@@ -237,76 +237,76 @@
         key: "bahour-ilos",
         name: "Bahour-Ilos",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         key: "sima",
         name: "Sima",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         key: "hila",
         name: "Hila",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         key: "idra",
         name: "Idra",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         key: "ebyni",
         name: "Ebyni",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         key: "allenia",
         name: "Allenia",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         key: "vormia",
         name: "Vormia",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         key: "porthelm",
         name: "Porthelm",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         // At the head of the bay.
         key: "stonesteps",
         name: "Stonesteps",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         // The Umbral seat since Felydian moved it here.
         key: "penhyla",
         name: "Penhyla",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         key: "ebynshor",
         name: "Ebynshor",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
     (
         // In the mountains north of the bay.
         key: "lytzvia",
         name: "Lytzvia",
         kind: Town,
-        region: Aphlora,
+        region: "aphlora",
     ),
 
     // Maphlia, the Maphyk plateau.
@@ -314,63 +314,63 @@
         key: "pheo",
         name: "Pheo",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
     (
         key: "edun",
         name: "Edun",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
     (
         key: "laad",
         name: "Laad",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
     (
         key: "hases",
         name: "Hases",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
     (
         key: "myvus",
         name: "Myvus",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
     (
         key: "vlenen",
         name: "Vlenen",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
     (
         key: "corvus",
         name: "Corvus",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
     (
         key: "iden",
         name: "Iden",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
     (
         // Dannon in the list of the towns of Maphlia.
         key: "danon",
         name: "Danon",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
     (
         // The northeasternmost city of Maphlia.
         key: "rhait",
         name: "Rhait",
         kind: Town,
-        region: Maphlia,
+        region: "maphlia",
     ),
 
     // Beyond the four Pynumbra, so the region is left out: Yhlmahni down

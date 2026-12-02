@@ -11,6 +11,7 @@ use crate::faction::{
 };
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::npc::DialogueLine;
+use crate::region::{legacy_regions, Region};
 use crate::rng::Rng;
 use crate::schedule::{RoadLeg, Schedule, Span, Whereabouts};
 use crate::sky::Sky;
@@ -34,6 +35,9 @@ pub struct WorldFile {
     pub people: Vec<PersonFile>,
     #[serde(default)]
     pub dialogue: Vec<DialogueLine>,
+    /// The regions places may name. A file with none gets the four Pynumbra.
+    #[serde(default = "legacy_regions")]
+    pub regions: Vec<Region>,
 }
 
 /// Where and when a new game starts, as the world file writes it.
@@ -308,6 +312,18 @@ pub enum DataError {
         faction: String,
         person: String,
     },
+    /// Two regions share this key.
+    DuplicateRegion(String),
+    /// A region key that is empty or holds anything but lower-case letters,
+    /// digits, `_` and `-`.
+    BadRegionKey(String),
+    /// A region with no name. The value is its key.
+    BlankRegionName(String),
+    /// A place names a region that is not in the world's list.
+    UnknownRegion {
+        place: String,
+        region: String,
+    },
 }
 
 impl fmt::Display for DataError {
@@ -412,6 +428,16 @@ impl fmt::Display for DataError {
             DataError::HeadNotMember { faction, person } => write!(
                 f,
                 "the head of \"{faction}\" is \"{person}\", who is not a member"
+            ),
+            DataError::DuplicateRegion(key) => write!(f, "two regions share the key \"{key}\""),
+            DataError::BadRegionKey(key) => write!(
+                f,
+                "the region key \"{key}\" is not valid: use lower-case letters, digits, _ and -"
+            ),
+            DataError::BlankRegionName(key) => write!(f, "the region \"{key}\" has no name"),
+            DataError::UnknownRegion { place, region } => write!(
+                f,
+                "\"{place}\" is in a region \"{region}\" that is not in the list of regions"
             ),
         }
     }
@@ -657,6 +683,31 @@ fn build_world(
             return Err(DataError::DuplicatePlace(place.key.clone()));
         }
     }
+
+    // Region keys follow the same rule as faction keys.
+    let mut region_keys: BTreeSet<&str> = BTreeSet::new();
+    for region in &data.regions {
+        let key = region.key.key();
+        if !good_faction_key(key) {
+            return Err(DataError::BadRegionKey(key.to_string()));
+        }
+        if !region_keys.insert(key) {
+            return Err(DataError::DuplicateRegion(key.to_string()));
+        }
+        if region.name.trim().is_empty() {
+            return Err(DataError::BlankRegionName(key.to_string()));
+        }
+    }
+    for place in &data.places {
+        if let Some(region) = &place.region {
+            if !region_keys.contains(region.key()) {
+                return Err(DataError::UnknownRegion {
+                    place: place.key.clone(),
+                    region: region.key().to_string(),
+                });
+            }
+        }
+    }
     let lookup = |key: &str, used_by: &str| -> Result<PlaceId, DataError> {
         place_ids
             .get(key)
@@ -874,6 +925,7 @@ fn build_world(
         journey: None,
         hostility: table.hostility,
         factions: table.factions,
+        regions: data.regions,
         heads,
         dialogue: data.dialogue,
         conversation: None,

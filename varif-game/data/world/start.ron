@@ -1,5 +1,5 @@
 // Part of the world data in data/world: where and when a new game starts.
-// The loader joins start, places, roads, cast and dialogue into one
+// The loader joins start, regions, places, roads, cast and dialogue into one
 // world file (varif_core::read_world_dir); this file holds one value.
 //
 // The first leg of the Pylgrymage, Yhlgrym to Atzhaim, and the lands around

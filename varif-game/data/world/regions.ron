@@ -1,0 +1,30 @@
+// Part of the world data in data/world: the regions places may name.
+// The loader joins start, regions, places, roads, cast and dialogue into one
+// world file (varif_core::read_world_dir); this file holds one value.
+//
+// Regions are data, not a fixed list: add an entry here and places can name
+// it by key, with no change to the code. Keys use lower-case letters, digits,
+// _ and -. The four below are the Pynumbra of Polipolyssian society; the Neck
+// as a whole is the Umbara, which is not itself a region.
+[
+    (
+        key: "aphlora",
+        name: "Aphlora",
+        notes: "The northeast: the lowlands around the bay. Bahour-ilos is its southwesternmost city and Donnan its northeasternmost.",
+    ),
+    (
+        key: "maphlia",
+        name: "Maphlia",
+        notes: "The southeast: the Maphyk plateau, from Sthepenhall (its southwestern outskirt) to Rhait in the northeast. Bordered by the mountains to the west and the cliffs to the south.",
+    ),
+    (
+        key: "shentzlia",
+        name: "Shentzlia",
+        notes: "The heartland: the great valley in the centre of the Neck, from Hylvynhani in the south to Koratzh in the north, bordered by the surrounding mountains.",
+    ),
+    (
+        key: "ptormia",
+        name: "Ptormia",
+        notes: "The western coast, from Ulugrotz in the south to Vingrotz in the north, with the valley of Atzhptorm at its centre. Bordered by the central spine of mountains.",
+    ),
+]

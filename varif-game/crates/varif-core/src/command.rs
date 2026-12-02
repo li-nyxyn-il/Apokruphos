@@ -1850,7 +1850,7 @@ impl World {
         }
 
         let from = self.party_at;
-        let region = self.place(from).and_then(|p| p.region);
+        let region = self.place(from).and_then(|p| p.region.clone());
         let place = PlaceId(self.places.len() as u32);
         self.places.push(Place {
             key,

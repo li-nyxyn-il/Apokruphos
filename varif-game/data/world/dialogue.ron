@@ -1,5 +1,5 @@
 // Part of the world data in data/world: lines any NPC can be offered.
-// The loader joins start, places, roads, cast and dialogue into one
+// The loader joins start, regions, places, roads, cast and dialogue into one
 // world file (varif_core::read_world_dir); this file holds one value.
 //
 // Lines any NPC can be offered. Each needs one bucket open: friendliness,

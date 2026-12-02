@@ -96,6 +96,7 @@ fn main() {
 
     const WEB_DATA: &str = varif_core::world_text!(
         include_str!("../../../data/world/start.ron"),
+        include_str!("../../../data/world/regions.ron"),
         include_str!("../../../data/world/places.ron"),
         include_str!("../../../data/world/roads.ron"),
         include_str!("../../../data/world/cast.ron"),
@@ -1206,8 +1207,8 @@ fn place_panel(ui: &mut egui::Ui, world: &World, hours: &mut u32, action: &mut O
         PlaceKind::Town => "Town",
         PlaceKind::Landmark => "Landmark",
     });
-    if let Some(region) = place.region {
-        ui.label(format!("Region: {region:?}"));
+    if let Some(region) = world.region_name_of(here) {
+        ui.label(format!("Region: {region}"));
     }
 
     if let Some(temple) = &place.temple {

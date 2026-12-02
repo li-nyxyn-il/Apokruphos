@@ -1,5 +1,5 @@
 // Part of the world data in data/world: the people of the world, in the order the game numbers them.
-// The loader joins start, places, roads, cast and dialogue into one
+// The loader joins start, regions, places, roads, cast and dialogue into one
 // world file (varif_core::read_world_dir); this file holds one value.
 //
 [

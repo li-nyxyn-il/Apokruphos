@@ -16,6 +16,7 @@ pub mod dialogue;
 pub mod faction;
 pub mod ids;
 pub mod npc;
+pub mod region;
 pub mod rng;
 pub mod sandbox;
 pub mod schedule;
@@ -49,6 +50,7 @@ pub use dialogue::{
 pub use faction::{legacy_factions, Faction, FactionId, Hostility, MAX_HOSTILITY, MIN_HOSTILITY};
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use npc::{friendliness, Band, Bucket, DialogueLine, Standing, MIN_FRIENDLINESS_TO_TALK};
+pub use region::{legacy_regions, Region, RegionId};
 pub use rng::Rng;
 pub use sandbox::{sandbox, SandboxSetup};
 pub use schedule::{RoadLeg, Schedule, Span, Whereabouts};
@@ -56,7 +58,7 @@ pub use sky::{
     Minor, Sky, MAJORS_PER_NIGHT, MINORS_PER_NIGHT, MINOR_CONSTELLATIONS, SKY_TURNS_AT_HOUR,
 };
 pub use world::{
-    DialogueOption, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind, Region, Road,
-    Route, Site, SiteKind, Temple, TimeMode, World,
+    DialogueOption, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind, Road, Route,
+    Site, SiteKind, Temple, TimeMode, World,
 };
 pub use world_dir::{read_world_dir, read_world_text, world_text_from_parts, WORLD_FILES};
