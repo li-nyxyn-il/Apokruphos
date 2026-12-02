@@ -7,11 +7,12 @@
 //! is then a square of whole screen pixels, and the field of view is the
 //! same on every screen. Text on the screen camera stays sharp.
 
+use bevy::asset::AssetEvent;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ClearColorConfig, RenderTarget};
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureFormat};
+use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::Msaa;
 use bevy::window::PrimaryWindow;
 
@@ -120,30 +121,43 @@ impl Plugin for PixelCanvasPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CanvasFit>()
             .init_resource::<CanvasSize>()
+            .add_message::<AssetEvent<Image>>()
             .add_systems(Startup, spawn_canvas)
             .add_systems(Update, (resize_canvas, fit_to_window).chain());
     }
 }
 
 /// Gives the canvas image the size in [`CanvasSize`].
-fn resize_canvas(
+///
+/// The image is replaced, not resized. Bevy takes a render target's bytes
+/// on the first upload and will not allocate another GPU texture for it, so
+/// resizing leaves the old picture in place and the sprite stretches it into
+/// the new shape. The camera reads asset events before the asset plugin
+/// flushes them, so the new image is announced here, in this frame.
+pub(crate) fn resize_canvas(
     size: Res<CanvasSize>,
-    canvas: Option<Res<PixelCanvas>>,
+    mut canvas: ResMut<PixelCanvas>,
     mut images: ResMut<Assets<Image>>,
+    mut cameras: Query<&mut RenderTarget, With<WorldCamera>>,
+    mut sprites: Query<&mut Sprite, With<CanvasSprite>>,
+    mut added: MessageWriter<AssetEvent<Image>>,
 ) {
-    let Some(canvas) = canvas else {
-        return;
-    };
     let current = images.get(&canvas.0).map(|image| image.size());
-    if current.is_some_and(|current| current != size.0) {
-        if let Some(mut image) = images.get_mut(&canvas.0) {
-            image.resize(Extent3d {
-                width: size.0.x,
-                height: size.0.y,
-                depth_or_array_layers: 1,
-            });
-        }
+    if current.is_some_and(|current| current == size.0) {
+        return;
     }
+    let mut image =
+        Image::new_target_texture(size.0.x, size.0.y, TextureFormat::Rgba8UnormSrgb, None);
+    image.sampler = ImageSampler::nearest();
+    let handle = images.add(image);
+    added.write(AssetEvent::Added { id: handle.id() });
+    for mut target in &mut cameras {
+        *target = RenderTarget::from(handle.clone());
+    }
+    for mut sprite in &mut sprites {
+        sprite.image = handle.clone();
+    }
+    canvas.0 = handle;
 }
 
 /// Behind the text on the screen layer.
@@ -474,14 +488,21 @@ mod plugin_tests {
     #[test]
     fn a_new_canvas_size_resizes_the_image_and_its_fit() {
         let mut app = canvas_app(window(1280, 720, 1.0));
+        let first = canvas(&app);
         app.world_mut().resource_mut::<CanvasSize>().0 = UVec2::new(360, 640);
         app.update();
 
+        // The old image stays at 480 × 270 on the GPU, so the canvas is a
+        // new image. Its bytes are still there for that first upload.
+        let next = canvas(&app);
+        assert_ne!(first, next);
         let images = app.world().resource::<Assets<Image>>();
-        assert_eq!(
-            images.get(&canvas(&app)).unwrap().size(),
-            UVec2::new(360, 640)
-        );
+        let image = images.get(&next).unwrap();
+        assert_eq!(image.size(), UVec2::new(360, 640));
+        assert!(image.data.is_some());
+        let target = one::<WorldCamera, RenderTarget>(&mut app);
+        assert!(matches!(target, RenderTarget::Image(image) if image.handle == next));
+        assert_eq!(one::<CanvasSprite, Sprite>(&mut app).image, next);
         // 720 / 640 rounds down to one screen pixel per art pixel.
         assert_eq!(app.world().resource::<CanvasFit>().scale, 1);
         assert_eq!(shown(&mut app).0, Vec2::new(360.0, 640.0));

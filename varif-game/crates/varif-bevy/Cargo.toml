@@ -16,13 +16,20 @@ editor = ["dep:bevy_egui"]
 
 [dependencies]
 varif-core = { path = "../varif-core" }
-bevy.workspace = true
 bevy_egui = { workspace = true, optional = true }
+# Bevy's derive macros only look in this table, so the crate has to be
+# named here. Defaults stay off: they pull in 3D and audio, and a phone
+# was spending minutes compiling that before the title screen appeared.
+# The web build draws with WebGL2, which phone browsers have. 2D and UI
+# only: the strategic view is sprites and a text panel. This is not the
+# workspace dependency: that one cannot turn Bevy's defaults off.
+bevy = { version = "0.20", default-features = false, features = ["2d", "ui", "webgl2"] }
+
+# The desktop build and the editor keep 3D and audio. Cargo turns defaults
+# back on for this target because one edge asks for them.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy.workspace = true
 
 [dev-dependencies]
 # Checks that `render::iso` agrees with the tilemap crate's diamond axes.
 bevy_ecs_tilemap.workspace = true
-
-# The web build draws with WebGL2, which phone browsers have.
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-bevy = { workspace = true, features = ["webgl2"] }
