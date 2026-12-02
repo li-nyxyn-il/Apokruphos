@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::character::Item;
 use crate::faction::FactionId;
 use crate::ids::PersonId;
+use crate::knowledge::Knowledge;
 use crate::npc::{Bucket, DialogueLine};
 use crate::world::World;
 
@@ -183,6 +184,9 @@ pub enum Condition {
     },
     /// The party stands at the site with this key.
     PartyAtSite(String),
+    /// The player knows the crossing, or has explored every cell of the
+    /// area ([`crate::knowledge`]).
+    Knows(Knowledge),
 }
 
 /// What a chosen answer does to the world.
@@ -213,6 +217,9 @@ pub enum Action {
     /// Sends a follower away: they leave the party, are marked dismissed,
     /// and get back what joining set aside. Fails for anyone not following.
     Dismiss,
+    /// Tells the player of a crossing or an area of the map. The event
+    /// names this NPC as the source.
+    Reveal(Knowledge),
     SetRecruitable(bool),
     SetFlag(String),
     ClearFlag(String),
@@ -292,6 +299,7 @@ impl Condition {
                 .zip(world.place(world.party_at))
                 .and_then(|(site, place)| place.site(site))
                 .is_some_and(|site| &site.key == key),
+            Condition::Knows(knowledge) => world.known.knows(knowledge),
         }
     }
 }

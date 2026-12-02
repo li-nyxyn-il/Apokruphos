@@ -8,6 +8,7 @@ use crate::dialogue::{
 use crate::faction::{legacy_factions, Faction, FactionId, Hostility};
 use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
+use crate::knowledge::PlayerKnowledge;
 use crate::npc::{DialogueLine, Standing};
 use crate::region::{legacy_regions, Region, RegionId};
 use crate::rng::Rng;
@@ -555,6 +556,11 @@ pub struct World {
     /// dialogue actions set and clear them.
     #[serde(default)]
     pub flags: BTreeSet<String>,
+    /// What the player knows: the crossings they have discovered and the
+    /// map cells they have explored. Changed only by a reveal
+    /// ([`crate::knowledge`]).
+    #[serde(default)]
+    pub known: PlayerKnowledge,
 }
 
 impl World {

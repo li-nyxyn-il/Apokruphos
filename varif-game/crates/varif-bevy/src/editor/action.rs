@@ -1,12 +1,14 @@
 //! The action builder: an editor for one dialogue [`Action`], used by the
 //! Dialogue tab for the actions of a choice.
 
-use super::widgets::{faction_combo, item_editor, new_item, ItemEditorOptions};
+use super::widgets::{
+    faction_combo, item_editor, knowledge_editor, new_item, new_knowledge, ItemEditorOptions,
+};
 use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::{Action, Faction, FactionId};
 
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -20,6 +22,7 @@ const NAMES: [&str; 13] = [
     "Write a journal entry",
     "Start combat",
     "Dismiss from the party",
+    "Reveal to the player",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -38,6 +41,7 @@ fn variant_index(action: &Action) -> usize {
         Action::WriteJournal(_) => 10,
         Action::StartCombat => 11,
         Action::Dismiss => 12,
+        Action::Reveal(_) => 13,
     }
 }
 
@@ -66,6 +70,7 @@ pub fn default_of(index: usize) -> Action {
         9 => Action::ClearFlag(String::new()),
         10 => Action::WriteJournal("ASSUMPTION: journal entry to be written".to_string()),
         12 => Action::Dismiss,
+        13 => Action::Reveal(new_knowledge()),
         _ => Action::StartCombat,
     }
 }
@@ -145,6 +150,7 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         }
         Action::SetFlag(text) | Action::ClearFlag(text) => name_field(ui, text, "flag"),
         Action::WriteJournal(text) => name_field(ui, text, "journal text"),
+        Action::Reveal(knowledge) => knowledge_editor(ui, knowledge),
         Action::GrantItem(_) | Action::Recruit | Action::Dismiss | Action::StartCombat => {}
     }
 }

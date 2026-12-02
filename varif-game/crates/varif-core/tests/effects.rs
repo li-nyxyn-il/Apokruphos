@@ -320,7 +320,7 @@ fn camp_sleep_consumes_food_and_fires_its_consumed_effect() {
                 kind,
                 payload,
                 ..
-            } => Some((item.as_str(), *kind, *payload)),
+            } => Some((item.as_str(), *kind, payload.clone())),
             _ => None,
         })
         .collect();
