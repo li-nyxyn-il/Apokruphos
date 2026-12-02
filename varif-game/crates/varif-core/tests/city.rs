@@ -1,6 +1,6 @@
 //! Tests for walking inside a city and coming in by its gates.
 
-use varif_core::{load_world, Command, CommandError, DataError, Event, World};
+use varif_core::{ GameMinutes, time_on_foot,load_world, Command, CommandError, DataError, Event, World};
 
 mod common;
 use common::FIRST_LEG;
@@ -15,19 +15,19 @@ fn travel(world: &mut World, stops: &[&str]) {
         let to = world.find_place(stop).unwrap();
         loop {
             let left = if let Some(journey) = world.journey {
-                journey.leagues_left()
+                journey.left()
             } else if world.party_at == to {
                 break;
             } else {
-                world.road_between(world.party_at, to).unwrap().leagues
+                world.road_between(world.party_at, to).unwrap().length
             };
-            if left == 0 {
+            if left.is_zero() {
                 break;
             }
             world
                 .apply(Command::Travel {
                     to,
-                    hours: left.min(8),
+                    time: time_on_foot(left).min(GameMinutes::from_hours(8)),
                 })
                 .unwrap();
             if world.journey.is_none() {
@@ -116,7 +116,7 @@ fn leaving_a_city_leaves_its_sites_behind() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 1,
+            time: GameMinutes::from_hours(1),
         })
         .unwrap();
     assert_eq!(world.party_site, None);

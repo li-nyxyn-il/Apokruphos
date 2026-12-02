@@ -25,6 +25,7 @@ pub mod sandbox;
 pub mod schedule;
 pub mod sky;
 pub mod town;
+pub mod units;
 pub mod world;
 pub mod world_dir;
 
@@ -68,6 +69,7 @@ pub use town::{
     walk_minutes, CellPos, TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT,
     SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
 };
+pub use units::{on_foot, time_on_foot, Distance, GameMinutes, WALK_MINUTES_PER_LEAGUE};
 pub use world::{
     DialogueOption, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind, Road, Route,
     Site, SiteKind, Temple, TimeMode, World,

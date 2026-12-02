@@ -1,7 +1,7 @@
 //! Dialogue conditions and trees: what they read from the world, and how
 //! conversations run through the commands.
 
-use varif_core::{
+use varif_core::{ GameMinutes, time_on_foot,
     default_tree, load_world, Action, Band, Bucket, Choice, Command, CommandError, Compare,
     Condition, DialogueLine, DialogueTree, Entry, Event, FactionId, Item, ItemType, Node, PersonId,
     Rarity, World, DEFAULT_START,
@@ -28,12 +28,12 @@ fn walk(world: &mut World, stop: &str) {
     while world.party_at != to || world.journey.is_some() {
         let left = world
             .journey
-            .map(|journey| journey.leagues_left())
-            .unwrap_or_else(|| world.road_between(world.party_at, to).unwrap().leagues);
+            .map(|journey| journey.left())
+            .unwrap_or_else(|| world.road_between(world.party_at, to).unwrap().length);
         world
             .apply(Command::Travel {
                 to,
-                hours: left.min(8),
+                time: time_on_foot(left).min(GameMinutes::from_hours(8)),
             })
             .unwrap();
     }

@@ -1,6 +1,6 @@
 //! NPC behaviour: who is nearby, how friendly they are, and what can be said.
 
-use varif_core::{
+use varif_core::{ GameMinutes, time_on_foot,
     friendliness, load_world, Band, Bucket, Command, CommandError, DataError, Event, FactionId,
     PersonId, Standing, World,
 };
@@ -26,12 +26,12 @@ fn walk(world: &mut World, stop: &str) {
     while world.party_at != to || world.journey.is_some() {
         let left = world
             .journey
-            .map(|journey| journey.leagues_left())
-            .unwrap_or_else(|| world.road_between(world.party_at, to).unwrap().leagues);
+            .map(|journey| journey.left())
+            .unwrap_or_else(|| world.road_between(world.party_at, to).unwrap().length);
         world
             .apply(Command::Travel {
                 to,
-                hours: left.min(8),
+                time: time_on_foot(left).min(GameMinutes::from_hours(8)),
             })
             .unwrap();
     }
@@ -220,7 +220,7 @@ fn interacting_opens_a_conversation_with_the_lines_on_offer() {
     assert_eq!(
         world.apply(Command::Travel {
             to: falls,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         }),
         Err(CommandError::InConversation)
     );
@@ -242,7 +242,7 @@ fn interacting_opens_a_conversation_with_the_lines_on_offer() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         })
         .unwrap();
 }

@@ -121,7 +121,7 @@ fn a_new_place_takes_the_region_of_where_the_party_stands() {
     world
         .apply(varif_core::Command::AddPlace {
             name: "Old Mill".to_string(),
-            leagues: 2,
+            length: varif_core::Distance::from_leagues(2),
         })
         .unwrap();
     let mill = world.find_place("old-mill").unwrap();

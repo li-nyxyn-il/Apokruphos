@@ -2,7 +2,7 @@
 
 mod common;
 
-use varif_core::{load_world, Command, World};
+use varif_core::{load_world, Command, Distance, GameMinutes, World};
 
 /// A small map with a loop and a dead end:
 ///
@@ -57,8 +57,14 @@ fn every_way_round_the_loop_is_found_quickest_first() {
     assert_eq!(found, [vec!["Ford", "Hill", "Keep"], vec!["Mill", "Keep"]]);
 
     // One league takes one hour, so the hours are the leagues.
-    assert_eq!((routes[0].leagues, routes[0].hours), (12, 12));
-    assert_eq!((routes[1].leagues, routes[1].hours), (20, 20));
+    assert_eq!(
+        (routes[0].length, routes[0].time),
+        (Distance::from_leagues(12), GameMinutes::from_hours(12))
+    );
+    assert_eq!(
+        (routes[1].length, routes[1].time),
+        (Distance::from_leagues(20), GameMinutes::from_hours(20))
+    );
 }
 
 #[test]
@@ -102,7 +108,11 @@ fn atzhaim_can_be_reached_by_the_road_or_through_maphlia() {
 
     // The Pylgrymage road up the canyon is the quickest way.
     assert_eq!(names(&world, &routes[0].stops), ["Atzhaim"]);
-    assert_eq!(routes[0].hours, 60, "sixty leagues is sixty hours");
+    assert_eq!(
+        routes[0].time,
+        GameMinutes::from_hours(60),
+        "sixty leagues is sixty hours"
+    );
 
     // The map has many loops, so there are many slower ways. The quickest
     // that avoids the canyon goes by the falls, the south road, Maphlamar and
@@ -138,7 +148,7 @@ fn a_new_place_can_be_routed_to() {
     world
         .apply(Command::AddPlace {
             name: "Tor".to_string(),
-            leagues: 1,
+            length: Distance::LEAGUE,
         })
         .unwrap();
     let tor = world.find_place("tor").unwrap();

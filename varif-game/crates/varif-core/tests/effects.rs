@@ -1,6 +1,6 @@
 //! Item effects and equipment slots.
 
-use varif_core::{
+use varif_core::{ GameMinutes,
     load_world, Command, CommandError, Effect, EffectKind, EffectPayload, EquipSlot, Event, Item,
     ItemType, World, BASE_HEALTH, BASE_RESILIENCE,
 };
@@ -33,7 +33,7 @@ fn leave_town(world: &mut World) {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 1,
+            time: GameMinutes::from_hours(1),
         })
         .unwrap();
 }

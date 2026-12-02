@@ -3,7 +3,7 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::{
+use varif_core::{ GameMinutes,
     load_world, AdvanceKind, Command, CommandError, Replay, ReplayEntry, ReplayError, TimeMode,
     World,
 };
@@ -45,7 +45,7 @@ fn recorded_run() -> (World, Replay) {
             &mut world,
             Command::Travel {
                 to: falls,
-                hours: 8,
+                time: GameMinutes::from_hours(8),
             },
         )
         .unwrap();

@@ -14,8 +14,8 @@ use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::{
     game_minutes, load_world_with, read_factions_file, AdvanceKind, Command, EquipSlot, Event,
-    Itinerary, MemberFatigue, PersonId, Place, PlaceId, TimeMode, World, MAX_TIME_SCALE,
-    MIN_TIME_SCALE,
+    Distance, GameMinutes, Itinerary, MemberFatigue, PersonId, Place, PlaceId, TimeMode, World,
+    MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -47,7 +47,7 @@ Commands:
   walk <site>     walk to one of them, by key or by name
   addplace <leagues> <name>
                   put a new place on the map, a road of that many leagues
-                  from where the party stands
+                  from where the party stands; 0.5 is half a league
   camp            pitch camp; this takes an hour and does not sleep
   rest            sleep eight hours in camp; spends one food, one water
                   and one wood
@@ -160,8 +160,8 @@ fn main() {
             // the question is whether to sleep.
             _ if world.journey.is_some() && world.camped => print!("Sleep in camp? (y/n) "),
             _ if world.journey.is_some() => {
-                let left = world.journey.unwrap().leagues_left();
-                print!("On the road, {left} leagues left. Hours to travel, camp, or wait? ")
+                let left = world.journey.unwrap().left();
+                print!("On the road, {left} left. Hours to travel, camp, or wait? ")
             }
             Asking::WhichWay { routes, .. } => {
                 print!("Which way? (1-{}, or n to stay) ", routes.len())
@@ -234,7 +234,13 @@ fn main() {
                     _ => match answer.parse::<u32>() {
                         Ok(hours) if hours >= 1 => {
                             let to = world.journey.unwrap().to;
-                            run(&mut world, Command::Travel { to, hours });
+                            run(
+                                &mut world,
+                                Command::Travel {
+                                    to,
+                                    time: GameMinutes::from_hours(hours),
+                                },
+                            );
                         }
                         _ => println!("Enter the hours to travel, or camp."),
                     },
@@ -458,7 +464,13 @@ fn go(world: &mut World, rest: &str) -> Asking {
     };
     let here = world.party_at;
     if to == here || world.road_between(here, to).is_some() {
-        run(world, Command::Travel { to, hours });
+        run(
+            world,
+            Command::Travel {
+                to,
+                time: GameMinutes::from_hours(hours),
+            },
+        );
         return Asking::Nothing;
     }
 
@@ -516,7 +528,8 @@ fn set_out(world: &mut World, stops: Vec<PlaceId>, hours: u32) -> Vec<PlaceId> {
     let Some((&first, rest)) = stops.split_first() else {
         return Vec::new();
     };
-    if run(world, Command::Travel { to: first, hours }) {
+    let time = GameMinutes::from_hours(hours);
+    if run(world, Command::Travel { to: first, time }) {
         rest.to_vec()
     } else {
         Vec::new()
@@ -538,7 +551,7 @@ fn through(world: &World, stops: &[PlaceId]) -> String {
 }
 
 fn length(route: &Itinerary) -> String {
-    format!("{} leagues, {} hours", route.leagues, route.hours)
+    format!("{}, {}", route.length, route.time)
 }
 
 fn describe(world: &World, event: &Event) -> String {
@@ -552,22 +565,19 @@ fn describe(world: &World, event: &Event) -> String {
         Event::RoadEncounter { .. } => "  Something meets the party on the road.".to_string(),
         Event::Traveled {
             to,
-            leagues,
-            leagues_left,
-            hours,
+            distance,
+            left,
+            time,
             fatigue,
             ..
         } => {
-            let stop = if *leagues_left == 0 {
+            let stop = if left.is_zero() {
                 String::new()
             } else {
-                format!(
-                    " It stops with {leagues_left} leagues left to {}.",
-                    world.place_name(*to)
-                )
+                format!(" It stops with {left} left to {}.", world.place_name(*to))
             };
             format!(
-                "The party travels {leagues} leagues in {hours} hours.{stop}{}",
+                "The party travels {distance} in {time}.{stop}{}",
                 fatigue_note(world, fatigue)
             )
         }
@@ -751,15 +761,15 @@ fn describe(world: &World, event: &Event) -> String {
         Event::PlaceAdded {
             place,
             from,
-            leagues,
+            length,
             ..
         } => {
             let key = world.place(*place).map_or("?", |p| p.key.as_str());
             format!(
-                "{} [{}] is added to the map, {} leagues from {}.",
+                "{} [{}] is added to the map, {} from {}.",
                 world.place_name(*place),
                 key,
-                leagues,
+                length,
                 world.place_name(*from)
             )
         }
@@ -1009,10 +1019,10 @@ fn look(world: &World) {
     for (to, road) in world.neighbours(here) {
         let key = world.place(to).map_or("?", |p| p.key.as_str());
         println!(
-            "  {} [{}], {} leagues",
+            "  {} [{}], {}",
             world.place_name(to),
             key,
-            road.leagues
+            road.length
         );
     }
 }
@@ -1054,11 +1064,11 @@ fn map(world: &World) {
             )
         };
         println!(
-            "  {} [{}], {} leagues, {} hours ({})",
+            "  {} [{}], {}, {} ({})",
             world.place_name(route.to),
             key,
-            route.leagues,
-            route.hours,
+            route.length,
+            route.time,
             way
         );
     }
@@ -1083,7 +1093,8 @@ fn add_place(world: &mut World, rest: &str) {
         Some((leagues, name)) => (leagues, name.trim()),
         None => (rest, ""),
     };
-    let Ok(leagues) = leagues.parse::<u32>() else {
+    // A decimal is allowed: 0.5 is half a league.
+    let Some(length) = leagues.parse::<f64>().ok().and_then(Distance::from_leagues_f64) else {
         println!("{USAGE}");
         return;
     };
@@ -1095,7 +1106,7 @@ fn add_place(world: &mut World, rest: &str) {
         world,
         Command::AddPlace {
             name: name.to_string(),
-            leagues,
+            length,
         },
     );
 }

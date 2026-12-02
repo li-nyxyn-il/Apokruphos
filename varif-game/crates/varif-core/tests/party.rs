@@ -1,6 +1,6 @@
 //! Tests for followers: who travels with the party, and recruiting more.
 
-use varif_core::{load_world, Command, CommandError, Event, FactionId, PersonId, World};
+use varif_core::{ GameMinutes, time_on_foot,load_world, Command, CommandError, Event, FactionId, PersonId, World};
 
 mod common;
 use common::FIRST_LEG;
@@ -25,23 +25,23 @@ fn walk(world: &mut World, stops: &[&str]) -> Vec<Event> {
         let to = world.find_place(stop).expect("the stop should exist");
         loop {
             let left = if let Some(journey) = world.journey {
-                journey.leagues_left()
+                journey.left()
             } else if world.party_at == to {
                 break;
             } else {
                 world
                     .road_between(world.party_at, to)
                     .expect("the road should exist")
-                    .leagues
+                    .length
             };
-            if left == 0 {
+            if left.is_zero() {
                 break;
             }
             events.extend(
                 world
                     .apply(Command::Travel {
                         to,
-                        hours: left.min(8),
+                        time: time_on_foot(left).min(GameMinutes::from_hours(8)),
                     })
                     .expect("the road should exist"),
             );

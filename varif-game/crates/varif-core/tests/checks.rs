@@ -36,7 +36,7 @@ fn lone_place(key: &str) -> Place {
 #[test]
 fn a_road_of_no_leagues_is_refused() {
     let mut file = file();
-    file.roads[0].leagues = 0;
+    file.roads[0].leagues = varif_core::Distance::ZERO;
     let RoadData { from, to, .. } = file.roads[0].clone();
     assert_eq!(
         check_world_file(&file, None, &[]),

@@ -3,7 +3,7 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::{
+use varif_core::{ GameMinutes, time_on_foot,
     load_world, parse_world_file, world_file_text, AdvanceKind, CellPos, Command, CommandError,
     Event, PersonId, TimeMode, TownGrid, World, WALK_CELLS_PER_MINUTE,
 };
@@ -258,12 +258,12 @@ fn travel(world: &mut World, stop: &str) {
     while world.party_at != to || world.journey.is_some() {
         let left = world
             .journey
-            .map(|journey| journey.leagues_left())
-            .unwrap_or_else(|| world.road_between(world.party_at, to).unwrap().leagues);
+            .map(|journey| journey.left())
+            .unwrap_or_else(|| world.road_between(world.party_at, to).unwrap().length);
         world
             .apply(Command::Travel {
                 to,
-                hours: left.min(8),
+                time: time_on_foot(left).min(GameMinutes::from_hours(8)),
             })
             .unwrap();
         if world.journey.is_some() {
