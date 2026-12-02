@@ -15,7 +15,9 @@ use crate::town::{
     walk_minutes, CellPos, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
 };
 use crate::units::{on_foot, time_on_foot, Distance, GameMinutes};
-use crate::world::{JournalEntry, Journey, Place, PlaceKind, Road, SiteKind, TimeMode, World};
+use crate::world::{
+    BeforeJoining, JournalEntry, Journey, Place, PlaceKind, Road, SiteKind, Stay, TimeMode, World,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -356,6 +358,12 @@ pub enum Event {
         at: PlaceId,
         on: Date,
     },
+    /// A follower was sent away at `at`, where they stay for now.
+    Dismissed {
+        person: PersonId,
+        at: PlaceId,
+        on: Date,
+    },
     /// One faction's hostility toward another changed.
     HostilityChanged {
         from: FactionId,
@@ -522,6 +530,8 @@ pub enum CommandError {
         person: PersonId,
     },
     AlreadyInParty,
+    /// The person is not following the party, so cannot be dismissed.
+    NotFollowing,
     /// The person is somewhere other than where the party stands.
     NotHere,
     /// The person will not join the party.
@@ -618,6 +628,7 @@ impl fmt::Display for CommandError {
                 faction.key()
             ),
             CommandError::AlreadyInParty => write!(f, "they are already in the party"),
+            CommandError::NotFollowing => write!(f, "they are not following the party"),
             CommandError::NotHere => write!(f, "they are not here"),
             CommandError::NotRecruitable => write!(f, "they will not join the party"),
             CommandError::NoDistance => {
@@ -972,15 +983,10 @@ impl World {
                 self.sheet_mut(player)?.carry(item.clone());
                 Ok(vec![event])
             }
-            Action::Recruit => {
-                // The NPC stands where the party does, or they could not be
-                // talked to, so only `recruitable` needs setting aside.
-                self.people
-                    .get_mut(npc.index())
-                    .ok_or(CommandError::UnknownPerson(npc))?
-                    .recruitable = true;
-                self.recruit(npc)
-            }
+            // The NPC stands where the party does, or they could not be
+            // talked to, so only `recruitable` needs setting aside.
+            Action::Recruit => self.join(npc, true),
+            Action::Dismiss => self.dismiss(npc),
             Action::SetRecruitable(recruitable) => {
                 self.people
                     .get_mut(npc.index())
@@ -1063,6 +1069,13 @@ impl World {
     }
 
     fn recruit(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
+        self.join(id, false)
+    }
+
+    /// Takes `id` into the party. `anyway` skips the check that they are
+    /// recruitable, for the dialogue action. What joining overwrites is set
+    /// aside for [`World::dismiss`], and a dismissed mark is cleared.
+    fn join(&mut self, id: PersonId, anyway: bool) -> Result<Vec<Event>, CommandError> {
         let at = self.party_at;
         let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
         if person.in_party {
@@ -1071,11 +1084,25 @@ impl World {
         if self.current_site_of(person).map(|(place, _)| place) != Some(at) {
             return Err(CommandError::NotHere);
         }
-        if !person.recruitable {
+        if !anyway && !person.recruitable {
             return Err(CommandError::NotRecruitable);
         }
         self.npc_walks.remove(&id);
         let person = &mut self.people[id.index()];
+        person.before_joining = Some(BeforeJoining {
+            role: person.sheet.as_ref().map(|sheet| sheet.role),
+            primary: person.sheet.as_ref().map(|sheet| sheet.primary.clone()),
+            secondary: person
+                .sheet
+                .as_ref()
+                .map(|sheet| sheet.secondary.clone())
+                .unwrap_or_default(),
+            recruitable: person.recruitable,
+            at: person.at,
+            site: person.site,
+        });
+        person.dismissed = false;
+        person.stay = None;
         person.in_party = true;
         person.recruitable = false;
         if let Some(sheet) = &mut person.sheet {
@@ -1090,6 +1117,78 @@ impl World {
             sheet.adopt_player_faction();
         }
         Ok(vec![Event::Recruited {
+            person: id,
+            at,
+            on: self.date,
+        }])
+    }
+
+    /// Sends the follower `id` away, through the dialogue action only.
+    ///
+    /// They leave the party and are marked dismissed. What joining set aside
+    /// comes back: whether they were a follower (their attitude stays as it
+    /// is now), their factions, whether they were recruitable, and their
+    /// stored post. Their schedule was kept while they followed. They stay
+    /// where they were dismissed until its span next changes. Someone who
+    /// followed from the start has nothing set aside, so they only stop
+    /// following.
+    fn dismiss(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
+        let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
+        if person.is_player() {
+            return Err(CommandError::NotAnNpc);
+        }
+        if !person.in_party {
+            return Err(CommandError::NotFollowing);
+        }
+        let (at, site) = (self.party_at, self.party_site);
+        let hour = self.absolute_hour();
+        // ASSUMPTION: with no schedule to move them, they stay where they
+        // were dismissed (until step 12a sends them home).
+        let until_hour = person
+            .schedule
+            .at_with_progress(hour)
+            .map_or(u64::MAX, |span| {
+                hour + u64::from(span.hours - span.hours_in)
+            });
+
+        let person = &mut self.people[id.index()];
+        person.in_party = false;
+        person.dismissed = true;
+        let before = person.before_joining.take();
+        if let Some(sheet) = &mut person.sheet {
+            let attitude = sheet
+                .role
+                .attitude()
+                .unwrap_or(crate::character::BASE_ATTITUDE);
+            let follower = before
+                .as_ref()
+                .and_then(|before| before.role)
+                .is_some_and(|role| role.is_follower());
+            sheet.role = Role::Npc { follower, attitude };
+            if let Some(before) = &before {
+                if let Some(primary) = &before.primary {
+                    sheet.primary = primary.clone();
+                }
+                sheet.secondary = before.secondary.clone();
+            }
+        }
+        match before {
+            Some(before) => {
+                person.recruitable = before.recruitable;
+                person.at = before.at;
+                person.site = before.site;
+            }
+            None => {
+                person.at = at;
+                person.site = site;
+            }
+        }
+        person.stay = Some(Stay {
+            place: at,
+            site,
+            until_hour,
+        });
+        Ok(vec![Event::Dismissed {
             person: id,
             at,
             on: self.date,

@@ -1,7 +1,8 @@
 //! Making camp, sleeping in it, and packing it up.
 
-use varif_core::{ GameMinutes,
-    load_world, Command, CommandError, Event, Item, ItemType, MemberFatigue, PersonId, World,
+use varif_core::{
+    load_world, Command, CommandError, Event, GameMinutes, Item, ItemType, MemberFatigue, PersonId,
+    World,
 };
 
 mod common;

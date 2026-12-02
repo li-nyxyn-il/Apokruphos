@@ -1,7 +1,8 @@
 //! Fatigue: a long travel order, camping on the road, and a night at an inn.
 
-use varif_core::{ GameMinutes, time_on_foot,
-    load_world, Command, CommandError, Event, ItemType, MemberFatigue, PersonId, SiteKind, World,
+use varif_core::{
+    load_world, time_on_foot, Command, CommandError, Event, GameMinutes, ItemType, MemberFatigue,
+    PersonId, SiteKind, World,
 };
 
 mod common;

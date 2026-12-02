@@ -14,7 +14,7 @@ pub struct ConditionContext {
     pub factions: Vec<Faction>,
 }
 
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 19] = [
     "Always",
     "All of",
     "Any of",
@@ -33,6 +33,7 @@ const NAMES: [&str; 18] = [
     "Hour between",
     "Party is at site",
     "Is the head of a faction",
+    "Was dismissed",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -56,6 +57,7 @@ fn variant_index(condition: &Condition) -> usize {
         Condition::HourBetween { .. } => 15,
         Condition::PartyAtSite(_) => 16,
         Condition::IsFactionHead(_) => 17,
+        Condition::Dismissed => 18,
     }
 }
 
@@ -89,6 +91,7 @@ fn default_of(index: usize) -> Condition {
         14 => Condition::Flag(String::new()),
         15 => Condition::HourBetween { from: 8, to: 18 },
         16 => Condition::PartyAtSite(String::new()),
+        18 => Condition::Dismissed,
         _ => Condition::IsFactionHead(FactionId::ECUMENCI),
     }
 }
@@ -361,7 +364,8 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
         | Condition::Not(_)
         | Condition::IsFollower
         | Condition::InParty
-        | Condition::Recruitable => {}
+        | Condition::Recruitable
+        | Condition::Dismissed => {}
     }
 }
 

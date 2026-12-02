@@ -1,6 +1,8 @@
 //! Tests for walking inside a city and coming in by its gates.
 
-use varif_core::{ GameMinutes, time_on_foot,load_world, Command, CommandError, DataError, Event, World};
+use varif_core::{
+    load_world, time_on_foot, Command, CommandError, DataError, Event, GameMinutes, World,
+};
 
 mod common;
 use common::FIRST_LEG;

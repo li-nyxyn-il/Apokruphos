@@ -1,6 +1,8 @@
 //! Tests for followers: who travels with the party, and recruiting more.
 
-use varif_core::{ GameMinutes, time_on_foot,load_world, Command, CommandError, Event, FactionId, PersonId, World};
+use varif_core::{
+    load_world, time_on_foot, Command, CommandError, Event, FactionId, GameMinutes, PersonId, World,
+};
 
 mod common;
 use common::FIRST_LEG;

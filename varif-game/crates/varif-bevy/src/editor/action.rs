@@ -6,7 +6,7 @@ use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::{Action, Faction, FactionId};
 
-const NAMES: [&str; 12] = [
+const NAMES: [&str; 13] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -19,6 +19,7 @@ const NAMES: [&str; 12] = [
     "Clear a flag",
     "Write a journal entry",
     "Start combat",
+    "Dismiss from the party",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -36,6 +37,7 @@ fn variant_index(action: &Action) -> usize {
         Action::ClearFlag(_) => 9,
         Action::WriteJournal(_) => 10,
         Action::StartCombat => 11,
+        Action::Dismiss => 12,
     }
 }
 
@@ -63,6 +65,7 @@ pub fn default_of(index: usize) -> Action {
         8 => Action::SetFlag(String::new()),
         9 => Action::ClearFlag(String::new()),
         10 => Action::WriteJournal("ASSUMPTION: journal entry to be written".to_string()),
+        12 => Action::Dismiss,
         _ => Action::StartCombat,
     }
 }
@@ -142,7 +145,7 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         }
         Action::SetFlag(text) | Action::ClearFlag(text) => name_field(ui, text, "flag"),
         Action::WriteJournal(text) => name_field(ui, text, "journal text"),
-        Action::GrantItem(_) | Action::Recruit | Action::StartCombat => {}
+        Action::GrantItem(_) | Action::Recruit | Action::Dismiss | Action::StartCombat => {}
     }
 }
 

@@ -3,9 +3,9 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::{ GameMinutes,
-    load_world, AdvanceKind, Command, CommandError, Replay, ReplayEntry, ReplayError, TimeMode,
-    World,
+use varif_core::{
+    load_world, AdvanceKind, Command, CommandError, GameMinutes, Replay, ReplayEntry, ReplayError,
+    TimeMode, World,
 };
 
 fn first_leg() -> World {

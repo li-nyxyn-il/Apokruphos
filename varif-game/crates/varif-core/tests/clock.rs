@@ -1,8 +1,8 @@
 //! The world clock, and what an hour of camp, rest, packing, or travel costs.
 
-use varif_core::{ Distance, GameMinutes,
+use varif_core::{
     game_minutes, load_world, real_ms_until_next_game_minute, AdvanceKind, Command, CommandError,
-    Event, ItemType, TimeMode, World,
+    Distance, Event, GameMinutes, ItemType, TimeMode, World,
 };
 
 mod common;

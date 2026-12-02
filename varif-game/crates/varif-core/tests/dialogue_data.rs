@@ -1,8 +1,8 @@
 //! Loading dialogue trees and sprites from data, and checking them.
 
-use varif_core::{ GameMinutes, time_on_foot,
-    check_tree, load_world, unreachable_nodes, Command, Condition, DataError, DialogueTree, Entry,
-    Node, PersonId, TreeProblem, World,
+use varif_core::{
+    check_tree, load_world, time_on_foot, unreachable_nodes, Command, Condition, DataError,
+    DialogueTree, Entry, GameMinutes, Node, PersonId, TreeProblem, World,
 };
 
 mod common;

@@ -1,6 +1,8 @@
 //! Tests that read like the journey: load the first leg and walk it.
 
-use varif_core::{ Distance, GameMinutes, time_on_foot,load_world, Command, CommandError, Date, Event, World};
+use varif_core::{
+    load_world, time_on_foot, Command, CommandError, Date, Distance, Event, GameMinutes, World,
+};
 
 mod common;
 use common::FIRST_LEG;

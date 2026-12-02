@@ -1,7 +1,7 @@
 //! The state of the world: tables of places, roads and people, plus the party.
 
 use crate::calendar::{Date, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR};
-use crate::character::Character;
+use crate::character::{Character, Role};
 use crate::dialogue::{
     default_tree, Action, Choice, Condition, DialogueTree, Sprite, DEFAULT_START,
 };
@@ -284,6 +284,43 @@ pub struct Person {
     /// Named pictures the person can be shown with.
     #[serde(default)]
     pub sprites: Vec<Sprite>,
+    /// True while this person is a follower the party dismissed. Recruiting
+    /// them again clears it. A dialogue condition reads it, so a tree can
+    /// offer a way back.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dismissed: bool,
+    /// What joining the party set aside, kept while they follow so that
+    /// dismissal can give it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_joining: Option<BeforeJoining>,
+    /// Where a dismissed follower stays until their schedule next moves them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stay: Option<Stay>,
+}
+
+/// What joining the party overwrites, saved when someone joins.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BeforeJoining {
+    /// Their role on joining. Dismissal gives back whether they were a
+    /// follower; the attitude they earned while following is kept.
+    pub role: Option<Role>,
+    pub primary: Option<FactionId>,
+    pub secondary: Vec<FactionId>,
+    pub recruitable: bool,
+    /// Their stored post: the place and site they keep when their schedule
+    /// is empty.
+    pub at: PlaceId,
+    pub site: Option<SiteId>,
+}
+
+/// Where a dismissed follower stays, from the moment they were dismissed
+/// until the clock reaches `until_hour` (an absolute hour), when their
+/// schedule's span next changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stay {
+    pub place: PlaceId,
+    pub site: Option<SiteId>,
+    pub until_hour: u64,
 }
 
 impl Person {
@@ -698,8 +735,9 @@ impl World {
 
     /// Where a person is now: where their schedule puts them at the current
     /// hour, or their stored post when the schedule is empty. Party members
-    /// are with the party. `None` while the schedule has them on the road,
-    /// between places.
+    /// are with the party. A dismissed follower stays where they were
+    /// dismissed until their schedule's span next changes. `None` while the
+    /// schedule has them on the road, between places.
     ///
     /// This is what who is nearby, who can be talked to and who offers to
     /// join read, so an NPC is found where their schedule says.
@@ -716,6 +754,11 @@ impl World {
     ) -> Option<(PlaceId, Option<SiteId>)> {
         if person.in_party {
             return Some((person.at, person.site));
+        }
+        if let Some(stay) = person.stay {
+            if absolute_hour < stay.until_hour {
+                return Some((stay.place, stay.site));
+            }
         }
         match person.schedule.at(absolute_hour) {
             Some(whereabouts) if whereabouts.on_the_road.is_some() => None,
