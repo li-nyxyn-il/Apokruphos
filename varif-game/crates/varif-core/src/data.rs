@@ -5,6 +5,7 @@
 
 use crate::calendar::{Date, HOURS_PER_DAY};
 use crate::character::{Character, SheetError};
+use crate::crossing::{Crossing, CrossingData};
 use crate::dialogue::{Action, Condition, DialogueTree, Sprite};
 use crate::knowledge::{Knowledge, PlayerKnowledge};
 use crate::faction::{
@@ -18,7 +19,7 @@ use crate::rng::Rng;
 use crate::schedule::{RoadLeg, Schedule, Span, Whereabouts};
 use crate::sky::Sky;
 use crate::town::{check_town, CellPos, TownGrid};
-use crate::units::{Distance, TravelMode};
+use crate::units::{Distance, GameMinutes, TravelMode};
 use crate::world::{Person, Place, Road, SiteKind, TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -72,6 +73,9 @@ pub struct RoadData {
     pub leagues: Distance,
     #[serde(default)]
     pub encounter_chance: u32,
+    /// The crossings on this road, if any ([`crate::crossing`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub crossings: Vec<CrossingData>,
 }
 
 /// Reads the text of a world file, without checking what it says.
@@ -343,6 +347,17 @@ pub enum DataError {
         from: String,
         to: String,
     },
+    /// A crossing with a blank key, on the road between `from` and `to`.
+    BlankCrossingKey {
+        from: String,
+        to: String,
+    },
+    /// Two crossings share this key.
+    DuplicateCrossing(String),
+    /// A crossing further along its road than the road is long.
+    CrossingPastRoadEnd(String),
+    /// A crossing that lists no modes, so nothing could ever cross it.
+    NoCrossingModes(String),
     /// A road whose encounter chance is over 100.
     BadEncounterChance {
         from: String,
@@ -528,6 +543,19 @@ impl fmt::Display for DataError {
                 f,
                 "\"{place}\" is in a region \"{region}\" that is not in the list of regions"
             ),
+            DataError::BlankCrossingKey { from, to } => write!(
+                f,
+                "a crossing on the road between \"{from}\" and \"{to}\" has no key"
+            ),
+            DataError::DuplicateCrossing(key) => {
+                write!(f, "two crossings share the key \"{key}\"")
+            }
+            DataError::CrossingPastRoadEnd(key) => {
+                write!(f, "the crossing \"{key}\" is further along than its road is long")
+            }
+            DataError::NoCrossingModes(key) => {
+                write!(f, "the crossing \"{key}\" lists no travel modes")
+            }
             DataError::NoLeagues { from, to } => {
                 write!(
                     f,
@@ -942,6 +970,7 @@ fn build_world(
     let party_site = data.places[party_at.index()].gate_for(None);
 
     let mut roads: Vec<Road> = Vec::new();
+    let mut crossings: Vec<Crossing> = Vec::new();
     for road in &data.roads {
         let a = lookup(&road.from, "a road")?;
         let b = lookup(&road.to, "a road")?;
@@ -973,6 +1002,10 @@ fn build_world(
             length: road.leagues,
             encounter_chance: road.encounter_chance,
         });
+        for crossing in &road.crossings {
+            let built = build_crossing(crossing, road, (a, b), &crossings, &faction_ids)?;
+            crossings.push(built);
+        }
     }
 
     let blank = |lines: &[DialogueLine]| lines.iter().any(|l| l.text.trim().is_empty());
@@ -1159,6 +1192,59 @@ fn build_world(
         sky: Sky::new(start.seed),
         flags: BTreeSet::new(),
         known: PlayerKnowledge::default(),
+        crossings,
+        crossing_log: Vec::new(),
+    })
+}
+
+/// Checks one crossing on `road`, whose ends are `ends`, against the
+/// crossings already `built` and the known factions.
+fn build_crossing(
+    data: &CrossingData,
+    road: &RoadData,
+    ends: (PlaceId, PlaceId),
+    built: &[Crossing],
+    factions: &[FactionId],
+) -> Result<Crossing, DataError> {
+    if data.key.trim().is_empty() {
+        return Err(DataError::BlankCrossingKey {
+            from: road.from.clone(),
+            to: road.to.clone(),
+        });
+    }
+    if built.iter().any(|crossing| crossing.key == data.key) {
+        return Err(DataError::DuplicateCrossing(data.key.clone()));
+    }
+    if data.at > road.leagues {
+        return Err(DataError::CrossingPastRoadEnd(data.key.clone()));
+    }
+    let modes = data
+        .modes
+        .clone()
+        .unwrap_or_else(|| data.kind.default_modes());
+    if modes.is_empty() {
+        return Err(DataError::NoCrossingModes(data.key.clone()));
+    }
+    if let Some(controller) = &data.controller {
+        if !factions.contains(controller) {
+            return Err(DataError::UnknownFaction {
+                owner: format!("the crossing {}", data.key),
+                key: controller.key().to_string(),
+            });
+        }
+    }
+    Ok(Crossing {
+        key: data.key.clone(),
+        name: data.name.clone(),
+        kind: data.kind,
+        modes,
+        road: ends,
+        at: data.at,
+        extra: GameMinutes::new(data.extra_minutes),
+        toll: data.toll,
+        controller: data.controller.clone(),
+        state: data.state,
+        edge: data.edge,
     })
 }
 

@@ -12,6 +12,7 @@ pub mod calendar;
 pub mod character;
 pub mod checks;
 pub mod command;
+pub mod crossing;
 pub mod data;
 pub mod dialogue;
 pub mod faction;
@@ -28,6 +29,7 @@ pub mod sandbox;
 pub mod schedule;
 pub mod sky;
 pub mod town;
+pub mod trip;
 pub mod units;
 pub mod world;
 pub mod world_dir;
@@ -45,6 +47,7 @@ pub use command::{
     CommandError, Event, MemberFatigue, MAKE_CAMP_HOURS, MAX_TIME_SCALE, MIN_TIME_SCALE,
     PACK_UP_HOURS, REST_HOURS,
 };
+pub use crossing::{Crossing, CrossingChange, CrossingData, CrossingKind, CrossingState};
 pub use data::{
     check_factions_file, check_person_file, check_tree, check_world_file, factions_file_text,
     load_world, load_world_with, load_world_with_people, parse_factions_file, parse_world_file,
@@ -82,6 +85,7 @@ pub use town::{
     walk_minutes, CellPos, TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT,
     SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
 };
+pub use trip::{NpcPosition, NPC_MODE};
 pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, WALK_MINUTES_PER_LEAGUE,
 };

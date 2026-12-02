@@ -5,6 +5,7 @@ use crate::character::{
     Character, EffectKind, EffectPayload, EquipSlot, Equipped, Item, ItemType, Role, BASE_FATIGUE,
     MAX_ATTITUDE, MIN_ATTITUDE,
 };
+use crate::crossing::CrossingState;
 use crate::dialogue::{Action, DialogueTree};
 use crate::faction::{FactionId, MAX_HOSTILITY, MIN_HOSTILITY};
 use crate::fatigue::{
@@ -203,6 +204,13 @@ pub enum Command {
     /// the road. Raises an event only when something is new
     /// ([`crate::knowledge`]).
     Reveal { knowledge: Knowledge },
+    /// Set a crossing's state: intact, damaged, destroyed or closed. The
+    /// change is logged with its minute, and NPC trips replan from it
+    /// ([`crate::trip`]). Accepted on the road.
+    SetCrossingState {
+        crossing: String,
+        state: CrossingState,
+    },
     /// Interact with a nearby NPC. In a city that is someone at the site the
     /// party stands at, or a follower. One friendly enough opens a
     /// conversation; one too hostile to talk to starts combat instead.
@@ -374,6 +382,11 @@ pub enum Event {
         to: MapCell,
         cells: u64,
         source: RevealSource,
+    },
+    /// A crossing's state changed.
+    CrossingStateChanged {
+        crossing: String,
+        state: CrossingState,
     },
     /// A follower was sent away at `at`, where they stay for now.
     Dismissed {
@@ -553,6 +566,10 @@ pub enum CommandError {
     BlankCrossing,
     /// An area to reveal is wider or taller than [`MAX_AREA_SIDE`] cells.
     AreaTooLarge,
+    /// No crossing has this key.
+    UnknownCrossing(String),
+    /// A crossing on the road is closed to the party's travel mode.
+    CrossingClosed(String),
     /// The person is somewhere other than where the party stands.
     NotHere,
     /// The person will not join the party.
@@ -651,6 +668,10 @@ impl fmt::Display for CommandError {
             CommandError::AlreadyInParty => write!(f, "they are already in the party"),
             CommandError::NotFollowing => write!(f, "they are not following the party"),
             CommandError::BlankCrossing => write!(f, "a crossing to reveal needs a key"),
+            CommandError::UnknownCrossing(key) => write!(f, "there is no crossing \"{key}\""),
+            CommandError::CrossingClosed(key) => {
+                write!(f, "the crossing \"{key}\" is closed to the party")
+            }
             CommandError::AreaTooLarge => write!(
                 f,
                 "an area to reveal may be at most {MAX_AREA_SIDE} cells across"
@@ -751,6 +772,7 @@ impl World {
                     | Command::Unequip { .. }
                     | Command::Use { .. }
                     | Command::Reveal { .. }
+                    | Command::SetCrossingState { .. }
                     | Command::SetSchedule { .. }
             )
         {
@@ -782,6 +804,9 @@ impl World {
             Command::Unequip { slot } => self.unequip(slot),
             Command::Use { item } => self.use_item(item),
             Command::Reveal { knowledge } => self.learn(&knowledge, RevealSource::Direct),
+            Command::SetCrossingState { crossing, state } => {
+                self.set_crossing_state(crossing, state)
+            }
             Command::Interact { person } => self.interact(person),
             Command::Say { line } => self.say(line),
             Command::EndConversation => self.end_conversation(),
@@ -1263,6 +1288,14 @@ impl World {
                 let road = *self
                     .road_between(here, to)
                     .ok_or(CommandError::NoRoad { from: here, to })?;
+                // ASSUMPTION: only setting out is checked; a crossing that
+                // closes while the party is on the road does not stop it yet.
+                if let Some(closed) = self
+                    .crossings_on(here, to)
+                    .find(|crossing| !crossing.open_to(self.travel_mode))
+                {
+                    return Err(CommandError::CrossingClosed(closed.key.clone()));
+                }
                 (here, road.length, Distance::ZERO, road.encounter_chance, true)
             };
 

@@ -5,15 +5,29 @@
 mod common;
 use common::FIRST_LEG;
 use varif_core::{
-    check_tree, load_world, Action, Choice, Command, CommandError, Condition, DialogueTree, Effect,
+    check_tree, load_world, Action, Crossing, CrossingKind, Distance, Choice, Command, CommandError, Condition, DialogueTree, Effect,
     EffectKind, EffectPayload, Entry, Event, GameMinutes, Item, Knowledge, MapCell, Node, PersonId,
     RevealSource, TreeProblem, World, MAX_AREA_SIDE,
 };
 
 const FORD: &str = "hollow-ford";
 
+/// The first leg with the ford [`FORD`] on the road from the falls to
+/// Sthepenhall, since only a crossing the world has can be revealed.
 fn first_leg() -> World {
-    load_world(FIRST_LEG).unwrap()
+    let mut world = load_world(FIRST_LEG).unwrap();
+    let road = (
+        world.find_place("falls").unwrap(),
+        world.find_place("sthepenhall").unwrap(),
+    );
+    world.crossings.push(Crossing::new(
+        FORD,
+        "Hollow Ford",
+        CrossingKind::Ford,
+        road,
+        Distance::from_leagues(2),
+    ));
+    world
 }
 
 fn crossing(key: &str) -> Knowledge {

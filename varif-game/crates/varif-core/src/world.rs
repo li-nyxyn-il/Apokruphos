@@ -2,6 +2,7 @@
 
 use crate::calendar::{Date, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR};
 use crate::character::{Character, Role};
+use crate::crossing::{Crossing, CrossingChange};
 use crate::dialogue::{
     default_tree, Action, Choice, Condition, DialogueTree, Sprite, DEFAULT_START,
 };
@@ -561,6 +562,13 @@ pub struct World {
     /// ([`crate::knowledge`]).
     #[serde(default)]
     pub known: PlayerKnowledge,
+    /// The crossings on the roads ([`crate::crossing`]).
+    #[serde(default)]
+    pub crossings: Vec<Crossing>,
+    /// Every change of a crossing's state, in order, with its minute.
+    /// NPC trips read it to replan ([`crate::trip`]).
+    #[serde(default)]
+    pub crossing_log: Vec<CrossingChange>,
 }
 
 impl World {
@@ -762,16 +770,28 @@ impl World {
     /// This is what who is nearby, who can be talked to and who offers to
     /// join read, so an NPC is found where their schedule says.
     pub fn current_site_of(&self, person: &Person) -> Option<(PlaceId, Option<SiteId>)> {
-        self.site_at_hour(person, self.absolute_hour())
+        self.site_at_minute(person, self.absolute_minute())
     }
 
-    /// Where a person is at `absolute_hour`, by the rule of
+    /// Where a person is at the start of `absolute_hour`, by the rule of
     /// [`World::current_site_of`].
     pub(crate) fn site_at_hour(
         &self,
         person: &Person,
         absolute_hour: u64,
     ) -> Option<(PlaceId, Option<SiteId>)> {
+        self.site_at_minute(person, absolute_hour * 60)
+    }
+
+    /// Where a person is at `minute`, counted from minute 0 of year 0, by the
+    /// rule of [`World::current_site_of`]. A trip a crossing change altered
+    /// puts them where it has them ([`crate::trip`]).
+    pub(crate) fn site_at_minute(
+        &self,
+        person: &Person,
+        minute: u64,
+    ) -> Option<(PlaceId, Option<SiteId>)> {
+        let absolute_hour = minute / 60;
         if person.in_party {
             return Some((person.at, person.site));
         }
@@ -779,6 +799,9 @@ impl World {
             if absolute_hour < stay.until_hour {
                 return Some((stay.place, stay.site));
             }
+        }
+        if let Some(position) = self.detour_position(person, minute) {
+            return position.site();
         }
         match person.schedule.at(absolute_hour) {
             Some(whereabouts) if whereabouts.on_the_road.is_some() => None,

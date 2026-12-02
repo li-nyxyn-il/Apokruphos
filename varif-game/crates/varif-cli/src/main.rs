@@ -13,7 +13,8 @@ use std::path::Path;
 use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::{
-    game_minutes, load_world_with, read_factions_file, AdvanceKind, Command, Distance, EquipSlot,
+    game_minutes, load_world_with, read_factions_file, AdvanceKind, Command, CrossingState,
+    Distance, EquipSlot,
     Event, GameMinutes, Itinerary, Knowledge, MapCell, MemberFatigue, PersonId, Place, PlaceId,
     RevealSource, TimeMode, TravelMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
@@ -83,6 +84,9 @@ Commands:
                   mark the map cells between two corners explored
   known           list the crossings the player knows, and how many map
                   cells they have explored
+  crossings       list the crossings on the roads and the state of each
+  crossing <key> <state>
+                  set a crossing intact, damaged, destroyed or closed
   save <file>     write the whole world to a file
   help            show this list
   quit            leave";
@@ -403,6 +407,8 @@ fn main() {
             }
             "reveal" => reveal(&mut world, rest),
             "known" => known(&world),
+            "crossings" => crossings(&world),
+            "crossing" => set_crossing(&mut world, rest),
             "go" => asking = go(&mut world, rest),
             "save" if rest.is_empty() => println!("Save to which file?"),
             "save" => match world.to_ron() {
@@ -672,6 +678,13 @@ fn describe(world: &World, event: &Event) -> String {
             format!("{} joins the party.", person_name(world, *person))
         }
         Event::TravelModeChanged { mode } => format!("The party travels {}.", mode.name()),
+        Event::CrossingStateChanged { crossing, state } => format!(
+            "{} is now {}.",
+            world
+                .crossing(crossing)
+                .map_or(crossing.as_str(), |c| c.name.as_str()),
+            state.name()
+        ),
         Event::CrossingRevealed { crossing, source } => format!(
             "You learn of the crossing {crossing}{}.",
             reveal_source(world, source)
@@ -1255,6 +1268,52 @@ fn reveal(world: &mut World, rest: &str) {
     for event in &new {
         println!("{}", describe(world, event));
     }
+}
+
+/// Handles "crossings".
+fn crossings(world: &World) {
+    if world.crossings.is_empty() {
+        println!("No road has a crossing.");
+        return;
+    }
+    for crossing in &world.crossings {
+        let (a, b) = crossing.road;
+        println!(
+            "  {} [{}]: a {}, {}, on the road from {} to {}, {} leagues from {}",
+            crossing.name,
+            crossing.key,
+            crossing.kind.name(),
+            crossing.state.name(),
+            world.place_name(a),
+            world.place_name(b),
+            crossing.at.leagues(),
+            world.place_name(a)
+        );
+    }
+}
+
+/// Handles "crossing <key> <state>".
+fn set_crossing(world: &mut World, rest: &str) {
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let [key, state] = words.as_slice() else {
+        println!("Usage: crossing <key> <intact|damaged|destroyed|closed>");
+        return;
+    };
+    let wanted = state.to_lowercase();
+    let Some(state) = CrossingState::ALL
+        .into_iter()
+        .find(|state| state.name() == wanted)
+    else {
+        println!("No state \"{wanted}\". Use intact, damaged, destroyed or closed.");
+        return;
+    };
+    run(
+        world,
+        Command::SetCrossingState {
+            crossing: key.to_string(),
+            state,
+        },
+    );
 }
 
 /// Handles "known".
