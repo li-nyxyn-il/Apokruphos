@@ -90,6 +90,15 @@ pub struct Place {
     /// to; otherwise there is at least one gate.
     #[serde(default)]
     pub sites: Vec<Site>,
+    /// Set by the author when no road is meant to reach this place, so the
+    /// data checks do not warn that it cannot be reached. Written only when
+    /// set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unconnected: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl Place {

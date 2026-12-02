@@ -38,3 +38,8 @@ jobs:
       # --workspace takes in the window too, which plain `cargo test` leaves out.
       - name: Run the tests
         run: cargo test --workspace --locked
+
+      # Loads the data in data/ the way the game does. Fails on any error;
+      # warnings are printed but pass (add --strict to fail on them too).
+      - name: Check the data
+        run: cargo run -p varif-cli --locked -- check-data data

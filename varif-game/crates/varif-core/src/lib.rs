@@ -10,6 +10,7 @@
 
 pub mod calendar;
 pub mod character;
+pub mod checks;
 pub mod command;
 pub mod data;
 pub mod dialogue;
@@ -31,6 +32,7 @@ pub use character::{
     BASE_LEVEL, BASE_RESILIENCE, MAX_AGE, MAX_ATTITUDE, MIN_AGE, MIN_ATTITUDE, SUPPLY_DURABILITY,
     SUPPLY_VALUE, SUPPLY_WEIGHT,
 };
+pub use checks::{map_layout_warnings, world_warnings, DataWarning};
 pub use command::{
     game_minutes, real_ms_until_next_game_minute, travel_fatigue, AdvanceKind, ClockAdvance,
     Command, CommandError, Event, MemberFatigue, MAKE_CAMP_HOURS, MAX_TIME_SCALE, MIN_TIME_SCALE,

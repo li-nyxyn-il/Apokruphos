@@ -324,6 +324,37 @@ pub enum DataError {
         place: String,
         region: String,
     },
+    /// A road of no leagues.
+    NoLeagues {
+        from: String,
+        to: String,
+    },
+    /// A road whose encounter chance is over 100.
+    BadEncounterChance {
+        from: String,
+        to: String,
+        chance: u32,
+    },
+    /// A place key that is empty or holds anything but lower-case letters,
+    /// digits and `-`.
+    BadPlaceKey(String),
+    /// A site key that breaks the same rule as place keys.
+    BadSiteKey {
+        place: String,
+        site: String,
+    },
+    /// A travel span walks between two places that no road joins.
+    NoRoadForLeg {
+        person: String,
+        from: String,
+        to: String,
+    },
+    /// A travel span's place is not the end of the road it walks toward.
+    LegNotToPlace {
+        person: String,
+    },
+    /// The map layout file could not be read.
+    LayoutParse(String),
 }
 
 impl fmt::Display for DataError {
@@ -439,6 +470,32 @@ impl fmt::Display for DataError {
                 f,
                 "\"{place}\" is in a region \"{region}\" that is not in the list of regions"
             ),
+            DataError::NoLeagues { from, to } => {
+                write!(f, "the road between \"{from}\" and \"{to}\" is 0 leagues long")
+            }
+            DataError::BadEncounterChance { from, to, chance } => write!(
+                f,
+                "the road between \"{from}\" and \"{to}\" has an encounter chance of {chance}, over 100"
+            ),
+            DataError::BadPlaceKey(key) => write!(
+                f,
+                "the place key \"{key}\" is not valid: use lower-case letters, digits and -"
+            ),
+            DataError::BadSiteKey { place, site } => write!(
+                f,
+                "the site key \"{site}\" in \"{place}\" is not valid: use lower-case letters, digits and -"
+            ),
+            DataError::NoRoadForLeg { person, from, to } => write!(
+                f,
+                "a travel span in {person}'s schedule walks from \"{from}\" to \"{to}\", but no road joins them"
+            ),
+            DataError::LegNotToPlace { person } => write!(
+                f,
+                "a travel span in {person}'s schedule is not in the place its road leads to"
+            ),
+            DataError::LayoutParse(message) => {
+                write!(f, "the map layout file could not be read: {message}")
+            }
         }
     }
 }
@@ -519,6 +576,14 @@ impl FactionTable {
     fn ids(&self) -> Vec<FactionId> {
         self.factions.iter().map(|f| f.id.clone()).collect()
     }
+}
+
+/// Place and site keys: lower-case letters, digits and `-`, and not empty.
+fn good_place_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 fn good_faction_key(key: &str) -> bool {
@@ -679,6 +744,9 @@ fn build_world(
     let mut place_ids: BTreeMap<String, PlaceId> = BTreeMap::new();
     for (index, place) in data.places.iter().enumerate() {
         let id = PlaceId(index as u32);
+        if !good_place_key(&place.key) {
+            return Err(DataError::BadPlaceKey(place.key.clone()));
+        }
         if place_ids.insert(place.key.clone(), id).is_some() {
             return Err(DataError::DuplicatePlace(place.key.clone()));
         }
@@ -726,6 +794,12 @@ fn build_world(
             return Err(DataError::NoGate(place.key.clone()));
         }
         for (i, site) in place.sites.iter().enumerate() {
+            if !good_place_key(&site.key) {
+                return Err(DataError::BadSiteKey {
+                    place: place.key.clone(),
+                    site: site.key.clone(),
+                });
+            }
             if place.sites[..i].iter().any(|s| s.key == site.key) {
                 return Err(DataError::DuplicateSite {
                     place: place.key.clone(),
@@ -756,6 +830,19 @@ fn build_world(
         let b = lookup(&road.to, "a road")?;
         if a == b {
             return Err(DataError::RoadToItself(road.from.clone()));
+        }
+        if road.leagues == 0 {
+            return Err(DataError::NoLeagues {
+                from: road.from.clone(),
+                to: road.to.clone(),
+            });
+        }
+        if road.encounter_chance > 100 {
+            return Err(DataError::BadEncounterChance {
+                from: road.from.clone(),
+                to: road.to.clone(),
+                chance: road.encounter_chance,
+            });
         }
         if roads.iter().any(|r| r.joins(a, b)) {
             return Err(DataError::DuplicateRoad {
@@ -812,7 +899,13 @@ fn build_world(
                 owner: format!("{}'s dialogue", person.name),
             });
         }
-        let schedule = load_schedule(&person.name, &person.schedule, &data.places, &lookup)?;
+        let schedule = load_schedule(
+            &person.name,
+            &person.schedule,
+            &data.places,
+            &roads,
+            &lookup,
+        )?;
         let place = &data.places[at.index()];
         let site = match person.site.as_deref() {
             Some(key) => Some(place.find_site(key).ok_or_else(|| DataError::UnknownSite {
@@ -936,11 +1029,13 @@ fn build_world(
 }
 
 /// Turns schedule keys into ids. A span of zero hours is refused. A travel
-/// span names both ends of the road or neither.
+/// span names both ends of the road or neither, a road joins those ends, and
+/// the span's place is the end it walks toward.
 fn load_schedule(
     person: &str,
     data: &ScheduleData,
     places: &[Place],
+    roads: &[Road],
     lookup: &impl Fn(&str, &str) -> Result<PlaceId, DataError>,
 ) -> Result<Schedule, DataError> {
     let mut spans = Vec::with_capacity(data.spans.len());
@@ -978,6 +1073,20 @@ fn load_schedule(
                 })
             }
         };
+        if let (Some(leg), Some(from), Some(to)) = (on_the_road, &span.road_from, &span.road_to) {
+            if !roads.iter().any(|r| r.joins(leg.from, leg.to)) {
+                return Err(DataError::NoRoadForLeg {
+                    person: person.to_string(),
+                    from: from.clone(),
+                    to: to.clone(),
+                });
+            }
+            if place != leg.to {
+                return Err(DataError::LegNotToPlace {
+                    person: person.to_string(),
+                });
+            }
+        }
         spans.push(Span {
             hours: span.hours,
             whereabouts: Whereabouts {
