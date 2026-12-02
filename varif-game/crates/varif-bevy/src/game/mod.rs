@@ -9,6 +9,7 @@
 pub mod commands;
 pub mod index;
 pub mod mode;
+pub mod probe;
 pub mod title;
 pub mod world_res;
 

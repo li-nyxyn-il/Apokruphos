@@ -8,7 +8,17 @@ description = "A Bevy front end for the Varif world model."
 name = "varif-bevy"
 path = "src/main.rs"
 
+[features]
+default = ["editor"]
+# The NPC and Factions editor that `--edit` opens. The web build leaves it
+# out (`data-cargo-no-default-features` in index.html).
+editor = ["dep:bevy_egui"]
+
 [dependencies]
 varif-core = { path = "../varif-core" }
 bevy.workspace = true
-bevy_egui.workspace = true
+bevy_egui = { workspace = true, optional = true }
+
+# The web build draws with WebGL2, which phone browsers have.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { workspace = true, features = ["webgl2"] }

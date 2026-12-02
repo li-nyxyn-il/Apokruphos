@@ -5,13 +5,31 @@
 //!
 //! Add `--edit` to open the NPC editor instead of the game:
 //! `cargo bevy -- --edit [data file]`.
+//!
+//! The web build (`trunk build` in this crate's folder) has no editor and no
+//! files: it plays the data built into the program.
 
+use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
-use bevy_egui::EguiPlugin;
-use std::{env, path::Path, process};
-use varif_bevy::{editor, load_game_world, InsertWorld, VarifGamePlugins, DEFAULT_DATA};
+use std::{env, process};
+use varif_bevy::{InsertWorld, VarifGamePlugins, DEFAULT_DATA};
 
 fn main() {
+    let (edit, path) = arguments();
+    let mut app = App::new();
+    app.add_plugins(default_plugins(edit))
+        .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.06)));
+    if edit {
+        open_editor(&mut app, &path);
+    } else {
+        app.add_plugins(VarifGamePlugins)
+            .insert_world(game_world(&path));
+    }
+    app.run();
+}
+
+/// Whether `--edit` was given, and the data path (or the default).
+fn arguments() -> (bool, String) {
     let mut edit = false;
     let mut path = None;
     for argument in env::args().skip(1) {
@@ -21,42 +39,79 @@ fn main() {
             path = Some(argument);
         }
     }
-    let path = path.unwrap_or_else(|| DEFAULT_DATA.to_string());
-
-    let mut app = App::new();
-    app.add_plugins(
-        DefaultPlugins
-            .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: if edit { "Varif editor" } else { "Varif" }.into(),
-                    ..default()
-                }),
-                ..default()
-            })
-            // The workspace's own `assets/` folder, wherever the binary is run from.
-            .set(AssetPlugin {
-                file_path: concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into(),
-                ..default()
-            }),
-    )
-    .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.06)));
-    if edit {
-        // The editor loads the data itself, so a broken people file does
-        // not stop it from opening.
-        let (state, context) = editor::EditorState::load(Path::new(&path)).unwrap_or_else(fail);
-        app.insert_resource(state)
-            .insert_resource(context)
-            .add_plugins(EguiPlugin::default())
-            .add_plugins(editor::EditorPlugin);
-    } else {
-        let world = load_game_world(&path).unwrap_or_else(fail);
-        app.add_plugins(VarifGamePlugins).insert_world(world);
-    }
-    app.run();
+    (edit, path.unwrap_or_else(|| DEFAULT_DATA.to_string()))
 }
 
-/// Says why the data could not be opened, and exits.
+fn default_plugins(edit: bool) -> PluginGroupBuilder {
+    let title = if edit { "Varif editor" } else { "Varif" };
+    let plugins = DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(window(title)),
+        ..default()
+    });
+    // The workspace's own `assets/` folder, wherever the binary is run from.
+    // The web build is served its assets beside the page.
+    #[cfg(not(target_arch = "wasm32"))]
+    let plugins = plugins.set(AssetPlugin {
+        file_path: concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into(),
+        ..default()
+    });
+    plugins
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn window(title: &str) -> Window {
+    Window {
+        title: title.into(),
+        ..default()
+    }
+}
+
+/// On the web the game draws into the page's `<canvas id="bevy">`, sized to
+/// the page, and keeps the browser from scrolling or zooming under a drag.
+#[cfg(target_arch = "wasm32")]
+fn window(title: &str) -> Window {
+    Window {
+        title: title.into(),
+        canvas: Some("#bevy".into()),
+        fit_canvas_to_parent: true,
+        prevent_default_event_handling: true,
+        ..default()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn game_world(path: &str) -> varif_core::World {
+    varif_bevy::load_game_world(path).unwrap_or_else(fail)
+}
+
+/// The web has no files to read: the data is built into the program.
+#[cfg(target_arch = "wasm32")]
+fn game_world(_path: &str) -> varif_core::World {
+    varif_bevy::load_built_in_world().unwrap_or_else(fail)
+}
+
+/// The editor loads the data itself, so a broken people file does not stop
+/// it from opening.
+#[cfg(feature = "editor")]
+fn open_editor(app: &mut App, path: &str) {
+    use bevy_egui::EguiPlugin;
+    use varif_bevy::editor;
+    let (state, context) =
+        editor::EditorState::load(std::path::Path::new(path)).unwrap_or_else(fail);
+    app.insert_resource(state)
+        .insert_resource(context)
+        .add_plugins(EguiPlugin::default())
+        .add_plugins(editor::EditorPlugin);
+}
+
+#[cfg(not(feature = "editor"))]
+fn open_editor(_app: &mut App, _path: &str) {
+    fail::<()>("This build has no editor.".to_string());
+}
+
+/// Says why the game could not start, and exits.
 fn fail<T>(message: String) -> T {
+    error!("{message}");
     eprintln!("{message}");
     process::exit(1);
 }

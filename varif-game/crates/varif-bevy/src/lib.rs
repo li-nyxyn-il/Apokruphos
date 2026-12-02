@@ -2,8 +2,10 @@
 //!
 //! The binary (`src/main.rs`) only reads its arguments and builds an app.
 //! Everything else is here: [`VarifGamePlugins`] for the game, and the
-//! [`editor`] that `--edit` opens.
+//! editor that `--edit` opens (the `editor` feature, left out of the web
+//! build).
 
+#[cfg(feature = "editor")]
 pub mod editor;
 pub mod game;
 
@@ -28,6 +30,7 @@ impl PluginGroup for VarifGamePlugins {
         PluginGroupBuilder::start::<Self>()
             .add(GamePlugin)
             .add(game::title::TitlePlugin)
+            .add(game::probe::ProbePlugin)
     }
 }
 
@@ -42,4 +45,40 @@ pub fn load_game_world(path: &str) -> Result<VarifWorld, String> {
         .map_err(|error| format!("Could not read the factions file beside {path}: {error}"))?;
     load_world_with(&text, factions.as_deref(), &people)
         .map_err(|error| format!("Could not load {path}: {error}"))
+}
+
+/// The world in `data/`, built into the program: the web build has no files
+/// to read. The same data as [`load_game_world`] reads from `data/world`.
+pub fn load_built_in_world() -> Result<VarifWorld, String> {
+    const WORLD: &str = varif_core::world_text!(
+        include_str!("../../../data/world/start.ron"),
+        include_str!("../../../data/world/regions.ron"),
+        include_str!("../../../data/world/places.ron"),
+        include_str!("../../../data/world/roads.ron"),
+        include_str!("../../../data/world/cast.ron"),
+        include_str!("../../../data/world/dialogue.ron"),
+        include_str!("../../../data/world/towns.ron"),
+    );
+    const FACTIONS: &str = include_str!("../../../data/factions.ron");
+    // The people files in data/people, embedded by build.rs.
+    const PEOPLE: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/people.rs"));
+
+    let people: Vec<(String, String)> = PEOPLE
+        .iter()
+        .map(|(key, text)| (key.to_string(), text.to_string()))
+        .collect();
+    load_world_with(WORLD, Some(FACTIONS), &people)
+        .map_err(|error| format!("Could not load the built-in data: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_world_is_the_data_folder() {
+        let built_in = load_built_in_world().unwrap();
+        let read = load_game_world("../../data/world").unwrap();
+        assert!(built_in == read);
+    }
 }
