@@ -101,6 +101,7 @@ fn main() {
         include_str!("../../../data/world/roads.ron"),
         include_str!("../../../data/world/cast.ron"),
         include_str!("../../../data/world/dialogue.ron"),
+        include_str!("../../../data/world/towns.ron"),
     );
     const WEB_LAYOUT: &str = include_str!("../../../data/map_layout.ron");
     const WEB_FACTIONS: &str = include_str!("../../../data/factions.ron");

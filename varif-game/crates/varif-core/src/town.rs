@@ -1,0 +1,216 @@
+//! Town grids: the rule layers of a place's walkable map.
+//!
+//! A town is a grid of cells in cell space: `x` is the column and `y` the row,
+//! as the design's 32x16 isometric projection reads them. Each layer is
+//! written as rows of characters so the data diffs well:
+//!
+//! - `height`: `0` to `7`, steps of about one metre, relative to the town's base.
+//! - `walkable`: `.` for a cell a person can stand on, `#` for one they cannot.
+//! - `ramp`: `r` for a cell that joins its neighbours whatever the step
+//!   (stairs, a switchback), `.` otherwise.
+//!
+//! Two next-door cells (sharing an edge) join when both are walkable and
+//! their heights differ by at most one step, or when either is a ramp. A
+//! larger step is a cliff. The art of a town is view data and lives
+//! elsewhere; the rules read only these layers.
+
+use crate::data::DataError;
+use crate::world::{Place, SiteKind};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+
+/// The highest step a town cell may have.
+pub const MAX_TOWN_HEIGHT: u8 = 7;
+
+/// The rule layers of one place's walkable map.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TownGrid {
+    /// The key of the place this grid belongs to.
+    pub place: String,
+    /// Where cell (0, 0) sits in the one world coordinate frame, in cells.
+    pub origin: (i32, i32),
+    pub height: Vec<String>,
+    pub walkable: Vec<String>,
+    pub ramp: Vec<String>,
+    /// The cell (x, y) each of the place's sites stands on, by site key.
+    #[serde(default)]
+    pub sites: BTreeMap<String, (u32, u32)>,
+}
+
+impl TownGrid {
+    /// Columns in the grid.
+    pub fn width(&self) -> u32 {
+        self.height.first().map_or(0, |row| row.len() as u32)
+    }
+
+    /// Rows in the grid.
+    pub fn depth(&self) -> u32 {
+        self.height.len() as u32
+    }
+
+    fn byte(rows: &[String], x: u32, y: u32) -> Option<u8> {
+        rows.get(y as usize)?.as_bytes().get(x as usize).copied()
+    }
+
+    /// The height of a cell in steps, or `None` off the grid.
+    pub fn height_at(&self, x: u32, y: u32) -> Option<u8> {
+        Self::byte(&self.height, x, y)
+            .filter(u8::is_ascii_digit)
+            .map(|b| b - b'0')
+    }
+
+    /// True for a cell on the grid that a person can stand on.
+    pub fn walkable(&self, x: u32, y: u32) -> bool {
+        Self::byte(&self.walkable, x, y) == Some(b'.')
+    }
+
+    /// True for a ramp cell.
+    pub fn ramp(&self, x: u32, y: u32) -> bool {
+        Self::byte(&self.ramp, x, y) == Some(b'r')
+    }
+
+    /// The cell a site stands on.
+    pub fn site_cell(&self, site: &str) -> Option<(u32, u32)> {
+        self.sites.get(site).copied()
+    }
+
+    /// True when `a` and `b` are next-door cells a person can step between.
+    pub fn connects(&self, a: (u32, u32), b: (u32, u32)) -> bool {
+        if a.0.abs_diff(b.0) + a.1.abs_diff(b.1) != 1 {
+            return false;
+        }
+        if !self.walkable(a.0, a.1) || !self.walkable(b.0, b.1) {
+            return false;
+        }
+        let (Some(ha), Some(hb)) = (self.height_at(a.0, a.1), self.height_at(b.0, b.1)) else {
+            return false;
+        };
+        ha.abs_diff(hb) <= 1 || self.ramp(a.0, a.1) || self.ramp(b.0, b.1)
+    }
+
+    /// Every cell a person can walk to from any of `starts`, by rows.
+    pub fn reachable_from(&self, starts: &[(u32, u32)]) -> Vec<Vec<bool>> {
+        let (w, d) = (self.width(), self.depth());
+        let mut seen = vec![vec![false; w as usize]; d as usize];
+        let mut queue = VecDeque::new();
+        for &(x, y) in starts {
+            if x < w && y < d && self.walkable(x, y) && !seen[y as usize][x as usize] {
+                seen[y as usize][x as usize] = true;
+                queue.push_back((x, y));
+            }
+        }
+        while let Some((x, y)) = queue.pop_front() {
+            let next = [
+                x.checked_sub(1).map(|nx| (nx, y)),
+                (x + 1 < w).then_some((x + 1, y)),
+                y.checked_sub(1).map(|ny| (x, ny)),
+                (y + 1 < d).then_some((x, y + 1)),
+            ];
+            for (nx, ny) in next.into_iter().flatten() {
+                if !seen[ny as usize][nx as usize] && self.connects((x, y), (nx, ny)) {
+                    seen[ny as usize][nx as usize] = true;
+                    queue.push_back((nx, ny));
+                }
+            }
+        }
+        seen
+    }
+}
+
+/// Checks a grid against its place: the layers are one rectangle of known
+/// characters, every site has a walkable cell on the grid, the grid names no
+/// other site, and a person can walk from a gate to every site.
+pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<(), DataError> {
+    let key = &grid.place;
+    let shape = |problem: &str| DataError::BadTownShape {
+        place: key.clone(),
+        problem: problem.to_string(),
+    };
+    let depth = grid.height.len();
+    let width = grid.height.first().map_or(0, |row| row.chars().count());
+    if depth == 0 || width == 0 {
+        return Err(shape("the grid has no cells"));
+    }
+    let layers: [(&str, &Vec<String>, &str); 3] = [
+        ("height", &grid.height, "01234567"),
+        ("walkable", &grid.walkable, ".#"),
+        ("ramp", &grid.ramp, ".r"),
+    ];
+    for (name, rows, _) in &layers {
+        if rows.len() != depth {
+            return Err(shape(&format!(
+                "the {name} layer has {} rows, not {depth}",
+                rows.len()
+            )));
+        }
+        if let Some(y) = rows.iter().position(|row| row.chars().count() != width) {
+            return Err(shape(&format!(
+                "row {y} of the {name} layer is not {width} cells wide"
+            )));
+        }
+    }
+    for (name, rows, allowed) in &layers {
+        for (y, row) in rows.iter().enumerate() {
+            if let Some((x, found)) = row.chars().enumerate().find(|(_, c)| !allowed.contains(*c)) {
+                return Err(DataError::BadTownCell {
+                    place: key.clone(),
+                    layer: name.to_string(),
+                    x: x as u32,
+                    y: y as u32,
+                    found,
+                });
+            }
+        }
+    }
+
+    let site_error = |make: fn(String, String) -> DataError, site: &str| make(key.clone(), site.to_string());
+    for site in &place.sites {
+        if !grid.sites.contains_key(&site.key) {
+            return Err(site_error(
+                |place, site| DataError::UnplacedSite { place, site },
+                &site.key,
+            ));
+        }
+    }
+    for site in grid.sites.keys() {
+        if place.find_site(site).is_none() {
+            return Err(site_error(
+                |place, site| DataError::UnknownTownSite { place, site },
+                site,
+            ));
+        }
+    }
+    for site in &place.sites {
+        let (x, y) = grid.sites[&site.key];
+        if x >= grid.width() || y >= grid.depth() {
+            return Err(site_error(
+                |place, site| DataError::SiteOffGrid { place, site },
+                &site.key,
+            ));
+        }
+        if !grid.walkable(x, y) {
+            return Err(site_error(
+                |place, site| DataError::SiteNotWalkable { place, site },
+                &site.key,
+            ));
+        }
+    }
+
+    let gates: Vec<(u32, u32)> = place
+        .sites
+        .iter()
+        .filter(|site| site.kind == SiteKind::Gate)
+        .map(|site| grid.sites[&site.key])
+        .collect();
+    let reached = grid.reachable_from(&gates);
+    for site in &place.sites {
+        let (x, y) = grid.sites[&site.key];
+        if !reached[y as usize][x as usize] {
+            return Err(site_error(
+                |place, site| DataError::SiteUnreachable { place, site },
+                &site.key,
+            ));
+        }
+    }
+    Ok(())
+}

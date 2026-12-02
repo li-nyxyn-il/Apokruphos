@@ -12,6 +12,7 @@ use crate::region::{legacy_regions, Region, RegionId};
 use crate::rng::Rng;
 use crate::schedule::{Schedule, Whereabouts};
 use crate::sky::Sky;
+use crate::town::TownGrid;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -95,6 +96,10 @@ pub struct Place {
     /// set.
     #[serde(default, skip_serializing_if = "is_false")]
     pub unconnected: bool,
+    /// The rule layers of the place's walkable map, when it has one. Data
+    /// files keep grids in `towns.ron`; loading checks each and puts it here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<TownGrid>,
 }
 
 fn is_false(value: &bool) -> bool {

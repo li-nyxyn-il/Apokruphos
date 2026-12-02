@@ -49,7 +49,7 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `crates/varif-bevy` | A Bevy front end (the `varif-bevy` program); run with `cargo bevy` |
 | `crates/varif-gui/index.html` | The page the web build runs in |
 | `crates/varif-bevy/src/editor/` | The NPC editor, run with `cargo bevy -- --edit` |
-| `data/world/` | The world data, split into six files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron`, `cast.ron` and `dialogue.ron` |
+| `data/world/` | The world data, split into seven files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron`, `cast.ron`, `dialogue.ron` and `towns.ron` (the town grids, placeholders for now) |
 | `data/people/` | One file per person made or edited in the NPC editor, `<key>.ron` |
 | `data/map_layout.ron` | Where each place is drawn on the window's map, in pixels of the Umbara map |
 | `data/umbara_roads_only.png` | The Umbara roads-only map, built into the window as the map's background |

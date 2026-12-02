@@ -1860,6 +1860,7 @@ impl World {
             temple: None,
             sites: Vec::new(),
             unconnected: false,
+            grid: None,
         });
         self.roads.push(Road {
             a: from,
