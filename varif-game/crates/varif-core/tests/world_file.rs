@@ -1,4 +1,4 @@
-//! The world file: reading, checking and writing `first_leg.ron` with the
+//! The world file: reading, checking and writing the world file (`data/world`) with the
 //! loader's own rules, so an editor and the game cannot disagree.
 
 use std::path::Path;
@@ -7,7 +7,8 @@ use varif_core::{
     world_file_text, DataError,
 };
 
-const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
+mod common;
+use common::FIRST_LEG;
 const FACTIONS: &str = include_str!("../../../data/factions.ron");
 
 fn people() -> Vec<(String, String)> {
@@ -17,7 +18,7 @@ fn people() -> Vec<(String, String)> {
 
 #[test]
 fn the_world_file_reads_back_what_it_writes() {
-    let file = parse_world_file(FIRST_LEG).expect("first_leg.ron should parse");
+    let file = parse_world_file(FIRST_LEG).expect("the world file should parse");
     let written = world_file_text(&file);
     let again = parse_world_file(&written).expect("the written file should parse");
     assert_eq!(again, file);

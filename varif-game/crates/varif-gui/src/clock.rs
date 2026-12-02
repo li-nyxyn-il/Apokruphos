@@ -71,7 +71,13 @@ mod tests {
     use super::*;
     use varif_core::{load_world, Command, Event};
 
-    const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
+    const FIRST_LEG: &str = varif_core::world_text!(
+        include_str!("../../../data/world/start.ron"),
+        include_str!("../../../data/world/places.ron"),
+        include_str!("../../../data/world/roads.ron"),
+        include_str!("../../../data/world/cast.ron"),
+        include_str!("../../../data/world/dialogue.ron"),
+    );
 
     fn loaded() -> World {
         load_world(FIRST_LEG).expect("the first leg data should load")

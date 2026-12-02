@@ -229,9 +229,15 @@ pub fn delete_person(data_dir: &Path, key: &str) -> io::Result<bool> {
     }
 }
 
-/// The real data file, for tests.
+/// The real world data, joined from `data/world`, for tests.
 #[cfg(test)]
-pub const TEST_MAIN: &str = include_str!("../../../../data/first_leg.ron");
+pub const TEST_MAIN: &str = varif_core::world_text!(
+    include_str!("../../../../data/world/start.ron"),
+    include_str!("../../../../data/world/places.ron"),
+    include_str!("../../../../data/world/roads.ron"),
+    include_str!("../../../../data/world/cast.ron"),
+    include_str!("../../../../data/world/dialogue.ron"),
+);
 
 /// A fresh empty folder under the system temp dir, removed when dropped
 /// so a failing test does not leave it behind.

@@ -6,7 +6,8 @@ use varif_core::{
     SUPPLY_VALUE, SUPPLY_WEIGHT,
 };
 
-const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
+mod common;
+use common::FIRST_LEG;
 
 fn with_sheet(
     role: &str,

@@ -2,7 +2,8 @@
 
 use varif_core::{load_world, Command, CommandError, DataError, Event, World};
 
-const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
+mod common;
+use common::FIRST_LEG;
 
 fn first_leg() -> World {
     load_world(FIRST_LEG).expect("the first leg data should load")

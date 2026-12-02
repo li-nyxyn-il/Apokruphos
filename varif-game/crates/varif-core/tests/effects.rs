@@ -5,7 +5,8 @@ use varif_core::{
     ItemType, World, BASE_HEALTH, BASE_RESILIENCE,
 };
 
-const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
+mod common;
+use common::FIRST_LEG;
 
 /// One sample item for each equipment slot, in the starting pack.
 const SLOT_SAMPLES: [(&str, EquipSlot); 11] = [

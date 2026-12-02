@@ -7,7 +7,8 @@ use varif_core::{
     Role, SheetError, World, BASE_ATTITUDE, MAX_ATTITUDE, MAX_HOSTILITY, MIN_HOSTILITY,
 };
 
-const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
+mod common;
+use common::FIRST_LEG;
 
 fn world() -> World {
     load_world(FIRST_LEG).unwrap()

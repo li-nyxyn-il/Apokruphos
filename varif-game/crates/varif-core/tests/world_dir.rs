@@ -5,31 +5,15 @@
 use std::path::{Path, PathBuf};
 use varif_core::{
     check_world_file, parse_world_file, read_people_dir, read_world_dir, read_world_text,
-    world_text,
 };
 
 const FACTIONS: &str = include_str!("../../../data/factions.ron");
-const OLD_FILE: &str = include_str!("../../../data/first_leg.ron");
 
-const EMBEDDED: &str = world_text!(
-    include_str!("../../../data/world/start.ron"),
-    include_str!("../../../data/world/places.ron"),
-    include_str!("../../../data/world/roads.ron"),
-    include_str!("../../../data/world/cast.ron"),
-    include_str!("../../../data/world/dialogue.ron"),
-);
+mod common;
+use common::FIRST_LEG as EMBEDDED;
 
 fn data() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
-}
-
-#[test]
-fn the_split_files_hold_exactly_the_old_file() {
-    let joined = read_world_dir(&data().join("world")).unwrap();
-    assert_eq!(
-        parse_world_file(&joined).unwrap(),
-        parse_world_file(OLD_FILE).unwrap()
-    );
 }
 
 #[test]

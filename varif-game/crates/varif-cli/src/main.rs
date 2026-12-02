@@ -1,7 +1,7 @@
 //! A command-line front end: load a world, type commands, read the events.
 //!
 //! Run it from the workspace folder with `cargo run`, or pass a data file:
-//! `cargo run -- data/first_leg.ron`.
+//! `cargo run -- data/world`.
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -13,7 +13,7 @@ use varif_core::{
     MIN_TIME_SCALE,
 };
 
-const DEFAULT_DATA: &str = "data/first_leg.ron";
+const DEFAULT_DATA: &str = "data/world";
 /// A map with many loops has hundreds of ways between two places. Only this
 /// many, the quickest, are offered.
 const MAX_WAYS: usize = 5;
@@ -76,7 +76,7 @@ fn main() {
     let path = env::args()
         .nth(1)
         .unwrap_or_else(|| DEFAULT_DATA.to_string());
-    let text = match fs::read_to_string(&path) {
+    let text = match varif_core::read_world_text(Path::new(&path)) {
         Ok(text) => text,
         Err(error) => {
             eprintln!("Could not open {path}: {error}");

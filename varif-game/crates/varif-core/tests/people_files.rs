@@ -9,7 +9,8 @@ use varif_core::{
     Entry, Node, PersonFile, PersonId, SandboxSetup,
 };
 
-const FIRST_LEG: &str = include_str!("../../../data/first_leg.ron");
+mod common;
+use common::FIRST_LEG;
 
 fn index_of(world: &varif_core::World, key: &str) -> usize {
     world
