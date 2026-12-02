@@ -182,6 +182,76 @@ pub const fn time_on_foot(distance: Distance) -> GameMinutes {
     GameMinutes(distance.0)
 }
 
+/// How the party travels (Casimir, 1 Dec 2026). Each mode covers its own
+/// distance in a game minute, by [`Terrain`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TravelMode {
+    #[default]
+    OnFoot,
+    /// The fastest mode.
+    Horse,
+    /// Faster than walking on a road, slower than walking off it.
+    Caravan,
+}
+
+/// The ground travelled over, for pace and for fatigue.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Terrain {
+    #[default]
+    Road,
+    /// Open ground off the road.
+    Open,
+    /// Forest, hills and marsh.
+    Rough,
+}
+
+impl TravelMode {
+    pub const ALL: [TravelMode; 3] = [TravelMode::OnFoot, TravelMode::Horse, TravelMode::Caravan];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TravelMode::OnFoot => "on foot",
+            TravelMode::Horse => "on horseback",
+            TravelMode::Caravan => "by caravan",
+        }
+    }
+
+    /// The pace on `terrain`: `(walk_minutes, game_minutes)`, the distance
+    /// covered in that many game minutes.
+    ///
+    /// On foot (Casimir, 1 Dec 2026): road 1 league an hour, open ground
+    /// 2/3, rough ground 1/2. ASSUMPTION, the proposed paces: horse road 2,
+    /// open 1.5, rough 2/3; caravan road 1.25, open 1/2, rough 1/4.
+    pub const fn pace(self, terrain: Terrain) -> (u32, u32) {
+        match (self, terrain) {
+            (TravelMode::OnFoot, Terrain::Road) => (1, 1),
+            (TravelMode::OnFoot, Terrain::Open) => (2, 3),
+            (TravelMode::OnFoot, Terrain::Rough) => (1, 2),
+            (TravelMode::Horse, Terrain::Road) => (2, 1),
+            (TravelMode::Horse, Terrain::Open) => (3, 2),
+            (TravelMode::Horse, Terrain::Rough) => (2, 3),
+            (TravelMode::Caravan, Terrain::Road) => (5, 4),
+            (TravelMode::Caravan, Terrain::Open) => (1, 2),
+            (TravelMode::Caravan, Terrain::Rough) => (1, 4),
+        }
+    }
+
+    /// The distance covered on `terrain` in `time`, rounded down.
+    pub fn distance_in(self, terrain: Terrain, time: GameMinutes) -> Distance {
+        let (walk, per) = self.pace(terrain);
+        let covered = u64::from(time.0) * u64::from(walk) / u64::from(per);
+        Distance(covered.min(u64::from(u32::MAX)) as u32)
+    }
+
+    /// How long covering `distance` on `terrain` takes, rounded up to a
+    /// whole game minute.
+    pub fn time_for(self, terrain: Terrain, distance: Distance) -> GameMinutes {
+        let (walk, per) = self.pace(terrain);
+        let minutes = (u64::from(distance.0) * u64::from(per)).div_ceil(u64::from(walk));
+        GameMinutes(minutes.min(u64::from(u32::MAX)) as u32)
+    }
+}
+
 /// Reads and writes a [`Distance`] as leagues in the world data: a whole
 /// number when it is one (`leagues: 3`), else a decimal (`leagues: 0.5`).
 pub(crate) mod leagues_text {

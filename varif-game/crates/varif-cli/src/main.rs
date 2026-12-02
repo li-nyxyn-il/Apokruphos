@@ -13,9 +13,9 @@ use std::path::Path;
 use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::{
-    game_minutes, load_world_with, read_factions_file, AdvanceKind, Command, EquipSlot, Event,
-    Distance, GameMinutes, Itinerary, MemberFatigue, PersonId, Place, PlaceId, TimeMode, World,
-    MAX_TIME_SCALE, MIN_TIME_SCALE,
+    game_minutes, load_world_with, read_factions_file, AdvanceKind, Command, Distance, EquipSlot,
+    Event, GameMinutes, Itinerary, MemberFatigue, PersonId, Place, PlaceId, TimeMode, TravelMode,
+    World, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -28,13 +28,14 @@ Commands:
   look            describe where the party is and where the roads lead
   sheet           show the player character
   go <hours> <place>
-                  travel that many hours toward a place, one league an hour,
+                  travel that many hours toward a place (a league an hour
+                  on foot, two on horseback, one and a quarter by caravan),
                   by key or by name; if no road runs straight there you are
                   offered the ways and asked before each leg (y/n); on a
                   longer road the party stops after those hours, and you
                   enter another number of hours or camp;
-                  eight hours or fewer add no fatigue, and each extra hour
-                  adds the next number, once (1, then 3, then 6);
+                  fatigue accrues by the minute: half a point an hour on
+                  foot, a quarter on horseback or by caravan;
                   when someone where you arrive could join the party, you
                   are asked whether to recruit them (y/n)
   nearby          list the NPCs at the spot the player stands, followers too
@@ -55,6 +56,9 @@ Commands:
   wait <hours>    wait from 1 to 24 hours; on the road an encounter
                   stops the wait and the rest of the order is not spent
   step            pass one hour
+  travel          show how the party travels
+  travel <mode>   travel on foot, on horseback or by caravan: foot, horse
+                  or caravan
   mode            show whether the clock is real time or turn-based
   mode real       follow elapsed minutes from this program, while the
                   clock is not paused; the game never reads the clock itself
@@ -364,6 +368,7 @@ fn main() {
                 run(&mut world, Command::Step);
             }
             "mode" | "time" => set_mode(&mut world, rest),
+            "travel" => set_travel_mode(&mut world, rest),
             "scale" => set_scale(&mut world, &mut host_clock, rest),
             "sleep" => {
                 run(&mut world, Command::Sleep);
@@ -658,6 +663,7 @@ fn describe(world: &World, event: &Event) -> String {
         Event::Recruited { person, .. } => {
             format!("{} joins the party.", person_name(world, *person))
         }
+        Event::TravelModeChanged { mode } => format!("The party travels {}.", mode.name()),
         Event::Dismissed { person, at, .. } => format!(
             "{} leaves the party and stays at {}.",
             person_name(world, *person),
@@ -847,6 +853,24 @@ fn set_mode(world: &mut World, rest: &str) {
         }
     };
     run(world, Command::SetTimeMode { mode });
+}
+
+/// Handles "travel" and "travel <foot|horse|caravan>".
+fn set_travel_mode(world: &mut World, rest: &str) {
+    let mode = match rest.trim().to_lowercase().as_str() {
+        "" => {
+            println!("The party travels {}.", world.travel_mode.name());
+            return;
+        }
+        "foot" | "walk" | "on foot" => TravelMode::OnFoot,
+        "horse" | "horseback" | "ride" => TravelMode::Horse,
+        "caravan" | "wagon" => TravelMode::Caravan,
+        other => {
+            println!("No travel mode \"{other}\". Use foot, horse or caravan.");
+            return;
+        }
+    };
+    run(world, Command::SetTravelMode { mode });
 }
 
 fn set_scale(world: &mut World, clock: &mut HostClock, rest: &str) {

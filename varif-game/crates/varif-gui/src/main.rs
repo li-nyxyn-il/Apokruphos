@@ -34,10 +34,10 @@ use std::{env, path::Path, process};
 #[cfg(not(target_arch = "wasm32"))]
 use varif_core::read_factions_file;
 use varif_core::{
-    load_world_with, Akstada, Blood, Command, EffectKind, Event, FactionId,
-    Distance, GameMinutes, Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId,
-    PlaceKind, Replay, Route, SiteId, SiteKind, Tongue, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE,
-    MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
+    load_world_with, Akstada, Blood, Command, Distance, EffectKind, Event, FactionId, GameMinutes,
+    Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Replay, Route, SiteId,
+    SiteKind, Tongue, TravelMode, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE,
+    MAX_AGE, MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -515,7 +515,7 @@ impl App {
         let road_hours = self
             .world
             .road_between(self.world.party_at, to)
-            .map(|road| whole_hours_up(road.time_on_foot()))
+            .map(|road| whole_hours_up(road.time_by(self.world.travel_mode)))
             .unwrap_or(self.travel_hours.max(1));
         GameMinutes::from_hours(self.travel_hours.clamp(1, road_hours.max(1)))
     }
@@ -1107,7 +1107,8 @@ fn question(
                     "On the road, {left} from {}.",
                     world.place_name(journey.to)
                 ));
-                let left = whole_hours_up(varif_core::time_on_foot(left)).max(1);
+                let left = world.travel_mode.time_for(varif_core::Terrain::Road, left);
+                let left = whole_hours_up(left).max(1);
                 ui.add(egui::Slider::new(hours, 1..=left).text("hours"));
                 ui.horizontal(|ui| {
                     if ui.button("Travel").clicked() {
@@ -1297,19 +1298,16 @@ fn place_panel(ui: &mut egui::Ui, world: &World, hours: &mut u32, action: &mut O
     ui.separator();
     ui.strong("Roads");
     ui.add(egui::Slider::new(hours, 1..=24).text("hours to travel"));
+    travel_mode_row(ui, world, action);
     let neighbours = world.neighbours(here);
     if neighbours.is_empty() {
         ui.weak("No road leads anywhere from here.");
     }
     for (to, road) in neighbours {
-        let label = format!(
-            "{}: {}, {}",
-            world.place_name(to),
-            road.length,
-            road.time_on_foot()
-        );
+        let time = road.time_by(world.travel_mode);
+        let label = format!("{}: {}, {}", world.place_name(to), road.length, time);
         if ui.button(label).clicked() {
-            let ordered = (*hours).clamp(1, whole_hours_up(road.time_on_foot()).max(1));
+            let ordered = (*hours).clamp(1, whole_hours_up(time).max(1));
             *action = Some(Action::Send(Command::Travel {
                 to,
                 time: GameMinutes::from_hours(ordered),
@@ -1977,6 +1975,7 @@ fn describe(world: &World, event: &Event) -> String {
         Event::Recruited { person, .. } => {
             format!("{} joins the party.", person_name(world, *person))
         }
+        Event::TravelModeChanged { mode } => format!("The party travels {}.", mode.name()),
         Event::Dismissed { person, at, .. } => format!(
             "{} leaves the party and stays at {}.",
             person_name(world, *person),
@@ -2168,6 +2167,20 @@ fn through(world: &World, stops: &[PlaceId]) -> String {
         .map(|&id| world.place_name(id))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// A row for choosing how the party travels: on foot, on horseback or by
+/// caravan.
+fn travel_mode_row(ui: &mut egui::Ui, world: &World, action: &mut Option<Action>) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Travel");
+        for mode in TravelMode::ALL {
+            let chosen = world.travel_mode == mode;
+            if ui.selectable_label(chosen, mode.name()).clicked() && !chosen {
+                *action = Some(Action::Send(Command::SetTravelMode { mode }));
+            }
+        }
+    });
 }
 
 /// Whole hours in `time`, rounded up, for an order given in hours.

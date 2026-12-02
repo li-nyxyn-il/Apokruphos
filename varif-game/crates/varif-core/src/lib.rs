@@ -15,6 +15,7 @@ pub mod command;
 pub mod data;
 pub mod dialogue;
 pub mod faction;
+pub mod fatigue;
 pub mod ids;
 pub mod npc;
 pub mod pump;
@@ -38,9 +39,9 @@ pub use character::{
 };
 pub use checks::{map_layout_warnings, world_warnings, DataWarning};
 pub use command::{
-    game_minutes, real_ms_until_next_game_minute, travel_fatigue, AdvanceKind, ClockAdvance,
-    Command, CommandError, Event, MemberFatigue, MAKE_CAMP_HOURS, MAX_TIME_SCALE, MIN_TIME_SCALE,
-    PACK_UP_HOURS, REST_HOURS, UNTIRED_HOURS,
+    game_minutes, real_ms_until_next_game_minute, AdvanceKind, ClockAdvance, Command,
+    CommandError, Event, MemberFatigue, MAKE_CAMP_HOURS, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    PACK_UP_HOURS, REST_HOURS,
 };
 pub use data::{
     check_factions_file, check_person_file, check_tree, check_world_file, factions_file_text,
@@ -54,6 +55,9 @@ pub use dialogue::{
     DEFAULT_START,
 };
 pub use faction::{legacy_factions, Faction, FactionId, Hostility, MAX_HOSTILITY, MIN_HOSTILITY};
+pub use fatigue::{
+    Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
+};
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use npc::{friendliness, Band, Bucket, DialogueLine, Standing, MIN_FRIENDLINESS_TO_TALK};
 pub use pump::{apply_elapsed_frame, is_running, until_next_minute};
@@ -69,7 +73,9 @@ pub use town::{
     walk_minutes, CellPos, TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT,
     SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
 };
-pub use units::{on_foot, time_on_foot, Distance, GameMinutes, WALK_MINUTES_PER_LEAGUE};
+pub use units::{
+    on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, WALK_MINUTES_PER_LEAGUE,
+};
 pub use world::{
     BeforeJoining, DialogueOption, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind,
     Road, Route, Site, SiteKind, Stay, Temple, TimeMode, World,
