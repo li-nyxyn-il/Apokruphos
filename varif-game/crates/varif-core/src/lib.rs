@@ -18,6 +18,7 @@ pub mod faction;
 pub mod fatigue;
 pub mod ids;
 pub mod knowledge;
+pub mod nav;
 pub mod npc;
 pub mod pump;
 pub mod region;
@@ -62,6 +63,10 @@ pub use fatigue::{
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use knowledge::{
     Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE,
+};
+pub use nav::{
+    astar, mode_grid, Barrier, CrossingEdge, Entrances, Hierarchy, NavGrid, NavPath, BLOCKED,
+    NAV_BLOCK,
 };
 pub use npc::{friendliness, Band, Bucket, DialogueLine, Standing, MIN_FRIENDLINESS_TO_TALK};
 pub use pump::{apply_elapsed_frame, is_running, until_next_minute};
