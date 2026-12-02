@@ -17,6 +17,7 @@ pub mod dialogue;
 pub mod faction;
 pub mod fatigue;
 pub mod ids;
+pub mod knowledge;
 pub mod npc;
 pub mod pump;
 pub mod region;
@@ -59,6 +60,9 @@ pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
 pub use ids::{PersonId, PlaceId, SiteId};
+pub use knowledge::{
+    Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE,
+};
 pub use npc::{friendliness, Band, Bucket, DialogueLine, Standing, MIN_FRIENDLINESS_TO_TALK};
 pub use pump::{apply_elapsed_frame, is_running, until_next_minute};
 pub use region::{legacy_regions, Region, RegionId};

@@ -1,7 +1,7 @@
 //! The condition builder: a recursive editor for a dialogue
 //! [`Condition`], used by the Dialogue tab for entries and choices.
 
-use super::widgets::{enum_combo, faction_combo};
+use super::widgets::{enum_combo, faction_combo, knowledge_editor, new_knowledge};
 use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::{Band, Bucket, Compare, Condition, Faction, FactionId};
@@ -14,7 +14,7 @@ pub struct ConditionContext {
     pub factions: Vec<Faction>,
 }
 
-const NAMES: [&str; 19] = [
+const NAMES: [&str; 20] = [
     "Always",
     "All of",
     "Any of",
@@ -34,6 +34,7 @@ const NAMES: [&str; 19] = [
     "Party is at site",
     "Is the head of a faction",
     "Was dismissed",
+    "Player knows",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -58,6 +59,7 @@ fn variant_index(condition: &Condition) -> usize {
         Condition::PartyAtSite(_) => 16,
         Condition::IsFactionHead(_) => 17,
         Condition::Dismissed => 18,
+        Condition::Knows(_) => 19,
     }
 }
 
@@ -92,6 +94,7 @@ fn default_of(index: usize) -> Condition {
         15 => Condition::HourBetween { from: 8, to: 18 },
         16 => Condition::PartyAtSite(String::new()),
         18 => Condition::Dismissed,
+        19 => Condition::Knows(new_knowledge()),
         _ => Condition::IsFactionHead(FactionId::ECUMENCI),
     }
 }
@@ -328,6 +331,7 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
             name_field(ui, item, "item name");
         }
         Condition::Flag(flag) => name_field(ui, flag, "flag"),
+        Condition::Knows(knowledge) => knowledge_editor(ui, knowledge),
         Condition::HourBetween { from, to } => {
             ui.add(egui::DragValue::new(from).range(0..=23));
             ui.label("to");

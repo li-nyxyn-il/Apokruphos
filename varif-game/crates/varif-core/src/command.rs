@@ -11,6 +11,7 @@ use crate::fatigue::{
     self, recovered, Activity, CAMP_RECOVERY_PER_MINUTE, INN_RECOVERY_PER_MINUTE,
 };
 use crate::ids::{PersonId, PlaceId, SiteId};
+use crate::knowledge::{Knowledge, MapCell, RevealSource, MAX_AREA_SIDE};
 use crate::npc::Standing;
 use crate::schedule::Schedule;
 use crate::sky::SKY_TURNS_AT_HOUR;
@@ -194,8 +195,14 @@ pub enum Command {
     /// Take the item in `slot` off and return it to the player's pack.
     Unequip { slot: EquipSlot },
     /// Fire the use effects of an item in the player's pack. The item stays
-    /// in the pack. Consumed effects do not fire.
+    /// in the pack. Consumed effects do not fire. When any reveal among
+    /// them would be refused, none of them fires.
     Use { item: String },
+    /// Tell the player of a crossing, or mark an area of the map explored,
+    /// for anything the host raises: exploring, a quest, a test. Accepted on
+    /// the road. Raises an event only when something is new
+    /// ([`crate::knowledge`]).
+    Reveal { knowledge: Knowledge },
     /// Interact with a nearby NPC. In a city that is someone at the site the
     /// party stands at, or a follower. One friendly enough opens a
     /// conversation; one too hostile to talk to starts combat instead.
@@ -354,6 +361,19 @@ pub enum Event {
     /// The party travels in `mode` from now on.
     TravelModeChanged {
         mode: TravelMode,
+    },
+    /// The player learned of a crossing.
+    CrossingRevealed {
+        crossing: String,
+        source: RevealSource,
+    },
+    /// The player explored the map cells between `from` and `to`, lowest
+    /// first. `cells` counts the ones that were new.
+    AreaRevealed {
+        from: MapCell,
+        to: MapCell,
+        cells: u64,
+        source: RevealSource,
     },
     /// A follower was sent away at `at`, where they stay for now.
     Dismissed {
@@ -529,6 +549,10 @@ pub enum CommandError {
     AlreadyInParty,
     /// The person is not following the party, so cannot be dismissed.
     NotFollowing,
+    /// A crossing to reveal has a blank key.
+    BlankCrossing,
+    /// An area to reveal is wider or taller than [`MAX_AREA_SIDE`] cells.
+    AreaTooLarge,
     /// The person is somewhere other than where the party stands.
     NotHere,
     /// The person will not join the party.
@@ -626,6 +650,11 @@ impl fmt::Display for CommandError {
             ),
             CommandError::AlreadyInParty => write!(f, "they are already in the party"),
             CommandError::NotFollowing => write!(f, "they are not following the party"),
+            CommandError::BlankCrossing => write!(f, "a crossing to reveal needs a key"),
+            CommandError::AreaTooLarge => write!(
+                f,
+                "an area to reveal may be at most {MAX_AREA_SIDE} cells across"
+            ),
             CommandError::NotHere => write!(f, "they are not here"),
             CommandError::NotRecruitable => write!(f, "they will not join the party"),
             CommandError::NoDistance => {
@@ -721,6 +750,7 @@ impl World {
                     | Command::Equip { .. }
                     | Command::Unequip { .. }
                     | Command::Use { .. }
+                    | Command::Reveal { .. }
                     | Command::SetSchedule { .. }
             )
         {
@@ -751,6 +781,7 @@ impl World {
             Command::Equip { item, slot } => self.equip(item, slot),
             Command::Unequip { slot } => self.unequip(slot),
             Command::Use { item } => self.use_item(item),
+            Command::Reveal { knowledge } => self.learn(&knowledge, RevealSource::Direct),
             Command::Interact { person } => self.interact(person),
             Command::Say { line } => self.say(line),
             Command::EndConversation => self.end_conversation(),
@@ -1008,6 +1039,9 @@ impl World {
                 Ok(vec![Event::FlagCleared { flag: flag.clone() }])
             }
             Action::WriteJournal(text) => self.write_journal(text.clone()),
+            Action::Reveal(knowledge) => {
+                self.learn(knowledge, RevealSource::Dialogue { person: npc })
+            }
             // COMBAT: combat is not built yet, so this only says it began.
             Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc }]),
         }
@@ -2038,28 +2072,51 @@ impl World {
         (left == 0, events)
     }
 
-    /// Fires the consumed effects of one item on the person at `index`.
+    /// Fires the consumed effects of one item on the person at `index`. A
+    /// reveal the world refuses reveals nothing: the item is already spent.
     fn fire_consumed(&mut self, index: usize, item: &Item) -> Vec<Event> {
         let payloads: Vec<EffectPayload> = item
             .effects
             .iter()
             .filter(|effect| effect.kind == EffectKind::Consumed)
-            .map(|effect| effect.payload)
+            .map(|effect| effect.payload.clone())
             .collect();
         let mut events = Vec::new();
-        let Some(sheet) = self.people[index].sheet.as_mut() else {
+        if self.people[index].sheet.is_none() {
             return events;
-        };
+        }
         for payload in payloads {
-            sheet.apply_instant(payload);
+            let learned = self.fire(index, &item.name, &payload).unwrap_or_default();
             events.push(Event::EffectFired {
                 person: PersonId(index as u32),
                 item: item.name.clone(),
                 kind: EffectKind::Consumed,
                 payload,
             });
+            events.extend(learned);
         }
         events
+    }
+
+    /// Fires one used or consumed payload of the item called `name` on the
+    /// person at `index`. A reveal teaches the player; anything else changes
+    /// the sheet.
+    fn fire(
+        &mut self,
+        index: usize,
+        name: &str,
+        payload: &EffectPayload,
+    ) -> Result<Vec<Event>, CommandError> {
+        if let EffectPayload::Reveal(knowledge) = payload {
+            let source = RevealSource::Item {
+                item: name.to_string(),
+            };
+            return self.learn(knowledge, source);
+        }
+        if let Some(sheet) = self.people[index].sheet.as_mut() {
+            sheet.apply_instant(payload.clone());
+        }
+        Ok(vec![])
     }
 
     fn player_index(&self) -> Result<usize, CommandError> {
@@ -2131,7 +2188,7 @@ impl World {
         }
         let sheet = self.people[index]
             .sheet
-            .as_mut()
+            .as_ref()
             .ok_or(CommandError::NoPlayer)?;
         let Some(item) = sheet.inventory.iter().find(|item| item.name == name) else {
             return Err(CommandError::NotCarrying(name));
@@ -2140,21 +2197,28 @@ impl World {
             .effects
             .iter()
             .filter(|effect| effect.kind == EffectKind::Use)
-            .map(|effect| effect.payload)
+            .map(|effect| effect.payload.clone())
             .collect();
+        // Every reveal is checked first, so a refused one fires nothing.
+        for payload in &payloads {
+            if let EffectPayload::Reveal(knowledge) = payload {
+                knowledge.check()?;
+            }
+        }
         let person = PersonId(index as u32);
         let mut events = vec![Event::Used {
             person,
             item: name.clone(),
         }];
         for payload in payloads {
-            sheet.apply_instant(payload);
+            let learned = self.fire(index, &name, &payload)?;
             events.push(Event::EffectFired {
                 person,
                 item: name.clone(),
                 kind: EffectKind::Use,
                 payload,
             });
+            events.extend(learned);
         }
         Ok(events)
     }

@@ -35,7 +35,8 @@ use std::{env, path::Path, process};
 use varif_core::read_factions_file;
 use varif_core::{
     load_world_with, Akstada, Blood, Command, Distance, EffectKind, Event, FactionId, GameMinutes,
-    Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Replay, Route, SiteId,
+    Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Replay, RevealSource,
+    Route, SiteId,
     SiteKind, Tongue, TravelMode, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE,
     MAX_AGE, MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
 };
@@ -1976,6 +1977,23 @@ fn describe(world: &World, event: &Event) -> String {
             format!("{} joins the party.", person_name(world, *person))
         }
         Event::TravelModeChanged { mode } => format!("The party travels {}.", mode.name()),
+        Event::CrossingRevealed { crossing, source } => format!(
+            "You learn of the crossing {crossing}{}.",
+            reveal_source(world, source)
+        ),
+        Event::AreaRevealed {
+            from,
+            to,
+            cells,
+            source,
+        } => format!(
+            "The map from ({}, {}) to ({}, {}) is explored: {cells} new cells{}.",
+            from.x,
+            from.y,
+            to.x,
+            to.y,
+            reveal_source(world, source)
+        ),
         Event::Dismissed { person, at, .. } => format!(
             "{} leaves the party and stays at {}.",
             person_name(world, *person),
@@ -2101,6 +2119,15 @@ fn wait_row(ui: &mut egui::Ui, wait_hours: &mut u32, action: &mut Option<Action>
 
 fn person_name(world: &World, id: PersonId) -> &str {
     world.person(id).map_or("someone", |p| p.name.as_str())
+}
+
+/// Where a reveal came from, as the end of a sentence.
+fn reveal_source(world: &World, source: &RevealSource) -> String {
+    match source {
+        RevealSource::Direct => String::new(),
+        RevealSource::Item { item } => format!(", from the {item}"),
+        RevealSource::Dialogue { person } => format!(", from {}", person_name(world, *person)),
+    }
 }
 
 fn camp_note(spent_food: bool, spent_water: bool, spent_wood: bool) -> String {

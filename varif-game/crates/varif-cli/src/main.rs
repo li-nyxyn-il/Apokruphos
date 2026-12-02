@@ -14,8 +14,8 @@ use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::{
     game_minutes, load_world_with, read_factions_file, AdvanceKind, Command, Distance, EquipSlot,
-    Event, GameMinutes, Itinerary, MemberFatigue, PersonId, Place, PlaceId, TimeMode, TravelMode,
-    World, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    Event, GameMinutes, Itinerary, Knowledge, MapCell, MemberFatigue, PersonId, Place, PlaceId,
+    RevealSource, TimeMode, TravelMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -77,6 +77,12 @@ Commands:
                   arms, gloves, head, back, main hand, off hand, robes, neck
   unequip <slot>  put a worn item back in the pack
   use <item>      use an item in the pack; it stays there
+  reveal crossing <key>
+                  tell the player of a crossing, as a guide or a map would
+  reveal area <x> <y> <x> <y>
+                  mark the map cells between two corners explored
+  known           list the crossings the player knows, and how many map
+                  cells they have explored
   save <file>     write the whole world to a file
   help            show this list
   quit            leave";
@@ -395,6 +401,8 @@ fn main() {
                     );
                 }
             }
+            "reveal" => reveal(&mut world, rest),
+            "known" => known(&world),
             "go" => asking = go(&mut world, rest),
             "save" if rest.is_empty() => println!("Save to which file?"),
             "save" => match world.to_ron() {
@@ -664,6 +672,23 @@ fn describe(world: &World, event: &Event) -> String {
             format!("{} joins the party.", person_name(world, *person))
         }
         Event::TravelModeChanged { mode } => format!("The party travels {}.", mode.name()),
+        Event::CrossingRevealed { crossing, source } => format!(
+            "You learn of the crossing {crossing}{}.",
+            reveal_source(world, source)
+        ),
+        Event::AreaRevealed {
+            from,
+            to,
+            cells,
+            source,
+        } => format!(
+            "The map from ({}, {}) to ({}, {}) is explored: {cells} new cells{}.",
+            from.x,
+            from.y,
+            to.x,
+            to.y,
+            reveal_source(world, source)
+        ),
         Event::Dismissed { person, at, .. } => format!(
             "{} leaves the party and stays at {}.",
             person_name(world, *person),
@@ -1183,6 +1208,64 @@ fn site_name(place: Option<&Place>, id: varif_core::SiteId) -> &str {
     place
         .and_then(|p| p.site(id))
         .map_or("an unknown spot", |s| s.name.as_str())
+}
+
+/// Where a reveal came from, as the end of a sentence.
+fn reveal_source(world: &World, source: &RevealSource) -> String {
+    match source {
+        RevealSource::Direct => String::new(),
+        RevealSource::Item { item } => format!(", from the {item}"),
+        RevealSource::Dialogue { person } => format!(", from {}", person_name(world, *person)),
+    }
+}
+
+/// Handles "reveal crossing <key>" and "reveal area <x> <y> <x> <y>".
+fn reveal(world: &mut World, rest: &str) {
+    let mut words = rest.split_whitespace();
+    let knowledge = match words.next() {
+        Some("crossing") => Knowledge::Crossing(words.collect::<Vec<_>>().join(" ")),
+        Some("area") => {
+            let numbers: Option<Vec<i32>> = words.map(|word| word.parse().ok()).collect();
+            match numbers.as_deref() {
+                Some(&[x1, y1, x2, y2]) => Knowledge::Area {
+                    from: MapCell::new(x1, y1),
+                    to: MapCell::new(x2, y2),
+                },
+                _ => {
+                    println!("Usage: reveal area <x> <y> <x> <y>");
+                    return;
+                }
+            }
+        }
+        _ => {
+            println!("Usage: reveal crossing <key>, or reveal area <x> <y> <x> <y>");
+            return;
+        }
+    };
+    let new = match world.apply(Command::Reveal { knowledge }) {
+        Ok(events) => events,
+        Err(error) => {
+            println!("Refused: {error}.");
+            return;
+        }
+    };
+    if new.is_empty() {
+        println!("The player knew that already.");
+    }
+    for event in &new {
+        println!("{}", describe(world, event));
+    }
+}
+
+/// Handles "known".
+fn known(world: &World) {
+    let crossings: Vec<&str> = world.known.crossings.iter().map(String::as_str).collect();
+    if crossings.is_empty() {
+        println!("The player knows no crossing.");
+    } else {
+        println!("Known crossings: {}.", crossings.join(", "));
+    }
+    println!("Map cells explored: {}.", world.known.explored.len());
 }
 
 fn person_name(world: &World, id: PersonId) -> &str {

@@ -6,6 +6,7 @@
 use crate::calendar::{Date, HOURS_PER_DAY};
 use crate::character::{Character, SheetError};
 use crate::dialogue::{Action, Condition, DialogueTree, Sprite};
+use crate::knowledge::{Knowledge, PlayerKnowledge};
 use crate::faction::{
     legacy_factions, Faction, FactionId, Hostility, MAX_HOSTILITY, MIN_HOSTILITY,
 };
@@ -176,6 +177,9 @@ pub enum TreeProblem {
     /// A condition or action names a faction that is not in the factions
     /// file.
     UnknownFaction(String),
+    /// A reveal or a knowledge condition the game would refuse, with the
+    /// reason.
+    BadKnowledge(String),
 }
 
 impl fmt::Display for TreeProblem {
@@ -187,6 +191,7 @@ impl fmt::Display for TreeProblem {
             TreeProblem::BadHour(hour) => write!(f, "the hour {hour} is not from 0 to 23"),
             TreeProblem::UnknownSite(key) => write!(f, "the place has no site \"{key}\""),
             TreeProblem::BlankFlag => write!(f, "a flag has no name"),
+            TreeProblem::BadKnowledge(reason) => write!(f, "{reason}"),
             TreeProblem::UnknownSprite(name) => write!(f, "there is no sprite \"{name}\""),
             TreeProblem::BlankJournal => write!(f, "a journal entry has no text"),
             TreeProblem::HostilityTowardItself(faction) => write!(
@@ -1153,6 +1158,7 @@ fn build_world(
         conversation_node: None,
         sky: Sky::new(start.seed),
         flags: BTreeSet::new(),
+        known: PlayerKnowledge::default(),
     })
 }
 
@@ -1281,6 +1287,13 @@ fn check_flag(flag: &str) -> Result<(), TreeProblem> {
     }
 }
 
+/// Reports a reveal that the game would refuse.
+fn check_knowledge(knowledge: &Knowledge) -> Result<(), TreeProblem> {
+    knowledge
+        .check()
+        .map_err(|error| TreeProblem::BadKnowledge(error.to_string()))
+}
+
 /// Reports an action that would fail every time it is picked.
 fn check_action(action: &Action, factions: &[FactionId]) -> Result<(), TreeProblem> {
     match action {
@@ -1304,6 +1317,7 @@ fn check_action(action: &Action, factions: &[FactionId]) -> Result<(), TreeProbl
         Action::GrantItem(item) => item
             .check_pack()
             .map_err(|error| TreeProblem::BadGrantedItem(error.to_string())),
+        Action::Reveal(knowledge) => check_knowledge(knowledge),
         Action::ChangeAttitude(_)
         | Action::SetAttitude(_)
         | Action::Recruit
@@ -1343,6 +1357,7 @@ fn check_condition(
         Condition::PartyAtSite(key) if !place_sites.contains(key) => {
             Err(TreeProblem::UnknownSite(key.clone()))
         }
+        Condition::Knows(knowledge) => check_knowledge(knowledge),
         Condition::PartyAtSite(_)
         | Condition::Always
         | Condition::Attitude(_)

@@ -5,7 +5,8 @@
 use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::{
-    Effect, EffectKind, EffectPayload, EquipSlot, Faction, FactionId, Item, ItemType, Rarity,
+    Effect, EffectKind, EffectPayload, EquipSlot, Faction, FactionId, Item, ItemType, Knowledge,
+    MapCell, Rarity,
 };
 
 /// A dropdown over a fixed list of choices.
@@ -88,31 +89,91 @@ pub const EFFECT_KINDS: [EffectKind; 4] = [
     EffectKind::Consumed,
 ];
 
-const PAYLOAD_NAMES: [&str; 3] = ["Restore health", "Raise max resilience", "Add vitality"];
+const PAYLOAD_NAMES: [&str; 4] = [
+    "Restore health",
+    "Raise max resilience",
+    "Add vitality",
+    "Reveal",
+];
 
 /// Which of the payload variants this is, as an index into [`PAYLOAD_NAMES`].
-fn payload_index(payload: EffectPayload) -> usize {
+fn payload_index(payload: &EffectPayload) -> usize {
     match payload {
         EffectPayload::RestoreHealth { .. } => 0,
         EffectPayload::RaiseMaxResilience { .. } => 1,
         EffectPayload::AddVitality { .. } => 2,
+        EffectPayload::Reveal(_) => 3,
     }
 }
 
-pub fn payload_amount(payload: EffectPayload) -> u32 {
+/// The amount of a payload that carries one. A reveal carries none.
+pub fn payload_amount(payload: &EffectPayload) -> Option<u32> {
     match payload {
         EffectPayload::RestoreHealth { amount }
         | EffectPayload::RaiseMaxResilience { amount }
-        | EffectPayload::AddVitality { amount } => amount,
+        | EffectPayload::AddVitality { amount } => Some(*amount),
+        EffectPayload::Reveal(_) => None,
     }
 }
 
-/// The payload of variant `index` carrying `amount`.
-fn payload_of(index: usize, amount: u32) -> EffectPayload {
-    match index {
+/// Turns `old` into variant `to`, keeping the amount between the payloads
+/// that carry one. Choosing the variant it already is changes nothing.
+fn switch_payload(old: EffectPayload, to: usize) -> EffectPayload {
+    if payload_index(&old) == to {
+        return old;
+    }
+    let amount = payload_amount(&old).unwrap_or(1);
+    match to {
         0 => EffectPayload::RestoreHealth { amount },
         1 => EffectPayload::RaiseMaxResilience { amount },
-        _ => EffectPayload::AddVitality { amount },
+        2 => EffectPayload::AddVitality { amount },
+        _ => EffectPayload::Reveal(new_knowledge()),
+    }
+}
+
+/// What a new reveal or knowledge condition starts as: a crossing with no
+/// key yet.
+pub fn new_knowledge() -> Knowledge {
+    knowledge_of_kind(false)
+}
+
+fn knowledge_of_kind(area: bool) -> Knowledge {
+    if area {
+        Knowledge::Area {
+            from: MapCell::new(0, 0),
+            to: MapCell::new(0, 0),
+        }
+    } else {
+        Knowledge::Crossing(String::new())
+    }
+}
+
+/// Edits what a reveal or a knowledge condition names: a crossing by its
+/// key, or an area of the map by two corners (map cells, column then row).
+pub fn knowledge_editor(ui: &mut egui::Ui, knowledge: &mut Knowledge) {
+    let was_area = matches!(knowledge, Knowledge::Area { .. });
+    let mut area = was_area;
+    egui::ComboBox::from_id_salt("knowledge_kind")
+        .selected_text(if area { "area" } else { "crossing" })
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut area, false, "crossing");
+            ui.selectable_value(&mut area, true, "area");
+        });
+    if area != was_area {
+        *knowledge = knowledge_of_kind(area);
+    }
+    match knowledge {
+        Knowledge::Crossing(key) => {
+            ui.add(egui::TextEdit::singleline(key).hint_text("crossing key"));
+        }
+        Knowledge::Area { from, to } => {
+            ui.label("from");
+            ui.add(egui::DragValue::new(&mut from.x));
+            ui.add(egui::DragValue::new(&mut from.y));
+            ui.label("to");
+            ui.add(egui::DragValue::new(&mut to.x));
+            ui.add(egui::DragValue::new(&mut to.y));
+        }
     }
 }
 
@@ -233,8 +294,7 @@ pub fn item_editor(ui: &mut egui::Ui, item: &mut Item, options: ItemEditorOption
                     &EFFECT_KINDS,
                     EffectKind::name,
                 );
-                let mut variant = payload_index(effect.payload);
-                let mut amount = payload_amount(effect.payload);
+                let mut variant = payload_index(&effect.payload);
                 egui::ComboBox::from_id_salt("effect_payload")
                     .selected_text(PAYLOAD_NAMES[variant])
                     .show_ui(ui, |ui| {
@@ -242,8 +302,17 @@ pub fn item_editor(ui: &mut egui::Ui, item: &mut Item, options: ItemEditorOption
                             ui.selectable_value(&mut variant, which, *name);
                         }
                     });
-                ui.add(egui::DragValue::new(&mut amount).range(0..=u32::MAX));
-                effect.payload = payload_of(variant, amount);
+                if variant != payload_index(&effect.payload) {
+                    effect.payload = switch_payload(effect.payload.clone(), variant);
+                }
+                match &mut effect.payload {
+                    EffectPayload::RestoreHealth { amount }
+                    | EffectPayload::RaiseMaxResilience { amount }
+                    | EffectPayload::AddVitality { amount } => {
+                        ui.add(egui::DragValue::new(amount).range(0..=u32::MAX));
+                    }
+                    EffectPayload::Reveal(knowledge) => knowledge_editor(ui, knowledge),
+                }
                 if ui.button("Remove").clicked() {
                     remove = Some(index);
                 }
@@ -265,13 +334,34 @@ mod tests {
     #[test]
     fn switching_payload_variant_keeps_the_amount() {
         let before = EffectPayload::RestoreHealth { amount: 5 };
-        let after = payload_of(1, payload_amount(before));
+        let after = switch_payload(before, 1);
         assert_eq!(after, EffectPayload::RaiseMaxResilience { amount: 5 });
-        assert_eq!(payload_index(after), 1);
-        assert_eq!(payload_of(2, 3), EffectPayload::AddVitality { amount: 3 });
-        for index in 0..3 {
-            assert_eq!(payload_index(payload_of(index, 9)), index);
+        assert_eq!(payload_index(&after), 1);
+        assert_eq!(
+            switch_payload(after, 2),
+            EffectPayload::AddVitality { amount: 5 }
+        );
+        for index in 0..PAYLOAD_NAMES.len() {
+            let switched = switch_payload(EffectPayload::AddVitality { amount: 9 }, index);
+            assert_eq!(payload_index(&switched), index);
         }
+    }
+
+    #[test]
+    fn a_reveal_switches_to_an_amount_of_one_and_back_to_a_blank_crossing() {
+        let reveal = switch_payload(EffectPayload::RestoreHealth { amount: 5 }, 3);
+        assert_eq!(reveal, EffectPayload::Reveal(new_knowledge()));
+        assert_eq!(payload_amount(&reveal), None);
+        assert_eq!(
+            switch_payload(reveal, 0),
+            EffectPayload::RestoreHealth { amount: 1 }
+        );
+    }
+
+    #[test]
+    fn knowledge_kinds_start_blank() {
+        assert_eq!(new_knowledge(), Knowledge::Crossing(String::new()));
+        assert!(matches!(knowledge_of_kind(true), Knowledge::Area { .. }));
     }
 
     #[test]

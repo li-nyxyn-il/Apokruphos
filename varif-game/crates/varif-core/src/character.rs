@@ -5,6 +5,7 @@
 //! is the [`crate::Person`] they belong to. A person named only as cast can
 //! still leave the sheet empty.
 
+use crate::knowledge::Knowledge;
 use crate::faction::FactionId;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
@@ -456,7 +457,7 @@ impl EffectKind {
 }
 
 /// What an [`Effect`] does. This is a closed list: there is no script.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EffectPayload {
     /// Adds health. A used or consumed effect adds it to the stored health,
     /// and never past [`BASE_HEALTH`]. An equipment or inventory effect adds
@@ -472,23 +473,28 @@ pub enum EffectPayload {
     /// An equipment or inventory effect adds it only while that effect is in
     /// force.
     AddVitality { amount: u32 },
+    /// Reveals a crossing or an area of the map to the player
+    /// ([`crate::knowledge`]). Only a used or consumed reveal does
+    /// anything; as an equipment or carried effect it is ignored.
+    Reveal(Knowledge),
 }
 
 impl EffectPayload {
     /// A short description of the payload, for a host to show.
-    pub fn note(self) -> String {
+    pub fn note(&self) -> String {
         match self {
             EffectPayload::RestoreHealth { amount } => format!("restores {amount} health"),
             EffectPayload::RaiseMaxResilience { amount } => {
                 format!("raises max resilience by {amount}")
             }
             EffectPayload::AddVitality { amount } => format!("adds {amount} vitality"),
+            EffectPayload::Reveal(knowledge) => format!("reveals {}", knowledge.note()),
         }
     }
 }
 
 /// One effect on an item. An item may carry several.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Effect {
     pub kind: EffectKind,
     pub payload: EffectPayload,
@@ -919,6 +925,8 @@ impl Character {
             EffectPayload::AddVitality { amount } => {
                 self.vitality_bonus = self.vitality_bonus.saturating_add(amount);
             }
+            // The world learns it; the sheet does not change.
+            EffectPayload::Reveal(_) => {}
         }
     }
 
@@ -1067,6 +1075,9 @@ impl Passive {
                 EffectPayload::RestoreHealth { amount }
                 | EffectPayload::RaiseMaxResilience { amount }
                 | EffectPayload::AddVitality { amount } => amount,
+                // A reveal is never in force: it fires once, when used or
+                // consumed.
+                EffectPayload::Reveal(_) => continue,
             };
             let amount = amount.saturating_mul(item.count);
             match effect.payload {
@@ -1079,6 +1090,7 @@ impl Passive {
                 EffectPayload::AddVitality { .. } => {
                     self.vitality = self.vitality.saturating_add(amount);
                 }
+                EffectPayload::Reveal(_) => {}
             }
         }
     }
