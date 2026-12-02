@@ -1,6 +1,6 @@
 //! The world clock, and what an hour of camp, rest, packing, or travel costs.
 
-use varif_core::{
+use varif_core::{ Distance, GameMinutes,
     game_minutes, load_world, real_ms_until_next_game_minute, AdvanceKind, Command, CommandError,
     Event, ItemType, TimeMode, World,
 };
@@ -23,7 +23,7 @@ fn leave_town(world: &mut World) {
     world
         .apply(Command::Travel {
             to,
-            hours: 1,
+            time: GameMinutes::from_hours(1),
         })
         .unwrap();
 }
@@ -78,13 +78,13 @@ fn the_clock_rolls_the_date_at_midnight() {
     let events = world
         .apply(Command::Travel {
             to: falls,
-            hours: 4,
+            time: GameMinutes::from_hours(4),
         })
         .unwrap();
 
     assert_eq!(world.hour, 2);
     assert_eq!(world.date, start.next_day());
-    assert_eq!(world.journey.unwrap().leagues_walked, 4);
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(4));
     assert!(events.iter().any(|event| matches!(
         event,
         Event::DayPassed { date } if *date == world.date
@@ -150,19 +150,19 @@ fn one_hour_of_travel_is_one_league() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 1,
+            time: GameMinutes::from_hours(1),
         })
         .unwrap();
-    assert_eq!(world.journey.unwrap().leagues_walked, 1);
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(1));
     assert_eq!(world.hour, 1);
 
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         })
         .unwrap();
-    assert_eq!(world.journey.unwrap().leagues_walked, 9);
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(9));
     assert_eq!(world.hour, 9);
     assert_eq!(fatigue(&world, "pylgrym").0, 100);
     assert_eq!(fatigue(&world, "donold").0, 100);
@@ -173,14 +173,18 @@ fn extra_hours_cost_the_triangular_sum_once() {
     let road_hours = |hours: u32| {
         let mut world = first_leg();
         let falls = road_out(&world);
-        let events = world.apply(Command::Travel { to: falls, hours }).unwrap();
+        let events = world.apply(Command::Travel { to: falls, time: GameMinutes::from_hours(hours) }).unwrap();
         let traveled = events.iter().find_map(|event| match event {
             Event::Traveled {
-                leagues,
-                hours: spent,
+                distance,
+                time: spent,
                 fatigue,
                 ..
-            } => Some((*leagues, *spent, fatigue.clone())),
+            } => Some((
+                distance.whole_leagues().unwrap(),
+                spent.whole_hours(),
+                fatigue.clone(),
+            )),
             _ => None,
         });
         (world, traveled)
@@ -208,7 +212,7 @@ fn extra_hours_cost_the_triangular_sum_once() {
     assert!(after.iter().all(|entry| entry.fatigue == 94));
     assert_eq!(fatigue(&world, "pylgrym"), (94, false));
     assert_eq!(fatigue(&world, "donold"), (94, false));
-    assert_eq!(world.journey.unwrap().leagues_walked, 11);
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(11));
 }
 
 #[test]
@@ -223,7 +227,7 @@ fn a_travel_order_that_would_pass_zero_fatigue_is_refused() {
     assert_eq!(
         world.apply(Command::Travel {
             to: falls,
-            hours: 9,
+            time: GameMinutes::from_hours(9),
         }),
         Err(CommandError::TooTired)
     );
@@ -236,7 +240,7 @@ fn a_travel_order_that_would_pass_zero_fatigue_is_refused() {
     assert_eq!(
         world.apply(Command::Travel {
             to: falls,
-            hours: 11,
+            time: GameMinutes::from_hours(11),
         }),
         Err(CommandError::TooTired)
     );
@@ -248,12 +252,12 @@ fn a_travel_order_that_would_pass_zero_fatigue_is_refused() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         })
         .unwrap();
     assert_eq!(fatigue(&world, "pylgrym"), (0, false));
     assert_eq!(fatigue(&world, "donold"), (0, false));
-    assert_eq!(world.journey.unwrap().leagues_walked, 8);
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(8));
 }
 
 #[test]
@@ -289,14 +293,14 @@ fn camp_rest_pack_travel_and_wait_move_the_same_clock() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 1,
+            time: GameMinutes::from_hours(1),
         })
         .unwrap();
-    assert_eq!(world.journey.unwrap().leagues_walked, 2);
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(2));
     assert_eq!((world.hour, world.minute), (12, 30));
 
     world.apply(Command::Wait { hours: 1 }).unwrap();
-    assert_eq!(world.journey.unwrap().leagues_walked, 2);
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(2));
     assert_eq!((world.hour, world.minute), (13, 30));
     assert_eq!(world.absolute_hour(), start + 13);
 }
@@ -363,7 +367,7 @@ fn camp_and_step_ignore_the_time_scale() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 1,
+            time: GameMinutes::from_hours(1),
         })
         .unwrap();
     assert!(world.journey.is_some());
@@ -442,21 +446,21 @@ fn a_wait_stops_early_at_a_road_encounter() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 1,
+            time: GameMinutes::from_hours(1),
         })
         .unwrap();
     world.journey.as_mut().unwrap().encounter_chance = 100;
     world.hour = 20;
     world.minute = 0;
     let date = world.date;
-    let walked = world.journey.unwrap().leagues_walked;
+    let walked = world.journey.unwrap().walked;
 
     let events = world.apply(Command::Wait { hours: 6 }).unwrap();
 
     assert_eq!(world.date, date.next_day());
     assert_eq!((world.hour, world.minute), (0, 0));
     assert!(world.clock_paused);
-    assert_eq!(world.journey.unwrap().leagues_walked, walked);
+    assert_eq!(world.journey.unwrap().walked, walked);
     assert!(events
         .iter()
         .any(|event| matches!(event, Event::RoadEncounter { .. })));

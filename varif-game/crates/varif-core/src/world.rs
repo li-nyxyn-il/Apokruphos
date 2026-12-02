@@ -13,6 +13,7 @@ use crate::rng::Rng;
 use crate::schedule::{Schedule, Whereabouts};
 use crate::sky::Sky;
 use crate::town::{CellPos, TownGrid, TownWalk, INTERACTION_RANGE};
+use crate::units::{time_on_foot, Distance, GameMinutes};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -155,13 +156,45 @@ impl Place {
 
 /// A road joins two places and can be walked in either direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "RoadText")]
 pub struct Road {
     pub a: PlaceId,
     pub b: PlaceId,
-    pub leagues: u32,
+    /// How long the road is.
+    pub length: Distance,
     /// The chance out of 100 of an encounter, once for each calendar day a
     /// travel order spends on this road.
     pub encounter_chance: u32,
+}
+
+/// A road as a save writes it. A save from before lengths were
+/// [`Distance`]s has whole `leagues` instead of a `length`.
+#[derive(Deserialize)]
+struct RoadText {
+    a: PlaceId,
+    b: PlaceId,
+    #[serde(default)]
+    length: Distance,
+    #[serde(default)]
+    leagues: u32,
+    encounter_chance: u32,
+}
+
+impl From<RoadText> for Road {
+    fn from(text: RoadText) -> Road {
+        Road {
+            a: text.a,
+            b: text.b,
+            length: legacy_length(text.length, text.leagues),
+            encounter_chance: text.encounter_chance,
+        }
+    }
+}
+
+/// The length a save gives, plus its old whole leagues. A save writes one or
+/// the other, and the one it leaves out reads as zero.
+fn legacy_length(length: Distance, leagues: u32) -> Distance {
+    length + Distance::from_leagues(leagues)
 }
 
 impl Road {
@@ -169,9 +202,9 @@ impl Road {
         (self.a == x && self.b == y) || (self.a == y && self.b == x)
     }
 
-    /// How many hours the road takes. One league takes one hour.
-    pub fn hours(self) -> u32 {
-        self.leagues
+    /// How long walking the road takes.
+    pub fn time_on_foot(self) -> GameMinutes {
+        time_on_foot(self.length)
     }
 
     /// The far end of the road as seen from `from`, if the road touches it.
@@ -191,9 +224,9 @@ impl Road {
 pub struct Route {
     pub to: PlaceId,
     /// The total length of the route.
-    pub leagues: u32,
-    /// How many hours the walk takes, at one league an hour.
-    pub hours: u32,
+    pub length: Distance,
+    /// How long the walk takes on foot.
+    pub time: GameMinutes,
     /// How many roads the route walks.
     pub roads: u32,
     /// The neighbouring place to travel to first.
@@ -207,9 +240,9 @@ pub struct Itinerary {
     /// Every place the party walks to in turn. The last is the destination;
     /// the place it sets out from is left out.
     pub stops: Vec<PlaceId>,
-    pub leagues: u32,
-    /// How many hours the walk takes, at one league an hour.
-    pub hours: u32,
+    pub length: Distance,
+    /// How long the walk takes on foot.
+    pub time: GameMinutes,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,24 +300,54 @@ impl Person {
     }
 }
 
-/// A walk that is under way. The player orders a number of hours. That order
-/// covers that many leagues, one an hour, then stops. The party may camp,
-/// sleep, and pack up before the next order.
+/// A walk that is under way. The player orders a span of time. That order
+/// covers the distance walked in it, then stops. The party may camp, sleep,
+/// and pack up before the next order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "JourneyText")]
 pub struct Journey {
     pub from: PlaceId,
     pub to: PlaceId,
     /// The length of the road.
-    pub leagues: u32,
-    /// How many of those leagues are already behind the party.
-    pub leagues_walked: u32,
+    pub length: Distance,
+    /// How much of it is already behind the party.
+    pub walked: Distance,
     pub encounter_chance: u32,
 }
 
+/// A journey as a save writes it. A save from before lengths were
+/// [`Distance`]s has whole `leagues` and `leagues_walked` instead.
+#[derive(Deserialize)]
+struct JourneyText {
+    from: PlaceId,
+    to: PlaceId,
+    #[serde(default)]
+    length: Distance,
+    #[serde(default)]
+    walked: Distance,
+    #[serde(default)]
+    leagues: u32,
+    #[serde(default)]
+    leagues_walked: u32,
+    encounter_chance: u32,
+}
+
+impl From<JourneyText> for Journey {
+    fn from(text: JourneyText) -> Journey {
+        Journey {
+            from: text.from,
+            to: text.to,
+            length: legacy_length(text.length, text.leagues),
+            walked: legacy_length(text.walked, text.leagues_walked),
+            encounter_chance: text.encounter_chance,
+        }
+    }
+}
+
 impl Journey {
-    /// Leagues still ahead. At one league an hour, this is also the hours left.
-    pub fn leagues_left(self) -> u32 {
-        self.leagues.saturating_sub(self.leagues_walked)
+    /// The length of road still ahead.
+    pub fn left(self) -> Distance {
+        self.length - self.walked
     }
 }
 
@@ -509,22 +572,22 @@ impl World {
         let mut routes: Vec<Itinerary> = found
             .into_iter()
             .map(|stops| {
-                let (mut leagues, mut hours) = (0, 0);
+                let (mut length, mut time) = (Distance::ZERO, GameMinutes::ZERO);
                 let mut at = from;
                 for &next in &stops {
                     let road = self.road_between(at, next).expect("the search walks roads");
-                    leagues += road.leagues;
-                    hours += road.hours();
+                    length += road.length;
+                    time += road.time_on_foot();
                     at = next;
                 }
                 Itinerary {
                     stops,
-                    leagues,
-                    hours,
+                    length,
+                    time,
                 }
             })
             .collect();
-        routes.sort_by_key(|r| (r.hours, r.leagues, r.stops.len()));
+        routes.sort_by_key(|r| (r.time, r.length, r.stops.len()));
         routes
     }
 
@@ -565,8 +628,8 @@ impl World {
         }
         best[from.index()] = Some(Route {
             to: from,
-            leagues: 0,
-            hours: 0,
+            length: Distance::ZERO,
+            time: GameMinutes::ZERO,
             roads: 0,
             first_step: from,
         });
@@ -574,7 +637,7 @@ impl World {
         loop {
             let next = (0..count)
                 .filter(|&i| !settled[i])
-                .filter_map(|i| best[i].map(|r| (r.leagues, r.roads, i)))
+                .filter_map(|i| best[i].map(|r| (r.length, r.roads, i)))
                 .min();
             let Some((_, _, i)) = next else { break };
             settled[i] = true;
@@ -583,13 +646,13 @@ impl World {
             for (to, road) in self.neighbours(PlaceId(i as u32)) {
                 let candidate = Route {
                     to,
-                    leagues: here.leagues + road.leagues,
-                    hours: here.hours + road.hours(),
+                    length: here.length + road.length,
+                    time: here.time + road.time_on_foot(),
                     roads: here.roads + 1,
                     first_step: if here.roads == 0 { to } else { here.first_step },
                 };
                 let better = best[to.index()].map_or(true, |old| {
-                    (candidate.leagues, candidate.roads) < (old.leagues, old.roads)
+                    (candidate.length, candidate.roads) < (old.length, old.roads)
                 });
                 if !settled[to.index()] && better {
                     best[to.index()] = Some(candidate);
@@ -603,8 +666,8 @@ impl World {
             .filter(|r| r.to != from)
             .collect();
         routes.sort_by(|x, y| {
-            (x.leagues, x.roads, self.place_name(x.to)).cmp(&(
-                y.leagues,
+            (x.length, x.roads, self.place_name(x.to)).cmp(&(
+                y.length,
                 y.roads,
                 self.place_name(y.to),
             ))

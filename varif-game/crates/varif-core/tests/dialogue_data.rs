@@ -1,6 +1,6 @@
 //! Loading dialogue trees and sprites from data, and checking them.
 
-use varif_core::{
+use varif_core::{ GameMinutes, time_on_foot,
     check_tree, load_world, unreachable_nodes, Command, Condition, DataError, DialogueTree, Entry,
     Node, PersonId, TreeProblem, World,
 };
@@ -301,11 +301,11 @@ fn old_save_without_new_fields_loads() {
         while back.party_at != to || back.journey.is_some() {
             let left = back
                 .journey
-                .map(|j| j.leagues_left())
-                .unwrap_or_else(|| back.road_between(back.party_at, to).unwrap().leagues);
+                .map(|j| j.left())
+                .unwrap_or_else(|| back.road_between(back.party_at, to).unwrap().length);
             back.apply(Command::Travel {
                 to,
-                hours: left.min(8),
+                time: time_on_foot(left).min(GameMinutes::from_hours(8)),
             })
             .unwrap();
         }

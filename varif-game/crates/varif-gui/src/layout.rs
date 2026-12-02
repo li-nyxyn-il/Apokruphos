@@ -59,7 +59,7 @@ impl MapLayout {
         for road in &world.roads {
             if let (Some(a), Some(b)) = (spots[road.a.index()], spots[road.b.index()]) {
                 pixels += (a.0 - b.0).hypot(a.1 - b.1);
-                leagues += road.leagues as f32;
+                leagues += road.length.leagues() as f32;
             }
         }
         let per_league = if leagues > 0.0 && pixels > 0.0 {
@@ -81,10 +81,10 @@ impl MapLayout {
                 let beside = world
                     .neighbours(id)
                     .into_iter()
-                    .find_map(|(other, road)| spots[other.index()].map(|at| (at, road.leagues)));
+                    .find_map(|(other, road)| spots[other.index()].map(|at| (at, road.length)));
                 if let Some((at, road_leagues)) = beside {
                     let angle = direction(&world.places[index].key);
-                    let reach = road_leagues as f32 * per_league;
+                    let reach = road_leagues.leagues() as f32 * per_league;
                     spots[index] = Some((at.0 + angle.cos() * reach, at.1 + angle.sin() * reach));
                     changed = true;
                 }

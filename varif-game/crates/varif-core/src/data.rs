@@ -16,6 +16,7 @@ use crate::rng::Rng;
 use crate::schedule::{RoadLeg, Schedule, Span, Whereabouts};
 use crate::sky::Sky;
 use crate::town::{check_town, CellPos, TownGrid};
+use crate::units::Distance;
 use crate::world::{Person, Place, Road, SiteKind, TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,7 +64,10 @@ pub struct StartData {
 pub struct RoadData {
     pub from: String,
     pub to: String,
-    pub leagues: u32,
+    /// The length, written in leagues: a whole number (`leagues: 3`) or a
+    /// decimal (`leagues: 0.5`), read to the nearest walk-minute.
+    #[serde(with = "crate::units::leagues_text")]
+    pub leagues: Distance,
     #[serde(default)]
     pub encounter_chance: u32,
 }
@@ -519,7 +523,10 @@ impl fmt::Display for DataError {
                 "\"{place}\" is in a region \"{region}\" that is not in the list of regions"
             ),
             DataError::NoLeagues { from, to } => {
-                write!(f, "the road between \"{from}\" and \"{to}\" is 0 leagues long")
+                write!(
+                    f,
+                    "the road between \"{from}\" and \"{to}\" must be longer than 0 leagues"
+                )
             }
             DataError::BadEncounterChance { from, to, chance } => write!(
                 f,
@@ -935,7 +942,7 @@ fn build_world(
         if a == b {
             return Err(DataError::RoadToItself(road.from.clone()));
         }
-        if road.leagues == 0 {
+        if road.leagues.is_zero() {
             return Err(DataError::NoLeagues {
                 from: road.from.clone(),
                 to: road.to.clone(),
@@ -957,7 +964,7 @@ fn build_world(
         roads.push(Road {
             a,
             b,
-            leagues: road.leagues,
+            length: road.leagues,
             encounter_chance: road.encounter_chance,
         });
     }

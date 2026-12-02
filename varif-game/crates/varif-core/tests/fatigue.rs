@@ -1,6 +1,6 @@
 //! Fatigue: a long travel order, camping on the road, and a night at an inn.
 
-use varif_core::{
+use varif_core::{ GameMinutes, time_on_foot,
     load_world, Command, CommandError, Event, ItemType, MemberFatigue, PersonId, SiteKind, World,
 };
 
@@ -55,12 +55,12 @@ fn travel_to(world: &mut World, stop: &str) {
     while world.party_at != to || world.journey.is_some() {
         let left = world
             .journey
-            .map(|journey| journey.leagues_left())
-            .unwrap_or_else(|| world.road_between(world.party_at, to).unwrap().leagues);
+            .map(|journey| journey.left())
+            .unwrap_or_else(|| world.road_between(world.party_at, to).unwrap().length);
         world
             .apply(Command::Travel {
                 to,
-                hours: left.min(8),
+                time: time_on_foot(left).min(GameMinutes::from_hours(8)),
             })
             .unwrap();
     }
@@ -73,7 +73,7 @@ fn on_the_canyon(world: &mut World) {
     world
         .apply(Command::Travel {
             to: atzhaim,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         })
         .unwrap();
     assert!(
@@ -240,7 +240,7 @@ fn travel_fatigue_skips_a_member_without_a_sheet() {
     let events = world
         .apply(Command::Travel {
             to: falls,
-            hours: 9,
+            time: GameMinutes::from_hours(9),
         })
         .unwrap();
     let fatigue = events.iter().find_map(|event| match event {
@@ -263,7 +263,7 @@ fn travel_fatigue_skips_a_member_without_a_sheet() {
     assert_eq!(
         world.apply(Command::Travel {
             to: falls,
-            hours: 9,
+            time: GameMinutes::from_hours(9),
         }),
         Err(CommandError::TooTired)
     );

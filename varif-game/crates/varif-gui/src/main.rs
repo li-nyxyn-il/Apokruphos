@@ -35,8 +35,8 @@ use std::{env, path::Path, process};
 use varif_core::read_factions_file;
 use varif_core::{
     load_world_with, Akstada, Blood, Command, EffectKind, Event, FactionId,
-    Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Replay, Route,
-    SiteId, SiteKind, Tongue, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE,
+    Distance, GameMinutes, Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId,
+    PlaceKind, Replay, Route, SiteId, SiteKind, Tongue, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE,
     MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
 };
 
@@ -458,7 +458,7 @@ impl App {
             Action::AddPlace => {
                 let command = Command::AddPlace {
                     name: self.new_place.clone(),
-                    leagues: self.new_leagues,
+                    length: Distance::from_leagues(self.new_leagues),
                 };
                 if self.send(command) {
                     self.new_place.clear();
@@ -477,8 +477,8 @@ impl App {
         self.offers.clear();
         if to == here || self.world.road_between(here, to).is_some() {
             self.heading.clear();
-            let hours = self.hours_toward(to);
-            self.send(Command::Travel { to, hours });
+            let time = self.time_toward(to);
+            self.send(Command::Travel { to, time });
             return;
         }
         let mut routes = self.world.routes_between(here, to);
@@ -502,22 +502,22 @@ impl App {
         // An offer not answered before leaving is left behind.
         self.offers.clear();
         if let Some((&first, rest)) = stops.split_first() {
-            let hours = self.hours_toward(first);
-            if self.send(Command::Travel { to: first, hours }) {
+            let time = self.time_toward(first);
+            if self.send(Command::Travel { to: first, time }) {
                 self.heading = rest.to_vec();
             }
         }
     }
 
-    /// The hours of the next order, never more than the leagues of a direct
-    /// road and never zero.
-    fn hours_toward(&self, to: PlaceId) -> u32 {
-        let leagues = self
+    /// The time of the next order: the hours chosen, never more than the
+    /// hours a direct road takes (rounded up) and never zero.
+    fn time_toward(&self, to: PlaceId) -> GameMinutes {
+        let road_hours = self
             .world
             .road_between(self.world.party_at, to)
-            .map(|road| road.leagues)
+            .map(|road| whole_hours_up(road.time_on_foot()))
             .unwrap_or(self.travel_hours.max(1));
-        self.travel_hours.clamp(1, leagues.max(1))
+        GameMinutes::from_hours(self.travel_hours.clamp(1, road_hours.max(1)))
     }
 
     fn save(&mut self) {
@@ -1102,17 +1102,18 @@ fn question(
                 });
                 wait_row(ui, wait_hours, action);
             } else {
-                let left = journey.leagues_left().max(1);
+                let left = journey.left();
                 ui.strong(format!(
-                    "On the road, {left} leagues from {}.",
+                    "On the road, {left} from {}.",
                     world.place_name(journey.to)
                 ));
+                let left = whole_hours_up(varif_core::time_on_foot(left)).max(1);
                 ui.add(egui::Slider::new(hours, 1..=left).text("hours"));
                 ui.horizontal(|ui| {
                     if ui.button("Travel").clicked() {
                         *action = Some(Action::Send(Command::Travel {
                             to: journey.to,
-                            hours: (*hours).clamp(1, left),
+                            time: GameMinutes::from_hours((*hours).clamp(1, left)),
                         }));
                     }
                     if ui.button("Make camp").clicked() {
@@ -1174,9 +1175,8 @@ fn question(
             for (index, route) in routes.iter().enumerate() {
                 let passing = through(world, &route.stops);
                 let label = format!(
-                    "Through {passing}: {} leagues, {}",
-                    route.leagues,
-                    hours_label(route.hours)
+                    "Through {passing}: {}, {}",
+                    route.length, route.time
                 );
                 if ui.button(label).clicked() {
                     *action = Some(Action::TakeWay(index));
@@ -1303,14 +1303,17 @@ fn place_panel(ui: &mut egui::Ui, world: &World, hours: &mut u32, action: &mut O
     }
     for (to, road) in neighbours {
         let label = format!(
-            "{}: {} leagues, {}",
+            "{}: {}, {}",
             world.place_name(to),
-            road.leagues,
-            hours_label(road.hours())
+            road.length,
+            road.time_on_foot()
         );
         if ui.button(label).clicked() {
-            let ordered = (*hours).clamp(1, road.leagues.max(1));
-            *action = Some(Action::Send(Command::Travel { to, hours: ordered }));
+            let ordered = (*hours).clamp(1, whole_hours_up(road.time_on_foot()).max(1));
+            *action = Some(Action::Send(Command::Travel {
+                to,
+                time: GameMinutes::from_hours(ordered),
+            }));
         }
     }
 
@@ -1324,10 +1327,10 @@ fn place_panel(ui: &mut egui::Ui, world: &World, hours: &mut u32, action: &mut O
         ui.strong("Further afield");
         for route in further {
             let label = format!(
-                "{}: {} leagues, {}",
+                "{}: {}, {}",
                 world.place_name(route.to),
-                route.leagues,
-                hours_label(route.hours)
+                route.length,
+                route.time
             );
             let button = ui
                 .button(label)
@@ -1654,10 +1657,8 @@ fn map(
                     egui::Sense::click(),
                 )
                 .on_hover_text(format!(
-                    "Go to {}: {} leagues, {}",
-                    place.name,
-                    route.leagues,
-                    hours_label(route.hours)
+                    "Go to {}: {}, {}",
+                    place.name, route.length, route.time
                 ));
             if node.clicked() {
                 *action = Some(Action::GoTo(id));
@@ -1714,7 +1715,8 @@ fn map(
             on_screen[journey.from.index()],
             on_screen[journey.to.index()],
         );
-        let part = journey.leagues_walked as f32 / journey.leagues.max(1) as f32;
+        let length = journey.length.walk_minutes().max(1) as f32;
+        let part = journey.walked.walk_minutes() as f32 / length;
         let party = from + (to - from) * part;
         painter.circle(party, 5.0, here_colour, egui::Stroke::new(1.5, ink));
         painter.circle_stroke(party, 9.0, egui::Stroke::new(2.5, here_colour));
@@ -1822,22 +1824,19 @@ fn describe(world: &World, event: &Event) -> String {
         Event::RoadEncounter { .. } => "    Something meets the party on the road.".to_string(),
         Event::Traveled {
             to,
-            leagues,
-            leagues_left,
-            hours,
+            distance,
+            left,
+            time,
             fatigue,
             ..
         } => {
-            let stop = if *leagues_left == 0 {
+            let stop = if left.is_zero() {
                 String::new()
             } else {
-                format!(
-                    " It stops with {leagues_left} leagues left to {}.",
-                    world.place_name(*to)
-                )
+                format!(" It stops with {left} left to {}.", world.place_name(*to))
             };
             format!(
-                "The party travels {leagues} leagues in {hours} hours.{stop}{}",
+                "The party travels {distance} in {time}.{stop}{}",
                 fatigue_note(world, fatigue)
             )
         }
@@ -2024,12 +2023,12 @@ fn describe(world: &World, event: &Event) -> String {
         Event::PlaceAdded {
             place,
             from,
-            leagues,
+            length,
             ..
         } => format!(
-            "{} is added to the map, {} leagues from {}.",
+            "{} is added to the map, {} from {}.",
             world.place_name(*place),
-            leagues,
+            length,
             world.place_name(*from)
         ),
         Event::ScheduleChanged { person } => {
@@ -2166,10 +2165,7 @@ fn through(world: &World, stops: &[PlaceId]) -> String {
         .join(", ")
 }
 
-fn hours_label(count: u32) -> String {
-    if count == 1 {
-        "1 hour".to_string()
-    } else {
-        format!("{count} hours")
-    }
+/// Whole hours in `time`, rounded up, for an order given in hours.
+fn whole_hours_up(time: GameMinutes) -> u32 {
+    time.minutes().div_ceil(60)
 }

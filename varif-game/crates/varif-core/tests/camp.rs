@@ -1,6 +1,6 @@
 //! Making camp, sleeping in it, and packing it up.
 
-use varif_core::{
+use varif_core::{ GameMinutes,
     load_world, Command, CommandError, Event, Item, ItemType, MemberFatigue, PersonId, World,
 };
 
@@ -17,7 +17,7 @@ fn leave_town(world: &mut World) {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 1,
+            time: GameMinutes::from_hours(1),
         })
         .unwrap();
     assert!(world.journey.is_some());
@@ -326,7 +326,7 @@ fn a_journey_cannot_continue_until_pack_up() {
     assert_eq!(
         world.apply(Command::Travel {
             to: falls,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         }),
         Err(CommandError::StillCamped)
     );
@@ -343,7 +343,7 @@ fn a_journey_cannot_continue_until_pack_up() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         })
         .unwrap();
     assert!(world.journey.is_some());

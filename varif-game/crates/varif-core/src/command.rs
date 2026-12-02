@@ -14,6 +14,7 @@ use crate::sky::SKY_TURNS_AT_HOUR;
 use crate::town::{
     walk_minutes, CellPos, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
 };
+use crate::units::{on_foot, time_on_foot, Distance, GameMinutes};
 use crate::world::{JournalEntry, Journey, Place, PlaceKind, Road, SiteKind, TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -132,12 +133,14 @@ const INN_COPPER: u32 = 5;
 /// Something the player asks the world to do.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Command {
-    /// Walk `hours` along the road to `to`, one league an hour, then stop.
-    /// `to` is a neighbour, or the place the current journey is already bound
-    /// for. Hours past [`UNTIRED_HOURS`] cost [`travel_fatigue`] once for the
-    /// order. Refused when that cost would drop any member who has a sheet
-    /// below zero; the world is left unchanged.
-    Travel { to: PlaceId, hours: u32 },
+    /// Walk along the road to `to` for `time`, covering what is walked on
+    /// foot in it ([`crate::on_foot`]), then stop. The order ends early at
+    /// the destination. `to` is a neighbour, or the place the current
+    /// journey is already bound for. Whole hours walked past
+    /// [`UNTIRED_HOURS`] cost [`travel_fatigue`] once for the order. Refused
+    /// when that cost would drop any member who has a sheet below zero; the
+    /// world is left unchanged.
+    Travel { to: PlaceId, time: GameMinutes },
     /// Walk to a site inside the place where the party is. In a place with a
     /// town grid this walks to the site's cell, as [`Command::MoveTo`] does.
     /// In a place without one the party is there at once.
@@ -168,7 +171,7 @@ pub enum Command {
     WriteJournal { text: String },
     /// Put a new place on the map, joined by a new road to where the party
     /// stands. It takes the region of the place the party is at.
-    AddPlace { name: String, leagues: u32 },
+    AddPlace { name: String, length: Distance },
     /// Take someone into the party as a follower. They must be recruitable
     /// and where the party stands. Turning an offer down needs no command.
     Recruit { person: PersonId },
@@ -245,17 +248,18 @@ pub enum Event {
         to: PlaceId,
         on: Date,
     },
-    /// The party walked `leagues` leagues in this order, one per hour, and
-    /// stopped. `leagues_left` is what remains. Zero means the next event is
-    /// the arrival.
+    /// The party walked `distance` in `time` in this order and stopped.
+    /// `left` is what remains of the road. Zero means the next event is the
+    /// arrival. `on`, `hour` and `minute` are when it stopped.
     Traveled {
         from: PlaceId,
         to: PlaceId,
-        leagues: u32,
-        leagues_left: u32,
-        hours: u32,
+        distance: Distance,
+        left: Distance,
+        time: GameMinutes,
         on: Date,
         hour: u32,
+        minute: u32,
         /// Fatigue of each party member who has a sheet, after this order.
         fatigue: Vec<MemberFatigue>,
     },
@@ -336,7 +340,7 @@ pub enum Event {
     PlaceAdded {
         place: PlaceId,
         from: PlaceId,
-        leagues: u32,
+        length: Distance,
         on: Date,
     },
     /// Someone where the party has just arrived could join it. The front end
@@ -496,7 +500,7 @@ pub enum CommandError {
     NoDistance,
     /// The party is between places, and this command does not belong there.
     OnTheRoad,
-    /// A travel order named no hours.
+    /// A travel order named no time.
     NoHours,
     /// The place has nowhere inside it to walk to.
     NowhereToWalk,
@@ -598,7 +602,7 @@ impl fmt::Display for CommandError {
                 write!(f, "there is already a place called \"{name}\"")
             }
             CommandError::OnTheRoad => write!(f, "the party is on the road"),
-            CommandError::NoHours => write!(f, "say how many hours to travel"),
+            CommandError::NoHours => write!(f, "say how long to travel"),
             CommandError::NowhereToWalk => write!(f, "there is nowhere to walk to here"),
             CommandError::NoTownGrid => write!(f, "this place has no streets to walk"),
             CommandError::OffGrid => write!(f, "that is outside the town"),
@@ -617,7 +621,7 @@ impl fmt::Display for CommandError {
             CommandError::NotHere => write!(f, "they are not here"),
             CommandError::NotRecruitable => write!(f, "they will not join the party"),
             CommandError::NoDistance => {
-                write!(f, "the road to a new place must be at least 1 league")
+                write!(f, "the road to a new place must be longer than 0 leagues")
             }
             CommandError::IndexOutOfRange => {
                 write!(
@@ -714,7 +718,7 @@ impl World {
             return Err(CommandError::OnTheRoad);
         }
         match command {
-            Command::Travel { to, hours } => self.travel(to, hours),
+            Command::Travel { to, time } => self.travel(to, time),
             Command::Walk { to } => self.walk(to),
             Command::MoveTo { cell } => self.move_to(cell),
             Command::MakeCamp => self.make_camp(),
@@ -722,7 +726,7 @@ impl World {
             Command::Sleep => self.sleep(),
             Command::PackUp => self.pack_up(),
             Command::WriteJournal { text } => self.write_journal(text),
-            Command::AddPlace { name, leagues } => self.add_place(name, leagues),
+            Command::AddPlace { name, length } => self.add_place(name, length),
             Command::Recruit { person } => self.recruit(person),
             Command::SetHostility {
                 from,
@@ -1092,8 +1096,8 @@ impl World {
         }])
     }
 
-    fn travel(&mut self, to: PlaceId, ordered: u32) -> Result<Vec<Event>, CommandError> {
-        if ordered == 0 {
+    fn travel(&mut self, to: PlaceId, ordered: GameMinutes) -> Result<Vec<Event>, CommandError> {
+        if ordered.is_zero() {
             return Err(CommandError::NoHours);
         }
         if self.camped {
@@ -1103,15 +1107,15 @@ impl World {
             return Err(CommandError::UnknownPlace(to));
         }
 
-        let (from, leagues, walked, encounter_chance, starting) =
+        let (from, length, walked, encounter_chance, starting) =
             if let Some(journey) = self.journey {
                 if journey.to != to {
                     return Err(CommandError::OnTheRoad);
                 }
                 (
                     journey.from,
-                    journey.leagues,
-                    journey.leagues_walked,
+                    journey.length,
+                    journey.walked,
                     journey.encounter_chance,
                     false,
                 )
@@ -1124,18 +1128,18 @@ impl World {
                 let road = *self
                     .road_between(here, to)
                     .ok_or(CommandError::NoRoad { from: here, to })?;
-                (here, road.leagues, 0, road.encounter_chance, true)
+                (here, road.length, Distance::ZERO, road.encounter_chance, true)
             };
 
-        let left = leagues.saturating_sub(walked);
-        // The order stops at the destination. Fatigue is for the hours
-        // actually walked, once, not for each league and not for hours the
-        // road does not have.
-        let hours = ordered.min(left);
-        if hours == 0 {
+        let left = length - walked;
+        // The order stops at the destination. Fatigue is for the whole hours
+        // actually walked, once, not for each league and not for time the
+        // road does not take.
+        let time = ordered.min(time_on_foot(left));
+        if time.is_zero() {
             return Err(CommandError::AlreadyThere);
         }
-        let cost = travel_fatigue(hours);
+        let cost = travel_fatigue(time.whole_hours());
         if !self.can_afford_fatigue(cost) {
             return Err(CommandError::TooTired);
         }
@@ -1156,38 +1160,40 @@ impl World {
         self.journey = Some(Journey {
             from,
             to,
-            leagues,
-            leagues_walked: walked,
+            length,
+            walked,
             encounter_chance,
         });
 
-        let moved = self.advance(hours_as_minutes(hours), AdvanceKind::Pass);
-        let walked_hours = moved.minutes / MINUTES_PER_HOUR;
+        let moved = self.advance(time.minutes(), AdvanceKind::Pass);
+        let spent_time = GameMinutes::new(moved.minutes);
         // The check above used the full order. A pause may have stopped the
         // walk early, so only the hours actually walked are paid.
-        let spent = travel_fatigue(walked_hours);
+        let spent = travel_fatigue(spent_time.whole_hours());
         if spent > 0 {
             self.spend_fatigue(spent);
         }
         let fatigue = self.member_fatigue();
         events.extend(moved.events);
 
-        let leagues_walked = walked + walked_hours;
-        let leagues_left = leagues.saturating_sub(leagues_walked);
+        let distance = on_foot(spent_time);
+        let walked = walked + distance;
+        let left = length - walked;
         events.push(Event::Traveled {
             from,
             to,
-            leagues: walked_hours,
-            leagues_left,
-            hours: walked_hours,
+            distance,
+            left,
+            time: spent_time,
             on: self.date,
             hour: self.hour,
+            minute: self.minute,
             fatigue,
         });
 
-        if leagues_left > 0 {
+        if !left.is_zero() {
             if let Some(journey) = self.journey.as_mut() {
-                journey.leagues_walked = leagues_walked;
+                journey.walked = walked;
             }
             return Ok(events);
         }
@@ -2087,13 +2093,13 @@ impl World {
         }])
     }
 
-    fn add_place(&mut self, name: String, leagues: u32) -> Result<Vec<Event>, CommandError> {
+    fn add_place(&mut self, name: String, length: Distance) -> Result<Vec<Event>, CommandError> {
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         let key = key_for(&name);
         if key.is_empty() {
             return Err(CommandError::EmptyPlaceName);
         }
-        if leagues == 0 {
+        if length.is_zero() {
             return Err(CommandError::NoDistance);
         }
         if let Some(existing) = self.find_place(&name).or_else(|| self.find_place(&key)) {
@@ -2118,13 +2124,13 @@ impl World {
         self.roads.push(Road {
             a: from,
             b: place,
-            leagues,
+            length,
             encounter_chance: NEW_ROAD_ENCOUNTER_CHANCE,
         });
         Ok(vec![Event::PlaceAdded {
             place,
             from,
-            leagues,
+            length,
             on: self.date,
         }])
     }

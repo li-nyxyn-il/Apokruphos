@@ -1,6 +1,6 @@
 //! Tests that read like the journey: load the first leg and walk it.
 
-use varif_core::{load_world, Command, CommandError, Date, Event, World};
+use varif_core::{ Distance, GameMinutes, time_on_foot,load_world, Command, CommandError, Date, Event, World};
 
 mod common;
 use common::FIRST_LEG;
@@ -26,23 +26,23 @@ fn travel_to(world: &mut World, to: varif_core::PlaceId) -> Vec<Event> {
     loop {
         let left = if let Some(journey) = world.journey {
             assert_eq!(journey.to, to, "a journey is already bound elsewhere");
-            journey.leagues_left()
+            journey.left()
         } else if world.party_at == to {
             break;
         } else {
             world
                 .road_between(world.party_at, to)
                 .expect("the road should exist")
-                .leagues
+                .length
         };
-        if left == 0 {
+        if left.is_zero() {
             break;
         }
         events.extend(
             world
                 .apply(Command::Travel {
                     to,
-                    hours: left.min(8),
+                    time: time_on_foot(left).min(GameMinutes::from_hours(8)),
                 })
                 .expect("the road should exist"),
         );
@@ -118,7 +118,7 @@ fn there_is_no_road_straight_to_yhlgrym() {
     let from = world.party_at;
     let to = world.find_place("yhlgrym").unwrap();
 
-    let result = world.apply(Command::Travel { to, hours: 1 });
+    let result = world.apply(Command::Travel { to, time: GameMinutes::from_hours(1) });
 
     assert_eq!(result, Err(CommandError::NoRoad { from, to }));
     assert_eq!(world, before, "a refused command must change nothing");
@@ -129,7 +129,7 @@ fn travelling_to_where_you_are_is_refused() {
     let mut world = first_leg();
     let here = world.party_at;
     assert_eq!(
-        world.apply(Command::Travel { to: here, hours: 1 }),
+        world.apply(Command::Travel { to: here, time: GameMinutes::from_hours(1) }),
         Err(CommandError::AlreadyThere)
     );
 }
@@ -141,7 +141,7 @@ fn making_camp_takes_an_hour_and_does_not_sleep() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 1,
+            time: GameMinutes::from_hours(1),
         })
         .unwrap();
     let start = world.date;
@@ -255,9 +255,13 @@ fn the_map_lists_every_place_the_roads_reach() {
 
     let atzhaim_id = world.find_place("atzhaim").unwrap();
     let atzhaim = routes.iter().find(|r| r.to == atzhaim_id).unwrap();
-    assert_eq!(atzhaim.leagues, 102);
+    assert_eq!(atzhaim.length, Distance::from_leagues(102));
     assert_eq!(atzhaim.roads, 3);
-    assert_eq!(atzhaim.hours, 102, "a hundred and two leagues is that many hours");
+    assert_eq!(
+        atzhaim.time,
+        GameMinutes::from_hours(102),
+        "a hundred and two leagues is that many hours"
+    );
     assert_eq!(atzhaim.first_step, world.find_place("falls").unwrap());
 }
 
@@ -270,7 +274,7 @@ fn a_new_place_is_joined_to_where_the_party_stands() {
     let events = world
         .apply(Command::AddPlace {
             name: "  Old   Mill Ford ".to_string(),
-            leagues: 3,
+            length: Distance::from_leagues(3),
         })
         .unwrap();
 
@@ -282,13 +286,16 @@ fn a_new_place_is_joined_to_where_the_party_stands() {
         world.place(ford).unwrap().region,
         world.place(falls).unwrap().region
     );
-    assert_eq!(world.road_between(falls, ford).unwrap().leagues, 3);
+    assert_eq!(
+        world.road_between(falls, ford).unwrap().length,
+        Distance::from_leagues(3)
+    );
     assert_eq!(
         events,
         vec![Event::PlaceAdded {
             place: ford,
             from: falls,
-            leagues: 3,
+            length: Distance::from_leagues(3),
             on: world.date
         }]
     );
@@ -312,7 +319,7 @@ fn a_bad_new_place_is_refused() {
     let before = world.clone();
     let add = |name: &str, leagues| Command::AddPlace {
         name: name.to_string(),
-        leagues,
+        length: Distance::from_leagues(leagues),
     };
 
     assert_eq!(world.apply(add("  ", 2)), Err(CommandError::EmptyPlaceName));
@@ -341,17 +348,15 @@ fn a_short_road_is_one_order_of_its_leagues() {
         ],
     );
     let hila = world.find_place("hila").unwrap();
-    let events = world.apply(Command::Travel { to: hila, hours: 6 }).unwrap();
+    let events = world.apply(Command::Travel { to: hila, time: GameMinutes::from_hours(6) }).unwrap();
     assert_eq!(world.journey, None);
     assert_eq!(world.party_at, hila);
     assert!(events.iter().any(|event| matches!(
         event,
-        Event::Traveled {
-            leagues: 6,
-            leagues_left: 0,
-            hours: 6,
-            ..
-        }
+        Event::Traveled { distance, left, time, .. }
+            if *distance == Distance::from_leagues(6)
+                && left.is_zero()
+                && *time == GameMinutes::from_hours(6)
     )));
 }
 
@@ -366,20 +371,21 @@ fn an_order_stops_after_its_hours_and_camp_does_not_walk() {
     let events = world
         .apply(Command::Travel {
             to: atzhaim,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         })
         .unwrap();
     assert!(matches!(
         events.last(),
-        Some(Event::Traveled {
-            leagues: 8,
-            leagues_left: 52,
-            hours: 8,
-            ..
-        })
+        Some(Event::Traveled { distance, left, time, .. })
+            if *distance == Distance::from_leagues(8)
+                && *left == Distance::from_leagues(52)
+                && *time == GameMinutes::from_hours(8)
     ));
     let journey = world.journey.expect("the canyon is not finished");
-    assert_eq!((journey.leagues, journey.leagues_walked), (60, 8));
+    assert_eq!(
+        (journey.length, journey.walked),
+        (Distance::from_leagues(60), Distance::from_leagues(8))
+    );
     assert_eq!(world.party_at, yhlgrym, "the party has not arrived yet");
     assert_eq!(world.hour, (hour_before + 8) % 24);
 
@@ -393,7 +399,7 @@ fn an_order_stops_after_its_hours_and_camp_does_not_walk() {
     assert!(world.camped);
     assert_eq!(world.hour, (hour_before + 9) % 24);
     assert_eq!(party_fatigue(&world), [80, 80]);
-    assert_eq!(world.journey.unwrap().leagues_walked, 8);
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(8));
 
     // Sleep is the night. It restores fatigue and does not cover leagues.
     let events = world.apply(Command::Rest).unwrap();
@@ -401,7 +407,7 @@ fn an_order_stops_after_its_hours_and_camp_does_not_walk() {
     assert!(world.camped);
     assert_eq!(world.hour, (hour_before + 17) % 24);
     assert_eq!(party_fatigue(&world), [85, 85]);
-    assert_eq!(world.journey.unwrap().leagues_walked, 8);
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(8));
 
     world.apply(Command::PackUp).unwrap();
     assert!(!world.camped);
@@ -409,10 +415,10 @@ fn an_order_stops_after_its_hours_and_camp_does_not_walk() {
     world
         .apply(Command::Travel {
             to: atzhaim,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         })
         .unwrap();
-    assert_eq!(world.journey.unwrap().leagues_walked, 16);
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(16));
 }
 
 fn party_fatigue(world: &World) -> Vec<u32> {
@@ -428,22 +434,19 @@ fn the_canyon_is_sixty_hours_of_travel() {
     walk(&mut world, &["falls", "yhlgrym"]);
     let start_abs = world.absolute_hour();
     let atzhaim = world.find_place("atzhaim").unwrap();
-    let mut traveled = 0;
+    let mut traveled = GameMinutes::ZERO;
     while world.party_at != atzhaim {
         let left = world
             .journey
-            .map(|journey| journey.leagues_left())
-            .unwrap_or(60);
-        let hours = left.min(8);
+            .map(|journey| journey.left())
+            .unwrap_or(Distance::from_leagues(60));
+        let time = time_on_foot(left).min(GameMinutes::from_hours(8));
         world
-            .apply(Command::Travel {
-                to: atzhaim,
-                hours,
-            })
+            .apply(Command::Travel { to: atzhaim, time })
             .unwrap();
-        traveled += hours;
+        traveled += time;
     }
-    assert_eq!(traveled, 60);
+    assert_eq!(traveled, GameMinutes::from_hours(60));
     assert_eq!(world.journey, None);
     assert_eq!(world.absolute_hour(), start_abs + 60);
     assert_eq!(party_fatigue(&world), [100, 100]);
@@ -456,7 +459,7 @@ fn on_the_road_only_the_night_can_be_answered() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         })
         .unwrap();
     let before = world.clone();
@@ -465,7 +468,7 @@ fn on_the_road_only_the_night_can_be_answered() {
     assert_eq!(
         world.apply(Command::Travel {
             to: ayin,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         }),
         Err(CommandError::OnTheRoad)
     );
@@ -481,7 +484,7 @@ fn on_the_road_only_the_night_can_be_answered() {
     assert_eq!(
         world.apply(Command::AddPlace {
             name: "Ford".to_string(),
-            leagues: 1
+            length: Distance::LEAGUE
         }),
         Err(CommandError::OnTheRoad)
     );
@@ -491,7 +494,7 @@ fn on_the_road_only_the_night_can_be_answered() {
     assert_eq!(
         world.apply(Command::Travel {
             to: falls,
-            hours: 0,
+            time: GameMinutes::from_hours(0),
         }),
         Err(CommandError::NoHours)
     );
@@ -504,7 +507,7 @@ fn a_world_saved_on_the_road_loads_back_on_the_road() {
     world
         .apply(Command::Travel {
             to: falls,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         })
         .unwrap();
 
@@ -516,11 +519,11 @@ fn a_world_saved_on_the_road_loads_back_on_the_road() {
     assert_eq!(
         a.apply(Command::Travel {
             to: falls,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         }),
         b.apply(Command::Travel {
             to: falls,
-            hours: 8,
+            time: GameMinutes::from_hours(8),
         })
     );
 }
