@@ -1,0 +1,439 @@
+//! The placeholder HUD's buttons and the encounter card (bevy_ui on the
+//! screen camera). The design leaves the finished UI for later; these are
+//! enough to travel the first leg on screen.
+//!
+//! A button is pressed by a tap from the pointer, hit-tested against the
+//! button's laid-out box, so mouse and touch share one path. The map
+//! ignores a tap that lands on a panel.
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use varif_core::TimeMode;
+
+use crate::game::playback::PlaybackQueue;
+use crate::game::travel::{perform_actions, HudAction};
+use crate::game::{GameSet, GameWorld, Mode};
+use crate::input::PointerGesture;
+
+/// A HUD box that a tap on the map should not go through.
+#[derive(Component)]
+pub struct BlocksTaps;
+
+/// A button and what it does.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HudButton(pub HudAction);
+
+/// The text on a button.
+#[derive(Component)]
+pub struct ButtonLabel;
+
+/// The card shown when something meets the party on the road.
+#[derive(Component)]
+pub struct EncounterCard;
+
+/// The card's text.
+#[derive(Component)]
+pub struct CardText;
+
+/// Whether `point` (physical window pixels) falls on any of `panels`.
+pub fn on_panel(
+    panels: &Query<(&ComputedNode, &UiGlobalTransform), With<BlocksTaps>>,
+    point: Vec2,
+) -> bool {
+    panels
+        .iter()
+        .any(|(node, transform)| node.contains_point(*transform, point))
+}
+
+/// Which buttons the HUD shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HudState {
+    pub camped: bool,
+    pub busy: bool,
+    pub card: bool,
+}
+
+/// Whether `action`'s button shows in `state`.
+pub fn shows(action: HudAction, state: HudState) -> bool {
+    let idle = !state.busy;
+    match action {
+        HudAction::Travel | HudAction::MakeCamp => idle && !state.camped,
+        HudAction::Rest | HudAction::PackUp => idle && state.camped,
+        HudAction::ToggleClock => idle,
+        HudAction::Skip => state.busy && !state.card,
+        HudAction::Continue => state.card,
+    }
+}
+
+/// The words on a button.
+pub fn label(action: HudAction, time_mode: TimeMode) -> &'static str {
+    match action {
+        HudAction::Travel => "Travel",
+        HudAction::MakeCamp => "Make camp",
+        HudAction::Rest => "Rest",
+        HudAction::PackUp => "Pack up",
+        HudAction::ToggleClock => match time_mode {
+            TimeMode::TurnBased => "Clock: turns",
+            TimeMode::RealTime => "Clock: real time",
+        },
+        HudAction::Skip => "Skip",
+        HudAction::Continue => "Continue",
+    }
+}
+
+/// The buttons along the bottom, in order.
+const BAR: [HudAction; 6] = [
+    HudAction::Travel,
+    HudAction::MakeCamp,
+    HudAction::Rest,
+    HudAction::PackUp,
+    HudAction::Skip,
+    HudAction::ToggleClock,
+];
+
+const PANEL: Color = Color::srgba(0.02, 0.02, 0.06, 0.8);
+const BUTTON: Color = Color::srgb(0.28, 0.2, 0.12);
+const INK: Color = Color::srgb(0.93, 0.9, 0.82);
+
+/// The HUD's buttons and card.
+pub struct HudPlugin;
+
+impl Plugin for HudPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<PointerGesture>()
+            .add_message::<HudAction>()
+            .add_systems(
+                OnExit(Mode::Title),
+                spawn_hud.run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                press_buttons
+                    .in_set(GameSet::Input)
+                    .after(crate::input::read_pointer)
+                    .before(perform_actions),
+            )
+            .add_systems(
+                Update,
+                show_buttons
+                    .in_set(GameSet::Presentation)
+                    .run_if(resource_exists::<GameWorld>),
+            );
+    }
+}
+
+fn button(action: HudAction) -> impl Bundle {
+    (
+        Node {
+            padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)),
+            ..default()
+        },
+        BackgroundColor(BUTTON),
+        HudButton(action),
+        BlocksTaps,
+        children![(
+            Text::new(label(action, TimeMode::TurnBased)),
+            TextFont::from_font_size(16.0),
+            TextColor(INK),
+            ButtonLabel,
+        )],
+    )
+}
+
+fn spawn_hud(mut commands: Commands) {
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(8.0),
+                bottom: Val::Px(8.0),
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: Val::Px(6.0),
+                row_gap: Val::Px(6.0),
+                ..default()
+            },
+            Name::new("HUD buttons"),
+        ))
+        .with_children(|bar| {
+            for action in BAR {
+                bar.spawn(button(action));
+            }
+        });
+
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Percent(10.0),
+            right: Val::Percent(10.0),
+            top: Val::Percent(35.0),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Px(12.0),
+            padding: UiRect::all(Val::Px(14.0)),
+            display: Display::None,
+            ..default()
+        },
+        BackgroundColor(PANEL),
+        EncounterCard,
+        BlocksTaps,
+        children![
+            (
+                Text::new(""),
+                TextFont::from_font_size(18.0),
+                TextColor(INK),
+                TextLayout::justify(Justify::Center),
+                CardText,
+            ),
+            button(HudAction::Continue),
+        ],
+    ));
+}
+
+/// A tap on a shown button presses it.
+fn press_buttons(
+    mut gestures: MessageReader<PointerGesture>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    buttons: Query<(
+        &HudButton,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &InheritedVisibility,
+    )>,
+    mut actions: MessageWriter<HudAction>,
+) {
+    let Ok(window) = windows.single() else {
+        gestures.clear();
+        return;
+    };
+    for gesture in gestures.read() {
+        let PointerGesture::Tap { at } = gesture else {
+            continue;
+        };
+        let point = *at * window.scale_factor();
+        let pressed = buttons.iter().find(|(_, node, transform, visible)| {
+            visible.get() && node.contains_point(**transform, point)
+        });
+        if let Some((button, ..)) = pressed {
+            actions.write(button.0);
+        }
+    }
+}
+
+/// Shows the buttons that apply now, the clock's mode and the card.
+#[allow(clippy::type_complexity)]
+fn show_buttons(
+    game: Res<GameWorld>,
+    queue: Option<Res<PlaybackQueue>>,
+    mut buttons: Query<(&HudButton, &mut Node, &Children), Without<EncounterCard>>,
+    mut labels: Query<&mut Text, (With<ButtonLabel>, Without<CardText>)>,
+    mut cards: Query<&mut Node, (With<EncounterCard>, Without<HudButton>)>,
+    mut card_text: Query<&mut Text, (With<CardText>, Without<ButtonLabel>)>,
+) {
+    let world = &game.0;
+    let card = queue.as_ref().and_then(|queue| queue.0.card());
+    let state = HudState {
+        camped: world.camped,
+        busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
+        card: card.is_some(),
+    };
+    for (button, mut node, children) in &mut buttons {
+        let display = if shows(button.0, state) {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        for child in children.iter() {
+            if let Ok(mut text) = labels.get_mut(child) {
+                let words = label(button.0, world.time_mode);
+                if text.0 != words {
+                    text.0 = words.to_string();
+                }
+            }
+        }
+    }
+    for mut node in &mut cards {
+        let display = if card.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    if let Some((from, to)) = card {
+        let name = |place| world.place(place).map_or("?", |place| place.name.as_str());
+        let words = format!(
+            "Something meets the party on the road from {} to {}.",
+            name(from),
+            name(to)
+        );
+        for mut text in &mut card_text {
+            if text.0 != words {
+                text.0 = words.clone();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::playback::{Beat, PlaybackPlugin};
+    use crate::game::testing::first_leg;
+    use crate::game::travel::TravelPlugin;
+    use crate::game::{GamePlugin, InsertWorld};
+    use bevy::window::WindowResolution;
+
+    const IDLE: HudState = HudState {
+        camped: false,
+        busy: false,
+        card: false,
+    };
+
+    #[test]
+    fn the_buttons_follow_the_state() {
+        let shown = |state| -> Vec<HudAction> {
+            BAR.into_iter()
+                .chain([HudAction::Continue])
+                .filter(|action| shows(*action, state))
+                .collect()
+        };
+        assert_eq!(
+            shown(IDLE),
+            vec![
+                HudAction::Travel,
+                HudAction::MakeCamp,
+                HudAction::ToggleClock
+            ]
+        );
+        let camped = HudState {
+            camped: true,
+            ..IDLE
+        };
+        assert_eq!(
+            shown(camped),
+            vec![HudAction::Rest, HudAction::PackUp, HudAction::ToggleClock]
+        );
+        let busy = HudState { busy: true, ..IDLE };
+        assert_eq!(shown(busy), vec![HudAction::Skip]);
+        let card = HudState {
+            busy: true,
+            card: true,
+            ..IDLE
+        };
+        assert_eq!(shown(card), vec![HudAction::Continue]);
+    }
+
+    fn hud_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            GamePlugin,
+            PlaybackPlugin,
+            TravelPlugin,
+            HudPlugin,
+        ))
+        .insert_world(first_leg());
+        app.world_mut().spawn((
+            Window {
+                resolution: WindowResolution::new(800, 600),
+                ..default()
+            },
+            PrimaryWindow,
+        ));
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<Mode>>()
+            .set(Mode::Strategic);
+        app.update();
+        app.update();
+        app
+    }
+
+    fn displayed(app: &mut App) -> Vec<HudAction> {
+        let world = app.world_mut();
+        world
+            .query::<(&HudButton, &Node)>()
+            .iter(world)
+            .filter(|(_, node)| node.display != Display::None)
+            .map(|(button, _)| button.0)
+            .collect()
+    }
+
+    #[test]
+    fn leaving_the_title_shows_the_idle_buttons() {
+        let mut app = hud_app();
+        let mut shown = displayed(&mut app);
+        shown.sort_by_key(|action| BAR.iter().position(|bar| bar == action));
+        assert_eq!(
+            shown,
+            vec![
+                HudAction::Travel,
+                HudAction::MakeCamp,
+                HudAction::ToggleClock
+            ]
+        );
+    }
+
+    #[test]
+    fn an_encounter_shows_the_card_with_its_road() {
+        let mut app = hud_app();
+        let world = &app.world().resource::<GameWorld>().0;
+        let (from, to) = (world.party_at, world.find_place("falls").unwrap());
+        app.world_mut()
+            .resource_mut::<PlaybackQueue>()
+            .0
+            .push([Beat::Encounter { from, to }]);
+        app.update();
+        assert_eq!(displayed(&mut app), vec![HudAction::Continue]);
+        let world = app.world_mut();
+        let card = world
+            .query_filtered::<&Node, With<EncounterCard>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(card.display, Display::Flex);
+        let text = world
+            .query_filtered::<&Text, With<CardText>>()
+            .single(world)
+            .unwrap();
+        assert!(
+            text.0.contains("Sthepenhall") && text.0.contains("Falls"),
+            "{}",
+            text.0
+        );
+    }
+
+    #[test]
+    fn a_tap_on_a_button_presses_it() {
+        let mut app = hud_app();
+        // Lay the Make camp button out by hand: no UI layout runs here.
+        let world = app.world_mut();
+        let button = world
+            .query::<(Entity, &HudButton)>()
+            .iter(world)
+            .find(|(_, button)| button.0 == HudAction::MakeCamp)
+            .map(|(entity, _)| entity)
+            .unwrap();
+        let mut entity = world.entity_mut(button);
+        entity.get_mut::<ComputedNode>().unwrap().size = Vec2::new(100.0, 40.0);
+        *entity.get_mut::<UiGlobalTransform>().unwrap() =
+            UiGlobalTransform::from_translation(Vec2::new(200.0, 500.0));
+        *entity.get_mut::<InheritedVisibility>().unwrap() = InheritedVisibility::VISIBLE;
+
+        world.write_message(PointerGesture::Tap {
+            at: Vec2::new(230.0, 510.0),
+        });
+        app.update();
+        // The core refuses a camp inside a town: the press reached it.
+        let note = app
+            .world()
+            .resource::<crate::game::travel::HudNote>()
+            .0
+            .clone();
+        assert!(note.is_some_and(|note| note.contains("camp")));
+    }
+}

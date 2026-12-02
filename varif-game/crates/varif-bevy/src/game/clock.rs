@@ -1,0 +1,141 @@
+//! The real-time clock (design, "The hour clock and NPC schedules").
+//!
+//! In real-time mode each frame's seconds go to the world clock through
+//! [`varif_core::pump::apply_elapsed_frame`], the same function the egui
+//! window uses, and through the [`GameLog`] so the run replays exactly.
+//! Its events join the [`CoreEvent`] stream. The clock waits while the
+//! playback queue plays, so the world never runs ahead of what is shown.
+
+use bevy::prelude::*;
+use varif_core::pump::apply_elapsed_frame;
+
+use super::commands::{apply_commands, CoreEvent};
+use super::mode::Mode;
+use super::playback::PlaybackQueue;
+use super::world_res::{GameLog, GameWorld};
+use super::GameSet;
+
+/// Real milliseconds not yet a whole game minute.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClockCarry(pub u128);
+
+/// Runs the world clock in real time.
+pub struct ClockPlugin;
+
+impl Plugin for ClockPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<ClockCarry>().add_systems(
+            Update,
+            pump_clock
+                .in_set(GameSet::Command)
+                .after(apply_commands)
+                .run_if(resource_exists::<GameWorld>)
+                .run_if(not(in_state(Mode::Title))),
+        );
+    }
+}
+
+fn pump_clock(
+    time: Res<Time>,
+    queue: Option<Res<PlaybackQueue>>,
+    mut game: ResMut<GameWorld>,
+    mut log: ResMut<GameLog>,
+    mut carry: ResMut<ClockCarry>,
+    mut events: MessageWriter<CoreEvent>,
+) {
+    if queue.is_some_and(|queue| queue.0.busy()) {
+        return;
+    }
+    let advance = apply_elapsed_frame(&mut game.0, &mut log.0, &mut carry.0, time.delta_secs());
+    events.write_batch(advance.events.into_iter().map(CoreEvent));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::playback::PlaybackPlugin;
+    use crate::game::testing::first_leg;
+    use crate::game::{GameCommand, GamePlugin, InsertWorld};
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
+    use varif_core::{Command, ReplayEntry, TimeMode};
+
+    /// A game past the title, where each update is `seconds` of real time.
+    fn clock_app(seconds: u64) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, GamePlugin, PlaybackPlugin, ClockPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(
+                seconds,
+            )))
+            .insert_world(first_leg());
+        // Bevy caps a frame at a quarter second unless told otherwise.
+        app.world_mut()
+            .resource_mut::<Time<Virtual>>()
+            .set_max_delta(Duration::from_secs(seconds));
+        app.world_mut()
+            .resource_mut::<NextState<Mode>>()
+            .set(Mode::Strategic);
+        app.update();
+        app.update();
+        app
+    }
+
+    fn minutes(app: &App) -> u32 {
+        let world = &app.world().resource::<GameWorld>().0;
+        world.hour * 60 + world.minute
+    }
+
+    #[test]
+    fn turn_based_time_waits_for_commands() {
+        let mut app = clock_app(60);
+        let before = minutes(&app);
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(minutes(&app), before);
+    }
+
+    #[test]
+    fn real_time_runs_a_game_minute_a_real_minute_and_is_logged() {
+        let mut app = clock_app(60);
+        app.world_mut()
+            .write_message(GameCommand(Command::SetTimeMode {
+                mode: TimeMode::RealTime,
+            }));
+        app.update();
+        let before = minutes(&app);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(minutes(&app), before + 3);
+
+        let log = &app.world().resource::<GameLog>().0;
+        assert!(log
+            .entries
+            .iter()
+            .any(|entry| matches!(entry, ReplayEntry::Advance { .. })));
+        let replayed = log.replay().unwrap();
+        assert!(replayed == app.world().resource::<GameWorld>().0);
+    }
+
+    #[test]
+    fn the_clock_waits_while_the_queue_plays() {
+        let mut app = clock_app(60);
+        app.world_mut()
+            .write_message(GameCommand(Command::SetTimeMode {
+                mode: TimeMode::RealTime,
+            }));
+        app.update();
+        let before = minutes(&app);
+        // A beat that never ends: an encounter card nobody has read.
+        let at = app.world().resource::<GameWorld>().0.party_at;
+        app.world_mut()
+            .resource_mut::<PlaybackQueue>()
+            .0
+            .push([crate::game::playback::Beat::Encounter { from: at, to: at }]);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(minutes(&app), before);
+    }
+}

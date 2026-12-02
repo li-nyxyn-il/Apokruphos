@@ -6,11 +6,14 @@
 //! the sync stage brings the ECS in line with the world, and
 //! presentation draws it (design, "The sync layer").
 
+pub mod clock;
 pub mod commands;
 pub mod index;
 pub mod mode;
+pub mod playback;
 pub mod probe;
 pub mod title;
+pub mod travel;
 pub mod world_res;
 
 use bevy::prelude::*;

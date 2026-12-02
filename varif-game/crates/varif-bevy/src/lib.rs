@@ -31,9 +31,13 @@ impl PluginGroup for VarifGamePlugins {
     fn build(self) -> PluginGroupBuilder {
         PluginGroupBuilder::start::<Self>()
             .add(GamePlugin)
+            .add(game::playback::PlaybackPlugin)
+            .add(game::travel::TravelPlugin)
+            .add(game::clock::ClockPlugin)
             .add(input::PointerPlugin)
             .add(render::camera::PixelCanvasPlugin)
             .add(render::strategic_view::StrategicViewPlugin)
+            .add(render::hud::HudPlugin)
             .add(game::title::TitlePlugin)
             .add(game::probe::ProbePlugin)
     }
