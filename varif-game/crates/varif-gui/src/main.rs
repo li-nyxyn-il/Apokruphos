@@ -35,8 +35,8 @@ use std::{env, path::Path, process};
 use varif_core::read_factions_file;
 use varif_core::{
     load_world_with, Akstada, Blood, Command, EffectKind, Event, FactionId,
-    Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Route, SiteId,
-    SiteKind, Tongue, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE,
+    Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Replay, Route,
+    SiteId, SiteKind, Tongue, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE,
     MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
 };
 
@@ -273,6 +273,9 @@ struct App {
     stage: Stage,
     creator: Creator,
     world: World,
+    /// Every command and clock frame since the game began or was loaded, so
+    /// the run can be played back exactly.
+    replay: Replay,
     layout: MapLayout,
     /// The painted map under the places.
     background: MapBackground,
@@ -341,6 +344,7 @@ impl App {
         App {
             stage: Stage::Title { load_open: false },
             creator: Creator::from_player(&world),
+            replay: Replay::new(&world),
             world,
             layout,
             background: MapBackground::default(),
@@ -367,7 +371,7 @@ impl App {
     /// True if the world accepted it.
     pub(crate) fn send(&mut self, command: Command) -> bool {
         let changed_scale = matches!(command, Command::SetTimeScale { .. });
-        match self.world.apply(command) {
+        match self.replay.apply(&mut self.world, command) {
             Ok(events) => {
                 if changed_scale {
                     self.real_carry_ms = 0;
@@ -532,6 +536,7 @@ impl App {
         let result = storage::read(&self.save_path).and_then(|text| World::from_ron(&text));
         match result {
             Ok(world) => {
+                self.replay = Replay::new(&world);
                 self.world = world;
                 self.ways = None;
                 self.heading.clear();
@@ -582,6 +587,8 @@ impl App {
         }
         self.world.people[index].name = name.clone();
         self.world.people[index].sheet = Some(sheet);
+        // The made character is where the run starts.
+        self.replay = Replay::new(&self.world);
         self.creator.error.clear();
         self.status.clear();
         self.log = vec![format!("{name} sets out on the Pylgrymage.")];
@@ -1056,8 +1063,12 @@ impl App {
             return;
         }
         let frame_seconds = ui.input(|input| input.unstable_dt);
-        let moved =
-            clock::apply_elapsed_frame(&mut self.world, &mut self.real_carry_ms, frame_seconds);
+        let moved = clock::apply_elapsed_frame(
+            &mut self.world,
+            &mut self.replay,
+            &mut self.real_carry_ms,
+            frame_seconds,
+        );
         for event in &moved.events {
             self.log.push(describe(&self.world, event));
         }

@@ -1127,6 +1127,7 @@ fn build_world(
         party_site,
         party_pos,
         town_walk: None,
+        npc_walks: BTreeMap::new(),
         camped: false,
         journal: Vec::new(),
         journey: None,
