@@ -19,6 +19,10 @@ varif-core = { path = "../varif-core" }
 bevy.workspace = true
 bevy_egui = { workspace = true, optional = true }
 
+[dev-dependencies]
+# Checks that `render::iso` agrees with the tilemap crate's diamond axes.
+bevy_ecs_tilemap.workspace = true
+
 # The web build draws with WebGL2, which phone browsers have.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["webgl2"] }

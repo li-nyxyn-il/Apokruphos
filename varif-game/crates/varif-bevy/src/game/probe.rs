@@ -13,15 +13,17 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::render::renderer::RenderDevice;
 
 use super::mode::Mode;
+use crate::render::camera::{CANVAS_SIZE, SCREEN_LAYER};
 
 /// The size of the test card: the pixel canvas of option A.
-pub const CARD_SIZE: UVec2 = UVec2::new(480, 270);
+pub const CARD_SIZE: UVec2 = CANVAS_SIZE;
 
 /// How big the card is shown on the title screen.
 const SHOWN_SIZE: Vec2 = Vec2::new(320.0, 180.0);
 
-/// The render layer only the card's camera sees.
-const CARD_LAYER: usize = 1;
+/// The render layer only the card's camera sees: not the world's, which
+/// goes into the pixel canvas, nor the screen's.
+const CARD_LAYER: usize = 2;
 
 /// The display check, while the title screen shows.
 pub struct ProbePlugin;
@@ -56,6 +58,7 @@ fn show_card(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         None,
     ));
     let layer = || RenderLayers::layer(CARD_LAYER);
+    let screen = || RenderLayers::layer(SCREEN_LAYER);
     let scoped = || DespawnOnExit(Mode::Title);
 
     commands.spawn((
@@ -95,6 +98,7 @@ fn show_card(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             ..default()
         },
         Transform::from_xyz(0.0, -150.0, 0.0),
+        screen(),
         scoped(),
     ));
     commands.spawn((
@@ -103,6 +107,7 @@ fn show_card(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         TextColor(Color::srgb(0.65, 0.7, 0.85)),
         Transform::from_xyz(0.0, -260.0, 0.0),
         LimitLine,
+        screen(),
         scoped(),
     ));
 }
@@ -132,6 +137,7 @@ mod tests {
     use super::*;
     use crate::game::testing::first_leg;
     use crate::game::{GamePlugin, InsertWorld};
+    use crate::render::camera::WORLD_LAYER;
 
     #[test]
     fn the_title_screen_renders_a_card_of_the_canvas_size_into_an_image_it_shows() {
@@ -159,15 +165,46 @@ mod tests {
         let card = &targets[0];
         let size = world.resource::<Assets<Image>>().get(card).unwrap().size();
         assert_eq!(size, CARD_SIZE);
-        let shown = world
-            .query::<&Sprite>()
+        let shown: Vec<Option<RenderLayers>> = world
+            .query::<(&Sprite, Option<&RenderLayers>)>()
             .iter(world)
-            .any(|sprite| &sprite.image == card);
-        assert!(shown, "the title screen shows the card");
-        let lines = world
-            .query_filtered::<&Text2d, With<LimitLine>>()
+            .filter(|(sprite, _)| &sprite.image == card)
+            .map(|(_, layers)| layers.cloned())
+            .collect();
+        assert_eq!(
+            shown,
+            vec![Some(RenderLayers::layer(SCREEN_LAYER))],
+            "the title screen shows the card"
+        );
+        let lines: Vec<Option<RenderLayers>> = world
+            .query_filtered::<Option<&RenderLayers>, With<LimitLine>>()
             .iter(world)
-            .count();
-        assert_eq!(lines, 1);
+            .map(|layers| layers.cloned())
+            .collect();
+        assert_eq!(lines, vec![Some(RenderLayers::layer(SCREEN_LAYER))]);
+    }
+
+    #[test]
+    fn the_card_is_drawn_on_a_layer_of_its_own() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            GamePlugin,
+            ProbePlugin,
+        ))
+        .init_asset::<Image>()
+        .insert_world(first_leg());
+        app.update();
+
+        let world = app.world_mut();
+        let card_camera = world
+            .query_filtered::<&RenderLayers, With<RenderTarget>>()
+            .single(world)
+            .unwrap()
+            .clone();
+        assert_eq!(card_camera, RenderLayers::layer(CARD_LAYER));
+        assert!(!card_camera.intersects(&RenderLayers::layer(WORLD_LAYER)));
+        assert!(!card_camera.intersects(&RenderLayers::layer(SCREEN_LAYER)));
     }
 }

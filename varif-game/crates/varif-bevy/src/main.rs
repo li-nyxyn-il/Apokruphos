@@ -44,10 +44,13 @@ fn arguments() -> (bool, String) {
 
 fn default_plugins(edit: bool) -> PluginGroupBuilder {
     let title = if edit { "Varif editor" } else { "Varif" };
-    let plugins = DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(window(title)),
-        ..default()
-    });
+    let plugins = DefaultPlugins
+        .set(WindowPlugin {
+            primary_window: Some(window(title)),
+            ..default()
+        })
+        // Pixel art is sampled nearest, never smoothed.
+        .set(ImagePlugin::default_nearest());
     // The workspace's own `assets/` folder, wherever the binary is run from.
     // The web build is served its assets beside the page.
     #[cfg(not(target_arch = "wasm32"))]

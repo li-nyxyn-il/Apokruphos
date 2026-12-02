@@ -8,6 +8,7 @@
 #[cfg(feature = "editor")]
 pub mod editor;
 pub mod game;
+pub mod render;
 
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
@@ -29,6 +30,7 @@ impl PluginGroup for VarifGamePlugins {
     fn build(self) -> PluginGroupBuilder {
         PluginGroupBuilder::start::<Self>()
             .add(GamePlugin)
+            .add(render::camera::PixelCanvasPlugin)
             .add(game::title::TitlePlugin)
             .add(game::probe::ProbePlugin)
     }
