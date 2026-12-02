@@ -6,6 +6,7 @@ use bevy::text::TextBounds;
 
 use super::mode::Mode;
 use super::world_res::GameWorld;
+use crate::input::PointerGesture;
 use crate::render::camera::SCREEN_LAYER;
 
 /// The widest a line of the title screen may run: a phone held upright
@@ -18,10 +19,33 @@ pub struct TitlePlugin;
 
 impl Plugin for TitlePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            OnEnter(Mode::Title),
-            show_title.run_if(resource_exists::<GameWorld>),
-        );
+        app.add_message::<PointerGesture>()
+            .add_systems(
+                OnEnter(Mode::Title),
+                show_title.run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                leave_title
+                    .run_if(in_state(Mode::Title))
+                    .run_if(resource_exists::<GameWorld>),
+            );
+    }
+}
+
+/// A tap, a click, Enter or Space leaves the title. The mode it asks for
+/// is only a way out: the mode then follows the core.
+fn leave_title(
+    mut gestures: MessageReader<PointerGesture>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    mut next: ResMut<NextState<Mode>>,
+) {
+    let tapped = gestures
+        .read()
+        .any(|gesture| matches!(gesture, PointerGesture::Tap { .. }));
+    let pressed = keys.is_some_and(|keys| keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]));
+    if tapped || pressed {
+        next.set(Mode::Strategic);
     }
 }
 
@@ -53,6 +77,15 @@ fn show_title(mut commands: Commands, game: Res<GameWorld>) {
         RenderLayers::layer(SCREEN_LAYER),
         DespawnOnExit(Mode::Title),
     ));
+    commands.spawn((
+        Text2d::new("Tap to begin"),
+        TextFont::from_font_size(22.0),
+        TextColor(Color::srgb(0.93, 0.87, 0.7)),
+        // Under the display check.
+        Transform::from_xyz(0.0, -300.0, 0.0),
+        RenderLayers::layer(SCREEN_LAYER),
+        DespawnOnExit(Mode::Title),
+    ));
 }
 
 #[cfg(test)]
@@ -78,7 +111,7 @@ mod tests {
             .iter(world)
             .map(|layers| layers.cloned())
             .collect();
-        assert_eq!(layers.len(), 2, "the name and the Akstada line");
+        assert_eq!(layers.len(), 3, "the name, the Akstada and the prompt");
         for layers in layers {
             assert_eq!(layers, Some(RenderLayers::layer(SCREEN_LAYER)));
         }
@@ -89,5 +122,42 @@ mod tests {
         let mut app = title_app();
         let world = app.world_mut();
         assert_eq!(world.query::<&Camera>().iter(world).count(), 0);
+    }
+
+    fn mode(app: &App) -> Mode {
+        *app.world().resource::<State<Mode>>().get()
+    }
+
+    #[test]
+    fn the_title_waits_for_the_player() {
+        let mut app = title_app();
+        app.update();
+        app.update();
+        assert_eq!(mode(&app), Mode::Title);
+    }
+
+    #[test]
+    fn a_tap_leaves_the_title_for_the_mode_the_core_calls_for() {
+        let mut app = title_app();
+        app.world_mut().write_message(PointerGesture::Tap {
+            at: Vec2::new(10.0, 10.0),
+        });
+        app.update();
+        app.update();
+        app.update();
+        // The start is Sthepenhall, a place with sites.
+        assert_eq!(mode(&app), Mode::Place);
+    }
+
+    #[test]
+    fn enter_leaves_the_title() {
+        let mut app = title_app();
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Enter);
+        app.update();
+        app.update();
+        assert_ne!(mode(&app), Mode::Title);
     }
 }

@@ -12,6 +12,8 @@
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 use std::{env, process};
+#[cfg(not(target_arch = "wasm32"))]
+use varif_bevy::render::strategic_view::GameLayout;
 use varif_bevy::{InsertWorld, VarifGamePlugins, DEFAULT_DATA};
 
 fn main() {
@@ -24,6 +26,7 @@ fn main() {
     } else {
         app.add_plugins(VarifGamePlugins)
             .insert_world(game_world(&path));
+        insert_map_layout(&mut app, &path);
     }
     app.run();
 }
@@ -92,6 +95,23 @@ fn game_world(path: &str) -> varif_core::World {
 fn game_world(_path: &str) -> varif_core::World {
     varif_bevy::load_built_in_world().unwrap_or_else(fail)
 }
+
+/// Reads `map_layout.ron` beside the data, as the data checks do. Without
+/// one the built-in layout stands.
+#[cfg(not(target_arch = "wasm32"))]
+fn insert_map_layout(app: &mut App, path: &str) {
+    let file = std::path::Path::new(path).with_file_name("map_layout.ron");
+    match varif_core::layout::MapLayout::read(&file) {
+        Ok(layout) => {
+            app.insert_resource(GameLayout(layout));
+        }
+        Err(error) => warn!("Could not read {}: {error}", file.display()),
+    }
+}
+
+/// The web build keeps the built-in layout.
+#[cfg(target_arch = "wasm32")]
+fn insert_map_layout(_app: &mut App, _path: &str) {}
 
 /// The editor loads the data itself, so a broken people file does not stop
 /// it from opening.
