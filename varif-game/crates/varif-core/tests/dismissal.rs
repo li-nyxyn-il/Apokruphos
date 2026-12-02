@@ -1,6 +1,6 @@
 //! Followers can leave (Casimir, 1 Dec 2026): dismissal is a dialogue action,
 //! it marks the person as dismissed until they are recruited again, and it
-//! gives back what joining set aside.
+//! gives back what joining set aside. Then they walk home (step 12a).
 
 mod common;
 use common::FIRST_LEG;
@@ -173,24 +173,25 @@ fn dismissal_gives_back_the_role_faction_and_post_from_before_joining() {
 }
 
 #[test]
-fn a_dismissed_follower_stays_until_their_schedule_next_moves_them() {
+fn a_dismissed_follower_walks_home_to_where_their_schedule_puts_them() {
     let (mut world, bren) = with_bren();
     talk(&mut world, bren);
     travel(&mut world, "falls");
     let falls = world.party_at;
     let here = world.party_site;
     talk(&mut world, bren);
-
-    let schedule = world.person(bren).unwrap().schedule.clone();
-    let span = schedule.at_with_progress(world.absolute_hour()).unwrap();
-    let hours_left = span.hours - span.hours_in;
-    let minutes_left = hours_left * 60 - world.minute;
-
-    world.advance(minutes_left - 1, varif_core::AdvanceKind::Spend);
-    assert_eq!(world.current_site(bren), Some((falls, here)), "still here");
+    assert_eq!(
+        world.current_site(bren),
+        Some((falls, here)),
+        "still here at once"
+    );
     assert!(world.nearby_npcs().contains(&bren));
 
-    world.advance(1, varif_core::AdvanceKind::Spend);
+    // Fifteen leagues back to Yhlgrym, a league an hour on foot.
+    world.apply(Command::Wait { hours: 14 }).unwrap();
+    assert_eq!(world.current_site(bren), None, "on the road home");
+    world.apply(Command::Wait { hours: 1 }).unwrap();
+    let schedule = world.person(bren).unwrap().schedule.clone();
     let next = schedule.at(world.absolute_hour()).unwrap();
     assert_eq!(world.current_site(bren), Some((next.place, next.site)));
 }

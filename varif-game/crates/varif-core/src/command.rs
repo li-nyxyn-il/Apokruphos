@@ -21,7 +21,8 @@ use crate::town::{
 };
 use crate::units::{Distance, GameMinutes, Terrain, TravelMode};
 use crate::world::{
-    BeforeJoining, JournalEntry, Journey, Place, PlaceKind, Road, SiteKind, Stay, TimeMode, World,
+    BeforeJoining, Homeward, JournalEntry, Journey, Place, PlaceKind, Road, SiteKind, TimeMode,
+    World,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -388,10 +389,13 @@ pub enum Event {
         crossing: String,
         state: CrossingState,
     },
-    /// A follower was sent away at `at`, where they stay for now.
+    /// A follower was sent away at `at`, and sets off for `home`: where
+    /// their schedule, or their post, has them. `home` is `at` when they
+    /// are home already.
     Dismissed {
         person: PersonId,
         at: PlaceId,
+        home: PlaceId,
         on: Date,
     },
     /// One faction's hostility toward another changed.
@@ -1164,6 +1168,7 @@ impl World {
         });
         person.dismissed = false;
         person.stay = None;
+        person.homeward = None;
         person.in_party = true;
         person.recruitable = false;
         if let Some(sheet) = &mut person.sheet {
@@ -1202,15 +1207,7 @@ impl World {
             return Err(CommandError::NotFollowing);
         }
         let (at, site) = (self.party_at, self.party_site);
-        let hour = self.absolute_hour();
-        // ASSUMPTION: with no schedule to move them, they stay where they
-        // were dismissed (until step 12a sends them home).
-        let until_hour = person
-            .schedule
-            .at_with_progress(hour)
-            .map_or(u64::MAX, |span| {
-                hour + u64::from(span.hours - span.hours_in)
-            });
+        let (hour, minute) = (self.absolute_hour(), self.absolute_minute());
 
         let person = &mut self.people[id.index()];
         person.in_party = false;
@@ -1244,14 +1241,27 @@ impl World {
                 person.site = site;
             }
         }
-        person.stay = Some(Stay {
-            place: at,
-            site,
-            until_hour,
+        // Home is where the schedule has them now (the end of the road, if
+        // it has them travelling), or else the post just given back.
+        let (home, home_site) = match person.schedule.at(hour) {
+            Some(whereabouts) => match whereabouts.on_the_road {
+                Some(leg) => (leg.to, None),
+                None => (whereabouts.place, whereabouts.site),
+            },
+            None => (person.at, person.site),
+        };
+        person.stay = None;
+        person.homeward = Some(Homeward {
+            from: at,
+            from_site: site,
+            to: home,
+            to_site: home_site,
+            since: minute,
         });
         Ok(vec![Event::Dismissed {
             person: id,
             at,
+            home,
             on: self.date,
         }])
     }
