@@ -20,37 +20,67 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
-#[derive(Debug, Deserialize)]
-struct WorldData {
-    start: StartData,
-    places: Vec<Place>,
+/// The world data file as it is written (`first_leg.ron`): the start, the
+/// places and their sites, the roads, the cast and the general dialogue, with
+/// everything named by key. This is the type an editor reads and writes; see
+/// [`parse_world_file`], [`check_world_file`] and [`world_file_text`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldFile {
+    pub start: StartData,
+    pub places: Vec<Place>,
     #[serde(default)]
-    roads: Vec<RoadData>,
+    pub roads: Vec<RoadData>,
     #[serde(default)]
-    people: Vec<PersonFile>,
+    pub people: Vec<PersonFile>,
     #[serde(default)]
-    dialogue: Vec<DialogueLine>,
+    pub dialogue: Vec<DialogueLine>,
 }
 
-#[derive(Debug, Deserialize)]
-struct StartData {
-    year: u32,
-    month: u32,
-    day: u32,
+/// Where and when a new game starts, as the world file writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartData {
+    pub year: u32,
+    pub month: u32,
+    pub day: u32,
     /// Hour of the day, 0 to 23. Omitted files start at hour 0.
     #[serde(default)]
-    hour: u32,
-    seed: u64,
-    party_at: String,
+    pub hour: u32,
+    pub seed: u64,
+    /// The key of the place the party starts in.
+    pub party_at: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct RoadData {
-    from: String,
-    to: String,
-    leagues: u32,
+/// One road as the world file writes it, with its ends named by place key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoadData {
+    pub from: String,
+    pub to: String,
+    pub leagues: u32,
     #[serde(default)]
-    encounter_chance: u32,
+    pub encounter_chance: u32,
+}
+
+/// Reads the text of a world file, without checking what it says.
+pub fn parse_world_file(text: &str) -> Result<WorldFile, DataError> {
+    ron::from_str(text).map_err(|e| DataError::Parse(e.to_string()))
+}
+
+/// The text of a world file, in pretty RON. [`parse_world_file`] reads it
+/// back to an equal value. RON keeps no comments, so this does not either.
+pub fn world_file_text(file: &WorldFile) -> String {
+    ron::ser::to_string_pretty(file, ron::ser::PrettyConfig::default())
+        .expect("a world file is plain data and always serialises")
+}
+
+/// Checks a world file with the text of the factions file (`None` for the
+/// four old factions) and any people files, and reports the first problem.
+/// It runs the loader's own checks, so a file that passes always loads.
+pub fn check_world_file(
+    file: &WorldFile,
+    factions: Option<&str>,
+    people: &[(String, String)],
+) -> Result<(), DataError> {
+    build_world_file(file.clone(), factions, people).map(|_| ())
 }
 
 /// One person as a data file writes them, with places and sites named by
@@ -571,11 +601,21 @@ pub fn load_world_with(
     factions: Option<&str>,
     people: &[(String, String)],
 ) -> Result<World, DataError> {
+    build_world_file(parse_world_file(text)?, factions, people)
+}
+
+/// The one path from a parsed world file to a [`World`], shared by the
+/// loader and [`check_world_file`] so that the two cannot disagree. People
+/// files are merged in as [`load_world_with`] describes.
+fn build_world_file(
+    mut data: WorldFile,
+    factions: Option<&str>,
+    people: &[(String, String)],
+) -> Result<World, DataError> {
     let table = match factions {
         Some(text) => parse_factions(text)?,
         None => FactionTable::legacy(),
     };
-    let mut data: WorldData = ron::from_str(text).map_err(|e| DataError::Parse(e.to_string()))?;
     let mut from_files: BTreeSet<String> = BTreeSet::new();
     for (file, file_text) in people {
         let person: PersonFile = ron::from_str(file_text).map_err(|e| DataError::PeopleFile {
@@ -603,7 +643,7 @@ pub fn load_world_with(
 /// the keys of the people who came from people files, so that a problem with
 /// one of them names the file.
 fn build_world(
-    data: WorldData,
+    data: WorldFile,
     table: FactionTable,
     from_files: &BTreeSet<String>,
 ) -> Result<World, DataError> {
