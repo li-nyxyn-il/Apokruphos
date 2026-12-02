@@ -11,6 +11,9 @@ use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::npc::Standing;
 use crate::schedule::Schedule;
 use crate::sky::SKY_TURNS_AT_HOUR;
+use crate::town::{
+    walk_minutes, CellPos, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
+};
 use crate::world::{JournalEntry, Journey, Place, PlaceKind, Road, SiteKind, TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -135,8 +138,15 @@ pub enum Command {
     /// order. Refused when that cost would drop any member who has a sheet
     /// below zero; the world is left unchanged.
     Travel { to: PlaceId, hours: u32 },
-    /// Walk to a site inside the place where the party is.
+    /// Walk to a site inside the place where the party is. In a place with a
+    /// town grid this walks to the site's cell, as [`Command::MoveTo`] does.
+    /// In a place without one the party is there at once.
     Walk { to: SiteId },
+    /// Walk across the town grid to `cell` (column, row), along the shortest
+    /// path [`crate::TownGrid::path`] finds. Turn-based, the walk spends its
+    /// minutes and the party arrives before this returns. In real time the
+    /// party sets off, and [`World::advance`] moves it as the clock runs.
+    MoveTo { cell: (u32, u32) },
     /// Pitch camp where the party stands, or beside the road when travelling.
     /// Takes [`MAKE_CAMP_HOURS`]. Refused inside a town. Does not sleep, spend
     /// supplies, or restore fatigue.
@@ -271,6 +281,20 @@ pub enum Event {
         at: PlaceId,
         from: Option<SiteId>,
         to: SiteId,
+        on: Date,
+    },
+    /// In real time, the party set off across the town grid toward `to`, a
+    /// walk of `cells` steps that will take `minutes` game minutes.
+    WalkStarted {
+        at: PlaceId,
+        to: (u32, u32),
+        cells: u32,
+        minutes: u32,
+    },
+    /// The party finished a walk on a cell where no site stands.
+    ReachedCell {
+        at: PlaceId,
+        cell: (u32, u32),
         on: Date,
     },
     /// The party pitched camp. The night has not passed and nothing was spent.
@@ -476,6 +500,14 @@ pub enum CommandError {
     NoHours,
     /// The place has nowhere inside it to walk to.
     NowhereToWalk,
+    /// The place has no town grid to walk across.
+    NoTownGrid,
+    /// The cell is off the town grid.
+    OffGrid,
+    /// The cell cannot be stood on.
+    NotWalkable,
+    /// No walk across the grid reaches the cell from where the party stands.
+    Unreachable,
     UnknownSite(SiteId),
     UnknownPerson(PersonId),
     /// The world has no faction with this key.
@@ -568,6 +600,10 @@ impl fmt::Display for CommandError {
             CommandError::OnTheRoad => write!(f, "the party is on the road"),
             CommandError::NoHours => write!(f, "say how many hours to travel"),
             CommandError::NowhereToWalk => write!(f, "there is nowhere to walk to here"),
+            CommandError::NoTownGrid => write!(f, "this place has no streets to walk"),
+            CommandError::OffGrid => write!(f, "that is outside the town"),
+            CommandError::NotWalkable => write!(f, "no one can stand there"),
+            CommandError::Unreachable => write!(f, "there is no way to walk there from here"),
             CommandError::UnknownSite(id) => write!(f, "there is no site with id {} here", id.0),
             CommandError::UnknownPerson(id) => write!(f, "there is no person with id {}", id.0),
             CommandError::UnknownFaction(id) => write!(f, "there is no faction \"{}\"", id.key()),
@@ -680,6 +716,7 @@ impl World {
         match command {
             Command::Travel { to, hours } => self.travel(to, hours),
             Command::Walk { to } => self.walk(to),
+            Command::MoveTo { cell } => self.move_to(cell),
             Command::MakeCamp => self.make_camp(),
             Command::Rest => self.rest(),
             Command::Sleep => self.sleep(),
@@ -1110,6 +1147,8 @@ impl World {
                 on: self.date,
             });
             self.party_site = None;
+            self.party_pos = None;
+            self.town_walk = None;
         }
         // The journey is stored before the clock moves, so the pause hook
         // can see the road this order is walking.
@@ -1165,6 +1204,7 @@ impl World {
         self.party_site = self
             .place(to)
             .and_then(|place| place.gate_for(from_key.as_deref()));
+        self.party_pos = self.party_cell().map(CellPos::at_cell);
         if let Some(gate) = self.party_site {
             events.push(Event::EnteredBy {
                 at: to,
@@ -1224,6 +1264,10 @@ impl World {
     /// [`AdvanceKind::Pass`] always spend time. A pass on the road stops at a
     /// road encounter and does not spend the rest. [`World::pause_hook`] is
     /// where a later event stops this same function.
+    ///
+    /// Every minute that moves also walks the party along the town walk in
+    /// progress, [`WALK_CELLS_PER_MINUTE`] cells a minute, and finishes the
+    /// walk with [`Event::Walked`] or [`Event::ReachedCell`] when it arrives.
     pub fn advance(&mut self, minutes: u32, kind: AdvanceKind) -> ClockAdvance {
         if minutes == 0 || self.elapsed_is_idle(kind) {
             return ClockAdvance {
@@ -1243,6 +1287,7 @@ impl World {
         while left > 0 {
             let step = self.minutes_before_pause_check(kind, left);
             self.add_minutes(step, &mut events);
+            self.walk_for(step, &mut events);
             moved += step;
             left -= step;
             if let Some(event) = self.pause_hook(kind) {
@@ -1346,11 +1391,15 @@ impl World {
         if place.site(to).is_none() {
             return Err(CommandError::UnknownSite(to));
         }
+        if let Some(cell) = place.site_cell(to) {
+            return self.walk_across(cell, Some(to));
+        }
         let from = self.party_site;
         if from == Some(to) {
             return Err(CommandError::AlreadyThere);
         }
-        // ASSUMPTION: walking inside a place takes no time on the calendar.
+        // ASSUMPTION: in a place with no town grid there is no distance to
+        // walk, so walking between its sites takes no time on the calendar.
         self.party_site = Some(to);
         Ok(vec![Event::Walked {
             at,
@@ -1358,6 +1407,115 @@ impl World {
             to,
             on: self.date,
         }])
+    }
+
+    fn move_to(&mut self, cell: (u32, u32)) -> Result<Vec<Event>, CommandError> {
+        let at = self.party_at;
+        let place = self.place(at).ok_or(CommandError::UnknownPlace(at))?;
+        if place.grid.is_none() {
+            return Err(CommandError::NoTownGrid);
+        }
+        self.walk_across(cell, None)
+    }
+
+    /// Sets the party walking across the town grid to `cell`. `site` is the
+    /// site the walk was ordered to; with none, the site on the cell, if any.
+    ///
+    /// Turn-based, the walk's minutes are spent here and the party arrives.
+    /// In real time the walk is left for [`World::advance`] to carry out.
+    fn walk_across(
+        &mut self,
+        cell: (u32, u32),
+        site: Option<SiteId>,
+    ) -> Result<Vec<Event>, CommandError> {
+        let at = self.party_at;
+        let place = self.place(at).ok_or(CommandError::UnknownPlace(at))?;
+        let grid = place.grid.as_ref().ok_or(CommandError::NoTownGrid)?;
+        if cell.0 >= grid.width() || cell.1 >= grid.depth() {
+            return Err(CommandError::OffGrid);
+        }
+        if !grid.walkable(cell.0, cell.1) {
+            return Err(CommandError::NotWalkable);
+        }
+        let start = self
+            .party_cell()
+            .or_else(|| place.gate_for(None).and_then(|gate| place.site_cell(gate)))
+            .ok_or(CommandError::Unreachable)?;
+        if start == cell && self.town_walk.is_none() {
+            return Err(CommandError::AlreadyThere);
+        }
+        let path = grid.path(start, cell).ok_or(CommandError::Unreachable)?;
+        let to = site.or_else(|| place.site_at_cell(cell));
+        let from = match &self.town_walk {
+            Some(walk) => walk.from,
+            None => self.party_site,
+        };
+
+        let walk = TownWalk {
+            path,
+            walked: 0,
+            from,
+            to,
+        };
+        let cells = walk.steps();
+        let minutes = walk_minutes(cells);
+        self.town_walk = Some(walk);
+        self.party_site = None;
+        self.party_pos = Some(CellPos::at_cell(start));
+        if cells == 0 {
+            return Ok(self.finish_town_walk());
+        }
+        match self.time_mode {
+            TimeMode::TurnBased => Ok(self.advance(minutes, AdvanceKind::Spend).events),
+            TimeMode::RealTime => Ok(vec![Event::WalkStarted {
+                at,
+                to: cell,
+                cells,
+                minutes,
+            }]),
+        }
+    }
+
+    /// Moves the party `minutes` of walking along the town walk in progress,
+    /// and finishes the walk when it reaches the end.
+    fn walk_for(&mut self, minutes: u32, events: &mut Vec<Event>) {
+        let Some(walk) = self.town_walk.as_mut() else {
+            return;
+        };
+        let pace = WALK_CELLS_PER_MINUTE * SUBCELLS_PER_CELL as u32;
+        walk.walked = walk
+            .walked
+            .saturating_add(minutes.saturating_mul(pace))
+            .min(walk.length());
+        self.party_pos = Some(walk.position());
+        if walk.walked >= walk.length() {
+            events.extend(self.finish_town_walk());
+        }
+    }
+
+    /// Ends the town walk in progress on its last cell. Standing on a site's
+    /// cell is standing at the site.
+    fn finish_town_walk(&mut self) -> Vec<Event> {
+        let Some(walk) = self.town_walk.take() else {
+            return Vec::new();
+        };
+        let at = self.party_at;
+        let cell = *walk.path.last().expect("a path holds both of its ends");
+        self.party_pos = Some(CellPos::at_cell(cell));
+        self.party_site = walk.to;
+        match walk.to {
+            Some(to) => vec![Event::Walked {
+                at,
+                from: walk.from,
+                to,
+                on: self.date,
+            }],
+            None => vec![Event::ReachedCell {
+                at,
+                cell,
+                on: self.date,
+            }],
+        }
     }
 
     fn sleep(&mut self) -> Result<Vec<Event>, CommandError> {

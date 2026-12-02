@@ -23,6 +23,9 @@ fn stand_at(world: &mut World, place: &str, site: &str) {
     let site = world.place(place).unwrap().find_site(site).unwrap();
     world.party_at = place;
     world.party_site = Some(site);
+    // With no position, the party stands on the site's own cell.
+    world.party_pos = None;
+    world.town_walk = None;
     world.journey = None;
     for member in world.people.iter_mut().filter(|p| p.in_party) {
         member.at = place;

@@ -17,10 +17,94 @@
 use crate::data::DataError;
 use crate::world::{Place, SiteKind};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 
 /// The highest step a town cell may have.
 pub const MAX_TOWN_HEIGHT: u8 = 7;
+
+/// How finely a position inside a town is counted: sixteenths of a cell.
+pub const SUBCELLS_PER_CELL: i32 = 16;
+
+/// How many cells the party walks in a game minute.
+///
+/// ASSUMPTION: road pace. A league an hour is 2,400 cells in 60 minutes.
+pub const WALK_CELLS_PER_MINUTE: u32 = 40;
+
+/// How many cells away, counting a diagonal as one, an NPC's site may stand
+/// and still be near enough to talk to.
+pub const INTERACTION_RANGE: u32 = 2;
+
+/// A position on a town grid, in sixteenths of a cell. Cell `(x, y)` has its
+/// centre at `(x * 16, y * 16)`. Whole numbers keep every run the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CellPos {
+    pub x: i32,
+    pub y: i32,
+}
+
+impl CellPos {
+    /// The centre of a cell.
+    pub fn at_cell(cell: (u32, u32)) -> CellPos {
+        CellPos {
+            x: cell.0 as i32 * SUBCELLS_PER_CELL,
+            y: cell.1 as i32 * SUBCELLS_PER_CELL,
+        }
+    }
+
+    /// The cell whose centre is nearest.
+    pub fn cell(self) -> (u32, u32) {
+        let half = SUBCELLS_PER_CELL / 2;
+        let round = |v: i32| (v + half).div_euclid(SUBCELLS_PER_CELL).max(0) as u32;
+        (round(self.x), round(self.y))
+    }
+}
+
+/// A walk across a town grid that has not reached its end.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TownWalk {
+    /// Every cell of the walk, from where it began to where it ends.
+    pub path: Vec<(u32, u32)>,
+    /// How far along the path the party is, in sixteenths of a cell.
+    pub walked: u32,
+    /// The site the party stood at when the walk began.
+    pub from: Option<crate::SiteId>,
+    /// The site the walk was ordered to, if it was.
+    pub to: Option<crate::SiteId>,
+}
+
+impl TownWalk {
+    /// Steps from one cell to the next.
+    pub fn steps(&self) -> u32 {
+        self.path.len().saturating_sub(1) as u32
+    }
+
+    /// The length of the whole walk, in sixteenths of a cell.
+    pub fn length(&self) -> u32 {
+        self.steps() * SUBCELLS_PER_CELL as u32
+    }
+
+    /// Where the party is along the walk.
+    pub fn position(&self) -> CellPos {
+        let unit = SUBCELLS_PER_CELL as u32;
+        let index = (self.walked / unit) as usize;
+        let here = CellPos::at_cell(self.path[index.min(self.path.len() - 1)]);
+        let Some(&next) = self.path.get(index + 1) else {
+            return here;
+        };
+        let next = CellPos::at_cell(next);
+        let part = (self.walked % unit) as i32;
+        CellPos {
+            x: here.x + (next.x - here.x) / SUBCELLS_PER_CELL * part,
+            y: here.y + (next.y - here.y) / SUBCELLS_PER_CELL * part,
+        }
+    }
+}
+
+/// Game minutes a walk of `steps` cells takes, rounded up.
+pub fn walk_minutes(steps: u32) -> u32 {
+    steps.div_ceil(WALK_CELLS_PER_MINUTE)
+}
 
 /// The rule layers of one place's walkable map.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +170,64 @@ impl TownGrid {
             return false;
         };
         ha.abs_diff(hb) <= 1 || self.ramp(a.0, a.1) || self.ramp(b.0, b.1)
+    }
+
+    /// The next-door cells of `cell` that are on the grid, in a fixed order:
+    /// west, east, north, south.
+    fn neighbours(&self, (x, y): (u32, u32)) -> impl Iterator<Item = (u32, u32)> {
+        let (w, d) = (self.width(), self.depth());
+        [
+            x.checked_sub(1).map(|nx| (nx, y)),
+            (x + 1 < w).then_some((x + 1, y)),
+            y.checked_sub(1).map(|ny| (x, ny)),
+            (y + 1 < d).then_some((x, y + 1)),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// A shortest walk from `from` to `to`, both ends included, or `None`
+    /// when either end is off the grid or blocked or no walk joins them.
+    ///
+    /// A* with every step costing the same and the Manhattan distance as the
+    /// estimate. Ties go to the lowest estimate left, then the lowest row,
+    /// then the lowest column, so the same grid always gives the same path.
+    pub fn path(&self, from: (u32, u32), to: (u32, u32)) -> Option<Vec<(u32, u32)>> {
+        let (w, d) = (self.width(), self.depth());
+        let on = |(x, y): (u32, u32)| x < w && y < d && self.walkable(x, y);
+        if !on(from) || !on(to) {
+            return None;
+        }
+        let estimate = |(x, y): (u32, u32)| x.abs_diff(to.0) + y.abs_diff(to.1);
+        let index = |(x, y): (u32, u32)| y as usize * w as usize + x as usize;
+        let mut cost = vec![u32::MAX; w as usize * d as usize];
+        let mut came_from: Vec<Option<(u32, u32)>> = vec![None; cost.len()];
+        let mut open = BinaryHeap::new();
+        cost[index(from)] = 0;
+        open.push(Reverse((estimate(from), estimate(from), from.1, from.0)));
+        while let Some(Reverse((_, _, y, x))) = open.pop() {
+            let cell = (x, y);
+            if cell == to {
+                let mut path = vec![to];
+                let mut at = to;
+                while let Some(previous) = came_from[index(at)] {
+                    path.push(previous);
+                    at = previous;
+                }
+                path.reverse();
+                return Some(path);
+            }
+            let next_cost = cost[index(cell)] + 1;
+            for next in self.neighbours(cell) {
+                if next_cost < cost[index(next)] && self.connects(cell, next) {
+                    cost[index(next)] = next_cost;
+                    came_from[index(next)] = Some(cell);
+                    let h = estimate(next);
+                    open.push(Reverse((next_cost + h, h, next.1, next.0)));
+                }
+            }
+        }
+        None
     }
 
     /// Every cell a person can walk to from any of `starts`, by rows.
@@ -163,7 +305,8 @@ pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<(), DataError
         }
     }
 
-    let site_error = |make: fn(String, String) -> DataError, site: &str| make(key.clone(), site.to_string());
+    let site_error =
+        |make: fn(String, String) -> DataError, site: &str| make(key.clone(), site.to_string());
     for site in &place.sites {
         if !grid.sites.contains_key(&site.key) {
             return Err(site_error(

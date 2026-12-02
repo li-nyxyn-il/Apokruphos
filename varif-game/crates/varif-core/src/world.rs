@@ -12,7 +12,7 @@ use crate::region::{legacy_regions, Region, RegionId};
 use crate::rng::Rng;
 use crate::schedule::{Schedule, Whereabouts};
 use crate::sky::Sky;
-use crate::town::TownGrid;
+use crate::town::{CellPos, TownGrid, TownWalk, INTERACTION_RANGE};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -126,6 +126,20 @@ impl Place {
         facing
             .or_else(|| gates().next())
             .map(|(i, _)| SiteId(i as u32))
+    }
+
+    /// The grid cell a site stands on, when the place has a grid.
+    pub fn site_cell(&self, id: SiteId) -> Option<(u32, u32)> {
+        self.grid.as_ref()?.site_cell(&self.site(id)?.key)
+    }
+
+    /// The first site, in the order of the place's sites, standing on `cell`.
+    pub fn site_at_cell(&self, cell: (u32, u32)) -> Option<SiteId> {
+        let grid = self.grid.as_ref()?;
+        self.sites
+            .iter()
+            .position(|site| grid.site_cell(&site.key) == Some(cell))
+            .map(|i| SiteId(i as u32))
     }
 
     /// Finds a site by its key or its name, ignoring case and a leading "the".
@@ -370,6 +384,14 @@ pub struct World {
     /// `None` while on the road or in a place with nowhere to walk to.
     #[serde(default)]
     pub party_site: Option<SiteId>,
+    /// Where on the town grid of `party_at` the party stands, in sixteenths
+    /// of a cell. `None` on the road and in a place without a grid.
+    #[serde(default)]
+    pub party_pos: Option<CellPos>,
+    /// The walk across the town grid in progress, if any. Time moves the
+    /// party along it; see [`World::advance`].
+    #[serde(default)]
+    pub town_walk: Option<TownWalk>,
     /// True while a camp is pitched. Making camp does not pass the night, and
     /// the party must pack the camp up before it can travel.
     pub camped: bool,
@@ -641,22 +663,41 @@ impl World {
             .collect()
     }
 
+    /// The grid cell the party stands on, in a place with a grid. A save from
+    /// before positions falls back to the cell of the site the party is at.
+    pub fn party_cell(&self) -> Option<(u32, u32)> {
+        if let Some(pos) = self.party_pos {
+            return Some(pos.cell());
+        }
+        self.place(self.party_at)?.site_cell(self.party_site?)
+    }
+
     /// The NPCs where the player stands, followers included, in the order of
     /// the people table. Someone without a sheet is cast only and is left out.
     ///
-    /// In a place with sites, only the people at the site the party stands at
-    /// are nearby: a warden at the gate is not near someone in the palace or
-    /// the market. Followers travel with the party, so they are nearby at
-    /// every site. A place with no sites has everyone there nearby.
+    /// In a place with a grid, the people whose site stands within
+    /// [`INTERACTION_RANGE`] cells of the party (counting a diagonal as one)
+    /// are nearby. In a place with sites but no grid, only the people at the
+    /// site the party stands at are: a warden at the gate is not near someone
+    /// in the palace. Followers travel with the party, so they are nearby
+    /// everywhere. A place with no sites has everyone there nearby.
     pub fn nearby_npcs(&self) -> Vec<PersonId> {
         let Some(player) = self.player() else {
             return Vec::new();
         };
         let here = player.at;
-        let sited = self
-            .place(here)
-            .is_some_and(|place| !place.sites.is_empty());
+        let place = self.place(here);
+        let sited = place.is_some_and(|place| !place.sites.is_empty());
         let standing = self.party_site;
+        let party_cell = place
+            .filter(|place| place.grid.is_some())
+            .and(self.party_cell());
+        let near = |site: Option<SiteId>| match (place, party_cell) {
+            (Some(place), Some((px, py))) => site
+                .and_then(|site| place.site_cell(site))
+                .is_some_and(|(x, y)| x.abs_diff(px).max(y.abs_diff(py)) <= INTERACTION_RANGE),
+            _ => site == standing,
+        };
         self.people
             .iter()
             .enumerate()
@@ -669,7 +710,7 @@ impl World {
                         .sheet
                         .as_ref()
                         .is_some_and(|sheet| !sheet.role.is_player())
-                    && (!sited || person.in_party || site == standing)
+                    && (!sited || person.in_party || near(site))
             })
             .map(|(i, _)| PersonId(i as u32))
             .collect()

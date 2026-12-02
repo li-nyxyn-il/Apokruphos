@@ -175,7 +175,8 @@ fn an_inn_night_follows_the_examples_and_lifts_the_ceiling() {
     assert_eq!(fatigue(&world, "donold"), (55, false));
     assert!(!world.camped);
     assert_eq!(world.date, start);
-    assert_eq!((world.hour, world.minute), (8, 0));
+    // Each of the two walks across Sthepenhall took a minute before the night.
+    assert_eq!((world.hour, world.minute), (8, 2));
 
     // The second night adds 15: 50 becomes 65, 55 becomes 70. It spends the rest.
     world.apply(Command::Sleep).unwrap();
@@ -183,7 +184,7 @@ fn an_inn_night_follows_the_examples_and_lifts_the_ceiling() {
     assert_eq!(fatigue(&world, "donold"), (70, false));
     assert_eq!(copper(&world), 0);
     assert_eq!(world.date, start);
-    assert_eq!((world.hour, world.minute), (16, 0));
+    assert_eq!((world.hour, world.minute), (16, 2));
 
     // No copper: the night is refused and the world stays as it was.
     let before = world.clone();

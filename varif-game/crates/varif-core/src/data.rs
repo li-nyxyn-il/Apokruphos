@@ -15,7 +15,7 @@ use crate::region::{legacy_regions, Region};
 use crate::rng::Rng;
 use crate::schedule::{RoadLeg, Schedule, Span, Whereabouts};
 use crate::sky::Sky;
-use crate::town::{check_town, TownGrid};
+use crate::town::{check_town, CellPos, TownGrid};
 use crate::world::{Person, Place, Road, SiteKind, TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1108,6 +1108,9 @@ fn build_world(
     for (index, grid) in grids {
         places[index].grid = Some(grid);
     }
+    let party_pos = party_site
+        .and_then(|site| places[party_at.index()].site_cell(site))
+        .map(CellPos::at_cell);
 
     Ok(World {
         date,
@@ -1122,6 +1125,8 @@ fn build_world(
         people,
         party_at,
         party_site,
+        party_pos,
+        town_walk: None,
         camped: false,
         journal: Vec::new(),
         journey: None,
