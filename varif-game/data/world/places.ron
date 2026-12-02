@@ -200,13 +200,6 @@
         kind: Town,
         region: Shentzlia,
     ),
-    (
-        // A keep upriver of the Great Valley. The map draws no road to it.
-        key: "bluestone",
-        name: "Bluestone",
-        kind: Landmark,
-        region: Shentzlia,
-    ),
 
     // The Triadyk coast of Ptormia (Vhinhelm in the old lists).
     (

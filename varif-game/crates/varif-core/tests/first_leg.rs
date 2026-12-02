@@ -56,7 +56,8 @@ fn travel_to(world: &mut World, to: varif_core::PlaceId) -> Vec<Event> {
 #[test]
 fn the_data_loads() {
     let world = first_leg();
-    assert_eq!(world.places.len(), 45);
+    assert_eq!(world.places.len(), 44);
+    assert_eq!(world.find_place("bluestone"), None, "Bluestone was deleted");
     assert_eq!(world.roads.len(), 54);
     assert_eq!(world.place_name(world.party_at), "Sthepenhall");
     assert_eq!(world.date, Date::new(192, 1, 1).unwrap());
@@ -248,7 +249,7 @@ fn the_map_lists_every_place_the_roads_reach() {
         .collect();
     assert_eq!(
         cut_off,
-        ["Bluestone", "Ulugrozt", "Vhimyst", "Trystzor", "Vinniv'pti"]
+        ["Ulugrozt", "Vhimyst", "Trystzor", "Vinniv'pti"]
     );
     assert_eq!(routes.len(), world.places.len() - 1 - cut_off.len());
 
