@@ -72,7 +72,7 @@ fn the_party_walks_to_the_palace_and_back() {
         }]
     );
     assert_eq!(standing_at(&world), Some("Palace"));
-    assert_eq!(world.date, date, "walking inside a city takes no time");
+    assert_eq!(world.date, date, "a walk across the city takes minutes, not days");
 
     world.apply(Command::Walk { to: gate }).unwrap();
     assert_eq!(standing_at(&world), Some("Gate"));

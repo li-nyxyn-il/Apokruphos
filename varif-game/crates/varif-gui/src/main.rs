@@ -1848,6 +1848,12 @@ fn describe(world: &World, event: &Event) -> String {
                 None => format!("The party walks to the {}.", site_name(place, *to)),
             }
         }
+        Event::WalkStarted { cells, minutes, .. } => format!(
+            "The party sets off across the town, {cells} cells, about {minutes} minutes."
+        ),
+        Event::ReachedCell { cell, .. } => {
+            format!("The party stops at cell ({}, {}).", cell.0, cell.1)
+        }
         Event::Camped { at, .. } => format!(
             "The party makes camp at {}. An hour passes.",
             world.place_name(*at)

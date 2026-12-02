@@ -60,7 +60,10 @@ pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sky::{
     Minor, Sky, MAJORS_PER_NIGHT, MINORS_PER_NIGHT, MINOR_CONSTELLATIONS, SKY_TURNS_AT_HOUR,
 };
-pub use town::{TownGrid, MAX_TOWN_HEIGHT};
+pub use town::{
+    walk_minutes, CellPos, TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT,
+    SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
+};
 pub use world::{
     DialogueOption, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind, Road, Route,
     Site, SiteKind, Temple, TimeMode, World,

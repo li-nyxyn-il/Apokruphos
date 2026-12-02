@@ -9,6 +9,7 @@ use crate::character::{Role, MAX_ATTITUDE, MIN_ATTITUDE};
 use crate::data::{load_world_with, with_person_file, DataError, PersonFile};
 use crate::faction::{FactionId, MAX_HOSTILITY, MIN_HOSTILITY};
 use crate::ids::{PersonId, PlaceId};
+use crate::town::CellPos;
 use crate::world::{TimeMode, World};
 use std::collections::BTreeSet;
 
@@ -74,6 +75,11 @@ pub fn sandbox(
     let gate = world.places[place.index()].gate_for(None);
     world.party_at = place;
     world.party_site = own_site.or(gate);
+    world.town_walk = None;
+    world.party_pos = world
+        .party_site
+        .and_then(|site| world.places[place.index()].site_cell(site))
+        .map(CellPos::at_cell);
     for person in world.people.iter_mut().filter(|p| p.in_party) {
         person.at = place;
     }
