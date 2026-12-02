@@ -9,4 +9,5 @@ pub const FIRST_LEG: &str = varif_core::world_text!(
     include_str!("../../../../data/world/roads.ron"),
     include_str!("../../../../data/world/cast.ron"),
     include_str!("../../../../data/world/dialogue.ron"),
+    include_str!("../../../../data/world/towns.ron"),
 );

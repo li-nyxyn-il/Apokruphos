@@ -78,6 +78,7 @@ mod tests {
         include_str!("../../../data/world/roads.ron"),
         include_str!("../../../data/world/cast.ron"),
         include_str!("../../../data/world/dialogue.ron"),
+        include_str!("../../../data/world/towns.ron"),
     );
 
     fn loaded() -> World {

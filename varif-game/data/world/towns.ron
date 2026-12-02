@@ -1,0 +1,127 @@
+// Part of the world data in data/world: the town grids, the rule layers of
+// each walkable place.
+// The loader joins start, regions, places, roads, cast, dialogue and towns
+// into one world file (varif_core::read_world_dir); this file holds one value.
+//
+// One grid per place with sites, at most. Rows run north to south, columns
+// west to east; a site's cell is (column, row). Layers:
+//   height    0 to 7, steps of about a metre above the town's base
+//   walkable  . open, # blocked
+//   ramp      r joins its neighbours whatever the step (stairs), . otherwise
+// Next-door cells join when both are open and differ by at most one step, or
+// when either is a ramp. Loading refuses a site that is blocked, off the grid,
+// or that no walk from a gate reaches.
+//
+// ASSUMPTION: both grids below are PLACEHOLDERS with made-up layouts, small
+// enough to test with, until Casimir lays out the real towns. Nothing about
+// their shape is decided.
+[
+    // PLACEHOLDER. Sthepenhall: a walled town entered from the west, with an upper town one step up.
+    (
+        place: "sthepenhall",
+        // ASSUMPTION: the map position times about 745 cells a map pixel.
+        origin: (832165, 970735),
+        height: [
+            "000000000000000000",
+            "000000000000111110",
+            "000000000000111110",
+            "000000000000111110",
+            "000000000000111110",
+            "000000000000111110",
+            "000000000000111110",
+            "000000000000111110",
+            "000000000000111110",
+            "000000000000000000",
+        ],
+        walkable: [
+            "##################",
+            "#................#",
+            "#................#",
+            "#................#",
+            "#................#",
+            ".................#",
+            "#....##..........#",
+            "#................#",
+            "#................#",
+            "##################",
+        ],
+        ramp: [
+            "..................",
+            "..................",
+            "..................",
+            "..................",
+            "..................",
+            "..................",
+            "..................",
+            "..................",
+            "..................",
+            "..................",
+        ],
+        sites: {
+            "gate": (0, 5),
+            "palace": (14, 2),
+            "market": (8, 4),
+            "forum": (8, 7),
+            "dock": (16, 8),
+            "inn": (4, 3),
+        },
+    ),
+    // PLACEHOLDER. Yhlgrym: the North Gate, a slope up to the Krypt's terrace, and the nedia hyl, a cliff with stairs.
+    (
+        place: "yhlgrym",
+        // ASSUMPTION: the map position times about 745 cells a map pixel.
+        origin: (913370, 864945),
+        height: [
+            "00000000000000000000",
+            "04444000000000122220",
+            "04444000000000122220",
+            "04444000000000122220",
+            "00000000000000122220",
+            "00000000000000000000",
+            "00000000000000000000",
+            "00000000000000000000",
+            "00000000000000000000",
+            "00000000000000000000",
+            "00000000000000000000",
+            "00000000000000000000",
+        ],
+        walkable: [
+            "##########.#########",
+            "#..................#",
+            "#..................#",
+            "#..................#",
+            "#..................#",
+            "#..................#",
+            "#..................#",
+            "#..................#",
+            "#..................#",
+            "#......##..........#",
+            "#......##..........#",
+            "####################",
+        ],
+        ramp: [
+            "....................",
+            "....................",
+            "....r...............",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+        ],
+        sites: {
+            "gate": (10, 0),
+            "krypt": (16, 2),
+            "nedia": (2, 2),
+            "court": (6, 6),
+            "inn": (10, 6),
+            "farms": (3, 9),
+            "market": (13, 8),
+            "palace": (16, 9),
+        },
+    ),
+]

@@ -15,6 +15,7 @@ use crate::region::{legacy_regions, Region};
 use crate::rng::Rng;
 use crate::schedule::{RoadLeg, Schedule, Span, Whereabouts};
 use crate::sky::Sky;
+use crate::town::{check_town, TownGrid};
 use crate::world::{Person, Place, Road, SiteKind, TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,6 +39,9 @@ pub struct WorldFile {
     /// The regions places may name. A file with none gets the four Pynumbra.
     #[serde(default = "legacy_regions")]
     pub regions: Vec<Region>,
+    /// The walkable maps of places with sites, one per place at most.
+    #[serde(default)]
+    pub towns: Vec<TownGrid>,
 }
 
 /// Where and when a new game starts, as the world file writes it.
@@ -355,6 +359,50 @@ pub enum DataError {
     },
     /// The map layout file could not be read.
     LayoutParse(String),
+    /// A town grid names a place that is not in the file.
+    TownForUnknownPlace(String),
+    /// Two town grids for one place.
+    DuplicateTown(String),
+    /// A town grid for a place with no sites, so nothing to walk between.
+    TownWithoutSites(String),
+    /// A town grid's layers are not one rectangle of the same size.
+    BadTownShape {
+        place: String,
+        problem: String,
+    },
+    /// A town grid cell holds a character its layer does not use.
+    BadTownCell {
+        place: String,
+        layer: String,
+        x: u32,
+        y: u32,
+        found: char,
+    },
+    /// A site of the place has no cell on its town grid.
+    UnplacedSite {
+        place: String,
+        site: String,
+    },
+    /// A town grid places a site the place does not have.
+    UnknownTownSite {
+        place: String,
+        site: String,
+    },
+    /// A site's cell is off the town grid.
+    SiteOffGrid {
+        place: String,
+        site: String,
+    },
+    /// A site stands on a cell no one can stand on.
+    SiteNotWalkable {
+        place: String,
+        site: String,
+    },
+    /// No walk from a gate reaches a site.
+    SiteUnreachable {
+        place: String,
+        site: String,
+    },
 }
 
 impl fmt::Display for DataError {
@@ -496,6 +544,44 @@ impl fmt::Display for DataError {
             DataError::LayoutParse(message) => {
                 write!(f, "the map layout file could not be read: {message}")
             }
+            DataError::TownForUnknownPlace(key) => {
+                write!(f, "a town grid names a place \"{key}\" that is not in the file")
+            }
+            DataError::DuplicateTown(key) => write!(f, "\"{key}\" has two town grids"),
+            DataError::TownWithoutSites(key) => {
+                write!(f, "\"{key}\" has a town grid but no sites")
+            }
+            DataError::BadTownShape { place, problem } => {
+                write!(f, "the town grid of \"{place}\" is not one rectangle: {problem}")
+            }
+            DataError::BadTownCell {
+                place,
+                layer,
+                x,
+                y,
+                found,
+            } => write!(
+                f,
+                "the {layer} layer of \"{place}\" has {found:?} at ({x}, {y}), which it does not use"
+            ),
+            DataError::UnplacedSite { place, site } => {
+                write!(f, "the site \"{site}\" has no cell on the town grid of \"{place}\"")
+            }
+            DataError::UnknownTownSite { place, site } => write!(
+                f,
+                "the town grid of \"{place}\" places a site \"{site}\" the place does not have"
+            ),
+            DataError::SiteOffGrid { place, site } => {
+                write!(f, "the site \"{site}\" is off the town grid of \"{place}\"")
+            }
+            DataError::SiteNotWalkable { place, site } => write!(
+                f,
+                "the site \"{site}\" in \"{place}\" stands on a cell no one can stand on"
+            ),
+            DataError::SiteUnreachable { place, site } => write!(
+                f,
+                "no walk from a gate of \"{place}\" reaches the site \"{site}\""
+            ),
         }
     }
 }
@@ -812,6 +898,24 @@ fn build_world(
         }
     }
 
+    // Each town grid belongs to one place with sites, and is checked
+    // against it. It is put on its place once the world is built.
+    let mut grids: Vec<(usize, TownGrid)> = Vec::new();
+    for grid in &data.towns {
+        let Some(&id) = place_ids.get(&grid.place) else {
+            return Err(DataError::TownForUnknownPlace(grid.place.clone()));
+        };
+        if grids.iter().any(|(index, _)| *index == id.index()) {
+            return Err(DataError::DuplicateTown(grid.place.clone()));
+        }
+        let place = &data.places[id.index()];
+        if place.sites.is_empty() {
+            return Err(DataError::TownWithoutSites(grid.place.clone()));
+        }
+        check_town(grid, place)?;
+        grids.push((id.index(), grid.clone()));
+    }
+
     let start = &data.start;
     let date = Date::new(start.year, start.month, start.day).ok_or(DataError::BadStartDate {
         year: start.year,
@@ -1000,6 +1104,11 @@ fn build_world(
         heads.insert(faction.clone(), PersonId(index as u32));
     }
 
+    let mut places = data.places;
+    for (index, grid) in grids {
+        places[index].grid = Some(grid);
+    }
+
     Ok(World {
         date,
         hour: start.hour,
@@ -1008,7 +1117,7 @@ fn build_world(
         time_scale: 1,
         clock_paused: false,
         rng: Rng::new(start.seed),
-        places: data.places,
+        places,
         roads,
         people,
         party_at,

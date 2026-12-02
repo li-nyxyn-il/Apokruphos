@@ -22,6 +22,7 @@ pub mod rng;
 pub mod sandbox;
 pub mod schedule;
 pub mod sky;
+pub mod town;
 pub mod world;
 pub mod world_dir;
 
@@ -59,6 +60,7 @@ pub use schedule::{RoadLeg, Schedule, Span, Whereabouts};
 pub use sky::{
     Minor, Sky, MAJORS_PER_NIGHT, MINORS_PER_NIGHT, MINOR_CONSTELLATIONS, SKY_TURNS_AT_HOUR,
 };
+pub use town::{TownGrid, MAX_TOWN_HEIGHT};
 pub use world::{
     DialogueOption, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind, Road, Route,
     Site, SiteKind, Temple, TimeMode, World,
