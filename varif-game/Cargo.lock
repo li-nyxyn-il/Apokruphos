@@ -1058,6 +1058,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_ecs_tilemap"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe378ed0c15f25301581be657291ba007cdda75d01616b9522a8addddf2cb175"
+dependencies = [
+ "bevy",
+ "log",
+]
+
+[[package]]
 name = "bevy_egui"
 version = "0.43.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6518,6 +6528,7 @@ name = "varif-bevy"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "bevy_ecs_tilemap",
  "bevy_egui",
  "varif-core",
 ]

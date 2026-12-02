@@ -1,0 +1,5 @@
+//! Drawing the world (design, section 4, Iyve). Rendering only reads the
+//! world: it never applies a command.
+
+pub mod camera;
+pub mod iso;
