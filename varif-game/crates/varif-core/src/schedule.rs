@@ -56,6 +56,14 @@ impl Schedule {
     ///
     /// This reads only this schedule. It does not look at any other NPC.
     pub fn at(&self, absolute_hour: u64) -> Option<Whereabouts> {
+        self.at_with_progress(absolute_hour)
+            .map(|progress| progress.whereabouts)
+    }
+
+    /// Whereabouts at `absolute_hour`, with how far into its span the hour
+    /// is, so a view can place a courier partway along a road. `None` when
+    /// the cycle is empty.
+    pub fn at_with_progress(&self, absolute_hour: u64) -> Option<SpanProgress> {
         let cycle = self.cycle_hours();
         if cycle == 0 {
             return None;
@@ -67,10 +75,25 @@ impl Schedule {
                 continue;
             }
             if cursor < hours {
-                return Some(span.whereabouts);
+                return Some(SpanProgress {
+                    whereabouts: span.whereabouts,
+                    // cursor < hours, which is a u32, so this cannot truncate.
+                    hours_in: cursor as u32,
+                    hours: span.hours,
+                });
             }
             cursor -= hours;
         }
         None
     }
+}
+
+/// The span the clock is in, and how far into it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpanProgress {
+    pub whereabouts: Whereabouts,
+    /// Whole hours already spent in this span, from 0 to `hours - 1`.
+    pub hours_in: u32,
+    /// How long the span lasts.
+    pub hours: u32,
 }

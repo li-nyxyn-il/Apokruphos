@@ -985,7 +985,10 @@ fn look(world: &World) {
     // In a city, only the people at the site the party stands at are here.
     for person in world
         .residents(here)
-        .filter(|person| place.sites.is_empty() || person.site == world.party_site)
+        .filter(|person| {
+            place.sites.is_empty()
+                || world.current_site_of(person).and_then(|(_, site)| site) == world.party_site
+        })
     {
         println!("  {} ({}) is here.", person.name, person.title);
     }

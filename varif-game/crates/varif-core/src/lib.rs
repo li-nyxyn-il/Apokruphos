@@ -55,7 +55,7 @@ pub use npc::{friendliness, Band, Bucket, DialogueLine, Standing, MIN_FRIENDLINE
 pub use region::{legacy_regions, Region, RegionId};
 pub use rng::Rng;
 pub use sandbox::{sandbox, SandboxSetup};
-pub use schedule::{RoadLeg, Schedule, Span, Whereabouts};
+pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sky::{
     Minor, Sky, MAJORS_PER_NIGHT, MINORS_PER_NIGHT, MINOR_CONSTELLATIONS, SKY_TURNS_AT_HOUR,
 };

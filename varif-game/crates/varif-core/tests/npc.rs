@@ -126,8 +126,13 @@ fn the_npcs_where_the_player_is_are_nearby() {
     stand_with(&mut world, "jonnoj");
     assert_eq!(world.nearby_npcs(), [donold, jonnoj]);
 
+    // The walk to Yhlgrym ends in the hours Bren's schedule has him at the
+    // market, so he is there with the merchant, not at his stored post.
     stand_with(&mut world, "syla");
-    assert_eq!(world.nearby_npcs(), [donold, syla]);
+    let bren = person(&world, "bren");
+    let market = world.current_site(syla).unwrap();
+    assert_eq!(world.current_site(bren), Some(market));
+    assert_eq!(world.nearby_npcs(), [donold, syla, bren]);
 
     stand_with(&mut world, "mael");
     assert_eq!(world.nearby_npcs(), [donold, mael]);

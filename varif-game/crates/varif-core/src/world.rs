@@ -596,12 +596,42 @@ impl World {
         self.people.iter().filter(|person| person.is_follower())
     }
 
+    /// Where `id` is now, as a place and an optional site. See
+    /// [`World::current_site_of`].
+    pub fn current_site(&self, id: PersonId) -> Option<(PlaceId, Option<SiteId>)> {
+        self.current_site_of(self.person(id)?)
+    }
+
+    /// Where a person is now: where their schedule puts them at the current
+    /// hour, or their stored post when the schedule is empty. Party members
+    /// are with the party. `None` while the schedule has them on the road,
+    /// between places.
+    ///
+    /// This is what who is nearby, who can be talked to and who offers to
+    /// join read, so an NPC is found where their schedule says.
+    pub fn current_site_of(&self, person: &Person) -> Option<(PlaceId, Option<SiteId>)> {
+        if person.in_party {
+            return Some((person.at, person.site));
+        }
+        match person.schedule.at(self.absolute_hour()) {
+            Some(whereabouts) if whereabouts.on_the_road.is_some() => None,
+            Some(whereabouts) => Some((whereabouts.place, whereabouts.site)),
+            None => Some((person.at, person.site)),
+        }
+    }
+
     /// The people where the party stands who could be recruited into it.
     pub fn recruit_offers(&self) -> Vec<PersonId> {
         self.people
             .iter()
             .enumerate()
-            .filter(|(_, p)| p.recruitable && !p.in_party && p.at == self.party_at)
+            .filter(|(_, p)| {
+                p.recruitable
+                    && !p.in_party
+                    && self
+                        .current_site_of(p)
+                        .is_some_and(|(place, _)| place == self.party_at)
+            })
             .map(|(i, _)| PersonId(i as u32))
             .collect()
     }
@@ -626,12 +656,15 @@ impl World {
             .iter()
             .enumerate()
             .filter(|(_, person)| {
-                person.at == here
+                let Some((place, site)) = self.current_site_of(person) else {
+                    return false;
+                };
+                place == here
                     && person
                         .sheet
                         .as_ref()
                         .is_some_and(|sheet| !sheet.role.is_player())
-                    && (!sited || person.in_party || person.site == standing)
+                    && (!sited || person.in_party || site == standing)
             })
             .map(|(i, _)| PersonId(i as u32))
             .collect()
@@ -763,11 +796,15 @@ impl World {
             .collect()
     }
 
-    /// The people at a place who are not in the party.
+    /// The people at a place who are not in the party, where their schedules
+    /// put them now.
     pub fn residents(&self, at: PlaceId) -> impl Iterator<Item = &Person> {
-        self.people
-            .iter()
-            .filter(move |p| !p.in_party && p.at == at)
+        self.people.iter().filter(move |p| {
+            !p.in_party
+                && self
+                    .current_site_of(p)
+                    .is_some_and(|(place, _)| place == at)
+        })
     }
 
     /// Writes the whole world as text, for saving.
