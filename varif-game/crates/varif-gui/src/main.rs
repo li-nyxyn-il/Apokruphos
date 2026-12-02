@@ -23,12 +23,12 @@
 
 mod background;
 mod clock;
-mod layout;
 mod storage;
 
 use background::MapBackground;
 use eframe::egui;
 use layout::MapLayout;
+use varif_core::layout;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{env, path::Path, process};
 #[cfg(not(target_arch = "wasm32"))]

@@ -1,20 +1,21 @@
-//! Where places sit on the map.
+//! Where places sit on the strategic map (`map_layout.ron`), for the front
+//! ends to draw.
 //!
 //! Positions are how the map is drawn, not part of the world, so they live in
-//! their own file beside the data and the rules never see them. A place the
+//! their own file beside the data and the rules never read them. A place the
 //! file leaves out (one added in play, say) is put beside a neighbour.
 
+use crate::{PlaceId, World};
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{fs, io::ErrorKind, path::Path};
-use varif_core::{PlaceId, World};
 
 /// Used when no road has both ends placed, so there is nothing to measure.
 const DEFAULT_PIXELS_PER_LEAGUE: f32 = 6.0;
 
 /// The positions read from the layout file: place key to map pixels.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub struct MapLayout {
     placed: BTreeMap<String, (i32, i32)>,
 }

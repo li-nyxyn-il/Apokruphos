@@ -11,14 +11,12 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ClearColorConfig, RenderTarget};
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
-use bevy::render::render_resource::TextureFormat;
+use bevy::render::render_resource::{Extent3d, TextureFormat};
 use bevy::render::view::Msaa;
 use bevy::window::PrimaryWindow;
 
-/// The canvas size, in art pixels.
-///
-/// ASSUMPTION: one size until the zoom tiers come; the design also names
-/// 960 × 540 and 640 × 360.
+/// The canvas size the game starts with, in art pixels: Tier 1's. A view
+/// asks for its own tier's size through [`CanvasSize`].
 pub const CANVAS_SIZE: UVec2 = UVec2::new(480, 270);
 
 /// The world's render layer, which the world camera draws into the canvas.
@@ -80,9 +78,28 @@ impl CanvasFit {
     }
 }
 
+/// The world point under a canvas pixel position (measured from the
+/// canvas's top-left), for a world camera at `camera` with `scale` world
+/// units per canvas pixel.
+pub fn canvas_to_world(canvas_at: Vec2, canvas: UVec2, camera: Vec2, scale: f32) -> Vec2 {
+    let from_centre = canvas_at - canvas.as_vec2() / 2.0;
+    camera + Vec2::new(from_centre.x, -from_centre.y) * scale
+}
+
 /// The canvas image.
 #[derive(Resource, Clone, Debug)]
 pub struct PixelCanvas(pub Handle<Image>);
+
+/// The canvas size wanted now, in art pixels. Views set it for their zoom
+/// tier, and the canvas image is resized to match.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CanvasSize(pub UVec2);
+
+impl Default for CanvasSize {
+    fn default() -> Self {
+        Self(CANVAS_SIZE)
+    }
+}
 
 /// The camera that draws the world into the canvas.
 #[derive(Component)]
@@ -102,21 +119,39 @@ pub struct PixelCanvasPlugin;
 impl Plugin for PixelCanvasPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CanvasFit>()
+            .init_resource::<CanvasSize>()
             .add_systems(Startup, spawn_canvas)
-            .add_systems(Update, fit_to_window);
+            .add_systems(Update, (resize_canvas, fit_to_window).chain());
+    }
+}
+
+/// Gives the canvas image the size in [`CanvasSize`].
+fn resize_canvas(
+    size: Res<CanvasSize>,
+    canvas: Option<Res<PixelCanvas>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let Some(canvas) = canvas else {
+        return;
+    };
+    let current = images.get(&canvas.0).map(|image| image.size());
+    if current.is_some_and(|current| current != size.0) {
+        if let Some(mut image) = images.get_mut(&canvas.0) {
+            image.resize(Extent3d {
+                width: size.0.x,
+                height: size.0.y,
+                depth_or_array_layers: 1,
+            });
+        }
     }
 }
 
 /// Behind the text on the screen layer.
 const CANVAS_Z: f32 = -10.0;
 
-fn spawn_canvas(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let mut image = Image::new_target_texture(
-        CANVAS_SIZE.x,
-        CANVAS_SIZE.y,
-        TextureFormat::Rgba8UnormSrgb,
-        None,
-    );
+fn spawn_canvas(mut commands: Commands, mut images: ResMut<Assets<Image>>, size: Res<CanvasSize>) {
+    let mut image =
+        Image::new_target_texture(size.0.x, size.0.y, TextureFormat::Rgba8UnormSrgb, None);
     // Art pixels stay square blocks when the canvas is scaled up.
     image.sampler = ImageSampler::nearest();
     let canvas = images.add(image);
@@ -138,12 +173,14 @@ fn spawn_canvas(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         Camera2d,
         Msaa::Off,
         RenderLayers::layer(SCREEN_LAYER),
+        // The HUD and other panels are drawn by this camera too.
+        IsDefaultUiCamera,
         ScreenCamera,
     ));
     commands.spawn((
         Sprite {
             image: canvas,
-            custom_size: Some(CANVAS_SIZE.as_vec2()),
+            custom_size: Some(size.0.as_vec2()),
             ..default()
         },
         Transform::from_xyz(0.0, 0.0, CANVAS_Z),
@@ -157,19 +194,21 @@ fn spawn_canvas(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 /// scale factor.
 fn fit_to_window(
     windows: Query<&Window, With<PrimaryWindow>>,
+    canvas: Res<CanvasSize>,
     mut fit: ResMut<CanvasFit>,
     mut sprites: Query<(&mut Sprite, &mut Transform), With<CanvasSprite>>,
 ) {
     let Ok(window) = windows.single() else {
         return;
     };
+    let canvas = canvas.0;
     let size = window.physical_size();
-    let new_fit = fit_canvas(size, CANVAS_SIZE);
+    let new_fit = fit_canvas(size, canvas);
     fit.set_if_neq(new_fit);
 
     let factor = window.scale_factor();
-    let shown = (CANVAS_SIZE * new_fit.scale).as_vec2() / factor;
-    let at = (new_fit.centre_offset(size, CANVAS_SIZE) / factor).extend(CANVAS_Z);
+    let shown = (canvas * new_fit.scale).as_vec2() / factor;
+    let at = (new_fit.centre_offset(size, canvas) / factor).extend(CANVAS_Z);
     for (mut sprite, mut transform) in &mut sprites {
         if sprite.custom_size != Some(shown) {
             sprite.custom_size = Some(shown);
@@ -270,6 +309,25 @@ mod tests {
                 "({x}, {y})"
             );
         }
+    }
+
+    #[test]
+    fn canvas_pixels_map_to_world_points_around_the_camera() {
+        let canvas = UVec2::new(640, 360);
+        let camera = Vec2::new(1000.0, -500.0);
+        assert_eq!(
+            canvas_to_world(Vec2::new(320.0, 180.0), canvas, camera, 1.0),
+            camera
+        );
+        // Right and down on the canvas is right and down in the world.
+        assert_eq!(
+            canvas_to_world(Vec2::new(330.0, 200.0), canvas, camera, 1.0),
+            Vec2::new(1010.0, -520.0)
+        );
+        assert_eq!(
+            canvas_to_world(Vec2::new(330.0, 200.0), canvas, camera, 3.0),
+            Vec2::new(1030.0, -560.0)
+        );
     }
 
     #[test]
@@ -411,5 +469,21 @@ mod plugin_tests {
             shown(&mut app),
             (Vec2::new(1920.0, 1080.0), Vec2::new(-0.5, 0.5))
         );
+    }
+
+    #[test]
+    fn a_new_canvas_size_resizes_the_image_and_its_fit() {
+        let mut app = canvas_app(window(1280, 720, 1.0));
+        app.world_mut().resource_mut::<CanvasSize>().0 = UVec2::new(360, 640);
+        app.update();
+
+        let images = app.world().resource::<Assets<Image>>();
+        assert_eq!(
+            images.get(&canvas(&app)).unwrap().size(),
+            UVec2::new(360, 640)
+        );
+        // 720 / 640 rounds down to one screen pixel per art pixel.
+        assert_eq!(app.world().resource::<CanvasFit>().scale, 1);
+        assert_eq!(shown(&mut app).0, Vec2::new(360.0, 640.0));
     }
 }

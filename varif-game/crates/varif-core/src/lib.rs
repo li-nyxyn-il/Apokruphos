@@ -19,6 +19,7 @@ pub mod faction;
 pub mod fatigue;
 pub mod ids;
 pub mod knowledge;
+pub mod layout;
 pub mod nav;
 pub mod npc;
 pub mod pump;
