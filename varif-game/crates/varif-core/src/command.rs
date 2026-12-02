@@ -47,7 +47,7 @@ const REAL_MS_PER_GAME_MINUTE: u128 = 60_000;
 
 /// Why the clock was asked to move. Every change of date, hour, or minute
 /// goes through [`World::advance`] with one of these.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdvanceKind {
     /// Minutes the host measured on its own clock, already multiplied by
     /// [`World::time_scale`]. Applied only in [`TimeMode::RealTime`], and
@@ -1070,6 +1070,7 @@ impl World {
         if !person.recruitable {
             return Err(CommandError::NotRecruitable);
         }
+        self.npc_walks.remove(&id);
         let person = &mut self.people[id.index()];
         person.in_party = true;
         person.recruitable = false;
@@ -1253,6 +1254,9 @@ impl World {
             }
         }
         self.people[id.index()].schedule = schedule;
+        // They are wherever the new schedule says, so a walk under the old
+        // one ends.
+        self.npc_walks.remove(&id);
         Ok(vec![Event::ScheduleChanged { person: id }])
     }
 
@@ -1268,6 +1272,8 @@ impl World {
     /// Every minute that moves also walks the party along the town walk in
     /// progress, [`WALK_CELLS_PER_MINUTE`] cells a minute, and finishes the
     /// walk with [`Event::Walked`] or [`Event::ReachedCell`] when it arrives.
+    /// NPCs walking across a town move at the same pace, and on each new
+    /// hour the NPCs whose schedule moves them to another site set off.
     pub fn advance(&mut self, minutes: u32, kind: AdvanceKind) -> ClockAdvance {
         if minutes == 0 || self.elapsed_is_idle(kind) {
             return ClockAdvance {
@@ -1286,8 +1292,7 @@ impl World {
         let mut stopped = false;
         while left > 0 {
             let step = self.minutes_before_pause_check(kind, left);
-            self.add_minutes(step, &mut events);
-            self.walk_for(step, &mut events);
+            self.pass_minutes(step, &mut events);
             moved += step;
             left -= step;
             if let Some(event) = self.pause_hook(kind) {
@@ -1474,6 +1479,96 @@ impl World {
                 minutes,
             }]),
         }
+    }
+
+    /// Moves the clock `minutes`, at most to the next hour at a time, and
+    /// everyone walking in a town with it. On each new hour the NPCs whose
+    /// schedule now puts them at another site set off for it. Splitting at
+    /// the hours adds no pause checks and draws no random numbers.
+    fn pass_minutes(&mut self, minutes: u32, events: &mut Vec<Event>) {
+        let mut left = minutes;
+        while left > 0 {
+            let chunk = left.min(MINUTES_PER_HOUR - self.minute);
+            self.add_minutes(chunk, events);
+            self.walk_for(chunk, events);
+            self.npcs_walk_for(chunk);
+            left -= chunk;
+            if self.minute == 0 {
+                self.start_npc_walks();
+            }
+        }
+    }
+
+    /// Moves every NPC walk `minutes` along and drops the walks that arrive.
+    fn npcs_walk_for(&mut self, minutes: u32) {
+        let pace = WALK_CELLS_PER_MINUTE * SUBCELLS_PER_CELL as u32;
+        self.npc_walks.retain(|_, walk| {
+            walk.walked = walk
+                .walked
+                .saturating_add(minutes.saturating_mul(pace))
+                .min(walk.length());
+            walk.walked < walk.length()
+        });
+    }
+
+    /// On the hour: each NPC whose schedule has just moved them from one site
+    /// to another in the same place with a grid walks there from where they
+    /// stand. Any other change has no walk; they are simply there.
+    fn start_npc_walks(&mut self) {
+        let hour = self.absolute_hour();
+        let Some(last_hour) = hour.checked_sub(1) else {
+            return;
+        };
+        for index in 0..self.people.len() {
+            let id = PersonId(index as u32);
+            let person = &self.people[index];
+            if person.in_party {
+                self.npc_walks.remove(&id);
+                continue;
+            }
+            let before = self.site_at_hour(person, last_hour);
+            let after = self.site_at_hour(person, hour);
+            if before == after {
+                continue;
+            }
+            match self.npc_walk_between(id, before, after) {
+                Some(walk) => {
+                    self.npc_walks.insert(id, walk);
+                }
+                None => {
+                    self.npc_walks.remove(&id);
+                }
+            }
+        }
+    }
+
+    /// The walk for an NPC moved from `before` to `after`, when both are
+    /// sites of one place with a grid and the two cells differ.
+    fn npc_walk_between(
+        &self,
+        id: PersonId,
+        before: Option<(PlaceId, Option<SiteId>)>,
+        after: Option<(PlaceId, Option<SiteId>)>,
+    ) -> Option<TownWalk> {
+        let (Some((from_place, Some(from))), Some((at, Some(to)))) = (before, after) else {
+            return None;
+        };
+        if from_place != at {
+            return None;
+        }
+        let place = self.place(at)?;
+        let grid = place.grid.as_ref()?;
+        let start = match self.npc_walks.get(&id) {
+            Some(walk) => walk.position().cell(),
+            None => place.site_cell(from)?,
+        };
+        let path = grid.path(start, place.site_cell(to)?)?;
+        (path.len() > 1).then_some(TownWalk {
+            path,
+            walked: 0,
+            from: Some(from),
+            to: Some(to),
+        })
     }
 
     /// Moves the party `minutes` of walking along the town walk in progress,

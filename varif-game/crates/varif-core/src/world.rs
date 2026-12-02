@@ -392,6 +392,10 @@ pub struct World {
     /// party along it; see [`World::advance`].
     #[serde(default)]
     pub town_walk: Option<TownWalk>,
+    /// The NPCs walking across a town grid to the site their schedule moved
+    /// them to, and how far along they are. See [`World::npc_pos`].
+    #[serde(default)]
+    pub npc_walks: BTreeMap<PersonId, TownWalk>,
     /// True while a camp is pitched. Making camp does not pass the night, and
     /// the party must pack the camp up before it can travel.
     pub camped: bool,
@@ -637,14 +641,41 @@ impl World {
     /// This is what who is nearby, who can be talked to and who offers to
     /// join read, so an NPC is found where their schedule says.
     pub fn current_site_of(&self, person: &Person) -> Option<(PlaceId, Option<SiteId>)> {
+        self.site_at_hour(person, self.absolute_hour())
+    }
+
+    /// Where a person is at `absolute_hour`, by the rule of
+    /// [`World::current_site_of`].
+    pub(crate) fn site_at_hour(
+        &self,
+        person: &Person,
+        absolute_hour: u64,
+    ) -> Option<(PlaceId, Option<SiteId>)> {
         if person.in_party {
             return Some((person.at, person.site));
         }
-        match person.schedule.at(self.absolute_hour()) {
+        match person.schedule.at(absolute_hour) {
             Some(whereabouts) if whereabouts.on_the_road.is_some() => None,
             Some(whereabouts) => Some((whereabouts.place, whereabouts.site)),
             None => Some((person.at, person.site)),
         }
+    }
+
+    /// Where an NPC stands on the town grid of the place they are in, in
+    /// sixteenths of a cell: along their walk, or else on the cell of the
+    /// site [`World::current_site`] puts them at. `None` in a place with no
+    /// grid, away from any site, and on the road.
+    pub fn npc_pos(&self, id: PersonId) -> Option<CellPos> {
+        if let Some(walk) = self.npc_walks.get(&id) {
+            return Some(walk.position());
+        }
+        let (place, site) = self.current_site(id)?;
+        self.place(place)?.site_cell(site?).map(CellPos::at_cell)
+    }
+
+    /// The cell an NPC stands on. See [`World::npc_pos`].
+    pub fn npc_cell(&self, id: PersonId) -> Option<(u32, u32)> {
+        self.npc_pos(id).map(CellPos::cell)
     }
 
     /// The people where the party stands who could be recruited into it.
@@ -675,12 +706,14 @@ impl World {
     /// The NPCs where the player stands, followers included, in the order of
     /// the people table. Someone without a sheet is cast only and is left out.
     ///
-    /// In a place with a grid, the people whose site stands within
-    /// [`INTERACTION_RANGE`] cells of the party (counting a diagonal as one)
-    /// are nearby. In a place with sites but no grid, only the people at the
-    /// site the party stands at are: a warden at the gate is not near someone
-    /// in the palace. Followers travel with the party, so they are nearby
-    /// everywhere. A place with no sites has everyone there nearby.
+    /// In a place with a grid, the people standing within
+    /// [`INTERACTION_RANGE`] cells of the party (counting a diagonal as one),
+    /// by [`World::npc_cell`], are nearby. Someone still walking over to
+    /// their new site is near only once they are close. In a place with
+    /// sites but no grid, only the people at the site the party stands at
+    /// are: a warden at the gate is not near someone in the palace.
+    /// Followers travel with the party, so they are nearby everywhere. A
+    /// place with no sites has everyone there nearby.
     pub fn nearby_npcs(&self) -> Vec<PersonId> {
         let Some(player) = self.player() else {
             return Vec::new();
@@ -692,16 +725,16 @@ impl World {
         let party_cell = place
             .filter(|place| place.grid.is_some())
             .and(self.party_cell());
-        let near = |site: Option<SiteId>| match (place, party_cell) {
-            (Some(place), Some((px, py))) => site
-                .and_then(|site| place.site_cell(site))
+        let near = |id: PersonId, site: Option<SiteId>| match party_cell {
+            Some((px, py)) => self
+                .npc_cell(id)
                 .is_some_and(|(x, y)| x.abs_diff(px).max(y.abs_diff(py)) <= INTERACTION_RANGE),
-            _ => site == standing,
+            None => site == standing,
         };
         self.people
             .iter()
             .enumerate()
-            .filter(|(_, person)| {
+            .filter(|(i, person)| {
                 let Some((place, site)) = self.current_site_of(person) else {
                     return false;
                 };
@@ -710,7 +743,7 @@ impl World {
                         .sheet
                         .as_ref()
                         .is_some_and(|sheet| !sheet.role.is_player())
-                    && (!sited || person.in_party || near(site))
+                    && (!sited || person.in_party || near(PersonId(*i as u32), site))
             })
             .map(|(i, _)| PersonId(i as u32))
             .collect()
@@ -862,14 +895,21 @@ impl World {
     /// Reads a world written by [`World::to_ron`].
     pub fn from_ron(text: &str) -> Result<World, String> {
         let mut world: World = ron::from_str(text).map_err(|e| e.to_string())?;
-        world.settle_clock();
-        if world.sky.is_empty() {
+        world.settle_after_reading();
+        Ok(world)
+    }
+
+    /// Brings a world just read from text up to date: the clock folded into
+    /// range, a sky for a save from before there was one, and followers given
+    /// the player's faction.
+    pub(crate) fn settle_after_reading(&mut self) {
+        self.settle_clock();
+        if self.sky.is_empty() {
             // A save from before the sky existed has no seed left to read, so
             // the sky is seeded from where the world's stream stands.
-            world.sky = Sky::new(world.rng.clone().next_u64());
+            self.sky = Sky::new(self.rng.clone().next_u64());
         }
-        world.grant_follower_factions();
-        Ok(world)
+        self.grant_follower_factions();
     }
 
     /// Folds extra hours and minutes into the date, so the clock stays at
