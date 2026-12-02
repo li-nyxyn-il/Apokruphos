@@ -1068,6 +1068,9 @@ fn build_world(
             schedule,
             tree: person.tree,
             sprites: person.sprites,
+            dismissed: false,
+            before_joining: None,
+            stay: None,
         })
     };
 
@@ -1301,6 +1304,7 @@ fn check_action(action: &Action, factions: &[FactionId]) -> Result<(), TreeProbl
         Action::ChangeAttitude(_)
         | Action::SetAttitude(_)
         | Action::Recruit
+        | Action::Dismiss
         | Action::SetRecruitable(_)
         | Action::StartCombat => Ok(()),
     }
@@ -1346,6 +1350,7 @@ fn check_condition(
         | Condition::IsFollower
         | Condition::InParty
         | Condition::Recruitable
+        | Condition::Dismissed
         | Condition::PlayerHas { .. }
         | Condition::NpcHas { .. } => Ok(()),
     }

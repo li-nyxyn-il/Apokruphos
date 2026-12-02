@@ -1977,6 +1977,11 @@ fn describe(world: &World, event: &Event) -> String {
         Event::Recruited { person, .. } => {
             format!("{} joins the party.", person_name(world, *person))
         }
+        Event::Dismissed { person, at, .. } => format!(
+            "{} leaves the party and stays at {}.",
+            person_name(world, *person),
+            world.place_name(*at)
+        ),
         Event::HostilityChanged {
             from,
             toward,

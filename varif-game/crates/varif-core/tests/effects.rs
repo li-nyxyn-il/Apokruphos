@@ -1,8 +1,8 @@
 //! Item effects and equipment slots.
 
-use varif_core::{ GameMinutes,
-    load_world, Command, CommandError, Effect, EffectKind, EffectPayload, EquipSlot, Event, Item,
-    ItemType, World, BASE_HEALTH, BASE_RESILIENCE,
+use varif_core::{
+    load_world, Command, CommandError, Effect, EffectKind, EffectPayload, EquipSlot, Event,
+    GameMinutes, Item, ItemType, World, BASE_HEALTH, BASE_RESILIENCE,
 };
 
 mod common;

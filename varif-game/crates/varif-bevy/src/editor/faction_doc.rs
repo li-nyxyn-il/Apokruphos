@@ -78,6 +78,7 @@ fn condition_names(condition: &Condition, key: &str) -> bool {
         | Condition::IsFollower
         | Condition::InParty
         | Condition::Recruitable
+        | Condition::Dismissed
         | Condition::PlayerHas { .. }
         | Condition::NpcHas { .. }
         | Condition::Flag(_)
@@ -96,6 +97,7 @@ fn action_names(action: &Action, key: &str) -> bool {
         | Action::TakeItem { .. }
         | Action::GrantItem(_)
         | Action::Recruit
+        | Action::Dismiss
         | Action::SetRecruitable(_)
         | Action::SetFlag(_)
         | Action::ClearFlag(_)
@@ -132,6 +134,7 @@ fn rename_in_condition(condition: &mut Condition, old: &str, new: &str) -> bool 
         | Condition::IsFollower
         | Condition::InParty
         | Condition::Recruitable
+        | Condition::Dismissed
         | Condition::PlayerHas { .. }
         | Condition::NpcHas { .. }
         | Condition::Flag(_)
@@ -158,6 +161,7 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 | Action::TakeItem { .. }
                 | Action::GrantItem(_)
                 | Action::Recruit
+                | Action::Dismiss
                 | Action::SetRecruitable(_)
                 | Action::SetFlag(_)
                 | Action::ClearFlag(_)

@@ -160,6 +160,9 @@ pub enum Condition {
     IsFollower,
     InParty,
     Recruitable,
+    /// The NPC is a follower the party dismissed and has not recruited
+    /// again, so a tree can offer them a way back.
+    Dismissed,
     /// The player's pack holds at least `count` of the named item.
     PlayerHas {
         item: String,
@@ -207,6 +210,9 @@ pub enum Action {
     GrantItem(Item),
     /// Takes the NPC into the party, whether or not they are recruitable.
     Recruit,
+    /// Sends a follower away: they leave the party, are marked dismissed,
+    /// and get back what joining set aside. Fails for anyone not following.
+    Dismiss,
     SetRecruitable(bool),
     SetFlag(String),
     ClearFlag(String),
@@ -263,6 +269,7 @@ impl Condition {
             Condition::IsFollower => person.is_some_and(|p| p.is_follower()),
             Condition::InParty => person.is_some_and(|p| p.in_party),
             Condition::Recruitable => person.is_some_and(|p| p.recruitable),
+            Condition::Dismissed => person.is_some_and(|p| p.dismissed),
             Condition::PlayerHas { item, count } => world
                 .people
                 .iter()

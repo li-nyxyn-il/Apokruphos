@@ -1,10 +1,10 @@
 //! Dialogue conditions and trees: what they read from the world, and how
 //! conversations run through the commands.
 
-use varif_core::{ GameMinutes, time_on_foot,
-    default_tree, load_world, Action, Band, Bucket, Choice, Command, CommandError, Compare,
-    Condition, DialogueLine, DialogueTree, Entry, Event, FactionId, Item, ItemType, Node, PersonId,
-    Rarity, World, DEFAULT_START,
+use varif_core::{
+    default_tree, load_world, time_on_foot, Action, Band, Bucket, Choice, Command, CommandError,
+    Compare, Condition, DialogueLine, DialogueTree, Entry, Event, FactionId, GameMinutes, Item,
+    ItemType, Node, PersonId, Rarity, World, DEFAULT_START,
 };
 
 mod common;

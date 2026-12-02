@@ -3,9 +3,9 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::{ GameMinutes, time_on_foot,
-    load_world, parse_world_file, world_file_text, AdvanceKind, CellPos, Command, CommandError,
-    Event, PersonId, TimeMode, TownGrid, World, WALK_CELLS_PER_MINUTE,
+use varif_core::{
+    load_world, parse_world_file, time_on_foot, world_file_text, AdvanceKind, CellPos, Command,
+    CommandError, Event, GameMinutes, PersonId, TimeMode, TownGrid, World, WALK_CELLS_PER_MINUTE,
 };
 
 fn first_leg() -> World {

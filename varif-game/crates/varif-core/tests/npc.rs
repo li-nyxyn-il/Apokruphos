@@ -1,8 +1,8 @@
 //! NPC behaviour: who is nearby, how friendly they are, and what can be said.
 
-use varif_core::{ GameMinutes, time_on_foot,
-    friendliness, load_world, Band, Bucket, Command, CommandError, DataError, Event, FactionId,
-    PersonId, Standing, World,
+use varif_core::{
+    friendliness, load_world, time_on_foot, Band, Bucket, Command, CommandError, DataError, Event,
+    FactionId, GameMinutes, PersonId, Standing, World,
 };
 
 mod common;

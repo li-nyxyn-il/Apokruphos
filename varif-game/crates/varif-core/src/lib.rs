@@ -71,7 +71,7 @@ pub use town::{
 };
 pub use units::{on_foot, time_on_foot, Distance, GameMinutes, WALK_MINUTES_PER_LEAGUE};
 pub use world::{
-    DialogueOption, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind, Road, Route,
-    Site, SiteKind, Temple, TimeMode, World,
+    BeforeJoining, DialogueOption, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind,
+    Road, Route, Site, SiteKind, Stay, Temple, TimeMode, World,
 };
 pub use world_dir::{read_world_dir, read_world_text, world_text_from_parts, WORLD_FILES};
