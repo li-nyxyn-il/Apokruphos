@@ -9,7 +9,7 @@
 
 use bevy::asset::AssetEvent;
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{ClearColorConfig, RenderTarget};
+use bevy::camera::{CameraProjection, ClearColorConfig, Projection, RenderTarget, ScalingMode};
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -85,6 +85,30 @@ impl CanvasFit {
 pub fn canvas_to_world(canvas_at: Vec2, canvas: UVec2, camera: Vec2, scale: f32) -> Vec2 {
     let from_centre = canvas_at - canvas.as_vec2() / 2.0;
     camera + Vec2::new(from_centre.x, -from_centre.y) * scale
+}
+
+/// Fixes the world camera's projection to the canvas's own shape at
+/// `scale` world units per canvas pixel.
+///
+/// A portrait window would otherwise keep the 480 × 270 projection the
+/// canvas was created with, and the world would be stretched into the
+/// upright picture.
+pub fn fit_projection(projection: &mut Projection, canvas: UVec2, scale: f32) {
+    let (width, height) = (canvas.x as f32, canvas.y as f32);
+    if let Projection::Orthographic(ortho) = projection {
+        // ScalingMode has no equality, so the fixed width and height are
+        // read out of the variant.
+        let already = matches!(
+            ortho.scaling_mode,
+            ScalingMode::Fixed { width: fixed_width, height: fixed_height }
+                if fixed_width == width && fixed_height == height
+        );
+        if ortho.scale != scale || !already {
+            ortho.scale = scale;
+            ortho.scaling_mode = ScalingMode::Fixed { width, height };
+            CameraProjection::update(ortho, width, height);
+        }
+    }
 }
 
 /// The canvas image.

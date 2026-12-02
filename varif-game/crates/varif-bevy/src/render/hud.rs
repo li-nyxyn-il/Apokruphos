@@ -11,7 +11,7 @@ use bevy::window::PrimaryWindow;
 use varif_core::TimeMode;
 
 use crate::game::playback::PlaybackQueue;
-use crate::game::travel::{perform_actions, HudAction};
+use crate::game::travel::{perform_actions, HudAction, MapOpen};
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
 
@@ -51,6 +51,8 @@ pub struct HudState {
     pub camped: bool,
     pub busy: bool,
     pub card: bool,
+    /// The party stands in a place the town view draws.
+    pub in_town: bool,
 }
 
 /// Whether `action`'s button shows in `state`.
@@ -62,12 +64,15 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::ToggleClock => idle,
         HudAction::Skip => state.busy && !state.card,
         HudAction::Continue => state.card,
+        HudAction::ToggleMap => idle && state.in_town,
     }
 }
 
-/// The words on a button.
-pub fn label(action: HudAction, time_mode: TimeMode) -> &'static str {
+/// The words on a button. `map_open` is the map looked at from a town.
+pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static str {
     match action {
+        HudAction::ToggleMap if map_open => "Town",
+        HudAction::ToggleMap => "Map",
         HudAction::Travel => "Travel",
         HudAction::MakeCamp => "Make camp",
         HudAction::Rest => "Rest",
@@ -82,7 +87,8 @@ pub fn label(action: HudAction, time_mode: TimeMode) -> &'static str {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 6] = [
+const BAR: [HudAction; 7] = [
+    HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
     HudAction::Rest,
@@ -132,7 +138,7 @@ fn button(action: HudAction) -> impl Bundle {
         HudButton(action),
         BlocksTaps,
         children![(
-            Text::new(label(action, TimeMode::TurnBased)),
+            Text::new(label(action, TimeMode::TurnBased, false)),
             TextFont::from_font_size(16.0),
             TextColor(INK),
             ButtonLabel,
@@ -220,10 +226,12 @@ fn press_buttons(
 }
 
 /// Shows the buttons that apply now, the clock's mode and the card.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn show_buttons(
     game: Res<GameWorld>,
     queue: Option<Res<PlaybackQueue>>,
+    mode: Res<State<Mode>>,
+    map_open: Option<Res<MapOpen>>,
     mut buttons: Query<(&HudButton, &mut Node, &Children), Without<EncounterCard>>,
     mut labels: Query<&mut Text, (With<ButtonLabel>, Without<CardText>)>,
     mut cards: Query<&mut Node, (With<EncounterCard>, Without<HudButton>)>,
@@ -235,7 +243,9 @@ fn show_buttons(
         camped: world.camped,
         busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
         card: card.is_some(),
+        in_town: *mode.get() == Mode::Place && super::town::in_a_town(world),
     };
+    let map_open = map_open.is_some_and(|open| open.0);
     for (button, mut node, children) in &mut buttons {
         let display = if shows(button.0, state) {
             Display::Flex
@@ -247,7 +257,7 @@ fn show_buttons(
         }
         for child in children.iter() {
             if let Ok(mut text) = labels.get_mut(child) {
-                let words = label(button.0, world.time_mode);
+                let words = label(button.0, world.time_mode, map_open);
                 if text.0 != words {
                     text.0 = words.to_string();
                 }
@@ -292,7 +302,31 @@ mod tests {
         camped: false,
         busy: false,
         card: false,
+        in_town: false,
     };
+
+    #[test]
+    fn in_a_town_the_map_button_shows_and_says_where_it_goes() {
+        let town = HudState {
+            in_town: true,
+            ..IDLE
+        };
+        assert!(shows(HudAction::ToggleMap, town));
+        assert!(!shows(HudAction::ToggleMap, IDLE));
+        assert!(!shows(
+            HudAction::ToggleMap,
+            HudState { busy: true, ..town }
+        ));
+        assert_eq!(
+            label(HudAction::ToggleMap, TimeMode::TurnBased, false),
+            "Map"
+        );
+        assert_eq!(
+            label(HudAction::ToggleMap, TimeMode::TurnBased, true),
+            "Town"
+        );
+        assert_eq!(BAR[0], HudAction::ToggleMap);
+    }
 
     #[test]
     fn the_buttons_follow_the_state() {
@@ -369,9 +403,11 @@ mod tests {
         let mut app = hud_app();
         let mut shown = displayed(&mut app);
         shown.sort_by_key(|action| BAR.iter().position(|bar| bar == action));
+        // The party starts in Sthepenhall, a town: the Map button shows.
         assert_eq!(
             shown,
             vec![
+                HudAction::ToggleMap,
                 HudAction::Travel,
                 HudAction::MakeCamp,
                 HudAction::ToggleClock

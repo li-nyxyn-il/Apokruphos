@@ -38,7 +38,14 @@ pub enum HudAction {
     Skip,
     /// Close the encounter card.
     Continue,
+    /// In a town, look at the map instead, or back at the town.
+    ToggleMap,
 }
+
+/// True while the player looks at the map from inside a town. The view
+/// closes it when the party leaves the place.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MapOpen(pub bool);
 
 /// A line for the HUD: why the last thing asked for did not happen.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -125,6 +132,7 @@ impl Plugin for TravelPlugin {
         app.init_resource::<SelectedPlace>()
             .init_resource::<TravelPlan>()
             .init_resource::<HudNote>()
+            .init_resource::<MapOpen>()
             .add_message::<HudAction>()
             .add_systems(
                 Update,
@@ -143,6 +151,7 @@ impl Plugin for TravelPlugin {
 
 /// Turns the HUD's actions into commands. Only Skip and Continue work while
 /// the queue plays.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn perform_actions(
     mut actions: MessageReader<HudAction>,
     game: Res<GameWorld>,
@@ -150,6 +159,7 @@ pub(crate) fn perform_actions(
     mut plan: ResMut<TravelPlan>,
     mut queue: Option<ResMut<PlaybackQueue>>,
     mut note: ResMut<HudNote>,
+    mut map_open: ResMut<MapOpen>,
     mut commands: MessageWriter<GameCommand>,
 ) {
     for action in actions.read() {
@@ -168,6 +178,10 @@ pub(crate) fn perform_actions(
                 continue;
             }
             _ if busy => continue,
+            HudAction::ToggleMap => {
+                map_open.0 = !map_open.0;
+                continue;
+            }
             HudAction::Travel => match next_travel(&game.0, &mut plan.0, selected.0) {
                 Ok(command) => command,
                 Err(problem) => {

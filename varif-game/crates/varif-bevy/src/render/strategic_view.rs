@@ -6,15 +6,16 @@
 //! camera is put on whole canvas pixels from it each frame, so nothing is
 //! rounded except at render time.
 
-use bevy::camera::{CameraProjection, Projection, ScalingMode};
+use bevy::camera::Projection;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::layout::MapLayout;
 use varif_core::{PlaceId, World as VarifWorld};
 
-use super::camera::{canvas_to_world, CanvasFit, CanvasSize, WorldCamera};
+use super::camera::{canvas_to_world, fit_projection, CanvasFit, CanvasSize, WorldCamera};
 use super::hud::{on_panel, BlocksTaps};
 use super::strategic::*;
+use super::town::{map_shown, ShownView};
 use crate::game::playback::{PlaybackQueue, Shown, Spot};
 use crate::game::travel::HudNote;
 use crate::game::{GameSet, GameWorld, Mode};
@@ -107,21 +108,32 @@ pub fn spot_point(spot: Spot, spots: &PlaceSpots) -> Vec2 {
 
 /// The placeholder HUD's text: where the party is and when, as playback
 /// shows it; the selected place; why the last thing asked for did not
-/// happen; and how to move the map.
+/// happen; and how to move about. `in_town` is the town view, which also
+/// names the site the party stands at.
 pub fn hud_text(
     world: &VarifWorld,
     shown: &Shown,
     selected: Option<PlaceId>,
     note: Option<&str>,
+    in_town: bool,
 ) -> String {
     let name = |place: PlaceId| world.place(place).map_or("?", |place| place.name.as_str());
+    let site = |place: PlaceId| {
+        let site = world
+            .party_site
+            .filter(|_| in_town && place == world.party_at)?;
+        let site = world.place(place)?.site(site)?;
+        Some(format!(", {}", site.name))
+    };
     let moment = shown.moment;
     let mut lines = vec![
         match shown.spot {
             Spot::Road { from, to, .. } => {
                 format!("On the road from {} to {}", name(from), name(to))
             }
-            Spot::Place(place) => format!("At {}", name(place)),
+            Spot::Place(place) => {
+                format!("At {}{}", name(place), site(place).unwrap_or_default())
+            }
         },
         format!("{}, {:02}:{:02}", moment.date, moment.hour, moment.minute),
     ];
@@ -135,12 +147,15 @@ pub fn hud_text(
         lines.push(format!("Selected: {}{region}", place.name));
     }
     lines.extend(note.map(str::to_string));
-    lines.push(HUD_HINT.to_string());
+    lines.push(if in_town { TOWN_HINT } else { HUD_HINT }.to_string());
     lines.join("\n")
 }
 
 /// How to move the map, under the HUD's other lines.
 const HUD_HINT: &str = "Drag to pan. Scroll or pinch to zoom. Tap a place.";
+
+/// How to walk the town, under the HUD's other lines.
+const TOWN_HINT: &str = "Tap the ground to walk there.";
 
 /// How close to a dot a tap must land, in logical screen pixels: about a
 /// fingertip.
@@ -167,9 +182,9 @@ impl Plugin for StrategicViewPlugin {
             .add_systems(
                 Update,
                 (
-                    shape_canvas,
+                    shape_canvas.run_if(map_shown),
                     use_gestures,
-                    place_camera,
+                    place_camera.run_if(map_shown),
                     show_zoom,
                     follow_party,
                     colour_dots,
@@ -284,7 +299,7 @@ fn lay_out_map(
         .with_child(rim(PARTY_SIDE));
 
     commands.spawn((
-        Text::new(hud_text(world, &Shown::of(world), None, None)),
+        Text::new(hud_text(world, &Shown::of(world), None, None, false)),
         TextFont::from_font_size(16.0),
         TextColor(Color::srgb(0.93, 0.9, 0.82)),
         BackgroundColor(Color::srgba(0.02, 0.02, 0.06, 0.75)),
@@ -324,8 +339,11 @@ fn use_gestures(
     mut zoom: ResMut<MapZoom>,
     mut selected: ResMut<SelectedPlace>,
     panels: Query<(&ComputedNode, &UiGlobalTransform), With<BlocksTaps>>,
+    shown: Option<Res<ShownView>>,
 ) {
-    let Ok(window) = windows.single() else {
+    // In the town view, gestures are the town's. They are read here all
+    // the same, so none waits to land on the map when it shows again.
+    let Some(window) = windows.single().ok().filter(|_| map_shown(shown)) else {
         gestures.clear();
         return;
     };
@@ -380,11 +398,13 @@ fn update_hud(
     queue: Option<Res<PlaybackQueue>>,
     selected: Res<SelectedPlace>,
     note: Option<Res<HudNote>>,
+    view: Option<Res<ShownView>>,
     mut huds: Query<&mut Text, With<Hud>>,
 ) {
     let shown = queue.map_or_else(|| Shown::of(&game.0), |queue| queue.0.shown);
     let note = note.as_ref().and_then(|note| note.0.as_deref());
-    let text = hud_text(&game.0, &shown, selected.0, note);
+    let in_town = !map_shown(view);
+    let text = hud_text(&game.0, &shown, selected.0, note, in_town);
     for mut hud in &mut huds {
         if hud.0 != text {
             hud.0 = text.clone();
@@ -419,28 +439,12 @@ fn place_camera(
     canvas: Res<CanvasSize>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<WorldCamera>>,
 ) {
-    let scale = zoom.scale();
     let at = camera_point(&view, *zoom);
-    let width = canvas.0.x as f32;
-    let height = canvas.0.y as f32;
     for (mut transform, mut projection) in &mut cameras {
         if transform.translation.truncate() != at {
             transform.translation = at.extend(transform.translation.z);
         }
-        if let Projection::Orthographic(ortho) = projection.as_mut() {
-            // ScalingMode has no equality, so the fixed width and height
-            // are read out of the variant.
-            let already = matches!(
-                ortho.scaling_mode,
-                ScalingMode::Fixed { width: fixed_width, height: fixed_height }
-                    if fixed_width == width && fixed_height == height
-            );
-            if ortho.scale != scale || !already {
-                ortho.scale = scale;
-                ortho.scaling_mode = ScalingMode::Fixed { width, height };
-                CameraProjection::update(ortho, width, height);
-            }
-        }
+        fit_projection(&mut projection, canvas.0, zoom.scale());
     }
 }
 
@@ -518,6 +522,7 @@ mod tests {
     use crate::game::testing::first_leg;
     use crate::game::{GamePlugin, InsertWorld};
     use crate::render::camera::PixelCanvasPlugin;
+    use bevy::camera::ScalingMode;
     use bevy::window::WindowResolution;
     use varif_core::{Command, GameMinutes};
 
@@ -808,8 +813,9 @@ mod tests {
     fn the_hud_says_where_the_party_is_and_what_is_selected() {
         let world = first_leg();
         let shown = Shown::of(&world);
-        let text = hud_text(&world, &shown, None, None);
+        let text = hud_text(&world, &shown, None, None, false);
         assert!(text.starts_with("At Sthepenhall"), "{text}");
+        assert!(text.ends_with(HUD_HINT), "{text}");
         assert!(!text.contains("Selected"));
         // The second line is the date and the time.
         let moment = shown.moment;
@@ -817,9 +823,21 @@ mod tests {
         assert_eq!(text.lines().nth(1), Some(when.as_str()));
 
         let yhlgrym = world.find_place("yhlgrym").unwrap();
-        let text = hud_text(&world, &shown, Some(yhlgrym), Some("Refused: no."));
+        let text = hud_text(&world, &shown, Some(yhlgrym), Some("Refused: no."), false);
         assert!(text.contains("Selected: Yhlgrym"), "{text}");
         assert!(text.contains("Refused: no."), "{text}");
+
+        // In the town, the site the party stands at, and how to walk.
+        let mut town = world.clone();
+        town.apply(Command::MoveTo { cell: (8, 4) }).unwrap();
+        let place = town.place(town.party_at).unwrap();
+        let market = place.site(town.party_site.unwrap()).unwrap().name.clone();
+        let text = hud_text(&town, &Shown::of(&town), None, None, true);
+        assert!(
+            text.starts_with(&format!("At Sthepenhall, {market}")),
+            "{text}"
+        );
+        assert!(text.ends_with(TOWN_HINT), "{text}");
 
         let mut world = world;
         let (next, _) = world.neighbours(world.party_at).into_iter().next().unwrap();
@@ -831,7 +849,7 @@ mod tests {
             })
             .unwrap();
         if world.journey.is_some() {
-            let text = hud_text(&world, &Shown::of(&world), None, None);
+            let text = hud_text(&world, &Shown::of(&world), None, None, false);
             assert!(
                 text.starts_with(&format!("On the road from Sthepenhall to {name}")),
                 "{text}"

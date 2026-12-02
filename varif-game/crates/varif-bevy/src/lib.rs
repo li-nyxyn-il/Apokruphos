@@ -37,6 +37,7 @@ impl PluginGroup for VarifGamePlugins {
             .add(input::PointerPlugin)
             .add(render::camera::PixelCanvasPlugin)
             .add(render::strategic_view::StrategicViewPlugin)
+            .add(render::town::TownViewPlugin)
             .add(render::hud::HudPlugin)
             .add(game::title::TitlePlugin)
             .add(game::probe::ProbePlugin)
