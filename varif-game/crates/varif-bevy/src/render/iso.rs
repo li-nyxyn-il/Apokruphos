@@ -15,6 +15,27 @@ pub const TILE_H: f32 = 16.0;
 /// How far up one height step lifts a surface, in pixels.
 pub const STEP_PX: f32 = 16.0;
 
+/// The highest step a hand-made map may have (design, "Height steps").
+pub const MAX_STEPS: u8 = 7;
+
+/// The draw band of floor tiles and cliff faces at the ground.
+pub const GROUND_BAND: f32 = 0.0;
+/// The draw band of raised blocks, props and characters: one band, so a
+/// character can stand behind a wall.
+pub const OBJECTS_BAND: f32 = 2.0;
+
+/// How much one step of `tx + ty` adds to a key.
+const K: f32 = 0.001;
+
+/// The draw order (`Transform` z) of something whose feet stand at
+/// `(tx, ty)` on a surface `h` steps up, in `band` (design, "Depth-sort key
+/// for a character between cells"). A cell nearer the camera has a larger
+/// `tx + ty` and draws later. The height term stays below one cell's worth,
+/// so height never outranks a cell; fractional cells need no special case.
+pub fn depth_z(band: f32, tx: f32, ty: f32, h: f32) -> f32 {
+    band + (tx + ty) * K + h * (K / 8.0)
+}
+
 /// The heights of a map's surfaces, as [`cell_at`] needs them.
 pub trait Heights {
     /// The highest surface on the map.
@@ -193,6 +214,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_cell_nearer_the_camera_draws_later() {
+        let back = depth_z(OBJECTS_BAND, 3.0, 2.0, 0.0);
+        let front = depth_z(OBJECTS_BAND, 3.0, 3.0, 0.0);
+        assert!(front > back);
+        // Cells side by side on one row of the screen tie.
+        assert_eq!(depth_z(OBJECTS_BAND, 4.0, 2.0, 0.0), front);
+    }
+
+    #[test]
+    fn height_never_outranks_a_cell() {
+        let tall_behind = depth_z(OBJECTS_BAND, 3.0, 2.0, f32::from(MAX_STEPS));
+        let flat_in_front = depth_z(OBJECTS_BAND, 3.0, 3.0, 0.0);
+        assert!(flat_in_front > tall_behind);
+        assert!(depth_z(OBJECTS_BAND, 3.0, 2.0, 1.0) > depth_z(OBJECTS_BAND, 3.0, 2.0, 0.0));
+    }
+
+    #[test]
+    fn someone_between_cells_sorts_between_them() {
+        let walking = depth_z(OBJECTS_BAND, 3.5, 2.0, 0.0);
+        assert!(walking > depth_z(OBJECTS_BAND, 3.0, 2.0, 0.0));
+        assert!(walking < depth_z(OBJECTS_BAND, 4.0, 2.0, 0.0) + 1e-6);
+        assert!(walking < depth_z(OBJECTS_BAND, 4.0, 3.0, 0.0));
+    }
+
+    #[test]
+    fn the_bands_never_mix_on_a_town_sized_map() {
+        // A 256 × 256 map at the top height stays inside its band.
+        let last = depth_z(GROUND_BAND, 255.0, 255.0, f32::from(MAX_STEPS));
+        assert!(last < OBJECTS_BAND);
     }
 
     #[test]
