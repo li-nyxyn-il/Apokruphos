@@ -205,7 +205,7 @@ pub(crate) fn perform_actions(
 }
 
 /// A refusal is shown until something is done.
-fn note_outcomes(
+pub(crate) fn note_outcomes(
     mut refused: MessageReader<CommandRefused>,
     mut events: MessageReader<CoreEvent>,
     mut note: ResMut<HudNote>,

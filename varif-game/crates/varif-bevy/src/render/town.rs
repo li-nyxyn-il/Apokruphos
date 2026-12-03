@@ -27,10 +27,11 @@ use super::hud::{on_panel, BlocksTaps};
 use super::iso::{
     cell_at, cell_to_world, depth_z, Heights, GROUND_BAND, OBJECTS_BAND, STEP_PX, TILE_H, TILE_W,
 };
+use super::people::{npc_under, PendingTalk, Talk, TownNpc};
 use crate::game::clock::ClockCarry;
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::MapOpen;
-use crate::game::{GameCommand, GameSet, GameWorld, Mode, WorldGeneration};
+use crate::game::{GameCommand, GameSet, GameWorld, Mode, PersonRef, WorldGeneration};
 use crate::input::PointerGesture;
 
 /// How fast the figure may walk on screen, in cells a real second, when it
@@ -711,9 +712,11 @@ fn place_town_camera(
 }
 
 /// A tap on the town walks the party to the cell under it: the highest
-/// surface there, as the player sees it. Taps on the HUD are the HUD's.
+/// surface there, as the player sees it. A tap on someone goes to talk to
+/// them instead ([`PendingTalk`]). Taps on the HUD are the HUD's, and the
+/// town takes none while a conversation is open.
 #[allow(clippy::too_many_arguments)]
-fn tap_cells(
+pub(crate) fn tap_cells(
     mut gestures: MessageReader<PointerGesture>,
     view: Res<ShownView>,
     game: Res<GameWorld>,
@@ -722,6 +725,8 @@ fn tap_cells(
     canvas: Option<Res<CanvasSize>>,
     cameras: Query<&Transform, With<WorldCamera>>,
     panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
+    npcs: Query<(&PersonRef, &Transform), (With<TownNpc>, Without<WorldCamera>)>,
+    mut pending: ResMut<PendingTalk>,
     mut commands: MessageWriter<GameCommand>,
 ) {
     let world = &game.0;
@@ -734,7 +739,7 @@ fn tap_cells(
         gestures.clear();
         return;
     };
-    if *view != ShownView::Town {
+    if *view != ShownView::Town || world.conversation.is_some() {
         gestures.clear();
         return;
     }
@@ -751,8 +756,15 @@ fn tap_cells(
             continue;
         };
         let point = canvas_to_world(on_canvas, canvas.0, camera, 1.0) - TOWN_ORIGIN;
-        if let Some((cell, _)) = cell_at(point, &GridHeights(grid)) {
-            let cell = (cell.x as u32, cell.y as u32);
+        let cell =
+            cell_at(point, &GridHeights(grid)).map(|(cell, _)| (cell.x as u32, cell.y as u32));
+        let figures = npcs
+            .iter()
+            .map(|(person, transform)| (person.0, transform.translation));
+        if let Some(person) = npc_under(world, point, cell, figures) {
+            pending.0 = Some(Talk { person, tries: 0 });
+        } else if let Some(cell) = cell {
+            pending.0 = None;
             commands.write(GameCommand(Command::MoveTo { cell }));
         }
     }
