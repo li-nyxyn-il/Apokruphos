@@ -1,39 +1,80 @@
 # varif-game
 
-The world model for the Apokruphos game: the state and rules of Varif as a plain Rust library, with a command-line program to drive it. Nothing here depends on a game engine.
+The Apokruphos game, as a Rust workspace:
+- `varif-core` holds the state and rules of Varif, the world model, as a plain library with no game engine in it.
+- `varif-bevy` is the playable world, built in Bevy.
+- A command-line program and an egui window are kept beside it for testing the rules.
 
 ## Run it
 
 Install Rust from <https://rustup.rs>, then from this folder:
 
 ```
-cargo test     # run the tests
-cargo gui      # open the window
-cargo run      # walk the road at the command line
+cargo test                        # run the tests
+cargo bevy                        # play: the Bevy game
+cargo bevy -- --edit              # the NPC and Factions editor
+cargo gui                         # the egui window
+cargo run                         # walk the road at the command line (type `help`)
 cargo run -- check-data           # check the data in data/: errors and warnings
 cargo run -- check-data --strict  # the same, but warnings fail too
 ```
 
-`check-data` loads the data the way the game does. Errors are what the game refuses to load; warnings are worth a look but do not stop it (a place no road reaches, a gate that faces a place with no road to it, a person stored somewhere their schedule does not put them, a gap in the map layout). A place no road is meant to reach can be marked `unconnected: true` in `data/world/places.ron` to silence its warning. CI runs the check on every pull request.
+The first build of `cargo bevy` or `cargo gui` takes a few minutes while the engine compiles.
 
-The window opens by asking for a new game or a saved one. A new game is a character: name, age, blood, heritage, akstada, tongues, background and faction. Health, fatigue, resilience and level stay at their base, and the inventory starts empty. After that, click a place on the map or a road button to travel, a site to walk to it, and answer the question under the map when one appears. The first `cargo gui` takes a few minutes while the window library compiles.
+`check-data` loads the data the way the game does.
+- **Errors** are what the game refuses to load.
+- **Warnings** are worth a look but don't stop it:
+  - a place no road reaches;
+  - a gate that faces a place with no road to it;
+  - a person stored somewhere their schedule doesn't put them;
+  - a gap in the map layout;
+  - dialogue or an item that names a crossing that doesn't exist.
 
-At the command line, type `help` for the list of commands.
+A place no road is meant to reach can be marked `unconnected: true` in `data/world/places.ron` to silence its warning.
+
+CI runs the tests and the check on every pull request.
+
+## Playing the Bevy game
+
+Tap or click the title screen to begin. The party starts at Sthepenhall's gate.
+
+**In a town**, the view is the town's walkable grid, with placeholder blocks for now.
+- **Walk.** Tap the ground to walk there.
+- **Talk.** Tap a person to walk over and talk to them.
+  - The townspeople stand where their schedules put them and walk between sites as the hours change.
+  - In a conversation, tap what to say, or **Leave**.
+- **The map.** **Map** shows the strategic map from inside the town, and **Town** goes back.
+
+**On the strategic map:**
+- Drag to pan. Pinch or scroll to zoom.
+- Tap a place to select it, then press **Travel**.
+- Each Travel order covers one road leg, at most 8 game hours. Press Travel again to go on.
+- The journey plays back on the map. **Skip** jumps ahead.
+- An encounter on the road stops on a card. Press **Continue**.
+
+**The other buttons:**
+- **Make camp**, **Rest** and **Pack up** handle the night on the road.
+- **Clock** switches between turn-based time and real time.
 
 ## Play it in a browser
 
-The window also runs in a web browser, phones included. Every push to `main` that touches this folder builds it and publishes it to <https://li-nyxyn-il.github.io/Apokruphos/> (the `Web build` workflow in `.github/workflows/web.yml`).
+Every push to `main` that touches this folder builds both front ends for the web and publishes them (the `Web build` workflow, `.github/workflows/web.yml`):
 
-In the browser the data file and map layout are built in, and **Save** and **Load** use the browser's own storage under the name in the save box. A save made on the phone stays on the phone.
+- the Bevy game at <https://li-nyxyn-il.github.io/Apokruphos/bevy/>;
+- the egui window at <https://li-nyxyn-il.github.io/Apokruphos/>.
 
-To try the web build on this computer first, install the web target and Trunk once:
+Phones work too.
+
+In the browser the data is built in. In the egui window, **Save** and **Load** use the browser's own storage under the name in the save box. A save made on the phone stays on the phone. The Bevy game has no saves yet, and its web build leaves the editor out.
+
+To try a web build on this computer first, install the web target and Trunk once:
 
 ```
 rustup target add wasm32-unknown-unknown
 cargo install --locked trunk
 ```
 
-then from `crates/varif-gui`:
+Then, from `crates/varif-bevy` (the game) or `crates/varif-gui` (the window):
 
 ```
 trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's address from a phone on the same Wi-Fi
@@ -44,32 +85,55 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | Path | What it holds |
 |---|---|
 | `crates/varif-core` | The library: types, rules, commands and events |
+| `crates/varif-bevy` | The Bevy game (the `varif-bevy` program, run with `cargo bevy`) and the editor (`cargo bevy -- --edit`) |
 | `crates/varif-cli` | The command-line front end (the `varif` program) |
-| `crates/varif-gui` | The window, built on egui (the `varif-gui` program) |
-| `crates/varif-bevy` | A Bevy front end (the `varif-bevy` program); run with `cargo bevy` |
-| `crates/varif-gui/index.html` | The page the web build runs in |
-| `crates/varif-bevy/src/editor/` | The NPC editor, run with `cargo bevy -- --edit` |
-| `data/world/` | The world data, split into seven files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron`, `cast.ron`, `dialogue.ron` and `towns.ron` (the town grids, placeholders for now) |
+| `crates/varif-gui` | The egui window (the `varif-gui` program) |
+| `data/world/` | The world data, split into seven files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron` (with any crossings), `cast.ron`, `dialogue.ron` and `towns.ron` (the town grids, placeholders for now) |
 | `data/people/` | One file per person made or edited in the NPC editor, `<key>.ron` |
-| `data/map_layout.ron` | Where each place is drawn on the window's map, in pixels of the Umbara map |
-| `data/umbara_roads_only.png` | The Umbara roads-only map, built into the window as the map's background |
+| `data/factions.ron` | Every faction, its head, and the hostility between them |
+| `data/map_layout.ron` | Where each place is drawn on the strategic map, in pixels of the Umbara map |
+| `data/umbara_roads_only.png` | The Umbara roads-only map, built in as the strategic map's background |
 | `assets/sprites/` | The images an NPC can be shown with, picked in the editor's Sprites tab |
+| `docs/superpowers/plans/` | The plan and findings of each roadmap step |
 
 Inside `varif-core/src`:
 
 | File | What it holds |
 |---|---|
-| `world.rs` | `World` and its tables: places, roads, people, journal |
+| `world.rs` | `World` and its tables: places, roads, people, the party, the journal |
 | `command.rs` | `Command`, `Event` and the rules in `World::apply` |
-| `data.rs` | Loading a world from a data file |
+| `data.rs`, `world_dir.rs` | Loading a world from its data files |
+| `checks.rs` | The data checks that warn without refusing |
 | `calendar.rs` | `Date`, with eight months and five weekdays |
+| `units.rs` | `Distance` (walk-minutes, 60 to the league) and `GameMinutes`, kept apart, and the paces of each travel mode |
+| `fatigue.rs` | Fatigue by the game minute, and rest |
+| `pump.rs` | The clock pump: the real time a host's frame hands to the world clock |
+| `replay.rs` | The replay log of commands and elapsed time, which plays a run again exactly |
+| `town.rs` | Town grids, positions in sixteenths of a cell, and walks across a town |
+| `schedule.rs` | Where an NPC is, as a repeating cycle of spans |
+| `trip.rs` | NPC trips that replan when a crossing changes, and dismissed followers travelling home |
+| `crossing.rs` | Bridges, fords, ferries and the other crossings, with their state |
+| `knowledge.rs` | What the player knows: known crossings and explored map cells |
+| `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (not used by the game yet) |
+| `layout.rs` | Where places sit on the strategic map, for the front ends |
 | `character.rs` | The shared sheet: role, factions, attitude, blood, heritage, akstada, tongues, vitals, inventory |
-| `faction.rs` | Ecumenci, Bandit, the Audsen Line and Player, with hostility and who the player can join |
+| `faction.rs` | Factions as data, faction heads, and hostility |
+| `npc.rs` | Whether an NPC will talk, and what can be said to them |
+| `dialogue.rs` | Dialogue trees: entries, nodes and choices, with their `Condition`s and `Action`s |
+| `region.rs` | Regions, as data |
 | `rng.rs` | The seeded random number generator |
 | `sky.rs` | The night sky: four Akstada and ten minor constellations a night, turned at noon |
-| `ids.rs` | `PlaceId` and `PersonId` |
-| `dialogue.rs` | Dialogue trees: entries, nodes and choices, with their `Condition`s and `Action`s |
+| `ids.rs` | `PlaceId`, `SiteId` and `PersonId` |
 | `sandbox.rs` | A world to try one person's conversation in, for the editor's test pane |
+
+Inside `varif-bevy/src`:
+
+| Path | What it holds |
+|---|---|
+| `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, and the HUD's actions |
+| `render/` | The pixel canvas and isometric coordinates, the strategic map, the town view, the townspeople, the HUD and the dialogue overlay |
+| `input.rs` | One pointer for mouse and touch: tap, drag and pinch |
+| `editor/` | The NPC and Factions editor |
 
 ## Editing NPCs and factions
 
@@ -80,45 +144,130 @@ cargo bevy -- --edit                    # edit the people in data/world
 cargo bevy -- --edit path/to/world      # or another world folder (or a single world file)
 ```
 
-Plain `cargo bevy` is still the game. The editor lists everyone on the left, with New, Duplicate and Delete, and the selected person's problems under the list. Its tabs are Sheet, Inventory, Location (with the schedule), Factions, Sprites and Dialogue. Save is refused while the person has an error.
+Plain `cargo bevy` is the game.
 
-**Where files go.** Save writes one file per person, `data/people/<key>.ron`, beside the world folder. The editor never writes the files in `data/world`, so their comments stay. A people file replaces the person with the same key in `data/world/cast.ron`: to change someone who is already there, such as Jonnoj, open them, edit, and save. The editor then says the copy in `world/cast.ron` is shadowed, and you can delete it by hand. Two files with the same key, or a file whose name is not its key, is a load error. The command-line program, the window and the Bevy game all read `data/people/`, and the web build embeds it.
+**The editor's layout.**
+- The left side lists everyone, with New, Duplicate and Delete, and shows the selected person's problems under the list.
+- Its tabs are Sheet, Inventory, Location (with the schedule), Factions, Sprites and Dialogue.
+- Save is refused while the person has an error.
 
-**Factions.** `data/factions.ron` lists every faction. Each has a `key` (lowercase letters, digits, `-` and `_`; people and dialogue refer to it), a `name`, `joinable`, an optional `head` (the key of the person who leads it), free-text `notes`, and a `hostility` map of this faction's index toward each faction named by key. `default_hostility` is the index of any pair the file does not name. 0 is the most hostile and 100 the least, and a faction toward itself is always 100. The `player` faction must be there; it cannot be joined, renamed or deleted. If the file is missing, the game and the editor use the four old factions with their old numbers. A head must belong to the faction, as primary or secondary.
+**Where files go.**
+- Save writes one file per person, `data/people/<key>.ron`, beside the world folder.
+- The editor never writes the files in `data/world`, so their comments stay.
+- A people file replaces the person with the same key in `data/world/cast.ron`.
+  - To change someone who is already there, such as Jonnoj, open them, edit, and save.
+  - The editor then says the copy in `world/cast.ron` is shadowed, and you can delete it by hand.
+- Two files with the same key is a load error, and so is a file whose name is not its key.
+- The command-line program, the window and the Bevy game all read `data/people/`, and the web builds embed it.
 
-**Factions mode.** The selector at the top of the left panel switches between People and Factions. Factions mode lists the factions with New, Duplicate and Delete, and the file's problems under the list. The right side edits the selected faction: its key (Rename changes it in every person and conversation that names it), name, joinable, notes and head; its members, where a click opens that person in People mode; and a hostility grid with this faction toward each other faction and each other faction toward this one, each a number from 0 to 100. A grey number is the default; set it to give the pair a number of its own, and reset to go back. The file's default is at the top. Save factions is refused while the file has a problem or nothing has changed. Delete is refused while a person, a conversation or the main data file still names the faction, and the status line says which. A rename that changes people marks them as edited and lists them in the status line; Save factions then writes `factions.ron` and those people's files together, checking them as a set first, and writes nothing if the check fails. The editor never edits the main data file, so a faction it names cannot be renamed here.
+**Factions.** `data/factions.ron` lists every faction. Each has:
+- a `key`: lowercase letters, digits, `-` and `_`. People and dialogue refer to it.
+- a `name`;
+- `joinable`;
+- an optional `head`: the key of the person who leads it. A head must belong to the faction, as primary or secondary.
+- free-text `notes`;
+- a `hostility` map: this faction's index toward each faction named by key.
+
+Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` is the index of any pair the file does not name, and a faction toward itself is always 100. The `player` faction must be there; it cannot be joined, renamed or deleted.
+
+**Factions mode.** The selector at the top of the left panel switches between People and Factions.
+- **The list.** Factions mode lists the factions with New, Duplicate and Delete, and shows the file's problems under the list.
+- **Editing a faction.** The right side edits the selected faction:
+  - its key. Rename changes it in every person and conversation that names it.
+  - its name, joinable, notes and head;
+  - its members. A click opens that person in People mode.
+  - a hostility grid: this faction toward each other faction, and each other faction toward this one, each a number from 0 to 100. A grey number is the default. Set it to give the pair a number of its own, and reset to go back. The file's default is at the top.
+- **Saving.** Save factions is refused while the file has a problem or nothing has changed.
+  - A rename that changes people marks them as edited and lists them in the status line.
+  - Save factions then writes `factions.ron` and those people's files together, checking them as a set first. If the check fails, it writes nothing.
+- **Deleting.** Delete is refused while a person, a conversation or the main data file still names the faction, and the status line says which.
+- The editor never edits the main data file, so a faction it names cannot be renamed here.
 
 **Saves keep their own factions.** A saved game carries its own faction table and hostility, so editing `factions.ron` affects new games only.
 
-**Sprites.** Put images in `assets/sprites/`. In the Sprites tab, give each sprite a name ("portrait", "token", "hostile"), pick its file, and set a frame grid if the image is a sheet. A dialogue node can name one of these to be shown while it is on screen. The game does not draw them yet.
+**Sprites.**
+- Put images in `assets/sprites/`.
+- In the Sprites tab, give each sprite a name ("portrait", "token", "hostile"), pick its file, and set a frame grid if the image is a sheet.
+- A dialogue node can name one of these to be shown while it is on screen.
+- The game does not draw them yet; the town view uses placeholder figures.
 
-**Dialogue.** A tree has entries, which pick the node a conversation opens at (the first whose condition holds), and nodes, each with the NPC's line and the player's choices. A choice has a condition, a list of actions, and a next node, or none to end the conversation. A node nothing leads to is a warning.
+**Dialogue.**
+- A tree has entries and nodes.
+  - An entry picks the node a conversation opens at: the first whose condition holds.
+  - A node has the NPC's line and the player's choices.
+- A choice has a condition, a list of actions, and a next node, or none to end the conversation.
+- A node nothing leads to is a warning.
 
-Conditions: Always, All, Any, Not, Attitude, Hostility, Friendliness, Bucket, FactionHostility, IsFollower, InParty, Recruitable, PlayerHas, NpcHas, Flag, HourBetween and PartyAtSite.
+Conditions: Always, All, Any, Not, Attitude, Hostility, Friendliness, Bucket, FactionHostility, IsFactionHead, IsFollower, InParty, Recruitable, Dismissed, PlayerHas, NpcHas, Flag, HourBetween, PartyAtSite and Knows (the player knows a crossing or has explored an area).
 
-Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, GrantItem, Recruit, SetRecruitable, SetFlag, ClearFlag, WriteJournal and StartCombat (a placeholder until combat exists).
+Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, GrantItem, Recruit, Dismiss (the follower leaves and travels home), Reveal (tell the player of a crossing or an area), SetRecruitable, SetFlag, ClearFlag, WriteJournal and StartCombat (a placeholder until combat exists).
 
-**Test pane.** On the Dialogue tab, the panel on the right runs the person's conversation in a scratch world. Set their attitude, their faction's hostility, the hour, whether they follow the party and which flags are set (separated by commas or new lines), then press Start. Their line shows with the player's choices as buttons, and a log below lists what each choice did; an error, such as them having nothing to say, shows in red. Restart begins again. Edits to the tree do not carry over by themselves: the pane says "Restart to pick up edits". Testing never changes the people in the editor or any file.
+**Test pane.** On the Dialogue tab, the panel on the right runs the person's conversation in a scratch world.
+- **Setting it up.** Set:
+  - their attitude and their faction's hostility;
+  - the hour;
+  - whether they follow the party;
+  - which flags are set, separated by commas or new lines.
+
+  Then press Start.
+- **Running it.** Their line shows with the player's choices as buttons. A log below lists what each choice did. An error, such as them having nothing to say, shows in red.
+- **Edits.** Restart begins again. Edits to the tree do not carry over by themselves; the pane says "Restart to pick up edits".
+- Testing never changes the people in the editor or any file.
 
 ## How it works
 
 - **One struct holds everything.** `World` is the whole state, and saving is writing it out.
 - **Things refer to each other by ID.** A person stores a `PlaceId`, not a reference to a place.
-- **Change goes through commands.** A front end calls `world.apply(command)` and gets back a list of events, or an error that changed nothing.
-- **It is deterministic.** The random number generator is part of the world, so the same seed and commands always give the same history.
-- **The calendar.** Eight months of 50 days, so a year is 400 days. A day is 24 hours of 60 minutes. The date, hour, and minute are one clock on the world. Real time moves when the host passes elapsed minutes to `World::advance`; turn-based time ignores that and moves only when a command spends it, or on an explicit step. A time scale from 1 to 60 is how many game minutes pass in one real minute. It does not shorten camp, sleep, travel, wait, or step. The week is five days, Arden through Seldyn.
+- **Change goes through commands.** A front end calls `world.apply(command)` and gets back a list of events, or an error that changed nothing. In the Bevy game, `apply_commands` is the one system that does this.
+- **It is deterministic.** The random number generator is part of the world, so the same seed and commands always give the same history. The replay log plays a run again exactly.
+- **The view follows the core.** The Bevy game computes its mode from the world, and it draws the party and the townspeople where the core puts them. It never moves anyone itself.
+- **The calendar and the clock.**
+  - Eight months of 50 days make a 400-day year. The week is five days, Arden through Seldyn.
+  - A day is 24 hours of 60 minutes. The date, hour, minute and second are one clock on the world.
+  - In **real time** the host hands elapsed time to the clock through the pump, second by second.
+  - In **turn-based** time the clock moves only when a command spends time, or on an explicit step.
+  - The time scale, 1 to 60, is how many game minutes pass in one real minute. It does not shorten camp, sleep, travel, wait or step.
+- **People are where their schedules say.** An NPC's whereabouts are a repeating cycle of spans. When a span changes, they walk across the town to their new site, or travel the road to the next place.
 
 ## Placeholders to replace
 
 These are marked `ASSUMPTION` in the code and data:
 
-- **Travel speed:** one league an hour. An order of eight hours or fewer adds no fatigue. Each hour past that costs the next number, summed once for the order: 1 extra costs 1, 2 extra cost 3, 3 extra cost 6, so `n` extra hours cost `n * (n + 1) / 2`. Pitching camp takes an hour, sleeping in camp takes eight, a night at an inn or a residence takes eight, packing up takes an hour, and a wait is from 1 to 24 hours. Camp, rest, sleep, pack, travel, and wait all call `World::advance` and do not bump the date or the hour themselves. A wait or a travel that would pass a road encounter stops there. An NPC's whereabouts are a repeating cycle of spans on that person, looked up from the absolute hour, and a lookup does not tick every NPC.
+- **Travel paces.** Road lengths are counted in walk-minutes, 60 to the league.
+  - On foot: a league an hour on a road, 2/3 of that on open ground and 1/2 on rough ground. Casimir set these.
+  - On horseback: 2 on a road, 1.5 on open ground and 2/3 on rough ground.
+  - By caravan: 1.25 on a road, 1/2 on open ground and 1/4 on rough ground.
+  - Every mode is open to the party until mounts and wagons are items.
+- **Fatigue,** by the game minute.
+  - On foot it is half a point an hour, and on horseback or by caravan a quarter.
+  - Those are times 100% on a road, 150% on open ground and 200% on rough ground.
+  - A night in camp recovers 5 points, and a night at an inn or a residence recovers 15.
+- **Time spent.** Pitching camp takes an hour, a night's rest eight, and packing up an hour. A wait is from 1 to 24 hours. A travel order or a wait that would pass a road encounter stops there.
+- **In town.**
+  - The party and NPCs walk 40 cells a game minute.
+  - Someone within 2 cells, counting a diagonal as one, is near enough to talk to.
+  - The town grids for Sthepenhall and Yhlgrym in `data/world/towns.ron` are placeholders until the real layouts.
+- **Crossings.** A damaged crossing takes walkers only. An NPC with no open way waits where they are. Tolls and extra minutes are stored but not yet charged.
 - **Distances and encounter chances:** every road in `data/world/roads.ron`.
 - **Start date:** 1 Jhuze 192 zdy.
-- **The cast:** one stand-in person, "The Pylgrym".
-- **The player's sheet:** the player, primary faction Player, age 20, red blood, Shentzi, born under the Pylgrym, speaking Shentz and Maphlian. Health, fatigue and resilience are 100, level is 1, and the inventory is empty. All of that is in `data/world/cast.ron`.
-- **Starting hostility:** 100 is least hostile and 0 is most hostile. Each faction starts at 100 toward itself. The other numbers a new world copies into its own table are in `faction.rs`. Ecumenci starts at 50 toward the player and the Audsen Line and 0 toward bandits. The Audsen Line starts at 70 toward the player, 50 toward the Ecumenci and 0 toward bandits. Bandits start at 0 toward the other three. The player starts at 50 toward the other three. An NPC's attitude starts at 50. Both can change, and a save keeps the change. A faction's index toward itself stays at 100.
+- **The cast:**
+  - The player, "The Pylgrym": age 20, red blood, Shentzi, born under the Pylgrym, speaking Shentz and Maphlian, with a pack of starting supplies and sample items.
+  - Template followers, and Yhlgrym's townspeople with their schedules.
+  - All of them are in `data/world/cast.ron` and `data/people/`.
+- **Starting hostility and attitude:** the numbers in `data/factions.ron`. An NPC's attitude starts at 50. Both can change, and a save keeps the change.
+- **The Bevy game's look and pacing.** These are all placeholders:
+  - the canvas sizes, the colours and figures;
+  - the HUD and dialogue layout;
+  - a walk on screen at 6 cells a second;
+  - a quarter of a real second of playback per game hour on the road;
+  - at most 8 hours per travel order.
 
 ## Adding to it
 
-A new rule usually means four small changes: a `Command` variant, the `Event`s it produces, a function on `World` that `apply` calls, and a test in `crates/varif-core/tests`.
+A new rule usually means four small changes:
+- a `Command` variant;
+- the `Event`s it produces;
+- a function on `World` that `apply` calls;
+- a test in `crates/varif-core/tests`.
+
+The Bevy game then sends the command as a `GameCommand` and reacts to the events. It never changes the world itself.
