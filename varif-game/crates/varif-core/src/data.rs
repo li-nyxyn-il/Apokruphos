@@ -76,6 +76,11 @@ pub struct RoadData {
     /// The crossings on this road, if any ([`crate::crossing`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub crossings: Vec<CrossingData>,
+    /// The author's notes on the road: how it was measured, what is
+    /// guessed. The editor shows and keeps them; the rules never read them.
+    /// Written only when there are any.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
 }
 
 /// Reads the text of a world file, without checking what it says.

@@ -100,6 +100,11 @@ pub struct Place {
     /// set.
     #[serde(default, skip_serializing_if = "is_false")]
     pub unconnected: bool,
+    /// The author's notes on the place: lore, sources and `ASSUMPTION`s.
+    /// The editor shows and keeps them; the rules never read them. Written
+    /// only when there are any.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
     /// The rule layers of the place's walkable map, when it has one. Data
     /// files keep grids in `towns.ron`; loading checks each and puts it here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
