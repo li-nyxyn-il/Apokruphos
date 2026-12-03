@@ -54,10 +54,16 @@ pub struct HudState {
     pub card: bool,
     /// The party stands in a place the town view draws.
     pub in_town: bool,
+    /// A conversation is open. The core takes nothing else meanwhile, so
+    /// the bar offers nothing; the dialogue overlay has the buttons.
+    pub talking: bool,
 }
 
 /// Whether `action`'s button shows in `state`.
 pub fn shows(action: HudAction, state: HudState) -> bool {
+    if state.talking {
+        return false;
+    }
     let idle = !state.busy;
     match action {
         HudAction::Travel | HudAction::MakeCamp => idle && !state.camped,
@@ -98,9 +104,9 @@ const BAR: [HudAction; 7] = [
     HudAction::ToggleClock,
 ];
 
-const PANEL: Color = Color::srgba(0.02, 0.02, 0.06, 0.8);
-const BUTTON: Color = Color::srgb(0.28, 0.2, 0.12);
-const INK: Color = Color::srgb(0.93, 0.9, 0.82);
+pub(crate) const PANEL: Color = Color::srgba(0.02, 0.02, 0.06, 0.8);
+pub(crate) const BUTTON: Color = Color::srgb(0.28, 0.2, 0.12);
+pub(crate) const INK: Color = Color::srgb(0.93, 0.9, 0.82);
 
 /// The HUD's buttons and card.
 pub struct HudPlugin;
@@ -254,6 +260,7 @@ fn show_buttons(
         busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
         card: card.is_some(),
         in_town: *mode.get() == Mode::Place && super::town::in_a_town(world),
+        talking: world.conversation.is_some(),
     };
     let map_open = map_open.is_some_and(|open| open.0);
     for (button, mut node, children) in &mut buttons {
@@ -313,7 +320,18 @@ mod tests {
         busy: false,
         card: false,
         in_town: false,
+        talking: false,
     };
+
+    #[test]
+    fn while_talking_the_bar_offers_nothing() {
+        let talking = HudState {
+            talking: true,
+            in_town: true,
+            ..IDLE
+        };
+        assert!(BAR.into_iter().all(|action| !shows(action, talking)));
+    }
 
     #[test]
     fn in_a_town_the_map_button_shows_and_says_where_it_goes() {
@@ -490,8 +508,9 @@ mod tests {
             size: Vec2::new(200.0, 100.0),
             ..default()
         };
-        let transform =
-            UiGlobalTransform::from(bevy::math::Affine2::from_translation(Vec2::new(100.0, 50.0)));
+        let transform = UiGlobalTransform::from(bevy::math::Affine2::from_translation(Vec2::new(
+            100.0, 50.0,
+        )));
         world.spawn((node, transform, InheritedVisibility::HIDDEN, BlocksTaps));
 
         let mut query =

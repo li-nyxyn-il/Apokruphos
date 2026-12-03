@@ -205,7 +205,7 @@ pub(crate) fn perform_actions(
 }
 
 /// A refusal is shown until something is done.
-fn note_outcomes(
+pub(crate) fn note_outcomes(
     mut refused: MessageReader<CommandRefused>,
     mut events: MessageReader<CoreEvent>,
     mut note: ResMut<HudNote>,
@@ -251,9 +251,10 @@ mod tests {
         let mut world = first_leg();
         world.travel_mode = varif_core::TravelMode::Horse;
         let falls = place(&world, "falls");
-        let expected_leg = world
-            .travel_mode
-            .time_for(Terrain::Road, world.road_between(world.party_at, falls).unwrap().length);
+        let expected_leg = world.travel_mode.time_for(
+            Terrain::Road,
+            world.road_between(world.party_at, falls).unwrap().length,
+        );
         let foot_leg = time_on_foot(world.road_between(world.party_at, falls).unwrap().length);
         assert!(expected_leg < foot_leg);
         let order = next_travel(&world, &mut Vec::new(), Some(falls)).unwrap();

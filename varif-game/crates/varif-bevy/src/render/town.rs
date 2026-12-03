@@ -19,7 +19,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use varif_core::pump::is_running;
-use varif_core::town::{TownGrid, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE};
+use varif_core::town::{TownGrid, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE};
 use varif_core::{Command, PlaceId, World as VarifWorld};
 
 use super::camera::{canvas_to_world, fit_projection, CanvasFit, CanvasSize, WorldCamera};
@@ -27,10 +27,11 @@ use super::hud::{on_panel, BlocksTaps};
 use super::iso::{
     cell_at, cell_to_world, depth_z, Heights, GROUND_BAND, OBJECTS_BAND, STEP_PX, TILE_H, TILE_W,
 };
+use super::people::{npc_under, PendingTalk, Talk, TownNpc};
 use crate::game::clock::ClockCarry;
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::MapOpen;
-use crate::game::{GameCommand, GameSet, GameWorld, Mode, WorldGeneration};
+use crate::game::{GameCommand, GameSet, GameWorld, Mode, PersonRef, WorldGeneration};
 use crate::input::PointerGesture;
 
 /// How fast the figure may walk on screen, in cells a real second, when it
@@ -183,14 +184,9 @@ pub fn goal_of(world: &VarifWorld, carry_ms: u128) -> Option<Goal> {
     let place = world.place(world.party_at)?;
     place.grid.as_ref()?;
     if let Some(walk) = &world.town_walk {
-        let mut along = walk.walked as f32 / SUBCELLS_PER_CELL as f32;
-        if is_running(world) {
-            let second = (carry_ms as f32 * world.time_scale as f32 / MS_PER_SECOND).min(1.0);
-            along += second * WALK_CELLS_PER_MINUTE as f32 / 60.0;
-        }
         return Some(Goal::Walking {
             path: walk.path.clone(),
-            along: along.min(walk.steps() as f32),
+            along: walk_along(world, walk, carry_ms),
         });
     }
     // A party that has not moved since it came in stands at its gate.
@@ -198,6 +194,19 @@ pub fn goal_of(world: &VarifWorld, carry_ms: u128) -> Option<Goal> {
         .party_cell()
         .or_else(|| place.gate_for(None).and_then(|gate| place.site_cell(gate)))?;
     Some(Goal::Standing(cell))
+}
+
+/// How far along `walk` the walker is, in cells. In real time the core
+/// walks second by second, so this also counts the real time not yet a game
+/// second, `carry_ms` at the world's time scale: a figure then moves
+/// smoothly between the clock's seconds and meets the core at each one.
+pub fn walk_along(world: &VarifWorld, walk: &TownWalk, carry_ms: u128) -> f32 {
+    let mut along = walk.walked as f32 / SUBCELLS_PER_CELL as f32;
+    if is_running(world) {
+        let second = (carry_ms as f32 * world.time_scale as f32 / MS_PER_SECOND).min(1.0);
+        along += second * WALK_CELLS_PER_MINUTE as f32 / 60.0;
+    }
+    along.min(walk.steps() as f32)
 }
 
 /// Real milliseconds in a game second at 1×.
@@ -229,6 +238,17 @@ impl Stroll {
         Stroll {
             path: vec![cell],
             along: 0.0,
+        }
+    }
+
+    /// Already where `goal` says: partway along a walk, or on a cell.
+    pub fn on(goal: &Goal) -> Stroll {
+        match goal {
+            Goal::Walking { path, along } => Stroll {
+                path: path.clone(),
+                along: *along,
+            },
+            Goal::Standing(cell) => Stroll::at(*cell),
         }
     }
 
@@ -341,18 +361,13 @@ impl Stroll {
             return;
         }
         let target = if let Some(walk) = &world.town_walk {
-            let mut along = walk.walked as f32 / SUBCELLS_PER_CELL as f32;
-            if is_running(world) {
-                let second = (carry_ms as f32 * world.time_scale as f32 / MS_PER_SECOND).min(1.0);
-                along += second * WALK_CELLS_PER_MINUTE as f32 / 60.0;
-            }
             if self.path.as_slice() != walk.path.as_slice() {
                 *self = Stroll {
                     path: walk.path.clone(),
                     along: 0.0,
                 };
             }
-            along.min(self.steps())
+            walk_along(world, walk, carry_ms)
         } else {
             let Some(place) = world.place(world.party_at) else {
                 return;
@@ -442,17 +457,23 @@ pub struct TownTile;
 pub struct TownFigure;
 
 /// The placeholder figure: a standing shape, feet on its cell.
-const FIGURE_SIZE: Vec2 = Vec2::new(10.0, 22.0);
+pub(crate) const FIGURE_SIZE: Vec2 = Vec2::new(10.0, 22.0);
 const FIGURE_COLOUR: Color = Color::srgb(0.85, 0.18, 0.15);
 const RIM_COLOUR: Color = Color::srgb(0.08, 0.06, 0.05);
 
-/// Lifts the figure above its own cell's block, below the next cell's.
-const FIGURE_LIFT: f32 = 0.001 / 16.0;
+/// Lifts the party's figure above its own cell's block, below the next
+/// cell's.
+pub(crate) const FIGURE_LIFT: f32 = 0.001 / 16.0;
+
+/// How far a figure's rim sits under the figure: a quarter of the party's
+/// lift, so on one cell an NPC and their rim, lifted
+/// [`crate::render::people::NPC_LIFT`], both stay under the party's rim.
+const RIM_DROP: f32 = FIGURE_LIFT / 4.0;
 
 /// Cached placeholder block textures, keyed by `(height, look)`, so
 /// re-entering a town does not re-rasterize every tile on the CPU.
 #[derive(Resource, Default)]
-struct TownBlockCache(HashMap<(u8, CellLook), Handle<Image>>);
+pub(crate) struct TownBlockCache(HashMap<(u8, CellLook), Handle<Image>>);
 
 /// The town view: choosing it, drawing the town, walking the figure, and
 /// taps that walk the party.
@@ -460,7 +481,8 @@ pub struct TownViewPlugin;
 
 impl Plugin for TownViewPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ShownView>()
+        app.add_plugins(super::people::PeoplePlugin)
+            .init_resource::<ShownView>()
             .init_resource::<TownBlockCache>()
             .add_message::<PointerGesture>()
             .add_systems(
@@ -525,7 +547,7 @@ fn choose_view(
 /// new world is loaded, the town is cleared away so coming back draws it
 /// afresh with the figure where the core puts the party.
 #[allow(clippy::too_many_arguments)]
-fn build_town(
+pub(crate) fn build_town(
     mut commands: Commands,
     game: Res<GameWorld>,
     generation: Res<WorldGeneration>,
@@ -586,29 +608,41 @@ fn build_town(
                     ));
                 }
             }
-            let stroll = Stroll::at(start);
             root.spawn((
-                Sprite::from_color(FIGURE_COLOUR, FIGURE_SIZE),
-                Anchor::BOTTOM_CENTER,
-                figure_transform(&stroll, grid),
-                stroll,
+                standing_figure(FIGURE_COLOUR, Stroll::at(start), grid, FIGURE_LIFT),
                 TownFigure,
-            ))
-            .with_child((
-                Sprite::from_color(RIM_COLOUR, FIGURE_SIZE + Vec2::splat(2.0)),
-                Anchor::BOTTOM_CENTER,
-                Transform::from_xyz(0.0, -1.0, -FIGURE_LIFT / 2.0),
             ));
         });
 }
 
-/// Where the figure stands, relative to the town's root, and its draw
-/// order among the blocks.
-fn figure_transform(stroll: &Stroll, grid: &TownGrid) -> Transform {
+/// A placeholder standing figure in `colour`, with a dark rim, where
+/// `stroll` puts it on `grid`, lifted `lift` above its cell's block.
+pub(crate) fn standing_figure(
+    colour: Color,
+    stroll: Stroll,
+    grid: &TownGrid,
+    lift: f32,
+) -> impl Bundle {
+    (
+        Sprite::from_color(colour, FIGURE_SIZE),
+        Anchor::BOTTOM_CENTER,
+        figure_transform(&stroll, grid, lift),
+        stroll,
+        children![(
+            Sprite::from_color(RIM_COLOUR, FIGURE_SIZE + Vec2::splat(2.0)),
+            Anchor::BOTTOM_CENTER,
+            Transform::from_xyz(0.0, -1.0, -RIM_DROP),
+        )],
+    )
+}
+
+/// Where a figure stands, relative to the town's root, and its draw order
+/// among the blocks: `lift` above the block of the cell it sorts on.
+pub(crate) fn figure_transform(stroll: &Stroll, grid: &TownGrid, lift: f32) -> Transform {
     let at = stroll.point();
     let h = stroll.height(grid);
     let (cell, cell_h) = stroll.sort_cell(grid);
-    let z = depth_z(OBJECTS_BAND, cell.0 as f32, cell.1 as f32, cell_h) + FIGURE_LIFT;
+    let z = depth_z(OBJECTS_BAND, cell.0 as f32, cell.1 as f32, cell_h) + lift;
     Transform::from_translation(cell_to_world(at.x, at.y, h).extend(z))
 }
 
@@ -633,7 +667,7 @@ fn walk_figure(
             continue;
         };
         stroll.follow_world(world, grid, carry, stroll_step(world, time.delta_secs()));
-        let wanted = figure_transform(&stroll, grid);
+        let wanted = figure_transform(&stroll, grid, FIGURE_LIFT);
         if *transform != wanted {
             *transform = wanted;
         }
@@ -650,9 +684,13 @@ fn walk_figure(
 /// drawn with when the town was built and is drawn under every block queued
 /// above that. Marking its mesh changed when its z changes queues it again
 /// at its z now without requeuing sprites that only moved in X/Y.
+#[allow(clippy::type_complexity)]
 fn requeue_moved_sprites(
     mut last_z: Local<HashMap<Entity, f32>>,
-    mut sprites: Query<(Entity, &GlobalTransform, &mut Mesh2d), (With<Sprite>, Changed<GlobalTransform>)>,
+    mut sprites: Query<
+        (Entity, &GlobalTransform, &mut Mesh2d),
+        (With<Sprite>, Changed<GlobalTransform>),
+    >,
 ) {
     for (entity, global, mut mesh) in &mut sprites {
         let z = global.translation().z;
@@ -686,9 +724,11 @@ fn place_town_camera(
 }
 
 /// A tap on the town walks the party to the cell under it: the highest
-/// surface there, as the player sees it. Taps on the HUD are the HUD's.
-#[allow(clippy::too_many_arguments)]
-fn tap_cells(
+/// surface there, as the player sees it. A tap on someone goes to talk to
+/// them instead ([`PendingTalk`]). Taps on the HUD are the HUD's, and the
+/// town takes none while a conversation is open.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub(crate) fn tap_cells(
     mut gestures: MessageReader<PointerGesture>,
     view: Res<ShownView>,
     game: Res<GameWorld>,
@@ -697,6 +737,8 @@ fn tap_cells(
     canvas: Option<Res<CanvasSize>>,
     cameras: Query<&Transform, With<WorldCamera>>,
     panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
+    npcs: Query<(&PersonRef, &Transform), (With<TownNpc>, Without<WorldCamera>)>,
+    mut pending: ResMut<PendingTalk>,
     mut commands: MessageWriter<GameCommand>,
 ) {
     let world = &game.0;
@@ -709,7 +751,7 @@ fn tap_cells(
         gestures.clear();
         return;
     };
-    if *view != ShownView::Town {
+    if *view != ShownView::Town || world.conversation.is_some() {
         gestures.clear();
         return;
     }
@@ -726,8 +768,15 @@ fn tap_cells(
             continue;
         };
         let point = canvas_to_world(on_canvas, canvas.0, camera, 1.0) - TOWN_ORIGIN;
-        if let Some((cell, _)) = cell_at(point, &GridHeights(grid)) {
-            let cell = (cell.x as u32, cell.y as u32);
+        let cell =
+            cell_at(point, &GridHeights(grid)).map(|(cell, _)| (cell.x as u32, cell.y as u32));
+        let figures = npcs
+            .iter()
+            .map(|(person, transform)| (person.0, transform.translation));
+        if let Some(person) = npc_under(world, point, cell, figures) {
+            pending.0 = Some(Talk { person, tries: 0 });
+        } else if let Some(cell) = cell {
+            pending.0 = None;
             commands.write(GameCommand(Command::MoveTo { cell }));
         }
     }
@@ -962,7 +1011,7 @@ mod tests {
     /// The cells whose blocks draw over the figure where `stroll` has it,
     /// with the number of the figure's pixels each one covers.
     fn covering(grid: &TownGrid, stroll: &Stroll) -> Vec<((u32, u32), usize)> {
-        let figure = figure_transform(stroll, grid).translation;
+        let figure = figure_transform(stroll, grid, FIGURE_LIFT).translation;
         // The figure and its rim, feet at `figure`.
         let half = FIGURE_SIZE.x / 2.0 + 1.0;
         let (low, high) = (figure.y - 1.0, figure.y + FIGURE_SIZE.y + 1.0);
@@ -1099,7 +1148,7 @@ mod tests {
 
 /// The town view in a headless app: drawing, taps and walking.
 #[cfg(test)]
-mod view {
+pub(crate) mod view {
     use super::*;
     use crate::game::clock::ClockPlugin;
     use crate::game::playback::PlaybackPlugin;
@@ -1116,7 +1165,12 @@ mod view {
 
     /// A headless game on a 1920 × 1080 window, out of the title screen,
     /// with each frame a quarter of a real second.
-    fn town_app() -> App {
+    pub(crate) fn town_app() -> App {
+        town_app_with(|_| {})
+    }
+
+    /// [`town_app`], with `add` putting more plugins in before it starts.
+    pub(crate) fn town_app_with(add: impl FnOnce(&mut App)) -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -1128,12 +1182,13 @@ mod view {
             PixelCanvasPlugin,
             StrategicViewPlugin,
             TownViewPlugin,
-        ))
-        .init_asset::<Image>()
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-            250,
-        )))
-        .insert_world(first_leg());
+        ));
+        add(&mut app);
+        app.init_asset::<Image>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                250,
+            )))
+            .insert_world(first_leg());
         app.world_mut().spawn((
             Window {
                 resolution: WindowResolution::new(1920, 1080),
@@ -1151,17 +1206,17 @@ mod view {
         app
     }
 
-    fn count<C: Component>(app: &mut App) -> usize {
+    pub(crate) fn count<C: Component>(app: &mut App) -> usize {
         let world = app.world_mut();
         world.query_filtered::<(), With<C>>().iter(world).count()
     }
 
-    fn view(app: &App) -> ShownView {
+    pub(crate) fn view(app: &App) -> ShownView {
         *app.world().resource::<ShownView>()
     }
 
     /// Where the figure's feet are, in world units.
-    fn figure(app: &mut App) -> Vec2 {
+    pub(crate) fn figure(app: &mut App) -> Vec2 {
         let world = app.world_mut();
         let transform = world
             .query_filtered::<&Transform, With<TownFigure>>()
@@ -1170,13 +1225,17 @@ mod view {
         TOWN_ORIGIN + transform.translation.truncate()
     }
 
-    /// The figure's fractional cell.
-    fn figure_cell(app: &mut App) -> Vec2 {
+    /// The party's figure's fractional cell.
+    pub(crate) fn figure_cell(app: &mut App) -> Vec2 {
         let world = app.world_mut();
-        world.query::<&Stroll>().single(world).unwrap().point()
+        world
+            .query_filtered::<&Stroll, With<TownFigure>>()
+            .single(world)
+            .unwrap()
+            .point()
     }
 
-    fn camera(app: &mut App) -> Vec2 {
+    pub(crate) fn camera(app: &mut App) -> Vec2 {
         let world = app.world_mut();
         world
             .query_filtered::<&Transform, With<WorldCamera>>()
@@ -1188,20 +1247,25 @@ mod view {
 
     /// The logical window position of a town cell's top: the canvas is
     /// 480 × 270 at four screen pixels each, with no bars.
-    fn window_at_cell(app: &mut App, cell: (u32, u32), h: f32) -> Vec2 {
-        let point = TOWN_ORIGIN + cell_to_world(cell.0 as f32, cell.1 as f32, h);
+    pub(crate) fn window_at_cell(app: &mut App, cell: (u32, u32), h: f32) -> Vec2 {
+        window_at_point(app, cell_to_world(cell.0 as f32, cell.1 as f32, h))
+    }
+
+    /// The logical window position of a point relative to the town's root.
+    pub(crate) fn window_at_point(app: &mut App, point: Vec2) -> Vec2 {
+        let point = TOWN_ORIGIN + point;
         let camera = camera(app);
         let canvas = Vec2::new(240.0, 135.0) + Vec2::new(point.x - camera.x, camera.y - point.y);
         canvas * 4.0
     }
 
-    fn run(app: &mut App, frames: usize) {
+    pub(crate) fn run(app: &mut App, frames: usize) {
         for _ in 0..frames {
             app.update();
         }
     }
 
-    fn core(app: &App) -> &VarifWorld {
+    pub(crate) fn core(app: &App) -> &VarifWorld {
         &app.world().resource::<GameWorld>().0
     }
 
@@ -1424,7 +1488,12 @@ mod view {
             ))
             .id();
         app.update();
-        let first_tick = app.world().entity(entity).get_ref::<Mesh2d>().unwrap().last_changed();
+        let first_tick = app
+            .world()
+            .entity(entity)
+            .get_ref::<Mesh2d>()
+            .unwrap()
+            .last_changed();
 
         // Moving only in X/Y keeps Z unchanged and must not mark Mesh2d changed.
         *app.world_mut()
@@ -1432,7 +1501,12 @@ mod view {
             .get_mut::<GlobalTransform>()
             .unwrap() = GlobalTransform::from_xyz(12.0, -4.0, 5.0);
         app.update();
-        let after_xy = app.world().entity(entity).get_ref::<Mesh2d>().unwrap().last_changed();
+        let after_xy = app
+            .world()
+            .entity(entity)
+            .get_ref::<Mesh2d>()
+            .unwrap()
+            .last_changed();
         assert_eq!(after_xy, first_tick);
 
         // Moving in Z does mark Mesh2d changed.
@@ -1441,7 +1515,12 @@ mod view {
             .get_mut::<GlobalTransform>()
             .unwrap() = GlobalTransform::from_xyz(12.0, -4.0, 6.0);
         app.update();
-        let after_z = app.world().entity(entity).get_ref::<Mesh2d>().unwrap().last_changed();
+        let after_z = app
+            .world()
+            .entity(entity)
+            .get_ref::<Mesh2d>()
+            .unwrap()
+            .last_changed();
         assert!(after_z.is_newer_than(first_tick, app.world().read_change_tick()));
     }
 }
