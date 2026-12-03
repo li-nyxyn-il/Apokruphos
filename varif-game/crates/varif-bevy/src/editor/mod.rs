@@ -19,12 +19,15 @@ mod sheet;
 mod sprites;
 mod test_pane;
 mod widgets;
+mod world_doc;
+mod world_mode;
 
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use std::path::{Path, PathBuf};
 use varif_core::{
-    load_world_with, parse_factions_file, read_factions_file, Faction, Hostility, PersonFile,
+    load_world_with, parse_factions_file, parse_world_file, read_factions_file, Faction, Hostility,
+    PersonFile, World,
 };
 
 use faction_doc::FactionDoc;
@@ -69,16 +72,34 @@ impl Tab {
     }
 }
 
-/// What the editor is editing: the people, or the factions file.
+/// What the editor is editing: the people, the factions file, or the
+/// world's regions, places and roads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
     People,
     Factions,
+    World,
 }
 
 /// A place's key and name, with its sites' keys and names.
 pub type PlaceInfo = (String, String, Vec<(String, String)>);
+
+/// Each place of `world`, with its sites, as the tabs show them.
+pub fn place_infos(world: &World) -> Vec<PlaceInfo> {
+    world
+        .places
+        .iter()
+        .map(|place| {
+            let sites = place
+                .sites
+                .iter()
+                .map(|site| (site.key.clone(), site.name.clone()))
+                .collect();
+            (place.key.clone(), place.name.clone(), sites)
+        })
+        .collect()
+}
 
 /// What the tabs need to know about the world, built once from the loaded
 /// data file.
@@ -152,6 +173,8 @@ pub struct EditorState {
     pub status: String,
     /// True while the delete confirmation is open.
     pub confirm_delete: bool,
+    /// World mode: the regions, places and roads being edited.
+    pub world: world_mode::WorldMode,
 }
 
 impl EditorState {
@@ -172,6 +195,8 @@ impl EditorState {
         })?;
         let (mut state, context) = EditorState::from_parts(main_text, factions_text, data_dir)
             .map_err(|error| format!("Could not load {}: {error}", path.display()))?;
+        // World mode saves into a world folder, never into a single file.
+        state.world.dir = path.is_dir().then(|| path.to_path_buf());
         if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
             // In a world folder the people of the main file are in its cast file.
             state.data_file = if path.is_dir() {
@@ -216,22 +241,12 @@ impl EditorState {
         let people = people_from(&main_text, factions_text.as_deref(), &disk)?;
 
         let context = EditorContext {
-            places: world
-                .places
-                .iter()
-                .map(|place| {
-                    let sites = place
-                        .sites
-                        .iter()
-                        .map(|site| (site.key.clone(), site.name.clone()))
-                        .collect();
-                    (place.key.clone(), place.name.clone(), sites)
-                })
-                .collect(),
+            places: place_infos(&world),
             hostility: world.hostility.clone(),
             factions: world.factions.clone(),
             general: world.dialogue.clone(),
         };
+        let world_file = parse_world_file(&main_text).map_err(|error| error.to_string())?;
         let faction_file = match factions_text.as_deref() {
             Some(text) => parse_factions_file(text).map_err(|error| error.to_string())?,
             None => factions_mode::legacy_file(),
@@ -265,6 +280,7 @@ impl EditorState {
             has_error: false,
             status,
             confirm_delete: false,
+            world: world_mode::WorldMode::new(world_file, None),
         };
         Ok((state, context))
     }
@@ -563,9 +579,13 @@ fn editor_ui(
     let state = &mut *state;
     state.refresh_problems();
     state.refresh_faction_problems();
+    if state.mode == Mode::World {
+        state.refresh_world_problems();
+    }
 
     let mut actions: Vec<Action> = Vec::new();
     let mut faction_actions: Vec<factions_mode::FactionAction> = Vec::new();
+    let mut world_actions: Vec<world_mode::WorldAction> = Vec::new();
     let mut root = egui::Ui::new(
         egui_ctx.clone(),
         "editor_root".into(),
@@ -584,6 +604,7 @@ fn editor_ui(
             match state.mode {
                 Mode::People => people_panel(ui, state, &mut actions),
                 Mode::Factions => factions_mode::panel(ui, state, &mut faction_actions),
+                Mode::World => world_mode::panel(ui, state, &mut world_actions),
             }
         });
     egui::Panel::bottom("status_panel").show(&mut root, |ui| {
@@ -596,6 +617,7 @@ fn editor_ui(
     egui::CentralPanel::default().show(&mut root, |ui| match state.mode {
         Mode::People => central_panel(ui, state, &context, &mut previews),
         Mode::Factions => factions_mode::central(ui, state, &mut faction_actions),
+        Mode::World => world_mode::central(ui, state, &mut world_actions),
     });
 
     if state.mode == Mode::People && state.confirm_delete {
@@ -631,6 +653,9 @@ fn editor_ui(
         .unwrap_or_default();
     for action in faction_actions {
         state.run_faction_action(action, &mut context);
+    }
+    for action in world_actions {
+        state.run_world_action(action, &mut context);
     }
     for action in actions {
         match action {
@@ -1068,6 +1093,74 @@ mod tests {
         fs::write(logic::people_dir(&dir), "not a folder").unwrap();
         let error = state.reload_disk().unwrap_err();
         assert!(error.contains("Could not re-read"));
+    }
+
+    #[test]
+    fn world_mode_saves_into_the_world_folder_and_the_other_modes_see_it() {
+        use world_mode::WorldAction;
+        let dir = logic::data_copy();
+        let world_dir = dir.join("world");
+        let (mut state, mut context) = EditorState::load(&world_dir).unwrap();
+        assert_eq!(state.world.dir.as_deref(), Some(world_dir.as_path()));
+        state.set_mode(Mode::World);
+        state.run_world_action(WorldAction::New, &mut context);
+        let at = state.world.place.expect("the new place is selected");
+        state.run_world_action(WorldAction::NewRoadFrom(at), &mut context);
+        state.refresh_world_problems();
+        assert!(
+            state.world.problems.errors.is_empty(),
+            "{:?}",
+            state.world.problems
+        );
+
+        state.run_world_action(WorldAction::Save, &mut context);
+
+        assert!(state.status.starts_with("Saved"), "{}", state.status);
+        assert!(!state.world.doc.is_dirty());
+        assert!(context.places.iter().any(|(key, ..)| key == "place"));
+        assert!(state.main_text.contains("\"place\""));
+        // The people checks load against the saved world from now on.
+        assert!(load_world_with(
+            &state.main_text,
+            state.factions_text.as_deref(),
+            &state.disk
+        )
+        .unwrap()
+        .find_place("place")
+        .is_some());
+    }
+
+    #[test]
+    fn world_mode_does_not_write_a_single_world_file() {
+        use world_mode::WorldAction;
+        let dir = scratch_dir();
+        let mut state = state_in(&dir);
+        let mut context = EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf())
+            .unwrap()
+            .1;
+        assert!(state.world.dir.is_none());
+        state.run_world_action(WorldAction::New, &mut context);
+        state.run_world_action(WorldAction::Save, &mut context);
+        assert!(state.status.contains("world folder"), "{}", state.status);
+        assert!(state.world.doc.is_dirty());
+    }
+
+    #[test]
+    fn a_refused_world_delete_says_what_names_the_row() {
+        use world_mode::WorldAction;
+        let dir = scratch_dir();
+        let mut state = state_in(&dir);
+        let mut context = EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf())
+            .unwrap()
+            .1;
+        state.run_world_action(WorldAction::SelectPlace(0), &mut context);
+        state.run_world_action(WorldAction::Delete, &mut context);
+        assert!(
+            state.status.contains("cannot be deleted"),
+            "{}",
+            state.status
+        );
+        assert!(!state.world.doc.is_dirty());
     }
 
     #[test]

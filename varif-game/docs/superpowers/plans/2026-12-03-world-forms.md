@@ -108,3 +108,68 @@ already exists.
 - Clippy reports nothing new.
 - `check-data` gives 0 errors.
 - A native run of `cargo bevy -- --edit`, to check World mode by eye.
+
+## Outcome
+
+- **Notes.** `Place` and `RoadData` have `notes`, written only when not
+  empty. Empty optional fields of places, sites, temples and regions are
+  now left out when written too.
+- **The writer.** `world_part_texts` and `save_world_dir` are in
+  `varif_core::world_dir`.
+  - `save_world_dir` writes only the regions, places and roads that
+    changed, and keeps each file's opening comments and line endings.
+  - It refuses a change to the start, cast, dialogue or towns.
+  - The layout matches the hand-written files: a place a field to a
+    line and a site to a line; a road on one line unless it has notes or
+    crossings.
+  - RON escapes every `'`; the writer takes those escapes out.
+- **The migration.** It moved 96 comment lines into notes: 21 places
+  and 14 roads.
+  - Seven banner lines were dropped: one in `places.ron` and six in
+    `roads.ron`.
+  - A site's comment is kept in its place's notes, as
+    `<site key>: <comment>`.
+  - Section prose went to the entry after it. For example, the
+    Aphlora paragraph is in Bahour-Ilos's notes.
+  - Checked: every comment line is in some notes; the world equals the
+    old one apart from notes; `check-data` is unchanged (0 errors,
+    5 warnings).
+  - Each of the three headers gained a line saying the editor writes
+    the file below it.
+  - The one-off scripts were not committed.
+  - A test holds the three files to exactly what the writer writes.
+- **Tests that edited road text.** `crossings`, `homeward` and
+  `distance` found a road by its one-line text. They now find it by its
+  ends (`common::after_road`).
+- **World mode.** The logic is in `editor/world_doc.rs` and the forms in
+  `editor/world_mode.rs`.
+  - **Changed from the plan.** A text field does not edit a draft. Each
+    keystroke applies at once, inside a `History` group that opens when
+    the field takes the focus and closes when it loses it. A drag on a
+    number works the same way. So the problem list is live while you
+    type, and the whole of the typing is still one undo step.
+  - The exception is a list field (nedia, the places a gate faces). It
+    keeps the typed text as a draft while it has the focus, so a
+    trailing comma is not tidied away.
+  - Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z, undo and redo while no field
+    has the focus.
+  - A key that something names is shown as plain text, with what names
+    it on hover. The same rule refuses deleting such a row. What counts
+    as naming a place:
+    - roads and gates' faces;
+    - the start;
+    - town grids;
+    - people's `at` and schedule.
+
+    What counts as naming a site: town grids, people's `at`/`site` and
+    schedule, and `PartyAtSite` in dialogue.
+  - A new place goes at the end, so existing place numbers in saves
+    keep their meaning. Deleting a place in the middle renumbers those
+    after it.
+  - Saving reads the world back. The other modes and their checks then
+    use the saved world, and the Location tab's place list is rebuilt.
+  - The editor opened on a single world file cannot save in World mode.
+- **Done when.** `a_place_and_road_added_in_the_forms_load_in_the_game`:
+  1. adds a place and a road to a copy of the data and saves;
+  2. loads the copy with `load_game_world`;
+  3. sets the party out on the new road.
