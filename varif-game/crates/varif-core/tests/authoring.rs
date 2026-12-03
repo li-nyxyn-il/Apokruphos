@@ -4,8 +4,8 @@
 
 use std::path::Path;
 use varif_core::{
-    read_people_dir, AuthoringDoc, EditError, EditOp, ListOp, Place, PlaceKind, RoadData, Site,
-    SiteKind,
+    read_people_dir, AuthoringDoc, Distance, EditError, EditOp, History, ListOp, Place, PlaceKind,
+    Region, RegionId, Rng, RoadData, Site, SiteKind,
 };
 
 mod common;
@@ -463,4 +463,423 @@ fn a_group_with_a_refused_edit_changes_nothing() {
         ]),
         EditError::Stale,
     );
+}
+
+/// Moves Sthepenhall's spot on the map to `to`, from wherever it is.
+fn nudge(doc: &AuthoringDoc, to: (i32, i32)) -> EditOp {
+    EditOp::Layout {
+        place: "sthepenhall".into(),
+        before: doc.layout.get("sthepenhall").copied(),
+        after: Some(to),
+    }
+}
+
+#[test]
+fn undo_and_redo_walk_the_states_back_and_forth() {
+    let mut doc = real();
+    let mut history = History::new();
+    let mut states = vec![doc.clone()];
+    for to in [(1, 1), (2, 2), (3, 3)] {
+        let op = nudge(&doc, to);
+        history.apply(&mut doc, op).unwrap();
+        states.push(doc.clone());
+    }
+    for state in states[..3].iter().rev() {
+        assert_eq!(history.undo(&mut doc), Ok(true));
+        assert_eq!(doc, *state);
+    }
+    assert_eq!(history.undo(&mut doc), Ok(false));
+    assert!(!history.can_undo() && history.can_redo());
+    for state in &states[1..] {
+        assert_eq!(history.redo(&mut doc), Ok(true));
+        assert_eq!(doc, *state);
+    }
+    assert_eq!(history.redo(&mut doc), Ok(false));
+    assert!(history.can_undo() && !history.can_redo());
+}
+
+#[test]
+fn a_new_edit_clears_what_could_be_redone() {
+    let mut doc = real();
+    let mut history = History::new();
+    {
+        let op = nudge(&doc, (1, 1));
+        history.apply(&mut doc, op)
+    }
+    .unwrap();
+    history.undo(&mut doc).unwrap();
+    assert!(history.can_redo());
+    {
+        let op = nudge(&doc, (2, 2));
+        history.apply(&mut doc, op)
+    }
+    .unwrap();
+    assert!(!history.can_redo());
+}
+
+#[test]
+fn a_drag_in_an_open_group_is_one_undo_step() {
+    let mut doc = real();
+    let start = doc.clone();
+    let mut history = History::new();
+    history.open_group();
+    for step in 1..=5 {
+        {
+            let op = nudge(&doc, (step, step));
+            history.apply(&mut doc, op)
+        }
+        .unwrap();
+    }
+    history.close_group();
+    let dragged = doc.clone();
+    assert_eq!(doc.layout["sthepenhall"], (5, 5));
+
+    assert_eq!(history.undo(&mut doc), Ok(true));
+    assert_eq!(doc, start);
+    assert!(!history.can_undo());
+    assert_eq!(history.redo(&mut doc), Ok(true));
+    assert_eq!(doc, dragged);
+}
+
+#[test]
+fn an_empty_group_records_nothing() {
+    let mut history = History::new();
+    history.open_group();
+    history.close_group();
+    assert!(!history.can_undo());
+}
+
+#[test]
+fn undo_closes_a_group_still_open() {
+    let mut doc = real();
+    let start = doc.clone();
+    let mut history = History::new();
+    history.open_group();
+    {
+        let op = nudge(&doc, (1, 1));
+        history.apply(&mut doc, op)
+    }
+    .unwrap();
+    {
+        let op = nudge(&doc, (2, 2));
+        history.apply(&mut doc, op)
+    }
+    .unwrap();
+    assert_eq!(history.undo(&mut doc), Ok(true));
+    assert_eq!(doc, start);
+}
+
+#[test]
+fn a_refused_edit_is_not_recorded() {
+    let mut doc = real();
+    let mut history = History::new();
+    let stale = EditOp::Layout {
+        place: "sthepenhall".into(),
+        before: None,
+        after: Some((1, 1)),
+    };
+    assert_eq!(history.apply(&mut doc, stale), Err(EditError::Stale));
+    assert!(!history.can_undo());
+}
+
+#[test]
+fn undo_after_the_document_changed_behind_its_back_is_refused() {
+    let mut doc = real();
+    let mut history = History::new();
+    {
+        let op = nudge(&doc, (1, 1));
+        history.apply(&mut doc, op)
+    }
+    .unwrap();
+    // Changed outside the history.
+    doc.layout.insert("sthepenhall".into(), (9, 9));
+    let changed = doc.clone();
+    assert_eq!(history.undo(&mut doc), Err(EditError::Stale));
+    assert_eq!(doc, changed);
+    assert!(history.can_undo(), "the step is kept to try again");
+}
+
+// The property test: a long random run of edits, undone, gives back the
+// original document (roadmap step 20, done when). The runs are seeded with
+// the core's own generator, so a failure names a seed that repeats it.
+
+/// A number below `n`.
+fn below(rng: &mut Rng, n: usize) -> usize {
+    (rng.next_u64() % n as u64) as usize
+}
+
+/// A fresh name, so inserted rows differ from each other.
+fn fresh(count: &mut u32, prefix: &str) -> String {
+    *count += 1;
+    format!("{prefix}{count}")
+}
+
+/// A random edit to one ordered table, made against `list` as it is now.
+fn list_op<T: Clone>(
+    rng: &mut Rng,
+    list: &[T],
+    new: impl FnOnce(&mut Rng) -> T,
+    change: impl FnOnce(&mut Rng, &T) -> T,
+) -> ListOp<T> {
+    let choice = if list.is_empty() { 0 } else { below(rng, 3) };
+    match choice {
+        0 => ListOp::Insert {
+            index: below(rng, list.len() + 1),
+            item: new(rng),
+        },
+        1 => {
+            let index = below(rng, list.len());
+            ListOp::Remove {
+                index,
+                item: list[index].clone(),
+            }
+        }
+        _ => {
+            let index = below(rng, list.len());
+            ListOp::Set {
+                index,
+                before: list[index].clone(),
+                after: change(rng, &list[index]),
+            }
+        }
+    }
+}
+
+/// A random edit of any kind but a group, made against `doc` as it is now.
+/// `base` is the original document, for whole files to put back.
+fn random_edit(doc: &AuthoringDoc, base: &AuthoringDoc, rng: &mut Rng, count: &mut u32) -> EditOp {
+    let places = &doc.world.places;
+    let some_place_key = |rng: &mut Rng| match places.len() {
+        0 => "nowhere".to_string(),
+        len => places[below(rng, len)].key.clone(),
+    };
+    match below(rng, 9) {
+        0 => {
+            let key = fresh(count, "place");
+            let regions = doc.world.regions.clone();
+            EditOp::Places(list_op(
+                rng,
+                places,
+                |rng| Place {
+                    region: (!regions.is_empty())
+                        .then(|| regions[below(rng, regions.len())].key.clone()),
+                    ..place(&key)
+                },
+                |rng, before| Place {
+                    name: format!("{} {}", before.name, below(rng, 100)),
+                    unconnected: !before.unconnected,
+                    ..before.clone()
+                },
+            ))
+        }
+        1 if !places.is_empty() => {
+            let at = below(rng, places.len());
+            let key = fresh(count, "site");
+            let faced = some_place_key(rng);
+            EditOp::Sites {
+                place: at,
+                op: list_op(
+                    rng,
+                    &places[at].sites,
+                    |_| site(&key),
+                    |_, before| {
+                        let mut after = before.clone();
+                        after.faces.push(faced);
+                        after
+                    },
+                ),
+            }
+        }
+        2 => {
+            let (from, to) = (some_place_key(rng), some_place_key(rng));
+            EditOp::Roads(list_op(
+                rng,
+                &doc.world.roads,
+                |rng| RoadData {
+                    from,
+                    to,
+                    leagues: Distance::from_walk_minutes(1 + below(rng, 600) as u32),
+                    encounter_chance: below(rng, 101) as u32,
+                    crossings: Vec::new(),
+                },
+                |rng, before| RoadData {
+                    encounter_chance: below(rng, 101) as u32,
+                    ..before.clone()
+                },
+            ))
+        }
+        3 => {
+            let key = fresh(count, "region");
+            EditOp::Regions(list_op(
+                rng,
+                &doc.world.regions,
+                |_| Region {
+                    key: RegionId::new(key.clone()),
+                    name: key.clone(),
+                    notes: String::new(),
+                },
+                |rng, before| Region {
+                    notes: format!("note {}", below(rng, 1000)),
+                    ..before.clone()
+                },
+            ))
+        }
+        4 if !base.world.towns.is_empty() => {
+            let template = base.world.towns[below(rng, base.world.towns.len())].clone();
+            EditOp::Towns(list_op(
+                rng,
+                &doc.world.towns,
+                |rng| {
+                    let mut town = template;
+                    town.origin.1 += below(rng, 50) as i32;
+                    town
+                },
+                |rng, before| {
+                    let mut after = before.clone();
+                    after.origin.0 += 1 + below(rng, 9) as i32;
+                    after
+                },
+            ))
+        }
+        5 => {
+            let mut after = doc.world.start.clone();
+            after.seed = rng.next_u64();
+            after.hour = below(rng, 24) as u32;
+            EditOp::Start {
+                before: doc.world.start.clone(),
+                after,
+            }
+        }
+        6 => {
+            let place = if below(rng, 4) == 0 {
+                fresh(count, "spot")
+            } else {
+                some_place_key(rng)
+            };
+            let after =
+                (below(rng, 3) != 0).then(|| (below(rng, 3000) as i32, below(rng, 2000) as i32));
+            EditOp::Layout {
+                before: doc.layout.get(&place).copied(),
+                place,
+                after,
+            }
+        }
+        7 => {
+            let keys: Vec<&String> = doc.people.keys().collect();
+            let key = if keys.is_empty() || below(rng, 4) == 0 {
+                fresh(count, "person")
+            } else {
+                keys[below(rng, keys.len())].clone()
+            };
+            let template = base
+                .people
+                .values()
+                .next()
+                .expect("the data has people files");
+            let after = (below(rng, 4) != 0).then(|| {
+                let mut file = doc.people.get(&key).unwrap_or(template).clone();
+                file.key = key.clone();
+                file.title = format!("title {}", below(rng, 1000));
+                file
+            });
+            EditOp::Person {
+                before: doc.people.get(&key).cloned(),
+                key,
+                after,
+            }
+        }
+        _ => {
+            let after = (below(rng, 5) != 0).then(|| {
+                let mut file = doc
+                    .factions
+                    .clone()
+                    .or(base.factions.clone())
+                    .expect("the data has factions");
+                file.default_hostility = below(rng, 101) as u32;
+                file
+            });
+            EditOp::Factions {
+                before: doc.factions.clone(),
+                after,
+            }
+        }
+    }
+}
+
+/// A random edit, sometimes a group of two to four made one after another.
+fn random_op(doc: &AuthoringDoc, base: &AuthoringDoc, rng: &mut Rng, count: &mut u32) -> EditOp {
+    if below(rng, 8) != 0 {
+        return random_edit(doc, base, rng, count);
+    }
+    let mut scratch = doc.clone();
+    let ops = (0..2 + below(rng, 3))
+        .map(|_| {
+            let op = random_edit(&scratch, base, rng, count);
+            scratch
+                .apply(&op)
+                .expect("a random edit fits the document it was made for");
+            op
+        })
+        .collect();
+    EditOp::Group(ops)
+}
+
+#[test]
+fn a_long_random_run_of_edits_undoes_to_the_original() {
+    let original = real();
+    for seed in 0..20 {
+        let mut rng = Rng::new(seed);
+        let mut count = 0;
+        let mut doc = original.clone();
+        let mut history = History::new();
+        // The document after each step that can be undone, and after each
+        // step undone that can be redone.
+        let mut states = vec![doc.clone()];
+        let mut redone: Vec<AuthoringDoc> = Vec::new();
+        for _ in 0..400 {
+            match below(&mut rng, 12) {
+                0 => {
+                    if history.undo(&mut doc).unwrap() {
+                        redone.push(states.pop().unwrap());
+                    }
+                    assert_eq!(&doc, states.last().unwrap(), "seed {seed}: undo");
+                }
+                1 => {
+                    if history.redo(&mut doc).unwrap() {
+                        states.push(redone.pop().unwrap());
+                    }
+                    assert_eq!(&doc, states.last().unwrap(), "seed {seed}: redo");
+                }
+                2 => {
+                    // A drag: several edits in an open group, one step.
+                    history.open_group();
+                    for _ in 0..2 + below(&mut rng, 4) {
+                        let op = random_edit(&doc, &original, &mut rng, &mut count);
+                        history.apply(&mut doc, op).unwrap();
+                    }
+                    history.close_group();
+                    states.push(doc.clone());
+                    redone.clear();
+                }
+                _ => {
+                    let op = random_op(&doc, &original, &mut rng, &mut count);
+                    history.apply(&mut doc, op).unwrap();
+                    states.push(doc.clone());
+                    redone.clear();
+                }
+            }
+        }
+        // Redoing everything goes past where the run stopped to the furthest
+        // step not since replaced: the first state on the redo stack.
+        let furthest = redone.first().unwrap_or(&doc).clone();
+        let mut undone = 0;
+        while history.undo(&mut doc).unwrap() {
+            undone += 1;
+        }
+        assert_eq!(doc, original, "seed {seed}: undoing everything");
+        assert_eq!(undone, states.len() - 1, "seed {seed}");
+        assert!(undone > 150, "seed {seed}: only {undone} steps");
+        while history.redo(&mut doc).unwrap() {}
+        assert_eq!(doc, furthest, "seed {seed}: redoing everything");
+    }
 }

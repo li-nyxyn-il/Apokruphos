@@ -143,3 +143,36 @@ pub struct History { done: Vec<EditOp>, undone: Vec<EditOp>, open: Option<Vec<Ed
 - Clippy reports nothing new.
 - `check-data` gives 0 errors.
 - A mutation check: break one inverse and see the property test fail.
+
+## Outcome (3 Dec 2026)
+
+Built as planned, in two commits. The first, the checkpoint, has the
+document and the edits. The second has the history and the property test.
+
+- **Property test.** 20 seeds × 400 steps on the real data:
+  - every kind of edit, at random places in the tables;
+  - groups made one edit after another, and drags in open groups;
+  - random undos and redos along the way.
+  - After every undo and redo, the document equals the state the test
+    expected. Undoing everything gives the original, and redoing
+    everything gives the furthest state.
+  - It runs in about 1 second.
+- **Mutation checks.** I broke the code twice:
+  - A group's inverse applied in forward order: the property test and
+    three others failed.
+  - A removed row put back at index 0: the property test failed, and so
+    did the hand test's `inverse().inverse() == op` check.
+- **A test of mine was wrong, not the code.** "Redo everything" goes past
+  where a run stopped, to the furthest step not since replaced, so the
+  expected end state is the first state on the redo stack.
+- **The edit type is large.** Clippy flags `large_enum_variant` on
+  `EditOp`, because people files and places are big. I allowed it with a
+  note: a history holds hand-made edits, hundreds at most, and plain
+  values keep edits simple to build.
+
+**Next (step 21):** the place, site, road and region forms, and the live
+problem list. They will:
+- run `check_world_file` after each edit;
+- save to the split `data/world` files, which needs the comment-keeping
+  decision;
+- turn a key rename into a `Group` with its fix-ups.

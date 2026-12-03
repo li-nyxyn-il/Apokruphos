@@ -226,6 +226,11 @@ impl<T: Clone + PartialEq> ListOp<T> {
 }
 
 /// One edit to the document.
+///
+/// The people-file and place variants are much larger than the rest. Edits
+/// are made by hand, one at a time, so a history holds hundreds, not
+/// millions: plain values keep every edit simple to build and read.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum EditOp {
     Places(ListOp<Place>),
@@ -334,4 +339,84 @@ pub struct History {
     done: Vec<EditOp>,
     undone: Vec<EditOp>,
     open: Option<Vec<EditOp>>,
+}
+
+impl History {
+    pub fn new() -> History {
+        History::default()
+    }
+
+    /// Applies `op` to `doc` and records it, or refuses it and records
+    /// nothing. A new edit clears what could be redone.
+    pub fn apply(&mut self, doc: &mut AuthoringDoc, op: EditOp) -> Result<(), EditError> {
+        doc.apply(&op)?;
+        match &mut self.open {
+            Some(group) => group.push(op),
+            None => self.done.push(op),
+        }
+        self.undone.clear();
+        Ok(())
+    }
+
+    /// Puts back the last step. `Ok(false)` when there is nothing to undo.
+    /// An open group is closed first, so it is undone whole. If `doc` was
+    /// changed behind the history's back, the undo is refused, nothing
+    /// changes, and the step stays to try again.
+    pub fn undo(&mut self, doc: &mut AuthoringDoc) -> Result<bool, EditError> {
+        self.close_group();
+        let Some(op) = self.done.last() else {
+            return Ok(false);
+        };
+        doc.apply(&op.inverse())?;
+        let op = self.done.pop().expect("there is a last step");
+        self.undone.push(op);
+        Ok(true)
+    }
+
+    /// Does again the last step undone. `Ok(false)` when there is none.
+    pub fn redo(&mut self, doc: &mut AuthoringDoc) -> Result<bool, EditError> {
+        self.close_group();
+        let Some(op) = self.undone.last() else {
+            return Ok(false);
+        };
+        doc.apply(op)?;
+        let op = self.undone.pop().expect("there is a last step undone");
+        self.done.push(op);
+        Ok(true)
+    }
+
+    /// Starts collecting edits into one undo step, as a drag does on press.
+    /// The edits still apply as they come. Opening a group already open
+    /// changes nothing.
+    pub fn open_group(&mut self) {
+        self.open.get_or_insert_with(Vec::new);
+    }
+
+    /// Ends the step [`History::open_group`] began, as a drag does on
+    /// release. A group with no edits records nothing, and one with a
+    /// single edit records that edit.
+    pub fn close_group(&mut self) {
+        let Some(mut ops) = self.open.take() else {
+            return;
+        };
+        match ops.len() {
+            0 => {}
+            1 => self.done.push(ops.remove(0)),
+            _ => self.done.push(EditOp::Group(ops)),
+        }
+    }
+
+    /// True while a group is open.
+    pub fn in_group(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// True when there is a step to undo, an open group included.
+    pub fn can_undo(&self) -> bool {
+        !self.done.is_empty() || self.open.as_ref().is_some_and(|ops| !ops.is_empty())
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.undone.is_empty()
+    }
 }
