@@ -39,6 +39,7 @@ impl PluginGroup for VarifGamePlugins {
             .add(render::strategic_view::StrategicViewPlugin)
             .add(render::town::TownViewPlugin)
             .add(render::hud::HudPlugin)
+            .add(render::dialogue::DialoguePlugin)
             .add(game::title::TitlePlugin);
         #[cfg(feature = "probe")]
         let group = group.add(game::probe::ProbePlugin);

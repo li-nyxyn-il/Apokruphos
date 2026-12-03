@@ -461,8 +461,14 @@ pub(crate) const FIGURE_SIZE: Vec2 = Vec2::new(10.0, 22.0);
 const FIGURE_COLOUR: Color = Color::srgb(0.85, 0.18, 0.15);
 const RIM_COLOUR: Color = Color::srgb(0.08, 0.06, 0.05);
 
-/// Lifts the figure above its own cell's block, below the next cell's.
-const FIGURE_LIFT: f32 = 0.001 / 16.0;
+/// Lifts the party's figure above its own cell's block, below the next
+/// cell's.
+pub(crate) const FIGURE_LIFT: f32 = 0.001 / 16.0;
+
+/// How far a figure's rim sits under the figure: a quarter of the party's
+/// lift, so on one cell an NPC and their rim, lifted
+/// [`crate::render::people::NPC_LIFT`], both stay under the party's rim.
+const RIM_DROP: f32 = FIGURE_LIFT / 4.0;
 
 /// Cached placeholder block textures, keyed by `(height, look)`, so
 /// re-entering a town does not re-rasterize every tile on the CPU.
@@ -603,35 +609,40 @@ pub(crate) fn build_town(
                 }
             }
             root.spawn((
-                standing_figure(FIGURE_COLOUR, Stroll::at(start), grid),
+                standing_figure(FIGURE_COLOUR, Stroll::at(start), grid, FIGURE_LIFT),
                 TownFigure,
             ));
         });
 }
 
 /// A placeholder standing figure in `colour`, with a dark rim, where
-/// `stroll` puts it on `grid`.
-pub(crate) fn standing_figure(colour: Color, stroll: Stroll, grid: &TownGrid) -> impl Bundle {
+/// `stroll` puts it on `grid`, lifted `lift` above its cell's block.
+pub(crate) fn standing_figure(
+    colour: Color,
+    stroll: Stroll,
+    grid: &TownGrid,
+    lift: f32,
+) -> impl Bundle {
     (
         Sprite::from_color(colour, FIGURE_SIZE),
         Anchor::BOTTOM_CENTER,
-        figure_transform(&stroll, grid),
+        figure_transform(&stroll, grid, lift),
         stroll,
         children![(
             Sprite::from_color(RIM_COLOUR, FIGURE_SIZE + Vec2::splat(2.0)),
             Anchor::BOTTOM_CENTER,
-            Transform::from_xyz(0.0, -1.0, -FIGURE_LIFT / 2.0),
+            Transform::from_xyz(0.0, -1.0, -RIM_DROP),
         )],
     )
 }
 
-/// Where the figure stands, relative to the town's root, and its draw
-/// order among the blocks.
-pub(crate) fn figure_transform(stroll: &Stroll, grid: &TownGrid) -> Transform {
+/// Where a figure stands, relative to the town's root, and its draw order
+/// among the blocks: `lift` above the block of the cell it sorts on.
+pub(crate) fn figure_transform(stroll: &Stroll, grid: &TownGrid, lift: f32) -> Transform {
     let at = stroll.point();
     let h = stroll.height(grid);
     let (cell, cell_h) = stroll.sort_cell(grid);
-    let z = depth_z(OBJECTS_BAND, cell.0 as f32, cell.1 as f32, cell_h) + FIGURE_LIFT;
+    let z = depth_z(OBJECTS_BAND, cell.0 as f32, cell.1 as f32, cell_h) + lift;
     Transform::from_translation(cell_to_world(at.x, at.y, h).extend(z))
 }
 
@@ -656,7 +667,7 @@ fn walk_figure(
             continue;
         };
         stroll.follow_world(world, grid, carry, stroll_step(world, time.delta_secs()));
-        let wanted = figure_transform(&stroll, grid);
+        let wanted = figure_transform(&stroll, grid, FIGURE_LIFT);
         if *transform != wanted {
             *transform = wanted;
         }
@@ -673,6 +684,7 @@ fn walk_figure(
 /// drawn with when the town was built and is drawn under every block queued
 /// above that. Marking its mesh changed when its z changes queues it again
 /// at its z now without requeuing sprites that only moved in X/Y.
+#[allow(clippy::type_complexity)]
 fn requeue_moved_sprites(
     mut last_z: Local<HashMap<Entity, f32>>,
     mut sprites: Query<
@@ -715,7 +727,7 @@ fn place_town_camera(
 /// surface there, as the player sees it. A tap on someone goes to talk to
 /// them instead ([`PendingTalk`]). Taps on the HUD are the HUD's, and the
 /// town takes none while a conversation is open.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn tap_cells(
     mut gestures: MessageReader<PointerGesture>,
     view: Res<ShownView>,
@@ -999,7 +1011,7 @@ mod tests {
     /// The cells whose blocks draw over the figure where `stroll` has it,
     /// with the number of the figure's pixels each one covers.
     fn covering(grid: &TownGrid, stroll: &Stroll) -> Vec<((u32, u32), usize)> {
-        let figure = figure_transform(stroll, grid).translation;
+        let figure = figure_transform(stroll, grid, FIGURE_LIFT).translation;
         // The figure and its rim, feet at `figure`.
         let half = FIGURE_SIZE.x / 2.0 + 1.0;
         let (low, high) = (figure.y - 1.0, figure.y + FIGURE_SIZE.y + 1.0);

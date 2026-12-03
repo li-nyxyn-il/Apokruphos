@@ -2,6 +2,7 @@
 //! world: it never applies a command.
 
 pub mod camera;
+pub mod dialogue;
 pub mod hud;
 pub mod iso;
 pub mod people;

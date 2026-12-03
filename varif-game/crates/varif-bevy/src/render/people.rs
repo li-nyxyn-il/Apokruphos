@@ -15,7 +15,7 @@ use varif_core::{Command, Event, PersonId, PlaceId, World as VarifWorld};
 
 use super::town::{
     figure_transform, standing_figure, stroll_step, walk_along, Goal, Stroll, TownFigure, TownRoot,
-    FIGURE_SIZE,
+    FIGURE_LIFT, FIGURE_SIZE,
 };
 use crate::game::clock::ClockCarry;
 use crate::game::travel::HudNote;
@@ -28,6 +28,11 @@ pub struct TownNpc;
 /// The placeholder colour of an NPC, beside the party's red. ASSUMPTION:
 /// until Iyve's sprites.
 const NPC_COLOUR: Color = Color::srgb(0.32, 0.42, 0.66);
+
+/// How far an NPC's figure is lifted above its cell's block: a little less
+/// than the party's, so the party's figure shows over anyone on its cell,
+/// as on arriving at a gate where the warden stands.
+pub const NPC_LIFT: f32 = FIGURE_LIFT * 0.6;
 
 /// Someone the player tapped to talk to, while the party walks over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,7 +260,7 @@ fn place_people(
                 continue;
             };
             commands.entity(root_entity).with_child((
-                standing_figure(NPC_COLOUR, Stroll::on(&goal), grid),
+                standing_figure(NPC_COLOUR, Stroll::on(&goal), grid, NPC_LIFT),
                 TownNpc,
                 PersonRef(*id),
             ));
@@ -286,7 +291,7 @@ fn walk_people(
             continue;
         };
         stroll.follow(grid, &goal, step);
-        let wanted = figure_transform(&stroll, grid);
+        let wanted = figure_transform(&stroll, grid, NPC_LIFT);
         if *transform != wanted {
             *transform = wanted;
         }
@@ -294,7 +299,7 @@ fn walk_people(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::game::travel::HudNote;
     use crate::game::GameCommand;
@@ -307,16 +312,22 @@ mod tests {
     use varif_core::town::{CellPos, TownGrid};
     use varif_core::{Command, SUBCELLS_PER_CELL};
 
-    fn person(world: &VarifWorld, key: &str) -> PersonId {
+    pub(crate) fn person(world: &VarifWorld, key: &str) -> PersonId {
         let index = world.people.iter().position(|p| p.key == key).unwrap();
         PersonId(index as u32)
     }
 
-    /// The party at Yhlgrym's gate, with the town drawn. Its members go
-    /// with it: who is nearby is read from where the player is.
+    /// The party at Yhlgrym's gate, with the town drawn.
     fn in_yhlgrym() -> App {
         let mut app = town_app();
-        let yhlgrym = core(&app).find_place("yhlgrym").unwrap();
+        into_yhlgrym(&mut app);
+        app
+    }
+
+    /// Puts the party at Yhlgrym's gate and draws the town. Its members go
+    /// with it: who is nearby is read from where the player is.
+    pub(crate) fn into_yhlgrym(app: &mut App) {
+        let yhlgrym = core(app).find_place("yhlgrym").unwrap();
         let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
         world.party_at = yhlgrym;
         world.party_site = None;
@@ -325,8 +336,7 @@ mod tests {
             member.at = yhlgrym;
             member.site = None;
         }
-        run(&mut app, 3);
-        app
+        run(app, 3);
     }
 
     /// Each NPC figure's person and fractional cell.
@@ -416,7 +426,7 @@ mod tests {
         assert_eq!(npc_figures(&mut app)[&bren], cell(to));
     }
 
-    fn tap(app: &mut App, at: Vec2) {
+    pub(crate) fn tap(app: &mut App, at: Vec2) {
         app.world_mut().write_message(PointerGesture::Tap { at });
     }
 
@@ -438,7 +448,7 @@ mod tests {
     }
 
     /// Puts the party on `cell` and lets its figure get there.
-    fn put_party(app: &mut App, cell: (u32, u32)) {
+    pub(crate) fn put_party(app: &mut App, cell: (u32, u32)) {
         let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
         world.party_pos = Some(CellPos::at_cell(cell));
         world.party_site = None;
@@ -446,7 +456,7 @@ mod tests {
     }
 
     /// The cell `steps` steps short of Bren along the path from the gate.
-    fn short_of_bren(app: &App, steps: usize) -> (u32, u32) {
+    pub(crate) fn short_of_bren(app: &App, steps: usize) -> (u32, u32) {
         let world = core(app);
         let bren = world.npc_cell(person(world, "bren")).unwrap();
         let gate = world.party_cell().unwrap_or((10, 0));
@@ -549,6 +559,41 @@ mod tests {
             .clone()
             .unwrap_or_default();
         assert!(note.contains("Bren will not talk"), "{note}");
+    }
+
+    /// The draw order of the figure carrying `C`, and of its rim, within
+    /// the town's root. No transform propagation runs here.
+    fn depths<C: Component>(app: &mut App, keep: impl Fn(&World, Entity) -> bool) -> (f32, f32) {
+        let world = app.world_mut();
+        let figures: Vec<(Entity, f32, Vec<Entity>)> = world
+            .query_filtered::<(Entity, &Transform, &Children), With<C>>()
+            .iter(world)
+            .map(|(entity, transform, children)| {
+                (entity, transform.translation.z, children.to_vec())
+            })
+            .collect();
+        let (_, z, children) = figures
+            .into_iter()
+            .find(|(entity, ..)| keep(world, *entity))
+            .unwrap();
+        let rim = world.entity(children[0]).get::<Transform>().unwrap();
+        (z, z + rim.translation.z)
+    }
+
+    #[test]
+    fn the_party_shows_over_someone_on_its_own_cell() {
+        let mut app = in_yhlgrym();
+        let bren = person(core(&app), "bren");
+        let at = core(&app).npc_cell(bren).unwrap();
+        put_party(&mut app, at);
+        let (party, party_rim) = depths::<TownFigure>(&mut app, |_, _| true);
+        let (them, their_rim) = depths::<TownNpc>(&mut app, |world, entity| {
+            world.entity(entity).get::<PersonRef>() == Some(&PersonRef(bren))
+        });
+        assert!(
+            their_rim < them && them < party_rim && party_rim < party,
+            "rim {their_rim} < Bren {them} < rim {party_rim} < party {party}"
+        );
     }
 
     #[test]
