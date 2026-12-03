@@ -14,7 +14,7 @@ Act 1 is being built first, since it brings in most of the world, characters and
 
 | Folder | What it holds |
 |---|---|
-| [`varif-game/`](varif-game/) | The game's world model: a Rust workspace with the core library, a command-line front end and an egui window. See its [README](varif-game/README.md). |
+| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the NPC and Factions editor), a command-line front end and an egui window. See its [README](varif-game/README.md). |
 | [`varif-master/`](varif-master/) | The lore of Varif as an Obsidian vault: the Ecumency, the Phionyx, peoples, regions, cities, eras, and every character grouped by Line. Start at [`Variff Home.md`](varif-master/Variff%20Home.md). |
 | [`varif-art/`](varif-art/) | Visual reference: the style guide and palette (`style/`), plus the whiteboard script alphabet (`language/`). |
 
@@ -32,11 +32,19 @@ You need Rust, which you can install from <https://rustup.rs>. Then:
 ```sh
 cd varif-game
 cargo test                # run the tests
+cargo bevy                # play: the Bevy game
+cargo bevy -- --edit      # the NPC and Factions editor
+cargo gui                 # the egui window
 cargo run                 # walk the road at the command line (type `help`)
-cargo run -p varif-gui    # open the window
 ```
 
-The window starts by asking for a new game or a saved one. The first build of the window takes a few minutes while egui compiles.
+The first build takes a few minutes while the engine compiles.
+
+Both front ends also run in a browser, phones included:
+- the Bevy game at <https://li-nyxyn-il.github.io/Apokruphos/bevy/>;
+- the egui window at <https://li-nyxyn-il.github.io/Apokruphos/>.
+
+Every push to `main` that touches `varif-game/` rebuilds them. The [game README](varif-game/README.md#playing-the-bevy-game) says how to play.
 
 ## Design principles of the world model
 
@@ -53,4 +61,12 @@ Open the repository root as a vault in [Obsidian](https://obsidian.md). The note
 
 ## Status
 
-This is early work in progress. The engine for the full game hasn't been chosen yet (Unity, Bevy, or a Rust/Unity hybrid are the options), and for now the Rust world model is where the systems are being built and tested.
+This is early work in progress. The playable world is being built in Bevy, step by step, following the implementation roadmap in the design page "Apokruphos: Playable World Space in Bevy". The rules stay in the engine-free `varif-core`, and Bevy only draws the world and sends commands.
+
+Steps 1–19 of the roadmap are done, which completes phases A–E. On placeholder art you can:
+- travel the Neck on the strategic map;
+- walk a town's grid in real time or turn by turn;
+- find NPCs where their schedules put them;
+- talk to them.
+
+Next come the editor tools for authoring towns and data (phase F). After that, the work waits on the real height and biome maps, the real town layouts, and the first art. The plan and findings of each step are in [`varif-game/docs/superpowers/plans/`](varif-game/docs/superpowers/plans/).
