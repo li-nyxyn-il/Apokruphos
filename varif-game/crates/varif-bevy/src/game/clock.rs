@@ -30,7 +30,8 @@ impl Plugin for ClockPlugin {
                 .in_set(GameSet::Command)
                 .after(apply_commands)
                 .run_if(resource_exists::<GameWorld>)
-                .run_if(not(in_state(Mode::Title))),
+                .run_if(not(in_state(Mode::Title)))
+                .run_if(not(in_state(Mode::Editor))),
         );
     }
 }
@@ -137,5 +138,33 @@ mod tests {
             app.update();
         }
         assert_eq!(minutes(&app), before);
+    }
+
+    #[test]
+    fn editor_mode_does_not_advance_the_clock() {
+        let mut app = clock_app(60);
+        app.world_mut()
+            .write_message(GameCommand(Command::SetTimeMode {
+                mode: TimeMode::RealTime,
+            }));
+        app.update();
+        let before = minutes(&app);
+        app.world_mut()
+            .resource_mut::<NextState<Mode>>()
+            .set(Mode::Editor);
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(minutes(&app), before);
+    }
+
+    #[test]
+    fn loading_a_world_resets_the_clock_carry() {
+        let mut app = clock_app(60);
+        app.world_mut().resource_mut::<ClockCarry>().0 = 750;
+        app.world_mut()
+            .write_message(crate::game::LoadWorld(Box::new(first_leg())));
+        app.update();
+        assert_eq!(app.world().resource::<ClockCarry>().0, 0);
     }
 }

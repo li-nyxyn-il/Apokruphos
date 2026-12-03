@@ -8,6 +8,7 @@
 use bevy::prelude::*;
 use varif_core::{Command, CommandError, Event, Replay, World as VarifWorld};
 
+use super::clock::ClockCarry;
 use super::world_res::{GameLog, GameWorld, WorldGeneration};
 
 /// A command for the world, from input or UI.
@@ -47,17 +48,21 @@ pub fn apply_commands(
     }
 }
 
-/// Puts each [`LoadWorld`] in place of the world, with a fresh log, and
-/// bumps the [`WorldGeneration`].
+/// Puts each [`LoadWorld`] in place of the world, with a fresh log, resets
+/// any leftover clock carry, and bumps the [`WorldGeneration`].
 pub fn load_worlds(
     mut game: ResMut<GameWorld>,
     mut log: ResMut<GameLog>,
     mut generation: ResMut<WorldGeneration>,
+    mut carry: Option<ResMut<ClockCarry>>,
     mut incoming: MessageReader<LoadWorld>,
 ) {
     for LoadWorld(world) in incoming.read() {
         game.0 = (**world).clone();
         log.0 = Replay::new(&game.0);
+        if let Some(carry) = carry.as_mut() {
+            carry.0 = 0;
+        }
         generation.0 += 1;
     }
 }

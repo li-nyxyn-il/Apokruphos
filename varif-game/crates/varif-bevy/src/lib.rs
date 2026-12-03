@@ -29,7 +29,7 @@ pub struct VarifGamePlugins;
 
 impl PluginGroup for VarifGamePlugins {
     fn build(self) -> PluginGroupBuilder {
-        PluginGroupBuilder::start::<Self>()
+        let group = PluginGroupBuilder::start::<Self>()
             .add(GamePlugin)
             .add(game::playback::PlaybackPlugin)
             .add(game::travel::TravelPlugin)
@@ -39,8 +39,10 @@ impl PluginGroup for VarifGamePlugins {
             .add(render::strategic_view::StrategicViewPlugin)
             .add(render::town::TownViewPlugin)
             .add(render::hud::HudPlugin)
-            .add(game::title::TitlePlugin)
-            .add(game::probe::ProbePlugin)
+            .add(game::title::TitlePlugin);
+        #[cfg(feature = "probe")]
+        let group = group.add(game::probe::ProbePlugin);
+        group
     }
 }
 
