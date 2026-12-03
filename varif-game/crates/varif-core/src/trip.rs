@@ -302,6 +302,21 @@ impl World {
         if cycle == 0 {
             return None;
         }
+        // Fast path: if no scheduled road leg of this NPC has any crossing
+        // that is closed now or touched by `crossing_log`, the schedule can
+        // never detour.
+        let touches_schedule = schedule.spans.iter().any(|span| {
+            let Some(leg) = span.whereabouts.on_the_road else {
+                return false;
+            };
+            self.crossings_on(leg.from, leg.to).any(|c| {
+                !c.open_to(person.travel_mode)
+                    || self.crossing_log.iter().any(|chg| chg.crossing == c.key)
+            })
+        });
+        if !touches_schedule {
+            return None;
+        }
         // Only a trip under way at a change, or started after one, can have
         // been changed.
         let from_hour = (first_change / 60).saturating_sub(longest);
@@ -440,17 +455,21 @@ impl World {
                 site: home.from_site,
             });
         }
-        let mode = person.travel_mode;
-        let start = NpcPosition::At {
-            place: home.from,
-            site: home.from_site,
-        };
-        let settled = self.changes_by(home.since);
-        let plan = self.replan(start, home.to, home.since, settled, mode);
-        let (plan, _) = self.follow_changes(plan, home.to, settled, minute, mode);
-        let arrival = match plan.arrival() {
-            Some(arrival) if minute >= arrival => arrival,
-            _ => return Some(plan.position(minute)),
+        let arrival = if home.from == home.to {
+            home.since
+        } else {
+            let mode = person.travel_mode;
+            let start = NpcPosition::At {
+                place: home.from,
+                site: home.from_site,
+            };
+            let settled = self.changes_by(home.since);
+            let plan = self.replan(start, home.to, home.since, settled, mode);
+            let (plan, _) = self.follow_changes(plan, home.to, settled, minute, mode);
+            match plan.arrival() {
+                Some(arrival) if minute >= arrival => arrival,
+                _ => return Some(plan.position(minute)),
+            }
         };
         if minute >= self.rejoins_at(person, home.to, arrival) {
             return None;
@@ -565,10 +584,19 @@ impl World {
                     start: road.length - along,
                     end: road.length,
                 };
-                for (stretch, end) in [(onward, to), (back, from)] {
-                    let shut = self
-                        .crossings_on(from, to)
-                        .any(|c| !self.open_after(c, entries, mode) && self.lies_on(c, stretch));
+                for (stretch, end, strict_start) in [(onward, to, false), (back, from, true)] {
+                    let shut = self.crossings_on(from, to).any(|c| {
+                        if self.open_after(c, entries, mode) {
+                            return false;
+                        }
+                        let at = c.along_from(stretch.from, road.length);
+                        let on_stretch = if strict_start {
+                            stretch.start < at && at <= stretch.end
+                        } else {
+                            stretch.start <= at && at <= stretch.end
+                        };
+                        on_stretch
+                    });
                     if !shut {
                         ways.push((Some(stretch), end, stretch.length()));
                     }
@@ -618,6 +646,21 @@ impl World {
         mode: TravelMode,
     ) -> Option<(Distance, Vec<PlaceId>)> {
         let count = self.places.len();
+        // Precompute open road adjacency once instead of rescanning all roads,
+        // crossings and crossing_log entries on every Dijkstra step.
+        let mut adj: Vec<Vec<(PlaceId, u64)>> = vec![Vec::new(); count];
+        for road in &self.roads {
+            if self
+                .crossings_on(road.a, road.b)
+                .any(|crossing| !self.open_after(crossing, entries, mode))
+            {
+                continue;
+            }
+            let len = u64::from(road.length.walk_minutes());
+            adj[road.a.index()].push((road.b, len));
+            adj[road.b.index()].push((road.a, len));
+        }
+
         let mut best = vec![u64::MAX; count];
         let mut parent: Vec<Option<PlaceId>> = vec![None; count];
         let mut settled = vec![false; count];
@@ -632,21 +675,8 @@ impl World {
             if here == to {
                 break;
             }
-            for road in &self.roads {
-                let next = if road.a == here {
-                    road.b
-                } else if road.b == here {
-                    road.a
-                } else {
-                    continue;
-                };
-                if self
-                    .crossings_on(road.a, road.b)
-                    .any(|crossing| !self.open_after(crossing, entries, mode))
-                {
-                    continue;
-                }
-                let through = length + u64::from(road.length.walk_minutes());
+            for &(next, road_len) in &adj[here.index()] {
+                let through = length + road_len;
                 if through < best[next.index()] {
                     best[next.index()] = through;
                     parent[next.index()] = Some(here);

@@ -89,14 +89,16 @@ impl GestureTracker {
             }
             [(id, at)] => {
                 self.pinch = None;
-                let start = self.start.map_or(*at, |(start, _)| start);
-                if at.distance(start) > TAP_SLOP {
-                    self.moved = true;
-                }
-                let before = self.last.iter().find(|(last, _)| last == id);
-                if let (true, Some((_, before))) = (self.moved, before) {
-                    if at != before {
-                        gestures.push(PointerGesture::Drag { by: *at - *before });
+                if !self.many {
+                    let start = self.start.map_or(*at, |(start, _)| start);
+                    if at.distance(start) > TAP_SLOP {
+                        self.moved = true;
+                    }
+                    let before = self.last.iter().find(|(last, _)| last == id);
+                    if let (true, Some((_, before))) = (self.moved, before) {
+                        if at != before {
+                            gestures.push(PointerGesture::Drag { by: *at - *before });
+                        }
                     }
                 }
             }
@@ -328,5 +330,23 @@ mod plugin_tests {
                 at: Vec2::new(300.0, 200.0)
             }]
         );
+    }
+
+    #[test]
+    fn lifting_one_finger_after_a_pinch_does_not_drag() {
+        let mut tracker = GestureTracker::default();
+        assert!(tracker
+            .update(&[(1, Vec2::new(100.0, 100.0)), (2, Vec2::new(200.0, 100.0))], 0.0)
+            .is_empty());
+        let zoom = tracker.update(
+            &[(1, Vec2::new(80.0, 100.0)), (2, Vec2::new(220.0, 100.0))],
+            0.1,
+        );
+        assert!(matches!(zoom.as_slice(), [PointerGesture::Zoom { .. }]));
+        // Lift the second finger while the first moves slightly: should NOT
+        // jump into a single-finger drag before all fingers are released.
+        assert!(tracker.update(&[(1, Vec2::new(80.0, 100.0))], 0.12).is_empty());
+        assert!(tracker.update(&[(1, Vec2::new(120.0, 100.0))], 0.14).is_empty());
+        assert!(tracker.update(&[], 0.16).is_empty());
     }
 }

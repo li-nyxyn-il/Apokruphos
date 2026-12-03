@@ -6,7 +6,7 @@
 //! layer"). Skip and Continue are for the queue itself, so they always work.
 
 use bevy::prelude::*;
-use varif_core::{time_on_foot, Command, GameMinutes, PlaceId, World as VarifWorld};
+use varif_core::{Command, GameMinutes, PlaceId, Terrain, World as VarifWorld};
 
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
 use super::playback::PlaybackQueue;
@@ -88,7 +88,10 @@ pub fn next_travel(
         }
         return Ok(Command::Travel {
             to: journey.to,
-            time: time_on_foot(journey.left()).min(LONGEST_ORDER),
+            time: world
+                .travel_mode
+                .time_for(Terrain::Road, journey.left())
+                .min(LONGEST_ORDER),
         });
     }
 
@@ -103,9 +106,7 @@ pub fn next_travel(
                 vec![wanted]
             } else {
                 world
-                    .routes_between(here, wanted)
-                    .into_iter()
-                    .next()
+                    .shortest_route(here, wanted)
                     .ok_or(TravelProblem::NoWay)?
                     .stops
             };
@@ -119,7 +120,10 @@ pub fn next_travel(
     let road = world.road_between(here, next).ok_or(TravelProblem::NoWay)?;
     Ok(Command::Travel {
         to: next,
-        time: time_on_foot(road.length).min(LONGEST_ORDER),
+        time: world
+            .travel_mode
+            .time_for(Terrain::Road, road.length)
+            .min(LONGEST_ORDER),
     })
 }
 
@@ -218,6 +222,7 @@ fn note_outcomes(
 mod tests {
     use super::*;
     use crate::game::testing::first_leg;
+    use varif_core::time_on_foot;
 
     fn place(world: &VarifWorld, key: &str) -> PlaceId {
         world.find_place(key).unwrap()
@@ -238,6 +243,26 @@ mod tests {
         assert_eq!(
             next_travel(&world, &mut Vec::new(), Some(world.party_at)),
             Err(TravelProblem::AlreadyThere)
+        );
+    }
+
+    #[test]
+    fn horse_travel_uses_horse_speed_for_the_remaining_leg() {
+        let mut world = first_leg();
+        world.travel_mode = varif_core::TravelMode::Horse;
+        let falls = place(&world, "falls");
+        let expected_leg = world
+            .travel_mode
+            .time_for(Terrain::Road, world.road_between(world.party_at, falls).unwrap().length);
+        let foot_leg = time_on_foot(world.road_between(world.party_at, falls).unwrap().length);
+        assert!(expected_leg < foot_leg);
+        let order = next_travel(&world, &mut Vec::new(), Some(falls)).unwrap();
+        assert_eq!(
+            order,
+            Command::Travel {
+                to: falls,
+                time: expected_leg.min(LONGEST_ORDER),
+            }
         );
     }
 

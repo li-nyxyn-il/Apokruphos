@@ -35,14 +35,15 @@ pub struct EncounterCard;
 #[derive(Component)]
 pub struct CardText;
 
-/// Whether `point` (physical window pixels) falls on any of `panels`.
+/// Whether `point` (physical window pixels) falls on any visible panel of
+/// `panels`.
 pub fn on_panel(
-    panels: &Query<(&ComputedNode, &UiGlobalTransform), With<BlocksTaps>>,
+    panels: &Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
     point: Vec2,
 ) -> bool {
     panels
         .iter()
-        .any(|(node, transform)| node.contains_point(*transform, point))
+        .any(|(node, transform, visible)| visible.get() && node.contains_point(*transform, point))
 }
 
 /// Which buttons the HUD shows.
@@ -232,11 +233,20 @@ fn show_buttons(
     queue: Option<Res<PlaybackQueue>>,
     mode: Res<State<Mode>>,
     map_open: Option<Res<MapOpen>>,
+    added: Query<(), Added<HudButton>>,
     mut buttons: Query<(&HudButton, &mut Node, &Children), Without<EncounterCard>>,
     mut labels: Query<&mut Text, (With<ButtonLabel>, Without<CardText>)>,
     mut cards: Query<&mut Node, (With<EncounterCard>, Without<HudButton>)>,
     mut card_text: Query<&mut Text, (With<CardText>, Without<ButtonLabel>)>,
 ) {
+    let changed = game.is_changed()
+        || mode.is_changed()
+        || queue.as_ref().is_some_and(|queue| queue.is_changed())
+        || map_open.as_ref().is_some_and(|open| open.is_changed())
+        || !added.is_empty();
+    if !changed {
+        return;
+    }
     let world = &game.0;
     let card = queue.as_ref().and_then(|queue| queue.0.card());
     let state = HudState {
@@ -471,5 +481,33 @@ mod tests {
             .0
             .clone();
         assert!(note.is_some_and(|note| note.contains("camp")));
+    }
+
+    #[test]
+    fn a_hidden_panel_does_not_block_taps() {
+        let mut world = World::new();
+        let node = ComputedNode {
+            size: Vec2::new(200.0, 100.0),
+            ..default()
+        };
+        let transform =
+            UiGlobalTransform::from(bevy::math::Affine2::from_translation(Vec2::new(100.0, 50.0)));
+        world.spawn((node, transform, InheritedVisibility::HIDDEN, BlocksTaps));
+
+        let mut query =
+            world.query_filtered::<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>();
+        let panels = query.iter(&world);
+        assert!(!panels
+            .into_iter()
+            .any(|(n, t, v)| v.get() && n.contains_point(*t, Vec2::new(100.0, 50.0))));
+
+        // And once visible, the same rect does block.
+        world.spawn((node, transform, InheritedVisibility::VISIBLE, BlocksTaps));
+        let mut query =
+            world.query_filtered::<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>();
+        let panels = query.iter(&world);
+        assert!(panels
+            .into_iter()
+            .any(|(n, t, v)| v.get() && n.contains_point(*t, Vec2::new(100.0, 50.0))));
     }
 }

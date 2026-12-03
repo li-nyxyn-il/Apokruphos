@@ -177,8 +177,18 @@ impl Hierarchy {
         }
         let (start_block, goal_block) = (self.block_of(from), self.block_of(to));
         let out_of_start = search(grid, self.block_area(start_block), from, None, false);
+        let direct = if start_block == goal_block {
+            out_of_start.minutes_to(grid, to)
+        } else {
+            None
+        };
+        if start_block == goal_block && self.block_nodes[start_block].is_empty() {
+            let minutes = direct?;
+            let cells = out_of_start.path_to(grid, to)?;
+            return Some(NavPath { cells, minutes });
+        }
         let into_goal = search(grid, self.block_area(goal_block), to, None, true);
-        let to_goal: BTreeMap<usize, u64> = self.block_nodes[goal_block]
+        let mut to_goal: Vec<(usize, u64)> = self.block_nodes[goal_block]
             .iter()
             .filter_map(|&node| {
                 into_goal
@@ -186,11 +196,7 @@ impl Hierarchy {
                     .map(|minutes| (node, minutes))
             })
             .collect();
-        let direct = if start_block == goal_block {
-            out_of_start.minutes_to(grid, to)
-        } else {
-            None
-        };
+        to_goal.sort_unstable_by_key(|&(node, _)| node);
 
         // Entrances are 0..n; the goal is n. The start is not a node: its
         // walks to its block's entrances seed the search.
@@ -222,7 +228,8 @@ impl Hierarchy {
                 };
                 offer(&mut frontier, link.to, here + link.minutes, step);
             }
-            if let Some(&last) = to_goal.get(&node) {
+            if let Ok(idx) = to_goal.binary_search_by_key(&node, |&(n, _)| n) {
+                let last = to_goal[idx].1;
                 let step = Step::Link {
                     from: node,
                     inside: true,
@@ -254,12 +261,25 @@ impl Hierarchy {
             }
         }
         let mut cells = vec![from];
-        for &(a, b, inside) in legs.iter().rev() {
+        let leg_count = legs.len();
+        for (i, &(a, b, inside)) in legs.iter().rev().enumerate() {
             if inside {
-                let area = self.block_area(self.block_of(a));
-                let leg =
-                    walk(grid, area, a, b).expect("the block graph only holds walks it found");
-                cells.extend_from_slice(&leg.cells[1..]);
+                if i == 0 && a == from {
+                    let leg = out_of_start
+                        .path_to(grid, b)
+                        .expect("the block graph only holds walks it found");
+                    cells.extend_from_slice(&leg[1..]);
+                } else if i + 1 == leg_count && b == to {
+                    let leg = into_goal
+                        .path_from(grid, a)
+                        .expect("the block graph only holds walks it found");
+                    cells.extend_from_slice(&leg[1..]);
+                } else {
+                    let area = self.block_area(self.block_of(a));
+                    let leg =
+                        walk(grid, area, a, b).expect("the block graph only holds walks it found");
+                    cells.extend_from_slice(&leg.cells[1..]);
+                }
             } else {
                 cells.push(b);
             }

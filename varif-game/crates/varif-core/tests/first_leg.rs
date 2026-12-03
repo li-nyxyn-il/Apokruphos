@@ -459,8 +459,12 @@ fn the_canyon_is_sixty_hours_of_travel() {
             .map(|journey| journey.left())
             .unwrap_or(Distance::from_leagues(60));
         let time = time_on_foot(left).min(GameMinutes::from_hours(8));
-        world.apply(Command::Travel { to: atzhaim, time }).unwrap();
-        traveled += time;
+        let events = world.apply(Command::Travel { to: atzhaim, time }).unwrap();
+        for event in events {
+            if let Event::Traveled { time, .. } = event {
+                traveled += time;
+            }
+        }
     }
     assert_eq!(traveled, GameMinutes::from_hours(60));
     assert_eq!(world.journey, None);
@@ -544,4 +548,118 @@ fn a_world_saved_on_the_road_loads_back_on_the_road() {
             time: GameMinutes::from_hours(8),
         })
     );
+}
+
+#[test]
+fn short_orders_on_the_same_day_roll_road_encounters_at_most_once() {
+    let mut world = first_leg();
+    let falls = world.find_place("falls").unwrap();
+    let here = world.party_at;
+    for road in &mut world.roads {
+        if road.joins(here, falls) {
+            road.encounter_chance = 100;
+        }
+    }
+    let mut encounters = 0;
+    for _ in 0..8 {
+        let events = world
+            .apply(Command::Travel {
+                to: falls,
+                time: GameMinutes::from_hours(1),
+            })
+            .unwrap();
+        encounters += events
+            .iter()
+            .filter(|e| matches!(e, Event::RoadEncounter { .. }))
+            .count();
+    }
+    assert_eq!(encounters, 1, "at most one roll per calendar day");
+}
+
+#[test]
+fn traveled_distance_does_not_exceed_remaining_road_on_horseback() {
+    let mut world = first_leg();
+    let falls = world.find_place("falls").unwrap();
+    let here = world.party_at;
+    for road in &mut world.roads {
+        if road.joins(here, falls) {
+            road.length = Distance::from_walk_minutes(3);
+            road.encounter_chance = 0;
+        }
+    }
+    world
+        .apply(Command::SetTravelMode {
+            mode: varif_core::TravelMode::Horse,
+        })
+        .unwrap();
+    let events = world
+        .apply(Command::Travel {
+            to: falls,
+            time: GameMinutes::new(10),
+        })
+        .unwrap();
+    let traveled = events.iter().find_map(|e| match e {
+        Event::Traveled { distance, left, .. } => Some((*distance, *left)),
+        _ => None,
+    });
+    assert_eq!(traveled, Some((Distance::from_walk_minutes(3), Distance::ZERO)));
+}
+
+#[test]
+fn nearby_npcs_on_the_road_excludes_departure_town_residents() {
+    let mut world = first_leg();
+    let falls = world.find_place("falls").unwrap();
+    let here = world.party_at;
+    // Put a non-sited NPC at the departure town.
+    for person in &mut world.people {
+        if !person.in_party && person.sheet.is_some() {
+            person.at = here;
+            person.site = None;
+            person.schedule.spans.clear();
+            break;
+        }
+    }
+    world
+        .apply(Command::Travel {
+            to: falls,
+            time: GameMinutes::from_hours(1),
+        })
+        .unwrap();
+    assert!(world.journey.is_some());
+    for id in world.nearby_npcs() {
+        assert!(
+            world.person(id).unwrap().in_party,
+            "only followers are nearby on the road"
+        );
+    }
+}
+
+#[test]
+fn walk_and_move_to_are_refused_while_camped() {
+    let mut world = first_leg();
+    world.camped = true;
+    let gate = world
+        .place(world.party_at)
+        .unwrap()
+        .sites
+        .first()
+        .map(|_| varif_core::SiteId(0))
+        .unwrap();
+    assert_eq!(
+        world.apply(Command::Walk { to: gate }),
+        Err(CommandError::StillCamped)
+    );
+    assert_eq!(
+        world.apply(Command::MoveTo { cell: (0, 0) }),
+        Err(CommandError::StillCamped)
+    );
+}
+
+#[test]
+fn shortest_route_matches_first_of_routes_between() {
+    let world = first_leg();
+    let start = world.party_at;
+    let atzhaim = world.find_place("atzhaim").unwrap();
+    let expected = world.routes_between(start, atzhaim).into_iter().next();
+    assert_eq!(world.shortest_route(start, atzhaim), expected);
 }

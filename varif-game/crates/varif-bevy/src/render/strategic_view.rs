@@ -18,7 +18,7 @@ use super::strategic::*;
 use super::town::{map_shown, ShownView};
 use crate::game::playback::{PlaybackQueue, Shown, Spot};
 use crate::game::travel::HudNote;
-use crate::game::{GameSet, GameWorld, Mode};
+use crate::game::{GameSet, GameWorld, Mode, WorldGeneration};
 use crate::input::PointerGesture;
 
 /// Where the strategic view is looking, in world units, before rounding.
@@ -182,6 +182,7 @@ impl Plugin for StrategicViewPlugin {
             .add_systems(
                 Update,
                 (
+                    rebuild_world_marks,
                     shape_canvas.run_if(map_shown),
                     use_gestures,
                     place_camera.run_if(map_shown),
@@ -327,6 +328,76 @@ fn camera_point(view: &MapView, zoom: MapZoom) -> Vec2 {
     (view.centre / scale).round() * scale
 }
 
+/// Rebuilds place dots, road lines, party marker and [`PlaceSpots`] when a
+/// new world is loaded (`WorldGeneration` bumps), reusing the decoded map
+/// tiles and overview image.
+#[allow(clippy::too_many_arguments)]
+fn rebuild_world_marks(
+    mut commands: Commands,
+    game: Res<GameWorld>,
+    layout: Res<GameLayout>,
+    generation: Res<WorldGeneration>,
+    mut built_for: Local<Option<u32>>,
+    mut view: ResMut<MapView>,
+    mut selected: ResMut<SelectedPlace>,
+    old_roads: Query<Entity, With<RoadLine>>,
+    old_dots: Query<Entity, With<PlaceDot>>,
+    old_party: Query<Entity, With<PartyMarker>>,
+) {
+    let current = generation.0;
+    if built_for.is_none() {
+        *built_for = Some(current);
+        return;
+    }
+    if *built_for == Some(current) {
+        return;
+    }
+    *built_for = Some(current);
+    for entity in old_roads.iter().chain(&old_dots).chain(&old_party) {
+        commands.entity(entity).despawn();
+    }
+    let world = &game.0;
+    let spots = PlaceSpots(
+        layout
+            .0
+            .positions(world)
+            .into_iter()
+            .map(|(x, y)| map_to_world(Vec2::new(x, y)))
+            .collect(),
+    );
+    for road in &world.roads {
+        let line = segment(spots.of(road.a), spots.of(road.b));
+        commands.spawn((
+            Sprite::from_color(ROAD_COLOUR, Vec2::new(line.length, 1.0)),
+            Transform::from_translation(line.centre.extend(ROAD_Z))
+                .with_rotation(Quat::from_rotation_z(line.angle)),
+            RoadLine,
+            KeepsWidth,
+        ));
+    }
+    for (index, spot) in spots.0.iter().enumerate() {
+        commands
+            .spawn((
+                Sprite::from_color(DOT_COLOUR, Vec2::splat(DOT_SIDE)),
+                Transform::from_translation(spot.extend(DOT_Z)),
+                PlaceDot(PlaceId(index as u32)),
+                KeepsSize,
+            ))
+            .with_child(rim(DOT_SIDE));
+    }
+    commands
+        .spawn((
+            Sprite::from_color(PARTY_COLOUR, Vec2::splat(PARTY_SIDE)),
+            Transform::from_translation(party_point(world, &spots).extend(PARTY_Z)),
+            PartyMarker,
+            KeepsSize,
+        ))
+        .with_child(rim(PARTY_SIDE));
+    view.centre = clamp_to_map(party_point(world, &spots));
+    selected.set_if_neq(SelectedPlace(None));
+    commands.insert_resource(spots);
+}
+
 /// Pans, zooms and selects from the pointer's gestures.
 #[allow(clippy::too_many_arguments)]
 fn use_gestures(
@@ -338,12 +409,19 @@ fn use_gestures(
     mut view: ResMut<MapView>,
     mut zoom: ResMut<MapZoom>,
     mut selected: ResMut<SelectedPlace>,
-    panels: Query<(&ComputedNode, &UiGlobalTransform), With<BlocksTaps>>,
+    panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
+    queue: Option<Res<PlaybackQueue>>,
     shown: Option<Res<ShownView>>,
 ) {
-    // In the town view, gestures are the town's. They are read here all
-    // the same, so none waits to land on the map when it shows again.
-    let Some(window) = windows.single().ok().filter(|_| map_shown(shown)) else {
+    // In the town view, or while an encounter card is up, gestures are not
+    // for the map. They are read here all the same, so none waits to land
+    // on the map when it shows again.
+    let card_open = queue.is_some_and(|queue| queue.0.card().is_some());
+    let Some(window) = windows
+        .single()
+        .ok()
+        .filter(|_| map_shown(shown) && !card_open)
+    else {
         gestures.clear();
         return;
     };
@@ -393,14 +471,25 @@ fn use_gestures(
 }
 
 /// Keeps the HUD's text up to date with what playback shows.
+#[allow(clippy::too_many_arguments)]
 fn update_hud(
     game: Res<GameWorld>,
     queue: Option<Res<PlaybackQueue>>,
     selected: Res<SelectedPlace>,
     note: Option<Res<HudNote>>,
     view: Option<Res<ShownView>>,
+    added: Query<(), Added<Hud>>,
     mut huds: Query<&mut Text, With<Hud>>,
 ) {
+    let changed = game.is_changed()
+        || selected.is_changed()
+        || queue.as_ref().is_some_and(|queue| queue.is_changed())
+        || note.as_ref().is_some_and(|note| note.is_changed())
+        || view.as_ref().is_some_and(|view| view.is_changed())
+        || !added.is_empty();
+    if !changed {
+        return;
+    }
     let shown = queue.map_or_else(|| Shown::of(&game.0), |queue| queue.0.shown);
     let note = note.as_ref().and_then(|note| note.0.as_deref());
     let in_town = !map_shown(view);
@@ -453,11 +542,15 @@ fn place_camera(
 #[allow(clippy::type_complexity)]
 fn show_zoom(
     zoom: Res<MapZoom>,
+    added: Query<(), Or<(Added<MapPiece>, Added<KeepsSize>, Added<KeepsWidth>)>>,
     mut pieces: Query<&mut Visibility, (With<MapPiece>, Without<OverviewPiece>)>,
     mut overview: Query<&mut Visibility, (With<OverviewPiece>, Without<MapPiece>)>,
     mut marks: Query<&mut Transform, (With<KeepsSize>, Without<KeepsWidth>)>,
     mut lines: Query<&mut Transform, (With<KeepsWidth>, Without<KeepsSize>)>,
 ) {
+    if !zoom.is_changed() && added.is_empty() {
+        return;
+    }
     let scale = zoom.scale();
     let (full, shrunk) = match *zoom {
         MapZoom::Map => (Visibility::Visible, Visibility::Hidden),
@@ -503,7 +596,14 @@ fn follow_party(
 }
 
 /// Colours the selected place's dot.
-fn colour_dots(selected: Res<SelectedPlace>, mut dots: Query<(&PlaceDot, &mut Sprite)>) {
+fn colour_dots(
+    selected: Res<SelectedPlace>,
+    added: Query<(), Added<PlaceDot>>,
+    mut dots: Query<(&PlaceDot, &mut Sprite)>,
+) {
+    if !selected.is_changed() && added.is_empty() {
+        return;
+    }
     for (dot, mut sprite) in &mut dots {
         let colour = if selected.0 == Some(dot.0) {
             SELECTED_COLOUR
@@ -855,6 +955,50 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn gestures_are_ignored_while_an_encounter_card_is_open() {
+        let mut app = map_app(1920, 1080);
+        let playback =
+            crate::game::playback::Playback::new(&app.world().resource::<GameWorld>().0);
+        app.insert_resource(PlaybackQueue(playback));
+        leave_title(&mut app);
+        let at = app.world().resource::<GameWorld>().0.party_at;
+        app.world_mut()
+            .resource_mut::<PlaybackQueue>()
+            .0
+            .push([crate::game::playback::Beat::Encounter { from: at, to: at }]);
+        let before = app.world().resource::<MapView>().centre;
+        app.world_mut().write_message(PointerGesture::Drag {
+            by: Vec2::new(60.0, 0.0),
+        });
+        app.update();
+        assert_eq!(app.world().resource::<MapView>().centre, before);
+    }
+
+    #[test]
+    fn loading_a_new_world_rebuilds_marks_and_party_marker() {
+        let mut app = map_app(1920, 1080);
+        leave_title(&mut app);
+        let mut other = first_leg();
+        let yhlgrym = other.find_place("yhlgrym").unwrap();
+        other.party_at = yhlgrym;
+        other.party_site = None;
+        other.party_pos = None;
+        app.world_mut()
+            .write_message(crate::game::LoadWorld(Box::new(other)));
+        app.update();
+        app.update();
+        let expected = app.world().resource::<PlaceSpots>().of(yhlgrym);
+        let world = app.world_mut();
+        let marker = world
+            .query_filtered::<&Transform, With<PartyMarker>>()
+            .single(world)
+            .unwrap()
+            .translation
+            .truncate();
+        assert_eq!(marker, expected);
     }
 
     #[test]

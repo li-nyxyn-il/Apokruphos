@@ -30,7 +30,7 @@ use super::iso::{
 use crate::game::clock::ClockCarry;
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::MapOpen;
-use crate::game::{GameCommand, GameSet, GameWorld, Mode};
+use crate::game::{GameCommand, GameSet, GameWorld, Mode, WorldGeneration};
 use crate::input::PointerGesture;
 
 /// How fast the figure may walk on screen, in cells a real second, when it
@@ -42,10 +42,12 @@ pub struct GridHeights<'a>(pub &'a TownGrid);
 
 impl Heights for GridHeights<'_> {
     fn max_height(&self) -> u8 {
-        let grid = self.0;
-        (0..grid.depth())
-            .flat_map(|y| (0..grid.width()).map(move |x| (x, y)))
-            .filter_map(|(x, y)| grid.height_at(x, y))
+        self.0
+            .height
+            .iter()
+            .flat_map(|row| row.as_bytes().iter().copied())
+            .filter(u8::is_ascii_digit)
+            .map(|b| b - b'0')
             .max()
             .unwrap_or(0)
     }
@@ -331,6 +333,52 @@ impl Stroll {
             (self.along - step).max(target)
         };
     }
+
+    /// Moves toward the party's current core goal without cloning the walk
+    /// path when the path has not changed.
+    fn follow_world(&mut self, world: &VarifWorld, grid: &TownGrid, carry_ms: u128, step: f32) {
+        if world.journey.is_some() {
+            return;
+        }
+        let target = if let Some(walk) = &world.town_walk {
+            let mut along = walk.walked as f32 / SUBCELLS_PER_CELL as f32;
+            if is_running(world) {
+                let second = (carry_ms as f32 * world.time_scale as f32 / MS_PER_SECOND).min(1.0);
+                along += second * WALK_CELLS_PER_MINUTE as f32 / 60.0;
+            }
+            if self.path.as_slice() != walk.path.as_slice() {
+                *self = Stroll {
+                    path: walk.path.clone(),
+                    along: 0.0,
+                };
+            }
+            along.min(self.steps())
+        } else {
+            let Some(place) = world.place(world.party_at) else {
+                return;
+            };
+            let Some(cell) = world
+                .party_cell()
+                .or_else(|| place.gate_for(None).and_then(|gate| place.site_cell(gate)))
+            else {
+                return;
+            };
+            if self.end() != cell {
+                let (here, next, part) = self.between();
+                let nearest = if part < 0.5 { here } else { next };
+                *self = match grid.path(nearest, cell) {
+                    Some(path) => Stroll { path, along: 0.0 },
+                    None => Stroll::at(cell),
+                };
+            }
+            self.steps()
+        };
+        self.along = if target >= self.along {
+            (self.along + step).min(target)
+        } else {
+            (self.along - step).max(target)
+        };
+    }
 }
 
 /// Which view is drawn now.
@@ -401,6 +449,11 @@ const RIM_COLOUR: Color = Color::srgb(0.08, 0.06, 0.05);
 /// Lifts the figure above its own cell's block, below the next cell's.
 const FIGURE_LIFT: f32 = 0.001 / 16.0;
 
+/// Cached placeholder block textures, keyed by `(height, look)`, so
+/// re-entering a town does not re-rasterize every tile on the CPU.
+#[derive(Resource, Default)]
+struct TownBlockCache(HashMap<(u8, CellLook), Handle<Image>>);
+
 /// The town view: choosing it, drawing the town, walking the figure, and
 /// taps that walk the party.
 pub struct TownViewPlugin;
@@ -408,6 +461,7 @@ pub struct TownViewPlugin;
 impl Plugin for TownViewPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ShownView>()
+            .init_resource::<TownBlockCache>()
             .add_message::<PointerGesture>()
             .add_systems(
                 Update,
@@ -467,22 +521,28 @@ fn choose_view(
 }
 
 /// Draws the party's town when the town view shows, and hides it while the
-/// map is looked at from inside it. Once the party has left the place, the
-/// town is cleared away, so coming back draws it afresh with the figure on
-/// the cell the core puts the party on, not where it stood when it left.
+/// map is looked at from inside it. Once the party has left the place, or a
+/// new world is loaded, the town is cleared away so coming back draws it
+/// afresh with the figure where the core puts the party.
+#[allow(clippy::too_many_arguments)]
 fn build_town(
     mut commands: Commands,
     game: Res<GameWorld>,
+    generation: Res<WorldGeneration>,
+    mut built_for: Local<Option<u32>>,
     view: Res<ShownView>,
     mut roots: Query<(Entity, &TownRoot, &mut Visibility)>,
+    mut cache: ResMut<TownBlockCache>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let world = &game.0;
+    let reloaded = *built_for != Some(generation.0);
+    *built_for = Some(generation.0);
     let here = in_a_town(world).then_some(world.party_at);
     let wanted = here.filter(|_| *view == ShownView::Town);
     let mut drawn = false;
     for (entity, root, mut visibility) in &mut roots {
-        if Some(root.0) != here {
+        if reloaded || Some(root.0) != here {
             commands.entity(entity).despawn();
         } else if wanted.is_some() {
             visibility.set_if_neq(Visibility::Inherited);
@@ -498,7 +558,6 @@ fn build_town(
         return;
     };
 
-    let mut blocks: HashMap<(u8, CellLook), Handle<Image>> = HashMap::new();
     let start = match goal_of(world, 0) {
         Some(Goal::Walking { path, .. }) => path[0],
         Some(Goal::Standing(cell)) => cell,
@@ -515,7 +574,8 @@ fn build_town(
                 for x in 0..grid.width() {
                     let h = grid.height_at(x, y).unwrap_or(0);
                     let look = cell_look(grid, (x, y));
-                    let image = blocks
+                    let image = cache
+                        .0
                         .entry((h, look))
                         .or_insert_with(|| images.add(block_image(h, look)))
                         .clone();
@@ -572,9 +632,7 @@ fn walk_figure(
         let Some(grid) = world.place(root.0).and_then(|place| place.grid.as_ref()) else {
             continue;
         };
-        if let Some(goal) = goal_of(world, carry) {
-            stroll.follow(grid, &goal, stroll_step(world, time.delta_secs()));
-        }
+        stroll.follow_world(world, grid, carry, stroll_step(world, time.delta_secs()));
         let wanted = figure_transform(&stroll, grid);
         if *transform != wanted {
             *transform = wanted;
@@ -582,7 +640,7 @@ fn walk_figure(
     }
 }
 
-/// Draws a sprite that moved in the order of where it now is.
+/// Draws a sprite whose depth changed in the order of where it now is.
 ///
 /// Bevy 0.20 draws a sprite as a 2D mesh in a retained, sorted phase, and
 /// the sort key is the z the sprite had when it was queued
@@ -590,12 +648,17 @@ fn walk_figure(
 /// recalculates it). A sprite is queued again only when its mesh, material
 /// or visibility changes, so a figure that only moves keeps the z it was
 /// drawn with when the town was built and is drawn under every block queued
-/// above that. Marking its mesh changed queues it again at its z now.
+/// above that. Marking its mesh changed when its z changes queues it again
+/// at its z now without requeuing sprites that only moved in X/Y.
 fn requeue_moved_sprites(
-    mut sprites: Query<&mut Mesh2d, (With<Sprite>, Changed<GlobalTransform>)>,
+    mut last_z: Local<HashMap<Entity, f32>>,
+    mut sprites: Query<(Entity, &GlobalTransform, &mut Mesh2d), (With<Sprite>, Changed<GlobalTransform>)>,
 ) {
-    for mut mesh in &mut sprites {
-        mesh.set_changed();
+    for (entity, global, mut mesh) in &mut sprites {
+        let z = global.translation().z;
+        if last_z.insert(entity, z) != Some(z) {
+            mesh.set_changed();
+        }
     }
 }
 
@@ -633,7 +696,7 @@ fn tap_cells(
     fit: Option<Res<CanvasFit>>,
     canvas: Option<Res<CanvasSize>>,
     cameras: Query<&Transform, With<WorldCamera>>,
-    panels: Query<(&ComputedNode, &UiGlobalTransform), With<BlocksTaps>>,
+    panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
     mut commands: MessageWriter<GameCommand>,
 ) {
     let world = &game.0;
@@ -1330,5 +1393,55 @@ mod view {
         app.world_mut().resource_mut::<GameWorld>().0.party_at = atzhaim;
         run(&mut app, 3);
         assert_eq!(view(&app), ShownView::Map);
+    }
+
+    #[test]
+    fn loading_a_new_world_in_the_same_town_rebuilds_the_figure() {
+        let mut app = town_app();
+        app.world_mut()
+            .write_message(GameCommand(Command::MoveTo { cell: (8, 4) }));
+        run(&mut app, 10);
+        assert_eq!(figure_cell(&mut app), Vec2::new(8.0, 4.0));
+
+        // Load a fresh world still starting in Sthepenhall at the gate.
+        app.world_mut()
+            .write_message(crate::game::LoadWorld(Box::new(first_leg())));
+        run(&mut app, 2);
+        assert_eq!(count::<TownRoot>(&mut app), 1);
+        assert_eq!(figure_cell(&mut app), Vec2::new(0.0, 5.0));
+    }
+
+    #[test]
+    fn a_sprite_moving_only_in_xy_is_not_requeued() {
+        let mut app = App::new();
+        app.add_systems(Update, requeue_moved_sprites);
+        let entity = app
+            .world_mut()
+            .spawn((
+                Sprite::default(),
+                Mesh2d::default(),
+                GlobalTransform::from_xyz(0.0, 0.0, 5.0),
+            ))
+            .id();
+        app.update();
+        let first_tick = app.world().entity(entity).get_ref::<Mesh2d>().unwrap().last_changed();
+
+        // Moving only in X/Y keeps Z unchanged and must not mark Mesh2d changed.
+        *app.world_mut()
+            .entity_mut(entity)
+            .get_mut::<GlobalTransform>()
+            .unwrap() = GlobalTransform::from_xyz(12.0, -4.0, 5.0);
+        app.update();
+        let after_xy = app.world().entity(entity).get_ref::<Mesh2d>().unwrap().last_changed();
+        assert_eq!(after_xy, first_tick);
+
+        // Moving in Z does mark Mesh2d changed.
+        *app.world_mut()
+            .entity_mut(entity)
+            .get_mut::<GlobalTransform>()
+            .unwrap() = GlobalTransform::from_xyz(12.0, -4.0, 6.0);
+        app.update();
+        let after_z = app.world().entity(entity).get_ref::<Mesh2d>().unwrap().last_changed();
+        assert!(after_z.is_newer_than(first_tick, app.world().read_change_tick()));
     }
 }

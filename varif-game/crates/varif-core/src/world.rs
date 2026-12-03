@@ -385,6 +385,10 @@ pub struct Journey {
     /// How much of it is already behind the party.
     pub walked: Distance,
     pub encounter_chance: u32,
+    /// The last calendar day a road encounter was rolled on this journey,
+    /// so multiple orders on the same day roll at most once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_encounter_roll: Option<Date>,
 }
 
 /// A journey as a save writes it. A save from before lengths were
@@ -402,6 +406,8 @@ struct JourneyText {
     #[serde(default)]
     leagues_walked: u32,
     encounter_chance: u32,
+    #[serde(default)]
+    last_encounter_roll: Option<Date>,
 }
 
 impl From<JourneyText> for Journey {
@@ -412,6 +418,7 @@ impl From<JourneyText> for Journey {
             length: legacy_length(text.length, text.leagues),
             walked: legacy_length(text.walked, text.leagues_walked),
             encounter_chance: text.encounter_chance,
+            last_encounter_roll: text.last_encounter_roll,
         }
     }
 }
@@ -694,6 +701,65 @@ impl World {
         routes
     }
 
+    /// The single quickest route from `from` to `to` (breaking ties by
+    /// shortest length, fewest stops, and lowest place index), found by
+    /// Dijkstra in polynomial time.
+    pub fn shortest_route(&self, from: PlaceId, to: PlaceId) -> Option<Itinerary> {
+        if from == to || self.place(from).is_none() || self.place(to).is_none() {
+            return None;
+        }
+        let count = self.places.len();
+        let mut best: Vec<Option<(GameMinutes, Distance, usize)>> = vec![None; count];
+        let mut parent: Vec<Option<PlaceId>> = vec![None; count];
+        let mut settled = vec![false; count];
+        best[from.index()] = Some((GameMinutes::ZERO, Distance::ZERO, 0));
+
+        loop {
+            let next = (0..count)
+                .filter(|&i| !settled[i])
+                .filter_map(|i| best[i].map(|cost| (cost, i)))
+                .min();
+            let Some(((time, length, stops), i)) = next else {
+                break;
+            };
+            settled[i] = true;
+            let here = PlaceId(i as u32);
+            if here == to {
+                let mut path = vec![to];
+                let mut at = to;
+                while let Some(prev) = parent[at.index()] {
+                    if prev == from {
+                        break;
+                    }
+                    path.push(prev);
+                    at = prev;
+                }
+                path.reverse();
+                return Some(Itinerary {
+                    stops: path,
+                    length,
+                    time,
+                });
+            }
+            for (nbr, road) in self.neighbours(here) {
+                if settled[nbr.index()] {
+                    continue;
+                }
+                let candidate = (
+                    time + road.time_by(self.travel_mode),
+                    length + road.length,
+                    stops + 1,
+                );
+                let better = best[nbr.index()].map_or(true, |old| candidate < old);
+                if better {
+                    best[nbr.index()] = Some(candidate);
+                    parent[nbr.index()] = Some(here);
+                }
+            }
+        }
+        None
+    }
+
     /// One step of the depth-first search behind [`World::routes_between`].
     fn search(
         &self,
@@ -908,6 +974,21 @@ impl World {
         let Some(player) = self.player() else {
             return Vec::new();
         };
+        if self.journey.is_some() {
+            return self
+                .people
+                .iter()
+                .enumerate()
+                .filter(|(_, person)| {
+                    person.in_party
+                        && person
+                            .sheet
+                            .as_ref()
+                            .is_some_and(|sheet| !sheet.role.is_player())
+                })
+                .map(|(i, _)| PersonId(i as u32))
+                .collect();
+        }
         let here = player.at;
         let place = self.place(here);
         let sited = place.is_some_and(|place| !place.sites.is_empty());

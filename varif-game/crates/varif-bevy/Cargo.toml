@@ -13,22 +13,20 @@ default = ["editor"]
 # The NPC and Factions editor that `--edit` opens. The web build leaves it
 # out (`data-cargo-no-default-features` in index.html).
 editor = ["dep:bevy_egui"]
+# Display-check test card on the title screen (roadmap step 14).
+probe = []
 
 [dependencies]
 varif-core = { path = "../varif-core" }
 bevy_egui = { workspace = true, optional = true }
 # Bevy's derive macros only look in this table, so the crate has to be
-# named here. Defaults stay off: they pull in 3D and audio, and a phone
-# was spending minutes compiling that before the title screen appeared.
-# The web build draws with WebGL2, which phone browsers have. 2D and UI
-# only: the strategic view is sprites and a text panel. This is not the
-# workspace dependency: that one cannot turn Bevy's defaults off.
-bevy = { version = "0.20", default-features = false, features = ["2d", "ui", "webgl2"] }
+# named here. Defaults stay off on both desktop and web: the game and
+# editor are 2D + UI only, so 3D and audio (including ALSA on Linux) are
+# left out.
+bevy = { version = "0.20", default-features = false, features = ["2d", "ui", "png", "default_font"] }
 
-# The desktop build and the editor keep 3D and audio. Cargo turns defaults
-# back on for this target because one edge asks for them.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-bevy.workspace = true
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { version = "0.20", default-features = false, features = ["2d", "ui", "png", "default_font", "webgl2"] }
 
 [dev-dependencies]
 # Checks that `render::iso` agrees with the tilemap crate's diamond axes.
