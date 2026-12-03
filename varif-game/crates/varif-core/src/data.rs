@@ -7,12 +7,12 @@ use crate::calendar::{Date, HOURS_PER_DAY};
 use crate::character::{Character, SheetError};
 use crate::crossing::{Crossing, CrossingData};
 use crate::dialogue::{Action, Condition, DialogueTree, Sprite};
-use crate::knowledge::{Knowledge, PlayerKnowledge};
 use crate::faction::{
     legacy_factions, Faction, FactionId, Hostility, MAX_HOSTILITY, MIN_HOSTILITY,
 };
 use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
+use crate::knowledge::{Knowledge, PlayerKnowledge};
 use crate::npc::DialogueLine;
 use crate::region::{legacy_regions, Region};
 use crate::rng::Rng;
@@ -1171,6 +1171,8 @@ fn build_world(
         date,
         hour: start.hour,
         minute: 0,
+        second: 0,
+        walked_this_minute: false,
         time_mode: TimeMode::TurnBased,
         time_scale: 1,
         clock_paused: false,

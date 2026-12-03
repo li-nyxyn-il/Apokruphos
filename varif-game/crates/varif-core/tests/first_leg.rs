@@ -128,7 +128,10 @@ fn there_is_no_road_straight_to_yhlgrym() {
     let from = world.party_at;
     let to = world.find_place("yhlgrym").unwrap();
 
-    let result = world.apply(Command::Travel { to, time: GameMinutes::from_hours(1) });
+    let result = world.apply(Command::Travel {
+        to,
+        time: GameMinutes::from_hours(1),
+    });
 
     assert_eq!(result, Err(CommandError::NoRoad { from, to }));
     assert_eq!(world, before, "a refused command must change nothing");
@@ -139,7 +142,10 @@ fn travelling_to_where_you_are_is_refused() {
     let mut world = first_leg();
     let here = world.party_at;
     assert_eq!(
-        world.apply(Command::Travel { to: here, time: GameMinutes::from_hours(1) }),
+        world.apply(Command::Travel {
+            to: here,
+            time: GameMinutes::from_hours(1)
+        }),
         Err(CommandError::AlreadyThere)
     );
 }
@@ -257,10 +263,7 @@ fn the_map_lists_every_place_the_roads_reach() {
         .map(|p| p.name.as_str())
         .filter(|name| *name != "Sthepenhall" && !names.contains(name))
         .collect();
-    assert_eq!(
-        cut_off,
-        ["Ulugrozt", "Vhimyst", "Trystzor", "Vinniv'pti"]
-    );
+    assert_eq!(cut_off, ["Ulugrozt", "Vhimyst", "Trystzor", "Vinniv'pti"]);
     assert_eq!(routes.len(), world.places.len() - 1 - cut_off.len());
 
     let atzhaim_id = world.find_place("atzhaim").unwrap();
@@ -358,7 +361,12 @@ fn a_short_road_is_one_order_of_its_leagues() {
         ],
     );
     let hila = world.find_place("hila").unwrap();
-    let events = world.apply(Command::Travel { to: hila, time: GameMinutes::from_hours(6) }).unwrap();
+    let events = world
+        .apply(Command::Travel {
+            to: hila,
+            time: GameMinutes::from_hours(6),
+        })
+        .unwrap();
     assert_eq!(world.journey, None);
     assert_eq!(world.party_at, hila);
     assert!(events.iter().any(|event| matches!(
@@ -451,9 +459,7 @@ fn the_canyon_is_sixty_hours_of_travel() {
             .map(|journey| journey.left())
             .unwrap_or(Distance::from_leagues(60));
         let time = time_on_foot(left).min(GameMinutes::from_hours(8));
-        world
-            .apply(Command::Travel { to: atzhaim, time })
-            .unwrap();
+        world.apply(Command::Travel { to: atzhaim, time }).unwrap();
         traveled += time;
     }
     assert_eq!(traveled, GameMinutes::from_hours(60));

@@ -5,8 +5,8 @@ mod common;
 use common::FIRST_LEG;
 use std::time::Duration;
 use varif_core::{
-    apply_elapsed_frame, is_running, load_world, until_next_minute, AdvanceKind, Command, Event,
-    Replay, ReplayEntry, TimeMode, World,
+    apply_elapsed_frame, is_running, load_world, until_next_minute, Command, Event, Replay,
+    ReplayEntry, TimeMode, World,
 };
 
 fn loaded() -> World {
@@ -49,13 +49,12 @@ fn every_frame_that_moves_the_clock_is_recorded() {
     let mut carry = 0;
     apply_elapsed_frame(&mut world, &mut replay, &mut carry, 0.5);
     apply_elapsed_frame(&mut world, &mut replay, &mut carry, 150.0);
+    // Half a second is no game second yet; the rest is 150 of them.
     assert_eq!(
         replay.entries.last(),
-        Some(&ReplayEntry::Advance {
-            minutes: 2,
-            kind: AdvanceKind::Elapsed
-        })
+        Some(&ReplayEntry::Seconds { seconds: 150 })
     );
+    assert_eq!((world.minute, world.second), (2, 30));
     assert_eq!(replay.entries.len(), 2, "the mode switch and one frame");
     assert_eq!(replay.replay().unwrap(), world);
 }
@@ -137,7 +136,15 @@ fn a_paused_clock_drops_the_gap_instead_of_saving_it() {
 
 #[test]
 fn the_wake_waits_out_the_seconds_not_yet_a_minute() {
-    assert_eq!(until_next_minute(0, 1), Duration::from_secs(60));
-    assert_eq!(until_next_minute(30_000, 1), Duration::from_secs(30));
-    assert_eq!(until_next_minute(0, 60), Duration::from_secs(1));
+    let mut world = loaded();
+    assert_eq!(until_next_minute(&world, 0), Duration::from_secs(60));
+    world.second = 30;
+    assert_eq!(until_next_minute(&world, 0), Duration::from_secs(30));
+    assert_eq!(
+        until_next_minute(&world, 500),
+        Duration::from_millis(29_500)
+    );
+    world.second = 0;
+    world.time_scale = 60;
+    assert_eq!(until_next_minute(&world, 0), Duration::from_secs(1));
 }

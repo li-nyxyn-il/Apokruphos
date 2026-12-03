@@ -5,9 +5,10 @@
 mod common;
 use common::FIRST_LEG;
 use varif_core::{
-    check_tree, load_world, Action, Crossing, CrossingKind, Distance, Choice, Command, CommandError, Condition, DialogueTree, Effect,
-    EffectKind, EffectPayload, Entry, Event, GameMinutes, Item, Knowledge, MapCell, Node, PersonId,
-    RevealSource, TreeProblem, World, MAX_AREA_SIDE,
+    check_tree, load_world, Action, Choice, Command, CommandError, Condition, Crossing,
+    CrossingKind, DialogueTree, Distance, Effect, EffectKind, EffectPayload, Entry, Event,
+    GameMinutes, Item, Knowledge, MapCell, Node, PersonId, RevealSource, TreeProblem, World,
+    MAX_AREA_SIDE,
 };
 
 const FORD: &str = "hollow-ford";

@@ -3,9 +3,7 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::{
-    check_world_file, load_world, parse_world_file, DataError, TownGrid, WorldFile,
-};
+use varif_core::{check_world_file, load_world, parse_world_file, DataError, TownGrid, WorldFile};
 
 fn file() -> WorldFile {
     parse_world_file(FIRST_LEG).unwrap()
@@ -30,7 +28,10 @@ fn the_placeholder_towns_load_onto_their_places() {
     let world = load_world(FIRST_LEG).unwrap();
     for key in ["sthepenhall", "yhlgrym"] {
         let place = world.place(world.find_place(key).unwrap()).unwrap();
-        let grid = place.grid.as_ref().unwrap_or_else(|| panic!("{key} has no grid"));
+        let grid = place
+            .grid
+            .as_ref()
+            .unwrap_or_else(|| panic!("{key} has no grid"));
         for site in &place.sites {
             let (x, y) = grid.site_cell(&site.key).unwrap();
             assert!(grid.walkable(x, y), "{key} {}", site.key);
@@ -114,7 +115,12 @@ fn a_cliff_around_a_site_cuts_it_off_and_a_ramp_opens_it() {
     // Raise the inn three steps above its neighbours.
     set(&mut grid.height, x, y, '3');
     for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
-        set(&mut grid.height, (x as i32 + dx) as u32, (y as i32 + dy) as u32, '0');
+        set(
+            &mut grid.height,
+            (x as i32 + dx) as u32,
+            (y as i32 + dy) as u32,
+            '0',
+        );
     }
     assert_eq!(
         refused(&file),
@@ -144,7 +150,9 @@ fn every_site_needs_a_cell() {
 #[test]
 fn a_cell_for_a_site_the_place_lacks_is_refused() {
     let mut file = file();
-    town(&mut file, "yhlgrym").sites.insert("harbour".to_string(), (1, 1));
+    town(&mut file, "yhlgrym")
+        .sites
+        .insert("harbour".to_string(), (1, 1));
     assert_eq!(
         refused(&file),
         DataError::UnknownTownSite {
@@ -157,7 +165,9 @@ fn a_cell_for_a_site_the_place_lacks_is_refused() {
 #[test]
 fn a_site_off_the_grid_is_refused() {
     let mut file = file();
-    town(&mut file, "yhlgrym").sites.insert("inn".to_string(), (999, 0));
+    town(&mut file, "yhlgrym")
+        .sites
+        .insert("inn".to_string(), (999, 0));
     assert_eq!(
         refused(&file),
         DataError::SiteOffGrid {
@@ -200,13 +210,19 @@ fn a_town_needs_a_place_with_sites() {
     let mut stray = file.towns[0].clone();
     stray.place = "nowhere".to_string();
     file.towns.push(stray);
-    assert_eq!(refused(&file), DataError::TownForUnknownPlace("nowhere".to_string()));
+    assert_eq!(
+        refused(&file),
+        DataError::TownForUnknownPlace("nowhere".to_string())
+    );
 
     let mut file = self::file();
     let mut falls = file.towns[0].clone();
     falls.place = "falls".to_string();
     file.towns.push(falls);
-    assert_eq!(refused(&file), DataError::TownWithoutSites("falls".to_string()));
+    assert_eq!(
+        refused(&file),
+        DataError::TownWithoutSites("falls".to_string())
+    );
 }
 
 #[test]

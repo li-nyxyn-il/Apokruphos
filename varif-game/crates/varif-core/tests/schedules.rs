@@ -146,10 +146,7 @@ fn replacing_a_schedule_is_what_the_next_lookup_reads() {
     assert_eq!(world.whereabouts(bren).unwrap().place, atzhaim);
     world.hour = 15;
     assert_eq!(world.whereabouts(bren).unwrap().site, Some(market));
-    assert_eq!(
-        world.whereabouts(bren),
-        schedule.at(world.absolute_hour())
-    );
+    assert_eq!(world.whereabouts(bren), schedule.at(world.absolute_hour()));
 }
 
 #[test]

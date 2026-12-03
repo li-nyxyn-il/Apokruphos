@@ -5,8 +5,7 @@
 mod common;
 use common::FIRST_LEG;
 use varif_core::{
-    load_world, Command, CommandError, Event, PersonId, RoadLeg, Schedule, Span, Whereabouts,
-    World,
+    load_world, Command, CommandError, Event, PersonId, RoadLeg, Schedule, Span, Whereabouts, World,
 };
 
 fn first_leg() -> World {

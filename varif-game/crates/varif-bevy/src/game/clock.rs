@@ -15,7 +15,7 @@ use super::playback::PlaybackQueue;
 use super::world_res::{GameLog, GameWorld};
 use super::GameSet;
 
-/// Real milliseconds not yet a whole game minute.
+/// Real milliseconds not yet a whole game second.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClockCarry(pub u128);
 
@@ -113,7 +113,7 @@ mod tests {
         assert!(log
             .entries
             .iter()
-            .any(|entry| matches!(entry, ReplayEntry::Advance { .. })));
+            .any(|entry| matches!(entry, ReplayEntry::Seconds { .. })));
         let replayed = log.replay().unwrap();
         assert!(replayed == app.world().resource::<GameWorld>().0);
     }

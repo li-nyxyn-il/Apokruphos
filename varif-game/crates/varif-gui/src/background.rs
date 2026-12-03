@@ -37,8 +37,7 @@ impl MapBackground {
 }
 
 fn load(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let mut picture = match image::load_from_memory_with_format(PICTURE, image::ImageFormat::Png)
-    {
+    let mut picture = match image::load_from_memory_with_format(PICTURE, image::ImageFormat::Png) {
         Ok(picture) => picture,
         Err(error) => {
             log_error(&format!("Could not decode the map picture: {error}"));

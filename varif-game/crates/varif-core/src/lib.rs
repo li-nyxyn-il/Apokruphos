@@ -44,9 +44,9 @@ pub use character::{
 };
 pub use checks::{map_layout_warnings, world_warnings, DataWarning};
 pub use command::{
-    game_minutes, real_ms_until_next_game_minute, AdvanceKind, ClockAdvance, Command,
-    CommandError, Event, MemberFatigue, MAKE_CAMP_HOURS, MAX_TIME_SCALE, MIN_TIME_SCALE,
-    PACK_UP_HOURS, REST_HOURS,
+    game_minutes, game_seconds, real_ms_until_next_game_minute, real_ms_until_next_minute_from,
+    AdvanceKind, ClockAdvance, Command, CommandError, Event, MemberFatigue, MAKE_CAMP_HOURS,
+    MAX_TIME_SCALE, MIN_TIME_SCALE, PACK_UP_HOURS, REST_HOURS, SECONDS_PER_MINUTE,
 };
 pub use crossing::{Crossing, CrossingChange, CrossingData, CrossingKind, CrossingState};
 pub use data::{
@@ -65,9 +65,7 @@ pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
 pub use ids::{PersonId, PlaceId, SiteId};
-pub use knowledge::{
-    Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE,
-};
+pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
 pub use nav::{
     astar, mode_grid, Barrier, CrossingEdge, Entrances, Hierarchy, NavGrid, NavPath, BLOCKED,
     NAV_BLOCK,
@@ -84,14 +82,14 @@ pub use sky::{
 };
 pub use town::{
     walk_minutes, CellPos, TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT,
-    SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
+    SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE, WALK_SUBCELLS_PER_MINUTE,
 };
 pub use trip::NpcPosition;
 pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, WALK_MINUTES_PER_LEAGUE,
 };
 pub use world::{
-    BeforeJoining, DialogueOption, Homeward, Itinerary, JournalEntry, Journey, Person, Place, PlaceKind,
-    Road, Route, Site, SiteKind, Stay, Temple, TimeMode, World,
+    BeforeJoining, DialogueOption, Homeward, Itinerary, JournalEntry, Journey, Person, Place,
+    PlaceKind, Road, Route, Site, SiteKind, Stay, Temple, TimeMode, World,
 };
 pub use world_dir::{read_world_dir, read_world_text, world_text_from_parts, WORLD_FILES};

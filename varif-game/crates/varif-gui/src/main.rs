@@ -28,17 +28,16 @@ mod storage;
 use background::MapBackground;
 use eframe::egui;
 use layout::MapLayout;
-use varif_core::layout;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{env, path::Path, process};
+use varif_core::layout;
 #[cfg(not(target_arch = "wasm32"))]
 use varif_core::read_factions_file;
 use varif_core::{
     load_world_with, Akstada, Blood, Command, Distance, EffectKind, Event, FactionId, GameMinutes,
     Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Replay, RevealSource,
-    Route, SiteId,
-    SiteKind, Tongue, TravelMode, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE,
-    MAX_AGE, MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
+    Route, SiteId, SiteKind, Tongue, TravelMode, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL,
+    BASE_RESILIENCE, MAX_AGE, MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -803,10 +802,8 @@ impl eframe::App for App {
         // the next one. An immediate repaint would make `stable_dt` usable;
         // this wait does not, which is why the tick reads `unstable_dt`.
         if matches!(self.stage, Stage::Play) && clock::is_running(&self.world) {
-            ui.ctx().request_repaint_after(clock::until_next_minute(
-                self.real_carry_ms,
-                self.world.time_scale,
-            ));
+            ui.ctx()
+                .request_repaint_after(clock::until_next_minute(&self.world, self.real_carry_ms));
         }
     }
 }
@@ -1176,10 +1173,7 @@ fn question(
             ));
             for (index, route) in routes.iter().enumerate() {
                 let passing = through(world, &route.stops);
-                let label = format!(
-                    "Through {passing}: {}, {}",
-                    route.length, route.time
-                );
+                let label = format!("Through {passing}: {}, {}", route.length, route.time);
                 if ui.button(label).clicked() {
                     *action = Some(Action::TakeWay(index));
                 }

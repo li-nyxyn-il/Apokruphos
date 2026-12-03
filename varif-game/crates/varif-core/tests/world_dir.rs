@@ -40,7 +40,10 @@ fn a_folder_is_joined_and_a_file_is_read_as_it_is() {
     let from_folder = read_world_text(&data().join("world")).unwrap();
     assert_eq!(from_folder, read_world_dir(&data().join("world")).unwrap());
     let from_file = read_world_text(&data().join("factions.ron")).unwrap();
-    assert_eq!(from_file, std::fs::read_to_string(data().join("factions.ron")).unwrap());
+    assert_eq!(
+        from_file,
+        std::fs::read_to_string(data().join("factions.ron")).unwrap()
+    );
 }
 
 #[test]

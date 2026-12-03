@@ -143,7 +143,12 @@ fn a_travel_span_is_in_the_place_it_walks_to() {
 }
 
 fn courier_name(file: &WorldFile, key: &str) -> String {
-    file.people.iter().find(|p| p.key == key).unwrap().name.clone()
+    file.people
+        .iter()
+        .find(|p| p.key == key)
+        .unwrap()
+        .name
+        .clone()
 }
 
 // ---- Warnings ----
