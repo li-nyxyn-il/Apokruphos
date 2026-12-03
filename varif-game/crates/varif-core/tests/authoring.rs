@@ -33,6 +33,7 @@ fn place(key: &str) -> Place {
         temple: None,
         sites: Vec::new(),
         unconnected: true,
+        notes: String::new(),
         grid: None,
     }
 }
@@ -701,6 +702,7 @@ fn random_edit(doc: &AuthoringDoc, base: &AuthoringDoc, rng: &mut Rng, count: &m
                     leagues: Distance::from_walk_minutes(1 + below(rng, 600) as u32),
                     encounter_chance: below(rng, 101) as u32,
                     crossings: Vec::new(),
+                    notes: String::new(),
                 },
                 |rng, before| RoadData {
                     encounter_chance: below(rng, 101) as u32,

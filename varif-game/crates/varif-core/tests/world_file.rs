@@ -78,3 +78,29 @@ fn unreadable_text_is_a_parse_error() {
     let error = parse_world_file("(start: oops").unwrap_err();
     assert!(matches!(error, DataError::Parse(_)));
 }
+
+#[test]
+fn notes_on_a_place_and_a_road_are_written_and_read_back() {
+    let mut file = parse_world_file(FIRST_LEG).unwrap();
+    file.places[0].notes = "Burned by Felydian.\nNot yet restored.".to_string();
+    file.roads[0].notes = "The road up the canyon of the Yhl.".to_string();
+    let written = world_file_text(&file);
+    let again = parse_world_file(&written).unwrap();
+    assert_eq!(again.places[0].notes, file.places[0].notes);
+    assert_eq!(again.roads[0].notes, file.roads[0].notes);
+    assert!(load_world_with(&written, Some(FACTIONS), &people()).is_ok());
+}
+
+#[test]
+fn a_place_or_road_with_no_notes_writes_none() {
+    let mut file = parse_world_file(FIRST_LEG).unwrap();
+    for place in &mut file.places {
+        place.notes.clear();
+    }
+    for road in &mut file.roads {
+        road.notes.clear();
+    }
+    let places = ron::to_string(&file.places).unwrap();
+    let roads = ron::to_string(&file.roads).unwrap();
+    assert!(!places.contains("notes") && !roads.contains("notes"));
+}

@@ -17,6 +17,12 @@
 use std::io;
 use std::path::Path;
 
+use ron::extensions::Extensions;
+use ron::ser::PrettyConfig;
+use serde::Serialize;
+
+use crate::data::WorldFile;
+
 /// The files of a world folder, in the order they are joined.
 pub const WORLD_FILES: [&str; 7] = [
     "start.ron",
@@ -86,6 +92,140 @@ pub fn read_world_dir(dir: &Path) -> io::Result<String> {
     Ok(world_text_from_parts(
         &parts[0], &parts[1], &parts[2], &parts[3], &parts[4], &parts[5], &parts[6],
     ))
+}
+
+/// The files of a world folder that the world forms write: the regions, the
+/// places and the roads. The other parts are written by hand or by other
+/// tools, and [`save_world_dir`] leaves them alone.
+pub const EDITED_WORLD_FILES: [&str; 3] = ["regions.ron", "places.ron", "roads.ron"];
+
+/// The text the world forms write for each of [`EDITED_WORLD_FILES`], without
+/// the comments at the top of the file, by file name. Joined with the other
+/// parts by [`world_text_from_parts`], it reads back to the same regions,
+/// places and roads.
+///
+/// Each entry of a list starts on its own line. A place writes each field on
+/// its own line and each site on one line; a road is one line unless it has
+/// notes or crossings; a region writes each field on its own line. Optional
+/// and empty fields are left out.
+pub fn world_part_texts(file: &WorldFile) -> [(&'static str, String); 3] {
+    [
+        ("regions.ron", list_text(&file.regions, |_| 1)),
+        ("places.ron", list_text(&file.places, |_| 2)),
+        (
+            "roads.ron",
+            list_text(&file.roads, |road| {
+                if road.notes.is_empty() && road.crossings.is_empty() {
+                    0
+                } else {
+                    1
+                }
+            }),
+        ),
+    ]
+}
+
+/// Writes into `dir` each of [`EDITED_WORLD_FILES`] whose value differs
+/// between `before` and `after`, keeping the comments at the top of the file
+/// as they are, and gives the names of the files written. A file whose value
+/// is unchanged is not touched, so saving an unchanged world writes nothing.
+///
+/// A change to a part the forms do not write (the start, the cast, the
+/// dialogue or the towns) is refused with [`io::ErrorKind::InvalidInput`]
+/// before anything is written, rather than being lost.
+pub fn save_world_dir(
+    dir: &Path,
+    before: &WorldFile,
+    after: &WorldFile,
+) -> io::Result<Vec<&'static str>> {
+    let unwritten = [
+        ("start", before.start != after.start),
+        ("cast", before.people != after.people),
+        ("dialogue", before.dialogue != after.dialogue),
+        ("towns", before.towns != after.towns),
+    ];
+    if let Some((part, _)) = unwritten.iter().find(|(_, changed)| *changed) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("the world forms do not write the {part}, but it was changed"),
+        ));
+    }
+    let changed = |name: &str| match name {
+        "regions.ron" => before.regions != after.regions,
+        "places.ron" => before.places != after.places,
+        _ => before.roads != after.roads,
+    };
+    let mut written = Vec::new();
+    for (name, body) in world_part_texts(after) {
+        if !changed(name) {
+            continue;
+        }
+        let path = dir.join(name);
+        let old = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => {
+                return Err(io::Error::new(
+                    error.kind(),
+                    format!("{}: {error}", path.display()),
+                ))
+            }
+        };
+        let mut text = leading_comments(&old.replace("\r\n", "\n")).to_string();
+        text.push_str(&body);
+        if old.contains("\r\n") {
+            text = text.replace('\n', "\r\n");
+        }
+        std::fs::write(&path, text).map_err(|error| {
+            io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+        })?;
+        written.push(name);
+    }
+    Ok(written)
+}
+
+/// The comment block at the top of a part file: every line up to the first
+/// that is neither blank nor a `//` comment, each with its line ending.
+fn leading_comments(text: &str) -> &str {
+    let mut end = 0;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with("//") {
+            break;
+        }
+        end += line.len();
+    }
+    &text[..end]
+}
+
+/// A list written one entry to a line or more, each entry pretty to the
+/// depth `depth` gives it (0: all on one line).
+fn list_text<T: Serialize>(items: &[T], depth: impl Fn(&T) -> usize) -> String {
+    if items.is_empty() {
+        return "[]\n".to_string();
+    }
+    let mut out = String::from("[\n");
+    for item in items {
+        let config = PrettyConfig::new()
+            .depth_limit(depth(item))
+            .extensions(Extensions::IMPLICIT_SOME);
+        let text =
+            ron::ser::to_string_pretty(item, config).expect("world data is always writable as RON");
+        // RON escapes every `'` in a string, which it does not need to read
+        // it back; the notes read better without. Every `'` comes out as
+        // `\'`, so the only `\'` in the text are those escapes (an escaped
+        // backslash before one is `\\\'`, and loses only its last escape).
+        let text = text.replace("\\'", "'");
+        for line in text.lines().filter(|line| !line.starts_with("#![")) {
+            out.push_str("    ");
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.pop();
+        out.push_str(",\n");
+    }
+    out.push_str("]\n");
+    out
 }
 
 /// The text of the world at `path`: a world folder is joined with

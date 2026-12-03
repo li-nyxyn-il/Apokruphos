@@ -67,8 +67,8 @@ impl<'de> Deserialize<'de> for RegionId {
 pub struct Region {
     pub key: RegionId,
     pub name: String,
-    /// Free text the editor shows and keeps.
-    #[serde(default)]
+    /// Free text the editor shows and keeps. Written only when there is any.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
 }
 

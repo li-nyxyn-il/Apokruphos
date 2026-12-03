@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [features]
 default = ["editor"]
-# The NPC and Factions editor that `--edit` opens. The web build leaves it
+# The editor (people, factions and the world) that `--edit` opens. The web build leaves it
 # out (`data-cargo-no-default-features` in index.html).
 editor = ["dep:bevy_egui"]
 # Display-check test card on the title screen (roadmap step 14).

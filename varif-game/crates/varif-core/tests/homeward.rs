@@ -270,13 +270,10 @@ fn the_travel_mode_is_read_from_the_data_and_is_on_foot_by_default() {
 
 #[test]
 fn a_bridge_down_on_the_way_home_sends_him_the_long_way() {
-    let road = r#"(from: "yhlgrym", to: "atzhaim", leagues: 60, encounter_chance: 25),"#;
-    let text = FIRST_LEG.replace(
-        road,
-        &road.replace(
-            "),",
-            r#", crossings: [(key: "yhl-bridge", name: "Bridge of the Yhl", kind: Bridge, at: 30)]),"#,
-        ),
+    let text = common::with_crossings(
+        FIRST_LEG,
+        ("yhlgrym", "atzhaim"),
+        r#"(key: "yhl-bridge", name: "Bridge of the Yhl", kind: Bridge, at: 30)"#,
     );
     let (mut world, bren) = recruited_at_yhlgrym(&text, "bren");
     arrive_at(&mut world, "atzhaim");

@@ -2487,6 +2487,7 @@ impl World {
             temple: None,
             sites: Vec::new(),
             unconnected: false,
+            notes: String::new(),
             grid: None,
         });
         self.roads.push(Road {

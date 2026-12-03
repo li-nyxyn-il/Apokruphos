@@ -65,6 +65,8 @@ impl EditorState {
         if mode == Mode::Factions && self.mode != Mode::Factions {
             self.faction_stale = true;
         }
+        // Leaving World mode ends any typing, so it is a step of its own.
+        self.world.doc.end_typing();
         self.mode = mode;
     }
 
@@ -292,12 +294,14 @@ impl EditorState {
     }
 }
 
-/// The "People | Factions" selector. Returns the mode picked, if it changed.
+/// The "People | Factions | World" selector. Returns the mode picked, if it
+/// changed.
 pub fn mode_switch(ui: &mut egui::Ui, current: Mode) -> Option<Mode> {
     let mut mode = current;
     ui.horizontal(|ui| {
         ui.selectable_value(&mut mode, Mode::People, "People");
         ui.selectable_value(&mut mode, Mode::Factions, "Factions");
+        ui.selectable_value(&mut mode, Mode::World, "World");
     });
     (mode != current).then_some(mode)
 }

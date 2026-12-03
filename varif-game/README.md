@@ -12,7 +12,7 @@ Install Rust from <https://rustup.rs>, then from this folder:
 ```
 cargo test                        # run the tests
 cargo bevy                        # play: the Bevy game
-cargo bevy -- --edit              # the NPC and Factions editor
+cargo bevy -- --edit              # the editor: people, factions and the world
 cargo gui                         # the egui window
 cargo run                         # walk the road at the command line (type `help`)
 cargo run -- check-data           # check the data in data/: errors and warnings
@@ -133,14 +133,14 @@ Inside `varif-bevy/src`:
 | `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, and the HUD's actions |
 | `render/` | The pixel canvas and isometric coordinates, the strategic map, the town view, the townspeople, the HUD and the dialogue overlay |
 | `input.rs` | One pointer for mouse and touch: tap, drag and pinch |
-| `editor/` | The NPC and Factions editor |
+| `editor/` | The editor: People, Factions and World modes |
 
 ## Editing NPCs and factions
 
-The Bevy front end has an editor for people, their conversations and the factions:
+The Bevy front end has an editor for people, their conversations, the factions, and the world's places, roads and regions:
 
 ```
-cargo bevy -- --edit                    # edit the people in data/world
+cargo bevy -- --edit                    # edit the data in data/ (the world folder data/world)
 cargo bevy -- --edit path/to/world      # or another world folder (or a single world file)
 ```
 
@@ -153,7 +153,7 @@ Plain `cargo bevy` is the game.
 
 **Where files go.**
 - Save writes one file per person, `data/people/<key>.ron`, beside the world folder.
-- The editor never writes the files in `data/world`, so their comments stay.
+- People mode never writes the files in `data/world`. World mode writes `regions.ron`, `places.ron` and `roads.ron` there (see below).
 - A people file replaces the person with the same key in `data/world/cast.ron`.
   - To change someone who is already there, such as Jonnoj, open them, edit, and save.
   - The editor then says the copy in `world/cast.ron` is shadowed, and you can delete it by hand.
@@ -182,6 +182,19 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
   - Save factions then writes `factions.ron` and those people's files together, checking them as a set first. If the check fails, it writes nothing.
 - **Deleting.** Delete is refused while a person, a conversation or the main data file still names the faction, and the status line says which.
 - The editor never edits the main data file, so a faction it names cannot be renamed here.
+
+**World mode.** The selector's third choice edits the world folder's regions, places (with their sites) and roads.
+- **The left side.** Places, Roads and Regions, each a list with New and Delete; Undo and Redo (Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z, while no field has the focus); Save world; and the problem list, which is the loader's check and the data warnings, worked out again after every change.
+- **The forms.**
+  - A place: key, name, kind, region, unconnected, temple, notes, its sites, and the roads that reach it. A place's first site is its gate, and a gate lists the places whose roads come in by it.
+  - A road: its two ends, leagues, encounter chance and notes. Crossings are kept as they are; edit them in `roads.ron`.
+  - A region: key, name, notes and the places in it.
+- **Undo.** Typing into a field, or dragging a number, is one undo step from when it starts to when it stops.
+- **Keys.** A key something names is shown as plain text, with what names it when you hover over it, and its row cannot be deleted. Roads, gates, the start, a town grid, people and their schedules, and the places in a region all count.
+- **New places** go at the end of the list, so the places a saved game knows by number keep their numbers.
+- **Saving.** Save world is refused while there is an error. It writes only the files that changed, then the other modes check against the saved world.
+- **Notes, not comments.** The three files are rewritten whole below their opening comments, so a note on one entry goes in its `notes`. The comments that were on single entries are now their notes.
+- World mode saves only into a world folder, not a single world file.
 
 **Saves keep their own factions.** A saved game carries its own faction table and hostility, so editing `factions.ron` affects new games only.
 

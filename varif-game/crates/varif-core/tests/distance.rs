@@ -68,10 +68,9 @@ fn whole_leagues_are_written_as_whole_numbers() {
 
 /// The world file with the Sthepenhall-falls road set to `leagues`, as text.
 fn with_falls_road(leagues: &str) -> String {
-    FIRST_LEG.replace(
-        "(from: \"falls\", to: \"sthepenhall\", leagues: 27,",
-        &format!("(from: \"falls\", to: \"sthepenhall\", leagues: {leagues},"),
-    )
+    let at = common::after_road(FIRST_LEG, ("falls", "sthepenhall"));
+    let rest = FIRST_LEG[at..].replacen("leagues: 27,", &format!("leagues: {leagues},"), 1);
+    format!("{}{rest}", &FIRST_LEG[..at])
 }
 
 #[test]

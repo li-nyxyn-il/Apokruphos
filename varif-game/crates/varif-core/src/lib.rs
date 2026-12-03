@@ -94,4 +94,7 @@ pub use world::{
     BeforeJoining, DialogueOption, Homeward, Itinerary, JournalEntry, Journey, Person, Place,
     PlaceKind, Road, Route, Site, SiteKind, Stay, Temple, TimeMode, World,
 };
-pub use world_dir::{read_world_dir, read_world_text, world_text_from_parts, WORLD_FILES};
+pub use world_dir::{
+    read_world_dir, read_world_text, save_world_dir, world_part_texts, world_text_from_parts,
+    EDITED_WORLD_FILES, WORLD_FILES,
+};

@@ -14,7 +14,7 @@ Act 1 is being built first, since it brings in most of the world, characters and
 
 | Folder | What it holds |
 |---|---|
-| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the NPC and Factions editor), a command-line front end and an egui window. See its [README](varif-game/README.md). |
+| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions and the world), a command-line front end and an egui window. See its [README](varif-game/README.md). |
 | [`varif-master/`](varif-master/) | The lore of Varif as an Obsidian vault: the Ecumency, the Phionyx, peoples, regions, cities, eras, and every character grouped by Line. Start at [`Variff Home.md`](varif-master/Variff%20Home.md). |
 | [`varif-art/`](varif-art/) | Visual reference: the style guide and palette (`style/`), plus the whiteboard script alphabet (`language/`). |
 
@@ -33,7 +33,7 @@ You need Rust, which you can install from <https://rustup.rs>. Then:
 cd varif-game
 cargo test                # run the tests
 cargo bevy                # play: the Bevy game
-cargo bevy -- --edit      # the NPC and Factions editor
+cargo bevy -- --edit      # the editor: people, factions and the world
 cargo gui                 # the egui window
 cargo run                 # walk the road at the command line (type `help`)
 ```

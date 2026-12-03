@@ -274,6 +274,25 @@ pub fn scratch_dir() -> ScratchDir {
     ScratchDir(dir)
 }
 
+/// A copy of the data folder's world, people and factions in a scratch
+/// folder, laid out as the game reads them.
+#[cfg(test)]
+pub fn data_copy() -> ScratchDir {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let dir = scratch_dir();
+    fs::create_dir_all(dir.join("world")).unwrap();
+    for file in varif_core::WORLD_FILES {
+        fs::copy(data.join("world").join(file), dir.join("world").join(file)).unwrap();
+    }
+    fs::create_dir_all(dir.join("people")).unwrap();
+    for entry in fs::read_dir(data.join("people")).unwrap() {
+        let path = entry.unwrap().path();
+        fs::copy(&path, dir.join("people").join(path.file_name().unwrap())).unwrap();
+    }
+    fs::copy(data.join("factions.ron"), dir.join("factions.ron")).unwrap();
+    dir
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
