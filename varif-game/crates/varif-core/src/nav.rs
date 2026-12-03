@@ -329,6 +329,35 @@ impl Search {
         let local = self.area.local(grid, grid.index(cell)?)?;
         Some(self.minutes[local]).filter(|&minutes| minutes != UNREACHED)
     }
+
+    /// Reconstructs the path from the forward search's origin to `cell`.
+    pub(crate) fn path_to(&self, grid: &NavGrid, cell: MapCell) -> Option<Vec<MapCell>> {
+        let mut local = self.area.local(grid, grid.index(cell)?)?;
+        if self.minutes[local] == UNREACHED {
+            return None;
+        }
+        let mut cells = vec![grid.cell_at(self.area.global(grid, local))];
+        while self.parent[local] != NO_PARENT {
+            local = self.parent[local];
+            cells.push(grid.cell_at(self.area.global(grid, local)));
+        }
+        cells.reverse();
+        Some(cells)
+    }
+
+    /// Reconstructs the path from `cell` to a backward search's origin.
+    pub(crate) fn path_from(&self, grid: &NavGrid, cell: MapCell) -> Option<Vec<MapCell>> {
+        let mut local = self.area.local(grid, grid.index(cell)?)?;
+        if self.minutes[local] == UNREACHED {
+            return None;
+        }
+        let mut cells = vec![grid.cell_at(self.area.global(grid, local))];
+        while self.parent[local] != NO_PARENT {
+            local = self.parent[local];
+            cells.push(grid.cell_at(self.area.global(grid, local)));
+        }
+        Some(cells)
+    }
 }
 
 /// Searches `area` from `origin`.

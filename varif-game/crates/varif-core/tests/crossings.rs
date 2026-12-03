@@ -652,3 +652,44 @@ fn every_replay_puts_him_in_the_same_place() {
         Some(NpcPosition::OnRoad { .. })
     ));
 }
+
+#[test]
+fn crossing_closing_at_exact_npc_position_allows_turning_back() {
+    let mut world = load_world(&bridged_text()).unwrap();
+    let iorvyn = iorvyn_sets_out(&mut world);
+    let yhlgrym = world.find_place("yhlgrym").unwrap();
+    let atzhaim = world.find_place("atzhaim").unwrap();
+    // Place the crossing at the exact distance Iorvyn reaches after 10 hours on
+    // the 60-hour Yhlgrym -> Atzhaim leg (10 leagues = 600 walk-minutes).
+    for c in &mut world.crossings {
+        if c.key == "yhl-bridge" {
+            c.at = Distance::from_leagues(10);
+        }
+    }
+    world.apply(Command::Wait { hours: 10 }).unwrap();
+    assert_eq!(
+        world.npc_position(iorvyn),
+        Some(NpcPosition::OnRoad {
+            from: yhlgrym,
+            to: atzhaim,
+            along: Distance::from_leagues(10),
+        })
+    );
+    world
+        .apply(Command::SetCrossingState {
+            crossing: "yhl-bridge".into(),
+            state: CrossingState::Destroyed,
+        })
+        .unwrap();
+    // An hour later Iorvyn should be heading back toward Yhlgrym (taking the
+    // detour), not stuck waiting at 10 leagues.
+    world.apply(Command::Wait { hours: 1 }).unwrap();
+    assert_ne!(
+        world.npc_position(iorvyn),
+        Some(NpcPosition::OnRoad {
+            from: yhlgrym,
+            to: atzhaim,
+            along: Distance::from_leagues(10),
+        })
+    );
+}

@@ -1307,43 +1307,45 @@ impl World {
             return Err(CommandError::UnknownPlace(to));
         }
 
-        let (from, length, walked, encounter_chance, starting) = if let Some(journey) = self.journey
-        {
-            if journey.to != to {
-                return Err(CommandError::OnTheRoad);
-            }
-            (
-                journey.from,
-                journey.length,
-                journey.walked,
-                journey.encounter_chance,
-                false,
-            )
-        } else {
-            let here = self.party_at;
-            if here == to {
-                return Err(CommandError::AlreadyThere);
-            }
-            // `Road` is `Copy`, so this takes a copy and stops borrowing `self`.
-            let road = *self
-                .road_between(here, to)
-                .ok_or(CommandError::NoRoad { from: here, to })?;
-            // ASSUMPTION: only setting out is checked; a crossing that
-            // closes while the party is on the road does not stop it yet.
-            if let Some(closed) = self
-                .crossings_on(here, to)
-                .find(|crossing| !crossing.open_to(self.travel_mode))
-            {
-                return Err(CommandError::CrossingClosed(closed.key.clone()));
-            }
-            (
-                here,
-                road.length,
-                Distance::ZERO,
-                road.encounter_chance,
-                true,
-            )
-        };
+        let (from, length, walked, encounter_chance, last_encounter_roll, starting) =
+            if let Some(journey) = self.journey {
+                if journey.to != to {
+                    return Err(CommandError::OnTheRoad);
+                }
+                (
+                    journey.from,
+                    journey.length,
+                    journey.walked,
+                    journey.encounter_chance,
+                    journey.last_encounter_roll,
+                    false,
+                )
+            } else {
+                let here = self.party_at;
+                if here == to {
+                    return Err(CommandError::AlreadyThere);
+                }
+                // `Road` is `Copy`, so this takes a copy and stops borrowing `self`.
+                let road = *self
+                    .road_between(here, to)
+                    .ok_or(CommandError::NoRoad { from: here, to })?;
+                // ASSUMPTION: only setting out is checked; a crossing that
+                // closes while the party is on the road does not stop it yet.
+                if let Some(closed) = self
+                    .crossings_on(here, to)
+                    .find(|crossing| !crossing.open_to(self.travel_mode))
+                {
+                    return Err(CommandError::CrossingClosed(closed.key.clone()));
+                }
+                (
+                    here,
+                    road.length,
+                    Distance::ZERO,
+                    road.encounter_chance,
+                    None,
+                    true,
+                )
+            };
 
         let left = length - walked;
         let mode = self.travel_mode;
@@ -1380,6 +1382,7 @@ impl World {
             length,
             walked,
             encounter_chance,
+            last_encounter_roll,
         });
 
         // Fatigue accrues by the minute while the clock moves, so a pause
@@ -1391,7 +1394,7 @@ impl World {
         let fatigue = self.member_fatigue();
         events.extend(moved.events);
 
-        let distance = mode.distance_in(Terrain::Road, spent_time);
+        let distance = mode.distance_in(Terrain::Road, spent_time).min(left);
         let walked = walked + distance;
         let left = length - walked;
         events.push(Event::Traveled {
@@ -1573,6 +1576,12 @@ impl World {
             AdvanceKind::Elapsed | AdvanceKind::Spend => return None,
         }
         let journey = self.journey?;
+        if journey.last_encounter_roll == Some(self.date) {
+            return None;
+        }
+        if let Some(j) = self.journey.as_mut() {
+            j.last_encounter_roll = Some(self.date);
+        }
         if self.rng.chance(journey.encounter_chance) {
             Some(Event::RoadEncounter {
                 from: journey.from,
@@ -1609,6 +1618,9 @@ impl World {
     }
 
     fn walk(&mut self, to: SiteId) -> Result<Vec<Event>, CommandError> {
+        if self.camped {
+            return Err(CommandError::StillCamped);
+        }
         let at = self.party_at;
         let place = self.place(at).ok_or(CommandError::UnknownPlace(at))?;
         if place.sites.is_empty() {
@@ -1636,6 +1648,9 @@ impl World {
     }
 
     fn move_to(&mut self, cell: (u32, u32)) -> Result<Vec<Event>, CommandError> {
+        if self.camped {
+            return Err(CommandError::StillCamped);
+        }
         let at = self.party_at;
         let place = self.place(at).ok_or(CommandError::UnknownPlace(at))?;
         if place.grid.is_none() {
@@ -1708,8 +1723,17 @@ impl World {
     /// schedule now puts them at another site set off for it. Splitting at
     /// the hours adds no pause checks and draws no random numbers.
     fn pass_minutes(&mut self, minutes: u32, events: &mut Vec<Event>) {
-        // Whole minutes charge their own walking, below.
-        self.walked_this_minute = false;
+        // If real-time seconds already finished a town walk earlier in this
+        // minute, charge that minute's walking fatigue before clearing it.
+        if std::mem::take(&mut self.walked_this_minute) && self.town_walk.is_none() {
+            self.accrue_fatigue(
+                Activity::Travel {
+                    mode: TravelMode::OnFoot,
+                    terrain: Terrain::Road,
+                },
+                1,
+            );
+        }
         let mut left = minutes;
         while left > 0 {
             let chunk = left.min(MINUTES_PER_HOUR - self.minute);
