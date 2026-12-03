@@ -5,8 +5,8 @@
 //! is the [`crate::Person`] they belong to. A person named only as cast can
 //! still leave the sheet empty.
 
-use crate::knowledge::Knowledge;
 use crate::faction::FactionId;
+use crate::knowledge::Knowledge;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
 use std::fmt;

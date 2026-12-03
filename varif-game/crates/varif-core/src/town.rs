@@ -71,9 +71,29 @@ pub struct TownWalk {
     pub from: Option<crate::SiteId>,
     /// The site the walk was ordered to, if it was.
     pub to: Option<crate::SiteId>,
+    /// What seconds of walking have covered short of a whole sixteenth of a
+    /// cell, in sixtieths of a sixteenth. A game second walks 640/60
+    /// sixteenths, which is not a whole number. See
+    /// [`TownWalk::walk_seconds`].
+    #[serde(default)]
+    pub carry: u32,
 }
 
+/// Sixteenths of a cell walked in a game minute.
+pub const WALK_SUBCELLS_PER_MINUTE: u32 = WALK_CELLS_PER_MINUTE * SUBCELLS_PER_CELL as u32;
+
 impl TownWalk {
+    /// Walks `seconds` game seconds at [`WALK_CELLS_PER_MINUTE`], keeping
+    /// what does not make a whole sixteenth of a cell for the next second.
+    /// Split or whole, the same seconds walk the same distance.
+    pub fn walk_seconds(&mut self, seconds: u32) {
+        let total = self
+            .carry
+            .saturating_add(seconds.saturating_mul(WALK_SUBCELLS_PER_MINUTE));
+        self.walked = self.walked.saturating_add(total / 60).min(self.length());
+        self.carry = total % 60;
+    }
+
     /// Steps from one cell to the next.
     pub fn steps(&self) -> u32 {
         self.path.len().saturating_sub(1) as u32

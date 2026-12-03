@@ -66,7 +66,7 @@ mod tests {
         assert!(is_running(&app.world));
         let first = delays.lock().expect("delay list").clone();
         assert!(
-            first.contains(&until_next_minute(app.real_carry_ms, app.world.time_scale)),
+            first.contains(&until_next_minute(&app.world, app.real_carry_ms)),
             "a real-time frame should ask to draw again, saw {first:?}"
         );
 
@@ -83,7 +83,7 @@ mod tests {
         );
         let second = delays.lock().expect("delay list").clone();
         assert!(
-            second.contains(&until_next_minute(app.real_carry_ms, app.world.time_scale)),
+            second.contains(&until_next_minute(&app.world, app.real_carry_ms)),
             "the frame should wake for the leftover seconds, saw {second:?}"
         );
     }

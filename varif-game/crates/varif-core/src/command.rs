@@ -16,9 +16,7 @@ use crate::knowledge::{Knowledge, MapCell, RevealSource, MAX_AREA_SIDE};
 use crate::npc::Standing;
 use crate::schedule::Schedule;
 use crate::sky::SKY_TURNS_AT_HOUR;
-use crate::town::{
-    walk_minutes, CellPos, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
-};
+use crate::town::{walk_minutes, CellPos, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE};
 use crate::units::{Distance, GameMinutes, Terrain, TravelMode};
 use crate::world::{
     BeforeJoining, Homeward, JournalEntry, Journey, Place, PlaceKind, Road, SiteKind, TimeMode,
@@ -50,6 +48,10 @@ pub const MIN_TIME_SCALE: u32 = 1;
 pub const MAX_TIME_SCALE: u32 = 60;
 /// Real milliseconds in one game minute, before the time scale.
 const REAL_MS_PER_GAME_MINUTE: u128 = 60_000;
+/// Real milliseconds in one game second, before the time scale.
+const REAL_MS_PER_GAME_SECOND: u128 = 1_000;
+/// Seconds in a game minute.
+pub const SECONDS_PER_MINUTE: u32 = 60;
 
 /// Why the clock was asked to move. Every change of date, hour, or minute
 /// goes through [`World::advance`] with one of these.
@@ -98,6 +100,34 @@ pub fn game_minutes(real_ms: u128, scale: u32) -> (u32, u128) {
     let minutes = minutes_u128 as u32;
     let used_real = u128::from(minutes) * REAL_MS_PER_GAME_MINUTE / scale;
     (minutes, real_ms.saturating_sub(used_real))
+}
+
+/// Whole game seconds in `real_ms` at `scale`, and the real milliseconds
+/// still short of the next one. The real-time clock moves by these, through
+/// [`World::advance_seconds`]. Zero `scale` is read as one.
+pub fn game_seconds(real_ms: u128, scale: u32) -> (u32, u128) {
+    let scale = u128::from(scale.max(MIN_TIME_SCALE));
+    let seconds_u128 = real_ms.saturating_mul(scale) / REAL_MS_PER_GAME_SECOND;
+    if seconds_u128 > u128::from(u32::MAX) {
+        return (u32::MAX, 0);
+    }
+    let seconds = seconds_u128 as u32;
+    let used_real = u128::from(seconds) * REAL_MS_PER_GAME_SECOND / scale;
+    (seconds, real_ms.saturating_sub(used_real))
+}
+
+/// Real milliseconds until the next game minute shows, at `scale`, with
+/// the clock `second` seconds into the minute and `carry_real_ms` toward
+/// the next second.
+pub fn real_ms_until_next_minute_from(second: u32, carry_real_ms: u128, scale: u32) -> u128 {
+    let scale = u128::from(scale.max(MIN_TIME_SCALE));
+    let (_, rest) = game_seconds(carry_real_ms, scale as u32);
+    let into_minute = u128::from(second.min(SECONDS_PER_MINUTE)) * REAL_MS_PER_GAME_SECOND
+        + rest.saturating_mul(scale);
+    REAL_MS_PER_GAME_MINUTE
+        .saturating_sub(into_minute)
+        .div_ceil(scale)
+        .max(1)
 }
 
 /// Real milliseconds until the next game minute, at `scale`.
@@ -1277,37 +1307,43 @@ impl World {
             return Err(CommandError::UnknownPlace(to));
         }
 
-        let (from, length, walked, encounter_chance, starting) =
-            if let Some(journey) = self.journey {
-                if journey.to != to {
-                    return Err(CommandError::OnTheRoad);
-                }
-                (
-                    journey.from,
-                    journey.length,
-                    journey.walked,
-                    journey.encounter_chance,
-                    false,
-                )
-            } else {
-                let here = self.party_at;
-                if here == to {
-                    return Err(CommandError::AlreadyThere);
-                }
-                // `Road` is `Copy`, so this takes a copy and stops borrowing `self`.
-                let road = *self
-                    .road_between(here, to)
-                    .ok_or(CommandError::NoRoad { from: here, to })?;
-                // ASSUMPTION: only setting out is checked; a crossing that
-                // closes while the party is on the road does not stop it yet.
-                if let Some(closed) = self
-                    .crossings_on(here, to)
-                    .find(|crossing| !crossing.open_to(self.travel_mode))
-                {
-                    return Err(CommandError::CrossingClosed(closed.key.clone()));
-                }
-                (here, road.length, Distance::ZERO, road.encounter_chance, true)
-            };
+        let (from, length, walked, encounter_chance, starting) = if let Some(journey) = self.journey
+        {
+            if journey.to != to {
+                return Err(CommandError::OnTheRoad);
+            }
+            (
+                journey.from,
+                journey.length,
+                journey.walked,
+                journey.encounter_chance,
+                false,
+            )
+        } else {
+            let here = self.party_at;
+            if here == to {
+                return Err(CommandError::AlreadyThere);
+            }
+            // `Road` is `Copy`, so this takes a copy and stops borrowing `self`.
+            let road = *self
+                .road_between(here, to)
+                .ok_or(CommandError::NoRoad { from: here, to })?;
+            // ASSUMPTION: only setting out is checked; a crossing that
+            // closes while the party is on the road does not stop it yet.
+            if let Some(closed) = self
+                .crossings_on(here, to)
+                .find(|crossing| !crossing.open_to(self.travel_mode))
+            {
+                return Err(CommandError::CrossingClosed(closed.key.clone()));
+            }
+            (
+                here,
+                road.length,
+                Distance::ZERO,
+                road.encounter_chance,
+                true,
+            )
+        };
 
         let left = length - walked;
         let mode = self.travel_mode;
@@ -1646,6 +1682,7 @@ impl World {
             walked: 0,
             from,
             to,
+            carry: 0,
         };
         let cells = walk.steps();
         let minutes = walk_minutes(cells);
@@ -1671,6 +1708,8 @@ impl World {
     /// schedule now puts them at another site set off for it. Splitting at
     /// the hours adds no pause checks and draws no random numbers.
     fn pass_minutes(&mut self, minutes: u32, events: &mut Vec<Event>) {
+        // Whole minutes charge their own walking, below.
+        self.walked_this_minute = false;
         let mut left = minutes;
         while left > 0 {
             let chunk = left.min(MINUTES_PER_HOUR - self.minute);
@@ -1691,6 +1730,84 @@ impl World {
             if self.minute == 0 {
                 self.start_npc_walks();
             }
+        }
+    }
+
+    /// Real time to the second: moves the clock `seconds` game seconds,
+    /// already scaled by the host, and every town walk with it, second by
+    /// second. Each time the seconds make a minute, the minute passes as
+    /// [`World::advance`] would pass it, except that the walking in it was
+    /// done already: the party's fatigue for the minute, and the NPCs who
+    /// set off on a new hour.
+    ///
+    /// Like [`AdvanceKind::Elapsed`], this does nothing in turn-based mode
+    /// or while the clock is paused. Seconds split over many calls make the
+    /// same world as the same seconds in one call.
+    pub fn advance_seconds(&mut self, seconds: u32) -> ClockAdvance {
+        let mut events = Vec::new();
+        let mut minutes = 0;
+        if self.elapsed_is_idle(AdvanceKind::Elapsed) {
+            return ClockAdvance {
+                minutes,
+                events,
+                stopped: false,
+            };
+        }
+        let mut left = seconds;
+        while left > 0 {
+            // Up to the end of this minute. A save that holds a second past
+            // the minute still ends it on the next second.
+            let room = SECONDS_PER_MINUTE.saturating_sub(self.second).max(1);
+            let chunk = left.min(room);
+            self.walk_seconds(chunk, &mut events);
+            self.second += chunk;
+            left -= chunk;
+            if self.second >= SECONDS_PER_MINUTE {
+                self.second = 0;
+                self.end_walked_minute(&mut events);
+                minutes += 1;
+            }
+        }
+        ClockAdvance {
+            minutes,
+            events,
+            stopped: false,
+        }
+    }
+
+    /// Moves the party's town walk and every NPC's `seconds` along, and
+    /// finishes the party's walk when it arrives.
+    fn walk_seconds(&mut self, seconds: u32, events: &mut Vec<Event>) {
+        if let Some(walk) = self.town_walk.as_mut() {
+            walk.walk_seconds(seconds);
+            self.party_pos = Some(walk.position());
+            self.walked_this_minute = true;
+            if walk.walked >= walk.length() {
+                events.extend(self.finish_town_walk());
+            }
+        }
+        self.npc_walks.retain(|_, walk| {
+            walk.walk_seconds(seconds);
+            walk.walked < walk.length()
+        });
+    }
+
+    /// The end of a minute counted second by second: the clock, the
+    /// party's fatigue for the minute, a minute of walking if the party
+    /// walked in it, and on a new hour the NPCs who set off.
+    fn end_walked_minute(&mut self, events: &mut Vec<Event>) {
+        self.add_minutes(1, events);
+        self.accrue_fatigue(self.activity, 1);
+        let walking = u32::from(std::mem::take(&mut self.walked_this_minute));
+        self.accrue_fatigue(
+            Activity::Travel {
+                mode: TravelMode::OnFoot,
+                terrain: Terrain::Road,
+            },
+            walking,
+        );
+        if self.minute == 0 {
+            self.start_npc_walks();
         }
     }
 
@@ -1771,6 +1888,7 @@ impl World {
             walked: 0,
             from: Some(from),
             to: Some(to),
+            carry: 0,
         })
     }
 
@@ -1870,9 +1988,7 @@ impl World {
             .iter()
             .filter(|person| person.in_party)
             .filter_map(|person| person.sheet.as_ref())
-            .all(|sheet| {
-                fatigue::cost(sheet.fatigue_carry, activity, minutes) <= sheet.fatigue
-            })
+            .all(|sheet| fatigue::cost(sheet.fatigue_carry, activity, minutes) <= sheet.fatigue)
     }
 
     /// Spends `minutes` of `activity` from every party member who has a

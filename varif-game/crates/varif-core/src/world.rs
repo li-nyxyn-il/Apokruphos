@@ -486,14 +486,25 @@ pub struct DialogueOption {
 pub struct World {
     pub date: Date,
     /// The hour of the day, from 0 to 23. This is the world's clock, together
-    /// with [`World::date`] and [`World::minute`]. There is no second clock.
-    /// Serialized with the world. Only [`World::advance`] moves it.
+    /// with [`World::date`], [`World::minute`] and [`World::second`].
+    /// Serialized with the world. Only [`World::advance`] and
+    /// [`World::advance_seconds`] move it.
     #[serde(default)]
     pub hour: u32,
     /// The minute of the hour, from 0 to 59. Serialized with the date and the
     /// hour. Schedules ignore it and keep using the absolute hour.
     #[serde(default)]
     pub minute: u32,
+    /// The second of the minute, from 0 to 59. Only real time counts
+    /// seconds ([`World::advance_seconds`]), so that a walk across a town
+    /// moves while the minute runs. Everything else still goes by minutes.
+    #[serde(default)]
+    pub second: u32,
+    /// True when the party has walked a town grid during the minute that is
+    /// running, counted second by second. The minute's end charges it as a
+    /// minute of walking.
+    #[serde(default)]
+    pub walked_this_minute: bool,
     /// Real time or turn-based.
     #[serde(default)]
     pub time_mode: TimeMode,

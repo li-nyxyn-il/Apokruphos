@@ -78,8 +78,9 @@ pub fn read_world_dir(dir: &Path) -> io::Result<String> {
     let mut parts = Vec::with_capacity(WORLD_FILES.len());
     for name in WORLD_FILES {
         let path = dir.join(name);
-        let text = std::fs::read_to_string(&path)
-            .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))?;
+        let text = std::fs::read_to_string(&path).map_err(|error| {
+            io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+        })?;
         parts.push(text.replace("\r\n", "\n"));
     }
     Ok(world_text_from_parts(

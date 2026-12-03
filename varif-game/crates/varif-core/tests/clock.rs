@@ -174,7 +174,12 @@ fn travel_costs_fatigue_by_the_minute_however_long_the_order() {
     let road_hours = |hours: u32| {
         let mut world = first_leg();
         let falls = road_out(&world);
-        let events = world.apply(Command::Travel { to: falls, time: GameMinutes::from_hours(hours) }).unwrap();
+        let events = world
+            .apply(Command::Travel {
+                to: falls,
+                time: GameMinutes::from_hours(hours),
+            })
+            .unwrap();
         let traveled = events.iter().find_map(|event| match event {
             Event::Traveled {
                 distance,

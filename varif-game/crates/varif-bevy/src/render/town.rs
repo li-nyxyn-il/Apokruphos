@@ -170,9 +170,10 @@ pub enum Goal {
 }
 
 /// The party's goal on its place's grid, or `None` off any grid. In real
-/// time a walk counts the part of the next minute already elapsed,
-/// `carry_ms` at the world's time scale, so the figure moves between the
-/// clock's whole minutes and meets the core at each one.
+/// time the core walks the party second by second; a walk also counts the
+/// real time not yet a game second, `carry_ms` at the world's time scale,
+/// so the figure moves smoothly between the clock's seconds and meets the
+/// core at each one.
 pub fn goal_of(world: &VarifWorld, carry_ms: u128) -> Option<Goal> {
     if world.journey.is_some() {
         return None;
@@ -182,8 +183,8 @@ pub fn goal_of(world: &VarifWorld, carry_ms: u128) -> Option<Goal> {
     if let Some(walk) = &world.town_walk {
         let mut along = walk.walked as f32 / SUBCELLS_PER_CELL as f32;
         if is_running(world) {
-            let minute = (carry_ms as f32 * world.time_scale as f32 / MS_PER_MINUTE).min(1.0);
-            along += minute * WALK_CELLS_PER_MINUTE as f32;
+            let second = (carry_ms as f32 * world.time_scale as f32 / MS_PER_SECOND).min(1.0);
+            along += second * WALK_CELLS_PER_MINUTE as f32 / 60.0;
         }
         return Some(Goal::Walking {
             path: walk.path.clone(),
@@ -197,8 +198,8 @@ pub fn goal_of(world: &VarifWorld, carry_ms: u128) -> Option<Goal> {
     Some(Goal::Standing(cell))
 }
 
-/// Real milliseconds in a game minute at 1×.
-const MS_PER_MINUTE: f32 = 60_000.0;
+/// Real milliseconds in a game second at 1×.
+const MS_PER_SECOND: f32 = 1_000.0;
 
 /// How far the figure may go this frame, in cells, for `seconds` of real
 /// time: [`STROLL_CELLS_PER_SECOND`], or faster when the real-time clock
@@ -255,6 +256,34 @@ impl Stroll {
         let (here, next, part) = self.between();
         let height = |(x, y): (u32, u32)| f32::from(grid.height_at(x, y).unwrap_or(0));
         height(here) + (height(next) - height(here)) * part
+    }
+
+    /// The cell the figure sorts on among the blocks, and its height.
+    ///
+    /// A raised block covers its whole cell, so a key from the fractional
+    /// point under the feet sinks the figure into the block it stands on
+    /// whenever it walks away from the camera. Instead it sorts on a cell
+    /// it stands on top of:
+    /// - across level ground, the nearer of the two cells, since it is on
+    ///   top of both;
+    /// - up or down a step, the cell it is leaving until halfway, then the
+    ///   cell it is entering. Below a step nearer the camera, its feet are
+    ///   behind that step until it is up.
+    pub fn sort_cell(&self, grid: &TownGrid) -> ((u32, u32), f32) {
+        let (here, next, part) = self.between();
+        let height = |(x, y): (u32, u32)| f32::from(grid.height_at(x, y).unwrap_or(0));
+        let cell = if height(here) == height(next) {
+            if next.0 + next.1 > here.0 + here.1 {
+                next
+            } else {
+                here
+            }
+        } else if part < 0.5 {
+            here
+        } else {
+            next
+        };
+        (cell, height(cell))
     }
 
     /// True while the figure has not reached the end of its path.
@@ -404,6 +433,10 @@ impl Plugin for TownViewPlugin {
                     .in_set(GameSet::Presentation)
                     .run_if(resource_exists::<GameWorld>)
                     .before(super::camera::resize_canvas),
+            )
+            .add_systems(
+                PostUpdate,
+                requeue_moved_sprites.after(TransformSystems::Propagate),
             );
     }
 }
@@ -433,9 +466,10 @@ fn choose_view(
     view.set_if_neq(wanted);
 }
 
-/// Draws the party's town when the town view shows, and hides it when not.
-/// Another town is cleared away and drawn afresh, the figure on the cell
-/// the core puts the party on.
+/// Draws the party's town when the town view shows, and hides it while the
+/// map is looked at from inside it. Once the party has left the place, the
+/// town is cleared away, so coming back draws it afresh with the figure on
+/// the cell the core puts the party on, not where it stood when it left.
 fn build_town(
     mut commands: Commands,
     game: Res<GameWorld>,
@@ -444,14 +478,15 @@ fn build_town(
     mut images: ResMut<Assets<Image>>,
 ) {
     let world = &game.0;
-    let wanted = (*view == ShownView::Town).then_some(world.party_at);
+    let here = in_a_town(world).then_some(world.party_at);
+    let wanted = here.filter(|_| *view == ShownView::Town);
     let mut drawn = false;
     for (entity, root, mut visibility) in &mut roots {
-        if Some(root.0) == wanted {
+        if Some(root.0) != here {
+            commands.entity(entity).despawn();
+        } else if wanted.is_some() {
             visibility.set_if_neq(Visibility::Inherited);
             drawn = true;
-        } else if wanted.is_some() {
-            commands.entity(entity).despawn();
         } else {
             visibility.set_if_neq(Visibility::Hidden);
         }
@@ -512,7 +547,8 @@ fn build_town(
 fn figure_transform(stroll: &Stroll, grid: &TownGrid) -> Transform {
     let at = stroll.point();
     let h = stroll.height(grid);
-    let z = depth_z(OBJECTS_BAND, at.x, at.y, h) + FIGURE_LIFT;
+    let (cell, cell_h) = stroll.sort_cell(grid);
+    let z = depth_z(OBJECTS_BAND, cell.0 as f32, cell.1 as f32, cell_h) + FIGURE_LIFT;
     Transform::from_translation(cell_to_world(at.x, at.y, h).extend(z))
 }
 
@@ -543,6 +579,23 @@ fn walk_figure(
         if *transform != wanted {
             *transform = wanted;
         }
+    }
+}
+
+/// Draws a sprite that moved in the order of where it now is.
+///
+/// Bevy 0.20 draws a sprite as a 2D mesh in a retained, sorted phase, and
+/// the sort key is the z the sprite had when it was queued
+/// (`bevy_sprite_render`, `queue_material2d_meshes`; `Transparent2d` never
+/// recalculates it). A sprite is queued again only when its mesh, material
+/// or visibility changes, so a figure that only moves keeps the z it was
+/// drawn with when the town was built and is drawn under every block queued
+/// above that. Marking its mesh changed queues it again at its z now.
+fn requeue_moved_sprites(
+    mut sprites: Query<&mut Mesh2d, (With<Sprite>, Changed<GlobalTransform>)>,
+) {
+    for mut mesh in &mut sprites {
+        mesh.set_changed();
     }
 }
 
@@ -629,6 +682,48 @@ mod tests {
             .place(world.find_place("sthepenhall").unwrap())
             .unwrap();
         place.grid.clone().unwrap()
+    }
+
+    /// The sprites whose mesh changed this frame: those Bevy queues again
+    /// into the sorted 2D phase, at the z they have now.
+    #[derive(Resource, Default)]
+    struct Requeued(Vec<Entity>);
+
+    fn record_requeued(mut requeued: ResMut<Requeued>, meshes: Query<Entity, Changed<Mesh2d>>) {
+        requeued.0 = meshes.iter().collect();
+    }
+
+    #[test]
+    fn a_sprite_that_moves_is_queued_again_at_its_new_depth() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::transform::TransformPlugin))
+            .init_resource::<Requeued>()
+            .add_systems(
+                PostUpdate,
+                (requeue_moved_sprites, record_requeued)
+                    .chain()
+                    .after(TransformSystems::Propagate),
+            );
+        let still = app
+            .world_mut()
+            .spawn((Sprite::default(), Mesh2d::default(), Transform::default()))
+            .id();
+        let moving = app
+            .world_mut()
+            .spawn((Sprite::default(), Mesh2d::default(), Transform::default()))
+            .id();
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Requeued>().0.is_empty());
+
+        app.world_mut()
+            .get_mut::<Transform>(moving)
+            .unwrap()
+            .translation
+            .z = 2.5;
+        app.update();
+        assert_eq!(app.world().resource::<Requeued>().0, vec![moving]);
+        assert_ne!(moving, still);
     }
 
     fn pixel(image: &Image, x: u32, y: u32) -> [u8; 4] {
@@ -756,7 +851,7 @@ mod tests {
     }
 
     #[test]
-    fn in_real_time_the_goal_runs_on_between_minutes() {
+    fn in_real_time_the_goal_runs_on_between_seconds() {
         let mut world = first_leg();
         world
             .apply(Command::SetTimeMode {
@@ -769,13 +864,22 @@ mod tests {
         };
         assert_eq!(path.first(), Some(&(0, 5)));
         assert_eq!(along, 0.0);
-        // Half a minute at 1×: half a minute's walk.
-        let Some(Goal::Walking { along, .. }) = goal_of(&world, 30_000) else {
+        // Half a second at 1×: half a second's walk.
+        let Some(Goal::Walking { along, .. }) = goal_of(&world, 500) else {
             panic!("the party is walking");
         };
-        let half = WALK_CELLS_PER_MINUTE as f32 / 2.0;
-        let steps = (path.len() - 1) as f32;
-        assert_eq!(along, half.min(steps));
+        let per_second = WALK_CELLS_PER_MINUTE as f32 / 60.0;
+        assert!((along - per_second / 2.0).abs() < 1e-6, "{along}");
+        // Two seconds in the core and a half not yet a second.
+        world.advance_seconds(2);
+        let Some(Goal::Walking { along, .. }) = goal_of(&world, 500) else {
+            panic!("the party is walking");
+        };
+        let walked = world.town_walk.as_ref().unwrap().walked as f32 / 16.0;
+        assert!(
+            (along - (walked + per_second / 2.0)).abs() < 1e-6,
+            "{along}"
+        );
     }
 
     #[test]
@@ -790,6 +894,128 @@ mod tests {
         world.apply(Command::SetTimeScale { scale: 60 }).unwrap();
         // 40 cells a game minute, a game minute a real second, half again.
         assert_eq!(stroll_step(&world, 1.0), 60.0);
+    }
+
+    /// The cells whose blocks draw over the figure where `stroll` has it,
+    /// with the number of the figure's pixels each one covers.
+    fn covering(grid: &TownGrid, stroll: &Stroll) -> Vec<((u32, u32), usize)> {
+        let figure = figure_transform(stroll, grid).translation;
+        // The figure and its rim, feet at `figure`.
+        let half = FIGURE_SIZE.x / 2.0 + 1.0;
+        let (low, high) = (figure.y - 1.0, figure.y + FIGURE_SIZE.y + 1.0);
+        let mut found = Vec::new();
+        for ty in 0..grid.depth() {
+            for tx in 0..grid.width() {
+                let th = grid.height_at(tx, ty).unwrap_or(0);
+                if tile_z(tx, ty, th) <= figure.z {
+                    continue;
+                }
+                let image = block_image(th, cell_look(grid, (tx, ty)));
+                let centre = tile_point(tx, ty, th);
+                let size = image.size();
+                let data = image.data.as_ref().unwrap();
+                let mut covered = 0;
+                for py in 0..size.y {
+                    for px in 0..size.x {
+                        if data[((py * size.x + px) * 4 + 3) as usize] == 0 {
+                            continue;
+                        }
+                        let at = centre
+                            + Vec2::new(
+                                px as f32 + 0.5 - size.x as f32 / 2.0,
+                                size.y as f32 / 2.0 - (py as f32 + 0.5),
+                            );
+                        let inside = (at.x - figure.x).abs() < half && at.y > low && at.y < high;
+                        covered += usize::from(inside);
+                    }
+                }
+                if covered > 0 {
+                    found.push(((tx, ty), covered));
+                }
+            }
+        }
+        found
+    }
+
+    /// True when a cell nearer the camera than `(x, y)` stands higher: it
+    /// hides the lower part of someone there, as a wall in front would.
+    fn behind_higher_ground(grid: &TownGrid, (x, y): (u32, u32)) -> bool {
+        let here = grid.height_at(x, y).unwrap_or(0);
+        [(x + 1, y), (x, y + 1), (x + 1, y + 1)]
+            .iter()
+            .any(|&(fx, fy)| grid.height_at(fx, fy).is_some_and(|h| h > here))
+    }
+
+    #[test]
+    fn nothing_is_drawn_over_a_figure_with_no_higher_ground_in_front() {
+        let world = first_leg();
+        for key in ["sthepenhall", "yhlgrym"] {
+            let place = world.place(world.find_place(key).unwrap()).unwrap();
+            let grid = place.grid.as_ref().unwrap();
+            for y in 0..grid.depth() {
+                for x in 0..grid.width() {
+                    if grid.walkable(x, y) && !behind_higher_ground(grid, (x, y)) {
+                        let over = covering(grid, &Stroll::at((x, y)));
+                        assert!(over.is_empty(), "{key} ({x}, {y}): {over:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_figure_stepping_up_is_on_top_of_the_step_once_past_its_edge() {
+        let grid = sthepenhall();
+        // Row 4: column 11 is on the ground, column 12 one step up, nearer
+        // the camera. Before the edge the figure is behind the step, which
+        // hides its feet; past it, it stands on the step.
+        for along in [0.75, 1.0] {
+            let mut stroll = Stroll::at((11, 4));
+            stroll.follow(&grid, &Goal::Standing((12, 4)), along);
+            let over = covering(&grid, &stroll);
+            assert!(
+                over.iter().all(|(cell, _)| *cell != (12, 4)),
+                "{along} of the step: {over:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn walking_on_raised_ground_never_sinks_into_it() {
+        let world = first_leg();
+        for key in ["sthepenhall", "yhlgrym"] {
+            let place = world.place(world.find_place(key).unwrap()).unwrap();
+            let grid = place.grid.as_ref().unwrap();
+            for y in 0..grid.depth() {
+                for x in 0..grid.width() {
+                    let h = grid.height_at(x, y).unwrap_or(0);
+                    if h == 0 || !grid.walkable(x, y) {
+                        continue;
+                    }
+                    // Each level step from here, in all four directions.
+                    let next = [
+                        x.checked_sub(1).map(|nx| (nx, y)),
+                        Some((x + 1, y)),
+                        y.checked_sub(1).map(|ny| (x, ny)),
+                        Some((x, y + 1)),
+                    ];
+                    for to in next.into_iter().flatten() {
+                        if !grid.connects((x, y), to) || grid.height_at(to.0, to.1) != Some(h) {
+                            continue;
+                        }
+                        for along in [0.25, 0.5, 0.75] {
+                            let mut stroll = Stroll::at((x, y));
+                            stroll.follow(grid, &Goal::Standing(to), along);
+                            let over = covering(grid, &stroll);
+                            assert!(
+                                over.iter().all(|(cell, _)| *cell != (x, y) && *cell != to),
+                                "{key} ({x}, {y}) to {to:?} at {along}: {over:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -950,6 +1176,22 @@ mod view {
     }
 
     #[test]
+    fn a_tap_on_raised_ground_walks_up_onto_it() {
+        let mut app = town_app();
+        // The raised top of (12, 6) is drawn where the floor of (11, 5)
+        // would be: the tap is on the upper town.
+        assert_eq!(cell_to_world(12.0, 6.0, 1.0), cell_to_world(11.0, 5.0, 0.0));
+        let at = window_at_cell(&mut app, (12, 6), 1.0);
+        app.world_mut().write_message(PointerGesture::Tap { at });
+        run(&mut app, 12);
+        assert_eq!(core(&app).party_cell(), Some((12, 6)));
+        assert_eq!(
+            figure(&mut app),
+            TOWN_ORIGIN + cell_to_world(12.0, 6.0, 1.0)
+        );
+    }
+
+    #[test]
     fn in_real_time_the_figure_walks_between_the_clock_s_minutes() {
         let mut app = town_app();
         app.world_mut()
@@ -962,25 +1204,86 @@ mod view {
         app.update();
         let start = core(&app).party_pos;
 
-        // Two real seconds at 1×: no game minute yet, so the core has not
-        // moved the party, but the figure is on its way.
+        // Two real seconds at 1×: the core has walked the party on second
+        // by second, long before the minute, and the figure is with it.
         run(&mut app, 8);
-        assert_eq!(core(&app).party_pos, start);
-        assert!(core(&app).town_walk.is_some());
+        assert_ne!(core(&app).party_pos, start);
+        assert_eq!(core(&app).minute, 0);
+        let at = core(&app).party_pos.unwrap();
+        let core_cell = Vec2::new(at.x as f32, at.y as f32) / SUBCELLS_PER_CELL as f32;
         let partway = figure_cell(&mut app);
         assert!(
-            partway.x > 0.5 && partway != Vec2::new(8.0, 4.0),
-            "{partway}"
+            partway.distance(core_cell) < 0.75,
+            "the figure at {partway}, the core at {core_cell}"
         );
 
-        // A game minute later the core has walked the party there, and the
-        // figure stands with it.
-        run(&mut app, 240);
+        // The walk is 9 cells, under 14 seconds at 40 cells a minute.
+        run(&mut app, 56);
         let world = core(&app);
         let place = world.place(world.party_at).unwrap();
         assert_eq!(world.party_site, place.site_at_cell((8, 4)));
         assert!(world.town_walk.is_none());
+        assert_eq!(world.minute, 0);
         assert_eq!(figure_cell(&mut app), Vec2::new(8.0, 4.0));
+    }
+
+    #[test]
+    fn a_new_order_mid_walk_goes_on_from_where_the_figure_is() {
+        let mut app = town_app();
+        app.world_mut()
+            .write_message(GameCommand(Command::SetTimeMode {
+                mode: TimeMode::RealTime,
+            }));
+        app.update();
+        app.world_mut()
+            .write_message(GameCommand(Command::MoveTo { cell: (8, 4) }));
+        // Three seconds is two cells along.
+        run(&mut app, 13);
+        let before = figure_cell(&mut app);
+        assert!(before.distance(Vec2::new(0.0, 5.0)) > 1.5, "{before}");
+
+        app.world_mut()
+            .write_message(GameCommand(Command::MoveTo { cell: (4, 3) }));
+        app.update();
+        let after = figure_cell(&mut app);
+        let walk = core(&app).town_walk.clone().unwrap();
+        let first = Vec2::new(walk.path[0].0 as f32, walk.path[0].1 as f32);
+        assert!(first.distance(before) <= 1.0, "{first} from {before}");
+        assert!(after.distance(before) <= 1.0, "{after} from {before}");
+    }
+
+    #[test]
+    fn coming_back_into_a_town_puts_the_figure_at_the_gate() {
+        let mut app = town_app();
+        app.world_mut()
+            .write_message(GameCommand(Command::MoveTo { cell: (8, 4) }));
+        run(&mut app, 10);
+        assert_eq!(figure_cell(&mut app), Vec2::new(8.0, 4.0));
+
+        // Away to a place with no town to draw, and back in by the gate, as
+        // arriving by road puts the party.
+        let home = core(&app).party_at;
+        let falls = core(&app).find_place("falls").unwrap();
+        {
+            let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
+            world.party_at = falls;
+            world.party_site = None;
+            world.party_pos = None;
+        }
+        run(&mut app, 3);
+        assert_eq!(view(&app), ShownView::Map);
+        {
+            let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
+            world.party_at = home;
+            let place = world.place(home).unwrap();
+            let gate = place.gate_for(None).unwrap();
+            let cell = place.site_cell(gate).unwrap();
+            world.party_site = Some(gate);
+            world.party_pos = Some(varif_core::CellPos::at_cell(cell));
+        }
+        run(&mut app, 2);
+        assert_eq!(view(&app), ShownView::Town);
+        assert_eq!(figure_cell(&mut app), Vec2::new(0.0, 5.0));
     }
 
     #[test]

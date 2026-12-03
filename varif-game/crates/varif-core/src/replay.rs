@@ -7,6 +7,7 @@
 //! logged too and not only the commands.
 
 use crate::command::{AdvanceKind, ClockAdvance, Command, CommandError, Event};
+use crate::pump::is_running;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -19,6 +20,10 @@ pub enum ReplayEntry {
     /// A call to [`World::advance`] that moved the clock: `minutes` is what
     /// was asked for, as the host asked it.
     Advance { minutes: u32, kind: AdvanceKind },
+    /// Real-time seconds passed with [`World::advance_seconds`]. Seconds
+    /// with nothing else between them are kept as one entry, which plays
+    /// back the same as the calls that made it.
+    Seconds { seconds: u32 },
 }
 
 /// A run: the world it started from and everything that changed it since.
@@ -79,6 +84,20 @@ impl Replay {
         moved
     }
 
+    /// Passes real-time `seconds` on `world` and records them if the clock
+    /// is running, adding them to the last entry when that is seconds too.
+    pub fn advance_seconds(&mut self, world: &mut World, seconds: u32) -> ClockAdvance {
+        let recorded = seconds > 0 && is_running(world);
+        let moved = world.advance_seconds(seconds);
+        if recorded {
+            match self.entries.last_mut() {
+                Some(ReplayEntry::Seconds { seconds: before }) => *before += seconds,
+                _ => self.entries.push(ReplayEntry::Seconds { seconds }),
+            }
+        }
+        moved
+    }
+
     /// Plays every entry on a copy of the start and returns the world it
     /// makes, which is the world the run reached.
     pub fn replay(&self) -> Result<World, ReplayError> {
@@ -92,6 +111,9 @@ impl Replay {
                 }
                 ReplayEntry::Advance { minutes, kind } => {
                     world.advance(*minutes, *kind);
+                }
+                ReplayEntry::Seconds { seconds } => {
+                    world.advance_seconds(*seconds);
                 }
             }
         }
