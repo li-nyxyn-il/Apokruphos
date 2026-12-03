@@ -960,8 +960,7 @@ mod tests {
     #[test]
     fn gestures_are_ignored_while_an_encounter_card_is_open() {
         let mut app = map_app(1920, 1080);
-        let playback =
-            crate::game::playback::Playback::new(&app.world().resource::<GameWorld>().0);
+        let playback = crate::game::playback::Playback::new(&app.world().resource::<GameWorld>().0);
         app.insert_resource(PlaybackQueue(playback));
         leave_title(&mut app);
         let at = app.world().resource::<GameWorld>().0.party_at;

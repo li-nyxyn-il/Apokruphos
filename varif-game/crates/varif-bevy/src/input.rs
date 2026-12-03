@@ -336,7 +336,10 @@ mod plugin_tests {
     fn lifting_one_finger_after_a_pinch_does_not_drag() {
         let mut tracker = GestureTracker::default();
         assert!(tracker
-            .update(&[(1, Vec2::new(100.0, 100.0)), (2, Vec2::new(200.0, 100.0))], 0.0)
+            .update(
+                &[(1, Vec2::new(100.0, 100.0)), (2, Vec2::new(200.0, 100.0))],
+                0.0
+            )
             .is_empty());
         let zoom = tracker.update(
             &[(1, Vec2::new(80.0, 100.0)), (2, Vec2::new(220.0, 100.0))],
@@ -345,8 +348,12 @@ mod plugin_tests {
         assert!(matches!(zoom.as_slice(), [PointerGesture::Zoom { .. }]));
         // Lift the second finger while the first moves slightly: should NOT
         // jump into a single-finger drag before all fingers are released.
-        assert!(tracker.update(&[(1, Vec2::new(80.0, 100.0))], 0.12).is_empty());
-        assert!(tracker.update(&[(1, Vec2::new(120.0, 100.0))], 0.14).is_empty());
+        assert!(tracker
+            .update(&[(1, Vec2::new(80.0, 100.0))], 0.12)
+            .is_empty());
+        assert!(tracker
+            .update(&[(1, Vec2::new(120.0, 100.0))], 0.14)
+            .is_empty());
         assert!(tracker.update(&[], 0.16).is_empty());
     }
 }

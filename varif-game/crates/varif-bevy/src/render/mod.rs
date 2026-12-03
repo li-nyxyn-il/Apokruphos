@@ -4,6 +4,7 @@
 pub mod camera;
 pub mod hud;
 pub mod iso;
+pub mod people;
 pub mod strategic;
 pub mod strategic_view;
 pub mod town;

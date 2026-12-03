@@ -490,8 +490,9 @@ mod tests {
             size: Vec2::new(200.0, 100.0),
             ..default()
         };
-        let transform =
-            UiGlobalTransform::from(bevy::math::Affine2::from_translation(Vec2::new(100.0, 50.0)));
+        let transform = UiGlobalTransform::from(bevy::math::Affine2::from_translation(Vec2::new(
+            100.0, 50.0,
+        )));
         world.spawn((node, transform, InheritedVisibility::HIDDEN, BlocksTaps));
 
         let mut query =
