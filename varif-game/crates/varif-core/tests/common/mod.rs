@@ -11,3 +11,31 @@ pub const FIRST_LEG: &str = varif_core::world_text!(
     include_str!("../../../../data/world/dialogue.ron"),
     include_str!("../../../../data/world/towns.ron"),
 );
+
+/// Where the road from `from` to `to` goes on in `text`, just after its `to`
+/// field, however that road is laid out: on one line, or a field to a line
+/// as a road with notes is.
+#[allow(dead_code)]
+pub fn after_road(text: &str, (from, to): (&str, &str)) -> usize {
+    let from_field = format!("from: \"{from}\",");
+    let to_field = format!("to: \"{to}\",");
+    let mut search = 0;
+    while let Some(found) = text[search..].find(&from_field) {
+        let after_from = search + found + from_field.len();
+        let rest = &text[after_from..];
+        let gap = rest.len() - rest.trim_start().len();
+        if rest[gap..].starts_with(&to_field) {
+            return after_from + gap + to_field.len();
+        }
+        search = after_from;
+    }
+    panic!("the data has no road from {from} to {to}");
+}
+
+/// `text` with `crossings` (RON list items) added to the road from `from` to
+/// `to`.
+#[allow(dead_code)]
+pub fn with_crossings(text: &str, road: (&str, &str), crossings: &str) -> String {
+    let at = after_road(text, road);
+    format!("{} crossings: [{crossings}],{}", &text[..at], &text[at..])
+}

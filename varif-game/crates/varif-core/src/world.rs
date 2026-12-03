@@ -35,13 +35,13 @@ pub struct Temple {
     /// The Beyond whose Krypt stands here, for example "Phionyx".
     pub krypt_of: String,
     /// The rite of the Pylgrymage performed here, if the notes name one.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rite: Option<String>,
     /// What the nedia teaches.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nedia: Vec<String>,
     /// True while the temple lies in ruins.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub ruined: bool,
 }
 
@@ -75,7 +75,7 @@ pub struct Site {
     pub kind: SiteKind,
     /// For a gate: the keys of the places whose roads come in by this gate.
     /// A party arriving from a place no gate names comes in by the first gate.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<String>,
 }
 
@@ -87,13 +87,13 @@ pub struct Place {
     pub kind: PlaceKind,
     /// The key of the region the place is in, from the world's list of
     /// regions. `None` where the region is not decided.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<RegionId>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temple: Option<Temple>,
     /// The locations inside the place. Empty for a place with nowhere to walk
     /// to; otherwise there is at least one gate.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sites: Vec<Site>,
     /// Set by the author when no road is meant to reach this place, so the
     /// data checks do not warn that it cannot be reached. Written only when

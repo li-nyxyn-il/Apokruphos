@@ -12,16 +12,11 @@ use varif_core::{
     TravelMode, Whereabouts, World,
 };
 
-const YHL_ROAD: &str = r#"(from: "yhlgrym", to: "atzhaim", leagues: 60, encounter_chance: 25),"#;
-const FALLS_ROAD: &str = r#"(from: "falls", to: "yhlgrym", leagues: 15, encounter_chance: 10),"#;
-const HOME_ROAD: &str = r#"(from: "falls", to: "sthepenhall", leagues: 27, encounter_chance: 20),"#;
+use common::with_crossings;
 
-/// The first leg with `crossings` (RON list items) on the road `road`.
-fn with_crossings(text: &str, road: &str, crossings: &str) -> String {
-    assert!(text.contains(road), "the data has no road {road}");
-    let with = road.replace("),", &format!(", crossings: [{crossings}]),"));
-    text.replace(road, &with)
-}
+const YHL_ROAD: (&str, &str) = ("yhlgrym", "atzhaim");
+const FALLS_ROAD: (&str, &str) = ("falls", "yhlgrym");
+const HOME_ROAD: (&str, &str) = ("falls", "sthepenhall");
 
 /// A bridge half way along the Yhlgrym-Atzhaim road, a bridge one league
 /// out of the falls toward Yhlgrym, and a ford two leagues out of the falls

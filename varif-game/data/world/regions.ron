@@ -6,6 +6,9 @@
 // it by key, with no change to the code. Keys use lower-case letters, digits,
 // _ and -. The four below are the Pynumbra of Polipolyssian society; the Neck
 // as a whole is the Umbara, which is not itself a region.
+//
+// Below these comments the file is written by the world editor (cargo bevy -- --edit):
+// keep notes on an entry in its notes, not in comments here, or a save will drop them.
 [
     (
         key: "aphlora",

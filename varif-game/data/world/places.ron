@@ -2,6 +2,8 @@
 // The loader joins start, regions, places, roads, cast, dialogue and towns into one
 // world file (varif_core::read_world_dir); this file holds one value.
 //
+// Below these comments the file is written by the world editor (cargo bevy -- --edit):
+// keep notes on an entry in its notes, not in comments here, or a save will drop them.
 [
     (
         key: "yhlgrym",
@@ -14,15 +16,16 @@
             nedia: ["History", "Ecumenycal monology"],
         ),
         sites: [
-            (key: "gate", name: "North Gate", kind: Gate), // ASSUMPTION: one gate for both roads.
+            (key: "gate", name: "North Gate", kind: Gate),
             (key: "krypt", name: "Krypt of Grymsiere", kind: Temple),
-            (key: "nedia", name: "Nedia Hyl", kind: Nedia), // The towers and courtyards on the nedia hyl.
+            (key: "nedia", name: "Nedia Hyl", kind: Nedia),
             (key: "court", name: "City Court", kind: Court),
-            (key: "inn", name: "Inn", kind: Inn), // ASSUMPTION
-            (key: "farms", name: "Farms", kind: Landmark), // The farms scattered about the Krypt.
-            (key: "market", name: "Market", kind: Market), // ASSUMPTION
-            (key: "palace", name: "Palace", kind: Palace), // ASSUMPTION
+            (key: "inn", name: "Inn", kind: Inn),
+            (key: "farms", name: "Farms", kind: Landmark),
+            (key: "market", name: "Market", kind: Market),
+            (key: "palace", name: "Palace", kind: Palace),
         ],
+        notes: "gate: ASSUMPTION: one gate for both roads.\nnedia: The towers and courtyards on the nedia hyl.\ninn: ASSUMPTION\nfarms: The farms scattered about the Krypt.\nmarket: ASSUMPTION\npalace: ASSUMPTION",
     ),
     (
         key: "falls",
@@ -51,35 +54,27 @@
             krypt_of: "Phionyx",
             rite: "Rites of Consummation",
             nedia: ["Fertility", "Lineology", "Climatology"],
-            // Burned by Felydian and not yet restored.
             ruined: true,
         ),
         sites: [
-            // ASSUMPTION: which gate faces which road.
             (key: "south-gate", name: "South Gate", kind: Gate, faces: ["falls", "hylhaim", "heedhaim"]),
             (key: "west-gate", name: "West Gate", kind: Gate, faces: ["drazihaim", "atzchhelm-ivhaan"]),
-            (key: "krypt", name: "Krypt of Phionyx", kind: Temple), // A lone cathedral on a butte at the city's heart.
-            (key: "nedia", name: "Nedia Floor", kind: Nedia), // "The largest nedia floor in all the Umbara."
+            (key: "krypt", name: "Krypt of Phionyx", kind: Temple),
+            (key: "nedia", name: "Nedia Floor", kind: Nedia),
             (key: "library", name: "Library", kind: Landmark),
             (key: "hospital", name: "Hospital", kind: Landmark),
             (key: "docks", name: "Lake Docks", kind: Landmark),
-            (key: "drake", name: "Krypt of Drake", kind: Temple), // "Just beyond the Inner Wall."
-            (key: "khaska", name: "Krypt of Khaska", kind: Temple), // In the second district.
-            (key: "khodos", name: "Krypt of Khodos", kind: Temple), // In the second district.
+            (key: "drake", name: "Krypt of Drake", kind: Temple),
+            (key: "khaska", name: "Krypt of Khaska", kind: Temple),
+            (key: "khodos", name: "Krypt of Khodos", kind: Temple),
             (key: "ilys", name: "Krypt of Ilys", kind: Temple),
             (key: "court", name: "City Court", kind: Court),
-            (key: "inn", name: "Inn", kind: Inn), // ASSUMPTION
-            (key: "market", name: "Market", kind: Market), // ASSUMPTION
+            (key: "inn", name: "Inn", kind: Inn),
+            (key: "market", name: "Market", kind: Market),
         ],
+        notes: "Burned by Felydian and not yet restored.\nASSUMPTION: which gate faces which road.\nkrypt: A lone cathedral on a butte at the city's heart.\nnedia: \"The largest nedia floor in all the Umbara.\"\ndrake: \"Just beyond the Inner Wall.\"\nkhaska: In the second district.\nkhodos: In the second district.\ninn: ASSUMPTION\nmarket: ASSUMPTION",
     ),
-
-    // Beyond the first leg. These come from the character and Beyond
-    // notes in the vault; where they sit on the map is mostly guessed.
     (
-        // The Krypt of Drake, home of the Hylvannus Kraiark of Law. Also
-        // written Drazihaim Hylhelm and Drazilhaim-Hylhelm; the 2024
-        // notes put the Temple of Drake at Cascadia, in the northwestern
-        // Shentzlian valley.
         key: "drazihaim",
         name: "Drazihaim",
         kind: TempleCity,
@@ -89,17 +84,15 @@
             nedia: ["Law"],
         ),
         sites: [
-            (key: "gate", name: "Gate", kind: Gate), // ASSUMPTION
-            (key: "krypt", name: "Krypt of Drake", kind: Temple), // Home of the Hylvannus Kraiark of Law.
+            (key: "gate", name: "Gate", kind: Gate),
+            (key: "krypt", name: "Krypt of Drake", kind: Temple),
             (key: "nedia", name: "Nedia of Law", kind: Nedia),
             (key: "court", name: "City Court", kind: Court),
-            (key: "inn", name: "Inn", kind: Inn), // ASSUMPTION
+            (key: "inn", name: "Inn", kind: Inn),
         ],
+        notes: "Beyond the first leg. These come from the character and Beyond notes in the vault; where they sit on the map is mostly guessed.\nThe Krypt of Drake, home of the Hylvannus Kraiark of Law. Also written Drazihaim Hylhelm and Drazilhaim-Hylhelm; the 2024 notes put the Temple of Drake at Cascadia, in the northwestern Shentzlian valley.\ngate: ASSUMPTION\nkrypt: Home of the Hylvannus Kraiark of Law.\ninn: ASSUMPTION",
     ),
     (
-        // "The Raven's nest", atop the Hyl'nuizt Eltzi at the northernmost
-        // finger of the Great Valley of Shentz. Choratzch and Koratzch in
-        // older notes. Hesseh trained at its nedia.
         key: "khoratzh",
         name: "Khoratzh",
         kind: TempleCity,
@@ -108,16 +101,14 @@
             krypt_of: "Khaska",
         ),
         sites: [
-            (key: "gate", name: "Gate", kind: Gate), // ASSUMPTION
-            (key: "krypt", name: "Krypt of Khaska", kind: Temple), // "The Raven's nest", atop the Hyl'nuizt Eltzi.
-            (key: "nedia", name: "Nedia", kind: Nedia), // Where Hesseh trained.
+            (key: "gate", name: "Gate", kind: Gate),
+            (key: "krypt", name: "Krypt of Khaska", kind: Temple),
+            (key: "nedia", name: "Nedia", kind: Nedia),
             (key: "court", name: "City Court", kind: Court),
         ],
+        notes: "\"The Raven's nest\", atop the Hyl'nuizt Eltzi at the northernmost finger of the Great Valley of Shentz. Choratzch and Koratzch in older notes. Hesseh trained at its nedia.\ngate: ASSUMPTION\nkrypt: \"The Raven's nest\", atop the Hyl'nuizt Eltzi.\nnedia: Where Hesseh trained.",
     ),
     (
-        // Seat of Governor of Phorva, and home of the
-        // Palace. Its inner district holds a Krypt of
-        // Khaska with the Khaskylil's tower. Not a city of the Road.
         key: "maphlamar",
         name: "Maphlamar",
         kind: Town,
@@ -126,18 +117,16 @@
             krypt_of: "Khaska",
         ),
         sites: [
-            (key: "gate", name: "Gate", kind: Gate), // ASSUMPTION
-            (key: "krypt", name: "Krypt of Khaska", kind: Temple), // In the inner district: towers, a library, a cathedral.
+            (key: "gate", name: "Gate", kind: Gate),
+            (key: "krypt", name: "Krypt of Khaska", kind: Temple),
             (key: "tower", name: "Khaskylil's Tower", kind: Landmark),
-            (key: "estate", name: "Pentor Palace", kind: Residence), 
-            (key: "inn", name: "Inn", kind: Inn), // ASSUMPTION
-            (key: "market", name: "Market", kind: Market), // ASSUMPTION
+            (key: "estate", name: "Pentor Palace", kind: Residence),
+            (key: "inn", name: "Inn", kind: Inn),
+            (key: "market", name: "Market", kind: Market),
         ],
+        notes: "Seat of Governor of Phorva, and home of the Palace. Its inner district holds a Krypt of Khaska with the Khaskylil's tower. Not a city of the Road.\ngate: ASSUMPTION\nkrypt: In the inner district: towers, a library, a cathedral.\ninn: ASSUMPTION\nmarket: ASSUMPTION",
     ),
     (
-        // Seat of the Grymsol Pynumbros of Maphlia (the Line of Field).
-        // Its Krypt of Khaska and Library enclose the city's nedia.
-        // Spelled Clate in the list of the towns of Maphlia.
         key: "klate",
         name: "Klate",
         kind: Town,
@@ -146,47 +135,43 @@
             krypt_of: "Khaska",
         ),
         sites: [
-            (key: "gate", name: "Gate", kind: Gate), // ASSUMPTION
-            (key: "seat", name: "Seat of the Pynumbros", kind: Palace), // Of the Line of Field.
+            (key: "gate", name: "Gate", kind: Gate),
+            (key: "seat", name: "Seat of the Pynumbros", kind: Palace),
             (key: "krypt", name: "Krypt of Khaska", kind: Temple),
             (key: "library", name: "Library of Klate", kind: Landmark),
-            (key: "nedia", name: "Nedia", kind: Nedia), // Enclosed by the Krypt and the Library.
-            (key: "inn", name: "Inn", kind: Inn), // ASSUMPTION
+            (key: "nedia", name: "Nedia", kind: Nedia),
+            (key: "inn", name: "Inn", kind: Inn),
         ],
+        notes: "Seat of the Grymsol Pynumbros of Maphlia (the Line of Field). Its Krypt of Khaska and Library enclose the city's nedia. Spelled Clate in the list of the towns of Maphlia.\ngate: ASSUMPTION\nseat: Of the Line of Field.\nnedia: Enclosed by the Krypt and the Library.\ninn: ASSUMPTION",
     ),
     (
-        // Halion Dane is its Prefect.
         key: "seawalt",
         name: "The Seawalt",
         kind: Town,
         region: "maphlia",
+        notes: "Halion Dane is its Prefect.",
     ),
     (
-        // A town of Yhlmahni, on the southwestern outskirt of Maphlia, and
-        // counted in Maphlia (Casimir, 1 Dec 2026).
         key: "sthepenhall",
         name: "Sthepenhall",
         kind: Town,
         region: "maphlia",
         sites: [
-            (key: "gate", name: "Gate", kind: Gate), // ASSUMPTION
-            (key: "palace", name: "Palace", kind: Palace), // ASSUMPTION
-            (key: "market", name: "Market", kind: Market), // ASSUMPTION
-            (key: "forum", name: "Forum", kind: Landmark), // ASSUMPTION
-            (key: "dock", name: "Dock", kind: Landmark), // ASSUMPTION
-            (key: "inn", name: "Inn", kind: Inn), // ASSUMPTION
+            (key: "gate", name: "Gate", kind: Gate),
+            (key: "palace", name: "Palace", kind: Palace),
+            (key: "market", name: "Market", kind: Market),
+            (key: "forum", name: "Forum", kind: Landmark),
+            (key: "dock", name: "Dock", kind: Landmark),
+            (key: "inn", name: "Inn", kind: Inn),
         ],
+        notes: "A town of Yhlmahni, on the southwestern outskirt of Maphlia, and counted in Maphlia (Casimir, 1 Dec 2026).\ngate: ASSUMPTION\npalace: ASSUMPTION\nmarket: ASSUMPTION\nforum: ASSUMPTION\ndock: ASSUMPTION\ninn: ASSUMPTION",
     ),
-
-    // ---- Added from the map. None of these has sites yet. ----
-
-    // Shentzlia, the Great Valley.
     (
-        // On the east shore of the Atzch Lake.
         key: "atzch-midili",
         name: "Atzch-Midili",
         kind: Town,
         region: "shentzlia",
+        notes: "Shentzlia, the Great Valley.\nOn the east shore of the Atzch Lake.",
     ),
     (
         key: "coplahaim",
@@ -195,20 +180,18 @@
         region: "shentzlia",
     ),
     (
-        // Atzchelm-Ivhaan in the list of the towns of Shentzlia.
         key: "atzchhelm-ivhaan",
         name: "Atzchhelm-Ivhaan",
         kind: Town,
         region: "shentzlia",
+        notes: "Atzchelm-Ivhaan in the list of the towns of Shentzlia.",
     ),
-
-    // The Triadyk coast of Ptormia (Vhinhelm in the old lists).
     (
-        // The southernmost town of Ptormia.
         key: "ulugrozt",
         name: "Ulugrozt",
         kind: Town,
         region: "ptormia",
+        notes: "The Triadyk coast of Ptormia (Vhinhelm in the old lists).\nThe southernmost town of Ptormia.",
     ),
     (
         key: "vhimyst",
@@ -223,22 +206,18 @@
         region: "ptormia",
     ),
     (
-        // In the mountains north of Khoratzh.
         key: "vinniv-pti",
         name: "Vinniv'pti",
         kind: Town,
         region: "ptormia",
+        notes: "In the mountains north of Khoratzh.",
     ),
-
-    // Aphlora, the lowlands around the bay. The old list of the towns of
-    // Maphlia holds Bahour-Ilos, Sima, Hila, Idra and Ebyni; they are put
-    // in Aphlora here because Bahour-Ilos is Aphlora's southwesternmost
-    // city and Maphlia ends at Rhait.
     (
         key: "bahour-ilos",
         name: "Bahour-Ilos",
         kind: Town,
         region: "aphlora",
+        notes: "Aphlora, the lowlands around the bay. The old list of the towns of Maphlia holds Bahour-Ilos, Sima, Hila, Idra and Ebyni; they are put in Aphlora here because Bahour-Ilos is Aphlora's southwesternmost city and Maphlia ends at Rhait.",
     ),
     (
         key: "sima",
@@ -283,18 +262,18 @@
         region: "aphlora",
     ),
     (
-        // At the head of the bay.
         key: "stonesteps",
         name: "Stonesteps",
         kind: Town,
         region: "aphlora",
+        notes: "At the head of the bay.",
     ),
     (
-        // The Umbral seat since Felydian moved it here.
         key: "penhyla",
         name: "Penhyla",
         kind: Town,
         region: "aphlora",
+        notes: "The Umbral seat since Felydian moved it here.",
     ),
     (
         key: "ebynshor",
@@ -303,19 +282,18 @@
         region: "aphlora",
     ),
     (
-        // In the mountains north of the bay.
         key: "lytzvia",
         name: "Lytzvia",
         kind: Town,
         region: "aphlora",
+        notes: "In the mountains north of the bay.",
     ),
-
-    // Maphlia, the Maphyk plateau.
     (
         key: "pheo",
         name: "Pheo",
         kind: Town,
         region: "maphlia",
+        notes: "Maphlia, the Maphyk plateau.",
     ),
     (
         key: "edun",
@@ -360,32 +338,30 @@
         region: "maphlia",
     ),
     (
-        // Dannon in the list of the towns of Maphlia.
         key: "danon",
         name: "Danon",
         kind: Town,
         region: "maphlia",
+        notes: "Dannon in the list of the towns of Maphlia.",
     ),
     (
-        // The northeasternmost city of Maphlia.
         key: "rhait",
         name: "Rhait",
         kind: Town,
         region: "maphlia",
+        notes: "The northeasternmost city of Maphlia.",
     ),
-
-    // Beyond the four Pynumbra, so the region is left out: Yhlmahni down
-    // the Yhl, and the Koloudian shore below the cliffs.
     (
         key: "ayin-lil",
         name: "Ayin'lil",
         kind: Town,
+        notes: "Beyond the four Pynumbra, so the region is left out: Yhlmahni down the Yhl, and the Koloudian shore below the cliffs.",
     ),
     (
-        // At the bottom edge of the screenshot; its place on the map is rough.
         key: "nihuloz",
         name: "Nihuloz",
         kind: Town,
+        notes: "At the bottom edge of the screenshot; its place on the map is rough.",
     ),
     (
         key: "ayn-daiun",
