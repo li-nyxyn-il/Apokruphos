@@ -12,12 +12,13 @@ use std::path::PathBuf;
 
 use bevy_egui::egui;
 use varif_core::{
-    load_world_with, read_world_text, Distance, PersonFile, PlaceKind, Region, RegionId, Site,
-    SiteKind, Temple, WorldFile,
+    load_world_with, read_world_text, world_file_text, Distance, PersonFile, PlaceKind, Region,
+    RegionId, Site, SiteKind, Temple, World, WorldFile,
 };
 
 use super::widgets::{enum_combo, key_combo};
 use super::world_doc::{WorldDoc, WorldProblems};
+use super::world_map::{self, MapCanvas};
 use super::{place_infos, EditorContext, EditorState};
 
 /// The table World mode shows.
@@ -65,6 +66,14 @@ fn site_kind_name(kind: SiteKind) -> &'static str {
     }
 }
 
+/// What World mode's right side shows: the selected row's form, or the map.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorldView {
+    #[default]
+    Form,
+    Map,
+}
+
 /// World mode's part of the editor.
 pub struct WorldMode {
     pub doc: WorldDoc,
@@ -81,6 +90,11 @@ pub struct WorldMode {
     /// What is typed into a list field (items between commas) while it has
     /// the focus, so a half-typed list is not tidied away under the cursor.
     drafts: HashMap<egui::Id, String>,
+    pub view: WorldView,
+    pub map: MapCanvas,
+    /// The world as the game would load it, when it loads: the map lays out
+    /// the places the layout leaves out from it.
+    loaded: Option<World>,
 }
 
 impl WorldMode {
@@ -95,7 +109,15 @@ impl WorldMode {
             problems: WorldProblems::default(),
             checked: None,
             drafts: HashMap::new(),
+            view: WorldView::Form,
+            map: MapCanvas::default(),
+            loaded: None,
         }
+    }
+
+    /// The world as the game would load it, when it loads.
+    pub fn loaded(&self) -> Option<&World> {
+        self.loaded.as_ref()
     }
 
     /// Drops selections an undo or a delete left pointing past the end.
@@ -136,6 +158,12 @@ impl EditorState {
             .world
             .doc
             .problems(self.factions_text.as_deref(), &self.disk);
+        self.world.loaded = load_world_with(
+            &world_file_text(world),
+            self.factions_text.as_deref(),
+            &self.disk,
+        )
+        .ok();
         self.world.checked = Some(world.clone());
     }
 
@@ -470,6 +498,18 @@ pub fn central(ui: &mut egui::Ui, state: &mut EditorState, actions: &mut Vec<Wor
         status,
         ..
     } = state;
+    ui.horizontal(|ui| {
+        for (view, label) in [(WorldView::Form, "Form"), (WorldView::Map, "Map")] {
+            if ui.selectable_label(world.view == view, label).clicked() {
+                world.view = view;
+            }
+        }
+    });
+    ui.separator();
+    if world.view == WorldView::Map {
+        world_map::map_view(ui, world, status);
+        return;
+    }
     let mut typing = Typing::default();
     egui::ScrollArea::vertical()
         .id_salt("world_form")
@@ -606,6 +646,19 @@ fn place_form(
         key_combo(ui, "place_region", &mut region, &regions);
         if region != shown {
             after.region = region.map(RegionId::new);
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label("On the map");
+        match world.doc.layout().get(&before.key) {
+            Some((x, y)) => ui.monospace(format!("({x}, {y})")),
+            None => ui.weak("not placed: drawn beside a neighbour"),
+        };
+        if ui.button("Show on map").clicked() {
+            if let Some(spot) = world_map::spots(world)[at] {
+                world.map.look_at(spot);
+            }
+            world.view = WorldView::Map;
         }
     });
     ui.checkbox(
