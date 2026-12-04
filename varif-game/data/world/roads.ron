@@ -112,7 +112,6 @@
         notes: "North-east of Stonesteps three roads meet: from Stonesteps, from Lytzvia and from Penhyla. A fourth runs on east off the screenshot.",
     ),
     (from: "stonesteps", to: "lytzvia", leagues: 139, encounter_chance: 20),
-    (from: "lytzvia", to: "penhyla", leagues: 157, encounter_chance: 20),
     (from: "penhyla", to: "ebynshor", leagues: 45, encounter_chance: 10),
     (
         from: "ulugrozt",
@@ -159,4 +158,9 @@
         notes: "The road along the foot of the cliffs, between the Maphyk plateau and the Koloudian desert. It runs on east from Narhutz.",
     ),
     (from: "ayn-daiun", to: "narhutz", leagues: 55, encounter_chance: 30),
+    (from: "vinniv-pti", to: "khoratzh", leagues: 24, encounter_chance: 15),
+    (from: "hases", to: "ayn-daiun", leagues: 40, encounter_chance: 15),
+    (from: "donnan", to: "penhyla", leagues: 84, encounter_chance: 15),
+    (from: "ptianhyiv", to: "trystzor", leagues: 57, encounter_chance: 15),
+    (from: "voleutz", to: "trystzor", leagues: 33, encounter_chance: 15),
 ]

@@ -57,7 +57,7 @@
             ruined: true,
         ),
         sites: [
-            (key: "south-gate", name: "South Gate", kind: Gate, faces: ["falls", "hylhaim", "heedhaim"]),
+            (key: "south-gate", name: "South Gate", kind: Gate, faces: ["yhlgrym", "hylhaim", "heedhaim"]),
             (key: "west-gate", name: "West Gate", kind: Gate, faces: ["drazihaim", "atzchhelm-ivhaan"]),
             (key: "krypt", name: "Krypt of Phionyx", kind: Temple),
             (key: "nedia", name: "Nedia Floor", kind: Nedia),
@@ -372,5 +372,23 @@
         key: "narhutz",
         name: "Narhutz",
         kind: Town,
+    ),
+    (
+        key: "donnan",
+        name: "Donnan",
+        kind: Town,
+        region: "aphlora",
+    ),
+    (
+        key: "ptianhyiv",
+        name: "Ptianhyiv",
+        kind: Town,
+        region: "ptormia",
+    ),
+    (
+        key: "voleutz",
+        name: "Voleutz",
+        kind: Town,
+        region: "ptormia",
     ),
 ]
