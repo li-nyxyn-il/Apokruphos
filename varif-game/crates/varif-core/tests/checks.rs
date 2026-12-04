@@ -5,7 +5,8 @@ mod common;
 use common::FIRST_LEG;
 use varif_core::{
     check_world_file, load_world, map_layout_warnings, parse_world_file, world_file_text,
-    world_warnings, DataError, DataWarning, Place, PlaceKind, RoadData, World, WorldFile,
+    world_warnings, DataError, DataWarning, Place, PlaceKind, RoadData, Site, SiteKind, World,
+    WorldFile,
 };
 
 const LAYOUT: &str = include_str!("../../../data/map_layout.ron");
@@ -178,13 +179,25 @@ fn a_place_marked_unconnected_is_not_warned_about() {
 
 #[test]
 fn a_gate_that_faces_a_place_with_no_road_here_is_a_warning() {
-    let warnings = world_warnings(&load_world(FIRST_LEG).unwrap());
-    // Atzhaim's south gate faces the falls, but the road from the falls comes
-    // by way of Yhlgrym.
+    let mut file = file();
+    // Made here so the check does not depend on whatever the live world still
+    // happens to warn about. There is no road straight from Sthepenhall.
+    let atzhaim = file
+        .places
+        .iter_mut()
+        .find(|p| p.key == "atzhaim")
+        .unwrap();
+    atzhaim.sites.push(Site {
+        key: "east-gate".to_string(),
+        name: "East Gate".to_string(),
+        kind: SiteKind::Gate,
+        faces: vec!["sthepenhall".to_string()],
+    });
+    let warnings = world_warnings(&world_of(&file));
     assert!(warnings.contains(&DataWarning::GateFacesNoRoad {
         place: "atzhaim".to_string(),
-        gate: "south-gate".to_string(),
-        faces: "falls".to_string(),
+        gate: "east-gate".to_string(),
+        faces: "sthepenhall".to_string(),
     }));
 }
 

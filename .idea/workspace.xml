@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="ALL" />
+  </component>
+  <component name="CargoProjects">
+    <cargoProject FILE="$PROJECT_DIR$/varif-game/Cargo.toml" />
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="a85d9d26-f94d-46cc-90a6-83b9c834a2e2" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/varif-game/crates/varif-bevy/src/editor/world_doc.rs" beforeDir="false" afterPath="$PROJECT_DIR$/varif-game/crates/varif-bevy/src/editor/world_doc.rs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/varif-game/crates/varif-core/tests/checks.rs" beforeDir="false" afterPath="$PROJECT_DIR$/varif-game/crates/varif-core/tests/checks.rs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/varif-game/crates/varif-core/tests/first_leg.rs" beforeDir="false" afterPath="$PROJECT_DIR$/varif-game/crates/varif-core/tests/first_leg.rs" afterDir="false" />
+    </list>
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="MacroExpansionManager">
+    <option name="directoryName" value="0vja9ccr" />
+  </component>
+  <component name="ProjectColorInfo"><![CDATA[{
+  "associatedIndex": 2
+}]]></component>
+  <component name="ProjectId" id="3MzhVwIvArWWtHBXxnXHE3lMprj" />
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.rust.reset.selective.auto.import": "true",
+    "git-widget-placeholder": "main",
+    "ignore.virus.scanning.warn.message": "true",
+    "last_opened_file_path": "C:/Users/Willn/Documents/Projects/Personal/Apokruphos",
+    "nodejs_package_manager_path": "npm",
+    "org.rust.cargo.project.model.PROJECT_DISCOVERY": "true",
+    "org.rust.first.attach.projects": "true",
+    "org.rust.hideNoCargoProjectNotificationsC:/Users/Willn/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_ui-0.20.1/src/interaction_states.rs": "true"
+  }
+}]]></component>
+  <component name="RustProjectSettings">
+    <option name="toolchainHomeDirectory" value="$USER_HOME$/.cargo/bin" />
+  </component>
+  <component name="SpellCheckerSettings" RuntimeDictionaries="0" Folders="0" CustomDictionaries="0" DefaultDictionary="application-level" UseSingleDictionary="true" transferred="true" />
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="a85d9d26-f94d-46cc-90a6-83b9c834a2e2" name="Changes" comment="" />
+      <created>1796359331273</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1796359331273</updated>
+      <workItem from="1796359332516" duration="306000" />
+    </task>
+    <servers />
+  </component>
+  <component name="TypeScriptGeneratedFilesManager">
+    <option name="version" value="3" />
+  </component>
+</project>
