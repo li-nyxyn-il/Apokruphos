@@ -24,6 +24,7 @@ mod widgets;
 mod world_doc;
 mod world_map;
 mod world_mode;
+mod world_town;
 
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};

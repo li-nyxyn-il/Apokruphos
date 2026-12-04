@@ -44,3 +44,33 @@ Roadmap step 24. It depends on step 20 (the authoring document) and step 18 (tow
 - The town art (Iyve's painter).
 - Painting in the isometric view. The painter draws the grid top-down, as the rules see it.
 - Editing a grid's origin. It is set from the map when the grid is made, and kept.
+
+## Outcome
+
+The step was built as planned, past the checkpoint: all four layers.
+
+- **Core.**
+  - `TownGrid.notes`.
+  - `towns.ron` is the fourth file in `EDITED_WORLD_FILES`. `save_world_dir` now refuses only changes to the start, cast and dialogue.
+  - The two placeholder grids' comments are now their notes. Their sites are listed in key order, because the map is a `BTreeMap`.
+- **The painter's logic** (`town_paint.rs`):
+  - a brush is clamped to 0–7;
+  - a stroke that changes nothing makes no edit;
+  - a blank grid passes the loader's checks for Sthepenhall, Yhlgrym and Atzhaim (Atzhaim has two gates).
+- **The world doc.**
+  - `new_town` refuses a place with no sites, or one that already has a grid.
+  - `new_site` on a place with a grid also puts the site on `free_cell`, in one undo group.
+- **The Town view** (`world_town.rs`).
+  - **A stroke paints:**
+    - the cell the press started on;
+    - every cell between frames (`cells_between`), so a fast drag leaves no gaps.
+  - The notes field is one undo step while it has the focus, as the forms' fields are.
+  - A line under the grid gives the cell under the pointer: its height, open or blocked, ramp, and site.
+- **Tests:**
+  - a drag blocks three cells in one undo step;
+  - a two-cell drag fills the cell it skipped;
+  - a click moves the inn, with no error;
+  - drawing changes nothing;
+  - **done when:** Sthepenhall's grid is deleted, made again and resized to 30 × 20. It is painted with the pointer and saved, and `load_game_world` gives the painted grid.
+- **Mutation check:** dropping the press cell, or the in-between cells, fails the two drag tests.
+- **Not checked by eye** in a native run.
