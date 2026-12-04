@@ -19,10 +19,12 @@ mod schedule;
 mod sheet;
 mod sprites;
 mod test_pane;
+mod town_paint;
 mod widgets;
 mod world_doc;
 mod world_map;
 mod world_mode;
+mod world_town;
 
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};

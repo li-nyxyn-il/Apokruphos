@@ -15,11 +15,12 @@
 // ASSUMPTION: both grids below are PLACEHOLDERS with made-up layouts, small
 // enough to test with, until Casimir lays out the real towns. Nothing about
 // their shape is decided.
+//
+// Below these comments the file is written by the world editor (cargo bevy -- --edit):
+// keep notes on an entry in its notes, not in comments here, or a save will drop them.
 [
-    // PLACEHOLDER. Sthepenhall: a walled town entered from the west, with an upper town one step up.
     (
         place: "sthepenhall",
-        // ASSUMPTION: the map position times about 745 cells a map pixel.
         origin: (832165, 970735),
         height: [
             "000000000000000000",
@@ -58,18 +59,17 @@
             "..................",
         ],
         sites: {
-            "gate": (0, 5),
-            "palace": (14, 2),
-            "market": (8, 4),
-            "forum": (8, 7),
             "dock": (16, 8),
+            "forum": (8, 7),
+            "gate": (0, 5),
             "inn": (4, 3),
+            "market": (8, 4),
+            "palace": (14, 2),
         },
+        notes: "PLACEHOLDER. Sthepenhall: a walled town entered from the west, with an upper town one step up.\nASSUMPTION: the map position times about 745 cells a map pixel.",
     ),
-    // PLACEHOLDER. Yhlgrym: the North Gate, a slope up to the Krypt's terrace, and the nedia hyl, a cliff with stairs.
     (
         place: "yhlgrym",
-        // ASSUMPTION: the map position times about 745 cells a map pixel.
         origin: (913370, 864945),
         height: [
             "00000000000000000000",
@@ -114,14 +114,15 @@
             "....................",
         ],
         sites: {
-            "gate": (10, 0),
-            "krypt": (16, 2),
-            "nedia": (2, 2),
             "court": (6, 6),
-            "inn": (10, 6),
             "farms": (3, 9),
+            "gate": (10, 0),
+            "inn": (10, 6),
+            "krypt": (16, 2),
             "market": (13, 8),
+            "nedia": (2, 2),
             "palace": (16, 9),
         },
+        notes: "PLACEHOLDER. Yhlgrym: the North Gate, a slope up to the Krypt's terrace, and the nedia hyl, a cliff with stairs.\nASSUMPTION: the map position times about 745 cells a map pixel.",
     ),
 ]

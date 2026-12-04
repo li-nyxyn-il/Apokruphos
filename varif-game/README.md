@@ -158,7 +158,7 @@ Plain `cargo bevy` is the game.
 
 **Where files go.**
 - Save writes one file per person, `data/people/<key>.ron`, beside the world folder.
-- People mode never writes the files in `data/world`. World mode writes `regions.ron`, `places.ron` and `roads.ron` there, and `data/map_layout.ron` beside it (see below).
+- People mode never writes the files in `data/world`. World mode writes `regions.ron`, `places.ron`, `roads.ron` and `towns.ron` there, and `data/map_layout.ron` beside it (see below).
 - A people file replaces the person with the same key in `data/world/cast.ron`.
   - To change someone who is already there, such as Jonnoj, open them, edit, and save.
   - The editor then says the copy in `world/cast.ron` is shadowed, and you can delete it by hand.
@@ -201,9 +201,15 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
   - **Draw road:** click a place, then another. The road's length comes from the map at 3.2 pixels a league; its encounter chance is the core's default for a new road. Esc stops the tool.
   - The place form shows where the place is on the map, with Show on map.
   - Save world writes the layout into `map_layout.ron` a line at a time, keeping its comments. A running native game watches that file and moves its dots when it changes, with no restart.
+- **The Town view.** Form | Map | Town: Town paints the selected place's town grid, the rule layers the town walk uses.
+  - The grid is drawn top-down, a square a cell. Cells are shaded by height, blocked cells crossed out, ramps hatched, and an open cell no gate reaches is outlined in red. Sites are labelled dots, and gates are red.
+  - **Layers:** Height (0 to 7 steps), Walkable (open or blocked), Ramp (on or off) and Sites (pick a site, then click the cell it stands on). Click or drag to paint; one stroke is one undo step.
+  - **Size:** Resize grows or shrinks the grid at its east and south edges. A shrink is refused while a site stands on a cell that would go.
+  - **Making and deleting:** Delete grid removes it. The place form's "Make a town grid" makes a blank one: flat and open, the gates down the west edge, the other sites in rows, and its origin from the map at 745 cells a map pixel. A site added to a place with a grid stands on a free cell at once.
+  - The problem list shows any site that is blocked, off the grid or out of reach of a gate as you paint.
 - **New places** go at the end of the list, so the places a saved game knows by number keep their numbers.
 - **Saving.** Save world is refused while there is an error. It writes only the files that changed, then the other modes check against the saved world.
-- **Notes, not comments.** The three files are rewritten whole below their opening comments, so a note on one entry goes in its `notes`. The comments that were on single entries are now their notes.
+- **Notes, not comments.** The four files are rewritten whole below their opening comments, so a note on one entry goes in its `notes`. The comments that were on single entries are now their notes.
 - World mode saves only into a world folder, not a single world file.
 
 **Saves keep their own factions.** A saved game carries its own faction table and hostility, so editing `factions.ron` affects new games only.

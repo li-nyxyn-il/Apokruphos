@@ -17,8 +17,10 @@ use varif_core::layout::{layout_file_text, MapLayout};
 use varif_core::{
     check_world_file, load_world_with, map_layout_warnings, person_file_text, save_world_dir,
     world_file_text, world_warnings, AuthoringDoc, Distance, EditOp, History, ListOp, PersonFile,
-    Place, PlaceKind, Region, RegionId, RoadData, Site, SiteKind, WorldFile,
+    Place, PlaceKind, Region, RegionId, RoadData, Site, SiteKind, TownGrid, WorldFile,
 };
+
+use super::town_paint::{blank_grid, free_cell, CELLS_PER_MAP_PIXEL};
 
 use crate::render::strategic::MAP_SIZE;
 
@@ -318,11 +320,96 @@ impl WorldDoc {
                 faces: Vec::new(),
             }
         };
-        self.edit(EditOp::Sites {
+        let insert = EditOp::Sites {
             place,
-            op: ListOp::Insert { index, item: site },
-        })?;
+            op: ListOp::Insert {
+                index,
+                item: site.clone(),
+            },
+        };
+        // With a town grid, the site stands on a free cell from the start,
+        // in the same step, so it is not an error the moment it is made.
+        let key = self.place(place)?.key.clone();
+        let placed = self.town_of(&key).and_then(|town| {
+            let before = self.world().towns[town].clone();
+            let mut with_site = self.place(place).ok()?.clone();
+            with_site.sites.push(site.clone());
+            let cell = free_cell(&before, &with_site)?;
+            let mut after = before.clone();
+            after.sites.insert(site.key.clone(), cell);
+            Some(EditOp::Towns(ListOp::Set {
+                index: town,
+                before,
+                after,
+            }))
+        });
+        match placed {
+            Some(set) => self.edit(EditOp::Group(vec![insert, set]))?,
+            None => self.edit(insert)?,
+        }
         Ok(index)
+    }
+
+    /// The index of the town grid of the place `key`, if it has one.
+    pub fn town_of(&self, key: &str) -> Option<usize> {
+        self.world().towns.iter().position(|town| town.place == key)
+    }
+
+    /// Makes a blank town grid for the place at `place` (see
+    /// [`blank_grid`]), with its origin from the place's spot on the map,
+    /// and returns its index.
+    pub fn new_town(&mut self, place: usize) -> Result<usize, String> {
+        let place = self.place(place)?.clone();
+        if place.sites.is_empty() {
+            return Err(format!(
+                "{} has no sites to walk to; add its gate first.",
+                place.key
+            ));
+        }
+        if self.town_of(&place.key).is_some() {
+            return Err(format!("{} already has a town grid.", place.key));
+        }
+        let origin = self
+            .layout()
+            .get(&place.key)
+            .map(|&(x, y)| (x * CELLS_PER_MAP_PIXEL, y * CELLS_PER_MAP_PIXEL))
+            .unwrap_or((0, 0));
+        let index = self.world().towns.len();
+        self.edit(EditOp::Towns(ListOp::Insert {
+            index,
+            item: blank_grid(&place, origin),
+        }))?;
+        Ok(index)
+    }
+
+    /// Replaces the town grid at `index`, as a stroke of the painter does.
+    pub fn set_town(&mut self, index: usize, after: TownGrid) -> Result<(), String> {
+        let before = self
+            .world()
+            .towns
+            .get(index)
+            .ok_or_else(|| format!("There is no town grid {index}."))?
+            .clone();
+        if before == after {
+            return Ok(());
+        }
+        self.edit(EditOp::Towns(ListOp::Set {
+            index,
+            before,
+            after,
+        }))
+    }
+
+    /// Takes away the town grid at `index`. Its place can no longer be
+    /// walked about in.
+    pub fn delete_town(&mut self, index: usize) -> Result<(), String> {
+        let item = self
+            .world()
+            .towns
+            .get(index)
+            .ok_or_else(|| format!("There is no town grid {index}."))?
+            .clone();
+        self.edit(EditOp::Towns(ListOp::Remove { index, item }))
     }
 
     /// Replaces a site. Its key may only change while nothing names it.
@@ -1105,5 +1192,67 @@ mod tests {
         let world = crate::load_game_world(world_dir.to_str().unwrap()).unwrap();
         let atzhaim = world.find_place("atzhaim").unwrap().index();
         assert_eq!(layout.positions(&world)[atzhaim], (1400.0, 1060.0));
+    }
+
+    // ---- Town grids (step 24) ----
+
+    fn data_problems(doc: &WorldDoc) -> WorldProblems {
+        let people = read_people_dir(&data().join("people")).unwrap();
+        let factions = std::fs::read_to_string(data().join("factions.ron")).unwrap();
+        doc.problems(Some(&factions), &people)
+    }
+
+    #[test]
+    fn a_new_town_grid_is_blank_loads_and_undoes() {
+        let mut doc = doc_with_layout();
+        let at = place_index(&doc, "atzhaim");
+        assert_eq!(doc.town_of("atzhaim"), None);
+        let town = doc.new_town(at).unwrap();
+        let grid = &doc.world().towns[town];
+        assert_eq!(grid.place, "atzhaim");
+        assert_eq!(grid.origin, (1386 * 745, 1054 * 745));
+        assert_eq!(doc.town_of("atzhaim"), Some(town));
+        let problems = data_problems(&doc);
+        assert!(problems.errors.is_empty(), "{problems:?}");
+
+        assert!(doc.new_town(at).is_err(), "one grid a place");
+        let siteless = place_index(&doc, "falls");
+        assert!(doc.new_town(siteless).is_err());
+
+        assert_eq!(doc.undo(), Ok(true));
+        assert_eq!(doc.town_of("atzhaim"), None);
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn a_site_added_to_a_gridded_place_stands_on_a_free_cell() {
+        let mut doc = doc_with_layout();
+        let at = place_index(&doc, "sthepenhall");
+        let town = doc.town_of("sthepenhall").unwrap();
+        let site = doc.new_site(at).unwrap();
+        let key = doc.world().places[at].sites[site].key.clone();
+        let cell = doc.world().towns[town].site_cell(&key).expect("placed");
+        assert!(doc.world().towns[town].walkable(cell.0, cell.1));
+        let problems = data_problems(&doc);
+        assert!(problems.errors.is_empty(), "{problems:?}");
+        // The site and its cell undo together.
+        assert_eq!(doc.undo(), Ok(true));
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn a_painted_grid_is_one_edit_and_a_deleted_one_comes_back() {
+        let mut doc = doc_with_layout();
+        let town = doc.town_of("yhlgrym").unwrap();
+        let before = doc.world().towns[town].clone();
+        let mut after = before.clone();
+        after.notes = "Laid out by Casimir.".to_string();
+        doc.set_town(town, after.clone()).unwrap();
+        assert_eq!(doc.world().towns[town], after);
+        doc.delete_town(town).unwrap();
+        assert_eq!(doc.town_of("yhlgrym"), None);
+        assert_eq!(doc.undo(), Ok(true));
+        assert_eq!(doc.undo(), Ok(true));
+        assert_eq!(doc.world().towns[town], before);
     }
 }

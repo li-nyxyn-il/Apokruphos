@@ -94,10 +94,10 @@ pub fn read_world_dir(dir: &Path) -> io::Result<String> {
     ))
 }
 
-/// The files of a world folder that the world forms write: the regions, the
-/// places and the roads. The other parts are written by hand or by other
-/// tools, and [`save_world_dir`] leaves them alone.
-pub const EDITED_WORLD_FILES: [&str; 3] = ["regions.ron", "places.ron", "roads.ron"];
+/// The files of a world folder that the world editor writes: the regions,
+/// the places, the roads and the town grids. The other parts are written by
+/// hand or by other tools, and [`save_world_dir`] leaves them alone.
+pub const EDITED_WORLD_FILES: [&str; 4] = ["regions.ron", "places.ron", "roads.ron", "towns.ron"];
 
 /// The text the world forms write for each of [`EDITED_WORLD_FILES`], without
 /// the comments at the top of the file, by file name. Joined with the other
@@ -106,9 +106,10 @@ pub const EDITED_WORLD_FILES: [&str; 3] = ["regions.ron", "places.ron", "roads.r
 ///
 /// Each entry of a list starts on its own line. A place writes each field on
 /// its own line and each site on one line; a road is one line unless it has
-/// notes or crossings; a region writes each field on its own line. Optional
-/// and empty fields are left out.
-pub fn world_part_texts(file: &WorldFile) -> [(&'static str, String); 3] {
+/// notes or crossings; a region writes each field on its own line; a town
+/// grid writes each row of each layer, and each site, on its own line.
+/// Optional and empty fields are left out.
+pub fn world_part_texts(file: &WorldFile) -> [(&'static str, String); 4] {
     [
         ("regions.ron", list_text(&file.regions, |_| 1)),
         ("places.ron", list_text(&file.places, |_| 2)),
@@ -122,6 +123,7 @@ pub fn world_part_texts(file: &WorldFile) -> [(&'static str, String); 3] {
                 }
             }),
         ),
+        ("towns.ron", list_text(&file.towns, |_| 2)),
     ]
 }
 
@@ -130,8 +132,8 @@ pub fn world_part_texts(file: &WorldFile) -> [(&'static str, String); 3] {
 /// as they are, and gives the names of the files written. A file whose value
 /// is unchanged is not touched, so saving an unchanged world writes nothing.
 ///
-/// A change to a part the forms do not write (the start, the cast, the
-/// dialogue or the towns) is refused with [`io::ErrorKind::InvalidInput`]
+/// A change to a part the editor does not write (the start, the cast or the
+/// dialogue) is refused with [`io::ErrorKind::InvalidInput`]
 /// before anything is written, rather than being lost.
 pub fn save_world_dir(
     dir: &Path,
@@ -142,7 +144,6 @@ pub fn save_world_dir(
         ("start", before.start != after.start),
         ("cast", before.people != after.people),
         ("dialogue", before.dialogue != after.dialogue),
-        ("towns", before.towns != after.towns),
     ];
     if let Some((part, _)) = unwritten.iter().find(|(_, changed)| *changed) {
         return Err(io::Error::new(
@@ -153,7 +154,8 @@ pub fn save_world_dir(
     let changed = |name: &str| match name {
         "regions.ron" => before.regions != after.regions,
         "places.ron" => before.places != after.places,
-        _ => before.roads != after.roads,
+        "roads.ron" => before.roads != after.roads,
+        _ => before.towns != after.towns,
     };
     let mut written = Vec::new();
     for (name, body) in world_part_texts(after) {

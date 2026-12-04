@@ -19,6 +19,7 @@ use varif_core::{
 use super::widgets::{enum_combo, key_combo};
 use super::world_doc::{WorldDoc, WorldProblems};
 use super::world_map::{self, MapCanvas};
+use super::world_town::{self, TownPainter};
 use super::{EditorContext, EditorState};
 
 /// The table World mode shows.
@@ -66,12 +67,14 @@ fn site_kind_name(kind: SiteKind) -> &'static str {
     }
 }
 
-/// What World mode's right side shows: the selected row's form, or the map.
+/// What World mode's right side shows: the selected row's form, the map,
+/// or the selected place's town grid.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WorldView {
     #[default]
     Form,
     Map,
+    Town,
 }
 
 /// World mode's part of the editor.
@@ -92,6 +95,7 @@ pub struct WorldMode {
     drafts: HashMap<egui::Id, String>,
     pub view: WorldView,
     pub map: MapCanvas,
+    pub painter: TownPainter,
     /// The world as the game would load it, when it loads: the map lays out
     /// the places the layout leaves out from it.
     loaded: Option<World>,
@@ -111,6 +115,7 @@ impl WorldMode {
             drafts: HashMap::new(),
             view: WorldView::Form,
             map: MapCanvas::default(),
+            painter: TownPainter::default(),
             loaded: None,
         }
     }
@@ -499,7 +504,11 @@ pub fn central(ui: &mut egui::Ui, state: &mut EditorState, actions: &mut Vec<Wor
         ..
     } = state;
     ui.horizontal(|ui| {
-        for (view, label) in [(WorldView::Form, "Form"), (WorldView::Map, "Map")] {
+        for (view, label) in [
+            (WorldView::Form, "Form"),
+            (WorldView::Map, "Map"),
+            (WorldView::Town, "Town"),
+        ] {
             if ui.selectable_label(world.view == view, label).clicked() {
                 world.view = view;
             }
@@ -508,6 +517,10 @@ pub fn central(ui: &mut egui::Ui, state: &mut EditorState, actions: &mut Vec<Wor
     ui.separator();
     if world.view == WorldView::Map {
         world_map::map_view(ui, world, status);
+        return;
+    }
+    if world.view == WorldView::Town {
+        world_town::town_view(ui, world, status);
         return;
     }
     let mut typing = Typing::default();
@@ -659,6 +672,35 @@ fn place_form(
                 world.map.look_at(spot);
             }
             world.view = WorldView::Map;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label("Town grid");
+        match world.doc.town_of(&before.key) {
+            Some(town) => {
+                let grid = &world.doc.world().towns[town];
+                ui.monospace(format!("{} × {}", grid.width(), grid.depth()));
+                if ui.button("Paint the town grid").clicked() {
+                    world.view = WorldView::Town;
+                }
+            }
+            None if before.sites.is_empty() => {
+                ui.weak("none: it has no sites to walk to");
+            }
+            None => {
+                if ui.button("Make a town grid").clicked() {
+                    match world.doc.new_town(at) {
+                        Ok(_) => {
+                            *status = format!(
+                                "Made a town grid for {}. It is not saved yet.",
+                                before.key
+                            );
+                            world.view = WorldView::Town;
+                        }
+                        Err(message) => *status = message,
+                    }
+                }
+            }
         }
     });
     ui.checkbox(
