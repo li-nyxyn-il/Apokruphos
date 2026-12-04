@@ -139,6 +139,11 @@ pub struct TownGrid {
     /// The cell (x, y) each of the place's sites stands on, by site key.
     #[serde(default)]
     pub sites: BTreeMap<String, (u32, u32)>,
+    /// The author's notes on the grid (`PLACEHOLDER`s, `ASSUMPTION`s). The
+    /// editor shows and keeps them; the rules never read them. Written only
+    /// when there are any.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
 }
 
 impl TownGrid {

@@ -48,6 +48,7 @@ fn neighbours_join_when_the_step_is_one_or_a_ramp_bridges_it() {
         walkable: vec!["....".to_string()],
         ramp: vec!["...r".to_string()],
         sites: Default::default(),
+        notes: String::new(),
     };
     assert!(grid.connects((0, 0), (1, 0)), "a step of one is a slope");
     assert!(!grid.connects((1, 0), (2, 0)), "a step of two is a cliff");
@@ -66,6 +67,7 @@ fn a_blocked_cell_joins_nothing() {
         walkable: vec![".#".to_string()],
         ramp: vec!["..".to_string()],
         sites: Default::default(),
+        notes: String::new(),
     };
     assert!(!grid.connects((0, 0), (1, 0)));
 }
@@ -232,4 +234,14 @@ fn one_town_per_place() {
     let place = twin.place.clone();
     file.towns.push(twin);
     assert_eq!(refused(&file), DataError::DuplicateTown(place));
+}
+
+#[test]
+fn a_town_grid_keeps_its_notes_and_writes_none_when_it_has_none() {
+    let mut file = file();
+    town(&mut file, "yhlgrym").notes = "PLACEHOLDER until the real town.".to_string();
+    let again = parse_world_file(&varif_core::world_file_text(&file)).unwrap();
+    assert_eq!(again, file);
+    town(&mut file, "yhlgrym").notes.clear();
+    assert!(!varif_core::world_file_text(&file).contains("notes: \"\""));
 }

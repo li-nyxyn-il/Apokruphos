@@ -154,6 +154,33 @@ fn saving_writes_only_the_parts_that_changed_and_keeps_their_headers() {
 }
 
 #[test]
+fn saving_writes_a_changed_town_grid_and_keeps_its_header() {
+    let dir = world_copy("save-town");
+    let before = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
+    let mut after = before.clone();
+    let town = &mut after.towns[0];
+    let row = town.walkable[1].clone();
+    town.walkable[1] = format!("#{}", &row[1..]);
+    town.notes = "Painted in the editor.".to_string();
+    let header: String = on_disk(&dir, "towns.ron")
+        .replace("\r\n", "\n")
+        .lines()
+        .take_while(|line| line.starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let written = save_world_dir(&dir, &before, &after).unwrap();
+
+    let again = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
+    let towns = on_disk(&dir, "towns.ron").replace("\r\n", "\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(written, vec!["towns.ron"]);
+    assert_eq!(again, after);
+    assert!(!header.is_empty());
+    assert!(towns.starts_with(&header), "{towns}");
+}
+
+#[test]
 fn saving_an_unchanged_world_writes_nothing() {
     let dir = world_copy("save-nothing");
     let before = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();

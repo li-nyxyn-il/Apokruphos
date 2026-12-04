@@ -19,6 +19,7 @@ mod schedule;
 mod sheet;
 mod sprites;
 mod test_pane;
+mod town_paint;
 mod widgets;
 mod world_doc;
 mod world_map;
