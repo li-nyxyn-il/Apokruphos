@@ -149,6 +149,11 @@ Plain `cargo bevy` is the game.
 **The editor's layout.**
 - The left side lists everyone, with New, Duplicate and Delete, and shows the selected person's problems under the list.
 - Its tabs are Sheet, Inventory, Location (with the schedule), Factions, Sprites and Dialogue.
+- **The Location tab's timeline.**
+  - The round is drawn as a bar of span blocks, coloured by place. Hover over a block for its hours and where it is.
+  - A scrubber runs over the day a new game starts on, or the whole round when it is longer. Under it is everyone in the list at that hour, gathered by place and site, then by road, then the party. Moving the scrubber shows people walk between sites; click a name to open that person.
+  - "Set post from schedule" puts the person's post where their schedule has them when a new game starts. That fixes the "stored somewhere their schedule doesn't put them" warning.
+  - A travel span's Road is picked from the world's roads, either way, and the span then ends where its road does.
 - Save is refused while the person has an error.
 
 **Where files go.**
