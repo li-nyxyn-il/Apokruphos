@@ -885,12 +885,20 @@ mod tests {
         let mut doc = doc();
         let people = read_people_dir(&data().join("people")).unwrap();
         let factions = std::fs::read_to_string(data().join("factions.ron")).unwrap();
+
+        // A place with no road is made here so the warning check does not
+        // depend on whatever the live world still happens to warn about.
+        let lone = doc.new_place(None);
         let problems = doc.problems(Some(&factions), &people);
         assert!(problems.errors.is_empty(), "{problems:?}");
         assert!(
-            problems.warnings.iter().any(|w| w.contains("ulugrozt")),
+            problems
+                .warnings
+                .iter()
+                .any(|w| w.contains("\"place\"") && w.contains("no road reaches")),
             "{problems:?}"
         );
+        doc.delete_place(lone, &[]).unwrap();
 
         let index = doc.new_road(Some(0)).unwrap();
         let mut road = doc.world().roads[index].clone();
