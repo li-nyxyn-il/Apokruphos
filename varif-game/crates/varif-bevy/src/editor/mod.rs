@@ -15,6 +15,7 @@ mod factions_mode;
 mod inventory;
 mod location;
 mod logic;
+mod schedule;
 mod sheet;
 mod sprites;
 mod test_pane;
@@ -102,8 +103,8 @@ pub fn place_infos(world: &World) -> Vec<PlaceInfo> {
         .collect()
 }
 
-/// What the tabs need to know about the world, built once from the loaded
-/// data file.
+/// What the tabs need to know about the world, built from the loaded data
+/// file (and again when World mode saves).
 #[derive(Resource, Clone, Debug)]
 pub struct EditorContext {
     /// Each place's key and name, with its sites' keys and names.
@@ -114,6 +115,34 @@ pub struct EditorContext {
     pub factions: Vec<Faction>,
     /// The data file's general dialogue lines, which a new tree starts from.
     pub general: Vec<varif_core::DialogueLine>,
+    /// Each road's two ends, by place key, in the data's order.
+    pub roads: Vec<(String, String)>,
+    /// The hour a new game starts, counted from hour 0 of year 0.
+    pub start_hour: u64,
+}
+
+impl EditorContext {
+    /// What the tabs need from a loaded world.
+    pub fn from_world(world: &World) -> EditorContext {
+        let key = |id: varif_core::PlaceId| {
+            world
+                .place(id)
+                .map(|place| place.key.clone())
+                .unwrap_or_default()
+        };
+        EditorContext {
+            places: place_infos(world),
+            hostility: world.hostility.clone(),
+            factions: world.factions.clone(),
+            general: world.dialogue.clone(),
+            roads: world
+                .roads
+                .iter()
+                .map(|road| (key(road.a), key(road.b)))
+                .collect(),
+            start_hour: world.absolute_hour(),
+        }
+    }
 }
 
 /// Where the main file's people live when the editor is built from text,
@@ -176,6 +205,9 @@ pub struct EditorState {
     pub confirm_delete: bool,
     /// World mode: the regions, places and roads being edited.
     pub world: world_mode::WorldMode,
+    /// The schedule scrubber, in hours from the start of the day a new game
+    /// starts on. Everyone's whereabouts are shown at this hour.
+    pub scrub: u64,
 }
 
 impl EditorState {
@@ -254,12 +286,7 @@ impl EditorState {
             .map_err(|error| error.to_string())?;
         let people = people_from(&main_text, factions_text.as_deref(), &disk)?;
 
-        let context = EditorContext {
-            places: place_infos(&world),
-            hostility: world.hostility.clone(),
-            factions: world.factions.clone(),
-            general: world.dialogue.clone(),
-        };
+        let context = EditorContext::from_world(&world);
         let world_file = parse_world_file(&main_text).map_err(|error| error.to_string())?;
         let faction_file = match factions_text.as_deref() {
             Some(text) => parse_factions_file(text).map_err(|error| error.to_string())?,
@@ -295,6 +322,7 @@ impl EditorState {
             status,
             confirm_delete: false,
             world: world_mode::WorldMode::new(world_file, None),
+            scrub: schedule::hour_of_day(context.start_hour),
         };
         Ok((state, context))
     }
@@ -788,11 +816,24 @@ fn central_panel(
         main_text,
         factions_text,
         disk,
+        scrub,
+        confirm_delete,
         ..
     } = state;
     let Some(index) = *selected else {
         ui.label("Pick someone from the list, or start a New person.");
         return;
+    };
+    // The Location tab's timeline shows everyone else too.
+    let others: Vec<PersonFile> = if *tab == Tab::Location {
+        people
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| *at != index)
+            .map(|(_, file)| file.clone())
+            .collect()
+    } else {
+        Vec::new()
     };
     let file = &mut people[index];
     let before = file.clone();
@@ -825,12 +866,22 @@ fn central_panel(
         }
     });
     ui.separator();
+    let mut open = None;
     egui::ScrollArea::vertical()
         .id_salt("tab_body")
-        .show(ui, |ui| tab_ui(*tab, ui, file, context, previews));
+        .show(ui, |ui| match *tab {
+            Tab::Location => open = location::ui(ui, file, context, scrub, &others),
+            _ => tab_ui(*tab, ui, file, context, previews),
+        });
 
     if *file != before {
         edited[index] = true;
+        *dirty = true;
+    }
+    // A name clicked in the timeline's list opens that person.
+    if let Some(at) = open.and_then(|key| people.iter().position(|p| p.key == key)) {
+        *selected = Some(at);
+        *confirm_delete = false;
         *dirty = true;
     }
 }
@@ -846,7 +897,8 @@ fn tab_ui(
     match tab {
         Tab::Sheet => sheet::ui(ui, file, context),
         Tab::Inventory => inventory::ui(ui, file, context),
-        Tab::Location => location::ui(ui, file, context),
+        // Drawn by the caller, which has the others for its timeline.
+        Tab::Location => {}
         Tab::Factions => factions::ui(ui, file, context),
         Tab::Sprites => sprites::ui(ui, file, previews),
         Tab::Dialogue => dialogue::ui(ui, file, context),

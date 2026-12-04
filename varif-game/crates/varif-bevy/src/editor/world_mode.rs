@@ -19,7 +19,7 @@ use varif_core::{
 use super::widgets::{enum_combo, key_combo};
 use super::world_doc::{WorldDoc, WorldProblems};
 use super::world_map::{self, MapCanvas};
-use super::{place_infos, EditorContext, EditorState};
+use super::{EditorContext, EditorState};
 
 /// The table World mode shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -298,7 +298,7 @@ impl EditorState {
         match read_world_text(&dir) {
             Ok(text) => {
                 match load_world_with(&text, self.factions_text.as_deref(), &self.disk) {
-                    Ok(world) => context.places = place_infos(&world),
+                    Ok(world) => *context = EditorContext::from_world(&world),
                     Err(error) => status.push_str(&format!(" It does not load: {error}")),
                 }
                 self.main_text = text;

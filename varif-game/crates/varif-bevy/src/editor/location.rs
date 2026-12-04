@@ -1,11 +1,26 @@
 //! The Location & schedule tab: where the person starts, whether they
-//! join the party, and the round they walk.
+//! join the party, the round they walk, and the timeline: their round as a
+//! bar, a scrubber over the day a new game starts on, and where everyone
+//! is at the scrubbed hour.
 
+use super::schedule::{
+    everyone_at, post_from_schedule, road_legs, scrub_hours, set_road_leg, span_at, span_where,
+    start_of_day, Where,
+};
 use super::{widgets::key_combo, EditorContext};
 use bevy_egui::egui;
 use varif_core::{PersonFile, SpanData, HOURS_PER_DAY};
 
-pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, context: &EditorContext) {
+/// Draws the tab. `scrub` is the scrubber, in hours from the start of the
+/// day a new game starts on; `others` is everyone else in the list. Gives
+/// the key of a person whose name was clicked, to open them.
+pub fn ui(
+    ui: &mut egui::Ui,
+    file: &mut PersonFile,
+    context: &EditorContext,
+    scrub: &mut u64,
+    others: &[PersonFile],
+) -> Option<String> {
     ui.heading("Starting place");
     egui::Grid::new("location_grid")
         .num_columns(2)
@@ -77,6 +92,226 @@ pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, context: &EditorContext) {
             .spans
             .push(new_span(context, &file.at, file.site.clone()));
     }
+
+    ui.separator();
+    timeline(ui, file, context, scrub, others)
+}
+
+/// The timeline: the round as a bar, the scrubber, the post the schedule
+/// asks for, and everyone at the scrubbed hour.
+fn timeline(
+    ui: &mut egui::Ui,
+    file: &mut PersonFile,
+    context: &EditorContext,
+    scrub: &mut u64,
+    others: &[PersonFile],
+) -> Option<String> {
+    ui.heading("Timeline");
+    let day = start_of_day(context.start_hour);
+    let reach = scrub_hours(&file.schedule.spans);
+    *scrub = (*scrub).min(reach - 1);
+    round_bar(ui, &file.schedule.spans, day, reach, *scrub, context);
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::Slider::new(scrub, 0..=reach - 1)
+                .show_value(false)
+                .trailing_fill(true),
+        );
+        ui.label(moment_label(*scrub));
+    });
+
+    // The post a new game starts them at, from the schedule.
+    let post = post_from_schedule(file, context.start_hour);
+    let set = match &post {
+        Ok((place, site)) if *place == file.at && *site == file.site => {
+            ui.weak("Their post is where the schedule puts them when a new game starts.");
+            None
+        }
+        Ok((place, site)) => {
+            let to = where_label(
+                &Where::At {
+                    place: place.clone(),
+                    site: site.clone(),
+                },
+                context,
+            );
+            ui.button("Set post from schedule")
+                .on_hover_text(format!(
+                    "Where the schedule puts them when a new game starts: {to}."
+                ))
+                .clicked()
+                .then(|| (place.clone(), site.clone()))
+        }
+        Err(reason) => {
+            ui.add_enabled(false, egui::Button::new("Set post from schedule"))
+                .on_disabled_hover_text(reason.as_str());
+            None
+        }
+    };
+    if let Some((place, site)) = set {
+        file.at = place;
+        file.site = site;
+    }
+
+    ui.add_space(6.0);
+    ui.strong(format!("Everyone at {}", moment_label(*scrub)));
+    let mut open = None;
+    let names = |key: &str| {
+        others
+            .iter()
+            .chain(std::iter::once(&*file))
+            .find(|person| person.key == key)
+            .map_or_else(|| key.to_string(), |person| person.name.clone())
+    };
+    let groups = everyone_at(others.iter().chain(std::iter::once(&*file)), day + *scrub);
+    for (at, keys) in groups {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("{}:", where_label(&at, context)));
+            for key in keys {
+                if key == file.key {
+                    ui.strong(names(&key));
+                } else if ui.link(names(&key)).clicked() {
+                    open = Some(key);
+                }
+            }
+        });
+    }
+    open
+}
+
+/// "Day 1, 14:00": the scrubbed hour, counting the day a new game starts
+/// on as day 1.
+pub fn moment_label(scrub: u64) -> String {
+    let per_day = u64::from(HOURS_PER_DAY);
+    format!("Day {}, {:02}:00", scrub / per_day + 1, scrub % per_day)
+}
+
+/// Where someone is, in words: place and site names, a road, or the party.
+pub fn where_label(at: &Where, context: &EditorContext) -> String {
+    let place_name = |key: &str| {
+        context
+            .places
+            .iter()
+            .find(|(place, _, _)| place == key)
+            .map_or_else(|| key.to_string(), |(_, name, _)| name.clone())
+    };
+    match at {
+        Where::At { place, site } => {
+            let site_name = site.as_ref().map(|site| {
+                sites_of(context, place)
+                    .into_iter()
+                    .find(|(key, _)| key == site)
+                    .map_or_else(|| site.clone(), |(_, name)| name)
+            });
+            match site_name {
+                Some(site) => format!("{}, {site}", place_name(place)),
+                None => place_name(place),
+            }
+        }
+        Where::Road { from, to } => {
+            format!(
+                "On the road from {} to {}",
+                place_name(from),
+                place_name(to)
+            )
+        }
+        Where::Party => "With the party".to_string(),
+    }
+}
+
+/// The round from `day` for `reach` hours as a bar: a block for each run of
+/// hours in one span, coloured by where it is, with a cursor at `scrub`.
+fn round_bar(
+    ui: &mut egui::Ui,
+    spans: &[SpanData],
+    day: u64,
+    reach: u64,
+    scrub: u64,
+    context: &EditorContext,
+) {
+    let width = ui.available_width().max(120.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 28.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
+    let x = |hour: u64| rect.left() + rect.width() * hour as f32 / reach as f32;
+    for (start, end, index) in runs(spans, day, reach) {
+        let block = egui::Rect::from_min_max(
+            egui::pos2(x(start), rect.top()),
+            egui::pos2(x(end), rect.bottom()),
+        )
+        .shrink2(egui::vec2(0.5, 0.0));
+        let at = span_where(&spans[index]);
+        painter.rect_filled(block, 2.0, colour_of(&at));
+        let label = match &at {
+            Where::At {
+                site: Some(site), ..
+            } => site.clone(),
+            Where::At { place, .. } => place.clone(),
+            Where::Road { .. } => "road".to_string(),
+            Where::Party => String::new(),
+        };
+        if block.width() > 8.0 * label.len() as f32 {
+            painter.text(
+                block.center(),
+                egui::Align2::CENTER_CENTER,
+                label,
+                egui::FontId::proportional(12.0),
+                egui::Color32::BLACK,
+            );
+        }
+        ui.interact(
+            block,
+            ui.id().with(("round_block", start)),
+            egui::Sense::hover(),
+        )
+        .on_hover_text(format!(
+            "{} to {}: {}",
+            moment_label(start),
+            moment_label(end),
+            where_label(&at, context)
+        ));
+    }
+    let cursor = x(scrub) + (x(scrub + 1) - x(scrub)) / 2.0;
+    painter.line_segment(
+        [
+            egui::pos2(cursor, rect.top()),
+            egui::pos2(cursor, rect.bottom()),
+        ],
+        egui::Stroke::new(2.0, egui::Color32::from_rgb(220, 40, 40)),
+    );
+}
+
+/// The runs of hours from `day` for `reach` hours that one span covers, as
+/// (first hour, hour after the last, span index), in hours from `day`.
+pub fn runs(spans: &[SpanData], day: u64, reach: u64) -> Vec<(u64, u64, usize)> {
+    let mut runs: Vec<(u64, u64, usize)> = Vec::new();
+    for hour in 0..reach {
+        let Some(at) = span_at(spans, day + hour) else {
+            continue;
+        };
+        match runs.last_mut() {
+            Some(run) if run.2 == at.index && run.1 == hour => run.1 = hour + 1,
+            _ => runs.push((hour, hour + 1, at.index)),
+        }
+    }
+    runs
+}
+
+/// A steady colour for where a block is: by place, roads grey.
+fn colour_of(at: &Where) -> egui::Color32 {
+    let key = match at {
+        Where::At { place, .. } => place.as_str(),
+        Where::Road { .. } => return egui::Color32::from_gray(150),
+        Where::Party => return egui::Color32::from_gray(200),
+    };
+    // FNV-1a, so a place keeps its colour from run to run.
+    let mut hash: u32 = 0x811C_9DC5;
+    for byte in key.bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    let channel = |shift: u32| 140 + ((hash >> shift) & 0x5F) as u8;
+    egui::Color32::from_rgb(channel(0), channel(8), channel(16))
 }
 
 fn span_fields(ui: &mut egui::Ui, span: &mut SpanData, context: &EditorContext) {
@@ -100,12 +335,8 @@ fn span_fields(ui: &mut egui::Ui, span: &mut SpanData, context: &EditorContext) 
                 &sites_of(context, &span.place),
             );
             ui.end_row();
-            let places = place_options(context);
-            ui.label("Road from");
-            key_combo(ui, "span_road_from", &mut span.road_from, &places);
-            ui.end_row();
-            ui.label("Road to");
-            key_combo(ui, "span_road_to", &mut span.road_to, &places);
+            ui.label("Road");
+            road_combo(ui, span, context);
             ui.end_row();
         });
 }
@@ -128,12 +359,35 @@ fn place_combo(ui: &mut egui::Ui, id: &str, place: &mut String, context: &Editor
     *place != before
 }
 
-fn place_options(context: &EditorContext) -> Vec<(String, String)> {
-    context
-        .places
-        .iter()
-        .map(|(key, name, _)| (key.clone(), name.clone()))
-        .collect()
+/// A dropdown over the world's roads, each way, for a travel span. The
+/// span ends where its road does.
+fn road_combo(ui: &mut egui::Ui, span: &mut SpanData, context: &EditorContext) {
+    let name = |key: &str| {
+        context
+            .places
+            .iter()
+            .find(|(place, _, _)| place == key)
+            .map_or_else(|| key.to_string(), |(_, name, _)| name.clone())
+    };
+    let label = |(from, to): &(String, String)| format!("{} to {}", name(from), name(to));
+    let current = span.road_from.clone().zip(span.road_to.clone());
+    let mut chosen = current.clone();
+    egui::ComboBox::from_id_salt("span_road")
+        .selected_text(
+            current
+                .as_ref()
+                .map_or_else(|| "Not travelling".to_string(), label),
+        )
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut chosen, None, "Not travelling");
+            for leg in road_legs(&context.roads) {
+                let text = label(&leg);
+                ui.selectable_value(&mut chosen, Some(leg), text);
+            }
+        });
+    if chosen != current {
+        set_road_leg(span, chosen);
+    }
 }
 
 /// The sites of one place, as (key, name). Empty for an unknown place.
@@ -243,23 +497,75 @@ mod tests {
     }
 
     fn context() -> EditorContext {
-        let world = load_world_with(TEST_MAIN, None, &[]).unwrap();
-        EditorContext {
-            places: world
-                .places
-                .iter()
-                .map(|place| {
-                    let sites = place
-                        .sites
-                        .iter()
-                        .map(|site| (site.key.clone(), site.name.clone()));
-                    (place.key.clone(), place.name.clone(), sites.collect())
-                })
-                .collect(),
-            hostility: world.hostility.clone(),
-            factions: world.factions.clone(),
-            general: world.dialogue.clone(),
+        EditorContext::from_world(&load_world_with(TEST_MAIN, None, &[]).unwrap())
+    }
+
+    fn cast() -> Vec<PersonFile> {
+        people_from(TEST_MAIN, None, &[]).unwrap()
+    }
+
+    /// Draws the tab for `key`, headless, and gives what it asked to open.
+    fn draw(person: &mut PersonFile, scrub: &mut u64) -> Option<String> {
+        let context = context();
+        let others: Vec<PersonFile> = cast().into_iter().filter(|p| p.key != person.key).collect();
+        let ctx = egui::Context::default();
+        let mut open = None;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            open = super::ui(ui, person, &context, scrub, &others);
+        });
+        output.textures_delta.clear();
+        open
+    }
+
+    #[test]
+    fn the_timeline_draws_without_changing_anyone() {
+        for mut person in cast() {
+            let before = person.clone();
+            let mut scrub = 14;
+            assert_eq!(draw(&mut person, &mut scrub), None);
+            assert_eq!(person, before, "{}", before.key);
+            assert_eq!(scrub, 14);
         }
+    }
+
+    #[test]
+    fn the_scrubber_stays_inside_the_round() {
+        let mut bren = cast().into_iter().find(|p| p.key == "bren").unwrap();
+        let mut scrub = 500;
+        draw(&mut bren, &mut scrub);
+        assert_eq!(scrub, 23);
+    }
+
+    #[test]
+    fn the_bar_is_cut_where_the_span_changes() {
+        let bren = cast().into_iter().find(|p| p.key == "bren").unwrap();
+        let day = start_of_day(context().start_hour);
+        // Farms 10 hours, the inn 6, the market 8, from the day's start.
+        assert_eq!(
+            runs(&bren.schedule.spans, day, 24),
+            vec![(0, 10, 0), (10, 16, 1), (16, 24, 2)]
+        );
+        assert!(runs(&[], day, 24).is_empty());
+    }
+
+    #[test]
+    fn hours_and_places_read_as_words() {
+        let context = context();
+        assert_eq!(moment_label(0), "Day 1, 00:00");
+        assert_eq!(moment_label(37), "Day 2, 13:00");
+        let inn = Where::At {
+            place: "yhlgrym".to_string(),
+            site: Some("inn".to_string()),
+        };
+        assert_eq!(where_label(&inn, &context), "Yhlgrym, Inn");
+        let road = Where::Road {
+            from: "falls".to_string(),
+            to: "yhlgrym".to_string(),
+        };
+        assert_eq!(
+            where_label(&road, &context),
+            "On the road from Hylvynhani Falls to Yhlgrym"
+        );
     }
 
     #[test]
