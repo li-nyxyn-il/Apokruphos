@@ -290,6 +290,7 @@ pub fn data_copy() -> ScratchDir {
         fs::copy(&path, dir.join("people").join(path.file_name().unwrap())).unwrap();
     }
     fs::copy(data.join("factions.ron"), dir.join("factions.ron")).unwrap();
+    fs::copy(data.join("map_layout.ron"), dir.join("map_layout.ron")).unwrap();
     dir
 }
 

@@ -4,15 +4,23 @@
 //! [`History`]. A row something else names by key cannot be deleted, or
 //! have its key changed, until nothing names it. No egui here, so it can be
 //! tested.
+//!
+//! The document also holds the strategic map's layout (`map_layout.ron`,
+//! place key to map pixels), which the Map view edits and Save writes
+//! beside the world folder.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use varif_core::command::NEW_ROAD_ENCOUNTER_CHANCE;
+use varif_core::layout::{layout_file_text, MapLayout};
 use varif_core::{
-    check_world_file, load_world_with, person_file_text, save_world_dir, world_file_text,
-    world_warnings, AuthoringDoc, Distance, EditOp, History, ListOp, PersonFile, Place, PlaceKind,
-    Region, RegionId, RoadData, Site, SiteKind, WorldFile,
+    check_world_file, load_world_with, map_layout_warnings, person_file_text, save_world_dir,
+    world_file_text, world_warnings, AuthoringDoc, Distance, EditOp, History, ListOp, PersonFile,
+    Place, PlaceKind, Region, RegionId, RoadData, Site, SiteKind, WorldFile,
 };
+
+use crate::render::strategic::MAP_SIZE;
 
 use super::logic::key_problem;
 
@@ -27,6 +35,14 @@ pub struct WorldDoc {
     pub history: History,
     /// What is on disk, so the editor can tell when there are unsaved changes.
     pub saved: WorldFile,
+    /// The layout as it is on disk.
+    pub saved_layout: BTreeMap<String, (i32, i32)>,
+}
+
+/// The layout file of a world folder: `map_layout.ron` beside it, where the
+/// game reads it.
+pub fn layout_path(world_dir: &Path) -> std::path::PathBuf {
+    world_dir.with_file_name("map_layout.ron")
 }
 
 /// What is wrong with the world as it stands, ready to show.
@@ -49,7 +65,7 @@ fn unique(base: &str, taken: impl Fn(&str) -> bool) -> String {
 }
 
 impl WorldDoc {
-    /// A document with nothing unsaved and nothing to undo.
+    /// A document with nothing unsaved and nothing to undo, and no layout.
     pub fn new(world: WorldFile) -> WorldDoc {
         WorldDoc {
             saved: world.clone(),
@@ -60,7 +76,39 @@ impl WorldDoc {
                 layout: Default::default(),
             },
             history: History::new(),
+            saved_layout: BTreeMap::new(),
         }
+    }
+
+    /// A document with the layout read from the text of `map_layout.ron`.
+    pub fn with_layout(world: WorldFile, layout_text: &str) -> Result<WorldDoc, String> {
+        let layout = MapLayout::from_text(layout_text)
+            .map_err(|error| format!("map_layout.ron does not read: {error}"))?
+            .entries()
+            .clone();
+        let mut doc = WorldDoc::new(world);
+        doc.doc.layout = layout.clone();
+        doc.saved_layout = layout;
+        Ok(doc)
+    }
+
+    /// Where each place sits on the map, by place key, as it is being edited.
+    pub fn layout(&self) -> &BTreeMap<String, (i32, i32)> {
+        &self.doc.layout
+    }
+
+    /// Puts the place `key` at `after` on the map, in map pixels, or takes
+    /// its spot away with `None`.
+    pub fn set_layout(&mut self, key: &str, after: Option<(i32, i32)>) -> Result<(), String> {
+        let before = self.doc.layout.get(key).copied();
+        if before == after {
+            return Ok(());
+        }
+        self.edit(EditOp::Layout {
+            place: key.to_string(),
+            before,
+            after,
+        })
     }
 
     /// The world as it is being edited.
@@ -68,9 +116,9 @@ impl WorldDoc {
         &self.doc.world
     }
 
-    /// True when the world differs from what was last saved.
+    /// True when the world or the layout differs from what was last saved.
     pub fn is_dirty(&self) -> bool {
-        self.doc.world != self.saved
+        self.doc.world != self.saved || self.doc.layout != self.saved_layout
     }
 
     fn edit(&mut self, op: EditOp) -> Result<(), String> {
@@ -150,11 +198,31 @@ impl WorldDoc {
                 self.place_users(&before.key, people),
             )?;
         }
-        self.edit(EditOp::Places(ListOp::Set {
+        let spot = self.doc.layout.get(&before.key).copied();
+        let moves = spot.is_some() && before.key != after.key;
+        let (old_key, new_key) = (before.key.clone(), after.key.clone());
+        let set = EditOp::Places(ListOp::Set {
             index,
             before,
             after,
-        }))
+        });
+        if !moves {
+            return self.edit(set);
+        }
+        // The place's spot on the map goes with its key, in the same step.
+        self.edit(EditOp::Group(vec![
+            set,
+            EditOp::Layout {
+                place: old_key,
+                before: spot,
+                after: None,
+            },
+            EditOp::Layout {
+                place: new_key.clone(),
+                before: self.doc.layout.get(&new_key).copied(),
+                after: spot,
+            },
+        ]))
     }
 
     /// Takes away the place at `index`, if nothing names it.
@@ -165,7 +233,21 @@ impl WorldDoc {
             &item.key,
             self.place_users(&item.key, people),
         )?;
-        self.edit(EditOp::Places(ListOp::Remove { index, item }))
+        let spot = self.doc.layout.get(&item.key).copied();
+        let key = item.key.clone();
+        let remove = EditOp::Places(ListOp::Remove { index, item });
+        match spot {
+            None => self.edit(remove),
+            // Its spot on the map goes with it, in the same step.
+            Some(spot) => self.edit(EditOp::Group(vec![
+                remove,
+                EditOp::Layout {
+                    place: key,
+                    before: Some(spot),
+                    after: None,
+                },
+            ])),
+        }
     }
 
     /// What names the place `key`, a sentence each: roads, gates that face
@@ -357,15 +439,34 @@ impl WorldDoc {
             .or_else(|| others().next())
             .expect("there is another place")
             .clone();
+        let from_at = world.places.iter().position(|p| p.key == *from);
+        let to_at = world.places.iter().position(|p| p.key == to);
+        let (Some(from), Some(to)) = (from_at, to_at) else {
+            return Err("A road needs two places.".to_string());
+        };
+        self.new_road_between(from, to, Distance::from_leagues(NEW_ROAD_LEAGUES))
+    }
+
+    /// Adds a road `leagues` long from the place at `from` to the place at
+    /// `to`, as the road-draw tool does, and returns its index.
+    pub fn new_road_between(
+        &mut self,
+        from: usize,
+        to: usize,
+        leagues: Distance,
+    ) -> Result<usize, String> {
+        if from == to {
+            return Err("A road joins two different places.".to_string());
+        }
         let road = RoadData {
-            from: from.clone(),
-            to,
-            leagues: Distance::from_leagues(NEW_ROAD_LEAGUES),
+            from: self.place(from)?.key.clone(),
+            to: self.place(to)?.key.clone(),
+            leagues,
             encounter_chance: NEW_ROAD_ENCOUNTER_CHANCE,
             crossings: Vec::new(),
             notes: String::new(),
         };
-        let index = world.roads.len();
+        let index = self.world().roads.len();
         self.edit(EditOp::Roads(ListOp::Insert { index, item: road }))?;
         Ok(index)
     }
@@ -477,9 +578,22 @@ impl WorldDoc {
         }
         if problems.errors.is_empty() {
             match load_world_with(&world_file_text(world), factions, people) {
-                Ok(loaded) => problems
-                    .warnings
-                    .extend(world_warnings(&loaded).iter().map(ToString::to_string)),
+                Ok(loaded) => {
+                    problems
+                        .warnings
+                        .extend(world_warnings(&loaded).iter().map(ToString::to_string));
+                    // With no layout at all the map lays every place out
+                    // itself, so there is nothing to warn of.
+                    if !self.doc.layout.is_empty() {
+                        let text = layout_file_text("", &self.doc.layout);
+                        match map_layout_warnings(&loaded, &text, MAP_SIZE.x, MAP_SIZE.y) {
+                            Ok(found) => problems
+                                .warnings
+                                .extend(found.iter().map(ToString::to_string)),
+                            Err(error) => problems.errors.push(error.to_string()),
+                        }
+                    }
+                }
                 Err(error) => problems.errors.push(error.to_string()),
             }
         }
@@ -500,9 +614,26 @@ impl WorldDoc {
             return Err(format!("Not saved: {error}"));
         }
         let world = self.world().clone();
-        let written = save_world_dir(dir, &self.saved, &world)
+        let mut written = save_world_dir(dir, &self.saved, &world)
             .map_err(|error| format!("Could not save: {error}"))?;
         self.saved = world;
+        if self.doc.layout != self.saved_layout {
+            let path = layout_path(dir);
+            // Written over what is on disk now, in case it was edited by hand.
+            let old = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(error) => return Err(format!("Could not read {}: {error}", path.display())),
+            };
+            let mut text = layout_file_text(&old, &self.doc.layout);
+            if old.contains("\r\n") {
+                text = text.replace('\n', "\r\n");
+            }
+            std::fs::write(&path, &text)
+                .map_err(|error| format!("Could not save {}: {error}", path.display()))?;
+            self.saved_layout = self.doc.layout.clone();
+            written.push("map_layout.ron");
+        }
         Ok(written)
     }
 
@@ -856,5 +987,115 @@ mod tests {
                 time: varif_core::GameMinutes::from_hours(24),
             })
             .expect("the party can set out on the new road");
+    }
+
+    // ---- The map layout (step 22) ----
+
+    const LAYOUT: &str = include_str!("../../../../data/map_layout.ron");
+
+    fn doc_with_layout() -> WorldDoc {
+        WorldDoc::with_layout(parse_world_file(TEST_MAIN).unwrap(), LAYOUT).unwrap()
+    }
+
+    #[test]
+    fn moving_a_place_on_the_map_is_one_undoable_edit() {
+        let mut doc = doc_with_layout();
+        assert_eq!(doc.layout().get("atzhaim"), Some(&(1386, 1054)));
+        assert!(!doc.is_dirty());
+        doc.begin_typing();
+        doc.set_layout("atzhaim", Some((1390, 1056))).unwrap();
+        doc.set_layout("atzhaim", Some((1400, 1060))).unwrap();
+        doc.end_typing();
+        assert_eq!(doc.layout().get("atzhaim"), Some(&(1400, 1060)));
+        assert!(doc.is_dirty());
+        assert_eq!(doc.undo(), Ok(true));
+        assert_eq!(doc.layout().get("atzhaim"), Some(&(1386, 1054)));
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn a_renamed_place_keeps_its_spot_and_a_deleted_one_loses_it() {
+        let mut doc = doc_with_layout();
+        let at = doc.new_place(None);
+        doc.set_layout("place", Some((10, 20))).unwrap();
+        let mut renamed = doc.world().places[at].clone();
+        renamed.key = "new-keep".to_string();
+        doc.set_place(at, renamed, &[]).unwrap();
+        assert_eq!(doc.layout().get("new-keep"), Some(&(10, 20)));
+        assert_eq!(doc.layout().get("place"), None);
+
+        // The rename and the move of its spot undo as one step.
+        assert_eq!(doc.undo(), Ok(true));
+        assert_eq!(doc.world().places[at].key, "place");
+        assert_eq!(doc.layout().get("place"), Some(&(10, 20)));
+        assert_eq!(doc.redo(), Ok(true));
+
+        doc.delete_place(at, &[]).unwrap();
+        assert_eq!(doc.layout().get("new-keep"), None);
+        assert_eq!(doc.undo(), Ok(true));
+        assert_eq!(doc.layout().get("new-keep"), Some(&(10, 20)));
+    }
+
+    #[test]
+    fn a_road_drawn_between_two_places_has_the_length_given() {
+        let mut doc = doc_with_layout();
+        let a = place_index(&doc, "coplahaim");
+        let b = place_index(&doc, "khoratzh");
+        let index = doc
+            .new_road_between(a, b, Distance::from_leagues(37))
+            .unwrap();
+        let road = &doc.world().roads[index];
+        assert_eq!(
+            (road.from.as_str(), road.to.as_str()),
+            ("coplahaim", "khoratzh")
+        );
+        assert_eq!(road.leagues, Distance::from_leagues(37));
+        assert_eq!(road.encounter_chance, NEW_ROAD_ENCOUNTER_CHANCE);
+        assert!(doc
+            .new_road_between(a, a, Distance::from_leagues(1))
+            .is_err());
+    }
+
+    #[test]
+    fn a_place_with_no_spot_is_a_warning_when_there_is_a_layout() {
+        let mut doc = doc_with_layout();
+        let people = read_people_dir(&data().join("people")).unwrap();
+        doc.new_place(Some(0));
+        doc.new_road(Some(doc.world().places.len() - 1)).unwrap();
+        let problems = doc.problems(None, &people);
+        assert!(
+            problems
+                .warnings
+                .iter()
+                .any(|w| w.contains("\"place\"") && w.contains("no position")),
+            "{problems:?}"
+        );
+        doc.set_layout("place", Some((1300, 1200))).unwrap();
+        let problems = doc.problems(None, &people);
+        assert!(
+            !problems.warnings.iter().any(|w| w.contains("\"place\"")),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn a_save_writes_the_layout_beside_the_world_folder_keeping_its_comments() {
+        let dir = data_copy();
+        let world_dir = dir.join("world");
+        let people = read_people_dir(&dir.join("people")).unwrap();
+        let factions = std::fs::read_to_string(dir.join("factions.ron")).unwrap();
+        let text = std::fs::read_to_string(dir.join("map_layout.ron")).unwrap();
+        let world = parse_world_file(&read_world_dir(&world_dir).unwrap()).unwrap();
+        let mut doc = WorldDoc::with_layout(world, &text).unwrap();
+        doc.set_layout("atzhaim", Some((1400, 1060))).unwrap();
+        let written = doc.save(&world_dir, Some(&factions), &people).unwrap();
+        assert_eq!(written, vec!["map_layout.ron"]);
+        assert!(!doc.is_dirty());
+        let saved = std::fs::read_to_string(dir.join("map_layout.ron")).unwrap();
+        assert!(saved.contains("Atzchaim Hall"));
+        let layout = varif_core::layout::MapLayout::read(&dir.join("map_layout.ron")).unwrap();
+        let world = crate::load_game_world(world_dir.to_str().unwrap()).unwrap();
+        let atzhaim = world.find_place("atzhaim").unwrap().index();
+        assert_eq!(layout.positions(&world)[atzhaim], (1400.0, 1060.0));
     }
 }

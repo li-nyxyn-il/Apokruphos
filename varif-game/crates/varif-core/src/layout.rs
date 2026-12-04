@@ -6,7 +6,7 @@
 //! file leaves out (one added in play, say) is put beside a neighbour.
 
 use crate::{PlaceId, World};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::TAU;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{fs, io::ErrorKind, path::Path};
@@ -37,6 +37,17 @@ impl MapLayout {
     pub fn from_text(text: &str) -> Result<MapLayout, String> {
         let placed = ron::from_str(text).map_err(|e| e.to_string())?;
         Ok(MapLayout { placed })
+    }
+
+    /// A layout from its entries: place key to map pixels, as the editor
+    /// holds them.
+    pub fn new(placed: BTreeMap<String, (i32, i32)>) -> MapLayout {
+        MapLayout { placed }
+    }
+
+    /// The entries of the layout: place key to map pixels.
+    pub fn entries(&self) -> &BTreeMap<String, (i32, i32)> {
+        &self.placed
     }
 
     /// True if the layout file gives this place a spot on the painted map.
@@ -113,6 +124,72 @@ impl MapLayout {
             })
             .collect()
     }
+}
+
+/// The text of a layout file holding `layout`, written over the file's old
+/// text `old` a line at a time, so its comments stay where they are:
+/// - an entry still in `layout` keeps its line, with its new position;
+/// - an entry no longer in it goes, with the comment lines just above it;
+/// - an entry new to it goes before the closing `}`, in key order.
+///
+/// An unchanged layout gives the old text back, with `\n` line endings.
+/// With no old text, the file is written whole.
+pub fn layout_file_text(old: &str, layout: &BTreeMap<String, (i32, i32)>) -> String {
+    let old = old.replace("\r\n", "\n");
+    let mut lines: Vec<String> = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut close = None;
+    for line in old.lines() {
+        if let Some((indent, key, rest)) = entry_line(line) {
+            seen.insert(key.to_string());
+            match layout.get(key) {
+                Some(&(x, y)) => lines.push(format!("{indent}\"{key}\": ({x}, {y}),{rest}")),
+                None => {
+                    while lines
+                        .last()
+                        .is_some_and(|above| above.trim_start().starts_with("//"))
+                    {
+                        lines.pop();
+                    }
+                }
+            }
+            continue;
+        }
+        if line.trim() == "}" {
+            close = Some(lines.len());
+        }
+        lines.push(line.to_string());
+    }
+    let close = match close {
+        Some(at) => at,
+        None => {
+            lines.push("{".to_string());
+            lines.push("}".to_string());
+            lines.len() - 1
+        }
+    };
+    let new = layout
+        .iter()
+        .filter(|(key, _)| !seen.contains(*key))
+        .map(|(key, (x, y))| format!("    \"{key}\": ({x}, {y}),"));
+    lines.splice(close..close, new);
+    let mut text = lines.join("\n");
+    text.push('\n');
+    text
+}
+
+/// A layout file's entry line, `"key": (x, y),` with anything after it:
+/// its indent, its key and what follows the entry.
+fn entry_line(line: &str) -> Option<(&str, &str, &str)> {
+    let body = line.trim_start();
+    let indent = &line[..line.len() - body.len()];
+    let body = body.strip_prefix('"')?;
+    let end = body.find('"')?;
+    let key = &body[..end];
+    let after = body[end + 1..].strip_prefix(':')?.trim_start();
+    let after = after.strip_prefix('(')?;
+    let after = &after[after.find(')')? + 1..];
+    Some((indent, key, after.strip_prefix(',').unwrap_or(after)))
 }
 
 /// The top-left and bottom-right corners of the box that holds every position.

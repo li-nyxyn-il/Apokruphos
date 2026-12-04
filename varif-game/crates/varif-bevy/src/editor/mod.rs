@@ -20,6 +20,7 @@ mod sprites;
 mod test_pane;
 mod widgets;
 mod world_doc;
+mod world_map;
 mod world_mode;
 
 use bevy::prelude::*;
@@ -197,6 +198,19 @@ impl EditorState {
             .map_err(|error| format!("Could not load {}: {error}", path.display()))?;
         // World mode saves into a world folder, never into a single file.
         state.world.dir = path.is_dir().then(|| path.to_path_buf());
+        // The map layout is beside the data, where the game reads it.
+        let layout = world_doc::layout_path(path);
+        match std::fs::read_to_string(&layout) {
+            Ok(text) => {
+                let world = state.world.doc.world().clone();
+                match world_doc::WorldDoc::with_layout(world, &text) {
+                    Ok(doc) => state.world.doc = doc,
+                    Err(message) => state.status = message,
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => state.status = format!("Could not read {}: {error}", layout.display()),
+        }
         if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
             // In a world folder the people of the main file are in its cast file.
             state.data_file = if path.is_dir() {

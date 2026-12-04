@@ -3,7 +3,8 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::layout::{bounds, MapLayout};
+use std::collections::BTreeMap;
+use varif_core::layout::{bounds, layout_file_text, MapLayout};
 use varif_core::{load_world, World};
 
 const LAYOUT: &str = include_str!("../../../data/map_layout.ron");
@@ -85,4 +86,78 @@ fn bounds_hold_every_spot() {
 fn a_missing_layout_file_is_an_empty_layout() {
     let layout = MapLayout::read(std::path::Path::new("no/such/map_layout.ron")).unwrap();
     assert!(!layout.has("yhlgrym"));
+}
+
+// ---- Writing the layout file (the editor's map tools) ----
+
+fn entries(text: &str) -> BTreeMap<String, (i32, i32)> {
+    ron::from_str(text).unwrap()
+}
+
+#[test]
+fn an_unchanged_layout_writes_the_file_back_as_it_was() {
+    let layout = entries(LAYOUT);
+    assert_eq!(
+        layout_file_text(LAYOUT, &layout),
+        LAYOUT.replace("\r\n", "\n")
+    );
+}
+
+#[test]
+fn a_moved_place_keeps_its_line_and_its_comments() {
+    let mut layout = entries(LAYOUT);
+    layout.insert("atzhaim".to_string(), (1400, 1060));
+    let text = layout_file_text(LAYOUT, &layout);
+    assert_eq!(entries(&text), layout);
+    assert!(text.contains("    // \"Atzchaim Hall\" on the map.\n    \"atzhaim\": (1400, 1060),\n"));
+    assert!(text.contains("// ASSUMPTION: Yhlgrym has no name on the map."));
+    // Only that line changed.
+    let changed = LAYOUT
+        .replace("\r\n", "\n")
+        .lines()
+        .zip(text.lines())
+        .filter(|(old, new)| old != new)
+        .count();
+    assert_eq!(changed, 1);
+}
+
+#[test]
+fn a_removed_place_takes_the_comments_just_above_it() {
+    let mut layout = entries(LAYOUT);
+    layout.remove("atzhaim");
+    let text = layout_file_text(LAYOUT, &layout);
+    assert_eq!(entries(&text), layout);
+    assert!(!text.contains("Atzchaim Hall"));
+    assert!(text.contains("\"heedhaim\": (1461, 1042),\n    \"atzch-midili\""));
+    assert!(text.starts_with("// Where each place sits on the map"));
+}
+
+#[test]
+fn a_new_place_goes_before_the_closing_brace() {
+    let mut layout = entries(LAYOUT);
+    layout.insert("new-keep".to_string(), (1300, 1200));
+    layout.insert("another".to_string(), (10, 20));
+    let text = layout_file_text(LAYOUT, &layout);
+    assert_eq!(entries(&text), layout);
+    assert!(
+        text.ends_with("    \"another\": (10, 20),\n    \"new-keep\": (1300, 1200),\n}\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_layout_with_no_file_yet_is_written_whole() {
+    let mut layout = BTreeMap::new();
+    layout.insert("falls".to_string(), (1, 2));
+    let text = layout_file_text("", &layout);
+    assert_eq!(text, "{\n    \"falls\": (1, 2),\n}\n");
+    assert_eq!(entries(&text), layout);
+}
+
+#[test]
+fn a_layout_made_from_entries_lays_out_as_the_file_does() {
+    let world = world();
+    let from_text = MapLayout::from_text(LAYOUT).unwrap();
+    let from_entries = MapLayout::new(entries(LAYOUT));
+    assert_eq!(from_entries.positions(&world), from_text.positions(&world));
 }
