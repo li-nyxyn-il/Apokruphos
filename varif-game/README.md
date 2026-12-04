@@ -153,7 +153,7 @@ Plain `cargo bevy` is the game.
 
 **Where files go.**
 - Save writes one file per person, `data/people/<key>.ron`, beside the world folder.
-- People mode never writes the files in `data/world`. World mode writes `regions.ron`, `places.ron` and `roads.ron` there (see below).
+- People mode never writes the files in `data/world`. World mode writes `regions.ron`, `places.ron` and `roads.ron` there, and `data/map_layout.ron` beside it (see below).
 - A people file replaces the person with the same key in `data/world/cast.ron`.
   - To change someone who is already there, such as Jonnoj, open them, edit, and save.
   - The editor then says the copy in `world/cast.ron` is shadowed, and you can delete it by hand.
@@ -191,6 +191,11 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
   - A region: key, name, notes and the places in it.
 - **Undo.** Typing into a field, or dragging a number, is one undo step from when it starts to when it stops.
 - **Keys.** A key something names is shown as plain text, with what names it when you hover over it, and its row cannot be deleted. Roads, gates, the start, a town grid, people and their schedules, and the places in a region all count.
+- **The Map view.** Form | Map at the top of the right side switches to the strategic map, with the roads and places on it. A place `map_layout.ron` leaves out is drawn hollow, where the game would put it.
+  - **Select:** click a place or a road to pick it, drag a place to move its spot (one undo step a drag), drag the empty map to pan. Scroll to zoom.
+  - **Draw road:** click a place, then another. The road's length comes from the map at 3.2 pixels a league; its encounter chance is the core's default for a new road. Esc stops the tool.
+  - The place form shows where the place is on the map, with Show on map.
+  - Save world writes the layout into `map_layout.ron` a line at a time, keeping its comments. A running native game watches that file and moves its dots when it changes, with no restart.
 - **New places** go at the end of the list, so the places a saved game knows by number keep their numbers.
 - **Saving.** Save world is refused while there is an error. It writes only the files that changed, then the other modes check against the saved world.
 - **Notes, not comments.** The three files are rewritten whole below their opening comments, so a note on one entry goes in its `notes`. The comments that were on single entries are now their notes.

@@ -40,6 +40,49 @@ impl Default for GameLayout {
     }
 }
 
+/// The layout file a native build read its layout from. It is watched, so
+/// a layout saved from the editor moves the dots in a running game.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Resource, Clone, Debug)]
+pub struct LayoutFile {
+    pub path: std::path::PathBuf,
+    /// When the file was last changed, as last read.
+    seen: Option<std::time::SystemTime>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl LayoutFile {
+    /// Watches `path`, as it stands now: only a later change is read.
+    pub fn new(path: std::path::PathBuf) -> LayoutFile {
+        let seen = changed_at(&path);
+        LayoutFile { path, seen }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn changed_at(path: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+}
+
+/// Reads the layout file again when it has changed. A file that does not
+/// read (half written, say) is tried again next frame.
+#[cfg(not(target_arch = "wasm32"))]
+fn watch_layout_file(mut file: ResMut<LayoutFile>, mut layout: ResMut<GameLayout>) {
+    let changed = changed_at(&file.path);
+    if changed == file.seen {
+        return;
+    }
+    match MapLayout::read(&file.path) {
+        Ok(read) => {
+            layout.0 = read;
+            file.seen = changed;
+        }
+        Err(error) => warn!("Could not read {}: {error}", file.path.display()),
+    }
+}
+
 /// Each place's world point, by place index. Made when the map is laid out.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct PlaceSpots(pub Vec<Vec2>);
@@ -198,6 +241,13 @@ impl Plugin for StrategicViewPlugin {
                     // tier's shape, so the new picture matches the window.
                     .before(super::camera::resize_canvas),
             );
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_systems(
+            Update,
+            watch_layout_file
+                .run_if(resource_exists::<LayoutFile>)
+                .before(GameSet::Presentation),
+        );
     }
 }
 
@@ -329,8 +379,9 @@ fn camera_point(view: &MapView, zoom: MapZoom) -> Vec2 {
 }
 
 /// Rebuilds place dots, road lines, party marker and [`PlaceSpots`] when a
-/// new world is loaded (`WorldGeneration` bumps), reusing the decoded map
-/// tiles and overview image.
+/// new world is loaded (`WorldGeneration` bumps) or the layout changes,
+/// reusing the decoded map tiles and overview image. A new world puts the
+/// view back on the party; a new layout leaves the view where it is.
 #[allow(clippy::too_many_arguments)]
 fn rebuild_world_marks(
     mut commands: Commands,
@@ -349,7 +400,8 @@ fn rebuild_world_marks(
         *built_for = Some(current);
         return;
     }
-    if *built_for == Some(current) {
+    let new_world = *built_for != Some(current);
+    if !new_world && !layout.is_changed() {
         return;
     }
     *built_for = Some(current);
@@ -393,8 +445,10 @@ fn rebuild_world_marks(
             KeepsSize,
         ))
         .with_child(rim(PARTY_SIDE));
-    view.centre = clamp_to_map(party_point(world, &spots));
-    selected.set_if_neq(SelectedPlace(None));
+    if new_world {
+        view.centre = clamp_to_map(party_point(world, &spots));
+        selected.set_if_neq(SelectedPlace(None));
+    }
     commands.insert_resource(spots);
 }
 
@@ -683,6 +737,77 @@ mod tests {
             panic!("the world camera is orthographic");
         };
         (transform.translation.truncate(), ortho.scale)
+    }
+
+    /// The layout file with one place moved, as the editor saves it.
+    fn moved(key: &str, to: (i32, i32)) -> MapLayout {
+        let mut entries = MapLayout::from_text(MAP_LAYOUT).unwrap().entries().clone();
+        entries.insert(key.to_string(), to);
+        MapLayout::new(entries)
+    }
+
+    fn dot_point(app: &mut App, place: PlaceId) -> Vec2 {
+        let world = app.world_mut();
+        world
+            .query::<(&PlaceDot, &Transform)>()
+            .iter(world)
+            .find(|(dot, _)| dot.0 == place)
+            .map(|(_, transform)| transform.translation.truncate())
+            .unwrap()
+    }
+
+    #[test]
+    fn a_new_layout_moves_the_dots_and_leaves_the_view_alone() {
+        let mut app = map_app(1920, 1080);
+        leave_title(&mut app);
+        let view = *app.world().resource::<MapView>();
+        let falls = first_leg().find_place("falls").unwrap();
+        let dots = count::<PlaceDot>(&mut app);
+
+        app.world_mut().resource_mut::<GameLayout>().0 = moved("falls", (1000, 1000));
+        app.update();
+
+        let there = map_to_world(Vec2::new(1000.0, 1000.0));
+        assert_eq!(app.world().resource::<PlaceSpots>().of(falls), there);
+        assert_eq!(dot_point(&mut app, falls), there);
+        assert_eq!(count::<PlaceDot>(&mut app), dots);
+        assert_eq!(*app.world().resource::<MapView>(), view);
+    }
+
+    /// Done when (roadmap step 22): a layout the editor saves moves the dot
+    /// in a running game, with no restart.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_layout_file_saved_while_the_game_runs_moves_the_dot() {
+        let dir = std::env::temp_dir().join(format!("varif-layout-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("map_layout.ron");
+        std::fs::write(&file, MAP_LAYOUT).unwrap();
+
+        let mut app = map_app(1920, 1080);
+        app.insert_resource(LayoutFile::new(file.clone()));
+        leave_title(&mut app);
+        let falls = first_leg().find_place("falls").unwrap();
+        let before = dot_point(&mut app, falls);
+
+        // The editor saves the file with the falls moved.
+        let entries = moved("falls", (1000, 1000)).entries().clone();
+        let text = varif_core::layout::layout_file_text(MAP_LAYOUT, &entries);
+        std::fs::write(&file, text).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        app.update();
+        app.update();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let after = dot_point(&mut app, falls);
+        assert_ne!(after, before);
+        assert_eq!(after, map_to_world(Vec2::new(1000.0, 1000.0)));
     }
 
     #[test]

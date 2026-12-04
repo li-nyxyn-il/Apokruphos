@@ -107,6 +107,9 @@ fn insert_map_layout(app: &mut App, path: &str) {
         }
         Err(error) => warn!("Could not read {}: {error}", file.display()),
     }
+    // Watched, so a layout saved from the editor moves the dots while the
+    // game runs.
+    app.insert_resource(varif_bevy::render::strategic_view::LayoutFile::new(file));
 }
 
 /// The web build keeps the built-in layout.
