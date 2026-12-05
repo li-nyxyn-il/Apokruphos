@@ -1,0 +1,737 @@
+{
+  "schema": "varif-palette/1",
+  "name": "Varif locked palette",
+  "version": "2.1",
+  "title": "Varif locked palette v2.1 — 91 colours — 2026-11-21",
+  "count": 91,
+  "colours": [
+    {
+      "index": 0,
+      "hex": "#07080E",
+      "name": "Void Ink",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Night black / void"
+    },
+    {
+      "index": 1,
+      "hex": "#0D0A0B",
+      "name": "Warm Black",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Night black / void"
+    },
+    {
+      "index": 2,
+      "hex": "#171718",
+      "name": "Lace Black",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Night black / void"
+    },
+    {
+      "index": 3,
+      "hex": "#1D1C1D",
+      "name": "Charcoal",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Night black / void"
+    },
+    {
+      "index": 4,
+      "hex": "#3F2517",
+      "name": "Bronze Dark",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Gold / bronze"
+    },
+    {
+      "index": 5,
+      "hex": "#644329",
+      "name": "Antique Bronze",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Gold / bronze"
+    },
+    {
+      "index": 6,
+      "hex": "#BA9974",
+      "name": "Ornament Gold",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Gold / bronze"
+    },
+    {
+      "index": 7,
+      "hex": "#D6AA5C",
+      "name": "Star Gold",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Gold / bronze"
+    },
+    {
+      "index": 8,
+      "hex": "#EFD7A5",
+      "name": "Highlight Gold",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Gold / bronze"
+    },
+    {
+      "index": 9,
+      "hex": "#291108",
+      "name": "Hearth Dark",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Torchlight"
+    },
+    {
+      "index": 10,
+      "hex": "#803518",
+      "name": "Flame Mid",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Torchlight"
+    },
+    {
+      "index": 11,
+      "hex": "#BE8B54",
+      "name": "Lamp Gold",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Torchlight"
+    },
+    {
+      "index": 12,
+      "hex": "#2E2117",
+      "name": "Canyon Shade",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Warm stone / sand"
+    },
+    {
+      "index": 13,
+      "hex": "#665741",
+      "name": "Sandstone",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Warm stone / sand"
+    },
+    {
+      "index": 14,
+      "hex": "#927955",
+      "name": "Sun Stone",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Warm stone / sand"
+    },
+    {
+      "index": 15,
+      "hex": "#1D2729",
+      "name": "Cliff Teal",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Cut stone"
+    },
+    {
+      "index": 16,
+      "hex": "#404C53",
+      "name": "Cold Ashlar",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Cut stone"
+    },
+    {
+      "index": 17,
+      "hex": "#5D3822",
+      "name": "Skin Shade",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Red-blood skin"
+    },
+    {
+      "index": 18,
+      "hex": "#96704E",
+      "name": "Skin Mid",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Red-blood skin"
+    },
+    {
+      "index": 19,
+      "hex": "#C9A982",
+      "name": "Skin Light",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Red-blood skin"
+    },
+    {
+      "index": 20,
+      "hex": "#E5CEB9",
+      "name": "Skin Highlight",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Red-blood skin"
+    },
+    {
+      "index": 21,
+      "hex": "#3A5560",
+      "name": "Blue Shade",
+      "origin": "A",
+      "mode": "core",
+      "ramp": "Blue-blood sky"
+    },
+    {
+      "index": 22,
+      "hex": "#5B8FA8",
+      "name": "Blue Mid",
+      "origin": "A",
+      "mode": "core",
+      "ramp": "Blue-blood sky"
+    },
+    {
+      "index": 23,
+      "hex": "#8FB4D1",
+      "name": "Blue Skin",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Blue-blood sky"
+    },
+    {
+      "index": 24,
+      "hex": "#C5E3F0",
+      "name": "Blue Crystal",
+      "origin": "A",
+      "mode": "core",
+      "ramp": "Blue-blood sky"
+    },
+    {
+      "index": 25,
+      "hex": "#163056",
+      "name": "Deep Blue Blood",
+      "origin": "A",
+      "mode": "core",
+      "ramp": "Blue blood (wound)"
+    },
+    {
+      "index": 26,
+      "hex": "#2E383E",
+      "name": "Silver Shade",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Black-blood silver"
+    },
+    {
+      "index": 27,
+      "hex": "#46565E",
+      "name": "Silver Mid",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Black-blood silver"
+    },
+    {
+      "index": 28,
+      "hex": "#A7A391",
+      "name": "Warm Silver",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Black-blood silver"
+    },
+    {
+      "index": 29,
+      "hex": "#D0D8D3",
+      "name": "Silver Highlight",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Black-blood silver"
+    },
+    {
+      "index": 30,
+      "hex": "#381B12",
+      "name": "Cloak Shade",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Cloth reds"
+    },
+    {
+      "index": 31,
+      "hex": "#A13E18",
+      "name": "Cloak Mid",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Cloth reds"
+    },
+    {
+      "index": 32,
+      "hex": "#CC1D19",
+      "name": "Cloak Bright",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Cloth reds"
+    },
+    {
+      "index": 33,
+      "hex": "#9B9B93",
+      "name": "Hair Mid",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "White / linen / hair"
+    },
+    {
+      "index": 34,
+      "hex": "#BDCECC",
+      "name": "Pale Silver",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "White / linen / hair"
+    },
+    {
+      "index": 35,
+      "hex": "#EBEADC",
+      "name": "Ivory",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "White / linen / hair"
+    },
+    {
+      "index": 36,
+      "hex": "#B29866",
+      "name": "Iris Amber",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Eyes and accents"
+    },
+    {
+      "index": 37,
+      "hex": "#C9C4B8",
+      "name": "Cloudy Pupil",
+      "origin": "A",
+      "mode": "core",
+      "ramp": "Eyes and accents"
+    },
+    {
+      "index": 38,
+      "hex": "#1E0C16",
+      "name": "Price Plum Shade",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Price Line purples, blues, whites"
+    },
+    {
+      "index": 39,
+      "hex": "#351422",
+      "name": "Price Plum",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Price Line purples, blues, whites"
+    },
+    {
+      "index": 40,
+      "hex": "#4D1D2C",
+      "name": "Price Plum Lit",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Price Line purples, blues, whites"
+    },
+    {
+      "index": 41,
+      "hex": "#FEFEFD",
+      "name": "Pearl White",
+      "origin": "M",
+      "mode": "core",
+      "ramp": "Niaviopti white gold, pearl, glow"
+    },
+    {
+      "index": 42,
+      "hex": "#1C0101",
+      "name": "Ember Void",
+      "origin": "M",
+      "mode": "night",
+      "ramp": "Blood red sky"
+    },
+    {
+      "index": 43,
+      "hex": "#3A0504",
+      "name": "Dried Blood",
+      "origin": "M",
+      "mode": "night",
+      "ramp": "Blood red sky"
+    },
+    {
+      "index": 44,
+      "hex": "#680A0A",
+      "name": "Crimson Dusk",
+      "origin": "M",
+      "mode": "night",
+      "ramp": "Blood red sky"
+    },
+    {
+      "index": 45,
+      "hex": "#A61313",
+      "name": "Signal Red",
+      "origin": "M",
+      "mode": "night",
+      "ramp": "Blood red sky"
+    },
+    {
+      "index": 46,
+      "hex": "#E81F1F",
+      "name": "Star Red",
+      "origin": "M",
+      "mode": "night",
+      "ramp": "Blood red sky"
+    },
+    {
+      "index": 47,
+      "hex": "#456EC0",
+      "name": "Zenith Blue",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Day sky blue"
+    },
+    {
+      "index": 48,
+      "hex": "#5A82C2",
+      "name": "Sky Mid",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Day sky blue"
+    },
+    {
+      "index": 49,
+      "hex": "#80A4DE",
+      "name": "Sky Light",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Day sky blue"
+    },
+    {
+      "index": 50,
+      "hex": "#BDCDE4",
+      "name": "Sky Pale",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Day sky blue"
+    },
+    {
+      "index": 51,
+      "hex": "#3D3B44",
+      "name": "Near Mass",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Atmospheric haze / distance"
+    },
+    {
+      "index": 52,
+      "hex": "#555862",
+      "name": "Mid Ridge",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Atmospheric haze / distance"
+    },
+    {
+      "index": 53,
+      "hex": "#61829D",
+      "name": "Distance Blue",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Atmospheric haze / distance"
+    },
+    {
+      "index": 54,
+      "hex": "#85B5CE",
+      "name": "Horizon Veil",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Atmospheric haze / distance"
+    },
+    {
+      "index": 55,
+      "hex": "#10271B",
+      "name": "Forest Shade",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Conifer greens"
+    },
+    {
+      "index": 56,
+      "hex": "#2A2E1B",
+      "name": "Needle Dark",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Conifer greens"
+    },
+    {
+      "index": 57,
+      "hex": "#404629",
+      "name": "Needle Mid",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Conifer greens"
+    },
+    {
+      "index": 58,
+      "hex": "#545B35",
+      "name": "Needle Lit",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Conifer greens"
+    },
+    {
+      "index": 59,
+      "hex": "#3A3F31",
+      "name": "Grass Shade",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Meadow and grass"
+    },
+    {
+      "index": 60,
+      "hex": "#56593B",
+      "name": "Grass Mid",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Meadow and grass"
+    },
+    {
+      "index": 61,
+      "hex": "#B9B05E",
+      "name": "Grass Lit",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Meadow and grass"
+    },
+    {
+      "index": 62,
+      "hex": "#D7CB75",
+      "name": "Grass Sun",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Meadow and grass"
+    },
+    {
+      "index": 63,
+      "hex": "#513F29",
+      "name": "Straw Shade",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Dry grass / straw"
+    },
+    {
+      "index": 64,
+      "hex": "#8C6F45",
+      "name": "Straw Mid",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Dry grass / straw"
+    },
+    {
+      "index": 65,
+      "hex": "#BD9B68",
+      "name": "Straw Lit",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Dry grass / straw"
+    },
+    {
+      "index": 66,
+      "hex": "#EDD09E",
+      "name": "Straw Sun",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Dry grass / straw"
+    },
+    {
+      "index": 67,
+      "hex": "#563B1D",
+      "name": "Sunset Shade",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Autumn / sunset oranges"
+    },
+    {
+      "index": 68,
+      "hex": "#BB6222",
+      "name": "Sunset Mid",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Autumn / sunset oranges"
+    },
+    {
+      "index": 69,
+      "hex": "#E58334",
+      "name": "Sunset Orange",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Autumn / sunset oranges"
+    },
+    {
+      "index": 70,
+      "hex": "#E5C695",
+      "name": "Sunset Gold",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Autumn / sunset oranges"
+    },
+    {
+      "index": 71,
+      "hex": "#3F3C2F",
+      "name": "Granite Shade",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Granite greys"
+    },
+    {
+      "index": 72,
+      "hex": "#55534A",
+      "name": "Granite Mid",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Granite greys"
+    },
+    {
+      "index": 73,
+      "hex": "#928773",
+      "name": "Granite Lit",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Granite greys"
+    },
+    {
+      "index": 74,
+      "hex": "#BFA991",
+      "name": "Lime Lit",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Limestone / sandstone (extension)"
+    },
+    {
+      "index": 75,
+      "hex": "#E6D2B6",
+      "name": "Lime Pale",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Limestone / sandstone (extension)"
+    },
+    {
+      "index": 76,
+      "hex": "#B8BCC5",
+      "name": "Snow Mid",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Snow"
+    },
+    {
+      "index": 77,
+      "hex": "#C9D0DE",
+      "name": "Snow Lit",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Snow"
+    },
+    {
+      "index": 78,
+      "hex": "#44433A",
+      "name": "Water Deep",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Water"
+    },
+    {
+      "index": 79,
+      "hex": "#6D7A65",
+      "name": "River Teal",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Water"
+    },
+    {
+      "index": 80,
+      "hex": "#AEBACB",
+      "name": "Lake",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Water"
+    },
+    {
+      "index": 81,
+      "hex": "#805D4C",
+      "name": "Fireweed Mid",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Fireweed / flower accents"
+    },
+    {
+      "index": 82,
+      "hex": "#B68D79",
+      "name": "Fireweed",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Fireweed / flower accents"
+    },
+    {
+      "index": 83,
+      "hex": "#7C6954",
+      "name": "Yhlgori Sandstone",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Old Yhlgori sandstone"
+    },
+    {
+      "index": 84,
+      "hex": "#AA885C",
+      "name": "Spire Gold",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Old Yhlgori spire gold"
+    },
+    {
+      "index": 85,
+      "hex": "#1E465C",
+      "name": "Hylvanne Lake",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Maphyk Hylvanne lakes"
+    },
+    {
+      "index": 86,
+      "hex": "#C59B44",
+      "name": "Ptormyk Grass Sun",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Ptormyk grass"
+    },
+    {
+      "index": 87,
+      "hex": "#4B4D70",
+      "name": "Violet Rock",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Ptormyk violet rock"
+    },
+    {
+      "index": 88,
+      "hex": "#736F8A",
+      "name": "Violet Rock Lit",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Ptormyk violet rock"
+    },
+    {
+      "index": 89,
+      "hex": "#17346E",
+      "name": "Ptormyk Lake Deep",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Ptormyk lake"
+    },
+    {
+      "index": 90,
+      "hex": "#4779B4",
+      "name": "Ptormyk Lake",
+      "origin": "M",
+      "mode": "day",
+      "ramp": "Ptormyk lake"
+    }
+  ]
+}

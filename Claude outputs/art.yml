@@ -1,0 +1,33 @@
+# Checks the art against the locked palette on every pull request that touches
+# varif-art, and on every push to main. See varif-art/tools/README.md.
+name: Art checks
+
+on:
+  pull_request:
+    paths: ["varif-art/**", ".github/workflows/art.yml"]
+  push:
+    branches: [main]
+    paths: ["varif-art/**", ".github/workflows/art.yml"]
+
+concurrency:
+  group: art-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  palette:
+    name: palette check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test the checker
+        run: python -m unittest discover varif-art/tools -v
+
+      # Fails on any off-palette pixel in a named asset. Mode warnings are
+      # printed but pass; add --strict-mode once the mode rule is settled.
+      - name: Check every named asset
+        run: python varif-art/tools/palette_check.py check varif-art

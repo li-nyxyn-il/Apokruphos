@@ -1,0 +1,1 @@
+python varif-art/tools/palette_check.py fix --dry-run sprite.png  
