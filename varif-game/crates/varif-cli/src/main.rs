@@ -14,9 +14,9 @@ use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::{
     game_minutes, load_world_with, read_factions_file, AdvanceKind, Command, CrossingState,
-    Distance, EquipSlot,
-    Event, GameMinutes, Itinerary, Knowledge, MapCell, MemberFatigue, PersonId, Place, PlaceId,
-    RevealSource, TimeMode, TravelMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    Distance, EquipSlot, Event, GameMinutes, Itinerary, Knowledge, MapCell, MemberFatigue,
+    PersonId, Place, PlaceId, RevealSource, TimeMode, TravelMode, World, MAX_TIME_SCALE,
+    MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -791,6 +791,47 @@ fn describe(world: &World, event: &Event) -> String {
             ),
             None => format!("The {} no longer has a head.", world.faction_name(faction)),
         },
+        Event::RoleAssigned {
+            faction,
+            role,
+            person,
+        } => format!(
+            "{} is now {} of the {}.",
+            person_name(world, *person),
+            role_name(world, faction, role),
+            world.faction_name(faction)
+        ),
+        Event::RoleRemoved {
+            faction,
+            role,
+            person,
+        } => format!(
+            "{} is no longer {} of the {}.",
+            person_name(world, *person),
+            role_name(world, faction, role),
+            world.faction_name(faction)
+        ),
+        Event::FactionActiveChanged { faction, active } => {
+            if *active {
+                format!("The {} comes into play.", world.faction_name(faction))
+            } else {
+                format!("The {} fades from play.", world.faction_name(faction))
+            }
+        }
+        Event::CrimeRecorded {
+            faction,
+            offender,
+            kind,
+            weight,
+            ..
+        } => format!(
+            "The {} records a crime of {kind} by {} (weight {weight}).",
+            world.faction_name(faction),
+            person_name(world, *offender)
+        ),
+        Event::CrimeResolved { id, status } => {
+            format!("Crime record {} is {}.", id.0, status.name())
+        }
         Event::AttitudeChanged { person, index } => format!(
             "{}'s attitude toward the player is now {index}.",
             person_name(world, *person)
@@ -1076,13 +1117,10 @@ fn look(world: &World) {
         println!("  Type walk to see where it can go in {}.", place.name);
     }
     // In a city, only the people at the site the party stands at are here.
-    for person in world
-        .residents(here)
-        .filter(|person| {
-            place.sites.is_empty()
-                || world.current_site_of(person).and_then(|(_, site)| site) == world.party_site
-        })
-    {
+    for person in world.residents(here).filter(|person| {
+        place.sites.is_empty()
+            || world.current_site_of(person).and_then(|(_, site)| site) == world.party_site
+    }) {
         println!("  {} ({}) is here.", person.name, person.title);
     }
     if !world.nearby_npcs().is_empty() {
@@ -1095,12 +1133,7 @@ fn look(world: &World) {
     println!("Roads:");
     for (to, road) in world.neighbours(here) {
         let key = world.place(to).map_or("?", |p| p.key.as_str());
-        println!(
-            "  {} [{}], {}",
-            world.place_name(to),
-            key,
-            road.length
-        );
+        println!("  {} [{}], {}", world.place_name(to), key, road.length);
     }
 }
 
@@ -1171,7 +1204,11 @@ fn add_place(world: &mut World, rest: &str) {
         None => (rest, ""),
     };
     // A decimal is allowed: 0.5 is half a league.
-    let Some(length) = leagues.parse::<f64>().ok().and_then(Distance::from_leagues_f64) else {
+    let Some(length) = leagues
+        .parse::<f64>()
+        .ok()
+        .and_then(Distance::from_leagues_f64)
+    else {
         println!("{USAGE}");
         return;
     };
@@ -1474,4 +1511,12 @@ fn show_choices(world: &World, person: PersonId) {
             println!("  {}. \"{}\"  [{}]", i + 1, line.text, line.label);
         }
     }
+}
+
+/// A role's name in a faction, or its key if the faction doesn't know it.
+fn role_name(world: &World, faction: &varif_core::FactionId, role: &varif_core::RoleId) -> String {
+    world
+        .faction(faction)
+        .and_then(|f| f.role(role))
+        .map_or_else(|| role.key().to_string(), |r| r.name)
 }

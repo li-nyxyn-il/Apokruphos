@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, fmt, fs, path::Path};
 
 use varif_core::{
     check_factions_file, factions_file_text, Action, Condition, DialogueTree, FactionEntry,
-    FactionId, FactionsFile, PersonFile,
+    FactionId, FactionRole, FactionsFile, PersonFile,
 };
 
 use super::logic::{key_problem, people_from};
@@ -67,7 +67,11 @@ fn condition_names(condition: &Condition, key: &str) -> bool {
         }
         Condition::Not(inner) => condition_names(inner, key),
         Condition::FactionHostility { from, toward, .. } => names(from, key) || names(toward, key),
-        Condition::IsFactionHead(faction) => names(faction, key),
+        Condition::IsFactionHead(faction)
+        | Condition::HasRole { faction, .. }
+        | Condition::IsWithin(faction)
+        | Condition::FactionActive(faction)
+        | Condition::OpenCrimes { faction, .. } => names(faction, key),
         // Every variant is listed, so a new one that carries a faction
         // fails to compile here instead of skipping the check.
         Condition::Always
@@ -91,6 +95,10 @@ fn condition_names(condition: &Condition, key: &str) -> bool {
 fn action_names(action: &Action, key: &str) -> bool {
     match action {
         Action::ChangeHostility { from, toward, .. } => names(from, key) || names(toward, key),
+        Action::AssignRole { faction, .. }
+        | Action::RemoveRole { faction, .. }
+        | Action::PardonCrimes(faction) => names(faction, key),
+        Action::RecordCrime { .. } => false,
         // Listed in full so a new faction-carrying variant must be handled.
         Action::ChangeAttitude(_)
         | Action::SetAttitude(_)
@@ -126,7 +134,11 @@ fn rename_in_condition(condition: &mut Condition, old: &str, new: &str) -> bool 
         Condition::FactionHostility { from, toward, .. } => {
             rename_id(from, old, new) | rename_id(toward, old, new)
         }
-        Condition::IsFactionHead(faction) => rename_id(faction, old, new),
+        Condition::IsFactionHead(faction)
+        | Condition::HasRole { faction, .. }
+        | Condition::IsWithin(faction)
+        | Condition::FactionActive(faction)
+        | Condition::OpenCrimes { faction, .. } => rename_id(faction, old, new),
         // Listed in full so a new faction-carrying variant must be handled.
         Condition::Always
         | Condition::Attitude(_)
@@ -158,6 +170,11 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 Action::ChangeHostility { from, toward, .. } => {
                     hit |= rename_id(from, old, new) | rename_id(toward, old, new);
                 }
+                Action::AssignRole { faction, .. }
+                | Action::RemoveRole { faction, .. }
+                | Action::PardonCrimes(faction) => {
+                    hit |= rename_id(faction, old, new);
+                }
                 Action::ChangeAttitude(_)
                 | Action::SetAttitude(_)
                 | Action::GiveItem { .. }
@@ -170,6 +187,7 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 | Action::ClearFlag(_)
                 | Action::WriteJournal(_)
                 | Action::Reveal(_)
+                | Action::RecordCrime { .. }
                 | Action::StartCombat => {}
             }
         }
@@ -312,6 +330,14 @@ impl FactionDoc {
                 found.push(format!("{head} is its head."));
             }
         }
+        for child in self
+            .file
+            .factions
+            .iter()
+            .filter(|f| f.parent.as_deref() == Some(key))
+        {
+            found.push(format!("{} is its subfaction.", child.name));
+        }
         found.extend(self.main_references(key, main));
         found
     }
@@ -375,6 +401,9 @@ impl FactionDoc {
             if let Some(index) = entry.hostility.remove(old) {
                 entry.hostility.insert(new.to_string(), index);
             }
+            if entry.parent.as_deref() == Some(old) {
+                entry.parent = Some(new.to_string());
+            }
         }
         let mut changed = BTreeSet::new();
         for person in people.iter_mut() {
@@ -419,6 +448,48 @@ impl FactionDoc {
         if let Some(at) = self.position(key) {
             self.file.factions[at].head = head;
         }
+    }
+
+    /// The key and the keys of every faction below it, following `parent`.
+    pub fn subtree(&self, key: &str) -> BTreeSet<String> {
+        let mut found = BTreeSet::from([key.to_string()]);
+        loop {
+            let more: Vec<String> = self
+                .file
+                .factions
+                .iter()
+                .filter(|f| !found.contains(&f.key))
+                .filter(|f| f.parent.as_ref().is_some_and(|p| found.contains(p)))
+                .map(|f| f.key.clone())
+                .collect();
+            if more.is_empty() {
+                return found;
+            }
+            found.extend(more);
+        }
+    }
+
+    /// The roles of the faction at `at` as the game will see them: its
+    /// set's roles, each replaced by a role of its own with the same key,
+    /// then the rest of its own, and a head role if none is named.
+    pub fn roles_of(&self, at: usize) -> Vec<FactionRole> {
+        let entry = &self.file.factions[at];
+        let mut roles: Vec<FactionRole> = entry
+            .role_set
+            .as_ref()
+            .and_then(|set| self.file.role_sets.get(set))
+            .cloned()
+            .unwrap_or_default();
+        for own in &entry.roles {
+            match roles.iter_mut().find(|r| r.key == own.key) {
+                Some(slot) => *slot = own.clone(),
+                None => roles.push(own.clone()),
+            }
+        }
+        if !roles.iter().any(|r| r.head) {
+            roles.insert(0, FactionRole::implicit_head());
+        }
+        roles
     }
 
     /// Sets `from`'s hostility toward `toward`, one way only.
@@ -485,6 +556,52 @@ mod tests {
 
     fn doc() -> FactionDoc {
         FactionDoc::new(parse_factions_file(FACTIONS).unwrap())
+    }
+
+    #[test]
+    fn a_subtree_follows_parents_down() {
+        let doc = doc();
+        let below = doc.subtree("province-floyde");
+        assert!(below.contains("province-floyde"));
+        assert!(below.contains("county-klate"));
+        assert!(!below.contains("pynumbra-maphlia"));
+        assert!(doc.subtree("umbara").contains("county-klate"));
+    }
+
+    #[test]
+    fn roles_merge_the_set_with_the_factions_own() {
+        let doc = doc();
+        let at = doc
+            .file
+            .factions
+            .iter()
+            .position(|f| f.key == "county-klate")
+            .unwrap();
+        let keys: Vec<String> = doc.roles_of(at).iter().map(|r| r.key.0.clone()).collect();
+        assert!(keys.contains(&"citizen".to_string()), "{keys:?}");
+        assert!(keys.contains(&"senate-voice".to_string()), "{keys:?}");
+        assert_eq!(doc.roles_of(at).iter().filter(|r| r.head).count(), 1);
+    }
+
+    #[test]
+    fn a_parent_cannot_be_deleted_and_renaming_moves_its_children() {
+        let mut doc = doc();
+        let reasons = doc.references("province-floyde", TEST_MAIN, &[]);
+        assert!(
+            reasons
+                .iter()
+                .any(|r| r.contains("Klate County is its subfaction")),
+            "{reasons:?}"
+        );
+        doc.rename("province-floyde", "province-floyd", TEST_MAIN, &mut [])
+            .unwrap();
+        let klate = doc
+            .file
+            .factions
+            .iter()
+            .find(|f| f.key == "county-klate")
+            .unwrap();
+        assert_eq!(klate.parent.as_deref(), Some("province-floyd"));
     }
 
     fn people() -> Vec<PersonFile> {

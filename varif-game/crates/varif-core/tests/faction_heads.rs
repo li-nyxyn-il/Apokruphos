@@ -157,7 +157,7 @@ fn a_head_in_the_factions_file_is_live_on_load() {
     let mut file: FactionsFile = ron::from_str(FACTIONS).unwrap();
     file.factions
         .iter_mut()
-        .find(|f| f.key == "audsen")
+        .find(|f| f.key == "line-audsen")
         .unwrap()
         .head = Some("donold".to_string());
     let world = load_world_with(MAIN, Some(&factions_file_text(&file)), &[]).unwrap();

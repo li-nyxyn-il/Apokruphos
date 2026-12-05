@@ -7,10 +7,13 @@
 use bevy_egui::egui;
 use varif_core::{
     factions_file_text, legacy_factions, load_world_with, person_file_text, FactionEntry,
-    FactionsFile, Hostility, MAX_HOSTILITY, MIN_HOSTILITY,
+    FactionKind, FactionRole, FactionsFile, Hostility, RoleId, BASE_ROLE_WEIGHT,
+    DEFAULT_CHILD_SHARE, DEFAULT_PARENT_SHARE, MAX_HOSTILITY, MIN_HOSTILITY,
 };
 
+use super::faction_doc::FactionDoc;
 use super::logic::{is_saved, write_person};
+use super::widgets::{enum_combo, key_combo};
 use super::{EditorContext, EditorState, Mode};
 
 /// The key of the faction every follower belongs to.
@@ -53,8 +56,11 @@ pub fn legacy_file() -> FactionsFile {
                         )
                     })
                     .collect(),
+                ..FactionEntry::default()
             })
             .collect(),
+        role_sets: Default::default(),
+        crime_kinds: Vec::new(),
     }
 }
 
@@ -513,6 +519,14 @@ pub fn central(ui: &mut egui::Ui, state: &mut EditorState, actions: &mut Vec<Fac
             }
 
             ui.separator();
+            ui.strong("Place in the tree");
+            place_in_tree(ui, faction_doc, at, &key);
+
+            ui.separator();
+            ui.strong("Roles");
+            roles(ui, faction_doc, at, &primary, &secondary);
+
+            ui.separator();
             ui.strong("Members");
             for (title, list) in [("Primary", &primary), ("Secondary", &secondary)] {
                 ui.label(title);
@@ -563,4 +577,194 @@ pub fn central(ui: &mut egui::Ui, state: &mut EditorState, actions: &mut Vec<Fac
     if faction_doc.file != before {
         *faction_stale = true;
     }
+}
+
+/// Kind, parent, active flag and grievance shares.
+fn place_in_tree(ui: &mut egui::Ui, faction_doc: &mut FactionDoc, at: usize, key: &str) {
+    // A parent may not be the faction itself or one of its own subfactions.
+    let below = faction_doc.subtree(key);
+    let parents: Vec<(String, String)> = faction_doc
+        .file
+        .factions
+        .iter()
+        .filter(|f| !below.contains(&f.key))
+        .map(|f| (f.key.clone(), format!("{} ({})", f.name, f.kind.name())))
+        .collect();
+    let entry = &mut faction_doc.file.factions[at];
+    ui.horizontal(|ui| {
+        ui.label("Kind");
+        enum_combo(
+            ui,
+            "faction_kind",
+            &mut entry.kind,
+            &FactionKind::ALL,
+            FactionKind::name,
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label("Parent");
+        key_combo(ui, "faction_parent", &mut entry.parent, &parents);
+    });
+    if let Some(expected) = entry.kind.expected_parent() {
+        ui.small(format!(
+            "A {} usually sits under a {}.",
+            entry.kind.name(),
+            expected.name()
+        ));
+    }
+    ui.checkbox(&mut entry.active, "Active in the game at the start");
+    for (label, value, default, help) in [
+        (
+            "Share sent up",
+            &mut entry.parent_share,
+            DEFAULT_PARENT_SHARE,
+            "Percent of the grievance felt here that its parent feels too.",
+        ),
+        (
+            "Share sent down",
+            &mut entry.child_share,
+            DEFAULT_CHILD_SHARE,
+            "Percent of this faction's own grievance that each subfaction feels.",
+        ),
+    ] {
+        ui.horizontal(|ui| {
+            ui.label(label).on_hover_text(help);
+            let mut set = value.is_some();
+            if ui.checkbox(&mut set, "own").changed() {
+                *value = set.then_some(default);
+            }
+            match value {
+                Some(share) => {
+                    ui.add(egui::DragValue::new(share).range(0..=100).suffix("%"));
+                }
+                None => {
+                    ui.weak(format!("{default}% (default)"));
+                }
+            }
+        });
+    }
+}
+
+/// The role set, the faction's own roles, and who holds each role.
+fn roles(
+    ui: &mut egui::Ui,
+    faction_doc: &mut FactionDoc,
+    at: usize,
+    primary: &[String],
+    secondary: &[String],
+) {
+    let sets: Vec<(String, String)> = faction_doc
+        .file
+        .role_sets
+        .keys()
+        .map(|k| (k.clone(), k.clone()))
+        .collect();
+    let resolved = faction_doc.roles_of(at);
+    let entry = &mut faction_doc.file.factions[at];
+    ui.horizontal(|ui| {
+        ui.label("Role set");
+        key_combo(ui, "faction_role_set", &mut entry.role_set, &sets);
+    });
+    ui.small("Roles of the faction's own replace a set role with the same key.");
+
+    let mut remove_role = None;
+    for (index, role) in entry.roles.iter_mut().enumerate() {
+        ui.push_id(("own_role", index), |ui| {
+            role_editor(ui, role);
+            if ui.small_button("Remove role").clicked() {
+                remove_role = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove_role {
+        entry.roles.remove(index);
+    }
+    if ui.button("Add a role of its own").clicked() {
+        let n = entry.roles.len() + 1;
+        entry.roles.push(FactionRole {
+            key: RoleId::new(&format!("role-{n}")),
+            name: format!("Role {n}"),
+            unique: false,
+            weight: BASE_ROLE_WEIGHT,
+            head: false,
+            default: false,
+            notes: String::new(),
+        });
+    }
+
+    ui.add_space(4.0);
+    ui.label("Holders");
+    ui.small(
+        "The head role's holder is the Head above. Members not named here hold the default role.",
+    );
+    let members: Vec<&String> = primary.iter().chain(secondary).collect();
+    for role in resolved.iter().filter(|r| !r.head) {
+        ui.push_id(("holders", &role.key.0), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let mut tags = Vec::new();
+                if role.unique {
+                    tags.push("unique".to_string());
+                }
+                if role.default {
+                    tags.push("default".to_string());
+                }
+                tags.push(format!("weight {}", role.weight));
+                ui.strong(&role.name);
+                ui.weak(format!("({})", tags.join(", ")));
+            });
+            let held = entry.holders.entry(role.key.0.clone()).or_default();
+            let mut drop = None;
+            for (index, person) in held.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(person);
+                    if ui.small_button("x").clicked() {
+                        drop = Some(index);
+                    }
+                });
+            }
+            if let Some(index) = drop {
+                held.remove(index);
+            }
+            let full = role.unique && !held.is_empty();
+            if !full {
+                let mut pick: Option<String> = None;
+                egui::ComboBox::from_id_salt("add_holder")
+                    .selected_text("Add holder")
+                    .show_ui(ui, |ui| {
+                        for member in &members {
+                            if !held.contains(member) {
+                                ui.selectable_value(
+                                    &mut pick,
+                                    Some((*member).clone()),
+                                    member.as_str(),
+                                );
+                            }
+                        }
+                    });
+                if let Some(person) = pick {
+                    held.push(person);
+                }
+            }
+            if held.is_empty() {
+                entry.holders.remove(&role.key.0);
+            }
+        });
+    }
+}
+
+/// The fields of one role.
+fn role_editor(ui: &mut egui::Ui, role: &mut FactionRole) {
+    ui.horizontal(|ui| {
+        ui.label("Key");
+        ui.add(egui::TextEdit::singleline(&mut role.key.0).desired_width(100.0));
+        ui.label("Name");
+        ui.add(egui::TextEdit::singleline(&mut role.name).desired_width(140.0));
+    });
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut role.unique, "Unique");
+        ui.checkbox(&mut role.head, "Head");
+        ui.checkbox(&mut role.default, "Default");
+        ui.label("Weight").on_hover_text("Percent of a crime's weight when the victim holds this role. 100 is an ordinary member.");
+        ui.add(egui::DragValue::new(&mut role.weight).range(0..=1000).suffix("%"));
+    });
 }

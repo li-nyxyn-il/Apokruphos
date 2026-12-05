@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::character::Item;
-use crate::faction::FactionId;
+use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
 use crate::knowledge::Knowledge;
 use crate::npc::{Bucket, DialogueLine};
@@ -158,6 +158,22 @@ pub enum Condition {
     },
     /// The NPC is the head of this faction.
     IsFactionHead(FactionId),
+    /// The NPC holds this role in the faction, counting the default role
+    /// for a member who holds none.
+    HasRole {
+        faction: FactionId,
+        role: RoleId,
+    },
+    /// The NPC belongs to the faction or to one below it.
+    IsWithin(FactionId),
+    /// The faction is in play.
+    FactionActive(FactionId),
+    /// How many of the player's crimes the faction, or any faction below
+    /// it, holds open.
+    OpenCrimes {
+        faction: FactionId,
+        cmp: Compare,
+    },
     IsFollower,
     InParty,
     Recruitable,
@@ -226,6 +242,24 @@ pub enum Action {
     WriteJournal(String),
     /// Ends the conversation in a fight. COMBAT: placeholder until combat exists.
     StartCombat,
+    /// Gives the NPC a role in the faction.
+    AssignRole {
+        faction: FactionId,
+        role: RoleId,
+    },
+    /// Takes a role in the faction from the NPC.
+    RemoveRole {
+        faction: FactionId,
+        role: RoleId,
+    },
+    /// Records a crime of this kind by the player against the NPC, where the
+    /// party is.
+    RecordCrime {
+        kind: String,
+    },
+    /// Pardons every open crime of the player's held by the faction or any
+    /// faction below it.
+    PardonCrimes(FactionId),
 }
 
 /// A picture an NPC can be shown with.
@@ -273,6 +307,12 @@ impl Condition {
                 cmp.holds(world.hostility_toward(from, toward))
             }
             Condition::IsFactionHead(faction) => world.head_of(faction) == Some(npc),
+            Condition::HasRole { faction, role } => world.has_role(npc, faction, role),
+            Condition::IsWithin(faction) => world.is_within(npc, faction),
+            Condition::FactionActive(faction) => world.is_active(faction),
+            Condition::OpenCrimes { faction, cmp } => world
+                .player_id()
+                .is_some_and(|player| cmp.holds(world.open_crimes_within(faction, player))),
             Condition::IsFollower => person.is_some_and(|p| p.is_follower()),
             Condition::InParty => person.is_some_and(|p| p.in_party),
             Condition::Recruitable => person.is_some_and(|p| p.recruitable),

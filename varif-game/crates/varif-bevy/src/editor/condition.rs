@@ -1,10 +1,10 @@
 //! The condition builder: a recursive editor for a dialogue
 //! [`Condition`], used by the Dialogue tab for entries and choices.
 
-use super::widgets::{enum_combo, faction_combo, knowledge_editor, new_knowledge};
+use super::widgets::{enum_combo, faction_combo, knowledge_editor, new_knowledge, role_combo};
 use bevy_egui::egui;
 use std::hash::Hash;
-use varif_core::{Band, Bucket, Compare, Condition, Faction, FactionId};
+use varif_core::{Band, Bucket, Compare, Condition, Faction, FactionId, RoleId};
 
 /// What the condition editor needs to know beyond the condition itself.
 pub struct ConditionContext {
@@ -14,7 +14,7 @@ pub struct ConditionContext {
     pub factions: Vec<Faction>,
 }
 
-const NAMES: [&str; 20] = [
+const NAMES: [&str; 24] = [
     "Always",
     "All of",
     "Any of",
@@ -35,6 +35,10 @@ const NAMES: [&str; 20] = [
     "Is the head of a faction",
     "Was dismissed",
     "Player knows",
+    "Holds a faction role",
+    "Belongs within a faction",
+    "Faction is active",
+    "Player's open crimes in a faction",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -60,6 +64,10 @@ fn variant_index(condition: &Condition) -> usize {
         Condition::IsFactionHead(_) => 17,
         Condition::Dismissed => 18,
         Condition::Knows(_) => 19,
+        Condition::HasRole { .. } => 20,
+        Condition::IsWithin(_) => 21,
+        Condition::FactionActive(_) => 22,
+        Condition::OpenCrimes { .. } => 23,
     }
 }
 
@@ -95,6 +103,16 @@ fn default_of(index: usize) -> Condition {
         16 => Condition::PartyAtSite(String::new()),
         18 => Condition::Dismissed,
         19 => Condition::Knows(new_knowledge()),
+        20 => Condition::HasRole {
+            faction: FactionId::ECUMENCI,
+            role: RoleId::new(RoleId::HEAD),
+        },
+        21 => Condition::IsWithin(FactionId::ECUMENCI),
+        22 => Condition::FactionActive(FactionId::ECUMENCI),
+        23 => Condition::OpenCrimes {
+            faction: FactionId::ECUMENCI,
+            cmp: Compare::AtLeast(1),
+        },
         _ => Condition::IsFactionHead(FactionId::ECUMENCI),
     }
 }
@@ -323,6 +341,17 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
         }
         Condition::IsFactionHead(faction) => {
             faction_combo(ui, "head_of", faction, &context.factions)
+        }
+        Condition::HasRole { faction, role } => {
+            faction_combo(ui, "role_faction", faction, &context.factions);
+            role_combo(ui, "role", role, faction, &context.factions);
+        }
+        Condition::IsWithin(faction) | Condition::FactionActive(faction) => {
+            faction_combo(ui, "faction", faction, &context.factions)
+        }
+        Condition::OpenCrimes { faction, cmp } => {
+            faction_combo(ui, "crimes_in", faction, &context.factions);
+            compare_editor(ui, "compare", cmp);
         }
         Condition::PlayerHas { item, count } | Condition::NpcHas { item, count } => {
             ui.label("at least");

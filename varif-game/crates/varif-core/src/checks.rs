@@ -38,11 +38,26 @@ pub enum DataWarning {
     /// A person's dialogue or items name a crossing no road has, so the
     /// reveal would be refused.
     UnknownCrossing { person: String, crossing: String },
+    /// A faction's parent is not of the kind its own kind expects: a county
+    /// under something other than a province, and so on.
+    UnexpectedParentKind {
+        faction: String,
+        parent: String,
+        expected: &'static str,
+    },
 }
 
 impl fmt::Display for DataWarning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            DataWarning::UnexpectedParentKind {
+                faction,
+                parent,
+                expected,
+            } => write!(
+                f,
+                "the faction \"{faction}\" has the parent \"{parent}\", which is not a {expected}"
+            ),
             DataWarning::Unreachable { place } => write!(
                 f,
                 "no road reaches \"{place}\" from the start; add a road or mark it unconnected"
@@ -73,6 +88,20 @@ impl fmt::Display for DataWarning {
 /// then gates, then people.
 pub fn world_warnings(world: &World) -> Vec<DataWarning> {
     let mut warnings = Vec::new();
+
+    for faction in &world.factions {
+        let (Some(parent), Some(expected)) = (&faction.parent, faction.kind.expected_parent())
+        else {
+            continue;
+        };
+        if world.faction(parent).is_some_and(|p| p.kind != expected) {
+            warnings.push(DataWarning::UnexpectedParentKind {
+                faction: faction.id.key().to_string(),
+                parent: parent.key().to_string(),
+                expected: expected.name(),
+            });
+        }
+    }
 
     let reached: Vec<PlaceId> = world
         .reachable(world.party_at)
