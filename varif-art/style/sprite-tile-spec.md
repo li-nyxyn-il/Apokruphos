@@ -4,7 +4,7 @@ Draft 1 — 2026-11-16 (America/Chicago). Engine-neutral. Companion to the style
 
 This document locks the floor grid and the character canvas that the style guide left open, and records production defaults for anything still unconfirmed. A value marked **default** may change before a first atlas is cut; a value marked **confirmed** should not change without revising this spec, the style guide, and the shot list together.
 
-Related files: `style-guide.md`, `naming-convention.md`, `shot-list.md`, `palette.md` (v2, 79 colours).
+Related files: `style-guide.md`, `naming-convention.md`, `shot-list.md`, `palette-v2.2.hex` (v2.2, 95 colours).
 
 ## Confirmed
 
@@ -93,7 +93,7 @@ Taken from the style guide; repeated here so a sprite sheet can be drawn from th
 
 ## Palette subsets
 
-Locked set: palette v2, 79 colours, in `palette.md`. Do not add a colour without a ramp review. Every finished sprite or tile must have **0 off-palette pixels**.
+Locked set: palette v2.2, 95 colours, in `palette-v2.2.hex` and `palette-v2.2.json`. Do not add a colour without a ramp review. Every finished sprite or tile must have **0 off-palette pixels**.
 
 | Asset kind | Subset | Notes |
 | --- | --- | --- |

@@ -1,10 +1,10 @@
 # Varif art style guide
 
-Draft 2 — 2026-11-15 (America/Chicago), tile grid updated 2026-11-16, palette moved to v2.1 on 2026-11-21. Engine-neutral, handmade pixel art.
+Draft 2 — 2026-11-15 (America/Chicago), tile grid updated 2026-11-16, palette moved to v2.1 on 2026-11-21 and to v2.2 on 2026-12-04. Engine-neutral, handmade pixel art.
 
 This is a production bible for a human artist working in Photoshop or a similar editor. The concept paintings and the landscape photographs are look-dev, not sources to trace, filter, or run through an image model. All game art is drawn by hand on the locked palette.
 
-Locked colour set: **`palette-v2.1.md` (v2.1, 91 colours)**, `palette-v2.1.png`, `palette-v2.1.hex`, `palette-v2.1.gpl`, `palette-v2.1.aco`, `palette-v2.1.ase`. v2.1 is the 79 v2 colours, unchanged, plus 12 measured colours for the Price Line, Ptormyk, Niaviopti, and southern Maphlia / old Yhlgori (see [Palette change log](#palette-change-log)). v2 stays beside it as `palette.md` and `palette.*`. The v1 set and this guide's previous draft are archived as `palette-v1.*` and `style-guide-v1.md`.
+Locked colour set: **palette v2.2, 95 colours**: `palette-v2.2.hex`, `palette-v2.2.gpl`, `palette-v2.2.aco`, `palette-v2.2.ase`, and `palette-v2.2.json` (the compact file the palette checker reads). v2.2 is the 91 v2.1 colours, unchanged, plus 4 measured Alpenglow colours for dusk terrain (see [Palette change log](#palette-change-log)). The ramp notes for every v2.1 colour are still in `palette-v2.1.md`. v2.1 stays beside it as `palette-v2.1.*`, and v2 as `palette.md` and `palette.*`. The v1 set and this guide's previous draft are archived as `palette-v1.*` and `style-guide-v1.md`.
 
 ## Art pillars
 
@@ -144,15 +144,15 @@ The references are oil paintings, museum photos, and photographs: soft edges, hu
 Handmade in Photoshop or a close equivalent (Clip Studio, Krita, Aseprite). This is the intended setup:
 
 - **Document.** New file in **pixels**, 72 ppi is fine, with an exact canvas (32×16 floor tile, 32×32 character or 1-step block, 16×16 token, 8×8 or 16×16 banner, or a power-of-two atlas). Do not start from a print preset or a 300 ppi sheet.
-- **Swatches.** Load `palette-v2.1.aco` or `palette-v2.1.ase` into the Swatches panel (panel menu → Load Swatches… or Replace Swatches…). Keep a dedicated Varif set. Pick only from it.
+- **Swatches.** Load `palette-v2.2.aco` or `palette-v2.2.ase` into the Swatches panel (panel menu → Load Swatches… or Replace Swatches…). Keep a dedicated Varif set. Pick only from it.
 - **Pencil, not Brush.** Use the Pencil tool at 1 px, 100% opacity and hardness. The Brush tool anti-aliases and will dirty the palette.
 - **No anti-aliasing.** Turn anti-alias off on the Pencil, Eraser (block / pencil mode), Marquee, Lasso, Magic Wand, Elliptical and Custom Shape tools, and on type if you set any bitmap labels. Do not use Smooth, Align Edges, or stroke with anti-aliased brushes.
 - **Nearest-neighbour resampling.** Set image interpolation to **Nearest Neighbor** in Preferences, and again whenever you use Image Size or Free Transform. Never resample a sprite with Bicubic or Bilinear. Judge pixels at 100%, 200%, 400%, or 800% zoom only.
 - **Snap and grid.** Turn on a 1 px grid (or a 16 px grid with 1 px subdivisions; a 32×16 diamond guide is useful for floor tiles), enable Snap to Grid / Snap to Pixels, and keep the pixel grid visible at high zoom.
-- **Indexed colour against the palette.** When a sprite or a tile sheet is finished in RGB, run **Image → Mode → Indexed Color**. Palette: Custom (load the `.aco`, or an ACT exported from it). **Dither: None.** Forced: None, unless you have a deliberate reason to force black and white. Confirm the colour table is only the 91 locked v2.1 colours, then save. Working in RGB with the swatch panel is fine day to day; index as a check before a sheet is committed, so no stray off-palette pixel leaves the file.
+- **Indexed colour against the palette.** When a sprite or a tile sheet is finished in RGB, run **Image → Mode → Indexed Color**. Palette: Custom (load the `.aco`, or an ACT exported from it). **Dither: None.** Forced: None, unless you have a deliberate reason to force black and white. Confirm the colour table is only the 95 locked v2.2 colours, then save. Working in RGB with the swatch panel is fine day to day; index as a check before a sheet is committed, so no stray off-palette pixel leaves the file.
 - **Export.** PNG, sharp pixels, no baked preview filtering. PNG-8 indexed or PNG-24 that still contains only palette colours. Do not pre-scale to screen size in the file; the engine scales with point sampling.
 
-Aseprite or a similar specialist tool is compatible with this guide (import `palette-v2.1.gpl` or `palette-v2.1.ase`, nearest-neighbour, no anti-alias). The same rules apply.
+Aseprite or a similar specialist tool is compatible with this guide (import `palette-v2.2.gpl` or `palette-v2.2.ase`, nearest-neighbour, no anti-alias). The same rules apply.
 
 ## Character rules
 
@@ -263,7 +263,7 @@ The floor grid and character canvas were confirmed on 2026-11-16. Remaining item
 - Unit token: **16×16** (default).
 - Banner / strategic icon: **8×8** or **16×16** (default).
 - Projection: 2:1 isometric, three-quarter characters at Tiers 1–2 (confirmed 2026-11-16).
-- Palette: **91 colours**, locked, see `palette-v2.1.md` (v2.1). v2 (79) kept as `palette.md`.
+- Palette: **95 colours**, locked, see `palette-v2.2.hex` (v2.2; ramp notes in `palette-v2.1.md`). v2.1 (91) and v2 (79) kept beside it.
 
 ## Reference list
 
@@ -361,6 +361,7 @@ The floor grid (32×16, 2:1 isometric) and the 32×32 character canvas were conf
 
 ## Palette change log
 
+- **2026-12-04 — palette v2.2 (95 colours).** The guide now points to `palette-v2.2.*`. Added 4 measured colours in one new daylight / landscape ramp, Alpenglow (dusk terrain): Alpenglow Rose Shade `#623B3E`, Alpenglow Rose `#885154`, Alpenglow Rose Lit `#AD6A6E`, Alpenglow Snow `#B9A0AD`. No v2.1 colour changed or removed. Cap stays at 96, with one slot spare. Modes: 42 core / shared, 5 night / celestia, 48 daylight / landscape. The swatch files are exported from `palette-v2.2.json`.
 - **2026-11-21 — palette v2.1 (91 colours).** The guide now points to `palette-v2.1.*`. Added 12 measured colours in 11 new ramps: Price Line purples (3), Pearl White for Niaviopti (1), Ptormyk Grass Sun, Violet Rock, Violet Rock Lit, Ptormyk Lake Deep, Ptormyk Lake (5), Yhlgori Sandstone, Spire Gold, Hylvanne Lake (3). Measured in OKLab from the concept art above with documented masks and even lightness steps; 23 of 35 measured steps matched an existing swatch within OKLab 0.03 and reuse it. No v2 colour changed or removed. Recommended cap raised from 80 to 96. Biome notes added for Ptormyk, southern Maphlia / Maphyk Hylvanne, old Yhlgori architecture, Line colours, and Niaviopti. Details: `palette-v2.1.md`.
 - **2026-11-15 — palette v2 (79 colours).** Core / night / daylight modes from the twenty landscape references. See `palette.md`.
 - **2026-11-15 — palette v1 (48 colours).** First locked set. Archived as `palette-v1.*`.
