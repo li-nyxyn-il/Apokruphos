@@ -1,7 +1,7 @@
 # Faction hierarchy, roles and crimes: design
 
 Date: 2026-12-05. Status: draft, revised the same day with the author's
-answers (see "Decided"). Four questions remain open. No code changes until it
+answers (see "Decided"). Three questions remain open. No code changes until it
 is approved.
 
 ## Intent
@@ -103,7 +103,7 @@ Lines database (which match).
 |---|---|---|---|
 | Umbara | 1 | `umbara` | the Grymsol Elohaim's realm, root of the tree |
 | Line | 28 | `line-<name>` | `line-field`, `line-price`, `line-audsen` |
-| Pynumbra | 11 (see open question 1) | `pynumbra-<name>` | `pynumbra-maphlia` |
+| Pynumbra | 11 | `pynumbra-<name>` | `pynumbra-maphlia` |
 | Province | 28 (2 unnamed in Kaskaedia) | `province-<name>` | `province-floyde` |
 | County | 73 named | `county-<name>` | `county-klate` |
 | Other | the 8 existing | unchanged | `ecumenci`, `bandit`, `player`, `drakonyk`… |
@@ -458,20 +458,18 @@ Dialogue actions: `AssignRole`, `RemoveRole`, `RecordCrime`, `PardonCrimes { fac
 - **An Umbara faction sits above the Pynumbri.**
 - **Every faction has an active flag**, since factions fade and come into play
   as the world changes.
+- **The eleven Pynumbri of the wiki** each get a faction (Veryll, Verdan, Hale,
+  Kaskaedia, Donnia, Reimhurst, Maphlia, Shentzlia, Ptormia, Hylwood,
+  Krysthishi), all children of the Umbara. Aphlora stays a region only, not a
+  faction.
 
 ## Open questions for the author
 
-1. **Which Pynumbri?** The game's regions are the four Pynumbra (Aphlora,
-   Maphlia, Shentzlia, Ptormia). The wiki's Umbara index lists eleven
-   (Veryll, Verdan, Hale, Kaskaedia, Donnia, Reimhurst, Maphlia, Shentzlia,
-   Ptormia, Hylwood, Krysthishi), with Aphlora as the cultural grouping of the
-   first six. The draft uses the eleven. Should Aphlora also be a faction
-   above its six, or stay a region only?
-2. **Lines and the tree.** Do any Lines have a parent (a minor Line sworn to
+1. **Lines and the tree.** Do any Lines have a parent (a minor Line sworn to
    a greater one, such as Burch holding Korvus under its governor), or are
    Lines always roots?
-3. **Followers.** When a follower commits a crime, should it be charged to
+2. **Followers.** When a follower commits a crime, should it be charged to
    the player's faction (the draft), or only to the follower?
-4. **Victim's factions or place?** The draft records a crime with every
+3. **Victim's factions or place?** The draft records a crime with every
    faction the victim belongs to. Should the county where it happened also
    record it, when the victim is a foreigner?
