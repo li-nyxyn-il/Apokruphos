@@ -1,7 +1,8 @@
 # Faction hierarchy, roles and crimes: design
 
-Date: 2026-12-05. Status: draft, awaiting the author's answers to the open
-questions at the end. No code changes until it is approved.
+Date: 2026-12-05. Status: draft, revised the same day with the author's
+answers (see "Decided"). Four questions remain open. No code changes until it
+is approved.
 
 ## Intent
 
@@ -17,12 +18,19 @@ table. The author wants them to carry the political shape of the Umbara:
   county. A role is assigned to members. Some roles are **unique** (one
   holder at most), some are not. **The faction head becomes a role**, so the
   head system folds into the role system.
-- **Subfactions.** A county is a subfaction of its province, and a province
-  of its Pynumbra.
+- **Subfactions.** A county is a subfaction of its province, a province of
+  its Pynumbra, and every Pynumbra of the **Umbara**.
 - **Crimes tracked per faction**, by the role of the victim: killing a
   citizen of Klate is recorded by the Klate County faction.
-- **Hostility climbs the tree.** A crime against Klate also costs the
-  offender standing with Floyde, and through Floyde with Maphlia.
+- **Hostility moves through the tree.** A crime against Klate also costs the
+  offender standing with Floyde, and through Floyde with Maphlia. It also
+  flows down: a crime against Floyde lowers Klate's view of the offender,
+  though only Floyde records it.
+- **Crimes stay on the books, anger fades.** A crime is tracked until it is
+  pardoned or paid. The hostility it causes fades with time.
+- **Active and inactive factions.** Every faction has a flag saying whether it
+  is in play now. As the world changes, some factions fade and others come
+  into play.
 
 This fits the world's own logic: the Umbara is a society of records ("The
 Line carries the blood, not the blood the Line"), so a faction's memory of
@@ -30,8 +38,9 @@ what you did to its people is a ledger, not a mood.
 
 ## Goals
 
-1. Factions gain a **kind** (Line, Pynumbra, Province, County, Other), an
-   optional **parent**, and a list of **roles**.
+1. Factions gain a **kind** (Umbara, Line, Pynumbra, Province, County,
+   Other), an optional **parent**, a list of **roles**, and an **active**
+   flag.
 2. Roles are defined once in **role sets** (county, province, Pynumbra,
    Line) and shared by every faction of that kind, with per-faction extras.
 3. Each role is **unique** or **open**, and carries a **weight** used when a
@@ -44,8 +53,8 @@ what you did to its people is a ledger, not a mood.
 6. A **crime ledger** in the saved world: who did what to whom, as which
    role, recorded by which faction.
 7. **Effective hostility** of a faction toward the offender's faction is its
-   table value minus the weight of crimes against it and, at a discount,
-   against its subfactions.
+   table value minus the faded weight of crimes against it and, at a
+   discount, against its subfactions and its ancestors.
 8. All of it is data, edited in the Factions mode of the editor, and loads
    with the same checks as today.
 
@@ -92,6 +101,7 @@ Lines database (which match).
 
 | Kind | Count | Key form | Example |
 |---|---|---|---|
+| Umbara | 1 | `umbara` | the Grymsol Elohaim's realm, root of the tree |
 | Line | 28 | `line-<name>` | `line-field`, `line-price`, `line-audsen` |
 | Pynumbra | 11 (see open question 1) | `pynumbra-<name>` | `pynumbra-maphlia` |
 | Province | 28 (2 unnamed in Kaskaedia) | `province-<name>` | `province-floyde` |
@@ -112,7 +122,8 @@ key keeps loading as an alias, the same way `Audsen` loads today.
 **The Maphlia tree, as an example** (the slice the game starts in):
 
 ```
-pynumbra-maphlia
+umbara
+└── pynumbra-maphlia   (and the other Pynumbri beside it)
 ├── province-phorva     county-vyle, county-rhait, county-mpahlamar, county-uvyla
 ├── province-ainaies    county-sthepenhall, county-hylhani, county-pheo
 ├── province-floyde     county-klate, county-rythen, county-ayn
@@ -135,12 +146,13 @@ pub struct Faction {
     pub joinable: bool,
     pub notes: String,
     // new:
-    pub kind: FactionKind,              // Line | Pynumbra | Province | County | Other
+    pub kind: FactionKind,              // Umbara | Line | Pynumbra | Province | County | Other
     pub parent: Option<FactionId>,      // the superfaction, if any
     pub roles: Vec<FactionRole>,        // resolved: role set + extras
     pub head_role: Option<RoleId>,
     pub default_role: Option<RoleId>,
     pub parent_share: Percent,          // how much of its grievance reaches the parent
+    pub child_share: Percent,           // how much of its grievance reaches each child
 }
 
 pub struct FactionRole {
@@ -168,13 +180,17 @@ placeholders for the author to tune; head roles are unique.
 | province | Right hand | yes | 300 | Ghlenn Jhoryll at Klate |
 | province | Legionnaire | no | 150 | |
 | province | Subject (default) | no | 100 | |
+| umbara | **Grymsol Elohaim** (head) | yes | 1000 | on the Umbral Throne at Penhyla |
+| umbara | Palatian | no | 200 | |
+| umbara | Subject (default) | no | 100 | |
 | pynumbra | **Grymsol Pynumbros** (head) | yes | 600 | Robert Field in Maphlia |
 | pynumbra | Palatian | no | 200 | personal guard |
 | pynumbra | Legionnaire | no | 150 | |
 | pynumbra | Subject (default) | no | 100 | |
 | line | **Patron** (head) | yes | 300 | "Matron" when held by a woman; display only |
 | line | Heir | yes | 250 | |
-| line | Member (default) | no | 100 | Hylvaer / Nivaer are titles, see question 5 |
+| line | Hylvaer | no | 150 | married or ruling member; shown as Hylvisi for a woman |
+| line | **Nivaer** (default) | no | 100 | unmarried member; shown as Nivisi for a woman |
 
 A faction names its set and may add roles of its own (Senate's voice in
 Maphlian counties) or override a weight.
@@ -240,6 +256,24 @@ before the split. An entry:
 
 `head: "donold"` is still accepted and means "holder of the head role".
 
+### Active and inactive factions
+
+Every faction has `active: bool` (default `true`). The data file gives the
+starting value; the live value is saved with the world, like hostility, and
+changes through `Command::SetFactionActive { faction, active }`, which returns
+`FactionActiveChanged`. A faction can start inactive and come into play later
+(the Lines that rise in Acts 2 and 3), or fade (a Line that dies out).
+
+What inactive means:
+
+- It records **no new crimes**, and it is skipped when roles are assigned.
+- Its **records stay**, and so do its members, roles and holders, so it can
+  come back exactly as it was.
+- It is still a node in the tree: grievance passes **through** it unchanged,
+  so an inactive province does not cut a county off from its Pynumbra.
+- Dialogue and the game's faction lists hide it; the editor shows it greyed.
+- A new condition, `FactionActive(faction)`, lets dialogue and quests react.
+
 ### Places and jurisdiction
 
 `Place` gains `county: Option<FactionId>`, the county faction the place lies
@@ -262,7 +296,7 @@ pub struct CrimeRecord {
     pub place: Option<String>,
     pub at: u64,                     // World::absolute_hour when it happened
     pub weight: u32,                 // kind severity × role weight, frozen at the time
-    pub status: CrimeStatus,         // Open, later Pardoned / Paid / Served
+    pub status: CrimeStatus,         // Open, Pardoned or Paid
 }
 ```
 
@@ -284,28 +318,56 @@ So killing Elyssa Dane, a member of `county-klate` (citizen) and `line-dane`
 (member), writes two records: one in Klate, one in the Line of Dane. The Line
 of Dane has no parent, so it ends there; Klate's climbs to Floyde and Maphlia.
 
-Ancestors do **not** get records of their own. They feel the crime through
-the sum below. That is what stops double counting.
+Ancestors and descendants do **not** get records of their own. A crime
+against Floyde is on Floyde's books only, even though Klate feels it. That is
+what stops double counting.
+
+**A record stays open until it is pardoned or paid**, however old it is.
+`OpenCrimes` and any later bounty read open records, not faded hostility, so
+an old murder still makes you wanted in Klate long after Klate has stopped
+being angry about it.
+
+### Fading
+
+The hostility a record causes fades with its age; the record does not. Each
+crime kind has a **half-life** in days (data, placeholder 60 days for murder,
+14 for theft):
+
+```
+felt(record) = weight × 0.5 ^ (age_in_days / half_life)    (rounded down)
+```
+
+A pardoned or paid record is felt as 0 at once. Fading is computed from
+`World::absolute_hour`, so nothing needs a tick to update it.
 
 ### Effective hostility
 
-Let `grievance(F, X)` be the weight of open crimes recorded by faction `F`
-whose offender is charged to faction `X`, plus each child's grievance scaled
-by that child's `parent_share`:
+For a faction `F` and the faction `X` an offender is charged to:
 
 ```
-grievance(F, X) = Σ own open records of F against X
-                + Σ over children C of F:  grievance(C, X) × share(C) / 100
+own(F, X)  = Σ felt(r) over open records r of F charged to X
 
-effective_hostility(F, X) = clamp(table(F, X) − grievance(F, X), 0, 100)
+up(F, X)   = own(F, X) + Σ over children C of F:  up(C, X) × parent_share(C) / 100
+
+down(F, X) = (own(P, X) + down(P, X)) × child_share(P) / 100,  where P is F's parent
+             (0 for a root)
+
+effective_hostility(F, X) = clamp(table(F, X) − up(F, X) − down(F, X), 0, 100)
 ```
 
-With a 50 % share everywhere, killing a Klate citizen (murder 20 × citizen
-100 %) costs **Klate 20, Floyde 10, Maphlia 5**. Killing the Prefect of Klate
-(murder 20 × prefect 300 %) costs **Klate 60, Floyde 30, Maphlia 15**. Killing
-the Governor of Floyde (a role in Floyde itself) costs Floyde 80 and Maphlia
-40, and Klate nothing unless the author wants grievance to flow down too
-(question 3).
+`up` climbs from the descendants; `down` comes from the ancestors' **own**
+grievance. A sibling's grievance does not come back down (a crime in Rythen
+does not reach Klate through Floyde), so nothing echoes or counts twice.
+
+With a 50 % share up and a 25 % share down, fresh crimes cost:
+
+| Crime | Klate | Floyde | Maphlia | Umbara |
+|---|---|---|---|---|
+| Kill a citizen of Klate (20 × 100 %) | 20 | 10 | 5 | 2 |
+| Kill the Prefect of Klate (20 × 300 %) | 60 | 30 | 15 | 7 |
+| Kill the Governor of Floyde (20 × 400 %) | 20 (down) | 80 | 40 | 20 |
+
+Each number then halves every half-life while the record is open.
 
 `World::hostility_toward(from, toward)` returns the effective value. The table
 value stays editable as the faction's base disposition, so a dialogue effect
@@ -318,7 +380,7 @@ when the offender is the player or a follower, otherwise to their primary
 faction. That means bandits killing Klate citizens also lowers Klate toward
 `bandit`, for free.
 
-Computation: the tree is shallow (at most 3 levels) and the ledger is small,
+Computation: the tree is shallow (at most 4 levels) and the ledger is small,
 so the sum is computed on read. If it ever shows in a profile, cache per
 (faction, charged-to) and invalidate on `CrimeRecorded`.
 
@@ -330,9 +392,11 @@ so the sum is computed on read. If it ever shows in a profile, cache per
 | `RemoveRole { faction, role, person }` | `RoleRemoved` | |
 | `SetFactionHead` (kept) | `FactionHeadChanged` (kept) | now assigns the head role |
 | `RecordCrime { kind, offender, victim, place }` | `CrimeRecorded` × n | one per recording faction |
-| `ResolveCrime { id, status }` | `CrimeResolved` | pardon and so on, for later |
+| `ResolveCrime { id, status }` | `CrimeResolved` | pardon or pay one record |
+| `SetFactionActive { faction, active }` | `FactionActiveChanged` | |
 
 Dialogue conditions: `HasRole { faction, role }`, `IsWithin(faction)`,
+`FactionActive(faction)`,
 `OpenCrimes { faction, cmp }` (counts the subtree, so a Maphlian guard can
 know you are wanted in Klate). `IsFactionHead` stays.
 Dialogue actions: `AssignRole`, `RemoveRole`, `RecordCrime`, `PardonCrimes { faction }`.
@@ -341,7 +405,9 @@ Dialogue actions: `AssignRole`, `RemoveRole`, `RecordCrime`, `PardonCrimes { fac
 
 - A parent that is not a faction; a parent chain that loops.
 - A County whose parent is not a Province, a Province whose parent is not a
-  Pynumbra (warn rather than refuse, so Other factions can nest freely).
+  Pynumbra, a Pynumbra whose parent is not the Umbara (warn rather than
+  refuse, so Other factions can nest freely).
+- A crime kind with no half-life, or a half-life of 0.
 - A role set that does not exist; two roles with one key in a faction.
 - A head or default role that is not one of the faction's roles; a head role
   that is not unique.
@@ -351,9 +417,10 @@ Dialogue actions: `AssignRole`, `RemoveRole`, `RecordCrime`, `PardonCrimes { fac
 
 ## Editor (Factions mode)
 
-- The list becomes a tree (Pynumbra ▸ province ▸ county), with Lines and
-  Other as their own groups, and a filter box.
-- The detail pane gains: kind, parent picker, role set, the role table (name,
+- The list becomes a tree (Umbara ▸ Pynumbra ▸ province ▸ county), with
+  Lines and Other as their own groups, a filter box, and inactive factions
+  greyed with a toggle to hide them.
+- The detail pane gains: kind, active, parent picker, both shares, role set, the role table (name,
   unique, weight, head, default), and holders per role picked from members.
 - A read-only "Grievance" panel in the test pane: the live ledger and the
   effective hostility of each ancestor, to check weights by playing.
@@ -367,18 +434,30 @@ Dialogue actions: `AssignRole`, `RemoveRole`, `RecordCrime`, `PardonCrimes { fac
    Pynumbri with provinces and counties), with `ASSUMPTION` notes where the
    lore is open. `Place::county` filled for the places in `places.ron`.
 3. Crime ledger, `RecordCrime`, effective hostility, the new dialogue
-   conditions. Tests on the Klate → Floyde → Maphlia numbers above.
+   conditions, fading, active flag. Tests on the Klate → Floyde → Maphlia
+   numbers above, and on a record that fades but stays open.
 4. Editor: tree list, roles, holders, grievance panel.
 
 ## Later (designed for, not built)
 
 - **Witnesses:** a record gets `known_by: Vec<FactionId>` and only counts once
   a faction knows it, which ties into the player-knowledge pattern.
-- **Bounties and fines:** a faction's open grievance becomes a price; paying a
-  Magistrate resolves records.
-- **Decay:** records age out, or never do (question 4).
+- **Bounties and fines:** a faction's open records become a price; paying a
+  Magistrate marks them Paid.
 - **Guards:** holders of an enforcer role turn hostile on sight above a
   grievance threshold.
+
+## Decided (Casimir, 2026-12-05)
+
+- **Hylvaer and Nivaer are roles** of the Line factions (shown as Hylvisi and
+  Nivisi for women).
+- **Hostility from crimes fades over time; the crimes stay tracked** until
+  pardoned or paid.
+- **Grievance flows down the tree** as hostility, but a crime against a
+  superfaction is **not recorded** by its subfactions.
+- **An Umbara faction sits above the Pynumbri.**
+- **Every faction has an active flag**, since factions fade and come into play
+  as the world changes.
 
 ## Open questions for the author
 
@@ -388,21 +467,11 @@ Dialogue actions: `AssignRole`, `RemoveRole`, `RecordCrime`, `PardonCrimes { fac
    Ptormia, Hylwood, Krysthishi), with Aphlora as the cultural grouping of the
    first six. The draft uses the eleven. Should Aphlora also be a faction
    above its six, or stay a region only?
-2. **Is there a top?** Should an Umbara faction (the Grymsol Elohaim at
-   Penhyla) sit above all Pynumbri, so crimes anywhere reach the throne at a
-   discount?
-3. **Down the tree?** Should a crime against Floyde itself (killing its
-   Governor) also lower Klate's view of you, and at what share?
-4. **How do crimes end?** Never forgotten unless pardoned, paid or served
-   (the draft), or do they fade with time?
-5. **Hylvaer, Nivaer and the Lines.** Are these roles in a Line, or titles
-   that follow from marriage and rank? The draft treats them as titles and
-   gives Lines Patron, Heir and Member.
-6. **Lines and the tree.** Do any Lines have a parent (a minor Line sworn to
+2. **Lines and the tree.** Do any Lines have a parent (a minor Line sworn to
    a greater one, such as Burch holding Korvus under its governor), or are
    Lines always roots?
-7. **Followers.** When a follower commits a crime, should it be charged to
+3. **Followers.** When a follower commits a crime, should it be charged to
    the player's faction (the draft), or only to the follower?
-8. **Victim's factions or place?** The draft records a crime with every
+4. **Victim's factions or place?** The draft records a crime with every
    faction the victim belongs to. Should the county where it happened also
    record it, when the victim is a foreigner?
