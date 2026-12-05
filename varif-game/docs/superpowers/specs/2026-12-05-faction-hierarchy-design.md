@@ -1,8 +1,7 @@
 # Faction hierarchy, roles and crimes: design
 
-Date: 2026-12-05. Status: draft, revised the same day with the author's
-answers (see "Decided"). Three questions remain open. No code changes until it
-is approved.
+Date: 2026-12-05. Status: every open question answered (see "Decided");
+awaiting the author's approval to build. No code changes until then.
 
 ## Intent
 
@@ -312,10 +311,17 @@ When `Command::RecordCrime { kind, offender, victim, place }` is applied:
 1. For **each faction the victim explicitly belongs to** (primary and
    secondary), one record is written, with the victim's role in that faction
    (or its default role).
-2. The record's weight is `severity × role weight / 100`.
+2. **The county of the place** where it happened (`Place::county`) also
+   writes one, unless it is already among the victim's factions. The victim
+   holds no role there, so the record uses weight 100 % (an outsider). A crime
+   with no victim (theft, trespass) is recorded by that county alone.
+3. Inactive factions are skipped.
+4. The record's weight is `severity × role weight / 100`.
 
-So killing Elyssa Dane, a member of `county-klate` (citizen) and `line-dane`
-(member), writes two records: one in Klate, one in the Line of Dane. The Line
+So killing Elyssa Dane in Klate, a member of `county-klate` (citizen) and
+`line-dane` (Hylvisi), writes two records: one in Klate, one in the Line of
+Dane. Killing a Shentzi traveller in Klate writes one in Klate and one in the
+traveller's own county. The Line
 of Dane has no parent, so it ends there; Klate's climbs to Floyde and Maphlia.
 
 Ancestors and descendants do **not** get records of their own. A crime
@@ -375,10 +381,13 @@ that changes hostility and a crime that lowers it stay separate things. The
 friendliness formula in `npc.rs` is unchanged; it reads the effective value
 through `standing`.
 
-**Charged to which faction:** the offender's crimes are charged to `player`
-when the offender is the player or a follower, otherwise to their primary
-faction. That means bandits killing Klate citizens also lowers Klate toward
-`bandit`, for free.
+**Charged to which faction:** the player's crimes are charged to `player`.
+Everyone else's, **followers included**, are charged to their primary faction,
+so a follower's crimes never count against the player. A follower whose
+primary faction is `player` is charged to no faction: the record still exists
+(they are wanted, and `OpenCrimes` sees it), but it moves no hostility. This
+also means bandits killing Klate citizens lowers Klate toward `bandit`, for
+free.
 
 Computation: the tree is shallow (at most 4 levels) and the ledger is small,
 so the sum is computed on read. If it ever shows in a profile, cache per
@@ -404,6 +413,8 @@ Dialogue actions: `AssignRole`, `RemoveRole`, `RecordCrime`, `PardonCrimes { fac
 ## Loader checks (new `DataError`s)
 
 - A parent that is not a faction; a parent chain that loops.
+- A Line whose parent is not a Line (Lines may have parent Lines, though none
+  do yet).
 - A County whose parent is not a Province, a Province whose parent is not a
   Pynumbra, a Pynumbra whose parent is not the Umbara (warn rather than
   refuse, so Other factions can nest freely).
@@ -463,13 +474,9 @@ Dialogue actions: `AssignRole`, `RemoveRole`, `RecordCrime`, `PardonCrimes { fac
   Krysthishi), all children of the Umbara. Aphlora stays a region only, not a
   faction.
 
-## Open questions for the author
-
-1. **Lines and the tree.** Do any Lines have a parent (a minor Line sworn to
-   a greater one, such as Burch holding Korvus under its governor), or are
-   Lines always roots?
-2. **Followers.** When a follower commits a crime, should it be charged to
-   the player's faction (the draft), or only to the follower?
-3. **Victim's factions or place?** The draft records a crime with every
-   faction the victim belongs to. Should the county where it happened also
-   record it, when the victim is a foreigner?
+- **Lines may have parent Lines.** None do yet, so every Line starts as a
+  root.
+- **A follower's crimes do not count against the player.** They are charged
+  to the follower's own primary faction.
+- **The county where a crime happens also records it**, as well as the
+  victim's own factions.
