@@ -8,7 +8,9 @@ use crate::character::{Character, SheetError};
 use crate::crossing::{Crossing, CrossingData};
 use crate::dialogue::{Action, Condition, DialogueTree, Sprite};
 use crate::faction::{
-    legacy_factions, Faction, FactionId, Hostility, MAX_HOSTILITY, MIN_HOSTILITY,
+    default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind,
+    FactionRole, Hostility, RoleId, Share, DEFAULT_CHILD_SHARE, DEFAULT_PARENT_SHARE,
+    MAX_HOSTILITY, MIN_HOSTILITY,
 };
 use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
@@ -166,6 +168,8 @@ pub struct SpanData {
 pub enum TreeProblem {
     /// The tree has no entry, so no conversation could open.
     NoEntries,
+    /// A crime action names no crime kind.
+    BlankCrimeKind,
     /// Two nodes share this key.
     DuplicateNode(String),
     /// An entry or a choice leads to a node that is not there.
@@ -207,6 +211,7 @@ impl fmt::Display for TreeProblem {
             TreeProblem::BadKnowledge(reason) => write!(f, "{reason}"),
             TreeProblem::UnknownSprite(name) => write!(f, "there is no sprite \"{name}\""),
             TreeProblem::BlankJournal => write!(f, "a journal entry has no text"),
+            TreeProblem::BlankCrimeKind => write!(f, "a crime action names no crime kind"),
             TreeProblem::HostilityTowardItself(faction) => write!(
                 f,
                 "a hostility change is from {} toward itself",
@@ -338,6 +343,12 @@ pub enum DataError {
     HeadNotMember {
         faction: String,
         person: String,
+    },
+    /// Something in a faction's hierarchy, roles, holders or the crime
+    /// kinds that cannot be: `problem` says what.
+    FactionProblem {
+        faction: String,
+        problem: String,
     },
     /// Two regions share this key.
     DuplicateRegion(String),
@@ -542,6 +553,9 @@ impl fmt::Display for DataError {
                 f,
                 "the head of \"{faction}\" is \"{person}\", who is not a member"
             ),
+            DataError::FactionProblem { faction, problem } => {
+                write!(f, "the faction \"{faction}\": {problem}")
+            }
             DataError::DuplicateRegion(key) => write!(f, "two regions share the key \"{key}\""),
             DataError::BadRegionKey(key) => write!(
                 f,
@@ -647,23 +661,92 @@ pub struct FactionsFile {
     /// The hostility of any pair no entry names.
     #[serde(default = "fifty")]
     pub default_hostility: u32,
+    /// Roles shared by every faction that names the set, by set name, such
+    /// as `county`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub role_sets: BTreeMap<String, Vec<FactionRole>>,
+    /// The kinds of crime, with their severity and how fast they fade.
+    /// Empty means [`default_crime_kinds`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub crime_kinds: Vec<CrimeKind>,
 }
 
 /// One faction in the factions file.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FactionEntry {
     pub key: String,
     pub name: String,
     #[serde(default)]
     pub joinable: bool,
-    /// The key of the person who leads the faction.
+    /// The key of the person who leads the faction: the holder of its head
+    /// role. The same as naming them under `holders`.
     #[serde(default)]
     pub head: Option<String>,
     #[serde(default)]
     pub notes: String,
+    #[serde(default, skip_serializing_if = "is_other")]
+    pub kind: FactionKind,
+    /// The key of the faction this one is a subfaction of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// The name of the role set in `role_sets` this faction's roles start
+    /// from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role_set: Option<String>,
+    /// Roles of this faction's own. One with the key of a role from the set
+    /// replaces it, so a faction can change a shared role's weight.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<FactionRole>,
+    /// Who holds each role at the start, by role key, as person keys.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub holders: BTreeMap<String, Vec<String>>,
+    /// Percent of its grievance that reaches its parent. `None` for the
+    /// default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_share: Option<Share>,
+    /// Percent of its own grievance that reaches each child. `None` for the
+    /// default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_share: Option<Share>,
+    /// Whether the faction is in play at the start.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub active: bool,
     /// This faction's hostility toward each faction named, by key.
     #[serde(default)]
     pub hostility: BTreeMap<String, u32>,
+}
+
+impl Default for FactionEntry {
+    fn default() -> FactionEntry {
+        FactionEntry {
+            key: String::new(),
+            name: String::new(),
+            joinable: false,
+            head: None,
+            notes: String::new(),
+            kind: FactionKind::Other,
+            parent: None,
+            role_set: None,
+            roles: Vec::new(),
+            holders: BTreeMap::new(),
+            parent_share: None,
+            child_share: None,
+            active: true,
+            hostility: BTreeMap::new(),
+        }
+    }
+}
+
+fn is_other(kind: &FactionKind) -> bool {
+    *kind == FactionKind::Other
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 fn fifty() -> u32 {
@@ -696,8 +779,14 @@ pub fn read_factions_file(data_file: &Path) -> std::io::Result<Option<String>> {
 struct FactionTable {
     factions: Vec<Faction>,
     hostility: Hostility,
-    /// Each faction that has a head, with the person's key.
-    heads: Vec<(FactionId, String)>,
+    /// Each role held at the start: faction, role, and the person's key.
+    /// The head role's holder becomes the faction's head.
+    holders: Vec<(FactionId, RoleId, String)>,
+    crime_kinds: Vec<CrimeKind>,
+    /// True for the four old factions used when there is no factions file.
+    /// A world built on them has no counties, so places' counties are
+    /// dropped rather than refused.
+    legacy: bool,
 }
 
 impl FactionTable {
@@ -705,7 +794,9 @@ impl FactionTable {
         FactionTable {
             factions: legacy_factions(),
             hostility: Hostility::legacy(),
-            heads: Vec::new(),
+            holders: Vec::new(),
+            crime_kinds: default_crime_kinds(),
+            legacy: true,
         }
     }
 
@@ -780,26 +871,211 @@ fn parse_factions(text: &str) -> Result<FactionTable, DataError> {
             hostility.set(&FactionId::new(&entry.key), &FactionId::new(toward), *index);
         }
     }
-    let heads = file
-        .factions
-        .iter()
-        .filter_map(|e| Some((FactionId::new(&e.key), e.head.clone()?)))
-        .collect();
-    let factions = file
-        .factions
-        .into_iter()
-        .map(|e| Faction {
-            id: FactionId::new(e.key),
-            name: e.name,
-            joinable: e.joinable,
-            notes: e.notes,
-        })
-        .collect();
+    let crime_kinds = check_crime_kinds(&file.crime_kinds)?;
+    let mut factions = Vec::with_capacity(file.factions.len());
+    let mut holders = Vec::new();
+    for entry in &file.factions {
+        let faction = resolve_faction(entry, &file.role_sets, &keys)?;
+        holders.extend(entry_holders(entry, &faction)?);
+        factions.push(faction);
+    }
+    check_parent_chains(&factions)?;
     Ok(FactionTable {
         factions,
         hostility,
-        heads,
+        holders,
+        crime_kinds,
+        legacy: false,
     })
+}
+
+fn faction_problem(faction: &str, problem: impl Into<String>) -> DataError {
+    DataError::FactionProblem {
+        faction: faction.to_string(),
+        problem: problem.into(),
+    }
+}
+
+/// Builds a faction from its entry: its role set and extras merged, its
+/// parent and shares checked.
+fn resolve_faction(
+    entry: &FactionEntry,
+    role_sets: &BTreeMap<String, Vec<FactionRole>>,
+    keys: &BTreeSet<&str>,
+) -> Result<Faction, DataError> {
+    let key = entry.key.as_str();
+    let mut roles: Vec<FactionRole> = match &entry.role_set {
+        Some(set) => role_sets
+            .get(set)
+            .ok_or_else(|| faction_problem(key, format!("names the role set \"{set}\", which does not exist")))?
+            .clone(),
+        None => Vec::new(),
+    };
+    let set_len = roles.len();
+    // The set itself must not repeat a key.
+    for (i, role) in roles.iter().enumerate() {
+        if roles[..i].iter().any(|r| r.key == role.key) {
+            return Err(faction_problem(
+                key,
+                format!("its role set repeats the role \"{}\"", role.key.key()),
+            ));
+        }
+    }
+    for (i, extra) in entry.roles.iter().enumerate() {
+        if entry.roles[..i].iter().any(|r| r.key == extra.key) {
+            return Err(faction_problem(
+                key,
+                format!("lists the role \"{}\" twice", extra.key.key()),
+            ));
+        }
+        match roles[..set_len].iter().position(|r| r.key == extra.key) {
+            Some(index) => roles[index] = extra.clone(),
+            None => roles.push(extra.clone()),
+        }
+    }
+    for role in &roles {
+        if !good_faction_key(role.key.key()) {
+            return Err(faction_problem(
+                key,
+                format!("the role key \"{}\" is not valid: use lower-case letters, digits, _ and -", role.key.key()),
+            ));
+        }
+        if role.name.trim().is_empty() {
+            return Err(faction_problem(key, format!("the role \"{}\" has no name", role.key.key())));
+        }
+        if role.head && !role.unique {
+            return Err(faction_problem(
+                key,
+                format!("the head role \"{}\" must be unique", role.key.key()),
+            ));
+        }
+    }
+    if roles.iter().filter(|r| r.head).count() > 1 {
+        return Err(faction_problem(key, "has more than one head role"));
+    }
+    if roles.iter().filter(|r| r.default).count() > 1 {
+        return Err(faction_problem(key, "has more than one default role"));
+    }
+    let parent = match &entry.parent {
+        Some(parent) if parent == key => {
+            return Err(faction_problem(key, "is its own parent"));
+        }
+        Some(parent) if !keys.contains(parent.as_str()) => {
+            return Err(DataError::UnknownFaction {
+                owner: format!("{key} parent"),
+                key: parent.clone(),
+            });
+        }
+        Some(parent) => Some(FactionId::new(parent)),
+        None => None,
+    };
+    let parent_share = entry.parent_share.unwrap_or(DEFAULT_PARENT_SHARE);
+    let child_share = entry.child_share.unwrap_or(DEFAULT_CHILD_SHARE);
+    for share in [parent_share, child_share] {
+        if share > 100 {
+            return Err(faction_problem(key, format!("a share of {share} is more than 100 percent")));
+        }
+    }
+    Ok(Faction {
+        id: FactionId::new(key),
+        name: entry.name.clone(),
+        joinable: entry.joinable,
+        notes: entry.notes.clone(),
+        kind: entry.kind,
+        parent,
+        roles,
+        parent_share,
+        child_share,
+        active: entry.active,
+    })
+}
+
+/// The starting holders an entry names, `head` included, checked against
+/// the faction's roles. People are checked once the people are loaded.
+fn entry_holders(
+    entry: &FactionEntry,
+    faction: &Faction,
+) -> Result<Vec<(FactionId, RoleId, String)>, DataError> {
+    let key = entry.key.as_str();
+    let mut held: BTreeMap<RoleId, Vec<String>> = BTreeMap::new();
+    for (role, people) in &entry.holders {
+        held.entry(RoleId::new(role)).or_default().extend(people.iter().cloned());
+    }
+    if let Some(head) = &entry.head {
+        let list = held.entry(faction.head_role()).or_default();
+        if !list.contains(head) {
+            list.push(head.clone());
+        }
+    }
+    let mut out = Vec::new();
+    for (role, people) in held {
+        let Some(def) = faction.role(&role) else {
+            return Err(faction_problem(
+                key,
+                format!("gives holders to the role \"{}\", which it does not have", role.key()),
+            ));
+        };
+        for (i, person) in people.iter().enumerate() {
+            if people[..i].contains(person) {
+                return Err(faction_problem(
+                    key,
+                    format!("lists \"{person}\" twice as holder of \"{}\"", role.key()),
+                ));
+            }
+        }
+        if def.unique && people.len() > 1 {
+            return Err(faction_problem(
+                key,
+                format!("the role \"{}\" is unique but has {} holders", role.key(), people.len()),
+            ));
+        }
+        for person in people {
+            out.push((faction.id.clone(), role.clone(), person));
+        }
+    }
+    Ok(out)
+}
+
+/// Refuses a parent chain that loops back on itself.
+fn check_parent_chains(factions: &[Faction]) -> Result<(), DataError> {
+    let parents: BTreeMap<&FactionId, &FactionId> = factions
+        .iter()
+        .filter_map(|f| Some((&f.id, f.parent.as_ref()?)))
+        .collect();
+    for faction in factions {
+        let mut seen = BTreeSet::new();
+        let mut at = &faction.id;
+        while let Some(parent) = parents.get(at) {
+            if !seen.insert(*parent) || *parent == &faction.id {
+                return Err(faction_problem(faction.id.key(), "its chain of parents loops"));
+            }
+            at = parent;
+        }
+    }
+    Ok(())
+}
+
+/// Checks the crime kinds of a factions file. Empty gives the defaults.
+fn check_crime_kinds(kinds: &[CrimeKind]) -> Result<Vec<CrimeKind>, DataError> {
+    if kinds.is_empty() {
+        return Ok(default_crime_kinds());
+    }
+    for (i, kind) in kinds.iter().enumerate() {
+        let problem = |p: String| faction_problem("crime kinds", p);
+        if !good_faction_key(&kind.key) {
+            return Err(problem(format!("the crime kind key \"{}\" is not valid", kind.key)));
+        }
+        if kinds[..i].iter().any(|k| k.key == kind.key) {
+            return Err(problem(format!("two crime kinds share the key \"{}\"", kind.key)));
+        }
+        if kind.name.trim().is_empty() {
+            return Err(problem(format!("the crime kind \"{}\" has no name", kind.key)));
+        }
+        if kind.half_life_days == 0 {
+            return Err(problem(format!("the crime kind \"{}\" has a half-life of 0 days", kind.key)));
+        }
+    }
+    Ok(kinds.to_vec())
 }
 
 /// Builds a [`World`] from the text of a data file, with the four old
@@ -909,6 +1185,23 @@ fn build_world(
                     place: place.key.clone(),
                     region: region.key().to_string(),
                 });
+            }
+        }
+        if let Some(county) = place.county.as_ref().filter(|_| !table.legacy) {
+            match table.factions.iter().find(|f| &f.id == county) {
+                None => {
+                    return Err(DataError::UnknownFaction {
+                        owner: format!("the place {} county", place.key),
+                        key: county.key().to_string(),
+                    })
+                }
+                Some(f) if f.kind != FactionKind::County => {
+                    return Err(faction_problem(
+                        county.key(),
+                        format!("is the county of the place \"{}\" but is not a County", place.key),
+                    ))
+                }
+                Some(_) => {}
             }
         }
     }
@@ -1144,11 +1437,24 @@ fn build_world(
     }
 
     let mut heads = BTreeMap::new();
-    for (faction, key) in &table.heads {
+    let mut role_holders: BTreeMap<FactionId, BTreeMap<RoleId, Vec<PersonId>>> = BTreeMap::new();
+    for (faction, role, key) in &table.holders {
+        let is_head = table
+            .factions
+            .iter()
+            .find(|f| &f.id == faction)
+            .is_some_and(|f| &f.head_role() == role);
         let Some(index) = people.iter().position(|p| &p.key == key) else {
-            return Err(DataError::UnknownHead {
-                faction: faction.key().to_string(),
-                person: key.clone(),
+            return Err(if is_head {
+                DataError::UnknownHead {
+                    faction: faction.key().to_string(),
+                    person: key.clone(),
+                }
+            } else {
+                faction_problem(
+                    faction.key(),
+                    format!("the holder of \"{}\" is \"{key}\", who is not in the world", role.key()),
+                )
             });
         };
         if !people[index]
@@ -1156,15 +1462,37 @@ fn build_world(
             .as_ref()
             .is_some_and(|sheet| sheet.belongs_to(faction))
         {
-            return Err(DataError::HeadNotMember {
-                faction: faction.key().to_string(),
-                person: key.clone(),
+            return Err(if is_head {
+                DataError::HeadNotMember {
+                    faction: faction.key().to_string(),
+                    person: key.clone(),
+                }
+            } else {
+                faction_problem(
+                    faction.key(),
+                    format!("the holder of \"{}\" is \"{key}\", who is not a member", role.key()),
+                )
             });
         }
-        heads.insert(faction.clone(), PersonId(index as u32));
+        let id = PersonId(index as u32);
+        if is_head {
+            heads.insert(faction.clone(), id);
+        } else {
+            role_holders
+                .entry(faction.clone())
+                .or_default()
+                .entry(role.clone())
+                .or_default()
+                .push(id);
+        }
     }
 
     let mut places = data.places;
+    if table.legacy {
+        for place in &mut places {
+            place.county = None;
+        }
+    }
     for (index, grid) in grids {
         places[index].grid = Some(grid);
     }
@@ -1199,6 +1527,9 @@ fn build_world(
         factions: table.factions,
         regions: data.regions,
         heads,
+        role_holders,
+        crimes: Vec::new(),
+        crime_kinds: table.crime_kinds,
         dialogue: data.dialogue,
         conversation: None,
         conversation_node: None,
@@ -1417,6 +1748,18 @@ fn check_action(action: &Action, factions: &[FactionId]) -> Result<(), TreeProbl
             .check_pack()
             .map_err(|error| TreeProblem::BadGrantedItem(error.to_string())),
         Action::Reveal(knowledge) => check_knowledge(knowledge),
+        Action::AssignRole { faction, .. }
+        | Action::RemoveRole { faction, .. }
+        | Action::PardonCrimes(faction)
+            if !factions.contains(faction) =>
+        {
+            Err(TreeProblem::UnknownFaction(faction.key().to_string()))
+        }
+        Action::RecordCrime { kind } if kind.trim().is_empty() => Err(TreeProblem::BlankCrimeKind),
+        Action::AssignRole { .. }
+        | Action::RemoveRole { .. }
+        | Action::PardonCrimes(_)
+        | Action::RecordCrime { .. } => Ok(()),
         Action::ChangeAttitude(_)
         | Action::SetAttitude(_)
         | Action::Recruit
@@ -1443,7 +1786,13 @@ fn check_condition(
                 None => Ok(()),
             }
         }
-        Condition::IsFactionHead(faction) if !factions.contains(faction) => {
+        Condition::IsFactionHead(faction)
+        | Condition::HasRole { faction, .. }
+        | Condition::IsWithin(faction)
+        | Condition::FactionActive(faction)
+        | Condition::OpenCrimes { faction, .. }
+            if !factions.contains(faction) =>
+        {
             Err(TreeProblem::UnknownFaction(faction.key().to_string()))
         }
         Condition::Flag(flag) => check_flag(flag),
@@ -1464,6 +1813,10 @@ fn check_condition(
         | Condition::Friendliness(_)
         | Condition::Bucket(_)
         | Condition::IsFactionHead(_)
+        | Condition::HasRole { .. }
+        | Condition::IsWithin(_)
+        | Condition::FactionActive(_)
+        | Condition::OpenCrimes { .. }
         | Condition::IsFollower
         | Condition::InParty
         | Condition::Recruitable

@@ -6,7 +6,8 @@ use crate::crossing::{Crossing, CrossingChange};
 use crate::dialogue::{
     default_tree, Action, Choice, Condition, DialogueTree, Sprite, DEFAULT_START,
 };
-use crate::faction::{legacy_factions, Faction, FactionId, Hostility};
+use crate::crime::CrimeRecord;
+use crate::faction::{default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, Hostility, RoleId};
 use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::PlayerKnowledge;
@@ -89,6 +90,11 @@ pub struct Place {
     /// regions. `None` where the region is not decided.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<RegionId>,
+    /// The county faction the place lies in, whose law it keeps. A crime
+    /// here is recorded by it too ([`crate::crime`]). `None` where it is
+    /// not decided or the place is outside the Umbara.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county: Option<FactionId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temple: Option<Temple>,
     /// The locations inside the place. Empty for a place with nowhere to walk
@@ -583,9 +589,21 @@ pub struct World {
     /// its own. One from before regions were data gets the four Pynumbra.
     #[serde(default = "legacy_regions")]
     pub regions: Vec<Region>,
-    /// The live head of each faction that has one.
+    /// The live head of each faction that has one: the holder of its head
+    /// role. Kept apart from [`World::role_holders`] so that saves from
+    /// before roles keep loading; [`World::holders`] reads both.
     #[serde(default)]
     pub heads: BTreeMap<FactionId, PersonId>,
+    /// Who holds each role other than the head role, by faction and role.
+    /// A unique role holds one person at most.
+    #[serde(default)]
+    pub role_holders: BTreeMap<FactionId, BTreeMap<RoleId, Vec<PersonId>>>,
+    /// Every crime recorded, open or resolved, in the order recorded.
+    #[serde(default)]
+    pub crimes: Vec<CrimeRecord>,
+    /// The kinds of crime this world knows.
+    #[serde(default = "default_crime_kinds")]
+    pub crime_kinds: Vec<CrimeKind>,
     /// Lines any NPC can be offered, when the bucket the line needs is open.
     #[serde(default)]
     pub dialogue: Vec<DialogueLine>,
@@ -857,6 +875,14 @@ impl World {
     /// The player, the person whose sheet says they are the player.
     pub fn player(&self) -> Option<&Person> {
         self.people.iter().find(|person| person.is_player())
+    }
+
+    /// The player's id, if the world has a player.
+    pub fn player_id(&self) -> Option<PersonId> {
+        self.people
+            .iter()
+            .position(|person| person.is_player())
+            .map(|index| PersonId(index as u32))
     }
 
     /// NPCs whose sheet marks them as followers.
@@ -1231,9 +1257,21 @@ impl World {
         self.person(id)?.schedule.at(self.absolute_hour())
     }
 
-    /// How hostile `from` is toward `toward` at this moment.
+    /// How hostile `from` is toward `toward` at this moment: the table
+    /// value less the grievance crimes have left, from `from`'s own books,
+    /// from the factions below it and from those above it
+    /// ([`crate::crime`]). The table value alone is
+    /// [`World::base_hostility_toward`].
     pub fn hostility_toward(&self, from: &FactionId, toward: &FactionId) -> u32 {
-        self.hostility.get(from, toward)
+        let table = self.hostility.get(from, toward);
+        if from == toward || self.crimes.is_empty() {
+            return table;
+        }
+        crate::crime::effective(
+            table,
+            self.grievance_up(from, toward),
+            self.grievance_down(from, toward),
+        )
     }
 
     /// The faction with this key, if the world has one.

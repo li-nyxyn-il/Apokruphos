@@ -25,15 +25,17 @@ pub const MAX_HOSTILITY: u32 = 100;
 ///
 /// It is saved as its key. It also loads from the four names the factions
 /// had when they were a fixed list (`Ecumenci`, `Bandit`, `Audsen`,
-/// `Player`), so older data and saves keep loading.
+/// `Player`), and from `audsen`, the Line of Audsen's key before Lines had a
+/// `line-` prefix, so older data and saves keep loading.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FactionId(Cow<'static, str>);
 
 impl FactionId {
     pub const ECUMENCI: FactionId = FactionId(Cow::Borrowed("ecumenci"));
     pub const BANDIT: FactionId = FactionId(Cow::Borrowed("bandit"));
-    /// The Audsen Line.
-    pub const AUDSEN: FactionId = FactionId(Cow::Borrowed("audsen"));
+    /// The Line of Audsen. Its key was `audsen` before factions formed a
+    /// tree; that key still loads as this one.
+    pub const AUDSEN: FactionId = FactionId(Cow::Borrowed("line-audsen"));
     /// The player's own faction. Followers are given it, and standing is
     /// measured toward it. It is never joinable: the player already belongs
     /// to it.
@@ -52,7 +54,7 @@ impl FactionId {
         match name {
             "Ecumenci" => Some(FactionId::ECUMENCI),
             "Bandit" => Some(FactionId::BANDIT),
-            "Audsen" => Some(FactionId::AUDSEN),
+            "Audsen" | "audsen" => Some(FactionId::AUDSEN),
             "Player" => Some(FactionId::PLAYER),
             _ => None,
         }
@@ -92,18 +94,91 @@ pub struct Faction {
     /// Free text the editor shows and keeps.
     #[serde(default)]
     pub notes: String,
+    #[serde(default)]
+    pub kind: FactionKind,
+    /// The faction this one is a subfaction of: a county's province, a
+    /// province's Pynumbra.
+    #[serde(default)]
+    pub parent: Option<FactionId>,
+    /// The roles its members can hold, resolved from its role set and its
+    /// own extras. Empty for a faction with none; it still has a head role,
+    /// see [`Faction::head_role`].
+    #[serde(default)]
+    pub roles: Vec<FactionRole>,
+    /// How much of this faction's grievance reaches its parent, in percent.
+    #[serde(default = "default_parent_share")]
+    pub parent_share: Share,
+    /// How much of this faction's own grievance reaches each child, in
+    /// percent.
+    #[serde(default = "default_child_share")]
+    pub child_share: Share,
+    /// Whether the faction is in play at present. An inactive faction keeps
+    /// its records, members and roles but records no new crimes. The live
+    /// value is the world's; see [`crate::World::is_active`].
+    #[serde(default = "yes")]
+    pub active: bool,
+}
+
+fn default_parent_share() -> Share {
+    DEFAULT_PARENT_SHARE
+}
+
+fn default_child_share() -> Share {
+    DEFAULT_CHILD_SHARE
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Faction {
+    /// A faction with no parent, no roles, the default shares, active.
+    pub fn new(id: FactionId, name: impl Into<String>, joinable: bool) -> Faction {
+        Faction {
+            id,
+            name: name.into(),
+            joinable,
+            notes: String::new(),
+            kind: FactionKind::Other,
+            parent: None,
+            roles: Vec::new(),
+            parent_share: DEFAULT_PARENT_SHARE,
+            child_share: DEFAULT_CHILD_SHARE,
+            active: true,
+        }
+    }
+
+    /// The role the head holds: the one marked `head`, or the implicit
+    /// `head` role when none is.
+    pub fn head_role(&self) -> RoleId {
+        self.roles
+            .iter()
+            .find(|role| role.head)
+            .map_or_else(|| RoleId::new(RoleId::HEAD), |role| role.key.clone())
+    }
+
+    /// The role a member with none assigned holds, if the faction has one.
+    pub fn default_role(&self) -> Option<&RoleId> {
+        self.roles.iter().find(|role| role.default).map(|role| &role.key)
+    }
+
+    /// The role with this key. The implicit head role is found too.
+    pub fn role(&self, key: &RoleId) -> Option<FactionRole> {
+        match self.roles.iter().find(|role| &role.key == key) {
+            Some(role) => Some(role.clone()),
+            None if key.key() == RoleId::HEAD && !self.roles.iter().any(|r| r.head) => {
+                Some(FactionRole::implicit_head())
+            }
+            None => None,
+        }
+    }
 }
 
 /// The four factions the game had when they were a fixed list, in that
 /// list's order, with their names and joinable flags. An old save without
 /// a faction table gets these.
 pub fn legacy_factions() -> Vec<Faction> {
-    let faction = |id: FactionId, name: &str, joinable: bool| Faction {
-        id,
-        name: name.to_string(),
-        joinable,
-        notes: String::new(),
-    };
+    let faction = |id: FactionId, name: &str, joinable: bool| Faction::new(id, name, joinable);
     vec![
         faction(FactionId::ECUMENCI, "Ecumenci", true),
         faction(FactionId::BANDIT, "Bandit", true),
@@ -299,4 +374,163 @@ impl Default for Hostility {
     fn default() -> Hostility {
         Hostility::legacy()
     }
+}
+
+/// What a faction stands for in the political shape of the world. Only
+/// [`FactionKind::Other`] is free of rules; the loader warns when a county's
+/// parent is not a province, a province's not a Pynumbra, a Pynumbra's not
+/// the Umbara, and a Line's not a Line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum FactionKind {
+    /// The Grymsol Elohaim's realm, the root of the political tree.
+    Umbara,
+    /// A noble Line of the Polipolyssia.
+    Line,
+    Pynumbra,
+    Province,
+    County,
+    /// Anything else: the church, bandits, orders, the player.
+    #[default]
+    Other,
+}
+
+impl FactionKind {
+    pub const ALL: [FactionKind; 6] = [
+        FactionKind::Umbara,
+        FactionKind::Line,
+        FactionKind::Pynumbra,
+        FactionKind::Province,
+        FactionKind::County,
+        FactionKind::Other,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            FactionKind::Umbara => "Umbara",
+            FactionKind::Line => "Line",
+            FactionKind::Pynumbra => "Pynumbra",
+            FactionKind::Province => "Province",
+            FactionKind::County => "County",
+            FactionKind::Other => "Other",
+        }
+    }
+
+    /// The kind a faction of this kind is expected to have as its parent.
+    /// `None` when any parent, or none, is fine.
+    pub fn expected_parent(self) -> Option<FactionKind> {
+        match self {
+            FactionKind::County => Some(FactionKind::Province),
+            FactionKind::Province => Some(FactionKind::Pynumbra),
+            FactionKind::Pynumbra => Some(FactionKind::Umbara),
+            FactionKind::Line => Some(FactionKind::Line),
+            FactionKind::Umbara | FactionKind::Other => None,
+        }
+    }
+}
+
+/// A role within a faction, named by its key, such as `prefect`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RoleId(pub String);
+
+impl RoleId {
+    /// The key of the head role a faction gets when its roles name none.
+    pub const HEAD: &'static str = "head";
+
+    pub fn new(key: impl Into<String>) -> RoleId {
+        RoleId(key.into())
+    }
+
+    pub fn key(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The weight of a role nobody gives one: 100 %, a crime against them
+/// counts at the crime's own severity.
+pub const BASE_ROLE_WEIGHT: u32 = 100;
+
+/// One role a faction's members can hold.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactionRole {
+    pub key: RoleId,
+    pub name: String,
+    /// At most one person holds it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unique: bool,
+    /// How heavily a crime against a holder counts, in percent: 300 makes
+    /// a murder of the holder weigh three times a murder of nobody special.
+    #[serde(default = "base_role_weight")]
+    pub weight: u32,
+    /// The faction's head holds this role. A head role is always unique.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub head: bool,
+    /// A member with no role assigned holds this one.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub default: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+}
+
+impl FactionRole {
+    /// The head role a faction gets when its roles name none.
+    pub fn implicit_head() -> FactionRole {
+        FactionRole {
+            key: RoleId::new(RoleId::HEAD),
+            name: "Head".to_string(),
+            unique: true,
+            weight: BASE_ROLE_WEIGHT,
+            head: true,
+            default: false,
+            notes: String::new(),
+        }
+    }
+}
+
+fn base_role_weight() -> u32 {
+    BASE_ROLE_WEIGHT
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// A share of grievance, in percent, from 0 to 100.
+pub type Share = u32;
+
+/// How much of a faction's grievance reaches its parent unless the data
+/// says otherwise.
+pub const DEFAULT_PARENT_SHARE: Share = 50;
+/// How much of a faction's own grievance reaches each of its children
+/// unless the data says otherwise.
+pub const DEFAULT_CHILD_SHARE: Share = 25;
+
+/// The kind of a crime, such as murder, with how much it weighs and how
+/// fast the anger it causes fades.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrimeKind {
+    pub key: String,
+    pub name: String,
+    /// The hostility a crime of this kind costs at a role weight of 100 %.
+    pub severity: u32,
+    /// Days for the hostility a crime causes to halve. The crime itself
+    /// stays on the books until pardoned or paid. Never 0.
+    pub half_life_days: u32,
+}
+
+/// The crime kinds a world gets when its data names none. ASSUMPTION:
+/// placeholders from the design, for the author to tune.
+pub fn default_crime_kinds() -> Vec<CrimeKind> {
+    let kind = |key: &str, name: &str, severity, half_life_days| CrimeKind {
+        key: key.to_string(),
+        name: name.to_string(),
+        severity,
+        half_life_days,
+    };
+    vec![
+        kind("murder", "Murder", 20, 60),
+        kind("assault", "Assault", 8, 30),
+        kind("theft", "Theft", 4, 14),
+        kind("trespass", "Trespass", 2, 7),
+    ]
 }

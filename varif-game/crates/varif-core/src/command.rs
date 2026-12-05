@@ -7,7 +7,8 @@ use crate::character::{
 };
 use crate::crossing::CrossingState;
 use crate::dialogue::{Action, DialogueTree};
-use crate::faction::{FactionId, MAX_HOSTILITY, MIN_HOSTILITY};
+use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
+use crate::faction::{FactionId, RoleId, MAX_HOSTILITY, MIN_HOSTILITY};
 use crate::fatigue::{
     self, recovered, Activity, CAMP_RECOVERY_PER_MINUTE, INN_RECOVERY_PER_MINUTE,
 };
@@ -217,6 +218,28 @@ pub enum Command {
         faction: FactionId,
         person: Option<PersonId>,
     },
+    /// Give a member of the faction one of its roles. Assigning the head
+    /// role names the head, replacing any. Any other unique role must be
+    /// free first.
+    AssignRole {
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    },
+    /// Take a role from the person who holds it.
+    RemoveRole {
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    },
+    /// Bring a faction into play, or take it out ([`Faction::active`]).
+    SetFactionActive { faction: FactionId, active: bool },
+    /// Record a crime with every faction that records it
+    /// ([`crate::crime`]).
+    RecordCrime(CrimeReport),
+    /// Mark one record pardoned or paid. A resolved record stops causing
+    /// hostility at once.
+    ResolveCrime { id: CrimeId, status: CrimeStatus },
     /// Set an NPC's attitude toward the player, from [`MIN_ATTITUDE`] to
     /// [`MAX_ATTITUDE`]. The player has no attitude.
     SetAttitude { person: PersonId, index: u32 },
@@ -439,6 +462,31 @@ pub enum Event {
         faction: FactionId,
         head: Option<PersonId>,
     },
+    /// A person took a role other than the head role.
+    RoleAssigned {
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    },
+    /// A person gave up a role other than the head role.
+    RoleRemoved {
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    },
+    /// A faction came into play, or left it.
+    FactionActiveChanged { faction: FactionId, active: bool },
+    /// A faction recorded a crime. One crime can be recorded by several.
+    CrimeRecorded {
+        id: CrimeId,
+        faction: FactionId,
+        offender: PersonId,
+        victim: Option<PersonId>,
+        kind: String,
+        weight: u32,
+    },
+    /// A record was pardoned or paid.
+    CrimeResolved { id: CrimeId, status: CrimeStatus },
     /// An NPC's attitude toward the player changed.
     AttitudeChanged {
         person: PersonId,
@@ -593,6 +641,26 @@ pub enum CommandError {
         faction: FactionId,
         person: PersonId,
     },
+    /// The faction has no role with this key.
+    UnknownRole { faction: FactionId, role: RoleId },
+    /// The unique role is held by someone else.
+    RoleTaken {
+        faction: FactionId,
+        role: RoleId,
+        holder: PersonId,
+    },
+    /// The person does not hold that role.
+    DoesNotHoldRole {
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    },
+    /// The world has no crime kind with this key.
+    UnknownCrimeKind(String),
+    /// The world has no crime record with this id.
+    UnknownCrime(CrimeId),
+    /// The record is already pardoned or paid.
+    CrimeNotOpen(CrimeId),
     AlreadyInParty,
     /// The person is not following the party, so cannot be dismissed.
     NotFollowing,
@@ -693,6 +761,39 @@ impl fmt::Display for CommandError {
             CommandError::UnknownSite(id) => write!(f, "there is no site with id {} here", id.0),
             CommandError::UnknownPerson(id) => write!(f, "there is no person with id {}", id.0),
             CommandError::UnknownFaction(id) => write!(f, "there is no faction \"{}\"", id.key()),
+            CommandError::UnknownRole { faction, role } => write!(
+                f,
+                "the faction \"{}\" has no role \"{}\"",
+                faction.key(),
+                role.key()
+            ),
+            CommandError::RoleTaken {
+                faction,
+                role,
+                holder,
+            } => write!(
+                f,
+                "the role \"{}\" of \"{}\" is unique and held by person {}",
+                role.key(),
+                faction.key(),
+                holder.0
+            ),
+            CommandError::DoesNotHoldRole {
+                faction,
+                role,
+                person,
+            } => write!(
+                f,
+                "person {} does not hold the role \"{}\" of \"{}\"",
+                person.0,
+                role.key(),
+                faction.key()
+            ),
+            CommandError::UnknownCrimeKind(key) => write!(f, "there is no crime kind \"{key}\""),
+            CommandError::UnknownCrime(id) => write!(f, "there is no crime record {}", id.0),
+            CommandError::CrimeNotOpen(id) => {
+                write!(f, "crime record {} is already pardoned or paid", id.0)
+            }
             CommandError::NotAMember { faction, person } => write!(
                 f,
                 "person {} is not a member of the faction \"{}\"",
@@ -801,6 +902,11 @@ impl World {
                     | Command::SetTravelMode { .. }
                     | Command::SetHostility { .. }
                     | Command::SetFactionHead { .. }
+                    | Command::AssignRole { .. }
+                    | Command::RemoveRole { .. }
+                    | Command::SetFactionActive { .. }
+                    | Command::RecordCrime(..)
+                    | Command::ResolveCrime { .. }
                     | Command::SetAttitude { .. }
                     | Command::Equip { .. }
                     | Command::Unequip { .. }
@@ -833,6 +939,21 @@ impl World {
                 index,
             } => self.set_hostility(from, toward, index),
             Command::SetFactionHead { faction, person } => self.set_faction_head(faction, person),
+            Command::AssignRole {
+                faction,
+                role,
+                person,
+            } => self.assign_role(faction, role, person),
+            Command::RemoveRole {
+                faction,
+                role,
+                person,
+            } => self.remove_role(faction, role, person),
+            Command::SetFactionActive { faction, active } => {
+                self.set_faction_active(faction, active)
+            }
+            Command::RecordCrime(report) => self.record_crime(report),
+            Command::ResolveCrime { id, status } => self.resolve_crime(id, status),
             Command::SetAttitude { person, index } => self.set_attitude(person, index),
             Command::Equip { item, slot } => self.equip(item, slot),
             Command::Unequip { slot } => self.unequip(slot),
@@ -905,6 +1026,185 @@ impl World {
             faction,
             head: person,
         }])
+    }
+
+    fn assign_role(
+        &mut self,
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    ) -> Result<Vec<Event>, CommandError> {
+        let def = self
+            .faction(&faction)
+            .ok_or_else(|| CommandError::UnknownFaction(faction.clone()))?;
+        let head_role = def.head_role();
+        let role_def = def.role(&role).ok_or_else(|| CommandError::UnknownRole {
+            faction: faction.clone(),
+            role: role.clone(),
+        })?;
+        if role == head_role {
+            return self.set_faction_head(faction, Some(person));
+        }
+        let who = self.person(person).ok_or(CommandError::UnknownPerson(person))?;
+        if !who.sheet.as_ref().is_some_and(|s| s.belongs_to(&faction)) {
+            return Err(CommandError::NotAMember { faction, person });
+        }
+        let held = self.holders(&faction, &role);
+        if held.contains(&person) {
+            return Ok(Vec::new());
+        }
+        if role_def.unique {
+            if let Some(&holder) = held.first() {
+                return Err(CommandError::RoleTaken {
+                    faction,
+                    role,
+                    holder,
+                });
+            }
+        }
+        self.role_holders
+            .entry(faction.clone())
+            .or_default()
+            .entry(role.clone())
+            .or_default()
+            .push(person);
+        Ok(vec![Event::RoleAssigned {
+            faction,
+            role,
+            person,
+        }])
+    }
+
+    fn remove_role(
+        &mut self,
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    ) -> Result<Vec<Event>, CommandError> {
+        let def = self
+            .faction(&faction)
+            .ok_or_else(|| CommandError::UnknownFaction(faction.clone()))?;
+        if def.role(&role).is_none() {
+            return Err(CommandError::UnknownRole { faction, role });
+        }
+        if role == def.head_role() {
+            if self.head_of(&faction) != Some(person) {
+                return Err(CommandError::DoesNotHoldRole {
+                    faction,
+                    role,
+                    person,
+                });
+            }
+            return self.set_faction_head(faction, None);
+        }
+        let removed = match self.role_holders.get_mut(&faction) {
+            Some(roles) => {
+                let removed = roles.get_mut(&role).is_some_and(|people| {
+                    let before = people.len();
+                    people.retain(|p| *p != person);
+                    people.len() != before
+                });
+                roles.retain(|_, people| !people.is_empty());
+                removed
+            }
+            None => false,
+        };
+        self.role_holders.retain(|_, roles| !roles.is_empty());
+        if !removed {
+            return Err(CommandError::DoesNotHoldRole {
+                faction,
+                role,
+                person,
+            });
+        }
+        Ok(vec![Event::RoleRemoved {
+            faction,
+            role,
+            person,
+        }])
+    }
+
+    fn set_faction_active(
+        &mut self,
+        faction: FactionId,
+        active: bool,
+    ) -> Result<Vec<Event>, CommandError> {
+        let entry = self
+            .factions
+            .iter_mut()
+            .find(|f| f.id == faction)
+            .ok_or_else(|| CommandError::UnknownFaction(faction.clone()))?;
+        if entry.active == active {
+            return Ok(Vec::new());
+        }
+        entry.active = active;
+        Ok(vec![Event::FactionActiveChanged { faction, active }])
+    }
+
+    fn record_crime(&mut self, report: CrimeReport) -> Result<Vec<Event>, CommandError> {
+        let kind = self
+            .crime_kinds
+            .iter()
+            .find(|k| k.key == report.kind)
+            .cloned()
+            .ok_or_else(|| CommandError::UnknownCrimeKind(report.kind.clone()))?;
+        let offender = self
+            .person(report.offender)
+            .ok_or(CommandError::UnknownPerson(report.offender))?;
+        let place = match report.place {
+            Some(place) => {
+                self.place(place).ok_or(CommandError::UnknownPlace(place))?;
+                Some(place)
+            }
+            None => Some(offender.at),
+        };
+        if let Some(victim) = report.victim {
+            self.person(victim).ok_or(CommandError::UnknownPerson(victim))?;
+        }
+        let charged_to = self.charged_to(report.offender);
+        let at = self.absolute_hour();
+        let mut events = Vec::new();
+        for (faction, victim_role, role_weight) in self.recording_factions(report.victim, place) {
+            let id = CrimeId(self.crimes.len() as u32);
+            let weight = (u64::from(kind.severity) * u64::from(role_weight) / 100) as u32;
+            self.crimes.push(CrimeRecord {
+                id,
+                kind: kind.key.clone(),
+                offender: report.offender,
+                victim: report.victim,
+                faction: faction.clone(),
+                victim_role,
+                charged_to: charged_to.clone(),
+                place,
+                at,
+                weight,
+                status: CrimeStatus::Open,
+            });
+            events.push(Event::CrimeRecorded {
+                id,
+                faction,
+                offender: report.offender,
+                victim: report.victim,
+                kind: kind.key.clone(),
+                weight,
+            });
+        }
+        Ok(events)
+    }
+
+    fn resolve_crime(&mut self, id: CrimeId, status: CrimeStatus) -> Result<Vec<Event>, CommandError> {
+        let record = self
+            .crimes
+            .get_mut(id.0 as usize)
+            .ok_or(CommandError::UnknownCrime(id))?;
+        if record.status != CrimeStatus::Open {
+            return Err(CommandError::CrimeNotOpen(id));
+        }
+        if status == CrimeStatus::Open {
+            return Ok(Vec::new());
+        }
+        record.status = status;
+        Ok(vec![Event::CrimeResolved { id, status }])
     }
 
     fn set_attitude(&mut self, id: PersonId, index: u32) -> Result<Vec<Event>, CommandError> {
@@ -1041,8 +1341,45 @@ impl World {
                 self.set_attitude(npc, index as u32)
             }
             Action::SetAttitude(index) => self.set_attitude(npc, *index),
+            Action::AssignRole { faction, role } => {
+                self.assign_role(faction.clone(), role.clone(), npc)
+            }
+            Action::RemoveRole { faction, role } => {
+                self.remove_role(faction.clone(), role.clone(), npc)
+            }
+            Action::RecordCrime { kind } => {
+                let offender = self.player_id().ok_or(CommandError::UnknownPerson(npc))?;
+                self.record_crime(CrimeReport {
+                    kind: kind.clone(),
+                    offender,
+                    victim: Some(npc),
+                    place: Some(self.party_at),
+                })
+            }
+            Action::PardonCrimes(faction) => {
+                let Some(player) = self.player_id() else {
+                    return Ok(Vec::new());
+                };
+                let tree: std::collections::BTreeSet<FactionId> =
+                    self.subtree_of(faction).into_iter().collect();
+                let open: Vec<CrimeId> = self
+                    .crimes
+                    .iter()
+                    .filter(|c| {
+                        c.status == CrimeStatus::Open
+                            && c.offender == player
+                            && tree.contains(&c.faction)
+                    })
+                    .map(|c| c.id)
+                    .collect();
+                let mut events = Vec::new();
+                for id in open {
+                    events.extend(self.resolve_crime(id, CrimeStatus::Pardoned)?);
+                }
+                Ok(events)
+            }
             Action::ChangeHostility { from, toward, by } => {
-                let current = self.hostility_toward(from, toward);
+                let current = self.base_hostility_toward(from, toward);
                 let index = (i64::from(current) + i64::from(*by))
                     .clamp(i64::from(MIN_HOSTILITY), i64::from(MAX_HOSTILITY));
                 self.set_hostility(from.clone(), toward.clone(), index as u32)
@@ -2484,6 +2821,7 @@ impl World {
             name,
             kind: PlaceKind::Landmark,
             region,
+            county: None,
             temple: None,
             sites: Vec::new(),
             unconnected: false,

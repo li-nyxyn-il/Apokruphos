@@ -170,6 +170,7 @@ impl WorldDoc {
             name: "New place".to_string(),
             kind: PlaceKind::Town,
             region,
+            county: None,
             temple: None,
             sites: Vec::new(),
             unconnected: false,

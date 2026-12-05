@@ -25,6 +25,7 @@ fn lone_place(key: &str) -> Place {
         name: "Lone Keep".to_string(),
         kind: PlaceKind::Landmark,
         region: None,
+        county: None,
         temple: None,
         sites: Vec::new(),
         unconnected: false,

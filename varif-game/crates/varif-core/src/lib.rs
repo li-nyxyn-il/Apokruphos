@@ -13,6 +13,7 @@ pub mod calendar;
 pub mod character;
 pub mod checks;
 pub mod command;
+pub mod crime;
 pub mod crossing;
 pub mod data;
 pub mod dialogue;
@@ -62,7 +63,12 @@ pub use dialogue::{
     default_tree, Action, Choice, Compare, Condition, DialogueTree, Entry, Frame, Node, Sprite,
     DEFAULT_START,
 };
-pub use faction::{legacy_factions, Faction, FactionId, Hostility, MAX_HOSTILITY, MIN_HOSTILITY};
+pub use crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
+pub use faction::{
+    default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind,
+    FactionRole, Hostility, RoleId, Share, BASE_ROLE_WEIGHT, DEFAULT_CHILD_SHARE,
+    DEFAULT_PARENT_SHARE, MAX_HOSTILITY, MIN_HOSTILITY,
+};
 pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };

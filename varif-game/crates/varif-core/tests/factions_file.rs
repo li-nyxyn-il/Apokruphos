@@ -72,20 +72,36 @@ fn hest_sheet_with(primary: &str, secondary: &str) -> PersonFile {
 #[test]
 fn the_factions_file_loads_and_keeps_the_old_numbers() {
     let world = load_world_with(MAIN, Some(FACTIONS), &[]).unwrap();
-    let keys: Vec<&str> = world.factions.iter().map(|f| f.id.key()).collect();
+    let others: Vec<&str> = world
+        .factions
+        .iter()
+        .filter(|f| f.kind == varif_core::FactionKind::Other)
+        .map(|f| f.id.key())
+        .collect();
     assert_eq!(
-        keys,
+        others,
+        ["ecumenci", "bandit", "player", "reilgyn", "khaskylil", "drakonyk", "swords"]
+    );
+    // The Umbara, its eleven Pynumbri, 28 provinces and 73 counties, and the
+    // 28 Lines of the wiki.
+    let count = |kind| world.factions.iter().filter(|f| f.kind == kind).count();
+    use varif_core::FactionKind::*;
+    assert_eq!(
+        [count(Umbara), count(Pynumbra), count(Province), count(County), count(Line)],
+        [1, 11, 28, 73, 28]
+    );
+    assert!(world.faction(&FactionId::AUDSEN).is_some());
+    assert_eq!(
+        world.ancestors_of(&FactionId::new("county-klate")),
         [
-            "ecumenci",
-            "bandit",
-            "audsen",
-            "player",
-            "reilgyn",
-            "khaskylil",
-            "drakonyk",
-            "swords"
+            FactionId::new("province-floyde"),
+            FactionId::new("pynumbra-maphlia"),
+            FactionId::new("umbara")
         ]
     );
+    assert!(varif_core::world_warnings(&world)
+        .iter()
+        .all(|w| !matches!(w, varif_core::DataWarning::UnexpectedParentKind { .. })));
     let old = load_world(MAIN).unwrap();
     for a in legacy_factions() {
         for b in legacy_factions() {
@@ -234,11 +250,11 @@ fn refuses_a_hostility_of_101() {
     let mut file = file();
     entry_mut(&mut file, "swords")
         .hostility
-        .insert("audsen".to_string(), 101);
+        .insert("line-audsen".to_string(), 101);
     assert!(matches!(
         load(&file),
         Err(DataError::HostilityOutOfRange { from, toward, index })
-            if from == "swords" && toward == "audsen" && index == 101
+            if from == "swords" && toward == "line-audsen" && index == 101
     ));
 }
 
@@ -353,11 +369,11 @@ fn refuses_a_head_naming_an_unknown_person() {
 #[test]
 fn refuses_a_head_who_is_not_in_that_faction() {
     let mut file = file();
-    entry_mut(&mut file, "audsen").head = Some("hest".to_string());
+    entry_mut(&mut file, "line-audsen").head = Some("hest".to_string());
     assert!(matches!(
         load(&file),
         Err(DataError::HeadNotMember { faction, person })
-            if faction == "audsen" && person == "hest"
+            if faction == "line-audsen" && person == "hest"
     ));
 }
 

@@ -1260,7 +1260,7 @@ mod tests {
             .iter()
             .map(|f| f.key.as_str())
             .collect();
-        assert_eq!(keys, ["ecumenci", "bandit", "audsen", "player"]);
+        assert_eq!(keys, ["ecumenci", "bandit", "line-audsen", "player"]);
         let file = &state.faction_doc.file;
         assert_eq!(file.default_hostility, 50);
         assert_eq!(file.factions[0].hostility.get("bandit"), Some(&0));

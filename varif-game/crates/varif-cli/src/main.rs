@@ -791,6 +791,47 @@ fn describe(world: &World, event: &Event) -> String {
             ),
             None => format!("The {} no longer has a head.", world.faction_name(faction)),
         },
+        Event::RoleAssigned {
+            faction,
+            role,
+            person,
+        } => format!(
+            "{} is now {} of the {}.",
+            person_name(world, *person),
+            role_name(world, faction, role),
+            world.faction_name(faction)
+        ),
+        Event::RoleRemoved {
+            faction,
+            role,
+            person,
+        } => format!(
+            "{} is no longer {} of the {}.",
+            person_name(world, *person),
+            role_name(world, faction, role),
+            world.faction_name(faction)
+        ),
+        Event::FactionActiveChanged { faction, active } => {
+            if *active {
+                format!("The {} comes into play.", world.faction_name(faction))
+            } else {
+                format!("The {} fades from play.", world.faction_name(faction))
+            }
+        }
+        Event::CrimeRecorded {
+            faction,
+            offender,
+            kind,
+            weight,
+            ..
+        } => format!(
+            "The {} records a crime of {kind} by {} (weight {weight}).",
+            world.faction_name(faction),
+            person_name(world, *offender)
+        ),
+        Event::CrimeResolved { id, status } => {
+            format!("Crime record {} is {}.", id.0, status.name())
+        }
         Event::AttitudeChanged { person, index } => format!(
             "{}'s attitude toward the player is now {index}.",
             person_name(world, *person)
@@ -1474,4 +1515,12 @@ fn show_choices(world: &World, person: PersonId) {
             println!("  {}. \"{}\"  [{}]", i + 1, line.text, line.label);
         }
     }
+}
+
+/// A role's name in a faction, or its key if the faction doesn't know it.
+fn role_name(world: &World, faction: &varif_core::FactionId, role: &varif_core::RoleId) -> String {
+    world
+        .faction(faction)
+        .and_then(|f| f.role(role))
+        .map_or_else(|| role.key().to_string(), |r| r.name)
 }

@@ -30,6 +30,7 @@ fn place(key: &str) -> Place {
         name: format!("Place {key}"),
         kind: PlaceKind::Landmark,
         region: None,
+        county: None,
         temple: None,
         sites: Vec::new(),
         unconnected: true,
