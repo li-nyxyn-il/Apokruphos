@@ -160,14 +160,20 @@ pub enum Condition {
     IsFactionHead(FactionId),
     /// The NPC holds this role in the faction, counting the default role
     /// for a member who holds none.
-    HasRole { faction: FactionId, role: RoleId },
+    HasRole {
+        faction: FactionId,
+        role: RoleId,
+    },
     /// The NPC belongs to the faction or to one below it.
     IsWithin(FactionId),
     /// The faction is in play.
     FactionActive(FactionId),
     /// How many of the player's crimes the faction, or any faction below
     /// it, holds open.
-    OpenCrimes { faction: FactionId, cmp: Compare },
+    OpenCrimes {
+        faction: FactionId,
+        cmp: Compare,
+    },
     IsFollower,
     InParty,
     Recruitable,
@@ -237,12 +243,20 @@ pub enum Action {
     /// Ends the conversation in a fight. COMBAT: placeholder until combat exists.
     StartCombat,
     /// Gives the NPC a role in the faction.
-    AssignRole { faction: FactionId, role: RoleId },
+    AssignRole {
+        faction: FactionId,
+        role: RoleId,
+    },
     /// Takes a role in the faction from the NPC.
-    RemoveRole { faction: FactionId, role: RoleId },
+    RemoveRole {
+        faction: FactionId,
+        role: RoleId,
+    },
     /// Records a crime of this kind by the player against the NPC, where the
     /// party is.
-    RecordCrime { kind: String },
+    RecordCrime {
+        kind: String,
+    },
     /// Pardons every open crime of the player's held by the faction or any
     /// faction below it.
     PardonCrimes(FactionId),

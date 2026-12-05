@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use varif_core::{
     factions_file_text, load_world_with, Command, CommandError, Compare, Condition, CrimeId,
-    CrimeReport, CrimeStatus, DataError, Event, FactionId, FactionKind, FactionRole,
-    FactionsFile, PersonId, PlaceId, Role, RoleId, World,
+    CrimeReport, CrimeStatus, DataError, Event, FactionId, FactionKind, FactionRole, FactionsFile,
+    PersonId, PlaceId, Role, RoleId, World,
 };
 
 mod common;
@@ -85,7 +85,11 @@ fn toward_player(world: &World, key: &str) -> u32 {
 #[test]
 fn roles_come_from_the_set_and_extras_replace_by_key() {
     let mut file = file();
-    let klate = file.factions.iter_mut().find(|f| f.key == "county-klate").unwrap();
+    let klate = file
+        .factions
+        .iter_mut()
+        .find(|f| f.key == "county-klate")
+        .unwrap();
     klate.roles = vec![
         role("guard", false, 175, false, false),
         role("senate-voice", true, 200, false, false),
@@ -93,7 +97,10 @@ fn roles_come_from_the_set_and_extras_replace_by_key() {
     let world = load(&file).unwrap();
     let klate = world.faction(&id("county-klate")).unwrap();
     let keys: Vec<&str> = klate.roles.iter().map(|r| r.key.key()).collect();
-    assert_eq!(keys, ["prefect", "magistrate", "guard", "citizen", "senate-voice"]);
+    assert_eq!(
+        keys,
+        ["prefect", "magistrate", "guard", "citizen", "senate-voice"]
+    );
     assert_eq!(klate.role(&RoleId::new("guard")).unwrap().weight, 175);
     assert_eq!(klate.head_role(), RoleId::new("prefect"));
     assert_eq!(klate.default_role(), Some(&RoleId::new("citizen")));
@@ -131,7 +138,8 @@ fn the_loader_refuses_bad_trees_and_roles() {
         (
             "two heads",
             Box::new(|f| {
-                f.factions.last_mut().unwrap().roles = vec![role("other-head", true, 100, true, false)]
+                f.factions.last_mut().unwrap().roles =
+                    vec![role("other-head", true, 100, true, false)]
             }),
         ),
         (
@@ -171,7 +179,11 @@ fn the_loader_refuses_bad_trees_and_roles() {
 #[test]
 fn a_holder_must_be_a_member() {
     let mut file = file();
-    let dane = file.factions.iter_mut().find(|f| f.key == "line-dane").unwrap();
+    let dane = file
+        .factions
+        .iter_mut()
+        .find(|f| f.key == "line-dane")
+        .unwrap();
     dane.holders = BTreeMap::from([("hylvaer".to_string(), vec!["hest".to_string()])]);
     assert!(matches!(load(&file), Err(DataError::FactionProblem { .. })));
 }
@@ -195,7 +207,10 @@ fn the_factions_file_round_trips_compactly() {
 fn members_hold_the_default_role_and_count_as_within_ancestors() {
     let world = world();
     let hest = person(&world, "hest");
-    assert_eq!(world.roles_of(hest, &id("county-klate")), [RoleId::new("citizen")]);
+    assert_eq!(
+        world.roles_of(hest, &id("county-klate")),
+        [RoleId::new("citizen")]
+    );
     assert!(world.is_within(hest, &id("county-klate")));
     assert!(world.is_within(hest, &id("province-floyde")));
     assert!(world.is_within(hest, &id("umbara")));
@@ -365,7 +380,9 @@ fn killing_a_citizen_of_klate_climbs_the_tree_at_half_each_step() {
     let hest = person(&world, "hest");
     let events = murder(&mut world, hest);
     assert_eq!(events.len(), 1);
-    assert!(matches!(&events[0], Event::CrimeRecorded { faction, weight: 20, .. } if *faction == id("county-klate")));
+    assert!(
+        matches!(&events[0], Event::CrimeRecorded { faction, weight: 20, .. } if *faction == id("county-klate"))
+    );
     assert_eq!(toward_player(&world, "county-klate"), 50 - 20);
     assert_eq!(toward_player(&world, "province-floyde"), 50 - 10);
     assert_eq!(toward_player(&world, "pynumbra-maphlia"), 50 - 5);
@@ -375,7 +392,10 @@ fn killing_a_citizen_of_klate_climbs_the_tree_at_half_each_step() {
     // A sibling does not feel it.
     assert_eq!(toward_player(&world, "county-rythen"), 50);
     // The table itself is untouched.
-    assert_eq!(world.base_hostility_toward(&id("county-klate"), &FactionId::PLAYER), 50);
+    assert_eq!(
+        world.base_hostility_toward(&id("county-klate"), &FactionId::PLAYER),
+        50
+    );
 }
 
 #[test]
@@ -410,13 +430,22 @@ fn a_crime_against_floyde_flows_down_but_is_recorded_only_by_floyde() {
     // Somewhere with no county, so only Floyde records it.
     world.places[0].county = None;
     murder(&mut world, hest);
-    assert!(world.crimes.iter().all(|c| c.faction == id("province-floyde")));
+    assert!(world
+        .crimes
+        .iter()
+        .all(|c| c.faction == id("province-floyde")));
     assert_eq!(toward_player(&world, "province-floyde"), 0); // 50 - 80, clamped
-    assert_eq!(world.grievance_up(&id("province-floyde"), &FactionId::PLAYER), 80);
+    assert_eq!(
+        world.grievance_up(&id("province-floyde"), &FactionId::PLAYER),
+        80
+    );
     assert_eq!(toward_player(&world, "county-klate"), 50 - 20);
     assert_eq!(toward_player(&world, "county-rythen"), 50 - 20);
     assert_eq!(toward_player(&world, "pynumbra-maphlia"), 50 - 40);
-    assert_eq!(world.open_crimes_within(&id("county-klate"), player(&world)), 0);
+    assert_eq!(
+        world.open_crimes_within(&id("county-klate"), player(&world)),
+        0
+    );
     assert_eq!(world.open_crimes_within(&id("umbara"), player(&world)), 1);
 }
 
@@ -431,7 +460,10 @@ fn hostility_fades_but_the_crime_stays_open() {
     world.crimes[0].at -= 60 * 24;
     assert_eq!(toward_player(&world, "county-klate"), 50 - 5);
     assert_eq!(world.crimes[0].status, CrimeStatus::Open);
-    assert_eq!(world.open_crimes_within(&id("pynumbra-maphlia"), player(&world)), 1);
+    assert_eq!(
+        world.open_crimes_within(&id("pynumbra-maphlia"), player(&world)),
+        1
+    );
 }
 
 #[test]

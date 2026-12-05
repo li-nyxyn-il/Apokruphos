@@ -2,13 +2,14 @@
 //! Dialogue tab for the actions of a choice.
 
 use super::widgets::{
-    faction_combo, item_editor, knowledge_editor, new_item, new_knowledge, ItemEditorOptions,
+    faction_combo, item_editor, knowledge_editor, new_item, new_knowledge, role_combo,
+    ItemEditorOptions,
 };
 use bevy_egui::egui;
 use std::hash::Hash;
-use varif_core::{Action, Faction, FactionId};
+use varif_core::{Action, Faction, FactionId, RoleId};
 
-const NAMES: [&str; 14] = [
+const NAMES: [&str; 18] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -23,6 +24,10 @@ const NAMES: [&str; 14] = [
     "Start combat",
     "Dismiss from the party",
     "Reveal to the player",
+    "Give the NPC a faction role",
+    "Take a faction role from the NPC",
+    "Record a crime against the NPC",
+    "Pardon the player's crimes",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -42,6 +47,10 @@ fn variant_index(action: &Action) -> usize {
         Action::StartCombat => 11,
         Action::Dismiss => 12,
         Action::Reveal(_) => 13,
+        Action::AssignRole { .. } => 14,
+        Action::RemoveRole { .. } => 15,
+        Action::RecordCrime { .. } => 16,
+        Action::PardonCrimes(_) => 17,
     }
 }
 
@@ -71,6 +80,18 @@ pub fn default_of(index: usize) -> Action {
         10 => Action::WriteJournal("ASSUMPTION: journal entry to be written".to_string()),
         12 => Action::Dismiss,
         13 => Action::Reveal(new_knowledge()),
+        14 => Action::AssignRole {
+            faction: FactionId::ECUMENCI,
+            role: RoleId::new(RoleId::HEAD),
+        },
+        15 => Action::RemoveRole {
+            faction: FactionId::ECUMENCI,
+            role: RoleId::new(RoleId::HEAD),
+        },
+        16 => Action::RecordCrime {
+            kind: "assault".to_string(),
+        },
+        17 => Action::PardonCrimes(FactionId::ECUMENCI),
         _ => Action::StartCombat,
     }
 }
@@ -151,6 +172,16 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         Action::SetFlag(text) | Action::ClearFlag(text) => name_field(ui, text, "flag"),
         Action::WriteJournal(text) => name_field(ui, text, "journal text"),
         Action::Reveal(knowledge) => knowledge_editor(ui, knowledge),
+        Action::AssignRole { faction, role } | Action::RemoveRole { faction, role } => {
+            faction_combo(ui, "role_faction", faction, factions);
+            role_combo(ui, "role", role, faction, factions);
+        }
+        Action::RecordCrime { kind } => name_field(ui, kind, "crime kind, such as murder"),
+        Action::PardonCrimes(faction) => {
+            ui.label("in");
+            faction_combo(ui, "pardon_in", faction, factions);
+            ui.label("and below");
+        }
         Action::GrantItem(_) | Action::Recruit | Action::Dismiss | Action::StartCombat => {}
     }
 }

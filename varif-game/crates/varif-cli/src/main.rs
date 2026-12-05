@@ -14,9 +14,9 @@ use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::{
     game_minutes, load_world_with, read_factions_file, AdvanceKind, Command, CrossingState,
-    Distance, EquipSlot,
-    Event, GameMinutes, Itinerary, Knowledge, MapCell, MemberFatigue, PersonId, Place, PlaceId,
-    RevealSource, TimeMode, TravelMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    Distance, EquipSlot, Event, GameMinutes, Itinerary, Knowledge, MapCell, MemberFatigue,
+    PersonId, Place, PlaceId, RevealSource, TimeMode, TravelMode, World, MAX_TIME_SCALE,
+    MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -1117,13 +1117,10 @@ fn look(world: &World) {
         println!("  Type walk to see where it can go in {}.", place.name);
     }
     // In a city, only the people at the site the party stands at are here.
-    for person in world
-        .residents(here)
-        .filter(|person| {
-            place.sites.is_empty()
-                || world.current_site_of(person).and_then(|(_, site)| site) == world.party_site
-        })
-    {
+    for person in world.residents(here).filter(|person| {
+        place.sites.is_empty()
+            || world.current_site_of(person).and_then(|(_, site)| site) == world.party_site
+    }) {
         println!("  {} ({}) is here.", person.name, person.title);
     }
     if !world.nearby_npcs().is_empty() {
@@ -1136,12 +1133,7 @@ fn look(world: &World) {
     println!("Roads:");
     for (to, road) in world.neighbours(here) {
         let key = world.place(to).map_or("?", |p| p.key.as_str());
-        println!(
-            "  {} [{}], {}",
-            world.place_name(to),
-            key,
-            road.length
-        );
+        println!("  {} [{}], {}", world.place_name(to), key, road.length);
     }
 }
 
@@ -1212,7 +1204,11 @@ fn add_place(world: &mut World, rest: &str) {
         None => (rest, ""),
     };
     // A decimal is allowed: 0.5 is half a league.
-    let Some(length) = leagues.parse::<f64>().ok().and_then(Distance::from_leagues_f64) else {
+    let Some(length) = leagues
+        .parse::<f64>()
+        .ok()
+        .and_then(Distance::from_leagues_f64)
+    else {
         println!("{USAGE}");
         return;
     };

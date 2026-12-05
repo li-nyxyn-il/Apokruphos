@@ -80,14 +80,28 @@ fn the_factions_file_loads_and_keeps_the_old_numbers() {
         .collect();
     assert_eq!(
         others,
-        ["ecumenci", "bandit", "player", "reilgyn", "khaskylil", "drakonyk", "swords"]
+        [
+            "ecumenci",
+            "bandit",
+            "player",
+            "reilgyn",
+            "khaskylil",
+            "drakonyk",
+            "swords"
+        ]
     );
     // The Umbara, its eleven Pynumbri, 28 provinces and 73 counties, and the
     // 28 Lines of the wiki.
     let count = |kind| world.factions.iter().filter(|f| f.kind == kind).count();
     use varif_core::FactionKind::*;
     assert_eq!(
-        [count(Umbara), count(Pynumbra), count(Province), count(County), count(Line)],
+        [
+            count(Umbara),
+            count(Pynumbra),
+            count(Province),
+            count(County),
+            count(Line)
+        ],
         [1, 11, 28, 73, 28]
     );
     assert!(world.faction(&FactionId::AUDSEN).is_some());

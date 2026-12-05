@@ -5,9 +5,9 @@ use crate::character::{
     Character, EffectKind, EffectPayload, EquipSlot, Equipped, Item, ItemType, Role, BASE_FATIGUE,
     MAX_ATTITUDE, MIN_ATTITUDE,
 };
+use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 use crate::crossing::CrossingState;
 use crate::dialogue::{Action, DialogueTree};
-use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 use crate::faction::{FactionId, RoleId, MAX_HOSTILITY, MIN_HOSTILITY};
 use crate::fatigue::{
     self, recovered, Activity, CAMP_RECOVERY_PER_MINUTE, INN_RECOVERY_PER_MINUTE,
@@ -475,7 +475,10 @@ pub enum Event {
         person: PersonId,
     },
     /// A faction came into play, or left it.
-    FactionActiveChanged { faction: FactionId, active: bool },
+    FactionActiveChanged {
+        faction: FactionId,
+        active: bool,
+    },
     /// A faction recorded a crime. One crime can be recorded by several.
     CrimeRecorded {
         id: CrimeId,
@@ -486,7 +489,10 @@ pub enum Event {
         weight: u32,
     },
     /// A record was pardoned or paid.
-    CrimeResolved { id: CrimeId, status: CrimeStatus },
+    CrimeResolved {
+        id: CrimeId,
+        status: CrimeStatus,
+    },
     /// An NPC's attitude toward the player changed.
     AttitudeChanged {
         person: PersonId,
@@ -642,7 +648,10 @@ pub enum CommandError {
         person: PersonId,
     },
     /// The faction has no role with this key.
-    UnknownRole { faction: FactionId, role: RoleId },
+    UnknownRole {
+        faction: FactionId,
+        role: RoleId,
+    },
     /// The unique role is held by someone else.
     RoleTaken {
         faction: FactionId,
@@ -1045,7 +1054,9 @@ impl World {
         if role == head_role {
             return self.set_faction_head(faction, Some(person));
         }
-        let who = self.person(person).ok_or(CommandError::UnknownPerson(person))?;
+        let who = self
+            .person(person)
+            .ok_or(CommandError::UnknownPerson(person))?;
         if !who.sheet.as_ref().is_some_and(|s| s.belongs_to(&faction)) {
             return Err(CommandError::NotAMember { faction, person });
         }
@@ -1159,7 +1170,8 @@ impl World {
             None => Some(offender.at),
         };
         if let Some(victim) = report.victim {
-            self.person(victim).ok_or(CommandError::UnknownPerson(victim))?;
+            self.person(victim)
+                .ok_or(CommandError::UnknownPerson(victim))?;
         }
         let charged_to = self.charged_to(report.offender);
         let at = self.absolute_hour();
@@ -1192,7 +1204,11 @@ impl World {
         Ok(events)
     }
 
-    fn resolve_crime(&mut self, id: CrimeId, status: CrimeStatus) -> Result<Vec<Event>, CommandError> {
+    fn resolve_crime(
+        &mut self,
+        id: CrimeId,
+        status: CrimeStatus,
+    ) -> Result<Vec<Event>, CommandError> {
         let record = self
             .crimes
             .get_mut(id.0 as usize)

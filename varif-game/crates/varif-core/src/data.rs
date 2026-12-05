@@ -8,9 +8,9 @@ use crate::character::{Character, SheetError};
 use crate::crossing::{Crossing, CrossingData};
 use crate::dialogue::{Action, Condition, DialogueTree, Sprite};
 use crate::faction::{
-    default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind,
-    FactionRole, Hostility, RoleId, Share, DEFAULT_CHILD_SHARE, DEFAULT_PARENT_SHARE,
-    MAX_HOSTILITY, MIN_HOSTILITY,
+    default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind, FactionRole,
+    Hostility, RoleId, Share, DEFAULT_CHILD_SHARE, DEFAULT_PARENT_SHARE, MAX_HOSTILITY,
+    MIN_HOSTILITY,
 };
 use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
@@ -783,8 +783,10 @@ struct FactionTable {
     /// The head role's holder becomes the faction's head.
     holders: Vec<(FactionId, RoleId, String)>,
     crime_kinds: Vec<CrimeKind>,
-    /// True for the four old factions used when there is no factions file.
-    /// A world built on them has no counties, so places' counties are
+    /// True for the four old factions used when there is no factions file,
+    /// and for a factions file that names no county (one written before
+    /// counties, such as the editor's start from the old factions). A world
+    /// built on such a table has no counties, so places' counties are
     /// dropped rather than refused.
     legacy: bool,
 }
@@ -880,12 +882,13 @@ fn parse_factions(text: &str) -> Result<FactionTable, DataError> {
         factions.push(faction);
     }
     check_parent_chains(&factions)?;
+    let legacy = !factions.iter().any(|f| f.kind == FactionKind::County);
     Ok(FactionTable {
         factions,
         hostility,
         holders,
         crime_kinds,
-        legacy: false,
+        legacy,
     })
 }
 
@@ -907,7 +910,12 @@ fn resolve_faction(
     let mut roles: Vec<FactionRole> = match &entry.role_set {
         Some(set) => role_sets
             .get(set)
-            .ok_or_else(|| faction_problem(key, format!("names the role set \"{set}\", which does not exist")))?
+            .ok_or_else(|| {
+                faction_problem(
+                    key,
+                    format!("names the role set \"{set}\", which does not exist"),
+                )
+            })?
             .clone(),
         None => Vec::new(),
     };
@@ -937,11 +945,17 @@ fn resolve_faction(
         if !good_faction_key(role.key.key()) {
             return Err(faction_problem(
                 key,
-                format!("the role key \"{}\" is not valid: use lower-case letters, digits, _ and -", role.key.key()),
+                format!(
+                    "the role key \"{}\" is not valid: use lower-case letters, digits, _ and -",
+                    role.key.key()
+                ),
             ));
         }
         if role.name.trim().is_empty() {
-            return Err(faction_problem(key, format!("the role \"{}\" has no name", role.key.key())));
+            return Err(faction_problem(
+                key,
+                format!("the role \"{}\" has no name", role.key.key()),
+            ));
         }
         if role.head && !role.unique {
             return Err(faction_problem(
@@ -973,7 +987,10 @@ fn resolve_faction(
     let child_share = entry.child_share.unwrap_or(DEFAULT_CHILD_SHARE);
     for share in [parent_share, child_share] {
         if share > 100 {
-            return Err(faction_problem(key, format!("a share of {share} is more than 100 percent")));
+            return Err(faction_problem(
+                key,
+                format!("a share of {share} is more than 100 percent"),
+            ));
         }
     }
     Ok(Faction {
@@ -999,7 +1016,9 @@ fn entry_holders(
     let key = entry.key.as_str();
     let mut held: BTreeMap<RoleId, Vec<String>> = BTreeMap::new();
     for (role, people) in &entry.holders {
-        held.entry(RoleId::new(role)).or_default().extend(people.iter().cloned());
+        held.entry(RoleId::new(role))
+            .or_default()
+            .extend(people.iter().cloned());
     }
     if let Some(head) = &entry.head {
         let list = held.entry(faction.head_role()).or_default();
@@ -1012,7 +1031,10 @@ fn entry_holders(
         let Some(def) = faction.role(&role) else {
             return Err(faction_problem(
                 key,
-                format!("gives holders to the role \"{}\", which it does not have", role.key()),
+                format!(
+                    "gives holders to the role \"{}\", which it does not have",
+                    role.key()
+                ),
             ));
         };
         for (i, person) in people.iter().enumerate() {
@@ -1026,7 +1048,11 @@ fn entry_holders(
         if def.unique && people.len() > 1 {
             return Err(faction_problem(
                 key,
-                format!("the role \"{}\" is unique but has {} holders", role.key(), people.len()),
+                format!(
+                    "the role \"{}\" is unique but has {} holders",
+                    role.key(),
+                    people.len()
+                ),
             ));
         }
         for person in people {
@@ -1047,7 +1073,10 @@ fn check_parent_chains(factions: &[Faction]) -> Result<(), DataError> {
         let mut at = &faction.id;
         while let Some(parent) = parents.get(at) {
             if !seen.insert(*parent) || *parent == &faction.id {
-                return Err(faction_problem(faction.id.key(), "its chain of parents loops"));
+                return Err(faction_problem(
+                    faction.id.key(),
+                    "its chain of parents loops",
+                ));
             }
             at = parent;
         }
@@ -1063,16 +1092,28 @@ fn check_crime_kinds(kinds: &[CrimeKind]) -> Result<Vec<CrimeKind>, DataError> {
     for (i, kind) in kinds.iter().enumerate() {
         let problem = |p: String| faction_problem("crime kinds", p);
         if !good_faction_key(&kind.key) {
-            return Err(problem(format!("the crime kind key \"{}\" is not valid", kind.key)));
+            return Err(problem(format!(
+                "the crime kind key \"{}\" is not valid",
+                kind.key
+            )));
         }
         if kinds[..i].iter().any(|k| k.key == kind.key) {
-            return Err(problem(format!("two crime kinds share the key \"{}\"", kind.key)));
+            return Err(problem(format!(
+                "two crime kinds share the key \"{}\"",
+                kind.key
+            )));
         }
         if kind.name.trim().is_empty() {
-            return Err(problem(format!("the crime kind \"{}\" has no name", kind.key)));
+            return Err(problem(format!(
+                "the crime kind \"{}\" has no name",
+                kind.key
+            )));
         }
         if kind.half_life_days == 0 {
-            return Err(problem(format!("the crime kind \"{}\" has a half-life of 0 days", kind.key)));
+            return Err(problem(format!(
+                "the crime kind \"{}\" has a half-life of 0 days",
+                kind.key
+            )));
         }
     }
     Ok(kinds.to_vec())
@@ -1198,7 +1239,10 @@ fn build_world(
                 Some(f) if f.kind != FactionKind::County => {
                     return Err(faction_problem(
                         county.key(),
-                        format!("is the county of the place \"{}\" but is not a County", place.key),
+                        format!(
+                            "is the county of the place \"{}\" but is not a County",
+                            place.key
+                        ),
                     ))
                 }
                 Some(_) => {}
@@ -1453,7 +1497,10 @@ fn build_world(
             } else {
                 faction_problem(
                     faction.key(),
-                    format!("the holder of \"{}\" is \"{key}\", who is not in the world", role.key()),
+                    format!(
+                        "the holder of \"{}\" is \"{key}\", who is not in the world",
+                        role.key()
+                    ),
                 )
             });
         };
@@ -1470,7 +1517,10 @@ fn build_world(
             } else {
                 faction_problem(
                     faction.key(),
-                    format!("the holder of \"{}\" is \"{key}\", who is not a member", role.key()),
+                    format!(
+                        "the holder of \"{}\" is \"{key}\", who is not a member",
+                        role.key()
+                    ),
                 )
             });
         }

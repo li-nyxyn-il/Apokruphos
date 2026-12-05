@@ -159,7 +159,10 @@ impl Faction {
 
     /// The role a member with none assigned holds, if the faction has one.
     pub fn default_role(&self) -> Option<&RoleId> {
-        self.roles.iter().find(|role| role.default).map(|role| &role.key)
+        self.roles
+            .iter()
+            .find(|role| role.default)
+            .map(|role| &role.key)
     }
 
     /// The role with this key. The implicit head role is found too.
@@ -380,7 +383,9 @@ impl Default for Hostility {
 /// [`FactionKind::Other`] is free of rules; the loader warns when a county's
 /// parent is not a province, a province's not a Pynumbra, a Pynumbra's not
 /// the Umbara, and a Line's not a Line.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub enum FactionKind {
     /// The Grymsol Elohaim's realm, the root of the political tree.
     Umbara,

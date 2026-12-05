@@ -243,7 +243,9 @@ impl World {
             .crime_kinds
             .iter()
             .find(|k| k.key == record.kind)
-            .map_or(1, |k| u64::from(k.half_life_days.max(1)) * u64::from(HOURS_PER_DAY));
+            .map_or(1, |k| {
+                u64::from(k.half_life_days.max(1)) * u64::from(HOURS_PER_DAY)
+            });
         let age = self.absolute_hour().saturating_sub(record.at);
         let halvings = age as f64 / half_life_hours as f64;
         (f64::from(record.weight) * 0.5f64.powf(halvings)).floor() as u32
@@ -323,7 +325,10 @@ impl World {
         place: Option<PlaceId>,
     ) -> Vec<(FactionId, Option<RoleId>, u32)> {
         let mut out: Vec<(FactionId, Option<RoleId>, u32)> = Vec::new();
-        if let Some(sheet) = victim.and_then(|v| self.person(v)).and_then(|p| p.sheet.as_ref()) {
+        if let Some(sheet) = victim
+            .and_then(|v| self.person(v))
+            .and_then(|p| p.sheet.as_ref())
+        {
             for faction in std::iter::once(&sheet.primary).chain(sheet.secondary.iter()) {
                 if !self.is_active(faction) || out.iter().any(|(f, ..)| f == faction) {
                     continue;
@@ -347,7 +352,10 @@ impl World {
             .and_then(|p| self.place(p))
             .and_then(|p| p.county.clone())
             .filter(|c| self.is_active(c))
-            .filter(|c| self.faction(c).is_some_and(|f| f.kind == FactionKind::County));
+            .filter(|c| {
+                self.faction(c)
+                    .is_some_and(|f| f.kind == FactionKind::County)
+            });
         if let Some(county) = county {
             if !out.iter().any(|(f, ..)| f == &county) {
                 out.push((county, None, BASE_ROLE_WEIGHT));
@@ -364,5 +372,8 @@ fn scale(value: u32, percent: u32) -> u32 {
 
 /// Effective hostility from a table value and the two grievances.
 pub(crate) fn effective(table: u32, up: u32, down: u32) -> u32 {
-    table.saturating_sub(up).saturating_sub(down).min(MAX_HOSTILITY)
+    table
+        .saturating_sub(up)
+        .saturating_sub(down)
+        .min(MAX_HOSTILITY)
 }

@@ -156,7 +156,10 @@ fn old_and_new_faction_names_both_load() {
     assert_eq!(s.a, FactionId::AUDSEN);
     assert_eq!(s.b, FactionId::AUDSEN);
     assert_eq!(s.c, vec![FactionId::PLAYER, FactionId::new("reilgyn")]);
-    assert_eq!(ron::to_string(&FactionId::AUDSEN).unwrap(), "\"line-audsen\"");
+    assert_eq!(
+        ron::to_string(&FactionId::AUDSEN).unwrap(),
+        "\"line-audsen\""
+    );
 }
 
 /// Removes the top-level field `name` from a pretty-printed world. Returns

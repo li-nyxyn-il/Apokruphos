@@ -2,12 +2,14 @@
 
 use crate::calendar::{Date, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR};
 use crate::character::{Character, Role};
+use crate::crime::CrimeRecord;
 use crate::crossing::{Crossing, CrossingChange};
 use crate::dialogue::{
     default_tree, Action, Choice, Condition, DialogueTree, Sprite, DEFAULT_START,
 };
-use crate::crime::CrimeRecord;
-use crate::faction::{default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, Hostility, RoleId};
+use crate::faction::{
+    default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, Hostility, RoleId,
+};
 use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::PlayerKnowledge;

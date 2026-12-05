@@ -51,6 +51,7 @@ pub use command::{
     AdvanceKind, ClockAdvance, Command, CommandError, Event, MemberFatigue, MAKE_CAMP_HOURS,
     MAX_TIME_SCALE, MIN_TIME_SCALE, PACK_UP_HOURS, REST_HOURS, SECONDS_PER_MINUTE,
 };
+pub use crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 pub use crossing::{Crossing, CrossingChange, CrossingData, CrossingKind, CrossingState};
 pub use data::{
     check_factions_file, check_person_file, check_tree, check_world_file, factions_file_text,
@@ -63,11 +64,10 @@ pub use dialogue::{
     default_tree, Action, Choice, Compare, Condition, DialogueTree, Entry, Frame, Node, Sprite,
     DEFAULT_START,
 };
-pub use crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 pub use faction::{
-    default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind,
-    FactionRole, Hostility, RoleId, Share, BASE_ROLE_WEIGHT, DEFAULT_CHILD_SHARE,
-    DEFAULT_PARENT_SHARE, MAX_HOSTILITY, MIN_HOSTILITY,
+    default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind, FactionRole,
+    Hostility, RoleId, Share, BASE_ROLE_WEIGHT, DEFAULT_CHILD_SHARE, DEFAULT_PARENT_SHARE,
+    MAX_HOSTILITY, MIN_HOSTILITY,
 };
 pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,

@@ -183,11 +183,7 @@ fn a_gate_that_faces_a_place_with_no_road_here_is_a_warning() {
     let mut file = file();
     // Made here so the check does not depend on whatever the live world still
     // happens to warn about. There is no road straight from Sthepenhall.
-    let atzhaim = file
-        .places
-        .iter_mut()
-        .find(|p| p.key == "atzhaim")
-        .unwrap();
+    let atzhaim = file.places.iter_mut().find(|p| p.key == "atzhaim").unwrap();
     atzhaim.sites.push(Site {
         key: "east-gate".to_string(),
         name: "East Gate".to_string(),

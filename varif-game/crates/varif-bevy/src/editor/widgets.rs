@@ -74,6 +74,37 @@ pub fn faction_combo(
         });
 }
 
+/// A drop-down of the roles of `faction`, head role included. A role the
+/// faction does not have shows by its key.
+pub fn role_combo(
+    ui: &mut egui::Ui,
+    id: impl Hash + std::fmt::Debug,
+    value: &mut varif_core::RoleId,
+    faction: &FactionId,
+    factions: &[Faction],
+) {
+    let Some(faction) = factions.iter().find(|f| f.id == *faction) else {
+        ui.weak("pick a faction");
+        return;
+    };
+    let mut roles = faction.roles.clone();
+    if !roles.iter().any(|r| r.head) {
+        roles.insert(0, varif_core::FactionRole::implicit_head());
+    }
+    let shown = roles
+        .iter()
+        .find(|role| role.key == *value)
+        .map(|role| role.name.clone())
+        .unwrap_or_else(|| value.key().to_string());
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for role in &roles {
+                ui.selectable_value(value, role.key.clone(), &role.name);
+            }
+        });
+}
+
 pub const ITEM_TYPES: [ItemType; 5] = [
     ItemType::Food,
     ItemType::Water,
