@@ -1,7 +1,7 @@
 # Quests, triggers and dynamic dialogue: design
 
-Date: 2026-12-06. Status: draft, with open questions for the author (see
-"Open questions"). No code changes until it is approved.
+Date: 2026-12-06. Status: every open question answered (see "Decided");
+awaiting the author's approval to build. No code changes until then.
 
 ## Intent
 
@@ -113,8 +113,7 @@ pub struct QuestDef {
     /// Conversation nodes this quest adds to NPCs. See "Dialogue topics".
     #[serde(default)]
     pub dialogue: Vec<QuestNode>,
-    /// Shown in the log before the player has been told of it? Hidden quests
-    /// still run; they are revealed by an action or by a stage.
+    /// Runs unseen until revealed by an action or a stage (`reveal: true`).
     #[serde(default)]
     pub hidden: bool,
 }
@@ -128,10 +127,22 @@ pub enum QuestKind {
 }
 ```
 
-The kind is used for grouping in the log and the editor, and by a few
-**kind rules** (all of them optional and listed under open questions):
-a follower quest fails if that follower is dismissed for good or dies; a
-faction quest can require the faction to be active.
+The kind groups quests in the log and the editor, and it **changes how the
+quest behaves** (decided). The kind rules below are on by default; a quest can
+turn any of them off with `rules: (follower_death: false, ...)`.
+
+| Kind | Rule |
+|---|---|
+| Main | Cannot be abandoned. Never hidden once started. |
+| Faction | **Paused** (no exits tested, no clocks run) while the faction is inactive. **Fails** if the player leaves the faction, when the quest requires membership (`members_only: true`). |
+| Follower | **Paused** while the follower is out of the party (dismissed). **Fails** if the follower dies. |
+| Region | Paused while the party is outside the region, when `only_in_region: true` (off by default: most region quests should keep moving while the player is away). |
+| Side | Can be abandoned by the player (`Command::AbandonQuest`), ending it with `Outcome::Abandoned`. |
+
+A paused quest's `StageAge` and `QuestAge` clocks stop. `Date` triggers do
+not: a date is a date. A rule that fails a quest ends it at once with
+`Outcome::Failed` and an event naming the rule, so dialogue can tell "failed
+because Maikah died" from an authored failure.
 
 ### Stage
 
@@ -148,6 +159,12 @@ pub struct Stage {
     /// Topics attached while the quest is at this stage, removed on leaving.
     #[serde(default)]
     pub topics: Vec<TopicRef>,
+    /// Things to do here in any order (see below).
+    #[serde(default)]
+    pub objectives: Vec<Objective>,
+    /// Entering this stage makes an unseen quest known.
+    #[serde(default)]
+    pub reveal: bool,
     /// The ways out, tried in order. Empty only for an ending.
     #[serde(default)]
     pub exits: Vec<Transition>,
@@ -184,10 +201,34 @@ Failed). Whichever fires first decides; the others are gone because the quest
 has left the stage. Branches can merge again by pointing at the same stage.
 
 **Several things in any order** ("speak to the magistrate *and* find the
-ledger") is common enough to deserve its own form. Proposed: a stage may list
-**objectives**, each with its own trigger and a done mark kept in the quest's
-state, and a transition can use the trigger `ObjectivesDone`. This is an open
-question below; without it, the author writes the same thing with flags.
+ledger") has its own form (decided): a stage may list **objectives**.
+
+```rust
+pub struct Objective {
+    pub key: String,          // "see-magistrate"
+    pub text: String,         // shown in the log, ticked when done
+    pub trigger: Trigger,
+    #[serde(default)]
+    pub when: Condition,
+    #[serde(default)]
+    pub actions: Vec<Action>, // run when it is done
+    /// Not needed for ObjectivesDone (a bonus the player may skip).
+    #[serde(default)]
+    pub optional: bool,
+    /// Hidden in the log until done.
+    #[serde(default)]
+    pub hidden: bool,
+}
+```
+
+`Stage` gains `objectives: Vec<Objective>`. Each is tested like an exit, but
+completing one only marks it done (kept in the quest's state) and runs its
+actions; it does not leave the stage. The trigger `ObjectivesDone` fires
+once every objective that is not optional is done, and
+`Condition::ObjectiveDone { quest, objective }` lets an exit or a dialogue
+choice care about an optional one ("you also found the second key?").
+Objectives are checked before exits in each round, so an objective and the
+exit it completes can land on the same command.
 
 ### Trigger
 
@@ -308,6 +349,29 @@ pub enum Start {
 A quest that has not started can still attach **offer topics** (see below),
 so an NPC can offer it in conversation without the NPC's file knowing.
 
+### Unseen quests
+
+Quests can run, branch and fail without the player ever being told
+(decided). A quest with `hidden: true` starts unknown (`known: false`).
+While unknown:
+
+- it runs exactly like any other quest: triggers, exits, objectives, topics,
+  kind rules, endings;
+- its stages write no journal lines and the log does not list it;
+- its events are raised as usual, with `known: false` on them, so a front end
+  can choose not to show them and tests can still see them.
+
+A stage with `reveal: true`, or the action `RevealQuest`, makes it known. The
+log then shows it at its current stage, with the stages already passed
+summarised from `path` ("You learn that the ledger was burned ten days
+ago"). A hidden quest that ends while unknown stays out of the log, but its
+outcome is recorded and conditions can read it, so the world can remember
+what the player missed. This is how factions act behind the player's back:
+a Line's scheme is a hidden quest that advances on dates and other quests'
+outcomes, and the player may only meet its ending.
+
+A Main quest is never hidden once started (kind rule).
+
 ### How progress runs
 
 After every successful `World::apply` and every `World::advance`:
@@ -366,13 +430,15 @@ condition used bare in a quest.
 - `JoinFaction { faction, role }`: the player gains the faction as a secondary
   faction, with a role or the default one. Refused unless `joinable` and
   active. Raises `JoinedFaction`. `LeaveFaction` likewise.
-- `FormFaction { key, name, kind, parent }`: makes a new faction at runtime with
-  the player as head, `joinable: false`, hostility 100 both ways with
-  `player`, 50 (neutral) elsewhere unless the data names otherwise. Raises
-  `FactionFormed`. Act 2 needs this anyway; here it is the minimum the
-  trigger needs (see open questions).
+- `FormFaction { key, name, kind, parent }`: **a stub for now** (decided).
+  It adds a faction to the world's table with the player as head and raises
+  `FactionFormed`, which is all the trigger needs. Everything else (hostility
+  toward the new faction, its roles, recruiting members, what forming costs,
+  who may form what) is left for its own design with Act 2. A save keeps the
+  formed faction, since the world's faction table already serializes.
+- `AbandonQuest(QuestId)`: only for quests whose kind allows it (Side).
 - `Kill { person, by }` and `Attack { person, by }`: placeholders until
-  combat exists. A killed person gets `dead: true` on `Person`, leaves
+  combat exists (decided). A killed person gets `dead: true` on `Person`, leaves
   residents and schedules, and can no longer be talked to. Attack and kill
   also record the matching crime (`assault`, `murder`) through the existing
   crime code. The `StartCombat` action raises `Attacked` for the speaker.
@@ -413,10 +479,12 @@ pub enum TopicPlace { Hubs, Node(String), Opening }
 - **Hub nodes.** A node gains `hub: bool`. Every node an entry opens at is a
   hub without saying so, which covers most trees with no change to the data.
   The author marks any other node ("what else did you want?") as a hub.
-- **Where topics live.** Topics can be defined in a person's file (the NPC's
-  own optional lines: "ask about the flood" once the flood happens) or in a
-  quest file (the quest's lines). A topic's full id is `person/key` or
-  `quest/key`.
+- **Where topics live.** **Quest dialogue lives in the quest file**
+  (decided): every topic and node a quest adds to any NPC is written there,
+  under the NPC it belongs to, so a quest is read and written in one place.
+  A person's file may also hold its own topics, for dynamic lines that belong
+  to no quest ("ask about the flood" once the flood happens). A topic's full
+  id is `quest/key` or `person/key`.
 - **Attaching.** Three ways, all ending in the same state on the world,
   `topics: BTreeMap<PersonId, BTreeSet<TopicId>>`:
   1. A stage lists `topics: [(person: "prefect-klate", topic: "ledger-ask")]`.
@@ -502,14 +570,15 @@ screen).
 
 ## Build order (once approved)
 
-1. Core types and loading: `QuestDef`, stages, triggers, `data/quests/`,
-   loader checks. Tests with a small example quest.
-2. The runner: quest state, the check after `apply` and `advance`, events,
-   new actions and conditions. Replay tests.
+1. Core types and loading: `QuestDef`, stages, objectives, triggers,
+   `data/quests/`, loader checks. Tests with a small example quest.
+2. The runner: quest state, objectives, the check after `apply` and
+   `advance`, events, new actions and conditions, kind rules, unseen quests,
+   abandoning. Replay tests.
 3. Topics: hubs, attaching, `back`, openings, flag-bound topics; existing
    dialogue tests must pass unchanged.
-4. Missing world hooks: join/leave/form faction, kill/attack placeholders,
-   `dead`.
+4. Missing world hooks: join/leave faction, the `FormFaction` stub,
+   kill/attack placeholders, `dead`.
 5. Editor: Quests mode (list, overview, stages, dialogue), then the graph,
    then the test bench; People mode additions.
 6. One real quest from Act 1 written end to end in the editor as the
@@ -517,21 +586,14 @@ screen).
 
 Each step is its own commit, with tests, in one PR unless it grows too big.
 
-## Open questions for the author
+## Decided (Casimir, 2026-12-05)
 
-1. **Objectives inside a stage** (do several things in any order): add them
-   as proposed, or keep stages strictly one-step and use flags for that case?
-2. **Where quest dialogue lives**: in the quest file, attached to NPCs as
-   topics (proposed), or in each NPC's file?
-3. **Death and combat placeholders**: may I add `dead` to people and `Kill` /
-   `Attack` commands now, so quests can use them before combat exists?
-4. **Forming a faction**: build `FormFaction` now (minimal, player as head),
-   or only the trigger, with forming left for Act 2's design?
-5. **Quest kinds**: is Main, Faction, Follower, Region, Side the right list?
-   Should a kind change behaviour (a follower quest fails when the follower
-   leaves or dies; a faction quest pauses while its faction is inactive), or
-   is it only a label?
-6. **Hidden quests and failure**: should quests be able to run unseen and to
-   fail on their own (a deadline passes) without the player being told at
-   once? The design allows it; the question is whether the log should ever
-   show a quest the player never learned of.
+1. **Objectives:** a stage can hold several objectives, done in any order.
+2. **Quest dialogue** for every NPC a quest touches lives in the quest file.
+3. **Death and combat:** placeholders (`dead`, `Kill`, `Attack`) are fine
+   until combat exists.
+4. **Forming a faction:** build the `FormFaction` stub now; its real
+   behaviour is designed later.
+5. **Quest kinds:** Main, Faction, Follower, Region, Side. The kind changes
+   how the quest behaves (the kind rules table).
+6. **Unseen quests:** quests can run and fail without the player being told.
