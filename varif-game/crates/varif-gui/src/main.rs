@@ -377,7 +377,7 @@ impl App {
                     self.real_carry_ms = 0;
                 }
                 for (i, event) in events.iter().enumerate() {
-                    if said_nothing_before_leaving(&events, i) {
+                    if event.unseen() || said_nothing_before_leaving(&events, i) {
                         continue;
                     }
                     let line = describe(&self.world, event);
@@ -1067,7 +1067,7 @@ impl App {
             &mut self.real_carry_ms,
             frame_seconds,
         );
-        for event in &moved.events {
+        for event in moved.events.iter().filter(|e| !e.unseen()) {
             self.log.push(describe(&self.world, event));
         }
     }
@@ -2065,6 +2065,77 @@ fn describe(world: &World, event: &Event) -> String {
             world.faction_name(faction),
             person_name(world, *offender)
         ),
+        Event::QuestStarted { quest, .. } => {
+            format!("New quest: {}.", quest_name(world, quest))
+        }
+        Event::QuestStageChanged { quest, to, .. } => {
+            let text = world
+                .quest(quest)
+                .and_then(|q| q.stage(to))
+                .map(|s| s.objective.trim())
+                .unwrap_or("");
+            if text.is_empty() {
+                format!("{}: the quest moves on.", quest_name(world, quest))
+            } else {
+                format!("{}: {text}", quest_name(world, quest))
+            }
+        }
+        Event::ObjectiveDone {
+            quest, objective, ..
+        } => {
+            let text = world
+                .quest(quest)
+                .and_then(|q| {
+                    q.stages
+                        .iter()
+                        .flat_map(|s| &s.objectives)
+                        .find(|o| &o.key == objective)
+                })
+                .map_or(objective.as_str(), |o| o.text.as_str());
+            format!("{}: done, {text}.", quest_name(world, quest))
+        }
+        Event::QuestEnded { quest, outcome, .. } => {
+            format!("Quest {}: {}.", outcome.name(), quest_name(world, quest))
+        }
+        Event::QuestRevealed { quest } => {
+            format!("New quest: {}.", quest_name(world, quest))
+        }
+        Event::QuestSignal { .. } | Event::TopicAdded { .. } | Event::TopicRemoved { .. } => {
+            String::new()
+        }
+        Event::QuestLoopStopped => {
+            "The quests kept setting each other off, so the check stopped.".to_string()
+        }
+        Event::JoinedFaction { faction, role } => match role {
+            Some(role) => format!(
+                "You join the {} as {}.",
+                world.faction_name(faction),
+                role_name(world, faction, role)
+            ),
+            None => format!("You join the {}.", world.faction_name(faction)),
+        },
+        Event::LeftFaction { faction } => {
+            format!("You leave the {}.", world.faction_name(faction))
+        }
+        Event::FactionFormed { faction } => {
+            format!("You found the {}.", world.faction_name(faction))
+        }
+        Event::Killed { person, by } => match by {
+            Some(by) => format!(
+                "{} kills {}.",
+                person_name(world, *by),
+                person_name(world, *person)
+            ),
+            None => format!("{} dies.", person_name(world, *person)),
+        },
+        Event::Attacked { person, by } => match by {
+            Some(by) => format!(
+                "{} attacks {}.",
+                person_name(world, *by),
+                person_name(world, *person)
+            ),
+            None => format!("{} is attacked.", person_name(world, *person)),
+        },
         Event::CrimeResolved { id, status } => {
             format!("Crime record {} is {}.", id.0, status.name())
         }
@@ -2167,6 +2238,11 @@ fn wait_row(ui: &mut egui::Ui, wait_hours: &mut u32, action: &mut Option<Action>
             *action = Some(Action::Send(Command::Step));
         }
     });
+}
+
+/// The quest's name, or its key when the world has no such quest.
+fn quest_name<'a>(world: &'a World, key: &'a str) -> &'a str {
+    world.quest(key).map_or(key, |q| q.name.as_str())
 }
 
 fn person_name(world: &World, id: PersonId) -> &str {

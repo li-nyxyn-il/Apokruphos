@@ -7,14 +7,15 @@ use crate::character::{
 };
 use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 use crate::crossing::CrossingState;
-use crate::dialogue::{Action, DialogueTree};
-use crate::faction::{FactionId, RoleId, MAX_HOSTILITY, MIN_HOSTILITY};
+use crate::dialogue::Action;
+use crate::faction::{Faction, FactionId, FactionKind, RoleId, MAX_HOSTILITY, MIN_HOSTILITY};
 use crate::fatigue::{
     self, recovered, Activity, CAMP_RECOVERY_PER_MINUTE, INN_RECOVERY_PER_MINUTE,
 };
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::{Knowledge, MapCell, RevealSource, MAX_AREA_SIDE};
 use crate::npc::Standing;
+use crate::quest::{Outcome, BACK};
 use crate::schedule::Schedule;
 use crate::sky::SKY_TURNS_AT_HOUR;
 use crate::town::{walk_minutes, CellPos, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE};
@@ -294,6 +295,43 @@ pub enum Command {
     /// This does not change camp, sleep, travel, wait, or step. Zero and
     /// anything above the maximum are refused and leave the world unchanged.
     SetTimeScale { scale: u32 },
+    /// The player joins a faction that is joinable and active, as a further
+    /// faction beside their own, with the role when one is given.
+    JoinFaction {
+        faction: FactionId,
+        role: Option<RoleId>,
+    },
+    /// The player leaves a faction they joined, giving up its roles.
+    LeaveFaction { faction: FactionId },
+    /// STUB: the player forms a new faction and heads it. Only the faction,
+    /// the player's membership and headship are made; hostility, roles,
+    /// members and costs are for Act 2's design.
+    FormFaction {
+        key: String,
+        name: String,
+        kind: FactionKind,
+        parent: Option<FactionId>,
+    },
+    /// COMBAT: a placeholder until combat exists. The person dies, leaves
+    /// the party and can no longer be talked to. When `by` is the player, a
+    /// murder is recorded (if the world has that crime kind).
+    Kill {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// COMBAT: a placeholder until combat exists. When `by` is the player,
+    /// an assault is recorded (if the world has that crime kind).
+    Attack {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// Start a quest at its first stage.
+    StartQuest { quest: String },
+    /// Move a quest to a stage at once, starting it if need be. For the
+    /// editor's test bench and for debugging.
+    SetQuestStage { quest: String, stage: String },
+    /// Give up a quest whose kind allows it.
+    AbandonQuest { quest: String },
 }
 
 /// Something that happened in the world as the result of a command.
@@ -609,6 +647,94 @@ pub enum Event {
     TimeScaleChanged {
         scale: u32,
     },
+    /// A quest started. `known` is false for an unseen quest; a front end
+    /// leaves those out.
+    QuestStarted {
+        quest: String,
+        known: bool,
+    },
+    /// A quest moved from one stage to another.
+    QuestStageChanged {
+        quest: String,
+        from: String,
+        to: String,
+        known: bool,
+    },
+    /// An objective of a quest's stage was done.
+    ObjectiveDone {
+        quest: String,
+        objective: String,
+        known: bool,
+    },
+    /// A quest ended. `reason` names the kind rule that ended it, if one did.
+    QuestEnded {
+        quest: String,
+        outcome: Outcome,
+        reason: Option<String>,
+        known: bool,
+    },
+    /// An unseen quest became known.
+    QuestRevealed {
+        quest: String,
+    },
+    /// A dialogue choice signalled a quest.
+    QuestSignal {
+        quest: String,
+        name: String,
+    },
+    /// A topic was attached to a person.
+    TopicAdded {
+        person: PersonId,
+        topic: String,
+    },
+    /// A topic was detached from a person.
+    TopicRemoved {
+        person: PersonId,
+        topic: String,
+    },
+    /// Quests kept waking each other, and the check stopped after
+    /// [`crate::quest::MAX_QUEST_ROUNDS`] rounds.
+    QuestLoopStopped,
+    /// The player joined a faction.
+    JoinedFaction {
+        faction: FactionId,
+        role: Option<RoleId>,
+    },
+    /// The player left a faction.
+    LeftFaction {
+        faction: FactionId,
+    },
+    /// The player formed a faction.
+    FactionFormed {
+        faction: FactionId,
+    },
+    /// Someone was killed. COMBAT: raised by the placeholder command.
+    Killed {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// Someone was attacked. COMBAT: raised by the placeholder command.
+    Attacked {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+}
+
+impl Event {
+    /// True for a quest event the player has not seen: an event of an unseen
+    /// quest. Front ends leave these out of what they show.
+    pub fn unseen(&self) -> bool {
+        match self {
+            Event::QuestStarted { known, .. }
+            | Event::QuestStageChanged { known, .. }
+            | Event::ObjectiveDone { known, .. }
+            | Event::QuestEnded { known, .. } => !known,
+            Event::QuestSignal { .. } | Event::TopicAdded { .. } | Event::TopicRemoved { .. } => {
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Why a command was refused. A refused command changes nothing.
@@ -740,6 +866,35 @@ pub enum CommandError {
     BadWait,
     /// A time scale was not from 1 to 60.
     BadTimeScale,
+    /// The world has no quest with this key.
+    UnknownQuest(String),
+    /// The quest has started already.
+    QuestStarted(String),
+    /// The quest has not started, or is over.
+    QuestNotStarted(String),
+    /// The quest has no stage with this key.
+    UnknownStage {
+        quest: String,
+        stage: String,
+    },
+    /// The quest's kind does not allow giving it up.
+    CannotAbandon(String),
+    /// The faction cannot be joined now: not joinable, or not in play.
+    NotJoinable(FactionId),
+    /// The player belongs to the faction already.
+    AlreadyMember(FactionId),
+    /// The player does not belong to the faction, or it is their own.
+    NotInFaction(FactionId),
+    /// A faction with this key exists, or the key is not a good one.
+    BadFactionKey(String),
+    /// The person is dead.
+    Dead(PersonId),
+    /// An action about the NPC being talked to ran with no NPC (in a quest).
+    NoSpeaker,
+    /// No person has this key.
+    UnknownPersonKey(String),
+    /// The person has no topic with this id.
+    UnknownTopic(String),
 }
 
 /// One party member's fatigue after a night that changed it.
@@ -870,6 +1025,33 @@ impl fmt::Display for CommandError {
             CommandError::MissingNode(key) => {
                 write!(f, "the dialogue has no node called \"{key}\"")
             }
+            CommandError::UnknownQuest(key) => write!(f, "there is no quest \"{key}\""),
+            CommandError::QuestStarted(key) => write!(f, "the quest \"{key}\" has started already"),
+            CommandError::QuestNotStarted(key) => {
+                write!(f, "the quest \"{key}\" is not under way")
+            }
+            CommandError::UnknownStage { quest, stage } => {
+                write!(f, "the quest \"{quest}\" has no stage \"{stage}\"")
+            }
+            CommandError::CannotAbandon(key) => {
+                write!(f, "the quest \"{key}\" cannot be abandoned")
+            }
+            CommandError::NotJoinable(faction) => {
+                write!(f, "{} cannot be joined now", faction.key())
+            }
+            CommandError::AlreadyMember(faction) => {
+                write!(f, "the player already belongs to {}", faction.key())
+            }
+            CommandError::NotInFaction(faction) => {
+                write!(f, "the player cannot leave {}", faction.key())
+            }
+            CommandError::BadFactionKey(key) => {
+                write!(f, "\"{key}\" is taken or is not a good faction key")
+            }
+            CommandError::Dead(id) => write!(f, "person {} is dead", id.0),
+            CommandError::NoSpeaker => write!(f, "this action needs someone to talk to"),
+            CommandError::UnknownPersonKey(key) => write!(f, "there is no person \"{key}\""),
+            CommandError::UnknownTopic(id) => write!(f, "there is no topic \"{id}\""),
             CommandError::ActionFailed(why) => {
                 write!(f, "the choice could not be carried out: {why}")
             }
@@ -890,8 +1072,25 @@ impl World {
     /// The single entry point for changing the world.
     ///
     /// Every command is checked in full before anything changes, so an `Err`
-    /// always leaves the world exactly as it was.
+    /// always leaves the world exactly as it was. After a command is
+    /// accepted, quests move on ([`World::run_quests`]) and their events
+    /// follow the command's.
     pub fn apply(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
+        let outer = !self.in_command;
+        self.in_command = true;
+        let result = self.apply_command(command);
+        if outer {
+            self.in_command = false;
+        }
+        let mut events = result?;
+        if outer {
+            let more = self.run_quests(&events);
+            events.extend(more);
+        }
+        Ok(events)
+    }
+
+    fn apply_command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
         if self.conversation.is_some()
             && !matches!(command, Command::Say { .. } | Command::EndConversation)
         {
@@ -923,6 +1122,14 @@ impl World {
                     | Command::Reveal { .. }
                     | Command::SetCrossingState { .. }
                     | Command::SetSchedule { .. }
+                    | Command::JoinFaction { .. }
+                    | Command::LeaveFaction { .. }
+                    | Command::FormFaction { .. }
+                    | Command::Kill { .. }
+                    | Command::Attack { .. }
+                    | Command::StartQuest { .. }
+                    | Command::SetQuestStage { .. }
+                    | Command::AbandonQuest { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -979,7 +1186,175 @@ impl World {
             Command::Step => self.step(),
             Command::SetTimeMode { mode } => self.set_time_mode(mode),
             Command::SetTimeScale { scale } => self.set_time_scale(scale),
+            Command::JoinFaction { faction, role } => self.join_faction(faction, role),
+            Command::LeaveFaction { faction } => self.leave_faction(faction),
+            Command::FormFaction {
+                key,
+                name,
+                kind,
+                parent,
+            } => self.form_faction(key, name, kind, parent),
+            Command::Kill { person, by } => self.kill(person, by),
+            Command::Attack { person, by } => self.attack(person, by),
+            Command::StartQuest { quest } => self.start_quest(&quest),
+            Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
+            Command::AbandonQuest { quest } => self.abandon_quest(&quest),
         }
+    }
+
+    /// See [`Command::JoinFaction`].
+    fn join_faction(
+        &mut self,
+        faction: FactionId,
+        role: Option<RoleId>,
+    ) -> Result<Vec<Event>, CommandError> {
+        let def = self
+            .faction(&faction)
+            .ok_or_else(|| CommandError::UnknownFaction(faction.clone()))?;
+        if !def.joinable || !def.active {
+            return Err(CommandError::NotJoinable(faction));
+        }
+        let player = self.player_index()?;
+        if self.sheet_mut(player)?.belongs_to(&faction) {
+            return Err(CommandError::AlreadyMember(faction));
+        }
+        let mut trial = self.clone();
+        trial.sheet_mut(player)?.secondary.push(faction.clone());
+        let mut events = vec![Event::JoinedFaction {
+            faction: faction.clone(),
+            role: role.clone(),
+        }];
+        if let Some(role) = role {
+            events.extend(trial.assign_role(faction, role, PersonId(player as u32))?);
+        }
+        *self = trial;
+        Ok(events)
+    }
+
+    /// See [`Command::LeaveFaction`].
+    fn leave_faction(&mut self, faction: FactionId) -> Result<Vec<Event>, CommandError> {
+        let player = self.player_index()?;
+        let id = PersonId(player as u32);
+        let sheet = self.sheet_mut(player)?;
+        if !sheet.secondary.contains(&faction) {
+            return Err(CommandError::NotInFaction(faction));
+        }
+        sheet.secondary.retain(|f| f != &faction);
+        let mut events = Vec::new();
+        if self.heads.get(&faction) == Some(&id) {
+            self.heads.remove(&faction);
+            events.push(Event::FactionHeadChanged {
+                faction: faction.clone(),
+                head: None,
+            });
+        }
+        if let Some(roles) = self.role_holders.get_mut(&faction) {
+            for (role, holders) in roles.iter_mut() {
+                if holders.contains(&id) {
+                    holders.retain(|h| *h != id);
+                    events.push(Event::RoleRemoved {
+                        faction: faction.clone(),
+                        role: role.clone(),
+                        person: id,
+                    });
+                }
+            }
+        }
+        events.insert(0, Event::LeftFaction { faction });
+        Ok(events)
+    }
+
+    /// See [`Command::FormFaction`]. A stub: see the command.
+    fn form_faction(
+        &mut self,
+        key: String,
+        name: String,
+        kind: FactionKind,
+        parent: Option<FactionId>,
+    ) -> Result<Vec<Event>, CommandError> {
+        let good = !key.is_empty()
+            && key
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+        let id = FactionId::new(key.clone());
+        if !good || self.faction(&id).is_some() {
+            return Err(CommandError::BadFactionKey(key));
+        }
+        if let Some(parent) = &parent {
+            if self.faction(parent).is_none() {
+                return Err(CommandError::UnknownFaction(parent.clone()));
+            }
+        }
+        let player = self.player_index()?;
+        let mut faction = Faction::new(id.clone(), name, false);
+        faction.kind = kind;
+        faction.parent = parent;
+        self.factions.push(faction);
+        self.sheet_mut(player)?.secondary.push(id.clone());
+        self.heads.insert(id.clone(), PersonId(player as u32));
+        Ok(vec![
+            Event::FactionFormed {
+                faction: id.clone(),
+            },
+            Event::FactionHeadChanged {
+                faction: id,
+                head: Some(PersonId(player as u32)),
+            },
+        ])
+    }
+
+    /// The living NPC with this id.
+    fn living_npc(&self, id: PersonId) -> Result<&crate::world::Person, CommandError> {
+        let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
+        if person.is_player() {
+            return Err(CommandError::NotAnNpc);
+        }
+        if person.dead {
+            return Err(CommandError::Dead(id));
+        }
+        Ok(person)
+    }
+
+    /// Records a crime of `kind` by `by` against `victim`, when `by` is the
+    /// player and the world knows the kind. Placeholder combat only.
+    fn combat_crime(&mut self, kind: &str, victim: PersonId, by: Option<PersonId>) -> Vec<Event> {
+        let player = self.player_id();
+        if by.is_none() || by != player || !self.crime_kinds.iter().any(|k| k.key == kind) {
+            return Vec::new();
+        }
+        self.record_crime(CrimeReport {
+            kind: kind.to_string(),
+            offender: by.expect("checked"),
+            victim: Some(victim),
+            place: Some(self.party_at),
+        })
+        .unwrap_or_default()
+    }
+
+    /// See [`Command::Kill`].
+    fn kill(&mut self, id: PersonId, by: Option<PersonId>) -> Result<Vec<Event>, CommandError> {
+        self.living_npc(id)?;
+        if let Some(by) = by {
+            self.person(by).ok_or(CommandError::UnknownPerson(by))?;
+        }
+        let person = &mut self.people[id.index()];
+        person.dead = true;
+        person.in_party = false;
+        person.recruitable = false;
+        let mut events = vec![Event::Killed { person: id, by }];
+        events.extend(self.combat_crime("murder", id, by));
+        Ok(events)
+    }
+
+    /// See [`Command::Attack`].
+    fn attack(&mut self, id: PersonId, by: Option<PersonId>) -> Result<Vec<Event>, CommandError> {
+        self.living_npc(id)?;
+        if let Some(by) = by {
+            self.person(by).ok_or(CommandError::UnknownPerson(by))?;
+        }
+        let mut events = vec![Event::Attacked { person: id, by }];
+        events.extend(self.combat_crime("assault", id, by));
+        Ok(events)
     }
 
     fn set_hostility(
@@ -1261,51 +1636,53 @@ impl World {
                 friendliness: standing.friendliness,
             }]);
         }
-        let tree = self.tree_of(id).ok_or(CommandError::UnknownPerson(id))?;
-        let entry = tree
-            .entries
-            .iter()
-            .find(|entry| entry.when.holds(self, id))
-            .ok_or(CommandError::NothingToSay)?;
-        let node = tree
-            .node(&entry.node)
-            .ok_or_else(|| missing_node(&entry.node))?;
-        let opening = node.line.clone();
+        let (key, topic) = self.opening_of(id).ok_or(CommandError::NothingToSay)?;
+        let node = self.node_of(id, &key).ok_or_else(|| missing_node(&key))?;
+        // An opening topic's actions run as the conversation opens.
+        let mut more = Vec::new();
+        if let Some((topic_id, topic)) = topic {
+            more = self.apply_actions(Some(id), &topic.choice.actions)?;
+            if topic.once {
+                more.extend(self.detach_topic(id, &topic_id));
+            }
+        }
         self.conversation = Some(id);
-        self.conversation_node = Some(node.key.clone());
-        Ok(vec![Event::ConversationOpened {
+        self.conversation_node = Some(key);
+        self.conversation_hub = None;
+        let mut events = vec![Event::ConversationOpened {
             person: id,
             standing,
-            opening,
-        }])
+            opening: node.line,
+        }];
+        events.extend(more);
+        Ok(events)
     }
 
+    /// Runs the `line`-th offered choice: its actions, then on to the next
+    /// node, back to the hub, or the end of the conversation.
     fn say(&mut self, line: usize) -> Result<Vec<Event>, CommandError> {
         let person = self.conversation.ok_or(CommandError::NotInConversation)?;
-        let tree = self
-            .tree_of(person)
-            .ok_or(CommandError::UnknownPerson(person))?;
-        self.say_from_tree(person, &tree, line)
-    }
-
-    /// Runs the `line`-th offered choice of `tree`: its actions, then on to
-    /// the next node or the end of the conversation.
-    fn say_from_tree(
-        &mut self,
-        person: PersonId,
-        tree: &DialogueTree,
-        line: usize,
-    ) -> Result<Vec<Event>, CommandError> {
-        let choice = self
-            .offered_choices(person)
+        let offered = self
+            .offered(person)
             .get(line)
             .cloned()
             .ok_or(CommandError::UnknownLine(line))?;
-        let next = match &choice.next {
-            Some(key) => Some(tree.node(key).ok_or_else(|| missing_node(key))?),
+        let choice = offered.choice;
+        let current = self.current_node_key().to_string();
+        let hub = if self.is_hub(person, &current) {
+            Some(current)
+        } else {
+            self.conversation_hub.clone()
+        };
+        let next_key = match &choice.next {
+            Some(key) if key == BACK => hub.clone(),
+            other => other.clone(),
+        };
+        let next = match &next_key {
+            Some(key) => Some(self.node_of(person, key).ok_or_else(|| missing_node(key))?),
             None => None,
         };
-        let action_events = self.apply_actions(person, &choice.actions)?;
+        let action_events = self.apply_actions(Some(person), &choice.actions)?;
         let fight = action_events
             .iter()
             .any(|event| matches!(event, Event::CombatStarted { .. }));
@@ -1313,14 +1690,26 @@ impl World {
         let mut events = vec![Event::Said {
             person,
             text: choice.text,
-            reply: next.map(|node| node.line.clone()).unwrap_or_default(),
+            reply: next
+                .as_ref()
+                .map(|node| node.line.clone())
+                .unwrap_or_default(),
         }];
         events.extend(action_events);
-        match next {
-            Some(node) => self.conversation_node = Some(node.key.clone()),
-            None => {
+        if let Some(topic_id) = &offered.topic {
+            if self.topic_of(person, topic_id).is_some_and(|t| t.once) {
+                events.extend(self.detach_topic(person, topic_id));
+            }
+        }
+        match (next, next_key) {
+            (Some(_), Some(key)) => {
+                self.conversation_node = Some(key);
+                self.conversation_hub = hub;
+            }
+            _ => {
                 self.conversation = None;
                 self.conversation_node = None;
+                self.conversation_hub = None;
                 events.push(Event::ConversationEnded { person });
             }
         }
@@ -1330,9 +1719,9 @@ impl World {
     /// Runs the actions of a dialogue choice in order for the NPC `npc`. All
     /// of them take effect, or none: they run on a copy of the world, which
     /// replaces this one only when every action succeeded.
-    fn apply_actions(
+    pub(crate) fn apply_actions(
         &mut self,
-        npc: PersonId,
+        npc: Option<PersonId>,
         actions: &[Action],
     ) -> Result<Vec<Event>, CommandError> {
         let mut trial = self.clone();
@@ -1348,27 +1737,69 @@ impl World {
         Ok(events)
     }
 
-    fn apply_action(&mut self, npc: PersonId, action: &Action) -> Result<Vec<Event>, CommandError> {
+    fn apply_action(
+        &mut self,
+        speaker: Option<PersonId>,
+        action: &Action,
+    ) -> Result<Vec<Event>, CommandError> {
+        let npc = || speaker.ok_or(CommandError::NoSpeaker);
+        let someone = |world: &World, key: &Option<String>| match key {
+            Some(key) => world
+                .person_by_key(key)
+                .ok_or_else(|| CommandError::UnknownPersonKey(key.clone())),
+            None => npc(),
+        };
         match action {
+            Action::StartQuest(quest) => self.start_quest(quest),
+            Action::SetQuestStage { quest, stage } => self.set_quest_stage(quest, stage),
+            Action::RevealQuest(quest) => self.reveal_quest(quest),
+            Action::FailQuest(quest) => {
+                if !self.quest_running(quest) {
+                    return Err(CommandError::QuestNotStarted(quest.clone()));
+                }
+                let mut events = self.leave_stage(quest);
+                events.extend(self.end_quest(quest, Outcome::Failed, None));
+                Ok(events)
+            }
+            Action::Signal { quest, name } => Ok(vec![Event::QuestSignal {
+                quest: quest.clone(),
+                name: name.clone(),
+            }]),
+            Action::AddTopic { person, topic } => {
+                let id = someone(self, person)?;
+                if self.topic_of(id, topic).is_none() {
+                    return Err(CommandError::UnknownTopic(topic.clone()));
+                }
+                Ok(self.attach_topic(id, topic))
+            }
+            Action::RemoveTopic { person, topic } => {
+                let id = someone(self, person)?;
+                Ok(self.detach_topic(id, topic))
+            }
+            Action::JoinFaction { faction, role } => {
+                self.join_faction(faction.clone(), role.clone())
+            }
+            Action::LeaveFaction(faction) => self.leave_faction(faction.clone()),
             Action::ChangeAttitude(by) => {
+                let npc = npc()?;
                 let current = self.standing(npc).ok_or(CommandError::NoAttitude)?.attitude;
                 let index = (i64::from(current) + i64::from(*by))
                     .clamp(i64::from(MIN_ATTITUDE), i64::from(MAX_ATTITUDE));
                 self.set_attitude(npc, index as u32)
             }
-            Action::SetAttitude(index) => self.set_attitude(npc, *index),
+            Action::SetAttitude(index) => self.set_attitude(npc()?, *index),
             Action::AssignRole { faction, role } => {
-                self.assign_role(faction.clone(), role.clone(), npc)
+                self.assign_role(faction.clone(), role.clone(), npc()?)
             }
             Action::RemoveRole { faction, role } => {
-                self.remove_role(faction.clone(), role.clone(), npc)
+                self.remove_role(faction.clone(), role.clone(), npc()?)
             }
             Action::RecordCrime { kind } => {
-                let offender = self.player_id().ok_or(CommandError::UnknownPerson(npc))?;
+                let offender = self.player_id().ok_or(CommandError::NoPlayer)?;
                 self.record_crime(CrimeReport {
                     kind: kind.clone(),
                     offender,
-                    victim: Some(npc),
+                    victim: speaker,
                     place: Some(self.party_at),
                 })
             }
@@ -1402,6 +1833,7 @@ impl World {
             }
             Action::GiveItem { count: 0, .. } | Action::TakeItem { count: 0, .. } => Ok(vec![]),
             Action::GiveItem { item, count } => {
+                let npc = npc()?;
                 let player = self.player_index()?;
                 self.move_item(npc.index(), player, item, *count)?;
                 Ok(vec![Event::ItemGiven {
@@ -1411,6 +1843,7 @@ impl World {
                 }])
             }
             Action::TakeItem { item, count } => {
+                let npc = npc()?;
                 let player = self.player_index()?;
                 self.move_item(player, npc.index(), item, *count)?;
                 Ok(vec![Event::ItemTaken {
@@ -1430,9 +1863,10 @@ impl World {
             }
             // The NPC stands where the party does, or they could not be
             // talked to, so only `recruitable` needs setting aside.
-            Action::Recruit => self.join(npc, true),
-            Action::Dismiss => self.dismiss(npc),
+            Action::Recruit => self.join(npc()?, true),
+            Action::Dismiss => self.dismiss(npc()?),
             Action::SetRecruitable(recruitable) => {
+                let npc = npc()?;
                 self.people
                     .get_mut(npc.index())
                     .ok_or(CommandError::UnknownPerson(npc))?
@@ -1452,10 +1886,14 @@ impl World {
             }
             Action::WriteJournal(text) => self.write_journal(text.clone()),
             Action::Reveal(knowledge) => {
-                self.learn(knowledge, RevealSource::Dialogue { person: npc })
+                let source = match speaker {
+                    Some(person) => RevealSource::Dialogue { person },
+                    None => RevealSource::Direct,
+                };
+                self.learn(knowledge, source)
             }
             // COMBAT: combat is not built yet, so this only says it began.
-            Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc }]),
+            Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc()? }]),
         }
     }
 
@@ -1513,6 +1951,7 @@ impl World {
             .take()
             .ok_or(CommandError::NotInConversation)?;
         self.conversation_node = None;
+        self.conversation_hub = None;
         Ok(vec![Event::ConversationEnded { person }])
     }
 
@@ -1879,6 +2318,10 @@ impl World {
                 break;
             }
         }
+        if !self.in_command {
+            let more = self.run_quests(&events);
+            events.extend(more);
+        }
         ClockAdvance {
             minutes: moved,
             events,
@@ -2144,6 +2587,10 @@ impl World {
                 self.end_walked_minute(&mut events);
                 minutes += 1;
             }
+        }
+        if !self.in_command && (minutes > 0 || !events.is_empty()) {
+            let more = self.run_quests(&events);
+            events.extend(more);
         }
         ClockAdvance {
             minutes,

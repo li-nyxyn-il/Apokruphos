@@ -602,7 +602,10 @@ fn traveled_distance_does_not_exceed_remaining_road_on_horseback() {
         Event::Traveled { distance, left, .. } => Some((*distance, *left)),
         _ => None,
     });
-    assert_eq!(traveled, Some((Distance::from_walk_minutes(3), Distance::ZERO)));
+    assert_eq!(
+        traveled,
+        Some((Distance::from_walk_minutes(3), Distance::ZERO))
+    );
 }
 
 #[test]

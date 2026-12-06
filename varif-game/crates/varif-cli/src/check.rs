@@ -70,8 +70,10 @@ pub fn check_data(dir: &Path) -> Report {
     let loaded = read_world_dir(&world_dir)
         .map_err(|e| e.to_string())
         .and_then(|text| {
-            let factions = read_factions_file(&world_dir).map_err(|e| format!("factions.ron: {e}"))?;
-            let people = read_people_dir(&dir.join("people")).map_err(|e| format!("people: {e}"))?;
+            let factions =
+                read_factions_file(&world_dir).map_err(|e| format!("factions.ron: {e}"))?;
+            let people =
+                read_people_dir(&dir.join("people")).map_err(|e| format!("people: {e}"))?;
             load_world_with(&text, factions.as_deref(), &people).map_err(|e| e.to_string())
         });
     let world = match loaded {
@@ -148,7 +150,11 @@ mod tests {
     fn a_folder_with_no_world_is_an_error() {
         let report = check_data(Path::new("no/such/folder"));
         assert_eq!(report.errors.len(), 1);
-        assert!(report.errors[0].contains("start.ron"), "{:?}", report.errors);
+        assert!(
+            report.errors[0].contains("start.ron"),
+            "{:?}",
+            report.errors
+        );
     }
 
     #[test]

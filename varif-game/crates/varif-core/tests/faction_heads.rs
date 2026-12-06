@@ -107,6 +107,7 @@ fn boss_tree() -> DialogueTree {
             line: "I lead here.".to_string(),
             sprite: None,
             choices: vec![],
+            hub: false,
         }],
     }
 }

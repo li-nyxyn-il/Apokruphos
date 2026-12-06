@@ -34,6 +34,7 @@ pub fn new_tree() -> DialogueTree {
             line: String::new(),
             sprite: None,
             choices: Vec::new(),
+            hub: false,
         }],
     }
 }
@@ -70,6 +71,7 @@ pub fn add_node(tree: &mut DialogueTree) -> String {
         line: String::new(),
         sprite: None,
         choices: Vec::new(),
+        hub: false,
     });
     key
 }
@@ -577,6 +579,7 @@ mod tests {
             line: format!("line of {key}"),
             sprite: None,
             choices,
+            hub: false,
         }
     }
 
