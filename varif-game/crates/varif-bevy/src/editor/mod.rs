@@ -15,11 +15,14 @@ mod factions_mode;
 mod inventory;
 mod location;
 mod logic;
+mod quest_doc;
+mod quests_mode;
 mod schedule;
 mod sheet;
 mod sprites;
 mod test_pane;
 mod town_paint;
+mod trigger;
 mod widgets;
 mod world_doc;
 mod world_map;
@@ -84,6 +87,7 @@ pub enum Mode {
     People,
     Factions,
     World,
+    Quests,
 }
 
 /// A place's key and name, with its sites' keys and names.
@@ -121,6 +125,8 @@ pub struct EditorContext {
     pub roads: Vec<(String, String)>,
     /// The hour a new game starts, counted from hour 0 of year 0.
     pub start_hour: u64,
+    /// Each region's key and name, in the data's order.
+    pub regions: Vec<(String, String)>,
 }
 
 impl EditorContext {
@@ -143,6 +149,11 @@ impl EditorContext {
                 .map(|road| (key(road.a), key(road.b)))
                 .collect(),
             start_hour: world.absolute_hour(),
+            regions: world
+                .regions
+                .iter()
+                .map(|region| (region.key.key().to_string(), region.name.clone()))
+                .collect(),
         }
     }
 }
@@ -210,6 +221,8 @@ pub struct EditorState {
     /// The schedule scrubber, in hours from the start of the day a new game
     /// starts on. Everyone's whereabouts are shown at this hour.
     pub scrub: u64,
+    /// Quests mode: the quests of `data/quests/` being edited.
+    pub quests: quests_mode::QuestsMode,
 }
 
 impl EditorState {
@@ -294,7 +307,15 @@ impl EditorState {
             Some(text) => parse_factions_file(text).map_err(|error| error.to_string())?,
             None => factions_mode::legacy_file(),
         };
+        let (quests, quest_message) = quests_mode::QuestsMode::load(&data_dir);
+        if let Some(message) = quest_message {
+            if !status.is_empty() {
+                status.push(' ');
+            }
+            status.push_str(&message);
+        }
         let state = EditorState {
+            quests,
             from_file: people
                 .iter()
                 .map(|file| main_keys.contains(&file.key))
@@ -626,10 +647,14 @@ fn editor_ui(
     if state.mode == Mode::World {
         state.refresh_world_problems();
     }
+    if state.mode == Mode::Quests {
+        state.refresh_quest_problems();
+    }
 
     let mut actions: Vec<Action> = Vec::new();
     let mut faction_actions: Vec<factions_mode::FactionAction> = Vec::new();
     let mut world_actions: Vec<world_mode::WorldAction> = Vec::new();
+    let mut quest_actions: Vec<quests_mode::QuestAction> = Vec::new();
     let mut root = egui::Ui::new(
         egui_ctx.clone(),
         "editor_root".into(),
@@ -649,6 +674,7 @@ fn editor_ui(
                 Mode::People => people_panel(ui, state, &mut actions),
                 Mode::Factions => factions_mode::panel(ui, state, &mut faction_actions),
                 Mode::World => world_mode::panel(ui, state, &mut world_actions),
+                Mode::Quests => quests_mode::panel(ui, state, &mut quest_actions),
             }
         });
     egui::Panel::bottom("status_panel").show(&mut root, |ui| {
@@ -662,6 +688,7 @@ fn editor_ui(
         Mode::People => central_panel(ui, state, &context, &mut previews),
         Mode::Factions => factions_mode::central(ui, state, &mut faction_actions),
         Mode::World => world_mode::central(ui, state, &mut world_actions),
+        Mode::Quests => quests_mode::central(ui, state, &context, &mut quest_actions),
     });
 
     if state.mode == Mode::People && state.confirm_delete {
@@ -700,6 +727,9 @@ fn editor_ui(
     }
     for action in world_actions {
         state.run_world_action(action, &mut context);
+    }
+    for action in quest_actions {
+        state.run_quest_action(action);
     }
     for action in actions {
         match action {
@@ -820,6 +850,7 @@ fn central_panel(
         disk,
         scrub,
         confirm_delete,
+        quests,
         ..
     } = state;
     let Some(index) = *selected else {
@@ -873,6 +904,11 @@ fn central_panel(
         .id_salt("tab_body")
         .show(ui, |ui| match *tab {
             Tab::Location => open = location::ui(ui, file, context, scrub, &others),
+            Tab::Dialogue => {
+                tab_ui(*tab, ui, file, context, previews);
+                ui.separator();
+                dialogue::topics_ui(ui, file, context, &quests.quests);
+            }
             _ => tab_ui(*tab, ui, file, context, previews),
         });
 

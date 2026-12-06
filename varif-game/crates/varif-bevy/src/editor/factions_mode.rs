@@ -308,6 +308,7 @@ pub fn mode_switch(ui: &mut egui::Ui, current: Mode) -> Option<Mode> {
         ui.selectable_value(&mut mode, Mode::People, "People");
         ui.selectable_value(&mut mode, Mode::Factions, "Factions");
         ui.selectable_value(&mut mode, Mode::World, "World");
+        ui.selectable_value(&mut mode, Mode::Quests, "Quests");
     });
     (mode != current).then_some(mode)
 }
