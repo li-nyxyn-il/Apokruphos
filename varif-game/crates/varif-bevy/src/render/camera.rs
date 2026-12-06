@@ -87,6 +87,26 @@ pub fn canvas_to_world(canvas_at: Vec2, canvas: UVec2, camera: Vec2, scale: f32)
     camera + Vec2::new(from_centre.x, -from_centre.y) * scale
 }
 
+/// True when `projection` already matches `canvas` at `scale`, so callers
+/// can avoid mutably dereferencing `Mut<Projection>` and spuriously marking
+/// it changed every frame.
+pub fn projection_matches(projection: &Projection, canvas: UVec2, scale: f32) -> bool {
+    let (width, height) = (canvas.x as f32, canvas.y as f32);
+    match projection {
+        Projection::Orthographic(ortho) => {
+            ortho.scale == scale
+                && matches!(
+                    ortho.scaling_mode,
+                    ScalingMode::Fixed {
+                        width: fixed_width,
+                        height: fixed_height,
+                    } if fixed_width == width && fixed_height == height
+                )
+        }
+        _ => true,
+    }
+}
+
 /// Fixes the world camera's projection to the canvas's own shape at
 /// `scale` world units per canvas pixel.
 ///
@@ -94,20 +114,14 @@ pub fn canvas_to_world(canvas_at: Vec2, canvas: UVec2, camera: Vec2, scale: f32)
 /// canvas was created with, and the world would be stretched into the
 /// upright picture.
 pub fn fit_projection(projection: &mut Projection, canvas: UVec2, scale: f32) {
+    if projection_matches(projection, canvas, scale) {
+        return;
+    }
     let (width, height) = (canvas.x as f32, canvas.y as f32);
     if let Projection::Orthographic(ortho) = projection {
-        // ScalingMode has no equality, so the fixed width and height are
-        // read out of the variant.
-        let already = matches!(
-            ortho.scaling_mode,
-            ScalingMode::Fixed { width: fixed_width, height: fixed_height }
-                if fixed_width == width && fixed_height == height
-        );
-        if ortho.scale != scale || !already {
-            ortho.scale = scale;
-            ortho.scaling_mode = ScalingMode::Fixed { width, height };
-            CameraProjection::update(ortho, width, height);
-        }
+        ortho.scale = scale;
+        ortho.scaling_mode = ScalingMode::Fixed { width, height };
+        CameraProjection::update(ortho, width, height);
     }
 }
 

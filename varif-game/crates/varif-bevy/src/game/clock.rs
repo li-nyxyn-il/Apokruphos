@@ -7,7 +7,8 @@
 //! playback queue plays, so the world never runs ahead of what is shown.
 
 use bevy::prelude::*;
-use varif_core::pump::apply_elapsed_frame;
+use varif_core::command::game_seconds;
+use varif_core::pump::{apply_elapsed_frame, is_running};
 
 use super::commands::{apply_commands, CoreEvent};
 use super::mode::Mode;
@@ -47,7 +48,27 @@ fn pump_clock(
     if queue.is_some_and(|queue| queue.0.busy()) {
         return;
     }
-    let advance = apply_elapsed_frame(&mut game.0, &mut log.0, &mut carry.0, time.delta_secs());
+    if !is_running(&game.0) {
+        if carry.0 != 0 {
+            carry.0 = 0;
+        }
+        return;
+    }
+    let frame_seconds = time.delta_secs();
+    let added = if frame_seconds.is_finite() && frame_seconds > 0.0 {
+        (frame_seconds * 1000.0).round() as u128
+    } else {
+        0
+    };
+    let next_carry = carry.0.saturating_add(added);
+    let (seconds, _) = game_seconds(next_carry, game.0.time_scale);
+    if seconds == 0 {
+        if carry.0 != next_carry {
+            carry.0 = next_carry;
+        }
+        return;
+    }
+    let advance = apply_elapsed_frame(&mut game.0, &mut log.0, &mut carry.0, frame_seconds);
     events.write_batch(advance.events.into_iter().map(CoreEvent));
 }
 

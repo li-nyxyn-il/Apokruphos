@@ -4,8 +4,9 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::text::TextBounds;
 
-use super::mode::Mode;
+use super::mode::{wanted_mode, Mode};
 use super::world_res::GameWorld;
+use super::GameSet;
 use crate::input::PointerGesture;
 use crate::render::camera::SCREEN_LAYER;
 
@@ -27,15 +28,18 @@ impl Plugin for TitlePlugin {
             .add_systems(
                 Update,
                 leave_title
+                    .in_set(GameSet::Input)
+                    .after(crate::input::read_pointer)
                     .run_if(in_state(Mode::Title))
                     .run_if(resource_exists::<GameWorld>),
             );
     }
 }
 
-/// A tap, a click, Enter or Space leaves the title. The mode it asks for
-/// is only a way out: the mode then follows the core.
+/// A tap, a click, Enter or Space leaves the title for the mode the core
+/// calls for, avoiding a one-frame flash of the wrong view.
 fn leave_title(
+    game: Res<GameWorld>,
     mut gestures: MessageReader<PointerGesture>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut next: ResMut<NextState<Mode>>,
@@ -45,7 +49,7 @@ fn leave_title(
         .any(|gesture| matches!(gesture, PointerGesture::Tap { .. }));
     let pressed = keys.is_some_and(|keys| keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]));
     if tapped || pressed {
-        next.set(Mode::Strategic);
+        next.set(wanted_mode(&game.0));
     }
 }
 

@@ -200,7 +200,7 @@ impl Plugin for PeoplePlugin {
                 (place_people, walk_people)
                     .chain()
                     .in_set(GameSet::Presentation)
-                    .after(super::town::build_town)
+                    .after(super::town::TownBuilt)
                     .run_if(resource_exists::<GameWorld>),
             );
     }

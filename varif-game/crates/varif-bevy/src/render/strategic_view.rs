@@ -12,7 +12,9 @@ use bevy::window::PrimaryWindow;
 use varif_core::layout::MapLayout;
 use varif_core::{PlaceId, World as VarifWorld};
 
-use super::camera::{canvas_to_world, fit_projection, CanvasFit, CanvasSize, WorldCamera};
+use super::camera::{
+    canvas_to_world, fit_projection, projection_matches, CanvasFit, CanvasSize, WorldCamera,
+};
 use super::hud::{on_panel, BlocksTaps};
 use super::strategic::*;
 use super::town::{map_shown, ShownView};
@@ -236,6 +238,7 @@ impl Plugin for StrategicViewPlugin {
                 )
                     .chain()
                     .in_set(GameSet::Presentation)
+                    .after(crate::game::playback::play)
                     .run_if(resource_exists::<PlaceSpots>)
                     // The canvas image is replaced after this asks for the
                     // tier's shape, so the new picture matches the window.
@@ -583,11 +586,14 @@ fn place_camera(
     mut cameras: Query<(&mut Transform, &mut Projection), With<WorldCamera>>,
 ) {
     let at = camera_point(&view, *zoom);
+    let scale = zoom.scale();
     for (mut transform, mut projection) in &mut cameras {
         if transform.translation.truncate() != at {
             transform.translation = at.extend(transform.translation.z);
         }
-        fit_projection(&mut projection, canvas.0, zoom.scale());
+        if !projection_matches(&projection, canvas.0, scale) {
+            fit_projection(&mut projection, canvas.0, scale);
+        }
     }
 }
 

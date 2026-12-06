@@ -189,6 +189,9 @@ pub fn beats_for(world: &VarifWorld, events: &[Event]) -> Vec<Beat> {
             _ => {}
         }
     }
+    if moves.is_empty() && encounters.is_empty() {
+        return Vec::new();
+    }
     moves
         .into_iter()
         .chain(encounters)
@@ -345,7 +348,7 @@ fn fresh_queue(
 }
 
 /// This frame's events become beats.
-fn queue_events(
+pub(crate) fn queue_events(
     game: Res<GameWorld>,
     mut incoming: MessageReader<CoreEvent>,
     queue: Option<ResMut<PlaybackQueue>>,
@@ -353,14 +356,23 @@ fn queue_events(
     let events: Vec<Event> = incoming.read().map(|event| event.0.clone()).collect();
     if let (Some(mut queue), false) = (queue, events.is_empty()) {
         let beats = beats_for(&game.0, &events);
-        queue.0.push(beats);
+        if !beats.is_empty() {
+            queue.0.push(beats);
+        } else if !queue.0.busy() {
+            let now = Shown::of(&game.0);
+            if queue.0.shown != now {
+                queue.0.shown = now;
+            }
+        }
     }
 }
 
 /// Plays the frame's seconds. With nothing to play, the view shows the
 /// world as it is.
-fn play(time: Res<Time>, game: Res<GameWorld>, mut queue: ResMut<PlaybackQueue>) {
-    queue.0.tick(time.delta_secs());
+pub(crate) fn play(time: Res<Time>, game: Res<GameWorld>, mut queue: ResMut<PlaybackQueue>) {
+    if queue.0.busy() {
+        queue.0.tick(time.delta_secs());
+    }
     if !queue.0.busy() {
         let now = Shown::of(&game.0);
         if queue.0.shown != now {
@@ -611,5 +623,25 @@ mod tests {
         playback.skip();
         assert_eq!(playback.shown, last);
         assert!(!playback.busy());
+    }
+
+    #[test]
+    fn non_travel_events_produce_no_beats_and_do_not_make_the_queue_busy() {
+        let mut world = first_leg();
+        let moved = world.apply(Command::MoveTo { cell: (6, 4) }).unwrap();
+        assert!(!moved.is_empty());
+        assert!(beats_for(&world, &moved).is_empty());
+
+        let switched = world
+            .apply(Command::SetTimeMode {
+                mode: varif_core::TimeMode::RealTime,
+            })
+            .unwrap();
+        assert!(!switched.is_empty());
+        assert!(beats_for(&world, &switched).is_empty());
+
+        let waited = world.apply(Command::Wait { hours: 1 }).unwrap();
+        assert!(!waited.is_empty());
+        assert!(beats_for(&world, &waited).is_empty());
     }
 }

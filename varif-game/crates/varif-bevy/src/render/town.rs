@@ -17,12 +17,15 @@ use bevy::math::IVec2;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
+use bevy::sprite_render::{check_entities_needing_specialization, SpriteMeshMaterial};
 use bevy::window::PrimaryWindow;
 use varif_core::pump::is_running;
 use varif_core::town::{TownGrid, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE};
 use varif_core::{Command, PlaceId, World as VarifWorld};
 
-use super::camera::{canvas_to_world, fit_projection, CanvasFit, CanvasSize, WorldCamera};
+use super::camera::{
+    canvas_to_world, fit_projection, projection_matches, CanvasFit, CanvasSize, WorldCamera,
+};
 use super::hud::{on_panel, BlocksTaps};
 use super::iso::{
     cell_at, cell_to_world, depth_z, Heights, GROUND_BAND, OBJECTS_BAND, STEP_PX, TILE_H, TILE_W,
@@ -475,6 +478,11 @@ const RIM_DROP: f32 = FIGURE_LIFT / 4.0;
 #[derive(Resource, Default)]
 pub(crate) struct TownBlockCache(HashMap<(u8, CellLook), Handle<Image>>);
 
+/// System set that builds the town and flushes its spawned entities before
+/// the camera, figure walk and NPC spawning read them on the same frame.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct TownBuilt;
+
 /// The town view: choosing it, drawing the town, walking the figure, and
 /// taps that walk the party.
 pub struct TownViewPlugin;
@@ -496,23 +504,36 @@ impl Plugin for TownViewPlugin {
                 Update,
                 choose_view
                     .in_set(GameSet::Sync)
+                    .after(crate::game::playback::queue_events)
                     .run_if(resource_exists::<GameWorld>),
             )
             .add_systems(
                 Update,
+                (build_town, ApplyDeferred)
+                    .chain()
+                    .in_set(TownBuilt)
+                    .in_set(GameSet::Presentation)
+                    .after(crate::game::playback::play)
+                    .run_if(resource_exists::<GameWorld>)
+                    .before(super::camera::resize_canvas),
+            )
+            .add_systems(
+                Update,
                 (
-                    build_town,
                     walk_figure,
                     place_town_camera.run_if(|view: Res<ShownView>| *view == ShownView::Town),
                 )
                     .chain()
                     .in_set(GameSet::Presentation)
+                    .after(TownBuilt)
                     .run_if(resource_exists::<GameWorld>)
                     .before(super::camera::resize_canvas),
             )
             .add_systems(
                 PostUpdate,
-                requeue_moved_sprites.after(TransformSystems::Propagate),
+                requeue_moved_sprites
+                    .after(TransformSystems::Propagate)
+                    .before(check_entities_needing_specialization::<SpriteMeshMaterial>),
             );
     }
 }
@@ -687,11 +708,15 @@ fn walk_figure(
 #[allow(clippy::type_complexity)]
 fn requeue_moved_sprites(
     mut last_z: Local<HashMap<Entity, f32>>,
+    mut removed: RemovedComponents<Sprite>,
     mut sprites: Query<
         (Entity, &GlobalTransform, &mut Mesh2d),
         (With<Sprite>, Changed<GlobalTransform>),
     >,
 ) {
+    for entity in removed.read() {
+        last_z.remove(&entity);
+    }
     for (entity, global, mut mesh) in &mut sprites {
         let z = global.translation().z;
         if last_z.insert(entity, z) != Some(z) {
@@ -719,7 +744,9 @@ fn place_town_camera(
         if transform.translation.truncate() != at {
             transform.translation = at.extend(transform.translation.z);
         }
-        fit_projection(&mut projection, canvas.0, 1.0);
+        if !projection_matches(&projection, canvas.0, 1.0) {
+            fit_projection(&mut projection, canvas.0, 1.0);
+        }
     }
 }
 
@@ -1153,9 +1180,11 @@ pub(crate) mod view {
     use crate::game::clock::ClockPlugin;
     use crate::game::playback::PlaybackPlugin;
     use crate::game::testing::first_leg;
+    use crate::game::title::TitlePlugin;
     use crate::game::travel::{HudAction, TravelPlugin};
     use crate::game::{GameCommand, GamePlugin, InsertWorld};
-    use crate::render::camera::{CanvasSize, PixelCanvasPlugin, WorldCamera};
+    use crate::render::camera::{CanvasSize, PixelCanvas, PixelCanvasPlugin, WorldCamera};
+    use crate::render::hud::{HudButton, HudPlugin};
     use crate::render::strategic::TIER_4_CANVAS;
     use crate::render::strategic_view::StrategicViewPlugin;
     use bevy::time::TimeUpdateStrategy;
@@ -1522,5 +1551,209 @@ pub(crate) mod view {
             .unwrap()
             .last_changed();
         assert!(after_z.is_newer_than(first_tick, app.world().read_change_tick()));
+    }
+
+    fn skip_shown(app: &mut App) -> bool {
+        let world = app.world_mut();
+        world
+            .query::<(&HudButton, &Node)>()
+            .iter(world)
+            .any(|(button, node)| button.0 == HudAction::Skip && node.display != Display::None)
+    }
+
+    #[test]
+    fn leaving_title_and_walking_in_town_never_pop_to_map_or_resize_canvas() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            GamePlugin,
+            PlaybackPlugin,
+            TravelPlugin,
+            ClockPlugin,
+            PixelCanvasPlugin,
+            StrategicViewPlugin,
+            TownViewPlugin,
+            HudPlugin,
+            TitlePlugin,
+        ))
+        .init_asset::<Image>()
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            250,
+        )))
+        .insert_world(first_leg());
+        app.world_mut().spawn((
+            Window {
+                resolution: WindowResolution::new(1920, 1080),
+                ..default()
+            },
+            PrimaryWindow,
+        ));
+        app.update();
+        let initial_canvas = app.world().resource::<PixelCanvas>().0.clone();
+
+        // Tap on the title screen: the very next frame must go straight into
+        // Sthepenhall with the town built, the camera on the figure, and no
+        // intermediate Strategic Map flash or canvas resize.
+        app.world_mut().write_message(PointerGesture::Tap {
+            at: Vec2::new(400.0, 300.0),
+        });
+        app.update();
+        app.update();
+        assert_eq!(*app.world().resource::<State<Mode>>().get(), Mode::Place);
+        assert_eq!(view(&app), ShownView::Town);
+        assert_eq!(app.world().resource::<CanvasSize>().0, TIER_1_CANVAS);
+        assert_eq!(app.world().resource::<PixelCanvas>().0, initial_canvas);
+        assert_eq!(count::<TownRoot>(&mut app), 1);
+        assert!(
+            camera(&mut app).y >= TOWN_ORIGIN.y - 500.0,
+            "camera must be on the town on the very first frame, not at {:?}",
+            camera(&mut app)
+        );
+        assert!(!skip_shown(&mut app));
+
+        // Turn-based MoveTo in town must never pop to Map, resize the canvas,
+        // hide TownRoot, move the camera off the town, or flash Skip.
+        app.world_mut()
+            .write_message(GameCommand(Command::MoveTo { cell: (8, 4) }));
+        for frame in 0..10 {
+            app.update();
+            assert_eq!(view(&app), ShownView::Town, "frame {frame} popped to Map");
+            assert_eq!(
+                app.world().resource::<CanvasSize>().0,
+                TIER_1_CANVAS,
+                "frame {frame} resized canvas"
+            );
+            assert_eq!(
+                app.world().resource::<PixelCanvas>().0,
+                initial_canvas,
+                "frame {frame} reallocated canvas"
+            );
+            assert!(
+                camera(&mut app).y >= TOWN_ORIGIN.y - 500.0,
+                "frame {frame} jumped camera off town: {:?}",
+                camera(&mut app)
+            );
+            assert!(!skip_shown(&mut app), "frame {frame} flashed Skip button");
+        }
+
+        // Real-time mode in town + MoveTo must likewise never pop or flash.
+        app.world_mut()
+            .write_message(GameCommand(Command::SetTimeMode {
+                mode: TimeMode::RealTime,
+            }));
+        app.update();
+        assert_eq!(view(&app), ShownView::Town);
+        assert!(!skip_shown(&mut app));
+
+        app.world_mut()
+            .write_message(GameCommand(Command::MoveTo { cell: (2, 5) }));
+        for frame in 0..20 {
+            app.update();
+            assert_eq!(
+                view(&app),
+                ShownView::Town,
+                "real-time frame {frame} popped to Map"
+            );
+            assert_eq!(app.world().resource::<CanvasSize>().0, TIER_1_CANVAS);
+            assert_eq!(app.world().resource::<PixelCanvas>().0, initial_canvas);
+            assert!(!skip_shown(&mut app));
+        }
+
+        // Switching to the Strategic Map and toggling the clock must not flash Skip.
+        app.world_mut().write_message(HudAction::ToggleMap);
+        app.update();
+        assert_eq!(view(&app), ShownView::Map);
+        assert_eq!(app.world().resource::<CanvasSize>().0, TIER_4_CANVAS);
+        app.world_mut()
+            .write_message(GameCommand(Command::SetTimeMode {
+                mode: TimeMode::TurnBased,
+            }));
+        app.update();
+        assert_eq!(view(&app), ShownView::Map);
+        assert!(!skip_shown(&mut app));
+    }
+
+    #[test]
+    fn arriving_in_a_town_places_camera_and_npcs_on_the_first_frame() {
+        let mut app = town_app();
+        // Open the map first so the camera is at the strategic map.
+        app.world_mut().write_message(HudAction::ToggleMap);
+        run(&mut app, 1);
+        assert_eq!(view(&app), ShownView::Map);
+        assert!(camera(&mut app).y < 1_000.0);
+
+        // Move the party to Yhlgrym and switch back to Town in one frame.
+        let yhlgrym = core(&app).find_place("yhlgrym").unwrap();
+        {
+            let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
+            world.party_at = yhlgrym;
+            world.party_site = None;
+            world.party_pos = None;
+        }
+        app.world_mut().write_message(HudAction::ToggleMap);
+        app.update();
+
+        assert_eq!(view(&app), ShownView::Town);
+        assert_eq!(app.world().resource::<CanvasSize>().0, TIER_1_CANVAS);
+        assert!(
+            camera(&mut app).y >= TOWN_ORIGIN.y - 500.0,
+            "camera was still on the strategic map on the first town frame: {:?}",
+            camera(&mut app)
+        );
+        assert!(
+            count::<TownNpc>(&mut app) > 0,
+            "NPCs must spawn on the first town frame without a 1-frame pop-in"
+        );
+    }
+
+    #[test]
+    fn idle_frames_do_not_spuriously_mark_projection_world_or_playback_changed() {
+        let mut app = town_app();
+        run(&mut app, 2);
+
+        let check_idle = |app: &mut App, label: &str| {
+            let before_world = app.world().resource_ref::<GameWorld>().last_changed();
+            let before_queue = app.world().resource_ref::<PlaybackQueue>().last_changed();
+            let before_proj = {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<Ref<Projection>, With<WorldCamera>>()
+                    .single(world)
+                    .unwrap()
+                    .last_changed()
+            };
+            app.update();
+            assert_eq!(
+                app.world().resource_ref::<GameWorld>().last_changed(),
+                before_world,
+                "{label}: GameWorld spuriously marked changed on idle frame"
+            );
+            assert_eq!(
+                app.world().resource_ref::<PlaybackQueue>().last_changed(),
+                before_queue,
+                "{label}: PlaybackQueue spuriously marked changed on idle frame"
+            );
+            let after_proj = {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<Ref<Projection>, With<WorldCamera>>()
+                    .single(world)
+                    .unwrap()
+                    .last_changed()
+            };
+            assert_eq!(
+                after_proj, before_proj,
+                "{label}: WorldCamera Projection spuriously marked changed on idle frame"
+            );
+        };
+
+        check_idle(&mut app, "town view");
+
+        // Switch to Strategic Map, settle one frame, then verify idle frames there too.
+        app.world_mut().write_message(HudAction::ToggleMap);
+        run(&mut app, 2);
+        assert_eq!(view(&app), ShownView::Map);
+        check_idle(&mut app, "strategic map view");
     }
 }
