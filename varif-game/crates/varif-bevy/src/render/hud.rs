@@ -130,6 +130,7 @@ impl Plugin for HudPlugin {
                 Update,
                 show_buttons
                     .in_set(GameSet::Presentation)
+                    .after(crate::game::playback::play)
                     .run_if(resource_exists::<GameWorld>),
             );
     }
