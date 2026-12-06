@@ -11,6 +11,7 @@ use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
 use crate::knowledge::Knowledge;
 use crate::npc::{Bucket, DialogueLine};
+use crate::quest::Outcome;
 use crate::world::World;
 
 /// A whole conversation an NPC can hold.
@@ -61,6 +62,7 @@ pub fn default_tree(lines: &[DialogueLine]) -> DialogueTree {
         line,
         sprite: None,
         choices: choices.clone(),
+        hub: false,
     };
     let mut nodes = vec![node(DEFAULT_START.to_string(), String::new())];
     nodes.extend(
@@ -98,6 +100,49 @@ pub struct Node {
     pub sprite: Option<String>,
     #[serde(default)]
     pub choices: Vec<Choice>,
+    /// Attached topics are offered here, after the node's own choices.
+    /// Every node an entry opens at is a hub without saying so.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hub: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// A choice that is in no node of the NPC's tree but is attached to the NPC
+/// at runtime: by a quest stage, by [`Action::AddTopic`], or, for a topic
+/// of the person's own, while a flag is set. Attached topics are offered at
+/// hub nodes (see [`Node::hub`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Topic {
+    /// Unique among the topics beside it.
+    pub key: String,
+    /// The choice itself. Its `next` may be [`crate::quest::BACK`], which
+    /// returns to the hub it was chosen at.
+    pub choice: Choice,
+    #[serde(default)]
+    pub at: TopicPlace,
+    /// Detached once said (or, for an opening, once opened).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub once: bool,
+    /// For a person's own topic: attached exactly while this flag is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub while_flag: Option<String>,
+}
+
+/// Where an attached topic shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TopicPlace {
+    /// At every hub node.
+    #[default]
+    Hubs,
+    /// Only at this node of the NPC's tree, if it is a hub.
+    Node(String),
+    /// The conversation opens at the topic's `next` node, ahead of the
+    /// tree's entries. The choice's text is not shown and its actions run
+    /// as the conversation opens.
+    Opening,
 }
 
 /// One answer the player may give.
@@ -203,6 +248,40 @@ pub enum Condition {
     /// The player knows the crossing, or has explored every cell of the
     /// area ([`crate::knowledge`]).
     Knows(Knowledge),
+    /// The quest is at the stage now (and not over).
+    QuestAt {
+        quest: String,
+        stage: String,
+    },
+    /// The quest has started and is not over.
+    QuestRunning(String),
+    /// The quest is over, with this outcome when one is given.
+    QuestEnded {
+        quest: String,
+        outcome: Option<Outcome>,
+    },
+    /// The quest has been at the stage, at any time.
+    QuestVisited {
+        quest: String,
+        stage: String,
+    },
+    /// The objective of the quest's current stage is done.
+    ObjectiveDone {
+        quest: String,
+        objective: String,
+    },
+    /// The NPC has this topic attached (`quest/key`, or a key of their own).
+    HasTopic(String),
+    /// The player is within the faction.
+    PlayerInFaction(FactionId),
+    /// The person, by key, is dead.
+    PersonDead(String),
+    /// Asks the condition about another person, by key, in place of the
+    /// NPC being talked to. Lets a quest ask about anyone.
+    About {
+        person: String,
+        cond: Box<Condition>,
+    },
 }
 
 /// What a chosen answer does to the world.
@@ -260,6 +339,40 @@ pub enum Action {
     /// Pardons every open crime of the player's held by the faction or any
     /// faction below it.
     PardonCrimes(FactionId),
+    /// Starts the quest at its first stage.
+    StartQuest(String),
+    /// Moves the quest to the stage at once, whatever its exits say.
+    SetQuestStage {
+        quest: String,
+        stage: String,
+    },
+    /// Makes an unseen quest known.
+    RevealQuest(String),
+    /// Ends the quest as failed.
+    FailQuest(String),
+    /// Fires the quest's [`crate::Trigger::Signal`] with this name.
+    Signal {
+        quest: String,
+        name: String,
+    },
+    /// Attaches a topic to a person (by key; `None` for the NPC being
+    /// talked to). The topic is `quest/key` or a key of their own.
+    AddTopic {
+        person: Option<String>,
+        topic: String,
+    },
+    /// Detaches a topic from a person, as [`Action::AddTopic`] names them.
+    RemoveTopic {
+        person: Option<String>,
+        topic: String,
+    },
+    /// The player joins the faction, with the role when one is given.
+    JoinFaction {
+        faction: FactionId,
+        role: Option<RoleId>,
+    },
+    /// The player leaves the faction.
+    LeaveFaction(FactionId),
 }
 
 /// A picture an NPC can be shown with.
@@ -292,13 +405,20 @@ fn held(pack: &[Item], name: &str) -> u32 {
 impl Condition {
     /// Whether this holds for the NPC `npc` in `world`.
     pub fn holds(&self, world: &World, npc: PersonId) -> bool {
-        let standing = world.standing(npc);
-        let person = world.person(npc);
+        self.holds_for(world, Some(npc))
+    }
+
+    /// Whether this holds in `world`, for the NPC `npc` when there is one.
+    /// With none (a quest's guard), a question about the NPC is false; use
+    /// [`Condition::About`] to ask about someone by name.
+    pub fn holds_for(&self, world: &World, npc: Option<PersonId>) -> bool {
+        let standing = npc.and_then(|npc| world.standing(npc));
+        let person = npc.and_then(|npc| world.person(npc));
         match self {
             Condition::Always => true,
-            Condition::All(all) => all.iter().all(|c| c.holds(world, npc)),
-            Condition::Any(any) => any.iter().any(|c| c.holds(world, npc)),
-            Condition::Not(inner) => !inner.holds(world, npc),
+            Condition::All(all) => all.iter().all(|c| c.holds_for(world, npc)),
+            Condition::Any(any) => any.iter().any(|c| c.holds_for(world, npc)),
+            Condition::Not(inner) => !inner.holds_for(world, npc),
             Condition::Attitude(cmp) => standing.is_some_and(|s| cmp.holds(s.attitude)),
             Condition::Hostility(cmp) => standing.is_some_and(|s| cmp.holds(s.hostility)),
             Condition::Friendliness(cmp) => standing.is_some_and(|s| cmp.holds(s.friendliness)),
@@ -306,9 +426,11 @@ impl Condition {
             Condition::FactionHostility { from, toward, cmp } => {
                 cmp.holds(world.hostility_toward(from, toward))
             }
-            Condition::IsFactionHead(faction) => world.head_of(faction) == Some(npc),
-            Condition::HasRole { faction, role } => world.has_role(npc, faction, role),
-            Condition::IsWithin(faction) => world.is_within(npc, faction),
+            Condition::IsFactionHead(faction) => npc.is_some() && world.head_of(faction) == npc,
+            Condition::HasRole { faction, role } => {
+                npc.is_some_and(|npc| world.has_role(npc, faction, role))
+            }
+            Condition::IsWithin(faction) => npc.is_some_and(|npc| world.is_within(npc, faction)),
             Condition::FactionActive(faction) => world.is_active(faction),
             Condition::OpenCrimes { faction, cmp } => world
                 .player_id()
@@ -340,6 +462,35 @@ impl Condition {
                 .and_then(|(site, place)| place.site(site))
                 .is_some_and(|site| &site.key == key),
             Condition::Knows(knowledge) => world.known.knows(knowledge),
+            Condition::QuestAt { quest, stage } => world
+                .quest_state(quest)
+                .is_some_and(|s| !s.is_over() && &s.stage == stage),
+            Condition::QuestRunning(quest) => world.quest_running(quest),
+            Condition::QuestEnded { quest, outcome } => {
+                world.quest_state(quest).is_some_and(|s| match outcome {
+                    Some(outcome) => s.outcome.as_ref() == Some(outcome),
+                    None => s.is_over(),
+                })
+            }
+            Condition::QuestVisited { quest, stage } => {
+                world.quest_state(quest).is_some_and(|s| s.visited(stage))
+            }
+            Condition::ObjectiveDone { quest, objective } => world
+                .quest_state(quest)
+                .is_some_and(|s| s.objectives.contains(objective)),
+            Condition::HasTopic(topic) => {
+                npc.is_some_and(|npc| world.topics_of(npc).iter().any(|(id, _)| id == topic))
+            }
+            Condition::PlayerInFaction(faction) => world
+                .player_id()
+                .is_some_and(|player| world.is_within(player, faction)),
+            Condition::PersonDead(key) => world
+                .person_by_key(key)
+                .and_then(|id| world.person(id))
+                .is_some_and(|p| p.dead),
+            Condition::About { person, cond } => world
+                .person_by_key(person)
+                .is_some_and(|id| cond.holds_for(world, Some(id))),
         }
     }
 }

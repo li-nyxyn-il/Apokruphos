@@ -271,6 +271,7 @@ mod tests {
                     choice("Hello.", Condition::Always),
                     choice("Trust me.", Condition::Attitude(Compare::AtLeast(70))),
                 ],
+                hub: false,
             }],
         });
         file

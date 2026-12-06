@@ -226,6 +226,7 @@ fn tree(actions: Vec<Action>) -> DialogueTree {
             actions,
             next: None,
         }],
+        hub: false,
     };
     DialogueTree {
         entries: vec![

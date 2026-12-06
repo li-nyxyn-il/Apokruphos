@@ -34,6 +34,7 @@ pub fn new_tree() -> DialogueTree {
             line: String::new(),
             sprite: None,
             choices: Vec::new(),
+            hub: false,
         }],
     }
 }
@@ -70,6 +71,7 @@ pub fn add_node(tree: &mut DialogueTree) -> String {
         line: String::new(),
         sprite: None,
         choices: Vec::new(),
+        hub: false,
     });
     key
 }
@@ -445,9 +447,14 @@ fn node_picker(ui: &mut egui::Ui, id: &str, value: &mut String, keys: &[String])
 /// A dropdown over the node keys, or "End" for none.
 fn next_picker(ui: &mut egui::Ui, id: &str, value: &mut Option<String>, keys: &[String]) {
     egui::ComboBox::from_id_salt(id)
-        .selected_text(value.as_deref().unwrap_or("End"))
+        .selected_text(match value.as_deref() {
+            None => "End",
+            Some(varif_core::BACK) => "back to the hub",
+            Some(key) => key,
+        })
         .show_ui(ui, |ui| {
             ui.selectable_value(value, None, "End");
+            ui.selectable_value(value, Some(varif_core::BACK.to_string()), "back to the hub");
             for key in keys {
                 ui.selectable_value(value, Some(key.clone()), key);
             }
@@ -508,6 +515,8 @@ fn node_editor(
     ui.horizontal(|ui| {
         ui.label("Sprite");
         key_combo(ui, "node_sprite", &mut node.sprite, sprites);
+        ui.checkbox(&mut node.hub, "hub")
+            .on_hover_text("Quest topics and the person's own topics are offered here too.");
     });
 
     ui.separator();
@@ -546,7 +555,11 @@ fn node_editor(
     }
 }
 
-fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, factions: &[varif_core::Faction]) {
+pub(super) fn actions_editor(
+    ui: &mut egui::Ui,
+    actions: &mut Vec<Action>,
+    factions: &[varif_core::Faction],
+) {
     ui.label("Actions, in order");
     let mut remove = None;
     for (index, act) in actions.iter_mut().enumerate() {
@@ -565,6 +578,134 @@ fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, factions: &[vari
     }
 }
 
+/// The person's topics: their own, which a flag can bring and take away,
+/// and, read only, those quests attach to them.
+pub fn topics_ui(
+    ui: &mut egui::Ui,
+    file: &mut PersonFile,
+    context: &EditorContext,
+    quests: &[varif_core::QuestDef],
+) {
+    ui.heading("Topics");
+    ui.label(
+        "A topic is a choice offered at this person's hubs (a node marked hub, or one an \
+         entry opens), without a new opening. Their own topics show while a flag is set, \
+         or always when no flag is named; quests attach theirs stage by stage.",
+    );
+    let cctx = ConditionContext {
+        sites: Vec::new(),
+        factions: context.factions.clone(),
+    };
+    let nodes: Vec<String> = file
+        .tree
+        .as_ref()
+        .map(|tree| tree.nodes.iter().map(|n| n.key.clone()).collect())
+        .unwrap_or_default();
+    let mut remove = None;
+    for (index, topic) in file.topics.iter_mut().enumerate() {
+        ui.push_id(("own_topic", index), |ui| {
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut topic.key)
+                            .hint_text("key")
+                            .desired_width(100.0),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut topic.choice.text)
+                            .hint_text("what the player says"),
+                    );
+                    if ui.small_button("Remove").clicked() {
+                        remove = Some(index);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("while flag");
+                    let mut flag = topic.while_flag.clone().unwrap_or_default();
+                    ui.add(
+                        egui::TextEdit::singleline(&mut flag)
+                            .hint_text("always")
+                            .desired_width(120.0),
+                    );
+                    topic.while_flag = (!flag.trim().is_empty()).then_some(flag);
+                    ui.checkbox(&mut topic.once, "once");
+                    let mut opening = topic.at == varif_core::TopicPlace::Opening;
+                    ui.checkbox(&mut opening, "as the opening");
+                    topic.at = if opening {
+                        varif_core::TopicPlace::Opening
+                    } else if topic.at == varif_core::TopicPlace::Opening {
+                        varif_core::TopicPlace::Hubs
+                    } else {
+                        topic.at.clone()
+                    };
+                    ui.label("then go to");
+                    next_picker(ui, "next", &mut topic.choice.next, &nodes);
+                });
+                ui.horizontal_top(|ui| {
+                    ui.label("offered when");
+                    ui.vertical(|ui| condition::ui(ui, "when", &mut topic.choice.when, &cctx));
+                });
+                actions_editor(ui, &mut topic.choice.actions, &cctx.factions);
+            });
+        });
+    }
+    if let Some(index) = remove {
+        file.topics.remove(index);
+    }
+    if ui.button("Add topic").clicked() {
+        let taken: Vec<&str> = file.topics.iter().map(|t| t.key.as_str()).collect();
+        let key = super::quest_doc::unique("topic", &taken);
+        file.topics.push(varif_core::Topic {
+            key,
+            choice: Choice {
+                text: String::new(),
+                when: Condition::Always,
+                actions: Vec::new(),
+                next: None,
+            },
+            at: varif_core::TopicPlace::Hubs,
+            once: false,
+            while_flag: None,
+        });
+    }
+
+    let me = file.key.as_str();
+    let from_quests: Vec<String> = quests
+        .iter()
+        .filter_map(|quest| quest.dialogue_for(me).map(|d| (quest, d)))
+        .flat_map(|(quest, dialogue)| {
+            dialogue.topics.iter().map(move |topic| {
+                let stages: Vec<&str> = quest
+                    .stages
+                    .iter()
+                    .filter(|s| {
+                        s.topics
+                            .iter()
+                            .any(|t| t.person == me && t.topic == topic.key)
+                    })
+                    .map(|s| s.key.as_str())
+                    .collect();
+                let when = if stages.is_empty() {
+                    "added by an action".to_string()
+                } else {
+                    format!("at {}", stages.join(", "))
+                };
+                format!(
+                    "{} / {}: \"{}\" ({when})",
+                    quest.name, topic.key, topic.choice.text
+                )
+            })
+        })
+        .collect();
+    if !from_quests.is_empty() {
+        ui.separator();
+        ui.strong("From quests (edit them in Quests mode)");
+        for line in from_quests {
+            ui.label(line);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::logic::{people_from, TEST_MAIN};
@@ -577,6 +718,7 @@ mod tests {
             line: format!("line of {key}"),
             sprite: None,
             choices,
+            hub: false,
         }
     }
 

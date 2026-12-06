@@ -25,6 +25,8 @@ pub mod layout;
 pub mod nav;
 pub mod npc;
 pub mod pump;
+pub mod quest;
+pub mod quest_data;
 pub mod region;
 pub mod replay;
 pub mod rng;
@@ -54,15 +56,16 @@ pub use command::{
 pub use crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 pub use crossing::{Crossing, CrossingChange, CrossingData, CrossingKind, CrossingState};
 pub use data::{
-    check_factions_file, check_person_file, check_tree, check_world_file, factions_file_text,
-    load_world, load_world_with, load_world_with_people, parse_factions_file, parse_world_file,
-    person_file_of, person_file_text, read_factions_file, read_people_dir, unreachable_nodes,
-    world_file_text, DataError, FactionEntry, FactionsFile, PersonFile, RoadData, ScheduleData,
-    SpanData, StartData, TreeProblem, WorldFile,
+    check_factions_file, check_person_file, check_topics, check_tree, check_world_file,
+    factions_file_text, load_world, load_world_with, load_world_with_people,
+    load_world_with_quests, parse_factions_file, parse_world_file, person_file_of,
+    person_file_text, read_factions_file, read_people_dir, unreachable_nodes, world_file_text,
+    DataError, FactionEntry, FactionsFile, PersonFile, RoadData, ScheduleData, SpanData, StartData,
+    TreeProblem, WorldFile,
 };
 pub use dialogue::{
     default_tree, Action, Choice, Compare, Condition, DialogueTree, Entry, Frame, Node, Sprite,
-    DEFAULT_START,
+    Topic, TopicPlace, DEFAULT_START,
 };
 pub use faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind, FactionRole,
@@ -80,10 +83,19 @@ pub use nav::{
 };
 pub use npc::{friendliness, Band, Bucket, DialogueLine, Standing, MIN_FRIENDLINESS_TO_TALK};
 pub use pump::{apply_elapsed_frame, is_running, until_next_minute};
+pub use quest::{
+    minutes_at, parse_quest_file, quest_file_text, Objective, Outcome, QuestDef, QuestDialogue,
+    QuestKind, QuestRules, QuestState, Stage, Start, TopicRef, Transition, Trigger, Who, BACK,
+    MAX_QUEST_ROUNDS,
+};
+pub use quest_data::{
+    load_quests, people_quest_problems, quest_nodes, quest_problems, quest_warnings,
+    read_quests_dir,
+};
 pub use region::{legacy_regions, Region, RegionId};
 pub use replay::{Replay, ReplayEntry, ReplayError};
 pub use rng::Rng;
-pub use sandbox::{sandbox, SandboxSetup};
+pub use sandbox::{sandbox, stand_before, SandboxSetup};
 pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sky::{
     Minor, Sky, MAJORS_PER_NIGHT, MINORS_PER_NIGHT, MINOR_CONSTELLATIONS, SKY_TURNS_AT_HOUR,

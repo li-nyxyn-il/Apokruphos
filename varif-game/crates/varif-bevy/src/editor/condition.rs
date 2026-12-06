@@ -14,7 +14,7 @@ pub struct ConditionContext {
     pub factions: Vec<Faction>,
 }
 
-const NAMES: [&str; 24] = [
+const NAMES: [&str; 33] = [
     "Always",
     "All of",
     "Any of",
@@ -39,6 +39,15 @@ const NAMES: [&str; 24] = [
     "Belongs within a faction",
     "Faction is active",
     "Player's open crimes in a faction",
+    "Quest is at stage",
+    "Quest is running",
+    "Quest has ended",
+    "Quest has been at stage",
+    "Quest objective is done",
+    "NPC has a topic",
+    "Player belongs within a faction",
+    "Person is dead",
+    "About another person",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -68,6 +77,15 @@ fn variant_index(condition: &Condition) -> usize {
         Condition::IsWithin(_) => 21,
         Condition::FactionActive(_) => 22,
         Condition::OpenCrimes { .. } => 23,
+        Condition::QuestAt { .. } => 24,
+        Condition::QuestRunning(_) => 25,
+        Condition::QuestEnded { .. } => 26,
+        Condition::QuestVisited { .. } => 27,
+        Condition::ObjectiveDone { .. } => 28,
+        Condition::HasTopic(_) => 29,
+        Condition::PlayerInFaction(_) => 30,
+        Condition::PersonDead(_) => 31,
+        Condition::About { .. } => 32,
     }
 }
 
@@ -112,6 +130,30 @@ fn default_of(index: usize) -> Condition {
         23 => Condition::OpenCrimes {
             faction: FactionId::ECUMENCI,
             cmp: Compare::AtLeast(1),
+        },
+        24 => Condition::QuestAt {
+            quest: String::new(),
+            stage: String::new(),
+        },
+        25 => Condition::QuestRunning(String::new()),
+        26 => Condition::QuestEnded {
+            quest: String::new(),
+            outcome: None,
+        },
+        27 => Condition::QuestVisited {
+            quest: String::new(),
+            stage: String::new(),
+        },
+        28 => Condition::ObjectiveDone {
+            quest: String::new(),
+            objective: String::new(),
+        },
+        29 => Condition::HasTopic(String::new()),
+        30 => Condition::PlayerInFaction(FactionId::ECUMENCI),
+        31 => Condition::PersonDead(String::new()),
+        32 => Condition::About {
+            person: String::new(),
+            cond: Box::new(Condition::Always),
         },
         _ => Condition::IsFactionHead(FactionId::ECUMENCI),
     }
@@ -261,6 +303,46 @@ fn bucket_editor(ui: &mut egui::Ui, bucket: &mut Bucket) {
     };
 }
 
+const OUTCOMES: [&str; 5] = [
+    "any outcome",
+    "succeeded",
+    "failed",
+    "abandoned",
+    "named ending",
+];
+
+/// Picks a quest outcome, or none for any.
+pub fn outcome_editor(ui: &mut egui::Ui, outcome: &mut Option<varif_core::Outcome>) {
+    use varif_core::Outcome;
+    let mut index = match outcome {
+        None => 0,
+        Some(Outcome::Succeeded) => 1,
+        Some(Outcome::Failed) => 2,
+        Some(Outcome::Abandoned) => 3,
+        Some(Outcome::Other(_)) => 4,
+    };
+    let before = index;
+    egui::ComboBox::from_id_salt("outcome")
+        .selected_text(OUTCOMES[index])
+        .show_ui(ui, |ui| {
+            for (i, name) in OUTCOMES.iter().enumerate() {
+                ui.selectable_value(&mut index, i, *name);
+            }
+        });
+    if index != before {
+        *outcome = match index {
+            1 => Some(Outcome::Succeeded),
+            2 => Some(Outcome::Failed),
+            3 => Some(Outcome::Abandoned),
+            4 => Some(Outcome::Other(String::new())),
+            _ => None,
+        };
+    }
+    if let Some(Outcome::Other(name)) = outcome {
+        name_field(ui, name, "ending's name");
+    }
+}
+
 /// A text box for a name, with a hint when it is empty.
 fn name_field(ui: &mut egui::Ui, text: &mut String, hint: &str) {
     ui.add(egui::TextEdit::singleline(text).hint_text(hint));
@@ -297,6 +379,9 @@ fn show(ui: &mut egui::Ui, condition: &mut Condition, context: &ConditionContext
         }
         Condition::Not(inner) => {
             ui.indent("not_child", |ui| ui_child(ui, 0, inner, context));
+        }
+        Condition::About { cond, .. } => {
+            ui.indent("about_child", |ui| ui_child(ui, 0, cond, context));
         }
         _ => {}
     }
@@ -391,6 +476,25 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
                 ui.weak("This place has no sites.");
             }
         }
+        Condition::QuestAt { quest, stage } | Condition::QuestVisited { quest, stage } => {
+            name_field(ui, quest, "quest key");
+            name_field(ui, stage, "stage key");
+        }
+        Condition::QuestRunning(quest) => name_field(ui, quest, "quest key"),
+        Condition::QuestEnded { quest, outcome } => {
+            name_field(ui, quest, "quest key");
+            outcome_editor(ui, outcome);
+        }
+        Condition::ObjectiveDone { quest, objective } => {
+            name_field(ui, quest, "quest key");
+            name_field(ui, objective, "objective key");
+        }
+        Condition::HasTopic(topic) => name_field(ui, topic, "quest/topic or own topic"),
+        Condition::PlayerInFaction(faction) => {
+            faction_combo(ui, "player_in", faction, &context.factions)
+        }
+        Condition::PersonDead(person) => name_field(ui, person, "person key"),
+        Condition::About { person, .. } => name_field(ui, person, "person key"),
         Condition::Always
         | Condition::All(_)
         | Condition::Any(_)

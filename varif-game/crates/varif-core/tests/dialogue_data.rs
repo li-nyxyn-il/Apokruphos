@@ -226,6 +226,7 @@ fn node(key: &str, next: Option<&str>) -> Node {
             actions: vec![],
             next: next.map(String::from),
         }],
+        hub: false,
     }
 }
 

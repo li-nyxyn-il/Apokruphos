@@ -1,4 +1,4 @@
-//! Embeds the people files in `data/people`, for the web build (a copy of
+//! Embeds the people and quest files in `data/people` and `data/quests`, for the web build (a copy of
 //! `varif-gui`'s).
 //!
 //! A browser page has no files to read, so every `*.ron` file in that folder
@@ -12,13 +12,21 @@ use std::{env, fs};
 fn main() {
     let manifest = env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
     let out = env::var("OUT_DIR").expect("cargo sets OUT_DIR");
-    let dir = Path::new(&manifest).join("../../data/people");
+    for folder in ["people", "quests"] {
+        let dir = Path::new(&manifest).join("../../data").join(folder);
+        embed(&dir, &Path::new(&out).join(format!("{folder}.rs")));
+    }
+}
+
+/// Writes `target` as a slice of (file stem, include_str!) pairs for every
+/// `*.ron` file in `dir`. A missing folder gives an empty slice.
+fn embed(dir: &Path, target: &Path) {
     // Cargo scans a watched folder for changes to the files inside it, so the
-    // folder alone covers added, removed and edited people files.
+    // folder alone covers added, removed and edited files.
     println!("cargo:rerun-if-changed={}", dir.display());
 
     let mut files: Vec<(String, String)> = Vec::new();
-    if let Ok(entries) = fs::read_dir(&dir) {
+    if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().and_then(|e| e.to_str()) != Some("ron") {
@@ -43,5 +51,5 @@ fn main() {
         source.push_str(&format!("    ({key:?}, include_str!({path:?})),\n"));
     }
     source.push_str("]\n");
-    fs::write(Path::new(&out).join("people.rs"), source).expect("write people.rs");
+    fs::write(target, source).expect("write the embedded files");
 }

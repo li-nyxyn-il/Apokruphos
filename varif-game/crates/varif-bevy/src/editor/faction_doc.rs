@@ -66,12 +66,14 @@ fn condition_names(condition: &Condition, key: &str) -> bool {
             inner.iter().any(|c| condition_names(c, key))
         }
         Condition::Not(inner) => condition_names(inner, key),
+        Condition::About { cond, .. } => condition_names(cond, key),
         Condition::FactionHostility { from, toward, .. } => names(from, key) || names(toward, key),
         Condition::IsFactionHead(faction)
         | Condition::HasRole { faction, .. }
         | Condition::IsWithin(faction)
         | Condition::FactionActive(faction)
-        | Condition::OpenCrimes { faction, .. } => names(faction, key),
+        | Condition::OpenCrimes { faction, .. }
+        | Condition::PlayerInFaction(faction) => names(faction, key),
         // Every variant is listed, so a new one that carries a faction
         // fails to compile here instead of skipping the check.
         Condition::Always
@@ -88,6 +90,13 @@ fn condition_names(condition: &Condition, key: &str) -> bool {
         | Condition::Flag(_)
         | Condition::HourBetween { .. }
         | Condition::PartyAtSite(_)
+        | Condition::QuestAt { .. }
+        | Condition::QuestRunning(_)
+        | Condition::QuestEnded { .. }
+        | Condition::QuestVisited { .. }
+        | Condition::ObjectiveDone { .. }
+        | Condition::HasTopic(_)
+        | Condition::PersonDead(_)
         | Condition::Knows(_) => false,
     }
 }
@@ -97,7 +106,9 @@ fn action_names(action: &Action, key: &str) -> bool {
         Action::ChangeHostility { from, toward, .. } => names(from, key) || names(toward, key),
         Action::AssignRole { faction, .. }
         | Action::RemoveRole { faction, .. }
-        | Action::PardonCrimes(faction) => names(faction, key),
+        | Action::PardonCrimes(faction)
+        | Action::JoinFaction { faction, .. }
+        | Action::LeaveFaction(faction) => names(faction, key),
         Action::RecordCrime { .. } => false,
         // Listed in full so a new faction-carrying variant must be handled.
         Action::ChangeAttitude(_)
@@ -112,6 +123,13 @@ fn action_names(action: &Action, key: &str) -> bool {
         | Action::ClearFlag(_)
         | Action::WriteJournal(_)
         | Action::Reveal(_)
+        | Action::StartQuest(_)
+        | Action::SetQuestStage { .. }
+        | Action::RevealQuest(_)
+        | Action::FailQuest(_)
+        | Action::Signal { .. }
+        | Action::AddTopic { .. }
+        | Action::RemoveTopic { .. }
         | Action::StartCombat => false,
     }
 }
@@ -131,6 +149,7 @@ fn rename_in_condition(condition: &mut Condition, old: &str, new: &str) -> bool 
             .iter_mut()
             .fold(false, |hit, c| rename_in_condition(c, old, new) | hit),
         Condition::Not(inner) => rename_in_condition(inner, old, new),
+        Condition::About { cond, .. } => rename_in_condition(cond, old, new),
         Condition::FactionHostility { from, toward, .. } => {
             rename_id(from, old, new) | rename_id(toward, old, new)
         }
@@ -138,7 +157,8 @@ fn rename_in_condition(condition: &mut Condition, old: &str, new: &str) -> bool 
         | Condition::HasRole { faction, .. }
         | Condition::IsWithin(faction)
         | Condition::FactionActive(faction)
-        | Condition::OpenCrimes { faction, .. } => rename_id(faction, old, new),
+        | Condition::OpenCrimes { faction, .. }
+        | Condition::PlayerInFaction(faction) => rename_id(faction, old, new),
         // Listed in full so a new faction-carrying variant must be handled.
         Condition::Always
         | Condition::Attitude(_)
@@ -154,6 +174,13 @@ fn rename_in_condition(condition: &mut Condition, old: &str, new: &str) -> bool 
         | Condition::Flag(_)
         | Condition::HourBetween { .. }
         | Condition::PartyAtSite(_)
+        | Condition::QuestAt { .. }
+        | Condition::QuestRunning(_)
+        | Condition::QuestEnded { .. }
+        | Condition::QuestVisited { .. }
+        | Condition::ObjectiveDone { .. }
+        | Condition::HasTopic(_)
+        | Condition::PersonDead(_)
         | Condition::Knows(_) => false,
     }
 }
@@ -172,7 +199,9 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 }
                 Action::AssignRole { faction, .. }
                 | Action::RemoveRole { faction, .. }
-                | Action::PardonCrimes(faction) => {
+                | Action::PardonCrimes(faction)
+                | Action::JoinFaction { faction, .. }
+                | Action::LeaveFaction(faction) => {
                     hit |= rename_id(faction, old, new);
                 }
                 Action::ChangeAttitude(_)
@@ -188,6 +217,13 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 | Action::WriteJournal(_)
                 | Action::Reveal(_)
                 | Action::RecordCrime { .. }
+                | Action::StartQuest(_)
+                | Action::SetQuestStage { .. }
+                | Action::RevealQuest(_)
+                | Action::FailQuest(_)
+                | Action::Signal { .. }
+                | Action::AddTopic { .. }
+                | Action::RemoveTopic { .. }
                 | Action::StartCombat => {}
             }
         }
@@ -654,6 +690,7 @@ mod tests {
                         actions,
                         next: None,
                     }],
+                    hub: false,
                 }],
             }),
             ..PersonFile::default()

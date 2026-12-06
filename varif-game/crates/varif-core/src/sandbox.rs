@@ -118,3 +118,34 @@ pub fn sandbox(
     world.conversation_node = None;
     Ok((world, id))
 }
+
+/// Stands the party in front of the person, where their schedule puts them
+/// now, so that a tool can talk to them: the editor's quest test bench. Ends
+/// any journey, camp, walk or conversation. Does nothing for someone in the
+/// party or nowhere.
+pub fn stand_before(world: &mut World, id: PersonId) {
+    let Some(person) = world.person(id) else {
+        return;
+    };
+    if person.in_party {
+        return;
+    }
+    let Some((place, site)) = world.current_site_of(person) else {
+        return;
+    };
+    world.journey = None;
+    world.camped = false;
+    world.town_walk = None;
+    world.conversation = None;
+    world.conversation_node = None;
+    world.conversation_hub = None;
+    world.party_at = place;
+    let site = site.or_else(|| world.places[place.index()].gate_for(None));
+    world.party_site = site;
+    world.party_pos = site
+        .and_then(|site| world.places[place.index()].site_cell(site))
+        .map(CellPos::at_cell);
+    for member in world.people.iter_mut().filter(|p| p.in_party) {
+        member.at = place;
+    }
+}

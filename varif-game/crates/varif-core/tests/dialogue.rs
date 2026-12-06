@@ -245,6 +245,7 @@ fn node(key: &str, line: &str, choices: Vec<Choice>) -> Node {
         line: line.into(),
         sprite: None,
         choices,
+        hub: false,
     }
 }
 

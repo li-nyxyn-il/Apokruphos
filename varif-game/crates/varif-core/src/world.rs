@@ -5,7 +5,8 @@ use crate::character::{Character, Role};
 use crate::crime::CrimeRecord;
 use crate::crossing::{Crossing, CrossingChange};
 use crate::dialogue::{
-    default_tree, Action, Choice, Condition, DialogueTree, Sprite, DEFAULT_START,
+    default_tree, Action, Choice, Condition, DialogueTree, Node, Sprite, Topic, TopicPlace,
+    DEFAULT_START,
 };
 use crate::faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, Hostility, RoleId,
@@ -14,6 +15,7 @@ use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::PlayerKnowledge;
 use crate::npc::{DialogueLine, Standing};
+use crate::quest::{QuestDef, QuestState, BACK};
 use crate::region::{legacy_regions, Region, RegionId};
 use crate::rng::Rng;
 use crate::schedule::{Schedule, Whereabouts};
@@ -254,6 +256,24 @@ pub struct Route {
     pub first_step: PlaceId,
 }
 
+/// The choice with its `next` written in full: inside a quest's dialogue a
+/// bare node key means that quest's node, `quest/node`.
+fn qualified(mut choice: Choice, quest: Option<&str>) -> Choice {
+    if let (Some(quest), Some(next)) = (quest, &choice.next) {
+        if next != BACK && !next.contains('/') {
+            choice.next = Some(format!("{quest}/{next}"));
+        }
+    }
+    choice
+}
+
+/// A choice on offer, with the id of the topic it came from, if any.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Offered {
+    pub choice: Choice,
+    pub topic: Option<String>,
+}
+
 /// One way from a place to another along a chain of roads, from
 /// [`World::routes_between`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -327,6 +347,14 @@ pub struct Person {
     /// says otherwise.
     #[serde(default, skip_serializing_if = "is_on_foot")]
     pub travel_mode: TravelMode,
+    /// Killed ([`crate::Command::Kill`]). A dead person is not nearby,
+    /// cannot be talked to, and leaves the party.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dead: bool,
+    /// Their own topics, shown while attached or while their flag is set
+    /// ([`Topic::while_flag`]). A quest's topics live in its own file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub topics: Vec<Topic>,
 }
 
 /// Travel modes are on foot unless written otherwise.
@@ -619,6 +647,23 @@ pub struct World {
     /// [`DEFAULT_START`]. Cleared whenever `conversation` is.
     #[serde(default)]
     pub conversation_node: Option<String>,
+    /// The hub node the player last chose a topic at, which a choice
+    /// leading to [`BACK`] returns to. Cleared with `conversation`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_hub: Option<String>,
+    /// The quests the world knows, from `data/quests/`, in file-name order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quests: Vec<QuestDef>,
+    /// Where each started quest stands, by quest key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub quest_states: BTreeMap<String, QuestState>,
+    /// The topics attached to each person, in the order attached.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub topics: BTreeMap<PersonId, Vec<String>>,
+    /// True while a command is being applied, so that the advances it makes
+    /// leave quests to the check at its end. Never saved.
+    #[serde(skip)]
+    pub(crate) in_command: bool,
     /// Tonight's constellations. Drawn from the game's seed when the world is
     /// made, and turned to the next night each noon by [`World::advance`].
     #[serde(default)]
@@ -1014,6 +1059,7 @@ impl World {
                 .enumerate()
                 .filter(|(_, person)| {
                     person.in_party
+                        && !person.dead
                         && person
                             .sheet
                             .as_ref()
@@ -1043,6 +1089,7 @@ impl World {
                     return false;
                 };
                 place == here
+                    && !person.dead
                     && person
                         .sheet
                         .as_ref()
@@ -1083,7 +1130,7 @@ impl World {
     }
 
     /// The key of the node the conversation is at.
-    fn current_node_key(&self) -> &str {
+    pub(crate) fn current_node_key(&self) -> &str {
         self.conversation_node.as_deref().unwrap_or(DEFAULT_START)
     }
 
@@ -1092,25 +1139,106 @@ impl World {
     /// can be paid. Outside a conversation with them, the choices at the node
     /// a conversation would open at now, or none if no entry holds.
     pub(crate) fn offered_choices(&self, id: PersonId) -> Vec<Choice> {
-        let Some(tree) = self.tree_of(id) else {
-            return Vec::new();
-        };
+        self.offered(id).into_iter().map(|o| o.choice).collect()
+    }
+
+    /// As [`World::offered_choices`], with the topic each choice came from:
+    /// the node's own choices first, then, at a hub, the attached topics
+    /// placed there, in the order attached.
+    pub(crate) fn offered(&self, id: PersonId) -> Vec<Offered> {
         let key = if self.conversation == Some(id) {
-            Some(self.current_node_key())
+            Some(self.current_node_key().to_string())
         } else {
-            tree.entries
-                .iter()
-                .find(|entry| entry.when.holds(self, id))
-                .map(|entry| entry.node.as_str())
+            self.opening_of(id).map(|(key, _)| key)
         };
-        let Some(node) = key.and_then(|key| tree.node(key)) else {
+        let Some(key) = key else {
             return Vec::new();
         };
-        node.choices
+        let Some(node) = self.node_of(id, &key) else {
+            return Vec::new();
+        };
+        let usable =
+            |choice: &Choice| choice.when.holds(self, id) && self.can_pay(id, &choice.actions);
+        let here = key.split_once('/').map(|(quest, _)| quest);
+        let mut out: Vec<Offered> = node
+            .choices
             .iter()
-            .filter(|choice| choice.when.holds(self, id) && self.can_pay(id, &choice.actions))
-            .cloned()
-            .collect()
+            .filter(|choice| usable(choice))
+            .map(|choice| Offered {
+                choice: qualified(choice.clone(), here),
+                topic: None,
+            })
+            .collect();
+        if self.is_hub(id, &key) {
+            for (topic_id, topic) in self.topics_of(id) {
+                let placed = match &topic.at {
+                    TopicPlace::Hubs => true,
+                    TopicPlace::Node(at) => at == &key,
+                    TopicPlace::Opening => false,
+                };
+                if placed && usable(&topic.choice) {
+                    let quest = topic_id.split_once('/').map(|(quest, _)| quest);
+                    out.push(Offered {
+                        choice: qualified(topic.choice, quest),
+                        topic: Some(topic_id),
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// The node with this key in the person's conversation: a node of their
+    /// tree, or `quest/node` of a quest's dialogue for them.
+    pub fn node_of(&self, id: PersonId, key: &str) -> Option<Node> {
+        match key.split_once('/') {
+            Some((quest, node)) => {
+                let person = self.person(id)?;
+                self.quest(quest)?
+                    .dialogue_for(&person.key)?
+                    .node(node)
+                    .cloned()
+            }
+            None => self.tree_of(id)?.node(key).cloned(),
+        }
+    }
+
+    /// True when topics are offered at the node: a node of the person's own
+    /// tree marked as a hub, or one an entry opens at.
+    pub fn is_hub(&self, id: PersonId, key: &str) -> bool {
+        if key.contains('/') {
+            return false;
+        }
+        let Some(tree) = self.tree_of(id) else {
+            return false;
+        };
+        tree.node(key).is_some_and(|n| n.hub) || tree.entries.iter().any(|e| e.node == key)
+    }
+
+    /// Where a conversation with the person would open now: the `next` node
+    /// of the latest attached opening topic whose condition holds, or else
+    /// the node of the first entry of their tree that holds. The topic, with
+    /// its id, comes back when one opens it.
+    pub(crate) fn opening_of(&self, id: PersonId) -> Option<(String, Option<(String, Topic)>)> {
+        let openings = self
+            .topics_of(id)
+            .into_iter()
+            .rev()
+            .filter(|(_, t)| t.at == TopicPlace::Opening && t.choice.when.holds(self, id));
+        for (topic_id, topic) in openings {
+            let quest = topic_id.split_once('/').map(|(quest, _)| quest);
+            let next = qualified(topic.choice.clone(), quest).next;
+            if let Some(next) = next.filter(|n| n != BACK) {
+                if self.node_of(id, &next).is_some() {
+                    return Some((next, Some((topic_id, topic))));
+                }
+            }
+        }
+        let tree = self.tree_of(id)?;
+        tree.entries
+            .iter()
+            .find(|entry| entry.when.holds(self, id))
+            .map(|entry| (entry.node.clone(), None))
     }
 
     /// Whether the `GiveItem` and `TakeItem` actions together find enough of
@@ -1154,8 +1282,7 @@ impl World {
     /// `None` when no one is talking or the line is blank.
     pub fn npc_line(&self) -> Option<String> {
         let id = self.conversation?;
-        let tree = self.tree_of(id)?;
-        let line = tree.node(self.current_node_key())?.line.clone();
+        let line = self.node_of(id, self.current_node_key())?.line;
         (!line.trim().is_empty()).then_some(line)
     }
 
@@ -1184,6 +1311,7 @@ impl World {
     pub fn residents(&self, at: PlaceId) -> impl Iterator<Item = &Person> {
         self.people.iter().filter(move |p| {
             !p.in_party
+                && !p.dead
                 && self
                     .current_site_of(p)
                     .is_some_and(|(place, _)| place == at)

@@ -6,7 +6,7 @@
 use crate::calendar::{Date, HOURS_PER_DAY};
 use crate::character::{Character, SheetError};
 use crate::crossing::{Crossing, CrossingData};
-use crate::dialogue::{Action, Condition, DialogueTree, Sprite};
+use crate::dialogue::{Action, Condition, DialogueTree, Sprite, Topic};
 use crate::faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind, FactionRole,
     Hostility, RoleId, Share, DEFAULT_CHILD_SHARE, DEFAULT_PARENT_SHARE, MAX_HOSTILITY,
@@ -139,6 +139,10 @@ pub struct PersonFile {
     /// out.
     #[serde(default, skip_serializing_if = "crate::world::is_on_foot")]
     pub travel_mode: TravelMode,
+    /// Their own topics: lines that appear while attached or while a flag
+    /// is set. A quest's lines for them live in the quest's file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub topics: Vec<Topic>,
 }
 
 /// A schedule as a data file writes it.
@@ -197,6 +201,13 @@ pub enum TreeProblem {
     /// A reveal or a knowledge condition the game would refuse, with the
     /// reason.
     BadKnowledge(String),
+    /// Something that needs a key or a name has a blank one: a quest, a
+    /// stage, a topic, a person.
+    Blank(&'static str),
+    /// A node key with a `/` (kept for quest nodes) or the reserved `<back>`.
+    ReservedNodeKey(String),
+    /// Two topics share this key.
+    DuplicateTopic(String),
 }
 
 impl fmt::Display for TreeProblem {
@@ -222,6 +233,13 @@ impl fmt::Display for TreeProblem {
                 write!(f, "an item to grant cannot be carried: {reason}")
             }
             TreeProblem::UnknownFaction(key) => write!(f, "there is no faction \"{key}\""),
+            TreeProblem::Blank(what) => write!(f, "{what} is blank"),
+            TreeProblem::ReservedNodeKey(key) => write!(
+                f,
+                "the node key \"{key}\" may not hold a / or be \"{}\"",
+                crate::quest::BACK
+            ),
+            TreeProblem::DuplicateTopic(key) => write!(f, "two topics share the key \"{key}\""),
         }
     }
 }
@@ -294,6 +312,12 @@ pub enum DataError {
     DuplicateSprite {
         person: String,
         sprite: String,
+    },
+    /// A quest file could not be loaded. `file` is its name without
+    /// `.ron`, and `problem` says what was wrong inside it.
+    QuestFile {
+        file: String,
+        problem: String,
     },
     /// A people file could not be loaded. `file` is its name without
     /// `.ron`, and `error` is what was wrong inside it.
@@ -507,6 +531,9 @@ impl fmt::Display for DataError {
             }
             DataError::DuplicateSprite { person, sprite } => {
                 write!(f, "{person} has two sprites named \"{sprite}\"")
+            }
+            DataError::QuestFile { file, problem } => {
+                write!(f, "the quest file \"{file}.ron\": {problem}")
             }
             DataError::PeopleFile { file, error } => {
                 write!(f, "the people file \"{file}.ron\": {error}")
@@ -1148,6 +1175,20 @@ pub fn load_world_with(
     build_world_file(parse_world_file(text)?, factions, people)
 }
 
+/// As [`load_world_with`], then loads the quest files (name, text) into
+/// the world ([`crate::load_quests`]) and starts those that run from the
+/// start.
+pub fn load_world_with_quests(
+    text: &str,
+    factions: Option<&str>,
+    people: &[(String, String)],
+    quests: &[(String, String)],
+) -> Result<World, DataError> {
+    let mut world = load_world_with(text, factions, people)?;
+    crate::quest_data::load_quests(&mut world, quests)?;
+    Ok(world)
+}
+
 /// The one path from a parsed world file to a [`World`], shared by the
 /// loader and [`check_world_file`] so that the two cannot disagree. People
 /// files are merged in as [`load_world_with`] describes.
@@ -1425,8 +1466,15 @@ fn build_world(
                 });
             }
         }
+        let sites: Vec<String> = place.sites.iter().map(|s| s.key.clone()).collect();
+        let own_nodes = person.tree.as_ref().map_or(&[][..], |t| &t.nodes[..]);
+        check_topics(&person.topics, own_nodes, &sites, &faction_ids).map_err(|problem| {
+            DataError::BadTree {
+                person: person.key.clone(),
+                problem,
+            }
+        })?;
         if let Some(tree) = &person.tree {
-            let sites: Vec<String> = place.sites.iter().map(|s| s.key.clone()).collect();
             check_tree(tree, &person.sprites, &sites, &faction_ids).map_err(
                 |problem| match problem {
                     TreeProblem::UnknownFaction(key) => DataError::UnknownFaction {
@@ -1458,6 +1506,8 @@ fn build_world(
             stay: None,
             homeward: None,
             travel_mode: person.travel_mode,
+            dead: false,
+            topics: person.topics,
         })
     };
 
@@ -1583,6 +1633,11 @@ fn build_world(
         dialogue: data.dialogue,
         conversation: None,
         conversation_node: None,
+        conversation_hub: None,
+        quests: Vec::new(),
+        quest_states: BTreeMap::new(),
+        topics: BTreeMap::new(),
+        in_command: false,
         sky: Sky::new(start.seed),
         flags: BTreeSet::new(),
         known: PlayerKnowledge::default(),
@@ -1729,13 +1784,21 @@ pub fn check_tree(
         if tree.nodes[..i].iter().any(|n| n.key == node.key) {
             return Err(TreeProblem::DuplicateNode(node.key.clone()));
         }
+        if node.key.contains('/') || node.key == crate::quest::BACK {
+            return Err(TreeProblem::ReservedNodeKey(node.key.clone()));
+        }
     }
     let leads_to = tree.entries.iter().map(|e| Some(&e.node)).chain(
         tree.nodes
             .iter()
             .flat_map(|n| n.choices.iter().map(|c| c.next.as_ref())),
     );
-    for target in leads_to.flatten() {
+    // `<back>` returns to a hub, and `quest/node` is a quest's node, which
+    // the quest's loader checks.
+    for target in leads_to
+        .flatten()
+        .filter(|t| t.as_str() != crate::quest::BACK && !t.contains('/'))
+    {
         if tree.node(target).is_none() {
             return Err(TreeProblem::MissingNode(target.clone()));
         }
@@ -1759,6 +1822,54 @@ pub fn check_tree(
     Ok(())
 }
 
+/// Checks a list of topics: keys, conditions, actions, flags, and that
+/// each leads to a node of `nodes` (the person's tree, or the quest's nodes
+/// for them), to `<back>`, to a quest node, or to the end.
+pub fn check_topics(
+    topics: &[Topic],
+    nodes: &[crate::dialogue::Node],
+    place_sites: &[String],
+    factions: &[FactionId],
+) -> Result<(), TreeProblem> {
+    for (i, topic) in topics.iter().enumerate() {
+        if topic.key.trim().is_empty() {
+            return Err(TreeProblem::Blank("a topic's key"));
+        }
+        if topic.key.contains('/') {
+            return Err(TreeProblem::ReservedNodeKey(topic.key.clone()));
+        }
+        if topics[..i].iter().any(|t| t.key == topic.key) {
+            return Err(TreeProblem::DuplicateTopic(topic.key.clone()));
+        }
+        if let Some(flag) = &topic.while_flag {
+            check_flag(flag)?;
+        }
+        check_choice(&topic.choice, place_sites, factions)?;
+        if let Some(next) = &topic.choice.next {
+            let known = next == crate::quest::BACK
+                || next.contains('/')
+                || nodes.iter().any(|n| &n.key == next);
+            if !known {
+                return Err(TreeProblem::MissingNode(next.clone()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Checks a choice's condition and actions.
+pub(crate) fn check_choice(
+    choice: &crate::dialogue::Choice,
+    place_sites: &[String],
+    factions: &[FactionId],
+) -> Result<(), TreeProblem> {
+    check_condition(&choice.when, place_sites, factions)?;
+    for action in &choice.actions {
+        check_action(action, factions)?;
+    }
+    Ok(())
+}
+
 fn check_flag(flag: &str) -> Result<(), TreeProblem> {
     if flag.trim().is_empty() {
         Err(TreeProblem::BlankFlag)
@@ -1774,9 +1885,41 @@ fn check_knowledge(knowledge: &Knowledge) -> Result<(), TreeProblem> {
         .map_err(|error| TreeProblem::BadKnowledge(error.to_string()))
 }
 
-/// Reports an action that would fail every time it is picked.
-fn check_action(action: &Action, factions: &[FactionId]) -> Result<(), TreeProblem> {
+/// Reports an action that would fail every time it is picked. Quest,
+/// person and topic keys are checked only for being blank here; the quest
+/// loader checks that they exist.
+pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<(), TreeProblem> {
+    let blank = |text: &str, what: &'static str| {
+        if text.trim().is_empty() {
+            Err(TreeProblem::Blank(what))
+        } else {
+            Ok(())
+        }
+    };
     match action {
+        Action::StartQuest(quest) | Action::RevealQuest(quest) | Action::FailQuest(quest) => {
+            blank(quest, "a quest's key")
+        }
+        Action::SetQuestStage { quest, stage } => {
+            blank(quest, "a quest's key")?;
+            blank(stage, "a stage's key")
+        }
+        Action::Signal { quest, name } => {
+            blank(quest, "a quest's key")?;
+            blank(name, "a signal's name")
+        }
+        Action::AddTopic { person, topic } | Action::RemoveTopic { person, topic } => {
+            if let Some(person) = person {
+                blank(person, "a person's key")?;
+            }
+            blank(topic, "a topic's key")
+        }
+        Action::JoinFaction { faction, .. } | Action::LeaveFaction(faction)
+            if !factions.contains(faction) =>
+        {
+            Err(TreeProblem::UnknownFaction(faction.key().to_string()))
+        }
+        Action::JoinFaction { .. } | Action::LeaveFaction(_) => Ok(()),
         Action::ChangeHostility { from, .. } if !factions.contains(from) => {
             Err(TreeProblem::UnknownFaction(from.key().to_string()))
         }
@@ -1820,12 +1963,45 @@ fn check_action(action: &Action, factions: &[FactionId]) -> Result<(), TreeProbl
 }
 
 /// Walks a condition and everything nested inside it.
-fn check_condition(
+pub(crate) fn check_condition(
     condition: &Condition,
     place_sites: &[String],
     factions: &[FactionId],
 ) -> Result<(), TreeProblem> {
+    let blank = |text: &str, what: &'static str| {
+        if text.trim().is_empty() {
+            Err(TreeProblem::Blank(what))
+        } else {
+            Ok(())
+        }
+    };
     match condition {
+        Condition::QuestRunning(quest) | Condition::QuestEnded { quest, .. } => {
+            blank(quest, "a quest's key")
+        }
+        Condition::QuestAt { quest, stage } | Condition::QuestVisited { quest, stage } => {
+            blank(quest, "a quest's key")?;
+            blank(stage, "a stage's key")
+        }
+        Condition::ObjectiveDone { quest, objective } => {
+            blank(quest, "a quest's key")?;
+            blank(objective, "an objective's key")
+        }
+        Condition::HasTopic(topic) => blank(topic, "a topic's key"),
+        Condition::PersonDead(person) => blank(person, "a person's key"),
+        Condition::About { person, cond } => {
+            blank(person, "a person's key")?;
+            // The other person's place is not known here, so a site test
+            // inside cannot be checked against it.
+            check_condition(cond, &[], factions).or_else(|problem| match problem {
+                TreeProblem::UnknownSite(_) => Ok(()),
+                problem => Err(problem),
+            })
+        }
+        Condition::PlayerInFaction(faction) if !factions.contains(faction) => {
+            Err(TreeProblem::UnknownFaction(faction.key().to_string()))
+        }
+        Condition::PlayerInFaction(_) => Ok(()),
         Condition::All(inner) | Condition::Any(inner) => inner
             .iter()
             .try_for_each(|c| check_condition(c, place_sites, factions)),
@@ -1962,6 +2138,7 @@ pub fn person_file_of(world: &World, id: PersonId) -> PersonFile {
         tree: person.tree.clone(),
         sprites: person.sprites.clone(),
         travel_mode: person.travel_mode,
+        topics: person.topics.clone(),
     }
 }
 

@@ -14,7 +14,7 @@ pub mod render;
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 use std::path::Path;
-use varif_core::{load_world_with, read_factions_file, World as VarifWorld};
+use varif_core::{load_world_with_quests, read_factions_file, World as VarifWorld};
 
 pub use game::{
     CommandRefused, CoreEvent, DialogueOverlay, GameCommand, GameLog, GamePlugin, GameSet,
@@ -56,7 +56,9 @@ pub fn load_game_world(path: &str) -> Result<VarifWorld, String> {
         .map_err(|error| format!("Could not read the people files beside {path}: {error}"))?;
     let factions = read_factions_file(Path::new(path))
         .map_err(|error| format!("Could not read the factions file beside {path}: {error}"))?;
-    load_world_with(&text, factions.as_deref(), &people)
+    let quests = varif_core::read_quests_dir(&Path::new(path).with_file_name("quests"))
+        .map_err(|error| format!("Could not read the quest files beside {path}: {error}"))?;
+    load_world_with_quests(&text, factions.as_deref(), &people, &quests)
         .map_err(|error| format!("Could not load {path}: {error}"))
 }
 
@@ -75,12 +77,18 @@ pub fn load_built_in_world() -> Result<VarifWorld, String> {
     const FACTIONS: &str = include_str!("../../../data/factions.ron");
     // The people files in data/people, embedded by build.rs.
     const PEOPLE: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/people.rs"));
+    // The quest files in data/quests, embedded by build.rs.
+    const QUESTS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/quests.rs"));
 
     let people: Vec<(String, String)> = PEOPLE
         .iter()
         .map(|(key, text)| (key.to_string(), text.to_string()))
         .collect();
-    load_world_with(WORLD, Some(FACTIONS), &people)
+    let quests: Vec<(String, String)> = QUESTS
+        .iter()
+        .map(|(key, text)| (key.to_string(), text.to_string()))
+        .collect();
+    load_world_with_quests(WORLD, Some(FACTIONS), &people, &quests)
         .map_err(|error| format!("Could not load the built-in data: {error}"))
 }
 

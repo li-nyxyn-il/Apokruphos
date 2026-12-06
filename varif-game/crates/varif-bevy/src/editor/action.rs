@@ -9,7 +9,7 @@ use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::{Action, Faction, FactionId, RoleId};
 
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 27] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -28,6 +28,15 @@ const NAMES: [&str; 18] = [
     "Take a faction role from the NPC",
     "Record a crime against the NPC",
     "Pardon the player's crimes",
+    "Start a quest",
+    "Move a quest to a stage",
+    "Reveal an unseen quest",
+    "Fail a quest",
+    "Signal a quest",
+    "Attach a topic",
+    "Detach a topic",
+    "Player joins a faction",
+    "Player leaves a faction",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -51,6 +60,15 @@ fn variant_index(action: &Action) -> usize {
         Action::RemoveRole { .. } => 15,
         Action::RecordCrime { .. } => 16,
         Action::PardonCrimes(_) => 17,
+        Action::StartQuest(_) => 18,
+        Action::SetQuestStage { .. } => 19,
+        Action::RevealQuest(_) => 20,
+        Action::FailQuest(_) => 21,
+        Action::Signal { .. } => 22,
+        Action::AddTopic { .. } => 23,
+        Action::RemoveTopic { .. } => 24,
+        Action::JoinFaction { .. } => 25,
+        Action::LeaveFaction(_) => 26,
     }
 }
 
@@ -92,6 +110,30 @@ pub fn default_of(index: usize) -> Action {
             kind: "assault".to_string(),
         },
         17 => Action::PardonCrimes(FactionId::ECUMENCI),
+        18 => Action::StartQuest(String::new()),
+        19 => Action::SetQuestStage {
+            quest: String::new(),
+            stage: String::new(),
+        },
+        20 => Action::RevealQuest(String::new()),
+        21 => Action::FailQuest(String::new()),
+        22 => Action::Signal {
+            quest: String::new(),
+            name: String::new(),
+        },
+        23 => Action::AddTopic {
+            person: None,
+            topic: String::new(),
+        },
+        24 => Action::RemoveTopic {
+            person: None,
+            topic: String::new(),
+        },
+        25 => Action::JoinFaction {
+            faction: FactionId::ECUMENCI,
+            role: None,
+        },
+        26 => Action::LeaveFaction(FactionId::ECUMENCI),
         _ => Action::StartCombat,
     }
 }
@@ -107,6 +149,8 @@ pub fn switch_variant(old: Action, to: usize) -> Action {
         (Action::TakeItem { item, count }, 3) => Action::GiveItem { item, count },
         (Action::SetFlag(flag), 9) => Action::ClearFlag(flag),
         (Action::ClearFlag(flag), 8) => Action::SetFlag(flag),
+        (Action::AddTopic { person, topic }, 24) => Action::RemoveTopic { person, topic },
+        (Action::RemoveTopic { person, topic }, 23) => Action::AddTopic { person, topic },
         _ => default_of(to),
     }
 }
@@ -182,6 +226,45 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
             faction_combo(ui, "pardon_in", faction, factions);
             ui.label("and below");
         }
+        Action::StartQuest(quest) | Action::RevealQuest(quest) | Action::FailQuest(quest) => {
+            name_field(ui, quest, "quest key")
+        }
+        Action::SetQuestStage { quest, stage } => {
+            name_field(ui, quest, "quest key");
+            ui.label("to");
+            name_field(ui, stage, "stage key");
+        }
+        Action::Signal { quest, name } => {
+            name_field(ui, quest, "quest key");
+            name_field(ui, name, "signal name");
+        }
+        Action::AddTopic { person, topic } | Action::RemoveTopic { person, topic } => {
+            name_field(ui, topic, "quest/topic or own topic");
+            let mut someone = person.is_some();
+            ui.checkbox(&mut someone, "on another person");
+            match (someone, person.is_some()) {
+                (true, false) => *person = Some(String::new()),
+                (false, true) => *person = None,
+                _ => {}
+            }
+            if let Some(key) = person {
+                name_field(ui, key, "person key");
+            }
+        }
+        Action::JoinFaction { faction, role } => {
+            faction_combo(ui, "join", faction, factions);
+            let mut with_role = role.is_some();
+            ui.checkbox(&mut with_role, "with a role");
+            match (with_role, role.is_some()) {
+                (true, false) => *role = Some(RoleId::new(RoleId::HEAD)),
+                (false, true) => *role = None,
+                _ => {}
+            }
+            if let Some(role) = role {
+                role_combo(ui, "join_role", role, faction, factions);
+            }
+        }
+        Action::LeaveFaction(faction) => faction_combo(ui, "leave", faction, factions),
         Action::GrantItem(_) | Action::Recruit | Action::Dismiss | Action::StartCombat => {}
     }
 }
