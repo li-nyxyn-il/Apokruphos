@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::{
-    game_minutes, load_world_with, read_factions_file, AdvanceKind, Command, CrossingState,
+    game_minutes, load_world_with_quests, read_factions_file, AdvanceKind, Command, CrossingState,
     Distance, EquipSlot, Event, GameMinutes, Itinerary, Knowledge, MapCell, MemberFatigue,
     PersonId, Place, PlaceId, RevealSource, TimeMode, TravelMode, World, MAX_TIME_SCALE,
     MIN_TIME_SCALE,
@@ -120,7 +120,14 @@ fn main() {
             process::exit(1);
         }
     };
-    let mut world = match load_world_with(&text, factions.as_deref(), &people) {
+    let quests = match varif_core::read_quests_dir(&Path::new(&path).with_file_name("quests")) {
+        Ok(quests) => quests,
+        Err(error) => {
+            eprintln!("Could not read the quest files beside {path}: {error}");
+            process::exit(1);
+        }
+    };
+    let mut world = match load_world_with_quests(&text, factions.as_deref(), &people, &quests) {
         Ok(world) => world,
         Err(error) => {
             eprintln!("Could not load {path}: {error}");

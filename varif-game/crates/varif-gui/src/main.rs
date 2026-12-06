@@ -34,10 +34,10 @@ use varif_core::layout;
 #[cfg(not(target_arch = "wasm32"))]
 use varif_core::read_factions_file;
 use varif_core::{
-    load_world_with, Akstada, Blood, Command, Distance, EffectKind, Event, FactionId, GameMinutes,
-    Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Replay, RevealSource,
-    Route, SiteId, SiteKind, Tongue, TravelMode, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL,
-    BASE_RESILIENCE, MAX_AGE, MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
+    load_world_with_quests, Akstada, Blood, Command, Distance, EffectKind, Event, FactionId,
+    GameMinutes, Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Replay,
+    RevealSource, Route, SiteId, SiteKind, Tongue, TravelMode, World, BASE_FATIGUE, BASE_HEALTH,
+    BASE_LEVEL, BASE_RESILIENCE, MAX_AGE, MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -108,6 +108,7 @@ fn main() {
     // The people files in data/people, embedded by build.rs as a slice
     // expression.
     const PEOPLE: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/people.rs"));
+    const QUESTS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/quests.rs"));
 
     // Panics show up in the browser's console instead of vanishing.
     std::panic::set_hook(Box::new(|info| {
@@ -118,7 +119,11 @@ fn main() {
         .iter()
         .map(|(key, text)| (key.to_string(), text.to_string()))
         .collect();
-    let world = load_world_with(WEB_DATA, Some(WEB_FACTIONS), &people)
+    let quests: Vec<(String, String)> = QUESTS
+        .iter()
+        .map(|(key, text)| (key.to_string(), text.to_string()))
+        .collect();
+    let world = load_world_with_quests(WEB_DATA, Some(WEB_FACTIONS), &people, &quests)
         .expect("the built-in data file and people files should load");
     let (layout, layout_note) = match MapLayout::from_text(WEB_LAYOUT) {
         Ok(layout) => (layout, None),
@@ -176,7 +181,9 @@ fn read_data(path: &str) -> Result<World, String> {
         .map_err(|e| format!("could not read the people files beside {path}: {e}"))?;
     let factions = read_factions_file(Path::new(path))
         .map_err(|e| format!("could not read the factions file beside {path}: {e}"))?;
-    load_world_with(&text, factions.as_deref(), &people).map_err(|e| e.to_string())
+    let quests = varif_core::read_quests_dir(&Path::new(path).with_file_name("quests"))
+        .map_err(|e| format!("could not read the quest files beside {path}: {e}"))?;
+    load_world_with_quests(&text, factions.as_deref(), &people, &quests).map_err(|e| e.to_string())
 }
 
 /// Something a click asks for. Drawing only collects one of these; it is

@@ -335,6 +335,29 @@ pub fn quest_warnings(world: &World, quest: &QuestDef) -> Vec<String> {
             }
         }
     }
+    let added: Vec<&str> = quest_actions(quest)
+        .filter_map(|action| match action {
+            Action::AddTopic { topic, .. } => Some(topic.as_str()),
+            _ => None,
+        })
+        .collect();
+    for dialogue in &quest.dialogue {
+        for topic in &dialogue.topics {
+            let attached = quest.stages.iter().any(|s| {
+                s.topics
+                    .iter()
+                    .any(|t| t.person == dialogue.person && t.topic == topic.key)
+            });
+            let id = format!("{}/{}", quest.key, topic.key);
+            if !attached && !added.contains(&id.as_str()) {
+                out.push(format!(
+                    "the topic \"{}\" for {} is never attached: no stage lists it and no \
+                     action of this quest adds it",
+                    topic.key, dialogue.person
+                ));
+            }
+        }
+    }
     if let Start::On(trigger) = &quest.start {
         let state_only = matches!(
             trigger,
@@ -345,6 +368,26 @@ pub fn quest_warnings(world: &World, quest: &QuestDef) -> Vec<String> {
         }
     }
     out
+}
+
+/// Every action the quest can run: on entering stages, on exits and
+/// objectives, and in its dialogue.
+fn quest_actions(quest: &QuestDef) -> impl Iterator<Item = &Action> {
+    let stages = quest.stages.iter().flat_map(|stage| {
+        stage
+            .on_enter
+            .iter()
+            .chain(stage.exits.iter().flat_map(|e| &e.actions))
+            .chain(stage.objectives.iter().flat_map(|o| &o.actions))
+    });
+    let dialogue = quest.dialogue.iter().flat_map(|d| {
+        d.topics.iter().flat_map(|t| &t.choice.actions).chain(
+            d.nodes
+                .iter()
+                .flat_map(|n| n.choices.iter().flat_map(|c| &c.actions)),
+        )
+    });
+    stages.chain(dialogue)
 }
 
 impl World {

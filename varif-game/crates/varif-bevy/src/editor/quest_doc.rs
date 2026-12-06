@@ -32,9 +32,12 @@ pub fn key_problem(key: &str) -> Option<String> {
     (!good).then(|| format!("\"{key}\" must be lowercase letters, digits, - and _"))
 }
 
-/// Reads `data/quests/`: the quests that parse, and the files that do not,
-/// as (file stem, error). A missing folder gives neither.
-pub fn read_quests(data_dir: &Path) -> io::Result<(Vec<QuestDef>, Vec<(String, String)>)> {
+/// Quest files that do not parse, as (file stem, error).
+pub type Broken = Vec<(String, String)>;
+
+/// Reads `data/quests/`: the quests that parse, and the files that do not.
+/// A missing folder gives neither.
+pub fn read_quests(data_dir: &Path) -> io::Result<(Vec<QuestDef>, Broken)> {
     let files = varif_core::read_quests_dir(&quests_dir(data_dir))?;
     let mut quests = Vec::new();
     let mut broken = Vec::new();

@@ -129,7 +129,10 @@ pub enum QuestKind {
 
 The kind groups quests in the log and the editor, and it **changes how the
 quest behaves** (decided). The kind rules below are on by default; a quest can
-turn any of them off with `rules: (follower_death: false, ...)`.
+turn them off with `rules: (pause: false, fail: false, members_only: false,
+only_in_region: false)`. `pause` and `fail` switch the kind's pausing and
+failing off as a whole; `members_only` and `only_in_region` switch the two
+optional rules on.
 
 | Kind | Rule |
 |---|---|
@@ -256,14 +259,14 @@ pub enum Trigger {
     AtPlace(PlaceKey),
 
     // ---- people
-    Killed(Who),
-    Attacked(Who),
+    Killed { who: Who, count: u32 },
+    Attacked { who: Who, count: u32 },
     Recruited(String),
     Dismissed(String),
 
     // ---- items
     /// The player holds at least this many (state).
-    Holds { item: String, count: u32 },
+    Has { item: String, count: u32 },
     /// The player was given, granted or took at least one (event).
     Acquired(String),
     /// The player gave this to an NPC (event, via TakeItem).
@@ -295,7 +298,7 @@ pub enum Trigger {
     /// Every objective of the stage is done (if objectives are approved).
     ObjectivesDone,
     /// Any condition at all becomes true (state). The escape hatch.
-    Holds(Condition),
+    When(Condition),
     /// Only actions move it on: `Action::SetQuestStage`.
     Manual,
 }
@@ -309,22 +312,23 @@ pub enum Who {
 }
 ```
 
-`Killed(Who)` and `Attacked(Who)` take an optional count in the final form
-("kill three of the Feln bandits"), counted from when the stage was entered
-and kept in the quest's state.
+`Killed` and `Attacked` carry a count ("kill three of the Feln bandits"),
+counted from when the stage was entered and kept in the quest's state.
 
 ### Quest state (runtime, saved)
 
 ```rust
 pub struct QuestState {
-    pub stage: StageId,
-    pub started: Moment,          // date, hour, minute
-    pub entered: Moment,          // when the current stage was entered
-    pub path: Vec<(StageId, Moment)>, // every stage visited, in order
-    pub counts: BTreeMap<u32, u32>,   // per exit index: kills so far, etc.
-    pub objectives: BTreeSet<u32>,    // done objectives of this stage
+    pub stage: String,
+    pub started: u64,                 // world minute it started
+    pub path: Vec<(String, u64)>,     // every stage visited, with its minute
+    pub stage_minutes: u64,           // at this stage, not counting paused time
+    pub quest_minutes: u64,           // since the start, not counting paused time
+    pub last_tick: u64,               // when the two clocks were brought up to date
+    pub counts: BTreeMap<String, u32>, // "exit-<n>" / "objective-<n>": kills so far
+    pub objectives: BTreeSet<String>,  // keys of this stage's done objectives
     pub outcome: Option<Outcome>,
-    pub known: bool,              // false while hidden
+    pub known: bool,                   // false while unseen
 }
 ```
 
@@ -496,8 +500,8 @@ pub enum TopicPlace { Hubs, Node(String), Opening }
      NPC", and needs no action at all.
 - **Where a topic leads.** Its `next` is a node of the NPC's tree, a node of
   the quest's own `dialogue` (keys `quest/node`), `None` to end, or the new
-  value **`back`**, which returns to the hub it was chosen from. A quest's own
-  nodes may also end in `back`. So a quest can add a three-node exchange to
+  value **`<back>`**, which returns to the hub it was chosen from. A quest's own
+  nodes may also end in `<back>`. So a quest can add a three-node exchange to
   an innkeeper and return to the innkeeper's normal talk afterwards, with the
   innkeeper's file untouched.
 - **Openings.** `TopicPlace::Opening` makes the topic's node the conversation's
@@ -510,11 +514,11 @@ pub enum TopicPlace { Hubs, Node(String), Opening }
 `World::offered_choices` becomes: the node's own choices, then (if the node
 is a hub) the attached topics placed there whose `when` holds and that can be
 paid for, in the order attached. `Say` on a topic runs its actions, applies
-`once`, and follows `next`, remembering the hub for `back`.
+`once`, and follows `next`, remembering the hub for `<back>`.
 
 ### What this does to existing trees
 
-Nothing breaks: no data has `hub`, topics or `back`, and entry nodes become
+Nothing breaks: no data has `hub`, topics or `<back>`, and entry nodes become
 hubs by default, which only matters once something is attached. Maikah's
 `met` and `pissed-off` entries keep working; the author can later fold the
 `met` branches into flag-bound topics where that reads better.
@@ -527,7 +531,7 @@ hubs by default, which only matters once something is attached. Maikah's
   stage that is not an ending has no exits (warning: "dead end").
 - Stages unreachable from `first` (warning).
 - A `Date` trigger before the world's start date (warning: fires at once).
-- A topic with `next: back` placed at `Opening` (no hub to return to).
+- A topic with `next: "<back>"` placed at `Opening` (no hub to return to).
 - A quest whose `Start::On` trigger is a state that already holds at the
   start of the game (warning: starts at once; use `AtStart`).
 - NPC-relative conditions used bare in a quest guard (warning).
@@ -597,3 +601,20 @@ Each step is its own commit, with tests, in one PR unless it grows too big.
 5. **Quest kinds:** Main, Faction, Follower, Region, Side. The kind changes
    how the quest behaves (the kind rules table).
 6. **Unseen quests:** quests can run and fail without the player being told.
+
+## Built (2026-12-06)
+
+All seven steps of the build order are in. Where the code differs from the
+text above, the code is the reference and this file has been brought in line.
+
+- Quest files: `data/quests/<key>.ron`, loaded by every front end (the web
+  builds embed them, as they do people files) and by `check-data`, which
+  also prints each quest's warnings.
+- A worked example that is checked by a test but not loaded by the game:
+  `docs/quests/example-gate-word.ron`. It runs unseen from the start,
+  attaches a topic to Hest, branches on what the player tells Syla, and
+  fails after three days.
+- Still placeholders: `Kill` and `Attack` (no combat yet) and `FormFaction`
+  (makes the faction and the headship only).
+- Extra warning not in the list above: a quest topic that no stage attaches
+  and no action of the quest adds.

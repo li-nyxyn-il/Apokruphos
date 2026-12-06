@@ -522,7 +522,7 @@ fn an_action_can_add_and_remove_a_topic() {
             stage: "told".into(),
         })
         .unwrap();
-    assert!(world.topics.get(&hest).is_none());
+    assert!(!world.topics.contains_key(&hest));
     world.people[hest.index()].topics.push(varif_core::Topic {
         key: "weather".into(),
         choice: varif_core::Choice {
@@ -592,4 +592,55 @@ fn warnings_name_dead_ends_and_unreachable_stages() {
         warnings.iter().any(|w| w.contains("\"lost\"")),
         "{warnings:?}"
     );
+}
+
+/// The example in docs/quests loads against the real data with no errors
+/// or warnings, so it stays a fair example as the code changes.
+#[test]
+fn the_documented_example_loads_against_the_data() {
+    let text = include_str!("../../../docs/quests/example-gate-word.ron");
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let world_text = varif_core::read_world_dir(&data.join("world")).unwrap();
+    let factions = varif_core::read_factions_file(&data.join("world")).unwrap();
+    let people = varif_core::read_people_dir(&data.join("people")).unwrap();
+    let world = varif_core::load_world_with_quests(
+        &world_text,
+        factions.as_deref(),
+        &people,
+        &[("example-gate-word".to_string(), text.to_string())],
+    )
+    .unwrap();
+    let quest = world.quest("example-gate-word").unwrap();
+    assert_eq!(
+        varif_core::quest_warnings(&world, quest),
+        Vec::<String>::new()
+    );
+    let mut world = world;
+    let state = world.quest_state("example-gate-word").unwrap();
+    assert_eq!((state.stage.as_str(), state.known), ("offer", false));
+
+    // Take up Hest's offer, then tell Syla the truth.
+    let hest = at_hest(&mut world);
+    world.apply(Command::Interact { person: hest }).unwrap();
+    say(&mut world, hest, "Anything I can do?");
+    say(&mut world, hest, "I will.");
+    world.apply(Command::EndConversation).unwrap();
+    let state = world.quest_state("example-gate-word").unwrap();
+    assert_eq!((state.stage.as_str(), state.known), ("asked", true));
+    let syla = person(&world, "syla");
+    varif_core::stand_before(&mut world, syla);
+    world.apply(Command::Interact { person: syla }).unwrap();
+    say(&mut world, syla, "Hest sends word.");
+    say(&mut world, syla, "The northern carts are late.");
+    let state = world.quest_state("example-gate-word").unwrap();
+    assert_eq!(state.outcome, Some(Outcome::Succeeded));
+}
+
+fn say(world: &mut World, id: PersonId, text: &str) {
+    let options = world.dialogue_options(id);
+    let line = options
+        .iter()
+        .position(|o| o.text == text)
+        .unwrap_or_else(|| panic!("{text:?} is not among {options:?}"));
+    world.apply(Command::Say { line }).unwrap();
 }

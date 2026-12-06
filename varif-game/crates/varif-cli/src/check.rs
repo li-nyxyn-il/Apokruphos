@@ -9,8 +9,8 @@
 
 use std::path::Path;
 use varif_core::{
-    load_world_with, map_layout_warnings, read_factions_file, read_people_dir, read_world_dir,
-    world_warnings,
+    load_world_with_quests, map_layout_warnings, quest_warnings, read_factions_file,
+    read_people_dir, read_quests_dir, read_world_dir, world_warnings,
 };
 
 /// The size of the map image the layout's pixels are on
@@ -74,7 +74,10 @@ pub fn check_data(dir: &Path) -> Report {
                 read_factions_file(&world_dir).map_err(|e| format!("factions.ron: {e}"))?;
             let people =
                 read_people_dir(&dir.join("people")).map_err(|e| format!("people: {e}"))?;
-            load_world_with(&text, factions.as_deref(), &people).map_err(|e| e.to_string())
+            let quests =
+                read_quests_dir(&dir.join("quests")).map_err(|e| format!("quests: {e}"))?;
+            load_world_with_quests(&text, factions.as_deref(), &people, &quests)
+                .map_err(|e| e.to_string())
         });
     let world = match loaded {
         Ok(world) => world,
@@ -86,6 +89,13 @@ pub fn check_data(dir: &Path) -> Report {
     report
         .warnings
         .extend(world_warnings(&world).iter().map(ToString::to_string));
+    for quest in &world.quests {
+        report.warnings.extend(
+            quest_warnings(&world, quest)
+                .into_iter()
+                .map(|warning| format!("quest {}: {warning}", quest.key)),
+        );
+    }
     match std::fs::read_to_string(dir.join("map_layout.ron")) {
         Ok(layout) => match map_layout_warnings(&world, &layout, MAP_WIDTH, MAP_HEIGHT) {
             Ok(warnings) => report

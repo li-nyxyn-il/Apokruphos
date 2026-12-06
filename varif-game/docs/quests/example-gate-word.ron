@@ -1,0 +1,86 @@
+// An example quest, kept out of data/quests so the game does not load it.
+// Copy it into data/quests/ (the file name must match its key) to try it,
+// or open it in the editor's Quests mode once copied.
+//
+// Hest, the gatewarden, asks the player to carry word to Syla in the
+// market. Three ways it can go: carry the word (success), tell Syla
+// something else (a named ending), or let three days pass (failure).
+//
+// The quest runs unseen from the start, at an "offer" stage whose only
+// work is to attach Hest's topic. Taking up the offer moves it to "asked",
+// which reveals it: from then on it is in the journal.
+(
+    key: "example-gate-word",
+    name: "Word from the Gate",
+    kind: Side,
+    summary: "Hest asks you to carry word to Syla in the market.",
+    notes: "An example of topics, a branch on a dialogue choice, and a time limit.",
+    start: AtStart,
+    hidden: true,
+    first: "offer",
+    stages: [
+        (
+            key: "offer",
+            topics: [(person: "hest", topic: "carts")],
+            exits: [(trigger: Signal("accepted"), to: "asked")],
+        ),
+        (
+            key: "asked",
+            reveal: true,
+            journal: "Hest asked me to tell Syla that the northern carts are late.",
+            objective: "Tell Syla in the market.",
+            topics: [(person: "syla", topic: "word")],
+            objectives: [
+                (key: "market", text: "Find Syla in the market.", trigger: EnteredSite(place: "yhlgrym", site: "market"), optional: true),
+            ],
+            exits: [
+                (trigger: Signal("told"), to: "told"),
+                (trigger: Signal("lied"), to: "lied"),
+                (trigger: StageAge(days: 3, hours: 0), to: "late"),
+            ],
+        ),
+        (key: "told", journal: "Syla thanked me and sent a coin back to Hest.", ending: Some(Succeeded)),
+        (key: "lied", journal: "I told Syla the carts had come. She will find out.", ending: Some(Other("misled Syla"))),
+        (key: "late", journal: "Too late to matter now.", ending: Some(Failed)),
+    ],
+    dialogue: [
+        (
+            person: "hest",
+            topics: [
+                (
+                    key: "carts",
+                    choice: (
+                        text: "Anything I can do?",
+                        next: Some("ask"),
+                    ),
+                ),
+            ],
+            nodes: [
+                (
+                    key: "ask",
+                    line: "Tell Syla in the market the northern carts are late. She will want to know.",
+                    choices: [
+                        (text: "I will.", actions: [Signal(quest: "example-gate-word", name: "accepted")], next: Some("<back>")),
+                        (text: "Not today.", next: Some("<back>")),
+                    ],
+                ),
+            ],
+        ),
+        (
+            person: "syla",
+            topics: [
+                (key: "word", choice: (text: "Hest sends word.", next: Some("word")), once: true),
+            ],
+            nodes: [
+                (
+                    key: "word",
+                    line: "From the gate? Go on.",
+                    choices: [
+                        (text: "The northern carts are late.", actions: [Signal(quest: "example-gate-word", name: "told")], next: Some("<back>")),
+                        (text: "The carts came in this morning.", actions: [Signal(quest: "example-gate-word", name: "lied")], next: Some("<back>")),
+                    ],
+                ),
+            ],
+        ),
+    ],
+)
