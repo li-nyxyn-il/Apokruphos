@@ -140,7 +140,16 @@ fn the_factions_file_loads_and_keeps_the_old_numbers() {
         50
     );
     assert!(!world.joinable(&FactionId::PLAYER));
-    assert!(world.joinable(&FactionId::new("khaskylil")));
+    assert!(!world.joinable(&FactionId::new("khaskylil")));
+    assert!(world.joinable(&FactionId::new("swords")));
+    // A few of the values from the table approved on 5 Dec 2026.
+    let at = |a: &str, b: &str| world.hostility_toward(&FactionId::new(a), &FactionId::new(b));
+    assert_eq!(at("drakonyk", "player"), 35);
+    assert_eq!(at("drakonyk", "reilgyn"), 10);
+    assert_eq!(at("swords", "khaskylil"), 80);
+    assert_eq!(at("ecumenci", "khaskylil"), 65);
+    assert_eq!(at("khaskylil", "ecumenci"), 70);
+    assert_eq!(at("line-audsen", "swords"), 60);
 }
 
 #[test]
