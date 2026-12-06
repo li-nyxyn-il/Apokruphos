@@ -26,7 +26,7 @@
             Vinhili,
         ],
         background: "A Shentzlian boy exploring the world",
-        primary: Audsen,
+        primary: "province-midias",
         secondary: [],
         level: 1,
         inventory: [],
