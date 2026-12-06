@@ -1040,7 +1040,7 @@
             joinable: true,
             kind: Line,
             role_set: "line",
-            notes: "The Line of the Grymsol Elohaim and the Umbral Throne, dominant in Aphlora and the Pynumbra of Hale. Over the past century the other major Lines of Hale died off, were subsumed by it, or moved west. Generations of Audsen heirs married into the Aulden, Skyf, Dwyte and Field Lines. Havil Audsen governs Phorva from Maphlamar.",
+            notes: "Dominant in Aphlora and the Pynumbra of Hale, which it rules from. At game start the Grymsol Elohaim is Felydian Reilgyn of the Reilgyn Crown; the Audsens hold the Umbral Throne later, as in the manuscript (557 zdy). Also from the manuscript: over the past century the other major Lines of Hale died off, were subsumed by it, or moved west; generations of Audsen heirs married into the Aulden, Skyf, Dwyte and Field Lines; Havil Audsen governs Phorva from Maphlamar.",
             hostility: {
                 "bandit": 0,
                 "ecumenci": 50,
