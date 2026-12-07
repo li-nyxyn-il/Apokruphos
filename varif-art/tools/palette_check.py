@@ -106,7 +106,13 @@ def load_palette(path: Path) -> dict:
     if path.suffix == ".json":
         data = json.loads(path.read_text(encoding="utf-8"))
         if "colours" not in data:
-            raise ValueError(f"{path.name} has no 'colours' list (is it palette-spec?)")
+            if "colors" in data:
+                data["colours"] = data["colors"]
+            else:
+                raise ValueError(f"{path.name} has no 'colours' (or 'colors') list (is it palette-spec?)")
+        for i, c in enumerate(data["colours"]):
+            c.setdefault("index", i)
+        data.setdefault("count", len(data["colours"]))
     elif path.suffix == ".hex":
         data = parse_hex_file(path)
     else:

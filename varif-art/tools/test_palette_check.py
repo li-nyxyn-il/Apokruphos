@@ -68,6 +68,21 @@ class PaletteTests(unittest.TestCase):
         self.assertAlmostEqual(a, 0.0, places=3)
         self.assertAlmostEqual(pc.oklab((0, 0, 0))[0], 0.0, places=6)
 
+    def test_load_palette_accepts_american_spelling_and_defaults_index(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "palette-v9.9.json"
+            p.write_text(json.dumps({
+                "version": "9.9",
+                "colors": [
+                    {"hex": "#07080E", "name": "Void Ink", "mode": "core", "ramp": "Night"},
+                ],
+            }), encoding="utf-8")
+            loaded = pc.load_palette(p)
+            self.assertEqual(loaded["count"], 1)
+            self.assertEqual(loaded["colours"][0]["index"], 0)
+            checker = pc.Checker(loaded)
+            self.assertEqual(checker.nearest((0, 0, 0))["index"], 0)
+
 
 class CheckTests(unittest.TestCase):
     @classmethod
