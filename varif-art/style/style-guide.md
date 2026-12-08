@@ -1,8 +1,12 @@
 # Varif art style guide
 
-Draft 2 — 2026-11-15 (America/Chicago), tile grid updated 2026-11-16, palette moved to v2.1 on 2026-11-21 and to v2.2 on 2026-12-04. Engine-neutral, handmade pixel art.
+Draft 2 — 2026-11-15 (America/Chicago), tile grid updated 2026-11-16, palette moved to v2.1 on 2026-11-21 and to v2.2 on 2026-12-04, production path updated 2026-12-08. Engine-neutral pixel art.
 
-This is a production bible for a human artist working in Photoshop or a similar editor. The concept paintings and the landscape photographs are look-dev, not sources to trace, filter, or run through an image model. All game art is drawn by hand on the locked palette.
+This is the production bible for Varif game art on the locked palette. The concept paintings and the landscape photographs are look-dev references, not sources to trace or filter directly into sprites.
+
+- **Default production path:** AI image generation is the default production path for most game assets.
+- **Hand-drawn assets:** hand-drawn assets are designated case by case (authored in Photoshop or a close equivalent; see [Photoshop pixel-art setup](#photoshop-pixel-art-setup)).
+- **Acceptance gate:** every generated asset must pass palette snapping and the palette checker (`varif-art/tools/palette_check.py`), and a human must accept it before it is promoted into game assets.
 
 Locked colour set: **palette v2.2, 95 colours**: `palette-v2.2.hex`, `palette-v2.2.gpl`, `palette-v2.2.aco`, `palette-v2.2.ase`, and `palette-v2.2.json` (the compact file the palette checker reads). v2.2 is the 91 v2.1 colours, unchanged, plus 4 measured Alpenglow colours for dusk terrain (see [Palette change log](#palette-change-log)). The ramp notes for every v2.1 colour are still in `palette-v2.1.md`. v2.1 stays beside it as `palette-v2.1.*`, and v2 as `palette.md` and `palette.*`. The v1 set and this guide's previous draft are archived as `palette-v1.*` and `style-guide-v1.md`.
 
@@ -141,7 +145,7 @@ The references are oil paintings, museum photos, and photographs: soft edges, hu
 
 ## Photoshop pixel-art setup
 
-Handmade in Photoshop or a close equivalent (Clip Studio, Krita, Aseprite). This is the intended setup:
+For hand-drawn assets (designated case by case) and manual touch-ups in Photoshop or a close equivalent (Clip Studio, Krita, Aseprite). This is the intended setup:
 
 - **Document.** New file in **pixels**, 72 ppi is fine, with an exact canvas (32×16 floor tile, 32×32 character or 1-step block, 16×16 token, 8×8 or 16×16 banner, or a power-of-two atlas). Do not start from a print preset or a 300 ppi sheet.
 - **Swatches.** Load `palette-v2.2.aco` or `palette-v2.2.ase` into the Swatches panel (panel menu → Load Swatches… or Replace Swatches…). Keep a dedicated Varif set. Pick only from it.
@@ -358,6 +362,10 @@ Visual facts taken from Drive (read only; nothing on Drive was edited) are marke
 - The original eleven chat attachments did not all materialise on disk; the same pictures were recovered from Drive by size and content. `rites 2.webp` was inspected and is not in the locked reference set.
 
 The floor grid (32×16, 2:1 isometric) and the 32×32 character canvas were confirmed on 2026-11-16. The render engine is still undecided. See `sprite-tile-spec.md`, `naming-convention.md`, and `shot-list.md`.
+
+## Change log
+
+- **8 Dec 2026, Casimir — production path updated.** Image generation is now the default production path for most game assets, replacing the earlier rule that all game art is drawn by hand and forbidding image models. Hand-drawn assets are designated case by case. Every generated asset must pass palette snapping and the palette checker, and a human must accept it before it is promoted into game assets. All other style, projection, readability, lighting, and palette rules remain unchanged.
 
 ## Palette change log
 
