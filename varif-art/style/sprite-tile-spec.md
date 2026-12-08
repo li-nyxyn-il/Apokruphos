@@ -23,7 +23,7 @@ Related files: `style-guide.md`, `naming-convention.md`, `shot-list.md`, `palett
 - **Block / wall pivot.** Centre of the *floor* diamond, not the centre of the tall canvas. On a 1-step 32×32 block that is `(0.5, 0.25)`, or pixel `(16, 8)` from the bottom-left. A floor tile and a block in the same cell then share a world position.
 - **Block height.** One height step is **16 px**. A 1-step cube or wall uses a 32×32 canvas: a 32×16 floor diamond plus 16 px of volume. A wall of `n` steps uses a canvas of 32 × (16 + 16×n).
 - **Map-axis mapping (Y-up screen).** Map +X is `se`, screen `(+16, -8)` per cell. Map +Y is `sw`, screen `(-16, -8)` per cell. Map −X is `nw`, `(−16, +8)`. Map −Y is `ne`, `(+16, +8)`.
-- **Pixels per unit.** 32, matched to the tile width, not the character. One floor cell is 1 world unit wide and 0.5 tall; a 32×32 character is 1 unit tall (two tile-heights).
+- **Pixels per unit.** **1** in the Bevy renderer (`varif-game/crates/varif-bevy/src/render/iso.rs`): one world unit equals one art pixel, so a 32×16 floor diamond is 32 world units wide and 16 tall, one height step is 16 world units, and a 32×32 character is 32×32 world units (two tile-heights tall). (For Unity, if ever used, set PPU to 32 so a 32×16 floor cell is 1 × 0.5 units and a 32×32 character is 1 × 1.)
 - **Atlas origin.** `y_up`, as in the style guide. Photoshop and Aseprite are Y-down; flip Y when exporting metadata, not when the engine reads it.
 - **Night grass recipe.** A night floor tile may use the core set plus the darker steps of the daylight grass ramp (Grass Shade, Grass Mid) and void. It must not use Day sky blue, Grass Sun, or Lime Pale, and must not paint Blood red sky on the ground.
 
@@ -97,10 +97,10 @@ Locked set: palette v2.2, 95 colours, in `palette-v2.2.hex` and `palette-v2.2.js
 
 | Asset kind | Subset | Notes |
 | --- | --- | --- |
-| Characters, armour, cloth, caste skin, eyes | **Core / shared** (38) | Available in every lighting mode. Daylight does not recolour caste skin into landscape ramps. |
-| Day floor and biome tiles | **Core + daylight / landscape** (38 + 36) | Meadow grass uses Grass Shade / Mid / Lit / Sun. Do not paint a day valley in the Blood red sky. |
+| Characters, armour, cloth, caste skin, eyes | **Core / shared** (42) | Available in every lighting mode. Daylight does not recolour caste skin into landscape ramps. |
+| Day floor and biome tiles | **Core + daylight / landscape** (42 + 48) | Meadow grass uses Grass Shade / Mid / Lit / Sun. Do not paint a day valley in the Blood red sky. |
 | Night floor tiles | **Core + darker biome steps** (see default recipe above) | Low-key. No Day sky blue, no Grass Sun, no Lime Pale, no Blood red sky on the ground. Far land, if it appears, goes to Void Ink, Cliff Teal, Charcoal, or Ember Void. |
-| Night sky layer | **Core + night / celestia** (38 + 5) | Blood red sky only for the heavens. Default stars are Signal Red and Star Red. Do not fill a night sky with Zenith Blue. |
+| Night sky layer | **Core + night / celestia** (42 + 5) | Blood red sky only for the heavens. Default stars are Signal Red and Star Red. Do not fill a night sky with Zenith Blue. |
 
 Pick one lighting mode per scene. The style guide's four modes are Day, Golden hour, Overcast, and Night under the red stars. The first grass tile ships a **day** and a **night** pass only. Golden hour and overcast remain future mode tokens.
 
@@ -117,7 +117,7 @@ Common rules, either engine: point / nearest filtering; no texture compression o
   "filter": "nearest",
   "origin": "y_up",
   "tile_size": [32, 16],
-  "ppu": 32,
+  "ppu": 1,
   "sprites": [
     {
       "id": "char_kaenyn_audsen_idle_se_00_t1",
@@ -158,8 +158,8 @@ Common rules, either engine: point / nearest filtering; no texture compression o
 
 A 1-step block would set `"kind": "block"`, `"height_steps": 1`, `"pivot": [0.5, 0.25]`, and `"pivot_px": [16, 8]`. Tokens and banners are further sprites with `"tier": 3` or `"tier": 4`.
 
-**Unity (when that path is chosen).** Sprite Filter Mode: Point. Compression: None. Mip maps off. Default PPU 32, as above. Pixel-snap the camera at rest.
+**Unity (when that path is chosen).** Sprite Filter Mode: Point. Compression: None. Mip maps off. Default PPU 32. Pixel-snap the camera at rest.
 
-**Bevy (when that path is chosen).** Nearest sampling (`ImagePlugin::default_nearest()` or an equivalent sampler). Bevy 2D is Y-up; this JSON is already in Y-up.
+**Bevy (when that path is chosen).** Nearest sampling (`ImagePlugin::default_nearest()` or an equivalent sampler). Bevy 2D is Y-up with 1 world unit = 1 art pixel (`ppu: 1`, matching `varif-game/crates/varif-bevy/src/render/iso.rs`); this JSON is already in Y-up.
 
 File ids in the atlas must match the names in `naming-convention.md`.
