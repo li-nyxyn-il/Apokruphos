@@ -138,9 +138,16 @@ See `varif-art/tools/prompts.example.toml` for a commented placeholder sheet
 covering `SL-001` (Kaenyn Audsen idle, 4 facings × 4 frames, 32×32) and
 `SL-002` (meadow grass floor tile, day and night, 32×16).
 
-- `[style]`: shared `block` (40–60 words) and optional `negatives` list.
-- `[defaults]`: default `model`, `resolution`, `quality`, `response_format`, `variants`.
-- `[shots.<SL-ID>]`: `subject`, `canvas = [W, H]`, `palette_mode`, `aspect_ratio`, optional `diamond_mask = true` (clips corners outside the 32×16 isometric floor diamond), optional `negatives`, and optional `[shots.<SL-ID>.variations]` table (Cartesian product of axes) or list of variation strings.
+- `[styles.<name>]`: named style blocks (e.g. `[styles.core]`, `[styles.day]`, `[styles.night]`), each with a `block` string and optional `negatives` list. Shots and variations list which blocks to compose (`styles = ["core"]`, `styles = ["core", "day"]`, `styles = ["core", "night"]`). A single legacy `[style]` block also remains supported for backward compatibility.
+- `[defaults]`: default `model`, `resolution`, `quality`, `response_format`, `variants`, plus post-processing defaults `chroma_key` (default `"#FF00FF"`), `chroma_key_tolerance` (default `60`), `chroma_key_despill` (default `true`), and `margin` (`[top, right, bottom, left]`, default `[1, 1, 0, 1]`).
+- `[shots.<SL-ID>]`: `subject`, `canvas = [W, H]`, `styles`, `palette_mode`, `aspect_ratio`, optional `diamond_mask = true` (fits opaque content to the full 32×16 tile canvas before clipping to the 2:1 isometric floor diamond), optional `chroma_key` / `chroma_key_tolerance` / `margin` overrides, optional `negatives`, and optional variations as a `[shots.<SL-ID>.variations]` axis table (Cartesian product), `[[shots.<SL-ID>.variations]]` array of variation tables (with per-variation `mode`, `styles`, `negatives`), or list of strings.
+
+### Post-processing pipeline
+
+1. **Chroma key & despill.** Keys pixels within RGB Euclidean distance `chroma_key_tolerance` (default `60`) of `chroma_key` (default `#FF00FF`) to transparent (`alpha = 0`), then despills magenta fringes on near-key edge pixels so they do not snap to reds or roses.
+2. **Content fit & area-average downscale.** Crops to the opaque bounding box and downscales with alpha-weighted area averaging (transparent pixels never bleed into edge RGB). Character/object shots preserve aspect ratio inside `margin` (default 1 px top/sides, 0 px bottom), bottom-anchored so feet touch the bottom row and horizontally centred. Floor tiles (`diamond_mask = true`) fit the bounding box to the full tile canvas before masking.
+3. **Binary alpha quantisation & diamond mask.** Snaps alpha to `0` or `255` (`--alpha-threshold`, default `128`), and when `diamond_mask = true` clips to the standard 2:1 isometric diamond (2 px north/south tips at `x = 15..16`, growing by 4 px per row).
+4. **Palette snap & validation.** Snaps every opaque pixel to its nearest OKLab v2.2 swatch and validates with `palette_check.py`.
 
 ### Usage
 
@@ -165,8 +172,8 @@ python varif-art/tools/art_gen.py postprocess varif-art/generated/raw --canvas 3
 
 Both default output folders live under `varif-art/generated/` (gitignored):
 
-- `varif-art/generated/raw/` — raw API outputs named `{SL-ID}_{variation}_v{NN}_{YYYYMMDDTHHMMSSZ}.{ext}` plus a matching `.json` sidecar.
-- `varif-art/generated/review/` — accepted candidates downscaled with nearest-neighbour to the shot's target `canvas`, binary-alpha quantised (`--alpha-threshold`, default `128`), OKLab palette-snapped to v2.2, and verified with `palette_check.py`, alongside `report.md` and `report.json`. Failed images are omitted from the review folder and logged as `FAIL` in the report.
+- `varif-art/generated/raw/` — raw API outputs named `{SL-ID}_{variation}_v{NN}_{YYYYMMDDTHHMMSSZ}.{ext}` (including bare `day`/`night` mode tokens when present, e.g. `SL-002_day_v01_<ts>.jpg`) plus a matching `.json` sidecar.
+- `varif-art/generated/review/` — accepted candidates named with mode tokens so `palette_check.py` infers lighting modes cleanly (e.g. `SL-002_day_v01_<ts>.png`), alongside per-run timestamped reports `report-<YYYYMMDDTHHMMSSZ>.md` and `report-<YYYYMMDDTHHMMSSZ>.json` (so earlier runs are never overwritten). Failed images are omitted from the review folder and logged as `FAIL` in the report.
 
 ## Tests
 

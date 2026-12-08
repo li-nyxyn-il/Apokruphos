@@ -331,8 +331,11 @@ def read_image(path: Path):
 def mode_token(filename: str):
     stem = Path(filename).stem
     tokens = stem.split("_")
-    if len(tokens) >= 2 and re.fullmatch(r"t[1-4]", tokens[-1]) and tokens[-2] in MODE_TOKENS:
-        return tokens[-2]
+    if len(tokens) >= 2 and re.fullmatch(r"t[1-4]", tokens[-1]):
+        return tokens[-2] if tokens[-2] in MODE_TOKENS else None
+    for tok in reversed(tokens[1:]):
+        if tok in MODE_TOKENS:
+            return tok
     return None
 
 

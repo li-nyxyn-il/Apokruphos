@@ -33,19 +33,19 @@ Canvas: **32×16**, transparent outside the diamond. Author only the diamond; do
 
 Vertices, in Photoshop / editor space (Y-down, origin top-left):
 
-- North: `(15–16, 0)`
-- East: `(31, 7–8)`
-- South: `(15–16, 15)`
-- West: `(0, 7–8)`
+- North: `(15–16, 0)` (2 px wide)
+- East: `(30, 7–8)`
+- South: `(15–16, 15)` (2 px wide)
+- West: `(1, 7–8)`
 
 The same vertices in atlas space (Y-up, origin bottom-left):
 
-- North: `(15–16, 15)`
-- East: `(31, 7–8)`
-- South: `(15–16, 0)`
-- West: `(0, 7–8)`
+- North: `(15–16, 15)` (2 px wide)
+- East: `(30, 7–8)`
+- South: `(15–16, 0)` (2 px wide)
+- West: `(1, 7–8)`
 
-The edges follow a 2:1 stairstep: two horizontal pixels for each vertical pixel. The diamond is 32 px at its widest row and 16 px tall. Fill is opaque palette colour; the four corners of the canvas stay fully transparent so adjacent tiles can mesh.
+The edges follow an exact 2:1 stairstep: two horizontal pixels for each vertical pixel (`|2x + 1 - 32|·16 + |2y + 1 - 16|·32 ≤ 512`, matching `varif-game/crates/varif-bevy/src/render/town.rs`). Row 0 covers `x = 15..16` (2 px), width grows by 4 px per row (`2, 6, 10, 14, 18, 22, 26, 30`) to `x = 1..30` on rows 7 and 8, and mirrors back down to `x = 15..16` on row 15 (256 opaque pixels total). Fill is opaque palette colour; the four corners of the canvas stay fully transparent so adjacent tiles offset by `(±16, ±8)` mesh with zero overlap and zero gaps.
 
 ## Block and wall tiles
 
