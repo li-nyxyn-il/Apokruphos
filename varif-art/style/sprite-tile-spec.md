@@ -4,7 +4,7 @@ Draft 1 — 2026-11-16 (America/Chicago). Engine-neutral. Companion to the style
 
 This document locks the floor grid and the character canvas that the style guide left open, and records production defaults for anything still unconfirmed. A value marked **default** may change before a first atlas is cut; a value marked **confirmed** should not change without revising this spec, the style guide, and the shot list together.
 
-Related files: `style-guide.md`, `naming-convention.md`, `shot-list.md`, `palette-v2.2.hex` (v2.2, 95 colours).
+Related files: `style-guide.md`, `naming-convention.md`, `shot-list.md`, `palette-v2.3.hex` (v2.3, 99 colours, cap 100).
 
 ## Confirmed
 
@@ -93,14 +93,16 @@ Taken from the style guide; repeated here so a sprite sheet can be drawn from th
 
 ## Palette subsets
 
-Locked set: palette v2.2, 95 colours, in `palette-v2.2.hex` and `palette-v2.2.json`. Do not add a colour without a ramp review. Every finished sprite or tile must have **0 off-palette pixels**.
+Locked set: palette v2.3, 99 colours (42 core, 52 day, 5 night; cap 100), in `palette-v2.3.hex`, `palette-v2.3.gpl`, and `palette-v2.3.json`. Per the art director's ruling, the palette's minimum-distance target of **ΔE 8** is measured in **CIEDE2000**. Do not add a colour without a ramp review. Every finished sprite or tile must have **0 off-palette pixels**.
 
 | Asset kind | Subset | Notes |
 | --- | --- | --- |
 | Characters, armour, cloth, caste skin, eyes | **Core / shared** (42) | Available in every lighting mode. Daylight does not recolour caste skin into landscape ramps. |
-| Day floor and biome tiles | **Core + daylight / landscape** (42 + 48) | Meadow grass uses Grass Shade / Mid / Lit / Sun. Do not paint a day valley in the Blood red sky. |
-| Night floor tiles | **Core + darker biome steps** (see default recipe above) | Low-key. No Day sky blue, no Grass Sun, no Lime Pale, no Blood red sky on the ground. Far land, if it appears, goes to Void Ink, Cliff Teal, Charcoal, or Ember Void. |
+| Day floor and biome tiles | **Core + daylight / landscape** (42 + 52) | Meadow grass uses Grass Shade / Mid / Lit / Sun. **Basin Green** (`#2D4C19`, `#4F681E`, `#74852C`, `#929B2E`, day-only) is for river basins and wet lowland grass only; dry Shentz steppe stays on straw and golden grass. Do not paint a day valley in the Blood red sky. |
+| Night floor tiles | **Core + darker biome steps** (see default recipe above) | Low-key. No Day sky blue, no Grass Sun, no Lime Pale, no Basin Green, no Blood red sky on the ground. Far land, if it appears, goes to Void Ink, Cliff Teal, Charcoal, or Ember Void. |
 | Night sky layer | **Core + night / celestia** (42 + 5) | Blood red sky only for the heavens. Default stars are Signal Red and Star Red. Do not fill a night sky with Zenith Blue. |
+
+Change log: **8 Dec 2026, Casimir: Basin Green ramp from northern Shentz river-basin reference** (palette v2.3: 99 colours = 42/52/5, cap 100; Basin Green for river basins and wet lowland grass only; ΔE 8 minimum-distance target measured in CIEDE2000).
 
 Pick one lighting mode per scene. The style guide's four modes are Day, Golden hour, Overcast, and Night under the red stars. The first grass tile ships a **day** and a **night** pass only. Golden hour and overcast remain future mode tokens.
 
