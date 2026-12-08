@@ -101,6 +101,9 @@ class PromptSheetTests(unittest.TestCase):
         self.assertEqual(sl2_jobs[0]["aspect_ratio"], "2:1")
         self.assertTrue(sl2_jobs[0]["diamond_mask"])
         self.assertEqual(sl2_jobs[0]["tile_texture"], "flat")
+        self.assertEqual(sl2_jobs[0]["downscale_mode"], "dominant")
+        self.assertEqual(sl2_jobs[0]["contrast_boost"], 0.0)
+        self.assertEqual(sl2_jobs[0]["reference_sizes"], [])
         self.assertEqual(sl2_jobs[0]["ramp"], ["basin_green", "golden_grass"])
         self.assertEqual(sl2_jobs[1]["ramp"], ["night_greens"])
 
@@ -830,6 +833,211 @@ class PostProcessTests(unittest.TestCase):
         self.assertEqual(res["status"], "fail")
         self.assertIsNone(res["review_file"])
         self.assertFalse((review_dir / "SL-001_bad.png").exists())
+
+    def test_tile_default_dominant_keeps_multi_colour_grass_and_low_colour_warning(self):
+        # 64x32 noisy green tile with 3 Basin Green tones mixed in small 2x2 clumps:
+        # Shade (#2D4C19), Mid (#4F681E), Lit (#74852C), Highlight (#929B2E).
+        # Area averaging averages each 2x2 block toward Mid/Lit, flattening colours,
+        # whereas default dominant downscale preserves >= 3 distinct Basin Green swatches.
+        bg_shade = (0x2D, 0x4C, 0x19, 255)
+        bg_mid = (0x4F, 0x68, 0x1E, 255)
+        bg_lit = (0x74, 0x85, 0x2C, 255)
+        bg_hi = (0x92, 0x9B, 0x2E, 255)
+        rows = []
+        for y in range(32):
+            row = []
+            for x in range(64):
+                # Inside 64x32 diamond -> noisy grass clumps; outside -> #FF00FF.
+                if abs(2 * x + 1 - 64) * 32 + abs(2 * y + 1 - 32) * 64 > 64 * 32:
+                    row.append((255, 0, 255, 255))
+                else:
+                    bx, by = x // 2, y // 2
+                    cell_kind = (bx + by) % 4
+                    if cell_kind == 0:
+                        # 3 shade + 1 hi -> dominant picks shade, area blends toward mid
+                        row.append(bg_hi if (x % 2 == 1 and y % 2 == 1) else bg_shade)
+                    elif cell_kind == 1:
+                        # 3 mid + 1 lit -> dominant picks mid
+                        row.append(bg_lit if (x % 2 == 1 and y % 2 == 1) else bg_mid)
+                    elif cell_kind == 2:
+                        # 3 lit + 1 shade -> dominant picks lit, area blends toward mid
+                        row.append(bg_shade if (x % 2 == 1 and y % 2 == 1) else bg_lit)
+                    else:
+                        # 3 hi + 1 shade -> dominant picks hi, area blends toward lit
+                        row.append(bg_shade if (x % 2 == 1 and y % 2 == 1) else bg_hi)
+            rows.append(row)
+
+        raw = self.d / "noisy_grass_tile.png"
+        raw.write_bytes(make_rgba_png_bytes(rows))
+        review_dir = self.d / "review"
+
+        res = ag.postprocess_image(
+            raw,
+            review_dir,
+            "SL-002_day_v01_20261208T000000Z",
+            self.checker,
+            canvas=(32, 16),
+            palette_mode="day",
+            diamond_mask=True,
+            ramp=["basin_green"],
+        )
+        self.assertEqual(res["status"], "pass", res)
+        self.assertEqual(res["downscale_mode"], "dominant")
+        self.assertEqual(res["contrast_boost"], 0.0)
+        self.assertGreaterEqual(res["palette_check"]["colours_used"], 3)
+        self.assertFalse(any("distinct colour" in w for w in res["warnings"]), res["warnings"])
+
+        # A flat 1-colour tile triggers both low-colour (<3) and >85% single-colour warnings.
+        flat_rows = [
+            [(255, 0, 255, 255) if (abs(2 * x + 1 - 32) * 16 + abs(2 * y + 1 - 16) * 32 > 512) else bg_lit
+             for x in range(32)]
+            for y in range(16)
+        ]
+        flat_raw = self.d / "flat_grass_tile.png"
+        flat_raw.write_bytes(make_rgba_png_bytes(flat_rows))
+        flat_res = ag.postprocess_image(
+            flat_raw,
+            review_dir,
+            "SL-002_day_flat_v01_20261208T000000Z",
+            self.checker,
+            canvas=(32, 16),
+            palette_mode="day",
+            diamond_mask=True,
+            ramp=["basin_green"],
+        )
+        self.assertEqual(flat_res["status"], "pass")
+        self.assertTrue(any("< 3" in w for w in flat_res["warnings"]), flat_res["warnings"])
+        self.assertTrue(any("> 85%" in w for w in flat_res["warnings"]), flat_res["warnings"])
+
+    def test_off_ramp_share_warning_lists_colours_above_threshold(self):
+        # 32x16 diamond tile: ~75% Basin Green Lit (#74852C) + ~25% Cut stone Cold Ashlar (#404C53).
+        # Even though Basin Green is dominant, >10% is off-ramp -> must warn and list Cold Ashlar.
+        bg_lit = (0x74, 0x85, 0x2C, 255)
+        cold_ashlar = (0x40, 0x4C, 0x53, 255)
+        rows = []
+        for y in range(16):
+            row = []
+            for x in range(32):
+                if abs(2 * x + 1 - 32) * 16 + abs(2 * y + 1 - 16) * 32 > 512:
+                    row.append((255, 0, 255, 255))
+                elif y < 6:
+                    row.append(cold_ashlar)
+                else:
+                    row.append(bg_lit)
+            rows.append(row)
+
+        raw = self.d / "partial_off_ramp.png"
+        raw.write_bytes(make_rgba_png_bytes(rows))
+        review_dir = self.d / "review"
+
+        res = ag.postprocess_image(
+            raw,
+            review_dir,
+            "SL-002_day_offramp_v01_20261208T000000Z",
+            self.checker,
+            canvas=(32, 16),
+            palette_mode="day",
+            diamond_mask=True,
+            ramp=["basin_green"],
+            off_ramp_warn_share=0.10,
+        )
+        self.assertEqual(res["status"], "pass", res)
+        self.assertGreater(res["off_ramp"]["share"], 0.10)
+        self.assertTrue(
+            any("Cold Ashlar" in w and "Cut stone" in w and "x" in w for w in res["warnings"]),
+            res["warnings"],
+        )
+
+    def test_references_skipped_for_tiles_and_non_char_shots(self):
+        bg_lit = (0x74, 0x85, 0x2C, 255)
+        rows = [
+            [(255, 0, 255, 255) if (abs(2 * x + 1 - 32) * 16 + abs(2 * y + 1 - 16) * 32 > 512) else bg_lit
+             for x in range(32)]
+            for y in range(16)
+        ]
+        raw = self.d / "tile_no_refs.png"
+        raw.write_bytes(make_rgba_png_bytes(rows))
+        review_dir = self.d / "review"
+
+        # Passing reference_sizes on a tile or non-char shot without allow_non_char_refs skips refs.
+        res = ag.postprocess_image(
+            raw,
+            review_dir,
+            "SL-002_day_v01_20261208T000000Z",
+            self.checker,
+            canvas=(32, 16),
+            palette_mode="day",
+            diamond_mask=True,
+            category="tile",
+            reference_sizes=[(128, 128), (64, 64)],
+        )
+        self.assertEqual(res["status"], "pass")
+        self.assertEqual(res["reference_files"], [])
+        self.assertEqual(list(review_dir.glob("*_ref_*.png")), [])
+
+    def test_legacy_sidecar_infers_character_for_32x32_and_sheet_lookup(self):
+        raw_dir = self.d / "raw"
+        raw_dir.mkdir()
+        review_dir = self.d / "review"
+
+        # Legacy 32x32 non-diamond sidecar with NO category and NO reference_sizes.
+        char_rows = [[(255, 0, 255, 255) for _ in range(32)] for _ in range(32)]
+        for y in range(6, 30):
+            for x in range(10, 22):
+                char_rows[y][x] = STAR_GOLD + (255,)
+        char_raw = raw_dir / "SL-001_legacy_v01_20261208T180000Z.png"
+        char_raw.write_bytes(make_rgba_png_bytes(char_rows))
+        char_raw.with_suffix(".json").write_text(
+            json.dumps({
+                "sl_id": "SL-001",
+                "target_canvas": [32, 32],
+                "palette_mode": "core",
+                "diamond_mask": False,
+            }),
+            encoding="utf-8",
+        )
+
+        # Legacy tile sidecar (32x16 diamond, no category) must NOT get references.
+        tile_rows = [
+            [(255, 0, 255, 255) if (abs(2 * x + 1 - 32) * 16 + abs(2 * y + 1 - 16) * 32 > 512) else (0x74, 0x85, 0x2C, 255)
+             for x in range(32)]
+            for y in range(16)
+        ]
+        tile_raw = raw_dir / "SL-002_legacy_day_v01_20261208T180000Z.png"
+        tile_raw.write_bytes(make_rgba_png_bytes(tile_rows))
+        tile_raw.with_suffix(".json").write_text(
+            json.dumps({
+                "sl_id": "SL-002",
+                "target_canvas": [32, 16],
+                "palette_mode": "day",
+                "diamond_mask": True,
+            }),
+            encoding="utf-8",
+        )
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = ag.main([
+                "postprocess",
+                str(raw_dir),
+                "--review-dir", str(review_dir),
+                "--reference-sizes", "128x128,64x64",
+                "--json",
+            ])
+        self.assertEqual(code, 0)
+        out = json.loads(buf.getvalue())
+        by_sl = {r["sl_id"]: r for r in out["results"]}
+        self.assertTrue(by_sl["SL-001"]["preview"])
+        self.assertEqual(len(by_sl["SL-001"]["reference_files"]), 2)
+        self.assertFalse(by_sl["SL-002"]["preview"])
+        self.assertEqual(by_sl["SL-002"]["reference_files"], [])
+
+        # Sheet lookup helper infers 'char' even for non-32x32 canvases.
+        sheet = ag.load_prompt_sheet(EXAMPLE_SHEET)
+        self.assertEqual(
+            ag.infer_category_from_sidecar({"sl_id": "SL-001"}, canvas=(48, 48), diamond_mask=False, sheet=sheet),
+            "char",
+        )
 
 
 class MockedApiAndCliTests(unittest.TestCase):

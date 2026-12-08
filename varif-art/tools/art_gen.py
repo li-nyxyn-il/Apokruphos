@@ -53,6 +53,9 @@ SUPPORTED_CHROMA_KEY_MODES = {"corners", "exact"}
 DEFAULT_CHROMA_KEY_TOLERANCE = 60.0
 MIN_SPRITE_KEYED_RATIO = 0.05
 MIN_TILE_KEYED_RATIO = 0.20
+DEFAULT_MIN_TILE_COLOURS = 3
+DEFAULT_MAX_SINGLE_COLOUR_SHARE = 0.85
+DEFAULT_OFF_RAMP_WARN_SHARE = 0.10
 SUPPORTED_DOWNSCALE_MODES = {"dominant", "area"}
 DEFAULT_CONTRAST_BOOST = 0.35
 SUPPORTED_OUTLINE_MODES = {"off", "full", "selective"}
@@ -762,7 +765,7 @@ def resolve_jobs(
         downscale_mode = (
             shot["downscale_mode"]
             if "downscale_mode" in shot
-            else defaults.get("downscale_mode", "area" if is_tile else "dominant")
+            else defaults.get("downscale_mode", "dominant")
         )
         if downscale_mode not in SUPPORTED_DOWNSCALE_MODES:
             raise ArtGenError(
@@ -798,18 +801,28 @@ def resolve_jobs(
                 f"choose from {sorted(SUPPORTED_TILE_TEXTURES)}"
             )
         shot_ramp = parse_ramp_list(shot["ramp"] if "ramp" in shot else defaults.get("ramp"))
-        raw_ref_sizes = (
-            shot["reference_sizes"]
-            if "reference_sizes" in shot
-            else defaults.get("reference_sizes")
+        min_tile_colours = int(
+            shot["min_tile_colours"]
+            if "min_tile_colours" in shot
+            else defaults.get("min_tile_colours", DEFAULT_MIN_TILE_COLOURS)
         )
-        ref_sizes = parse_reference_sizes(raw_ref_sizes)
-        if ref_sizes is None:
+        off_ramp_warn_share = float(
+            shot["off_ramp_warn_share"]
+            if "off_ramp_warn_share" in shot
+            else defaults.get("off_ramp_warn_share", DEFAULT_OFF_RAMP_WARN_SHARE)
+        )
+        shot_explicit_refs = "reference_sizes" in shot
+        if shot_explicit_refs:
+            ref_sizes = parse_reference_sizes(shot["reference_sizes"]) or []
+        elif shot.get("category") == "char" and not is_tile:
+            default_refs = parse_reference_sizes(defaults.get("reference_sizes"))
             ref_sizes = (
-                list(DEFAULT_CHARACTER_REFERENCE_SIZES)
-                if shot.get("category") == "char"
-                else []
+                default_refs
+                if default_refs is not None
+                else list(DEFAULT_CHARACTER_REFERENCE_SIZES)
             )
+        else:
+            ref_sizes = []
 
         shot_styles = (
             _normalize_style_list(shot["styles"], f"[shots.{sl_id}]")
@@ -902,7 +915,10 @@ def resolve_jobs(
                 "outline_threshold": outline_threshold,
                 "tile_texture": tile_texture,
                 "ramp": var_ramp,
+                "min_tile_colours": min_tile_colours,
+                "off_ramp_warn_share": off_ramp_warn_share,
                 "reference_sizes": [list(s) for s in ref_sizes],
+                "explicit_reference_sizes": shot_explicit_refs,
                 "mirror_of": str(var_mirror_of).strip() if var_mirror_of is not None and str(var_mirror_of).strip() else None,
                 "variation": variation,
                 "variation_slug": vslug,
@@ -2230,9 +2246,12 @@ def postprocess_image(
     ramp=None,
     category: str | None = None,
     reference_sizes=None,
+    allow_non_char_refs: bool = False,
+    min_tile_colours: int = DEFAULT_MIN_TILE_COLOURS,
+    off_ramp_warn_share: float = DEFAULT_OFF_RAMP_WARN_SHARE,
 ) -> dict:
     """Chroma-key, contrast-boost, content-fit, downscale, quantise alpha, outline, palette-snap, and check."""
-    is_char_preview = (category == "char" and max(canvas) <= 32)
+    is_char_preview = (category == "char" and not diamond_mask and max(canvas) <= 32)
     entry: dict = {
         "stem": stem,
         "raw_file": str(raw_path),
@@ -2256,7 +2275,7 @@ def postprocess_image(
     entry["source_size"] = [src_w, src_h]
     target_w, target_h = canvas
 
-    eff_downscale = downscale_mode or ("area" if diamond_mask else "dominant")
+    eff_downscale = downscale_mode or "dominant"
     if eff_downscale not in SUPPORTED_DOWNSCALE_MODES:
         raise ArtGenError(
             f"unsupported downscale_mode {eff_downscale!r}; choose from {sorted(SUPPORTED_DOWNSCALE_MODES)}"
@@ -2281,9 +2300,16 @@ def postprocess_image(
     if ramp_list:
         entry["ramp"] = matched_ramps
 
-    eff_ref_sizes = parse_reference_sizes(reference_sizes)
-    if eff_ref_sizes is None:
-        eff_ref_sizes = list(DEFAULT_CHARACTER_REFERENCE_SIZES) if category == "char" else []
+    is_char_shot = (category == "char" and not diamond_mask)
+    parsed_refs = parse_reference_sizes(reference_sizes)
+    if is_char_shot:
+        eff_ref_sizes = (
+            parsed_refs if parsed_refs is not None else list(DEFAULT_CHARACTER_REFERENCE_SIZES)
+        )
+    elif allow_non_char_refs and parsed_refs:
+        eff_ref_sizes = parsed_refs
+    else:
+        eff_ref_sizes = []
 
     key_rgb = parse_chroma_key(chroma_key)
     rows, key_stats = chroma_key_rows(
@@ -2348,32 +2374,72 @@ def postprocess_image(
     if diamond_mask:
         rows = apply_diamond_mask(rows)
 
-    # Check whether unconstrained dominant colours fall outside the declared ramp(s).
-    if matched_ramps:
+    # Off-ramp share check on pre-snap pixels: measure share of opaque pixels whose
+    # unconstrained nearest colour falls outside declared ramp(s) + core darks.
+    if allowed_hexes is not None and matched_ramps:
+        if eff_downscale == "dominant":
+            if content_fit:
+                probe_rows, _ = fit_content_to_canvas(
+                    keyed_source_rows,
+                    target_w,
+                    target_h,
+                    diamond_mask=diamond_mask,
+                    margin=parsed_margin,
+                    downscale_fn=downscale_area,
+                )
+            else:
+                probe_rows = downscale_area(src_w, src_h, keyed_source_rows, target_w, target_h)
+            probe_rows = quantise_alpha(probe_rows, threshold=alpha_threshold)
+            if diamond_mask:
+                probe_rows = apply_diamond_mask(probe_rows)
+        else:
+            probe_rows = rows
+
         unconstrained_modes = (
             pc.ALLOWED_MODES.get(palette_mode, {"core"})
             if (respect_mode and palette_mode is not None)
             else None
         )
-        ramp_hits: dict[str, int] = {}
+        off_counts: dict[str, int] = {}
         total_op = 0
-        for row in rows:
+        for row in probe_rows:
             for r, g, b, a in row:
                 if a == 0:
                     continue
                 total_op += 1
                 nearest = checker.nearest((r, g, b), unconstrained_modes)
-                rname = checker.by_hex[nearest["hex"]].get("ramp", "")
-                ramp_hits[rname] = ramp_hits.get(rname, 0) + 1
-        if total_op > 0:
-            dom_ramp, dom_cnt = max(ramp_hits.items(), key=lambda kv: (kv[1], kv[0]))
-            allowed_ramp_set = set(matched_ramps) | {"Night black / void"}
-            if dom_ramp not in allowed_ramp_set:
-                pct = (dom_cnt / total_op) * 100.0
-                entry["warnings"].append(
-                    f"dominant colours ({dom_ramp}, {pct:.0f}%) fall outside declared ramp(s) "
-                    f"{', '.join(matched_ramps)}; constrained to declared ramp"
-                )
+                nhx = nearest["hex"]
+                if nhx not in allowed_hexes:
+                    off_counts[nhx] = off_counts.get(nhx, 0) + 1
+        off_total = sum(off_counts.values())
+        off_share = (off_total / total_op) if total_op > 0 else 0.0
+        sorted_off = sorted(off_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        entry["off_ramp"] = {
+            "share": round(off_share, 4),
+            "off_pixels": off_total,
+            "total_pixels": total_op,
+            "colours": [
+                {
+                    "hex": hx,
+                    "name": checker.by_hex[hx].get("name", ""),
+                    "ramp": checker.by_hex[hx].get("ramp", ""),
+                    "count": cnt,
+                }
+                for hx, cnt in sorted_off
+            ],
+        }
+        if total_op > 0 and off_share > off_ramp_warn_share:
+            listed = ", ".join(
+                f"{hx} {checker.by_hex[hx].get('name', '')} ({checker.by_hex[hx].get('ramp', '')}) x{cnt}"
+                for hx, cnt in sorted_off[:6]
+            )
+            if len(sorted_off) > 6:
+                listed += f", +{len(sorted_off) - 6} more"
+            entry["warnings"].append(
+                f"{off_share * 100:.1f}% of opaque pixels ({off_total}/{total_op}, "
+                f"> {off_ramp_warn_share * 100:.0f}%) fell outside declared ramp(s) "
+                f"{', '.join(matched_ramps)}: {listed}; constrained to declared ramp"
+            )
 
     if diamond_mask and eff_tile_texture == "dither":
         rows, snap_stats = snap_rows_dithered(
@@ -2394,6 +2460,30 @@ def postprocess_image(
             allowed_hexes=allowed_hexes,
         )
     entry["snap"] = snap_stats
+
+    # Low-colour and single-colour dominance warnings for floor tiles.
+    if diamond_mask:
+        tile_counts: dict[str, int] = {}
+        for row in rows:
+            for r, g, b, a in row:
+                if a > 0:
+                    hx = "#%02X%02X%02X" % (r, g, b)
+                    tile_counts[hx] = tile_counts.get(hx, 0) + 1
+        distinct = len(tile_counts)
+        total_tile_px = sum(tile_counts.values())
+        if min_tile_colours > 0 and distinct < min_tile_colours:
+            entry["warnings"].append(
+                f"floor tile uses only {distinct} distinct colour(s) (< {min_tile_colours}); "
+                "texture may look flat"
+            )
+        if total_tile_px > 0:
+            top_hx, top_cnt = max(tile_counts.items(), key=lambda kv: (kv[1], kv[0]))
+            top_share = top_cnt / total_tile_px
+            if top_share > DEFAULT_MAX_SINGLE_COLOUR_SHARE:
+                entry["warnings"].append(
+                    f"floor tile is {top_share * 100:.0f}% one colour ({top_hx}, > 85%); "
+                    "texture may look flat"
+                )
 
     if not diamond_mask and eff_outline != "off":
         rows, outline_stats = apply_outline(
@@ -2975,15 +3065,24 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
             args.tile_texture if args.tile_texture is not None else job["tile_texture"]
         )
         ramp = parse_ramp_list(args.ramp) if args.ramp is not None else job.get("ramp")
-        ref_sizes = (
-            []
-            if args.no_references
-            else (
-                parse_reference_sizes(args.reference_sizes)
-                if args.reference_sizes is not None
-                else job.get("reference_sizes")
-            )
+        min_tile_colours = (
+            args.min_tile_colours
+            if args.min_tile_colours is not None
+            else job.get("min_tile_colours", DEFAULT_MIN_TILE_COLOURS)
         )
+        off_ramp_warn_share = (
+            args.off_ramp_warn_share
+            if args.off_ramp_warn_share is not None
+            else job.get("off_ramp_warn_share", DEFAULT_OFF_RAMP_WARN_SHARE)
+        )
+        is_char_job = (job.get("category") == "char" and not job["diamond_mask"])
+        explicit_refs = bool(job.get("explicit_reference_sizes", False))
+        if args.no_references:
+            ref_sizes = []
+        elif args.reference_sizes is not None:
+            ref_sizes = parse_reference_sizes(args.reference_sizes) if is_char_job else []
+        else:
+            ref_sizes = job.get("reference_sizes")
         outputs_for_job: list[tuple[str, Path | None]] = []
         for idx, image_item in enumerate(images, 1):
             stem = build_artifact_stem(
@@ -3028,6 +3127,9 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
                 ramp=ramp,
                 category=job.get("category"),
                 reference_sizes=ref_sizes,
+                allow_non_char_refs=explicit_refs,
+                min_tile_colours=min_tile_colours,
+                off_ramp_warn_share=off_ramp_warn_share,
             )
             entry["sl_id"] = job["sl_id"]
             entry["variation_slug"] = job["variation_slug"]
@@ -3109,9 +3211,33 @@ def _load_sidecar_for_raw(raw_path: Path) -> dict:
         return {}
 
 
+def infer_category_from_sidecar(
+    sc: dict,
+    *,
+    canvas: tuple[int, int],
+    diamond_mask: bool,
+    sheet: dict | None = None,
+) -> str | None:
+    """Infer asset category for legacy sidecars missing 'category'.
+
+    Checks sidecar 'category', then optional prompt sheet lookup by 'sl_id',
+    then falls back to 'char' for 32x32 non-diamond canvases.
+    """
+    if sc.get("category"):
+        return str(sc["category"])
+    if sheet is not None and sc.get("sl_id"):
+        shot = sheet.get("shots", {}).get(sc["sl_id"])
+        if isinstance(shot, dict) and shot.get("category"):
+            return str(shot["category"])
+    if not diamond_mask and tuple(canvas) == (32, 32):
+        return "char"
+    return None
+
+
 def cmd_postprocess(args, *, now=None) -> int:
     palette = pc.load_palette(pc.resolve_palette_path(args.palette, args.palette_version))
     checker = pc.Checker(palette)
+    sheet = load_prompt_sheet(args.sheet) if args.sheet else None
 
     inputs: list[Path] = []
     for p in args.paths:
@@ -3148,7 +3274,9 @@ def cmd_postprocess(args, *, now=None) -> int:
             if args.diamond_mask is not None
             else bool(sc.get("diamond_mask", False))
         )
-        category = sc.get("category")
+        category = infer_category_from_sidecar(
+            sc, canvas=canvas, diamond_mask=diamond_mask, sheet=sheet
+        )
         chroma_key = (
             args.chroma_key
             if args.chroma_key is not None
@@ -3199,15 +3327,23 @@ def cmd_postprocess(args, *, now=None) -> int:
             if args.ramp is not None
             else sc.get("ramp")
         )
-        ref_sizes = (
-            []
-            if args.no_references
-            else (
-                parse_reference_sizes(args.reference_sizes)
-                if args.reference_sizes is not None
-                else sc.get("reference_sizes")
-            )
+        min_tile_colours = (
+            args.min_tile_colours
+            if args.min_tile_colours is not None
+            else int(sc.get("min_tile_colours", DEFAULT_MIN_TILE_COLOURS))
         )
+        off_ramp_warn_share = (
+            args.off_ramp_warn_share
+            if args.off_ramp_warn_share is not None
+            else float(sc.get("off_ramp_warn_share", DEFAULT_OFF_RAMP_WARN_SHARE))
+        )
+        is_char_shot = (category == "char" and not diamond_mask)
+        if args.no_references:
+            ref_sizes = []
+        elif args.reference_sizes is not None:
+            ref_sizes = parse_reference_sizes(args.reference_sizes) if is_char_shot else []
+        else:
+            ref_sizes = sc.get("reference_sizes") if is_char_shot else []
 
         stem = src.stem
         if palette_mode in EXPLICIT_MODE_TOKENS and palette_mode not in stem.split("_"):
@@ -3238,6 +3374,8 @@ def cmd_postprocess(args, *, now=None) -> int:
             ramp=ramp,
             category=category,
             reference_sizes=ref_sizes,
+            min_tile_colours=min_tile_colours,
+            off_ramp_warn_share=off_ramp_warn_share,
         )
         if sc.get("sl_id"):
             entry["sl_id"] = sc["sl_id"]
@@ -3310,6 +3448,8 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--outline-threshold", type=float, help=f"OKLab lightness threshold for selective outline (default: {DEFAULT_OUTLINE_THRESHOLD})")
     gen.add_argument("--tile-texture", choices=sorted(SUPPORTED_TILE_TEXTURES), help="floor tile snap mode: flat (default) or dither")
     gen.add_argument("--ramp", help="restrict palette snapping to named ramp(s) (comma-separated) plus core darks")
+    gen.add_argument("--min-tile-colours", type=int, help=f"warn if a floor tile uses fewer than N distinct colours (default: {DEFAULT_MIN_TILE_COLOURS})")
+    gen.add_argument("--off-ramp-warn-share", type=float, help=f"warn if > fraction of opaque pixels fall outside declared ramp(s) (default: {DEFAULT_OFF_RAMP_WARN_SHARE})")
     gen.add_argument("--reference-sizes", help="comma-separated WxH reference sizes for character shots (default: 128x128,64x64)")
     gen.add_argument("--no-references", action="store_true", help="skip intermediate reference outputs for character shots")
     gen.add_argument("--alpha-threshold", type=int, default=128, help="binary alpha threshold 0..255 (default: 128)")
@@ -3324,6 +3464,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pp = sub.add_parser("postprocess", help="post-process existing raw images without calling the API (reads sidecar JSONs when present)")
     pp.add_argument("paths", nargs="+", type=Path, help="image file(s) or folder(s)")
+    pp.add_argument("--sheet", type=Path, help="optional prompt sheet for shot-id category lookup on legacy sidecars")
     pp.add_argument("--canvas", type=_parse_canvas, help="target WxH canvas override (reads sidecar target_canvas when omitted)")
     pp.add_argument("--palette-mode", choices=sorted(pc.MODE_TOKENS), help="palette mode subset override (e.g. core, day, night)")
     pp.add_argument("--diamond-mask", action="store_true", default=None, help="mask corners outside 2:1 isometric diamond to transparent")
@@ -3343,7 +3484,9 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--outline-threshold", type=float, default=None, help=f"OKLab lightness threshold override for selective outline (default: {DEFAULT_OUTLINE_THRESHOLD})")
     pp.add_argument("--tile-texture", choices=sorted(SUPPORTED_TILE_TEXTURES), help="floor tile snap mode override: flat or dither")
     pp.add_argument("--ramp", help="restrict palette snapping to named ramp(s) (comma-separated) plus core darks")
-    pp.add_argument("--reference-sizes", help="comma-separated WxH reference sizes override (e.g. 128x128,64x64)")
+    pp.add_argument("--min-tile-colours", type=int, help=f"warn if a floor tile uses fewer than N distinct colours (default: {DEFAULT_MIN_TILE_COLOURS})")
+    pp.add_argument("--off-ramp-warn-share", type=float, help=f"warn if > fraction of opaque pixels fall outside declared ramp(s) (default: {DEFAULT_OFF_RAMP_WARN_SHARE})")
+    pp.add_argument("--reference-sizes", help="comma-separated WxH reference sizes override for character shots (e.g. 128x128,64x64)")
     pp.add_argument("--no-references", action="store_true", help="skip intermediate reference outputs for character shots")
     pp.add_argument("--alpha-threshold", type=int, default=128, help="binary alpha threshold 0..255 (default: 128)")
     pp.add_argument("--max-delta", type=float, help="leave off-palette colours farther than this OKLab delta")
