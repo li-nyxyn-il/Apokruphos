@@ -6,7 +6,7 @@ Reads a TOML prompt sheet, calls xAI's Grok Imagine image generation API
 reproducibility sidecar JSONs under a gitignored folder, then post-processes
 each image (chroma key + magenta despill, opaque-bbox content fit with
 bottom anchoring, alpha-weighted area-average downscale, binary alpha
-quantisation, optional 2:1 diamond mask, OKLab palette snap to v2.2) and
+quantisation, optional 2:1 diamond mask, OKLab palette snap to v2.3) and
 validates it with palette_check.py before writing accepted candidates and a
 timestamped pass/fail report to a review folder.
 
@@ -2069,7 +2069,10 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
         )
         return 2
 
-    palette = pc.load_palette(args.palette or pc.default_palette_path())
+    defaults = sheet.get("defaults", {}) if isinstance(sheet.get("defaults"), dict) else {}
+    palette_arg = args.palette or (Path(defaults["palette"]) if defaults.get("palette") else None)
+    palette_ver = args.palette_version or defaults.get("palette_version")
+    palette = pc.load_palette(pc.resolve_palette_path(palette_arg, palette_ver))
     checker = pc.Checker(palette)
 
     report_entries: list[dict] = []
@@ -2215,7 +2218,7 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
 
 
 def cmd_postprocess(args, *, now=None) -> int:
-    palette = pc.load_palette(args.palette or pc.default_palette_path())
+    palette = pc.load_palette(pc.resolve_palette_path(args.palette, args.palette_version))
     checker = pc.Checker(palette)
 
     inputs: list[Path] = []
@@ -2310,7 +2313,8 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--endpoint", default=XAI_IMAGES_ENDPOINT, help="xAI image generation endpoint URL")
     gen.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR, help="gitignored folder for raw outputs + sidecars")
     gen.add_argument("--review-dir", type=Path, default=DEFAULT_REVIEW_DIR, help="folder for accepted candidates + report")
-    gen.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style)")
+    gen.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.3)")
+    gen.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.2 or 2.3)")
     gen.add_argument("--chroma-key", help="override chroma-key hex colour (e.g. #FF00FF) or 'none' to disable")
     gen.add_argument("--chroma-key-mode", choices=sorted(SUPPORTED_CHROMA_KEY_MODES), help="override chroma-key mode: corners (default) or exact")
     gen.add_argument("--chroma-key-tolerance", type=float, help="override RGB distance tolerance for chroma key")
@@ -2319,7 +2323,7 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--no-content-fit", action="store_true", help="skip opaque-bbox cropping and scale the full frame")
     gen.add_argument("--alpha-threshold", type=int, default=128, help="binary alpha threshold 0..255 (default: 128)")
     gen.add_argument("--max-delta", type=float, help="leave off-palette colours farther than this OKLab delta (causes fail)")
-    gen.add_argument("--no-respect-mode", action="store_true", help="snap against all v2.2 colours, ignoring shot palette_mode")
+    gen.add_argument("--no-respect-mode", action="store_true", help="snap against all palette colours, ignoring shot palette_mode")
     gen.add_argument("--strict-mode", action="store_true", help="fail candidates that use colours outside their palette_mode")
     gen.add_argument("--timeout", type=float, default=120.0, help="HTTP timeout in seconds (default: 120)")
     gen.add_argument("--max-retries", type=int, default=3, help="retries on 429/5xx/network errors (default: 3)")
@@ -2333,7 +2337,8 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--palette-mode", choices=sorted(pc.MODE_TOKENS), help="palette mode subset (e.g. core, day, night)")
     pp.add_argument("--diamond-mask", action="store_true", help="mask corners outside 2:1 isometric diamond to transparent")
     pp.add_argument("--review-dir", type=Path, default=DEFAULT_REVIEW_DIR, help="folder for accepted candidates + report")
-    pp.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style)")
+    pp.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.3)")
+    pp.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.2 or 2.3)")
     pp.add_argument("--chroma-key", default=DEFAULT_CHROMA_KEY, help="chroma-key hex colour (default: #FF00FF, or 'none' to disable)")
     pp.add_argument("--chroma-key-mode", choices=sorted(SUPPORTED_CHROMA_KEY_MODES), default=DEFAULT_CHROMA_KEY_MODE, help="chroma-key mode: corners (default) or exact")
     pp.add_argument("--chroma-key-tolerance", type=float, default=DEFAULT_CHROMA_KEY_TOLERANCE, help="RGB distance tolerance for chroma key (default: 60)")
@@ -2342,7 +2347,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--no-content-fit", action="store_true", help="skip opaque-bbox cropping and scale the full frame")
     pp.add_argument("--alpha-threshold", type=int, default=128, help="binary alpha threshold 0..255 (default: 128)")
     pp.add_argument("--max-delta", type=float, help="leave off-palette colours farther than this OKLab delta")
-    pp.add_argument("--no-respect-mode", action="store_true", help="snap against all v2.2 colours")
+    pp.add_argument("--no-respect-mode", action="store_true", help="snap against all palette colours")
     pp.add_argument("--strict-mode", action="store_true", help="fail candidates outside palette_mode")
     pp.add_argument("--json", action="store_true", help="print machine-readable JSON output")
 

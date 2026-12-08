@@ -39,14 +39,15 @@ because the committed Niaviopti items have no mode token but use Sunset Mid
 **Exit codes.** 0 all pass, 1 a file fails, 2 a file can't be read or a usage error.
 
 **Palette file.** By default it uses the newest `palette-v*.json` (or `.hex`) in
-`varif-art/style`; pass `--palette FILE` to choose. To produce the compact JSON
+`varif-art/style` (currently **v2.3**, 99 colours); pass `--palette FILE` or
+`--palette-version 2.2` to choose an earlier version. To produce the compact JSON
 when a new palette version lands:
 
 ```sh
-python varif-art/tools/palette_check.py export varif-art/style/palette-v2.2.hex
+python varif-art/tools/palette_check.py export varif-art/style/palette-v2.3.hex
 ```
 
-That writes `palette-v2.2.json` next to it, and the checker picks it up with no
+That writes `palette-v2.3.json` next to it, and the checker picks it up with no
 code change.
 
 ## Palette fixer
@@ -105,7 +106,7 @@ without interlacing.
 
 Drives xAI's Grok Imagine image generation API from a TOML prompt sheet, saves
 raw outputs with reproducibility sidecars, post-processes candidates onto the
-locked v2.2 palette, and runs `palette_check.py` before writing accepted
+locked v2.3 palette (pass `--palette-version 2.2` or `--palette FILE`, or set `palette_version` in `[defaults]`, to use v2.2), and runs `palette_check.py` before writing accepted
 candidates to a review folder. It never writes into `varif-game/assets/sprites/`;
 humans inspect the review folder and promote keepers.
 
@@ -147,7 +148,7 @@ covering `SL-001` (Kaenyn Audsen idle, 4 facings × 4 frames, 32×32) and
 1. **Chroma key & border-only despill.** Default mode `corners` samples the four corners plus edge strips for the median background colour, accepts pixels near that colour or inside the magenta HSV band (H 290°–345°, S ≥ 0.5, V ≥ 0.3), and flood-fills from image borders so interior pinks inside the subject stay intact. Mode `exact` keeps the global RGB-distance check against `chroma_key`. Despill runs only when pixels were actually keyed and only on pixels within 1–2 px of a keyed region. If fewer than 5% of pixels are keyed on a sprite shot, a warning is recorded in the report.
 2. **Content fit & area-average downscale.** Crops to the opaque bounding box and downscales with alpha-weighted area averaging (transparent pixels never bleed into edge RGB). Character/object shots preserve aspect ratio inside `margin` (default 1 px top/sides, 0 px bottom), bottom-anchored so feet touch the bottom row and horizontally centred. Floor tiles (`diamond_mask = true`) fit the bounding box to the full tile canvas before masking.
 3. **Binary alpha quantisation & diamond mask.** Snaps alpha to `0` or `255` (`--alpha-threshold`, default `128`), and when `diamond_mask = true` clips to the standard 2:1 isometric diamond (2 px north/south tips at `x = 15..16`, growing by 4 px per row).
-4. **Palette snap, mirroring & validation.** Snaps every opaque pixel to its nearest OKLab v2.2 swatch, validates with `palette_check.py`, and generates any `mirror_of` facings by horizontally flipping the processed source PNG (recording `mirrored: true` and `mirror_of` in the sidecar).
+4. **Palette snap, mirroring & validation.** Snaps every opaque pixel to its nearest OKLab v2.3 swatch, validates with `palette_check.py`, and generates any `mirror_of` facings by horizontally flipping the processed source PNG (recording `mirrored: true` and `mirror_of` in the sidecar).
 5. **Per-request cost accounting.** Usage and USD cost are recorded once per API request in `report-<ts>.json` and `.md` (with `totals.api_requests` and `totals.total_cost_usd`). Each image sidecar records `request_id`, `request_cost`, and `cost_share_usd` (`request_cost / batch_size`) so summing sidecars never double-counts.
 
 ### Usage

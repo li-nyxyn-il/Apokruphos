@@ -65,6 +65,22 @@ def default_palette_path() -> Path:
     return max(found, key=lambda p: (_version_key(p), p.suffix == ".json"))
 
 
+def resolve_palette_path(palette_path: Path | None = None, version: str | None = None) -> Path:
+    """Resolve a palette path from an explicit file, a version string (e.g. '2.2' or 'v2.2'),
+    or the default newest palette in varif-art/style (currently v2.3).
+    """
+    if palette_path is not None:
+        return Path(palette_path)
+    if version is not None:
+        ver = version.strip().lstrip("vV")
+        for ext in (".json", ".hex"):
+            candidate = STYLE_DIR / f"palette-v{ver}{ext}"
+            if candidate.is_file():
+                return candidate
+        raise FileNotFoundError(f"no palette-v{ver}.json or .hex in {STYLE_DIR}")
+    return default_palette_path()
+
+
 def parse_hex_file(path: Path) -> dict:
     """Read a palette .hex file: '#RRGGBB  Name words  M|A  mode  Ramp words'."""
     text = path.read_text(encoding="utf-8")
@@ -624,7 +640,8 @@ def main(argv=None) -> int:
 
     c = sub.add_parser("check", help="check PNG files or folders")
     c.add_argument("paths", nargs="+")
-    c.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style)")
+    c.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.3)")
+    c.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.2 or 2.3)")
     c.add_argument("--all", action="store_true", help="in folders, check every PNG, not only named assets")
     c.add_argument("--strict-mode", action="store_true", help="fail files that use colours outside their mode token")
     c.add_argument("--json", action="store_true", help="print a JSON report")
@@ -640,7 +657,8 @@ def main(argv=None) -> int:
     where.add_argument("--out", type=Path, help="write fixed copies under this folder (keeps subfolders)")
     where.add_argument("--in-place", action="store_true", help="overwrite the original files")
     where.add_argument("--dry-run", action="store_true", help="only report what would change")
-    fx.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style)")
+    fx.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.3)")
+    fx.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.2 or 2.3)")
     fx.add_argument("--all", action="store_true", help="in folders, fix every PNG, not only named assets")
     fx.add_argument("--max-delta", type=float, help="leave colours farther than this OKLab distance (e.g. 0.05)")
     fx.add_argument("--respect-mode", action="store_true",
@@ -662,7 +680,7 @@ def main(argv=None) -> int:
         return 0
 
     try:
-        palette = load_palette(args.palette or default_palette_path())
+        palette = load_palette(resolve_palette_path(args.palette, args.palette_version))
     except (OSError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
