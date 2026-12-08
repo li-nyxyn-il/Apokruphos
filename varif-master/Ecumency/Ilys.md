@@ -10,7 +10,7 @@ The Daughter of Moon, Beyond of night, the stars and dreams, and twin of [[Jhasp
 
 ## Domain
 
-- **Pynumbra:** Ptormia, and the clans of the Vin ([[Vhinhelm]]), where "the Il'hyo are the holy men". Your 2024 notes make her [[Ptormic]].
+- **Pynumbra:** Ptormia, and the clans of the Vin ([[Vinhelm]]), where "the Il'hyo are the holy men". Your 2024 notes make her [[Ptormic]].
 - **City temple:** [[Yirhelm]], "that city-a-temple unto the god Ilys", where Jenifyr and Demien grew up. There is a krypt of Ilys in the Atzh'ptorm, whose emissary meets Zorn's pack, and a Krypt to Ilys in Atzhaim.
 
 ## Dictate
