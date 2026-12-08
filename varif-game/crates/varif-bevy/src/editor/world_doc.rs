@@ -1155,10 +1155,9 @@ mod tests {
     #[test]
     fn a_place_with_no_spot_is_a_warning_when_there_is_a_layout() {
         let mut doc = doc_with_layout();
-        let people = read_people_dir(&data().join("people")).unwrap();
         doc.new_place(Some(0));
         doc.new_road(Some(doc.world().places.len() - 1)).unwrap();
-        let problems = doc.problems(None, &people);
+        let problems = data_problems(&doc);
         assert!(
             problems
                 .warnings
@@ -1167,7 +1166,7 @@ mod tests {
             "{problems:?}"
         );
         doc.set_layout("place", Some((1300, 1200))).unwrap();
-        let problems = doc.problems(None, &people);
+        let problems = data_problems(&doc);
         assert!(
             !problems.warnings.iter().any(|w| w.contains("\"place\"")),
             "{problems:?}"
