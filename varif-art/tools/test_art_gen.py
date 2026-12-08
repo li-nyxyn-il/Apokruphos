@@ -80,13 +80,11 @@ class PromptSheetTests(unittest.TestCase):
         self.assertEqual(sl1_jobs[0]["chroma_key_mode"], "corners")
         self.assertEqual(sl1_jobs[0]["chroma_key_tolerance"], 60.0)
         self.assertEqual(sl1_jobs[0]["margin"], [1, 1, 0, 1])
-        # SL-001 generates se and nw and mirrors sw -> se, ne -> nw.
-        non_mirrored = [j for j in sl1_jobs if not j["mirror_of"]]
-        mirrored = [j for j in sl1_jobs if j["mirror_of"]]
-        self.assertEqual(len(non_mirrored), 8)
-        self.assertEqual(len(mirrored), 8)
-        self.assertEqual({j["variation"]["facing"] for j in non_mirrored}, {"se", "nw"})
-        self.assertEqual({j["variation"]["facing"]: j["mirror_of"] for j in mirrored}, {"sw": "se", "ne": "nw"})
+        self.assertEqual(sl1_jobs[0]["downscale_mode"], "dominant")
+        self.assertEqual(sl1_jobs[0]["outline"], "full")
+        self.assertGreater(sl1_jobs[0]["contrast_boost"], 0.0)
+        # SL-001 generates all four facings by default (mirror_facings is commented out).
+        self.assertTrue(all(j["mirror_of"] is None for j in sl1_jobs))
 
         sl2_jobs = ag.resolve_jobs(sheet, sl_ids=["SL-002"])
         self.assertEqual(len(sl2_jobs), 2)  # day and night
@@ -95,6 +93,7 @@ class PromptSheetTests(unittest.TestCase):
         self.assertEqual([j["styles"] for j in sl2_jobs], [["core", "day"], ["core", "night"]])
         self.assertEqual(sl2_jobs[0]["aspect_ratio"], "2:1")
         self.assertTrue(sl2_jobs[0]["diamond_mask"])
+        self.assertEqual(sl2_jobs[0]["tile_texture"], "dither")
 
     def test_per_variation_style_composition_and_legacy_compat(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -353,6 +352,9 @@ class PostProcessTests(unittest.TestCase):
             canvas=(4, 4),
             palette_mode="core",
             margin=(0, 0, 0, 0),
+            downscale_mode="area",
+            contrast_boost=0.0,
+            outline="off",
         )
         self.assertEqual(res["status"], "pass", res)
         out_path = Path(res["review_file"])
@@ -534,6 +536,130 @@ class PostProcessTests(unittest.TestCase):
         q = ag.quantise_alpha(out, threshold=128)
         self.assertEqual(q[0][0], (200, 100, 50, 255))
         self.assertEqual(q[0][1], (0, 0, 0, 0))
+
+    def test_dominant_downscale_keeps_thin_bright_accent_and_contrast_boost(self):
+        # 8x8 dark VOID_INK block with a 1-px-wide bright STAR_GOLD stripe at x=2
+        # (half of target column tx=1 when downscaling 8x8 -> 4x4).
+        # Area averaging averages VOID_INK + STAR_GOLD into muddy mid-brown (losing STAR_GOLD),
+        # while dominant downscale snaps first and tie-breaks toward higher contrast vs VOID_INK.
+        rows = [[VOID_INK + (255,) for _ in range(8)] for _ in range(8)]
+        for y in range(8):
+            rows[y][2] = STAR_GOLD + (255,)
+
+        area_out = ag.downscale_area(8, 8, rows, 4, 4)
+        area_snapped, _ = ag.snap_rows_to_palette(self.checker, area_out, palette_mode="core")
+        area_colours = {px[:3] for row in area_snapped for px in row if px[3] > 0}
+        self.assertNotIn(STAR_GOLD, area_colours)
+
+        dom_out = ag.downscale_dominant(8, 8, rows, 4, 4, self.checker, palette_mode="core")
+        dom_colours = {px[:3] for row in dom_out for px in row if px[3] > 0}
+        self.assertIn(STAR_GOLD, dom_colours)
+        self.assertEqual(dom_out[0][1][:3], STAR_GOLD)
+
+        # Contrast boost leaves flat regions unchanged and lifts local highlight contrast.
+        boosted = ag.contrast_boost_rows(rows, strength=0.35)
+        self.assertEqual(boosted[0][6], VOID_INK + (255,))   # flat dark region unchanged
+        self.assertGreater(boosted[3][2][0], STAR_GOLD[0])   # bright stripe lifted
+
+    def test_outline_full_and_selective_variants(self):
+        # 5x5 canvas with 2 opaque pixels in the centre:
+        # (2, 1) is bright STAR_GOLD (L ~0.76 >= 0.35)
+        # (2, 3) is dark VOID_INK (L ~0.13 < 0.35)
+        rows = [[(0, 0, 0, 0) for _ in range(5)] for _ in range(5)]
+        rows[1][2] = STAR_GOLD + (255,)
+        rows[3][2] = VOID_INK + (255,)
+
+        darkest = ag.darkest_core_rgb(self.checker)
+        self.assertEqual(darkest, VOID_INK)
+
+        # Full outline adds 1px darkest-core pixels on all 4-adjacent transparent pixels only.
+        full_rows, full_stats = ag.apply_outline(rows, self.checker, mode="full")
+        self.assertEqual(full_stats["mode"], "full")
+        self.assertEqual(full_rows[0][2], darkest + (255,))  # north of (2,1)
+        self.assertEqual(full_rows[1][1], darkest + (255,))  # west of (2,1)
+        self.assertEqual(full_rows[1][3], darkest + (255,))  # east of (2,1)
+        self.assertEqual(full_rows[2][2], darkest + (255,))  # between (2,1) and (2,3)
+        self.assertEqual(full_rows[4][2], darkest + (255,))  # south of (2,3)
+        self.assertEqual(full_rows[0][0][3], 0)              # diagonal corner stays clear
+        self.assertEqual(full_rows[0][1][3], 0)              # diagonal of (2,1) stays clear
+
+        # Selective outline outlines around bright STAR_GOLD (2,1) but NOT dark VOID_INK (2,3).
+        sel_rows, sel_stats = ag.apply_outline(
+            rows, self.checker, mode="selective", lightness_threshold=0.35
+        )
+        self.assertEqual(sel_stats["mode"], "selective")
+        self.assertEqual(sel_rows[0][2], darkest + (255,))   # touches bright (2,1)
+        self.assertEqual(sel_rows[1][1], darkest + (255,))   # touches bright (2,1)
+        self.assertEqual(sel_rows[2][2], darkest + (255,))   # touches bright (2,1)
+        self.assertEqual(sel_rows[3][1][3], 0)               # only touches dark (2,3) -> clear
+        self.assertEqual(sel_rows[3][3][3], 0)               # only touches dark (2,3) -> clear
+        self.assertEqual(sel_rows[4][2][3], 0)               # only touches dark (2,3) -> clear
+
+    def test_tile_dither_preserves_multi_colour_texture_and_low_key_tile_warning(self):
+        # Synthetic 32x16 textured grass tile with subtle variation inside one swatch's
+        # Voronoi cell (around (82, 86, 58) -> Grass Mid #56593B): flat snapping collapses
+        # to 1 colour, while Bayer 4x4 dithering across the dominant ramp produces >= 2.
+        rows = []
+        for y in range(16):
+            row = []
+            for x in range(32):
+                delta = ((x * 3 + y * 5) % 5) - 2
+                row.append((82 + delta, 86 + delta, 58 + delta, 255))
+            rows.append(row)
+
+        raw = self.d / "textured_tile.png"
+        raw.write_bytes(make_rgba_png_bytes(rows))
+        review_dir = self.d / "review"
+
+        flat_res = ag.postprocess_image(
+            raw,
+            review_dir,
+            "SL-002_day_flat_v01_20261208T000000Z",
+            self.checker,
+            canvas=(32, 16),
+            palette_mode="day",
+            diamond_mask=True,
+            tile_texture="flat",
+        )
+        self.assertEqual(flat_res["status"], "pass")
+        self.assertEqual(flat_res["palette_check"]["colours_used"], 1)
+
+        dither_res = ag.postprocess_image(
+            raw,
+            review_dir,
+            "SL-002_day_dither_v01_20261208T000000Z",
+            self.checker,
+            canvas=(32, 16),
+            palette_mode="day",
+            diamond_mask=True,
+            tile_texture="dither",
+        )
+        self.assertEqual(dither_res["status"], "pass")
+        self.assertGreaterEqual(dither_res["palette_check"]["colours_used"], 2)
+        self.assertEqual(dither_res["snap"]["mode"], "dither")
+        # Solid tile had 0% keyed -> floor tile < 20% keying warning must fire.
+        self.assertTrue(any("< 20%" in w for w in dither_res["warnings"]), dither_res["warnings"])
+
+        # A tile with magenta outside the diamond (~50% keyed >= 20%) produces NO keying warning.
+        masked_rows = [
+            [(255, 0, 255, 255) if (abs(2 * x + 1 - 32) * 16 + abs(2 * y + 1 - 16) * 32 > 512) else rows[y][x]
+             for x in range(32)]
+            for y in range(16)
+        ]
+        raw_keyed = self.d / "keyed_tile.png"
+        raw_keyed.write_bytes(make_rgba_png_bytes(masked_rows))
+        keyed_res = ag.postprocess_image(
+            raw_keyed,
+            review_dir,
+            "SL-002_day_keyed_v01_20261208T000000Z",
+            self.checker,
+            canvas=(32, 16),
+            palette_mode="day",
+            diamond_mask=True,
+            tile_texture="dither",
+        )
+        self.assertEqual(keyed_res["status"], "pass")
+        self.assertFalse(any("< 20%" in w for w in keyed_res["warnings"]), keyed_res["warnings"])
 
     def test_content_fit_bottom_anchored_and_centred_with_margin(self):
         # 64x64 image with a 16x32 opaque sprite floating near the top-left on transparent bg.
@@ -830,7 +956,9 @@ frame = ["00 rest"]
 
         sw_sidecar = json.loads((raw_dir / "SL-001_facing-sw_frame-00_v01_20261208T150000Z.json").read_text(encoding="utf-8"))
         self.assertTrue(sw_sidecar["mirrored"])
+        self.assertTrue(sw_sidecar["review_only"])
         self.assertEqual(sw_sidecar["mirror_of"], "se")
+        self.assertIn(ag.MIRROR_WARNING, sw_sidecar["warnings"])
         self.assertFalse(sw_sidecar["api_call"])
         self.assertEqual(sw_sidecar["request_cost"], 0.0)
         self.assertEqual(sw_sidecar["cost_share_usd"], 0.0)
@@ -838,6 +966,11 @@ frame = ["00 rest"]
         rep = json.loads((review_dir / "report-20261208T150000Z.json").read_text(encoding="utf-8"))
         self.assertEqual(rep["totals"]["api_requests"], 2)
         self.assertAlmostEqual(rep["totals"]["total_cost_usd"], 0.10, places=6)
+        sw_entry = next(e for e in rep["results"] if e["variation_slug"] == "facing-sw_frame-00")
+        self.assertTrue(sw_entry["review_only"])
+        self.assertIn(ag.MIRROR_WARNING, sw_entry["warnings"])
+        rep_md = (review_dir / "report-20261208T150000Z.md").read_text(encoding="utf-8")
+        self.assertIn(ag.MIRROR_WARNING, rep_md)
 
     def test_cost_accounting_per_request_without_double_counting(self):
         fixture_png = make_rgba_png_bytes([

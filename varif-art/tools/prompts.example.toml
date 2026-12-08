@@ -13,19 +13,22 @@ schema = "varif-prompt-sheet/1"
 [styles.core]
 # Core style block (40 to 60 words).
 block = """
-[EXAMPLE CORE STYLE] Handmade 2:1 isometric pixel art for a dark low-key
-Roman-inspired mountain fantasy game. Crisp hard pixel edges, selective dark
-cluster outlines, hue-shifted shading with upper-left key light, limited colour
-ramps, strong readable silhouette at small scale, solid flat #FF00FF magenta
-background, nearest-neighbour look with no anti-aliasing or soft gradients.
+[EXAMPLE CORE STYLE] Native low-res 2:1 isometric pixel art sprite for a dark
+low-key Roman-inspired mountain fantasy game. Limited palette, crisp hard edges,
+no anti-aliasing, no painterly brushwork, readable silhouette, large simple shapes,
+selective dark cluster outlines, hue-shifted shading with upper-left key light,
+solid flat #FF00FF magenta background, nearest-neighbour pixel clusters.
 """
 # Because xAI's /v1/images/generations endpoint has no separate negative_prompt
 # parameter, negatives from composed style blocks and shots are deduplicated and
 # folded into the prompt as "Avoid: ...".
 negatives = [
-  "anti-aliasing",
+  "painterly",
+  "oil painting",
   "soft gradients",
-  "photorealism",
+  "photorealistic",
+  "fine texture",
+  "anti-aliasing",
   "blurry edges",
   "text or watermarks",
 ]
@@ -64,8 +67,9 @@ canvas = [32, 32]             # 32x32 character canvas (sprite-tile-spec.md)
 palette_mode = "core"         # core palette subset only
 styles = ["core"]             # compose Core style block only
 aspect_ratio = "1:1"
-# Generate se and nw via API; mirror sw from se and ne from nw horizontally (no API call).
-mirror_facings = { sw = "se", ne = "nw" }
+# Generate all four facings for keepers (upper-left key light and handedness).
+# Optional review-only shortcut (marks outputs review_only = true with a warning):
+# mirror_facings = { sw = "se", ne = "nw" }
 subject = """
 [EXAMPLE] Three-quarter isometric character sprite of Kaenyn Audsen standing
 at rest, fair red-blood skin, ice-blue eyes, gold-ornamented dark armour,
