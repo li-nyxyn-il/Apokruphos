@@ -79,7 +79,12 @@ negatives = ["cropped feet", "background scenery", "modern clothing"]
 
 # Variation grid: Cartesian product of axes (4 facings x 4 frames = 16 prompts).
 [shots.SL-001.variations]
-facing = ["se", "sw", "ne", "nw"]
+facing = [
+  "se three-quarter front-right view; his scabbard is on his left hip, which appears on the RIGHT side of the image",
+  "sw three-quarter front-left view; his scabbard is on his left hip, which appears on the RIGHT side of the image",
+  "ne seen from behind, back-right view, full-length cloak visible from behind; his scabbard is on his left hip, which appears on the LEFT side of the image",
+  "nw seen from behind, back-left view, full-length cloak visible from behind; his scabbard is on his left hip, which appears on the LEFT side of the image",
+]
 frame = [
   "00 rest pose",
   "01 anticipation, 1px cloak sway",
@@ -99,11 +104,13 @@ tufts and dry straw edge flecks, opaque diamond fill on solid #FF00FF corners.
 """
 negatives = ["square tile corners", "perspective distortion", "characters"]
 
-# Per-variation style composition: Core + Day and Core + Night (2 prompts).
+# Per-variation style composition and ramp constraints: Core + Day and Core + Night (2 prompts).
 [[shots.SL-002.variations]]
 mode = "day"
 styles = ["core", "day"]
+ramp = ["basin_green", "golden_grass"]
 
 [[shots.SL-002.variations]]
 mode = "night"
 styles = ["core", "night"]
+ramp = ["night_greens"]

@@ -60,6 +60,7 @@ This first shot list does not include a block tile; the rule is here so later wa
 ## Character canvas
 
 - Canvas: **32×32**, transparent padding around the figure.
+- **Production path:** 32×32 characters are **hand-redrawn from generated references** (128×128 and 64×64 keyed, palette-snapped references produced by `varif-art/tools/art_gen.py`, alongside a 32×32 preview). Floor tiles and props use the automated post-processing pipeline.
 - The figure may occupy most of the box, but the feet sit on the bottom edge, centred horizontally. Hair, helm, or a raised weapon may reach the top row; they must not be cropped.
 - Placing the character at a cell's world position (the floor-diamond centre) puts the feet on the ground in the middle of that tile.
 - Tier 1 draws the full close-LOD treatment from the style guide: cloth folds, gold trim, weapon if any, hair or helm, and the eyes. Kaenyn Audsen, from the named concept painting, is a red-blood with fair skin, ice-blue natural eyes (not inverted), gold-ornamented armour, and a red paludamentum. Audsen Line colour tendency is maroon and gold — Cloth reds and the gold metal ramp, from the core set.
