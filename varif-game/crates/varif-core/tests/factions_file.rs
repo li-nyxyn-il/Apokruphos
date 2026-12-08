@@ -15,7 +15,7 @@ fn file() -> FactionsFile {
 }
 
 fn load(file: &FactionsFile) -> Result<varif_core::World, DataError> {
-    load_world_with(MAIN, Some(&factions_file_text(file)), &[])
+    load_world_with(MAIN, Some(&factions_file_text(file)), &common::people())
 }
 
 /// What went wrong inside a people file, without the file around it.
@@ -72,7 +72,7 @@ fn hest_sheet_with(primary: &str, secondary: &str) -> PersonFile {
 
 #[test]
 fn the_factions_file_loads_and_keeps_the_old_numbers() {
-    let world = load_world_with(MAIN, Some(FACTIONS), &[]).unwrap();
+    let world = load_world_with(MAIN, Some(FACTIONS), &common::people()).unwrap();
     let others: Vec<&str> = world
         .factions
         .iter()
@@ -202,7 +202,7 @@ fn a_missing_factions_file_means_the_old_four() {
 
 #[test]
 fn check_factions_file_is_the_editor_gate() {
-    assert_eq!(check_factions_file(MAIN, FACTIONS, &[]), Ok(()));
+    assert_eq!(check_factions_file(MAIN, FACTIONS, &common::people()), Ok(()));
     assert!(matches!(
         check_factions_file(MAIN, "(", &[]),
         Err(DataError::FactionsParse(_))
@@ -296,7 +296,7 @@ fn refuses_a_default_hostility_of_101() {
 fn refuses_a_sheet_whose_primary_is_nobody() {
     let hest = hest_sheet_with("nobody", "");
     assert!(matches!(
-        inside(check_person_file(MAIN, Some(FACTIONS), &[], &hest)),
+        inside(check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest)),
         Some(DataError::UnknownFaction { owner, key }) if owner == "hest" && key == "nobody"
     ));
 }
@@ -322,7 +322,7 @@ fn refuses_a_sheet_whose_primary_is_a_bare_unknown_name() {
 fn refuses_a_sheet_whose_secondary_is_nobody() {
     let hest = hest_sheet_with("ecumenci", "nobody");
     assert!(matches!(
-        inside(check_person_file(MAIN, Some(FACTIONS), &[], &hest)),
+        inside(check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest)),
         Some(DataError::UnknownFaction { key, .. }) if key == "nobody"
     ));
 }
@@ -338,7 +338,7 @@ fn refuses_a_tree_condition_naming_nobody() {
         vec![],
     );
     assert!(matches!(
-        inside(check_person_file(MAIN, Some(FACTIONS), &[], &hest)),
+        inside(check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest)),
         Some(DataError::UnknownFaction { owner, key })
             if owner.ends_with("'s dialogue") && key == "nobody"
     ));
@@ -355,7 +355,7 @@ fn refuses_a_tree_action_naming_nobody() {
         }],
     );
     assert!(matches!(
-        inside(check_person_file(MAIN, Some(FACTIONS), &[], &hest)),
+        inside(check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest)),
         Some(DataError::UnknownFaction { owner, key })
             if owner.ends_with("'s dialogue") && key == "nobody"
     ));
@@ -371,7 +371,7 @@ fn a_tree_naming_a_new_faction_is_fine_and_check_tree_names_the_problem() {
         },
         vec![],
     );
-    assert_eq!(check_person_file(MAIN, Some(FACTIONS), &[], &hest), Ok(()));
+    assert_eq!(check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest), Ok(()));
     let tree = hest.tree.unwrap();
     assert_eq!(
         varif_core::check_tree(&tree, &[], &[], &[FactionId::PLAYER]),

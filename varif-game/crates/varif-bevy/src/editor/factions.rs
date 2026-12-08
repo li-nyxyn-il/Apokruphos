@@ -76,7 +76,8 @@ mod tests {
 
     #[test]
     fn the_factions_tab_lists_the_loaded_factions() {
-        let dir = crate::editor::logic::scratch_dir();
+        // The real data folder, whose people files hold the factions' heads.
+        let dir = crate::editor::logic::data_copy();
         let (_, context) = EditorState::from_parts(
             TEST_MAIN.to_string(),
             Some(FACTIONS.to_string()),

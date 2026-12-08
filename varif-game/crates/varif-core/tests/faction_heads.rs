@@ -15,7 +15,7 @@ fn person(world: &World, key: &str) -> PersonId {
 }
 
 fn world() -> World {
-    load_world_with(MAIN, Some(FACTIONS), &[]).unwrap()
+    load_world_with(MAIN, Some(FACTIONS), &common::people()).unwrap()
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn a_head_in_the_factions_file_is_live_on_load() {
         .find(|f| f.key == "line-audsen")
         .unwrap()
         .head = Some("donold".to_string());
-    let world = load_world_with(MAIN, Some(&factions_file_text(&file)), &[]).unwrap();
+    let world = load_world_with(MAIN, Some(&factions_file_text(&file)), &common::people()).unwrap();
     let donold = person(&world, "donold");
     assert_eq!(world.head_of(&FactionId::AUDSEN), Some(donold));
 }
