@@ -77,8 +77,16 @@ class PromptSheetTests(unittest.TestCase):
         self.assertEqual(sl1_jobs[0]["styles"], ["core"])
         self.assertEqual(sl1_jobs[0]["aspect_ratio"], "1:1")
         self.assertEqual(sl1_jobs[0]["chroma_key"], "#FF00FF")
+        self.assertEqual(sl1_jobs[0]["chroma_key_mode"], "corners")
         self.assertEqual(sl1_jobs[0]["chroma_key_tolerance"], 60.0)
         self.assertEqual(sl1_jobs[0]["margin"], [1, 1, 0, 1])
+        # SL-001 generates se and nw and mirrors sw -> se, ne -> nw.
+        non_mirrored = [j for j in sl1_jobs if not j["mirror_of"]]
+        mirrored = [j for j in sl1_jobs if j["mirror_of"]]
+        self.assertEqual(len(non_mirrored), 8)
+        self.assertEqual(len(mirrored), 8)
+        self.assertEqual({j["variation"]["facing"] for j in non_mirrored}, {"se", "nw"})
+        self.assertEqual({j["variation"]["facing"]: j["mirror_of"] for j in mirrored}, {"sw": "se", "ne": "nw"})
 
         sl2_jobs = ag.resolve_jobs(sheet, sl_ids=["SL-002"])
         self.assertEqual(len(sl2_jobs), 2)  # day and night
@@ -252,6 +260,54 @@ class FileNamingTests(unittest.TestCase):
             "SL-002_day_v01_20261208T143022Z",
         )
 
+    def test_short_slugs_and_subject_override(self):
+        # Fallback uses the first token of long axis values, not a 24-char cut.
+        slug = ag.variation_slug({
+            "facing": "se facing down-right three-quarter view",
+            "frame": "01 anticipation 1px cloak sway",
+        })
+        self.assertEqual(slug, "facing-se_frame-01")
+
+        # Explicit slug key overrides axis-derived slug and is excluded from prompt text.
+        with tempfile.TemporaryDirectory() as tmp:
+            sheet_path = Path(tmp) / "slug_subject.toml"
+            sheet_path.write_text(
+                """
+[styles.core]
+block = "Core pixel art"
+
+[shots.SL-010]
+canvas = [32, 32]
+subject = "Default shot subject"
+
+[[shots.SL-010.variations]]
+facing = "se facing down-right"
+slug = "hero_se_00"
+subject = "Custom variation subject replacing default"
+
+[[shots.SL-010.variations]]
+facing = "nw facing up-left back view"
+""",
+                encoding="utf-8",
+            )
+            sheet = ag.load_prompt_sheet(sheet_path)
+            jobs = ag.resolve_jobs(sheet)
+            self.assertEqual(len(jobs), 2)
+
+            # First variation: explicit slug + subject override.
+            self.assertEqual(jobs[0]["variation_slug"], "hero_se_00")
+            self.assertIn("Custom variation subject replacing default.", jobs[0]["prompt"])
+            self.assertNotIn("Default shot subject", jobs[0]["prompt"])
+            self.assertNotIn("hero_se_00", jobs[0]["prompt"])
+            self.assertEqual(
+                ag.build_artifact_stem("SL-010", jobs[0]["variation_slug"], 1, "20261208T143022Z"),
+                "SL-010_hero_se_00_v01_20261208T143022Z",
+            )
+
+            # Second variation: first-token fallback slug + default shot subject.
+            self.assertEqual(jobs[1]["variation_slug"], "facing-nw")
+            self.assertIn("Default shot subject.", jobs[1]["prompt"])
+
     def test_detect_image_format(self):
         self.assertEqual(ag.detect_image_format(b"\x89PNG\r\n\x1a\nrest"), (".png", "image/png"))
         self.assertEqual(ag.detect_image_format(b"\xff\xd8\xff\xe0rest"), (".jpg", "image/jpeg"))
@@ -336,8 +392,11 @@ class PostProcessTests(unittest.TestCase):
                     row.append(noisy_bg[(x + y) % len(noisy_bg)])
             rows.append(row)
 
-        keyed, stats = ag.chroma_key_rows(rows, (255, 0, 255), tolerance=60.0, despill=True)
+        keyed, stats = ag.chroma_key_rows(
+            rows, (255, 0, 255), tolerance=60.0, despill=True, mode="exact"
+        )
         self.assertTrue(stats["enabled"])
+        self.assertEqual(stats["mode"], "exact")
         self.assertEqual(stats["pixels_keyed"], 16 * 16 - 36)
         self.assertGreater(stats["pixels_despilled"], 0)
 
@@ -354,11 +413,99 @@ class PostProcessTests(unittest.TestCase):
         self.assertEqual(keyed[7][7], cloak_red)
         self.assertEqual(keyed[8][8], STAR_GOLD + (255,))
 
-        # Custom key colour and tight tolerance are respected.
+        # Custom key colour and tight tolerance are respected in exact mode.
         green_rows = [[(0, 250, 5, 255), (0, 200, 40, 255), STAR_GOLD + (255,)]]
-        g_keyed, _ = ag.chroma_key_rows(green_rows, (0, 255, 0), tolerance=20.0, despill=False)
+        g_keyed, _ = ag.chroma_key_rows(
+            green_rows, (0, 255, 0), tolerance=20.0, despill=False, mode="exact"
+        )
         self.assertEqual(g_keyed[0][0][3], 0)
         self.assertEqual(g_keyed[0][1][3], 255)
+
+    def test_corners_keying_off_magenta_with_flood_fill_and_low_key_warning(self):
+        # Noisy off-magenta backgrounds far from #FF00FF (83..161 RGB away):
+        # #AE0174 (174, 1, 116), #D31B9D (211, 27, 157), #FC02AC, #EB0379.
+        off_magentas = [
+            (0xAE, 0x01, 0x74, 255),
+            (0xD3, 0x1B, 0x9D, 255),
+            (0xFC, 0x02, 0xAC, 255),
+            (0xEB, 0x03, 0x79, 255),
+        ]
+        # 16x16 sprite: off-magenta exterior, 1px muted-magenta fringe (90,48,92),
+        # opaque gold armour ring, and interior pink jewel (#FF00FF / #D31B9D) inside the armour.
+        fringe = (90, 48, 92, 255)
+        interior_pink = (0xD3, 0x1B, 0x9D, 255)
+        rows = []
+        for y in range(16):
+            row = []
+            for x in range(16):
+                if 7 <= x <= 8 and 7 <= y <= 8:
+                    row.append(interior_pink)  # enclosed interior pink must survive flood-fill
+                elif 5 <= x <= 10 and 5 <= y <= 10:
+                    row.append(STAR_GOLD + (255,))
+                elif 4 <= x <= 11 and 4 <= y <= 11:
+                    row.append(fringe)  # touches keyed border -> gets despilled
+                else:
+                    row.append(off_magentas[(x + y) % len(off_magentas)])
+            rows.append(row)
+
+        keyed, stats = ag.chroma_key_rows(rows, (255, 0, 255), tolerance=60.0, despill=True, mode="corners")
+        self.assertEqual(stats["mode"], "corners")
+        self.assertEqual(stats["pixels_keyed"], 16 * 16 - 64)  # all exterior off-magenta keyed
+        self.assertEqual(keyed[0][0][3], 0)
+        self.assertEqual(keyed[3][3][3], 0)
+        # Interior pink enclosed by the subject is preserved by border flood-fill!
+        self.assertEqual(keyed[7][7], interior_pink)
+        self.assertEqual(keyed[8][8], interior_pink)
+        # Fringe touching keyed pixels was despilled (R, B reduced to G=48).
+        self.assertEqual(keyed[4][4], (48, 48, 50, 255))
+
+        # Sprite shot with <5% keyed pixels emits a warning in postprocess_image & report.
+        solid_rows = [[STAR_GOLD + (255,) for _ in range(16)] for _ in range(16)]
+        raw = self.d / "unkeyed_sprite.png"
+        raw.write_bytes(make_rgba_png_bytes(solid_rows))
+        review_dir = self.d / "review"
+        res = ag.postprocess_image(
+            raw,
+            review_dir,
+            "SL-001_unkeyed_v01_20261208T000000Z",
+            self.checker,
+            canvas=(16, 16),
+            palette_mode="core",
+            diamond_mask=False,
+        )
+        self.assertEqual(res["status"], "pass")
+        self.assertEqual(res["chroma_key"]["pixels_keyed"], 0)
+        self.assertEqual(res["chroma_key"]["pixels_despilled"], 0)
+        self.assertTrue(any("< 5%" in w for w in res["warnings"]), res["warnings"])
+
+    def test_despill_never_touches_unkeyed_images_or_far_interior(self):
+        # Image with zero keyable pixels but lots of purplish/pinkish tones -> 0 keyed, 0 despilled.
+        purple = (130, 75, 135, 255)  # S=0.44 (not in magenta HSV band), dist > 60 from #FF00FF
+        rows = [[purple for _ in range(12)] for _ in range(12)]
+        out, stats = ag.chroma_key_rows(rows, (255, 0, 255), tolerance=60.0, despill=True, mode="corners")
+        self.assertEqual(stats["pixels_keyed"], 0)
+        self.assertEqual(stats["pixels_despilled"], 0)
+        self.assertEqual(out, rows)
+
+        # Also verify in exact mode: 0 keyed -> 0 despilled even for near-key fringe colours.
+        near_pink = (180, 50, 180, 255)  # dist ~117 > 60
+        rows2 = [[near_pink for _ in range(8)] for _ in range(8)]
+        out2, stats2 = ag.chroma_key_rows(rows2, (255, 0, 255), tolerance=60.0, despill=True, mode="exact")
+        self.assertEqual(stats2["pixels_keyed"], 0)
+        self.assertEqual(stats2["pixels_despilled"], 0)
+        self.assertEqual(out2, rows2)
+
+        # When border IS keyed, interior purple >2 px away from keyed pixels is NOT despilled.
+        rows3 = [[(255, 0, 255, 255) for _ in range(12)] for _ in range(12)]
+        for y in range(2, 10):
+            for x in range(2, 10):
+                rows3[y][x] = purple
+        out3, stats3 = ag.chroma_key_rows(rows3, (255, 0, 255), tolerance=60.0, despill=True, mode="corners")
+        self.assertGreater(stats3["pixels_keyed"], 0)
+        self.assertGreater(stats3["pixels_despilled"], 0)
+        # Pixel (2, 2) touches keyed border -> despilled; pixel (5, 5) is 3 px inside -> untouched!
+        self.assertNotEqual(out3[2][2], purple)
+        self.assertEqual(out3[5][5], purple)
 
     def test_area_average_downscale_ignores_transparent_rgb(self):
         # 4x4 block -> 2x2 target:
@@ -593,7 +740,10 @@ class MockedApiAndCliTests(unittest.TestCase):
         self.assertTrue(rep_json.is_file())
         self.assertTrue(rep_md.is_file())
         rep = json.loads(rep_json.read_text(encoding="utf-8"))
-        self.assertEqual(rep["totals"], {"total": 2, "pass": 2, "fail": 0, "error": 0})
+        self.assertEqual(
+            rep["totals"],
+            {"total": 2, "pass": 2, "fail": 0, "error": 0, "api_requests": 1, "total_cost_usd": 0},
+        )
 
         # A second run with a later timestamp writes a distinct report without overwriting.
         later_now = dt.datetime(2026, 12, 8, 14, 35, 0, tzinfo=dt.timezone.utc)
@@ -605,6 +755,156 @@ class MockedApiAndCliTests(unittest.TestCase):
         self.assertTrue(rep_json.is_file())
         self.assertTrue((review_dir / "report-20261208T143500Z.json").is_file())
         self.assertTrue((review_dir / "report-20261208T143500Z.md").is_file())
+
+    def test_mirrored_facings_skip_api_and_flip_horizontally(self):
+        # Asymmetric 8x8 sprite on #FF00FF background (left half gold, right half void ink)
+        # so horizontal flip is unambiguously verifiable.
+        rows = [[(255, 0, 255, 255) for _ in range(8)] for _ in range(8)]
+        for y in range(2, 6):
+            rows[y][2] = STAR_GOLD + (255,)
+            rows[y][3] = STAR_GOLD + (255,)
+            rows[y][4] = VOID_INK + (255,)
+            rows[y][5] = VOID_INK + (255,)
+        b64_png = base64.b64encode(make_rgba_png_bytes(rows)).decode("ascii")
+
+        sheet_path = self.d / "mirror.toml"
+        sheet_path.write_text(
+            """
+[styles.core]
+block = "Core pixel art"
+
+[shots.SL-001]
+canvas = [8, 8]
+palette_mode = "core"
+margin = [0, 0, 0, 0]
+subject = "Asymmetric knight"
+mirror_facings = { sw = "se", ne = "nw" }
+
+[shots.SL-001.variations]
+facing = ["se", "sw", "ne", "nw"]
+frame = ["00 rest"]
+""",
+            encoding="utf-8",
+        )
+
+        api_calls = []
+
+        def fake_opener(req, timeout=None):
+            body = json.loads(req.data.decode("utf-8"))
+            api_calls.append(body)
+            resp_body = json.dumps({
+                "data": [{"b64_json": b64_png, "mime_type": "image/png"}],
+                "usage": {"cost_usd": 0.05},
+            }).encode("utf-8")
+            return _FakeHTTPResponse(resp_body)
+
+        raw_dir = self.d / "raw"
+        review_dir = self.d / "review"
+        fixed_now = dt.datetime(2026, 12, 8, 15, 0, 0, tzinfo=dt.timezone.utc)
+        ap = ag.build_parser()
+        args = ap.parse_args([
+            "generate",
+            str(sheet_path),
+            "--raw-dir", str(raw_dir),
+            "--review-dir", str(review_dir),
+            "--json",
+        ])
+
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {"XAI_API_KEY": "test-key"}):
+            with redirect_stdout(buf):
+                code = ag.cmd_generate(args, opener=fake_opener, sleep_fn=lambda _: None, now=fixed_now)
+        self.assertEqual(code, 0)
+
+        # Only 2 API calls (se and nw), NOT 4!
+        self.assertEqual(len(api_calls), 2)
+
+        se_path = review_dir / "SL-001_facing-se_frame-00_v01_20261208T150000Z.png"
+        sw_path = review_dir / "SL-001_facing-sw_frame-00_v01_20261208T150000Z.png"
+        self.assertTrue(se_path.is_file())
+        self.assertTrue(sw_path.is_file())
+        _, _, se_rows = pc.read_png(se_path)
+        _, _, sw_rows = pc.read_png(sw_path)
+        self.assertEqual(sw_rows, ag.flip_rows_horizontal(se_rows))
+        self.assertNotEqual(sw_rows, se_rows)
+
+        sw_sidecar = json.loads((raw_dir / "SL-001_facing-sw_frame-00_v01_20261208T150000Z.json").read_text(encoding="utf-8"))
+        self.assertTrue(sw_sidecar["mirrored"])
+        self.assertEqual(sw_sidecar["mirror_of"], "se")
+        self.assertFalse(sw_sidecar["api_call"])
+        self.assertEqual(sw_sidecar["request_cost"], 0.0)
+        self.assertEqual(sw_sidecar["cost_share_usd"], 0.0)
+
+        rep = json.loads((review_dir / "report-20261208T150000Z.json").read_text(encoding="utf-8"))
+        self.assertEqual(rep["totals"]["api_requests"], 2)
+        self.assertAlmostEqual(rep["totals"]["total_cost_usd"], 0.10, places=6)
+
+    def test_cost_accounting_per_request_without_double_counting(self):
+        fixture_png = make_rgba_png_bytes([
+            [STAR_GOLD + (255,), VOID_INK + (255,)],
+            [VOID_INK + (255,), STAR_GOLD + (255,)],
+        ])
+        b64_png = base64.b64encode(fixture_png).decode("ascii")
+
+        # Two variations: day (n=2, cost_in_usd_ticks=800_000_000 -> $0.08) and
+        # night (n=2, cost_usd=0.06 -> $0.06). Total across 2 API requests = $0.14.
+        usages = [
+            {"cost_in_usd_ticks": 800_000_000, "total_tokens": 100},
+            {"cost_usd": 0.06, "total_tokens": 90},
+        ]
+        call_idx = 0
+
+        def fake_opener(req, timeout=None):
+            nonlocal call_idx
+            u = usages[call_idx]
+            call_idx += 1
+            resp_body = json.dumps({
+                "data": [
+                    {"b64_json": b64_png, "mime_type": "image/png"},
+                    {"b64_json": b64_png, "mime_type": "image/png"},
+                ],
+                "usage": u,
+            }).encode("utf-8")
+            return _FakeHTTPResponse(resp_body)
+
+        raw_dir = self.d / "raw"
+        review_dir = self.d / "review"
+        fixed_now = dt.datetime(2026, 12, 8, 16, 0, 0, tzinfo=dt.timezone.utc)
+        ap = ag.build_parser()
+        args = ap.parse_args([
+            "generate",
+            str(EXAMPLE_SHEET),
+            "--sl", "SL-002",
+            "--variants", "2",
+            "--raw-dir", str(raw_dir),
+            "--review-dir", str(review_dir),
+            "--json",
+        ])
+
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {"XAI_API_KEY": "test-key"}):
+            with redirect_stdout(buf):
+                code = ag.cmd_generate(args, opener=fake_opener, sleep_fn=lambda _: None, now=fixed_now)
+        self.assertEqual(code, 0)
+
+        rep = json.loads((review_dir / "report-20261208T160000Z.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(rep["requests"]), 2)
+        self.assertEqual(rep["requests"][0]["request_id"], "req-0001")
+        self.assertAlmostEqual(rep["requests"][0]["cost_usd"], 0.08, places=6)
+        self.assertEqual(rep["requests"][1]["request_id"], "req-0002")
+        self.assertAlmostEqual(rep["requests"][1]["cost_usd"], 0.06, places=6)
+        self.assertEqual(rep["totals"]["api_requests"], 2)
+        self.assertAlmostEqual(rep["totals"]["total_cost_usd"], 0.14, places=6)
+
+        # Summing cost_share_usd across all 4 sidecars equals $0.14 (no double-counting).
+        sidecars = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(raw_dir.glob("*.json"))]
+        self.assertEqual(len(sidecars), 4)
+        self.assertAlmostEqual(sum(s["cost_share_usd"] for s in sidecars), 0.14, places=6)
+        # Each sidecar also carries its request_id and request_cost.
+        self.assertEqual({s["request_id"] for s in sidecars}, {"req-0001", "req-0002"})
+        req1_sidecars = [s for s in sidecars if s["request_id"] == "req-0001"]
+        self.assertEqual(len(req1_sidecars), 2)
+        self.assertTrue(all(s["request_cost"] == 0.08 and s["cost_share_usd"] == 0.04 for s in req1_sidecars))
 
     def test_retry_on_429_respects_retry_after(self):
         attempts = 0

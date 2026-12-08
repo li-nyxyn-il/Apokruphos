@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections import deque
 import datetime as dt
 import itertools
 import json
@@ -47,10 +48,13 @@ DEFAULT_MODEL = "grok-imagine-image-2.0"
 SEED_SUPPORTED = False  # xAI /v1/images/generations does not accept a seed param.
 
 DEFAULT_CHROMA_KEY = "#FF00FF"
+DEFAULT_CHROMA_KEY_MODE = "corners"
+SUPPORTED_CHROMA_KEY_MODES = {"corners", "exact"}
 DEFAULT_CHROMA_KEY_TOLERANCE = 60.0
+MIN_SPRITE_KEYED_RATIO = 0.05
 DEFAULT_MARGIN = (1, 1, 0, 1)  # (top, right, bottom, left)
 EXPLICIT_MODE_TOKENS = {"day", "night", "golden", "overcast"}
-VARIATION_META_KEYS = {"styles", "palette_mode", "negatives"}
+VARIATION_META_KEYS = {"styles", "palette_mode", "negatives", "slug", "subject", "mirror_of"}
 
 SUPPORTED_ASPECT_RATIOS = {
     "1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2",
@@ -89,23 +93,27 @@ def _clean_text(text: str) -> str:
 
 
 def _slug_token(value: str) -> str:
-    """Turn a variation value into a short, filesystem-safe lowercase token."""
+    """Turn a variation value into a short, filesystem-safe lowercase token (first token)."""
     cleaned = _clean_text(value)
     if not cleaned:
         return "empty"
     first = cleaned.split()[0]
-    # Preserve leading frame/code tokens like "00", "01", "se", "day".
-    if re.fullmatch(r"[A-Za-z0-9_-]+", first) and (first.isdigit() or len(cleaned.split()) == 1):
-        token = first
-    else:
-        token = cleaned
-    slug = re.sub(r"[^a-z0-9]+", "-", token.lower()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", first.lower()).strip("-")
     return (slug[:24].rstrip("-")) or "var"
 
 
-def variation_slug(variation: dict[str, str]) -> str:
+def _sanitize_explicit_slug(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9_-]+", "-", _clean_text(value).lower()).strip("-_")
+    return slug or "var"
+
+
+def variation_slug(variation: dict[str, str], *, explicit_slug: str | None = None) -> str:
+    if explicit_slug is not None and str(explicit_slug).strip():
+        return _sanitize_explicit_slug(str(explicit_slug))
     if not variation:
         return ""
+    if "slug" in variation and str(variation["slug"]).strip():
+        return _sanitize_explicit_slug(str(variation["slug"]))
     parts = []
     for key, value in variation.items():
         if key in VARIATION_META_KEYS:
@@ -281,6 +289,11 @@ def load_prompt_sheet(path: Path) -> dict:
     if isinstance(defaults, dict):
         if "chroma_key" in defaults:
             parse_chroma_key(defaults["chroma_key"])
+        if "chroma_key_mode" in defaults:
+            if defaults["chroma_key_mode"] not in SUPPORTED_CHROMA_KEY_MODES:
+                raise ArtGenError(
+                    f"{path}: [defaults] chroma_key_mode must be one of {sorted(SUPPORTED_CHROMA_KEY_MODES)}"
+                )
         if "chroma_key_tolerance" in defaults:
             tol = defaults["chroma_key_tolerance"]
             if isinstance(tol, bool) or not isinstance(tol, (int, float)) or tol < 0:
@@ -310,6 +323,11 @@ def load_prompt_sheet(path: Path) -> dict:
             raise ArtGenError(f"{path}: [shots.{sl_id}] 'canvas' must be [width, height] positive integers")
         if "chroma_key" in shot:
             parse_chroma_key(shot["chroma_key"])
+        if "chroma_key_mode" in shot:
+            if shot["chroma_key_mode"] not in SUPPORTED_CHROMA_KEY_MODES:
+                raise ArtGenError(
+                    f"{path}: [shots.{sl_id}] chroma_key_mode must be one of {sorted(SUPPORTED_CHROMA_KEY_MODES)}"
+                )
         if "chroma_key_tolerance" in shot:
             tol = shot["chroma_key_tolerance"]
             if isinstance(tol, bool) or not isinstance(tol, (int, float)) or tol < 0:
@@ -510,6 +528,16 @@ def resolve_jobs(
             else defaults.get("chroma_key", DEFAULT_CHROMA_KEY)
         )
         chroma_key_rgb = parse_chroma_key(raw_chroma)
+        chroma_key_mode = (
+            shot["chroma_key_mode"]
+            if "chroma_key_mode" in shot
+            else defaults.get("chroma_key_mode", DEFAULT_CHROMA_KEY_MODE)
+        )
+        if chroma_key_mode not in SUPPORTED_CHROMA_KEY_MODES:
+            raise ArtGenError(
+                f"[shots.{sl_id}] unsupported chroma_key_mode {chroma_key_mode!r}; "
+                f"choose from {sorted(SUPPORTED_CHROMA_KEY_MODES)}"
+            )
         chroma_key_tol = float(
             shot["chroma_key_tolerance"]
             if "chroma_key_tolerance" in shot
@@ -534,15 +562,33 @@ def resolve_jobs(
             )
         )
         mode_styles = shot.get("mode_styles") if isinstance(shot.get("mode_styles"), dict) else {}
+        mirror_facings = (
+            {str(k).lower(): str(v) for k, v in shot["mirror_facings"].items()}
+            if isinstance(shot.get("mirror_facings"), dict)
+            else {}
+        )
+        shot_mirror_of = shot.get("mirror_of")
 
         variations = expand_variations(shot)
         for raw_variation in variations:
             var_styles_raw = raw_variation.get("styles")
             var_palette_mode = raw_variation.get("palette_mode")
             var_negatives = list(raw_variation.get("negatives", [])) if isinstance(raw_variation.get("negatives"), list) else []
+            var_slug_override = raw_variation.get("slug")
+            var_subject = raw_variation.get("subject")
+            var_mirror_of = raw_variation.get("mirror_of")
             variation = {
                 k: str(v) for k, v in raw_variation.items() if k not in VARIATION_META_KEYS
             }
+
+            if var_mirror_of is None:
+                facing_val = variation.get("facing")
+                if facing_val is not None:
+                    facing_tok = _slug_token(facing_val)
+                    if facing_tok in mirror_facings:
+                        var_mirror_of = mirror_facings[facing_tok]
+                if var_mirror_of is None and isinstance(shot_mirror_of, str) and shot_mirror_of.strip():
+                    var_mirror_of = shot_mirror_of.strip()
 
             if var_styles_raw is not None:
                 style_names = _normalize_style_list(var_styles_raw, f"[shots.{sl_id}].variations")
@@ -557,9 +603,14 @@ def resolve_jobs(
             style_block, style_negatives, resolved_styles = compose_styles(sheet, style_names)
             combined_negatives = style_negatives + list(shot.get("negatives", [])) + var_negatives
 
-            vslug = variation_slug(variation)
+            effective_subject = (
+                var_subject
+                if isinstance(var_subject, str) and var_subject.strip()
+                else shot["subject"]
+            )
+            vslug = variation_slug(variation, explicit_slug=var_slug_override)
             prompt, prompt_parts = assemble_prompt(
-                style_block, shot["subject"], variation, combined_negatives
+                style_block, effective_subject, variation, combined_negatives
             )
             prompt_parts["styles"] = resolved_styles
             if variation_filter:
@@ -581,9 +632,11 @@ def resolve_jobs(
                 "diamond_mask": bool(shot.get("diamond_mask", False)),
                 "styles": resolved_styles,
                 "chroma_key": format_hex_rgb(chroma_key_rgb),
+                "chroma_key_mode": chroma_key_mode,
                 "chroma_key_tolerance": chroma_key_tol,
                 "chroma_key_despill": chroma_key_despill,
                 "margin": list(margin),
+                "mirror_of": str(var_mirror_of).strip() if var_mirror_of is not None and str(var_mirror_of).strip() else None,
                 "variation": variation,
                 "variation_slug": vslug,
                 "prompt": prompt,
@@ -795,6 +848,23 @@ def download_image_url(
     raise ApiError("exhausted retries downloading generated image")
 
 
+def extract_request_cost(usage: dict | None) -> float | None:
+    """Extract USD cost from an xAI API usage object if present."""
+    if not isinstance(usage, dict):
+        return None
+    for key in ("cost_usd", "cost", "total_cost"):
+        val = usage.get(key)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return round(float(val), 6)
+    ticks = usage.get("cost_in_usd_ticks")
+    if isinstance(ticks, (int, float)) and not isinstance(ticks, bool):
+        return round(float(ticks) / 1e10, 6)
+    cents = usage.get("cost_in_cents")
+    if isinstance(cents, (int, float)) and not isinstance(cents, bool):
+        return round(float(cents) / 100.0, 6)
+    return None
+
+
 def fetch_job_images(
     job: dict,
     *,
@@ -805,10 +875,13 @@ def fetch_job_images(
     base_delay: float = 1.0,
     opener=None,
     sleep_fn=time.sleep,
+    request_records: list[dict] | None = None,
+    request_counter: list[int] | None = None,
 ) -> list[dict]:
     """Request `job['variants']` images from xAI (chunked to <=10 per request)."""
     remaining = job["variants"]
     items = []
+    counter = request_counter if request_counter is not None else [0]
     while remaining > 0:
         batch_n = min(MAX_BATCH_N, remaining)
         payload = build_request_payload(job, n=batch_n)
@@ -822,7 +895,30 @@ def fetch_job_images(
             opener=opener,
             sleep_fn=sleep_fn,
         )
-        for entry in response["data"]:
+        counter[0] += 1
+        request_id = f"req-{counter[0]:04d}"
+        usage = response.get("usage")
+        req_cost = extract_request_cost(usage)
+        batch_data = response["data"]
+        batch_len = len(batch_data)
+        cost_share = (
+            round(req_cost / batch_len, 6)
+            if (req_cost is not None and batch_len > 0)
+            else None
+        )
+        if request_records is not None:
+            request_records.append({
+                "request_id": request_id,
+                "sl_id": job["sl_id"],
+                "variation_slug": job["variation_slug"],
+                "model": job["model"],
+                "n_requested": batch_n,
+                "n_returned": batch_len,
+                "usage": usage,
+                "cost_usd": req_cost,
+            })
+
+        for entry in batch_data:
             mime_type = entry.get("mime_type")
             if entry.get("b64_json"):
                 try:
@@ -849,7 +945,11 @@ def fetch_job_images(
                 "mime_type": detected_mime,
                 "revised_prompt": entry.get("revised_prompt"),
                 "request_payload": payload,
-                "usage": response.get("usage"),
+                "request_id": request_id,
+                "batch_size": batch_len,
+                "request_cost": req_cost,
+                "cost_share_usd": cost_share,
+                "usage": usage,
             })
         remaining -= batch_n
     return items
@@ -885,109 +985,296 @@ def decode_image_file(path: Path):
     return pc.read_image(path)
 
 
+def _is_magenta_hsv(r: int, g: int, b: int) -> bool:
+    """Return True if RGB falls in the magenta/pink HSV band (H 290..345, S >= 0.5, V >= 0.3)."""
+    mx = r if r >= g and r >= b else (g if g >= b else b)
+    if mx < 77:  # V < 0.3 (76.5 / 255)
+        return False
+    mn = r if r <= g and r <= b else (g if g <= b else b)
+    diff = mx - mn
+    if diff == 0 or diff * 2 < mx:  # S < 0.5
+        return False
+    if mx == r:
+        if b < g:
+            return False
+        hue = 360.0 + 60.0 * (g - b) / diff
+    elif mx == b:
+        if r < g:
+            return False
+        hue = 240.0 + 60.0 * (r - g) / diff
+    else:
+        return False
+    return 290.0 <= hue <= 345.0
+
+
+def _sample_border_median(rows, w: int, h: int) -> tuple[int, int, int] | None:
+    """Sample the four corner patches and four edge strips and return median opaque RGB."""
+    corner = max(1, min(8, w // 16, h // 16))
+    rs: list[int] = []
+    gs: list[int] = []
+    bs: list[int] = []
+    seen: set[tuple[int, int]] = set()
+
+    def add_pt(x: int, y: int) -> None:
+        if (x, y) in seen:
+            return
+        seen.add((x, y))
+        r, g, b, a = rows[y][x]
+        if a > 0:
+            rs.append(r)
+            gs.append(g)
+            bs.append(b)
+
+    # Edge strips (top, bottom, left, right)
+    for x in range(w):
+        add_pt(x, 0)
+        add_pt(x, h - 1)
+    for y in range(h):
+        add_pt(0, y)
+        add_pt(w - 1, y)
+
+    # Corner patches
+    for cy in range(corner):
+        for cx in range(corner):
+            add_pt(cx, cy)
+            add_pt(w - 1 - cx, cy)
+            add_pt(cx, h - 1 - cy)
+            add_pt(w - 1 - cx, h - 1 - cy)
+
+    if not rs:
+        return None
+    rs.sort()
+    gs.sort()
+    bs.sort()
+    mid = len(rs) // 2
+    return (rs[mid], gs[mid], bs[mid])
+
+
 def chroma_key_rows(
     rows,
     key_rgb: tuple[int, int, int] | None,
     *,
     tolerance: float = DEFAULT_CHROMA_KEY_TOLERANCE,
     despill: bool = True,
+    mode: str = DEFAULT_CHROMA_KEY_MODE,
 ) -> tuple[list, dict]:
-    """Key pixels within RGB Euclidean distance `tolerance` of `key_rgb` to transparent,
-    and optionally despill key-colour fringes on near-key / edge pixels.
+    """Key background pixels to transparent and despill 1-2 px fringes touching keyed pixels.
+
+    Modes:
+    - `corners` (default): sample border/corner pixels for dominant median colour,
+      accept pixels near that colour or in the magenta HSV band (H 290-345, S>=0.5,
+      V>=0.3), and flood-fill from image borders so interior pinks stay intact.
+    - `exact`: globally key pixels within `tolerance` RGB distance of `key_rgb`.
     """
+    if mode not in SUPPORTED_CHROMA_KEY_MODES:
+        raise ArtGenError(
+            f"unsupported chroma_key_mode {mode!r}; choose from {sorted(SUPPORTED_CHROMA_KEY_MODES)}"
+        )
     h = len(rows)
     w = len(rows[0]) if h else 0
     if key_rgb is None or w == 0 or h == 0:
         return [list(row) for row in rows], {
             "enabled": False,
+            "mode": mode,
             "key": format_hex_rgb(key_rgb),
+            "sampled_key": None,
             "tolerance": tolerance,
             "pixels_keyed": 0,
             "pixels_despilled": 0,
+            "keyed_ratio": 0.0,
         }
 
     kr, kg, kb = key_rgb
     tol_sq = tolerance * tolerance
-    fringe_sq = (tolerance * 2.5) ** 2
     keyed = bytearray(w * h)
     pixels_keyed = 0
+    sampled_rgb: tuple[int, int, int] | None = None
 
-    out = []
-    for y, row in enumerate(rows):
-        row_off = y * w
-        out_row = []
-        for x, (r, g, b, a) in enumerate(row):
-            if a == 0:
-                out_row.append((0, 0, 0, 0))
-                continue
+    is_magenta_key = kr > kg and kb > kg
+    is_green_key = kg > kr and kg > kb
+    is_blue_key = kb > kr and kb > kg
+
+    if mode == "exact":
+        out = []
+        for y, row in enumerate(rows):
+            row_off = y * w
+            out_row = []
+            for x, (r, g, b, a) in enumerate(row):
+                if a == 0:
+                    out_row.append((0, 0, 0, 0))
+                    continue
+                dr = r - kr
+                dg = g - kg
+                db = b - kb
+                if dr * dr + dg * dg + db * db <= tol_sq:
+                    keyed[row_off + x] = 1
+                    pixels_keyed += 1
+                    out_row.append((0, 0, 0, 0))
+                else:
+                    out_row.append((r, g, b, a))
+            out.append(out_row)
+    else:
+        # `corners` mode: sample borders, accept near sampled colour + magenta HSV band,
+        # and flood-fill from image borders so interior subject pink is preserved.
+        sampled_rgb = _sample_border_median(rows, w, h)
+        use_sampled = False
+        sr, sg, sb = kr, kg, kb
+        if sampled_rgb is not None:
+            sr, sg, sb = sampled_rgb
+            s_dr = sr - kr
+            s_dg = sg - kg
+            s_db = sb - kb
+            s_dist_sq = s_dr * s_dr + s_dg * s_dg + s_db * s_db
+            if is_magenta_key:
+                use_sampled = _is_magenta_hsv(sr, sg, sb) or s_dist_sq <= tol_sq
+            else:
+                wide_tol = max(tolerance * 2.5, 160.0)
+                use_sampled = s_dist_sq <= wide_tol * wide_tol
+
+        match_cache: dict[tuple[int, int, int], bool] = {}
+
+        def matches_bg(r: int, g: int, b: int) -> bool:
+            rgb = (r, g, b)
+            cached = match_cache.get(rgb)
+            if cached is not None:
+                return cached
             dr = r - kr
             dg = g - kg
             db = b - kb
-            if dr * dr + dg * dg + db * db <= tol_sq:
-                keyed[row_off + x] = 1
+            hit = (dr * dr + dg * dg + db * db) <= tol_sq
+            if not hit and use_sampled:
+                sdr = r - sr
+                sdg = g - sg
+                sdb = b - sb
+                hit = (sdr * sdr + sdg * sdg + sdb * sdb) <= tol_sq
+            if not hit and is_magenta_key:
+                hit = _is_magenta_hsv(r, g, b)
+            match_cache[rgb] = hit
+            return hit
+
+        visited = bytearray(w * h)
+        queue: deque[int] = deque()
+
+        def try_seed(x: int, y: int) -> None:
+            idx = y * w + x
+            if visited[idx]:
+                return
+            r, g, b, a = rows[y][x]
+            if a == 0 or matches_bg(r, g, b):
+                visited[idx] = 1
+                queue.append(idx)
+
+        for x in range(w):
+            try_seed(x, 0)
+            if h > 1:
+                try_seed(x, h - 1)
+        for y in range(1, h - 1):
+            try_seed(0, y)
+            if w > 1:
+                try_seed(w - 1, y)
+
+        while queue:
+            idx = queue.popleft()
+            y = idx // w
+            x = idx - y * w
+            r, g, b, a = rows[y][x]
+            if a > 0:
+                keyed[idx] = 1
                 pixels_keyed += 1
-                out_row.append((0, 0, 0, 0))
-            else:
-                out_row.append((r, g, b, a))
-        out.append(out_row)
+            if x > 0:
+                nidx = idx - 1
+                if not visited[nidx]:
+                    nr, ng, nb, na = rows[y][x - 1]
+                    if na == 0 or matches_bg(nr, ng, nb):
+                        visited[nidx] = 1
+                        queue.append(nidx)
+            if x + 1 < w:
+                nidx = idx + 1
+                if not visited[nidx]:
+                    nr, ng, nb, na = rows[y][x + 1]
+                    if na == 0 or matches_bg(nr, ng, nb):
+                        visited[nidx] = 1
+                        queue.append(nidx)
+            if y > 0:
+                nidx = idx - w
+                if not visited[nidx]:
+                    nr, ng, nb, na = rows[y - 1][x]
+                    if na == 0 or matches_bg(nr, ng, nb):
+                        visited[nidx] = 1
+                        queue.append(nidx)
+            if y + 1 < h:
+                nidx = idx + w
+                if not visited[nidx]:
+                    nr, ng, nb, na = rows[y + 1][x]
+                    if na == 0 or matches_bg(nr, ng, nb):
+                        visited[nidx] = 1
+                        queue.append(nidx)
 
+        out = []
+        for y, row in enumerate(rows):
+            row_off = y * w
+            out.append([
+                (0, 0, 0, 0) if (px[3] == 0 or keyed[row_off + x]) else px
+                for x, px in enumerate(row)
+            ])
+
+    # Despill ONLY pixels within 1-2 px of a keyed pixel; never touch unkeyed images.
     pixels_despilled = 0
-    if despill:
-        is_magenta = kr > kg and kb > kg
-        is_green = kg > kr and kg > kb
-        is_blue = kb > kr and kb > kg
+    if despill and pixels_keyed > 0 and (is_magenta_key or is_green_key or is_blue_key):
+        for y in range(h):
+            out_row = out[y]
+            y_lo = max(0, y - 2)
+            y_hi = min(h - 1, y + 2)
+            for x in range(w):
+                r, g, b, a = out_row[x]
+                if a == 0:
+                    continue
+                if is_magenta_key:
+                    spill = min(r, b) - g
+                elif is_green_key:
+                    spill = g - max(r, b)
+                else:
+                    spill = b - max(r, g)
+                if spill <= 0:
+                    continue
 
-        if is_magenta or is_green or is_blue:
-            for y in range(h):
-                out_row = out[y]
-                y_lo = max(0, y - 2)
-                y_hi = min(h - 1, y + 2)
-                for x in range(w):
-                    r, g, b, a = out_row[x]
-                    if a == 0:
-                        continue
-                    if is_magenta:
-                        spill = min(r, b) - g
-                    elif is_green:
-                        spill = g - max(r, b)
+                touches_keyed = False
+                x_lo = max(0, x - 2)
+                x_hi = min(w - 1, x + 2)
+                for ny in range(y_lo, y_hi + 1):
+                    noff = ny * w
+                    for nx in range(x_lo, x_hi + 1):
+                        if keyed[noff + nx]:
+                            touches_keyed = True
+                            break
+                    if touches_keyed:
+                        break
+
+                if touches_keyed:
+                    if is_magenta_key:
+                        out_row[x] = (max(0, r - spill), g, max(0, b - spill), a)
+                    elif is_green_key:
+                        out_row[x] = (r, max(0, g - spill), b, a)
                     else:
-                        spill = b - max(r, g)
-                    if spill <= 0:
-                        continue
-
-                    dr = r - kr
-                    dg = g - kg
-                    db = b - kb
-                    is_fringe = (dr * dr + dg * dg + db * db) <= fringe_sq
-                    if not is_fringe and pixels_keyed > 0:
-                        x_lo = max(0, x - 2)
-                        x_hi = min(w - 1, x + 2)
-                        for ny in range(y_lo, y_hi + 1):
-                            noff = ny * w
-                            for nx in range(x_lo, x_hi + 1):
-                                if keyed[noff + nx]:
-                                    is_fringe = True
-                                    break
-                            if is_fringe:
-                                break
-
-                    if is_fringe:
-                        if is_magenta:
-                            out_row[x] = (max(0, r - spill), g, max(0, b - spill), a)
-                        elif is_green:
-                            out_row[x] = (r, max(0, g - spill), b, a)
-                        else:
-                            out_row[x] = (r, g, max(0, b - spill), a)
-                        pixels_despilled += 1
+                        out_row[x] = (r, g, max(0, b - spill), a)
+                    pixels_despilled += 1
 
     return out, {
         "enabled": True,
+        "mode": mode,
         "key": format_hex_rgb(key_rgb),
+        "sampled_key": format_hex_rgb(sampled_rgb),
         "tolerance": tolerance,
         "despill": despill,
         "pixels_keyed": pixels_keyed,
         "pixels_despilled": pixels_despilled,
+        "keyed_ratio": round(pixels_keyed / (w * h), 4),
     }
+
+
+def flip_rows_horizontal(rows):
+    """Horizontally mirror RGBA rows."""
+    return [list(reversed(row)) for row in rows]
 
 
 def opaque_bbox(rows) -> tuple[int, int, int, int] | None:
@@ -1271,6 +1558,7 @@ def postprocess_image(
     max_delta: float | None = None,
     strict_mode: bool = False,
     chroma_key=DEFAULT_CHROMA_KEY,
+    chroma_key_mode: str = DEFAULT_CHROMA_KEY_MODE,
     chroma_key_tolerance: float = DEFAULT_CHROMA_KEY_TOLERANCE,
     chroma_key_despill: bool = True,
     content_fit: bool = True,
@@ -1285,6 +1573,7 @@ def postprocess_image(
         "palette_mode": palette_mode,
         "status": "fail",
         "reasons": [],
+        "warnings": [],
     }
     try:
         src_w, src_h, rows = decode_image_file(raw_path)
@@ -1302,8 +1591,18 @@ def postprocess_image(
         key_rgb,
         tolerance=chroma_key_tolerance,
         despill=chroma_key_despill,
+        mode=chroma_key_mode,
     )
     entry["chroma_key"] = key_stats
+    if (
+        key_stats["enabled"]
+        and not diamond_mask
+        and key_stats["keyed_ratio"] < MIN_SPRITE_KEYED_RATIO
+    ):
+        pct = key_stats["keyed_ratio"] * 100.0
+        entry["warnings"].append(
+            f"chroma key removed only {pct:.1f}% of pixels (< 5%); background may not have been keyed"
+        )
 
     if content_fit:
         rows, fit_stats = fit_content_to_canvas(
@@ -1382,6 +1681,109 @@ def postprocess_image(
     return entry
 
 
+def find_mirror_source_job(mirror_job: dict, jobs: list[dict]) -> dict:
+    """Locate the non-mirrored source job in `jobs` referenced by `mirror_job['mirror_of']`."""
+    target = mirror_job["mirror_of"]
+    sl_id = mirror_job["sl_id"]
+    var = mirror_job["variation"]
+    has_facing = "facing" in var
+    other_axes = {k: v for k, v in var.items() if k != "facing"}
+    target_tok = _slug_token(target)
+    target_slug = _sanitize_explicit_slug(target)
+
+    for cand in jobs:
+        if cand["sl_id"] != sl_id or cand.get("mirror_of"):
+            continue
+        if has_facing:
+            cand_facing = cand["variation"].get("facing", "")
+            cand_other = {k: v for k, v in cand["variation"].items() if k != "facing"}
+            if _slug_token(cand_facing) == target_tok and cand_other == other_axes:
+                return cand
+        else:
+            if cand["variation_slug"] in (target, target_slug):
+                return cand
+    raise ArtGenError(
+        f"mirror_of={target!r} on {sl_id} ({mirror_job['variation_slug']}) has no matching "
+        f"non-mirrored source job in the selected run"
+    )
+
+
+def mirror_processed_image(
+    source_review_path: Path | None,
+    source_stem: str,
+    raw_dir: Path,
+    review_dir: Path,
+    stem: str,
+    checker: pc.Checker,
+    job: dict,
+    variant_index: int,
+    timestamp_iso: str,
+) -> tuple[dict, Path]:
+    """Produce a horizontally flipped candidate and sidecar from a processed source image."""
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    sidecar = {
+        "schema": "varif-art-gen-sidecar/1",
+        "timestamp_utc": timestamp_iso,
+        "sl_id": job["sl_id"],
+        "shot_name": job["shot_name"],
+        "styles": job.get("styles"),
+        "variation": job["variation"],
+        "variation_slug": job["variation_slug"],
+        "variant_index": variant_index,
+        "api_call": False,
+        "mirrored": True,
+        "mirror_of": job["mirror_of"],
+        "mirror_source_stem": source_stem,
+        "mirror_source_file": source_review_path.name if source_review_path else None,
+        "request_id": None,
+        "request_cost": 0.0,
+        "cost_share_usd": 0.0,
+        "target_canvas": list(job["canvas"]),
+        "palette_mode": job["palette_mode"],
+        "diamond_mask": job["diamond_mask"],
+    }
+    sidecar_path = raw_dir / f"{stem}.json"
+    sidecar_path.write_text(json.dumps(sidecar, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    entry: dict = {
+        "stem": stem,
+        "sl_id": job["sl_id"],
+        "variation_slug": job["variation_slug"],
+        "raw_file": None,
+        "review_file": None,
+        "sidecar_file": str(sidecar_path),
+        "target_canvas": list(job["canvas"]),
+        "palette_mode": job["palette_mode"],
+        "mirrored": True,
+        "mirror_of": job["mirror_of"],
+        "mirror_source_stem": source_stem,
+        "status": "fail",
+        "reasons": [],
+        "warnings": [],
+    }
+    if source_review_path is None or not source_review_path.is_file():
+        entry["reasons"].append(f"mirror source '{source_stem}' did not produce a review image")
+        return entry, sidecar_path
+
+    w, h, rows = pc.read_png(source_review_path)
+    flipped = flip_rows_horizontal(rows)
+    review_dir.mkdir(parents=True, exist_ok=True)
+    staging = review_dir / f".{stem}.staging.png"
+    dest = review_dir / f"{stem}.png"
+    fmt = pc.write_png(staging, w, h, flipped)
+    entry["png_format"] = fmt
+    check_res = checker.check_file(staging)
+    entry["palette_check"] = check_res
+    if check_res["status"] == "pass" and check_res.get("size") == list(job["canvas"]):
+        staging.replace(dest)
+        entry["status"] = "pass"
+        entry["review_file"] = str(dest)
+    else:
+        staging.unlink(missing_ok=True)
+        entry["reasons"].append(check_res.get("error") or "mirrored image failed palette check")
+    return entry, sidecar_path
+
+
 # ------------------------------------------------------------------ report --
 
 def write_reports(
@@ -1390,6 +1792,7 @@ def write_reports(
     palette: dict,
     *,
     timestamp_slug: str | None = None,
+    requests: list[dict] | None = None,
 ) -> tuple[Path, Path]:
     """Write timestamped report-<ts>.json and report-<ts>.md into review_dir."""
     review_dir.mkdir(parents=True, exist_ok=True)
@@ -1408,6 +1811,9 @@ def write_reports(
     n_pass = sum(1 for e in entries if e["status"] == "pass")
     n_fail = sum(1 for e in entries if e["status"] == "fail")
     n_err = sum(1 for e in entries if e["status"] == "error")
+    req_list = list(requests or [])
+    known_costs = [r["cost_usd"] for r in req_list if r.get("cost_usd") is not None]
+    total_cost_usd = round(sum(known_costs), 6)
 
     summary = {
         "schema": "varif-art-gen-report/1",
@@ -1420,7 +1826,10 @@ def write_reports(
             "pass": n_pass,
             "fail": n_fail,
             "error": n_err,
+            "api_requests": len(req_list),
+            "total_cost_usd": total_cost_usd,
         },
+        "requests": req_list,
         "results": entries,
     }
     json_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -1430,18 +1839,44 @@ def write_reports(
         "",
         f"- Palette: `{palette['source']}` ({palette['count']} colours)",
         f"- Summary: **{n_pass} pass**, **{n_fail} fail**, **{n_err} error** ({len(entries)} total)",
+    ]
+    if req_list:
+        lines.append(
+            f"- API requests: **{len(req_list)}** (total cost: **${total_cost_usd:.4f}**)"
+        )
+    lines.extend([
         "",
         "| Status | Candidate | Canvas | Mode | Colours | Notes |",
         "| --- | --- | --- | --- | --- | --- |",
-    ]
+    ])
     for e in entries:
         tag = e["status"].upper()
         name = Path(e["review_file"]).name if e.get("review_file") else e["stem"]
         w, h = e["target_canvas"]
         mode = e.get("palette_mode") or "core"
         colours = e.get("palette_check", {}).get("colours_used", "-")
-        notes = "; ".join(e.get("reasons", [])) or "ok"
+        note_parts = list(e.get("reasons", []))
+        if e.get("mirrored"):
+            note_parts.append(f"mirrored from {e.get('mirror_of')}")
+        for warn in e.get("warnings", []):
+            note_parts.append(f"warn: {warn}")
+        notes = "; ".join(note_parts) or "ok"
         lines.append(f"| {tag} | `{name}` | {w}×{h} | {mode} | {colours} | {notes} |")
+
+    if req_list:
+        lines.extend([
+            "",
+            "## API requests",
+            "",
+            "| Request | Shot | Variation | Model | Images | Cost (USD) |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ])
+        for r in req_list:
+            cost_str = f"${r['cost_usd']:.4f}" if r.get("cost_usd") is not None else "-"
+            lines.append(
+                f"| `{r['request_id']}` | {r['sl_id']} | `{r['variation_slug'] or 'base'}` "
+                f"| `{r['model']}` | {r['n_returned']} | {cost_str} |"
+            )
 
     md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return json_path, md_path
@@ -1470,6 +1905,12 @@ def save_raw_and_sidecar(
         "variation": job["variation"],
         "variation_slug": job["variation_slug"],
         "variant_index": variant_index,
+        "api_call": True,
+        "mirrored": False,
+        "request_id": image_item.get("request_id"),
+        "batch_size": image_item.get("batch_size"),
+        "request_cost": image_item.get("request_cost"),
+        "cost_share_usd": image_item.get("cost_share_usd"),
         "endpoint": endpoint,
         "model": job["model"],
         "seed": None,
@@ -1482,6 +1923,7 @@ def save_raw_and_sidecar(
         "palette_mode": job["palette_mode"],
         "diamond_mask": job["diamond_mask"],
         "chroma_key": job.get("chroma_key"),
+        "chroma_key_mode": job.get("chroma_key_mode"),
         "chroma_key_tolerance": job.get("chroma_key_tolerance"),
         "margin": job.get("margin"),
         "raw_file": raw_path.name,
@@ -1526,13 +1968,15 @@ def cmd_list(args) -> int:
         w, h = job["canvas"]
         vlabel = job["variation_slug"] or "(base)"
         styles_label = "+".join(job.get("styles") or [])
+        mirror_note = f" mirror_of={job['mirror_of']}" if job.get("mirror_of") else ""
         print(
             f"[{i}/{len(jobs)}] {job['sl_id']} {vlabel}  "
             f"canvas={w}x{h} mode={job['palette_mode'] or 'core'} "
             f"styles={styles_label or 'default'} "
-            f"aspect={job['aspect_ratio'] or 'auto'} n={job['variants']}"
+            f"aspect={job['aspect_ratio'] or 'auto'} n={job['variants']}{mirror_note}"
         )
-        print(f"    {job['prompt']}")
+        if not job.get("mirror_of"):
+            print(f"    {job['prompt']}")
     return 0
 
 
@@ -1552,12 +1996,20 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
         print("No matching jobs found.", file=sys.stderr)
         return 2
 
+    # Validate mirror dependencies up front before making any API calls.
+    mirror_source_map: dict[int, int] = {}
+    for idx, job in enumerate(jobs):
+        if job.get("mirror_of"):
+            src_job = find_mirror_source_job(job, jobs)
+            mirror_source_map[idx] = jobs.index(src_job)
+
     ts_slug, ts_iso = utc_timestamp(now)
 
     if args.dry_run:
         plan = []
-        for job in jobs:
-            payload = build_request_payload(job, n=min(MAX_BATCH_N, job["variants"]))
+        for idx, job in enumerate(jobs):
+            is_mirror = bool(job.get("mirror_of"))
+            payload = None if is_mirror else build_request_payload(job, n=min(MAX_BATCH_N, job["variants"]))
             planned_stems = [
                 build_artifact_stem(
                     job["sl_id"],
@@ -1572,7 +2024,9 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
                 "sl_id": job["sl_id"],
                 "variation_slug": job["variation_slug"],
                 "styles": job.get("styles"),
-                "endpoint": args.endpoint,
+                "api_call": not is_mirror,
+                "mirror_of": job.get("mirror_of"),
+                "endpoint": None if is_mirror else args.endpoint,
                 "payload": payload,
                 "total_variants": job["variants"],
                 "seed_supported": SEED_SUPPORTED,
@@ -1585,14 +2039,25 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
         if args.json:
             print(json.dumps({"dry_run": True, "requests": plan}, indent=2))
         else:
-            print(f"[dry-run] {len(plan)} request group(s) -> {args.endpoint} (no API calls made)")
+            api_count = sum(1 for item in plan if item["api_call"])
+            mirror_count = len(plan) - api_count
+            print(
+                f"[dry-run] {api_count} API request group(s), {mirror_count} mirrored group(s) "
+                f"-> {args.endpoint} (no API calls made)"
+            )
             for item in plan:
-                print(
-                    f"  {item['sl_id']} ({item['variation_slug'] or 'base'}) "
-                    f"n={item['total_variants']} canvas={item['target_canvas'][0]}x{item['target_canvas'][1]} "
-                    f"mode={item['palette_mode'] or 'core'}"
-                )
-                print(f"    payload: {json.dumps(item['payload'], ensure_ascii=False)}")
+                if item["api_call"]:
+                    print(
+                        f"  {item['sl_id']} ({item['variation_slug'] or 'base'}) "
+                        f"n={item['total_variants']} canvas={item['target_canvas'][0]}x{item['target_canvas'][1]} "
+                        f"mode={item['palette_mode'] or 'core'}"
+                    )
+                    print(f"    payload: {json.dumps(item['payload'], ensure_ascii=False)}")
+                else:
+                    print(
+                        f"  {item['sl_id']} ({item['variation_slug'] or 'base'}) "
+                        f"[mirror_of={item['mirror_of']}, no API call] n={item['total_variants']}"
+                    )
                 print(f"    stems:   {', '.join(item['planned_stems'])}")
         return 0
 
@@ -1607,8 +2072,18 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
     palette = pc.load_palette(args.palette or pc.default_palette_path())
     checker = pc.Checker(palette)
 
-    report_entries = []
-    for job in jobs:
+    report_entries: list[dict] = []
+    request_records: list[dict] = []
+    request_counter = [0]
+    # Track processed source outputs by job index -> list of (stem, review_path | None)
+    job_outputs: dict[int, list[tuple[str, Path | None]]] = {}
+
+    # Run all non-mirrored jobs first, then mirrored jobs.
+    non_mirror_indices = [i for i, j in enumerate(jobs) if not j.get("mirror_of")]
+    mirror_indices = [i for i, j in enumerate(jobs) if j.get("mirror_of")]
+
+    for job_idx in non_mirror_indices:
+        job = jobs[job_idx]
         images = fetch_job_images(
             job,
             api_key=api_key,
@@ -1618,8 +2093,15 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
             base_delay=args.retry_delay,
             opener=opener,
             sleep_fn=sleep_fn,
+            request_records=request_records,
+            request_counter=request_counter,
         )
         chroma_key = args.chroma_key if args.chroma_key is not None else job["chroma_key"]
+        chroma_mode = (
+            args.chroma_key_mode
+            if args.chroma_key_mode is not None
+            else job["chroma_key_mode"]
+        )
         chroma_tol = (
             args.chroma_key_tolerance
             if args.chroma_key_tolerance is not None
@@ -1627,6 +2109,7 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
         )
         despill = False if args.no_despill else job["chroma_key_despill"]
         margin = args.margin if args.margin is not None else tuple(job["margin"])
+        outputs_for_job: list[tuple[str, Path | None]] = []
         for idx, image_item in enumerate(images, 1):
             stem = build_artifact_stem(
                 job["sl_id"],
@@ -1657,6 +2140,7 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
                 max_delta=args.max_delta,
                 strict_mode=args.strict_mode,
                 chroma_key=chroma_key,
+                chroma_key_mode=chroma_mode,
                 chroma_key_tolerance=chroma_tol,
                 chroma_key_despill=despill,
                 content_fit=not args.no_content_fit,
@@ -1665,10 +2149,44 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
             entry["sl_id"] = job["sl_id"]
             entry["variation_slug"] = job["variation_slug"]
             entry["sidecar_file"] = str(sidecar_path)
+            entry["request_id"] = image_item.get("request_id")
+            report_entries.append(entry)
+            outputs_for_job.append(
+                (stem, Path(entry["review_file"]) if entry.get("review_file") else None)
+            )
+        job_outputs[job_idx] = outputs_for_job
+
+    for job_idx in mirror_indices:
+        job = jobs[job_idx]
+        src_idx = mirror_source_map[job_idx]
+        src_outputs = job_outputs.get(src_idx, [])
+        for idx, (src_stem, src_review_path) in enumerate(src_outputs, 1):
+            stem = build_artifact_stem(
+                job["sl_id"],
+                job["variation_slug"],
+                idx,
+                ts_slug,
+                palette_mode=job["palette_mode"],
+            )
+            entry, _ = mirror_processed_image(
+                src_review_path,
+                src_stem,
+                args.raw_dir,
+                args.review_dir,
+                stem,
+                checker,
+                job,
+                idx,
+                ts_iso,
+            )
             report_entries.append(entry)
 
     json_report, md_report = write_reports(
-        args.review_dir, report_entries, palette, timestamp_slug=ts_slug
+        args.review_dir,
+        report_entries,
+        palette,
+        timestamp_slug=ts_slug,
+        requests=request_records,
     )
 
     if args.json:
@@ -1676,13 +2194,15 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
             "palette": palette["source"],
             "report_json": str(json_report),
             "report_md": str(md_report),
+            "requests": request_records,
             "results": report_entries,
         }, indent=2))
     else:
         for e in report_entries:
             tag = e["status"].upper()
-            target = e["review_file"] or e["raw_file"]
-            note = f"  ({'; '.join(e['reasons'])})" if e["reasons"] else ""
+            target = e["review_file"] or e["raw_file"] or e["stem"]
+            note_parts = list(e.get("reasons", [])) + [f"warn: {w}" for w in e.get("warnings", [])]
+            note = f"  ({'; '.join(note_parts)})" if note_parts else ""
             print(f"{tag:5} {target}{note}")
         n_pass = sum(1 for e in report_entries if e["status"] == "pass")
         n_fail = sum(1 for e in report_entries if e["status"] != "pass")
@@ -1733,6 +2253,7 @@ def cmd_postprocess(args, *, now=None) -> int:
             max_delta=args.max_delta,
             strict_mode=args.strict_mode,
             chroma_key=args.chroma_key,
+            chroma_key_mode=args.chroma_key_mode,
             chroma_key_tolerance=args.chroma_key_tolerance,
             chroma_key_despill=not args.no_despill,
             content_fit=not args.no_content_fit,
@@ -1754,7 +2275,8 @@ def cmd_postprocess(args, *, now=None) -> int:
         for e in entries:
             tag = e["status"].upper()
             target = e["review_file"] or e["raw_file"]
-            note = f"  ({'; '.join(e['reasons'])})" if e["reasons"] else ""
+            note_parts = list(e.get("reasons", [])) + [f"warn: {w}" for w in e.get("warnings", [])]
+            note = f"  ({'; '.join(note_parts)})" if note_parts else ""
             print(f"{tag:5} {target}{note}")
         print(f"Report: {md_report}")
 
@@ -1790,6 +2312,7 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--review-dir", type=Path, default=DEFAULT_REVIEW_DIR, help="folder for accepted candidates + report")
     gen.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style)")
     gen.add_argument("--chroma-key", help="override chroma-key hex colour (e.g. #FF00FF) or 'none' to disable")
+    gen.add_argument("--chroma-key-mode", choices=sorted(SUPPORTED_CHROMA_KEY_MODES), help="override chroma-key mode: corners (default) or exact")
     gen.add_argument("--chroma-key-tolerance", type=float, help="override RGB distance tolerance for chroma key")
     gen.add_argument("--no-despill", action="store_true", help="disable chroma-key fringe despilling")
     gen.add_argument("--margin", type=_parse_margin_arg, help="override content-fit margin TOP,RIGHT,BOTTOM,LEFT (default: 1,1,0,1)")
@@ -1812,6 +2335,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--review-dir", type=Path, default=DEFAULT_REVIEW_DIR, help="folder for accepted candidates + report")
     pp.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style)")
     pp.add_argument("--chroma-key", default=DEFAULT_CHROMA_KEY, help="chroma-key hex colour (default: #FF00FF, or 'none' to disable)")
+    pp.add_argument("--chroma-key-mode", choices=sorted(SUPPORTED_CHROMA_KEY_MODES), default=DEFAULT_CHROMA_KEY_MODE, help="chroma-key mode: corners (default) or exact")
     pp.add_argument("--chroma-key-tolerance", type=float, default=DEFAULT_CHROMA_KEY_TOLERANCE, help="RGB distance tolerance for chroma key (default: 60)")
     pp.add_argument("--no-despill", action="store_true", help="disable chroma-key fringe despilling")
     pp.add_argument("--margin", type=_parse_margin_arg, default=DEFAULT_MARGIN, help="content-fit margin TOP,RIGHT,BOTTOM,LEFT (default: 1,1,0,1)")
