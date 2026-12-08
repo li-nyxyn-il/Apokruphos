@@ -81,10 +81,17 @@ class PromptSheetTests(unittest.TestCase):
         self.assertEqual(sl1_jobs[0]["chroma_key_tolerance"], 60.0)
         self.assertEqual(sl1_jobs[0]["margin"], [1, 1, 0, 1])
         self.assertEqual(sl1_jobs[0]["downscale_mode"], "dominant")
-        self.assertEqual(sl1_jobs[0]["outline"], "full")
+        self.assertEqual(sl1_jobs[0]["outline"], "selective")
+        self.assertEqual(sl1_jobs[0]["reference_sizes"], [[128, 128], [64, 64]])
         self.assertGreater(sl1_jobs[0]["contrast_boost"], 0.0)
         # SL-001 generates all four facings by default (mirror_facings is commented out).
         self.assertTrue(all(j["mirror_of"] is None for j in sl1_jobs))
+        se_job = next(j for j in sl1_jobs if j["variation_slug"] == "facing-se_frame-00")
+        nw_job = next(j for j in sl1_jobs if j["variation_slug"] == "facing-nw_frame-00")
+        self.assertIn("RIGHT side of the image", se_job["prompt"])
+        self.assertIn("seen from behind", nw_job["prompt"])
+        self.assertIn("full-length cloak visible from behind", nw_job["prompt"])
+        self.assertIn("LEFT side of the image", nw_job["prompt"])
 
         sl2_jobs = ag.resolve_jobs(sheet, sl_ids=["SL-002"])
         self.assertEqual(len(sl2_jobs), 2)  # day and night
@@ -93,7 +100,9 @@ class PromptSheetTests(unittest.TestCase):
         self.assertEqual([j["styles"] for j in sl2_jobs], [["core", "day"], ["core", "night"]])
         self.assertEqual(sl2_jobs[0]["aspect_ratio"], "2:1")
         self.assertTrue(sl2_jobs[0]["diamond_mask"])
-        self.assertEqual(sl2_jobs[0]["tile_texture"], "dither")
+        self.assertEqual(sl2_jobs[0]["tile_texture"], "flat")
+        self.assertEqual(sl2_jobs[0]["ramp"], ["basin_green", "golden_grass"])
+        self.assertEqual(sl2_jobs[1]["ramp"], ["night_greens"])
 
     def test_per_variation_style_composition_and_legacy_compat(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -661,6 +670,80 @@ class PostProcessTests(unittest.TestCase):
         self.assertEqual(keyed_res["status"], "pass")
         self.assertFalse(any("< 20%" in w for w in keyed_res["warnings"]), keyed_res["warnings"])
 
+    def test_selective_outline_default_and_character_reference_outputs(self):
+        self.assertEqual(ag.default_outline_for_canvas((32, 32), diamond_mask=False), "selective")
+        self.assertEqual(ag.default_outline_for_canvas((64, 64), diamond_mask=False), "full")
+        self.assertEqual(ag.default_outline_for_canvas((32, 16), diamond_mask=True), "off")
+
+        # 64x64 synthetic character on #FF00FF background -> 32x32 preview + 128x128 & 64x64 refs.
+        rows = [[(255, 0, 255, 255) for _ in range(64)] for _ in range(64)]
+        for y in range(10, 58):
+            for x in range(20, 44):
+                rows[y][x] = STAR_GOLD + (255,)
+        raw = self.d / "char_raw.png"
+        raw.write_bytes(make_rgba_png_bytes(rows))
+        review_dir = self.d / "review"
+
+        res = ag.postprocess_image(
+            raw,
+            review_dir,
+            "SL-001_facing-se_frame-00_v01_20261208T000000Z",
+            self.checker,
+            canvas=(32, 32),
+            palette_mode="core",
+            category="char",
+        )
+        self.assertEqual(res["status"], "pass", res)
+        self.assertTrue(res["preview"])
+        self.assertEqual(res["role"], "preview")
+        self.assertEqual(res["outline"]["mode"], "selective")
+        self.assertEqual(len(res["reference_files"]), 2)
+        ref_sizes = sorted(pc.read_png(Path(p))[:2] for p in res["reference_files"])
+        self.assertEqual(ref_sizes, [(64, 64), (128, 128)])
+        for ref_path in res["reference_files"]:
+            self.assertEqual(self.checker.check_file(Path(ref_path))["status"], "pass")
+
+    def test_ramp_constraint_and_off_ramp_dominant_warning(self):
+        # Grey-blue Cut stone pixels (#404C53 Cold Ashlar) inside a night grass tile
+        # declaring ramp=["night_greens"]: unconstrained dominant ramp is Cut stone -> warns,
+        # and output is strictly constrained to Conifer greens / Meadow and grass + core darks.
+        cold_ashlar = (0x40, 0x4C, 0x53, 255)
+        rows = [
+            [(255, 0, 255, 255) if (abs(2 * x + 1 - 32) * 16 + abs(2 * y + 1 - 16) * 32 > 512) else cold_ashlar
+             for x in range(32)]
+            for y in range(16)
+        ]
+        raw = self.d / "stone_night_tile.png"
+        raw.write_bytes(make_rgba_png_bytes(rows))
+        review_dir = self.d / "review"
+
+        res = ag.postprocess_image(
+            raw,
+            review_dir,
+            "SL-002_night_v02_20261208T000000Z",
+            self.checker,
+            canvas=(32, 16),
+            palette_mode="night",
+            diamond_mask=True,
+            ramp=["night_greens"],
+        )
+        self.assertEqual(res["status"], "pass", res)
+        self.assertTrue(
+            any("Cut stone" in w and "outside declared ramp" in w for w in res["warnings"]),
+            res["warnings"],
+        )
+        allowed_hexes, _ = ag.resolve_ramp_hexes(
+            self.checker, ["night_greens"], palette_mode="night", respect_mode=True
+        )
+        _, _, out_rows = pc.read_png(Path(res["review_file"]))
+        used_hexes = {
+            "#%02X%02X%02X" % px[:3]
+            for row in out_rows
+            for px in row
+            if px[3] > 0
+        }
+        self.assertTrue(used_hexes and used_hexes <= allowed_hexes, (used_hexes, allowed_hexes))
+
     def test_content_fit_bottom_anchored_and_centred_with_margin(self):
         # 64x64 image with a 16x32 opaque sprite floating near the top-left on transparent bg.
         # Target 32x32 with default margin (top=1, right=1, bottom=0, left=1) -> avail 30x31.
@@ -1113,6 +1196,93 @@ frame = ["00 rest"]
         out = json.loads(buf.getvalue())
         self.assertEqual(out["results"][0]["status"], "pass")
         self.assertTrue((review_dir / "raw_sprite.png").is_file())
+
+    def test_postprocess_sidecar_driven_mixed_batch_and_single_report(self):
+        raw_dir = self.d / "raw"
+        raw_dir.mkdir()
+        review_dir = self.d / "review"
+
+        # 1) Raw character sprite + sidecar JSON (32x32 char -> selective outline + 128/64 refs).
+        char_rows = [[(255, 0, 255, 255) for _ in range(32)] for _ in range(32)]
+        for y in range(6, 30):
+            for x in range(10, 22):
+                char_rows[y][x] = STAR_GOLD + (255,)
+        char_raw = raw_dir / "SL-001_facing-se_frame-00_v01_20261208T170000Z.png"
+        char_raw.write_bytes(make_rgba_png_bytes(char_rows))
+        char_raw.with_suffix(".json").write_text(
+            json.dumps({
+                "sl_id": "SL-001",
+                "category": "char",
+                "target_canvas": [32, 32],
+                "palette_mode": "core",
+                "diamond_mask": False,
+            }),
+            encoding="utf-8",
+        )
+
+        # 2) Raw day floor tile + sidecar JSON (32x16 diamond tile + basin_green ramp).
+        tile_rows = [
+            [(255, 0, 255, 255) if (abs(2 * x + 1 - 32) * 16 + abs(2 * y + 1 - 16) * 32 > 512) else (0x74, 0x85, 0x2C, 255)
+             for x in range(32)]
+            for y in range(16)
+        ]
+        tile_raw = raw_dir / "SL-002_day_v01_20261208T170000Z.png"
+        tile_raw.write_bytes(make_rgba_png_bytes(tile_rows))
+        tile_raw.with_suffix(".json").write_text(
+            json.dumps({
+                "sl_id": "SL-002",
+                "category": "tile",
+                "target_canvas": [32, 16],
+                "palette_mode": "day",
+                "diamond_mask": True,
+                "ramp": ["basin_green"],
+            }),
+            encoding="utf-8",
+        )
+
+        # Invoke postprocess with NO --canvas, --diamond-mask, or --palette-mode flags!
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = ag.main([
+                "postprocess",
+                str(raw_dir),
+                "--review-dir", str(review_dir),
+                "--json",
+            ])
+        self.assertEqual(code, 0)
+        out = json.loads(buf.getvalue())
+        self.assertEqual(len(out["results"]), 2)
+
+        by_sl = {r["sl_id"]: r for r in out["results"]}
+        self.assertEqual(by_sl["SL-001"]["target_canvas"], [32, 32])
+        self.assertTrue(by_sl["SL-001"]["preview"])
+        self.assertEqual(by_sl["SL-001"]["outline"]["mode"], "selective")
+        self.assertEqual(len(by_sl["SL-001"]["reference_files"]), 2)
+
+        self.assertEqual(by_sl["SL-002"]["target_canvas"], [32, 16])
+        self.assertEqual(by_sl["SL-002"]["palette_mode"], "day")
+        self.assertFalse(by_sl["SL-002"]["preview"])
+
+        # Exactly ONE report pair (.json + .md) produced for the entire mixed invocation.
+        self.assertEqual(len(list(review_dir.glob("report-*.json"))), 1)
+        self.assertEqual(len(list(review_dir.glob("report-*.md"))), 1)
+
+        # CLI flags override sidecar values (e.g. --outline off).
+        review_dir2 = self.d / "review2"
+        buf2 = io.StringIO()
+        with redirect_stdout(buf2):
+            code2 = ag.main([
+                "postprocess",
+                str(char_raw),
+                "--review-dir", str(review_dir2),
+                "--outline", "off",
+                "--no-references",
+                "--json",
+            ])
+        self.assertEqual(code2, 0)
+        out2 = json.loads(buf2.getvalue())
+        self.assertEqual(out2["results"][0]["outline"]["mode"], "off")
+        self.assertEqual(out2["results"][0]["reference_files"], [])
 
 
 if __name__ == "__main__":

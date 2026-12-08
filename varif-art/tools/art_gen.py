@@ -68,8 +68,26 @@ BAYER_4X4 = (
     (15, 7, 13, 5),
 )
 DEFAULT_MARGIN = (1, 1, 0, 1)  # (top, right, bottom, left)
+DEFAULT_CHARACTER_REFERENCE_SIZES = ((128, 128), (64, 64))
 EXPLICIT_MODE_TOKENS = {"day", "night", "golden", "overcast"}
-VARIATION_META_KEYS = {"styles", "palette_mode", "negatives", "slug", "subject", "mirror_of"}
+VARIATION_META_KEYS = {"styles", "palette_mode", "negatives", "slug", "subject", "mirror_of", "ramp"}
+RAMP_ALIASES: dict[str, tuple[str, ...]] = {
+    "basin_green": ("Basin greens (river-basin grass)",),
+    "basin_greens": ("Basin greens (river-basin grass)",),
+    "golden_grass": ("Dry grass / straw", "Meadow and grass"),
+    "dry_grass": ("Dry grass / straw",),
+    "straw": ("Dry grass / straw",),
+    "meadow_grass": ("Meadow and grass",),
+    "meadow_and_grass": ("Meadow and grass",),
+    "meadow": ("Meadow and grass",),
+    "conifer": ("Conifer greens",),
+    "conifer_greens": ("Conifer greens",),
+    "needle": ("Conifer greens",),
+    "night_greens": ("Conifer greens", "Meadow and grass"),
+    "night_olives": ("Conifer greens", "Meadow and grass"),
+    "void": ("Night black / void",),
+    "core_darks": ("Night black / void",),
+}
 
 SUPPORTED_ASPECT_RATIOS = {
     "1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2",
@@ -169,6 +187,126 @@ def format_hex_rgb(rgb: tuple[int, int, int] | None) -> str | None:
     if rgb is None:
         return None
     return "#%02X%02X%02X" % rgb
+
+
+def default_outline_for_canvas(canvas: tuple[int, int], *, diamond_mask: bool = False) -> str:
+    """Default outline mode: 'off' for floor tiles, 'selective' for <=32px sprites, 'full' otherwise."""
+    if diamond_mask:
+        return "off"
+    if min(canvas) <= 32:
+        return "selective"
+    return "full"
+
+
+def parse_ramp_list(value) -> list[str] | None:
+    """Parse ramp config (string, comma-separated string, or list of strings) into a list or None."""
+    if value is None or value is False:
+        return None
+    if isinstance(value, str):
+        parts = [p.strip() for p in value.split(",") if p.strip()]
+        return parts or None
+    if isinstance(value, (list, tuple)):
+        out = []
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                raise ArtGenError(f"ramp entries must be non-empty strings, got {item!r}")
+            out.append(item.strip())
+        return out or None
+    raise ArtGenError(f"ramp must be a string or list of strings, got {value!r}")
+
+
+def parse_reference_sizes(value) -> list[tuple[int, int]] | None:
+    """Parse reference_sizes config into list of (w, h) tuples, [] to disable, or None for default."""
+    if value is None:
+        return None
+    if value is False:
+        return []
+    if isinstance(value, str):
+        s = value.strip().lower()
+        if not s or s in {"none", "off", "false"}:
+            return []
+        return [_parse_canvas(tok) for tok in s.split(",") if tok.strip()]
+    if isinstance(value, (list, tuple)):
+        out = []
+        for item in value:
+            if isinstance(item, str):
+                out.append(_parse_canvas(item))
+            elif isinstance(item, (list, tuple)) and len(item) == 2 and all(
+                isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in item
+            ):
+                out.append((int(item[0]), int(item[1])))
+            else:
+                raise ArtGenError(f"invalid reference_sizes entry: {item!r}")
+        return out
+    raise ArtGenError(f"invalid reference_sizes value: {value!r}")
+
+
+def _norm_ramp_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+def resolve_ramp_hexes(
+    checker: pc.Checker,
+    ramp_names: list[str] | None,
+    *,
+    palette_mode: str | None = None,
+    respect_mode: bool = True,
+) -> tuple[set[str] | None, list[str]]:
+    """Resolve declared ramp names (+ core darks) into allowed hexes and canonical ramp names.
+
+    Returns (None, []) when `ramp_names` is None/empty.
+    """
+    if not ramp_names:
+        return None, []
+
+    modes = (
+        pc.ALLOWED_MODES.get(palette_mode, {"core"})
+        if (respect_mode and palette_mode is not None)
+        else None
+    )
+    all_ramps = sorted({c.get("ramp", "") for c in checker.by_hex.values() if c.get("ramp")})
+    norm_to_ramps = {r: _norm_ramp_key(r) for r in all_ramps}
+
+    matched_ramps: list[str] = []
+    for raw_name in ramp_names:
+        key = _norm_ramp_key(raw_name)
+        found: list[str] = []
+        if key in RAMP_ALIASES:
+            for target in RAMP_ALIASES[key]:
+                if target in norm_to_ramps:
+                    found.append(target)
+        if not found:
+            # Exact normalized match, substring match, or singularized token match.
+            tokens = [t.rstrip("s") for t in key.split("_") if t]
+            for rname, rnorm in norm_to_ramps.items():
+                if rnorm == key or key in rnorm or (
+                    tokens and all(tok in rnorm for tok in tokens)
+                ):
+                    found.append(rname)
+        if not found:
+            raise ArtGenError(
+                f"unknown palette ramp {raw_name!r} (available: {', '.join(all_ramps)})"
+            )
+        for rname in found:
+            if rname not in matched_ramps:
+                matched_ramps.append(rname)
+
+    allowed_hexes: set[str] = set()
+    for hx, info in checker.by_hex.items():
+        if modes is not None and info.get("mode") not in modes:
+            continue
+        rname = info.get("ramp", "")
+        is_core_dark = info.get("mode") == "core" and (
+            rname == "Night black / void" or checker.lab[hx][0] <= 0.25
+        )
+        if rname in matched_ramps or is_core_dark:
+            allowed_hexes.add(hx)
+
+    if not allowed_hexes:
+        raise ArtGenError(
+            f"ramp constraint {ramp_names!r} matched no colours in palette_mode={palette_mode!r}"
+        )
+    return allowed_hexes, matched_ramps
 
 
 def parse_outline_mode(value, *, default: str = "full") -> str:
@@ -640,9 +778,10 @@ def resolve_jobs(
         raw_outline = (
             shot["outline"]
             if "outline" in shot
-            else defaults.get("outline", "off" if is_tile else "full")
+            else defaults.get("outline")
         )
-        outline_mode = parse_outline_mode(raw_outline, default="off" if is_tile else "full")
+        outline_default = default_outline_for_canvas(tuple(shot["canvas"]), diamond_mask=is_tile)
+        outline_mode = parse_outline_mode(raw_outline, default=outline_default)
         outline_threshold = float(
             shot["outline_threshold"]
             if "outline_threshold" in shot
@@ -651,12 +790,25 @@ def resolve_jobs(
         tile_texture = (
             shot["tile_texture"]
             if "tile_texture" in shot
-            else defaults.get("tile_texture", "dither" if is_tile else "flat")
+            else defaults.get("tile_texture", "flat")
         )
         if tile_texture not in SUPPORTED_TILE_TEXTURES:
             raise ArtGenError(
                 f"[shots.{sl_id}] unsupported tile_texture {tile_texture!r}; "
                 f"choose from {sorted(SUPPORTED_TILE_TEXTURES)}"
+            )
+        shot_ramp = parse_ramp_list(shot["ramp"] if "ramp" in shot else defaults.get("ramp"))
+        raw_ref_sizes = (
+            shot["reference_sizes"]
+            if "reference_sizes" in shot
+            else defaults.get("reference_sizes")
+        )
+        ref_sizes = parse_reference_sizes(raw_ref_sizes)
+        if ref_sizes is None:
+            ref_sizes = (
+                list(DEFAULT_CHARACTER_REFERENCE_SIZES)
+                if shot.get("category") == "char"
+                else []
             )
 
         shot_styles = (
@@ -684,6 +836,7 @@ def resolve_jobs(
             var_slug_override = raw_variation.get("slug")
             var_subject = raw_variation.get("subject")
             var_mirror_of = raw_variation.get("mirror_of")
+            var_ramp = parse_ramp_list(raw_variation.get("ramp")) if "ramp" in raw_variation else shot_ramp
             variation = {
                 k: str(v) for k, v in raw_variation.items() if k not in VARIATION_META_KEYS
             }
@@ -748,6 +901,8 @@ def resolve_jobs(
                 "outline": outline_mode,
                 "outline_threshold": outline_threshold,
                 "tile_texture": tile_texture,
+                "ramp": var_ramp,
+                "reference_sizes": [list(s) for s in ref_sizes],
                 "mirror_of": str(var_mirror_of).strip() if var_mirror_of is not None and str(var_mirror_of).strip() else None,
                 "variation": variation,
                 "variation_slug": vslug,
@@ -1546,6 +1701,24 @@ def contrast_boost_rows(rows, strength: float = DEFAULT_CONTRAST_BOOST):
     return out
 
 
+def _nearest_in_hexes(checker: pc.Checker, rgb: tuple[int, int, int], allowed_hexes: set[str]) -> dict:
+    """Nearest palette colour by OKLab distance restricted to `allowed_hexes`."""
+    lab = pc.oklab(rgb)
+    best = min(
+        allowed_hexes,
+        key=lambda h: sum((a - b) ** 2 for a, b in zip(lab, checker.lab[h])),
+    )
+    dist = math.sqrt(sum((a - b) ** 2 for a, b in zip(lab, checker.lab[best])))
+    c = checker.by_hex[best]
+    return {
+        "hex": best,
+        "name": c["name"],
+        "index": c["index"],
+        "mode": c["mode"],
+        "delta_oklab": round(dist, 4),
+    }
+
+
 def downscale_dominant(
     w: int,
     h: int,
@@ -1557,6 +1730,7 @@ def downscale_dominant(
     palette_mode: str | None = None,
     respect_mode: bool = True,
     max_delta: float | None = None,
+    allowed_hexes: set[str] | None = None,
 ):
     """Resample RGBA rows by palette-snapping opaque source pixels first, then picking
     the most frequent palette colour per cell, tie-breaking toward higher local contrast
@@ -1575,10 +1749,16 @@ def downscale_dominant(
         if cached is not None:
             return cached
         hx = "#%02X%02X%02X" % rgb
-        if hx in checker.by_hex and (modes is None or checker.by_hex[hx]["mode"] in modes):
-            snap_cache[rgb] = rgb
-            return rgb
-        nearest = checker.nearest(rgb, modes)
+        if allowed_hexes is not None:
+            if hx in allowed_hexes:
+                snap_cache[rgb] = rgb
+                return rgb
+            nearest = _nearest_in_hexes(checker, rgb, allowed_hexes)
+        else:
+            if hx in checker.by_hex and (modes is None or checker.by_hex[hx]["mode"] in modes):
+                snap_cache[rgb] = rgb
+                return rgb
+            nearest = checker.nearest(rgb, modes)
         if max_delta is not None and nearest["delta_oklab"] > max_delta:
             snap_cache[rgb] = rgb
         else:
@@ -1775,6 +1955,7 @@ def snap_rows_to_palette(
     palette_mode: str | None = None,
     respect_mode: bool = True,
     max_delta: float | None = None,
+    allowed_hexes: set[str] | None = None,
 ) -> tuple[list, dict]:
     """Snap every opaque pixel to its nearest OKLab palette colour."""
     modes = pc.ALLOWED_MODES.get(palette_mode, {"core"}) if (respect_mode and palette_mode is not None) else None
@@ -1791,15 +1972,22 @@ def snap_rows_to_palette(
                 out_row.append((0, 0, 0, 0))
                 continue
             hx = "#%02X%02X%02X" % (r, g, b)
-            in_palette = hx in checker.by_hex and (
-                modes is None or checker.by_hex[hx]["mode"] in modes
-            )
+            if allowed_hexes is not None:
+                in_palette = hx in allowed_hexes
+            else:
+                in_palette = hx in checker.by_hex and (
+                    modes is None or checker.by_hex[hx]["mode"] in modes
+                )
             if in_palette:
                 out_row.append((r, g, b, a))
                 continue
             rgb = (r, g, b)
             if rgb not in swap_cache:
-                nearest = checker.nearest(rgb, modes)
+                nearest = (
+                    _nearest_in_hexes(checker, rgb, allowed_hexes)
+                    if allowed_hexes is not None
+                    else checker.nearest(rgb, modes)
+                )
                 if nearest["delta_oklab"] > max_delta_seen:
                     max_delta_seen = nearest["delta_oklab"]
                 if max_delta is not None and nearest["delta_oklab"] > max_delta:
@@ -1897,6 +2085,7 @@ def snap_rows_dithered(
     palette_mode: str | None = None,
     respect_mode: bool = True,
     max_delta: float | None = None,
+    allowed_hexes: set[str] | None = None,
 ) -> tuple[list, dict]:
     """Snap opaque pixels using Bayer 4x4 ordered dithering restricted to the 2-4
     nearest palette colours of the tile's dominant hue ramp.
@@ -1906,13 +2095,21 @@ def snap_rows_dithered(
         if (respect_mode and palette_mode is not None)
         else None
     )
-    allowed_hexes = [
-        h for h in checker.by_hex
-        if modes is None or checker.by_hex[h]["mode"] in modes
-    ]
-    if not allowed_hexes:
+    if allowed_hexes is not None:
+        pool_hexes = sorted(allowed_hexes)
+    else:
+        pool_hexes = [
+            h for h in checker.by_hex
+            if modes is None or checker.by_hex[h]["mode"] in modes
+        ]
+    if not pool_hexes:
         return snap_rows_to_palette(
-            checker, rows, palette_mode=palette_mode, respect_mode=respect_mode, max_delta=max_delta
+            checker,
+            rows,
+            palette_mode=palette_mode,
+            respect_mode=respect_mode,
+            max_delta=max_delta,
+            allowed_hexes=allowed_hexes,
         )
 
     opaque_rgbs = [px[:3] for row in rows for px in row if px[3] > 0]
@@ -1929,8 +2126,13 @@ def snap_rows_dithered(
     # Find dominant ramp and mean OKLab across opaque pixels.
     ramp_counts: dict[str, int] = {}
     sum_l = sum_a = sum_b = 0.0
+    pool_set = set(pool_hexes)
     for rgb in opaque_rgbs:
-        nearest = checker.nearest(rgb, modes)
+        nearest = (
+            _nearest_in_hexes(checker, rgb, pool_set)
+            if allowed_hexes is not None
+            else checker.nearest(rgb, modes)
+        )
         ramp_name = checker.by_hex[nearest["hex"]].get("ramp", "")
         ramp_counts[ramp_name] = ramp_counts.get(ramp_name, 0) + 1
         lab = pc.oklab(rgb)
@@ -1945,11 +2147,11 @@ def snap_rows_dithered(
     def lab_dist_sq(l1, l2) -> float:
         return (l1[0] - l2[0]) ** 2 + (l1[1] - l2[1]) ** 2 + (l1[2] - l2[2]) ** 2
 
-    ramp_hexes = [h for h in allowed_hexes if checker.by_hex[h].get("ramp", "") == dom_ramp]
+    ramp_hexes = [h for h in pool_hexes if checker.by_hex[h].get("ramp", "") == dom_ramp]
     ramp_hexes.sort(key=lambda h: lab_dist_sq(checker.lab[h], mean_lab))
     subset = ramp_hexes[:4]
     if len(subset) < 2:
-        extras = [h for h in allowed_hexes if h not in subset]
+        extras = [h for h in pool_hexes if h not in subset]
         extras.sort(key=lambda h: lab_dist_sq(checker.lab[h], mean_lab))
         subset.extend(extras[: max(0, 2 - len(subset))])
     subset.sort(key=lambda h: checker.lab[h][0])
@@ -2025,14 +2227,21 @@ def postprocess_image(
     outline: str | bool | None = None,
     outline_threshold: float = DEFAULT_OUTLINE_THRESHOLD,
     tile_texture: str | None = None,
+    ramp=None,
+    category: str | None = None,
+    reference_sizes=None,
 ) -> dict:
     """Chroma-key, contrast-boost, content-fit, downscale, quantise alpha, outline, palette-snap, and check."""
+    is_char_preview = (category == "char" and max(canvas) <= 32)
     entry: dict = {
         "stem": stem,
         "raw_file": str(raw_path),
         "review_file": None,
+        "reference_files": [],
         "target_canvas": list(canvas),
         "palette_mode": palette_mode,
+        "role": "preview" if is_char_preview else "candidate",
+        "preview": is_char_preview,
         "status": "fail",
         "reasons": [],
         "warnings": [],
@@ -2055,12 +2264,26 @@ def postprocess_image(
     eff_contrast = parse_contrast_boost(
         contrast_boost, default=0.0 if diamond_mask else DEFAULT_CONTRAST_BOOST
     )
-    eff_outline = parse_outline_mode(outline, default="off" if diamond_mask else "full")
-    eff_tile_texture = tile_texture or ("dither" if diamond_mask else "flat")
+    outline_default = default_outline_for_canvas(canvas, diamond_mask=diamond_mask)
+    eff_outline = parse_outline_mode(outline, default=outline_default)
+    eff_tile_texture = tile_texture or "flat"
     if eff_tile_texture not in SUPPORTED_TILE_TEXTURES:
         raise ArtGenError(
             f"unsupported tile_texture {eff_tile_texture!r}; choose from {sorted(SUPPORTED_TILE_TEXTURES)}"
         )
+    ramp_list = parse_ramp_list(ramp)
+    allowed_hexes, matched_ramps = resolve_ramp_hexes(
+        checker,
+        ramp_list,
+        palette_mode=palette_mode,
+        respect_mode=respect_mode,
+    )
+    if ramp_list:
+        entry["ramp"] = matched_ramps
+
+    eff_ref_sizes = parse_reference_sizes(reference_sizes)
+    if eff_ref_sizes is None:
+        eff_ref_sizes = list(DEFAULT_CHARACTER_REFERENCE_SIZES) if category == "char" else []
 
     key_rgb = parse_chroma_key(chroma_key)
     rows, key_stats = chroma_key_rows(
@@ -2087,6 +2310,10 @@ def postprocess_image(
     entry["contrast_boost"] = eff_contrast
     entry["downscale_mode"] = eff_downscale
 
+    # Keep keyed (and contrast-boosted) source rows for optional reference outputs.
+    keyed_source_rows = rows
+    parsed_margin = parse_margin(margin)
+
     if eff_downscale == "dominant":
         def resample_fn(sw, sh, srows, tw, th):
             return downscale_dominant(
@@ -2099,6 +2326,7 @@ def postprocess_image(
                 palette_mode=palette_mode,
                 respect_mode=respect_mode,
                 max_delta=max_delta,
+                allowed_hexes=allowed_hexes,
             )
     else:
         resample_fn = downscale_area
@@ -2109,7 +2337,7 @@ def postprocess_image(
             target_w,
             target_h,
             diamond_mask=diamond_mask,
-            margin=parse_margin(margin),
+            margin=parsed_margin,
             downscale_fn=resample_fn,
         )
         entry["content_fit"] = fit_stats
@@ -2120,6 +2348,33 @@ def postprocess_image(
     if diamond_mask:
         rows = apply_diamond_mask(rows)
 
+    # Check whether unconstrained dominant colours fall outside the declared ramp(s).
+    if matched_ramps:
+        unconstrained_modes = (
+            pc.ALLOWED_MODES.get(palette_mode, {"core"})
+            if (respect_mode and palette_mode is not None)
+            else None
+        )
+        ramp_hits: dict[str, int] = {}
+        total_op = 0
+        for row in rows:
+            for r, g, b, a in row:
+                if a == 0:
+                    continue
+                total_op += 1
+                nearest = checker.nearest((r, g, b), unconstrained_modes)
+                rname = checker.by_hex[nearest["hex"]].get("ramp", "")
+                ramp_hits[rname] = ramp_hits.get(rname, 0) + 1
+        if total_op > 0:
+            dom_ramp, dom_cnt = max(ramp_hits.items(), key=lambda kv: (kv[1], kv[0]))
+            allowed_ramp_set = set(matched_ramps) | {"Night black / void"}
+            if dom_ramp not in allowed_ramp_set:
+                pct = (dom_cnt / total_op) * 100.0
+                entry["warnings"].append(
+                    f"dominant colours ({dom_ramp}, {pct:.0f}%) fall outside declared ramp(s) "
+                    f"{', '.join(matched_ramps)}; constrained to declared ramp"
+                )
+
     if diamond_mask and eff_tile_texture == "dither":
         rows, snap_stats = snap_rows_dithered(
             checker,
@@ -2127,6 +2382,7 @@ def postprocess_image(
             palette_mode=palette_mode,
             respect_mode=respect_mode,
             max_delta=max_delta,
+            allowed_hexes=allowed_hexes,
         )
     else:
         rows, snap_stats = snap_rows_to_palette(
@@ -2135,6 +2391,7 @@ def postprocess_image(
             palette_mode=palette_mode,
             respect_mode=respect_mode,
             max_delta=max_delta,
+            allowed_hexes=allowed_hexes,
         )
     entry["snap"] = snap_stats
 
@@ -2148,6 +2405,51 @@ def postprocess_image(
         entry["outline"] = outline_stats
     else:
         entry["outline"] = {"mode": eff_outline, "pixels_added": 0}
+
+    # Produce intermediate-size keyed, content-fit, palette-snapped reference PNGs for characters.
+    if eff_ref_sizes:
+        review_dir.mkdir(parents=True, exist_ok=True)
+        for rw, rh in eff_ref_sizes:
+            if (rw, rh) == (target_w, target_h):
+                continue
+            def ref_resample(sw, sh, srows, tw, th):
+                return downscale_dominant(
+                    sw,
+                    sh,
+                    srows,
+                    tw,
+                    th,
+                    checker,
+                    palette_mode=palette_mode,
+                    respect_mode=respect_mode,
+                    max_delta=max_delta,
+                    allowed_hexes=allowed_hexes,
+                )
+            ref_rows, _ = fit_content_to_canvas(
+                keyed_source_rows,
+                rw,
+                rh,
+                diamond_mask=False,
+                margin=parsed_margin,
+                downscale_fn=ref_resample,
+            )
+            ref_rows = quantise_alpha(ref_rows, threshold=alpha_threshold)
+            ref_rows, _ = snap_rows_to_palette(
+                checker,
+                ref_rows,
+                palette_mode=palette_mode,
+                respect_mode=respect_mode,
+                max_delta=max_delta,
+                allowed_hexes=allowed_hexes,
+            )
+            ref_dest = review_dir / f"{stem}_ref_{rw}x{rh}.png"
+            ref_staging = review_dir / f".{stem}_ref_{rw}x{rh}.staging.png"
+            pc.write_png(ref_staging, rw, rh, ref_rows)
+            if checker.check_file(ref_staging)["status"] == "pass":
+                ref_staging.replace(ref_dest)
+                entry["reference_files"].append(str(ref_dest))
+            else:
+                ref_staging.unlink(missing_ok=True)
 
     review_dir.mkdir(parents=True, exist_ok=True)
     staging = review_dir / f".{stem}.staging.png"
@@ -2380,6 +2682,10 @@ def write_reports(
         mode = e.get("palette_mode") or "core"
         colours = e.get("palette_check", {}).get("colours_used", "-")
         note_parts = list(e.get("reasons", []))
+        if e.get("preview"):
+            note_parts.append("preview")
+        if e.get("reference_files"):
+            note_parts.append(f"refs: {len(e['reference_files'])}")
         if e.get("mirrored"):
             note_parts.append(f"mirrored from {e.get('mirror_of')}")
         for warn in e.get("warnings", []):
@@ -2420,11 +2726,15 @@ def save_raw_and_sidecar(
     raw_path = raw_dir / f"{stem}{image_item['ext']}"
     raw_path.write_bytes(image_item["bytes"])
 
+    is_char_preview = (job.get("category") == "char" and max(job["canvas"]) <= 32)
     sidecar = {
         "schema": "varif-art-gen-sidecar/1",
         "timestamp_utc": timestamp_iso,
         "sl_id": job["sl_id"],
         "shot_name": job["shot_name"],
+        "category": job.get("category"),
+        "role": "preview" if is_char_preview else "candidate",
+        "preview": is_char_preview,
         "styles": job.get("styles"),
         "variation": job["variation"],
         "variation_slug": job["variation_slug"],
@@ -2450,6 +2760,13 @@ def save_raw_and_sidecar(
         "chroma_key_mode": job.get("chroma_key_mode"),
         "chroma_key_tolerance": job.get("chroma_key_tolerance"),
         "margin": job.get("margin"),
+        "downscale_mode": job.get("downscale_mode"),
+        "contrast_boost": job.get("contrast_boost"),
+        "outline": job.get("outline"),
+        "outline_threshold": job.get("outline_threshold"),
+        "tile_texture": job.get("tile_texture"),
+        "ramp": job.get("ramp"),
+        "reference_sizes": job.get("reference_sizes"),
         "raw_file": raw_path.name,
         "mime_type": image_item["mime_type"],
     }
@@ -2657,6 +2974,16 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
         tile_texture = (
             args.tile_texture if args.tile_texture is not None else job["tile_texture"]
         )
+        ramp = parse_ramp_list(args.ramp) if args.ramp is not None else job.get("ramp")
+        ref_sizes = (
+            []
+            if args.no_references
+            else (
+                parse_reference_sizes(args.reference_sizes)
+                if args.reference_sizes is not None
+                else job.get("reference_sizes")
+            )
+        )
         outputs_for_job: list[tuple[str, Path | None]] = []
         for idx, image_item in enumerate(images, 1):
             stem = build_artifact_stem(
@@ -2698,6 +3025,9 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
                 outline=outline_mode,
                 outline_threshold=outline_threshold,
                 tile_texture=tile_texture,
+                ramp=ramp,
+                category=job.get("category"),
+                reference_sizes=ref_sizes,
             )
             entry["sl_id"] = job["sl_id"]
             entry["variation_slug"] = job["variation_slug"]
@@ -2767,6 +3097,18 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
     return 1 if any(e["status"] == "fail" for e in report_entries) else 0
 
 
+def _load_sidecar_for_raw(raw_path: Path) -> dict:
+    """Load sidecar JSON adjacent to `raw_path` if present, else return {}."""
+    sidecar_path = raw_path.with_suffix(".json")
+    if not sidecar_path.is_file():
+        return {}
+    try:
+        data = json.loads(sidecar_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
 def cmd_postprocess(args, *, now=None) -> int:
     palette = pc.load_palette(pc.resolve_palette_path(args.palette, args.palette_version))
     checker = pc.Checker(palette)
@@ -2790,35 +3132,120 @@ def cmd_postprocess(args, *, now=None) -> int:
     ts_slug, _ = utc_timestamp(now)
     entries = []
     for src in inputs:
+        sc = _load_sidecar_for_raw(src)
+        canvas = args.canvas
+        if canvas is None:
+            sc_canvas = sc.get("target_canvas")
+            if isinstance(sc_canvas, list) and len(sc_canvas) == 2:
+                canvas = (int(sc_canvas[0]), int(sc_canvas[1]))
+            else:
+                raise ArtGenError(
+                    f"no --canvas specified and no sidecar target_canvas found for {src}"
+                )
+        palette_mode = args.palette_mode if args.palette_mode is not None else sc.get("palette_mode")
+        diamond_mask = (
+            args.diamond_mask
+            if args.diamond_mask is not None
+            else bool(sc.get("diamond_mask", False))
+        )
+        category = sc.get("category")
+        chroma_key = (
+            args.chroma_key
+            if args.chroma_key is not None
+            else sc.get("chroma_key", DEFAULT_CHROMA_KEY)
+        )
+        chroma_key_mode = (
+            args.chroma_key_mode
+            if args.chroma_key_mode is not None
+            else sc.get("chroma_key_mode", DEFAULT_CHROMA_KEY_MODE)
+        )
+        chroma_key_tolerance = (
+            args.chroma_key_tolerance
+            if args.chroma_key_tolerance is not None
+            else float(sc.get("chroma_key_tolerance", DEFAULT_CHROMA_KEY_TOLERANCE))
+        )
+        margin = (
+            args.margin
+            if args.margin is not None
+            else parse_margin(sc.get("margin", DEFAULT_MARGIN))
+        )
+        downscale_mode = (
+            args.downscale_mode
+            if args.downscale_mode is not None
+            else sc.get("downscale_mode")
+        )
+        contrast_boost = (
+            0.0
+            if args.no_contrast_boost
+            else (
+                args.contrast_boost
+                if args.contrast_boost is not None
+                else sc.get("contrast_boost")
+            )
+        )
+        outline = args.outline if args.outline is not None else sc.get("outline")
+        outline_threshold = (
+            args.outline_threshold
+            if args.outline_threshold is not None
+            else float(sc.get("outline_threshold", DEFAULT_OUTLINE_THRESHOLD))
+        )
+        tile_texture = (
+            args.tile_texture
+            if args.tile_texture is not None
+            else sc.get("tile_texture")
+        )
+        ramp = (
+            parse_ramp_list(args.ramp)
+            if args.ramp is not None
+            else sc.get("ramp")
+        )
+        ref_sizes = (
+            []
+            if args.no_references
+            else (
+                parse_reference_sizes(args.reference_sizes)
+                if args.reference_sizes is not None
+                else sc.get("reference_sizes")
+            )
+        )
+
         stem = src.stem
-        if args.palette_mode in EXPLICIT_MODE_TOKENS and args.palette_mode not in stem.split("_"):
-            stem = f"{stem}_{args.palette_mode}"
+        if palette_mode in EXPLICIT_MODE_TOKENS and palette_mode not in stem.split("_"):
+            stem = f"{stem}_{palette_mode}"
         entry = postprocess_image(
             src,
             args.review_dir,
             stem,
             checker,
-            canvas=args.canvas,
-            palette_mode=args.palette_mode,
+            canvas=canvas,
+            palette_mode=palette_mode,
             alpha_threshold=args.alpha_threshold,
-            diamond_mask=args.diamond_mask,
+            diamond_mask=diamond_mask,
             respect_mode=not args.no_respect_mode,
             max_delta=args.max_delta,
             strict_mode=args.strict_mode,
-            chroma_key=args.chroma_key,
-            chroma_key_mode=args.chroma_key_mode,
-            chroma_key_tolerance=args.chroma_key_tolerance,
+            chroma_key=chroma_key,
+            chroma_key_mode=chroma_key_mode,
+            chroma_key_tolerance=chroma_key_tolerance,
             chroma_key_despill=not args.no_despill,
             content_fit=not args.no_content_fit,
-            margin=args.margin,
-            downscale_mode=args.downscale_mode,
-            contrast_boost=0.0 if args.no_contrast_boost else args.contrast_boost,
-            outline=args.outline,
-            outline_threshold=args.outline_threshold,
-            tile_texture=args.tile_texture,
+            margin=margin,
+            downscale_mode=downscale_mode,
+            contrast_boost=contrast_boost,
+            outline=outline,
+            outline_threshold=outline_threshold,
+            tile_texture=tile_texture,
+            ramp=ramp,
+            category=category,
+            reference_sizes=ref_sizes,
         )
+        if sc.get("sl_id"):
+            entry["sl_id"] = sc["sl_id"]
+        if sc.get("variation_slug") is not None:
+            entry["variation_slug"] = sc["variation_slug"]
         entries.append(entry)
 
+    # One aggregated report pair per postprocess invocation.
     json_report, md_report = write_reports(
         args.review_dir, entries, palette, timestamp_slug=ts_slug
     )
@@ -2879,9 +3306,12 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--downscale-mode", choices=sorted(SUPPORTED_DOWNSCALE_MODES), help="downscale mode: dominant (default for sprites) or area")
     gen.add_argument("--contrast-boost", type=float, help=f"local contrast pre-pass strength (default: {DEFAULT_CONTRAST_BOOST} for sprites, 0 for tiles)")
     gen.add_argument("--no-contrast-boost", action="store_true", help="disable local contrast pre-pass")
-    gen.add_argument("--outline", choices=sorted(SUPPORTED_OUTLINE_MODES), help="1px darkest-core silhouette outline: full (default for sprites), selective, or off")
+    gen.add_argument("--outline", choices=sorted(SUPPORTED_OUTLINE_MODES), help="1px darkest-core silhouette outline: selective (default for <=32px sprites), full, or off")
     gen.add_argument("--outline-threshold", type=float, help=f"OKLab lightness threshold for selective outline (default: {DEFAULT_OUTLINE_THRESHOLD})")
-    gen.add_argument("--tile-texture", choices=sorted(SUPPORTED_TILE_TEXTURES), help="floor tile snap mode: dither (default for tiles) or flat")
+    gen.add_argument("--tile-texture", choices=sorted(SUPPORTED_TILE_TEXTURES), help="floor tile snap mode: flat (default) or dither")
+    gen.add_argument("--ramp", help="restrict palette snapping to named ramp(s) (comma-separated) plus core darks")
+    gen.add_argument("--reference-sizes", help="comma-separated WxH reference sizes for character shots (default: 128x128,64x64)")
+    gen.add_argument("--no-references", action="store_true", help="skip intermediate reference outputs for character shots")
     gen.add_argument("--alpha-threshold", type=int, default=128, help="binary alpha threshold 0..255 (default: 128)")
     gen.add_argument("--max-delta", type=float, help="leave off-palette colours farther than this OKLab delta (causes fail)")
     gen.add_argument("--no-respect-mode", action="store_true", help="snap against all palette colours, ignoring shot palette_mode")
@@ -2892,26 +3322,29 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--dry-run", action="store_true", help="print API requests without calling xAI")
     gen.add_argument("--json", action="store_true", help="print machine-readable JSON output")
 
-    pp = sub.add_parser("postprocess", help="post-process existing raw images without calling the API")
+    pp = sub.add_parser("postprocess", help="post-process existing raw images without calling the API (reads sidecar JSONs when present)")
     pp.add_argument("paths", nargs="+", type=Path, help="image file(s) or folder(s)")
-    pp.add_argument("--canvas", required=True, type=_parse_canvas, help="target WxH canvas (e.g. 32x32 or 32x16)")
-    pp.add_argument("--palette-mode", choices=sorted(pc.MODE_TOKENS), help="palette mode subset (e.g. core, day, night)")
-    pp.add_argument("--diamond-mask", action="store_true", help="mask corners outside 2:1 isometric diamond to transparent")
+    pp.add_argument("--canvas", type=_parse_canvas, help="target WxH canvas override (reads sidecar target_canvas when omitted)")
+    pp.add_argument("--palette-mode", choices=sorted(pc.MODE_TOKENS), help="palette mode subset override (e.g. core, day, night)")
+    pp.add_argument("--diamond-mask", action="store_true", default=None, help="mask corners outside 2:1 isometric diamond to transparent")
     pp.add_argument("--review-dir", type=Path, default=DEFAULT_REVIEW_DIR, help="folder for accepted candidates + report")
     pp.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.3)")
     pp.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.2 or 2.3)")
-    pp.add_argument("--chroma-key", default=DEFAULT_CHROMA_KEY, help="chroma-key hex colour (default: #FF00FF, or 'none' to disable)")
-    pp.add_argument("--chroma-key-mode", choices=sorted(SUPPORTED_CHROMA_KEY_MODES), default=DEFAULT_CHROMA_KEY_MODE, help="chroma-key mode: corners (default) or exact")
-    pp.add_argument("--chroma-key-tolerance", type=float, default=DEFAULT_CHROMA_KEY_TOLERANCE, help="RGB distance tolerance for chroma key (default: 60)")
+    pp.add_argument("--chroma-key", default=None, help="chroma-key hex colour override (default from sidecar or #FF00FF, or 'none')")
+    pp.add_argument("--chroma-key-mode", choices=sorted(SUPPORTED_CHROMA_KEY_MODES), default=None, help="chroma-key mode override: corners or exact")
+    pp.add_argument("--chroma-key-tolerance", type=float, default=None, help="RGB distance tolerance override for chroma key")
     pp.add_argument("--no-despill", action="store_true", help="disable chroma-key fringe despilling")
-    pp.add_argument("--margin", type=_parse_margin_arg, default=DEFAULT_MARGIN, help="content-fit margin TOP,RIGHT,BOTTOM,LEFT (default: 1,1,0,1)")
+    pp.add_argument("--margin", type=_parse_margin_arg, default=None, help="content-fit margin override TOP,RIGHT,BOTTOM,LEFT")
     pp.add_argument("--no-content-fit", action="store_true", help="skip opaque-bbox cropping and scale the full frame")
-    pp.add_argument("--downscale-mode", choices=sorted(SUPPORTED_DOWNSCALE_MODES), help="downscale mode: dominant (default for sprites) or area")
-    pp.add_argument("--contrast-boost", type=float, help=f"local contrast pre-pass strength (default: {DEFAULT_CONTRAST_BOOST} for sprites, 0 for tiles)")
+    pp.add_argument("--downscale-mode", choices=sorted(SUPPORTED_DOWNSCALE_MODES), help="downscale mode override: dominant or area")
+    pp.add_argument("--contrast-boost", type=float, help=f"local contrast pre-pass strength override (default: {DEFAULT_CONTRAST_BOOST} for sprites, 0 for tiles)")
     pp.add_argument("--no-contrast-boost", action="store_true", help="disable local contrast pre-pass")
-    pp.add_argument("--outline", choices=sorted(SUPPORTED_OUTLINE_MODES), help="1px darkest-core silhouette outline: full (default for sprites), selective, or off")
-    pp.add_argument("--outline-threshold", type=float, default=DEFAULT_OUTLINE_THRESHOLD, help=f"OKLab lightness threshold for selective outline (default: {DEFAULT_OUTLINE_THRESHOLD})")
-    pp.add_argument("--tile-texture", choices=sorted(SUPPORTED_TILE_TEXTURES), help="floor tile snap mode: dither (default for tiles) or flat")
+    pp.add_argument("--outline", choices=sorted(SUPPORTED_OUTLINE_MODES), help="1px darkest-core silhouette outline override: selective, full, or off")
+    pp.add_argument("--outline-threshold", type=float, default=None, help=f"OKLab lightness threshold override for selective outline (default: {DEFAULT_OUTLINE_THRESHOLD})")
+    pp.add_argument("--tile-texture", choices=sorted(SUPPORTED_TILE_TEXTURES), help="floor tile snap mode override: flat or dither")
+    pp.add_argument("--ramp", help="restrict palette snapping to named ramp(s) (comma-separated) plus core darks")
+    pp.add_argument("--reference-sizes", help="comma-separated WxH reference sizes override (e.g. 128x128,64x64)")
+    pp.add_argument("--no-references", action="store_true", help="skip intermediate reference outputs for character shots")
     pp.add_argument("--alpha-threshold", type=int, default=128, help="binary alpha threshold 0..255 (default: 128)")
     pp.add_argument("--max-delta", type=float, help="leave off-palette colours farther than this OKLab delta")
     pp.add_argument("--no-respect-mode", action="store_true", help="snap against all palette colours")

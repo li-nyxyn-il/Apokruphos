@@ -4,9 +4,9 @@ Draft 2 — 2026-11-15 (America/Chicago), tile grid updated 2026-11-16, palette 
 
 This is the production bible for Varif game art on the locked palette. The concept paintings and the landscape photographs are look-dev references, not sources to trace or filter directly into sprites.
 
-- **Default production path:** AI image generation is the default production path for most game assets.
-- **Hand-drawn assets:** hand-drawn assets are designated case by case (authored in Photoshop or a close equivalent; see [Photoshop pixel-art setup](#photoshop-pixel-art-setup)).
-- **Acceptance gate:** every generated asset must pass palette snapping and the palette checker (`varif-art/tools/palette_check.py`), and a human must accept it before it is promoted into game assets.
+- **Default production path:** **Tiles and props** use the AI image generation and post-processing pipeline (`varif-art/tools/art_gen.py`). **32×32 characters are hand-redrawn from generated references** — the tool produces keyed, palette-snapped 128×128 and 64×64 references (plus a 32×32 preview) for artists to redraw cleanly.
+- **Hand-drawn assets:** 32×32 characters (redrawn from generated references) and other designated hero assets are authored in Photoshop or a close equivalent (see [Photoshop pixel-art setup](#photoshop-pixel-art-setup)).
+- **Acceptance gate:** every asset must pass palette snapping and the palette checker (`varif-art/tools/palette_check.py`), and a human must accept it before it is promoted into game assets.
 
 Locked colour set: **palette v2.3, 99 colours** (42 core / shared, 52 daylight / landscape, 5 night / celestia; cap **100**): `palette-v2.3.json` (the compact file the palette checker reads), `palette-v2.3.hex`, `palette-v2.3.gpl`, and `palette-v2.3.md` (with swatch sheet `../palette/palette-v2.3-greens.png`). v2.3 is the 95 v2.2 colours, unchanged, plus 4 day-only Basin Green colours for river-basin grass (see [Palette change log](#palette-change-log)). Per the art director's ruling, the palette's minimum-distance target of **ΔE 8** is measured in **CIEDE2000**. The ramp notes for every v2.1 colour are still in `palette-v2.1.md`. v2.2 stays beside it untouched as `palette-v2.2.*`, v2.1 as `palette-v2.1.*`, and v2 as `palette.md` and `palette.*`. The v1 set and this guide's previous draft are archived as `palette-v1.*` and `style-guide-v1.md`.
 
