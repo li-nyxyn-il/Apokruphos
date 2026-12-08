@@ -1,24 +1,27 @@
 # Example prompt sheet for varif-art/tools/art_gen.py.
 #
-# PLACEHOLDER EXAMPLE: replace the style block, subject lines, and negatives
+# PLACEHOLDER EXAMPLE: replace the style blocks, subject lines, and negatives
 # with the real prompt sheet once drafted. Canvas sizes, facings, frames, and
 # palette modes match varif-art/style/sprite-tile-spec.md and shot-list.md.
 
 schema = "varif-prompt-sheet/1"
 
-[style]
-# Shared style block (40 to 60 words). Prepended to every assembled prompt.
+# Named style blocks. Shots and variations list which blocks to compose in order
+# (e.g. ["core"] or ["core", "day"] / ["core", "night"]). A single legacy
+# [style] table also continues to work for backward compatibility.
+
+[styles.core]
+# Core style block (40 to 60 words).
 block = """
-[EXAMPLE STYLE BLOCK] Handmade 2:1 isometric pixel art for a dark low-key
+[EXAMPLE CORE STYLE] Handmade 2:1 isometric pixel art for a dark low-key
 Roman-inspired mountain fantasy game. Crisp hard pixel edges, selective dark
 cluster outlines, hue-shifted shading with upper-left key light, limited colour
-ramps, strong readable silhouette at small scale, flat transparent background,
-nearest-neighbour look with no anti-aliasing or soft gradients.
+ramps, strong readable silhouette at small scale, solid flat #FF00FF magenta
+background, nearest-neighbour look with no anti-aliasing or soft gradients.
 """
-
-# Shared negatives. Because xAI's /v1/images/generations endpoint has no
-# separate negative_prompt parameter, negatives are folded into the prompt as
-# "Avoid: ...".
+# Because xAI's /v1/images/generations endpoint has no separate negative_prompt
+# parameter, negatives from composed style blocks and shots are deduplicated and
+# folded into the prompt as "Avoid: ...".
 negatives = [
   "anti-aliasing",
   "soft gradients",
@@ -27,19 +30,38 @@ negatives = [
   "text or watermarks",
 ]
 
+[styles.day]
+block = """
+[EXAMPLE DAY STYLE] Clear daylight lighting from upper-left, warm sunlit grass
+clicks and crisp hue-shifted foliage shadows using the daylight meadow ramp.
+"""
+negatives = ["night sky", "blood red sky"]
+
+[styles.night]
+block = """
+[EXAMPLE NIGHT STYLE] Low-key nocturnal lighting, cool Void Ink and Cliff Teal
+shadows over darker muted grass steps, quiet moonlight contrast without bright
+sun highlights.
+"""
+negatives = ["daylight sky blue", "bright sun highlights", "blood red ground"]
+
 [defaults]
-# xAI Grok Imagine API defaults (overridable per shot or on the CLI).
+# xAI Grok Imagine API and post-processing defaults (overridable per shot or CLI).
 model = "grok-imagine-image-2.0"
 resolution = "1k"             # "1k", "1.5k", or "2k"
 quality = "auto"              # "low", "medium", or "auto" (grok-imagine-image-2.0 only)
 response_format = "b64_json"  # "b64_json" or "url"
 variants = 1                  # default images per prompt/variation
+chroma_key = "#FF00FF"        # background colour keyed to alpha=0 before downscaling
+chroma_key_tolerance = 60     # RGB Euclidean distance tolerance (handles JPEG noise)
+margin = [1, 1, 0, 1]         # [top, right, bottom, left] px for content-fit shots
 
 [shots.SL-001]
 name = "Kaenyn Audsen idle"
 category = "char"
 canvas = [32, 32]             # 32x32 character canvas (sprite-tile-spec.md)
 palette_mode = "core"         # core palette subset only
+styles = ["core"]             # compose Core style block only
 aspect_ratio = "1:1"
 subject = """
 [EXAMPLE] Three-quarter isometric character sprite of Kaenyn Audsen standing
@@ -62,15 +84,19 @@ frame = [
 name = "Meadow grass floor tile"
 category = "tile"
 canvas = [32, 16]             # 32x16 2:1 isometric diamond (sprite-tile-spec.md)
-palette_mode = "day"          # overridden per variation by the "mode" axis below
 aspect_ratio = "2:1"
-diamond_mask = true           # clip corners outside the 32x16 diamond to alpha=0
+diamond_mask = true           # fit content to full tile then clip to 2:1 diamond
 subject = """
 [EXAMPLE] Single 2:1 isometric diamond floor tile of meadow grass with subtle
-tufts and dry straw edge flecks, opaque diamond fill on transparent corners.
+tufts and dry straw edge flecks, opaque diamond fill on solid #FF00FF corners.
 """
 negatives = ["square tile corners", "perspective distortion", "characters"]
 
-# Variation grid: day and night lighting passes (2 prompts).
-[shots.SL-002.variations]
-mode = ["day", "night"]
+# Per-variation style composition: Core + Day and Core + Night (2 prompts).
+[[shots.SL-002.variations]]
+mode = "day"
+styles = ["core", "day"]
+
+[[shots.SL-002.variations]]
+mode = "night"
+styles = ["core", "night"]

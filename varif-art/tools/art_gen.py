@@ -4,9 +4,11 @@
 Reads a TOML prompt sheet, calls xAI's Grok Imagine image generation API
 (POST https://api.x.ai/v1/images/generations), saves raw outputs and
 reproducibility sidecar JSONs under a gitignored folder, then post-processes
-each image (nearest-neighbour downscale, binary alpha quantisation, OKLab
-palette snap to v2.2) and validates it with palette_check.py before writing
-accepted candidates and a pass/fail report to a review folder.
+each image (chroma key + magenta despill, opaque-bbox content fit with
+bottom anchoring, alpha-weighted area-average downscale, binary alpha
+quantisation, optional 2:1 diamond mask, OKLab palette snap to v2.2) and
+validates it with palette_check.py before writing accepted candidates and a
+timestamped pass/fail report to a review folder.
 
 Never writes into the game's assets/sprites/ directory; humans promote keepers.
 
@@ -27,6 +29,7 @@ import base64
 import datetime as dt
 import itertools
 import json
+import math
 import os
 import re
 import sys
@@ -42,6 +45,12 @@ import palette_check as pc  # noqa: E402
 XAI_IMAGES_ENDPOINT = "https://api.x.ai/v1/images/generations"
 DEFAULT_MODEL = "grok-imagine-image-2.0"
 SEED_SUPPORTED = False  # xAI /v1/images/generations does not accept a seed param.
+
+DEFAULT_CHROMA_KEY = "#FF00FF"
+DEFAULT_CHROMA_KEY_TOLERANCE = 60.0
+DEFAULT_MARGIN = (1, 1, 0, 1)  # (top, right, bottom, left)
+EXPLICIT_MODE_TOKENS = {"day", "night", "golden", "overcast"}
+VARIATION_META_KEYS = {"styles", "palette_mode", "negatives"}
 
 SUPPORTED_ASPECT_RATIOS = {
     "1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2",
@@ -99,13 +108,133 @@ def variation_slug(variation: dict[str, str]) -> str:
         return ""
     parts = []
     for key, value in variation.items():
+        if key in VARIATION_META_KEYS:
+            continue
         kslug = re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-") or "axis"
         vslug = _slug_token(str(value))
         if kslug == "variant":
             parts.append(vslug)
+        elif kslug == "mode" and vslug in pc.MODE_TOKENS:
+            # Bare mode token (e.g. "day", "night") so palette_check.py infers mode.
+            parts.append(vslug)
         else:
             parts.append(f"{kslug}-{vslug}")
     return "_".join(parts)
+
+
+def parse_chroma_key(value) -> tuple[int, int, int] | None:
+    """Parse chroma_key config into an (r, g, b) tuple or None if disabled."""
+    if value is None or value is False:
+        return None
+    if isinstance(value, str):
+        s = value.strip()
+        if not s or s.lower() in {"none", "off", "false"}:
+            return None
+        m = re.fullmatch(r"#?([0-9A-Fa-f]{6})", s)
+        if not m:
+            raise ArtGenError(f"chroma_key must be a 6-digit hex colour like '#FF00FF' or 'none', got {value!r}")
+        h = m.group(1)
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+    if isinstance(value, (list, tuple)) and len(value) == 3 and all(
+        isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 255 for v in value
+    ):
+        return (int(value[0]), int(value[1]), int(value[2]))
+    raise ArtGenError(f"invalid chroma_key value: {value!r}")
+
+
+def format_hex_rgb(rgb: tuple[int, int, int] | None) -> str | None:
+    if rgb is None:
+        return None
+    return "#%02X%02X%02X" % rgb
+
+
+def parse_margin(value) -> tuple[int, int, int, int]:
+    """Parse margin config into (top, right, bottom, left) non-negative ints."""
+    if value is None:
+        return DEFAULT_MARGIN
+    if isinstance(value, bool):
+        raise ArtGenError(f"invalid margin value: {value!r}")
+    if isinstance(value, int):
+        if value < 0:
+            raise ArtGenError(f"margin values must be >= 0, got {value}")
+        return (value, value, value, value)
+    if isinstance(value, str):
+        parts = [p.strip() for p in value.split(",") if p.strip()]
+        try:
+            nums = [int(p) for p in parts]
+        except ValueError as exc:
+            raise ArtGenError(f"margin must be int or TOP,RIGHT,BOTTOM,LEFT ints, got {value!r}") from exc
+        if len(nums) == 1:
+            return parse_margin(nums[0])
+        if len(nums) == 4:
+            return parse_margin(nums)
+        raise ArtGenError(f"margin must have 1 or 4 integers, got {value!r}")
+    if isinstance(value, (list, tuple)) and len(value) == 4 and all(
+        isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in value
+    ):
+        return (int(value[0]), int(value[1]), int(value[2]), int(value[3]))
+    if isinstance(value, dict):
+        sides = value.get("sides")
+        if sides is not None and (not isinstance(sides, int) or isinstance(sides, bool) or sides < 0):
+            raise ArtGenError(f"margin.sides must be a non-negative integer, got {sides!r}")
+        top = value.get("top", DEFAULT_MARGIN[0])
+        bottom = value.get("bottom", DEFAULT_MARGIN[2])
+        right = value.get("right", sides if sides is not None else DEFAULT_MARGIN[1])
+        left = value.get("left", sides if sides is not None else DEFAULT_MARGIN[3])
+        vals = (top, right, bottom, left)
+        if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in vals):
+            raise ArtGenError(f"margin entries must be non-negative integers, got {value!r}")
+        return (int(top), int(right), int(bottom), int(left))
+    raise ArtGenError(f"invalid margin value: {value!r}")
+
+
+def _normalize_style_list(value, context: str) -> list[str]:
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            raise ArtGenError(f"{context}: style name must be non-empty")
+        return [s]
+    if isinstance(value, list) and value and all(isinstance(s, str) and s.strip() for s in value):
+        return [s.strip() for s in value]
+    raise ArtGenError(f"{context}: 'styles' must be a non-empty list of style names")
+
+
+def compose_styles(sheet: dict, style_names: list[str] | None = None) -> tuple[str, list[str], list[str]]:
+    """Compose one or more named [styles.<name>] blocks (or legacy [style]).
+
+    Returns (combined_block_text, combined_negatives, resolved_style_names).
+    """
+    named_styles = sheet.get("styles")
+    legacy_style = sheet.get("style")
+
+    if style_names is not None:
+        if not isinstance(named_styles, dict) or not named_styles:
+            raise ArtGenError(
+                f"shot/variation requests styles {style_names!r}, but no [styles.<name>] tables are defined"
+            )
+        blocks: list[str] = []
+        negatives: list[str] = []
+        for name in style_names:
+            if name not in named_styles:
+                raise ArtGenError(
+                    f"unknown style block {name!r} (available: {', '.join(named_styles)})"
+                )
+            entry = named_styles[name]
+            blk = _clean_text(entry["block"])
+            if blk:
+                if blk[-1] not in ".!?":
+                    blk += "."
+                blocks.append(blk)
+            negatives.extend(entry.get("negatives", []))
+        return " ".join(blocks), negatives, list(style_names)
+
+    if isinstance(legacy_style, dict) and isinstance(legacy_style.get("block"), str) and legacy_style["block"].strip():
+        return _clean_text(legacy_style["block"]), list(legacy_style.get("negatives", [])), ["default"]
+
+    if isinstance(named_styles, dict) and "core" in named_styles:
+        return compose_styles(sheet, ["core"])
+
+    raise ArtGenError("no style block resolved: define [styles.<name>] or [style]")
 
 
 def load_prompt_sheet(path: Path) -> dict:
@@ -119,9 +248,49 @@ def load_prompt_sheet(path: Path) -> dict:
     except tomllib.TOMLDecodeError as exc:
         raise ArtGenError(f"invalid TOML in {path}: {exc}") from exc
 
-    style = data.get("style")
-    if not isinstance(style, dict) or not isinstance(style.get("block"), str) or not style["block"].strip():
-        raise ArtGenError(f"{path}: [style] must define a non-empty 'block' string")
+    legacy_style = data.get("style")
+    named_styles = data.get("styles")
+    has_legacy = False
+    has_named = False
+
+    if legacy_style is not None:
+        if (
+            not isinstance(legacy_style, dict)
+            or not isinstance(legacy_style.get("block"), str)
+            or not legacy_style["block"].strip()
+        ):
+            raise ArtGenError(f"{path}: [style] must define a non-empty 'block' string")
+        has_legacy = True
+
+    if named_styles is not None:
+        if not isinstance(named_styles, dict) or not named_styles:
+            raise ArtGenError(f"{path}: [styles] must define at least one [styles.<name>] table")
+        for sname, sblock in named_styles.items():
+            if (
+                not isinstance(sblock, dict)
+                or not isinstance(sblock.get("block"), str)
+                or not sblock["block"].strip()
+            ):
+                raise ArtGenError(f"{path}: [styles.{sname}] must define a non-empty 'block' string")
+        has_named = True
+
+    if not has_legacy and not has_named:
+        raise ArtGenError(f"{path}: must define [style] or at least one [styles.<name>] table")
+
+    defaults = data.get("defaults", {})
+    if isinstance(defaults, dict):
+        if "chroma_key" in defaults:
+            parse_chroma_key(defaults["chroma_key"])
+        if "chroma_key_tolerance" in defaults:
+            tol = defaults["chroma_key_tolerance"]
+            if isinstance(tol, bool) or not isinstance(tol, (int, float)) or tol < 0:
+                raise ArtGenError(f"{path}: [defaults] chroma_key_tolerance must be >= 0")
+        if "margin" in defaults:
+            parse_margin(defaults["margin"])
+        if "styles" in defaults:
+            snames = _normalize_style_list(defaults["styles"], f"{path}: [defaults]")
+            if not has_named or any(n not in named_styles for n in snames):
+                raise ArtGenError(f"{path}: [defaults] references unknown style(s): {snames!r}")
 
     shots = data.get("shots")
     if not isinstance(shots, dict) or not shots:
@@ -139,16 +308,34 @@ def load_prompt_sheet(path: Path) -> dict:
             or not all(isinstance(v, int) and v > 0 for v in canvas)
         ):
             raise ArtGenError(f"{path}: [shots.{sl_id}] 'canvas' must be [width, height] positive integers")
+        if "chroma_key" in shot:
+            parse_chroma_key(shot["chroma_key"])
+        if "chroma_key_tolerance" in shot:
+            tol = shot["chroma_key_tolerance"]
+            if isinstance(tol, bool) or not isinstance(tol, (int, float)) or tol < 0:
+                raise ArtGenError(f"{path}: [shots.{sl_id}] chroma_key_tolerance must be >= 0")
+        if "margin" in shot:
+            parse_margin(shot["margin"])
+        if "styles" in shot:
+            snames = _normalize_style_list(shot["styles"], f"{path}: [shots.{sl_id}]")
+            if not has_named or any(n not in named_styles for n in snames):
+                raise ArtGenError(f"{path}: [shots.{sl_id}] references unknown style(s): {snames!r}")
     return data
 
 
-def expand_variations(shot: dict) -> list[dict[str, str]]:
-    """Expand a shot's variation grid (dict of axes) or list of variation strings."""
+def expand_variations(shot: dict) -> list[dict]:
+    """Expand a shot's variation grid (dict of axes), list of variation tables, or list of strings."""
     variations = shot.get("variations")
     if not variations:
         return [{}]
     if isinstance(variations, list):
-        return [{"variant": str(item)} for item in variations]
+        out = []
+        for item in variations:
+            if isinstance(item, dict):
+                out.append(dict(item))
+            else:
+                out.append({"variant": str(item)})
+        return out
     if isinstance(variations, dict):
         axes = list(variations.keys())
         value_lists = []
@@ -156,9 +343,12 @@ def expand_variations(shot: dict) -> list[dict[str, str]]:
             vals = variations[axis]
             if not isinstance(vals, list) or not vals:
                 raise ArtGenError(f"variation axis '{axis}' must be a non-empty list")
-            value_lists.append([str(v) for v in vals])
+            if axis == "styles":
+                value_lists.append(vals)
+            else:
+                value_lists.append([str(v) for v in vals])
         return [dict(zip(axes, combo)) for combo in itertools.product(*value_lists)]
-    raise ArtGenError("'variations' must be a list of strings or a table of axis lists")
+    raise ArtGenError("'variations' must be a list of strings/tables or a table of axis lists")
 
 
 def assemble_prompt(
@@ -173,10 +363,11 @@ def assemble_prompt(
 
     var_text = ""
     if variation:
-        if list(variation.keys()) == ["variant"]:
-            var_text = _clean_text(variation["variant"])
-        else:
-            var_text = ", ".join(f"{k}: {_clean_text(v)}" for k, v in variation.items())
+        content_items = {k: str(v) for k, v in variation.items() if k not in VARIATION_META_KEYS}
+        if list(content_items.keys()) == ["variant"]:
+            var_text = _clean_text(content_items["variant"])
+        elif content_items:
+            var_text = ", ".join(f"{k}: {_clean_text(v)}" for k, v in content_items.items())
 
     dedup_negatives: list[str] = []
     seen: set[str] = set()
@@ -264,9 +455,6 @@ def resolve_jobs(
     response_format_override: str | None = None,
 ) -> list[dict]:
     """Expand a prompt sheet into concrete generation jobs."""
-    style = sheet["style"]
-    style_block = style["block"]
-    shared_negatives = list(style.get("negatives", []))
     defaults = sheet.get("defaults", {})
     shots = sheet["shots"]
 
@@ -316,20 +504,71 @@ def resolve_jobs(
             variants=variants,
         )
 
-        shot_negatives = shared_negatives + list(shot.get("negatives", []))
+        raw_chroma = (
+            shot["chroma_key"]
+            if "chroma_key" in shot
+            else defaults.get("chroma_key", DEFAULT_CHROMA_KEY)
+        )
+        chroma_key_rgb = parse_chroma_key(raw_chroma)
+        chroma_key_tol = float(
+            shot["chroma_key_tolerance"]
+            if "chroma_key_tolerance" in shot
+            else defaults.get("chroma_key_tolerance", DEFAULT_CHROMA_KEY_TOLERANCE)
+        )
+        chroma_key_despill = bool(
+            shot["chroma_key_despill"]
+            if "chroma_key_despill" in shot
+            else defaults.get("chroma_key_despill", True)
+        )
+        margin = parse_margin(
+            shot["margin"] if "margin" in shot else defaults.get("margin", DEFAULT_MARGIN)
+        )
+
+        shot_styles = (
+            _normalize_style_list(shot["styles"], f"[shots.{sl_id}]")
+            if "styles" in shot
+            else (
+                _normalize_style_list(defaults["styles"], "[defaults]")
+                if "styles" in defaults
+                else None
+            )
+        )
+        mode_styles = shot.get("mode_styles") if isinstance(shot.get("mode_styles"), dict) else {}
+
         variations = expand_variations(shot)
-        for variation in variations:
+        for raw_variation in variations:
+            var_styles_raw = raw_variation.get("styles")
+            var_palette_mode = raw_variation.get("palette_mode")
+            var_negatives = list(raw_variation.get("negatives", [])) if isinstance(raw_variation.get("negatives"), list) else []
+            variation = {
+                k: str(v) for k, v in raw_variation.items() if k not in VARIATION_META_KEYS
+            }
+
+            if var_styles_raw is not None:
+                style_names = _normalize_style_list(var_styles_raw, f"[shots.{sl_id}].variations")
+            elif variation.get("mode") in mode_styles:
+                style_names = _normalize_style_list(
+                    mode_styles[variation["mode"]],
+                    f"[shots.{sl_id}].mode_styles.{variation['mode']}",
+                )
+            else:
+                style_names = shot_styles
+
+            style_block, style_negatives, resolved_styles = compose_styles(sheet, style_names)
+            combined_negatives = style_negatives + list(shot.get("negatives", [])) + var_negatives
+
             vslug = variation_slug(variation)
             prompt, prompt_parts = assemble_prompt(
-                style_block, shot["subject"], variation, shot_negatives
+                style_block, shot["subject"], variation, combined_negatives
             )
+            prompt_parts["styles"] = resolved_styles
             if variation_filter:
                 needle = variation_filter.lower()
                 haystack = f"{vslug} {prompt_parts['variation_text']}".lower()
                 if needle not in haystack:
                     continue
 
-            palette_mode = shot.get("palette_mode")
+            palette_mode = var_palette_mode or shot.get("palette_mode")
             if variation.get("mode") in pc.MODE_TOKENS:
                 palette_mode = variation["mode"]
 
@@ -340,6 +579,11 @@ def resolve_jobs(
                 "canvas": tuple(shot["canvas"]),
                 "palette_mode": palette_mode,
                 "diamond_mask": bool(shot.get("diamond_mask", False)),
+                "styles": resolved_styles,
+                "chroma_key": format_hex_rgb(chroma_key_rgb),
+                "chroma_key_tolerance": chroma_key_tol,
+                "chroma_key_despill": chroma_key_despill,
+                "margin": list(margin),
                 "variation": variation,
                 "variation_slug": vslug,
                 "prompt": prompt,
@@ -368,11 +612,20 @@ def build_artifact_stem(
     var_slug: str,
     variant_index: int,
     timestamp_slug: str,
+    *,
+    palette_mode: str | None = None,
 ) -> str:
     safe_sl = re.sub(r"[^A-Za-z0-9_-]+", "-", sl_id).strip("-")
+    tokens = [safe_sl]
     if var_slug:
-        return f"{safe_sl}_{var_slug}_v{variant_index:02d}_{timestamp_slug}"
-    return f"{safe_sl}_v{variant_index:02d}_{timestamp_slug}"
+        tokens.append(var_slug)
+    if palette_mode in EXPLICIT_MODE_TOKENS:
+        existing = var_slug.split("_") if var_slug else []
+        if palette_mode not in existing:
+            tokens.append(palette_mode)
+    tokens.append(f"v{variant_index:02d}")
+    tokens.append(timestamp_slug)
+    return "_".join(tokens)
 
 
 def detect_image_format(data: bytes, mime_type: str | None = None) -> tuple[str, str]:
@@ -632,6 +885,133 @@ def decode_image_file(path: Path):
     return pc.read_image(path)
 
 
+def chroma_key_rows(
+    rows,
+    key_rgb: tuple[int, int, int] | None,
+    *,
+    tolerance: float = DEFAULT_CHROMA_KEY_TOLERANCE,
+    despill: bool = True,
+) -> tuple[list, dict]:
+    """Key pixels within RGB Euclidean distance `tolerance` of `key_rgb` to transparent,
+    and optionally despill key-colour fringes on near-key / edge pixels.
+    """
+    h = len(rows)
+    w = len(rows[0]) if h else 0
+    if key_rgb is None or w == 0 or h == 0:
+        return [list(row) for row in rows], {
+            "enabled": False,
+            "key": format_hex_rgb(key_rgb),
+            "tolerance": tolerance,
+            "pixels_keyed": 0,
+            "pixels_despilled": 0,
+        }
+
+    kr, kg, kb = key_rgb
+    tol_sq = tolerance * tolerance
+    fringe_sq = (tolerance * 2.5) ** 2
+    keyed = bytearray(w * h)
+    pixels_keyed = 0
+
+    out = []
+    for y, row in enumerate(rows):
+        row_off = y * w
+        out_row = []
+        for x, (r, g, b, a) in enumerate(row):
+            if a == 0:
+                out_row.append((0, 0, 0, 0))
+                continue
+            dr = r - kr
+            dg = g - kg
+            db = b - kb
+            if dr * dr + dg * dg + db * db <= tol_sq:
+                keyed[row_off + x] = 1
+                pixels_keyed += 1
+                out_row.append((0, 0, 0, 0))
+            else:
+                out_row.append((r, g, b, a))
+        out.append(out_row)
+
+    pixels_despilled = 0
+    if despill:
+        is_magenta = kr > kg and kb > kg
+        is_green = kg > kr and kg > kb
+        is_blue = kb > kr and kb > kg
+
+        if is_magenta or is_green or is_blue:
+            for y in range(h):
+                out_row = out[y]
+                y_lo = max(0, y - 2)
+                y_hi = min(h - 1, y + 2)
+                for x in range(w):
+                    r, g, b, a = out_row[x]
+                    if a == 0:
+                        continue
+                    if is_magenta:
+                        spill = min(r, b) - g
+                    elif is_green:
+                        spill = g - max(r, b)
+                    else:
+                        spill = b - max(r, g)
+                    if spill <= 0:
+                        continue
+
+                    dr = r - kr
+                    dg = g - kg
+                    db = b - kb
+                    is_fringe = (dr * dr + dg * dg + db * db) <= fringe_sq
+                    if not is_fringe and pixels_keyed > 0:
+                        x_lo = max(0, x - 2)
+                        x_hi = min(w - 1, x + 2)
+                        for ny in range(y_lo, y_hi + 1):
+                            noff = ny * w
+                            for nx in range(x_lo, x_hi + 1):
+                                if keyed[noff + nx]:
+                                    is_fringe = True
+                                    break
+                            if is_fringe:
+                                break
+
+                    if is_fringe:
+                        if is_magenta:
+                            out_row[x] = (max(0, r - spill), g, max(0, b - spill), a)
+                        elif is_green:
+                            out_row[x] = (r, max(0, g - spill), b, a)
+                        else:
+                            out_row[x] = (r, g, max(0, b - spill), a)
+                        pixels_despilled += 1
+
+    return out, {
+        "enabled": True,
+        "key": format_hex_rgb(key_rgb),
+        "tolerance": tolerance,
+        "despill": despill,
+        "pixels_keyed": pixels_keyed,
+        "pixels_despilled": pixels_despilled,
+    }
+
+
+def opaque_bbox(rows) -> tuple[int, int, int, int] | None:
+    """Return inclusive (min_x, min_y, max_x, max_y) of pixels with alpha > 0, or None."""
+    h = len(rows)
+    w = len(rows[0]) if h else 0
+    min_x, min_y = w, h
+    max_x, max_y = -1, -1
+    for y, row in enumerate(rows):
+        for x, px in enumerate(row):
+            if px[3] > 0:
+                if x < min_x:
+                    min_x = x
+                if x > max_x:
+                    max_x = x
+                if y < min_y:
+                    min_y = y
+                if y > max_y:
+                    max_y = y
+    if max_x < min_x:
+        return None
+    return (min_x, min_y, max_x, max_y)
+
+
 def downscale_nearest(w: int, h: int, rows, target_w: int, target_h: int):
     """Resample RGBA rows to (target_w, target_h) with nearest-neighbour sampling."""
     if w == target_w and h == target_h:
@@ -647,6 +1027,141 @@ def downscale_nearest(w: int, h: int, rows, target_w: int, target_h: int):
     return out
 
 
+def _axis_spans(src_len: int, dst_len: int) -> list[list[tuple[int, float]]]:
+    spans = []
+    scale = src_len / dst_len
+    for di in range(dst_len):
+        s0 = di * scale
+        s1 = (di + 1) * scale
+        start = max(0, int(math.floor(s0)))
+        end = min(src_len - 1, int(math.ceil(s1)) - 1)
+        if end < start:
+            end = min(src_len - 1, start)
+        span = []
+        for si in range(start, end + 1):
+            ov = min(s1, float(si + 1)) - max(s0, float(si))
+            if ov > 1e-12:
+                span.append((si, ov))
+        if not span:
+            span.append((min(src_len - 1, start), 1.0))
+        spans.append(span)
+    return spans
+
+
+def downscale_area(w: int, h: int, rows, target_w: int, target_h: int):
+    """Resample RGBA rows to (target_w, target_h) using alpha-weighted area averaging.
+
+    Transparent pixels (alpha == 0) reduce output alpha coverage without bleeding
+    their RGB values into neighbouring opaque pixels.
+    """
+    if w == target_w and h == target_h:
+        return [list(row) for row in rows]
+
+    x_spans = _axis_spans(w, target_w)
+    y_spans = _axis_spans(h, target_h)
+
+    out = []
+    for ty in range(target_h):
+        ys = y_spans[ty]
+        out_row = []
+        for tx in range(target_w):
+            xs = x_spans[tx]
+            total_area = 0.0
+            alpha_sum = 0.0
+            rgb_weight = 0.0
+            r_sum = 0.0
+            g_sum = 0.0
+            b_sum = 0.0
+            for sy, wy in ys:
+                src_row = rows[sy]
+                for sx, wx in xs:
+                    area = wx * wy
+                    r, g, b, a = src_row[sx]
+                    total_area += area
+                    alpha_sum += area * a
+                    if a > 0:
+                        wa = area * a
+                        rgb_weight += wa
+                        r_sum += wa * r
+                        g_sum += wa * g
+                        b_sum += wa * b
+            out_a = max(0, min(255, int(round(alpha_sum / total_area)))) if total_area > 0.0 else 0
+            if rgb_weight > 0.0 and out_a > 0:
+                out_row.append((
+                    max(0, min(255, int(round(r_sum / rgb_weight)))),
+                    max(0, min(255, int(round(g_sum / rgb_weight)))),
+                    max(0, min(255, int(round(b_sum / rgb_weight)))),
+                    out_a,
+                ))
+            else:
+                out_row.append((0, 0, 0, 0))
+        out.append(out_row)
+    return out
+
+
+def fit_content_to_canvas(
+    rows,
+    target_w: int,
+    target_h: int,
+    *,
+    diamond_mask: bool = False,
+    margin: tuple[int, int, int, int] = DEFAULT_MARGIN,
+) -> tuple[list, dict]:
+    """Crop to opaque bounding box and fit into (target_w, target_h).
+
+    For floor tiles (`diamond_mask=True`), fills the full tile canvas before masking.
+    For character/object shots (`diamond_mask=False`), preserves aspect ratio inside
+    the configured margin (top, right, bottom, left), bottom-anchored and horizontally
+    centred.
+    """
+    bbox = opaque_bbox(rows)
+    if bbox is None:
+        empty = [[(0, 0, 0, 0) for _ in range(target_w)] for _ in range(target_h)]
+        return empty, {"bbox": None, "fitted_size": [0, 0], "offset": [0, 0]}
+
+    min_x, min_y, max_x, max_y = bbox
+    cropped = [row[min_x:max_x + 1] for row in rows[min_y:max_y + 1]]
+    crop_w = max_x - min_x + 1
+    crop_h = max_y - min_y + 1
+
+    if diamond_mask:
+        fitted = downscale_area(crop_w, crop_h, cropped, target_w, target_h)
+        return fitted, {
+            "bbox": [min_x, min_y, max_x, max_y],
+            "fitted_size": [target_w, target_h],
+            "offset": [0, 0],
+        }
+
+    top, right, bottom, left = margin
+    if left + right >= target_w:
+        left = right = 0
+    if top + bottom >= target_h:
+        top = bottom = 0
+    avail_w = target_w - left - right
+    avail_h = target_h - top - bottom
+
+    scale = min(avail_w / crop_w, avail_h / crop_h)
+    fit_w = max(1, min(avail_w, int(round(crop_w * scale))))
+    fit_h = max(1, min(avail_h, int(round(crop_h * scale))))
+
+    fitted = downscale_area(crop_w, crop_h, cropped, fit_w, fit_h)
+    offset_x = left + (avail_w - fit_w) // 2
+    offset_y = target_h - bottom - fit_h
+
+    canvas = [[(0, 0, 0, 0) for _ in range(target_w)] for _ in range(target_h)]
+    for y in range(fit_h):
+        dst_row = canvas[offset_y + y]
+        src_row = fitted[y]
+        dst_row[offset_x:offset_x + fit_w] = src_row
+
+    return canvas, {
+        "bbox": [min_x, min_y, max_x, max_y],
+        "fitted_size": [fit_w, fit_h],
+        "offset": [offset_x, offset_y],
+        "margin": [top, right, bottom, left],
+    }
+
+
 def quantise_alpha(rows, threshold: int = 128):
     """Drop semi-transparent alpha to binary 0 / 255 (no anti-aliased edges)."""
     out = []
@@ -659,22 +1174,27 @@ def quantise_alpha(rows, threshold: int = 128):
 
 
 def apply_diamond_mask(rows):
-    """Clip pixels outside the 2:1 isometric floor diamond to transparent."""
+    """Clip pixels outside the standard 2:1 isometric floor diamond to transparent.
+
+    Uses exact pixel-centre containment `|2x + 1 - w|*h + |2y + 1 - h|*w <= w*h`.
+    For a 32x16 tile this yields 2 px north/south tips (x=15..16 on rows 0 and 15),
+    growing by 4 px per row (widths 2, 6, 10, 14, 18, 22, 26, 30) and matching
+    Bevy's `render::town::block_image` so adjacent tiles mesh seamlessly.
+    """
     h = len(rows)
     w = len(rows[0]) if h else 0
     if w == 0 or h == 0:
         return rows
-    half_h = h // 2
+    limit = w * h
     out = []
     for y, row in enumerate(rows):
-        y_dist = min(y, h - 1 - y)
-        inset = max(0, (half_h - 1 - y_dist) * 2)
+        y_term = abs(2 * y + 1 - h) * w
         new_row = []
         for x, px in enumerate(row):
-            if x < inset or x >= w - inset:
-                new_row.append((0, 0, 0, 0))
-            else:
+            if abs(2 * x + 1 - w) * h + y_term <= limit:
                 new_row.append(px)
+            else:
+                new_row.append((0, 0, 0, 0))
         out.append(new_row)
     return out
 
@@ -750,8 +1270,13 @@ def postprocess_image(
     respect_mode: bool = True,
     max_delta: float | None = None,
     strict_mode: bool = False,
+    chroma_key=DEFAULT_CHROMA_KEY,
+    chroma_key_tolerance: float = DEFAULT_CHROMA_KEY_TOLERANCE,
+    chroma_key_despill: bool = True,
+    content_fit: bool = True,
+    margin: tuple[int, int, int, int] = DEFAULT_MARGIN,
 ) -> dict:
-    """Downscale, quantise alpha, palette-snap, and run palette_check.py."""
+    """Chroma-key, content-fit, area-downscale, quantise alpha, palette-snap, and check."""
     entry: dict = {
         "stem": stem,
         "raw_file": str(raw_path),
@@ -770,7 +1295,28 @@ def postprocess_image(
 
     entry["source_size"] = [src_w, src_h]
     target_w, target_h = canvas
-    rows = downscale_nearest(src_w, src_h, rows, target_w, target_h)
+
+    key_rgb = parse_chroma_key(chroma_key)
+    rows, key_stats = chroma_key_rows(
+        rows,
+        key_rgb,
+        tolerance=chroma_key_tolerance,
+        despill=chroma_key_despill,
+    )
+    entry["chroma_key"] = key_stats
+
+    if content_fit:
+        rows, fit_stats = fit_content_to_canvas(
+            rows,
+            target_w,
+            target_h,
+            diamond_mask=diamond_mask,
+            margin=parse_margin(margin),
+        )
+        entry["content_fit"] = fit_stats
+    else:
+        rows = downscale_area(src_w, src_h, rows, target_w, target_h)
+
     rows = quantise_alpha(rows, threshold=alpha_threshold)
     if diamond_mask:
         rows = apply_diamond_mask(rows)
@@ -838,15 +1384,34 @@ def postprocess_image(
 
 # ------------------------------------------------------------------ report --
 
-def write_reports(review_dir: Path, entries: list[dict], palette: dict) -> tuple[Path, Path]:
-    """Write report.json and report.md into review_dir."""
+def write_reports(
+    review_dir: Path,
+    entries: list[dict],
+    palette: dict,
+    *,
+    timestamp_slug: str | None = None,
+) -> tuple[Path, Path]:
+    """Write timestamped report-<ts>.json and report-<ts>.md into review_dir."""
     review_dir.mkdir(parents=True, exist_ok=True)
+    if timestamp_slug is None:
+        timestamp_slug, _ = utc_timestamp()
+
+    base_name = f"report-{timestamp_slug}"
+    json_path = review_dir / f"{base_name}.json"
+    md_path = review_dir / f"{base_name}.md"
+    suffix = 2
+    while json_path.exists() or md_path.exists():
+        json_path = review_dir / f"{base_name}-{suffix}.json"
+        md_path = review_dir / f"{base_name}-{suffix}.md"
+        suffix += 1
+
     n_pass = sum(1 for e in entries if e["status"] == "pass")
     n_fail = sum(1 for e in entries if e["status"] == "fail")
     n_err = sum(1 for e in entries if e["status"] == "error")
 
     summary = {
         "schema": "varif-art-gen-report/1",
+        "run_id": timestamp_slug,
         "palette": palette["source"],
         "palette_count": palette["count"],
         "seed_supported": SEED_SUPPORTED,
@@ -858,11 +1423,10 @@ def write_reports(review_dir: Path, entries: list[dict], palette: dict) -> tuple
         },
         "results": entries,
     }
-    json_path = review_dir / "report.json"
     json_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
     lines = [
-        "# Art generation review report",
+        f"# Art generation review report ({timestamp_slug})",
         "",
         f"- Palette: `{palette['source']}` ({palette['count']} colours)",
         f"- Summary: **{n_pass} pass**, **{n_fail} fail**, **{n_err} error** ({len(entries)} total)",
@@ -879,7 +1443,6 @@ def write_reports(review_dir: Path, entries: list[dict], palette: dict) -> tuple
         notes = "; ".join(e.get("reasons", [])) or "ok"
         lines.append(f"| {tag} | `{name}` | {w}×{h} | {mode} | {colours} | {notes} |")
 
-    md_path = review_dir / "report.md"
     md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return json_path, md_path
 
@@ -903,6 +1466,7 @@ def save_raw_and_sidecar(
         "timestamp_utc": timestamp_iso,
         "sl_id": job["sl_id"],
         "shot_name": job["shot_name"],
+        "styles": job.get("styles"),
         "variation": job["variation"],
         "variation_slug": job["variation_slug"],
         "variant_index": variant_index,
@@ -917,6 +1481,9 @@ def save_raw_and_sidecar(
         "target_canvas": list(job["canvas"]),
         "palette_mode": job["palette_mode"],
         "diamond_mask": job["diamond_mask"],
+        "chroma_key": job.get("chroma_key"),
+        "chroma_key_tolerance": job.get("chroma_key_tolerance"),
+        "margin": job.get("margin"),
         "raw_file": raw_path.name,
         "mime_type": image_item["mime_type"],
     }
@@ -937,6 +1504,13 @@ def _parse_canvas(text: str) -> tuple[int, int]:
     return int(m.group(1)), int(m.group(2))
 
 
+def _parse_margin_arg(text: str) -> tuple[int, int, int, int]:
+    try:
+        return parse_margin(text)
+    except ArtGenError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def cmd_list(args) -> int:
     sheet = load_prompt_sheet(args.sheet)
     jobs = resolve_jobs(
@@ -951,9 +1525,11 @@ def cmd_list(args) -> int:
     for i, job in enumerate(jobs, 1):
         w, h = job["canvas"]
         vlabel = job["variation_slug"] or "(base)"
+        styles_label = "+".join(job.get("styles") or [])
         print(
             f"[{i}/{len(jobs)}] {job['sl_id']} {vlabel}  "
             f"canvas={w}x{h} mode={job['palette_mode'] or 'core'} "
+            f"styles={styles_label or 'default'} "
             f"aspect={job['aspect_ratio'] or 'auto'} n={job['variants']}"
         )
         print(f"    {job['prompt']}")
@@ -983,12 +1559,19 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
         for job in jobs:
             payload = build_request_payload(job, n=min(MAX_BATCH_N, job["variants"]))
             planned_stems = [
-                build_artifact_stem(job["sl_id"], job["variation_slug"], v, ts_slug)
+                build_artifact_stem(
+                    job["sl_id"],
+                    job["variation_slug"],
+                    v,
+                    ts_slug,
+                    palette_mode=job["palette_mode"],
+                )
                 for v in range(1, job["variants"] + 1)
             ]
             plan.append({
                 "sl_id": job["sl_id"],
                 "variation_slug": job["variation_slug"],
+                "styles": job.get("styles"),
                 "endpoint": args.endpoint,
                 "payload": payload,
                 "total_variants": job["variants"],
@@ -1036,8 +1619,22 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
             opener=opener,
             sleep_fn=sleep_fn,
         )
+        chroma_key = args.chroma_key if args.chroma_key is not None else job["chroma_key"]
+        chroma_tol = (
+            args.chroma_key_tolerance
+            if args.chroma_key_tolerance is not None
+            else job["chroma_key_tolerance"]
+        )
+        despill = False if args.no_despill else job["chroma_key_despill"]
+        margin = args.margin if args.margin is not None else tuple(job["margin"])
         for idx, image_item in enumerate(images, 1):
-            stem = build_artifact_stem(job["sl_id"], job["variation_slug"], idx, ts_slug)
+            stem = build_artifact_stem(
+                job["sl_id"],
+                job["variation_slug"],
+                idx,
+                ts_slug,
+                palette_mode=job["palette_mode"],
+            )
             raw_path, sidecar_path = save_raw_and_sidecar(
                 args.raw_dir,
                 stem,
@@ -1059,13 +1656,20 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
                 respect_mode=not args.no_respect_mode,
                 max_delta=args.max_delta,
                 strict_mode=args.strict_mode,
+                chroma_key=chroma_key,
+                chroma_key_tolerance=chroma_tol,
+                chroma_key_despill=despill,
+                content_fit=not args.no_content_fit,
+                margin=margin,
             )
             entry["sl_id"] = job["sl_id"]
             entry["variation_slug"] = job["variation_slug"]
             entry["sidecar_file"] = str(sidecar_path)
             report_entries.append(entry)
 
-    json_report, md_report = write_reports(args.review_dir, report_entries, palette)
+    json_report, md_report = write_reports(
+        args.review_dir, report_entries, palette, timestamp_slug=ts_slug
+    )
 
     if args.json:
         print(json.dumps({
@@ -1090,7 +1694,7 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
     return 1 if any(e["status"] == "fail" for e in report_entries) else 0
 
 
-def cmd_postprocess(args) -> int:
+def cmd_postprocess(args, *, now=None) -> int:
     palette = pc.load_palette(args.palette or pc.default_palette_path())
     checker = pc.Checker(palette)
 
@@ -1110,12 +1714,16 @@ def cmd_postprocess(args) -> int:
         print("error: no image files found to post-process", file=sys.stderr)
         return 2
 
+    ts_slug, _ = utc_timestamp(now)
     entries = []
     for src in inputs:
+        stem = src.stem
+        if args.palette_mode in EXPLICIT_MODE_TOKENS and args.palette_mode not in stem.split("_"):
+            stem = f"{stem}_{args.palette_mode}"
         entry = postprocess_image(
             src,
             args.review_dir,
-            src.stem,
+            stem,
             checker,
             canvas=args.canvas,
             palette_mode=args.palette_mode,
@@ -1124,10 +1732,17 @@ def cmd_postprocess(args) -> int:
             respect_mode=not args.no_respect_mode,
             max_delta=args.max_delta,
             strict_mode=args.strict_mode,
+            chroma_key=args.chroma_key,
+            chroma_key_tolerance=args.chroma_key_tolerance,
+            chroma_key_despill=not args.no_despill,
+            content_fit=not args.no_content_fit,
+            margin=args.margin,
         )
         entries.append(entry)
 
-    json_report, md_report = write_reports(args.review_dir, entries, palette)
+    json_report, md_report = write_reports(
+        args.review_dir, entries, palette, timestamp_slug=ts_slug
+    )
     if args.json:
         print(json.dumps({
             "palette": palette["source"],
@@ -1174,6 +1789,11 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR, help="gitignored folder for raw outputs + sidecars")
     gen.add_argument("--review-dir", type=Path, default=DEFAULT_REVIEW_DIR, help="folder for accepted candidates + report")
     gen.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style)")
+    gen.add_argument("--chroma-key", help="override chroma-key hex colour (e.g. #FF00FF) or 'none' to disable")
+    gen.add_argument("--chroma-key-tolerance", type=float, help="override RGB distance tolerance for chroma key")
+    gen.add_argument("--no-despill", action="store_true", help="disable chroma-key fringe despilling")
+    gen.add_argument("--margin", type=_parse_margin_arg, help="override content-fit margin TOP,RIGHT,BOTTOM,LEFT (default: 1,1,0,1)")
+    gen.add_argument("--no-content-fit", action="store_true", help="skip opaque-bbox cropping and scale the full frame")
     gen.add_argument("--alpha-threshold", type=int, default=128, help="binary alpha threshold 0..255 (default: 128)")
     gen.add_argument("--max-delta", type=float, help="leave off-palette colours farther than this OKLab delta (causes fail)")
     gen.add_argument("--no-respect-mode", action="store_true", help="snap against all v2.2 colours, ignoring shot palette_mode")
@@ -1191,6 +1811,11 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--diamond-mask", action="store_true", help="mask corners outside 2:1 isometric diamond to transparent")
     pp.add_argument("--review-dir", type=Path, default=DEFAULT_REVIEW_DIR, help="folder for accepted candidates + report")
     pp.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style)")
+    pp.add_argument("--chroma-key", default=DEFAULT_CHROMA_KEY, help="chroma-key hex colour (default: #FF00FF, or 'none' to disable)")
+    pp.add_argument("--chroma-key-tolerance", type=float, default=DEFAULT_CHROMA_KEY_TOLERANCE, help="RGB distance tolerance for chroma key (default: 60)")
+    pp.add_argument("--no-despill", action="store_true", help="disable chroma-key fringe despilling")
+    pp.add_argument("--margin", type=_parse_margin_arg, default=DEFAULT_MARGIN, help="content-fit margin TOP,RIGHT,BOTTOM,LEFT (default: 1,1,0,1)")
+    pp.add_argument("--no-content-fit", action="store_true", help="skip opaque-bbox cropping and scale the full frame")
     pp.add_argument("--alpha-threshold", type=int, default=128, help="binary alpha threshold 0..255 (default: 128)")
     pp.add_argument("--max-delta", type=float, help="leave off-palette colours farther than this OKLab delta")
     pp.add_argument("--no-respect-mode", action="store_true", help="snap against all v2.2 colours")

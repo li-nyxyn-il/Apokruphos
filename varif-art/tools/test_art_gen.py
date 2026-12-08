@@ -66,7 +66,7 @@ class _FakeHTTPResponse:
 class PromptSheetTests(unittest.TestCase):
     def test_example_sheet_loads_and_matches_spec(self):
         sheet = ag.load_prompt_sheet(EXAMPLE_SHEET)
-        words = ag._clean_text(sheet["style"]["block"]).split()
+        words = ag._clean_text(sheet["styles"]["core"]["block"]).split()
         self.assertGreaterEqual(len(words), 40)
         self.assertLessEqual(len(words), 60)
 
@@ -74,14 +74,104 @@ class PromptSheetTests(unittest.TestCase):
         self.assertEqual(len(sl1_jobs), 16)  # 4 facings x 4 frames
         self.assertEqual(sl1_jobs[0]["canvas"], (32, 32))
         self.assertEqual(sl1_jobs[0]["palette_mode"], "core")
+        self.assertEqual(sl1_jobs[0]["styles"], ["core"])
         self.assertEqual(sl1_jobs[0]["aspect_ratio"], "1:1")
+        self.assertEqual(sl1_jobs[0]["chroma_key"], "#FF00FF")
+        self.assertEqual(sl1_jobs[0]["chroma_key_tolerance"], 60.0)
+        self.assertEqual(sl1_jobs[0]["margin"], [1, 1, 0, 1])
 
         sl2_jobs = ag.resolve_jobs(sheet, sl_ids=["SL-002"])
         self.assertEqual(len(sl2_jobs), 2)  # day and night
         self.assertEqual(sl2_jobs[0]["canvas"], (32, 16))
         self.assertEqual([j["palette_mode"] for j in sl2_jobs], ["day", "night"])
+        self.assertEqual([j["styles"] for j in sl2_jobs], [["core", "day"], ["core", "night"]])
         self.assertEqual(sl2_jobs[0]["aspect_ratio"], "2:1")
         self.assertTrue(sl2_jobs[0]["diamond_mask"])
+
+    def test_per_variation_style_composition_and_legacy_compat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Named style blocks with per-shot and per-variation composition.
+            named_path = Path(tmp) / "named.toml"
+            named_path.write_text(
+                """
+[styles.core]
+block = "Core pixel art rules"
+negatives = ["blur", "text"]
+
+[styles.day]
+block = "Bright daylight sun"
+negatives = ["night sky", "blur"]
+
+[styles.night]
+block = "Cool nocturnal shadows"
+negatives = ["daylight sky"]
+
+[shots.SL-002]
+canvas = [32, 16]
+subject = "Meadow grass tile"
+negatives = ["characters"]
+
+[[shots.SL-002.variations]]
+mode = "day"
+styles = ["core", "day"]
+
+[[shots.SL-002.variations]]
+mode = "night"
+styles = ["core", "night"]
+""",
+                encoding="utf-8",
+            )
+            sheet = ag.load_prompt_sheet(named_path)
+            jobs = ag.resolve_jobs(sheet)
+            self.assertEqual(len(jobs), 2)
+            self.assertEqual(jobs[0]["styles"], ["core", "day"])
+            self.assertIn("Core pixel art rules.", jobs[0]["prompt"])
+            self.assertIn("Bright daylight sun.", jobs[0]["prompt"])
+            self.assertNotIn("Cool nocturnal shadows", jobs[0]["prompt"])
+            self.assertEqual(jobs[0]["prompt_parts"]["negatives"], ["blur", "text", "night sky", "characters"])
+
+            self.assertEqual(jobs[1]["styles"], ["core", "night"])
+            self.assertIn("Core pixel art rules.", jobs[1]["prompt"])
+            self.assertIn("Cool nocturnal shadows.", jobs[1]["prompt"])
+            self.assertNotIn("Bright daylight sun", jobs[1]["prompt"])
+            self.assertEqual(jobs[1]["prompt_parts"]["negatives"], ["blur", "text", "daylight sky", "characters"])
+
+            # Legacy single [style] block continues to work.
+            legacy_path = Path(tmp) / "legacy.toml"
+            legacy_path.write_text(
+                """
+[style]
+block = "Legacy single style block"
+negatives = ["blur"]
+
+[shots.SL-001]
+canvas = [32, 32]
+subject = "Kaenyn idle"
+""",
+                encoding="utf-8",
+            )
+            legacy_sheet = ag.load_prompt_sheet(legacy_path)
+            legacy_jobs = ag.resolve_jobs(legacy_sheet)
+            self.assertEqual(len(legacy_jobs), 1)
+            self.assertEqual(legacy_jobs[0]["styles"], ["default"])
+            self.assertIn("Legacy single style block.", legacy_jobs[0]["prompt"])
+
+            # Unknown style block raises ArtGenError.
+            bad_path = Path(tmp) / "bad.toml"
+            bad_path.write_text(
+                """
+[styles.core]
+block = "Core only"
+
+[shots.SL-001]
+canvas = [32, 32]
+styles = ["core", "missing"]
+subject = "Kaenyn idle"
+""",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ag.ArtGenError):
+                ag.load_prompt_sheet(bad_path)
 
     def test_prompt_assembly_and_dedup_negatives(self):
         prompt, parts = ag.assemble_prompt(
@@ -135,6 +225,33 @@ class FileNamingTests(unittest.TestCase):
             "SL-002_v01_20261208T143022Z",
         )
 
+    def test_mode_token_in_filename_and_palette_check_inference(self):
+        day_slug = ag.variation_slug({"mode": "day"})
+        night_slug = ag.variation_slug({"mode": "night"})
+        self.assertEqual(day_slug, "day")
+        self.assertEqual(night_slug, "night")
+
+        day_stem = ag.build_artifact_stem(
+            "SL-002", day_slug, 1, "20261208T143022Z", palette_mode="day"
+        )
+        night_stem = ag.build_artifact_stem(
+            "SL-002", night_slug, 1, "20261208T143022Z", palette_mode="night"
+        )
+        self.assertEqual(day_stem, "SL-002_day_v01_20261208T143022Z")
+        self.assertEqual(night_stem, "SL-002_night_v01_20261208T143022Z")
+        self.assertNotEqual(day_stem, night_stem)
+
+        # palette_check.py infers day/night mode from candidate filenames.
+        self.assertEqual(pc.mode_token(f"{day_stem}.png"), "day")
+        self.assertEqual(pc.mode_token(f"{night_stem}.png"), "night")
+        self.assertIsNone(pc.mode_token("SL-001_facing-se_frame-00_v01_20261208T143022Z.png"))
+
+        # Even when var_slug is empty, an explicit day/night palette_mode is injected.
+        self.assertEqual(
+            ag.build_artifact_stem("SL-002", "", 1, "20261208T143022Z", palette_mode="day"),
+            "SL-002_day_v01_20261208T143022Z",
+        )
+
     def test_detect_image_format(self):
         self.assertEqual(ag.detect_image_format(b"\x89PNG\r\n\x1a\nrest"), (".png", "image/png"))
         self.assertEqual(ag.detect_image_format(b"\xff\xd8\xff\xe0rest"), (".jpg", "image/jpeg"))
@@ -179,6 +296,7 @@ class PostProcessTests(unittest.TestCase):
             self.checker,
             canvas=(4, 4),
             palette_mode="core",
+            margin=(0, 0, 0, 0),
         )
         self.assertEqual(res["status"], "pass", res)
         out_path = Path(res["review_file"])
@@ -191,6 +309,120 @@ class PostProcessTests(unittest.TestCase):
         self.assertFalse(ag.has_semi_transparent_pixels(out_rows))
         self.assertEqual(self.checker.check_file(out_path)["status"], "pass")
 
+    def test_chroma_key_on_noisy_magenta_jpeg_like_image_with_despill(self):
+        # Synthetic 16x16 opaque (alpha=255, JPEG-like) image:
+        # - noisy magenta background (within RGB distance 60 of #FF00FF)
+        # - 1 px magenta-spilled dark-grey fringe around a 6x6 subject
+        # - real interior red cloak pixel and gold pixel
+        noisy_bg = [
+            (255, 0, 255, 255),
+            (242, 18, 246, 255),   # dist ~24
+            (225, 32, 228, 255),   # dist ~51 <= 60
+        ]
+        fringe = (104, 28, 108, 255)    # 30% magenta blended with dark grey (40,40,45)
+        cloak_red = (160, 30, 35, 255)  # real red cloak, minimal magenta spill
+        rows = []
+        for y in range(16):
+            row = []
+            for x in range(16):
+                if 5 <= x <= 10 and 5 <= y <= 10:
+                    if x in (5, 10) or y in (5, 10):
+                        row.append(fringe)
+                    elif x == 7 and y == 7:
+                        row.append(cloak_red)
+                    else:
+                        row.append(STAR_GOLD + (255,))
+                else:
+                    row.append(noisy_bg[(x + y) % len(noisy_bg)])
+            rows.append(row)
+
+        keyed, stats = ag.chroma_key_rows(rows, (255, 0, 255), tolerance=60.0, despill=True)
+        self.assertTrue(stats["enabled"])
+        self.assertEqual(stats["pixels_keyed"], 16 * 16 - 36)
+        self.assertGreater(stats["pixels_despilled"], 0)
+
+        # Background is fully transparent.
+        self.assertEqual(keyed[0][0][3], 0)
+        self.assertEqual(keyed[4][4][3], 0)
+
+        # Fringe pixel was despilled: R and B pulled down to ~G (neutral dark, not rose/red).
+        fr, fg, fb, fa = keyed[5][5]
+        self.assertEqual(fa, 255)
+        self.assertEqual((fr, fg, fb), (28, 28, 32))
+
+        # Interior red cloak and gold pixels are untouched.
+        self.assertEqual(keyed[7][7], cloak_red)
+        self.assertEqual(keyed[8][8], STAR_GOLD + (255,))
+
+        # Custom key colour and tight tolerance are respected.
+        green_rows = [[(0, 250, 5, 255), (0, 200, 40, 255), STAR_GOLD + (255,)]]
+        g_keyed, _ = ag.chroma_key_rows(green_rows, (0, 255, 0), tolerance=20.0, despill=False)
+        self.assertEqual(g_keyed[0][0][3], 0)
+        self.assertEqual(g_keyed[0][1][3], 255)
+
+    def test_area_average_downscale_ignores_transparent_rgb(self):
+        # 4x4 block -> 2x2 target:
+        # Top-left 2x2 block: 3 opaque white (200, 100, 50) + 1 transparent black (0, 0, 0, 0).
+        # Opaque-only RGB average must stay (200, 100, 50), alpha average = round(3*255/4) = 191.
+        # Top-right 2x2 block: 1 opaque (200, 100, 50) + 3 transparent -> alpha = round(255/4) = 64.
+        # Bottom-left 2x2 block: 2 of (100, 0, 0, 255) + 2 of (0, 200, 0, 255) -> (50, 100, 0, 255).
+        # Bottom-right 2x2 block: all transparent -> (0, 0, 0, 0).
+        c = (200, 100, 50, 255)
+        t = (0, 0, 0, 0)
+        r_px = (100, 0, 0, 255)
+        g_px = (0, 200, 0, 255)
+        rows = [
+            [c, c, c, t],
+            [c, t, t, t],
+            [r_px, g_px, t, t],
+            [r_px, g_px, t, t],
+        ]
+        out = ag.downscale_area(4, 4, rows, 2, 2)
+        self.assertEqual(out[0][0], (200, 100, 50, 191))
+        self.assertEqual(out[0][1], (200, 100, 50, 64))
+        self.assertEqual(out[1][0], (50, 100, 0, 255))
+        self.assertEqual(out[1][1], (0, 0, 0, 0))
+
+        # After binary alpha quantisation (threshold 128), top-left stays opaque, top-right drops.
+        q = ag.quantise_alpha(out, threshold=128)
+        self.assertEqual(q[0][0], (200, 100, 50, 255))
+        self.assertEqual(q[0][1], (0, 0, 0, 0))
+
+    def test_content_fit_bottom_anchored_and_centred_with_margin(self):
+        # 64x64 image with a 16x32 opaque sprite floating near the top-left on transparent bg.
+        # Target 32x32 with default margin (top=1, right=1, bottom=0, left=1) -> avail 30x31.
+        # Aspect ratio 1:2 -> scaled to 16x31 (round(16 * 31/32) = 16, height = 31).
+        # Bottom-anchored (y=1..31 so feet touch row 31) and horizontally centred (x=8..23).
+        rows = [[(0, 0, 0, 0) for _ in range(64)] for _ in range(64)]
+        for y in range(4, 36):
+            for x in range(6, 22):
+                rows[y][x] = STAR_GOLD + (255,)
+
+        fitted, info = ag.fit_content_to_canvas(rows, 32, 32, diamond_mask=False, margin=(1, 1, 0, 1))
+        self.assertEqual(info["bbox"], [6, 4, 21, 35])
+        fit_w, fit_h = info["fitted_size"]
+        self.assertEqual(fit_h, 31)
+        self.assertEqual(fit_w, 16)
+        self.assertEqual(info["offset"], [8, 1])
+
+        # Top margin row 0 is completely transparent.
+        self.assertTrue(all(px[3] == 0 for px in fitted[0]))
+        # Feet touch bottom row (row 31), centred at x=8..23.
+        self.assertEqual(fitted[31][7][3], 0)
+        self.assertEqual(fitted[31][8][3], 255)
+        self.assertEqual(fitted[31][23][3], 255)
+        self.assertEqual(fitted[31][24][3], 0)
+
+        # Floor tile fit fills the full 32x16 canvas before masking.
+        tile_rows = [[(0, 0, 0, 0) for _ in range(64)] for _ in range(32)]
+        for y in range(8, 24):
+            for x in range(16, 48):
+                tile_rows[y][x] = STAR_GOLD + (255,)
+        tile_fitted, tile_info = ag.fit_content_to_canvas(tile_rows, 32, 16, diamond_mask=True)
+        self.assertEqual(tile_info["fitted_size"], [32, 16])
+        self.assertEqual(tile_info["offset"], [0, 0])
+        self.assertTrue(all(px[3] == 255 for row in tile_fitted for px in row))
+
     def test_diamond_mask_clips_32x16_corners(self):
         rows = [[STAR_GOLD + (255,) for _ in range(32)] for _ in range(16)]
         raw = self.d / "tile.png"
@@ -200,7 +432,7 @@ class PostProcessTests(unittest.TestCase):
         res = ag.postprocess_image(
             raw,
             review_dir,
-            "SL-002_mode-day_v01_20261208T000000Z",
+            "SL-002_day_v01_20261208T000000Z",
             self.checker,
             canvas=(32, 16),
             palette_mode="day",
@@ -208,14 +440,20 @@ class PostProcessTests(unittest.TestCase):
         )
         self.assertEqual(res["status"], "pass", res)
         _, _, out_rows = pc.read_png(Path(res["review_file"]))
-        # Four corners transparent, diamond centre and east/west tips opaque.
-        self.assertEqual(out_rows[0][0][3], 0)
-        self.assertEqual(out_rows[0][31][3], 0)
-        self.assertEqual(out_rows[15][0][3], 0)
-        self.assertEqual(out_rows[15][31][3], 0)
-        self.assertEqual(out_rows[7][0][3], 255)
-        self.assertEqual(out_rows[7][31][3], 255)
-        self.assertEqual(out_rows[8][16][3], 255)
+
+        # Art director's 2:1 diamond: 2 px north/south tips (x=15..16),
+        # width grows by 4 px per row (2, 6, 10, 14, 18, 22, 26, 30) and mirrors.
+        expected_widths = [2, 6, 10, 14, 18, 22, 26, 30, 30, 26, 22, 18, 14, 10, 6, 2]
+        actual_widths = [sum(1 for px in row if px[3] == 255) for row in out_rows]
+        self.assertEqual(actual_widths, expected_widths)
+        self.assertEqual(sum(actual_widths), 256)
+
+        # Row 0 and row 15 cover x=15..16 only.
+        self.assertEqual([x for x, px in enumerate(out_rows[0]) if px[3] == 255], [15, 16])
+        self.assertEqual([x for x, px in enumerate(out_rows[15]) if px[3] == 255], [15, 16])
+        # Rows 7 and 8 cover x=1..30.
+        self.assertEqual([x for x, px in enumerate(out_rows[7]) if px[3] == 255], list(range(1, 31)))
+        self.assertEqual([x for x, px in enumerate(out_rows[8]) if px[3] == 255], list(range(1, 31)))
 
     def test_failed_candidate_not_kept_in_review_dir(self):
         rows = [[HOT_PINK + (255,), VOID_INK + (255,)]]
@@ -230,6 +468,7 @@ class PostProcessTests(unittest.TestCase):
             self.checker,
             canvas=(2, 1),
             palette_mode="core",
+            chroma_key=None,
             max_delta=0.001,  # refuses to snap hot pink, so palette_check must fail
         )
         self.assertEqual(res["status"], "fail")
@@ -331,27 +570,41 @@ class MockedApiAndCliTests(unittest.TestCase):
         self.assertEqual(body["aspect_ratio"], "2:1")
         self.assertEqual(body["response_format"], "b64_json")
 
-        # Check raw + sidecar files.
-        stem1 = "SL-002_mode-day_v01_20261208T143022Z"
-        stem2 = "SL-002_mode-day_v02_20261208T143022Z"
+        # Check raw + sidecar files with bare mode token.
+        stem1 = "SL-002_day_v01_20261208T143022Z"
+        stem2 = "SL-002_day_v02_20261208T143022Z"
         self.assertTrue((raw_dir / f"{stem1}.png").is_file())
         self.assertTrue((raw_dir / f"{stem2}.png").is_file())
         sidecar_text = (raw_dir / f"{stem1}.json").read_text(encoding="utf-8")
         self.assertNotIn(secret, sidecar_text)
         sidecar = json.loads(sidecar_text)
         self.assertEqual(sidecar["sl_id"], "SL-002")
+        self.assertEqual(sidecar["styles"], ["core", "day"])
         self.assertEqual(sidecar["model"], ag.DEFAULT_MODEL)
         self.assertIsNone(sidecar["seed"])
         self.assertFalse(sidecar["seed_supported"])
         self.assertEqual(sidecar["revised_prompt"], "revised test")
 
-        # Check review candidates + reports.
+        # Check review candidates + timestamped reports.
         self.assertTrue((review_dir / f"{stem1}.png").is_file())
         self.assertTrue((review_dir / f"{stem2}.png").is_file())
-        self.assertTrue((review_dir / "report.json").is_file())
-        self.assertTrue((review_dir / "report.md").is_file())
-        rep = json.loads((review_dir / "report.json").read_text(encoding="utf-8"))
+        rep_json = review_dir / "report-20261208T143022Z.json"
+        rep_md = review_dir / "report-20261208T143022Z.md"
+        self.assertTrue(rep_json.is_file())
+        self.assertTrue(rep_md.is_file())
+        rep = json.loads(rep_json.read_text(encoding="utf-8"))
         self.assertEqual(rep["totals"], {"total": 2, "pass": 2, "fail": 0, "error": 0})
+
+        # A second run with a later timestamp writes a distinct report without overwriting.
+        later_now = dt.datetime(2026, 12, 8, 14, 35, 0, tzinfo=dt.timezone.utc)
+        buf2 = io.StringIO()
+        with mock.patch.dict(os.environ, {"XAI_API_KEY": secret}):
+            with redirect_stdout(buf2):
+                code2 = ag.cmd_generate(args, opener=fake_opener, sleep_fn=lambda _: None, now=later_now)
+        self.assertEqual(code2, 0)
+        self.assertTrue(rep_json.is_file())
+        self.assertTrue((review_dir / "report-20261208T143500Z.json").is_file())
+        self.assertTrue((review_dir / "report-20261208T143500Z.md").is_file())
 
     def test_retry_on_429_respects_retry_after(self):
         attempts = 0
