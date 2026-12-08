@@ -278,7 +278,8 @@ impl EditorState {
         factions_text: Option<String>,
         data_dir: PathBuf,
     ) -> Result<(EditorState, EditorContext), String> {
-        let main_keys: Vec<String> = people_from(&main_text, factions_text.as_deref(), &[])?
+        let headless = logic::without_heads(factions_text.as_deref());
+        let main_keys: Vec<String> = people_from(&main_text, headless.as_deref(), &[])?
             .into_iter()
             .map(|file| file.key)
             .collect();
@@ -1269,7 +1270,8 @@ mod tests {
 
     #[test]
     fn factions_mode_loads_factions_ron_beside_the_data_file() {
-        let dir = scratch_dir();
+        // The real data folder, whose people files hold the factions' heads.
+        let dir = logic::data_copy();
         let mut file = parse_factions_file(include_str!("../../../../data/factions.ron")).unwrap();
         file.factions.push(varif_core::FactionEntry {
             key: "zzz-extra".to_string(),

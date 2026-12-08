@@ -1,0 +1,51 @@
+(
+    key: "felydian-reilgyn",
+    name: "Felydian Reilgyn",
+    title: "Grymsol Elohaim",
+    at: "penhyla",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 45,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Bastion,
+        health: 100,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 100,
+        resilience_max: 100,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+            Maphlian,
+        ],
+        background: "Grymsol Elohaim",
+        primary: "reilgyn",
+        secondary: [
+            "umbara",
+        ],
+        level: 1,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "penhyla",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

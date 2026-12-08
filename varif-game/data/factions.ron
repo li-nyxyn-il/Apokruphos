@@ -104,6 +104,7 @@
             key: "reilgyn",
             name: "Reilgyn Crown",
             joinable: true,
+            head: "felydian-reilgyn",
             notes: "Head: Felydian Reilgyn, Grymsol Elohaim, at Penhyla, until his assassination. Joined by oath to the Crown's service.",
             hostility: {
                 "bandit": 0,
@@ -117,6 +118,7 @@
             key: "khaskylil",
             name: "Khaskylil",
             joinable: false,
+            head: "orynde",
             notes: "Head (invented): Visi Orynde, Mother of the Sophystria, at Khaskylil's Tower, Maphlamar. Women only; not joinable until the sheet can say so.",
             hostility: {
                 "bandit": 0,
@@ -131,6 +133,7 @@
             key: "drakonyk",
             name: "Drakonyk Knights",
             joinable: true,
+            head: "vazhrel",
             notes: "Head (invented): Vazhrel, First of the Draknitzi, Great Valley of Shentz. Joining is heresy: Ecumenci toward the player should fall to 0.",
             hostility: {
                 "bandit": 0,
@@ -145,6 +148,7 @@
             key: "swords",
             name: "Swords of the Birds",
             joinable: true,
+            head: "aerandus-vael",
             notes: "Also the Palatio. Head (invented): Aerandus Vael, First Sword of Idra. Only men who have walked the Great Path may join.",
             hostility: {
                 "bandit": 0,
