@@ -6,7 +6,7 @@ tags: [line, belravi]
 
 # Line of Belravi
 
-A blue-blooded [[Zechi]] Line seated at [[Bluestone]] in the western mountains of [[Vhinhelm]]. Its members worship [[The Phionyx]], though they are split between "old ways" Nyxians and Mehanians.
+A blue-blooded [[Zechi]] Line seated at [[Bluestone]] in the western mountains of [[Vinhelm]]. Its members worship [[The Phionyx]], though they are split between "old ways" Nyxians and Mehanians.
 
 ## Members
 
