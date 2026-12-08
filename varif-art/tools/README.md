@@ -101,10 +101,77 @@ format is detected from the file's bytes, not its name). JPEG is lossy, so:
 with a tRNS alpha table (the delivery format). Interlaced PNGs are refused: export
 without interlacing.
 
+## AI image generator (`art_gen.py`)
+
+Drives xAI's Grok Imagine image generation API from a TOML prompt sheet, saves
+raw outputs with reproducibility sidecars, post-processes candidates onto the
+locked v2.2 palette, and runs `palette_check.py` before writing accepted
+candidates to a review folder. It never writes into `varif-game/assets/sprites/`;
+humans inspect the review folder and promote keepers.
+
+Requires Python 3.11+ (uses stdlib `tomllib` and `urllib`). PNG post-processing
+needs nothing installed; decoding JPEG or WebP responses from the API requires
+Pillow (`pip install pillow`).
+
+### Setup (`XAI_API_KEY`)
+
+The tool reads your API key **only** from the `XAI_API_KEY` environment variable
+(never from CLI flags, config files, or the repo) and never logs or writes it to
+sidecar files.
+
+```sh
+export XAI_API_KEY="xai-..."   # bash / zsh
+# PowerShell:  $env:XAI_API_KEY = "xai-..."
+```
+
+### API details & seed support
+
+- **Endpoint:** `POST https://api.x.ai/v1/images/generations`
+- **Default model:** `grok-imagine-image-2.0` (standard tier `grok-imagine-image` is also supported via `--model`)
+- **Supported parameters:** `model`, `prompt`, `n` (1–10 per request; larger `--variants` counts are batched automatically), `aspect_ratio` (`1:1`, `2:1`, `16:9`, `auto`, etc.), `resolution` (`1k`, `1.5k`, `2k`), `quality` (`low`, `medium`, `auto`; `grok-imagine-image-2.0` only), `response_format` (`b64_json` default, or `url`).
+- **Fixed seeds are NOT supported:** xAI's `/v1/images/generations` REST API does not accept a `seed` parameter, so identical prompts cannot be deterministically regenerated. Every raw output still gets a sidecar JSON recording `"seed": null`, `"seed_supported": false`, the exact assembled prompt, `revised_prompt` (if returned), model, and request parameters.
+- **Negatives:** xAI's REST schema has no separate `negative_prompt` field, so negatives from `[style]` and `[shots.<SL-ID>]` are deduplicated and appended to the prompt as `Avoid: ...`.
+
+### Prompt sheet format
+
+See `varif-art/tools/prompts.example.toml` for a commented placeholder sheet
+covering `SL-001` (Kaenyn Audsen idle, 4 facings × 4 frames, 32×32) and
+`SL-002` (meadow grass floor tile, day and night, 32×16).
+
+- `[style]`: shared `block` (40–60 words) and optional `negatives` list.
+- `[defaults]`: default `model`, `resolution`, `quality`, `response_format`, `variants`.
+- `[shots.<SL-ID>]`: `subject`, `canvas = [W, H]`, `palette_mode`, `aspect_ratio`, optional `diamond_mask = true` (clips corners outside the 32×16 isometric floor diamond), optional `negatives`, and optional `[shots.<SL-ID>.variations]` table (Cartesian product of axes) or list of variation strings.
+
+### Usage
+
+```sh
+# Inspect expanded variations and assembled prompts (no key needed)
+python varif-art/tools/art_gen.py list varif-art/tools/prompts.example.toml
+
+# Dry run: print API payloads and planned filenames without calling xAI (no key needed)
+python varif-art/tools/art_gen.py generate varif-art/tools/prompts.example.toml --sl SL-001 --variants 2 --dry-run
+
+# Generate SL-002 (day and night meadow grass tiles), 2 variants each
+python varif-art/tools/art_gen.py generate varif-art/tools/prompts.example.toml --sl SL-002 --variants 2
+
+# Filter to a single facing/frame variation
+python varif-art/tools/art_gen.py generate varif-art/tools/prompts.example.toml --sl SL-001 --variation facing-se_frame-00 --variants 2
+
+# Re-run post-processing on existing raw images without calling the API
+python varif-art/tools/art_gen.py postprocess varif-art/generated/raw --canvas 32x32 --palette-mode core
+```
+
+### Outputs
+
+Both default output folders live under `varif-art/generated/` (gitignored):
+
+- `varif-art/generated/raw/` — raw API outputs named `{SL-ID}_{variation}_v{NN}_{YYYYMMDDTHHMMSSZ}.{ext}` plus a matching `.json` sidecar.
+- `varif-art/generated/review/` — accepted candidates downscaled with nearest-neighbour to the shot's target `canvas`, binary-alpha quantised (`--alpha-threshold`, default `128`), OKLab palette-snapped to v2.2, and verified with `palette_check.py`, alongside `report.md` and `report.json`. Failed images are omitted from the review folder and logged as `FAIL` in the report.
+
 ## Tests
 
 ```sh
-python -m unittest discover varif-art/tools
+python -m unittest discover varif-art/tools -v
 ```
 
 CI runs the tests and the checker on `varif-art` (`.github/workflows/art.yml`).
