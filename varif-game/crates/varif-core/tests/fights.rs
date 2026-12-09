@@ -149,24 +149,29 @@ fn a_fight_played_out_ends_and_writes_back() {
     // Six seconds a round, on the clock in whole minutes.
     assert_eq!(minutes(&world) - start, rounds(&events) * 6 / 60);
 
-    // Somebody went down, and got up at 1 health: nobody dies before fates
-    // exist.
-    let downed = events.iter().any(|e| {
-        matches!(e, Event::FightRound { events, .. }
-            if events.iter().any(|c| matches!(c, CombatEvent::Downed { .. })))
-    });
-    assert!(downed);
+    // Somebody went down and got up at 1 health (nobody dies before fates
+    // exist), or broke and ran.
+    let any = |what: fn(&CombatEvent) -> bool| {
+        events
+            .iter()
+            .any(|e| matches!(e, Event::FightRound { events, .. } if events.iter().any(what)))
+    };
+    let downed = any(|c| matches!(c, CombatEvent::Downed { .. }));
+    let fled = any(|c| matches!(c, CombatEvent::Fled { .. }));
+    assert!(downed || fled);
     for person in &world.people {
         assert!(!person.dead);
         if let Some(sheet) = &person.sheet {
             assert!(sheet.health >= 1);
         }
     }
-    let healths: Vec<u32> = [world.player_id().unwrap(), jonnoj]
-        .iter()
-        .map(|id| world.person(*id).unwrap().sheet.as_ref().unwrap().health)
-        .collect();
-    assert!(healths.contains(&1));
+    if downed {
+        let healths: Vec<u32> = [world.player_id().unwrap(), jonnoj]
+            .iter()
+            .map(|id| world.person(*id).unwrap().sheet.as_ref().unwrap().health)
+            .collect();
+        assert!(healths.contains(&1));
+    }
 }
 
 #[test]

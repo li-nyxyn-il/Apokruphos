@@ -5,7 +5,9 @@ use crate::character::{
     Character, EffectKind, EffectPayload, EquipSlot, Equipped, Item, ItemType, Role, BASE_FATIGUE,
     MAX_ATTITUDE, MIN_ATTITUDE,
 };
-use crate::combat::{ActorKey, CombatEvent, FightCause, Outcome as FightOutcome, Plan, PlanError};
+use crate::combat::{
+    ActorKey, CombatEvent, FightCause, Outcome as FightOutcome, Plan, PlanError, ReasonTag,
+};
 use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 use crate::crossing::CrossingState;
 use crate::dialogue::Action;
@@ -740,10 +742,14 @@ pub enum Event {
         cause: FightCause,
     },
     /// One round of the fight was played. `events` are the round's, for the
-    /// view to play back sub-step by sub-step.
+    /// view to play back sub-step by sub-step. `reasons` says why each
+    /// fighter the planner played did what it did, shown only now that the
+    /// round is played (AI design R5).
     FightRound {
         round: u32,
         events: Vec<CombatEvent>,
+        #[serde(default)]
+        reasons: BTreeMap<ActorKey, ReasonTag>,
     },
     /// The fight is over and written back to the sheets.
     FightEnded {
