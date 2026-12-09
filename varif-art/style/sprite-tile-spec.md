@@ -23,7 +23,7 @@ Related files: `style-guide.md`, `naming-convention.md`, `shot-list.md`, `palett
 - **Block / wall pivot.** Centre of the *floor* diamond, not the centre of the tall canvas. On a 1-step 32×32 block that is `(0.5, 0.25)`, or pixel `(16, 8)` from the bottom-left. A floor tile and a block in the same cell then share a world position.
 - **Block height.** One height step is **16 px**. A 1-step cube or wall uses a 32×32 canvas: a 32×16 floor diamond plus 16 px of volume. A wall of `n` steps uses a canvas of 32 × (16 + 16×n).
 - **Map-axis mapping (Y-up screen).** Map +X is `se`, screen `(+16, -8)` per cell. Map +Y is `sw`, screen `(-16, -8)` per cell. Map −X is `nw`, `(−16, +8)`. Map −Y is `ne`, `(+16, +8)`.
-- **Pixels per unit.** **1** in the Bevy renderer (`varif-game/crates/varif-bevy/src/render/iso.rs`): one world unit equals one art pixel, so a 32×16 floor diamond is 32 world units wide and 16 tall, one height step is 16 world units, and a 32×32 character is 32×32 world units (two tile-heights tall). (For Unity, if ever used, set PPU to 32 so a 32×16 floor cell is 1 × 0.5 units and a 32×32 character is 1 × 1.)
+- **Pixels per unit.** **1** in the Bevy 0.20.1 renderer (`varif-game/crates/varif-bevy/src/render/iso.rs`): one world unit equals one art pixel, so a 32×16 floor diamond is 32 world units wide and 16 tall, one height step is 16 world units, and a 32×32 character is 32×32 world units (two tile-heights tall).
 - **Atlas origin.** `y_up`, as in the style guide. Photoshop and Aseprite are Y-down; flip Y when exporting metadata, not when the engine reads it.
 - **Night grass recipe.** A night floor tile may use the core set plus the darker steps of the daylight grass ramp (Grass Shade, Grass Mid) and void. It must not use Day sky blue, Grass Sun, or Lime Pale, and must not paint Blood red sky on the ground.
 
@@ -161,9 +161,7 @@ Common rules, either engine: point / nearest filtering; no texture compression o
 
 A 1-step block would set `"kind": "block"`, `"height_steps": 1`, `"pivot": [0.5, 0.25]`, and `"pivot_px": [16, 8]`. Tokens and banners are further sprites with `"tier": 3` or `"tier": 4`.
 
-**Unity (when that path is chosen).** Sprite Filter Mode: Point. Compression: None. Mip maps off. Default PPU 32. Pixel-snap the camera at rest.
-
-**Bevy (when that path is chosen).** Nearest sampling (`ImagePlugin::default_nearest()` or an equivalent sampler). Bevy 2D is Y-up with 1 world unit = 1 art pixel (`ppu: 1`, matching `varif-game/crates/varif-bevy/src/render/iso.rs`); this JSON is already in Y-up. Bevy's `TextureAtlasLayout` URects are Y-down (top-left origin): when packing with `varif-art/tools/atlas_pack.py`, use the emitted `bevy_layouts` / `rect_y_down` fields rather than converting from Y-up `rect` by hand. `y_up = page_h - y_down - h`.
+**Bevy 0.20.1.** Nearest sampling (`ImagePlugin::default_nearest()` or an equivalent sampler). Bevy 2D is Y-up with 1 world unit = 1 art pixel (`ppu: 1`, matching `varif-game/crates/varif-bevy/src/render/iso.rs`); this JSON is already in Y-up. Bevy's `TextureAtlasLayout` URects are Y-down (top-left origin): when packing with `varif-art/tools/atlas_pack.py`, use the emitted `bevy_layouts` / `rect_y_down` fields rather than converting from Y-up `rect` by hand. `y_up = page_h - y_down - h`.
 
 **Packer defaults (`atlas_pack.py`).** Max page 1024² (power of two), 1 px shared padding between sprites, optional 1 px edge extrude for tiles (UV bleed), shelf packer, nearest filter, idle `duration_ms` 200.
 

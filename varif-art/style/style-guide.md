@@ -215,28 +215,23 @@ On the phone floor, a frame that eats more than a modest margin will fail; keep 
 
 ## Engine notes
 
-The simulation prototype is data-driven in Rust. The render engine is **undecided between Unity and Bevy**. There are no engine assets yet. Keep sheets and metadata engine-neutral; both paths below assume **point sampling** and the same atlas JSON.
+The simulation prototype is data-driven in Rust. The render engine is **Bevy 0.20.1**. One world unit equals one art pixel (`ppu: 1`, matching `varif-game/crates/varif-bevy/src/render/iso.rs`): a 32×16 floor diamond is 32 × 16 world units, and a 32×32 character is 32 × 32 world units (two tile-heights). Keep sheets and atlas metadata aligned with the rules below and with `sprite-tile-spec.md`.
 
-**Common rules, either engine.**
+**Common rules.**
 
 - Point / nearest filtering only. No texture compression on sprites or tiles (no crunch, no DXT/ETC/ASTC on the art; keep lossless or uncompressed RGBA).
 - Disable interpolated mipmaps, or do not generate them, for pixel sheets.
 - At-rest camera zoom is an integer scale so one source pixel maps to an integer number of screen pixels. The phone floor in this guide is the minimum for that test.
 - Pivots and rects live in a script-friendly **JSON atlas** (see below), not only inside an editor binary.
 
-**Unity.**
-
-- **Pixels Per Unit:** default **32**, so one 32×16 floor tile is 1 world unit wide and 0.5 tall, and a 32×32 character is 1 unit tall (two tile-heights). This is a default; keep PPU matched to the tile width, not the character. See `sprite-tile-spec.md`.
-- Sprite **Filter Mode: Point**. Compression: **None**. Mip maps off for sprite atlases.
-- Pixel Snap or a camera script that keeps the camera on a pixel grid at rest. During a seamless zoom you will leave that grid; still sample nearest, and snap again when the zoom settles.
-
 **Bevy.**
 
 - Install nearest sampling globally for this art with `ImagePlugin::default_nearest()` (or an equivalent nearest sampler on the sprite and tile materials).
 - Bevy 2D is **Y-up**. Store pivots in Y-up space in the JSON so a bottom-centre character pivot is `(0.5, 0.0)` from the bottom-left of the sprite. Editors that are Y-down (Photoshop's pixel origin, Aseprite) must flip Y when they export metadata, not when the engine reads it.
-- Same integer-scale camera rule as Unity.
+- Keep the camera on a pixel grid at rest (integer scale). During a seamless zoom you will leave that grid; still sample nearest, and snap again when the zoom settles.
+- Pack atlases with `varif-art/tools/atlas_pack.py`. Load Bevy `TextureAtlasLayout` URects from the packer's `bevy_layouts` / `rect_y_down` fields (Y-down, top-left origin); do not convert Y-up `rect` by hand. See `sprite-tile-spec.md`.
 
-**Atlas metadata (recommended JSON).** A single format both a Unity importer and a Bevy asset loader can read. Example shape, not a frozen schema:
+**Atlas metadata (recommended JSON).** Shape for the shared atlas file and Bevy loader. Example shape, not a frozen schema:
 
 ```json
 {
@@ -363,7 +358,7 @@ Visual facts taken from Drive (read only; nothing on Drive was edited) are marke
 - `family trees.csv` was not needed for visual facts.
 - The original eleven chat attachments did not all materialise on disk; the same pictures were recovered from Drive by size and content. `rites 2.webp` was inspected and is not in the locked reference set.
 
-The floor grid (32×16, 2:1 isometric) and the 32×32 character canvas were confirmed on 2026-11-16. The render engine is still undecided. See `sprite-tile-spec.md`, `naming-convention.md`, and `shot-list.md`.
+The floor grid (32×16, 2:1 isometric) and the 32×32 character canvas were confirmed on 2026-11-16. The render engine is Bevy 0.20.1 (`ppu: 1`). See `sprite-tile-spec.md`, `naming-convention.md`, and `shot-list.md`.
 
 ## Change log
 
