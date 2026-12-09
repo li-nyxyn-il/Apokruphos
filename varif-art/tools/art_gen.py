@@ -213,7 +213,10 @@ def parse_ramp_list(value) -> list[str] | None:
         for item in value:
             if not isinstance(item, str) or not item.strip():
                 raise ArtGenError(f"ramp entries must be non-empty strings, got {item!r}")
-            out.append(item.strip())
+            for part in item.split(","):
+                p = part.strip()
+                if p:
+                    out.append(p)
         return out or None
     raise ArtGenError(f"ramp must be a string or list of strings, got {value!r}")
 
@@ -762,6 +765,7 @@ def resolve_jobs(
             shot["margin"] if "margin" in shot else defaults.get("margin", DEFAULT_MARGIN)
         )
         is_tile = bool(shot.get("diamond_mask", False))
+        downscale_explicit = ("downscale_mode" in shot) or ("downscale_mode" in defaults)
         downscale_mode = (
             shot["downscale_mode"]
             if "downscale_mode" in shot
@@ -910,6 +914,7 @@ def resolve_jobs(
                 "chroma_key_despill": chroma_key_despill,
                 "margin": list(margin),
                 "downscale_mode": downscale_mode,
+                "downscale_explicit": downscale_explicit,
                 "contrast_boost": contrast_boost,
                 "outline": outline_mode,
                 "outline_threshold": outline_threshold,
@@ -2254,6 +2259,7 @@ def postprocess_image(
     is_char_preview = (category == "char" and not diamond_mask and max(canvas) <= 32)
     entry: dict = {
         "stem": stem,
+        "category": category,
         "raw_file": str(raw_path),
         "review_file": None,
         "reference_files": [],
@@ -2461,6 +2467,52 @@ def postprocess_image(
         )
     entry["snap"] = snap_stats
 
+    # Guard dominant downscale on floor tiles: if it reduces to < min_tile_colours,
+    # fall back to area downscale and note it in the report (keeping low-colour warnings).
+    if diamond_mask and eff_downscale == "dominant" and min_tile_colours > 0:
+        dom_distinct = len({px[:3] for row in rows for px in row if px[3] > 0})
+        if dom_distinct < min_tile_colours:
+            if content_fit:
+                area_rows, _ = fit_content_to_canvas(
+                    keyed_source_rows,
+                    target_w,
+                    target_h,
+                    diamond_mask=diamond_mask,
+                    margin=parsed_margin,
+                    downscale_fn=downscale_area,
+                )
+            else:
+                area_rows = downscale_area(src_w, src_h, keyed_source_rows, target_w, target_h)
+            area_rows = quantise_alpha(area_rows, threshold=alpha_threshold)
+            area_rows = apply_diamond_mask(area_rows)
+            if eff_tile_texture == "dither":
+                area_rows, snap_stats = snap_rows_dithered(
+                    checker,
+                    area_rows,
+                    palette_mode=palette_mode,
+                    respect_mode=respect_mode,
+                    max_delta=max_delta,
+                    allowed_hexes=allowed_hexes,
+                )
+            else:
+                area_rows, snap_stats = snap_rows_to_palette(
+                    checker,
+                    area_rows,
+                    palette_mode=palette_mode,
+                    respect_mode=respect_mode,
+                    max_delta=max_delta,
+                    allowed_hexes=allowed_hexes,
+                )
+            area_distinct = len({px[:3] for row in area_rows for px in row if px[3] > 0})
+            rows = area_rows
+            entry["snap"] = snap_stats
+            entry["downscale_mode"] = "area"
+            entry["downscale_fallback"] = "area"
+            entry["warnings"].append(
+                f"dominant downscale produced {dom_distinct} distinct colour(s) (< {min_tile_colours}); "
+                f"fell back to area ({area_distinct} distinct colour(s))"
+            )
+
     # Low-colour and single-colour dominance warnings for floor tiles.
     if diamond_mask:
         tile_counts: dict[str, int] = {}
@@ -2639,6 +2691,7 @@ def mirror_processed_image(
         "timestamp_utc": timestamp_iso,
         "sl_id": job["sl_id"],
         "shot_name": job["shot_name"],
+        "category": job.get("category"),
         "styles": job.get("styles"),
         "variation": job["variation"],
         "variation_slug": job["variation_slug"],
@@ -2663,6 +2716,7 @@ def mirror_processed_image(
     entry: dict = {
         "stem": stem,
         "sl_id": job["sl_id"],
+        "category": job.get("category"),
         "variation_slug": job["variation_slug"],
         "raw_file": None,
         "review_file": None,
@@ -2851,6 +2905,7 @@ def save_raw_and_sidecar(
         "chroma_key_tolerance": job.get("chroma_key_tolerance"),
         "margin": job.get("margin"),
         "downscale_mode": job.get("downscale_mode"),
+        "downscale_explicit": bool(job.get("downscale_explicit", False)),
         "contrast_boost": job.get("contrast_boost"),
         "outline": job.get("outline"),
         "outline_threshold": job.get("outline_threshold"),
@@ -3046,6 +3101,8 @@ def cmd_generate(args, *, opener=None, sleep_fn=time.sleep, now=None) -> int:
         downscale_mode = (
             args.downscale_mode if args.downscale_mode is not None else job["downscale_mode"]
         )
+        if args.downscale_mode is not None:
+            job = dict(job, downscale_mode=downscale_mode, downscale_explicit=True)
         contrast_boost = (
             0.0
             if args.no_contrast_boost
@@ -3221,7 +3278,7 @@ def infer_category_from_sidecar(
     """Infer asset category for legacy sidecars missing 'category'.
 
     Checks sidecar 'category', then optional prompt sheet lookup by 'sl_id',
-    then falls back to 'char' for 32x32 non-diamond canvases.
+    then falls back to 'tile' for diamond tiles and 'char' for 32x32 non-diamond canvases.
     """
     if sc.get("category"):
         return str(sc["category"])
@@ -3229,7 +3286,9 @@ def infer_category_from_sidecar(
         shot = sheet.get("shots", {}).get(sc["sl_id"])
         if isinstance(shot, dict) and shot.get("category"):
             return str(shot["category"])
-    if not diamond_mask and tuple(canvas) == (32, 32):
+    if diamond_mask:
+        return "tile"
+    if tuple(canvas) == (32, 32):
         return "char"
     return None
 
@@ -3300,7 +3359,7 @@ def cmd_postprocess(args, *, now=None) -> int:
         downscale_mode = (
             args.downscale_mode
             if args.downscale_mode is not None
-            else sc.get("downscale_mode")
+            else (sc.get("downscale_mode") if sc.get("downscale_explicit") else None)
         )
         contrast_boost = (
             0.0
@@ -3441,7 +3500,7 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--no-despill", action="store_true", help="disable chroma-key fringe despilling")
     gen.add_argument("--margin", type=_parse_margin_arg, help="override content-fit margin TOP,RIGHT,BOTTOM,LEFT (default: 1,1,0,1)")
     gen.add_argument("--no-content-fit", action="store_true", help="skip opaque-bbox cropping and scale the full frame")
-    gen.add_argument("--downscale-mode", choices=sorted(SUPPORTED_DOWNSCALE_MODES), help="downscale mode: dominant (default for sprites) or area")
+    gen.add_argument("--downscale", "--downscale-mode", dest="downscale_mode", choices=sorted(SUPPORTED_DOWNSCALE_MODES), help="downscale mode: dominant (default) or area")
     gen.add_argument("--contrast-boost", type=float, help=f"local contrast pre-pass strength (default: {DEFAULT_CONTRAST_BOOST} for sprites, 0 for tiles)")
     gen.add_argument("--no-contrast-boost", action="store_true", help="disable local contrast pre-pass")
     gen.add_argument("--outline", choices=sorted(SUPPORTED_OUTLINE_MODES), help="1px darkest-core silhouette outline: selective (default for <=32px sprites), full, or off")
@@ -3477,13 +3536,13 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--no-despill", action="store_true", help="disable chroma-key fringe despilling")
     pp.add_argument("--margin", type=_parse_margin_arg, default=None, help="content-fit margin override TOP,RIGHT,BOTTOM,LEFT")
     pp.add_argument("--no-content-fit", action="store_true", help="skip opaque-bbox cropping and scale the full frame")
-    pp.add_argument("--downscale-mode", choices=sorted(SUPPORTED_DOWNSCALE_MODES), help="downscale mode override: dominant or area")
+    pp.add_argument("--downscale", "--downscale-mode", dest="downscale_mode", choices=sorted(SUPPORTED_DOWNSCALE_MODES), help="downscale mode override: dominant or area")
     pp.add_argument("--contrast-boost", type=float, help=f"local contrast pre-pass strength override (default: {DEFAULT_CONTRAST_BOOST} for sprites, 0 for tiles)")
     pp.add_argument("--no-contrast-boost", action="store_true", help="disable local contrast pre-pass")
     pp.add_argument("--outline", choices=sorted(SUPPORTED_OUTLINE_MODES), help="1px darkest-core silhouette outline override: selective, full, or off")
     pp.add_argument("--outline-threshold", type=float, default=None, help=f"OKLab lightness threshold override for selective outline (default: {DEFAULT_OUTLINE_THRESHOLD})")
     pp.add_argument("--tile-texture", choices=sorted(SUPPORTED_TILE_TEXTURES), help="floor tile snap mode override: flat or dither")
-    pp.add_argument("--ramp", help="restrict palette snapping to named ramp(s) (comma-separated) plus core darks")
+    pp.add_argument("--ramp", action="append", help="restrict palette snapping to named ramp(s) (repeatable or comma-separated, e.g. basin_green,golden_grass or night_greens) plus core darks")
     pp.add_argument("--min-tile-colours", type=int, help=f"warn if a floor tile uses fewer than N distinct colours (default: {DEFAULT_MIN_TILE_COLOURS})")
     pp.add_argument("--off-ramp-warn-share", type=float, help=f"warn if > fraction of opaque pixels fall outside declared ramp(s) (default: {DEFAULT_OFF_RAMP_WARN_SHARE})")
     pp.add_argument("--reference-sizes", help="comma-separated WxH reference sizes override for character shots (e.g. 128x128,64x64)")

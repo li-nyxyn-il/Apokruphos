@@ -1038,6 +1038,156 @@ class PostProcessTests(unittest.TestCase):
             ag.infer_category_from_sidecar({"sl_id": "SL-001"}, canvas=(48, 48), diamond_mask=False, sheet=sheet),
             "char",
         )
+        # Legacy diamond tile infers 'tile' category even without sidecar category.
+        self.assertEqual(
+            ag.infer_category_from_sidecar({}, canvas=(32, 16), diamond_mask=True),
+            "tile",
+        )
+        self.assertEqual(by_sl["SL-001"]["category"], "char")
+        self.assertEqual(by_sl["SL-002"]["category"], "tile")
+
+    def test_legacy_sidecar_downscale_explicit_flag_and_cli_override_and_ramp(self):
+        raw_dir = self.d / "raw"
+        raw_dir.mkdir()
+        review_dir = self.d / "review"
+
+        # 64x32 noisy green tile with 3 Basin Green clumps + 25% Cut stone strip (off-ramp).
+        bg_shade = (0x2D, 0x4C, 0x19, 255)
+        bg_mid = (0x4F, 0x68, 0x1E, 255)
+        bg_lit = (0x74, 0x85, 0x2C, 255)
+        bg_hi = (0x92, 0x9B, 0x2E, 255)
+        cold_ashlar = (0x40, 0x4C, 0x53, 255)
+        rows = []
+        for y in range(32):
+            row = []
+            for x in range(64):
+                if abs(2 * x + 1 - 64) * 32 + abs(2 * y + 1 - 32) * 64 > 64 * 32:
+                    row.append((255, 0, 255, 255))
+                elif y < 11:
+                    row.append(cold_ashlar)
+                else:
+                    bx, by = x // 2, y // 2
+                    cell_kind = (bx + by) % 4
+                    if cell_kind == 0:
+                        row.append(bg_hi if (x % 2 == 1 and y % 2 == 1) else bg_shade)
+                    elif cell_kind == 1:
+                        row.append(bg_lit if (x % 2 == 1 and y % 2 == 1) else bg_mid)
+                    elif cell_kind == 2:
+                        row.append(bg_shade if (x % 2 == 1 and y % 2 == 1) else bg_lit)
+                    else:
+                        row.append(bg_shade if (x % 2 == 1 and y % 2 == 1) else bg_hi)
+            rows.append(row)
+
+        # Legacy tile sidecar from before #81: stores downscale_mode="area" WITHOUT downscale_explicit,
+        # and has no category or ramp.
+        legacy_raw = raw_dir / "SL-002_day_legacy_v01_20261208T190000Z.png"
+        legacy_raw.write_bytes(make_rgba_png_bytes(rows))
+        legacy_raw.with_suffix(".json").write_text(
+            json.dumps({
+                "sl_id": "SL-002",
+                "target_canvas": [32, 16],
+                "palette_mode": "day",
+                "diamond_mask": True,
+                "downscale_mode": "area",
+            }),
+            encoding="utf-8",
+        )
+
+        # Explicit sidecar with downscale_explicit=True should honour "area".
+        explicit_raw = raw_dir / "SL-002_day_explicit_v01_20261208T190000Z.png"
+        explicit_raw.write_bytes(make_rgba_png_bytes(rows))
+        explicit_raw.with_suffix(".json").write_text(
+            json.dumps({
+                "sl_id": "SL-002",
+                "category": "tile",
+                "target_canvas": [32, 16],
+                "palette_mode": "day",
+                "diamond_mask": True,
+                "downscale_mode": "area",
+                "downscale_explicit": True,
+            }),
+            encoding="utf-8",
+        )
+
+        # Run postprocess with --ramp basin_green,golden_grass: legacy sidecar gets dominant,
+        # explicit sidecar stays area, both get category="tile" and off-ramp warning for Cold Ashlar.
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = ag.main([
+                "postprocess",
+                str(raw_dir),
+                "--review-dir", str(review_dir),
+                "--ramp", "basin_green,golden_grass",
+                "--json",
+            ])
+        self.assertEqual(code, 0)
+        out = json.loads(buf.getvalue())
+        by_stem = {r["stem"]: r for r in out["results"]}
+        leg = by_stem["SL-002_day_legacy_v01_20261208T190000Z"]
+        exp = by_stem["SL-002_day_explicit_v01_20261208T190000Z"]
+
+        self.assertEqual(leg["downscale_mode"], "dominant")
+        self.assertEqual(leg["category"], "tile")
+        self.assertTrue(any("Cold Ashlar" in w for w in leg["warnings"]), leg["warnings"])
+
+        self.assertEqual(exp["downscale_mode"], "area")
+        self.assertEqual(exp["category"], "tile")
+
+        # --downscale area overrides legacy sidecar to area.
+        review_dir2 = self.d / "review2"
+        buf2 = io.StringIO()
+        with redirect_stdout(buf2):
+            code2 = ag.main([
+                "postprocess",
+                str(legacy_raw),
+                "--review-dir", str(review_dir2),
+                "--downscale", "area",
+                "--ramp", "basin_green",
+                "--json",
+            ])
+        self.assertEqual(code2, 0)
+        out2 = json.loads(buf2.getvalue())
+        self.assertEqual(out2["results"][0]["downscale_mode"], "area")
+
+    def test_dominant_downscale_falls_back_to_area_below_min_tile_colours(self):
+        # 64x32 tile where every 2x2 block has 3 pixels of Basin Green Mid and 1 pixel of
+        # either Shade, Lit, or Highlight (so dominant always picks Mid -> 1 colour < 3,
+        # triggering fallback to area downscale and noting it in the report).
+        bg_shade = (0x2D, 0x4C, 0x19, 255)
+        bg_mid = (0x4F, 0x68, 0x1E, 255)
+        bg_hi = (0x92, 0x9B, 0x2E, 255)
+        rows = []
+        for y in range(32):
+            row = []
+            for x in range(64):
+                if abs(2 * x + 1 - 64) * 32 + abs(2 * y + 1 - 32) * 64 > 64 * 32:
+                    row.append((255, 0, 255, 255))
+                elif x % 2 == 1 and y % 2 == 1:
+                    row.append(bg_hi if ((x // 2) % 2 == 0) else bg_shade)
+                else:
+                    row.append(bg_mid)
+            rows.append(row)
+
+        raw = self.d / "dominant_collapse_tile.png"
+        raw.write_bytes(make_rgba_png_bytes(rows))
+        review_dir = self.d / "review"
+
+        res = ag.postprocess_image(
+            raw,
+            review_dir,
+            "SL-002_day_fallback_v01_20261208T000000Z",
+            self.checker,
+            canvas=(32, 16),
+            palette_mode="day",
+            diamond_mask=True,
+            ramp=["basin_green"],
+            min_tile_colours=3,
+        )
+        self.assertEqual(res["status"], "pass", res)
+        self.assertEqual(res["downscale_fallback"], "area")
+        self.assertEqual(res["downscale_mode"], "area")
+        self.assertTrue(any("fell back to area" in w for w in res["warnings"]), res["warnings"])
+        self.assertTrue(any("< 3" in w for w in res["warnings"]), res["warnings"])
 
 
 class MockedApiAndCliTests(unittest.TestCase):
