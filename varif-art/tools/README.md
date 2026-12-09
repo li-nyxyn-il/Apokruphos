@@ -179,6 +179,44 @@ Both default output folders live under `varif-art/generated/` (gitignored):
 - `varif-art/generated/raw/` — raw API outputs named `{SL-ID}_{variation}_v{NN}_{YYYYMMDDTHHMMSSZ}.{ext}` (including bare `day`/`night` mode tokens when present, e.g. `SL-002_day_v01_<ts>.jpg`) plus a matching `.json` sidecar.
 - `varif-art/generated/review/` — accepted candidates named with mode tokens so `palette_check.py` infers lighting modes cleanly (e.g. `SL-002_day_v01_<ts>.png`), alongside per-run timestamped reports `report-<YYYYMMDDTHHMMSSZ>.md` and `report-<YYYYMMDDTHHMMSSZ>.json` (so earlier runs are never overwritten). Failed images are omitted from the review folder and logged as `FAIL` in the report.
 
+## Atlas packer (`atlas_pack.py`)
+
+Packs approved PNG sprites and tiles into deterministic power-of-two atlas pages
+plus companion JSON matching `varif-art/style/sprite-tile-spec.md`. Stdlib +
+`palette_check.py` only (no Pillow required for PNGs).
+
+```sh
+# Pack a folder of named assets into one atlas (or multi-page if they overflow)
+python varif-art/tools/atlas_pack.py varif-art/generated/review \
+  --out dist/atlases --name varif_char_t1 --report
+
+# Tile sheet with 1 px edge extrusion (UV bleed guard; tiles only unless --extrude-all)
+python varif-art/tools/atlas_pack.py path/to/tiles \
+  --out dist/atlases --name varif_tile_t1 --extrude 1 --max-size 1024
+```
+
+**Defaults.** Page size ≤ 1024 (power of two), padding 1 px between sprites
+(shared gap), extrude 0, `ppu: 1`, idle frame duration 200 ms. Shelf packing,
+sorted by height then id for deterministic layouts. Skips `preview/` folders and
+hidden paths. Oversized sprites (with padding/extrude) error instead of
+downscaling.
+
+**Outputs.** `{name}.png` (or `{name}_p00.png`, `_p01.png`, … for multi-page)
+and `{name}.json`. The JSON keeps Y-up `rect` / `pivot` for the shared atlas
+schema, plus `rect_y_down` and `bevy_layouts` (Bevy 0.20.1 `TextureAtlasLayout`
+URects, which are Y-down). Animation groups and per-asset footprint stats are
+included for biome sheet sizing.
+
+**Verification.** After packing, the tool checks that no opaque colour appears
+that was not in a source sprite, then runs `palette_check.py` on each page
+(skip with `--no-palette-check`). Exit 0 on success, 1 on palette failure, 2 on
+usage / packing errors.
+
+**Pivots.** Characters / grounded props: feet `[0.5, 0.0]`. Floor tiles: diamond
+centre `[0.5, 0.5]`. 1-step blocks: floor-diamond `[0.5, 0.25]` with
+`pivot_px`. Sidecar JSON from `art_gen.py` can override pivots and supply
+`duration_ms`, `line`, and `caste`.
+
 ## Tests
 
 ```sh
