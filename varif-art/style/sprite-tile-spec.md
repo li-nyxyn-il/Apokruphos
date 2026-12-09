@@ -163,6 +163,8 @@ A 1-step block would set `"kind": "block"`, `"height_steps": 1`, `"pivot": [0.5,
 
 **Unity (when that path is chosen).** Sprite Filter Mode: Point. Compression: None. Mip maps off. Default PPU 32. Pixel-snap the camera at rest.
 
-**Bevy (when that path is chosen).** Nearest sampling (`ImagePlugin::default_nearest()` or an equivalent sampler). Bevy 2D is Y-up with 1 world unit = 1 art pixel (`ppu: 1`, matching `varif-game/crates/varif-bevy/src/render/iso.rs`); this JSON is already in Y-up.
+**Bevy (when that path is chosen).** Nearest sampling (`ImagePlugin::default_nearest()` or an equivalent sampler). Bevy 2D is Y-up with 1 world unit = 1 art pixel (`ppu: 1`, matching `varif-game/crates/varif-bevy/src/render/iso.rs`); this JSON is already in Y-up. Bevy's `TextureAtlasLayout` URects are Y-down (top-left origin): when packing with `varif-art/tools/atlas_pack.py`, use the emitted `bevy_layouts` / `rect_y_down` fields rather than converting from Y-up `rect` by hand. `y_up = page_h - y_down - h`.
+
+**Packer defaults (`atlas_pack.py`).** Max page 1024² (power of two), 1 px shared padding between sprites, optional 1 px edge extrude for tiles (UV bleed), shelf packer, nearest filter, idle `duration_ms` 200.
 
 File ids in the atlas must match the names in `naming-convention.md`.
