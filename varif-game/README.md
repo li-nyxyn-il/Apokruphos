@@ -256,6 +256,11 @@ Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, Grant
   - In **real time** the host hands elapsed time to the clock through the pump, second by second.
   - In **turn-based** time the clock moves only when a command spends time, or on an explicit step.
   - The time scale, 1 to 60, is how many game minutes pass in one real minute. It does not shorten camp, sleep, travel, wait or step.
+- **Combat resolves a round at a time** (`varif_core::combat`, from the Combat Spec in the Design Bible). Every side plans a round of orders at once; the round then plays out in 6 sub-steps of one game second, everyone acting together.
+  - Orders: move to a cell, follow a fighter, attack (light, heavy or a shot), defend, hold and flee. One standing condition per round can replace the rest of a plan.
+  - Fighters may pass through each other mid-move. Only where they end the round is settled: a fighter on its own start cell keeps it, then momentum, size and a keyed draw decide, and losers walk back along their own path.
+  - Every random draw is keyed from the fight's seed, the round, the sub-step, the fighter and what the draw is for, so the same seed and plans always give the same log.
+  - Not wired into the world yet: nothing opens a fight from a conversation or the road, and the caller plans every side until the enemy planner exists.
 - **People are where their schedules say.** An NPC's whereabouts are a repeating cycle of spans. When a span changes, they walk across the town to their new site, or travel the road to the next place.
 
 ## Placeholders to replace
@@ -283,6 +288,7 @@ These are marked `ASSUMPTION` in the code and data:
   - The player, "The Pylgrym": age 20, red blood, Shentzi, born under the Pylgrym, speaking Shentz and Maphlian, with a pack of starting supplies and sample items.
   - Template followers, and Yhlgrym's townspeople with their schedules.
   - All of them are in `data/world/cast.ron` and `data/people/`.
+- **Combat numbers:** range bands (Engaged to 1 cell, Near to 4, Far to 10), a base 60% to hit within 5% to 95%, +2 a level, a defend worth 20, 1 off per 5 fatigue under 50, armour plus a twentieth of fortitude off each hit (at least 1 on a hit), fists at 1 to 4, attacks of 2 sub-steps (3 heavy, costing 5 fatigue), and move speeds of 12, 16 or 20 sixteenths of a cell a sub-step by vitality.
 - **Starting hostility and attitude:** the numbers in `data/factions.ron`. An NPC's attitude starts at 50. Both can change, and a save keeps the change.
 - **The Bevy game's look and pacing.** These are all placeholders:
   - the canvas sizes, the colours and figures;

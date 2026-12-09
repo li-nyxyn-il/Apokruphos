@@ -570,6 +570,16 @@ pub struct World {
     #[serde(default)]
     pub clock_paused: bool,
     pub rng: Rng,
+    /// The seed the world was made from, kept apart from [`World::rng`] so
+    /// that keyed draws ([`crate::rng::derive`]) never take a number off the
+    /// shared stream. `None` only in a save from before it was kept, until
+    /// reading settles it; read it with [`World::game_seed`].
+    #[serde(default)]
+    pub game_seed: Option<u64>,
+    /// The id the next fight gets. Each fight's seed is derived from the
+    /// game seed and its id ([`World::open_fight_seed`]).
+    #[serde(default)]
+    pub next_fight_id: u32,
     pub places: Vec<Place>,
     pub roads: Vec<Road>,
     pub people: Vec<Person>,
@@ -687,6 +697,22 @@ pub struct World {
 }
 
 impl World {
+    /// The seed the world was made from. Combat and encounter draws are
+    /// keyed from it, never from [`World::rng`].
+    pub fn game_seed(&self) -> u64 {
+        self.game_seed
+            .unwrap_or_else(|| self.rng.clone().next_u64())
+    }
+
+    /// Takes the next fight id and returns it with the fight's seed,
+    /// `derive(game_seed, DOMAIN_FIGHT, [id])`.
+    pub fn open_fight_seed(&mut self) -> (u32, u64) {
+        let id = self.next_fight_id;
+        self.next_fight_id = self.next_fight_id.wrapping_add(1);
+        let seed = crate::rng::derive(self.game_seed(), crate::rng::DOMAIN_FIGHT, &[u64::from(id)]);
+        (id, seed)
+    }
+
     pub fn place(&self, id: PlaceId) -> Option<&Place> {
         self.places.get(id.index())
     }
@@ -1340,6 +1366,12 @@ impl World {
             // A save from before the sky existed has no seed left to read, so
             // the sky is seeded from where the world's stream stands.
             self.sky = Sky::new(self.rng.clone().next_u64());
+        }
+        if self.game_seed.is_none() {
+            // A save from before the game seed was kept: derive one once from
+            // where the stream stands. It is saved from now on, so later
+            // loads keep the same one.
+            self.game_seed = Some(self.rng.clone().next_u64());
         }
         self.grant_follower_factions();
     }

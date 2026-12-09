@@ -4,6 +4,7 @@
 
 use bevy_egui::egui;
 use std::hash::Hash;
+use varif_core::combat::{DamageKind, RangeBand, Weapon};
 use varif_core::{
     Effect, EffectKind, EffectPayload, EquipSlot, Faction, FactionId, Item, ItemType, Knowledge,
     MapCell, Rarity,
@@ -120,12 +121,34 @@ pub const EFFECT_KINDS: [EffectKind; 4] = [
     EffectKind::Consumed,
 ];
 
-const PAYLOAD_NAMES: [&str; 4] = [
+const PAYLOAD_NAMES: [&str; 6] = [
     "Restore health",
     "Raise max resilience",
     "Add vitality",
     "Reveal",
+    "Weapon",
+    "Armour",
 ];
+
+const RANGE_BANDS: [RangeBand; 3] = [RangeBand::Engaged, RangeBand::Near, RangeBand::Far];
+const DAMAGE_KINDS: [DamageKind; 3] = [DamageKind::Cut, DamageKind::Pierce, DamageKind::Blunt];
+
+fn band_name(band: RangeBand) -> &'static str {
+    match band {
+        RangeBand::Engaged => "engaged",
+        RangeBand::Near => "near",
+        RangeBand::Far => "far",
+        RangeBand::Out => "out",
+    }
+}
+
+fn damage_kind_name(kind: DamageKind) -> &'static str {
+    match kind {
+        DamageKind::Cut => "cut",
+        DamageKind::Pierce => "pierce",
+        DamageKind::Blunt => "blunt",
+    }
+}
 
 /// Which of the payload variants this is, as an index into [`PAYLOAD_NAMES`].
 fn payload_index(payload: &EffectPayload) -> usize {
@@ -134,16 +157,20 @@ fn payload_index(payload: &EffectPayload) -> usize {
         EffectPayload::RaiseMaxResilience { .. } => 1,
         EffectPayload::AddVitality { .. } => 2,
         EffectPayload::Reveal(_) => 3,
+        EffectPayload::Weapon(_) => 4,
+        EffectPayload::Armour { .. } => 5,
     }
 }
 
-/// The amount of a payload that carries one. A reveal carries none.
+/// The amount of a payload that carries one. A reveal and a weapon carry
+/// none; armour's amount is what it takes off a hit.
 pub fn payload_amount(payload: &EffectPayload) -> Option<u32> {
     match payload {
         EffectPayload::RestoreHealth { amount }
         | EffectPayload::RaiseMaxResilience { amount }
-        | EffectPayload::AddVitality { amount } => Some(*amount),
-        EffectPayload::Reveal(_) => None,
+        | EffectPayload::AddVitality { amount }
+        | EffectPayload::Armour { reduce: amount } => Some(*amount),
+        EffectPayload::Reveal(_) | EffectPayload::Weapon(_) => None,
     }
 }
 
@@ -158,6 +185,8 @@ fn switch_payload(old: EffectPayload, to: usize) -> EffectPayload {
         0 => EffectPayload::RestoreHealth { amount },
         1 => EffectPayload::RaiseMaxResilience { amount },
         2 => EffectPayload::AddVitality { amount },
+        4 => EffectPayload::Weapon(Weapon::FISTS),
+        5 => EffectPayload::Armour { reduce: amount },
         _ => EffectPayload::Reveal(new_knowledge()),
     }
 }
@@ -343,6 +372,23 @@ pub fn item_editor(ui: &mut egui::Ui, item: &mut Item, options: ItemEditorOption
                         ui.add(egui::DragValue::new(amount).range(0..=u32::MAX));
                     }
                     EffectPayload::Reveal(knowledge) => knowledge_editor(ui, knowledge),
+                    EffectPayload::Armour { reduce } => {
+                        ui.add(egui::DragValue::new(reduce).range(0..=u32::MAX));
+                    }
+                    EffectPayload::Weapon(weapon) => {
+                        ui.label("damage");
+                        ui.add(egui::DragValue::new(&mut weapon.min).range(0..=u32::MAX));
+                        ui.label("to");
+                        ui.add(egui::DragValue::new(&mut weapon.max).range(weapon.min..=u32::MAX));
+                        enum_combo(ui, "weapon_reach", &mut weapon.reach, &RANGE_BANDS, band_name);
+                        enum_combo(
+                            ui,
+                            "weapon_kind",
+                            &mut weapon.kind,
+                            &DAMAGE_KINDS,
+                            damage_kind_name,
+                        );
+                    }
                 }
                 if ui.button("Remove").clicked() {
                     remove = Some(index);
@@ -383,6 +429,12 @@ mod tests {
         let reveal = switch_payload(EffectPayload::RestoreHealth { amount: 5 }, 3);
         assert_eq!(reveal, EffectPayload::Reveal(new_knowledge()));
         assert_eq!(payload_amount(&reveal), None);
+        let weapon = switch_payload(EffectPayload::RestoreHealth { amount: 5 }, 4);
+        assert_eq!(weapon, EffectPayload::Weapon(Weapon::FISTS));
+        assert_eq!(
+            switch_payload(EffectPayload::RestoreHealth { amount: 5 }, 5),
+            EffectPayload::Armour { reduce: 5 }
+        );
         assert_eq!(
             switch_payload(reveal, 0),
             EffectPayload::RestoreHealth { amount: 1 }
