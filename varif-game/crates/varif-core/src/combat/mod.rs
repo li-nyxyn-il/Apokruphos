@@ -12,13 +12,14 @@
 //! (fight seed, round, sub-step, fighter, [`Purpose`], index) through
 //! [`crate::rng::derive`], never taken off a shared stream.
 //!
-//! Not here yet (later milestones of the spec): opening a fight from the
-//! world and writing it back (C2), the enemy planner and auto-resolve (C3),
-//! wounds, fates and defeat tables (C6), wraiths, rites and mounts (C7) and
-//! haunting (C8). Until C3, the caller supplies every side's plans.
+//! In the world (C2), a fight opens from a trigger, holds the world in
+//! turn-based time, plays a round per [`crate::Command::SubmitPlans`] and is
+//! written back to the sheets when it ends ([`ActiveFight`]).
 //!
-//! COMBAT: the 6 game seconds of a round are not yet spent on the world
-//! clock; that is part of opening a fight from the world (C2).
+//! Not here yet (later milestones of the spec): the enemy planner and
+//! auto-resolve (C3),
+//! wounds, fates and defeat tables (C6), wraiths, rites and mounts (C7) and
+//! haunting (C8). Until C3, the other sides follow [`placeholder_plans`].
 
 mod event;
 mod fighter;
@@ -26,6 +27,7 @@ mod grid;
 mod key;
 mod order;
 mod resolve;
+mod scene;
 
 pub use event::{CombatEvent, Outcome, WhiffReason};
 pub use fighter::{
@@ -40,6 +42,10 @@ pub use order::{
 };
 pub use resolve::{
     defend_bonus, fatigue_penalty, level_bonus, to_hit, BASE_HIT, DEFEND_BONUS, HEAVY_FATIGUE_COST,
+};
+pub use scene::{
+    placeholder_plans, ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT,
+    SCENE_WIDTH,
 };
 
 use serde::{Deserialize, Serialize};

@@ -290,15 +290,17 @@ fn an_npc_too_hostile_to_talk_to_would_start_combat() {
 
     let events = world.apply(Command::Interact { person: jonnoj }).unwrap();
     assert_eq!(
-        events,
-        [Event::TooHostileToTalk {
+        events[0],
+        Event::TooHostileToTalk {
             person: jonnoj,
             friendliness: 7
-        }]
+        }
     );
-    // Combat is not built yet, so nothing else happens.
-    assert_eq!(world, before);
+    assert!(matches!(events[1..], [Event::FightBegan { .. }]));
+    // No conversation opens; a fight does instead.
     assert_eq!(world.conversation, None);
+    assert!(world.fight.is_some());
+    assert_ne!(world, before);
 }
 
 #[test]

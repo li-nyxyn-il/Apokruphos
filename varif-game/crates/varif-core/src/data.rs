@@ -1612,6 +1612,7 @@ fn build_world(
         rng: Rng::new(start.seed),
         game_seed: Some(start.seed),
         next_fight_id: 0,
+        fight: None,
         places,
         roads,
         people,

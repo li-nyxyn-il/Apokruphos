@@ -380,7 +380,13 @@ pub fn item_editor(ui: &mut egui::Ui, item: &mut Item, options: ItemEditorOption
                         ui.add(egui::DragValue::new(&mut weapon.min).range(0..=u32::MAX));
                         ui.label("to");
                         ui.add(egui::DragValue::new(&mut weapon.max).range(weapon.min..=u32::MAX));
-                        enum_combo(ui, "weapon_reach", &mut weapon.reach, &RANGE_BANDS, band_name);
+                        enum_combo(
+                            ui,
+                            "weapon_reach",
+                            &mut weapon.reach,
+                            &RANGE_BANDS,
+                            band_name,
+                        );
                         enum_combo(
                             ui,
                             "weapon_kind",

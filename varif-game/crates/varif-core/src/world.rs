@@ -580,6 +580,10 @@ pub struct World {
     /// game seed and its id ([`World::open_fight_seed`]).
     #[serde(default)]
     pub next_fight_id: u32,
+    /// The fight in progress, if any ([`crate::combat`]). Saved with the
+    /// world; a fight is only ever saved between rounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fight: Option<crate::combat::ActiveFight>,
     pub places: Vec<Place>,
     pub roads: Vec<Road>,
     pub people: Vec<Person>,
