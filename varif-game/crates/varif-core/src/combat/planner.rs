@@ -8,14 +8,18 @@
 //! round, [`OUTSIDE_SUB_STEPS`], actor, [`Purpose::Ai`], a named draw index),
 //! so a skipped branch never shifts another decision's draw.
 //!
-//! This is the design's Option A with its morale model: each fighter has an
-//! [`Archetype`] that says whom it goes for, when it defends, when it breaks
-//! and what it does then. Utility scoring, reach zones, focus fire, habit
-//! memory, Yield and packs come in later stages (C3b, C3c).
+//! Each fighter has an [`Archetype`] that says whom it goes for, what it
+//! values, when it breaks and what it does then, and a morale that the
+//! round's events move. A fighter that has not broken is planned by the
+//! second stage in [`super::tactics`] (C3b): reach zones, predicted
+//! positions, a side intent with a focus target, and candidate plans scored
+//! by expected damage against risk. With [`Prediction::Off`] the first
+//! stage's fixed scripts plan it instead (the design's Option A, C3a).
+//! Habit memory, Yield and packs come with C3c.
 //!
-//! PLACEHOLDER: every number here, and the archetypes are built into the
-//! code. They move to `data/ai/archetypes.ron` with the difficulty file
-//! (C3c).
+//! PLACEHOLDER: every number here, and the archetypes and the difficulty
+//! are built into the code. They move to `data/ai/archetypes.ron` and
+//! `difficulty.ron` with C3c.
 
 use super::fighter::{Combatant, Side};
 use super::grid::{Cell, RangeBand};
@@ -141,6 +145,90 @@ pub struct ArchetypeDef {
     /// Standing condition: below this share of health, flee mid-round.
     /// 0 for none.
     pub flee_below_health: u32,
+    /// What the scored planner values (C3b).
+    pub weights: Weights,
+}
+
+/// The weights of the utility terms, out of 100 (AI design 6.6).
+/// PLACEHOLDERS.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Weights {
+    /// Expected damage dealt.
+    pub damage: i64,
+    /// Expected damage taken.
+    pub risk: i64,
+    /// Per cell away from the post, for a leashed fighter.
+    pub position: i64,
+    /// Finishing a target that is already hurt.
+    pub ally: i64,
+    /// Pulls toward breaking off and defending as morale falls.
+    pub morale: i64,
+    /// Per cell of ground gained on the target. Without it two careful
+    /// sides would wait each other out.
+    pub aggression: i64,
+}
+
+/// How much the planner predicts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Prediction {
+    /// The first stage's fixed scripts (Option A).
+    Off,
+    /// Reach zones and scored candidates (C3b).
+    Reach,
+    /// Reach, with each opponent's recent habit weighting how it is
+    /// expected to move (Decided, 8 Dec 2026: the normal setting).
+    ReachHabit,
+}
+
+/// What a fighter did with its round, as the other side saw it: measured
+/// by how its distance to the nearest opponent changed, with the
+/// opponents held where they stood at the start of the round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Move {
+    Held,
+    Closed,
+    Retreated,
+}
+
+/// The designer's dials (AI design 9; Decided: designer-only). Normal is
+/// the default. PLACEHOLDERS; they move to `difficulty.ron` in C3c.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Difficulty {
+    pub prediction: Prediction,
+    /// Rounds of habit remembered for each opponent.
+    pub habit_window: u8,
+    /// How much of a plan's score is its worst scenario rather than the
+    /// weighted average, out of 100.
+    pub worst_case_pct: u32,
+    /// Keyed noise on each candidate's score, in percent either way.
+    pub jitter_pct: u32,
+    /// How strictly the side keeps to its focus and its overkill cutoff.
+    pub focus_discipline: u32,
+    /// Whether the side picks a focus and flank slots at all.
+    pub coordination: bool,
+    /// Expected damage committed to the focus, as a share of its health
+    /// as seen, past which the rest go elsewhere.
+    pub overkill_pct: u32,
+    pub max_candidates: usize,
+}
+
+impl Default for Difficulty {
+    fn default() -> Difficulty {
+        Difficulty::NORMAL
+    }
+}
+
+impl Difficulty {
+    pub const NORMAL: Difficulty = Difficulty {
+        prediction: Prediction::ReachHabit,
+        habit_window: 2,
+        worst_case_pct: 25,
+        jitter_pct: 5,
+        focus_discipline: 70,
+        coordination: true,
+        overkill_pct: 130,
+        max_candidates: 24,
+    };
 }
 
 impl Archetype {
@@ -156,6 +244,14 @@ impl Archetype {
                 heavy_opener: true,
                 leash: None,
                 flee_below_health: 0,
+                weights: Weights {
+                    damage: 100,
+                    risk: 60,
+                    position: 0,
+                    ally: 100,
+                    morale: 100,
+                    aggression: 100,
+                },
             },
             Archetype::Raider => ArchetypeDef {
                 focus: Focus::Weakest,
@@ -167,6 +263,14 @@ impl Archetype {
                 heavy_opener: false,
                 leash: None,
                 flee_below_health: 30,
+                weights: Weights {
+                    damage: 100,
+                    risk: 100,
+                    position: 0,
+                    ally: 150,
+                    morale: 150,
+                    aggression: 60,
+                },
             },
             Archetype::Guard => ArchetypeDef {
                 focus: Focus::Nearest,
@@ -178,6 +282,14 @@ impl Archetype {
                 heavy_opener: false,
                 leash: Some(4),
                 flee_below_health: 0,
+                weights: Weights {
+                    damage: 80,
+                    risk: 80,
+                    position: 150,
+                    ally: 100,
+                    morale: 50,
+                    aggression: 0,
+                },
             },
             Archetype::Beast => ArchetypeDef {
                 focus: Focus::Nearest,
@@ -189,6 +301,14 @@ impl Archetype {
                 heavy_opener: false,
                 leash: None,
                 flee_below_health: 50,
+                weights: Weights {
+                    damage: 110,
+                    risk: 50,
+                    position: 0,
+                    ally: 100,
+                    morale: 100,
+                    aggression: 120,
+                },
             },
         }
     }
@@ -234,6 +354,14 @@ pub struct AiMemory {
     /// Rounds in a row each broken fighter has had no opponent within Near.
     #[serde(default)]
     pub calm: BTreeMap<ActorKey, u8>,
+    /// Who dealt each fighter the most damage last round.
+    #[serde(default)]
+    pub hurt_by: BTreeMap<ActorKey, ActorKey>,
+    /// What each fighter did in its last rounds, oldest first.
+    #[serde(default)]
+    pub habit: BTreeMap<ActorKey, Vec<Move>>,
+    #[serde(default)]
+    pub difficulty: Difficulty,
 }
 
 impl AiMemory {
@@ -265,15 +393,63 @@ impl AiMemory {
     pub fn observe(&mut self, before: &Fight, after: &Fight, events: &[CombatEvent]) {
         let mut shock: BTreeMap<ActorKey, i32> = BTreeMap::new();
         let mut downed: Vec<ActorKey> = Vec::new();
+        let mut dealt: BTreeMap<ActorKey, BTreeMap<ActorKey, u32>> = BTreeMap::new();
         for event in events {
             match event {
-                CombatEvent::AttackResolved { target, damage, .. } if *damage > 0 => {
+                CombatEvent::AttackResolved {
+                    attacker,
+                    target,
+                    damage,
+                    ..
+                } if *damage > 0 => {
                     *shock.entry(*target).or_default() += SHOCK_TOOK_DAMAGE;
+                    *dealt
+                        .entry(*target)
+                        .or_default()
+                        .entry(*attacker)
+                        .or_default() += damage;
                 }
                 CombatEvent::Downed { actor } => downed.push(*actor),
                 _ => {}
             }
         }
+        let window = usize::from(self.difficulty.habit_window);
+        for was in before.fighters.values().filter(|f| f.is_up()) {
+            let Some(now) = after.fighter(was.key) else {
+                continue;
+            };
+            let nearest = |cell: Cell| {
+                before
+                    .fighters
+                    .values()
+                    .filter(|o| o.is_up() && o.side != was.side)
+                    .map(|o| o.cell.distance(cell))
+                    .min()
+            };
+            let moved = match now.standing {
+                super::Standing::Downed => continue,
+                super::Standing::Fled => Move::Retreated,
+                super::Standing::Up => match (nearest(was.cell), nearest(now.cell)) {
+                    (Some(a), Some(b)) if b < a => Move::Closed,
+                    (Some(a), Some(b)) if b > a => Move::Retreated,
+                    _ => Move::Held,
+                },
+            };
+            let moves = self.habit.entry(was.key).or_default();
+            moves.push(moved);
+            while moves.len() > window {
+                moves.remove(0);
+            }
+        }
+        // Most damage wins, ties to the lower key.
+        self.hurt_by = dealt
+            .into_iter()
+            .filter_map(|(target, by)| {
+                by.into_iter()
+                    .max_by_key(|(key, total)| (*total, std::cmp::Reverse(*key)))
+                    .map(|(key, _)| (target, key))
+            })
+            .collect();
         for fallen in &downed {
             let Some(side) = after.fighter(*fallen).map(|f| f.side) else {
                 continue;
@@ -371,7 +547,7 @@ fn below(fighter: &Combatant, percent: u32) -> bool {
 }
 
 /// The draw for one planning decision of `actor` this round.
-fn ai_draw(fight: &Fight, actor: ActorKey, index: u64) -> u64 {
+pub(super) fn ai_draw(fight: &Fight, actor: ActorKey, index: u64) -> u64 {
     fight.draw(OUTSIDE_SUB_STEPS, actor, Purpose::Ai, index)
 }
 
@@ -410,6 +586,8 @@ fn breaks(fight: &Fight, memory: &AiMemory, me: &Combatant, def: &ArchetypeDef) 
 pub fn plan_side(fight: &Fight, side: Side) -> SidePlans {
     let memory = &fight.ai;
     let mut out = SidePlans::default();
+    let reading = (memory.difficulty.prediction != Prediction::Off)
+        .then(|| super::tactics::Reading::new(fight, side));
     for me in fight.fighters.values() {
         if !me.is_up() || me.side != side {
             continue;
@@ -425,6 +603,10 @@ pub fn plan_side(fight: &Fight, side: Side) -> SidePlans {
         };
         let planned = if broken {
             plan_broken(fight, me, &def)
+        } else if let Some(reading) = &reading {
+            let mut planned = reading.plan(me, &profile, morale_now(fight, memory, me));
+            with_condition(fight, me, &def, &mut planned);
+            planned
         } else {
             plan_fighting(fight, me, &profile, &def)
         };
@@ -552,13 +734,19 @@ fn plan_fighting(
                 reason: ReasonTag::Pursue,
             }
         };
+    with_condition(fight, me, def, &mut planned);
+    planned
+}
+
+/// The archetype's standing condition, if it has one and there is a way
+/// out.
+fn with_condition(fight: &Fight, me: &Combatant, def: &ArchetypeDef, planned: &mut ActorPlan) {
     if def.flee_below_health > 0 && fight.grid.nearest_exit(me.cell).is_some() {
-        planned.plan = planned.plan.when(
+        planned.plan = std::mem::take(&mut planned.plan).when(
             Trigger::HealthBelow {
                 percent: def.flee_below_health,
             },
             Order::Flee,
         );
     }
-    planned
 }
