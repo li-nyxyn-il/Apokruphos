@@ -1949,14 +1949,16 @@ fn describe(world: &World, event: &Event) -> String {
         } => format!("You give {} {count} {item}.", person_name(world, *person)),
         Event::ItemGranted { item, count } => format!("You receive {count} {item}."),
         Event::CombatStarted { person } => format!("{} attacks.", person_name(world, *person)),
-        Event::FightBegan { cause, .. } => {
-            let foe = match cause {
-                FightCause::TooHostileToTalk { person }
-                | FightCause::Dialogue { person }
-                | FightCause::PlayerAttack { person } => *person,
-            };
-            format!("A fight with {} begins.", person_name(world, foe))
-        }
+        Event::FightBegan { cause, .. } => match cause {
+            FightCause::TooHostileToTalk { person }
+            | FightCause::Dialogue { person }
+            | FightCause::PlayerAttack { person } => {
+                format!("A fight with {} begins.", person_name(world, *person))
+            }
+            // Frozen window: see the last arm of this function.
+            #[allow(unreachable_patterns)]
+            _ => "A fight begins.".to_string(),
+        },
         Event::FightRound { round, events, .. } => {
             let (mut hits, mut misses, mut downed) = (0, 0, 0);
             for event in events {
@@ -1976,6 +1978,9 @@ fn describe(world: &World, event: &Event) -> String {
             }
             FightOutcome::Won(_) => "The party loses the fight.".to_string(),
             FightOutcome::NobodyStanding => "Nobody is left standing.".to_string(),
+            // Frozen window: see the last arm of this function.
+            #[allow(unreachable_patterns)]
+            _ => "The fight ends.".to_string(),
         },
         Event::RecruitableChanged {
             person,
@@ -2230,6 +2235,12 @@ fn describe(world: &World, event: &Event) -> String {
         Event::Stepped { .. } => "An hour passes.".to_string(),
         Event::TimeModeChanged { mode } => format!("The clock is now {mode}."),
         Event::TimeScaleChanged { scale } => format!("The clock runs at {scale}× real time."),
+        // This window is frozen: new systems get their wording in the Bevy
+        // game and the command line. An event it has no sentence for still
+        // shows, in its raw form, instead of stopping the build. While every
+        // event has a sentence above, this arm is unreachable, hence the allow.
+        #[allow(unreachable_patterns)]
+        other => format!("    {other:?}"),
     }
 }
 
