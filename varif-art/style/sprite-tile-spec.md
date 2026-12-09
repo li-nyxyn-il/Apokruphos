@@ -81,6 +81,43 @@ Each facing of the idle cycle is 4 frames:
 
 Loop `00–03`. The same duration applies to every facing. Walk, attack, and other actions are not in the first set; when they arrive they reuse this facing set, pivot, and frame padding (`00`, `01`, …).
 
+## Horses, wagons, and caravans
+
+Multi-tile mounts and vehicles (defaults; changeable before a first atlas cut). Same 4 facings (`se`, `sw`, `ne`, `nw`), catalogue `se`, and the same optional production mirrors as characters (`sw` ← horizontal flip of `se`, `ne` ← flip of `nw` via `art_gen.py` `mirror_facings` — regenerate keepers when key light or handedness must stay correct). Shadows are painted into the sprite with the same hue-shifted shading as characters; do not ship a separate shadow layer.
+
+### Iso footprint pixel sizes
+
+A footprint of **W×H map cells** (W along the facing axis, H along the perpendicular map axis) has a screen-space AABB of:
+
+- **width** = `16 × (W + H)` px  
+- **height** = `8 × (W + H)` px  
+
+| Footprint (cells) | AABB (px) | Notes |
+| --- | --- | --- |
+| 1×1 | **32×16** | One floor diamond (confirmed tile). |
+| 1×2 or 2×1 | **48×24** | Horse along facing, or unhitched wagon. |
+| 3×1 or 1×3 | **64×32** | Caravan (wagon + two-horse team). |
+| 2×2 | **64×32** | Square yard; same AABB maths as 3×1. |
+
+Artists: author only inside the canvas; the footprint AABB is the ground-plane diamond union the sprite must cover for depth-sort and placement. Place that AABB flush with the **bottom** of the canvas (Y-up `y = 0`), centred horizontally when canvas width equals AABB width.
+
+### Canvases, pivots, and animations
+
+| Asset | Category | Canvas | Footprint | Footprint AABB | Pivot (Y-up) | `pivot_px` | Animations (per facing) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Riderless horse | `mob` | **48×48** | 1×2 along facing | 48×24 | `(0.5, 0.25)` | `(24, 12)` | idle 4 × 200 ms; walk 6; trot or gallop 6 |
+| Horse and rider | `mob` | **48×48** | 1×2 along facing | 48×24 | `(0.5, 0.25)` | `(24, 12)` | same; **rider drawn on the same sprite** (no separate layer) |
+| Wagon (unhitched) | `prop` | **48×48** | 2×1 | 48×24 | `(0.5, 0.25)` | `(24, 12)` | idle 2 × 200 ms (still-leaning); facing required |
+| Caravan (wagon + two-horse team) | `prop` | **64×64** | 3×1 including the team | 64×32 | `(0.5, 0.25)` | `(32, 16)` | idle 2 × 200 ms; move 4 × 200 ms |
+
+Pivot is the **centre of the footprint AABB on the ground plane**, not character feet at the bottom edge. That matches the block-tile rule (floor-diamond centre) scaled to a multi-cell footprint. With canvas height = `2 ×` AABB height, normalised pivot Y is always `0.25`.
+
+**Vertical budget.** Above the north tip of the footprint AABB there are **24 px** on a 48×48 canvas and **32 px** on a 64×64 canvas. Horse-and-rider must stay inside that 24 px headroom (compact silhouette; the style guide already requires a clear rider mass at Tier 2–3). Do not raise the canvas until a production pass proves the budget fails — keep one size for riderless and ridden.
+
+**Long trains.** Build from multiple `prop_caravan_*` sprites placed on consecutive cells, not one oversized canvas.
+
+**Atlas / packer.** `varif-art/tools/atlas_pack.py` accepts these canvases as ordinary PNGs. Put `"footprint": [W, H]` (and optional `"kind": "mount"` / `"vehicle"`) in the art_gen sidecar so the packer writes the footprint-centre pivot; without it, grounded categories default to feet `(0.5, 0.0)`. Action tokens include `trot`, `gallop`, and `move`. Filenames: see `naming-convention.md`. Shot rows: see `shot-list.md`.
+
 ## Outline and light
 
 Taken from the style guide; repeated here so a sprite sheet can be drawn from this document alone.

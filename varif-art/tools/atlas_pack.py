@@ -34,9 +34,11 @@ FACING_TOKENS = {"se", "sw", "ne", "nw", "n", "s", "e", "w"}
 ACTION_TOKENS = {
     "idle", "walk", "run", "attack", "cast", "hit", "hurt", "die", "death",
     "talk", "work", "sit", "sleep", "jump", "block", "shoot", "fly", "swim",
+    "trot", "gallop", "move",
 }
 GROUNDED_CATEGORIES = {"char", "mob", "prop", "flora"}
 CENTRED_CATEGORIES = {"item", "token", "banner", "ui", "sky"}
+FOOTPRINT_KINDS = {"mount", "vehicle", "wagon", "caravan"}
 
 
 class AtlasPackError(Exception):
@@ -44,6 +46,19 @@ class AtlasPackError(Exception):
 
 
 # ---------------------------------------------------------- naming & meta --
+
+def footprint_aabb_px(footprint: tuple[int, int] | list[int]) -> tuple[int, int]:
+    """Screen-space AABB for a W×H map-cell footprint on the 32×16 iso grid.
+
+    width = 16*(W+H), height = 8*(W+H). Matches sprite-tile-spec.md.
+    """
+    if len(footprint) != 2:
+        raise AtlasPackError(f"footprint must be [W, H] cells, got {footprint!r}")
+    w_tiles, h_tiles = int(footprint[0]), int(footprint[1])
+    if w_tiles < 1 or h_tiles < 1:
+        raise AtlasPackError(f"footprint cells must be >= 1, got {footprint!r}")
+    return (16 * (w_tiles + h_tiles), 8 * (w_tiles + h_tiles))
+
 
 def _next_pow2(n: int, *, minimum: int = 16) -> int:
     v = max(minimum, n)
@@ -173,7 +188,28 @@ def compute_pivot_and_kind(
     category = meta.get("category")
     out: dict = {}
 
-    if category == "tile" or sc.get("diamond_mask"):
+    footprint = sc.get("footprint")
+    kind_tok = str(sc.get("kind") or "").lower()
+    use_footprint_pivot = (
+        isinstance(footprint, (list, tuple))
+        and len(footprint) == 2
+        and (kind_tok in FOOTPRINT_KINDS or category in {"mob", "prop"})
+    )
+
+    if use_footprint_pivot:
+        aabb_w, aabb_h = footprint_aabb_px(footprint)
+        if w < aabb_w or h < aabb_h:
+            raise AtlasPackError(
+                f"canvas {w}x{h} is smaller than footprint AABB {aabb_w}x{aabb_h} "
+                f"for footprint {list(footprint)}"
+            )
+        # Footprint AABB flush to canvas bottom; pivot at its centre on the ground plane.
+        pivot_px = [w // 2, aabb_h // 2]
+        pivot = [round(pivot_px[0] / w, 4), round(pivot_px[1] / h, 4)]
+        out["kind"] = kind_tok if kind_tok in FOOTPRINT_KINDS else "vehicle"
+        out["footprint"] = [int(footprint[0]), int(footprint[1])]
+        out["footprint_aabb"] = [aabb_w, aabb_h]
+    elif category == "tile" or sc.get("diamond_mask"):
         is_block = (
             sc.get("kind") == "block"
             or (w == 32 and h > 16 and (h - 16) % 16 == 0 and sc.get("kind") != "floor")
@@ -504,6 +540,10 @@ def build_atlas_metadata(
                 entry["kind"] = sp["kind"]
             if sp.get("height_steps") is not None:
                 entry["height_steps"] = sp["height_steps"]
+            if sp.get("footprint") is not None:
+                entry["footprint"] = sp["footprint"]
+            if sp.get("footprint_aabb") is not None:
+                entry["footprint_aabb"] = sp["footprint_aabb"]
             if sp.get("line") is not None:
                 entry["line"] = sp["line"]
             if sp.get("caste") is not None:

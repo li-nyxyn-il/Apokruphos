@@ -97,6 +97,46 @@ class NamingAndPivotTests(unittest.TestCase):
         self.assertEqual(block["pivot"], [0.5, 0.25])
         self.assertEqual(block["pivot_px"], [16, 8])
 
+    def test_footprint_aabb_and_mount_vehicle_pivots(self):
+        self.assertEqual(ap.footprint_aabb_px([1, 1]), (32, 16))
+        self.assertEqual(ap.footprint_aabb_px([2, 1]), (48, 24))
+        self.assertEqual(ap.footprint_aabb_px([1, 2]), (48, 24))
+        self.assertEqual(ap.footprint_aabb_px([3, 1]), (64, 32))
+
+        horse = ap.parse_asset_name(Path("mob_horse_ridden_trot_se_00_t1.png"))
+        self.assertEqual(horse["category"], "mob")
+        self.assertEqual(horse["subject"], "horse")
+        self.assertEqual(horse["variant"], "ridden")
+        self.assertEqual(horse["action"], "trot")
+        self.assertEqual(horse["dir"], "se")
+        self.assertEqual(horse["frame"], 0)
+
+        caravan = ap.parse_asset_name(Path("prop_caravan_team_move_se_00_t1.png"))
+        self.assertEqual(caravan["category"], "prop")
+        self.assertEqual(caravan["action"], "move")
+
+        mount = ap.compute_pivot_and_kind(
+            {"category": "mob"},
+            48,
+            48,
+            {"footprint": [2, 1], "kind": "mount"},
+        )
+        self.assertEqual(mount["kind"], "mount")
+        self.assertEqual(mount["footprint"], [2, 1])
+        self.assertEqual(mount["footprint_aabb"], [48, 24])
+        self.assertEqual(mount["pivot"], [0.5, 0.25])
+        self.assertEqual(mount["pivot_px"], [24, 12])
+
+        vehicle = ap.compute_pivot_and_kind(
+            {"category": "prop"},
+            64,
+            64,
+            {"footprint": [3, 1], "kind": "vehicle"},
+        )
+        self.assertEqual(vehicle["pivot"], [0.5, 0.25])
+        self.assertEqual(vehicle["pivot_px"], [32, 16])
+        self.assertEqual(vehicle["footprint_aabb"], [64, 32])
+
 
 class PackerTests(unittest.TestCase):
     def setUp(self):
