@@ -5,6 +5,7 @@ use crate::character::{
     Character, EffectKind, EffectPayload, EquipSlot, Equipped, Item, ItemType, Role, BASE_FATIGUE,
     MAX_ATTITUDE, MIN_ATTITUDE,
 };
+use crate::combat::{ActorKey, CombatEvent, FightCause, Outcome as FightOutcome, Plan, PlanError};
 use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 use crate::crossing::CrossingState;
 use crate::dialogue::Action;
@@ -25,6 +26,7 @@ use crate::world::{
     World,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 
 /// Pitching camp takes an hour. It does not sleep and does not spend supplies.
@@ -268,7 +270,7 @@ pub enum Command {
     },
     /// Interact with a nearby NPC. In a city that is someone at the site the
     /// party stands at, or a follower. One friendly enough opens a
-    /// conversation; one too hostile to talk to starts combat instead.
+    /// conversation; one too hostile to talk to opens a fight instead.
     Interact { person: PersonId },
     /// Say one of the lines on offer, by its place in
     /// [`World::dialogue_options`].
@@ -325,6 +327,19 @@ pub enum Command {
         person: PersonId,
         by: Option<PersonId>,
     },
+    /// The player attacks a person nearby, which opens a fight
+    /// ([`crate::combat`]). The player's side opened it, so harming the
+    /// person is a crime unless they are a bandit.
+    BeginFight { person: PersonId },
+    /// Play one round of the fight: the party's plans, by fighter. The other
+    /// sides are planned by the world, never from these plans. Party
+    /// fighters with no plan hold. The only command a fight accepts.
+    SubmitPlans { plans: BTreeMap<ActorKey, Plan> },
+    /// Play the fight out: every side, the party's too, follows the world's
+    /// orders round after round until it ends, or for at most
+    /// [`crate::combat::MAX_AUTO_ROUNDS`] rounds. The same rounds as played
+    /// by hand, so the result never depends on how it was played.
+    AutoResolve,
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -604,8 +619,8 @@ pub enum Event {
         item: String,
         count: u32,
     },
-    /// A conversation ended in a fight. COMBAT: combat is its own system and
-    /// is not built yet, so for now this event is all that happens.
+    /// A conversation ended in a fight. [`Event::FightBegan`] follows once
+    /// the conversation has closed.
     CombatStarted {
         person: PersonId,
     },
@@ -615,8 +630,7 @@ pub enum Event {
         recruitable: bool,
     },
     /// The NPC is too hostile to talk to, so interacting with them starts
-    /// combat. COMBAT: combat is its own system and is not built yet, so for
-    /// now this event is all that happens and the world does not change.
+    /// combat: [`Event::FightBegan`] follows.
     TooHostileToTalk {
         person: PersonId,
         friendliness: u32,
@@ -713,10 +727,28 @@ pub enum Event {
         person: PersonId,
         by: Option<PersonId>,
     },
-    /// Someone was attacked. COMBAT: raised by the placeholder command.
+    /// Someone was attacked: by the placeholder command, or by a fighter's
+    /// first strike at them in a fight.
     Attacked {
         person: PersonId,
         by: Option<PersonId>,
+    },
+    /// A fight opened ([`crate::combat`]). The clock is turn-based until it
+    /// ends, and only [`Command::SubmitPlans`] is accepted.
+    FightBegan {
+        fight: u32,
+        cause: FightCause,
+    },
+    /// One round of the fight was played. `events` are the round's, for the
+    /// view to play back sub-step by sub-step.
+    FightRound {
+        round: u32,
+        events: Vec<CombatEvent>,
+    },
+    /// The fight is over and written back to the sheets.
+    FightEnded {
+        fight: u32,
+        outcome: FightOutcome,
     },
 }
 
@@ -850,6 +882,15 @@ pub enum CommandError {
     NotAnNpc,
     /// A conversation is under way and must be ended first.
     InConversation,
+    /// A fight is on, and only [`Command::SubmitPlans`] and
+    /// [`Command::AutoResolve`] are accepted.
+    InFight,
+    /// There is no fight to play a round of.
+    NoFight,
+    /// A plan was given for a fighter not on the party's side.
+    NotYourFighter(ActorKey),
+    /// The round's plans were refused ([`crate::combat::PlanError`]).
+    BadPlan(PlanError),
     /// There is no conversation to say anything in.
     NotInConversation,
     /// No line on offer has this number.
@@ -976,6 +1017,12 @@ impl fmt::Display for CommandError {
                 "an area to reveal may be at most {MAX_AREA_SIDE} cells across"
             ),
             CommandError::NotHere => write!(f, "they are not here"),
+            CommandError::InFight => write!(f, "a fight is on: only a round of plans is accepted"),
+            CommandError::NoFight => write!(f, "there is no fight"),
+            CommandError::NotYourFighter(key) => {
+                write!(f, "{key:?} is not on the party's side")
+            }
+            CommandError::BadPlan(error) => write!(f, "{error}"),
             CommandError::NotRecruitable => write!(f, "they will not join the party"),
             CommandError::NoDistance => {
                 write!(f, "the road to a new place must be longer than 0 leagues")
@@ -1091,6 +1138,11 @@ impl World {
     }
 
     fn apply_command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
+        if self.fight.is_some()
+            && !matches!(command, Command::SubmitPlans { .. } | Command::AutoResolve)
+        {
+            return Err(CommandError::InFight);
+        }
         if self.conversation.is_some()
             && !matches!(command, Command::Say { .. } | Command::EndConversation)
         {
@@ -1196,6 +1248,9 @@ impl World {
             } => self.form_faction(key, name, kind, parent),
             Command::Kill { person, by } => self.kill(person, by),
             Command::Attack { person, by } => self.attack(person, by),
+            Command::BeginFight { person } => self.player_attacks(person),
+            Command::SubmitPlans { plans } => self.submit_plans(plans),
+            Command::AutoResolve => self.auto_resolve(),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
@@ -1317,7 +1372,12 @@ impl World {
 
     /// Records a crime of `kind` by `by` against `victim`, when `by` is the
     /// player and the world knows the kind. Placeholder combat only.
-    fn combat_crime(&mut self, kind: &str, victim: PersonId, by: Option<PersonId>) -> Vec<Event> {
+    pub(crate) fn combat_crime(
+        &mut self,
+        kind: &str,
+        victim: PersonId,
+        by: Option<PersonId>,
+    ) -> Vec<Event> {
         let player = self.player_id();
         if by.is_none() || by != player || !self.crime_kinds.iter().any(|k| k.key == kind) {
             return Vec::new();
@@ -1344,6 +1404,18 @@ impl World {
         let mut events = vec![Event::Killed { person: id, by }];
         events.extend(self.combat_crime("murder", id, by));
         Ok(events)
+    }
+
+    /// See [`Command::BeginFight`].
+    fn player_attacks(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
+        self.living_npc(id)?;
+        if self.people[id.index()].in_party {
+            return Err(CommandError::AlreadyInParty);
+        }
+        if !self.nearby_npcs().contains(&id) {
+            return Err(CommandError::NotHere);
+        }
+        self.begin_fight(FightCause::PlayerAttack { person: id }, &[id])
     }
 
     /// See [`Command::Attack`].
@@ -1630,11 +1702,12 @@ impl World {
             return Err(CommandError::NotHere);
         }
         if !standing.will_talk() {
-            // COMBAT: start combat with this NPC here.
-            return Ok(vec![Event::TooHostileToTalk {
+            let mut events = vec![Event::TooHostileToTalk {
                 person: id,
                 friendliness: standing.friendliness,
-            }]);
+            }];
+            events.extend(self.begin_fight(FightCause::TooHostileToTalk { person: id }, &[id])?);
+            return Ok(events);
         }
         let (key, topic) = self.opening_of(id).ok_or(CommandError::NothingToSay)?;
         let node = self.node_of(id, &key).ok_or_else(|| missing_node(&key))?;
@@ -1712,6 +1785,9 @@ impl World {
                 self.conversation_hub = None;
                 events.push(Event::ConversationEnded { person });
             }
+        }
+        if fight && !self.people[person.index()].in_party {
+            events.extend(self.begin_fight(FightCause::Dialogue { person }, &[person])?);
         }
         Ok(events)
     }

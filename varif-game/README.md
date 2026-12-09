@@ -260,7 +260,9 @@ Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, Grant
   - Orders: move to a cell, follow a fighter, attack (light, heavy or a shot), defend, hold and flee. One standing condition per round can replace the rest of a plan.
   - Fighters may pass through each other mid-move. Only where they end the round is settled: a fighter on its own start cell keeps it, then momentum, size and a keyed draw decide, and losers walk back along their own path.
   - Every random draw is keyed from the fight's seed, the round, the sub-step, the fighter and what the draw is for, so the same seed and plans always give the same log.
-  - Not wired into the world yet: nothing opens a fight from a conversation or the road, and the caller plans every side until the enemy planner exists.
+  - In the world, a fight opens when someone is too hostile to talk to, when a dialogue choice starts combat, or when the player attacks someone (`attack` in the command-line game). The clock turns turn-based until it ends, and each round spends 6 game seconds.
+  - The party plans with `SubmitPlans`; `AutoResolve` plays the fight out. Until the enemy planner exists, foes go for the nearest opponent and strike. The Bevy game and the window have no planning screen yet, so they play a fight out at once.
+  - Fighting back, and harming a bandit, is no crime; the player's first strike at anyone else is an assault. Nobody dies yet: a fighter who went down gets up at 1 health until fates and wounds exist.
 - **People are where their schedules say.** An NPC's whereabouts are a repeating cycle of spans. When a span changes, they walk across the town to their new site, or travel the road to the next place.
 
 ## Placeholders to replace
@@ -288,7 +290,7 @@ These are marked `ASSUMPTION` in the code and data:
   - The player, "The Pylgrym": age 20, red blood, Shentzi, born under the Pylgrym, speaking Shentz and Maphlian, with a pack of starting supplies and sample items.
   - Template followers, and Yhlgrym's townspeople with their schedules.
   - All of them are in `data/world/cast.ron` and `data/people/`.
-- **Combat numbers:** range bands (Engaged to 1 cell, Near to 4, Far to 10), a base 60% to hit within 5% to 95%, +2 a level, a defend worth 20, 1 off per 5 fatigue under 50, armour plus a twentieth of fortitude off each hit (at least 1 on a hit), fists at 1 to 4, attacks of 2 sub-steps (3 heavy, costing 5 fatigue), and move speeds of 12, 16 or 20 sixteenths of a cell a sub-step by vitality.
+- **Combat numbers:** range bands (Engaged to 1 cell, Near to 4, Far to 10), a base 60% to hit within 5% to 95%, +2 a level, a defend worth 20, 1 off per 5 fatigue under 50, armour plus a twentieth of fortitude off each hit (at least 1 on a hit), fists at 1 to 4, attacks of 2 sub-steps (3 heavy, costing 5 fatigue), move speeds of 12, 16 or 20 sixteenths of a cell a sub-step by vitality, a 12 by 9 open field as every fight's scene with the way out on the left, and at most 600 rounds per `AutoResolve`.
 - **Starting hostility and attitude:** the numbers in `data/factions.ron`. An NPC's attitude starts at 50. Both can change, and a save keeps the change.
 - **The Bevy game's look and pacing.** These are all placeholders:
   - the canvas sizes, the colours and figures;
