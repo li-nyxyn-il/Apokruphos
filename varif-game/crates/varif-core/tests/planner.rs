@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 use varif_core::combat::{
     fnv1a64, plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, DamageKind,
-    Fight, FightGrid, Order, Plan, RangeBand, ReasonTag, Side, Standing, Trigger, Weapon,
-    SUB_STEPS,
+    Fight, FightGrid, Order, Plan, Prediction, RangeBand, ReasonTag, Side, Standing, Trigger,
+    Weapon, SUB_STEPS,
 };
 use varif_core::{
     load_world, time_on_foot, Command, Event, FactionId, GameMinutes, PersonId, World,
@@ -254,13 +254,19 @@ fn a_golden_skirmish_keeps_its_log() {
     assert_eq!(fnv1a64(text.as_bytes()), GOLDEN_SKIRMISH, "{text}");
 }
 
-const GOLDEN_SKIRMISH: u64 = 12_696_367_225_931_177_892;
+const GOLDEN_SKIRMISH: u64 = 11_792_110_555_022_020_418;
 
-// ---- archetypes ----------------------------------------------------------
+// ---- archetypes, first stage (Prediction::Off) --------------------------
+
+/// Plays the first stage's fixed scripts (the design's Option A).
+fn scripted(fight: &mut Fight) {
+    fight.ai.difficulty.prediction = Prediction::Off;
+}
 
 #[test]
 fn out_of_reach_a_fighter_pursues_then_strikes() {
-    let f = fight(1, vec![fighter(A, 0, 2, 2), fighter(B, 1, 8, 2)]);
+    let mut f = fight(1, vec![fighter(A, 0, 2, 2), fighter(B, 1, 8, 2)]);
+    scripted(&mut f);
     let (plan, reason) = plan_of(&f, B);
     assert_eq!(reason, ReasonTag::Pursue);
     assert_eq!(
@@ -275,7 +281,8 @@ fn out_of_reach_a_fighter_pursues_then_strikes() {
 
 #[test]
 fn in_reach_a_fresh_brawler_opens_heavy() {
-    let f = fight(1, vec![fighter(A, 0, 2, 2), fighter(B, 1, 3, 2)]);
+    let mut f = fight(1, vec![fighter(A, 0, 2, 2), fighter(B, 1, 3, 2)]);
+    scripted(&mut f);
     let (plan, reason) = plan_of(&f, B);
     assert_eq!(reason, ReasonTag::Strike);
     assert_eq!(
@@ -291,7 +298,8 @@ fn in_reach_a_fresh_brawler_opens_heavy() {
 fn an_archer_keeps_its_distance() {
     let mut archer = fighter(B, 1, 8, 2);
     archer.weapon = BOW;
-    let f = fight(1, vec![fighter(A, 0, 2, 2), archer]);
+    let mut f = fight(1, vec![fighter(A, 0, 2, 2), archer]);
+    scripted(&mut f);
     let (plan, reason) = plan_of(&f, B);
     // Six cells is inside Far: it shoots from where it stands.
     assert_eq!(reason, ReasonTag::Strike);
@@ -307,6 +315,7 @@ fn a_raider_goes_for_the_weakest() {
     let mut hurt = fighter(C, 0, 2, 8);
     hurt.health = 20;
     let mut f = fight(1, vec![fighter(A, 0, 7, 2), hurt, fighter(B, 1, 8, 2)]);
+    scripted(&mut f);
     with_profile(&mut f, B, Archetype::Raider, 80);
     let (plan, _) = plan_of(&f, B);
     assert_eq!(plan.orders[0].target(), Some(C));
@@ -319,6 +328,7 @@ fn a_raider_goes_for_the_weakest() {
 #[test]
 fn a_guard_holds_its_post_and_goes_back_to_it() {
     let mut f = fight(1, vec![fighter(A, 0, 2, 2), fighter(B, 1, 9, 9)]);
+    scripted(&mut f);
     with_profile(&mut f, B, Archetype::Guard, 80);
     let (plan, reason) = plan_of(&f, B);
     assert_eq!(reason, ReasonTag::Hold);
@@ -346,6 +356,7 @@ fn a_hurt_brawler_in_the_thick_of_it_defends() {
     let mut hurt = fighter(B, 1, 3, 2);
     hurt.health = 20;
     let mut f = fight(1, vec![fighter(A, 0, 2, 2), hurt]);
+    scripted(&mut f);
     with_profile(&mut f, B, Archetype::Brawler, 100);
     let (plan, reason) = plan_of(&f, B);
     assert_eq!(reason, ReasonTag::Defend);

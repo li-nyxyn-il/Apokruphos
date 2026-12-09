@@ -144,21 +144,91 @@ impl FightGrid {
         self.search(from, |cell| self.exits.contains(&cell))
     }
 
-    fn search(&self, from: Cell, goal: impl Fn(Cell) -> bool) -> Option<(Cell, Vec<Cell>)> {
-        let mut best: BTreeMap<Cell, u32> = BTreeMap::new();
-        let mut came_from: BTreeMap<Cell, Cell> = BTreeMap::new();
+    /// The path cost of every cell reachable from `from` for at most
+    /// `limit`, by the same steps as [`FightGrid::path`]: 10 a step, 14 a
+    /// diagonal, no cut corners. `from` costs 0. The enemy planner's reach
+    /// zones are built on this, so its arithmetic matches the resolver's.
+    pub fn costs_from(&self, from: Cell, limit: u32) -> BTreeMap<Cell, u32> {
+        if !self.walkable(from) {
+            return BTreeMap::new();
+        }
+        let size = self.width as usize * self.height as usize;
+        let mut best: Vec<u32> = vec![u32::MAX; size];
         let mut open = BinaryHeap::new();
-        best.insert(from, 0);
+        best[self.index(from)] = 0;
         open.push(Reverse((0u32, from.x, from.y)));
         while let Some(Reverse((cost, x, y))) = open.pop() {
             let cell = Cell::new(x, y);
-            if best.get(&cell).is_some_and(|&known| known < cost) {
+            if best[self.index(cell)] < cost {
+                continue;
+            }
+            for (next, step) in self.steps_from(cell) {
+                let next_cost = cost + step;
+                let i = self.index(next);
+                if next_cost <= limit && next_cost < best[i] {
+                    best[i] = next_cost;
+                    open.push(Reverse((next_cost, next.x, next.y)));
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        for y in 0..self.height as i32 {
+            for x in 0..self.width as i32 {
+                let cell = Cell::new(x, y);
+                let cost = best[self.index(cell)];
+                if cost != u32::MAX {
+                    out.insert(cell, cost);
+                }
+            }
+        }
+        out
+    }
+
+    /// The walkable neighbours of `cell` and what stepping to each costs,
+    /// with no diagonal that cuts a blocked corner.
+    fn steps_from(&self, cell: Cell) -> impl Iterator<Item = (Cell, u32)> + '_ {
+        DIRECTIONS.iter().filter_map(move |&(dx, dy)| {
+            let next = Cell::new(cell.x + dx, cell.y + dy);
+            if !self.walkable(next) {
+                return None;
+            }
+            let diagonal = dx != 0 && dy != 0;
+            if diagonal
+                && (!self.walkable(Cell::new(cell.x + dx, cell.y))
+                    || !self.walkable(Cell::new(cell.x, cell.y + dy)))
+            {
+                return None;
+            }
+            Some((next, if diagonal { DIAGONAL_COST } else { STEP_COST }))
+        })
+    }
+
+    /// The index of an in-bounds cell in a flat table of the grid.
+    fn index(&self, cell: Cell) -> usize {
+        cell.y as usize * self.width as usize + cell.x as usize
+    }
+
+    fn search(&self, from: Cell, goal: impl Fn(Cell) -> bool) -> Option<(Cell, Vec<Cell>)> {
+        if !self.in_bounds(from) {
+            return None;
+        }
+        // Flat tables rather than maps: the same search, much cheaper, and
+        // the planner runs it often.
+        let size = self.width as usize * self.height as usize;
+        let mut best: Vec<u32> = vec![u32::MAX; size];
+        let mut came_from: Vec<Option<Cell>> = vec![None; size];
+        let mut open = BinaryHeap::new();
+        best[self.index(from)] = 0;
+        open.push(Reverse((0u32, from.x, from.y)));
+        while let Some(Reverse((cost, x, y))) = open.pop() {
+            let cell = Cell::new(x, y);
+            if best[self.index(cell)] < cost {
                 continue;
             }
             if cell != from && goal(cell) {
                 let mut path = vec![cell];
                 let mut at = cell;
-                while let Some(&prev) = came_from.get(&at) {
+                while let Some(prev) = came_from[self.index(at)] {
                     if prev == from {
                         break;
                     }
@@ -168,23 +238,12 @@ impl FightGrid {
                 path.reverse();
                 return Some((cell, path));
             }
-            for (dx, dy) in DIRECTIONS {
-                let next = Cell::new(x + dx, y + dy);
-                if !self.walkable(next) {
-                    continue;
-                }
-                let diagonal = dx != 0 && dy != 0;
-                if diagonal
-                    && (!self.walkable(Cell::new(x + dx, y))
-                        || !self.walkable(Cell::new(x, y + dy)))
-                {
-                    continue;
-                }
-                let step = if diagonal { DIAGONAL_COST } else { STEP_COST };
+            for (next, step) in self.steps_from(cell) {
                 let next_cost = cost + step;
-                if best.get(&next).is_none_or(|&known| next_cost < known) {
-                    best.insert(next, next_cost);
-                    came_from.insert(next, cell);
+                let i = self.index(next);
+                if next_cost < best[i] {
+                    best[i] = next_cost;
+                    came_from[i] = Some(cell);
                     open.push(Reverse((next_cost, next.x, next.y)));
                 }
             }

@@ -31,6 +31,7 @@ mod order;
 mod planner;
 mod resolve;
 mod scene;
+mod tactics;
 
 pub use event::{CombatEvent, Outcome, WhiffReason};
 pub use fighter::{
@@ -45,10 +46,11 @@ pub use order::{
 };
 pub use planner::{
     health_band, morale_now, plan_side, ActorPlan, AiMemory, AiProfile, Archetype, ArchetypeDef,
-    BreakResponse, Focus, ReasonTag, SidePlans, ALLY_ON_TARGET, BREAK_CHANCE,
-    BREAK_CHANCE_PER_POINT, DEFAULT_MORALE, D_FATE, D_JITTER_BASE, D_MORALE, D_TARGET_TIE, D_YIELD,
-    HEAVY_FATIGUE_FLOOR, MAX_MORALE, MAX_OUTNUMBERED, OUTNUMBERED, RALLY, RALLY_ROUNDS,
-    SHOCK_ALLY_DOWNED, SHOCK_BAND_DROP, SHOCK_DOWNED_OPPONENT, SHOCK_TOOK_DAMAGE,
+    BreakResponse, Difficulty, Focus, Move, Prediction, ReasonTag, SidePlans, Weights,
+    ALLY_ON_TARGET, BREAK_CHANCE, BREAK_CHANCE_PER_POINT, DEFAULT_MORALE, D_FATE, D_JITTER_BASE,
+    D_MORALE, D_TARGET_TIE, D_YIELD, HEAVY_FATIGUE_FLOOR, MAX_MORALE, MAX_OUTNUMBERED, OUTNUMBERED,
+    RALLY, RALLY_ROUNDS, SHOCK_ALLY_DOWNED, SHOCK_BAND_DROP, SHOCK_DOWNED_OPPONENT,
+    SHOCK_TOOK_DAMAGE,
 };
 pub use resolve::{
     defend_bonus, fatigue_penalty, level_bonus, to_hit, BASE_HIT, DEFEND_BONUS, HEAVY_FATIGUE_COST,
@@ -56,6 +58,7 @@ pub use resolve::{
 pub use scene::{
     ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT, SCENE_WIDTH,
 };
+pub use tactics::{as_seen, strike_value, trace, walk, zone, Trace, Trajectory, Zone};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
