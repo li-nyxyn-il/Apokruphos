@@ -3,11 +3,11 @@
 //! writing the result back.
 
 use super::{
-    ActorKey, Cell, CombatEvent, Combatant, Fight, FightGrid, Order, Outcome, Plan, RangeBand,
-    Side, Standing,
+    plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, Fight, FightGrid,
+    Outcome, Plan, Side, SidePlans, Standing, DEFAULT_MORALE, MAX_MORALE,
 };
 use crate::command::{AdvanceKind, CommandError, Event};
-use crate::faction::FactionId;
+use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
 use crate::world::{TimeMode, World};
 use serde::{Deserialize, Serialize};
@@ -78,7 +78,7 @@ impl World {
     /// to turn-based until it ends. Returns [`Event::FightBegan`].
     ///
     /// COMBAT: PLACEHOLDER scene. The party lines up on the left of an open
-    /// field and the foes on the right; the left edge is the way out.
+    /// field and the foes on the right; each side's own edge is its way out.
     pub(crate) fn begin_fight(
         &mut self,
         cause: FightCause,
@@ -97,9 +97,11 @@ impl World {
         let mut grid = FightGrid::open(SCENE_WIDTH, SCENE_HEIGHT);
         for y in 0..SCENE_HEIGHT as i32 {
             grid.exits.insert(Cell::new(0, y));
+            grid.exits.insert(Cell::new(SCENE_WIDTH as i32 - 1, y));
         }
         let mut people = BTreeMap::new();
         let mut fighters = Vec::new();
+        let mut profiles = BTreeMap::new();
         for (sides, x) in [(&party[..], 2), (foes, SCENE_WIDTH as i32 - 3)] {
             let side = if x == 2 { Side::PARTY } else { FOES };
             for (i, &id) in sides.iter().enumerate() {
@@ -110,12 +112,14 @@ impl World {
                     Some(sheet) => Combatant::from_sheet(key, side, cell, sheet),
                     None => Combatant::new(key, side, cell),
                 };
+                profiles.insert(key, self.ai_profile(id, cell));
                 people.insert(key, id);
                 fighters.push(fighter);
             }
         }
         let (id, seed) = self.open_fight_seed();
-        let fight = Fight::new(id, seed, grid, fighters);
+        let mut fight = Fight::new(id, seed, grid, fighters);
+        fight.ai.profiles = profiles;
         self.fight = Some(ActiveFight {
             fight,
             cause: cause.clone(),
@@ -126,6 +130,38 @@ impl World {
         });
         self.time_mode = TimeMode::TurnBased;
         Ok(vec![Event::FightBegan { fight: id, cause }])
+    }
+
+    /// How the planner plays a person (AI design 6.1): a bandit is a
+    /// Raider, a holder of a `guard` role a Guard, anyone else a Brawler.
+    /// Morale starts at willpower, up to 100.
+    ///
+    /// COMBAT: PROPOSED links, and friendliness does not raise aggression
+    /// yet (C3b).
+    fn ai_profile(&self, id: PersonId, post: Cell) -> AiProfile {
+        let Some(sheet) = self.person(id).and_then(|p| p.sheet.as_ref()) else {
+            return AiProfile {
+                archetype: Archetype::Brawler,
+                morale: DEFAULT_MORALE,
+                post,
+            };
+        };
+        let guard = RoleId::new("guard");
+        let archetype = if sheet.primary == FactionId::BANDIT {
+            Archetype::Raider
+        } else if std::iter::once(&sheet.primary)
+            .chain(&sheet.secondary)
+            .any(|faction| self.has_role(id, faction, &guard))
+        {
+            Archetype::Guard
+        } else {
+            Archetype::Brawler
+        };
+        AiProfile {
+            archetype,
+            morale: (sheet.willpower().min(MAX_MORALE as u32)) as i32,
+            post,
+        }
     }
 
     /// See [`crate::Command::SubmitPlans`].
@@ -140,10 +176,40 @@ impl World {
                 return Err(CommandError::NotYourFighter(*key));
             }
         }
-        let mut all = placeholder_plans(&active.fight, Side::PARTY);
+        self.play_round(plans, SidePlans::default())
+    }
+
+    /// Plays a round: the party's `plans`, with `party_planned` when the
+    /// planner made them, and every other side planned by [`plan_side`]
+    /// from the fight as it stands, before the party's plans are looked at.
+    fn play_round(
+        &mut self,
+        plans: BTreeMap<ActorKey, Plan>,
+        party_planned: SidePlans,
+    ) -> Result<Vec<Event>, CommandError> {
+        let active = self.fight.as_ref().ok_or(CommandError::NoFight)?;
+        let sides: BTreeSet<Side> = active
+            .fight
+            .fighters
+            .values()
+            .filter(|f| f.is_up() && f.side != Side::PARTY)
+            .map(|f| f.side)
+            .collect();
+        let mut planned: Vec<SidePlans> = sides
+            .into_iter()
+            .map(|side| plan_side(&active.fight, side))
+            .collect();
+        planned.push(party_planned);
+        let mut all = BTreeMap::new();
+        let mut reasons = BTreeMap::new();
+        for side in &planned {
+            all.extend(side.orders());
+            reasons.extend(side.reasons());
+        }
         all.extend(plans);
 
         let mut active = self.fight.take().expect("checked");
+        let before = active.fight.clone();
         let combat = match active.fight.resolve_round(&all) {
             Ok(combat) => combat,
             Err(error) => {
@@ -151,6 +217,12 @@ impl World {
                 return Err(CommandError::BadPlan(error));
             }
         };
+        for side in &planned {
+            active.fight.ai.apply(side);
+        }
+        let mut ai = std::mem::take(&mut active.fight.ai);
+        ai.observe(&before, &active.fight, &combat);
+        active.fight.ai = ai;
         let round = active.fight.round - 1;
         let mut events = Vec::new();
         let mut crimes = Vec::new();
@@ -173,6 +245,7 @@ impl World {
         events.push(Event::FightRound {
             round,
             events: combat,
+            reasons,
         });
         let opened_by = active.cause.opened_by();
         let outcome = active.fight.outcome;
@@ -200,10 +273,8 @@ impl World {
         Ok(events)
     }
 
-    /// See [`crate::Command::AutoResolve`].
-    ///
-    /// COMBAT: the party follows [`placeholder_plans`] too, until the enemy
-    /// planner can play a side from a stance (C3).
+    /// See [`crate::Command::AutoResolve`]. The planner plays the party
+    /// too, the same as any other side (AI design 8.6).
     pub(crate) fn auto_resolve(&mut self) -> Result<Vec<Event>, CommandError> {
         if self.fight.is_none() {
             return Err(CommandError::NoFight);
@@ -213,8 +284,8 @@ impl World {
             let Some(active) = &self.fight else {
                 break;
             };
-            let plans = placeholder_plans(&active.fight, FOES);
-            events.extend(self.submit_plans(plans)?);
+            let planned = plan_side(&active.fight, Side::PARTY);
+            events.extend(self.play_round(planned.orders(), planned)?);
         }
         Ok(events)
     }
@@ -279,46 +350,4 @@ fn line_up(i: usize) -> i32 {
     } else {
         middle - step
     }
-}
-
-/// COMBAT: PLACEHOLDER orders for every side but `except`, until the enemy
-/// planner exists (C3). Each fighter on its feet goes for the nearest
-/// opponent on their feet (ties to the lower key) and strikes twice. A pure
-/// function of the fight as it stands, so the party's orders are never read.
-pub fn placeholder_plans(fight: &Fight, except: Side) -> BTreeMap<ActorKey, Plan> {
-    let mut plans = BTreeMap::new();
-    for me in fight.fighters.values() {
-        if !me.is_up() || me.side == except {
-            continue;
-        }
-        let target = fight
-            .fighters
-            .values()
-            .filter(|f| f.is_up() && f.side != me.side)
-            .min_by_key(|f| (me.cell.distance(f.cell), f.key));
-        let Some(target) = target else {
-            continue;
-        };
-        let band = if me.weapon.is_ranged() {
-            me.weapon.reach
-        } else {
-            RangeBand::Engaged
-        };
-        let strike = Order::Attack {
-            target: target.key,
-            heavy: false,
-        };
-        plans.insert(
-            me.key,
-            Plan::of([
-                Order::MoveToActor {
-                    target: target.key,
-                    band,
-                },
-                strike,
-                strike,
-            ]),
-        );
-    }
-    plans
 }

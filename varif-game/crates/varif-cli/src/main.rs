@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::combat::{
-    placeholder_plans, CombatEvent, FightCause, Order, Outcome as FightOutcome, Plan, Side, FOES,
+    plan_side, CombatEvent, FightCause, Order, Outcome as FightOutcome, Plan, ReasonTag, Side,
 };
 use varif_core::{
     game_minutes, load_world_with_quests, read_factions_file, AdvanceKind, Command, CrossingState,
@@ -767,8 +767,13 @@ fn describe(world: &World, event: &Event) -> String {
             };
             format!("A fight with {} begins.", person_name(world, foe))
         }
-        Event::FightRound { round, events } => {
+        Event::FightRound {
+            round,
+            events,
+            reasons,
+        } => {
             let (mut hits, mut misses, mut downed) = (0, 0, 0);
+            let running = reasons.values().filter(|r| **r == ReasonTag::Flee).count();
             for event in events {
                 match event {
                     CombatEvent::AttackResolved { hit: true, .. } => hits += 1,
@@ -778,7 +783,11 @@ fn describe(world: &World, event: &Event) -> String {
                     _ => {}
                 }
             }
-            format!("Round {round}: {hits} hits, {misses} misses, {downed} down.")
+            let mut line = format!("Round {round}: {hits} hits, {misses} misses, {downed} down.");
+            if running > 0 {
+                line.push_str(&format!(" {running} running for it."));
+            }
+            line
         }
         Event::FightEnded { outcome, .. } => match outcome {
             FightOutcome::Won(side) if *side == Side::PARTY => {
@@ -1646,7 +1655,7 @@ fn fight_round(world: &mut World, flee: bool) {
             .map(|f| (f.key, Plan::of([Order::Flee])))
             .collect()
     } else {
-        placeholder_plans(&active.fight, FOES)
+        plan_side(&active.fight, Side::PARTY).orders()
     };
     run(world, Command::SubmitPlans { plans });
 }

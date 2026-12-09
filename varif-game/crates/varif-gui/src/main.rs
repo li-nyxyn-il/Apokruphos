@@ -1957,7 +1957,7 @@ fn describe(world: &World, event: &Event) -> String {
             };
             format!("A fight with {} begins.", person_name(world, foe))
         }
-        Event::FightRound { round, events } => {
+        Event::FightRound { round, events, .. } => {
             let (mut hits, mut misses, mut downed) = (0, 0, 0);
             for event in events {
                 match event {
