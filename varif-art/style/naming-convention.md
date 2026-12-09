@@ -14,10 +14,10 @@ All tokens are lowercase ASCII, digits, and underscores only. No spaces, no hyph
 
 | Token | Required? | Vocabulary |
 | --- | --- | --- |
-| `category` | yes | `char`, `tile`, `token`, `banner`, `sky`, `prop`, `ui`, `item` |
-| `subject` | yes | The thing drawn: `kaenyn`, `grass`, `starfield`, `keep`. A unique character name, a terrain material, or a sky pass. |
-| `variant` | when it distinguishes the asset | Line, biome, outfit, or role: `audsen`, `meadow`, `void`, `formal`. |
-| `action` | characters and other animated subjects | `idle`, and later `walk`, `attack`, and so on. Omit on still tiles, tokens, banners, and sky plates. |
+| `category` | yes | `char`, `tile`, `token`, `banner`, `sky`, `prop`, `ui`, `item`, plus `mob` (fauna / mounts) and `flora` (plants) as used by the palette checker |
+| `subject` | yes | The thing drawn: `kaenyn`, `grass`, `starfield`, `keep`, `horse`, `wagon`, `caravan`. A unique character name, a terrain material, a mount, or a sky pass. |
+| `variant` | when it distinguishes the asset | Line, biome, outfit, or role: `audsen`, `meadow`, `void`, `formal`, `riderless`, `ridden`, `unhitched`, `team`. |
+| `action` | characters and other animated subjects | `idle`, and later `walk`, `attack`, `trot`, `gallop`, `move`, and so on. Omit on still tiles, tokens, banners, and sky plates. |
 | `dir` | when the asset has a facing | Default set: `se`, `sw`, `ne`, `nw`. Catalogue default is `se`. If 8-facing is adopted later, add `n`, `s`, `e`, `w`. Omit when there is no facing. |
 | `frame` | yes, on any sequenced asset | Two-digit, zero-padded: `00`, `01`, `02`, `03`. A still tile uses `00`. |
 | `mode` | when a lighting pass is authored | `day`, `night`. Future tokens, not in the first set: `golden`, `overcast`. Omit on characters that use only the core set in every mode. |
@@ -77,7 +77,16 @@ sky_starfield_omen_00_night_t1.png
 tile_grass_meadow_00_day_t2.png
 tile_granite_alpine_00_day_t1.png
 tile_stone_ashlar_block_00_day_t1.png
+mob_horse_riderless_idle_se_00_t1.png
+mob_horse_ridden_walk_se_00_t1.png
+mob_horse_ridden_trot_se_00_t1.png
+mob_horse_ridden_gallop_se_00_t1.png
+prop_wagon_unhitched_idle_se_00_t1.png
+prop_caravan_team_idle_se_00_t1.png
+prop_caravan_team_move_se_00_t1.png
 ```
+
+Mounts use `mob`; wagons and caravans use `prop`. Canvas and footprint sizes are in `sprite-tile-spec.md` (horses / wagons / caravans). Carry `"footprint": [W, H]` on the sidecar when packing so pivots land on the footprint centre.
 
 A Line banner is a colour-tendency mark (Audsen maroon and gold, when that banner is cut), not a coat of arms. There is no heraldry. Do not put a crest, a shield device, or a "house" name in the filename.
 
