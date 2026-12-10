@@ -5,7 +5,7 @@
 //! is the [`crate::Person`] they belong to. A person named only as cast can
 //! still leave the sheet empty.
 
-use crate::combat::Weapon;
+use crate::combat::{Weapon, Wound};
 use crate::faction::FactionId;
 use crate::knowledge::Knowledge;
 use crate::world::World;
@@ -688,7 +688,8 @@ pub struct Character {
     pub heritage: Heritage,
     pub akstada: Akstada,
     /// How much harm the body can still take. A new character starts at
-    /// [`BASE_HEALTH`]. A used or consumed restore never raises it above that.
+    /// [`BASE_HEALTH`]. A used or consumed restore never raises it above
+    /// [`Character::max_health`], which open wounds lower.
     #[serde(default = "base_health")]
     pub health: u32,
     /// How much road the body has left in it, in whole points. A new
@@ -741,6 +742,10 @@ pub struct Character {
     /// as carried.
     #[serde(default)]
     pub equipped: Vec<Equipped>,
+    /// Open wounds from fights, oldest first ([`crate::combat::Wound`]).
+    /// Each lowers [`Character::max_health`] until it heals.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wounds: Vec<Wound>,
 }
 
 fn base_health() -> u32 {
@@ -804,6 +809,7 @@ impl Character {
             level: base_level(),
             inventory: Vec::new(),
             equipped: Vec::new(),
+            wounds: Vec::new(),
         };
         sheet.adopt_player_faction();
         sheet.check()?;
@@ -899,6 +905,16 @@ impl Character {
             .saturating_add(self.passive().max_resilience)
     }
 
+    /// The most stored health the body can hold: [`BASE_HEALTH`] less what
+    /// open wounds take ([`crate::combat::Severity::penalty`]), but never
+    /// below [`crate::combat::MIN_MAX_HEALTH`].
+    pub fn max_health(&self) -> u32 {
+        let penalty: u32 = self.wounds.iter().map(|w| w.severity.penalty()).sum();
+        BASE_HEALTH
+            .saturating_sub(penalty)
+            .max(crate::combat::MIN_MAX_HEALTH)
+    }
+
     /// Stored health plus any equipment or inventory effect that restores
     /// health while it is in force. The stored health is left as it is.
     pub fn effective_health(&self) -> u32 {
@@ -930,7 +946,7 @@ impl Character {
     pub(crate) fn apply_instant(&mut self, payload: EffectPayload) {
         match payload {
             EffectPayload::RestoreHealth { amount } => {
-                self.health = self.health.saturating_add(amount).min(BASE_HEALTH);
+                self.health = self.health.saturating_add(amount).min(self.max_health());
             }
             EffectPayload::RaiseMaxResilience { amount } => {
                 self.resilience_max = self.resilience_max.saturating_add(amount);

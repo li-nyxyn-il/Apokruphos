@@ -3,9 +3,11 @@
 //! writing the result back.
 
 use super::{
-    plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, Fight, FightGrid,
-    Outcome, Plan, Side, SidePlans, Standing, DEFAULT_MORALE, MAX_MORALE,
+    pick_fate, plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant,
+    DefeatTable, Fate, Fight, FightGrid, Outcome, Plan, Side, SidePlans, Standing, Wound,
+    DEFAULT_MORALE, MAX_MORALE,
 };
+use crate::character::ItemType;
 use crate::command::{AdvanceKind, CommandError, Event};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
@@ -65,6 +67,11 @@ pub struct ActiveFight {
     /// so a fight reports each pair once.
     #[serde(default)]
     pub reported: BTreeSet<(ActorKey, ActorKey)>,
+    /// Once the party has won: the fallen foes still waiting for the
+    /// player's [`crate::Command::ChooseFate`]. The fight ends when none is
+    /// left (C6).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub fates_due: BTreeSet<ActorKey>,
 }
 
 impl ActiveFight {
@@ -124,6 +131,15 @@ impl World {
         let (id, seed) = self.open_fight_seed();
         let mut fight = Fight::new(id, seed, grid, fighters);
         fight.ai.profiles = profiles;
+        // The foes fight by the defeat table of the one the fight is with.
+        if let Some(sheet) = foes
+            .first()
+            .and_then(|id| self.person(*id))
+            .and_then(|p| p.sheet.as_ref())
+        {
+            let table = self.defeat_table(&sheet.primary);
+            fight.ai.defeat.insert(FOES, table);
+        }
         self.fight = Some(ActiveFight {
             fight,
             cause: cause.clone(),
@@ -131,6 +147,7 @@ impl World {
             resume_mode: self.time_mode,
             seconds: 0,
             reported: BTreeSet::new(),
+            fates_due: BTreeSet::new(),
         });
         self.time_mode = TimeMode::TurnBased;
         Ok(vec![Event::FightBegan { fight: id, cause }])
@@ -181,6 +198,25 @@ impl World {
             at = f.parent.as_ref().and_then(|p| self.faction(p));
         }
         true
+    }
+
+    /// What members of `faction` do with those they beat: its own defeat
+    /// table, else its parent's, and so on up; [`DefeatTable::default`]
+    /// when none has one (combat spec 7).
+    pub fn defeat_table(&self, faction: &FactionId) -> DefeatTable {
+        let mut at = self.faction(faction);
+        // The parent chains are checked for loops when the data loads; the
+        // bound is only a guard.
+        for _ in 0..64 {
+            let Some(f) = at else {
+                break;
+            };
+            if let Some(table) = &f.defeat {
+                return table.clone();
+            }
+            at = f.parent.as_ref().and_then(|p| self.faction(p));
+        }
+        DefeatTable::default()
     }
 
     /// See [`crate::Command::SubmitPlans`].
@@ -287,9 +323,138 @@ impl World {
             events.extend(self.advance(minutes, AdvanceKind::Spend).events);
         }
         if let Some(outcome) = outcome {
+            events.extend(self.settle(outcome));
+        }
+        Ok(events)
+    }
+
+    /// The fight is decided: the winner deals with the fallen (combat spec
+    /// 7). When the party has won, the fight waits for the player to choose
+    /// each fallen foe's fate; when another side has, it draws them from its
+    /// defeat table at once. With nobody left standing, nobody chooses.
+    fn settle(&mut self, outcome: Outcome) -> Vec<Event> {
+        let player = self.player_id();
+        let Some(active) = self.fight.as_mut() else {
+            return Vec::new();
+        };
+        let Outcome::Won(winner) = outcome else {
+            return self.end_fight(outcome);
+        };
+        let fallen: Vec<ActorKey> = active
+            .fight
+            .fighters
+            .values()
+            .filter(|f| f.side != winner)
+            .filter(|f| matches!(f.standing, Standing::Downed | Standing::Yielded))
+            .filter(|f| active.people.contains_key(&f.key))
+            .map(|f| f.key)
+            .collect();
+        if winner == Side::PARTY {
+            if fallen.is_empty() {
+                return self.end_fight(outcome);
+            }
+            active.fates_due = fallen.iter().copied().collect();
+            return vec![Event::FatesDue { fighters: fallen }];
+        }
+        let table = active.fight.ai.defeat_table(winner);
+        let by = winner_person(active, winner);
+        let picks: Vec<(PersonId, Fate)> = fallen
+            .iter()
+            .map(|key| {
+                let person = active.person_of(*key).expect("fallen are people");
+                let rule = table.rule(Some(person) == player);
+                (person, pick_fate(&active.fight, *key, rule))
+            })
+            .collect();
+        let mut events = Vec::new();
+        for (person, fate) in picks {
+            events.extend(self.apply_fate(person, fate, by, winner));
+        }
+        events.extend(self.end_fight(outcome));
+        events
+    }
+
+    /// See [`crate::Command::ChooseFate`].
+    pub(crate) fn choose_fate(
+        &mut self,
+        fighter: ActorKey,
+        fate: Fate,
+    ) -> Result<Vec<Event>, CommandError> {
+        let active = self.fight.as_mut().ok_or(CommandError::NoFight)?;
+        if !active.fates_due.remove(&fighter) {
+            return Err(CommandError::NoFateDue(fighter));
+        }
+        let person = active.person_of(fighter).expect("fates are due for people");
+        let by = self.player_id();
+        let mut events = self.apply_fate(person, fate, by, Side::PARTY);
+        let active = self.fight.as_ref().expect("checked");
+        if active.fates_due.is_empty() {
+            let outcome = active.fight.outcome.expect("fates come after the end");
             events.extend(self.end_fight(outcome));
         }
         Ok(events)
+    }
+
+    /// Does `fate` to `person`, at the hands of `by` on the winning side
+    /// `winner`, and records any crime: killing is murder and robbing is
+    /// theft when the player does it, except that killing someone whose side
+    /// opened the fight is self-defence, and harming a bandit is no crime
+    /// (Decided, 8 Dec 2026).
+    fn apply_fate(
+        &mut self,
+        person: PersonId,
+        fate: Fate,
+        by: Option<PersonId>,
+        winner: Side,
+    ) -> Vec<Event> {
+        let opened_by = self
+            .fight
+            .as_ref()
+            .map(|a| a.cause.opened_by())
+            .unwrap_or(winner);
+        let mut events = Vec::new();
+        match fate {
+            Fate::Kill => {
+                let is_player = Some(person) == self.player_id();
+                let victim = &mut self.people[person.index()];
+                victim.dead = true;
+                // COMBAT: what the player's death means (an ending, a load)
+                // is for the view; the player stays the party's.
+                if !is_player {
+                    victim.in_party = false;
+                    victim.recruitable = false;
+                }
+                events.push(Event::Killed { person, by });
+                if !self.justified(person, Some(winner), opened_by) {
+                    events.extend(self.combat_crime("murder", person, by));
+                }
+            }
+            Fate::Rob => {
+                let copper = self.people[person.index()]
+                    .sheet
+                    .as_mut()
+                    .map(|sheet| {
+                        let held = sheet.holding(ItemType::Copper);
+                        sheet.take(ItemType::Copper, held)
+                    })
+                    .unwrap_or(0);
+                if copper > 0 {
+                    if let Some(sheet) = by
+                        .and_then(|by| self.people.get_mut(by.index()))
+                        .and_then(|p| p.sheet.as_mut())
+                    {
+                        sheet.carry(crate::character::Item::supply(ItemType::Copper, copper));
+                    }
+                }
+                events.push(Event::Robbed { person, by, copper });
+                if !self.justified(person, None, opened_by) {
+                    events.extend(self.combat_crime("theft", person, by));
+                }
+            }
+            Fate::Capture => events.push(Event::Captured { person, by }),
+            Fate::Leave => events.push(Event::Spared { person, by }),
+        }
+        events
     }
 
     /// See [`crate::Command::AutoResolve`]. The planner plays the party
@@ -300,7 +465,7 @@ impl World {
         }
         let mut events = Vec::new();
         for _ in 0..MAX_AUTO_ROUNDS {
-            let Some(active) = &self.fight else {
+            let Some(active) = self.fight.as_ref().filter(|a| a.fight.outcome.is_none()) else {
                 break;
             };
             let planned = plan_side(&active.fight, Side::PARTY);
@@ -322,10 +487,9 @@ impl World {
     }
 
     /// Writes the fight back to the sheets and goes back to the earlier
-    /// time mode.
-    ///
-    /// COMBAT: until fates and wounds exist (C6), nobody dies and a Downed
-    /// fighter gets up at 1 health, whichever side won.
+    /// time mode. Everyone still living keeps the wounds the fight gave
+    /// them, and a Downed fighter gets up at 1 health, whichever side won
+    /// (combat spec 7).
     fn end_fight(&mut self, outcome: Outcome) -> Vec<Event> {
         let Some(active) = self.fight.take() else {
             return Vec::new();
@@ -337,14 +501,20 @@ impl World {
             let Some(sheet) = self
                 .people
                 .get_mut(id.index())
+                .filter(|p| !p.dead)
                 .and_then(|p| p.sheet.as_mut())
             else {
                 continue;
             };
+            for severity in &fighter.wounds {
+                let wound = Wound::new(*severity, sheet.resilience);
+                sheet.wounds.push(wound);
+            }
             // Equipment health is counted in the fight's health but is not
             // stored on the sheet, so only what was lost below it comes off.
             let bonus = sheet.effective_health() - sheet.health;
             let after = fighter.health.saturating_sub(bonus);
+            let after = after.min(sheet.max_health());
             sheet.health = if fighter.standing == Standing::Downed {
                 after.max(1)
             } else {
@@ -369,4 +539,49 @@ fn line_up(i: usize) -> i32 {
     } else {
         middle - step
     }
+}
+
+impl World {
+    /// Takes `days` off every open wound, of the party's members only when
+    /// `party_only` is set, and closes those that reach 0 (combat spec 7).
+    /// Each midnight takes a day off everyone's; a night at an inn or a
+    /// residence takes one more off the party's. PLACEHOLDER rest rule.
+    pub(crate) fn heal_wounds(&mut self, days: u32, party_only: bool, events: &mut Vec<Event>) {
+        for (index, person) in self.people.iter_mut().enumerate() {
+            if person.dead || (party_only && !person.in_party) {
+                continue;
+            }
+            let Some(sheet) = person.sheet.as_mut() else {
+                continue;
+            };
+            sheet.wounds.retain_mut(|wound| {
+                wound.days_left = wound.days_left.saturating_sub(days);
+                if wound.days_left > 0 {
+                    return true;
+                }
+                events.push(Event::WoundHealed {
+                    person: PersonId(index as u32),
+                    severity: wound.severity,
+                });
+                false
+            });
+        }
+    }
+}
+
+/// Who on side `winner` deals with the fallen: its leader if on their feet,
+/// else the first of it on their feet, else its leader anyway.
+fn winner_person(active: &ActiveFight, winner: Side) -> Option<PersonId> {
+    let fight = &active.fight;
+    let leader = fight.ai.leader_of(fight, winner);
+    let up = fight
+        .fighters
+        .values()
+        .filter(|f| f.side == winner && f.is_up())
+        .map(|f| f.key);
+    leader
+        .filter(|key| fight.fighter(*key).is_some_and(|f| f.is_up()))
+        .or_else(|| up.clone().next())
+        .or(leader)
+        .and_then(|key| active.person_of(key))
 }

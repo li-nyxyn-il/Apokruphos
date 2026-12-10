@@ -6,7 +6,8 @@ use crate::character::{
     MAX_ATTITUDE, MIN_ATTITUDE,
 };
 use crate::combat::{
-    ActorKey, CombatEvent, FightCause, Outcome as FightOutcome, Plan, PlanError, ReasonTag,
+    ActorKey, CombatEvent, Fate, FightCause, Outcome as FightOutcome, Plan, PlanError, ReasonTag,
+    Severity,
 };
 use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 use crate::crossing::CrossingState;
@@ -340,8 +341,12 @@ pub enum Command {
     /// Play the fight out: every side, the party's too, follows the world's
     /// orders round after round until it ends, or for at most
     /// [`crate::combat::MAX_AUTO_ROUNDS`] rounds. The same rounds as played
-    /// by hand, so the result never depends on how it was played.
+    /// by hand, so the result never depends on how it was played. A fight
+    /// the party wins still waits for [`Command::ChooseFate`].
     AutoResolve,
+    /// Once the party has won a fight: what happens to one fallen foe
+    /// ([`Event::FatesDue`] lists them). The fight ends with the last.
+    ChooseFate { fighter: ActorKey, fate: Fate },
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -724,7 +729,8 @@ pub enum Event {
     FactionFormed {
         faction: FactionId,
     },
-    /// Someone was killed. COMBAT: raised by the placeholder command.
+    /// Someone was killed: by the placeholder command, or as a fallen
+    /// fighter's fate.
     Killed {
         person: PersonId,
         by: Option<PersonId>,
@@ -755,6 +761,33 @@ pub enum Event {
     FightEnded {
         fight: u32,
         outcome: FightOutcome,
+    },
+    /// The party won a fight and these fallen foes wait for the player's
+    /// [`Command::ChooseFate`]. The fight is not over until each has one.
+    FatesDue {
+        fighters: Vec<ActorKey>,
+    },
+    /// A fallen fighter's copper was taken (the Rob fate).
+    Robbed {
+        person: PersonId,
+        by: Option<PersonId>,
+        copper: u32,
+    },
+    /// A fallen fighter was taken captive (the Capture fate). COMBAT:
+    /// nothing holds a captive yet; quests and the story can react.
+    Captured {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// A fallen fighter was left to get up (the Leave fate).
+    Spared {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// A wound closed ([`crate::combat::Wound`]).
+    WoundHealed {
+        person: PersonId,
+        severity: Severity,
     },
 }
 
@@ -888,13 +921,15 @@ pub enum CommandError {
     NotAnNpc,
     /// A conversation is under way and must be ended first.
     InConversation,
-    /// A fight is on, and only [`Command::SubmitPlans`] and
-    /// [`Command::AutoResolve`] are accepted.
+    /// A fight is on, and only [`Command::SubmitPlans`],
+    /// [`Command::AutoResolve`] and [`Command::ChooseFate`] are accepted.
     InFight,
     /// There is no fight to play a round of.
     NoFight,
     /// A plan was given for a fighter not on the party's side.
     NotYourFighter(ActorKey),
+    /// No fate is waiting to be chosen for this fighter.
+    NoFateDue(ActorKey),
     /// The round's plans were refused ([`crate::combat::PlanError`]).
     BadPlan(PlanError),
     /// There is no conversation to say anything in.
@@ -1023,11 +1058,17 @@ impl fmt::Display for CommandError {
                 "an area to reveal may be at most {MAX_AREA_SIDE} cells across"
             ),
             CommandError::NotHere => write!(f, "they are not here"),
-            CommandError::InFight => write!(f, "a fight is on: only a round of plans is accepted"),
+            CommandError::InFight => {
+                write!(
+                    f,
+                    "a fight is on: only a round of plans or a fate is accepted"
+                )
+            }
             CommandError::NoFight => write!(f, "there is no fight"),
             CommandError::NotYourFighter(key) => {
                 write!(f, "{key:?} is not on the party's side")
             }
+            CommandError::NoFateDue(key) => write!(f, "no fate is due for {key:?}"),
             CommandError::BadPlan(error) => write!(f, "{error}"),
             CommandError::NotRecruitable => write!(f, "they will not join the party"),
             CommandError::NoDistance => {
@@ -1145,7 +1186,10 @@ impl World {
 
     fn apply_command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
         if self.fight.is_some()
-            && !matches!(command, Command::SubmitPlans { .. } | Command::AutoResolve)
+            && !matches!(
+                command,
+                Command::SubmitPlans { .. } | Command::AutoResolve | Command::ChooseFate { .. }
+            )
         {
             return Err(CommandError::InFight);
         }
@@ -1257,6 +1301,7 @@ impl World {
             Command::BeginFight { person } => self.player_attacks(person),
             Command::SubmitPlans { plans } => self.submit_plans(plans),
             Command::AutoResolve => self.auto_resolve(),
+            Command::ChooseFate { fighter, fate } => self.choose_fate(fighter, fate),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
@@ -2492,6 +2537,7 @@ impl World {
         for _ in 0..days {
             self.date = self.date.next_day();
             events.push(Event::DayPassed { date: self.date });
+            self.heal_wounds(1, false, events);
         }
     }
 
@@ -2882,6 +2928,8 @@ impl World {
             copper,
         }];
         events.extend(spent);
+        // A night in a bed heals wounds a day faster (combat spec 7).
+        self.heal_wounds(1, true, &mut events);
         let moved = self.advance(hours_as_minutes(INN_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
         Ok(events)

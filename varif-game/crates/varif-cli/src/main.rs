@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::combat::{
-    plan_side, CombatEvent, FightCause, Order, Outcome as FightOutcome, Plan, ReasonTag, Side,
+    plan_side, CombatEvent, Fate, FightCause, Order, Outcome as FightOutcome, Plan, ReasonTag, Side,
 };
 use varif_core::{
     game_minutes, load_world_with_quests, read_factions_file, AdvanceKind, Command, CrossingState,
@@ -52,6 +52,8 @@ Commands:
                   foe and strikes twice
   flee            play one round in which the party runs for the way out
   autofight       play the fight out to the end
+  fate <choice>   once the party has won: kill, rob, capture or leave the
+                  next fallen foe
   map             list every place the roads can take the party to
   walk            list the places inside the city the party can walk to
   walk <site>     walk to one of them, by key or by name
@@ -379,6 +381,7 @@ fn main() {
             "autofight" => {
                 run(&mut world, Command::AutoResolve);
             }
+            "fate" => fate(&mut world, rest),
             "sheet" => sheet(&world),
             "journal" => journal(&world),
             "sky" => sky(&world),
@@ -949,6 +952,25 @@ fn describe(world: &World, event: &Event) -> String {
         Event::FactionFormed { faction } => {
             format!("You found the {}.", world.faction_name(faction))
         }
+        Event::FatesDue { fighters } => format!(
+            "The fight is won. {} fallen wait for your choice: fate kill, rob, capture or leave.",
+            fighters.len()
+        ),
+        Event::Robbed { person, copper, .. } => format!(
+            "{} is robbed of {copper} copper.",
+            person_name(world, *person)
+        ),
+        Event::Captured { person, .. } => {
+            format!("{} is taken captive.", person_name(world, *person))
+        }
+        Event::Spared { person, .. } => {
+            format!("{} is left to get up.", person_name(world, *person))
+        }
+        Event::WoundHealed { person, severity } => format!(
+            "{}'s {} wound has healed.",
+            person_name(world, *person),
+            severity.name()
+        ),
         Event::Killed { person, by } => match by {
             Some(by) => format!(
                 "{} kills {}.",
@@ -1640,6 +1662,28 @@ fn attack(world: &mut World, rest: &str) {
         }
         None if rest.is_empty() => println!("Attack whom? Type nearby for the list."),
         None => println!("No one called \"{rest}\" is nearby."),
+    }
+}
+
+/// Chooses what happens to the next fallen foe once the party has won.
+fn fate(world: &mut World, rest: &str) {
+    let Some(fighter) = world
+        .fight
+        .as_ref()
+        .and_then(|a| a.fates_due.iter().next().copied())
+    else {
+        println!("No fallen foe waits for a fate.");
+        return;
+    };
+    let wanted = rest.to_lowercase();
+    match Fate::ALL
+        .into_iter()
+        .find(|f| f.name().to_lowercase() == wanted)
+    {
+        Some(fate) => {
+            run(world, Command::ChooseFate { fighter, fate });
+        }
+        None => println!("Choose kill, rob, capture or leave."),
     }
 }
 

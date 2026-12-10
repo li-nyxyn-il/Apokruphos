@@ -19,11 +19,16 @@
 //! The sides the player does not command are planned by [`plan_side`]
 //! (C3a), which also plays the party in [`crate::Command::AutoResolve`].
 //!
-//! Not here yet (later milestones of the spec): the planner's utility
-//! scoring, reach zones and habit memory (C3b, C3c), wounds, fates and
-//! defeat tables (C6), wraiths, rites and mounts (C7) and haunting (C8).
+//! When a fight is won, the winner decides what happens to the fallen
+//! ([`Fate`], C6): the player chooses for the party, and any other side
+//! draws from its faction's [`DefeatTable`]. Hard hits and going down leave
+//! lasting [`Wound`]s that heal over days.
+//!
+//! Not here yet (later milestones of the spec): mobs (C5), wraiths, rites
+//! and mounts (C7) and haunting (C8).
 
 mod event;
+mod fate;
 mod fighter;
 mod grid;
 mod key;
@@ -32,8 +37,13 @@ mod planner;
 mod resolve;
 mod scene;
 mod tactics;
+mod wound;
 
 pub use event::{CombatEvent, Outcome, WhiffReason};
+pub use fate::{
+    accepts_yield, pick_fate, DefeatTable, Fate, FateRule, ACCEPT_BELOW_AGGRESSION,
+    ACCEPT_LETHAL_PCT, DEFAULT_FATE_PCT, D_ACCEPT,
+};
 pub use fighter::{
     speed_for_vitality, Combatant, DamageKind, Side, Standing, Weapon, SPEED_BRISK, SPEED_NORMAL,
     SPEED_SLOW,
@@ -62,6 +72,9 @@ pub use scene::{
 pub use tactics::{
     as_seen, preview, safest_cell, strike_value, trace, walk, way_out, zone, Trace, Trajectory,
     WayOut, Zone,
+};
+pub use wound::{
+    Severity, Wound, DOWNED_SEVERITY, GRAVE_DAMAGE, MIN_MAX_HEALTH, SERIOUS_DAMAGE, WOUND_DAMAGE,
 };
 
 use serde::{Deserialize, Serialize};

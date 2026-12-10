@@ -742,6 +742,11 @@ pub struct FactionEntry {
     /// parent; yes when no faction above says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surrender: Option<bool>,
+    /// What it does with those it beats in a fight. `None` to go by its
+    /// parent; [`crate::combat::DefeatTable::default`] when no faction
+    /// above says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defeat: Option<crate::combat::DefeatTable>,
     /// This faction's hostility toward each faction named, by key.
     #[serde(default)]
     pub hostility: BTreeMap<String, u32>,
@@ -764,6 +769,7 @@ impl Default for FactionEntry {
             child_share: None,
             active: true,
             surrender: None,
+            defeat: None,
             hostility: BTreeMap::new(),
         }
     }
@@ -1015,6 +1021,9 @@ fn resolve_faction(
         Some(parent) => Some(FactionId::new(parent)),
         None => None,
     };
+    if let Some(problem) = entry.defeat.as_ref().and_then(|t| t.problem()) {
+        return Err(faction_problem(key, format!("defeat table: {problem}")));
+    }
     let parent_share = entry.parent_share.unwrap_or(DEFAULT_PARENT_SHARE);
     let child_share = entry.child_share.unwrap_or(DEFAULT_CHILD_SHARE);
     for share in [parent_share, child_share] {
@@ -1037,6 +1046,7 @@ fn resolve_faction(
         child_share,
         active: entry.active,
         surrender: entry.surrender,
+        defeat: entry.defeat.clone(),
     })
 }
 

@@ -15,6 +15,10 @@
 //! (Decided), so the screen cannot show what will happen, only what the
 //! party means to do (combat spec 4.10).
 //!
+//! **Fates.** Once the party has won, each fallen foe waits for the
+//! player's choice, one at a time: Kill, Rob, Capture or Leave
+//! ([`Command::ChooseFate`], combat spec 7). The fight ends with the last.
+//!
 //! **Playback.** A played round arrives as events. The screen plays them
 //! back one sub-step at a time, sliding each fighter along the cells it
 //! entered, with a line saying what happened. Faster and Skip are view
@@ -28,7 +32,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::combat::{
-    preview, ActorKey, Cell, CombatEvent, Fight, Order, Plan, RangeBand, Side, Standing, SUB_STEPS,
+    preview, ActorKey, Cell, CombatEvent, Fate, Fight, Order, Plan, RangeBand, Side, Standing,
+    SUB_STEPS,
 };
 use varif_core::{Command, Event, World as VarifWorld};
 
@@ -386,6 +391,18 @@ pub fn beats(start: &Board, round: u32, events: &[CombatEvent]) -> Vec<Beat> {
                 }
                 say(format!("{} gives up.", board.name(*actor)), beat);
             }
+            CombatEvent::YieldRefused { actor, .. } => {
+                say(
+                    format!("{} tries to give up and is refused.", board.name(*actor)),
+                    beat,
+                );
+            }
+            CombatEvent::Wounded { actor, severity } => {
+                say(
+                    format!("{} takes a {} wound.", board.name(*actor), severity.name()),
+                    beat,
+                );
+            }
             CombatEvent::MoveBlocked { actor, cell } => {
                 if let Some(token) = board.tokens.get_mut(actor) {
                     token.cell = *cell;
@@ -571,10 +588,38 @@ pub enum FightButton {
     Skip,
     /// Step the playback speed.
     Faster,
+    /// What happens to the fallen foe whose fate is due.
+    Fate(Fate),
+}
+
+/// What the fight screen is doing, for which buttons show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moment {
+    Planning,
+    Playing,
+    /// The party has won and a fallen foe's fate is due.
+    Choosing,
+}
+
+impl Moment {
+    pub fn of(world: &VarifWorld, screen: &FightScreen) -> Moment {
+        if screen.playing() {
+            Moment::Playing
+        } else if fate_due(world).is_some() {
+            Moment::Choosing
+        } else {
+            Moment::Planning
+        }
+    }
+}
+
+/// The fallen foe whose fate the player chooses next: the first due.
+pub fn fate_due(world: &VarifWorld) -> Option<ActorKey> {
+    world.fight.as_ref()?.fates_due.iter().next().copied()
 }
 
 impl FightButton {
-    const ALL: [FightButton; 10] = [
+    const ALL: [FightButton; 14] = [
         FightButton::Defend,
         FightButton::Hold,
         FightButton::Flee,
@@ -585,6 +630,10 @@ impl FightButton {
         FightButton::Auto,
         FightButton::Skip,
         FightButton::Faster,
+        FightButton::Fate(Fate::Kill),
+        FightButton::Fate(Fate::Rob),
+        FightButton::Fate(Fate::Capture),
+        FightButton::Fate(Fate::Leave),
     ];
 
     fn label(self) -> &'static str {
@@ -599,13 +648,19 @@ impl FightButton {
             FightButton::Auto => "Auto",
             FightButton::Skip => "Skip",
             FightButton::Faster => "Faster",
+            FightButton::Fate(fate) => fate.name(),
         }
     }
 
     /// Whether it shows: the planning buttons while planning, the playback
-    /// buttons while playing.
-    pub fn shows(self, playing: bool) -> bool {
-        matches!(self, FightButton::Skip | FightButton::Faster) == playing
+    /// buttons while playing, the fates while one is due.
+    pub fn shows(self, moment: Moment) -> bool {
+        let wanted = match self {
+            FightButton::Skip | FightButton::Faster => Moment::Playing,
+            FightButton::Fate(_) => Moment::Choosing,
+            _ => Moment::Planning,
+        };
+        wanted == moment
     }
 }
 
@@ -749,6 +804,7 @@ fn spawn_panel(mut commands: Commands) {
 /// Shows the panel while there is a field to show, and the buttons that
 /// fit the moment.
 fn show_panel(
+    game: Res<GameWorld>,
     screen: Res<FightScreen>,
     mut panels: Query<&mut Node, (With<FightPanel>, Without<FightButton>)>,
     mut buttons: Query<(&FightButton, &mut Node), Without<FightPanel>>,
@@ -763,9 +819,9 @@ fn show_panel(
             node.display = display;
         }
     }
-    let playing = screen.playing();
+    let moment = Moment::of(&game.0, &screen);
     for (button, mut node) in &mut buttons {
-        let display = if button.shows(playing) {
+        let display = if button.shows(moment) {
             Display::Flex
         } else {
             Display::None
@@ -1137,6 +1193,10 @@ pub fn status_line(world: &VarifWorld, screen: &FightScreen, book: &PlanBook) ->
     let Some(active) = &world.fight else {
         return screen.log.last().cloned().unwrap_or_default();
     };
+    if let Some(due) = fate_due(world) {
+        let name = screen.board.as_ref().map_or("?", |b| b.name(due));
+        return format!("The fight is won. What becomes of {name}?");
+    }
     if let Some(note) = &book.note {
         return note.clone();
     }
@@ -1209,12 +1269,11 @@ fn press_fight(
             continue;
         };
         let point = *at * window.scale_factor();
+        let moment = Moment::of(&game.0, &screen);
         let pressed = buttons
             .iter()
             .find(|(button, node, transform, visible)| {
-                visible.get()
-                    && button.shows(screen.playing())
-                    && node.contains_point(**transform, point)
+                visible.get() && button.shows(moment) && node.contains_point(**transform, point)
             })
             .map(|(button, ..)| *button);
         if let Some(button) = pressed {
@@ -1224,7 +1283,7 @@ fn press_fight(
         let Some(fight) = game.0.fight.as_ref().map(|a| &a.fight) else {
             continue;
         };
-        if screen.playing() {
+        if moment != Moment::Planning {
             continue;
         }
         for (node, transform) in &fields {
@@ -1287,6 +1346,9 @@ pub fn press_command(
             })
         }
         FightButton::Auto => return Some(Command::AutoResolve),
+        FightButton::Fate(fate) => {
+            return fate_due(world).map(|fighter| Command::ChooseFate { fighter, fate });
+        }
         FightButton::Skip | FightButton::Faster => {}
     }
     None
@@ -1638,6 +1700,31 @@ mod tests {
         app.world_mut()
             .write_message(GameCommand(Command::AutoResolve));
         app.update();
+        // A won fight waits for each fallen foe's fate; leave them all.
+        while let Some(fighter) = fate_due(&app.world().resource::<GameWorld>().0) {
+            let command = {
+                let world = app.world().resource::<GameWorld>().0.clone();
+                let mut screen = app.world().resource::<FightScreen>().clone();
+                let mut book = app.world().resource::<PlanBook>().clone();
+                screen.skip();
+                assert_eq!(Moment::of(&world, &screen), Moment::Choosing);
+                press_command(
+                    FightButton::Fate(Fate::Leave),
+                    &world,
+                    &mut screen,
+                    &mut book,
+                )
+            };
+            assert_eq!(
+                command,
+                Some(Command::ChooseFate {
+                    fighter,
+                    fate: Fate::Leave
+                })
+            );
+            app.world_mut().write_message(GameCommand(command.unwrap()));
+            app.update();
+        }
         assert!(app.world().resource::<GameWorld>().0.fight.is_none());
         let screen = app.world().resource::<FightScreen>();
         assert!(screen.playing());

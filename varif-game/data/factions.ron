@@ -80,6 +80,11 @@
             key: "bandit",
             name: "Bandit",
             joinable: true,
+            notes: "The defeat table is a placeholder (combat spec 7).",
+            defeat: (
+                player: (allowed: [Rob, Capture, Leave], default: Rob),
+                followers: (allowed: [Rob, Capture, Leave], default: Rob),
+            ),
             hostility: {
                 "line-audsen": 0,
                 "drakonyk": 0,

@@ -250,7 +250,8 @@ fn a_golden_skirmish_keeps_its_log() {
     assert_eq!(fnv1a64(text.as_bytes()), GOLDEN_SKIRMISH, "{text}");
 }
 
-const GOLDEN_SKIRMISH: u64 = 17_561_665_680_243_475_357;
+// C6 added the Wounded event; the log is otherwise unchanged.
+const GOLDEN_SKIRMISH: u64 = 17_647_000_043_946_833_223;
 
 // ---- archetypes, first stage (Prediction::Off) --------------------------
 

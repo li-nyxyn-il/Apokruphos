@@ -4,6 +4,7 @@ use super::fighter::Side;
 use super::grid::Cell;
 use super::key::ActorKey;
 use super::order::Trigger;
+use super::wound::Severity;
 use serde::{Deserialize, Serialize};
 
 /// Why a strike did not land.
@@ -77,6 +78,19 @@ pub enum CombatEvent {
     /// Gave up and is out of the fight.
     Yielded {
         actor: ActorKey,
+    },
+    /// Tried to give up, and a side it fights would not take it (C6). It
+    /// is still on its feet and goes on with its plan.
+    YieldRefused {
+        actor: ActorKey,
+        by: Side,
+    },
+    /// Took a lasting wound (C6): from one hard hit, after the
+    /// [`CombatEvent::AttackResolved`], or from going down, after the
+    /// [`CombatEvent::Downed`].
+    Wounded {
+        actor: ActorKey,
+        severity: Severity,
     },
     /// At the end of the round this fighter lost the cell it meant to end on
     /// and walked back along its own path to `cell`.

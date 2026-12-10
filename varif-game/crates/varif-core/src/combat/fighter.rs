@@ -2,6 +2,7 @@
 
 use super::grid::{Cell, RangeBand};
 use super::key::ActorKey;
+use super::wound::Severity;
 use crate::character::{Character, EffectKind, EffectPayload, EquipSlot};
 use serde::{Deserialize, Serialize};
 
@@ -102,6 +103,10 @@ pub struct Combatant {
     /// Size class, for who keeps a contested cell. 1 for a person. Larger
     /// footprints are not built yet.
     pub size: u8,
+    /// Wounds taken in this fight, in order (C6). The world writes them to
+    /// the sheet when the fight ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wounds: Vec<Severity>,
 }
 
 impl Combatant {
@@ -122,6 +127,7 @@ impl Combatant {
             weapon: Weapon::FISTS,
             armour: 0,
             size: 1,
+            wounds: Vec::new(),
         }
     }
 
@@ -164,6 +170,7 @@ impl Combatant {
             weapon,
             armour,
             size: 1,
+            wounds: Vec::new(),
         }
     }
 
