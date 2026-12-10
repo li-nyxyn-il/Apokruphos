@@ -1,3 +1,7 @@
 {
-  "showRibbon": true
+  "showRibbon": true,
+  "cssTheme": "Obsidian gruvbox",
+  "interfaceFontFamily": "Century",
+  "textFontFamily": "High Tower Text",
+  "monospaceFontFamily": "Comic Sans MS"
 }
