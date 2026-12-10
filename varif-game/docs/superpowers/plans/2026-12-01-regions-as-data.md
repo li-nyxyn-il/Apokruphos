@@ -1,5 +1,7 @@
 # Step 3: regions are data
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 3 of "Implementation roadmap" in the Notion page "Apokruphos: Playable World Space in Bevy (Design)", section 10. Decided by Casimir, 1 Dec 2026: regions should not be a closed list.
 
 ## Spec

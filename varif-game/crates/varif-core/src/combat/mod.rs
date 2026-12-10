@@ -12,20 +12,26 @@
 //! (fight seed, round, sub-step, fighter, [`Purpose`], index) through
 //! [`crate::rng::derive`], never taken off a shared stream.
 //!
-//! Not here yet (later milestones of the spec): opening a fight from the
-//! world and writing it back (C2), the enemy planner and auto-resolve (C3),
-//! wounds, fates and defeat tables (C6), wraiths, rites and mounts (C7) and
-//! haunting (C8). Until C3, the caller supplies every side's plans.
+//! In the world (C2), a fight opens from a trigger, holds the world in
+//! turn-based time, plays a round per [`crate::Command::SubmitPlans`] and is
+//! written back to the sheets when it ends ([`ActiveFight`]).
 //!
-//! COMBAT: the 6 game seconds of a round are not yet spent on the world
-//! clock; that is part of opening a fight from the world (C2).
+//! The sides the player does not command are planned by [`plan_side`]
+//! (C3a), which also plays the party in [`crate::Command::AutoResolve`].
+//!
+//! Not here yet (later milestones of the spec): the planner's utility
+//! scoring, reach zones and habit memory (C3b, C3c), wounds, fates and
+//! defeat tables (C6), wraiths, rites and mounts (C7) and haunting (C8).
 
 mod event;
 mod fighter;
 mod grid;
 mod key;
 mod order;
+mod planner;
 mod resolve;
+mod scene;
+mod tactics;
 
 pub use event::{CombatEvent, Outcome, WhiffReason};
 pub use fighter::{
@@ -36,10 +42,25 @@ pub use grid::{Cell, FightGrid, RangeBand, DIAGONAL_COST, STEP_COST};
 pub use key::{fnv1a64, ActorKey, ActorKind};
 pub use order::{
     Condition, Order, Plan, PlanError, Trigger, DEFEND_STEPS, HEAVY_ATTACK_STEPS, HOLD_STEPS,
-    LIGHT_ATTACK_STEPS, RANGED_ATTACK_STEPS, SUB_STEPS,
+    LIGHT_ATTACK_STEPS, RANGED_ATTACK_STEPS, SUB_STEPS, YIELD_STEPS,
+};
+pub use planner::{
+    health_band, morale_now, parse_archetypes, parse_difficulty, plan_side, ActorPlan, AiMemory,
+    AiProfile, Archetype, ArchetypeDef, BreakResponse, Coordination, Difficulty, DifficultyLevel,
+    Focus, Move, Perception, Prediction, ReasonTag, SidePlans, Weights, ALLY_ON_TARGET,
+    BREAK_CHANCE, BREAK_CHANCE_PER_POINT, CORNERED_SUB_STEPS, DEFAULT_MORALE, D_FATE,
+    D_JITTER_BASE, D_MORALE, D_TARGET_TIE, D_YIELD, HEAVY_FATIGUE_FLOOR, LEADER_UP, MAX_MORALE,
+    MAX_OUTNUMBERED, OUTNUMBERED, RALLY, RALLY_ROUNDS, SHOCK_ALLY_DOWNED, SHOCK_BAND_DROP,
+    SHOCK_DOWNED_OPPONENT, SHOCK_LEADER_FELL, SHOCK_TOOK_DAMAGE,
 };
 pub use resolve::{
     defend_bonus, fatigue_penalty, level_bonus, to_hit, BASE_HIT, DEFEND_BONUS, HEAVY_FATIGUE_COST,
+};
+pub use scene::{
+    ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT, SCENE_WIDTH,
+};
+pub use tactics::{
+    as_seen, safest_cell, strike_value, trace, walk, way_out, zone, Trace, Trajectory, WayOut, Zone,
 };
 
 use serde::{Deserialize, Serialize};
@@ -82,6 +103,9 @@ pub struct Fight {
     /// Set once the fight is over. No more rounds are played.
     #[serde(default)]
     pub outcome: Option<Outcome>,
+    /// What the planner remembers between rounds (AI design R3).
+    #[serde(default)]
+    pub ai: AiMemory,
 }
 
 impl Fight {
@@ -101,6 +125,7 @@ impl Fight {
             grid,
             fighters: fighters.into_iter().map(|f| (f.key, f)).collect(),
             outcome: None,
+            ai: AiMemory::default(),
         }
     }
 

@@ -10,6 +10,7 @@
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;
+use varif_core::combat::{Outcome, Side};
 use varif_core::town::TownGrid;
 use varif_core::{Command, Event, PersonId, PlaceId, World as VarifWorld};
 
@@ -159,17 +160,31 @@ fn approach_and_talk(
     }
 }
 
-/// Says on the HUD what came of a talk that did not open: someone too
-/// hostile to talk starts combat in the core, which is not built yet.
+/// Says on the HUD what came of a talk that did not open, and how the fight
+/// it led to ended. COMBAT: the fight itself is not drawn yet (C4).
 fn note_talks(
     game: Res<GameWorld>,
     mut events: MessageReader<CoreEvent>,
     mut note: ResMut<HudNote>,
 ) {
     for CoreEvent(event) in events.read() {
-        if let Event::TooHostileToTalk { person, .. } = event {
-            let name = game.0.person(*person).map_or("?", |p| p.name.as_str());
-            note.0 = Some(format!("{name} will not talk. (Combat is not built yet.)"));
+        match event {
+            Event::TooHostileToTalk { person, .. } => {
+                let name = game.0.person(*person).map_or("?", |p| p.name.as_str());
+                note.0 = Some(format!("{name} will not talk, and attacks."));
+            }
+            Event::FightEnded { outcome, .. } => {
+                let how = match outcome {
+                    Outcome::Won(side) if *side == Side::PARTY => "The party wins the fight.",
+                    Outcome::Won(_) => "The party loses the fight.",
+                    Outcome::NobodyStanding => "Nobody is left standing.",
+                };
+                note.0 = Some(match note.0.take() {
+                    Some(before) => format!("{before} {how}"),
+                    None => how.to_string(),
+                });
+            }
+            _ => {}
         }
     }
 }

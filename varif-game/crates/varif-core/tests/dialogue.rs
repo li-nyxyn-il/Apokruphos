@@ -537,6 +537,9 @@ fn recruit_and_start_combat() {
     ));
     assert_eq!(world.conversation, None);
     assert_eq!(world.conversation_node, None);
+    // The fight opens once the conversation has closed.
+    assert!(events.iter().any(|e| matches!(e, Event::FightBegan { .. })));
+    assert!(world.fight.is_some());
 }
 
 #[test]
@@ -733,6 +736,9 @@ fn tree_npc_too_hostile_still_will_not_talk() {
         })
         .unwrap();
     let events = world.apply(Command::Interact { person: hest }).unwrap();
-    assert!(matches!(events[..], [Event::TooHostileToTalk { .. }]));
+    assert!(matches!(
+        events[..],
+        [Event::TooHostileToTalk { .. }, Event::FightBegan { .. }]
+    ));
     assert_eq!(world.conversation, None);
 }

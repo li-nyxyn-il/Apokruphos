@@ -1,5 +1,7 @@
 # Varif art style guide
 
+[[apokruphos-documents-hub]]
+
 Draft 2 — 2026-11-15 (America/Chicago), tile grid updated 2026-11-16, palette moved to v2.1 on 2026-11-21, v2.2 on 2026-12-04, and v2.3 on 2026-12-08; production path updated 2026-12-08. Engine-neutral pixel art.
 
 This is the production bible for Varif game art on the locked palette. The concept paintings and the landscape photographs are look-dev references, not sources to trace or filter directly into sprites.

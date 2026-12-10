@@ -1,5 +1,7 @@
 # Shot list
 
+[[apokruphos-documents-hub]]
+
 Opened 2026-11-16 (America/Chicago). First set confirmed the same day: Kaenyn Audsen's Tier-1 idle sprite, and one isometric meadow-grass floor tile in day and night modes. Grid and canvas are in `sprite-tile-spec.md`. Filenames follow `naming-convention.md`.
 
 Do not invent subjects. Kaenyn Audsen is the style guide's named example sprite. Audsen Line colour tendency is maroon and gold. There is no heraldry; backlog banners are Line colour marks, not coats of arms.

@@ -1,0 +1,78 @@
+// The enemy planner's difficulty dials (NPC Combat AI design 9). Designer
+// only (Decided): players never see these. Fights use Normal until the game
+// has a setting to pick another. The game reads this file when it is
+// built, so a change here needs a rebuild. Every number is a PLACEHOLDER.
+//
+// prediction            Off (fixed scripts), Reach (reach zones and scored
+//                       plans) or ReachHabit (Reach, weighted by what each
+//                       opponent did in its last rounds)
+// habit_window          rounds of habit remembered, 0 to 4
+// worst_case_pct        share of a plan's score taken from its worst
+//                       scenario, 0 to 100
+// perception            Fair (opponents' health seen as 4 bands) or
+//                       Omniscient (exact)
+// jitter_pct            keyed noise on each plan's score, either way, 0 to 20
+// focus_discipline      how strictly the side keeps to its focus, 0 to 100
+// coordination          Off (everyone for themselves), Pairs (at most two
+//                       on the focus, no flank cells) or Side (focus,
+//                       overkill cutoff and flank cells)
+// overkill_pct          damage committed to the focus, as a share of its
+//                       health, past which the rest go elsewhere
+// use_conditions        whether fighters get standing conditions (flee when
+//                       hurt)
+// morale_scale_pct      scales the morale fighters start with, 50 to 150
+// break_shift           added to every archetype's break_at, -20 to 20
+// aggression_shift      added to every archetype's aggression weight, -20
+//                       to 20
+// yield_willingness_pct chance a broken, cornered person yields, 0 to 100
+// max_candidates        plans tried per fighter, 6 to 24
+{
+    Easy: (
+        prediction: Reach,
+        habit_window: 2,
+        worst_case_pct: 25,
+        perception: Fair,
+        jitter_pct: 15,
+        focus_discipline: 70,
+        coordination: Pairs,
+        overkill_pct: 130,
+        use_conditions: true,
+        morale_scale_pct: 100,
+        break_shift: 0,
+        aggression_shift: 0,
+        yield_willingness_pct: 50,
+        max_candidates: 24,
+    ),
+    Normal: (
+        prediction: ReachHabit,
+        habit_window: 2,
+        worst_case_pct: 25,
+        perception: Fair,
+        jitter_pct: 5,
+        focus_discipline: 70,
+        coordination: Side,
+        overkill_pct: 130,
+        use_conditions: true,
+        morale_scale_pct: 100,
+        break_shift: 0,
+        aggression_shift: 0,
+        yield_willingness_pct: 50,
+        max_candidates: 24,
+    ),
+    Hard: (
+        prediction: ReachHabit,
+        habit_window: 2,
+        worst_case_pct: 50,
+        perception: Fair,
+        jitter_pct: 0,
+        focus_discipline: 70,
+        coordination: Side,
+        overkill_pct: 130,
+        use_conditions: true,
+        morale_scale_pct: 100,
+        break_shift: 0,
+        aggression_shift: 0,
+        yield_willingness_pct: 50,
+        max_candidates: 24,
+    ),
+}

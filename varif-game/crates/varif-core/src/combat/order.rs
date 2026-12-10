@@ -18,6 +18,7 @@ pub const HEAVY_ATTACK_STEPS: u8 = 3;
 pub const RANGED_ATTACK_STEPS: u8 = 2;
 pub const DEFEND_STEPS: u8 = 1;
 pub const HOLD_STEPS: u8 = 1;
+pub const YIELD_STEPS: u8 = 1;
 
 /// One order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +42,10 @@ pub enum Order {
     /// Walk to the nearest exit cell of the scene. Reaching it leaves the
     /// fight.
     Flee,
+    /// Give up: at the end of the sub-step the fighter is out of the fight
+    /// and keeps its cell, unless a strike Downed it first. What the winner
+    /// does with it is the fight's fate (combat spec 7, C6).
+    Yield,
 }
 
 impl Order {
@@ -58,6 +63,7 @@ impl Order {
             Order::Attack { .. } => Some(LIGHT_ATTACK_STEPS),
             Order::Defend => Some(DEFEND_STEPS),
             Order::Hold => Some(HOLD_STEPS),
+            Order::Yield => Some(YIELD_STEPS),
         }
     }
 

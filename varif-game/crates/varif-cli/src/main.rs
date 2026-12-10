@@ -12,6 +12,9 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::time::Instant;
 use std::{env, fs, process};
+use varif_core::combat::{
+    plan_side, CombatEvent, FightCause, Order, Outcome as FightOutcome, Plan, ReasonTag, Side,
+};
 use varif_core::{
     game_minutes, load_world_with_quests, read_factions_file, AdvanceKind, Command, CrossingState,
     Distance, EquipSlot, Event, GameMinutes, Itinerary, Knowledge, MapCell, MemberFatigue,
@@ -42,8 +45,13 @@ Commands:
   nearby          list the NPCs at the spot the player stands, followers too
   interact <npc>  talk to a nearby NPC, by key, by name, or by its number
                   from nearby; pick a line by number, or bye to leave.
-                  One too hostile to talk to would start combat instead,
-                  which is not built yet
+                  One too hostile to talk to opens a fight instead
+  attack <npc>    attack a nearby NPC, which opens a fight; a fight also
+                  opens with someone too hostile to talk to
+  fight           play one round: each of the party goes for the nearest
+                  foe and strikes twice
+  flee            play one round in which the party runs for the way out
+  autofight       play the fight out to the end
   map             list every place the roads can take the party to
   walk            list the places inside the city the party can walk to
   walk <site>     walk to one of them, by key or by name
@@ -365,6 +373,12 @@ fn main() {
             "look" => look(&world),
             "nearby" => nearby(&world),
             "interact" | "talk" => interact(&mut world, rest),
+            "attack" => attack(&mut world, rest),
+            "fight" => fight_round(&mut world, false),
+            "flee" => fight_round(&mut world, true),
+            "autofight" => {
+                run(&mut world, Command::AutoResolve);
+            }
             "sheet" => sheet(&world),
             "journal" => journal(&world),
             "sky" => sky(&world),
@@ -625,9 +639,9 @@ fn describe(world: &World, event: &Event) -> String {
                 None => format!("The party walks to the {}.", site_name(place, *to)),
             }
         }
-        Event::WalkStarted { cells, minutes, .. } => format!(
-            "The party sets off across the town, {cells} cells, about {minutes} minutes."
-        ),
+        Event::WalkStarted { cells, minutes, .. } => {
+            format!("The party sets off across the town, {cells} cells, about {minutes} minutes.")
+        }
         Event::ReachedCell { cell, .. } => {
             format!("The party stops at cell ({}, {}).", cell.0, cell.1)
         }
@@ -744,10 +758,48 @@ fn describe(world: &World, event: &Event) -> String {
             count,
         } => format!("You give {} {count} {item}.", person_name(world, *person)),
         Event::ItemGranted { item, count } => format!("You receive {count} {item}."),
-        Event::CombatStarted { person } => format!(
-            "{} attacks. Combat would start here, but it is not built yet.",
-            person_name(world, *person)
-        ),
+        Event::CombatStarted { person } => format!("{} attacks.", person_name(world, *person)),
+        Event::FightBegan { cause, .. } => {
+            let foe = match cause {
+                FightCause::TooHostileToTalk { person }
+                | FightCause::Dialogue { person }
+                | FightCause::PlayerAttack { person } => *person,
+            };
+            format!("A fight with {} begins.", person_name(world, foe))
+        }
+        Event::FightRound {
+            round,
+            events,
+            reasons,
+        } => {
+            let (mut hits, mut misses, mut downed, mut yielded) = (0, 0, 0, 0);
+            let running = reasons.values().filter(|r| **r == ReasonTag::Flee).count();
+            for event in events {
+                match event {
+                    CombatEvent::AttackResolved { hit: true, .. } => hits += 1,
+                    CombatEvent::AttackResolved { hit: false, .. }
+                    | CombatEvent::StrikeWhiffed { .. } => misses += 1,
+                    CombatEvent::Downed { .. } => downed += 1,
+                    CombatEvent::Yielded { .. } => yielded += 1,
+                    _ => {}
+                }
+            }
+            let mut line = format!("Round {round}: {hits} hits, {misses} misses, {downed} down.");
+            if running > 0 {
+                line.push_str(&format!(" {running} running for it."));
+            }
+            if yielded > 0 {
+                line.push_str(&format!(" {yielded} gave up."));
+            }
+            line
+        }
+        Event::FightEnded { outcome, .. } => match outcome {
+            FightOutcome::Won(side) if *side == Side::PARTY => {
+                "The party wins the fight.".to_string()
+            }
+            FightOutcome::Won(_) => "The party loses the fight.".to_string(),
+            FightOutcome::NobodyStanding => "Nobody is left standing.".to_string(),
+        },
         Event::RecruitableChanged {
             person,
             recruitable,
@@ -764,11 +816,17 @@ fn describe(world: &World, event: &Event) -> String {
             reply,
         } => {
             if reply.trim().is_empty() {
-                format!("You: \"{text}\"
-{} says nothing.", person_name(world, *person))
+                format!(
+                    "You: \"{text}\"
+{} says nothing.",
+                    person_name(world, *person)
+                )
             } else {
-                format!("You: \"{text}\"
-{}: \"{reply}\"", person_name(world, *person))
+                format!(
+                    "You: \"{text}\"
+{}: \"{reply}\"",
+                    person_name(world, *person)
+                )
             }
         }
         Event::ConversationEnded { person } => {
@@ -778,7 +836,7 @@ fn describe(world: &World, event: &Event) -> String {
             person,
             friendliness,
         } => format!(
-            "{} is too hostile to talk to (friendliness {friendliness}). Combat would start here, but it is not built yet.",
+            "{} is too hostile to talk to (friendliness {friendliness}). A fight begins.",
             person_name(world, *person)
         ),
         Event::HostilityChanged {
@@ -1562,6 +1620,48 @@ fn interact(world: &mut World, rest: &str) {
     if run(world, Command::Interact { person }) && world.conversation == Some(person) {
         show_options(world, person);
     }
+}
+
+/// Attacks a nearby NPC, found as [`interact`] finds one.
+fn attack(world: &mut World, rest: &str) {
+    let people = world.nearby_npcs();
+    let wanted = rest.to_lowercase();
+    let found = match wanted.parse::<usize>() {
+        Ok(n) if (1..=people.len()).contains(&n) => Some(people[n - 1]),
+        _ => people.iter().copied().find(|&id| {
+            world
+                .person(id)
+                .is_some_and(|p| p.key.to_lowercase() == wanted || p.name.to_lowercase() == wanted)
+        }),
+    };
+    match found {
+        Some(person) => {
+            run(world, Command::BeginFight { person });
+        }
+        None if rest.is_empty() => println!("Attack whom? Type nearby for the list."),
+        None => println!("No one called \"{rest}\" is nearby."),
+    }
+}
+
+/// Plays one round of the fight with the party's orders made here: strike
+/// at the nearest foe, or run for the way out.
+fn fight_round(world: &mut World, flee: bool) {
+    let Some(active) = &world.fight else {
+        println!("There is no fight.");
+        return;
+    };
+    let plans = if flee {
+        active
+            .fight
+            .fighters
+            .values()
+            .filter(|f| f.side == Side::PARTY && f.is_up())
+            .map(|f| (f.key, Plan::of([Order::Flee])))
+            .collect()
+    } else {
+        plan_side(&active.fight, Side::PARTY).orders()
+    };
+    run(world, Command::SubmitPlans { plans });
 }
 
 /// Prints the lines the player can say to `person` right now, numbered.

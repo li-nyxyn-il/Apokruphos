@@ -1,5 +1,7 @@
 # Step 8: NPC walking, shared clock pump, replay log
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 8. Depends on steps 5 and 7.
 
 ## Spec

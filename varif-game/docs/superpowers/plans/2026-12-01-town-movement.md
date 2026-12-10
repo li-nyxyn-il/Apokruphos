@@ -1,5 +1,7 @@
 # Step 7: town movement
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 7. The party walks across a town's grid, cell by cell, and the
 walk spends game time.
 

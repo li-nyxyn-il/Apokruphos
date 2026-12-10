@@ -1,5 +1,7 @@
 # Step 21: place, site, road and region forms, with the live problem list
 
+[[apokruphos-documents-hub]]
+
 This is roadmap step 21, in phase F. It depends on step 20.
 
 **Done when:** Casimir adds a place and a road and sees them in the game

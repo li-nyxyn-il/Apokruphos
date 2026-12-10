@@ -1,5 +1,7 @@
 # Quests, triggers and dynamic dialogue: design
 
+[[apokruphos-documents-hub]]
+
 Date: 2026-12-06. Status: every open question answered (see "Decided");
 awaiting the author's approval to build. No code changes until then.
 

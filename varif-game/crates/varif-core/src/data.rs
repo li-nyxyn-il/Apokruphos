@@ -738,6 +738,10 @@ pub struct FactionEntry {
     /// Whether the faction is in play at the start.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub active: bool,
+    /// Whether its members may yield in a fight. `None` to go by its
+    /// parent; yes when no faction above says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surrender: Option<bool>,
     /// This faction's hostility toward each faction named, by key.
     #[serde(default)]
     pub hostility: BTreeMap<String, u32>,
@@ -759,6 +763,7 @@ impl Default for FactionEntry {
             parent_share: None,
             child_share: None,
             active: true,
+            surrender: None,
             hostility: BTreeMap::new(),
         }
     }
@@ -1031,6 +1036,7 @@ fn resolve_faction(
         parent_share,
         child_share,
         active: entry.active,
+        surrender: entry.surrender,
     })
 }
 
@@ -1612,6 +1618,7 @@ fn build_world(
         rng: Rng::new(start.seed),
         game_seed: Some(start.seed),
         next_fight_id: 0,
+        fight: None,
         places,
         roads,
         people,

@@ -1,5 +1,7 @@
 # Step 18 fixes: walking the town
 
+[[apokruphos-documents-hub]]
+
 Casimir found three problems with step 18 (PR #51) in Sthepenhall.
 
 ## 1. Stepping up onto higher ground

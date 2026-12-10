@@ -1,5 +1,7 @@
 # Varif locked palette
 
+[[apokruphos-documents-hub]]
+
 **Version 2.1** — 2026-11-21 (America/Chicago). 91 colours: the 79 v2 colours, unchanged, plus **12 new** measured colours. Same three modes: **core / shared** (42), **night / celestia** (5), **daylight / landscape** (44). 35 named ramps (24 from v2, 11 new). This is the production set: do not add a colour without a ramp review.
 
 Companion files: `palette-v2.1.hex`, `palette-v2.1.gpl` (GIMP), `palette-v2.1.aco` (Photoshop swatch, versions 1 and 2), `palette-v2.1.ase` (Adobe Swatch Exchange, grouped by ramp), `palette-v2.1.png` (swatch sheet; v2.1 ramps at the bottom of each mode with new colours framed in orange).

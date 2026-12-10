@@ -1,5 +1,7 @@
 # Step 12a: dismissed followers travel home
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 12a. Depends on steps 8b (dismissal) and 12 (trips that
 replan).
 

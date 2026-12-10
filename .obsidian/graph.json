@@ -10,13 +10,18 @@
   "collapse-display": true,
   "showArrow": false,
   "textFadeMultiplier": 0,
-  "nodeSizeMultiplier": 1,
-  "lineSizeMultiplier": 1,
+  "nodeSizeMultiplier": 1.17664359861592,
+  "lineSizeMultiplier": 0.769723183391003,
   "collapse-forces": true,
-  "centerStrength": 0.518713248970312,
-  "repelStrength": 10,
+  "centerStrength": 0.624567474048443,
+  "repelStrength": 17.7508650519031,
   "linkStrength": 1,
+<<<<<<< main
   "linkDistance": 250,
   "scale": 0.4654898710554154,
+=======
+  "linkDistance": 68,
+  "scale": 0.19039674176189694,
+>>>>>>> origin/main
   "close": true
 }
