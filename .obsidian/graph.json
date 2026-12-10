@@ -16,7 +16,12 @@
   "centerStrength": 0.624567474048443,
   "repelStrength": 17.7508650519031,
   "linkStrength": 1,
+<<<<<<< main
+  "linkDistance": 250,
+  "scale": 0.4654898710554154,
+=======
   "linkDistance": 68,
   "scale": 0.19039674176189694,
+>>>>>>> origin/main
   "close": true
 }

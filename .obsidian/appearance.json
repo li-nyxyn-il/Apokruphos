@@ -1,7 +1,7 @@
 {
   "showRibbon": true,
-  "cssTheme": "Obsidian gruvbox",
-  "interfaceFontFamily": "Century",
-  "textFontFamily": "High Tower Text",
-  "monospaceFontFamily": "Comic Sans MS"
+  "cssTheme": "Wasp",
+  "interfaceFontFamily": "Optima,Palatino",
+  "textFontFamily": "Courier",
+  "monospaceFontFamily": "American Typewriter,Source Code Pro"
 }

@@ -161,7 +161,7 @@ fn approach_and_talk(
 }
 
 /// Says on the HUD what came of a talk that did not open, and how the fight
-/// it led to ended. COMBAT: the fight itself is not drawn yet (C4).
+/// it led to ended. The fight itself is on the fight screen.
 fn note_talks(
     game: Res<GameWorld>,
     mut events: MessageReader<CoreEvent>,

@@ -772,7 +772,7 @@ fn describe(world: &World, event: &Event) -> String {
             events,
             reasons,
         } => {
-            let (mut hits, mut misses, mut downed) = (0, 0, 0);
+            let (mut hits, mut misses, mut downed, mut yielded) = (0, 0, 0, 0);
             let running = reasons.values().filter(|r| **r == ReasonTag::Flee).count();
             for event in events {
                 match event {
@@ -780,12 +780,16 @@ fn describe(world: &World, event: &Event) -> String {
                     CombatEvent::AttackResolved { hit: false, .. }
                     | CombatEvent::StrikeWhiffed { .. } => misses += 1,
                     CombatEvent::Downed { .. } => downed += 1,
+                    CombatEvent::Yielded { .. } => yielded += 1,
                     _ => {}
                 }
             }
             let mut line = format!("Round {round}: {hits} hits, {misses} misses, {downed} down.");
             if running > 0 {
                 line.push_str(&format!(" {running} running for it."));
+            }
+            if yielded > 0 {
+                line.push_str(&format!(" {yielded} gave up."));
             }
             line
         }

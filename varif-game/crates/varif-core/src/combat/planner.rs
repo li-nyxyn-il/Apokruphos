@@ -15,13 +15,18 @@
 //! positions, a side intent with a focus target, and candidate plans scored
 //! by expected damage against risk. With [`Prediction::Off`] the first
 //! stage's fixed scripts plan it instead (the design's Option A, C3a).
-//! Habit memory, Yield and packs come with C3c.
 //!
-//! PLACEHOLDER: every number here, and the archetypes and the difficulty
-//! are built into the code. They move to `data/ai/archetypes.ron` and
-//! `difficulty.ron` with C3c.
+//! A broken fighter runs, freezes, backs off or, if it is a person whose
+//! faction allows it and it is cornered, yields (C3c). A run that an
+//! opponent can cut becomes a step back to the safest cell first. Sides
+//! have leaders, and pack animals stalk, hunt together and break together.
+//!
+//! The archetypes and the difficulty dials are data: `data/ai/archetypes.ron`
+//! and `data/ai/difficulty.ron`, built into the program. A fight copies them
+//! into its memory when it opens. PLACEHOLDER: the numbers in those files
+//! and the constants here.
 
-use super::fighter::{Combatant, Side};
+use super::fighter::{Combatant, Side, Standing};
 use super::grid::{Cell, RangeBand};
 use super::key::ActorKey;
 use super::order::{Order, Plan, Trigger};
@@ -29,6 +34,7 @@ use super::{CombatEvent, Fight, Purpose, OUTSIDE_SUB_STEPS};
 use crate::rng::roll_chance;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 /// Draw index of the tie-break between equally good targets.
 pub const D_TARGET_TIE: u64 = 0;
@@ -53,6 +59,14 @@ pub const SHOCK_TOOK_DAMAGE: i32 = -5;
 pub const SHOCK_BAND_DROP: i32 = -10;
 pub const SHOCK_ALLY_DOWNED: i32 = -8;
 pub const SHOCK_DOWNED_OPPONENT: i32 = 8;
+/// What the rest of a side lose when its leader is Downed or yields,
+/// instead of [`SHOCK_ALLY_DOWNED`] (AI design 7).
+pub const SHOCK_LEADER_FELL: i32 = -25;
+/// Situational morale at planning while the side's leader is on its feet.
+pub const LEADER_UP: i32 = 10;
+/// A broken fighter whose way out can be cut within this many sub-steps
+/// is cornered (AI design 6.2).
+pub const CORNERED_SUB_STEPS: u8 = 3;
 /// Situational morale at planning, not stored: per opponent above the
 /// side's own count, up to [`MAX_OUTNUMBERED`].
 pub const OUTNUMBERED: i32 = -10;
@@ -102,6 +116,9 @@ pub enum Archetype {
     /// A territorial animal: closes and strikes, breaks at half health.
     /// Animals never yield (Decided, 8 Dec 2026).
     Beast,
+    /// A hunting animal: stalks, goes for the weakest with its pack,
+    /// breaks with its pack or when outnumbered.
+    PackHunter,
 }
 
 /// Whom an archetype goes for.
@@ -113,17 +130,30 @@ pub enum Focus {
     Weakest,
 }
 
-/// What a broken fighter does (AI design 6.2). Yield and Withdraw come with
-/// C3c.
+/// What a broken fighter does (AI design 6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum BreakResponse {
-    /// Run for the nearest exit.
+    /// Run for the nearest exit. If an opponent can cut the way, back off
+    /// to the safest cell first and run next round; if cornered, a person
+    /// who may yield rolls to.
     Flee,
+    /// Give up at once, when the fighter may; otherwise as Flee.
+    Yield,
     /// Stand and defend.
     Freeze,
+    /// Back off to the safest cell in reach and stay out of it.
+    Withdraw,
 }
 
-/// An archetype's numbers. PLACEHOLDERS.
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// An archetype's numbers, from `data/ai/archetypes.ron`. PLACEHOLDERS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArchetypeDef {
     pub focus: Focus,
@@ -145,6 +175,19 @@ pub struct ArchetypeDef {
     /// Standing condition: below this share of health, flee mid-round.
     /// 0 for none.
     pub flee_below_health: u32,
+    /// An animal never yields (Decided, 8 Dec 2026).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub animal: bool,
+    /// Breaks as one with the other pack fighters on its side.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pack: bool,
+    /// Breaks at once when its side is outnumbered.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub breaks_outnumbered: bool,
+    /// Holds at Far from its target until every pack fighter on its side
+    /// is within Far of it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stalk: bool,
     /// What the scored planner values (C3b).
     pub weights: Weights,
 }
@@ -180,6 +223,28 @@ pub enum Prediction {
     ReachHabit,
 }
 
+/// How much the planner knows of its opponents' health.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Perception {
+    /// Four bands (Decided, 8 Dec 2026: the normal setting).
+    #[default]
+    Fair,
+    /// The exact number.
+    Omniscient,
+}
+
+/// How a side works together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Coordination {
+    /// Everyone picks their own target.
+    Off,
+    /// A shared focus, at most two on it, and no flank cells.
+    Pairs,
+    /// A shared focus, the overkill cutoff and flank cells.
+    #[default]
+    Side,
+}
+
 /// What a fighter did with its round, as the other side saw it: measured
 /// by how its distance to the nearest opponent changed, with the
 /// opponents held where they stood at the start of the round.
@@ -190,8 +255,16 @@ pub enum Move {
     Retreated,
 }
 
-/// The designer's dials (AI design 9; Decided: designer-only). Normal is
-/// the default. PLACEHOLDERS; they move to `difficulty.ron` in C3c.
+/// The named sets of dials in `data/ai/difficulty.ron`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum DifficultyLevel {
+    Easy,
+    Normal,
+    Hard,
+}
+
+/// The designer's dials (AI design 9; Decided: designer-only), from
+/// `data/ai/difficulty.ron`, which must name every one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Difficulty {
     pub prediction: Prediction,
@@ -200,117 +273,99 @@ pub struct Difficulty {
     /// How much of a plan's score is its worst scenario rather than the
     /// weighted average, out of 100.
     pub worst_case_pct: u32,
+    pub perception: Perception,
     /// Keyed noise on each candidate's score, in percent either way.
     pub jitter_pct: u32,
     /// How strictly the side keeps to its focus and its overkill cutoff.
     pub focus_discipline: u32,
-    /// Whether the side picks a focus and flank slots at all.
-    pub coordination: bool,
+    pub coordination: Coordination,
     /// Expected damage committed to the focus, as a share of its health
     /// as seen, past which the rest go elsewhere.
     pub overkill_pct: u32,
+    /// Whether fighters get their archetype's standing condition.
+    pub use_conditions: bool,
+    /// Scales the morale fighters start with, out of 100.
+    pub morale_scale_pct: u32,
+    /// Added to every archetype's break value.
+    pub break_shift: i32,
+    /// Added to every archetype's aggression weight.
+    pub aggression_shift: i64,
+    /// The chance, out of 100, that a broken, cornered person yields.
+    pub yield_willingness_pct: u32,
     pub max_candidates: usize,
 }
 
 impl Default for Difficulty {
     fn default() -> Difficulty {
-        Difficulty::NORMAL
+        Difficulty::preset(DifficultyLevel::Normal)
     }
 }
 
+/// The archetype table, built into the program from
+/// `data/ai/archetypes.ron`.
+const ARCHETYPES_RON: &str = include_str!("../../../../data/ai/archetypes.ron");
+/// The difficulty presets, from `data/ai/difficulty.ron`.
+const DIFFICULTY_RON: &str = include_str!("../../../../data/ai/difficulty.ron");
+
+/// Reads an archetypes file: every archetype must be there.
+pub fn parse_archetypes(text: &str) -> Result<BTreeMap<Archetype, ArchetypeDef>, String> {
+    let table: BTreeMap<Archetype, ArchetypeDef> =
+        ron::from_str(text).map_err(|e| e.to_string())?;
+    match Archetype::ALL.iter().find(|a| !table.contains_key(a)) {
+        Some(missing) => Err(format!("the archetype {missing:?} is missing")),
+        None => Ok(table),
+    }
+}
+
+/// Reads a difficulty file: every level must be there, with every dial.
+pub fn parse_difficulty(text: &str) -> Result<BTreeMap<DifficultyLevel, Difficulty>, String> {
+    let table: BTreeMap<DifficultyLevel, Difficulty> =
+        ron::from_str(text).map_err(|e| e.to_string())?;
+    let levels = [
+        DifficultyLevel::Easy,
+        DifficultyLevel::Normal,
+        DifficultyLevel::Hard,
+    ];
+    match levels.iter().find(|l| !table.contains_key(l)) {
+        Some(missing) => Err(format!("the level {missing:?} is missing")),
+        None => Ok(table),
+    }
+}
+
+fn built_in_archetypes() -> &'static BTreeMap<Archetype, ArchetypeDef> {
+    static TABLE: OnceLock<BTreeMap<Archetype, ArchetypeDef>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        parse_archetypes(ARCHETYPES_RON).expect("data/ai/archetypes.ron is checked by the tests")
+    })
+}
+
+fn built_in_difficulty() -> &'static BTreeMap<DifficultyLevel, Difficulty> {
+    static TABLE: OnceLock<BTreeMap<DifficultyLevel, Difficulty>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        parse_difficulty(DIFFICULTY_RON).expect("data/ai/difficulty.ron is checked by the tests")
+    })
+}
+
 impl Difficulty {
-    pub const NORMAL: Difficulty = Difficulty {
-        prediction: Prediction::ReachHabit,
-        habit_window: 2,
-        worst_case_pct: 25,
-        jitter_pct: 5,
-        focus_discipline: 70,
-        coordination: true,
-        overkill_pct: 130,
-        max_candidates: 24,
-    };
+    /// A named set of dials from the built-in difficulty file.
+    pub fn preset(level: DifficultyLevel) -> Difficulty {
+        built_in_difficulty()[&level]
+    }
 }
 
 impl Archetype {
+    pub const ALL: [Archetype; 5] = [
+        Archetype::Brawler,
+        Archetype::Raider,
+        Archetype::Guard,
+        Archetype::Beast,
+        Archetype::PackHunter,
+    ];
+
+    /// The archetype's numbers from the built-in archetypes file, before
+    /// the difficulty's shifts.
     pub fn def(self) -> ArchetypeDef {
-        match self {
-            Archetype::Brawler => ArchetypeDef {
-                focus: Focus::Nearest,
-                morale_shift: 0,
-                break_at: 25,
-                break_below_health: 0,
-                on_break: BreakResponse::Flee,
-                defend_below_health: 25,
-                heavy_opener: true,
-                leash: None,
-                flee_below_health: 0,
-                weights: Weights {
-                    damage: 100,
-                    risk: 60,
-                    position: 0,
-                    ally: 100,
-                    morale: 100,
-                    aggression: 100,
-                },
-            },
-            Archetype::Raider => ArchetypeDef {
-                focus: Focus::Weakest,
-                morale_shift: -10,
-                break_at: 40,
-                break_below_health: 0,
-                on_break: BreakResponse::Flee,
-                defend_below_health: 0,
-                heavy_opener: false,
-                leash: None,
-                flee_below_health: 30,
-                weights: Weights {
-                    damage: 100,
-                    risk: 100,
-                    position: 0,
-                    ally: 150,
-                    morale: 150,
-                    aggression: 60,
-                },
-            },
-            Archetype::Guard => ArchetypeDef {
-                focus: Focus::Nearest,
-                morale_shift: 10,
-                break_at: 15,
-                break_below_health: 0,
-                on_break: BreakResponse::Freeze,
-                defend_below_health: 50,
-                heavy_opener: false,
-                leash: Some(4),
-                flee_below_health: 0,
-                weights: Weights {
-                    damage: 80,
-                    risk: 80,
-                    position: 150,
-                    ally: 100,
-                    morale: 50,
-                    aggression: 0,
-                },
-            },
-            Archetype::Beast => ArchetypeDef {
-                focus: Focus::Nearest,
-                morale_shift: 0,
-                break_at: 30,
-                break_below_health: 50,
-                on_break: BreakResponse::Flee,
-                defend_below_health: 0,
-                heavy_opener: false,
-                leash: None,
-                flee_below_health: 50,
-                weights: Weights {
-                    damage: 110,
-                    risk: 50,
-                    position: 0,
-                    ally: 100,
-                    morale: 100,
-                    aggression: 120,
-                },
-            },
-        }
+        built_in_archetypes()[&self]
     }
 }
 
@@ -322,27 +377,42 @@ pub struct AiProfile {
     pub morale: i32,
     /// Where a leashed fighter holds.
     pub post: Cell,
+    /// Leads its side: its allies take heart while it stands and lose it
+    /// when it falls.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub leader: bool,
+    /// May yield, from its faction (Decided: surrender is set per faction).
+    /// An animal never yields, whatever this says.
+    #[serde(default = "yes")]
+    pub yields: bool,
 }
 
 impl AiProfile {
-    /// A profile for a fighter the fight was opened without one for.
-    pub fn default_for(fighter: &Combatant) -> AiProfile {
+    pub fn new(archetype: Archetype, morale: i32, post: Cell) -> AiProfile {
         AiProfile {
-            archetype: Archetype::Brawler,
-            morale: DEFAULT_MORALE,
-            post: fighter.cell,
+            archetype,
+            morale,
+            post,
+            leader: false,
+            yields: true,
         }
     }
 
-    fn starting_morale(&self) -> i32 {
-        (self.morale + self.archetype.def().morale_shift).clamp(0, MAX_MORALE)
+    /// A profile for a fighter the fight was opened without one for.
+    pub fn default_for(fighter: &Combatant) -> AiProfile {
+        AiProfile::new(Archetype::Brawler, DEFAULT_MORALE, fighter.cell)
     }
+}
+
+fn built_in_table() -> BTreeMap<Archetype, ArchetypeDef> {
+    built_in_archetypes().clone()
 }
 
 /// What the planner remembers between rounds. It lives in the saved
 /// [`Fight`], because a save can fall between rounds and a replay must plan
-/// the same (AI design R3). Small and printable.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// the same (AI design R3). It carries its own copy of the archetypes and
+/// the dials, so a save plays the same after the data files change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiMemory {
     pub profiles: BTreeMap<ActorKey, AiProfile>,
     /// Stored morale, 0 to 100. Missing means the profile's start.
@@ -360,8 +430,30 @@ pub struct AiMemory {
     /// What each fighter did in its last rounds, oldest first.
     #[serde(default)]
     pub habit: BTreeMap<ActorKey, Vec<Move>>,
+    /// Sides whose leader fell, or whose group fell to half, last round:
+    /// everyone left rolls morale at the next planning.
+    #[serde(default)]
+    pub shaken: BTreeSet<Side>,
     #[serde(default)]
     pub difficulty: Difficulty,
+    #[serde(default = "built_in_table")]
+    pub archetypes: BTreeMap<Archetype, ArchetypeDef>,
+}
+
+impl Default for AiMemory {
+    fn default() -> AiMemory {
+        AiMemory {
+            profiles: BTreeMap::new(),
+            morale: BTreeMap::new(),
+            broken: BTreeSet::new(),
+            calm: BTreeMap::new(),
+            hurt_by: BTreeMap::new(),
+            habit: BTreeMap::new(),
+            shaken: BTreeSet::new(),
+            difficulty: Difficulty::default(),
+            archetypes: built_in_table(),
+        }
+    }
 }
 
 impl AiMemory {
@@ -372,12 +464,45 @@ impl AiMemory {
             .unwrap_or_else(|| AiProfile::default_for(fighter))
     }
 
+    /// An archetype's numbers as this fight plays them: its own table, with
+    /// the difficulty's shifts.
+    pub fn def(&self, archetype: Archetype) -> ArchetypeDef {
+        let mut def = self
+            .archetypes
+            .get(&archetype)
+            .copied()
+            .unwrap_or_else(|| archetype.def());
+        def.break_at += self.difficulty.break_shift;
+        def.weights.aggression = (def.weights.aggression + self.difficulty.aggression_shift).max(0);
+        def
+    }
+
+    /// The numbers `fighter` plays by.
+    pub fn def_of(&self, fighter: &Combatant) -> ArchetypeDef {
+        self.def(self.profile(fighter).archetype)
+    }
+
+    fn starting_morale(&self, profile: &AiProfile) -> i32 {
+        let scaled = profile.morale * self.difficulty.morale_scale_pct as i32 / 100;
+        (scaled + self.def(profile.archetype).morale_shift).clamp(0, MAX_MORALE)
+    }
+
     /// Stored morale, without the situation at planning.
     pub fn morale_of(&self, fighter: &Combatant) -> i32 {
         self.morale
             .get(&fighter.key)
             .copied()
-            .unwrap_or_else(|| self.profile(fighter).starting_morale())
+            .unwrap_or_else(|| self.starting_morale(&self.profile(fighter)))
+    }
+
+    /// The leader of `side`, if it has one.
+    pub fn leader_of(&self, fight: &Fight, side: Side) -> Option<ActorKey> {
+        fight
+            .fighters
+            .values()
+            .filter(|f| f.side == side)
+            .find(|f| self.profiles.get(&f.key).is_some_and(|p| p.leader))
+            .map(|f| f.key)
     }
 
     /// Records what a side's planning decided: who broke.
@@ -392,7 +517,7 @@ impl AiMemory {
     /// fight at the start of the round, `after` at its end.
     pub fn observe(&mut self, before: &Fight, after: &Fight, events: &[CombatEvent]) {
         let mut shock: BTreeMap<ActorKey, i32> = BTreeMap::new();
-        let mut downed: Vec<ActorKey> = Vec::new();
+        let mut fallen: Vec<ActorKey> = Vec::new();
         let mut dealt: BTreeMap<ActorKey, BTreeMap<ActorKey, u32>> = BTreeMap::new();
         for event in events {
             match event {
@@ -409,7 +534,9 @@ impl AiMemory {
                         .entry(*attacker)
                         .or_default() += damage;
                 }
-                CombatEvent::Downed { actor } => downed.push(*actor),
+                CombatEvent::Downed { actor } | CombatEvent::Yielded { actor } => {
+                    fallen.push(*actor)
+                }
                 _ => {}
             }
         }
@@ -427,9 +554,9 @@ impl AiMemory {
                     .min()
             };
             let moved = match now.standing {
-                super::Standing::Downed => continue,
-                super::Standing::Fled => Move::Retreated,
-                super::Standing::Up => match (nearest(was.cell), nearest(now.cell)) {
+                Standing::Downed | Standing::Yielded => continue,
+                Standing::Fled => Move::Retreated,
+                Standing::Up => match (nearest(was.cell), nearest(now.cell)) {
                     (Some(a), Some(b)) if b < a => Move::Closed,
                     (Some(a), Some(b)) if b > a => Move::Retreated,
                     _ => Move::Held,
@@ -450,17 +577,37 @@ impl AiMemory {
                     .map(|(key, _)| (target, key))
             })
             .collect();
-        for fallen in &downed {
-            let Some(side) = after.fighter(*fallen).map(|f| f.side) else {
+        self.shaken.clear();
+        for key in &fallen {
+            let Some(side) = after.fighter(*key).map(|f| f.side) else {
                 continue;
             };
+            let leader = self.profiles.get(key).is_some_and(|p| p.leader);
+            if leader {
+                self.shaken.insert(side);
+            }
             for f in after.fighters.values().filter(|f| f.is_up()) {
-                let change = if f.side == side {
-                    SHOCK_ALLY_DOWNED
-                } else {
-                    SHOCK_DOWNED_OPPONENT
+                let change = match (f.side == side, leader) {
+                    (true, true) => SHOCK_LEADER_FELL,
+                    (true, false) => SHOCK_ALLY_DOWNED,
+                    (false, _) => SHOCK_DOWNED_OPPONENT,
                 };
                 *shock.entry(f.key).or_default() += change;
+            }
+        }
+        // Half the group down this round: the rest roll.
+        let sides: BTreeSet<Side> = after.fighters.values().map(|f| f.side).collect();
+        for side in sides {
+            let half_down = |fight: &Fight| {
+                let group = fight.fighters.values().filter(|f| f.side == side);
+                let (all, out) = group.fold((0, 0), |(all, out), f| {
+                    let down = matches!(f.standing, Standing::Downed | Standing::Yielded);
+                    (all + 1, out + usize::from(down))
+                });
+                all > 1 && 2 * out >= all
+            };
+            if half_down(after) && !half_down(before) {
+                self.shaken.insert(side);
             }
         }
         for f in after.fighters.values().filter(|f| f.is_up()) {
@@ -551,20 +698,32 @@ pub(super) fn ai_draw(fight: &Fight, actor: ActorKey, index: u64) -> u64 {
     fight.draw(OUTSIDE_SUB_STEPS, actor, Purpose::Ai, index)
 }
 
+/// Opponents on their feet beyond `side`'s own count.
+fn outnumbered_by(fight: &Fight, side: Side) -> i32 {
+    let (allies, foes) = fight
+        .fighters
+        .values()
+        .filter(|f| f.is_up())
+        .fold((0, 0), |(a, o), f| {
+            if f.side == side {
+                (a + 1, o)
+            } else {
+                (a, o + 1)
+            }
+        });
+    (foes - allies).max(0)
+}
+
 /// Morale at planning: stored morale plus the situation as it stands.
 pub fn morale_now(fight: &Fight, memory: &AiMemory, me: &Combatant) -> i32 {
-    let allies = fight
-        .fighters
-        .values()
-        .filter(|f| f.is_up() && f.side == me.side)
-        .count() as i32;
-    let foes = fight
-        .fighters
-        .values()
-        .filter(|f| f.is_up() && f.side != me.side)
-        .count() as i32;
-    let outnumbered = (foes - allies).clamp(0, MAX_OUTNUMBERED);
-    (memory.morale_of(me) + outnumbered * OUTNUMBERED).clamp(0, MAX_MORALE)
+    let outnumbered = outnumbered_by(fight, me.side).min(MAX_OUTNUMBERED);
+    let led = memory
+        .leader_of(fight, me.side)
+        .filter(|leader| *leader != me.key)
+        .and_then(|leader| fight.fighter(leader))
+        .is_some_and(Combatant::is_up);
+    let lead = if led { LEADER_UP } else { 0 };
+    (memory.morale_of(me) + outnumbered * OUTNUMBERED + lead).clamp(0, MAX_MORALE)
 }
 
 /// Whether `me` breaks at this planning. Morale is checked once a round,
@@ -573,12 +732,25 @@ fn breaks(fight: &Fight, memory: &AiMemory, me: &Combatant, def: &ArchetypeDef) 
     if def.break_below_health > 0 && below(me, def.break_below_health) {
         return true;
     }
-    let morale = morale_now(fight, memory, me);
-    if morale > def.break_at {
-        return false;
+    if def.breaks_outnumbered && outnumbered_by(fight, me.side) > 0 {
+        return true;
     }
-    let chance = (BREAK_CHANCE + BREAK_CHANCE_PER_POINT * (def.break_at - morale)).clamp(0, 100);
-    roll_chance(ai_draw(fight, me.key, D_MORALE), chance as u32)
+    let morale = morale_now(fight, memory, me);
+    let mut chance = if morale <= def.break_at {
+        BREAK_CHANCE + BREAK_CHANCE_PER_POINT * (def.break_at - morale)
+    } else {
+        0
+    };
+    if memory.shaken.contains(&me.side) {
+        // The leader fell or half the group is down: everyone rolls, the
+        // steadier the less likely to go. PLACEHOLDER.
+        chance = chance.max((MAX_MORALE - morale) / 2);
+    }
+    chance > 0
+        && roll_chance(
+            ai_draw(fight, me.key, D_MORALE),
+            chance.clamp(0, 100) as u32,
+        )
 }
 
 /// Plans every fighter of `side` on their feet, from the fight as it stands
@@ -586,23 +758,42 @@ fn breaks(fight: &Fight, memory: &AiMemory, me: &Combatant, def: &ArchetypeDef) 
 pub fn plan_side(fight: &Fight, side: Side) -> SidePlans {
     let memory = &fight.ai;
     let mut out = SidePlans::default();
+    let mine: Vec<&Combatant> = fight
+        .fighters
+        .values()
+        .filter(|f| f.is_up() && f.side == side)
+        .collect();
+    let mut broken = BTreeSet::new();
+    for me in &mine {
+        if memory.broken.contains(&me.key) {
+            broken.insert(me.key);
+        } else if breaks(fight, memory, me, &memory.def_of(me)) {
+            broken.insert(me.key);
+            out.broke.insert(me.key);
+        }
+    }
+    // A pack breaks as one.
+    let pack: Vec<ActorKey> = mine
+        .iter()
+        .filter(|f| memory.def_of(f).pack)
+        .map(|f| f.key)
+        .collect();
+    if pack.iter().any(|key| broken.contains(key)) {
+        for key in pack {
+            if broken.insert(key) {
+                out.broke.insert(key);
+            }
+        }
+    }
     let reading = (memory.difficulty.prediction != Prediction::Off)
         .then(|| super::tactics::Reading::new(fight, side));
-    for me in fight.fighters.values() {
-        if !me.is_up() || me.side != side {
-            continue;
-        }
+    for me in mine {
         let profile = memory.profile(me);
-        let def = profile.archetype.def();
-        let broken = memory.broken.contains(&me.key) || {
-            let now = breaks(fight, memory, me, &def);
-            if now {
-                out.broke.insert(me.key);
-            }
-            now
-        };
-        let planned = if broken {
-            plan_broken(fight, me, &def)
+        let def = memory.def(profile.archetype);
+        let planned = if broken.contains(&me.key) {
+            plan_broken(fight, me, &profile, &def)
+        } else if let Some(stalk) = stalking(fight, reading.as_ref(), me, &def, &broken) {
+            stalk
         } else if let Some(reading) = &reading {
             let mut planned = reading.plan(me, &profile, morale_now(fight, memory, me));
             with_condition(fight, me, &def, &mut planned);
@@ -615,17 +806,124 @@ pub fn plan_side(fight: &Fight, side: Side) -> SidePlans {
     out
 }
 
-fn plan_broken(fight: &Fight, me: &Combatant, def: &ArchetypeDef) -> ActorPlan {
-    if def.on_break == BreakResponse::Flee && fight.grid.nearest_exit(me.cell).is_some() {
-        return ActorPlan {
-            plan: Plan::of([Order::Flee]),
-            reason: ReasonTag::Flee,
-        };
+/// True when `me`'s side has lost its leader (Downed or yielded) and fewer
+/// than half of it are still on their feet (AI design 6.2).
+fn routed(fight: &Fight, me: &Combatant) -> bool {
+    let Some(leader) = fight.ai.leader_of(fight, me.side) else {
+        return false;
+    };
+    let fell = fight
+        .fighter(leader)
+        .is_some_and(|f| matches!(f.standing, Standing::Downed | Standing::Yielded));
+    let group = fight.fighters.values().filter(|f| f.side == me.side);
+    let (all, up) = group.fold((0, 0), |(all, up), f| {
+        (all + 1, up + usize::from(f.is_up()))
+    });
+    fell && 2 * up < all
+}
+
+fn plan_broken(
+    fight: &Fight,
+    me: &Combatant,
+    profile: &AiProfile,
+    def: &ArchetypeDef,
+) -> ActorPlan {
+    use super::tactics::{safest_cell, way_out, WayOut};
+    let way = way_out(fight, me);
+    if profile.yields && !def.animal {
+        let cornered = match way {
+            WayOut::None => true,
+            WayOut::Cut(n) => n <= CORNERED_SUB_STEPS,
+            WayOut::Free => false,
+        } || routed(fight, me);
+        let willing = fight.ai.difficulty.yield_willingness_pct;
+        if def.on_break == BreakResponse::Yield
+            || (cornered && roll_chance(ai_draw(fight, me.key, D_YIELD), willing))
+        {
+            return ActorPlan {
+                plan: Plan::of([Order::Yield]),
+                reason: ReasonTag::Yield,
+            };
+        }
     }
-    ActorPlan {
+    let defend = ActorPlan {
         plan: Plan::of([Order::Defend; 6]),
         reason: ReasonTag::Defend,
+    };
+    let back_off = |reason: ReasonTag| {
+        safest_cell(fight, me)
+            .filter(|cell| *cell != me.cell)
+            .map(|cell| ActorPlan {
+                plan: Plan::of([Order::MoveToTile { cell }]),
+                reason,
+            })
+    };
+    match def.on_break {
+        BreakResponse::Freeze => defend,
+        BreakResponse::Withdraw => back_off(ReasonTag::Withdraw).unwrap_or(defend),
+        BreakResponse::Flee | BreakResponse::Yield => match way {
+            WayOut::Free => ActorPlan {
+                plan: Plan::of([Order::Flee]),
+                reason: ReasonTag::Flee,
+            },
+            // The way can be cut: get clear first and run next round. With
+            // nowhere clearer to go, run for it anyway.
+            WayOut::Cut(_) => back_off(ReasonTag::BreakOff).unwrap_or(ActorPlan {
+                plan: Plan::of([Order::Flee]),
+                reason: ReasonTag::Flee,
+            }),
+            WayOut::None => defend,
+        },
     }
+}
+
+/// A stalker's plan while its pack is not yet in position: close to Far
+/// of the target and wait there. `None` once every pack fighter is within
+/// Far, or when an opponent is already on it.
+fn stalking(
+    fight: &Fight,
+    reading: Option<&super::tactics::Reading>,
+    me: &Combatant,
+    def: &ArchetypeDef,
+    broken: &BTreeSet<ActorKey>,
+) -> Option<ActorPlan> {
+    if !def.stalk {
+        return None;
+    }
+    let opponents = || {
+        fight
+            .fighters
+            .values()
+            .filter(|o| o.is_up() && o.side != me.side)
+    };
+    if opponents().any(|o| RangeBand::Near.reaches(me.cell, o.cell)) {
+        return None;
+    }
+    let target = reading
+        .and_then(|r| r.intent.focus)
+        .and_then(|key| fight.fighter(key))
+        .or_else(|| opponents().min_by_key(|o| (me.cell.distance(o.cell), o.key)))?;
+    let in_position = fight
+        .fighters
+        .values()
+        .filter(|f| f.is_up() && f.side == me.side && !broken.contains(&f.key))
+        .filter(|f| fight.ai.def_of(f).pack)
+        .all(|f| RangeBand::Far.reaches(f.cell, target.cell));
+    if in_position {
+        return None;
+    }
+    let plan = if RangeBand::Far.reaches(me.cell, target.cell) {
+        Plan::of([Order::Hold])
+    } else {
+        Plan::of([Order::MoveToActor {
+            target: target.key,
+            band: RangeBand::Far,
+        }])
+    };
+    Some(ActorPlan {
+        plan,
+        reason: ReasonTag::Reposition,
+    })
 }
 
 /// The opponent `me` goes for, if any: by the archetype's focus, inside its
@@ -741,7 +1039,10 @@ fn plan_fighting(
 /// The archetype's standing condition, if it has one and there is a way
 /// out.
 fn with_condition(fight: &Fight, me: &Combatant, def: &ArchetypeDef, planned: &mut ActorPlan) {
-    if def.flee_below_health > 0 && fight.grid.nearest_exit(me.cell).is_some() {
+    if fight.ai.difficulty.use_conditions
+        && def.flee_below_health > 0
+        && fight.grid.nearest_exit(me.cell).is_some()
+    {
         planned.plan = std::mem::take(&mut planned.plan).when(
             Trigger::HealthBelow {
                 percent: def.flee_below_health,
