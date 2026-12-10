@@ -1,0 +1,274 @@
+//! Animals in fights (combat spec milestone C5, which is Fauna's Mob6):
+//! hunting, hostile animals met on the road, what is done with a beaten
+//! animal, carcasses and the offence of killing a protected one.
+//!
+//! A pack or herd fights as one side, led by its first member: the
+//! planner's leader and half-down rules (C3c) give it group morale. Its
+//! numbers come from its species' [`MobDef`]; how it fights comes from its
+//! temperament (AI design 6.1), or, when it is hunted, from the rule that a
+//! hunted animal means to get away (combat spec 8).
+//!
+//! COMBAT: animals exist only for the length of a fight. There are no core
+//! mobs out of a fight yet (Fauna Mob3), so a beast that flees or is left
+//! is gone, and the next one met is a new one.
+
+use super::scene::{line_up, open_field, ActiveFight, FightCause, FOES, SCENE_WIDTH};
+use super::{ActorKey, AiProfile, Cell, Combatant, Fate, Fight, Side};
+use crate::command::{CommandError, Event};
+use crate::ids::PersonId;
+use crate::mob::{mob, mobs, Carcass, MobDef, MobId, Offend};
+use crate::rng::{derive, roll_range, DOMAIN_ENCOUNTER};
+use crate::world::{TimeMode, World};
+use crate::{HOURS_PER_DAY, MINUTES_PER_HOUR};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Draw fields under [`DOMAIN_ENCOUNTER`]. Never renumber.
+const ENCOUNTER_SPECIES: u64 = 1;
+const ENCOUNTER_GROUP: u64 = 2;
+const HUNT_GROUP: u64 = 3;
+
+/// Where the party stands in a hunt: it has stalked to Near of the herd,
+/// which stands in the middle of the field. PLACEHOLDER.
+const HUNT_PARTY_X: i32 = 3;
+const HUNT_PREY_X: i32 = 6;
+
+/// The cell of the `i`-th member of a group lined up at column `x`: five
+/// to a column, from the middle outward, each further column a step back
+/// (away from the party) and a row off.
+fn group_cell(i: usize, x: i32, back: i32) -> Cell {
+    let column = (i / 5) as i32;
+    Cell::new(x + back * column, line_up(i % 5) - column % 2)
+}
+
+impl World {
+    /// The minute it is now, counted from the first minute of the
+    /// calendar. Carcasses spoil by it.
+    pub fn minute_count(&self) -> u64 {
+        let days = u64::from(self.date.days_since(crate::Date {
+            year: 0,
+            day_of_year: 0,
+        }));
+        let minutes_per_day = u64::from(HOURS_PER_DAY) * u64::from(MINUTES_PER_HOUR);
+        days * minutes_per_day
+            + u64::from(self.hour) * u64::from(MINUTES_PER_HOUR)
+            + u64::from(self.minute)
+    }
+
+    /// See [`crate::Command::Hunt`].
+    pub(crate) fn hunt(&mut self, id: &MobId) -> Result<Vec<Event>, CommandError> {
+        let def = mob(id).ok_or_else(|| CommandError::UnknownMob(id.clone()))?;
+        if !def.huntable() {
+            return Err(CommandError::NotHuntable(id.clone()));
+        }
+        if self.camped {
+            return Err(CommandError::StillCamped);
+        }
+        self.begin_mob_fight(FightCause::Hunt { mob: id.clone() }, def, None)
+    }
+
+    /// See [`crate::Command::MeetMobs`].
+    pub(crate) fn meet_mobs(&mut self, id: &MobId, count: u8) -> Result<Vec<Event>, CommandError> {
+        let def = mob(id).ok_or_else(|| CommandError::UnknownMob(id.clone()))?;
+        if !def.huntable() {
+            return Err(CommandError::NotHuntable(id.clone()));
+        }
+        self.begin_mob_fight(FightCause::Encounter { mob: id.clone() }, def, Some(count))
+    }
+
+    /// Opens a fight between the party and a group of `def`, of `count`
+    /// animals or, when `None`, as many as its group range draws for this
+    /// fight. A hunt puts the party within Near of the animals in the middle
+    /// of the field, and they have not noticed it yet: they hold for the
+    /// first round, the hunter's opening. Otherwise they line up across the
+    /// field as people do.
+    pub(crate) fn begin_mob_fight(
+        &mut self,
+        cause: FightCause,
+        def: &MobDef,
+        count: Option<u8>,
+    ) -> Result<Vec<Event>, CommandError> {
+        if self.fight.is_some() {
+            return Err(CommandError::InFight);
+        }
+        let hunted = matches!(cause, FightCause::Hunt { .. });
+        let party = self.party_members();
+        let (id, seed) = self.open_fight_seed();
+        let (fewest, most) = def.group;
+        let count = count.unwrap_or_else(|| {
+            let draw = derive(seed, DOMAIN_ENCOUNTER, &[HUNT_GROUP]);
+            roll_range(draw, u32::from(fewest), u32::from(most)) as u8
+        });
+        let count = count.clamp(fewest, most);
+        let (party_x, prey_x, back) = if hunted {
+            (HUNT_PARTY_X, HUNT_PREY_X, 1)
+        } else {
+            (2, SCENE_WIDTH as i32 - 3, 1)
+        };
+
+        let mut people = BTreeMap::new();
+        let mut fighters = Vec::new();
+        let mut profiles = BTreeMap::new();
+        for (i, &person_id) in party.iter().enumerate() {
+            let person = self
+                .person(person_id)
+                .ok_or(CommandError::UnknownPerson(person_id))?;
+            let key = ActorKey::person(&person.key);
+            let cell = Cell::new(party_x, line_up(i));
+            let fighter = match &person.sheet {
+                Some(sheet) => Combatant::from_sheet(key, Side::PARTY, cell, sheet),
+                None => Combatant::new(key, Side::PARTY, cell),
+            };
+            let mut profile = self.ai_profile(person_id, cell);
+            profile.leader = i == 0;
+            profiles.insert(key, profile);
+            people.insert(key, person_id);
+            fighters.push(fighter);
+        }
+        let archetype = if hunted {
+            def.hunted_archetype()
+        } else {
+            def.archetype()
+        };
+        let mut animals = BTreeMap::new();
+        let mut unaware = BTreeSet::new();
+        for i in 0..usize::from(count) {
+            let key = ActorKey::mob(self.next_mob_uid);
+            self.next_mob_uid = self.next_mob_uid.wrapping_add(1);
+            let cell = group_cell(i, prey_x, back);
+            fighters.push(Combatant::from_mob(key, FOES, cell, def));
+            let mut profile = AiProfile::new(archetype, def.morale, cell);
+            // The first of the group leads it: when it falls the rest
+            // lose heart (combat spec 8, group morale).
+            profile.leader = i == 0;
+            profile.yields = false;
+            profiles.insert(key, profile);
+            animals.insert(key, def.id.clone());
+            if hunted {
+                unaware.insert(key);
+            }
+        }
+        let mut fight = Fight::new(id, seed, open_field(), fighters);
+        fight.ai.profiles = profiles;
+        fight.ai.unaware = unaware;
+        fight.ai.defeat.insert(FOES, def.defeat_table());
+        self.fight = Some(ActiveFight {
+            fight,
+            cause: cause.clone(),
+            people,
+            resume_mode: self.time_mode,
+            seconds: 0,
+            reported: BTreeSet::new(),
+            fates_due: BTreeSet::new(),
+            mobs: animals,
+        });
+        self.time_mode = TimeMode::TurnBased;
+        Ok(vec![Event::FightBegan { fight: id, cause }])
+    }
+
+    /// The player's choice for a beaten animal: Kill leaves a carcass, and
+    /// offends whoever protects its species; Leave lets it limp away.
+    pub(crate) fn apply_mob_fate(
+        &mut self,
+        fighter: ActorKey,
+        id: &MobId,
+        fate: Fate,
+        by: Option<PersonId>,
+    ) -> Vec<Event> {
+        match fate {
+            Fate::Kill => {
+                let mut events = Vec::new();
+                let spoil_hours = mob(id).map_or(24, |d| d.spoil_hours);
+                let carcass = self.next_carcass_id;
+                self.next_carcass_id = self.next_carcass_id.wrapping_add(1);
+                self.carcasses.push(Carcass {
+                    id: carcass,
+                    mob: id.clone(),
+                    place: self.party_at,
+                    spoils_at: self.minute_count()
+                        + u64::from(spoil_hours) * u64::from(MINUTES_PER_HOUR),
+                });
+                events.push(Event::MobKilled {
+                    mob: id.clone(),
+                    fighter,
+                    by,
+                    carcass,
+                });
+                if let Some(def) = mob(id) {
+                    for protection in &def.protections {
+                        if protection.triggers.contains(&Offend::Kill) {
+                            events.push(Event::Offence {
+                                mob: id.clone(),
+                                trigger: Offend::Kill,
+                                by,
+                                patron: protection.patron.clone(),
+                                standing: protection.standing,
+                                place: self.party_at,
+                            });
+                        }
+                    }
+                }
+                events
+            }
+            _ => vec![Event::MobSpared {
+                mob: id.clone(),
+                fighter,
+                by,
+            }],
+        }
+    }
+
+    /// Takes away every carcass whose time is up.
+    pub(crate) fn spoil_carcasses(&mut self, events: &mut Vec<Event>) {
+        let now = self.minute_count();
+        self.carcasses.retain(|carcass| {
+            if carcass.spoils_at > now {
+                return true;
+            }
+            events.push(Event::CarcassSpoiled {
+                carcass: carcass.id,
+                mob: carcass.mob.clone(),
+            });
+            false
+        });
+    }
+
+    /// What a road encounter meets, if any species is met on roads: a
+    /// species by its road weight and a group size from its range, both
+    /// drawn from the game seed, the day and the road (Fauna 8.4), never
+    /// from the world's running random stream. PLACEHOLDER for Fauna's
+    /// encounter tables by biome and hour (Mob1).
+    pub(crate) fn road_mobs(&self, from: u64, to: u64) -> Option<(&'static MobDef, u8)> {
+        let day = u64::from(self.date.days_since(crate::Date {
+            year: 0,
+            day_of_year: 0,
+        }));
+        let (a, b) = if from <= to { (from, to) } else { (to, from) };
+        let fields = [day, a, b];
+        let total: u64 = mobs().values().map(|d| u64::from(d.road_weight)).sum();
+        if total == 0 {
+            return None;
+        }
+        let draw = derive(
+            self.game_seed(),
+            DOMAIN_ENCOUNTER,
+            &[&fields[..], &[ENCOUNTER_SPECIES]].concat(),
+        );
+        let mut pick = draw % total;
+        let def = mobs().values().find(|d| {
+            let weight = u64::from(d.road_weight);
+            if pick < weight {
+                true
+            } else {
+                pick -= weight;
+                false
+            }
+        })?;
+        let draw = derive(
+            self.game_seed(),
+            DOMAIN_ENCOUNTER,
+            &[&fields[..], &[ENCOUNTER_GROUP]].concat(),
+        );
+        let count = roll_range(draw, u32::from(def.group.0), u32::from(def.group.1)) as u8;
+        Some((def, count))
+    }
+}

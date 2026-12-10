@@ -26,6 +26,11 @@
 //                    animals)
 // stalk              holds at Far from its target until every pack fighter
 //                    on its side is within Far of it
+// timid              breaks at its first planning: it means to get away
+//                    (optional; false when left out)
+// steadfast          never breaks (optional)
+// provoked           once hurt, stops running and fights as this archetype
+//                    (optional; None when left out)
 // weights            what the scored planner values, out of 100:
 //                    damage dealt, risk taken, position (per cell from the
 //                    post, leashed only), ally (finishing a hurt target),
@@ -111,5 +116,51 @@
         breaks_outnumbered: true,
         stalk: true,
         weights: (damage: 110, risk: 70, position: 0, ally: 150, morale: 100, aggression: 100),
+    ),
+    // Animals (C5). A skittish animal only runs; a passive or hunted one
+    // runs until it is hurt, then turns on the one who hurt it; a bound
+    // one holds its place to the end.
+    Skittish: (
+        focus: Nearest,
+        morale_shift: 0,
+        break_at: 100,
+        break_below_health: 0,
+        on_break: Flee,
+        defend_below_health: 0,
+        heavy_opener: false,
+        leash: None,
+        flee_below_health: 0,
+        animal: true,
+        timid: true,
+        weights: (damage: 50, risk: 150, position: 0, ally: 50, morale: 150, aggression: 0),
+    ),
+    Avoider: (
+        focus: Nearest,
+        morale_shift: 0,
+        break_at: 100,
+        break_below_health: 0,
+        on_break: Flee,
+        defend_below_health: 0,
+        heavy_opener: false,
+        leash: None,
+        flee_below_health: 0,
+        animal: true,
+        timid: true,
+        provoked: Some(Beast),
+        weights: (damage: 80, risk: 100, position: 0, ally: 50, morale: 100, aggression: 40),
+    ),
+    Anchor: (
+        focus: Nearest,
+        morale_shift: 0,
+        break_at: 0,
+        break_below_health: 0,
+        on_break: Freeze,
+        defend_below_health: 0,
+        heavy_opener: false,
+        leash: Some(1),
+        flee_below_health: 0,
+        animal: true,
+        steadfast: true,
+        weights: (damage: 100, risk: 30, position: 150, ally: 50, morale: 0, aggression: 0),
     ),
 }

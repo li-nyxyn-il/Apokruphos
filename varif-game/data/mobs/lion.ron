@@ -1,0 +1,20 @@
+// One species (Fauna design 8.1; combat spec C5). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// Stalks lone travellers off-road (Fauna section 5).
+MobDef(
+    id: "lion",
+    name: "Lion",
+    family: Predator,
+    temperament: Territorial,
+    group: (1, 1),
+    threat: 3,
+    health: 60,
+    damage: (4, 10),
+    damage_kind: Cut,
+    combat_speed: 20,
+    morale: 50,
+    hostile: true,
+    spoil_hours: 48,
+    road_weight: 8,
+)

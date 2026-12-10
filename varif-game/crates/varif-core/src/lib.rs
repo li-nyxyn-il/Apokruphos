@@ -23,6 +23,7 @@ pub mod fatigue;
 pub mod ids;
 pub mod knowledge;
 pub mod layout;
+pub mod mob;
 pub mod nav;
 pub mod npc;
 pub mod pump;
@@ -78,6 +79,7 @@ pub use fatigue::{
 };
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
+pub use mob::{mob, mobs, Carcass, Family, MobDef, MobId, Offend, Patron, Protection, Temperament};
 pub use nav::{
     astar, mode_grid, Barrier, CrossingEdge, Entrances, Hierarchy, NavGrid, NavPath, BLOCKED,
     NAV_BLOCK,

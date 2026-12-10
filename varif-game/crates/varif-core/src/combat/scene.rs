@@ -11,6 +11,7 @@ use crate::character::ItemType;
 use crate::command::{AdvanceKind, CommandError, Event};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
+use crate::mob::MobId;
 use crate::world::{TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,6 +40,10 @@ pub enum FightCause {
     Dialogue { person: PersonId },
     /// The player attacked someone ([`crate::Command::BeginFight`]).
     PlayerAttack { person: PersonId },
+    /// The party hunted an animal ([`crate::Command::Hunt`], C5).
+    Hunt { mob: MobId },
+    /// Hostile animals met the party on the road (C5).
+    Encounter { mob: MobId },
 }
 
 impl FightCause {
@@ -46,8 +51,10 @@ impl FightCause {
     /// (combat spec 9, crimes in fights).
     pub fn opened_by(&self) -> Side {
         match self {
-            FightCause::TooHostileToTalk { .. } | FightCause::Dialogue { .. } => FOES,
-            FightCause::PlayerAttack { .. } => Side::PARTY,
+            FightCause::TooHostileToTalk { .. }
+            | FightCause::Dialogue { .. }
+            | FightCause::Encounter { .. } => FOES,
+            FightCause::PlayerAttack { .. } | FightCause::Hunt { .. } => Side::PARTY,
         }
     }
 }
@@ -72,11 +79,19 @@ pub struct ActiveFight {
     /// left (C6).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub fates_due: BTreeSet<ActorKey>,
+    /// Which species each animal fighter is (C5).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mobs: BTreeMap<ActorKey, MobId>,
 }
 
 impl ActiveFight {
     pub fn person_of(&self, key: ActorKey) -> Option<PersonId> {
         self.people.get(&key).copied()
+    }
+
+    /// The species of an animal fighter (C5).
+    pub fn mob_of(&self, key: ActorKey) -> Option<&MobId> {
+        self.mobs.get(&key)
     }
 }
 
@@ -94,18 +109,8 @@ impl World {
         if self.fight.is_some() {
             return Err(CommandError::InFight);
         }
-        let mut party: Vec<PersonId> = self.player_id().into_iter().collect();
-        for (index, person) in self.people.iter().enumerate() {
-            let id = PersonId(index as u32);
-            if person.in_party && !person.dead && !party.contains(&id) {
-                party.push(id);
-            }
-        }
-        let mut grid = FightGrid::open(SCENE_WIDTH, SCENE_HEIGHT);
-        for y in 0..SCENE_HEIGHT as i32 {
-            grid.exits.insert(Cell::new(0, y));
-            grid.exits.insert(Cell::new(SCENE_WIDTH as i32 - 1, y));
-        }
+        let party = self.party_members();
+        let grid = open_field();
         let mut people = BTreeMap::new();
         let mut fighters = Vec::new();
         let mut profiles = BTreeMap::new();
@@ -148,9 +153,23 @@ impl World {
             seconds: 0,
             reported: BTreeSet::new(),
             fates_due: BTreeSet::new(),
+            mobs: BTreeMap::new(),
         });
         self.time_mode = TimeMode::TurnBased;
         Ok(vec![Event::FightBegan { fight: id, cause }])
+    }
+
+    /// The party as it goes into a fight: the player first, then the living
+    /// members in the order of the people table.
+    pub(crate) fn party_members(&self) -> Vec<PersonId> {
+        let mut party: Vec<PersonId> = self.player_id().into_iter().collect();
+        for (index, person) in self.people.iter().enumerate() {
+            let id = PersonId(index as u32);
+            if person.in_party && !person.dead && !party.contains(&id) {
+                party.push(id);
+            }
+        }
+        party
     }
 
     /// How the planner plays a person (AI design 6.1): a bandit is a
@@ -161,7 +180,7 @@ impl World {
     ///
     /// COMBAT: PROPOSED links, and friendliness does not raise aggression
     /// yet (C3b).
-    fn ai_profile(&self, id: PersonId, post: Cell) -> AiProfile {
+    pub(super) fn ai_profile(&self, id: PersonId, post: Cell) -> AiProfile {
         let Some(sheet) = self.person(id).and_then(|p| p.sheet.as_ref()) else {
             return AiProfile::new(Archetype::Brawler, DEFAULT_MORALE, post);
         };
@@ -346,7 +365,7 @@ impl World {
             .values()
             .filter(|f| f.side != winner)
             .filter(|f| matches!(f.standing, Standing::Downed | Standing::Yielded))
-            .filter(|f| active.people.contains_key(&f.key))
+            .filter(|f| active.people.contains_key(&f.key) || active.mobs.contains_key(&f.key))
             .map(|f| f.key)
             .collect();
         if winner == Side::PARTY {
@@ -380,13 +399,28 @@ impl World {
         fighter: ActorKey,
         fate: Fate,
     ) -> Result<Vec<Event>, CommandError> {
-        let active = self.fight.as_mut().ok_or(CommandError::NoFight)?;
-        if !active.fates_due.remove(&fighter) {
+        let by = self.player_id();
+        let active = self.fight.as_ref().ok_or(CommandError::NoFight)?;
+        if !active.fates_due.contains(&fighter) {
             return Err(CommandError::NoFateDue(fighter));
         }
-        let person = active.person_of(fighter).expect("fates are due for people");
-        let by = self.player_id();
-        let mut events = self.apply_fate(person, fate, by, Side::PARTY);
+        let mob = active.mob_of(fighter).cloned();
+        let person = active.person_of(fighter);
+        let mut events = match mob {
+            Some(mob) => {
+                if !matches!(fate, Fate::Kill | Fate::Leave) {
+                    return Err(CommandError::FateNotForAnimals(fate));
+                }
+                self.apply_mob_fate(fighter, &mob, fate, by)
+            }
+            None => {
+                let person = person.expect("fates are due for people");
+                self.apply_fate(person, fate, by, Side::PARTY)
+            }
+        };
+        if let Some(active) = self.fight.as_mut() {
+            active.fates_due.remove(&fighter);
+        }
         let active = self.fight.as_ref().expect("checked");
         if active.fates_due.is_empty() {
             let outcome = active.fight.outcome.expect("fates come after the end");
@@ -530,8 +564,19 @@ impl World {
     }
 }
 
+/// PLACEHOLDER scene: an open field whose left and right edges are ways
+/// out.
+pub(crate) fn open_field() -> FightGrid {
+    let mut grid = FightGrid::open(SCENE_WIDTH, SCENE_HEIGHT);
+    for y in 0..SCENE_HEIGHT as i32 {
+        grid.exits.insert(Cell::new(0, y));
+        grid.exits.insert(Cell::new(SCENE_WIDTH as i32 - 1, y));
+    }
+    grid
+}
+
 /// The row of the `i`-th fighter of a side: from the middle outward.
-fn line_up(i: usize) -> i32 {
+pub(crate) fn line_up(i: usize) -> i32 {
     let middle = SCENE_HEIGHT as i32 / 2;
     let step = (i as i32 + 1) / 2 * 2;
     if i.is_multiple_of(2) {

@@ -1,0 +1,23 @@
+// One species (Fauna design 8.1; combat spec C5). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// Phionyx's image; protected, never hostile (Fauna section 5 and 6.10).
+// Never met on a road, but it can be hunted, at a cost.
+MobDef(
+    id: "red_falcon",
+    name: "Red falcon",
+    family: Bird,
+    temperament: Skittish,
+    group: (1, 1),
+    threat: 0,
+    health: 6,
+    damage: (1, 2),
+    damage_kind: Cut,
+    combat_speed: 20,
+    morale: 20,
+    hostile: false,
+    spoil_hours: 24,
+    protections: [
+        (patron: God("Phionyx"), triggers: [Kill], standing: -20),
+    ],
+)

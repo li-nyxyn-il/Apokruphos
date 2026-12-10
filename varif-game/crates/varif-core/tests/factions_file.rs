@@ -202,7 +202,10 @@ fn a_missing_factions_file_means_the_old_four() {
 
 #[test]
 fn check_factions_file_is_the_editor_gate() {
-    assert_eq!(check_factions_file(MAIN, FACTIONS, &common::people()), Ok(()));
+    assert_eq!(
+        check_factions_file(MAIN, FACTIONS, &common::people()),
+        Ok(())
+    );
     assert!(matches!(
         check_factions_file(MAIN, "(", &[]),
         Err(DataError::FactionsParse(_))
@@ -371,7 +374,10 @@ fn a_tree_naming_a_new_faction_is_fine_and_check_tree_names_the_problem() {
         },
         vec![],
     );
-    assert_eq!(check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest), Ok(()));
+    assert_eq!(
+        check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest),
+        Ok(())
+    );
     let tree = hest.tree.unwrap();
     assert_eq!(
         varif_core::check_tree(&tree, &[], &[], &[FactionId::PLAYER]),

@@ -29,7 +29,7 @@
 use super::fighter::{Combatant, Side, Standing};
 use super::grid::{Cell, RangeBand};
 use super::key::ActorKey;
-use super::order::{Order, Plan, Trigger};
+use super::order::{Order, Plan, Trigger, SUB_STEPS};
 use super::{CombatEvent, DefeatTable, Fight, Purpose, OUTSIDE_SUB_STEPS};
 use crate::rng::roll_chance;
 use serde::{Deserialize, Serialize};
@@ -103,6 +103,8 @@ pub enum ReasonTag {
     Yield,
     Rally,
     Search,
+    /// Had not noticed the party yet: a hunted animal's first round (C5).
+    Unaware,
 }
 
 /// How a fighter fights (AI design 6.1). PROPOSED names, not canon.
@@ -120,6 +122,13 @@ pub enum Archetype {
     /// A hunting animal: stalks, goes for the weakest with its pack,
     /// breaks with its pack or when outnumbered.
     PackHunter,
+    /// A skittish animal: runs from the start and never turns (C5).
+    Skittish,
+    /// A passive or hunted animal: keeps away until it is hurt, then
+    /// fights as a [`Archetype::Beast`] (C5).
+    Avoider,
+    /// A bound being: holds its place and never breaks (C5).
+    Anchor,
 }
 
 /// Whom an archetype goes for.
@@ -189,6 +198,16 @@ pub struct ArchetypeDef {
     /// is within Far of it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub stalk: bool,
+    /// Breaks at its first planning: it means to get away (C5).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub timid: bool,
+    /// Never breaks, whatever its morale or its side's (C5).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub steadfast: bool,
+    /// Once it takes damage it stops running and fights as this archetype
+    /// for the rest of the fight (C5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provoked: Option<Archetype>,
     /// What the scored planner values (C3b).
     pub weights: Weights,
 }
@@ -355,12 +374,15 @@ impl Difficulty {
 }
 
 impl Archetype {
-    pub const ALL: [Archetype; 5] = [
+    pub const ALL: [Archetype; 8] = [
         Archetype::Brawler,
         Archetype::Raider,
         Archetype::Guard,
         Archetype::Beast,
         Archetype::PackHunter,
+        Archetype::Skittish,
+        Archetype::Avoider,
+        Archetype::Anchor,
     ];
 
     /// The archetype's numbers from the built-in archetypes file, before
@@ -443,6 +465,10 @@ pub struct AiMemory {
     /// opens (C6). A side missing here goes by [`DefeatTable::default`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub defeat: BTreeMap<Side, DefeatTable>,
+    /// Fighters that have not noticed their foes yet: they hold for the
+    /// first round, the hunter's opening (C5).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unaware: BTreeSet<ActorKey>,
 }
 
 impl Default for AiMemory {
@@ -458,6 +484,7 @@ impl Default for AiMemory {
             difficulty: Difficulty::default(),
             archetypes: built_in_table(),
             defeat: BTreeMap::new(),
+            unaware: BTreeSet::new(),
         }
     }
 }
@@ -549,6 +576,21 @@ impl AiMemory {
                     fallen.push(*actor)
                 }
                 _ => {}
+            }
+        }
+        // Everyone has noticed the fight by the end of its first round.
+        self.unaware.clear();
+        // A fighter that runs until hurt turns once it is (C5).
+        for target in dealt.keys() {
+            let Some(f) = after.fighter(*target).filter(|f| f.is_up()) else {
+                continue;
+            };
+            let mut profile = self.profile(f);
+            if let Some(turned) = self.def(profile.archetype).provoked {
+                profile.archetype = turned;
+                self.profiles.insert(f.key, profile);
+                self.broken.remove(&f.key);
+                self.calm.remove(&f.key);
             }
         }
         let window = usize::from(self.difficulty.habit_window);
@@ -740,6 +782,12 @@ pub fn morale_now(fight: &Fight, memory: &AiMemory, me: &Combatant) -> i32 {
 /// Whether `me` breaks at this planning. Morale is checked once a round,
 /// at planning, so every draw stays in the planning stream (AI design 6.2).
 fn breaks(fight: &Fight, memory: &AiMemory, me: &Combatant, def: &ArchetypeDef) -> bool {
+    if def.steadfast {
+        return false;
+    }
+    if def.timid {
+        return true;
+    }
     if def.break_below_health > 0 && below(me, def.break_below_health) {
         return true;
     }
@@ -786,7 +834,7 @@ pub fn plan_side(fight: &Fight, side: Side) -> SidePlans {
     // A pack breaks as one.
     let pack: Vec<ActorKey> = mine
         .iter()
-        .filter(|f| memory.def_of(f).pack)
+        .filter(|f| memory.def_of(f).pack && !memory.def_of(f).steadfast)
         .map(|f| f.key)
         .collect();
     if pack.iter().any(|key| broken.contains(key)) {
@@ -801,7 +849,12 @@ pub fn plan_side(fight: &Fight, side: Side) -> SidePlans {
     for me in mine {
         let profile = memory.profile(me);
         let def = memory.def(profile.archetype);
-        let planned = if broken.contains(&me.key) {
+        let planned = if memory.unaware.contains(&me.key) {
+            ActorPlan {
+                plan: Plan::of([Order::Hold; SUB_STEPS as usize]),
+                reason: ReasonTag::Unaware,
+            }
+        } else if broken.contains(&me.key) {
             plan_broken(fight, me, &profile, &def)
         } else if let Some(stalk) = stalking(fight, reading.as_ref(), me, &def, &broken) {
             stalk

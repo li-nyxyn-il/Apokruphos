@@ -606,6 +606,32 @@ fn describe(world: &World, event: &Event) -> String {
         ),
         Event::DayPassed { date } => format!("  {date}"),
         Event::RoadEncounter { .. } => "  Something meets the party on the road.".to_string(),
+        Event::MobsMet {
+            mob,
+            count,
+            hostile,
+        } => {
+            let mood = if *hostile {
+                "and they mean harm"
+            } else {
+                "keeping their distance"
+            };
+            format!("  {count} {} on the road, {mood}.", mob.name())
+        }
+        Event::MobKilled { mob, .. } => {
+            format!("The {} is killed. Its carcass lies here.", mob.name())
+        }
+        Event::MobSpared { mob, .. } => format!("The {} limps away.", mob.name()),
+        Event::Offence { mob, patron, .. } => {
+            let who = match patron {
+                varif_core::Patron::God(name) => name.clone(),
+                varif_core::Patron::Faction(id) => world
+                    .faction(id)
+                    .map_or_else(|| id.key().to_string(), |f| f.name.clone()),
+            };
+            format!("Killing the {} offends {who}.", mob.name())
+        }
+        Event::CarcassSpoiled { mob, .. } => format!("The {} carcass has spoiled.", mob.name()),
         Event::Traveled {
             to,
             distance,
@@ -762,14 +788,15 @@ fn describe(world: &World, event: &Event) -> String {
         } => format!("You give {} {count} {item}.", person_name(world, *person)),
         Event::ItemGranted { item, count } => format!("You receive {count} {item}."),
         Event::CombatStarted { person } => format!("{} attacks.", person_name(world, *person)),
-        Event::FightBegan { cause, .. } => {
-            let foe = match cause {
-                FightCause::TooHostileToTalk { person }
-                | FightCause::Dialogue { person }
-                | FightCause::PlayerAttack { person } => *person,
-            };
-            format!("A fight with {} begins.", person_name(world, foe))
-        }
+        Event::FightBegan { cause, .. } => match cause {
+            FightCause::TooHostileToTalk { person }
+            | FightCause::Dialogue { person }
+            | FightCause::PlayerAttack { person } => {
+                format!("A fight with {} begins.", person_name(world, *person))
+            }
+            FightCause::Hunt { mob } => format!("The party closes on the {}.", mob.name()),
+            FightCause::Encounter { mob } => format!("The {} come at the party.", mob.name()),
+        },
         Event::FightRound {
             round,
             events,

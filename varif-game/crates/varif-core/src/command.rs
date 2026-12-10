@@ -18,6 +18,7 @@ use crate::fatigue::{
 };
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::{Knowledge, MapCell, RevealSource, MAX_AREA_SIDE};
+use crate::mob::{MobId, Offend, Patron};
 use crate::npc::Standing;
 use crate::quest::{Outcome, BACK};
 use crate::schedule::Schedule;
@@ -347,6 +348,17 @@ pub enum Command {
     /// Once the party has won a fight: what happens to one fallen foe
     /// ([`Event::FatesDue`] lists them). The fight ends with the last.
     ChooseFate { fighter: ActorKey, fate: Fate },
+    /// Go after an animal of this species where the party is (C5): a fight
+    /// in which the animals mean to get away. The party has stalked to
+    /// within Near of them and they have not noticed it yet, so they hold
+    /// for the first round. COMBAT: until Fauna's habitats exist, any
+    /// huntable species can be hunted anywhere.
+    Hunt { mob: MobId },
+    /// Animals of this species come upon the party where it is, as a
+    /// hostile road encounter does: a fight they opened, played by their
+    /// temperament. For quests and story events, and tests. `count` is
+    /// held to the species' group range.
+    MeetMobs { mob: MobId, count: u8 },
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -789,6 +801,43 @@ pub enum Event {
         person: PersonId,
         severity: Severity,
     },
+    /// What a road encounter met (C5): `count` of a species. A hostile
+    /// group opens a fight at once ([`Event::FightBegan`] follows); any
+    /// other keeps its distance.
+    MobsMet {
+        mob: MobId,
+        count: u8,
+        hostile: bool,
+    },
+    /// A beaten animal was killed (the Kill fate), leaving a carcass.
+    MobKilled {
+        mob: MobId,
+        fighter: ActorKey,
+        by: Option<PersonId>,
+        carcass: u32,
+    },
+    /// A beaten animal was left to limp away (the Leave fate).
+    MobSpared {
+        mob: MobId,
+        fighter: ActorKey,
+        by: Option<PersonId>,
+    },
+    /// An animal under a god's or a faction's protection was harmed (Fauna
+    /// 6.10; Decided, 3 Dec 2026: the cost is the patron's own). Nothing
+    /// applies the cost yet: favour and standing read this when they exist.
+    Offence {
+        mob: MobId,
+        trigger: Offend,
+        by: Option<PersonId>,
+        patron: Patron,
+        standing: i32,
+        place: PlaceId,
+    },
+    /// A carcass spoiled and is gone.
+    CarcassSpoiled {
+        carcass: u32,
+        mob: MobId,
+    },
 }
 
 impl Event {
@@ -930,6 +979,12 @@ pub enum CommandError {
     NotYourFighter(ActorKey),
     /// No fate is waiting to be chosen for this fighter.
     NoFateDue(ActorKey),
+    /// An animal can only be killed or left (C5).
+    FateNotForAnimals(Fate),
+    /// No species has this key.
+    UnknownMob(MobId),
+    /// This species is not hunted: it is owned or tame.
+    NotHuntable(MobId),
     /// The round's plans were refused ([`crate::combat::PlanError`]).
     BadPlan(PlanError),
     /// There is no conversation to say anything in.
@@ -1069,6 +1124,15 @@ impl fmt::Display for CommandError {
                 write!(f, "{key:?} is not on the party's side")
             }
             CommandError::NoFateDue(key) => write!(f, "no fate is due for {key:?}"),
+            CommandError::FateNotForAnimals(fate) => {
+                write!(
+                    f,
+                    "an animal can be killed or left, not given {}",
+                    fate.name()
+                )
+            }
+            CommandError::UnknownMob(id) => write!(f, "there is no animal \"{id}\""),
+            CommandError::NotHuntable(id) => write!(f, "{id} is not hunted"),
             CommandError::BadPlan(error) => write!(f, "{error}"),
             CommandError::NotRecruitable => write!(f, "they will not join the party"),
             CommandError::NoDistance => {
@@ -1232,6 +1296,13 @@ impl World {
                     | Command::StartQuest { .. }
                     | Command::SetQuestStage { .. }
                     | Command::AbandonQuest { .. }
+                    // A fight met on the road is fought there (C5), and
+                    // the party can hunt along the way.
+                    | Command::SubmitPlans { .. }
+                    | Command::AutoResolve
+                    | Command::ChooseFate { .. }
+                    | Command::Hunt { .. }
+                    | Command::MeetMobs { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -1302,6 +1373,8 @@ impl World {
             Command::SubmitPlans { plans } => self.submit_plans(plans),
             Command::AutoResolve => self.auto_resolve(),
             Command::ChooseFate { fighter, fate } => self.choose_fate(fighter, fate),
+            Command::Hunt { mob } => self.hunt(&mob),
+            Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
@@ -2439,9 +2512,30 @@ impl World {
             moved += step;
             left -= step;
             if let Some(event) = self.pause_hook(kind) {
+                let met = match &event {
+                    Event::RoadEncounter { from, to, .. } => {
+                        self.road_mobs(u64::from(from.0), u64::from(to.0))
+                    }
+                    _ => None,
+                };
                 events.push(event);
                 self.clock_paused = true;
                 stopped = true;
+                if let Some((def, count)) = met {
+                    events.push(Event::MobsMet {
+                        mob: def.id.clone(),
+                        count,
+                        hostile: def.hostile,
+                    });
+                    if def.hostile {
+                        let cause = FightCause::Encounter {
+                            mob: def.id.clone(),
+                        };
+                        if let Ok(began) = self.begin_mob_fight(cause, def, Some(count)) {
+                            events.extend(began);
+                        }
+                    }
+                }
                 break;
             }
         }
@@ -2539,6 +2633,7 @@ impl World {
             events.push(Event::DayPassed { date: self.date });
             self.heal_wounds(1, false, events);
         }
+        self.spoil_carcasses(events);
     }
 
     fn walk(&mut self, to: SiteId) -> Result<Vec<Event>, CommandError> {

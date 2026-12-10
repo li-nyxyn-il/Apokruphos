@@ -1,0 +1,22 @@
+// One species (Fauna design 8.1; combat spec C5). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// Herds; can trample if provoked (Fauna section 5).
+MobDef(
+    id: "bison",
+    name: "Bison",
+    family: Grazer,
+    temperament: Passive,
+    group: (3, 8),
+    threat: 3,
+    health: 120,
+    damage: (4, 12),
+    damage_kind: Blunt,
+    armour: 2,
+    combat_speed: 16,
+    morale: 50,
+    size: 2,
+    hostile: false,
+    spoil_hours: 72,
+    road_weight: 12,
+)
