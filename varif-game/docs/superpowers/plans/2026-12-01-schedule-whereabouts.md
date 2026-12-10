@@ -1,5 +1,7 @@
 # Step 5: NPCs are where their schedule says
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 5 of "Implementation roadmap" in the Notion page "Apokruphos: Playable World Space in Bevy (Design)", section 10. Decided by Casimir, 1 Dec 2026: NPCs are found where their schedule says (the "code gap" in section 3).
 
 ## Spec

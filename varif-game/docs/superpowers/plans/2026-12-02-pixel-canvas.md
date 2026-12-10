@@ -1,5 +1,7 @@
 # Step 15: the pixel canvas and isometric coordinates
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 15. Depends on step 13.
 
 ## Spec

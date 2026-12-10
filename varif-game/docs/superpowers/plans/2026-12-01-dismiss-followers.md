@@ -1,5 +1,7 @@
 # Step 8b: followers can leave
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 8b (Casimir, 1 Dec 2026). Depends on step 5.
 
 ## Spec

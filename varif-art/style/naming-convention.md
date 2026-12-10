@@ -1,5 +1,7 @@
 # Asset naming convention
 
+[[apokruphos-documents-hub]]
+
 Draft 1 — 2026-11-16 (America/Chicago). Script-friendly lowercase `snake_case`. Companion to `sprite-tile-spec.md` and `shot-list.md`.
 
 ## Pattern

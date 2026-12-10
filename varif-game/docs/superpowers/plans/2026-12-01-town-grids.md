@@ -1,5 +1,7 @@
 # Step 6: town grids
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 6 of "Implementation roadmap" in the Notion page "Apokruphos: Playable World Space in Bevy (Design)", section 10. Section 7, "Inside a place": each place with sites gets a `TownGrid`, the rule layers of its local map plus a world-space origin; art layers stay in view data.
 
 ## Spec
