@@ -21,7 +21,7 @@
 [
     (
         place: "sthepenhall",
-        origin: (832165, 970735),
+        origin: (831048, 969432),
         height: [
             "000000000000000000",
             "000000000000111110",
@@ -66,11 +66,11 @@
             "market": (8, 4),
             "palace": (14, 2),
         },
-        notes: "PLACEHOLDER. Sthepenhall: a walled town entered from the west, with an upper town one step up.\nASSUMPTION: the map position times about 745 cells a map pixel.",
+        notes: "PLACEHOLDER. Sthepenhall: a walled town entered from the west, with an upper town one step up.\nOrigin: the map position times 744 cells a map pixel (Casimir, 10 Dec 2026).",
     ),
     (
         place: "yhlgrym",
-        origin: (913370, 864945),
+        origin: (912144, 863784),
         height: [
             "00000000000000000000",
             "04444000000000122220",
@@ -123,6 +123,6 @@
             "nedia": (2, 2),
             "palace": (16, 9),
         },
-        notes: "PLACEHOLDER. Yhlgrym: the North Gate, a slope up to the Krypt's terrace, and the nedia hyl, a cliff with stairs.\nASSUMPTION: the map position times about 745 cells a map pixel.",
+        notes: "PLACEHOLDER. Yhlgrym: the North Gate, a slope up to the Krypt's terrace, and the nedia hyl, a cliff with stairs.\nOrigin: the map position times 744 cells a map pixel (Casimir, 10 Dec 2026).",
     ),
 ]

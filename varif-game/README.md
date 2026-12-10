@@ -207,7 +207,7 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
   - The grid is drawn top-down, a square a cell. Cells are shaded by height, blocked cells crossed out, ramps hatched, and an open cell no gate reaches is outlined in red. Sites are labelled dots, and gates are red.
   - **Layers:** Height (0 to 7 steps), Walkable (open or blocked), Ramp (on or off) and Sites (pick a site, then click the cell it stands on). Click or drag to paint; one stroke is one undo step.
   - **Size:** Resize grows or shrinks the grid at its east and south edges. A shrink is refused while a site stands on a cell that would go.
-  - **Making and deleting:** Delete grid removes it. The place form's "Make a town grid" makes a blank one: flat and open, the gates down the west edge, the other sites in rows, and its origin from the map at 745 cells a map pixel. A site added to a place with a grid stands on a free cell at once.
+  - **Making and deleting:** Delete grid removes it. The place form's "Make a town grid" makes a blank one: flat and open, the gates down the west edge, the other sites in rows, and its origin from the map at 744 cells a map pixel. A site added to a place with a grid stands on a free cell at once.
   - The problem list shows any site that is blocked, off the grid or out of reach of a gate as you paint.
 - **New places** go at the end of the list, so the places a saved game knows by number keep their numbers.
 - **Saving.** Save world is refused while there is an error. It writes only the files that changed, then the other modes check against the saved world.

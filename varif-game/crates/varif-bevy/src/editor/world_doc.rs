@@ -1210,7 +1210,7 @@ mod tests {
         let town = doc.new_town(at).unwrap();
         let grid = &doc.world().towns[town];
         assert_eq!(grid.place, "atzhaim");
-        assert_eq!(grid.origin, (1386 * 745, 1054 * 745));
+        assert_eq!(grid.origin, (1386 * 744, 1054 * 744));
         assert_eq!(doc.town_of("atzhaim"), Some(town));
         let problems = data_problems(&doc);
         assert!(problems.errors.is_empty(), "{problems:?}");
