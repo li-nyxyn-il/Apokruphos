@@ -76,7 +76,7 @@
             (key: "inn", name: "Inn", kind: Inn),
             (key: "market", name: "Market", kind: Market),
         ],
-        notes: "Burned by Felydian and not yet restored.\nASSUMPTION: which gate faces which road.\nkrypt: A lone cathedral on a butte at the city's heart.\nnedia: \"The largest nedia floor in all the Umbara.\"\ndrake: \"Just beyond the Inner Wall.\"\nkhaska: In the second district.\nkhodos: In the second district.\ninn: ASSUMPTION\nmarket: ASSUMPTION",
+        notes: "Burned by Felydian and not yet restored.\nGates (Casimir, 10 Dec 2026): the South Gate faces Yhlgrym; the West Gate faces Drazihaim and Atzchhelm-Ivhaan.\nkrypt: A lone cathedral on a butte at the city's heart.\nnedia: \"The largest nedia floor in all the Umbara.\"\ndrake: \"Just beyond the Inner Wall.\"\nkhaska: In the second district.\nkhodos: In the second district.\ninn: ASSUMPTION\nmarket: ASSUMPTION",
     ),
     (
         key: "drazihaim",

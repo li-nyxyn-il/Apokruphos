@@ -7,8 +7,9 @@ use varif_core::{Place, SiteKind, TownGrid, MAX_TOWN_HEIGHT};
 
 /// Cells to a pixel of the strategic map: a new grid's origin is its place's
 /// map position times this.
-/// ASSUMPTION: the figure `towns.ron` gives for its placeholder grids.
-pub const CELLS_PER_MAP_PIXEL: i32 = 745;
+/// Casimir, 10 Dec 2026: 744, or 186 cells to a pixel of the 4x height and
+/// biome maps, so those maps land on whole cells.
+pub const CELLS_PER_MAP_PIXEL: i32 = 744;
 
 /// The size of a new grid, at least.
 pub const NEW_GRID_WIDTH: u32 = 24;
