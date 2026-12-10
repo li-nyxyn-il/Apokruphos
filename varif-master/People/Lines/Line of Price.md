@@ -39,7 +39,7 @@ A Ptormyk Line of the Atzh'ptorm, one of the Lines of Ptormia. Its Patron, [[Wil
 - [[Alynare Dane]] (partner of [[Wyranoz Price]])
 - [[Bieyhana Reid]] (wife of [[Vanar Price]])
 - [[Brienwyn Belravi]] (wife of [[Demien Price]])
-- [[Daldos Belravi|Daldoz Belravi]] (husband of [[Kassia Price]])
+- [[Daldoz Belravi|Daldoz Belravi]] (husband of [[Kassia Price]])
 - [[Halion Dane]] (partner of [[Jenifyr Price]])
 - [[Lylaiane Dezmynd]] (wife of [[Eyhdroz Price]])
 - [[Maiahna Ihryl]] (wife of [[Jhyn Price]])

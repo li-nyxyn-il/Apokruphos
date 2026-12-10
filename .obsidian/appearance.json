@@ -1,3 +1,7 @@
 {
-  "showRibbon": true
+  "showRibbon": true,
+  "cssTheme": "Wasp",
+  "interfaceFontFamily": "Optima,Palatino",
+  "textFontFamily": "Courier",
+  "monospaceFontFamily": "American Typewriter,Source Code Pro"
 }

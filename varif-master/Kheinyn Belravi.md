@@ -8,7 +8,7 @@ tags: [character, belravi]
 
 ## Description
 
-Son of [[Daldos Belravi|Daldoz Belravi]], a blue-blooded warrior of [[Bluestone]]. He trains the blind man with wooden blades and insists there is "a sight beyond sight". The blind man had once trained him. He also rides with [[Vanar Price]] as "the Mountain Lion", in steel and a chain-weapon, testing the loyalty of Vanar's men. The family tree pairs him with [[Ambyr of the Nightblood]] and makes him father of [[Mehania Belravi]].
+Son of [[Daldoz Belravi|Daldoz Belravi]], a blue-blooded warrior of [[Bluestone]]. He trains the blind man with wooden blades and insists there is "a sight beyond sight". The blind man had once trained him. He also rides with [[Vanar Price]] as "the Mountain Lion", in steel and a chain-weapon, testing the loyalty of Vanar's men. The family tree pairs him with [[Ambyr of the Nightblood]] and makes him father of [[Mehania Belravi]].
 
 ## Details
 
@@ -18,7 +18,7 @@ Son of [[Daldos Belravi|Daldoz Belravi]], a blue-blooded warrior of [[Bluestone]
 
 ## Family
 
-- **Parents:** [[Kassia Price]], [[Daldos Belravi|Daldoz Belravi]]
+- **Parents:** [[Kassia Price]], [[Daldoz Belravi|Daldoz Belravi]]
 - **Spouse:** [[Ambyr of the Nightblood]]
 - **Children:** [[Mehania Belravi]]
 - **Siblings:** [[Sofia Belravi]], [[Brienwyn Belravi]]

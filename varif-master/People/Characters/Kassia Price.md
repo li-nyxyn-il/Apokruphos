@@ -11,7 +11,7 @@ tags: [character, price]
 
 ## Description
 
-Daughter of [[Eyhdroz Price]] and sister of [[Williem Price]], recorded in the Price khronologies. In the family tree she is the late wife of [[Daldos Belravi|Daldoz Belravi]] and mother of [[Sofia Belravi]], [[Brienwyn Belravi]] and [[Kheinyn Belravi]], which makes the Belravi siblings Alynare's great-grandchildren.
+Daughter of [[Eyhdroz Price]] and sister of [[Williem Price]], recorded in the Price khronologies. In the family tree she is the late wife of [[Daldoz Belravi|Daldoz Belravi]] and mother of [[Sofia Belravi]], [[Brienwyn Belravi]] and [[Kheinyn Belravi]], which makes the Belravi siblings Alynare's great-grandchildren.
 
 ## Details
 
@@ -21,7 +21,7 @@ Daughter of [[Eyhdroz Price]] and sister of [[Williem Price]], recorded in the P
 ## Family
 
 - **Parents:** [[Lylaiane Dezmynd]], [[Eyhdroz Price]]
-- **Spouse:** [[Daldos Belravi|Daldoz Belravi]]
+- **Spouse:** [[Daldoz Belravi|Daldoz Belravi]]
 - **Children:** [[Sofia Belravi]], [[Brienwyn Belravi]], [[Kheinyn Belravi]]
 - **Siblings:** [[Williem Price]]
 

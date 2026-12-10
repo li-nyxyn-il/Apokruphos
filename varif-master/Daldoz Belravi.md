@@ -6,8 +6,6 @@ tags: [character, belravi]
 
 # Daldoz Belravi
 
-> [!NOTE] Name check
-> The manuscript and family tree spell him **Daldoz**. Rename this note in Obsidian (right-click → Rename) and every link will follow.
 
 ## Description
 

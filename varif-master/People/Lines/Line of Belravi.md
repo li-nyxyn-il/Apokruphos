@@ -13,7 +13,7 @@ A blue-blooded [[Zechi]] Line seated at [[Bluestone]] in the western mountains o
 ### In the manuscript
 
 - [[Brienwyn Belravi]]: Nivisi
-- [[Daldos Belravi|Daldoz Belravi]]: Head of the Line (2024 notes)
+- [[Daldoz Belravi|Daldoz Belravi]]: Head of the Line (2024 notes)
 - [[Kheinyn Belravi]]
 - [[Sofia Belravi]]: Nivisi
 
@@ -26,7 +26,7 @@ A blue-blooded [[Zechi]] Line seated at [[Bluestone]] in the western mountains o
 - [[Aiden Dane]] (partner of [[Sofia Belravi]])
 - [[Ambyr of the Nightblood]] (wife of [[Kheinyn Belravi]])
 - [[Demien Price]] (husband of [[Brienwyn Belravi]])
-- [[Kassia Price]] (wife of [[Daldos Belravi|Daldoz Belravi]])
+- [[Kassia Price]] (wife of [[Daldoz Belravi|Daldoz Belravi]])
 
 ## Earlier notes (2024)
 
@@ -36,7 +36,7 @@ Your old House note, kept as written:
 >
 > [[Zechi]]
 >
-> [[Daldos Belravi]]: House Head
+> [[Daldoz Belravi]]: House Head
 > [[Kheinyn Belravi]]
 > [[Brienwyn Belravi]]
 > [[Sofia Belravi]]
