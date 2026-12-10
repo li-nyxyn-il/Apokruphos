@@ -11,6 +11,7 @@
 //! The live index is [`crate::World::hostility_toward`], and it changes with
 //! the world.
 
+use crate::combat::DefeatTable;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -122,6 +123,11 @@ pub struct Faction {
     /// set per faction).
     #[serde(default)]
     pub surrender: Option<bool>,
+    /// What it does with those it beats in a fight (combat spec 7, C6).
+    /// `None` to go by its parent, and [`DefeatTable::default`] when no
+    /// faction above says. See [`crate::World::defeat_table`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defeat: Option<DefeatTable>,
 }
 
 fn default_parent_share() -> Share {
@@ -151,6 +157,7 @@ impl Faction {
             child_share: DEFAULT_CHILD_SHARE,
             active: true,
             surrender: None,
+            defeat: None,
         }
     }
 

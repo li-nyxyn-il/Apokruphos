@@ -30,7 +30,7 @@ use super::fighter::{Combatant, Side, Standing};
 use super::grid::{Cell, RangeBand};
 use super::key::ActorKey;
 use super::order::{Order, Plan, Trigger};
-use super::{CombatEvent, Fight, Purpose, OUTSIDE_SUB_STEPS};
+use super::{CombatEvent, DefeatTable, Fight, Purpose, OUTSIDE_SUB_STEPS};
 use crate::rng::roll_chance;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,7 +42,8 @@ pub const D_TARGET_TIE: u64 = 0;
 pub const D_MORALE: u64 = 1;
 /// Draw index of the yield decision (C3c).
 pub const D_YIELD: u64 = 2;
-/// Draw index of the fate pick (C6).
+/// Draw index reserved for the fate pick. Unused: the fate pick (C6,
+/// [`super::pick_fate`]) draws on its own [`Purpose::Fate`] instead.
 pub const D_FATE: u64 = 3;
 /// First draw index of the per-candidate jitter (C3b): the base plus the
 /// candidate's number.
@@ -438,6 +439,10 @@ pub struct AiMemory {
     pub difficulty: Difficulty,
     #[serde(default = "built_in_table")]
     pub archetypes: BTreeMap<Archetype, ArchetypeDef>,
+    /// Each side's defeat table, copied from its faction when the fight
+    /// opens (C6). A side missing here goes by [`DefeatTable::default`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub defeat: BTreeMap<Side, DefeatTable>,
 }
 
 impl Default for AiMemory {
@@ -452,11 +457,17 @@ impl Default for AiMemory {
             shaken: BTreeSet::new(),
             difficulty: Difficulty::default(),
             archetypes: built_in_table(),
+            defeat: BTreeMap::new(),
         }
     }
 }
 
 impl AiMemory {
+    /// What `side` does with those it beats (C6).
+    pub fn defeat_table(&self, side: Side) -> DefeatTable {
+        self.defeat.get(&side).cloned().unwrap_or_default()
+    }
+
     pub fn profile(&self, fighter: &Combatant) -> AiProfile {
         self.profiles
             .get(&fighter.key)

@@ -149,8 +149,9 @@ fn a_fight_played_out_ends_and_writes_back() {
     // Six seconds a round, on the clock in whole minutes.
     assert_eq!(minutes(&world) - start, rounds(&events) * 6 / 60);
 
-    // Somebody went down and got up at 1 health (nobody dies before fates
-    // exist), or broke and ran.
+    // Somebody went down and got up at 1 health, or broke and ran. Jonnoj
+    // wins or runs here, so no fate waits for the player and nobody dies:
+    // the Ecumenci's placeholder table has no Kill.
     let any = |what: fn(&CombatEvent) -> bool| {
         events
             .iter()

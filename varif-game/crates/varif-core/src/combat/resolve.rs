@@ -1,10 +1,12 @@
 //! The round resolver: plans in, events out (combat spec 4.4 to 4.10).
 
 use super::event::{CombatEvent, WhiffReason};
-use super::fighter::{Combatant, Standing};
+use super::fate::accepts_yield;
+use super::fighter::{Combatant, Side, Standing};
 use super::grid::{Cell, RangeBand, DIAGONAL_COST, STEP_COST};
 use super::key::ActorKey;
 use super::order::{Condition, Order, Plan, PlanError, Trigger, SUB_STEPS};
+use super::wound::{Severity, DOWNED_SEVERITY};
 use super::{Fight, Purpose, OUTSIDE_SUB_STEPS};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -279,6 +281,7 @@ impl Fight {
             })
             .collect();
         let mut damage: BTreeMap<ActorKey, u32> = BTreeMap::new();
+        let mut wounds: Vec<(ActorKey, Severity)> = Vec::new();
         let mut attacked = BTreeSet::new();
         for (attacker, target, heavy) in strikes {
             let target_up = prev.get(&target).is_some_and(Combatant::is_up);
@@ -319,6 +322,13 @@ impl Fight {
                         hit,
                         damage: dealt,
                     });
+                    if let Some(severity) = Severity::for_hit(dealt) {
+                        wounds.push((target, severity));
+                        events.push(CombatEvent::Wounded {
+                            actor: target,
+                            severity,
+                        });
+                    }
                 }
             }
             if heavy {
@@ -336,6 +346,10 @@ impl Fight {
         }
 
         // 7. Status: damage lands together, then the fallen and the fled.
+        for (target, severity) in wounds {
+            let fighter = self.fighters.get_mut(&target).expect("struck fighter");
+            fighter.wounds.push(severity);
+        }
         let mut downed = BTreeSet::new();
         for (target, dealt) in damage {
             let fighter = self.fighters.get_mut(&target).expect("struck fighter");
@@ -349,6 +363,12 @@ impl Fight {
                     runner.condition = None;
                 }
                 events.push(CombatEvent::Downed { actor: target });
+                // Going down always leaves a wound (combat spec 7).
+                fighter.wounds.push(DOWNED_SEVERITY);
+                events.push(CombatEvent::Wounded {
+                    actor: target,
+                    severity: DOWNED_SEVERITY,
+                });
             }
         }
         for (&key, runner) in runners.iter_mut() {
@@ -365,20 +385,46 @@ impl Fight {
                 events.push(CombatEvent::Fled { actor: key });
             }
         }
+        // Yields, each decided on the state before any of this sub-step's
+        // yields, so the order fighters are taken in does not matter.
+        let mut decided: Vec<(ActorKey, Option<Side>)> = Vec::new();
         for (&key, runner) in runners.iter_mut() {
-            if !runner.yielding {
+            if !std::mem::take(&mut runner.yielding) {
                 continue;
             }
-            runner.yielding = false;
-            let fighter = self.fighters.get_mut(&key).expect("yielding fighter");
             // A strike this sub-step that Downed it comes first.
-            if fighter.is_up() {
-                fighter.standing = Standing::Yielded;
-                runner.queue.clear();
-                runner.active = None;
-                runner.condition = None;
-                events.push(CombatEvent::Yielded { actor: key });
+            let Some(side) = self
+                .fighters
+                .get(&key)
+                .filter(|f| f.is_up())
+                .map(|f| f.side)
+            else {
+                continue;
+            };
+            // Every other side still standing must take the yield (C6).
+            let sides: BTreeSet<Side> = self
+                .fighters
+                .values()
+                .filter(|f| f.is_up() && f.side != side)
+                .map(|f| f.side)
+                .collect();
+            let refused_by = sides
+                .into_iter()
+                .find(|by| !accepts_yield(self, *by, key, n));
+            decided.push((key, refused_by));
+        }
+        for (key, refused_by) in decided {
+            if let Some(by) = refused_by {
+                events.push(CombatEvent::YieldRefused { actor: key, by });
+                continue;
             }
+            let fighter = self.fighters.get_mut(&key).expect("yielding fighter");
+            fighter.standing = Standing::Yielded;
+            let runner = runners.get_mut(&key).expect("yielding runner");
+            runner.queue.clear();
+            runner.active = None;
+            runner.condition = None;
+            events.push(CombatEvent::Yielded { actor: key });
         }
         (attacked, downed)
     }

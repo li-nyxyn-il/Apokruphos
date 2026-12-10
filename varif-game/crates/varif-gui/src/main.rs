@@ -30,7 +30,7 @@ use eframe::egui;
 use layout::MapLayout;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{env, path::Path, process};
-use varif_core::combat::{CombatEvent, FightCause, Outcome as FightOutcome, Side};
+use varif_core::combat::{CombatEvent, Fate, FightCause, Outcome as FightOutcome, Side};
 use varif_core::layout;
 #[cfg(not(target_arch = "wasm32"))]
 use varif_core::read_factions_file;
@@ -411,6 +411,18 @@ impl App {
                 }
                 if fight_began {
                     self.send(Command::AutoResolve);
+                }
+                // COMBAT: nor does it offer fates, so a won fight leaves
+                // every fallen foe where they lie.
+                for event in &events {
+                    if let Event::FatesDue { fighters } = event {
+                        for fighter in fighters {
+                            self.send(Command::ChooseFate {
+                                fighter: *fighter,
+                                fate: Fate::Leave,
+                            });
+                        }
+                    }
                 }
                 true
             }
@@ -2172,6 +2184,24 @@ fn describe(world: &World, event: &Event) -> String {
         Event::FactionFormed { faction } => {
             format!("You found the {}.", world.faction_name(faction))
         }
+        Event::FatesDue { .. } => "The fallen wait for the winner's choice.".to_string(),
+        Event::Robbed { person, copper, .. } => {
+            format!(
+                "{} is robbed of {copper} copper.",
+                person_name(world, *person)
+            )
+        }
+        Event::Captured { person, .. } => {
+            format!("{} is taken captive.", person_name(world, *person))
+        }
+        Event::Spared { person, .. } => {
+            format!("{} is left to get up.", person_name(world, *person))
+        }
+        Event::WoundHealed { person, severity } => format!(
+            "{}'s {} wound has healed.",
+            person_name(world, *person),
+            severity.name()
+        ),
         Event::Killed { person, by } => match by {
             Some(by) => format!(
                 "{} kills {}.",
