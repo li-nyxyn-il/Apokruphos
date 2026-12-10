@@ -11,14 +11,14 @@
             "id": "dee78d73424b25b6",
             "type": "leaf",
             "state": {
-              "type": "markdown",
+              "type": "diff-view",
               "state": {
-                "file": "varif-master/Variff Home.md",
-                "mode": "source",
-                "source": false
+                "aFile": "varif-master/Cities/Yhlgotz.md",
+                "bFile": "varif-master/Cities/Yhlgotz.md",
+                "aRef": ""
               },
-              "icon": "lucide-file",
-              "title": "Variff Home"
+              "icon": "git-pull-request",
+              "title": "Diff: Yhlgotz"
             }
           }
         ]
@@ -186,6 +186,12 @@
   },
   "active": "dee78d73424b25b6",
   "lastOpenFiles": [
+    "varif-master/Cities/Yhlgotz.md",
+    "varif-master/world-lore-info/Hylviati.md",
+    "varif-master/world-lore-info/Massenah.md",
+    "README.md",
+    "varif-game/crates/varif-bevy/src/render/fight.rs",
+    "varif-master/Variff Home.md",
     "varif-game/data/ai/difficulty.ron",
     "varif-game/data/ai/archetypes.ron",
     "varif-game/data/ai",
@@ -195,21 +201,15 @@
     "varif-game/crates/varif-core/src/combat/scene.rs",
     "varif-game/crates/varif-core/tests/yield_and_packs.rs",
     "varif-game/crates/varif-core/tests/tactics.rs",
-    "varif-game/crates/varif-core/tests/planner.rs",
     "varif-master/Regions/Yhlmahni/Towns and Cities of Yhlmahn.md",
     "varif-game/docs/apokruphos-documents-hub.md",
-    "Yhlgotz.md",
-    "Hylviati.md",
-    "Massenah.md",
     "varif-master/Regions/Umbara/Umbara.md",
     "varif-master/Cities/Great Atzch Road/Atzhaim.md",
     "varif-master/Cities/Great Atzch Road/Atzch Lake Hall.md",
     "varif-master/Cities/Great Atzch Road/Aldyngrad.md",
-    "README.md",
     "varif-master/Demien Price.md",
     "varif-master/Daldoz Belravi.md",
     "varif-master/CARD.svg",
-    "Untitled 2.base",
     "varif-master/Regions/Maphlia.md",
     "2026-11-21.md",
     "varif-master/Ecumency/Rythundi/Earaen.md",
@@ -224,7 +224,6 @@
     "varif-master/People/Characters/Brent Audsen.md",
     "varif-art/references/concept-art/hylvynhani_upper_city.jpg",
     "varif-game/docs/superpowers/plans/2026-11-27-npc-editor.md",
-    "varif-master/People/Characters/Havil Audsen.md",
     "varif-art/references/concept-art/hylvynhani.jpg",
     "varif-art/references/concept-art/utzkvahjun_north_shentz_valley.jpg",
     "varif-art/references/concept-art/hylvynhani_falls.jpg",
