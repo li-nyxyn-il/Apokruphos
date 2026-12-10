@@ -1,7 +1,7 @@
 {
   "showRibbon": true,
   "cssTheme": "Obsidian gruvbox",
-  "interfaceFontFamily": "Optima,Palatino",
-  "textFontFamily": "Courier",
+  "interfaceFontFamily": "High Tower Text,Palatino,Optima",
+  "textFontFamily": "Century,Courier",
   "monospaceFontFamily": "American Typewriter,Source Code Pro"
 }
