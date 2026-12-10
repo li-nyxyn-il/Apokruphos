@@ -37,7 +37,7 @@
           "type": "file-explorer",
           "state": {
             "sortOrder": "alphabetical",
-            "autoReveal": false,
+            "autoReveal": true,
             "showSearch": false,
             "searchQuery": ""
           },
@@ -150,7 +150,7 @@
         "state": {
           "type": "outline",
           "state": {
-            "file": "2026-11-21.md",
+            "file": "varif-master/Variff Home.md",
             "followCursor": false,
             "showSearch": false,
             "searchQuery": ""
@@ -184,7 +184,7 @@
       "obsidian-git:Open Git source control": false
     }
   },
-  "active": "8332d2985974b1f4",
+  "active": "dee78d73424b25b6",
   "lastOpenFiles": [
     "varif-game/data/ai/difficulty.ron",
     "varif-game/data/ai/archetypes.ron",
