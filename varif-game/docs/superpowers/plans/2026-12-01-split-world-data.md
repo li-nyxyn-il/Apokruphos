@@ -1,5 +1,7 @@
 # Step 2: split first_leg.ron into data/world; delete Bluestone
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 2 of "Implementation roadmap" in the Notion page "Apokruphos: Playable World Space in Bevy (Design)", section 10. Decided by Casimir, 1 Dec 2026: migrate `first_leg.ron` once into split files (no permanent overlays), and delete Bluestone.
 
 ## Spec

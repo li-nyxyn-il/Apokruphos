@@ -1,5 +1,7 @@
 # Factions as data, faction heads, and a faction editor: design
 
+[[apokruphos-documents-hub]]
+
 Date: 2026-11-27. Status: awaiting the author's approval.
 
 ## Intent

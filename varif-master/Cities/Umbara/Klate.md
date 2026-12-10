@@ -1,7 +1,10 @@
 ---
-title: "Klate"
-tags: [city, umbara]
-aliases: ["Clate"]
+title: Klate
+tags:
+  - city
+  - umbara
+aliases:
+  - Clate
 ---
 
 # Klate
@@ -14,4 +17,4 @@ aliases: ["Clate"]
 
 The map labels it Clate; the correct spelling is always Klate.
 
-Related: [[Umbara]] · [[Towns and Cities of Maphlia]]
+Related: [[Umbara]] · [[Towns and Cities of Maphlia]] · [[Massenah]] · [[Hylviati]]

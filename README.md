@@ -1,5 +1,7 @@
 # Apokruphos
 
+[[apokruphos-documents-hub]]
+
 A single-player, story-driven game set in the world of Varif. It blends grand strategy and RPG in a pixel-art rendering of the Viper's Neck and the lands beyond.
 
 The game takes place around the time of Donold Audsen the Unifier and is planned in three acts:

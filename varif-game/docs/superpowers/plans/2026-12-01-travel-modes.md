@@ -1,5 +1,7 @@
 # Step 9: travel modes and fatigue by the minute
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 9 (Casimir, 1 Dec 2026). Depends on step 8a.
 
 ## Spec

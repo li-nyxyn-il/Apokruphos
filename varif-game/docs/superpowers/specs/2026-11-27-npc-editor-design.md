@@ -1,5 +1,7 @@
 # NPC editor and scripted dialogue trees — design
 
+[[apokruphos-documents-hub]]
+
 Date: 2026-11-27. Status: awaiting the author's approval.
 
 ## Intent

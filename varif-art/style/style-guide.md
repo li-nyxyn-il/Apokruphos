@@ -1,5 +1,7 @@
 # Varif art style guide
 
+[[apokruphos-documents-hub]]
+
 Draft 2 — 2026-11-15 (America/Chicago), tile grid updated 2026-11-16, palette moved to v2.1 on 2026-11-21 and to v2.2 on 2026-12-04. Engine-neutral, handmade pixel art.
 
 This is a production bible for a human artist working in Photoshop or a similar editor. The concept paintings and the landscape photographs are look-dev, not sources to trace, filter, or run through an image model. All game art is drawn by hand on the locked palette.

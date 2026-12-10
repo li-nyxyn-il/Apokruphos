@@ -13,6 +13,8 @@ The front door to the Variff notes. Every note in the vault can be reached from 
 - [[Ancient Lore]]: the Phionyx, Dane the Drake, Mehania and the founding of the Nine Beyonds
 - [[Dictionary]]: Varifian words and their meanings
 - Blood lineages: [[Black-Bloods]] · [[Red-Bloods]] · [[Blue-Bloods]]
+- [[Akstada]]
+- [[Chronology]]
 
 ## Ecumency
 
@@ -39,7 +41,7 @@ The front door to the Variff notes. Every note in the vault can be reached from 
 - [[Variff]]: the continents
 - [[Umbara]]: every Pynumbra, province and county of the Umbara, with their cities
 - [[Diyk]] · [[Atzchia]] · [[Aphlora]] · [[varif-master/Regions/Cascadia|Cascadia (region)]] · [[The Cascades]] · [[The Donwood]] · [[Kourzechi]] · [[Maphlia]] · [[Phorva]] · [[Reimhurst]] · [[Shentz]] · [[Shentzlia]] · [[Lake Shentzlia]] · [[Verdan]] · [[Veryll]] · [[Vinhelm]] · [[Yhl Water Gap]]
-- Towns and cities by region: [[Towns and Cities of Aphlora]] · [[Towns and Cities of Maphlia]] · [[Towns and Cities of Shentzlia]] · [[Towns and Cities of Vinhelm]] · [[Towns and Cities of Yhlmahni]]
+- Towns and cities by region: [[Towns and Cities of Aphlora]] · [[Towns and Cities of Maphlia]] · [[Towns and Cities of Shentzlia]] · [[Towns and Cities of Vinhelm]] · [[Towns and Cities of Yhlmahn]]
 
 ## Cities
 

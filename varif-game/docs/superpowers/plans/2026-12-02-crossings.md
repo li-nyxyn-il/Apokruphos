@@ -1,5 +1,7 @@
 # Step 12: crossings, their state, and NPC trips that replan
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 12. Depends on steps 10 (knowledge) and 11 (pathfinding).
 
 ## Spec

@@ -1,5 +1,7 @@
 # Step 24: town grid painter for the rule layers (placeholder art only)
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 24. It depends on step 20 (the authoring document) and step 18 (town grids loaded and walked).
 
 **Done when:** Casimir can replace the placeholder Sthepenhall and Yhlgrym grids himself.

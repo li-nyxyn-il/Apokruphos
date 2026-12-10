@@ -1,5 +1,7 @@
 # Step 1: a public WorldFile
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 1 of "Implementation roadmap" in the Notion page "Apokruphos: Playable World Space in Bevy (Design)", section 10.
 
 ## Goal

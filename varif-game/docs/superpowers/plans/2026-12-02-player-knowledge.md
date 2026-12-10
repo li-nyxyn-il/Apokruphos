@@ -1,5 +1,7 @@
 # Step 10: player knowledge as world state
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 10. Depends on nothing. Step 12 (crossing data) and the
 planner (steps 11 and 17) read what this step stores.
 

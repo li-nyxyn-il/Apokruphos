@@ -1,5 +1,7 @@
 # Sprite and tile spec
 
+[[apokruphos-documents-hub]]
+
 Draft 1 — 2026-11-16 (America/Chicago). Engine-neutral. Companion to the style guide (draft 2, tile grid updated the same day).
 
 This document locks the floor grid and the character canvas that the style guide left open, and records production defaults for anything still unconfirmed. A value marked **default** may change before a first atlas is cut; a value marked **confirmed** should not change without revising this spec, the style guide, and the shot list together.

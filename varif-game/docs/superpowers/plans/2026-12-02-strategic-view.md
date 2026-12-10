@@ -1,5 +1,7 @@
 # Step 16: the strategic view
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 16. Depends on step 15.
 
 ## Spec

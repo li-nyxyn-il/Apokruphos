@@ -1,5 +1,7 @@
 # Step 23: schedule timeline, scrubber, and "set post from schedule"
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 23. It depends on step 20 (the authoring document) and step 5 (NPCs found where their schedule says).
 
 **Done when:** scrubbing a day shows NPCs moving between sites.

@@ -1,5 +1,7 @@
 # Step 4: new validation rules and `varif check-data`
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 4 of "Implementation roadmap" in the Notion page "Apokruphos: Playable World Space in Bevy (Design)", section 10. The rules are the "New" rows of the Validation rules table in section 9.
 
 ## Spec

@@ -1,5 +1,7 @@
 # Step 11: pathfinding library
 
+[[apokruphos-documents-hub]]
+
 Roadmap step 11. Depends on nothing. A library in `varif-core`, tested on
 synthetic grids. Nothing in the game calls it yet: step 12 adds crossing
 data, and the strategic view (steps 16 and 17) gives it real maps.

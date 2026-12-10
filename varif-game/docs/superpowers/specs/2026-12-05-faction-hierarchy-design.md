@@ -1,5 +1,7 @@
 # Faction hierarchy, roles and crimes: design
 
+[[apokruphos-documents-hub]]
+
 Date: 2026-12-05. Status: every open question answered (see "Decided");
 awaiting the author's approval to build. No code changes until then.
 

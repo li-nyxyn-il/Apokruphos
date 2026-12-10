@@ -1,5 +1,7 @@
 # varif-game
 
+[[apokruphos-documents-hub]]
+
 The Apokruphos game, as a Rust workspace:
 - `varif-core` holds the state and rules of Varif, the world model, as a plain library with no game engine in it.
 - `varif-bevy` is the playable world, built in Bevy.
