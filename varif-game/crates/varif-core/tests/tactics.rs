@@ -47,14 +47,10 @@ fn field() -> FightGrid {
 
 fn with_profile(fight: &mut Fight, key: ActorKey, archetype: Archetype, morale: i32) {
     let post = fight.fighter(key).unwrap().cell;
-    fight.ai.profiles.insert(
-        key,
-        AiProfile {
-            archetype,
-            morale,
-            post,
-        },
-    );
+    fight
+        .ai
+        .profiles
+        .insert(key, AiProfile::new(archetype, morale, post));
 }
 
 /// Resolves a round with `plans` and keeps the planner's memory up to

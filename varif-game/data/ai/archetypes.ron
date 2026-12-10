@@ -1,0 +1,115 @@
+// How each kind of fighter fights: the enemy planner's archetypes (NPC
+// Combat AI design 6.1). The game reads this file when it is built, so a
+// change here needs a rebuild. Every number is a PLACEHOLDER to tune.
+//
+// focus              whom it goes for: Nearest, or Weakest (lowest health
+//                    band, then nearest)
+// morale_shift       added to the morale it starts with (its willpower)
+// break_at           at or below this morale it rolls to break each round
+// break_below_health below this share of its health (out of 100) it breaks
+//                    whatever its morale; 0 for none
+// on_break           what it does once broken: Flee (run for an exit),
+//                    Yield (give up), Freeze (stand and defend) or Withdraw
+//                    (back off to the safest cell it can reach and stay)
+// defend_below_health
+//                    below this share of health it guards between strikes
+//                    when engaged (first-stage scripts only); 0 for never
+// heavy_opener       opens with a heavy strike when fresh (scripts only)
+// leash              never goes after anyone further than this many cells
+//                    from its post, and never follows anyone; None for no
+//                    leash
+// flee_below_health  standing condition: below this share of health, run
+//                    mid-round; 0 for none
+// animal             never yields (Decided, 8 Dec 2026)
+// pack               breaks as one with the other pack fighters on its side
+// breaks_outnumbered breaks at once when its side is outnumbered (hunting
+//                    animals)
+// stalk              holds at Far from its target until every pack fighter
+//                    on its side is within Far of it
+// weights            what the scored planner values, out of 100:
+//                    damage dealt, risk taken, position (per cell from the
+//                    post, leashed only), ally (finishing a hurt target),
+//                    morale (pull toward breaking off as morale falls),
+//                    aggression (per cell of ground gained on the target)
+{
+    Brawler: (
+        focus: Nearest,
+        morale_shift: 0,
+        break_at: 25,
+        break_below_health: 0,
+        on_break: Flee,
+        defend_below_health: 25,
+        heavy_opener: true,
+        leash: None,
+        flee_below_health: 0,
+        animal: false,
+        pack: false,
+        breaks_outnumbered: false,
+        stalk: false,
+        weights: (damage: 100, risk: 60, position: 0, ally: 100, morale: 100, aggression: 100),
+    ),
+    Raider: (
+        focus: Weakest,
+        morale_shift: -10,
+        break_at: 40,
+        break_below_health: 0,
+        on_break: Flee,
+        defend_below_health: 0,
+        heavy_opener: false,
+        leash: None,
+        flee_below_health: 30,
+        animal: false,
+        pack: false,
+        breaks_outnumbered: false,
+        stalk: false,
+        weights: (damage: 100, risk: 100, position: 0, ally: 150, morale: 150, aggression: 60),
+    ),
+    Guard: (
+        focus: Nearest,
+        morale_shift: 10,
+        break_at: 15,
+        break_below_health: 0,
+        on_break: Freeze,
+        defend_below_health: 50,
+        heavy_opener: false,
+        leash: Some(4),
+        flee_below_health: 0,
+        animal: false,
+        pack: false,
+        breaks_outnumbered: false,
+        stalk: false,
+        weights: (damage: 80, risk: 80, position: 150, ally: 100, morale: 50, aggression: 0),
+    ),
+    Beast: (
+        focus: Nearest,
+        morale_shift: 0,
+        break_at: 30,
+        break_below_health: 50,
+        on_break: Flee,
+        defend_below_health: 0,
+        heavy_opener: false,
+        leash: None,
+        flee_below_health: 50,
+        animal: true,
+        pack: false,
+        breaks_outnumbered: false,
+        stalk: false,
+        weights: (damage: 110, risk: 50, position: 0, ally: 100, morale: 100, aggression: 120),
+    ),
+    PackHunter: (
+        focus: Weakest,
+        morale_shift: 0,
+        break_at: 30,
+        break_below_health: 40,
+        on_break: Flee,
+        defend_below_health: 0,
+        heavy_opener: false,
+        leash: None,
+        flee_below_health: 0,
+        animal: true,
+        pack: true,
+        breaks_outnumbered: true,
+        stalk: true,
+        weights: (damage: 110, risk: 70, position: 0, ally: 150, morale: 100, aggression: 100),
+    ),
+}

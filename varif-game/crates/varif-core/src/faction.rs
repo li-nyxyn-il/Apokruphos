@@ -117,6 +117,11 @@ pub struct Faction {
     /// value is the world's; see [`crate::World::is_active`].
     #[serde(default = "yes")]
     pub active: bool,
+    /// Whether its members may yield in a fight. `None` to go by its
+    /// parent, and yes when no faction above says (Decided: surrender is
+    /// set per faction).
+    #[serde(default)]
+    pub surrender: Option<bool>,
 }
 
 fn default_parent_share() -> Share {
@@ -145,6 +150,7 @@ impl Faction {
             parent_share: DEFAULT_PARENT_SHARE,
             child_share: DEFAULT_CHILD_SHARE,
             active: true,
+            surrender: None,
         }
     }
 

@@ -112,7 +112,11 @@ impl World {
                     Some(sheet) => Combatant::from_sheet(key, side, cell, sheet),
                     None => Combatant::new(key, side, cell),
                 };
-                profiles.insert(key, self.ai_profile(id, cell));
+                let mut profile = self.ai_profile(id, cell);
+                // The player leads the party; the person the fight is with
+                // leads the foes.
+                profile.leader = i == 0;
+                profiles.insert(key, profile);
                 people.insert(key, id);
                 fighters.push(fighter);
             }
@@ -134,17 +138,15 @@ impl World {
 
     /// How the planner plays a person (AI design 6.1): a bandit is a
     /// Raider, a holder of a `guard` role a Guard, anyone else a Brawler.
-    /// Morale starts at willpower, up to 100.
+    /// Morale starts at willpower, up to 100. Whether they may yield comes
+    /// from their primary faction, or the nearest faction above it that
+    /// says (Decided: surrender is set per faction); yes when none does.
     ///
     /// COMBAT: PROPOSED links, and friendliness does not raise aggression
     /// yet (C3b).
     fn ai_profile(&self, id: PersonId, post: Cell) -> AiProfile {
         let Some(sheet) = self.person(id).and_then(|p| p.sheet.as_ref()) else {
-            return AiProfile {
-                archetype: Archetype::Brawler,
-                morale: DEFAULT_MORALE,
-                post,
-            };
+            return AiProfile::new(Archetype::Brawler, DEFAULT_MORALE, post);
         };
         let guard = RoleId::new("guard");
         let archetype = if sheet.primary == FactionId::BANDIT {
@@ -157,11 +159,28 @@ impl World {
         } else {
             Archetype::Brawler
         };
-        AiProfile {
-            archetype,
-            morale: (sheet.willpower().min(MAX_MORALE as u32)) as i32,
-            post,
+        let morale = (sheet.willpower().min(MAX_MORALE as u32)) as i32;
+        let mut profile = AiProfile::new(archetype, morale, post);
+        profile.yields = self.surrenders(&sheet.primary);
+        profile
+    }
+
+    /// Whether members of `faction` may yield in a fight: its own
+    /// `surrender`, else its parent's, and so on up. Yes when none says.
+    fn surrenders(&self, faction: &FactionId) -> bool {
+        let mut at = self.faction(faction);
+        // The parent chains are checked for loops when the data loads; the
+        // bound is only a guard.
+        for _ in 0..64 {
+            let Some(f) = at else {
+                break;
+            };
+            if let Some(answer) = f.surrender {
+                return answer;
+            }
+            at = f.parent.as_ref().and_then(|p| self.faction(p));
         }
+        true
     }
 
     /// See [`crate::Command::SubmitPlans`].

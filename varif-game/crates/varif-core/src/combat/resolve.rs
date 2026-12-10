@@ -83,6 +83,8 @@ struct Runner {
     moved_last: bool,
     /// Reached an exit this sub-step.
     arrived_at_exit: bool,
+    /// Gives up at the end of this sub-step.
+    yielding: bool,
 }
 
 impl Fight {
@@ -116,6 +118,7 @@ impl Fight {
                     path: vec![f.cell],
                     moved_last: false,
                     arrived_at_exit: false,
+                    yielding: false,
                 };
                 (f.key, runner)
             })
@@ -362,6 +365,21 @@ impl Fight {
                 events.push(CombatEvent::Fled { actor: key });
             }
         }
+        for (&key, runner) in runners.iter_mut() {
+            if !runner.yielding {
+                continue;
+            }
+            runner.yielding = false;
+            let fighter = self.fighters.get_mut(&key).expect("yielding fighter");
+            // A strike this sub-step that Downed it comes first.
+            if fighter.is_up() {
+                fighter.standing = Standing::Yielded;
+                runner.queue.clear();
+                runner.active = None;
+                runner.condition = None;
+                events.push(CombatEvent::Yielded { actor: key });
+            }
+        }
         (attacked, downed)
     }
 
@@ -442,6 +460,10 @@ impl Fight {
                 }
                 Order::Defend | Order::Hold => {
                     runner.active = Some(Active::Fixed { order, left: 1 });
+                }
+                Order::Yield => {
+                    runner.active = Some(Active::Fixed { order, left: 1 });
+                    runner.yielding = true;
                 }
             }
         }

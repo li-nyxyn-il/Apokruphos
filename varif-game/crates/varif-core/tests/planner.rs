@@ -55,14 +55,10 @@ fn fight(seed: u64, fighters: Vec<Combatant>) -> Fight {
 
 fn with_profile(fight: &mut Fight, key: ActorKey, archetype: Archetype, morale: i32) {
     let post = fight.fighter(key).unwrap().cell;
-    fight.ai.profiles.insert(
-        key,
-        AiProfile {
-            archetype,
-            morale,
-            post,
-        },
-    );
+    fight
+        .ai
+        .profiles
+        .insert(key, AiProfile::new(archetype, morale, post));
 }
 
 fn plan_of(fight: &Fight, key: ActorKey) -> (Plan, ReasonTag) {
@@ -254,7 +250,7 @@ fn a_golden_skirmish_keeps_its_log() {
     assert_eq!(fnv1a64(text.as_bytes()), GOLDEN_SKIRMISH, "{text}");
 }
 
-const GOLDEN_SKIRMISH: u64 = 11_792_110_555_022_020_418;
+const GOLDEN_SKIRMISH: u64 = 17_561_665_680_243_475_357;
 
 // ---- archetypes, first stage (Prediction::Off) --------------------------
 
@@ -366,8 +362,9 @@ fn a_hurt_brawler_in_the_thick_of_it_defends() {
 
 #[test]
 fn a_beast_at_half_health_runs() {
-    let mut beast = fighter(B, 1, 5, 2);
+    let mut beast = fighter(B, 1, 3, 2);
     beast.health = 40;
+    // A stands beside it, on the far side from the way out.
     let mut f = fight(1, vec![fighter(A, 0, 4, 2), beast]);
     with_profile(&mut f, B, Archetype::Beast, 100);
     let planned = plan_side(&f, Side(1));
@@ -401,7 +398,7 @@ fn with_no_way_out_a_broken_fighter_stands_and_defends() {
 
 #[test]
 fn low_morale_breaks_and_the_break_is_remembered() {
-    let mut f = fight(1, vec![fighter(A, 0, 2, 2), fighter(B, 1, 3, 2)]);
+    let mut f = fight(1, vec![fighter(A, 0, 4, 2), fighter(B, 1, 3, 2)]);
     // Morale 0 against a break value of 25: a 100% chance.
     with_profile(&mut f, B, Archetype::Brawler, 0);
     let planned = plan_side(&f, Side(1));
