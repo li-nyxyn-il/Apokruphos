@@ -5,6 +5,7 @@
 //! is the [`crate::Person`] they belong to. A person named only as cast can
 //! still leave the sheet empty.
 
+use crate::combat::Weapon;
 use crate::faction::FactionId;
 use crate::knowledge::Knowledge;
 use crate::world::World;
@@ -477,6 +478,13 @@ pub enum EffectPayload {
     /// ([`crate::knowledge`]). Only a used or consumed reveal does
     /// anything; as an equipment or carried effect it is ignored.
     Reveal(Knowledge),
+    /// A weapon's numbers: damage from `min` to `max`, its reach band and
+    /// its kind ([`crate::combat::Weapon`]). Only an equipment effect in the
+    /// main or off hand does anything, in a fight.
+    Weapon(Weapon),
+    /// Takes `reduce` off every hit taken in a fight. Only an equipment
+    /// effect does anything.
+    Armour { reduce: u32 },
 }
 
 impl EffectPayload {
@@ -489,6 +497,11 @@ impl EffectPayload {
             }
             EffectPayload::AddVitality { amount } => format!("adds {amount} vitality"),
             EffectPayload::Reveal(knowledge) => format!("reveals {}", knowledge.note()),
+            EffectPayload::Weapon(weapon) => format!(
+                "a {:?} weapon, {} to {} damage, reach {:?}",
+                weapon.kind, weapon.min, weapon.max, weapon.reach
+            ),
+            EffectPayload::Armour { reduce } => format!("armour, takes {reduce} off each hit"),
         }
     }
 }
@@ -927,6 +940,8 @@ impl Character {
             }
             // The world learns it; the sheet does not change.
             EffectPayload::Reveal(_) => {}
+            // Fight numbers: only worn ones count, and only in a fight.
+            EffectPayload::Weapon(_) | EffectPayload::Armour { .. } => {}
         }
     }
 
@@ -1078,6 +1093,9 @@ impl Passive {
                 // A reveal is never in force: it fires once, when used or
                 // consumed.
                 EffectPayload::Reveal(_) => continue,
+                // Weapons and armour change no stat outside a fight; the
+                // fight reads them itself (crate::combat::Combatant).
+                EffectPayload::Weapon(_) | EffectPayload::Armour { .. } => continue,
             };
             let amount = amount.saturating_mul(item.count);
             match effect.payload {
@@ -1090,7 +1108,9 @@ impl Passive {
                 EffectPayload::AddVitality { .. } => {
                     self.vitality = self.vitality.saturating_add(amount);
                 }
-                EffectPayload::Reveal(_) => {}
+                EffectPayload::Reveal(_)
+                | EffectPayload::Weapon(_)
+                | EffectPayload::Armour { .. } => {}
             }
         }
     }

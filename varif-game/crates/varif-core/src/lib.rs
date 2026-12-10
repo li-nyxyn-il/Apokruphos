@@ -12,6 +12,7 @@ pub mod authoring;
 pub mod calendar;
 pub mod character;
 pub mod checks;
+pub mod combat;
 pub mod command;
 pub mod crime;
 pub mod crossing;
@@ -94,7 +95,7 @@ pub use quest_data::{
 };
 pub use region::{legacy_regions, Region, RegionId};
 pub use replay::{Replay, ReplayEntry, ReplayError};
-pub use rng::Rng;
+pub use rng::{derive, mix, roll_chance, roll_range, Rng, DOMAIN_ENCOUNTER, DOMAIN_FIGHT};
 pub use sandbox::{sandbox, stand_before, SandboxSetup};
 pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sky::{

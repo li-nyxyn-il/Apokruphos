@@ -104,6 +104,7 @@
             key: "reilgyn",
             name: "Reilgyn Crown",
             joinable: true,
+            head: "felydian-reilgyn",
             notes: "Head: Felydian Reilgyn, Grymsol Elohaim, at Penhyla, until his assassination. Joined by oath to the Crown's service.",
             hostility: {
                 "bandit": 0,
@@ -117,7 +118,8 @@
             key: "khaskylil",
             name: "Khaskylil",
             joinable: false,
-            notes: "Head (invented): Visi Orynde, Mother of the Sophystria, at Khaskylil's Tower, Maphlamar. Women only; not joinable until the sheet can say so.",
+            head: "orynde",
+            notes: "Head (invented): Orynde, Mother of the Sophystria, at Khaskylil's Tower, Maphlamar; addressed as Visi Orynde, Visi being a courtesy title. Women only; not joinable until the sheet can say so.",
             hostility: {
                 "bandit": 0,
                 "drakonyk": 30,
@@ -131,6 +133,7 @@
             key: "drakonyk",
             name: "Drakonyk Knights",
             joinable: true,
+            head: "vazhrel",
             notes: "Head (invented): Vazhrel, First of the Draknitzi, Great Valley of Shentz. Joining is heresy: Ecumenci toward the player should fall to 0.",
             hostility: {
                 "bandit": 0,
@@ -145,6 +148,7 @@
             key: "swords",
             name: "Swords of the Birds",
             joinable: true,
+            head: "aerandus-vael",
             notes: "Also the Palatio. Head (invented): Aerandus Vael, First Sword of Idra. Only men who have walked the Great Path may join.",
             hostility: {
                 "bandit": 0,
@@ -160,6 +164,7 @@
         (
             key: "umbara",
             name: "The Umbara",
+            head: "felydian-reilgyn",
             kind: Umbara,
             role_set: "umbara",
             notes: "The old Yhlgori empire, whose successor states are the Pynumbri. The Grymsol Elohaim sits on the Umbral Throne at Penhyla.",
@@ -417,48 +422,48 @@
             role_set: "pynumbra",
         ),
         (
-            key: "province-kaskaedia-1",
-            name: "Kaskaedia, province 1",
+            key: "province-lytzvia",
+            name: "Lytzvia",
             kind: Province,
             parent: "pynumbra-kaskaedia",
             role_set: "province",
-            notes: "ASSUMPTION: the map leaves this province unnamed; rename it when the lore does.",
+            notes: "Provisional name, after its chief county; the map leaves this province unnamed (Casimir, 9 Dec 2026).",
         ),
         (
             key: "county-vonelhyl",
             name: "Vonelhyl County",
             kind: County,
-            parent: "province-kaskaedia-1",
+            parent: "province-lytzvia",
             role_set: "county",
         ),
         (
             key: "county-lytzvia",
             name: "Lytzvia County",
             kind: County,
-            parent: "province-kaskaedia-1",
+            parent: "province-lytzvia",
             role_set: "county",
             notes: "Cities: Lytzvia.",
         ),
         (
-            key: "province-kaskaedia-2",
-            name: "Kaskaedia, province 2",
+            key: "province-ptimitia",
+            name: "Ptimitia",
             kind: Province,
             parent: "pynumbra-kaskaedia",
             role_set: "province",
-            notes: "ASSUMPTION: the map leaves this province unnamed; rename it when the lore does.",
+            notes: "Provisional name, after its chief county; the map leaves this province unnamed (Casimir, 9 Dec 2026).",
         ),
         (
             key: "county-ptimitia",
             name: "Ptimitia County",
             kind: County,
-            parent: "province-kaskaedia-2",
+            parent: "province-ptimitia",
             role_set: "county",
         ),
         (
             key: "county-firehn",
             name: "Firehn County",
             kind: County,
-            parent: "province-kaskaedia-2",
+            parent: "province-ptimitia",
             role_set: "county",
         ),
         // ---- Donnia ----
@@ -579,7 +584,6 @@
             kind: County,
             parent: "province-phorva",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
         ),
         (
             key: "county-rhait",
@@ -587,7 +591,7 @@
             kind: County,
             parent: "province-phorva",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
+            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Rhait.",
         ),
         (
@@ -596,7 +600,7 @@
             kind: County,
             parent: "province-phorva",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
+            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Maphlamar.",
         ),
         (
@@ -605,7 +609,6 @@
             kind: County,
             parent: "province-phorva",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
         ),
         (
             key: "province-ainaies",
@@ -620,7 +623,7 @@
             kind: County,
             parent: "province-ainaies",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
+            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Sthepenhall.",
         ),
         (
@@ -629,7 +632,7 @@
             kind: County,
             parent: "province-ainaies",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
+            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Hylvynhani Falls.",
         ),
         (
@@ -638,7 +641,7 @@
             kind: County,
             parent: "province-ainaies",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
+            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Pheo, Edun, Laad, Hases.",
         ),
         (
@@ -654,7 +657,7 @@
             kind: County,
             parent: "province-floyde",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
+            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Klate, Myvus, Vlenen.",
         ),
         (
@@ -663,7 +666,6 @@
             kind: County,
             parent: "province-floyde",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
         ),
         (
             key: "county-ayn",
@@ -671,7 +673,6 @@
             kind: County,
             parent: "province-floyde",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
         ),
         (
             key: "province-khamperey",
@@ -686,7 +687,7 @@
             kind: County,
             parent: "province-khamperey",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
+            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Korvus.",
         ),
         (
@@ -695,7 +696,7 @@
             kind: County,
             parent: "province-khamperey",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
+            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Iden.",
         ),
         (
@@ -704,7 +705,7 @@
             kind: County,
             parent: "province-khamperey",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
+            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Seawalt.",
         ),
         (
@@ -713,7 +714,6 @@
             kind: County,
             parent: "province-khamperey",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
         ),
         (
             key: "county-dannon",
@@ -721,7 +721,7 @@
             kind: County,
             parent: "province-khamperey",
             role_set: "county",
-            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "ASSUMPTION: Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible).")],
+            roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Dannon.",
         ),
         // ---- Shentzlia ----
@@ -1116,7 +1116,7 @@
             kind: Line,
             role_set: "line",
             active: false,
-            notes: "The Grymsyhl Dynasty of Yhlgor, the conquerors of the Neck (see Ancient Lore and Yhlgori Empire). ASSUMPTION: inactive, as a dynasty of the conquest rather than a living Line of the era.",
+            notes: "The Grymsyhl Dynasty of Yhlgor, the conquerors of the Neck (see Ancient Lore and Yhlgori Empire). Inactive: the whole Grymsol Line vanished with Voghol II, long before the Reilgyns (Design Bible, Chronology).",
         ),
         (
             key: "line-hastings",

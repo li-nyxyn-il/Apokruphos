@@ -7,9 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 use varif_core::{
-    check_person_file, load_world_with, person_file_of, person_file_text, unreachable_nodes,
-    Akstada, Blood, Character, FactionId, Heritage, PersonFile, PersonId, Role, Tongue,
-    BASE_ATTITUDE,
+    check_person_file, factions_file_text, load_world_with, parse_factions_file, person_file_of,
+    person_file_text, unreachable_nodes, Akstada, Blood, Character, FactionId, Heritage,
+    PersonFile, PersonId, Role, Tongue, BASE_ATTITUDE,
 };
 
 /// Key given to a new person, before it is made unique.
@@ -105,9 +105,26 @@ pub fn blank_person(key: &str, place: &str, site: Option<&str>) -> PersonFile {
     }
 }
 
+/// The factions file with every head cleared, for a load that leaves some
+/// or all of the people files out. A head may live in a people file such a
+/// load does not have; the load with every people file checks the heads.
+/// Text that does not parse is given back as it is, so the load reports it.
+pub fn without_heads(factions: Option<&str>) -> Option<String> {
+    let text = factions?;
+    match parse_factions_file(text) {
+        Ok(mut file) => {
+            for entry in &mut file.factions {
+                entry.head = None;
+            }
+            Some(factions_file_text(&file))
+        }
+        Err(_) => Some(text.to_string()),
+    }
+}
+
 /// Reads the person with `key` back out of the main data file alone.
 pub fn person_from_main(main: &str, factions: Option<&str>, key: &str) -> Option<PersonFile> {
-    let world = load_world_with(main, factions, &[]).ok()?;
+    let world = load_world_with(main, without_heads(factions).as_deref(), &[]).ok()?;
     let index = world.people.iter().position(|person| person.key == key)?;
     Some(person_file_of(&world, PersonId(index as u32)))
 }
@@ -141,11 +158,14 @@ pub fn split_people_files(
     factions: Option<&str>,
     files: Vec<Named>,
 ) -> (Vec<Named>, Vec<Named>) {
+    // Files are added one at a time, so a head in a later file is not there
+    // yet: the heads are left out here and checked by the full load.
+    let factions = without_heads(factions);
     let mut good: Vec<(String, String)> = Vec::new();
     let mut broken = Vec::new();
     for file in files {
         good.push(file);
-        if let Err(error) = load_world_with(main, factions, &good) {
+        if let Err(error) = load_world_with(main, factions.as_deref(), &good) {
             let file = good.pop().expect("just pushed");
             broken.push((file.0, error.to_string()));
         }

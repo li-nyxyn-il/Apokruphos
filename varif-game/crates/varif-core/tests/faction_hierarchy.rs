@@ -32,7 +32,7 @@ fn file() -> FactionsFile {
 }
 
 fn load(file: &FactionsFile) -> Result<World, DataError> {
-    load_world_with(MAIN, Some(&factions_file_text(file)), &[])
+    load_world_with(MAIN, Some(&factions_file_text(file)), &common::people())
 }
 
 fn id(key: &str) -> FactionId {

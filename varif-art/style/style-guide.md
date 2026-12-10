@@ -2,11 +2,15 @@
 
 [[apokruphos-documents-hub]]
 
-Draft 2 — 2026-11-15 (America/Chicago), tile grid updated 2026-11-16, palette moved to v2.1 on 2026-11-21 and to v2.2 on 2026-12-04. Engine-neutral, handmade pixel art.
+Draft 2 — 2026-11-15 (America/Chicago), tile grid updated 2026-11-16, palette moved to v2.1 on 2026-11-21, v2.2 on 2026-12-04, and v2.3 on 2026-12-08; production path updated 2026-12-08. Engine-neutral pixel art.
 
-This is a production bible for a human artist working in Photoshop or a similar editor. The concept paintings and the landscape photographs are look-dev, not sources to trace, filter, or run through an image model. All game art is drawn by hand on the locked palette.
+This is the production bible for Varif game art on the locked palette. The concept paintings and the landscape photographs are look-dev references, not sources to trace or filter directly into sprites.
 
-Locked colour set: **palette v2.2, 95 colours**: `palette-v2.2.hex`, `palette-v2.2.gpl`, `palette-v2.2.aco`, `palette-v2.2.ase`, and `palette-v2.2.json` (the compact file the palette checker reads). v2.2 is the 91 v2.1 colours, unchanged, plus 4 measured Alpenglow colours for dusk terrain (see [Palette change log](#palette-change-log)). The ramp notes for every v2.1 colour are still in `palette-v2.1.md`. v2.1 stays beside it as `palette-v2.1.*`, and v2 as `palette.md` and `palette.*`. The v1 set and this guide's previous draft are archived as `palette-v1.*` and `style-guide-v1.md`.
+- **Default production path:** **Tiles and props** use the AI image generation and post-processing pipeline (`varif-art/tools/art_gen.py`). **32×32 characters are hand-redrawn from generated references** — the tool produces keyed, palette-snapped 128×128 and 64×64 references (plus a 32×32 preview) for artists to redraw cleanly.
+- **Hand-drawn assets:** 32×32 characters (redrawn from generated references) and other designated hero assets are authored in Photoshop or a close equivalent (see [Photoshop pixel-art setup](#photoshop-pixel-art-setup)).
+- **Acceptance gate:** every asset must pass palette snapping and the palette checker (`varif-art/tools/palette_check.py`), and a human must accept it before it is promoted into game assets.
+
+Locked colour set: **palette v2.3, 99 colours** (42 core / shared, 52 daylight / landscape, 5 night / celestia; cap **100**): `palette-v2.3.json` (the compact file the palette checker reads), `palette-v2.3.hex`, `palette-v2.3.gpl`, and `palette-v2.3.md` (with swatch sheet `../palette/palette-v2.3-greens.png`). v2.3 is the 95 v2.2 colours, unchanged, plus 4 day-only Basin Green colours for river-basin grass (see [Palette change log](#palette-change-log)). Per the art director's ruling, the palette's minimum-distance target of **ΔE 8** is measured in **CIEDE2000**. The ramp notes for every v2.1 colour are still in `palette-v2.1.md`. v2.2 stays beside it untouched as `palette-v2.2.*`, v2.1 as `palette-v2.1.*`, and v2 as `palette.md` and `palette.*`. The v1 set and this guide's previous draft are archived as `palette-v1.*` and `style-guide-v1.md`.
 
 ## Art pillars
 
@@ -129,6 +133,8 @@ Mountains and valleys remain the thematic centre, but they are no longer a singl
 
 **Niaviopti (v2.1).** White gold is Straw Shade → Yhlgori Sandstone → Warm Silver; the pearl pommel is Lime Lit → Silver Highlight → Pearl White (one or two pixels); the faint orange glow is Flame Mid and Sunset Mid, as in the shipped mythic icons.
 
+**Northern Shentz river basins (v2.3).** Day mode only. **Basin Green** (Basin Green Shade `#2D4C19`, Mid `#4F681E`, Lit `#74852C`, Highlight `#929B2E`) is for **river basins and wet lowland grass only** — green canyon floors, watered terraces, and river-basin slopes. **Dry Shentz steppe stays on straw and golden grass** (Straw Shade / Mid / Lit / Sun, and Ptormyk Grass Sun where Ptormyk rules apply). Basin Green is not for conifers (Needle ramp) and not a night colour.
+
 Shared architecture (keeps, cut ashlar, roads) still uses Cold Ashlar, Cliff Teal, and the warm-stone ramp in every biome, so a Line keep does not change hue family when the map tiles do. Old Yhlgori builds are the exception above: they keep their own sandstone and gold in every biome.
 
 ## From the paintings (and photos) to pixels
@@ -143,7 +149,7 @@ The references are oil paintings, museum photos, and photographs: soft edges, hu
 
 ## Photoshop pixel-art setup
 
-Handmade in Photoshop or a close equivalent (Clip Studio, Krita, Aseprite). This is the intended setup:
+For hand-drawn assets (designated case by case) and manual touch-ups in Photoshop or a close equivalent (Clip Studio, Krita, Aseprite). This is the intended setup:
 
 - **Document.** New file in **pixels**, 72 ppi is fine, with an exact canvas (32×16 floor tile, 32×32 character or 1-step block, 16×16 token, 8×8 or 16×16 banner, or a power-of-two atlas). Do not start from a print preset or a 300 ppi sheet.
 - **Swatches.** Load `palette-v2.2.aco` or `palette-v2.2.ase` into the Swatches panel (panel menu → Load Swatches… or Replace Swatches…). Keep a dedicated Varif set. Pick only from it.
@@ -151,10 +157,10 @@ Handmade in Photoshop or a close equivalent (Clip Studio, Krita, Aseprite). This
 - **No anti-aliasing.** Turn anti-alias off on the Pencil, Eraser (block / pencil mode), Marquee, Lasso, Magic Wand, Elliptical and Custom Shape tools, and on type if you set any bitmap labels. Do not use Smooth, Align Edges, or stroke with anti-aliased brushes.
 - **Nearest-neighbour resampling.** Set image interpolation to **Nearest Neighbor** in Preferences, and again whenever you use Image Size or Free Transform. Never resample a sprite with Bicubic or Bilinear. Judge pixels at 100%, 200%, 400%, or 800% zoom only.
 - **Snap and grid.** Turn on a 1 px grid (or a 16 px grid with 1 px subdivisions; a 32×16 diamond guide is useful for floor tiles), enable Snap to Grid / Snap to Pixels, and keep the pixel grid visible at high zoom.
-- **Indexed colour against the palette.** When a sprite or a tile sheet is finished in RGB, run **Image → Mode → Indexed Color**. Palette: Custom (load the `.aco`, or an ACT exported from it). **Dither: None.** Forced: None, unless you have a deliberate reason to force black and white. Confirm the colour table is only the 95 locked v2.2 colours, then save. Working in RGB with the swatch panel is fine day to day; index as a check before a sheet is committed, so no stray off-palette pixel leaves the file.
+- **Indexed colour against the palette.** When a sprite or a tile sheet is finished in RGB, run **Image → Mode → Indexed Color**. Palette: Custom (load the v2.3 colour table, or an ACT exported from it). **Dither: None.** Forced: None, unless you have a deliberate reason to force black and white. Confirm the colour table is only the 99 locked v2.3 colours, then save. Working in RGB with the swatch panel is fine day to day; index as a check before a sheet is committed, so no stray off-palette pixel leaves the file.
 - **Export.** PNG, sharp pixels, no baked preview filtering. PNG-8 indexed or PNG-24 that still contains only palette colours. Do not pre-scale to screen size in the file; the engine scales with point sampling.
 
-Aseprite or a similar specialist tool is compatible with this guide (import `palette-v2.2.gpl` or `palette-v2.2.ase`, nearest-neighbour, no anti-alias). The same rules apply.
+Aseprite or a similar specialist tool is compatible with this guide (import `palette-v2.3.gpl`, nearest-neighbour, no anti-alias). The same rules apply.
 
 ## Character rules
 
@@ -211,28 +217,23 @@ On the phone floor, a frame that eats more than a modest margin will fail; keep 
 
 ## Engine notes
 
-The simulation prototype is data-driven in Rust. The render engine is **undecided between Unity and Bevy**. There are no engine assets yet. Keep sheets and metadata engine-neutral; both paths below assume **point sampling** and the same atlas JSON.
+The simulation prototype is data-driven in Rust. The render engine is **Bevy 0.20.1**. One world unit equals one art pixel (`ppu: 1`, matching `varif-game/crates/varif-bevy/src/render/iso.rs`): a 32×16 floor diamond is 32 × 16 world units, and a 32×32 character is 32 × 32 world units (two tile-heights). Keep sheets and atlas metadata aligned with the rules below and with `sprite-tile-spec.md`.
 
-**Common rules, either engine.**
+**Common rules.**
 
 - Point / nearest filtering only. No texture compression on sprites or tiles (no crunch, no DXT/ETC/ASTC on the art; keep lossless or uncompressed RGBA).
 - Disable interpolated mipmaps, or do not generate them, for pixel sheets.
 - At-rest camera zoom is an integer scale so one source pixel maps to an integer number of screen pixels. The phone floor in this guide is the minimum for that test.
 - Pivots and rects live in a script-friendly **JSON atlas** (see below), not only inside an editor binary.
 
-**Unity.**
-
-- **Pixels Per Unit:** default **32**, so one 32×16 floor tile is 1 world unit wide and 0.5 tall, and a 32×32 character is 1 unit tall (two tile-heights). This is a default; keep PPU matched to the tile width, not the character. See `sprite-tile-spec.md`.
-- Sprite **Filter Mode: Point**. Compression: **None**. Mip maps off for sprite atlases.
-- Pixel Snap or a camera script that keeps the camera on a pixel grid at rest. During a seamless zoom you will leave that grid; still sample nearest, and snap again when the zoom settles.
-
 **Bevy.**
 
 - Install nearest sampling globally for this art with `ImagePlugin::default_nearest()` (or an equivalent nearest sampler on the sprite and tile materials).
 - Bevy 2D is **Y-up**. Store pivots in Y-up space in the JSON so a bottom-centre character pivot is `(0.5, 0.0)` from the bottom-left of the sprite. Editors that are Y-down (Photoshop's pixel origin, Aseprite) must flip Y when they export metadata, not when the engine reads it.
-- Same integer-scale camera rule as Unity.
+- Keep the camera on a pixel grid at rest (integer scale). During a seamless zoom you will leave that grid; still sample nearest, and snap again when the zoom settles.
+- Pack atlases with `varif-art/tools/atlas_pack.py`. Load Bevy `TextureAtlasLayout` URects from the packer's `bevy_layouts` / `rect_y_down` fields (Y-down, top-left origin); do not convert Y-up `rect` by hand. See `sprite-tile-spec.md`.
 
-**Atlas metadata (recommended JSON).** A single format both a Unity importer and a Bevy asset loader can read. Example shape, not a frozen schema:
+**Atlas metadata (recommended JSON).** Shape for the shared atlas file and Bevy loader. Example shape, not a frozen schema:
 
 ```json
 {
@@ -265,7 +266,7 @@ The floor grid and character canvas were confirmed on 2026-11-16. Remaining item
 - Unit token: **16×16** (default).
 - Banner / strategic icon: **8×8** or **16×16** (default).
 - Projection: 2:1 isometric, three-quarter characters at Tiers 1–2 (confirmed 2026-11-16).
-- Palette: **95 colours**, locked, see `palette-v2.2.hex` (v2.2; ramp notes in `palette-v2.1.md`). v2.1 (91) and v2 (79) kept beside it.
+- Palette: **99 colours** (42 core / 52 day / 5 night; cap 100), locked, see `palette-v2.3.hex` and `palette-v2.3.md` (minimum-distance target ΔE 8 measured in CIEDE2000). v2.2 (95), v2.1 (91), and v2 (79) kept beside it.
 
 ## Reference list
 
@@ -359,10 +360,16 @@ Visual facts taken from Drive (read only; nothing on Drive was edited) are marke
 - `family trees.csv` was not needed for visual facts.
 - The original eleven chat attachments did not all materialise on disk; the same pictures were recovered from Drive by size and content. `rites 2.webp` was inspected and is not in the locked reference set.
 
-The floor grid (32×16, 2:1 isometric) and the 32×32 character canvas were confirmed on 2026-11-16. The render engine is still undecided. See `sprite-tile-spec.md`, `naming-convention.md`, and `shot-list.md`.
+The floor grid (32×16, 2:1 isometric) and the 32×32 character canvas were confirmed on 2026-11-16. The render engine is Bevy 0.20.1 (`ppu: 1`). See `sprite-tile-spec.md`, `naming-convention.md`, and `shot-list.md`.
+
+## Change log
+
+- **8 Dec 2026, Casimir: Basin Green ramp from northern Shentz river-basin reference.** Palette moved to v2.3 (99 colours: 42 core, 52 day, 5 night; cap raised to 100). Basin Green is restricted to river basins and wet lowland grass; dry Shentz steppe stays on straw and golden grass. Art director ruling: the palette's minimum-distance target of ΔE 8 is measured in CIEDE2000.
+- **8 Dec 2026, Casimir — production path updated.** Image generation is now the default production path for most game assets, replacing the earlier rule that all game art is drawn by hand and forbidding image models. Hand-drawn assets are designated case by case. Every generated asset must pass palette snapping and the palette checker, and a human must accept it before it is promoted into game assets. All other style, projection, readability, lighting, and palette rules remain unchanged.
 
 ## Palette change log
 
+- **2026-12-08 — palette v2.3 (99 colours).** 8 Dec 2026, Casimir: Basin Green ramp from northern Shentz river-basin reference. Added 4 day-only colours in one new daylight / landscape ramp, Basin greens (river-basin grass): Basin Green Shade `#2D4C19`, Basin Green Mid `#4F681E`, Basin Green Lit `#74852C`, Basin Green Highlight `#929B2E`. No v2.2 colour changed or removed. Cap raised from 96 to 100 (1 slot spare). Modes: 42 core / shared, 52 daylight / landscape, 5 night / celestia. Rule: Basin Green is for river basins and wet lowland grass only; dry Shentz steppe stays on straw and golden grass. Art director ruling: minimum-distance target of ΔE 8 is measured in CIEDE2000. Details: `palette-v2.3.md`.
 - **2026-12-04 — palette v2.2 (95 colours).** The guide now points to `palette-v2.2.*`. Added 4 measured colours in one new daylight / landscape ramp, Alpenglow (dusk terrain): Alpenglow Rose Shade `#623B3E`, Alpenglow Rose `#885154`, Alpenglow Rose Lit `#AD6A6E`, Alpenglow Snow `#B9A0AD`. No v2.1 colour changed or removed. Cap stays at 96, with one slot spare. Modes: 42 core / shared, 5 night / celestia, 48 daylight / landscape. The swatch files are exported from `palette-v2.2.json`.
 - **2026-11-21 — palette v2.1 (91 colours).** The guide now points to `palette-v2.1.*`. Added 12 measured colours in 11 new ramps: Price Line purples (3), Pearl White for Niaviopti (1), Ptormyk Grass Sun, Violet Rock, Violet Rock Lit, Ptormyk Lake Deep, Ptormyk Lake (5), Yhlgori Sandstone, Spire Gold, Hylvanne Lake (3). Measured in OKLab from the concept art above with documented masks and even lightness steps; 23 of 35 measured steps matched an existing swatch within OKLab 0.03 and reuse it. No v2 colour changed or removed. Recommended cap raised from 80 to 96. Biome notes added for Ptormyk, southern Maphlia / Maphyk Hylvanne, old Yhlgori architecture, Line colours, and Niaviopti. Details: `palette-v2.1.md`.
 - **2026-11-15 — palette v2 (79 colours).** Core / night / daylight modes from the twenty landscape references. See `palette.md`.

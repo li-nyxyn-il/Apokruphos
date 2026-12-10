@@ -28,6 +28,10 @@ These rows are implied by the style guide's zoom tiers, biome notes, and night-s
 | SL-014 | Further meadow terrain | 1 | 32×16 floor; blocks 32×32 for 1-step | still | day and night | backlog | Straw edges, rare fireweed accent, water / lake tile from the meadow notes. A 1-step block if a lip or low wall is needed. |
 | SL-015 | Other biome floor tiles | 1 | 32×16 diamond | still | day and night | backlog | One tileset per style-guide biome, sharing core stone: alpine granite, conifer valley, desert canyon, Appalachian ridge. |
 | SL-016 | Shared architecture | 1 | 32×16 floor; 32×(16+16n) walls | still | day and night | backlog | Roads, keeps, cut ashlar. Cold Ashlar, Cliff Teal, and the warm-stone ramp in every biome, so a Line keep does not change hue family when the map tiles do. Hexagonal Krypts stay later, as in the style guide. |
+| SL-030 | Riderless horse | 1 | 48×48 | idle 4 × 200 ms; walk 6; trot or gallop 6; × 4 facings | core | backlog | Footprint 1×2 along facing (AABB 48×24). Pivot footprint centre `(0.5, 0.25)` / `(24, 12)`. Files: `mob_horse_riderless_{action}_{dir}_{frame}_t1.png`. Sidecar `"footprint": [2, 1]`, `"kind": "mount"`. |
+| SL-031 | Horse and rider | 1 | 48×48 | same as SL-030 | core | backlog | Same footprint and pivot as SL-030. Rider drawn on the same sprite (no separate layer). Compact silhouette — 24 px above footprint north tip. Files: `mob_horse_ridden_{action}_{dir}_{frame}_t1.png`. |
+| SL-032 | Wagon, unhitched | 1 | 48×48 | idle 2 × 200 ms; × 4 facings | core | backlog | Footprint 2×1 (AABB 48×24). Pivot `(0.5, 0.25)` / `(24, 12)`. Files: `prop_wagon_unhitched_idle_{dir}_{frame}_t1.png`. Sidecar `"footprint": [2, 1]`, `"kind": "vehicle"`. |
+| SL-033 | Caravan (wagon + two-horse team) | 1 | 64×64 | idle 2 × 200 ms; move 4 × 200 ms; × 4 facings | core | backlog | Footprint 3×1 including the team (AABB 64×32). Pivot `(0.5, 0.25)` / `(32, 16)`. Single sprite for wagon+team; long trains = multiple caravan sprites. Files: `prop_caravan_team_{action}_{dir}_{frame}_t1.png`. Sidecar `"footprint": [3, 1]`, `"kind": "vehicle"`. |
 
 ## Mythic items — added 2026-11-16
 
