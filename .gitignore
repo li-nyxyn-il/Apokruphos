@@ -1,3 +1,7 @@
-.obsidian/
 varif-art/generated/
-
+/.obsidian
+.obsidian/app.json
+.obsidian/appearance.json
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/themes
