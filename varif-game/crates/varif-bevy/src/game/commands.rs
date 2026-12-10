@@ -39,23 +39,7 @@ pub fn apply_commands(
     for GameCommand(command) in incoming.read() {
         match log.0.apply(&mut game.0, command.clone()) {
             Ok(list) => {
-                // COMBAT: there is no planning screen yet (combat spec C4),
-                // so a fight is played out at once, as its own logged
-                // command.
-                let fight_began = list
-                    .iter()
-                    .any(|event| matches!(event, varif_core::Event::FightBegan { .. }));
                 events.write_batch(list.into_iter().map(CoreEvent));
-                if fight_began {
-                    match log.0.apply(&mut game.0, varif_core::Command::AutoResolve) {
-                        Ok(list) => {
-                            events.write_batch(list.into_iter().map(CoreEvent));
-                        }
-                        Err(error) => {
-                            refused.write(CommandRefused(error));
-                        }
-                    }
-                }
             }
             Err(error) => {
                 refused.write(CommandRefused(error));

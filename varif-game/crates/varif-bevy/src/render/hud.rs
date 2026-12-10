@@ -54,8 +54,9 @@ pub struct HudState {
     pub card: bool,
     /// The party stands in a place the town view draws.
     pub in_town: bool,
-    /// A conversation is open. The core takes nothing else meanwhile, so
-    /// the bar offers nothing; the dialogue overlay has the buttons.
+    /// A conversation or a fight is open. The core takes nothing else
+    /// meanwhile, so the bar offers nothing; the dialogue overlay or the
+    /// fight screen has the buttons.
     pub talking: bool,
 }
 
@@ -261,7 +262,8 @@ fn show_buttons(
         busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
         card: card.is_some(),
         in_town: *mode.get() == Mode::Place && super::town::in_a_town(world),
-        talking: world.conversation.is_some(),
+        // A fight takes only its own orders, like a conversation.
+        talking: world.conversation.is_some() || world.fight.is_some(),
     };
     let map_open = map_open.is_some_and(|open| open.0);
     for (button, mut node, children) in &mut buttons {

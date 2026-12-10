@@ -168,6 +168,9 @@ pub struct Trace {
     pub landings: Vec<u8>,
     /// Sub-steps spent defending, by index 1 to 6.
     pub defending: [bool; STEPS + 1],
+    /// Which order (its place in the plan) runs on each sub-step, by index
+    /// 1 to 6. `None` where nothing runs: spare sub-steps are holds.
+    pub running: [Option<u8>; STEPS + 1],
 }
 
 enum Running {
@@ -207,7 +210,11 @@ fn trace_with(
         cells: [here; STEPS + 1],
         landings: Vec::new(),
         defending: [false; STEPS + 1],
+        running: [None; STEPS + 1],
     };
+    // Orders taken from the queue so far, and the one running.
+    let mut taken: u8 = 0;
+    let mut current: Option<u8> = None;
     for n in 1..=SUB_STEPS {
         let i = usize::from(n);
         let aim = target[i - 1];
@@ -223,6 +230,8 @@ fn trace_with(
             let Some(order) = queue.pop_front() else {
                 break;
             };
+            current = Some(taken);
+            taken += 1;
             credit = 0;
             match order {
                 Order::MoveToTile { cell } => {
@@ -291,6 +300,7 @@ fn trace_with(
             _ => {}
         }
         out.cells[i] = here;
+        out.running[i] = running.as_ref().and(current);
         if let Some(Running::Fixed {
             attack,
             defend,
@@ -308,6 +318,20 @@ fn trace_with(
         }
     }
     out
+}
+
+/// What `orders` would do for fighter `me` if every target stood still:
+/// the planning screen's path preview and order timeline (combat spec
+/// 4.10). It cannot show more, because the enemy's orders are hidden.
+/// `None` for a fighter not in the fight.
+pub fn preview(fight: &Fight, me: ActorKey, orders: &[Order]) -> Option<Trace> {
+    let fighter = fight.fighter(me)?;
+    let aim = orders
+        .iter()
+        .find_map(|o| o.target())
+        .and_then(|t| fight.fighter(t))
+        .map_or(fighter.cell, |t| t.cell);
+    Some(trace(&fight.grid, fighter, orders, &[aim; STEPS + 1]))
 }
 
 /// The opponent as the AI side sees it: health is known only as a band

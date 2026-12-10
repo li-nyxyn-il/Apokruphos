@@ -60,7 +60,8 @@ pub use scene::{
     ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT, SCENE_WIDTH,
 };
 pub use tactics::{
-    as_seen, safest_cell, strike_value, trace, walk, way_out, zone, Trace, Trajectory, WayOut, Zone,
+    as_seen, preview, safest_cell, strike_value, trace, walk, way_out, zone, Trace, Trajectory,
+    WayOut, Zone,
 };
 
 use serde::{Deserialize, Serialize};
