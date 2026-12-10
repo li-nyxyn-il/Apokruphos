@@ -39,3 +39,10 @@ pub fn with_crossings(text: &str, road: (&str, &str), crossings: &str) -> String
     let at = after_road(text, road);
     format!("{} crossings: [{crossings}],{}", &text[..at], &text[at..])
 }
+
+/// The people files of `data/people`, which the factions file's heads name.
+#[allow(dead_code)]
+pub fn people() -> Vec<(String, String)> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/people");
+    varif_core::read_people_dir(&dir).expect("the people folder should be readable")
+}

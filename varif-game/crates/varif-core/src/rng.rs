@@ -32,6 +32,56 @@ impl Rng {
     }
 }
 
+/// The SplitMix64 finalizer: scrambles one 64-bit value into another.
+///
+/// [`Rng::next_u64`] is this applied to a counter. On its own it is the mix
+/// step of [`derive`].
+pub fn mix(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// The domain of every draw a fight makes ([`crate::combat`]).
+pub const DOMAIN_FIGHT: u64 = 0x4649_4748_5400_0001;
+/// The domain of road and chunk encounter rolls (Fauna 8.4). Nothing uses it
+/// yet; it is fixed here so that it can never collide with a fight.
+pub const DOMAIN_ENCOUNTER: u64 = 0x454E_434F_554E_5401;
+
+/// A random value from a key, without a stream.
+///
+/// `h = mix(seed ^ domain)`, then `h = mix(h ^ field)` for each field in
+/// order. No draw depends on how many draws came before it, so adding a draw
+/// somewhere, or visiting things in another order, cannot change an
+/// unrelated outcome.
+///
+/// Keys are folded by mixing after each field, never by XOR or addition
+/// alone: a SplitMix64 seed `a` and `a + 0x9E37_79B9_7F4A_7C15` are shifted
+/// copies of one stream, so plain arithmetic on seeds is not safe.
+pub fn derive(seed: u64, domain: u64, fields: &[u64]) -> u64 {
+    let mut h = mix(seed ^ domain);
+    for field in fields {
+        h = mix(h ^ field);
+    }
+    h
+}
+
+/// True with the given chance out of 100, read from one derived value. The
+/// same modulo as [`Rng::chance`].
+pub fn roll_chance(value: u64, percent: u32) -> bool {
+    (value % 100) < u64::from(percent)
+}
+
+/// A whole number from `min` to `max`, both included, read from one derived
+/// value. `max` below `min` reads as `min`.
+pub fn roll_range(value: u64, min: u32, max: u32) -> u32 {
+    if max <= min {
+        return min;
+    }
+    let span = u64::from(max - min) + 1;
+    min + (value % span) as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -43,6 +93,54 @@ mod tests {
         for _ in 0..100 {
             assert_eq!(a.next_u64(), b.next_u64());
         }
+    }
+
+    #[test]
+    fn splitmix_from_seed_zero_gives_the_known_first_value() {
+        assert_eq!(Rng::new(0).next_u64(), 0xE220_A839_7B1D_CDAF);
+    }
+
+    #[test]
+    fn mix_matches_the_generator() {
+        assert_eq!(mix(0x9E37_79B9_7F4A_7C15), Rng::new(0).next_u64());
+    }
+
+    #[test]
+    fn derive_is_pinned() {
+        // These numbers are saved implicitly in every fight log. If this test
+        // fails, the derivation changed: bump `combat::COMBAT_RNG_VERSION`.
+        assert_eq!(derive(0, DOMAIN_FIGHT, &[]), PINNED[0]);
+        assert_eq!(derive(1, DOMAIN_FIGHT, &[1, 2, 3]), PINNED[1]);
+        assert_eq!(derive(1, DOMAIN_ENCOUNTER, &[1, 2, 3]), PINNED[2]);
+    }
+
+    const PINNED: [u64; 3] = [
+        0x747E_0B73_0C9B_0783,
+        0x17C1_9780_CE5D_A39F,
+        0x65F0_350A_DB90_149A,
+    ];
+
+    #[test]
+    fn derive_depends_on_order_and_domain() {
+        assert_ne!(
+            derive(9, DOMAIN_FIGHT, &[1, 2]),
+            derive(9, DOMAIN_FIGHT, &[2, 1])
+        );
+        assert_ne!(
+            derive(9, DOMAIN_FIGHT, &[1]),
+            derive(9, DOMAIN_ENCOUNTER, &[1])
+        );
+        assert_ne!(derive(9, DOMAIN_FIGHT, &[]), derive(9, DOMAIN_FIGHT, &[0]));
+    }
+
+    #[test]
+    fn roll_range_stays_inside() {
+        for value in 0..1000u64 {
+            let n = roll_range(derive(value, DOMAIN_FIGHT, &[]), 3, 7);
+            assert!((3..=7).contains(&n));
+        }
+        assert_eq!(roll_range(5, 4, 4), 4);
+        assert_eq!(roll_range(5, 9, 2), 9);
     }
 
     #[test]

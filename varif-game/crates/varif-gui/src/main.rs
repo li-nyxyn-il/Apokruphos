@@ -30,6 +30,7 @@ use eframe::egui;
 use layout::MapLayout;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{env, path::Path, process};
+use varif_core::combat::{CombatEvent, FightCause, Outcome as FightOutcome, Side};
 use varif_core::layout;
 #[cfg(not(target_arch = "wasm32"))]
 use varif_core::read_factions_file;
@@ -383,6 +384,11 @@ impl App {
                 if changed_scale {
                     self.real_carry_ms = 0;
                 }
+                // COMBAT: this window has no planning screen, so a fight is
+                // played out at once. It is still logged as its own command.
+                let fight_began = events
+                    .iter()
+                    .any(|event| matches!(event, Event::FightBegan { .. }));
                 for (i, event) in events.iter().enumerate() {
                     if event.unseen() || said_nothing_before_leaving(&events, i) {
                         continue;
@@ -402,6 +408,9 @@ impl App {
                     if let Event::RecruitOffered { person, .. } = event {
                         self.offers.push(*person);
                     }
+                }
+                if fight_began {
+                    self.send(Command::AutoResolve);
                 }
                 true
             }
@@ -1858,9 +1867,9 @@ fn describe(world: &World, event: &Event) -> String {
                 None => format!("The party walks to the {}.", site_name(place, *to)),
             }
         }
-        Event::WalkStarted { cells, minutes, .. } => format!(
-            "The party sets off across the town, {cells} cells, about {minutes} minutes."
-        ),
+        Event::WalkStarted { cells, minutes, .. } => {
+            format!("The party sets off across the town, {cells} cells, about {minutes} minutes.")
+        }
         Event::ReachedCell { cell, .. } => {
             format!("The party stops at cell ({}, {}).", cell.0, cell.1)
         }
@@ -1939,10 +1948,40 @@ fn describe(world: &World, event: &Event) -> String {
             count,
         } => format!("You give {} {count} {item}.", person_name(world, *person)),
         Event::ItemGranted { item, count } => format!("You receive {count} {item}."),
-        Event::CombatStarted { person } => format!(
-            "{} attacks. Combat would start here, but it is not built yet.",
-            person_name(world, *person)
-        ),
+        Event::CombatStarted { person } => format!("{} attacks.", person_name(world, *person)),
+        Event::FightBegan { cause, .. } => match cause {
+            FightCause::TooHostileToTalk { person }
+            | FightCause::Dialogue { person }
+            | FightCause::PlayerAttack { person } => {
+                format!("A fight with {} begins.", person_name(world, *person))
+            }
+            // Frozen window: see the last arm of this function.
+            #[allow(unreachable_patterns)]
+            _ => "A fight begins.".to_string(),
+        },
+        Event::FightRound { round, events, .. } => {
+            let (mut hits, mut misses, mut downed) = (0, 0, 0);
+            for event in events {
+                match event {
+                    CombatEvent::AttackResolved { hit: true, .. } => hits += 1,
+                    CombatEvent::AttackResolved { hit: false, .. }
+                    | CombatEvent::StrikeWhiffed { .. } => misses += 1,
+                    CombatEvent::Downed { .. } => downed += 1,
+                    _ => {}
+                }
+            }
+            format!("Round {round}: {hits} hits, {misses} misses, {downed} down.")
+        }
+        Event::FightEnded { outcome, .. } => match outcome {
+            FightOutcome::Won(side) if *side == Side::PARTY => {
+                "The party wins the fight.".to_string()
+            }
+            FightOutcome::Won(_) => "The party loses the fight.".to_string(),
+            FightOutcome::NobodyStanding => "Nobody is left standing.".to_string(),
+            // Frozen window: see the last arm of this function.
+            #[allow(unreachable_patterns)]
+            _ => "The fight ends.".to_string(),
+        },
         Event::RecruitableChanged {
             person,
             recruitable,
@@ -1959,9 +1998,15 @@ fn describe(world: &World, event: &Event) -> String {
             reply,
         } => {
             if reply.trim().is_empty() {
-                format!("You: \"{text}\"  {} says nothing.", person_name(world, *person))
+                format!(
+                    "You: \"{text}\"  {} says nothing.",
+                    person_name(world, *person)
+                )
             } else {
-                format!("You: \"{text}\"  {}: \"{reply}\"", person_name(world, *person))
+                format!(
+                    "You: \"{text}\"  {}: \"{reply}\"",
+                    person_name(world, *person)
+                )
             }
         }
         Event::ConversationEnded { person } => {
@@ -1971,7 +2016,7 @@ fn describe(world: &World, event: &Event) -> String {
             person,
             friendliness,
         } => format!(
-            "{} is too hostile to talk to (friendliness {friendliness}). Combat would start here, but it is not built yet.",
+            "{} is too hostile to talk to (friendliness {friendliness}). A fight begins.",
             person_name(world, *person)
         ),
         Event::Recruited { person, .. } => {
@@ -2190,6 +2235,12 @@ fn describe(world: &World, event: &Event) -> String {
         Event::Stepped { .. } => "An hour passes.".to_string(),
         Event::TimeModeChanged { mode } => format!("The clock is now {mode}."),
         Event::TimeScaleChanged { scale } => format!("The clock runs at {scale}× real time."),
+        // This window is frozen: new systems get their wording in the Bevy
+        // game and the command line. An event it has no sentence for still
+        // shows, in its raw form, instead of stopping the build. While every
+        // event has a sentence above, this arm is unreachable, hence the allow.
+        #[allow(unreachable_patterns)]
+        other => format!("    {other:?}"),
     }
 }
 

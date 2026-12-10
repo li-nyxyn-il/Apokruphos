@@ -6,7 +6,7 @@ Draft 1 — 2026-11-16 (America/Chicago). Engine-neutral. Companion to the style
 
 This document locks the floor grid and the character canvas that the style guide left open, and records production defaults for anything still unconfirmed. A value marked **default** may change before a first atlas is cut; a value marked **confirmed** should not change without revising this spec, the style guide, and the shot list together.
 
-Related files: `style-guide.md`, `naming-convention.md`, `shot-list.md`, `palette-v2.2.hex` (v2.2, 95 colours).
+Related files: `style-guide.md`, `naming-convention.md`, `shot-list.md`, `palette-v2.3.hex` (v2.3, 99 colours, cap 100).
 
 ## Confirmed
 
@@ -25,7 +25,7 @@ Related files: `style-guide.md`, `naming-convention.md`, `shot-list.md`, `palett
 - **Block / wall pivot.** Centre of the *floor* diamond, not the centre of the tall canvas. On a 1-step 32×32 block that is `(0.5, 0.25)`, or pixel `(16, 8)` from the bottom-left. A floor tile and a block in the same cell then share a world position.
 - **Block height.** One height step is **16 px**. A 1-step cube or wall uses a 32×32 canvas: a 32×16 floor diamond plus 16 px of volume. A wall of `n` steps uses a canvas of 32 × (16 + 16×n).
 - **Map-axis mapping (Y-up screen).** Map +X is `se`, screen `(+16, -8)` per cell. Map +Y is `sw`, screen `(-16, -8)` per cell. Map −X is `nw`, `(−16, +8)`. Map −Y is `ne`, `(+16, +8)`.
-- **Pixels per unit.** 32, matched to the tile width, not the character. One floor cell is 1 world unit wide and 0.5 tall; a 32×32 character is 1 unit tall (two tile-heights).
+- **Pixels per unit.** **1** in the Bevy 0.20.1 renderer (`varif-game/crates/varif-bevy/src/render/iso.rs`): one world unit equals one art pixel, so a 32×16 floor diamond is 32 world units wide and 16 tall, one height step is 16 world units, and a 32×32 character is 32×32 world units (two tile-heights tall).
 - **Atlas origin.** `y_up`, as in the style guide. Photoshop and Aseprite are Y-down; flip Y when exporting metadata, not when the engine reads it.
 - **Night grass recipe.** A night floor tile may use the core set plus the darker steps of the daylight grass ramp (Grass Shade, Grass Mid) and void. It must not use Day sky blue, Grass Sun, or Lime Pale, and must not paint Blood red sky on the ground.
 
@@ -35,19 +35,19 @@ Canvas: **32×16**, transparent outside the diamond. Author only the diamond; do
 
 Vertices, in Photoshop / editor space (Y-down, origin top-left):
 
-- North: `(15–16, 0)`
-- East: `(31, 7–8)`
-- South: `(15–16, 15)`
-- West: `(0, 7–8)`
+- North: `(15–16, 0)` (2 px wide)
+- East: `(30, 7–8)`
+- South: `(15–16, 15)` (2 px wide)
+- West: `(1, 7–8)`
 
 The same vertices in atlas space (Y-up, origin bottom-left):
 
-- North: `(15–16, 15)`
-- East: `(31, 7–8)`
-- South: `(15–16, 0)`
-- West: `(0, 7–8)`
+- North: `(15–16, 15)` (2 px wide)
+- East: `(30, 7–8)`
+- South: `(15–16, 0)` (2 px wide)
+- West: `(1, 7–8)`
 
-The edges follow a 2:1 stairstep: two horizontal pixels for each vertical pixel. The diamond is 32 px at its widest row and 16 px tall. Fill is opaque palette colour; the four corners of the canvas stay fully transparent so adjacent tiles can mesh.
+The edges follow an exact 2:1 stairstep: two horizontal pixels for each vertical pixel (`|2x + 1 - 32|·16 + |2y + 1 - 16|·32 ≤ 512`, matching `varif-game/crates/varif-bevy/src/render/town.rs`). Row 0 covers `x = 15..16` (2 px), width grows by 4 px per row (`2, 6, 10, 14, 18, 22, 26, 30`) to `x = 1..30` on rows 7 and 8, and mirrors back down to `x = 15..16` on row 15 (256 opaque pixels total). Fill is opaque palette colour; the four corners of the canvas stay fully transparent so adjacent tiles offset by `(±16, ±8)` mesh with zero overlap and zero gaps.
 
 ## Block and wall tiles
 
@@ -62,6 +62,7 @@ This first shot list does not include a block tile; the rule is here so later wa
 ## Character canvas
 
 - Canvas: **32×32**, transparent padding around the figure.
+- **Production path:** 32×32 characters are **hand-redrawn from generated references** (128×128 and 64×64 keyed, palette-snapped references produced by `varif-art/tools/art_gen.py`, alongside a 32×32 preview). Floor tiles and props use the automated post-processing pipeline (`dominant` downscale by default on diamond floor tiles with ramp constraints and low-colour / off-ramp warnings).
 - The figure may occupy most of the box, but the feet sit on the bottom edge, centred horizontally. Hair, helm, or a raised weapon may reach the top row; they must not be cropped.
 - Placing the character at a cell's world position (the floor-diamond centre) puts the feet on the ground in the middle of that tile.
 - Tier 1 draws the full close-LOD treatment from the style guide: cloth folds, gold trim, weapon if any, hair or helm, and the eyes. Kaenyn Audsen, from the named concept painting, is a red-blood with fair skin, ice-blue natural eyes (not inverted), gold-ornamented armour, and a red paludamentum. Audsen Line colour tendency is maroon and gold — Cloth reds and the gold metal ramp, from the core set.
@@ -82,6 +83,43 @@ Each facing of the idle cycle is 4 frames:
 
 Loop `00–03`. The same duration applies to every facing. Walk, attack, and other actions are not in the first set; when they arrive they reuse this facing set, pivot, and frame padding (`00`, `01`, …).
 
+## Horses, wagons, and caravans
+
+Multi-tile mounts and vehicles (defaults; changeable before a first atlas cut). Same 4 facings (`se`, `sw`, `ne`, `nw`), catalogue `se`, and the same optional production mirrors as characters (`sw` ← horizontal flip of `se`, `ne` ← flip of `nw` via `art_gen.py` `mirror_facings` — regenerate keepers when key light or handedness must stay correct). Shadows are painted into the sprite with the same hue-shifted shading as characters; do not ship a separate shadow layer.
+
+### Iso footprint pixel sizes
+
+A footprint of **W×H map cells** (W along the facing axis, H along the perpendicular map axis) has a screen-space AABB of:
+
+- **width** = `16 × (W + H)` px  
+- **height** = `8 × (W + H)` px  
+
+| Footprint (cells) | AABB (px) | Notes |
+| --- | --- | --- |
+| 1×1 | **32×16** | One floor diamond (confirmed tile). |
+| 1×2 or 2×1 | **48×24** | Horse along facing, or unhitched wagon. |
+| 3×1 or 1×3 | **64×32** | Caravan (wagon + two-horse team). |
+| 2×2 | **64×32** | Square yard; same AABB maths as 3×1. |
+
+Artists: author only inside the canvas; the footprint AABB is the ground-plane diamond union the sprite must cover for depth-sort and placement. Place that AABB flush with the **bottom** of the canvas (Y-up `y = 0`), centred horizontally when canvas width equals AABB width.
+
+### Canvases, pivots, and animations
+
+| Asset | Category | Canvas | Footprint | Footprint AABB | Pivot (Y-up) | `pivot_px` | Animations (per facing) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Riderless horse | `mob` | **48×48** | 1×2 along facing | 48×24 | `(0.5, 0.25)` | `(24, 12)` | idle 4 × 200 ms; walk 6; trot or gallop 6 |
+| Horse and rider | `mob` | **48×48** | 1×2 along facing | 48×24 | `(0.5, 0.25)` | `(24, 12)` | same; **rider drawn on the same sprite** (no separate layer) |
+| Wagon (unhitched) | `prop` | **48×48** | 2×1 | 48×24 | `(0.5, 0.25)` | `(24, 12)` | idle 2 × 200 ms (still-leaning); facing required |
+| Caravan (wagon + two-horse team) | `prop` | **64×64** | 3×1 including the team | 64×32 | `(0.5, 0.25)` | `(32, 16)` | idle 2 × 200 ms; move 4 × 200 ms |
+
+Pivot is the **centre of the footprint AABB on the ground plane**, not character feet at the bottom edge. That matches the block-tile rule (floor-diamond centre) scaled to a multi-cell footprint. With canvas height = `2 ×` AABB height, normalised pivot Y is always `0.25`.
+
+**Vertical budget.** Above the north tip of the footprint AABB there are **24 px** on a 48×48 canvas and **32 px** on a 64×64 canvas. Horse-and-rider must stay inside that 24 px headroom (compact silhouette; the style guide already requires a clear rider mass at Tier 2–3). Do not raise the canvas until a production pass proves the budget fails — keep one size for riderless and ridden.
+
+**Long trains.** Build from multiple `prop_caravan_*` sprites placed on consecutive cells, not one oversized canvas.
+
+**Atlas / packer.** `varif-art/tools/atlas_pack.py` accepts these canvases as ordinary PNGs. Put `"footprint": [W, H]` (and optional `"kind": "mount"` / `"vehicle"`) in the art_gen sidecar so the packer writes the footprint-centre pivot; without it, grounded categories default to feet `(0.5, 0.0)`. Action tokens include `trot`, `gallop`, and `move`. Filenames: see `naming-convention.md`. Shot rows: see `shot-list.md`.
+
 ## Outline and light
 
 Taken from the style guide; repeated here so a sprite sheet can be drawn from this document alone.
@@ -95,14 +133,16 @@ Taken from the style guide; repeated here so a sprite sheet can be drawn from th
 
 ## Palette subsets
 
-Locked set: palette v2.2, 95 colours, in `palette-v2.2.hex` and `palette-v2.2.json`. Do not add a colour without a ramp review. Every finished sprite or tile must have **0 off-palette pixels**.
+Locked set: palette v2.3, 99 colours (42 core, 52 day, 5 night; cap 100), in `palette-v2.3.hex`, `palette-v2.3.gpl`, and `palette-v2.3.json`. Per the art director's ruling, the palette's minimum-distance target of **ΔE 8** is measured in **CIEDE2000**. Do not add a colour without a ramp review. Every finished sprite or tile must have **0 off-palette pixels**.
 
 | Asset kind | Subset | Notes |
 | --- | --- | --- |
-| Characters, armour, cloth, caste skin, eyes | **Core / shared** (38) | Available in every lighting mode. Daylight does not recolour caste skin into landscape ramps. |
-| Day floor and biome tiles | **Core + daylight / landscape** (38 + 36) | Meadow grass uses Grass Shade / Mid / Lit / Sun. Do not paint a day valley in the Blood red sky. |
-| Night floor tiles | **Core + darker biome steps** (see default recipe above) | Low-key. No Day sky blue, no Grass Sun, no Lime Pale, no Blood red sky on the ground. Far land, if it appears, goes to Void Ink, Cliff Teal, Charcoal, or Ember Void. |
-| Night sky layer | **Core + night / celestia** (38 + 5) | Blood red sky only for the heavens. Default stars are Signal Red and Star Red. Do not fill a night sky with Zenith Blue. |
+| Characters, armour, cloth, caste skin, eyes | **Core / shared** (42) | Available in every lighting mode. Daylight does not recolour caste skin into landscape ramps. |
+| Day floor and biome tiles | **Core + daylight / landscape** (42 + 52) | Meadow grass uses Grass Shade / Mid / Lit / Sun. **Basin Green** (`#2D4C19`, `#4F681E`, `#74852C`, `#929B2E`, day-only) is for river basins and wet lowland grass only; dry Shentz steppe stays on straw and golden grass. Do not paint a day valley in the Blood red sky. |
+| Night floor tiles | **Core + darker biome steps** (see default recipe above) | Low-key. No Day sky blue, no Grass Sun, no Lime Pale, no Basin Green, no Blood red sky on the ground. Far land, if it appears, goes to Void Ink, Cliff Teal, Charcoal, or Ember Void. |
+| Night sky layer | **Core + night / celestia** (42 + 5) | Blood red sky only for the heavens. Default stars are Signal Red and Star Red. Do not fill a night sky with Zenith Blue. |
+
+Change log: **8 Dec 2026, Casimir: Basin Green ramp from northern Shentz river-basin reference** (palette v2.3: 99 colours = 42/52/5, cap 100; Basin Green for river basins and wet lowland grass only; ΔE 8 minimum-distance target measured in CIEDE2000).
 
 Pick one lighting mode per scene. The style guide's four modes are Day, Golden hour, Overcast, and Night under the red stars. The first grass tile ships a **day** and a **night** pass only. Golden hour and overcast remain future mode tokens.
 
@@ -119,7 +159,7 @@ Common rules, either engine: point / nearest filtering; no texture compression o
   "filter": "nearest",
   "origin": "y_up",
   "tile_size": [32, 16],
-  "ppu": 32,
+  "ppu": 1,
   "sprites": [
     {
       "id": "char_kaenyn_audsen_idle_se_00_t1",
@@ -160,8 +200,8 @@ Common rules, either engine: point / nearest filtering; no texture compression o
 
 A 1-step block would set `"kind": "block"`, `"height_steps": 1`, `"pivot": [0.5, 0.25]`, and `"pivot_px": [16, 8]`. Tokens and banners are further sprites with `"tier": 3` or `"tier": 4`.
 
-**Unity (when that path is chosen).** Sprite Filter Mode: Point. Compression: None. Mip maps off. Default PPU 32, as above. Pixel-snap the camera at rest.
+**Bevy 0.20.1.** Nearest sampling (`ImagePlugin::default_nearest()` or an equivalent sampler). Bevy 2D is Y-up with 1 world unit = 1 art pixel (`ppu: 1`, matching `varif-game/crates/varif-bevy/src/render/iso.rs`); this JSON is already in Y-up. Bevy's `TextureAtlasLayout` URects are Y-down (top-left origin): when packing with `varif-art/tools/atlas_pack.py`, use the emitted `bevy_layouts` / `rect_y_down` fields rather than converting from Y-up `rect` by hand. `y_up = page_h - y_down - h`.
 
-**Bevy (when that path is chosen).** Nearest sampling (`ImagePlugin::default_nearest()` or an equivalent sampler). Bevy 2D is Y-up; this JSON is already in Y-up.
+**Packer defaults (`atlas_pack.py`).** Max page 1024² (power of two), 1 px shared padding between sprites, optional 1 px edge extrude for tiles (UV bleed), shelf packer, nearest filter, idle `duration_ms` 200.
 
 File ids in the atlas must match the names in `naming-convention.md`.

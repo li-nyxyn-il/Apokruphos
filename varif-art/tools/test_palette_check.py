@@ -44,8 +44,37 @@ def rgba_png(path, pixels):
 class PaletteTests(unittest.TestCase):
     def test_default_palette_is_newest(self):
         p = pc.default_palette_path()
-        self.assertTrue(p.name.startswith("palette-v"))
-        self.assertIn(p.suffix, (".json", ".hex"))
+        self.assertEqual(p.name, "palette-v2.3.json")
+        pal = pc.load_palette(p)
+        self.assertEqual(pal["count"], 99)
+        self.assertEqual(pal.get("cap"), 100)
+        modes = {}
+        for c in pal["colours"]:
+            modes[c["mode"]] = modes.get(c["mode"], 0) + 1
+        self.assertEqual(modes, {"core": 42, "day": 52, "night": 5})
+
+    def test_resolve_palette_version_can_pick_v2_2(self):
+        p22 = pc.resolve_palette_path(version="2.2")
+        self.assertEqual(p22.name, "palette-v2.2.json")
+        pal22 = pc.load_palette(p22)
+        self.assertEqual(pal22["count"], 95)
+        p23 = pc.resolve_palette_path()
+        self.assertEqual(p23.name, "palette-v2.3.json")
+        # v2.3 adds exactly the 4 day-only Basin Green swatches on top of v2.2.
+        pal23 = pc.load_palette(p23)
+        self.assertEqual(
+            [c["hex"] for c in pal23["colours"][:95]],
+            [c["hex"] for c in pal22["colours"]],
+        )
+        self.assertEqual(
+            [(c["hex"], c["mode"]) for c in pal23["colours"][95:]],
+            [
+                ("#2D4C19", "day"),
+                ("#4F681E", "day"),
+                ("#74852C", "day"),
+                ("#929B2E", "day"),
+            ],
+        )
 
     def test_hex_and_json_agree(self):
         hexfile = max(STYLE.glob("palette-v*.hex"), key=pc._version_key)
@@ -67,6 +96,21 @@ class PaletteTests(unittest.TestCase):
         self.assertAlmostEqual(L, 1.0, places=3)
         self.assertAlmostEqual(a, 0.0, places=3)
         self.assertAlmostEqual(pc.oklab((0, 0, 0))[0], 0.0, places=6)
+
+    def test_load_palette_accepts_american_spelling_and_defaults_index(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "palette-v9.9.json"
+            p.write_text(json.dumps({
+                "version": "9.9",
+                "colors": [
+                    {"hex": "#07080E", "name": "Void Ink", "mode": "core", "ramp": "Night"},
+                ],
+            }), encoding="utf-8")
+            loaded = pc.load_palette(p)
+            self.assertEqual(loaded["count"], 1)
+            self.assertEqual(loaded["colours"][0]["index"], 0)
+            checker = pc.Checker(loaded)
+            self.assertEqual(checker.nearest((0, 0, 0))["index"], 0)
 
 
 class CheckTests(unittest.TestCase):

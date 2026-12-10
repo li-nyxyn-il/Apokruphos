@@ -590,8 +590,14 @@ mod tests {
 
     const FACTIONS: &str = include_str!("../../../../data/factions.ron");
 
+    /// The game's factions file with its heads cleared. The heads are people
+    /// in data/people, and these tests load the main file alone.
     fn doc() -> FactionDoc {
-        FactionDoc::new(parse_factions_file(FACTIONS).unwrap())
+        let mut file = parse_factions_file(FACTIONS).unwrap();
+        for entry in &mut file.factions {
+            entry.head = None;
+        }
+        FactionDoc::new(file)
     }
 
     #[test]
@@ -641,7 +647,7 @@ mod tests {
     }
 
     fn people() -> Vec<PersonFile> {
-        people_from(TEST_MAIN, Some(FACTIONS), &[]).unwrap()
+        people_from(TEST_MAIN, Some(&doc().headless_text()), &[]).unwrap()
     }
 
     fn entry<'a>(doc: &'a FactionDoc, key: &str) -> &'a varif_core::FactionEntry {
