@@ -74,6 +74,10 @@ pub enum CombatEvent {
     Fled {
         actor: ActorKey,
     },
+    /// Gave up and is out of the fight.
+    Yielded {
+        actor: ActorKey,
+    },
     /// At the end of the round this fighter lost the cell it meant to end on
     /// and walked back along its own path to `cell`.
     MoveBlocked {

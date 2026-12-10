@@ -60,6 +60,9 @@ pub enum Standing {
     Downed,
     /// Left the fight through an exit cell. They no longer hold a cell.
     Fled,
+    /// Gave up. Their orders stop and nobody strikes them; the body keeps
+    /// its cell. The winner decides what happens (combat spec 7).
+    Yielded,
 }
 
 /// Move speeds, in sixteenths of a cell per sub-step (combat spec 4.10).

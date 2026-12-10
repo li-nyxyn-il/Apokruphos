@@ -38,8 +38,8 @@ use super::grid::{Cell, FightGrid, RangeBand, DIAGONAL_COST, STEP_COST};
 use super::key::ActorKey;
 use super::order::{Order, Plan, SUB_STEPS};
 use super::planner::{
-    ai_draw, health_band, ActorPlan, AiProfile, ArchetypeDef, Focus, Move, Prediction, ReasonTag,
-    D_JITTER_BASE,
+    ai_draw, health_band, ActorPlan, AiProfile, ArchetypeDef, Coordination, Focus, Move,
+    Perception, Prediction, ReasonTag, D_JITTER_BASE,
 };
 use super::resolve::to_hit;
 use super::Fight;
@@ -247,7 +247,7 @@ fn trace_with(
                         left: steps,
                     });
                 }
-                Order::Defend | Order::Hold => {
+                Order::Defend | Order::Hold | Order::Yield => {
                     running = Some(Running::Fixed {
                         attack: false,
                         defend: order == Order::Defend,
@@ -318,6 +318,87 @@ pub fn as_seen(o: &Combatant) -> Combatant {
     let band = u32::from(health_band(o));
     seen.health = (o.max_health * (2 * band + 1) / 8).max(1);
     seen
+}
+
+/// The opponent as seen with the difficulty's perception.
+fn seen_with(perception: Perception, o: &Combatant) -> Combatant {
+    match perception {
+        Perception::Fair => as_seen(o),
+        Perception::Omniscient => o.clone(),
+    }
+}
+
+/// Whether a fighter's way to the nearest exit is open this round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WayOut {
+    /// No exit can be reached at all.
+    None,
+    /// Nobody can strike it on its way, as far as it gets this round.
+    Free,
+    /// An opponent could strike it on the way, first on this sub-step.
+    Cut(u8),
+}
+
+/// Walks `me`'s flee path the way the resolver would and checks each cell
+/// it enters this round against every opponent's reach zone (AI design
+/// 6.2: a run an opponent can cut is no run).
+pub fn way_out(fight: &Fight, me: &Combatant) -> WayOut {
+    let Some((_, path)) = fight.grid.nearest_exit(me.cell) else {
+        return WayOut::None;
+    };
+    let zones: Vec<Zone> = opponents(fight, me.side)
+        .map(|o| zone(&fight.grid, o))
+        .collect();
+    let speed = me.speed();
+    let mut credit = 0;
+    let mut here = me.cell;
+    let mut next = 0;
+    for n in 1..=SUB_STEPS {
+        credit += speed * STEP_COST;
+        while let Some(&cell) = path.get(next) {
+            let cost = step_cost(here, cell);
+            if credit < cost {
+                break;
+            }
+            credit -= cost;
+            here = cell;
+            next += 1;
+            if zones.iter().any(|z| z.threatens(cell, n)) {
+                return WayOut::Cut(n);
+            }
+        }
+        if next == path.len() {
+            break;
+        }
+    }
+    WayOut::Free
+}
+
+/// The cell `me` can reach this round where the fewest opponents could
+/// strike it by the round's end, then the farthest from them, then the
+/// cheapest to reach.
+pub fn safest_cell(fight: &Fight, me: &Combatant) -> Option<Cell> {
+    let zones: Vec<Zone> = opponents(fight, me.side)
+        .map(|o| zone(&fight.grid, o))
+        .collect();
+    let speed = me.speed();
+    let limit = speed * STEP_COST * u32::from(SUB_STEPS) / SUBCELLS;
+    let far = |c: Cell| {
+        opponents(fight, me.side)
+            .map(|o| o.cell.distance(c))
+            .min()
+            .unwrap_or(0)
+    };
+    fight
+        .grid
+        .costs_from(me.cell, limit)
+        .into_iter()
+        .filter(|(_, cost)| sub_steps_for(*cost, speed) <= u32::from(SUB_STEPS))
+        .min_by_key(|(c, cost)| {
+            let danger = zones.iter().filter(|z| z.threatens(*c, SUB_STEPS)).count();
+            (danger, std::cmp::Reverse(far(*c)), *cost, *c)
+        })
+        .map(|(c, _)| c)
 }
 
 /// Average damage of a hit by `a` on `d`, as the resolver deals it.
@@ -504,7 +585,7 @@ impl<'a> Reading<'a> {
             let z = zone(&fight.grid, p);
             scenario_map.insert(p.key, scenarios(fight, side, p, &z));
             zones.insert(p.key, z);
-            seen.insert(p.key, as_seen(p));
+            seen.insert(p.key, seen_with(fight.ai.difficulty.perception, p));
         }
         let mut reading = Reading {
             fight,
@@ -515,7 +596,7 @@ impl<'a> Reading<'a> {
             intent: Intent::default(),
             paths: RefCell::new(BTreeMap::new()),
         };
-        if fight.ai.difficulty.coordination {
+        if fight.ai.difficulty.coordination != Coordination::Off {
             reading.intent = reading.side_intent();
         }
         reading
@@ -527,7 +608,7 @@ impl<'a> Reading<'a> {
             .filter(|m| !memory.broken.contains(&m.key))
             .map(|m| {
                 let profile = memory.profile(m);
-                (m, profile, profile.archetype.def())
+                (m, profile, memory.def(profile.archetype))
             })
             .collect();
         let mut totals: BTreeMap<ActorKey, i64> = BTreeMap::new();
@@ -557,20 +638,21 @@ impl<'a> Reading<'a> {
             focus: Some(focus),
             ..Intent::default()
         };
+        let pairs = self.fight.ai.difficulty.coordination == Coordination::Pairs;
         let mut committed = 0i64;
         let mut taken: BTreeSet<Cell> = allies(self.fight, self.side)
             .chain(opponents(self.fight, self.side))
             .map(|f| f.cell)
             .collect();
         for (m, _, _) in attackers {
-            if committed >= cutoff {
+            if committed >= cutoff || (pairs && intent.committed.len() >= 2) {
                 intent.spill.insert(m.key);
                 continue;
             }
             // Two strikes a round, in hundredths.
             committed += 2 * strike_value(m, target, false);
             intent.committed.insert(m.key);
-            if m.weapon.is_ranged() || RangeBand::Engaged.reaches(m.cell, target.cell) {
+            if pairs || m.weapon.is_ranged() || RangeBand::Engaged.reaches(m.cell, target.cell) {
                 continue;
             }
             let costs = self.fight.grid.costs_from(m.cell, u32::MAX / 4);
@@ -610,7 +692,7 @@ impl<'a> Reading<'a> {
 
     /// Plans `me` by scoring candidates. `morale` is its morale at planning.
     pub fn plan(&self, me: &Combatant, profile: &AiProfile, morale: i32) -> ActorPlan {
-        let def = profile.archetype.def();
+        let def = self.fight.ai.def(profile.archetype);
         let likely: BTreeMap<ActorKey, i64> = self
             .seen
             .values()
