@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use varif_core::combat::{
-    plan_side, trace, zone, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant,
+    plan_side, preview, trace, zone, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant,
     DamageKind, Fight, FightGrid, Move, Order, Plan, Prediction, RangeBand, ReasonTag, Side,
     Weapon,
 };
@@ -405,4 +405,31 @@ fn planned_fights_end() {
         assert!(fight.outcome.is_some(), "seed {seed} ran {rounds} rounds");
         assert!(rounds <= 60, "seed {seed} took {rounds} rounds");
     }
+}
+
+// ---- the planning screen's preview ------------------------------------------
+
+#[test]
+fn the_preview_says_which_order_runs_on_each_sub_step() {
+    let fight = Fight::new(0, 1, field(), [fighter(A, 0, 2, 4), fighter(B, 1, 9, 4)]);
+    let orders = [
+        Order::Defend,
+        Order::MoveToTile {
+            cell: Cell::new(4, 4),
+        },
+        Order::Attack {
+            target: B,
+            heavy: false,
+        },
+    ];
+    let shown = preview(&fight, A, &orders).unwrap();
+    // Defend, two steps of the move, the move handing over, then the
+    // strike's windup and landing; nothing is left for sub-step 6.
+    assert_eq!(
+        shown.running[1..],
+        [Some(0), Some(1), Some(1), Some(2), Some(2), None]
+    );
+    assert_eq!(shown.cells[6], Cell::new(4, 4));
+    assert_eq!(shown.landings, vec![5]);
+    assert!(preview(&fight, ActorKey(99), &orders).is_none());
 }

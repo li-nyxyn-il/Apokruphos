@@ -778,7 +778,7 @@ pub(crate) fn tap_cells(
         gestures.clear();
         return;
     };
-    if *view != ShownView::Town || world.conversation.is_some() {
+    if *view != ShownView::Town || world.conversation.is_some() || world.fight.is_some() {
         gestures.clear();
         return;
     }

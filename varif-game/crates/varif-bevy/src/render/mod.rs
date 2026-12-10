@@ -3,6 +3,7 @@
 
 pub mod camera;
 pub mod dialogue;
+pub mod fight;
 pub mod hud;
 pub mod iso;
 pub mod people;
