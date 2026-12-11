@@ -121,13 +121,14 @@ pub const EFFECT_KINDS: [EffectKind; 4] = [
     EffectKind::Consumed,
 ];
 
-const PAYLOAD_NAMES: [&str; 6] = [
+const PAYLOAD_NAMES: [&str; 7] = [
     "Restore health",
     "Raise max resilience",
     "Add vitality",
     "Reveal",
     "Weapon",
     "Armour",
+    "Spirit bane",
 ];
 
 const RANGE_BANDS: [RangeBand; 3] = [RangeBand::Engaged, RangeBand::Near, RangeBand::Far];
@@ -159,6 +160,7 @@ fn payload_index(payload: &EffectPayload) -> usize {
         EffectPayload::Reveal(_) => 3,
         EffectPayload::Weapon(_) => 4,
         EffectPayload::Armour { .. } => 5,
+        EffectPayload::SpiritBane => 6,
     }
 }
 
@@ -170,7 +172,7 @@ pub fn payload_amount(payload: &EffectPayload) -> Option<u32> {
         | EffectPayload::RaiseMaxResilience { amount }
         | EffectPayload::AddVitality { amount }
         | EffectPayload::Armour { reduce: amount } => Some(*amount),
-        EffectPayload::Reveal(_) | EffectPayload::Weapon(_) => None,
+        EffectPayload::Reveal(_) | EffectPayload::Weapon(_) | EffectPayload::SpiritBane => None,
     }
 }
 
@@ -187,6 +189,7 @@ fn switch_payload(old: EffectPayload, to: usize) -> EffectPayload {
         2 => EffectPayload::AddVitality { amount },
         4 => EffectPayload::Weapon(Weapon::FISTS),
         5 => EffectPayload::Armour { reduce: amount },
+        6 => EffectPayload::SpiritBane,
         _ => EffectPayload::Reveal(new_knowledge()),
     }
 }
@@ -395,6 +398,7 @@ pub fn item_editor(ui: &mut egui::Ui, item: &mut Item, options: ItemEditorOption
                             damage_kind_name,
                         );
                     }
+                    EffectPayload::SpiritBane => {}
                 }
                 if ui.button("Remove").clicked() {
                     remove = Some(index);

@@ -69,8 +69,8 @@ impl World {
     /// See [`crate::Command::MeetMobs`].
     pub(crate) fn meet_mobs(&mut self, id: &MobId, count: u8) -> Result<Vec<Event>, CommandError> {
         let def = mob(id).ok_or_else(|| CommandError::UnknownMob(id.clone()))?;
-        if !def.huntable() {
-            return Err(CommandError::NotHuntable(id.clone()));
+        if !def.meetable() {
+            return Err(CommandError::NeverAFoe(id.clone()));
         }
         self.begin_mob_fight(FightCause::Encounter { mob: id.clone() }, def, Some(count))
     }
@@ -114,10 +114,11 @@ impl World {
                 .ok_or(CommandError::UnknownPerson(person_id))?;
             let key = ActorKey::person(&person.key);
             let cell = Cell::new(party_x, line_up(i));
-            let fighter = match &person.sheet {
+            let mut fighter = match &person.sheet {
                 Some(sheet) => Combatant::from_sheet(key, Side::PARTY, cell, sheet),
                 None => Combatant::new(key, Side::PARTY, cell),
             };
+            fighter.mount = self.mount_for(person_id);
             let mut profile = self.ai_profile(person_id, cell);
             profile.leader = i == 0;
             profiles.insert(key, profile);
@@ -174,7 +175,15 @@ impl World {
         fate: Fate,
         by: Option<PersonId>,
     ) -> Vec<Event> {
+        let spirit = mob(id).is_some_and(|def| def.spirit.is_some());
         match fate {
+            // A kryptid's body slain with an ordinary weapon: no carcass,
+            // and the spirit survives (Decided, 8 Dec 2026).
+            Fate::Kill if spirit => vec![Event::KryptidBodySlain {
+                mob: id.clone(),
+                fighter,
+                by,
+            }],
             Fate::Kill => {
                 let mut events = Vec::new();
                 let spoil_hours = mob(id).map_or(24, |d| d.spoil_hours);

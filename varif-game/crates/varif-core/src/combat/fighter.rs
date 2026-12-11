@@ -4,6 +4,7 @@ use super::grid::{Cell, RangeBand};
 use super::key::ActorKey;
 use super::wound::Severity;
 use crate::character::{Character, EffectKind, EffectPayload, EquipSlot};
+use crate::mob::Spirit;
 use serde::{Deserialize, Serialize};
 
 /// What a weapon does to flesh. Nothing reads it yet beyond the log;
@@ -66,6 +67,83 @@ pub enum Standing {
     Yielded,
 }
 
+/// Where a fighter's horse is (C7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum MountState {
+    /// Under its rider: the two are one unit.
+    Ridden,
+    /// The rider got down and the horse was led out of the fight.
+    Dismounted,
+    /// Killed under its rider, who was thrown (Decided, 8 Dec 2026: horses
+    /// can be killed in fights).
+    Killed,
+    /// Bolted: its rider went down, or a wraith drained it to nothing. It
+    /// leaves the fight and comes back after.
+    Bolted,
+}
+
+/// A fighter's horse (combat spec 9, C7). A mounted rider and horse are one
+/// planned unit on the rider's key, on one cell: the unit moves at the
+/// horse's pace and holds its cell as the larger of the two, and a strike
+/// on it lands on the rider or the horse by a draw.
+///
+/// ASSUMPTION: the unit is one fighter with the horse riding along, rather
+/// than two fighters, because footprints larger than a cell are not built.
+/// Whatever happens to the horse, it never has a cell of its own: a horse
+/// that is killed, bolts or is led off leaves the field.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mount {
+    pub health: u32,
+    pub max_health: u32,
+    pub fatigue: u32,
+    pub resilience: u32,
+    pub armour: u32,
+    /// Sixteenths of a cell per sub-step while ridden.
+    pub pace: u32,
+    pub size: u8,
+    /// Wounds taken in this fight, in order. The world writes them to the
+    /// horse when the fight ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wounds: Vec<Severity>,
+    pub state: MountState,
+}
+
+/// What being mounted adds to the horse's own pace: the mounted bonus to
+/// Move and Flee (combat spec 9). PLACEHOLDER. Rough ground would take it
+/// away, but the scene has no ground kinds yet.
+pub const MOUNTED_PACE_BONUS: u32 = 4;
+
+impl Mount {
+    /// A ridden horse from its species and what the horse has left.
+    pub fn new(def: &crate::mob::MobDef, horse: &crate::mob::Horse) -> Mount {
+        Mount {
+            health: horse.health,
+            max_health: horse.max_health(def),
+            fatigue: horse.fatigue,
+            resilience: horse.resilience,
+            armour: def.armour,
+            pace: def.combat_speed + MOUNTED_PACE_BONUS,
+            size: def.size,
+            wounds: Vec::new(),
+            state: MountState::Ridden,
+        }
+    }
+
+    pub fn is_ridden(&self) -> bool {
+        self.state == MountState::Ridden
+    }
+
+    /// `floor(sqrt(resilience * health))`, as for a person.
+    pub fn fortitude(&self) -> u32 {
+        (u64::from(self.resilience) * u64::from(self.health)).isqrt() as u32
+    }
+
+    /// `floor(sqrt(fatigue * resilience))`, as for a person.
+    pub fn willpower(&self) -> u32 {
+        (u64::from(self.fatigue) * u64::from(self.resilience)).isqrt() as u32
+    }
+}
+
 /// Move speeds, in sixteenths of a cell per sub-step (combat spec 4.10).
 pub const SPEED_SLOW: u32 = 12;
 pub const SPEED_NORMAL: u32 = 16;
@@ -111,6 +189,29 @@ pub struct Combatant {
     /// (C5: its definition's `combat_speed`). `None` reads vitality.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pace: Option<u32>,
+    /// Set for a wraith or a kryptid (C7): its strikes drain resilience,
+    /// and a plain wraith takes no harm from ordinary weapons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit: Option<Spirit>,
+    /// Wears a special item against spirits ([`EffectPayload::SpiritBane`]):
+    /// its weapon strikes harm a wraith and banish a spirit they bring down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spirit_bane: bool,
+    /// Rounds a ward still holds, this one included (C7). While it holds,
+    /// spirits strike this fighter less often.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ward: u8,
+    /// A spirit brought down by a rite or a spirit-bane blow: it is
+    /// banished, not just beaten (C7).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub banished: bool,
+    /// The horse under this fighter, and what became of it (C7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount: Option<Mount>,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 impl Combatant {
@@ -133,6 +234,11 @@ impl Combatant {
             size: 1,
             wounds: Vec::new(),
             pace: None,
+            spirit: None,
+            spirit_bane: false,
+            ward: 0,
+            banished: false,
+            mount: None,
         }
     }
 
@@ -159,6 +265,13 @@ impl Combatant {
                 _ => None,
             })
             .fold(0u32, u32::saturating_add);
+        let spirit_bane = sheet
+            .equipped
+            .iter()
+            .flat_map(|worn| worn.item.effects.iter())
+            .any(|effect| {
+                effect.kind == EffectKind::Equipment && effect.payload == EffectPayload::SpiritBane
+            });
         // Vitality from effects is whatever the sheet adds above the floor.
         let floor = (u64::from(sheet.health) * u64::from(sheet.fatigue)).isqrt() as u32;
         Combatant {
@@ -177,6 +290,11 @@ impl Combatant {
             size: 1,
             wounds: Vec::new(),
             pace: None,
+            spirit: None,
+            spirit_bane,
+            ward: 0,
+            banished: false,
+            mount: None,
         }
     }
 
@@ -196,11 +314,54 @@ impl Combatant {
         (u64::from(self.resilience) * u64::from(self.health)).isqrt() as u32
     }
 
+    /// `floor(sqrt(fatigue * resilience))`: resistance to fear and spirit
+    /// effects (combat spec 5).
+    pub fn willpower(&self) -> u32 {
+        (u64::from(self.fatigue) * u64::from(self.resilience)).isqrt() as u32
+    }
+
     /// Sixteenths of a cell per sub-step. Read at the start of each round,
-    /// so a wounded fighter slows from the next round on.
+    /// so a wounded fighter slows from the next round on. A rider moves at
+    /// the horse's pace.
     pub fn speed(&self) -> u32 {
+        if let Some(mount) = self.mount.as_ref().filter(|m| m.is_ridden()) {
+            return mount.pace;
+        }
         self.pace
             .unwrap_or_else(|| speed_for_vitality(self.vitality()))
+    }
+
+    /// Size class for who keeps a contested cell: a mounted unit holds it
+    /// as the larger of rider and horse.
+    pub fn bulk(&self) -> u8 {
+        match self.mount.as_ref().filter(|m| m.is_ridden()) {
+            Some(mount) => self.size.max(mount.size),
+            None => self.size,
+        }
+    }
+
+    /// The horse under this fighter, if it is still ridden.
+    pub fn ridden(&self) -> Option<&Mount> {
+        self.mount.as_ref().filter(|m| m.is_ridden())
+    }
+
+    /// A plain wraith: ordinary weapons pass through it.
+    pub fn is_immaterial(&self) -> bool {
+        self.spirit.is_some_and(Spirit::is_immaterial)
+    }
+
+    /// Its strikes drain resilience instead of health (Decided, 8 Dec
+    /// 2026). A kryptid's body drains too, as a wraith (combat spec 6,
+    /// Proposed).
+    pub fn drains(&self) -> bool {
+        self.spirit.is_some()
+    }
+
+    /// Whether this fighter's strikes can do `target` any harm: a weapon
+    /// passes through a wraith unless it is spirit-bane or the striker is
+    /// a spirit itself.
+    pub fn can_harm(&self, target: &Combatant) -> bool {
+        !target.is_immaterial() || self.spirit_bane || self.drains()
     }
 
     /// A fighter from a species' definition (C5): its health, its bite or
@@ -221,6 +382,7 @@ impl Combatant {
         fighter.armour = def.armour;
         fighter.size = def.size;
         fighter.pace = Some(def.combat_speed);
+        fighter.spirit = def.spirit;
         fighter
     }
 }

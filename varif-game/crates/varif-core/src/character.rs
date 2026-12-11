@@ -485,6 +485,13 @@ pub enum EffectPayload {
     /// Takes `reduce` off every hit taken in a fight. Only an equipment
     /// effect does anything.
     Armour { reduce: u32 },
+    /// A special item against spirits (combat spec 9, C7): the wearer's
+    /// weapon strikes harm a wraith, which ordinary weapons pass through,
+    /// and a blow that brings a spirit down banishes it. Only an
+    /// equipment effect does anything. Which items carry it is open
+    /// (Kraiaghautz, the spirit killer, is a candidate, for Casimir and
+    /// Zeno).
+    SpiritBane,
 }
 
 impl EffectPayload {
@@ -502,6 +509,7 @@ impl EffectPayload {
                 weapon.kind, weapon.min, weapon.max, weapon.reach
             ),
             EffectPayload::Armour { reduce } => format!("armour, takes {reduce} off each hit"),
+            EffectPayload::SpiritBane => "harms spirits".to_string(),
         }
     }
 }
@@ -957,7 +965,8 @@ impl Character {
             // The world learns it; the sheet does not change.
             EffectPayload::Reveal(_) => {}
             // Fight numbers: only worn ones count, and only in a fight.
-            EffectPayload::Weapon(_) | EffectPayload::Armour { .. } => {}
+            EffectPayload::Weapon(_) | EffectPayload::Armour { .. } | EffectPayload::SpiritBane => {
+            }
         }
     }
 
@@ -1111,7 +1120,9 @@ impl Passive {
                 EffectPayload::Reveal(_) => continue,
                 // Weapons and armour change no stat outside a fight; the
                 // fight reads them itself (crate::combat::Combatant).
-                EffectPayload::Weapon(_) | EffectPayload::Armour { .. } => continue,
+                EffectPayload::Weapon(_)
+                | EffectPayload::Armour { .. }
+                | EffectPayload::SpiritBane => continue,
             };
             let amount = amount.saturating_mul(item.count);
             match effect.payload {
@@ -1126,7 +1137,8 @@ impl Passive {
                 }
                 EffectPayload::Reveal(_)
                 | EffectPayload::Weapon(_)
-                | EffectPayload::Armour { .. } => {}
+                | EffectPayload::Armour { .. }
+                | EffectPayload::SpiritBane => {}
             }
         }
     }

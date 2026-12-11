@@ -7,11 +7,45 @@ use super::order::Trigger;
 use super::wound::Severity;
 use serde::{Deserialize, Serialize};
 
-/// Why a strike did not land.
+/// Why a strike or a rite did not land.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WhiffReason {
-    /// The target was out of the weapon's reach when the strike landed.
+    /// The target was out of the weapon's reach (or the rite's) when it
+    /// landed.
     OutOfReach,
+    /// An ordinary weapon passed through a wraith (Decided, 8 Dec 2026).
+    PassedThrough,
+}
+
+/// What a strike that hit took its damage from (C7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Struck {
+    /// The target's health: an ordinary hit.
+    #[default]
+    Health,
+    /// The target's resilience: a spirit's strike drains it (Decided, 8
+    /// Dec 2026), and 0 resilience brings the target down.
+    Resilience,
+    /// The health of the horse under the target.
+    MountHealth,
+    /// The resilience of the horse under the target.
+    MountResilience,
+}
+
+impl Struck {
+    /// Health, the ordinary case. It is left out of saved logs, so logs
+    /// from before C7 read the same.
+    pub fn is_health(&self) -> bool {
+        *self == Struck::Health
+    }
+
+    pub fn on_mount(self) -> bool {
+        matches!(self, Struck::MountHealth | Struck::MountResilience)
+    }
+
+    pub fn drains(self) -> bool {
+        matches!(self, Struck::Resilience | Struck::MountResilience)
+    }
 }
 
 /// How a fight ended.
@@ -50,11 +84,57 @@ pub enum CombatEvent {
         cells: Vec<Cell>,
     },
     /// A strike was rolled. `damage` is 0 on a miss and at least 1 on a hit.
+    /// `struck` says what it came off: the target's health, or (C7) its
+    /// resilience, or its horse's.
     AttackResolved {
         attacker: ActorKey,
         target: ActorKey,
         hit: bool,
         damage: u32,
+        #[serde(default, skip_serializing_if = "Struck::is_health")]
+        struck: Struck,
+    },
+    /// A rite began; it lands on sub-step `lands_on` (C7).
+    RiteStarted {
+        actor: ActorKey,
+        target: ActorKey,
+        lands_on: u8,
+    },
+    /// A rite landed (C7). `correct` is whether it was performed
+    /// correctly; `damage` is what it took off a spirit's health, 0 when it
+    /// was wrong or the target is no spirit. A wrong rite is what haunting
+    /// (C8) starts a haunt from.
+    RiteResolved {
+        actor: ActorKey,
+        target: ActorKey,
+        correct: bool,
+        damage: u32,
+    },
+    /// A ward was raised and holds for `rounds` rounds, this one included
+    /// (C7).
+    Warded {
+        actor: ActorKey,
+        rounds: u8,
+    },
+    /// A spirit was brought down by a rite or a spirit-bane blow: it is
+    /// banished, after its [`CombatEvent::Downed`] (C7).
+    Banished {
+        actor: ActorKey,
+    },
+    /// The horse under `rider` was killed; the rider was thrown and goes on
+    /// foot, with the rest of its orders dropped (C7).
+    MountKilled {
+        rider: ActorKey,
+    },
+    /// The horse under `rider` bolted out of the fight: its rider went
+    /// down, or it was drained to nothing, and then the rider was thrown
+    /// (C7).
+    MountBolted {
+        rider: ActorKey,
+    },
+    /// Got down from the horse, which was led out of the fight (C7).
+    Dismounted {
+        actor: ActorKey,
     },
     /// A strike landed on nothing (combat spec 4.8).
     StrikeWhiffed {
@@ -67,7 +147,7 @@ pub enum CombatEvent {
         attacker: ActorKey,
         target: ActorKey,
     },
-    /// Health reached 0.
+    /// Health reached 0, or (C7) resilience did under a spirit's strikes.
     Downed {
         actor: ActorKey,
     },

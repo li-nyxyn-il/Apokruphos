@@ -33,15 +33,16 @@
 //! Every number is integer, every map a BTreeMap, every loop in ActorKey or
 //! cell order. Scores are hundredths of a point of damage.
 
+use super::event::Struck;
 use super::fighter::{Combatant, Side};
 use super::grid::{Cell, FightGrid, RangeBand, DIAGONAL_COST, STEP_COST};
 use super::key::ActorKey;
 use super::order::{Order, Plan, SUB_STEPS};
 use super::planner::{
-    ai_draw, health_band, ActorPlan, AiProfile, ArchetypeDef, Coordination, Focus, Move,
+    ai_draw, health_band, pool_band, ActorPlan, AiProfile, ArchetypeDef, Coordination, Focus, Move,
     Perception, Prediction, ReasonTag, D_JITTER_BASE,
 };
-use super::resolve::to_hit;
+use super::resolve::{soaked, strike_chance};
 use super::Fight;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -263,6 +264,18 @@ fn trace_with(
                         left: 1,
                     });
                 }
+                Order::Ward | Order::Rite { .. } | Order::Dismount => {
+                    let steps = order.fixed_steps(ranged).expect("fixed");
+                    if n + steps - 1 > SUB_STEPS {
+                        queue.clear();
+                        break;
+                    }
+                    running = Some(Running::Fixed {
+                        attack: false,
+                        defend: false,
+                        left: steps,
+                    });
+                }
                 Order::Flee => {
                     if let Some((_, path)) = grid.nearest_exit(here) {
                         running = Some(Running::Route(path.into()));
@@ -426,16 +439,24 @@ pub fn safest_cell(fight: &Fight, me: &Combatant) -> Option<Cell> {
 }
 
 /// Average damage of a hit by `a` on `d`, as the resolver deals it.
+/// Nothing when the strike cannot harm `d` (a weapon through a wraith);
+/// for a spirit's strike, what it drains from resilience (C7).
 fn average_damage(a: &Combatant, d: &Combatant) -> u32 {
-    ((a.weapon.min + a.weapon.max) / 2)
-        .saturating_sub(d.armour + d.fortitude() / 20)
-        .max(1)
+    if !a.can_harm(d) {
+        return 0;
+    }
+    let struck = if a.drains() {
+        Struck::Resilience
+    } else {
+        Struck::Health
+    };
+    soaked((a.weapon.min + a.weapon.max) / 2, d, struck)
 }
 
 /// Expected damage of one strike, in hundredths: chance to hit times the
 /// average damage.
 pub fn strike_value(a: &Combatant, d: &Combatant, defending: bool) -> i64 {
-    i64::from(to_hit(a, d, defending)) * i64::from(average_damage(a, d))
+    i64::from(strike_chance(a, d, defending)) * i64::from(average_damage(a, d))
 }
 
 /// The three ways an opponent may play the round, with weights out of 100.
@@ -589,7 +610,7 @@ fn target_score(me: &Combatant, def: &ArchetypeDef, seen: &Combatant) -> i64 {
     let distance = i64::from(me.cell.distance(seen.cell));
     let base = match def.focus {
         Focus::Nearest => (100 - 10 * distance).max(0),
-        Focus::Weakest => 40 * (3 - i64::from(health_band(seen))) + (60 - 6 * distance).max(0),
+        Focus::Weakest => 40 * (3 - i64::from(pool_band(me, seen))) + (60 - 6 * distance).max(0),
     };
     // How dangerous it is to us.
     base + strike_value(seen, me, false) / 100
@@ -638,7 +659,7 @@ impl<'a> Reading<'a> {
         let mut totals: BTreeMap<ActorKey, i64> = BTreeMap::new();
         for (m, profile, def) in &members {
             for o in self.seen.values() {
-                if eligible(profile, def, o) {
+                if eligible(profile, def, o) && m.can_harm(o) {
                     *totals.entry(o.key).or_default() += target_score(m, def, o);
                 }
             }
@@ -656,8 +677,14 @@ impl<'a> Reading<'a> {
             .filter(|(_, profile, def)| eligible(profile, def, target))
             .collect();
         attackers.sort_by_key(|(m, _, _)| (m.cell.distance(target.cell), m.key));
-        // Health in hundredths, times the cutoff share out of 100.
-        let cutoff = i64::from(target.health) * i64::from(self.fight.ai.difficulty.overkill_pct);
+        // Health in hundredths, times the cutoff share out of 100. A side
+        // of spirits wears down resilience instead (C7).
+        let pool = if members.iter().any(|(m, _, _)| m.drains()) {
+            target.resilience
+        } else {
+            target.health
+        };
+        let cutoff = i64::from(pool) * i64::from(self.fight.ai.difficulty.overkill_pct);
         let mut intent = Intent {
             focus: Some(focus),
             ..Intent::default()
@@ -758,7 +785,7 @@ impl<'a> Reading<'a> {
         let mut targets: Vec<&Combatant> = self
             .seen
             .values()
-            .filter(|o| eligible(profile, def, o))
+            .filter(|o| eligible(profile, def, o) && me.can_harm(o))
             .collect();
         targets.sort_by_key(|o| (costs.get(&o.cell).copied().unwrap_or(u32::MAX), o.key));
         let focus = self.intent.focus;
@@ -998,7 +1025,7 @@ impl<'a> Reading<'a> {
             if self.intent.focus == Some(t) && self.intent.committed.contains(&me.key) {
                 score += discipline * 4;
             }
-            let band = i64::from(health_band(&self.seen[&t]));
+            let band = i64::from(pool_band(me, &self.seen[&t]));
             if band <= 1 && expected > 0 && !overkill {
                 score += (2 - band) * 150 * w.ally / 100;
             }

@@ -838,6 +838,28 @@ pub enum Event {
         carcass: u32,
         mob: MobId,
     },
+    /// A spirit the party beat was banished: a rite or a spirit-bane blow
+    /// brought it down, so it is ended, not only beaten (C7). No fate is
+    /// chosen for it.
+    SpiritBanished {
+        mob: MobId,
+        fighter: ActorKey,
+        by: Option<PersonId>,
+    },
+    /// A kryptid's body was slain with an ordinary weapon (the Kill fate,
+    /// C7). It leaves no carcass, and its spirit survives (Decided, 8 Dec
+    /// 2026): haunting (C8) starts a haunt from this.
+    KryptidBodySlain {
+        mob: MobId,
+        fighter: ActorKey,
+        by: Option<PersonId>,
+    },
+    /// A party member's horse was killed under them in a fight (C7). The
+    /// party goes on foot ([`Event::TravelModeChanged`] follows when it
+    /// was riding).
+    HorseKilled {
+        rider: PersonId,
+    },
 }
 
 impl Event {
@@ -985,6 +1007,9 @@ pub enum CommandError {
     UnknownMob(MobId),
     /// This species is not hunted: it is owned or tame.
     NotHuntable(MobId),
+    /// The species never meets the party as a foe: a working or tame
+    /// animal, or a sprait (C7).
+    NeverAFoe(MobId),
     /// The round's plans were refused ([`crate::combat::PlanError`]).
     BadPlan(PlanError),
     /// There is no conversation to say anything in.
@@ -1133,6 +1158,7 @@ impl fmt::Display for CommandError {
             }
             CommandError::UnknownMob(id) => write!(f, "there is no animal \"{id}\""),
             CommandError::NotHuntable(id) => write!(f, "{id} is not hunted"),
+            CommandError::NeverAFoe(id) => write!(f, "{id} never meets the party as a foe"),
             CommandError::BadPlan(error) => write!(f, "{error}"),
             CommandError::NotRecruitable => write!(f, "they will not join the party"),
             CommandError::NoDistance => {

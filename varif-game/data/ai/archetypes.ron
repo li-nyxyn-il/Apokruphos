@@ -3,7 +3,7 @@
 // change here needs a rebuild. Every number is a PLACEHOLDER to tune.
 //
 // focus              whom it goes for: Nearest, or Weakest (lowest health
-//                    band, then nearest)
+//                    band, then nearest; a spirit reads resilience)
 // morale_shift       added to the morale it starts with (its willpower)
 // break_at           at or below this morale it rolls to break each round
 // break_below_health below this share of its health (out of 100) it breaks
@@ -162,5 +162,23 @@
         animal: true,
         steadfast: true,
         weights: (damage: 100, risk: 30, position: 150, ally: 50, morale: 0, aggression: 0),
+    ),
+    // A wraith or a kryptid (combat spec C7; AI design 8.1). Goes for the
+    // fighter with the least resilience (focus Weakest reads resilience
+    // for a spirit), has no fear of weapons, only of rites and wards, and
+    // breaks into leaving the fight. A plain wraith also withdraws at
+    // daylight, whatever its morale.
+    Wraith: (
+        focus: Weakest,
+        morale_shift: 0,
+        break_at: 10,
+        break_below_health: 0,
+        on_break: Flee,
+        defend_below_health: 0,
+        heavy_opener: false,
+        leash: None,
+        flee_below_health: 0,
+        animal: true,
+        weights: (damage: 100, risk: 40, position: 0, ally: 100, morale: 100, aggression: 80),
     ),
 }

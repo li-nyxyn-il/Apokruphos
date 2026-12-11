@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 use varif_core::combat::{
     fnv1a64, plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, DamageKind,
-    Fight, FightGrid, Order, Plan, Prediction, RangeBand, ReasonTag, Side, Standing, Trigger,
-    Weapon, SUB_STEPS,
+    Fight, FightGrid, Order, Plan, Prediction, RangeBand, ReasonTag, Side, Standing, Struck,
+    Trigger, Weapon, SUB_STEPS,
 };
 use varif_core::{
     load_world, time_on_foot, Command, Event, FactionId, GameMinutes, PersonId, World,
@@ -459,6 +459,7 @@ fn hits_and_fallen_allies_cost_morale() {
             target: B,
             hit: true,
             damage: 30,
+            struck: Struck::Health,
         },
         CombatEvent::Downed { actor: C },
     ];

@@ -1,11 +1,11 @@
 //! The round resolver: plans in, events out (combat spec 4.4 to 4.10).
 
-use super::event::{CombatEvent, WhiffReason};
+use super::event::{CombatEvent, Struck, WhiffReason};
 use super::fate::accepts_yield;
-use super::fighter::{Combatant, Side, Standing};
+use super::fighter::{Combatant, MountState, Side, Standing};
 use super::grid::{Cell, RangeBand, DIAGONAL_COST, STEP_COST};
 use super::key::ActorKey;
-use super::order::{Condition, Order, Plan, PlanError, Trigger, SUB_STEPS};
+use super::order::{Condition, Order, Plan, PlanError, Trigger, RITE_REACH, SUB_STEPS};
 use super::wound::{Severity, DOWNED_SEVERITY};
 use super::{Fight, Purpose, OUTSIDE_SUB_STEPS};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -18,6 +18,23 @@ pub const DEFEND_BONUS: u32 = 20;
 pub const HEAVY_FATIGUE_COST: u32 = 5;
 const MIN_HIT: i64 = 5;
 const MAX_HIT: i64 = 95;
+
+/// Rounds a ward holds once raised, the one it was raised in included
+/// (C7). PLACEHOLDER.
+pub const WARD_ROUNDS: u8 = 2;
+/// What a ward takes off a spirit's chance to strike the warded fighter.
+/// PLACEHOLDER.
+pub const WARD_BONUS: u32 = 20;
+/// The chance out of 100 that a rite is performed correctly, before level
+/// and willpower (C7). PLACEHOLDER: the rites mechanic is separate and
+/// undesigned (combat spec 9.1).
+pub const RITE_BASE: u32 = 40;
+/// What a correct rite takes off a spirit's health, least and most.
+/// PLACEHOLDERS.
+pub const RITE_DAMAGE: (u32, u32) = (15, 30);
+/// Out of 100, the chance that a hit on a mounted unit lands on the horse
+/// (combat spec 9). PLACEHOLDER: 50% each.
+pub const MOUNT_HIT_PCT: u32 = 50;
 
 /// Movement credit is kept in sixteenths of a cell times ten, so that the
 /// 10 and 14 step costs stay whole numbers: an orthogonal step costs 160 and
@@ -50,6 +67,43 @@ pub fn to_hit(attacker: &Combatant, defender: &Combatant, defending: bool) -> u3
         - i64::from(defend_bonus(defending))
         - i64::from(fatigue_penalty(attacker.fatigue));
     chance.clamp(MIN_HIT, MAX_HIT) as u32
+}
+
+/// The chance out of 100 that `attacker`'s strike hits `defender`: the
+/// ordinary [`to_hit`], less [`WARD_BONUS`] when a spirit strikes a warded
+/// fighter (C7).
+pub fn strike_chance(attacker: &Combatant, defender: &Combatant, defending: bool) -> u32 {
+    let chance = to_hit(attacker, defender, defending);
+    if attacker.drains() && defender.ward > 0 {
+        chance.saturating_sub(WARD_BONUS).max(MIN_HIT as u32)
+    } else {
+        chance
+    }
+}
+
+/// The chance out of 100 that `performer` performs a rite correctly, from
+/// 5 to 95: [`RITE_BASE`], plus its level bonus, plus a fifth of its
+/// willpower (combat spec 5: willpower resists spirit effects).
+/// PLACEHOLDER.
+pub fn rite_chance(performer: &Combatant) -> u32 {
+    let chance = i64::from(RITE_BASE)
+        + i64::from(level_bonus(performer.level))
+        + i64::from(performer.willpower() / 5);
+    chance.clamp(MIN_HIT, MAX_HIT) as u32
+}
+
+/// What one hit of `raw` takes off the pool it `struck` on `defender`,
+/// after what soaks it: armour and a twentieth of fortitude for health, a
+/// twentieth of willpower for resilience (C7, PLACEHOLDER). At least 1.
+pub fn soaked(raw: u32, defender: &Combatant, struck: Struck) -> u32 {
+    let mount = defender.mount.as_ref();
+    let soak = match struck {
+        Struck::Health => defender.armour + defender.fortitude() / 20,
+        Struck::Resilience => defender.willpower() / 20,
+        Struck::MountHealth => mount.map_or(0, |m| m.armour + m.fortitude() / 20),
+        Struck::MountResilience => mount.map_or(0, |m| m.willpower() / 20),
+    };
+    raw.saturating_sub(soak).max(1)
 }
 
 fn step_cost(from: Cell, to: Cell) -> u32 {
@@ -137,6 +191,9 @@ impl Fight {
         }
 
         self.settle_end_cells(&runners, &mut events);
+        for fighter in self.fighters.values_mut() {
+            fighter.ward = fighter.ward.saturating_sub(1);
+        }
         events.push(CombatEvent::RoundEnded { round: self.round });
         self.round += 1;
         if let Some(outcome) = self.check_outcome() {
@@ -175,6 +232,9 @@ impl Fight {
                     }
                     Order::Flee if self.grid.exits.is_empty() => {
                         return Err(PlanError::NoExit(actor));
+                    }
+                    Order::Dismount if fighter.ridden().is_none() => {
+                        return Err(PlanError::NotMounted(actor));
                     }
                     _ => {}
                 }
@@ -270,23 +330,64 @@ impl Fight {
             })
             .map(|(&key, _)| key)
             .collect();
-        let strikes: Vec<(ActorKey, ActorKey, bool)> = runners
+        // Strikes and rites both land on the last sub-step of their windup.
+        let strikes: Vec<(ActorKey, Order)> = runners
             .iter()
             .filter_map(|(&key, r)| match r.active {
                 Some(Active::Fixed {
-                    order: Order::Attack { target, heavy },
+                    order: order @ (Order::Attack { .. } | Order::Rite { .. }),
                     left: 1,
-                }) => Some((key, target, heavy)),
+                }) => Some((key, order)),
                 _ => None,
             })
             .collect();
-        let mut damage: BTreeMap<ActorKey, u32> = BTreeMap::new();
-        let mut wounds: Vec<(ActorKey, Severity)> = Vec::new();
+        let mut harm: BTreeMap<(ActorKey, Struck), u32> = BTreeMap::new();
+        // Spirits taking harm from a rite or a spirit-bane blow this
+        // sub-step: brought down now, they are banished.
+        let mut spirit_blows: BTreeSet<ActorKey> = BTreeSet::new();
+        let mut wounds: Vec<(ActorKey, Severity, bool)> = Vec::new();
         let mut attacked = BTreeSet::new();
-        for (attacker, target, heavy) in strikes {
+        for (attacker, order) in strikes {
+            let target = order.target().expect("strikes and rites name a target");
             let target_up = prev.get(&target).is_some_and(Combatant::is_up);
             if !target_up {
                 events.push(CombatEvent::TargetGone { attacker, target });
+            } else if let Order::Rite { .. } = order {
+                let a = &self.fighters[&attacker];
+                let t = &self.fighters[&target];
+                if !RITE_REACH.reaches(a.cell, t.cell) {
+                    events.push(CombatEvent::StrikeWhiffed {
+                        attacker,
+                        target,
+                        reason: WhiffReason::OutOfReach,
+                    });
+                } else {
+                    let correct = crate::rng::roll_chance(
+                        self.draw(n, attacker, Purpose::Rite, 0),
+                        rite_chance(a),
+                    );
+                    let damage = if correct && t.spirit.is_some() {
+                        crate::rng::roll_range(
+                            self.draw(n, attacker, Purpose::Rite, 1),
+                            RITE_DAMAGE.0,
+                            RITE_DAMAGE.1,
+                        )
+                    } else {
+                        0
+                    };
+                    attacked.insert(target);
+                    if damage > 0 {
+                        let total = harm.entry((target, Struck::Health)).or_insert(0);
+                        *total = total.saturating_add(damage);
+                        spirit_blows.insert(target);
+                    }
+                    events.push(CombatEvent::RiteResolved {
+                        actor: attacker,
+                        target,
+                        correct,
+                        damage,
+                    });
+                }
             } else {
                 let a = &self.fighters[&attacker];
                 let t = &self.fighters[&target];
@@ -296,10 +397,32 @@ impl Fight {
                         target,
                         reason: WhiffReason::OutOfReach,
                     });
+                } else if !a.can_harm(t) {
+                    // An ordinary weapon passes through a wraith (Decided,
+                    // 8 Dec 2026).
+                    events.push(CombatEvent::StrikeWhiffed {
+                        attacker,
+                        target,
+                        reason: WhiffReason::PassedThrough,
+                    });
                 } else {
-                    let chance = to_hit(a, t, defending.contains(&target));
+                    let chance = strike_chance(a, t, defending.contains(&target));
                     let hit =
                         crate::rng::roll_chance(self.draw(n, attacker, Purpose::Hit, 0), chance);
+                    // A hit on a mounted unit lands on the rider or the
+                    // horse (combat spec 9).
+                    let on_mount = hit
+                        && t.ridden().is_some()
+                        && crate::rng::roll_chance(
+                            self.draw(n, attacker, Purpose::HitLocation, 0),
+                            MOUNT_HIT_PCT,
+                        );
+                    let struck = match (a.drains(), on_mount) {
+                        (false, false) => Struck::Health,
+                        (true, false) => Struck::Resilience,
+                        (false, true) => Struck::MountHealth,
+                        (true, true) => Struck::MountResilience,
+                    };
                     let dealt = if hit {
                         let raw = crate::rng::roll_range(
                             self.draw(n, attacker, Purpose::Damage, 0),
@@ -307,35 +430,55 @@ impl Fight {
                             a.weapon.max,
                         );
                         // A hit always deals at least 1, so no fight stalls.
-                        raw.saturating_sub(t.armour + t.fortitude() / 20).max(1)
+                        soaked(raw, t, struck)
                     } else {
                         0
                     };
                     attacked.insert(target);
                     if dealt > 0 {
-                        let total = damage.entry(target).or_insert(0);
+                        let total = harm.entry((target, struck)).or_insert(0);
                         *total = total.saturating_add(dealt);
+                        if struck == Struck::Health && t.spirit.is_some() && a.spirit_bane {
+                            spirit_blows.insert(target);
+                        }
                     }
                     events.push(CombatEvent::AttackResolved {
                         attacker,
                         target,
                         hit,
                         damage: dealt,
+                        struck,
                     });
-                    if let Some(severity) = Severity::for_hit(dealt) {
-                        wounds.push((target, severity));
-                        events.push(CombatEvent::Wounded {
-                            actor: target,
-                            severity,
-                        });
+                    // Only flesh is wounded: a drain leaves none.
+                    if !struck.drains() {
+                        if let Some(severity) = Severity::for_hit(dealt) {
+                            wounds.push((target, severity, on_mount));
+                            if !on_mount {
+                                events.push(CombatEvent::Wounded {
+                                    actor: target,
+                                    severity,
+                                });
+                            }
+                        }
                     }
                 }
             }
-            if heavy {
+            if matches!(order, Order::Attack { heavy: true, .. }) {
                 let a = self.fighters.get_mut(&attacker).expect("attacker");
                 a.fatigue = a.fatigue.saturating_sub(HEAVY_FATIGUE_COST);
             }
         }
+        // Wards and dismounts that finish this sub-step.
+        let finishing: Vec<(ActorKey, Order)> = runners
+            .iter()
+            .filter_map(|(&key, r)| match r.active {
+                Some(Active::Fixed {
+                    order: order @ (Order::Ward | Order::Dismount),
+                    left: 1,
+                }) => Some((key, order)),
+                _ => None,
+            })
+            .collect();
         for runner in runners.values_mut() {
             if let Some(Active::Fixed { left, .. }) = &mut runner.active {
                 *left -= 1;
@@ -346,29 +489,111 @@ impl Fight {
         }
 
         // 7. Status: damage lands together, then the fallen and the fled.
-        for (target, severity) in wounds {
+        for (target, severity, on_mount) in wounds {
             let fighter = self.fighters.get_mut(&target).expect("struck fighter");
-            fighter.wounds.push(severity);
+            match fighter.mount.as_mut().filter(|_| on_mount) {
+                Some(mount) => mount.wounds.push(severity),
+                None => fighter.wounds.push(severity),
+            }
         }
         let mut downed = BTreeSet::new();
-        for (target, dealt) in damage {
+        let mut thrown = BTreeSet::new();
+        for ((target, struck), dealt) in harm {
             let fighter = self.fighters.get_mut(&target).expect("struck fighter");
-            fighter.health = fighter.health.saturating_sub(dealt);
-            if fighter.health == 0 && fighter.is_up() {
-                fighter.standing = Standing::Downed;
-                downed.insert(target);
-                if let Some(runner) = runners.get_mut(&target) {
-                    runner.queue.clear();
-                    runner.active = None;
-                    runner.condition = None;
+            let fell = match struck {
+                Struck::Health => {
+                    fighter.health = fighter.health.saturating_sub(dealt);
+                    fighter.health == 0
                 }
-                events.push(CombatEvent::Downed { actor: target });
-                // Going down always leaves a wound (combat spec 7).
+                Struck::Resilience => {
+                    fighter.resilience = fighter.resilience.saturating_sub(dealt);
+                    fighter.resilience == 0
+                }
+                Struck::MountHealth | Struck::MountResilience => {
+                    let mount = fighter.mount.as_mut().expect("a struck horse");
+                    let was_ridden = mount.is_ridden();
+                    let gone = if struck == Struck::MountHealth {
+                        mount.health = mount.health.saturating_sub(dealt);
+                        if mount.health == 0 && mount.state != MountState::Killed {
+                            mount.state = MountState::Killed;
+                            events.push(CombatEvent::MountKilled { rider: target });
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        mount.resilience = mount.resilience.saturating_sub(dealt);
+                        if mount.resilience == 0 && was_ridden {
+                            mount.state = MountState::Bolted;
+                            events.push(CombatEvent::MountBolted { rider: target });
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if gone && was_ridden {
+                        thrown.insert(target);
+                    }
+                    false
+                }
+            };
+            if !(fell && fighter.is_up()) {
+                continue;
+            }
+            fighter.standing = Standing::Downed;
+            downed.insert(target);
+            if let Some(runner) = runners.get_mut(&target) {
+                runner.queue.clear();
+                runner.active = None;
+                runner.condition = None;
+            }
+            events.push(CombatEvent::Downed { actor: target });
+            if struck == Struck::Health {
+                // Going down always leaves a wound (combat spec 7). Being
+                // drained to nothing leaves none on the body.
                 fighter.wounds.push(DOWNED_SEVERITY);
                 events.push(CombatEvent::Wounded {
                     actor: target,
                     severity: DOWNED_SEVERITY,
                 });
+            }
+            if fighter.spirit.is_some() && spirit_blows.contains(&target) {
+                fighter.banished = true;
+                events.push(CombatEvent::Banished { actor: target });
+            }
+            // A riderless horse bolts (AI design 8.5).
+            if let Some(mount) = fighter.mount.as_mut().filter(|m| m.is_ridden()) {
+                mount.state = MountState::Bolted;
+                events.push(CombatEvent::MountBolted { rider: target });
+            }
+        }
+        // A thrown rider drops the rest of its orders, like a Downed
+        // fighter, and plans on foot next round (AI design 8.5).
+        for key in thrown {
+            if let Some(runner) = runners.get_mut(&key) {
+                runner.queue.clear();
+                runner.active = None;
+                runner.condition = None;
+            }
+        }
+        for (key, order) in finishing {
+            let Some(fighter) = self.fighters.get_mut(&key).filter(|f| f.is_up()) else {
+                continue;
+            };
+            match order {
+                Order::Ward => {
+                    fighter.ward = WARD_ROUNDS;
+                    events.push(CombatEvent::Warded {
+                        actor: key,
+                        rounds: WARD_ROUNDS,
+                    });
+                }
+                _ => {
+                    if let Some(mount) = fighter.mount.as_mut().filter(|m| m.is_ridden()) {
+                        mount.state = MountState::Dismounted;
+                        events.push(CombatEvent::Dismounted { actor: key });
+                    }
+                }
             }
         }
         for (&key, runner) in runners.iter_mut() {
@@ -504,6 +729,30 @@ impl Fight {
                         lands_on,
                     });
                 }
+                Order::Rite { target } => {
+                    let steps = order.fixed_steps(false).expect("rites have a fixed length");
+                    let lands_on = n + steps - 1;
+                    if lands_on > SUB_STEPS {
+                        // Like a windup: a rite that cannot land this
+                        // round is dropped, with the rest of the plan.
+                        runner.queue.clear();
+                        return;
+                    }
+                    runner.active = Some(Active::Fixed { order, left: steps });
+                    events.push(CombatEvent::RiteStarted {
+                        actor: key,
+                        target,
+                        lands_on,
+                    });
+                }
+                Order::Ward | Order::Dismount => {
+                    let steps = order.fixed_steps(false).expect("fixed length");
+                    if n + steps - 1 > SUB_STEPS {
+                        runner.queue.clear();
+                        return;
+                    }
+                    runner.active = Some(Active::Fixed { order, left: steps });
+                }
                 Order::Defend | Order::Hold => {
                     runner.active = Some(Active::Fixed { order, left: 1 });
                 }
@@ -633,7 +882,7 @@ impl Fight {
                     .max_by_key(|&&key| {
                         let (path, momentum) = paths[&key];
                         let owner = path[0] == cell;
-                        let size = self.fighters[&key].size;
+                        let size = self.fighters[&key].bulk();
                         let draw = self.draw(OUTSIDE_SUB_STEPS, key, Purpose::TieBreak, cell.key());
                         (owner, momentum, size, draw, std::cmp::Reverse(key))
                     })

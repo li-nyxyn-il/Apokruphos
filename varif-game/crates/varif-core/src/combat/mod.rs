@@ -28,8 +28,14 @@
 //! encounter puts a pack or herd on the other side, played by its
 //! temperament, and a beaten animal is killed for its carcass or left.
 //!
-//! Not here yet (later milestones of the spec): wraiths, rites and mounts
-//! (C7) and haunting (C8).
+//! Spirits, rites and mounts (C7): a wraith's reach drains resilience,
+//! ordinary weapons pass through it, and only a [`Order::Rite`], a ward
+//! ([`Order::Ward`]) or a spirit-bane item answers it. A kryptid is a
+//! wraith with a body that weapons can slay. A party travelling on
+//! horseback fights mounted ([`Mount`]): rider and horse are one unit, a
+//! strike lands on either, and a horse can be killed under its rider.
+//!
+//! Not here yet (later milestones of the spec): haunting (C8).
 
 mod event;
 mod fate;
@@ -44,32 +50,36 @@ mod tactics;
 mod wild;
 mod wound;
 
-pub use event::{CombatEvent, Outcome, WhiffReason};
+pub use event::{CombatEvent, Outcome, Struck, WhiffReason};
 pub use fate::{
     accepts_yield, pick_fate, DefeatTable, Fate, FateRule, ACCEPT_BELOW_AGGRESSION,
     ACCEPT_LETHAL_PCT, DEFAULT_FATE_PCT, D_ACCEPT,
 };
 pub use fighter::{
-    speed_for_vitality, Combatant, DamageKind, Side, Standing, Weapon, SPEED_BRISK, SPEED_NORMAL,
-    SPEED_SLOW,
+    speed_for_vitality, Combatant, DamageKind, Mount, MountState, Side, Standing, Weapon,
+    MOUNTED_PACE_BONUS, SPEED_BRISK, SPEED_NORMAL, SPEED_SLOW,
 };
 pub use grid::{Cell, FightGrid, RangeBand, DIAGONAL_COST, STEP_COST};
 pub use key::{fnv1a64, ActorKey, ActorKind};
 pub use order::{
-    Condition, Order, Plan, PlanError, Trigger, DEFEND_STEPS, HEAVY_ATTACK_STEPS, HOLD_STEPS,
-    LIGHT_ATTACK_STEPS, RANGED_ATTACK_STEPS, SUB_STEPS, YIELD_STEPS,
+    Condition, Order, Plan, PlanError, Trigger, DEFEND_STEPS, DISMOUNT_STEPS, HEAVY_ATTACK_STEPS,
+    HOLD_STEPS, LIGHT_ATTACK_STEPS, RANGED_ATTACK_STEPS, RITE_REACH, RITE_STEPS, SUB_STEPS,
+    WARD_STEPS, YIELD_STEPS,
 };
 pub use planner::{
-    health_band, morale_now, parse_archetypes, parse_difficulty, plan_side, ActorPlan, AiMemory,
-    AiProfile, Archetype, ArchetypeDef, BreakResponse, Coordination, Difficulty, DifficultyLevel,
-    Focus, Move, Perception, Prediction, ReasonTag, SidePlans, Weights, ALLY_ON_TARGET,
-    BREAK_CHANCE, BREAK_CHANCE_PER_POINT, CORNERED_SUB_STEPS, DEFAULT_MORALE, D_FATE,
-    D_JITTER_BASE, D_MORALE, D_TARGET_TIE, D_YIELD, HEAVY_FATIGUE_FLOOR, LEADER_UP, MAX_MORALE,
-    MAX_OUTNUMBERED, OUTNUMBERED, RALLY, RALLY_ROUNDS, SHOCK_ALLY_DOWNED, SHOCK_BAND_DROP,
-    SHOCK_DOWNED_OPPONENT, SHOCK_LEADER_FELL, SHOCK_TOOK_DAMAGE,
+    health_band, morale_now, parse_archetypes, parse_difficulty, plan_side, pool_band, ActorPlan,
+    AiMemory, AiProfile, Archetype, ArchetypeDef, BreakResponse, Coordination, Difficulty,
+    DifficultyLevel, Focus, Move, Perception, Prediction, ReasonTag, SidePlans, Weights,
+    ALLY_ON_TARGET, BREAK_CHANCE, BREAK_CHANCE_PER_POINT, CORNERED_SUB_STEPS, DEFAULT_MORALE,
+    D_FATE, D_JITTER_BASE, D_MORALE, D_TARGET_TIE, D_YIELD, HEAVY_FATIGUE_FLOOR, LEADER_UP,
+    MAX_MORALE, MAX_OUTNUMBERED, OUTNUMBERED, RALLY, RALLY_ROUNDS, SHOCK_ALLY_DOWNED,
+    SHOCK_BAND_DROP, SHOCK_DOWNED_OPPONENT, SHOCK_LEADER_FELL, SHOCK_RITE, SHOCK_TOOK_DAMAGE,
+    SHOCK_WARD,
 };
 pub use resolve::{
-    defend_bonus, fatigue_penalty, level_bonus, to_hit, BASE_HIT, DEFEND_BONUS, HEAVY_FATIGUE_COST,
+    defend_bonus, fatigue_penalty, level_bonus, rite_chance, soaked, strike_chance, to_hit,
+    BASE_HIT, DEFEND_BONUS, HEAVY_FATIGUE_COST, MOUNT_HIT_PCT, RITE_BASE, RITE_DAMAGE, WARD_BONUS,
+    WARD_ROUNDS,
 };
 pub use scene::{
     ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT, SCENE_WIDTH,
@@ -102,6 +112,8 @@ pub enum Purpose {
     Ai = 4,
     HitLocation = 5,
     Fate = 6,
+    /// Whether a rite is performed correctly, and what it does (C7).
+    Rite = 7,
 }
 
 /// The sub-step number used for draws made outside the sub-steps: planning

@@ -1,0 +1,32 @@
+// One species (Fauna design 8.1; combat spec C7). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// Wraiths that descend from the hyls in mist, at night and dusk, hungry
+// for hosts (Fauna 6.8). Ordinary weapons pass through them; only rites,
+// wards and spirit-bane items harm them, and their reach drains
+// resilience, not health (Decided, 8 Dec 2026). They are met through
+// MeetMobs only until the height, mist and hour spawn rule is built.
+MobDef(
+    id: "mahni",
+    name: "Mahni",
+    family: Spirit,
+    temperament: Hunting,
+    group: (1, 3),
+    threat: 4,
+    // What a rite or a spirit-bane blow must take away to banish it.
+    health: 40,
+    // The shadow's reach, drained from resilience.
+    damage: (4, 10),
+    damage_kind: Pierce,
+    // The slowest tier: Fauna 6.6's drift of 0.5 times a person's pace.
+    combat_speed: 12,
+    morale: 70,
+    hostile: true,
+    // Combat spec 9.1: Haunt is the wraiths' default (Decided), but the
+    // haunt itself is milestone C8. Until then a beaten party is left.
+    defeat: Some((
+        player: (allowed: [Leave], default: Leave),
+        followers: (allowed: [Leave], default: Leave),
+    )),
+    spirit: Some(Wraith),
+)

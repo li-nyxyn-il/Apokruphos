@@ -632,6 +632,14 @@ fn describe(world: &World, event: &Event) -> String {
             format!("Killing the {} offends {who}.", mob.name())
         }
         Event::CarcassSpoiled { mob, .. } => format!("The {} carcass has spoiled.", mob.name()),
+        Event::SpiritBanished { mob, .. } => format!("The {} is banished.", mob.name()),
+        Event::KryptidBodySlain { mob, .. } => format!(
+            "The {}'s body is slain, but its spirit is not ended.",
+            mob.name()
+        ),
+        Event::HorseKilled { rider } => {
+            format!("{}'s horse is killed.", person_name(world, *rider))
+        }
         Event::Traveled {
             to,
             distance,

@@ -4,14 +4,15 @@
 
 use super::{
     pick_fate, plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant,
-    DefeatTable, Fate, Fight, FightGrid, Outcome, Plan, Side, SidePlans, Standing, Wound,
-    DEFAULT_MORALE, MAX_MORALE,
+    DefeatTable, Fate, Fight, FightGrid, Mount, MountState, Outcome, Plan, Side, SidePlans,
+    Standing, Wound, DEFAULT_MORALE, MAX_MORALE,
 };
 use crate::character::ItemType;
 use crate::command::{AdvanceKind, CommandError, Event};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
-use crate::mob::MobId;
+use crate::mob::{mob, Horse, MobId, HORSE};
+use crate::units::TravelMode;
 use crate::world::{TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +26,17 @@ pub const MAX_AUTO_ROUNDS: u32 = 600;
 
 /// The side the party's foes fight on.
 pub const FOES: Side = Side(1);
+
+/// The hours of daylight, from the first to the one it ends at: plain
+/// wraiths withdraw from a fight while it is light (Fauna 6.8, C7).
+/// PLACEHOLDER: no sky model gives dawn and dusk yet.
+pub const DAYLIGHT_FROM: u32 = 6;
+pub const DAYLIGHT_UNTIL: u32 = 18;
+
+/// Whether `hour` is in daylight.
+pub fn is_daylight(hour: u32) -> bool {
+    (DAYLIGHT_FROM..DAYLIGHT_UNTIL).contains(&hour)
+}
 
 /// PLACEHOLDER scene: a field this many cells wide and high. The real scene
 /// comes from where the fight happens, with the view (combat spec C4).
@@ -120,10 +132,13 @@ impl World {
                 let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
                 let key = ActorKey::person(&person.key);
                 let cell = Cell::new(x, line_up(i));
-                let fighter = match &person.sheet {
+                let mut fighter = match &person.sheet {
                     Some(sheet) => Combatant::from_sheet(key, side, cell, sheet),
                     None => Combatant::new(key, side, cell),
                 };
+                if side == Side::PARTY {
+                    fighter.mount = self.mount_for(id);
+                }
                 let mut profile = self.ai_profile(id, cell);
                 // The player leads the party; the person the fight is with
                 // leads the foes.
@@ -157,6 +172,19 @@ impl World {
         });
         self.time_mode = TimeMode::TurnBased;
         Ok(vec![Event::FightBegan { fight: id, cause }])
+    }
+
+    /// The horse `id` rides into a fight on (C7): while the party travels
+    /// on horseback, their horse, or a new one if they have none yet
+    /// (PLACEHOLDER until owned horses exist, Mob7). A rider whose horse
+    /// was killed fights on foot.
+    pub(crate) fn mount_for(&mut self, id: PersonId) -> Option<Mount> {
+        if self.travel_mode != TravelMode::Horse {
+            return None;
+        }
+        let def = mob(&MobId::new(HORSE))?;
+        let horse = self.horses.entry(id).or_insert_with(|| Horse::fresh(def));
+        (!horse.dead).then(|| Mount::new(def, horse))
     }
 
     /// The party as it goes into a fight: the player first, then the living
@@ -261,7 +289,10 @@ impl World {
         plans: BTreeMap<ActorKey, Plan>,
         party_planned: SidePlans,
     ) -> Result<Vec<Event>, CommandError> {
-        let active = self.fight.as_ref().ok_or(CommandError::NoFight)?;
+        let daylight = is_daylight(self.hour);
+        let active = self.fight.as_mut().ok_or(CommandError::NoFight)?;
+        active.fight.ai.daylight = daylight;
+        let active = &*active;
         let sides: BTreeSet<Side> = active
             .fight
             .fighters
@@ -369,11 +400,32 @@ impl World {
             .map(|f| f.key)
             .collect();
         if winner == Side::PARTY {
+            // A banished spirit is ended: no fate is chosen for it (C7).
+            let mut events = Vec::new();
+            let by = player;
+            let fallen: Vec<ActorKey> = fallen
+                .into_iter()
+                .filter(|key| {
+                    let banished = active.fight.fighter(*key).is_some_and(|f| f.banished);
+                    if banished {
+                        if let Some(mob) = active.mob_of(*key) {
+                            events.push(Event::SpiritBanished {
+                                mob: mob.clone(),
+                                fighter: *key,
+                                by,
+                            });
+                        }
+                    }
+                    !banished
+                })
+                .collect();
             if fallen.is_empty() {
-                return self.end_fight(outcome);
+                events.extend(self.end_fight(outcome));
+                return events;
             }
             active.fates_due = fallen.iter().copied().collect();
-            return vec![Event::FatesDue { fighters: fallen }];
+            events.push(Event::FatesDue { fighters: fallen });
+            return events;
         }
         let table = active.fight.ai.defeat_table(winner);
         let by = winner_person(active, winner);
@@ -499,9 +551,11 @@ impl World {
         }
         let mut events = Vec::new();
         for _ in 0..MAX_AUTO_ROUNDS {
-            let Some(active) = self.fight.as_ref().filter(|a| a.fight.outcome.is_none()) else {
+            let daylight = is_daylight(self.hour);
+            let Some(active) = self.fight.as_mut().filter(|a| a.fight.outcome.is_none()) else {
                 break;
             };
+            active.fight.ai.daylight = daylight;
             let planned = plan_side(&active.fight, Side::PARTY);
             events.extend(self.play_round(planned.orders(), planned)?);
         }
@@ -555,12 +609,58 @@ impl World {
                 after
             };
             sheet.fatigue = fighter.fatigue;
+            // Resilience a spirit drained stays drained (combat spec 9:
+            // lost resilience is saved state). One drained to nothing gets
+            // up with 1, as a Downed fighter does with health. PLACEHOLDER:
+            // nothing restores it yet.
+            sheet.resilience = fighter.resilience.max(1).min(sheet.resilience);
         }
+        let mut events = Vec::new();
+        events.extend(self.write_back_horses(&active));
         self.time_mode = active.resume_mode;
-        vec![Event::FightEnded {
+        events.push(Event::FightEnded {
             fight: active.fight.id,
             outcome,
-        }]
+        });
+        events
+    }
+
+    /// Writes each party horse back from the fight (C7): its health,
+    /// fatigue, resilience and new wounds. A horse that bolted or was led
+    /// off comes back after. A killed one is dead, and if the party was
+    /// riding it goes on foot (combat spec 9).
+    fn write_back_horses(&mut self, active: &ActiveFight) -> Vec<Event> {
+        let mut events = Vec::new();
+        let mut any_killed = false;
+        for (key, id) in &active.people {
+            let Some(mount) = active.fight.fighter(*key).and_then(|f| f.mount.as_ref()) else {
+                continue;
+            };
+            let Some(horse) = self.horses.get_mut(id) else {
+                continue;
+            };
+            let resilience = horse.resilience;
+            for severity in &mount.wounds {
+                horse.wounds.push(Wound::new(*severity, resilience));
+            }
+            horse.fatigue = mount.fatigue;
+            horse.resilience = mount.resilience.max(1).min(resilience);
+            if mount.state == MountState::Killed {
+                horse.dead = true;
+                horse.health = 0;
+                any_killed = true;
+                events.push(Event::HorseKilled { rider: *id });
+            } else {
+                horse.health = mount.health.max(1).min(mount.max_health);
+            }
+        }
+        if any_killed && self.travel_mode == TravelMode::Horse {
+            self.travel_mode = TravelMode::OnFoot;
+            events.push(Event::TravelModeChanged {
+                mode: TravelMode::OnFoot,
+            });
+        }
+        events
     }
 }
 
@@ -609,6 +709,13 @@ impl World {
                     severity: wound.severity,
                 });
                 false
+            });
+        }
+        // Horses heal the same way (C7). Only the party has horses.
+        for horse in self.horses.values_mut().filter(|h| !h.dead) {
+            horse.wounds.retain_mut(|wound| {
+                wound.days_left = wound.days_left.saturating_sub(days);
+                wound.days_left > 0
             });
         }
     }
