@@ -110,6 +110,12 @@ pub struct Place {
     /// set.
     #[serde(default, skip_serializing_if = "is_false")]
     pub unconnected: bool,
+    /// How high the place lies, in metres. A night spent at or above
+    /// [`crate::combat::MOUNTAIN_ELEVATION`] is a night in the mountains,
+    /// which brings a haunting spirit back (combat spec 9.1). `None` where
+    /// it is not set, which counts as low ground. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elevation: Option<u32>,
     /// The author's notes on the place: lore, sources and `ASSUMPTION`s.
     /// The editor shows and keeps them; the rules never read them. Written
     /// only when there are any.
@@ -597,6 +603,17 @@ pub struct World {
     /// PLACEHOLDER until owned horses exist (Mob7).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub horses: BTreeMap<PersonId, crate::mob::Horse>,
+    /// The spirits haunting the player, one record each (combat spec 9.1,
+    /// C8). See [`crate::combat::Haunt`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub haunts: Vec<crate::combat::Haunt>,
+    /// The id the next haunting spirit gets.
+    #[serde(default)]
+    pub next_spirit_id: u32,
+    /// How much the haunts have taken off the player's maximum resilience,
+    /// so that it can be given back when one ends.
+    #[serde(default)]
+    pub haunt_penalty: u32,
     pub places: Vec<Place>,
     pub roads: Vec<Road>,
     pub people: Vec<Person>,

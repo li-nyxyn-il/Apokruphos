@@ -359,6 +359,12 @@ pub enum Command {
     /// temperament. For quests and story events, and tests. `count` is
     /// held to the species' group range.
     MeetMobs { mob: MobId, count: u8 },
+    /// A proper rite ends the haunt of spirit `spirit` ([`Event::HauntEnded`],
+    /// combat spec 9.1, C8). PLACEHOLDER: the hook for the rites mechanic,
+    /// which is separate and undesigned and will decide which rite is proper
+    /// and whether it is performed correctly. Here it always works. In a
+    /// fight, banishing a haunting spirit ends its haunt too.
+    LiftHaunt { spirit: u32 },
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -854,6 +860,34 @@ pub enum Event {
         fighter: ActorKey,
         by: Option<PersonId>,
     },
+    /// A spirit began to haunt the player (combat spec 9.1, C8): it takes
+    /// [`crate::combat::HAUNT_RESILIENCE_PENALTY`] off the player's maximum
+    /// resilience until a proper rite ends it.
+    HauntStarted {
+        spirit: u32,
+        mob: MobId,
+        source: crate::combat::HauntSource,
+    },
+    /// A haunting spirit came back to attack, as `fighter` in the fight in
+    /// progress: after nights in the mountains, or because the party met
+    /// new wraiths (C8).
+    HauntReemerged {
+        spirit: u32,
+        mob: MobId,
+        fighter: ActorKey,
+    },
+    /// The fight a haunting spirit came back for ended without a rite
+    /// ending it: the haunt goes on, quiet again (Decided, 8 Dec 2026).
+    HauntDormant {
+        spirit: u32,
+        mob: MobId,
+    },
+    /// A proper rite ended a haunt: the spirit is eradicated, and the
+    /// player's maximum resilience comes back (C8).
+    HauntEnded {
+        spirit: u32,
+        mob: MobId,
+    },
     /// A party member's horse was killed under them in a fight (C7). The
     /// party goes on foot ([`Event::TravelModeChanged`] follows when it
     /// was riding).
@@ -1003,6 +1037,11 @@ pub enum CommandError {
     NoFateDue(ActorKey),
     /// An animal can only be killed or left (C5).
     FateNotForAnimals(Fate),
+    /// Only a spirit gives [`Fate::Haunt`]; the player never chooses it
+    /// (C8).
+    HauntIsNotAChoice,
+    /// No spirit with this id haunts the player (C8).
+    UnknownHaunt(u32),
     /// No species has this key.
     UnknownMob(MobId),
     /// This species is not hunted: it is owned or tame.
@@ -1155,6 +1194,15 @@ impl fmt::Display for CommandError {
                     "an animal can be killed or left, not given {}",
                     fate.name()
                 )
+            }
+            CommandError::HauntIsNotAChoice => {
+                write!(
+                    f,
+                    "only a spirit can haunt; choose kill, rob, capture or leave"
+                )
+            }
+            CommandError::UnknownHaunt(spirit) => {
+                write!(f, "no spirit {spirit} haunts the player")
             }
             CommandError::UnknownMob(id) => write!(f, "there is no animal \"{id}\""),
             CommandError::NotHuntable(id) => write!(f, "{id} is not hunted"),
@@ -1329,6 +1377,7 @@ impl World {
                     | Command::ChooseFate { .. }
                     | Command::Hunt { .. }
                     | Command::MeetMobs { .. }
+                    | Command::LiftHaunt { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -1401,6 +1450,7 @@ impl World {
             Command::ChooseFate { fighter, fate } => self.choose_fate(fighter, fate),
             Command::Hunt { mob } => self.hunt(&mob),
             Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
+            Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
@@ -2564,6 +2614,14 @@ impl World {
                 }
                 break;
             }
+            // A haunting spirit that has come back attacks once the night
+            // is over (combat spec 9.1).
+            if let Some(attack) = self.haunt_attack() {
+                events.extend(attack);
+                self.clock_paused = true;
+                stopped = true;
+                break;
+            }
         }
         if !self.in_command {
             let more = self.run_quests(&events);
@@ -2658,6 +2716,7 @@ impl World {
             self.date = self.date.next_day();
             events.push(Event::DayPassed { date: self.date });
             self.heal_wounds(1, false, events);
+            self.count_mountain_night();
         }
         self.spoil_carcasses(events);
     }
@@ -3539,6 +3598,7 @@ impl World {
             temple: None,
             sites: Vec::new(),
             unconnected: false,
+            elevation: None,
             notes: String::new(),
             grid: None,
         });

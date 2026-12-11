@@ -1024,6 +1024,12 @@ fn resolve_faction(
     if let Some(problem) = entry.defeat.as_ref().and_then(|t| t.problem()) {
         return Err(faction_problem(key, format!("defeat table: {problem}")));
     }
+    if entry.defeat.as_ref().is_some_and(|t| t.haunts()) {
+        return Err(faction_problem(
+            key,
+            "defeat table: only a spirit can give Haunt".to_string(),
+        ));
+    }
     let parent_share = entry.parent_share.unwrap_or(DEFAULT_PARENT_SHARE);
     let child_share = entry.child_share.unwrap_or(DEFAULT_CHILD_SHARE);
     for share in [parent_share, child_share] {
@@ -1633,6 +1639,9 @@ fn build_world(
         carcasses: Vec::new(),
         next_carcass_id: 0,
         horses: BTreeMap::new(),
+        haunts: Vec::new(),
+        next_spirit_id: 0,
+        haunt_penalty: 0,
         places,
         roads,
         people,

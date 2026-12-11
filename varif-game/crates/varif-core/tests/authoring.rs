@@ -34,6 +34,7 @@ fn place(key: &str) -> Place {
         temple: None,
         sites: Vec::new(),
         unconnected: true,
+        elevation: None,
         notes: String::new(),
         grid: None,
     }

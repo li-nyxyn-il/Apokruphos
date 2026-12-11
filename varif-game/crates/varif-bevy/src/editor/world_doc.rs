@@ -174,6 +174,7 @@ impl WorldDoc {
             temple: None,
             sites: Vec::new(),
             unconnected: false,
+            elevation: None,
             notes: String::new(),
             grid: None,
         };

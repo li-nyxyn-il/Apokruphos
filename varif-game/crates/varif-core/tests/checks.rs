@@ -29,6 +29,7 @@ fn lone_place(key: &str) -> Place {
         temple: None,
         sites: Vec::new(),
         unconnected: false,
+        elevation: None,
         notes: String::new(),
         grid: None,
     }

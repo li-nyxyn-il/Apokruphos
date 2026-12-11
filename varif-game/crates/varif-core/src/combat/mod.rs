@@ -35,12 +35,17 @@
 //! horseback fights mounted ([`Mount`]): rider and horse are one unit, a
 //! strike lands on either, and a horse can be killed under its rider.
 //!
-//! Not here yet (later milestones of the spec): haunting (C8).
+//! Haunting (C8, [`Haunt`]): a spirit that beats the party, that a rite
+//! is performed wrongly against, or whose kryptid body is slain with an
+//! ordinary weapon haunts the player: a flat cut to maximum resilience
+//! until a proper rite ends it, and a fight again after nights in the
+//! mountains or whenever new wraiths are met.
 
 mod event;
 mod fate;
 mod fighter;
 mod grid;
+mod haunt;
 mod key;
 mod order;
 mod planner;
@@ -60,6 +65,10 @@ pub use fighter::{
     MOUNTED_PACE_BONUS, SPEED_BRISK, SPEED_NORMAL, SPEED_SLOW,
 };
 pub use grid::{Cell, FightGrid, RangeBand, DIAGONAL_COST, STEP_COST};
+pub use haunt::{
+    Haunt, HauntSource, HauntState, HAUNT_RESILIENCE_PENALTY, MAX_HAUNT_PENALTY,
+    MOUNTAIN_ELEVATION, MOUNTAIN_NIGHTS_TO_RETURN,
+};
 pub use key::{fnv1a64, ActorKey, ActorKind};
 pub use order::{
     Condition, Order, Plan, PlanError, Trigger, DEFEND_STEPS, DISMOUNT_STEPS, HEAVY_ATTACK_STEPS,

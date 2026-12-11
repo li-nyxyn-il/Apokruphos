@@ -14,8 +14,10 @@
 //! from its table ([`pick_fate`]). The same table decides whether that side
 //! takes a party member's yield ([`accepts_yield`]).
 //!
-//! Haunt, the wraiths' default (combat spec 9.1), waits for wraiths (C7)
-//! and haunting (C8).
+//! [`Fate::Haunt`] is the wraiths' default for the player (combat spec 7
+//! and 9.1, Decided 8 Dec 2026): it leaves the player alive and starts a
+//! haunt ([`crate::combat::Haunt`], C8). Only a spirit's table may give it,
+//! and only to the player.
 
 use super::fighter::Side;
 use super::key::ActorKey;
@@ -36,10 +38,24 @@ pub enum Fate {
     Capture,
     /// Left where they lie, to get up when the winners have gone.
     Leave,
+    /// Left alive, but the spirit that won follows the player: a haunt
+    /// begins (combat spec 9.1, C8). Only a spirit gives it, and only to
+    /// the player; the player never chooses it.
+    Haunt,
 }
 
 impl Fate {
-    pub const ALL: [Fate; 4] = [Fate::Kill, Fate::Rob, Fate::Capture, Fate::Leave];
+    pub const ALL: [Fate; 5] = [
+        Fate::Kill,
+        Fate::Rob,
+        Fate::Capture,
+        Fate::Leave,
+        Fate::Haunt,
+    ];
+
+    /// The fates the player can choose for a fallen foe: all but
+    /// [`Fate::Haunt`].
+    pub const CHOOSABLE: [Fate; 4] = [Fate::Kill, Fate::Rob, Fate::Capture, Fate::Leave];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -47,6 +63,7 @@ impl Fate {
             Fate::Rob => "Rob",
             Fate::Capture => "Capture",
             Fate::Leave => "Leave",
+            Fate::Haunt => "Haunt",
         }
     }
 
@@ -129,7 +146,9 @@ impl DefeatTable {
         }
     }
 
-    /// What is wrong with the table, if anything.
+    /// What is wrong with the table, if anything. A haunt follows the
+    /// player alone (combat spec 9.1), so followers are never given
+    /// [`Fate::Haunt`].
     pub fn problem(&self) -> Option<String> {
         self.player
             .problem()
@@ -139,6 +158,16 @@ impl DefeatTable {
                     .problem()
                     .map(|p| format!("for followers, {p}"))
             })
+            .or_else(|| {
+                self.followers.allowed.contains(&Fate::Haunt).then(|| {
+                    "a haunt follows the player, so followers cannot be given Haunt".to_string()
+                })
+            })
+    }
+
+    /// True when the table can give [`Fate::Haunt`]: only a spirit's may.
+    pub fn haunts(&self) -> bool {
+        self.player.allowed.contains(&Fate::Haunt)
     }
 }
 

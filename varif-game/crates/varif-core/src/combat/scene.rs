@@ -56,6 +56,9 @@ pub enum FightCause {
     Hunt { mob: MobId },
     /// Hostile animals met the party on the road (C5).
     Encounter { mob: MobId },
+    /// A spirit haunting the player came back after nights in the
+    /// mountains (combat spec 9.1, C8). `mob` is the first of them.
+    Haunt { mob: MobId },
 }
 
 impl FightCause {
@@ -65,7 +68,8 @@ impl FightCause {
         match self {
             FightCause::TooHostileToTalk { .. }
             | FightCause::Dialogue { .. }
-            | FightCause::Encounter { .. } => FOES,
+            | FightCause::Encounter { .. }
+            | FightCause::Haunt { .. } => FOES,
             FightCause::PlayerAttack { .. } | FightCause::Hunt { .. } => Side::PARTY,
         }
     }
@@ -94,6 +98,12 @@ pub struct ActiveFight {
     /// Which species each animal fighter is (C5).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mobs: BTreeMap<ActorKey, MobId>,
+    /// The spirits in the fight that haunt the player, by fighter, with
+    /// the id of their haunt (C8): those that came back to fight, and any
+    /// that began to haunt during it. Their records are settled when the
+    /// fight ends.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub haunters: BTreeMap<ActorKey, u32>,
 }
 
 impl ActiveFight {
@@ -169,6 +179,7 @@ impl World {
             reported: BTreeSet::new(),
             fates_due: BTreeSet::new(),
             mobs: BTreeMap::new(),
+            haunters: BTreeMap::new(),
         });
         self.time_mode = TimeMode::TurnBased;
         Ok(vec![Event::FightBegan { fight: id, cause }])
@@ -347,6 +358,11 @@ impl World {
                 crimes.push((by, victim, active.fight.fighter(*attacker).map(|f| f.side)));
             }
         }
+        let wrong_rites: Vec<CombatEvent> = combat
+            .iter()
+            .filter(|e| matches!(e, CombatEvent::RiteResolved { correct: false, .. }))
+            .cloned()
+            .collect();
         events.push(Event::FightRound {
             round,
             events: combat,
@@ -359,6 +375,7 @@ impl World {
         active.seconds %= 60;
         self.fight = Some(active);
 
+        events.extend(self.haunts_from_wrong_rites(&wrong_rites));
         for (by, victim, side) in crimes {
             events.push(Event::Attacked {
                 person: victim,
@@ -397,6 +414,9 @@ impl World {
             .filter(|f| f.side != winner)
             .filter(|f| matches!(f.standing, Standing::Downed | Standing::Yielded))
             .filter(|f| active.people.contains_key(&f.key) || active.mobs.contains_key(&f.key))
+            // A spirit that haunts the player is not dealt with by a fate:
+            // its haunt is settled when the fight ends (C8).
+            .filter(|f| !active.haunters.contains_key(&f.key))
             .map(|f| f.key)
             .collect();
         if winner == Side::PARTY {
@@ -455,6 +475,9 @@ impl World {
         let active = self.fight.as_ref().ok_or(CommandError::NoFight)?;
         if !active.fates_due.contains(&fighter) {
             return Err(CommandError::NoFateDue(fighter));
+        }
+        if fate == Fate::Haunt {
+            return Err(CommandError::HauntIsNotAChoice);
         }
         let mob = active.mob_of(fighter).cloned();
         let person = active.person_of(fighter);
@@ -539,6 +562,20 @@ impl World {
             }
             Fate::Capture => events.push(Event::Captured { person, by }),
             Fate::Leave => events.push(Event::Spared { person, by }),
+            // A spirit won: the player is left alive, and the spirit
+            // follows (combat spec 9.1). Anyone else is only left.
+            Fate::Haunt => {
+                events.push(Event::Spared { person, by });
+                if Some(person) == self.player_id() {
+                    if let Some((key, mob)) = self.haunting_winner(winner) {
+                        events.extend(self.start_haunt(
+                            mob,
+                            super::HauntSource::WraithDefeat,
+                            Some(key),
+                        ));
+                    }
+                }
+            }
         }
         events
     }
@@ -617,6 +654,7 @@ impl World {
         }
         let mut events = Vec::new();
         events.extend(self.write_back_horses(&active));
+        events.extend(self.settle_haunters(&active));
         self.time_mode = active.resume_mode;
         events.push(Event::FightEnded {
             fight: active.fight.id,
