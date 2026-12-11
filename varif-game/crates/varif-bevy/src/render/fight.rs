@@ -33,7 +33,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::combat::{
     preview, ActorKey, Cell, CombatEvent, Fate, Fight, Order, Plan, RangeBand, Side, Standing,
-    SUB_STEPS,
+    Struck, WhiffReason, RITE_REACH, SUB_STEPS,
 };
 use varif_core::{Command, Event, World as VarifWorld};
 
@@ -164,18 +164,25 @@ impl PlanBook {
                 };
                 let orders = self.orders.get(&me.key).cloned().unwrap_or_default();
                 let from = preview(fight, me.key, &orders).map_or(me.cell, |t| t.cells[STEPS]);
-                let strike = Order::Attack {
-                    target: foe.key,
-                    heavy: false,
+                // A weapon passes through a wraith: tapping one speaks a
+                // rite at it instead (C7).
+                let (act, reach) = if me.can_harm(foe) {
+                    let strike = Order::Attack {
+                        target: foe.key,
+                        heavy: false,
+                    };
+                    (strike, me.weapon.reach)
+                } else {
+                    (Order::Rite { target: foe.key }, RITE_REACH)
                 };
-                if me.weapon.reach.reaches(from, foe.cell) {
-                    self.push(fight, &[strike]);
+                if reach.reaches(from, foe.cell) {
+                    self.push(fight, &[act]);
                 } else {
                     let close = Order::MoveToActor {
                         target: foe.key,
-                        band: me.weapon.reach.min(RangeBand::Far),
+                        band: reach.min(RangeBand::Far),
                     };
-                    self.push(fight, &[close, strike]);
+                    self.push(fight, &[close, act]);
                 }
             }
             None if fight.grid.walkable(cell) && self.selected.is_some() => {
@@ -236,6 +243,9 @@ pub fn order_label(order: Option<Order>) -> &'static str {
         Some(Order::Hold) => "Hold",
         Some(Order::Flee) => "Flee",
         Some(Order::Yield) => "Yield",
+        Some(Order::Ward) => "Ward",
+        Some(Order::Rite { .. }) => "Rite",
+        Some(Order::Dismount) => "Dismount",
     }
 }
 
@@ -351,30 +361,81 @@ pub fn beats(start: &Board, round: u32, events: &[CombatEvent]) -> Vec<Beat> {
                 target,
                 hit,
                 damage,
+                struck,
             } => {
-                let line = if *hit {
-                    format!(
-                        "{} hits {} for {damage}.",
-                        board.name(*attacker),
-                        board.name(*target)
-                    )
+                let (a, t) = (board.name(*attacker), board.name(*target));
+                let line = match (*hit, struck) {
+                    (false, _) => format!("{a} misses {t}."),
+                    (true, Struck::Health) => format!("{a} hits {t} for {damage}."),
+                    (true, Struck::Resilience) => {
+                        format!("{a} drains {damage} resilience from {t}.")
+                    }
+                    (true, Struck::MountHealth) => format!("{a} hits {t}'s horse for {damage}."),
+                    (true, Struck::MountResilience) => {
+                        format!("{a} drains {damage} resilience from {t}'s horse.")
+                    }
+                };
+                if *struck == Struck::Health {
+                    if let Some(token) = board.tokens.get_mut(target) {
+                        token.health = token.health.saturating_sub(*damage);
+                    }
+                }
+                say(line, beat);
+            }
+            CombatEvent::StrikeWhiffed {
+                attacker,
+                target,
+                reason,
+            } => {
+                let (a, t) = (board.name(*attacker), board.name(*target));
+                let line = match reason {
+                    WhiffReason::OutOfReach => format!("{a} swings at {t}, who is out of reach."),
+                    WhiffReason::PassedThrough => {
+                        format!("{a}'s blow passes through {t}.")
+                    }
+                };
+                say(line, beat);
+            }
+            CombatEvent::RiteResolved {
+                actor,
+                target,
+                correct,
+                damage,
+            } => {
+                let (a, t) = (board.name(*actor), board.name(*target));
+                let line = if *correct {
+                    format!("{a} speaks the rite over {t}, and it takes {damage}.")
                 } else {
-                    format!("{} misses {}.", board.name(*attacker), board.name(*target))
+                    format!("{a} stumbles over the rite against {t}.")
                 };
                 if let Some(token) = board.tokens.get_mut(target) {
                     token.health = token.health.saturating_sub(*damage);
                 }
                 say(line, beat);
             }
-            CombatEvent::StrikeWhiffed {
-                attacker, target, ..
-            } => {
-                let line = format!(
-                    "{} swings at {}, who is out of reach.",
-                    board.name(*attacker),
-                    board.name(*target)
+            CombatEvent::Warded { actor, .. } => {
+                say(format!("{} raises a ward.", board.name(*actor)), beat);
+            }
+            CombatEvent::Banished { actor } => {
+                say(format!("{} is banished.", board.name(*actor)), beat);
+            }
+            CombatEvent::MountKilled { rider } => {
+                say(
+                    format!(
+                        "{}'s horse is killed, and they are thrown.",
+                        board.name(*rider)
+                    ),
+                    beat,
                 );
-                say(line, beat);
+            }
+            CombatEvent::MountBolted { rider } => {
+                say(format!("{}'s horse bolts.", board.name(*rider)), beat);
+            }
+            CombatEvent::Dismounted { actor } => {
+                say(
+                    format!("{} gets down from the horse.", board.name(*actor)),
+                    beat,
+                );
             }
             CombatEvent::Downed { actor } => {
                 if let Some(token) = board.tokens.get_mut(actor) {
@@ -581,6 +642,10 @@ pub enum FightButton {
     Hold,
     Flee,
     Yield,
+    /// Raise a ward against spirits (C7).
+    Ward,
+    /// Get down from the horse (C7).
+    Dismount,
     Undo,
     Clear,
     /// Commit every plan.
@@ -622,11 +687,13 @@ pub fn fate_due(world: &VarifWorld) -> Option<ActorKey> {
 }
 
 impl FightButton {
-    const ALL: [FightButton; 14] = [
+    const ALL: [FightButton; 16] = [
         FightButton::Defend,
         FightButton::Hold,
         FightButton::Flee,
         FightButton::Yield,
+        FightButton::Ward,
+        FightButton::Dismount,
         FightButton::Undo,
         FightButton::Clear,
         FightButton::Go,
@@ -645,6 +712,8 @@ impl FightButton {
             FightButton::Hold => "Hold",
             FightButton::Flee => "Flee",
             FightButton::Yield => "Yield",
+            FightButton::Ward => "Ward",
+            FightButton::Dismount => "Dismount",
             FightButton::Undo => "Undo",
             FightButton::Clear => "Clear",
             FightButton::Go => "Go",
@@ -1341,6 +1410,18 @@ pub fn press_command(
         FightButton::Hold => book.push(fight, &[Order::Hold]),
         FightButton::Flee => book.push(fight, &[Order::Flee]),
         FightButton::Yield => book.push(fight, &[Order::Yield]),
+        FightButton::Ward => book.push(fight, &[Order::Ward]),
+        FightButton::Dismount => {
+            let mounted = book
+                .selected
+                .and_then(|key| fight.fighter(key))
+                .is_some_and(|f| f.ridden().is_some());
+            if mounted {
+                book.push(fight, &[Order::Dismount]);
+            } else {
+                book.note = Some("They ride nothing.".into());
+            }
+        }
         FightButton::Undo => book.undo(),
         FightButton::Clear => book.clear(),
         FightButton::Go => {

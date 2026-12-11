@@ -1,0 +1,23 @@
+// One species (Fauna design 8.1; combat spec C7). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// The riding horse: horseback is a travel mode (Decided, 1 Dec), and in a
+// fight a mounted rider and horse are one unit (combat spec 9). Horses are
+// owned, never met as foes or hunted. The Dinabred is a large, broad
+// Maphlian breed; until owned horses exist (Mob7) every horse is this one.
+MobDef(
+    id: "horse",
+    name: "Horse",
+    family: WorkingAnimal,
+    temperament: Tame,
+    group: (1, 1),
+    threat: 0,
+    health: 120,
+    damage: (2, 6),
+    damage_kind: Blunt,
+    combat_speed: 20,
+    morale: 30,
+    size: 2,
+    hostile: false,
+    spoil_hours: 48,
+)

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use varif_core::combat::{
     plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, Fate, Fight,
-    FightCause, FightGrid, Outcome, ReasonTag, Side, Standing, FOES,
+    FightCause, FightGrid, Outcome, ReasonTag, Side, Standing, Struck, FOES,
 };
 use varif_core::{
     load_world, mob, mobs, Command, CommandError, Event, MobId, Offend, Patron, Temperament, World,
@@ -190,6 +190,7 @@ fn an_avoider_turns_on_the_one_who_hurt_it() {
         target: a,
         hit: true,
         damage: 10,
+        struck: Struck::Health,
     }];
     let mut ai = fight.ai.clone();
     ai.observe(&fight, &after, &events);

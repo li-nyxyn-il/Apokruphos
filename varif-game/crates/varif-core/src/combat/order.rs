@@ -19,6 +19,12 @@ pub const RANGED_ATTACK_STEPS: u8 = 2;
 pub const DEFEND_STEPS: u8 = 1;
 pub const HOLD_STEPS: u8 = 1;
 pub const YIELD_STEPS: u8 = 1;
+/// Sub-step costs of the C7 orders. PLACEHOLDERS inside the same band.
+pub const WARD_STEPS: u8 = 2;
+pub const RITE_STEPS: u8 = 3;
+pub const DISMOUNT_STEPS: u8 = 1;
+/// How far a rite carries: it is spoken, so it reaches Near. PLACEHOLDER.
+pub const RITE_REACH: RangeBand = RangeBand::Near;
 
 /// One order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +52,20 @@ pub enum Order {
     /// and keeps its cell, unless a strike Downed it first. What the winner
     /// does with it is the fight's fate (combat spec 7, C6).
     Yield,
+    /// Raise a ward against spirits (C7). When it completes it holds for
+    /// the rest of this round and the next, and spirits strike the warded
+    /// fighter less often. Anyone can ward. PLACEHOLDER: the rites
+    /// mechanic is separate and undesigned (combat spec 9.1).
+    Ward,
+    /// Speak a rite against a spirit within [`RITE_REACH`] (C7): it lands
+    /// on the last sub-step like a strike. Performed correctly, it harms
+    /// the spirit and a spirit it brings down is banished; performed
+    /// wrongly, it does nothing and is reported, for haunting (C8) to start
+    /// a haunt from. On anything but a spirit it does nothing.
+    Rite { target: ActorKey },
+    /// Get down from the horse (C7). The horse is led out of the fight and
+    /// the fighter goes on foot from the next round.
+    Dismount,
 }
 
 impl Order {
@@ -64,13 +84,18 @@ impl Order {
             Order::Defend => Some(DEFEND_STEPS),
             Order::Hold => Some(HOLD_STEPS),
             Order::Yield => Some(YIELD_STEPS),
+            Order::Ward => Some(WARD_STEPS),
+            Order::Rite { .. } => Some(RITE_STEPS),
+            Order::Dismount => Some(DISMOUNT_STEPS),
         }
     }
 
     /// The fighter this order names, if any.
     pub fn target(&self) -> Option<ActorKey> {
         match self {
-            Order::MoveToActor { target, .. } | Order::Attack { target, .. } => Some(*target),
+            Order::MoveToActor { target, .. }
+            | Order::Attack { target, .. }
+            | Order::Rite { target } => Some(*target),
             _ => None,
         }
     }
@@ -146,6 +171,8 @@ pub enum PlanError {
     TooLong { actor: ActorKey, steps: u32 },
     /// A flee order in a scene with no exits.
     NoExit(ActorKey),
+    /// A dismount order for a fighter who is not on a horse.
+    NotMounted(ActorKey),
 }
 
 impl fmt::Display for PlanError {
@@ -169,6 +196,7 @@ impl fmt::Display for PlanError {
                 "{actor:?}'s orders take {steps} sub-steps, more than the round's {SUB_STEPS}"
             ),
             PlanError::NoExit(a) => write!(f, "{a:?} is told to flee, but the scene has no exit"),
+            PlanError::NotMounted(a) => write!(f, "{a:?} is told to dismount, but rides nothing"),
         }
     }
 }

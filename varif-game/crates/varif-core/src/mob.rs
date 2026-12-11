@@ -8,10 +8,16 @@
 //! from a definition when it opens, so a saved fight plays the same after
 //! the files change.
 //!
+//! Spirits are mobs too (combat spec C7): a definition with a [`Spirit`]
+//! is a wraith, and a sprait or daemon is a kryptid, a wraith with a body.
+//! A working animal's definition (the horse) gives a mount its numbers.
+//!
 //! Not here yet: encounter tables by biome, habitat, senses and the AI
 //! states of mobs out of a fight (Fauna Mob0 to Mob3), and tracking,
 //! taming, harvest and ownership (Mob7). Until encounter tables exist, a
-//! definition's `road_weight` stands in for them on every road.
+//! definition's `road_weight` stands in for them on every road. Wraiths
+//! spawn by height, mist and hour (Fauna 6.8), which is not built either,
+//! so they are only met through [`crate::Command::MeetMobs`].
 
 use crate::combat::{
     Archetype, DamageKind, DefeatTable, Fate, SPEED_BRISK, SPEED_NORMAL, SPEED_SLOW,
@@ -58,6 +64,9 @@ pub enum Family {
     Bird,
     /// Domesticated: owned, never tamed or hunted (Decided, 3 Dec 2026).
     WorkingAnimal,
+    /// Mahni and spraits (Fauna section 3). Its definition names which
+    /// [`Spirit`] it is.
+    Spirit,
 }
 
 /// How a mob behaves (Fauna 6.5). In a fight it picks the planner's
@@ -76,6 +85,33 @@ pub enum Temperament {
     Bound,
     /// Owned or tamed: never a foe.
     Tame,
+}
+
+/// What kind of spirit a mob is (Fauna 6.8; Decided, Casimir 3 Dec 2026):
+/// every kryptid is a wraith, a sprait or a daemon, and the mahni are
+/// wraiths that are not kryptids.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Spirit {
+    /// A plain wraith with no body: ordinary weapons pass through it
+    /// (Decided, 8 Dec 2026).
+    Wraith,
+    /// A kryptid that is not hostile (Ursulus). It never starts a fight.
+    Sprait,
+    /// A hostile kryptid (the whyndigo).
+    Daemon,
+}
+
+impl Spirit {
+    /// A wraith with a body that ordinary weapons can damage and slay
+    /// (Decided, 8 Dec 2026).
+    pub fn is_kryptid(self) -> bool {
+        self != Spirit::Wraith
+    }
+
+    /// Ordinary weapons pass through it.
+    pub fn is_immaterial(self) -> bool {
+        self == Spirit::Wraith
+    }
 }
 
 /// Who cares when a protected animal is harmed (Fauna 6.10; Decided,
@@ -145,7 +181,9 @@ pub struct MobDef {
     /// non-lethal).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defeat: Option<DefeatTable>,
-    /// Game hours a carcass keeps before it spoils (Fauna 6.10).
+    /// Game hours a carcass keeps before it spoils (Fauna 6.10). A spirit
+    /// leaves no carcass and has none.
+    #[serde(default)]
     pub spoil_hours: u32,
     /// How often it is met on a road, against the other species' weights.
     /// 0 for never. PLACEHOLDER for Fauna's encounter tables (Mob1).
@@ -153,6 +191,10 @@ pub struct MobDef {
     pub road_weight: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protections: Vec<Protection>,
+    /// Set for a wraith or a kryptid (C7). Its strikes drain resilience,
+    /// not health, and a plain wraith takes no harm from ordinary weapons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit: Option<Spirit>,
 }
 
 fn one() -> u8 {
@@ -190,8 +232,23 @@ impl MobDef {
         if self.size == 0 {
             return Some("size is 0".to_string());
         }
-        if self.spoil_hours == 0 {
+        if self.spoil_hours == 0 && self.spirit.is_none() {
             return Some("spoil_hours is 0".to_string());
+        }
+        if self.spirit == Some(Spirit::Sprait) && self.hostile {
+            return Some("a sprait is not hostile and never starts a fight".to_string());
+        }
+        if self.spirit.is_some() != (self.family == Family::Spirit) {
+            return Some("a spirit's family is Spirit, and only a spirit's".to_string());
+        }
+        if self.spirit.is_some() && self.road_weight > 0 {
+            return Some(
+                "a spirit is not met by road weight: wraiths spawn by height, mist and hour"
+                    .to_string(),
+            );
+        }
+        if self.spirit.is_some() && !self.protections.is_empty() {
+            return Some("a spirit is not game, so nothing protects it".to_string());
         }
         let tame = self.temperament == Temperament::Tame || self.family == Family::WorkingAnimal;
         if tame && (self.hostile || self.road_weight > 0) {
@@ -223,6 +280,9 @@ impl MobDef {
         if let Some(archetype) = self.archetype {
             return archetype;
         }
+        if self.spirit.is_some() {
+            return Archetype::Wraith;
+        }
         match self.temperament {
             Temperament::Passive => Archetype::Avoider,
             Temperament::Skittish => Archetype::Skittish,
@@ -250,9 +310,21 @@ impl MobDef {
     }
 
     /// Whether the party may hunt it: not a working animal (those are
-    /// owned, Mob7) and not tame.
+    /// owned, Mob7), not tame, and not a spirit (wraiths are not game,
+    /// Fauna 6.10).
     pub fn huntable(&self) -> bool {
-        self.family != Family::WorkingAnimal && self.temperament != Temperament::Tame
+        self.family != Family::WorkingAnimal
+            && self.temperament != Temperament::Tame
+            && self.spirit.is_none()
+    }
+
+    /// Whether the party can be met by it as a foe in a fight: not a
+    /// working or tame animal, and not a sprait, which never starts a
+    /// fight (combat spec 9).
+    pub fn meetable(&self) -> bool {
+        self.family != Family::WorkingAnimal
+            && self.temperament != Temperament::Tame
+            && self.spirit != Some(Spirit::Sprait)
     }
 }
 
@@ -271,17 +343,24 @@ const MOB_FILES: &[(&str, &str)] = &[
     ("bear", include_str!("../../../data/mobs/bear.ron")),
     ("bison", include_str!("../../../data/mobs/bison.ron")),
     ("deer", include_str!("../../../data/mobs/deer.ron")),
+    ("horse", include_str!("../../../data/mobs/horse.ron")),
     (
         "jackalope",
         include_str!("../../../data/mobs/jackalope.ron"),
     ),
     ("lion", include_str!("../../../data/mobs/lion.ron")),
+    ("mahni", include_str!("../../../data/mobs/mahni.ron")),
     (
         "red_falcon",
         include_str!("../../../data/mobs/red_falcon.ron"),
     ),
+    ("whyndigo", include_str!("../../../data/mobs/whyndigo.ron")),
     ("wolf", include_str!("../../../data/mobs/wolf.ron")),
 ];
+
+/// The species a mount's numbers come from (C7). PLACEHOLDER: every horse
+/// is the one breed until owned horses exist (Mob7).
+pub const HORSE: &str = "horse";
 
 /// Reads every built-in species file: each must parse, pass its checks
 /// and carry the id its file is named for.
@@ -324,6 +403,49 @@ pub struct Carcass {
     pub spoils_at: u64,
 }
 
+/// A party member's horse (C7): what it has left between fights. Decided
+/// (Casimir, 8 Dec 2026): horses can be wounded or killed in fights, and
+/// injuries heal over days, so a horse keeps its health, its resilience
+/// and its wounds like a sheet does.
+///
+/// PLACEHOLDER until owned horses exist (Mob7): a party member who goes
+/// into a fight while the party travels on horseback and has no horse yet
+/// is given one of the [`HORSE`] breed. A horse that was killed stays
+/// dead, and its rider fights on foot from then on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Horse {
+    pub health: u32,
+    pub fatigue: u32,
+    pub resilience: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wounds: Vec<crate::combat::Wound>,
+    #[serde(default)]
+    pub dead: bool,
+}
+
+impl Horse {
+    /// A fresh horse of `def`: full health, fatigue and resilience at the
+    /// base a person starts with. PLACEHOLDER.
+    pub fn fresh(def: &MobDef) -> Horse {
+        Horse {
+            health: def.health,
+            fatigue: crate::BASE_FATIGUE,
+            resilience: crate::BASE_RESILIENCE,
+            wounds: Vec::new(),
+            dead: false,
+        }
+    }
+
+    /// The most health it can hold: its species' health less what open
+    /// wounds take, as for a person.
+    pub fn max_health(&self, def: &MobDef) -> u32 {
+        let penalty: u32 = self.wounds.iter().map(|w| w.severity.penalty()).sum();
+        def.health
+            .saturating_sub(penalty)
+            .max(crate::combat::MIN_MAX_HEALTH)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,6 +476,35 @@ mod tests {
         def.family = Family::WorkingAnimal;
         def.hostile = true;
         assert!(def.problem().is_some());
+    }
+
+    #[test]
+    fn spirits_are_not_game() {
+        let mahni = mob(&MobId::new("mahni")).unwrap();
+        assert_eq!(mahni.spirit, Some(Spirit::Wraith));
+        assert!(!mahni.huntable());
+        assert!(mahni.meetable());
+        assert_eq!(mahni.archetype(), Archetype::Wraith);
+        let whyndigo = mob(&MobId::new("whyndigo")).unwrap();
+        assert!(whyndigo.spirit.unwrap().is_kryptid());
+        assert!(!whyndigo.spirit.unwrap().is_immaterial());
+    }
+
+    #[test]
+    fn a_hostile_sprait_is_refused() {
+        let mut def = mob(&MobId::new("whyndigo")).unwrap().clone();
+        def.spirit = Some(Spirit::Sprait);
+        assert!(def.problem().unwrap().contains("sprait"));
+        def.hostile = false;
+        assert!(def.problem().is_none());
+        assert!(!def.meetable());
+    }
+
+    #[test]
+    fn the_horse_is_never_a_foe() {
+        let horse = mob(&MobId::new(HORSE)).unwrap();
+        assert!(!horse.huntable());
+        assert!(!horse.meetable());
     }
 
     #[test]

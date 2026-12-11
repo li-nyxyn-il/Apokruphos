@@ -593,6 +593,10 @@ pub struct World {
     /// The id the next carcass gets.
     #[serde(default)]
     pub next_carcass_id: u32,
+    /// Each party member's horse, once they have ridden into a fight (C7).
+    /// PLACEHOLDER until owned horses exist (Mob7).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub horses: BTreeMap<PersonId, crate::mob::Horse>,
     pub places: Vec<Place>,
     pub roads: Vec<Road>,
     pub people: Vec<Person>,

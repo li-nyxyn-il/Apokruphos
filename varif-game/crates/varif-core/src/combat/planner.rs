@@ -63,6 +63,13 @@ pub const SHOCK_DOWNED_OPPONENT: i32 = 8;
 /// What the rest of a side lose when its leader is Downed or yields,
 /// instead of [`SHOCK_ALLY_DOWNED`] (AI design 7).
 pub const SHOCK_LEADER_FELL: i32 = -25;
+/// What a spirit loses when a correct rite lands on it, on top of
+/// [`SHOCK_TOOK_DAMAGE`] (C7; AI design 8.1: wraiths fear rites, not
+/// weapons). PLACEHOLDER.
+pub const SHOCK_RITE: i32 = -20;
+/// What every spirit on another side loses when a ward is raised (C7).
+/// PLACEHOLDER.
+pub const SHOCK_WARD: i32 = -5;
 /// Situational morale at planning while the side's leader is on its feet.
 pub const LEADER_UP: i32 = 10;
 /// A broken fighter whose way out can be cut within this many sub-steps
@@ -129,6 +136,10 @@ pub enum Archetype {
     Avoider,
     /// A bound being: holds its place and never breaks (C5).
     Anchor,
+    /// A wraith or a kryptid (C7): goes for whoever has the least
+    /// resilience, fears only rites and wards, and a plain wraith withdraws
+    /// at daylight. Spirits never yield.
+    Wraith,
 }
 
 /// Whom an archetype goes for.
@@ -374,7 +385,7 @@ impl Difficulty {
 }
 
 impl Archetype {
-    pub const ALL: [Archetype; 8] = [
+    pub const ALL: [Archetype; 9] = [
         Archetype::Brawler,
         Archetype::Raider,
         Archetype::Guard,
@@ -383,6 +394,7 @@ impl Archetype {
         Archetype::Skittish,
         Archetype::Avoider,
         Archetype::Anchor,
+        Archetype::Wraith,
     ];
 
     /// The archetype's numbers from the built-in archetypes file, before
@@ -469,6 +481,10 @@ pub struct AiMemory {
     /// first round, the hunter's opening (C5).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unaware: BTreeSet<ActorKey>,
+    /// It is daylight where the fight is: plain wraiths withdraw (Fauna
+    /// 6.8, C7). The world sets it before each planning.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub daylight: bool,
 }
 
 impl Default for AiMemory {
@@ -485,6 +501,7 @@ impl Default for AiMemory {
             archetypes: built_in_table(),
             defeat: BTreeMap::new(),
             unaware: BTreeSet::new(),
+            daylight: false,
         }
     }
 }
@@ -571,6 +588,23 @@ impl AiMemory {
                         .or_default()
                         .entry(*attacker)
                         .or_default() += damage;
+                }
+                CombatEvent::RiteResolved {
+                    actor,
+                    target,
+                    damage,
+                    ..
+                } if *damage > 0 => {
+                    *shock.entry(*target).or_default() += SHOCK_TOOK_DAMAGE + SHOCK_RITE;
+                    *dealt.entry(*target).or_default().entry(*actor).or_default() += damage;
+                }
+                CombatEvent::Warded { actor, .. } => {
+                    let side = after.fighter(*actor).map(|f| f.side);
+                    for spirit in after.fighters.values() {
+                        if spirit.spirit.is_some() && Some(spirit.side) != side {
+                            *shock.entry(spirit.key).or_default() += SHOCK_WARD;
+                        }
+                    }
                 }
                 CombatEvent::Downed { actor } | CombatEvent::Yielded { actor } => {
                     fallen.push(*actor)
@@ -741,6 +775,18 @@ pub fn health_band(fighter: &Combatant) -> u8 {
     ((health * 4 / max).min(3)) as u8
 }
 
+/// How worn down `target` looks to `attacker`, in the same 4 bands as
+/// [`health_band`]: its resilience when the attacker drains it (a spirit,
+/// C7; AI design 8.1), else its health. Resilience is taken against the
+/// base, or more when the target has more.
+pub fn pool_band(attacker: &Combatant, target: &Combatant) -> u8 {
+    if !attacker.drains() {
+        return health_band(target);
+    }
+    let max = u64::from(target.resilience.max(crate::BASE_RESILIENCE).max(1));
+    ((u64::from(target.resilience) * 4 / max).min(3)) as u8
+}
+
 /// True when health is below `percent` of the maximum, by cross-multiplying.
 fn below(fighter: &Combatant, percent: u32) -> bool {
     u64::from(fighter.health) * 100 < u64::from(fighter.max_health) * u64::from(percent)
@@ -849,7 +895,18 @@ pub fn plan_side(fight: &Fight, side: Side) -> SidePlans {
     for me in mine {
         let profile = memory.profile(me);
         let def = memory.def(profile.archetype);
-        let planned = if memory.unaware.contains(&me.key) {
+        let planned = if memory.daylight && me.is_immaterial() {
+            // Wraiths withdraw at dawn (Fauna 6.8): out of the fight. A
+            // kryptid fights on (AI design 8.3).
+            ActorPlan {
+                plan: if fight.grid.exits.is_empty() {
+                    Plan::of([Order::Defend])
+                } else {
+                    Plan::of([Order::Flee])
+                },
+                reason: ReasonTag::Withdraw,
+            }
+        } else if memory.unaware.contains(&me.key) {
             ActorPlan {
                 plan: Plan::of([Order::Hold; SUB_STEPS as usize]),
                 reason: ReasonTag::Unaware,
@@ -1001,7 +1058,7 @@ fn pick_target<'a>(
     let mut scored: Vec<((u8, u32), &Combatant)> = fight
         .fighters
         .values()
-        .filter(|o| o.is_up() && o.side != me.side)
+        .filter(|o| o.is_up() && o.side != me.side && me.can_harm(o))
         .filter(|o| {
             def.leash
                 .is_none_or(|leash| profile.post.distance(o.cell) <= leash)
@@ -1010,7 +1067,7 @@ fn pick_target<'a>(
             let distance = me.cell.distance(o.cell);
             let key = match def.focus {
                 Focus::Nearest => (0, distance),
-                Focus::Weakest => (health_band(o), distance),
+                Focus::Weakest => (pool_band(me, o), distance),
             };
             (key, o)
         })

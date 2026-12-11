@@ -1632,6 +1632,7 @@ fn build_world(
         next_mob_uid: 0,
         carcasses: Vec::new(),
         next_carcass_id: 0,
+        horses: BTreeMap::new(),
         places,
         roads,
         people,

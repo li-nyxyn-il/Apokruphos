@@ -1,0 +1,29 @@
+// One species (Fauna design 8.1; combat spec C7). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// The daemon of the mountain folk that hunts those who have eaten unburned
+// human flesh (Fauna 6.8): a kryptid, a wraith with a body that ordinary
+// weapons can damage and slay, though the spirit survives unless a rite
+// or a spirit-bane blow ends it (Decided, 8 Dec 2026). Story events bring
+// it, never a road; MeetMobs stands in for them.
+MobDef(
+    id: "whyndigo",
+    name: "Whyndigo",
+    family: Spirit,
+    temperament: Hunting,
+    group: (1, 1),
+    threat: 5,
+    health: 150,
+    damage: (6, 14),
+    damage_kind: Cut,
+    armour: 3,
+    combat_speed: 16,
+    morale: 90,
+    size: 2,
+    hostile: true,
+    defeat: Some((
+        player: (allowed: [Leave], default: Leave),
+        followers: (allowed: [Leave, Kill], default: Leave),
+    )),
+    spirit: Some(Daemon),
+)
