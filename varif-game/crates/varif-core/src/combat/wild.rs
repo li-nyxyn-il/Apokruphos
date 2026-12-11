@@ -91,7 +91,6 @@ impl World {
             return Err(CommandError::InFight);
         }
         let hunted = matches!(cause, FightCause::Hunt { .. });
-        let party = self.party_members();
         let (id, seed) = self.open_fight_seed();
         let (fewest, most) = def.group;
         let count = count.unwrap_or_else(|| {
@@ -105,26 +104,7 @@ impl World {
             (2, SCENE_WIDTH as i32 - 3, 1)
         };
 
-        let mut people = BTreeMap::new();
-        let mut fighters = Vec::new();
-        let mut profiles = BTreeMap::new();
-        for (i, &person_id) in party.iter().enumerate() {
-            let person = self
-                .person(person_id)
-                .ok_or(CommandError::UnknownPerson(person_id))?;
-            let key = ActorKey::person(&person.key);
-            let cell = Cell::new(party_x, line_up(i));
-            let mut fighter = match &person.sheet {
-                Some(sheet) => Combatant::from_sheet(key, Side::PARTY, cell, sheet),
-                None => Combatant::new(key, Side::PARTY, cell),
-            };
-            fighter.mount = self.mount_for(person_id);
-            let mut profile = self.ai_profile(person_id, cell);
-            profile.leader = i == 0;
-            profiles.insert(key, profile);
-            people.insert(key, person_id);
-            fighters.push(fighter);
-        }
+        let (people, mut fighters, mut profiles) = self.party_side(party_x)?;
         let archetype = if hunted {
             def.hunted_archetype()
         } else {
@@ -161,9 +141,54 @@ impl World {
             reported: BTreeSet::new(),
             fates_due: BTreeSet::new(),
             mobs: animals,
+            haunters: BTreeMap::new(),
         });
         self.time_mode = TimeMode::TurnBased;
-        Ok(vec![Event::FightBegan { fight: id, cause }])
+        let mut events = vec![Event::FightBegan { fight: id, cause }];
+        // Meeting new wraiths brings back every spirit that haunts the
+        // player, on their side (combat spec 9.1).
+        if def.spirit.is_some() {
+            events.extend(self.haunters_join(false));
+        }
+        Ok(events)
+    }
+
+    /// The party lined up at column `party_x` for a fight against animals
+    /// or spirits: which person each fighter is, the fighters, and how the
+    /// planner plays them. The player leads.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn party_side(
+        &mut self,
+        party_x: i32,
+    ) -> Result<
+        (
+            BTreeMap<ActorKey, PersonId>,
+            Vec<Combatant>,
+            BTreeMap<ActorKey, AiProfile>,
+        ),
+        CommandError,
+    > {
+        let mut people = BTreeMap::new();
+        let mut fighters = Vec::new();
+        let mut profiles = BTreeMap::new();
+        for (i, &person_id) in self.party_members().iter().enumerate() {
+            let person = self
+                .person(person_id)
+                .ok_or(CommandError::UnknownPerson(person_id))?;
+            let key = ActorKey::person(&person.key);
+            let cell = Cell::new(party_x, line_up(i));
+            let mut fighter = match &person.sheet {
+                Some(sheet) => Combatant::from_sheet(key, Side::PARTY, cell, sheet),
+                None => Combatant::new(key, Side::PARTY, cell),
+            };
+            fighter.mount = self.mount_for(person_id);
+            let mut profile = self.ai_profile(person_id, cell);
+            profile.leader = i == 0;
+            profiles.insert(key, profile);
+            people.insert(key, person_id);
+            fighters.push(fighter);
+        }
+        Ok((people, fighters, profiles))
     }
 
     /// The player's choice for a beaten animal: Kill leaves a carcass, and
@@ -179,11 +204,21 @@ impl World {
         match fate {
             // A kryptid's body slain with an ordinary weapon: no carcass,
             // and the spirit survives (Decided, 8 Dec 2026).
-            Fate::Kill if spirit => vec![Event::KryptidBodySlain {
-                mob: id.clone(),
-                fighter,
-                by,
-            }],
+            Fate::Kill if spirit => {
+                let mut events = vec![Event::KryptidBodySlain {
+                    mob: id.clone(),
+                    fighter,
+                    by,
+                }];
+                // Its spirit survives and haunts the player (Decided, 8 Dec
+                // 2026; combat spec 9.1).
+                events.extend(self.start_haunt(
+                    id.clone(),
+                    super::HauntSource::KryptidBodySlain,
+                    Some(fighter),
+                ));
+                events
+            }
             Fate::Kill => {
                 let mut events = Vec::new();
                 let spoil_hours = mob(id).map_or(24, |d| d.spoil_hours);

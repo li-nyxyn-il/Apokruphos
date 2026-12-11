@@ -259,12 +259,13 @@ impl MobDef {
                 return Some(format!("its defeat table: {problem}"));
             }
             let fates = table.player.allowed.iter().chain(&table.followers.allowed);
+            let spirit = self.spirit.is_some();
             if let Some(fate) = fates
                 .into_iter()
-                .find(|f| !matches!(f, Fate::Kill | Fate::Leave))
+                .find(|f| !matches!(f, Fate::Kill | Fate::Leave) && !(spirit && **f == Fate::Haunt))
             {
                 return Some(format!(
-                    "its defeat table allows {}, but an animal can only Kill or Leave",
+                    "its defeat table allows {}, but an animal can only Kill or Leave, and a spirit can also Haunt",
                     fate.name()
                 ));
             }

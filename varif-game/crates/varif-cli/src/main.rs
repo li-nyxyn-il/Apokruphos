@@ -637,6 +637,20 @@ fn describe(world: &World, event: &Event) -> String {
             "The {}'s body is slain, but its spirit is not ended.",
             mob.name()
         ),
+        Event::HauntStarted { mob, source, .. } => format!(
+            "The {} haunts you now, after {}. You feel less able to shrug things off.",
+            mob.name(),
+            source.name()
+        ),
+        Event::HauntReemerged { mob, .. } => {
+            format!("The {} that haunts you joins the fight.", mob.name())
+        }
+        Event::HauntDormant { mob, .. } => {
+            format!("The {} falls quiet, but it still haunts you.", mob.name())
+        }
+        Event::HauntEnded { mob, .. } => {
+            format!("The {} that haunted you is laid to rest.", mob.name())
+        }
         Event::HorseKilled { rider } => {
             format!("{}'s horse is killed.", person_name(world, *rider))
         }
@@ -804,6 +818,12 @@ fn describe(world: &World, event: &Event) -> String {
             }
             FightCause::Hunt { mob } => format!("The party closes on the {}.", mob.name()),
             FightCause::Encounter { mob } => format!("The {} come at the party.", mob.name()),
+            FightCause::Haunt { mob } => {
+                format!(
+                    "The {} that haunts you comes back in the night.",
+                    mob.name()
+                )
+            }
         },
         Event::FightRound {
             round,
@@ -1711,7 +1731,7 @@ fn fate(world: &mut World, rest: &str) {
         return;
     };
     let wanted = rest.to_lowercase();
-    match Fate::ALL
+    match Fate::CHOOSABLE
         .into_iter()
         .find(|f| f.name().to_lowercase() == wanted)
     {
