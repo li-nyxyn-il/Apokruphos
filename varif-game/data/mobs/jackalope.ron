@@ -1,0 +1,20 @@
+// One species (Fauna design 8.1; combat spec C5). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// Skittish; flushes ahead of the party; food (Fauna section 5).
+MobDef(
+    id: "jackalope",
+    name: "Jackalope",
+    family: SmallGame,
+    temperament: Skittish,
+    group: (1, 3),
+    threat: 1,
+    health: 8,
+    damage: (1, 2),
+    damage_kind: Pierce,
+    combat_speed: 20,
+    morale: 20,
+    hostile: false,
+    spoil_hours: 24,
+    road_weight: 25,
+)

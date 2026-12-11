@@ -24,8 +24,12 @@
 //! draws from its faction's [`DefeatTable`]. Hard hits and going down leave
 //! lasting [`Wound`]s that heal over days.
 //!
-//! Not here yet (later milestones of the spec): mobs (C5), wraiths, rites
-//! and mounts (C7) and haunting (C8).
+//! Animals fight too (C5, [`crate::mob`]): a hunt or a hostile road
+//! encounter puts a pack or herd on the other side, played by its
+//! temperament, and a beaten animal is killed for its carcass or left.
+//!
+//! Not here yet (later milestones of the spec): wraiths, rites and mounts
+//! (C7) and haunting (C8).
 
 mod event;
 mod fate;
@@ -37,6 +41,7 @@ mod planner;
 mod resolve;
 mod scene;
 mod tactics;
+mod wild;
 mod wound;
 
 pub use event::{CombatEvent, Outcome, WhiffReason};

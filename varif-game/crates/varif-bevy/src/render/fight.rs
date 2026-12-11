@@ -274,10 +274,13 @@ impl Board {
             .fighters
             .values()
             .map(|f| {
-                let name = active
-                    .person_of(f.key)
-                    .and_then(|id| world.person(id))
-                    .map_or_else(|| "?".to_string(), |p| p.name.clone());
+                let name = match active.mob_of(f.key) {
+                    Some(mob) => mob.name().to_string(),
+                    None => active
+                        .person_of(f.key)
+                        .and_then(|id| world.person(id))
+                        .map_or_else(|| "?".to_string(), |p| p.name.clone()),
+                };
                 let token = Token {
                     key: f.key,
                     side: f.side,

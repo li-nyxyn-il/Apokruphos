@@ -56,6 +56,20 @@ fn travel_to(world: &mut World, to: varif_core::PlaceId) -> Vec<Event> {
             }
             Err(error) => panic!("the road should exist: {error}"),
         }
+        // Hostile animals met on the road open a fight (combat C5): play
+        // it out and leave the fallen, then go on.
+        if world.fight.is_some() {
+            events.extend(world.apply(Command::AutoResolve).unwrap());
+            while let Some(fighter) = world
+                .fight
+                .as_ref()
+                .and_then(|a| a.fates_due.iter().next().copied())
+            {
+                let fate = varif_core::combat::Fate::Leave;
+                events.extend(world.apply(Command::ChooseFate { fighter, fate }).unwrap());
+            }
+            continue;
+        }
         if world.journey.is_none() {
             break;
         }

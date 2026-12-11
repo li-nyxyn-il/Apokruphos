@@ -108,6 +108,19 @@ impl Default for DefeatTable {
 }
 
 impl DefeatTable {
+    /// Leave, and only Leave, for everyone: an animal that drives the party
+    /// off (C5).
+    pub fn leave_only() -> DefeatTable {
+        let leave = FateRule {
+            allowed: vec![Fate::Leave],
+            default: Fate::Leave,
+        };
+        DefeatTable {
+            player: leave.clone(),
+            followers: leave,
+        }
+    }
+
     pub fn rule(&self, is_player: bool) -> &FateRule {
         if is_player {
             &self.player

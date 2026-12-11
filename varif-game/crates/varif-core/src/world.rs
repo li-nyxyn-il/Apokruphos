@@ -584,6 +584,15 @@ pub struct World {
     /// world; a fight is only ever saved between rounds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fight: Option<crate::combat::ActiveFight>,
+    /// The uid the next animal in a fight gets (C5).
+    #[serde(default)]
+    pub next_mob_uid: u32,
+    /// Dead animals lying where they fell until they spoil (C5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carcasses: Vec<crate::mob::Carcass>,
+    /// The id the next carcass gets.
+    #[serde(default)]
+    pub next_carcass_id: u32,
     pub places: Vec<Place>,
     pub roads: Vec<Road>,
     pub people: Vec<Person>,

@@ -402,6 +402,14 @@ mod tests {
             .unwrap()
     }
 
+    /// No encounters on any road: a hostile one would open a fight (combat
+    /// C5), and these tests are about the walk.
+    fn calm_roads(world: &mut VarifWorld) {
+        for road in &mut world.roads {
+            road.encounter_chance = 0;
+        }
+    }
+
     fn travel(world: &mut VarifWorld, to: PlaceId, hours: u32) -> Vec<Event> {
         world
             .apply(Command::Travel {
@@ -471,6 +479,7 @@ mod tests {
     #[test]
     fn a_second_order_starts_where_the_first_stopped() {
         let mut world = first_leg();
+        calm_roads(&mut world);
         let (to, _) = long_road(&world);
         travel(&mut world, to, 1);
         let Spot::Road {
@@ -490,6 +499,7 @@ mod tests {
     #[test]
     fn arriving_ends_the_move_at_the_place() {
         let mut world = first_leg();
+        calm_roads(&mut world);
         let (to, _) = long_road(&world);
         // Eight hours an order, rested between them, until the last one
         // arrives.

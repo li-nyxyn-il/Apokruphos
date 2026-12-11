@@ -107,6 +107,10 @@ pub struct Combatant {
     /// the sheet when the fight ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wounds: Vec<Severity>,
+    /// A fixed move speed in sixteenths of a cell per sub-step, for a mob
+    /// (C5: its definition's `combat_speed`). `None` reads vitality.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pace: Option<u32>,
 }
 
 impl Combatant {
@@ -128,6 +132,7 @@ impl Combatant {
             armour: 0,
             size: 1,
             wounds: Vec::new(),
+            pace: None,
         }
     }
 
@@ -171,6 +176,7 @@ impl Combatant {
             armour,
             size: 1,
             wounds: Vec::new(),
+            pace: None,
         }
     }
 
@@ -193,6 +199,28 @@ impl Combatant {
     /// Sixteenths of a cell per sub-step. Read at the start of each round,
     /// so a wounded fighter slows from the next round on.
     pub fn speed(&self) -> u32 {
-        speed_for_vitality(self.vitality())
+        self.pace
+            .unwrap_or_else(|| speed_for_vitality(self.vitality()))
+    }
+
+    /// A fighter from a species' definition (C5): its health, its bite or
+    /// claw as an Engaged weapon, its hide as armour, its fixed pace and
+    /// size. Its level is its threat, at least 1. PLACEHOLDER: fatigue and
+    /// resilience at the base a person starts with.
+    pub fn from_mob(key: ActorKey, side: Side, cell: Cell, def: &crate::mob::MobDef) -> Combatant {
+        let mut fighter = Combatant::new(key, side, cell);
+        fighter.health = def.health;
+        fighter.max_health = def.health;
+        fighter.level = u32::from(def.threat).max(1);
+        fighter.weapon = Weapon {
+            min: def.damage.0,
+            max: def.damage.1,
+            reach: RangeBand::Engaged,
+            kind: def.damage_kind,
+        };
+        fighter.armour = def.armour;
+        fighter.size = def.size;
+        fighter.pace = Some(def.combat_speed);
+        fighter
     }
 }

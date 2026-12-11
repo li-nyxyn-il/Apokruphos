@@ -1,0 +1,20 @@
+// One species (Fauna design 8.1; combat spec C5). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// A hunting target; flees noise (Fauna section 5).
+MobDef(
+    id: "deer",
+    name: "Deer",
+    family: Grazer,
+    temperament: Skittish,
+    group: (1, 4),
+    threat: 1,
+    health: 40,
+    damage: (1, 4),
+    damage_kind: Pierce,
+    combat_speed: 20,
+    morale: 30,
+    hostile: false,
+    spoil_hours: 48,
+    road_weight: 20,
+)
