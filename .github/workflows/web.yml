@@ -90,14 +90,12 @@ jobs:
           name: ${{ matrix.crate }}
           path: varif-game/crates/${{ matrix.crate }}/dist
 
-  deploy:
-    name: publish
+  # Puts the two builds together into one site bundle for Pages.
+  bundle:
+    name: bundle the site
     if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -113,5 +111,19 @@ jobs:
         with:
           path: site
 
+  # Publishes the bundle. This is its own job, after the bundle job, for two
+  # reasons. Pages's list of a run's files can lag a few seconds behind an
+  # upload, so publishing in the same job as the upload sometimes found no
+  # bundle at all. And re-running a failed publish no longer uploads a second
+  # bundle under the same name, which Pages also refuses.
+  deploy:
+    name: publish
+    if: github.event_name != 'pull_request'
+    needs: bundle
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
