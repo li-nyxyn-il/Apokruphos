@@ -12,6 +12,7 @@
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 use std::{env, process};
+use varif_bevy::render::sprite_dx12::SpriteDx12FixPlugin;
 #[cfg(not(target_arch = "wasm32"))]
 use varif_bevy::render::strategic_view::GameLayout;
 use varif_bevy::{InsertWorld, VarifGamePlugins, DEFAULT_DATA};
@@ -20,6 +21,8 @@ fn main() {
     let (edit, path) = arguments();
     let mut app = App::new();
     app.add_plugins(default_plugins(edit))
+        // After Bevy's plugins, so this overwrites the sprite shader they embedded.
+        .add_plugins(SpriteDx12FixPlugin)
         .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.06)));
     if edit {
         open_editor(&mut app, &path);
