@@ -8,9 +8,14 @@
 //!
 //! `cargo run -- placeholder-maps [maps folder]` writes the placeholder
 //! height and biome maps of the slice route into `data/world/maps`.
+//!
+//! `cargo run -- road-shapes [trace|draft] [--dry-run] [<from> <to>]...`
+//! gives roads their shape on the strategic map, the slice's three by
+//! default, and writes it into `data/world/roads.ron`.
 
 mod check;
 mod placeholder;
+mod road_shapes;
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -112,6 +117,9 @@ fn main() {
     }
     if args.get(1).map(String::as_str) == Some("placeholder-maps") {
         process::exit(placeholder::run(&args[2..]));
+    }
+    if args.get(1).map(String::as_str) == Some("road-shapes") {
+        process::exit(road_shapes::run(&args[2..]));
     }
     let path = env::args()
         .nth(1)

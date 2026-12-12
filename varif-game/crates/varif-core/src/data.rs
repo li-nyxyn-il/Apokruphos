@@ -20,6 +20,7 @@ use crate::region::{legacy_regions, Region};
 use crate::rng::Rng;
 use crate::schedule::{RoadLeg, Schedule, Span, Whereabouts};
 use crate::sky::Sky;
+use crate::space::{MAP_HEIGHT, MAP_WIDTH};
 use crate::town::{check_town, CellPos, TownGrid};
 use crate::units::{Distance, GameMinutes, TravelMode};
 use crate::world::{Person, Place, Road, SiteKind, TimeMode, World};
@@ -83,6 +84,35 @@ pub struct RoadData {
     /// Written only when there are any.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// The road's line on the strategic map, in map cells (pixels of the
+    /// 2770 x 2316 map), from `from` to `to`; each point is its map cell's
+    /// centre ([`crate::road_shape`]). Only the road's shape: its length in
+    /// the rules is still `leagues`. Empty when the road has no shape yet;
+    /// otherwise at least two points, all on the map. Written only when
+    /// there is one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shape: Vec<(i32, i32)>,
+}
+
+/// Refuses a road shape with a single point or a point off the map.
+fn check_road_shape(road: &RoadData) -> Result<(), DataError> {
+    let bad = |problem: String| DataError::BadRoadShape {
+        from: road.from.clone(),
+        to: road.to.clone(),
+        problem,
+    };
+    if road.shape.len() == 1 {
+        return Err(bad(
+            "has a single point; a shape needs at least two".to_string()
+        ));
+    }
+    let on_map = |&(x, y): &(i32, i32)| {
+        (0..MAP_WIDTH as i32).contains(&x) && (0..MAP_HEIGHT as i32).contains(&y)
+    };
+    if let Some(&(x, y)) = road.shape.iter().find(|p| !on_map(p)) {
+        return Err(bad(format!("has the point ({x}, {y}), off the map")));
+    }
+    Ok(())
 }
 
 /// Reads the text of a world file, without checking what it says.
@@ -267,6 +297,12 @@ pub enum DataError {
     DuplicateRoad {
         from: String,
         to: String,
+    },
+    /// A road's shape has a single point, or a point off the map.
+    BadRoadShape {
+        from: String,
+        to: String,
+        problem: String,
     },
     DuplicateSite {
         place: String,
@@ -496,6 +532,10 @@ impl fmt::Display for DataError {
             DataError::DuplicateRoad { from, to } => {
                 write!(f, "there are two roads between \"{from}\" and \"{to}\"")
             }
+            DataError::BadRoadShape { from, to, problem } => write!(
+                f,
+                "the shape of the road from \"{from}\" to \"{to}\" {problem}"
+            ),
             DataError::DuplicateSite { place, site } => {
                 write!(f, "two sites in \"{place}\" share the key \"{site}\"")
             }
@@ -1405,6 +1445,7 @@ fn build_world(
                 to: road.to.clone(),
             });
         }
+        check_road_shape(road)?;
         roads.push(Road {
             a,
             b,

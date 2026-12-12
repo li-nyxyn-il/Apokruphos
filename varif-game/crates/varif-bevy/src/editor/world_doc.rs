@@ -554,6 +554,7 @@ impl WorldDoc {
             encounter_chance: NEW_ROAD_ENCOUNTER_CHANCE,
             crossings: Vec::new(),
             notes: String::new(),
+            shape: Vec::new(),
         };
         let index = self.world().roads.len();
         self.edit(EditOp::Roads(ListOp::Insert { index, item: road }))?;

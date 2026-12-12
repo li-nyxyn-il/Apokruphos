@@ -705,6 +705,7 @@ fn random_edit(doc: &AuthoringDoc, base: &AuthoringDoc, rng: &mut Rng, count: &m
                     encounter_chance: below(rng, 101) as u32,
                     crossings: Vec::new(),
                     notes: String::new(),
+                    shape: Vec::new(),
                 },
                 |rng, before| RoadData {
                     encounter_chance: below(rng, 101) as u32,

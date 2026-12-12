@@ -9,9 +9,9 @@
 
 use std::path::Path;
 use varif_core::{
-    load_world_with_quests, map_layout_warnings, quest_warnings, read_factions_file,
-    read_people_dir, read_quests_dir, read_world_dir, world_warnings, WorldMaps, MAP_HEIGHT,
-    MAP_WIDTH,
+    load_world_with_quests, map_layout_warnings, parse_world_file, quest_warnings,
+    read_factions_file, read_people_dir, read_quests_dir, read_world_dir, road_shape_warnings,
+    world_warnings, WorldMaps, MAP_HEIGHT, MAP_WIDTH,
 };
 
 /// What a check found, as messages ready to print.
@@ -63,18 +63,14 @@ fn count(n: usize, noun: &str) -> String {
 pub fn check_data(dir: &Path) -> Report {
     let mut report = Report::default();
     let world_dir = dir.join("world");
-    let loaded = read_world_dir(&world_dir)
-        .map_err(|e| e.to_string())
-        .and_then(|text| {
-            let factions =
-                read_factions_file(&world_dir).map_err(|e| format!("factions.ron: {e}"))?;
-            let people =
-                read_people_dir(&dir.join("people")).map_err(|e| format!("people: {e}"))?;
-            let quests =
-                read_quests_dir(&dir.join("quests")).map_err(|e| format!("quests: {e}"))?;
-            load_world_with_quests(&text, factions.as_deref(), &people, &quests)
-                .map_err(|e| e.to_string())
-        });
+    let text = read_world_dir(&world_dir).map_err(|e| e.to_string());
+    let loaded = text.clone().and_then(|text| {
+        let factions = read_factions_file(&world_dir).map_err(|e| format!("factions.ron: {e}"))?;
+        let people = read_people_dir(&dir.join("people")).map_err(|e| format!("people: {e}"))?;
+        let quests = read_quests_dir(&dir.join("quests")).map_err(|e| format!("quests: {e}"))?;
+        load_world_with_quests(&text, factions.as_deref(), &people, &quests)
+            .map_err(|e| e.to_string())
+    });
     let world = match loaded {
         Ok(world) => world,
         Err(error) => {
@@ -92,14 +88,28 @@ pub fn check_data(dir: &Path) -> Report {
                 .map(|warning| format!("quest {}: {warning}", quest.key)),
         );
     }
-    match std::fs::read_to_string(dir.join("map_layout.ron")) {
-        Ok(layout) => match map_layout_warnings(&world, &layout, MAP_WIDTH, MAP_HEIGHT) {
+    let layout = std::fs::read_to_string(dir.join("map_layout.ron"));
+    match &layout {
+        Ok(layout) => match map_layout_warnings(&world, layout, MAP_WIDTH, MAP_HEIGHT) {
             Ok(warnings) => report
                 .warnings
                 .extend(warnings.iter().map(ToString::to_string)),
             Err(error) => report.errors.push(error.to_string()),
         },
         Err(error) => report.warnings.push(format!("map_layout.ron: {error}")),
+    }
+    // The roads' shapes: their lengths against their leagues, and their ends
+    // against the map layout (a layout that cannot be read is reported above).
+    let roads = text.ok().and_then(|text| parse_world_file(&text).ok());
+    if let Some(file) = roads {
+        let layout = layout.as_deref().ok();
+        let warnings = road_shape_warnings(&file.roads, layout)
+            .or_else(|_| road_shape_warnings(&file.roads, None));
+        if let Ok(warnings) = warnings {
+            report
+                .warnings
+                .extend(warnings.iter().map(ToString::to_string));
+        }
     }
     // The height and biome maps, where the data has them.
     let maps = world_dir.join("maps");

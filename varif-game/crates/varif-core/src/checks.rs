@@ -8,10 +8,11 @@
 //! with `--strict`.
 
 use crate::character::EffectPayload;
-use crate::data::DataError;
+use crate::data::{DataError, RoadData};
 use crate::dialogue::{Action, Condition};
 use crate::ids::PlaceId;
 use crate::knowledge::Knowledge;
+use crate::road_shape::{shape_distance, shape_strays, SHAPE_LENGTH_SHARE};
 use crate::space::CELLS_PER_MAP_CELL;
 use crate::world::{Person, SiteKind, World};
 use std::collections::BTreeMap;
@@ -54,6 +55,24 @@ pub enum DataWarning {
         parent: String,
         expected: &'static str,
     },
+    /// A road's shape is longer or shorter than its `leagues` by more than
+    /// [`SHAPE_LENGTH_SHARE`] percent. Lengths are in walk-minutes (60 to a
+    /// league).
+    ShapeLengthDiffers {
+        from: String,
+        to: String,
+        shape_minutes: u32,
+        leagues_minutes: u32,
+    },
+    /// A road's shape does not start (or end) on its place's position in the
+    /// map layout.
+    ShapeEndOffItsPlace {
+        from: String,
+        to: String,
+        place: String,
+        end: (i32, i32),
+        laid_at: (i64, i64),
+    },
 }
 
 impl fmt::Display for DataWarning {
@@ -94,6 +113,28 @@ impl fmt::Display for DataWarning {
                 f,
                 "the town grid of \"{place}\" has its origin ({}, {}) in map cell ({}, {}), but the map layout puts the place at ({}, {}); set the origin to the layout position times {CELLS_PER_MAP_CELL}",
                 origin.0, origin.1, map_cell.0, map_cell.1, laid_at.0, laid_at.1
+            ),
+            DataWarning::ShapeLengthDiffers {
+                from,
+                to,
+                shape_minutes,
+                leagues_minutes,
+            } => write!(
+                f,
+                "the shape of the road from \"{from}\" to \"{to}\" is {} leagues long, but the road is {} leagues: more than {SHAPE_LENGTH_SHARE}% apart",
+                leagues_text(*shape_minutes),
+                leagues_text(*leagues_minutes)
+            ),
+            DataWarning::ShapeEndOffItsPlace {
+                from,
+                to,
+                place,
+                end,
+                laid_at,
+            } => write!(
+                f,
+                "the shape of the road from \"{from}\" to \"{to}\" ends at ({}, {}), but the map layout puts \"{place}\" at ({}, {})",
+                end.0, end.1, laid_at.0, laid_at.1
             ),
             DataWarning::UnknownCrossing { person, crossing } => write!(
                 f,
@@ -238,8 +279,7 @@ pub fn map_layout_warnings(
     width: u32,
     height: u32,
 ) -> Result<Vec<DataWarning>, DataError> {
-    let placed: BTreeMap<String, (i64, i64)> =
-        ron::from_str(layout).map_err(|e| DataError::LayoutParse(e.to_string()))?;
+    let placed = parse_map_layout(layout)?;
     let mut warnings = Vec::new();
     for place in &world.places {
         match placed.get(&place.key) {
@@ -268,6 +308,63 @@ pub fn map_layout_warnings(
                 map_cell: (cell.x, cell.y),
                 laid_at,
             });
+        }
+    }
+    Ok(warnings)
+}
+
+/// Reads a map layout file: each place's key and its pixel position on the
+/// strategic map.
+pub fn parse_map_layout(layout: &str) -> Result<BTreeMap<String, (i64, i64)>, DataError> {
+    ron::from_str(layout).map_err(|e| DataError::LayoutParse(e.to_string()))
+}
+
+/// Walk-minutes as leagues to one decimal place.
+fn leagues_text(minutes: u32) -> String {
+    let tenths = (u64::from(minutes) * 10 + 30) / 60;
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
+/// The warnings for the roads' shapes, in road order: a shape whose length
+/// strays from the road's `leagues` by more than [`SHAPE_LENGTH_SHARE`]
+/// percent, and, when the map layout (place key to pixel position) is given,
+/// a shape whose first or last point is not its place's position. Roads
+/// with no shape are skipped.
+pub fn road_shape_warnings(
+    roads: &[RoadData],
+    layout: Option<&str>,
+) -> Result<Vec<DataWarning>, DataError> {
+    let placed = layout.map(parse_map_layout).transpose()?;
+    let mut warnings = Vec::new();
+    for road in roads.iter().filter(|road| road.shape.len() >= 2) {
+        if shape_strays(&road.shape, road.leagues) {
+            warnings.push(DataWarning::ShapeLengthDiffers {
+                from: road.from.clone(),
+                to: road.to.clone(),
+                shape_minutes: shape_distance(&road.shape).walk_minutes(),
+                leagues_minutes: road.leagues.walk_minutes(),
+            });
+        }
+        let Some(placed) = &placed else {
+            continue;
+        };
+        let ends = [
+            (&road.from, road.shape[0]),
+            (&road.to, road.shape[road.shape.len() - 1]),
+        ];
+        for (place, end) in ends {
+            let Some(&laid_at) = placed.get(place) else {
+                continue;
+            };
+            if (i64::from(end.0), i64::from(end.1)) != laid_at {
+                warnings.push(DataWarning::ShapeEndOffItsPlace {
+                    from: road.from.clone(),
+                    to: road.to.clone(),
+                    place: place.clone(),
+                    end,
+                    laid_at,
+                });
+            }
         }
     }
     Ok(warnings)
