@@ -54,22 +54,22 @@ fn every_existing_road_keeps_its_length() {
     let sthepenhall = world.find_place("sthepenhall").unwrap();
     let falls = world.find_place("falls").unwrap();
     let road = world.road_between(sthepenhall, falls).unwrap();
-    assert_eq!(road.length, Distance::from_leagues(27));
-    assert_eq!(road.time_on_foot(), GameMinutes::from_hours(27));
+    assert_eq!(road.length, Distance::from_leagues(45));
+    assert_eq!(road.time_on_foot(), GameMinutes::from_hours(45));
 }
 
 #[test]
 fn whole_leagues_are_written_as_whole_numbers() {
     let file = parse_world_file(FIRST_LEG).unwrap();
     let text = world_file_text(&file);
-    assert!(text.contains("leagues: 27,"), "{text}");
+    assert!(text.contains("leagues: 45,"), "{text}");
     assert_eq!(parse_world_file(&text).unwrap(), file);
 }
 
 /// The world file with the Sthepenhall-falls road set to `leagues`, as text.
 fn with_falls_road(leagues: &str) -> String {
     let at = common::after_road(FIRST_LEG, ("falls", "sthepenhall"));
-    let rest = FIRST_LEG[at..].replacen("leagues: 27,", &format!("leagues: {leagues},"), 1);
+    let rest = FIRST_LEG[at..].replacen("leagues: 45,", &format!("leagues: {leagues},"), 1);
     format!("{}{rest}", &FIRST_LEG[..at])
 }
 
@@ -145,7 +145,7 @@ fn a_part_walked_order_leaves_the_rest_of_the_road() {
     assert_eq!(journey.walked, Distance::from_walk_minutes(90));
     assert_eq!(
         journey.left(),
-        Distance::from_leagues(27) - Distance::from_walk_minutes(90)
+        Distance::from_leagues(45) - Distance::from_walk_minutes(90)
     );
 }
 

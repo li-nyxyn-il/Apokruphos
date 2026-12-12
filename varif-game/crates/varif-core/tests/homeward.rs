@@ -119,6 +119,8 @@ fn talk(world: &mut World, who: PersonId) -> Vec<Event> {
 /// The party at Yhlgrym with `key` recruited there.
 fn recruited_at_yhlgrym(text: &str, key: &str) -> (World, PersonId) {
     let mut world = load_world(text).unwrap();
+    // No road encounters: these tests are of the walk home, not of fights.
+    common::without_encounters(&mut world);
     travel(&mut world, "falls");
     travel(&mut world, "yhlgrym");
     let who = person(&world, key);
@@ -188,10 +190,10 @@ fn bren_dismissed_in_atzhaim_is_on_the_road_home_then_in_yhlgrym() {
     assert_eq!(world.current_site(bren), None);
     assert!(!world.nearby_npcs().contains(&bren));
 
-    wait(&mut world, 49);
+    wait(&mut world, 75);
     assert_eq!(
         world.npc_position(bren),
-        Some(on_road(&world, "atzhaim", "yhlgrym", leagues(59)))
+        Some(on_road(&world, "atzhaim", "yhlgrym", leagues(85)))
     );
 
     wait(&mut world, 1);
@@ -243,7 +245,8 @@ fn a_rider_gets_home_sooner() {
         world.npc_position(bren),
         Some(on_road(&world, "atzhaim", "yhlgrym", ridden))
     );
-    wait(&mut world, 20);
+    // 86 leagues at 2 an hour: 43 hours in all.
+    wait(&mut world, 33);
     assert_eq!(
         world.current_site(bren).map(|(at, _)| at),
         Some(place(&world, "yhlgrym"))
@@ -364,8 +367,8 @@ fn home_he_waits_for_his_schedule_to_come_back_to_him() {
     arrive_at(&mut world, "atzhaim");
     talk(&mut world, bren);
 
-    // 60 hours home; by then the schedule has him at the falls.
-    wait(&mut world, 70);
+    // 86 hours home; by then the schedule has him at the falls.
+    wait(&mut world, 96);
     assert_eq!(scheduled(&world, bren), Some((falls, None)));
     assert_eq!(
         world.current_site(bren),
@@ -374,7 +377,7 @@ fn home_he_waits_for_his_schedule_to_come_back_to_him() {
     );
 
     // The cycle comes round to Yhlgrym's market, and he follows it again.
-    wait(&mut world, 51);
+    wait(&mut world, 25);
     assert_eq!(world.current_site(bren), Some((yhlgrym, Some(market))));
     wait(&mut world, 30);
     assert_eq!(

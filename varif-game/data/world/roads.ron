@@ -56,9 +56,9 @@
     (
         from: "yhlgrym",
         to: "atzhaim",
-        leagues: 60,
+        leagues: 86,
         encounter_chance: 25,
-        notes: "The road up the canyon of the Yhl. An unnamed place is drawn on it a little above the falls. Hylhaim-Shentzli is not on this road.",
+        notes: "The road up the canyon of the Yhl. An unnamed place is drawn on it a little above the falls. Hylhaim-Shentzli is not on this road. Its leagues are its drawn shape's length (Casimir, 12 Dec 2026: use the drawn lengths); it was 60.",
         shape: [
             (1226, 1161),
             (1226, 1158),
@@ -132,9 +132,9 @@
     (
         from: "falls",
         to: "sthepenhall",
-        leagues: 27,
+        leagues: 45,
         encounter_chance: 20,
-        notes: "ASSUMPTION: Yhlgrym is not on the map; it stands here on the road between Sthepenhall and the falls.",
+        notes: "ASSUMPTION: Yhlgrym is not on the map; it stands here on the road between Sthepenhall and the falls. Its leagues are its drawn shape's length (Casimir, 12 Dec 2026: use the drawn lengths); it was 27.",
         shape: [
             (1192, 1205),
             (1190, 1205),

@@ -116,14 +116,14 @@ fn the_party_walks_from_sthepenhall_to_atzhaim() {
         ]
     );
 
-    // 27 + 15 + 60 leagues at one league an hour: 102 hours, four days and 6 hours.
-    assert_eq!(world.date.days_since(start), 4);
-    assert_eq!(world.hour, 6);
+    // 45 + 15 + 86 leagues at one league an hour: 146 hours, six days and 2 hours.
+    assert_eq!(world.date.days_since(start), 6);
+    assert_eq!(world.hour, 2);
     let days_passed = events
         .iter()
         .filter(|e| matches!(e, Event::DayPassed { .. }))
         .count();
-    assert_eq!(days_passed, 4);
+    assert_eq!(days_passed, 6);
 
     // The party's people move with it.
     assert!(world.party().all(|p| p.at == atzhaim));
@@ -267,7 +267,7 @@ fn the_map_lists_every_place_the_roads_reach() {
     // Nearest first.
     assert_eq!(
         names[..4],
-        ["Hylvynhani Falls", "Ayin'lil", "Yhlgrym", "Pheo"]
+        ["Ayin'lil", "Hylvynhani Falls", "Pheo", "Yhlgrym"]
     );
 
     // Sthepenhall is the only place left off the road graph (unconnected).
@@ -282,12 +282,12 @@ fn the_map_lists_every_place_the_roads_reach() {
 
     let atzhaim_id = world.find_place("atzhaim").unwrap();
     let atzhaim = routes.iter().find(|r| r.to == atzhaim_id).unwrap();
-    assert_eq!(atzhaim.length, Distance::from_leagues(102));
+    assert_eq!(atzhaim.length, Distance::from_leagues(146));
     assert_eq!(atzhaim.roads, 3);
     assert_eq!(
         atzhaim.time,
-        GameMinutes::from_hours(102),
-        "a hundred and two leagues is that many hours"
+        GameMinutes::from_hours(146),
+        "a hundred and forty-six leagues is that many hours"
     );
     assert_eq!(atzhaim.first_step, world.find_place("falls").unwrap());
 }
@@ -410,13 +410,13 @@ fn an_order_stops_after_its_hours_and_camp_does_not_walk() {
         events.last(),
         Some(Event::Traveled { distance, left, time, .. })
             if *distance == Distance::from_leagues(8)
-                && *left == Distance::from_leagues(52)
+                && *left == Distance::from_leagues(78)
                 && *time == GameMinutes::from_hours(8)
     ));
     let journey = world.journey.expect("the canyon is not finished");
     assert_eq!(
         (journey.length, journey.walked),
-        (Distance::from_leagues(60), Distance::from_leagues(8))
+        (Distance::from_leagues(86), Distance::from_leagues(8))
     );
     assert_eq!(world.party_at, yhlgrym, "the party has not arrived yet");
     assert_eq!(world.hour, (hour_before + 8) % 24);
@@ -461,7 +461,7 @@ fn party_fatigue(world: &World) -> Vec<u32> {
 }
 
 #[test]
-fn the_canyon_is_sixty_hours_of_travel() {
+fn the_canyon_is_eighty_six_hours_of_travel() {
     let mut world = first_leg();
     walk(&mut world, &["falls", "yhlgrym"]);
     let start_abs = world.absolute_hour();
@@ -471,7 +471,7 @@ fn the_canyon_is_sixty_hours_of_travel() {
         let left = world
             .journey
             .map(|journey| journey.left())
-            .unwrap_or(Distance::from_leagues(60));
+            .unwrap_or(Distance::from_leagues(86));
         let time = time_on_foot(left).min(GameMinutes::from_hours(8));
         let events = world.apply(Command::Travel { to: atzhaim, time }).unwrap();
         for event in events {
@@ -480,12 +480,12 @@ fn the_canyon_is_sixty_hours_of_travel() {
             }
         }
     }
-    assert_eq!(traveled, GameMinutes::from_hours(60));
+    assert_eq!(traveled, GameMinutes::from_hours(86));
     assert_eq!(world.journey, None);
-    assert_eq!(world.absolute_hour(), start_abs + 60);
-    // 102 hours on foot from Sthepenhall at half a point an hour
+    assert_eq!(world.absolute_hour(), start_abs + 86);
+    // 146 hours on foot from Sthepenhall at half a point an hour
     // (ASSUMPTION), with no rest on the way.
-    assert_eq!(party_fatigue(&world), [49, 49]);
+    assert_eq!(party_fatigue(&world), [27, 27]);
 }
 
 #[test]

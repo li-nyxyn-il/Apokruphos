@@ -87,7 +87,7 @@ fn the_courier_crosses_the_neck_and_returns_within_the_month() {
     assert_eq!(home.site, Some(inn));
     assert!(home.on_the_road.is_none());
 
-    let outward = at(540);
+    let outward = at(514);
     assert_eq!(
         outward.on_the_road,
         Some(RoadLeg {
@@ -101,7 +101,7 @@ fn the_courier_crosses_the_neck_and_returns_within_the_month() {
     assert_eq!(there.site, Some(market));
     assert!(there.on_the_road.is_none());
 
-    let back = at(1140);
+    let back = at(1114);
     assert_eq!(
         back.on_the_road,
         Some(RoadLeg {
