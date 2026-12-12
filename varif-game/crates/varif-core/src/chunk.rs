@@ -18,6 +18,8 @@
 //!   marked [`CLIFF`], and a person cannot step between them. This is the
 //!   town rule for heights ([`crate::TownGrid::connects`]); a generated ramp
 //!   is only a slope, never the town's stairs that join any step.
+//! - **Water.** Until the river and lake layer exists, a cell is [`WATER`]
+//!   where its painted height is at or below sea level: the sea.
 //! - **Biome.** Each cell reads the biome map at a point moved a little from
 //!   itself: a smooth seeded warp and a per-cell seeded jitter. Borders
 //!   between biomes then wander and dither instead of following the map's
@@ -88,6 +90,19 @@ pub const RAMP: u8 = 1;
 /// The flag of a cell that is more than one step from a next-door cell: a
 /// cliff edge, which a person cannot step across.
 pub const CLIFF: u8 = 2;
+/// The flag of a cell of water, which a person cannot stand on. Until the
+/// river and lake layer exists (Bevy world page, water crossings), the only
+/// water is the sea: ground whose painted height is at or below sea level.
+pub const WATER: u8 = 4;
+/// The flag of a road cell (step 30, [`crate::road_raster`]): always
+/// walkable.
+pub const ROAD: u8 = 8;
+/// The flag of a road cell on water: a bridge, the default crossing.
+pub const BRIDGE: u8 = 16;
+/// The flag of a road cell graded as stairs or a switchback, where the road
+/// climbs more than a step between two of its cells: it joins its next-door
+/// cells whatever the step, as a town's ramp cell does.
+pub const STAIRS: u8 = 32;
 
 /// The cells along one side of a chunk.
 const SIDE: usize = CHUNK_SIZE as usize;
@@ -141,11 +156,46 @@ impl Chunk {
         self.flags(x, y) & CLIFF != 0
     }
 
+    /// True when cell `(x, y)` is water.
+    pub fn water(&self, x: u32, y: u32) -> bool {
+        self.flags(x, y) & WATER != 0
+    }
+
+    /// True when cell `(x, y)` is a road cell.
+    pub fn road(&self, x: u32, y: u32) -> bool {
+        self.flags(x, y) & ROAD != 0
+    }
+
+    /// True when cell `(x, y)` is a road cell on water.
+    pub fn bridge(&self, x: u32, y: u32) -> bool {
+        self.flags(x, y) & BRIDGE != 0
+    }
+
+    /// True when cell `(x, y)` is a road cell graded as stairs.
+    pub fn stairs(&self, x: u32, y: u32) -> bool {
+        self.flags(x, y) & STAIRS != 0
+    }
+
+    /// True when a person can stand on cell `(x, y)`: it is dry ground or a
+    /// road cell (a bridge included).
+    pub fn walkable(&self, x: u32, y: u32) -> bool {
+        cell_walkable(self.flags(x, y))
+    }
+
     /// True when `a` and `b` are next-door cells of this chunk that a person
-    /// can step between: their heights differ by at most one step.
+    /// can step between: both are walkable, and their heights differ by at
+    /// most one step or either is a road's stairs.
     pub fn joins(&self, a: (u32, u32), b: (u32, u32)) -> bool {
         a.0.abs_diff(b.0) + a.1.abs_diff(b.1) == 1
-            && ground_joins(self.height(a.0, a.1), self.height(b.0, b.1))
+            && cells_join(
+                (self.height(a.0, a.1), self.flags(a.0, a.1)),
+                (self.height(b.0, b.1), self.flags(b.0, b.1)),
+            )
+    }
+
+    /// Adds flags to cell `(x, y)`.
+    pub(crate) fn add_flags(&mut self, x: u32, y: u32, flags: u8) {
+        self.flags[Self::index(x, y)] |= flags;
     }
 
     /// The chunk's layers as bytes, for comparing chunks across runs and
@@ -187,6 +237,27 @@ pub fn ground_joins(a: i16, b: i16) -> bool {
     a.abs_diff(b) <= 1
 }
 
+/// True when a cell with these flags can be stood on: dry ground, or a road
+/// cell (a bridge over water included).
+pub fn cell_walkable(flags: u8) -> bool {
+    flags & WATER == 0 || flags & ROAD != 0
+}
+
+/// True when two next-door cells, each given as its height and flags, join:
+/// both are walkable, and they differ by at most a step or either is a
+/// road's stairs (the town rule, where stairs are its ramp cells).
+pub fn cells_join(a: (i16, u8), b: (i16, u8)) -> bool {
+    cell_walkable(a.1)
+        && cell_walkable(b.1)
+        && (ground_joins(a.0, b.0) || (a.1 | b.1) & STAIRS != 0)
+}
+
+/// True when a world cell is water: its painted height, blended between
+/// pixel centres, is at or below sea level.
+pub fn is_water(cell: WorldCell, maps: &WorldMaps) -> bool {
+    painted_sub_steps(cell, maps) <= 0
+}
+
 /// The rule layers of one chunk: its height and biome, and its ramps and
 /// cliffs. The same seed, chunk and maps give the same chunk every time.
 pub fn generate_chunk(seed: u64, coord: ChunkCoord, maps: &WorldMaps) -> Chunk {
@@ -218,6 +289,9 @@ pub fn generate_chunk(seed: u64, coord: ChunkCoord, maps: &WorldMaps) -> Chunk {
             }
             height.push(here);
             let cell = origin.offset(x as i32 - 1, y as i32 - 1);
+            if is_water(cell, maps) {
+                flag |= WATER;
+            }
             biome.push(ground_biome(seed, cell, maps));
             flags.push(flag);
         }
@@ -343,4 +417,17 @@ fn value_noise(seed: u64, tag: u64, octave: u64, o: Octave, cell: WorldCell) -> 
 /// A signed coordinate as a key field for [`derive`].
 fn key(v: i32) -> u64 {
     u64::from(v as u32)
+}
+
+/// One chunk with its roads laid on it (step 30): [`generate_chunk`], then
+/// [`RoadNet::lay`](crate::road_raster::RoadNet::lay).
+pub fn generate_chunk_with_roads(
+    seed: u64,
+    coord: ChunkCoord,
+    maps: &WorldMaps,
+    roads: &crate::road_raster::RoadNet,
+) -> Chunk {
+    let mut chunk = generate_chunk(seed, coord, maps);
+    roads.lay(&mut chunk, seed, maps);
+    chunk
 }

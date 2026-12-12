@@ -45,9 +45,9 @@ jobs:
         run: cargo run -p varif-cli --locked -- check-data data
 
   # The chunk generator must give the same bytes on the web build as on the
-  # desktop (C2 step 29). This builds varif-core's pinned-chunk and chunk
-  # tests for wasm32 and runs them in wasmtime; the pinned numbers are the
-  # same ones the native run checks.
+  # desktop (C2 steps 29 and 30). This builds varif-core's pinned-chunk,
+  # chunk and road-cell tests for wasm32 and runs them in wasmtime; the
+  # pinned numbers are the same ones the native run checks.
   wasm-determinism:
     name: chunks on wasm32
     runs-on: ubuntu-latest
@@ -77,4 +77,4 @@ jobs:
       - name: Run the chunk tests on wasm32
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
-        run: cargo test -p varif-core --locked --target wasm32-wasip1 --test chunk_golden --test chunks
+        run: cargo test -p varif-core --locked --target wasm32-wasip1 --test chunk_golden --test chunks --test road_cells
