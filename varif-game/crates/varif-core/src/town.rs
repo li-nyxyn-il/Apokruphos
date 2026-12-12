@@ -15,6 +15,7 @@
 //! elsewhere; the rules read only these layers.
 
 use crate::data::DataError;
+use crate::space::WorldCell;
 use crate::world::{Place, SiteKind};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -147,6 +148,16 @@ pub struct TownGrid {
 }
 
 impl TownGrid {
+    /// The world cell of the grid's cell `(0, 0)`: its `origin`.
+    pub fn origin_cell(&self) -> WorldCell {
+        WorldCell::new(self.origin.0, self.origin.1)
+    }
+
+    /// The world cell of the grid's cell `(x, y)`.
+    pub fn world_cell(&self, cell: (u32, u32)) -> WorldCell {
+        self.origin_cell().offset(cell.0 as i32, cell.1 as i32)
+    }
+
     /// Columns in the grid.
     pub fn width(&self) -> u32 {
         self.height.first().map_or(0, |row| row.len() as u32)

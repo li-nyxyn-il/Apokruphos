@@ -12,6 +12,7 @@ use crate::data::DataError;
 use crate::dialogue::{Action, Condition};
 use crate::ids::PlaceId;
 use crate::knowledge::Knowledge;
+use crate::space::CELLS_PER_MAP_CELL;
 use crate::world::{Person, SiteKind, World};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -35,6 +36,14 @@ pub enum DataWarning {
     NoMapPosition { place: String },
     /// The map layout puts this place outside the map image.
     OffTheMap { place: String, x: i64, y: i64 },
+    /// A town grid's origin is not in its place's map cell: the grid would
+    /// stand somewhere else in the world than the place's dot on the map.
+    TownOffItsMapCell {
+        place: String,
+        origin: (i32, i32),
+        map_cell: (i32, i32),
+        laid_at: (i64, i64),
+    },
     /// A person's dialogue or items name a crossing no road has, so the
     /// reveal would be refused.
     UnknownCrossing { person: String, crossing: String },
@@ -76,6 +85,16 @@ impl fmt::Display for DataWarning {
             DataWarning::OffTheMap { place, x, y } => {
                 write!(f, "the map layout puts \"{place}\" at ({x}, {y}), off the map")
             }
+            DataWarning::TownOffItsMapCell {
+                place,
+                origin,
+                map_cell,
+                laid_at,
+            } => write!(
+                f,
+                "the town grid of \"{place}\" has its origin ({}, {}) in map cell ({}, {}), but the map layout puts the place at ({}, {}); set the origin to the layout position times {CELLS_PER_MAP_CELL}",
+                origin.0, origin.1, map_cell.0, map_cell.1, laid_at.0, laid_at.1
+            ),
             DataWarning::UnknownCrossing { person, crossing } => write!(
                 f,
                 "{person} names the crossing \"{crossing}\", which no road has"
@@ -210,8 +229,9 @@ fn condition_crossings<'a>(condition: &'a Condition, named: &mut Vec<&'a str>) {
 }
 
 /// The warnings for a map layout file (place key to pixel position) against
-/// a world, with the map image `width` by `height` pixels. A layout that
-/// cannot be read is an error.
+/// a world, with the map image `width` by `height` pixels: places with no
+/// position or off the map, then town grids whose origin is not in their
+/// place's map cell. A layout that cannot be read is an error.
 pub fn map_layout_warnings(
     world: &World,
     layout: &str,
@@ -234,6 +254,20 @@ pub fn map_layout_warnings(
                 })
             }
             Some(_) => {}
+        }
+    }
+    for place in &world.places {
+        let (Some(grid), Some(&laid_at)) = (&place.grid, placed.get(&place.key)) else {
+            continue;
+        };
+        let cell = grid.origin_cell().map_cell();
+        if (i64::from(cell.x), i64::from(cell.y)) != laid_at {
+            warnings.push(DataWarning::TownOffItsMapCell {
+                place: place.key.clone(),
+                origin: grid.origin,
+                map_cell: (cell.x, cell.y),
+                laid_at,
+            });
         }
     }
     Ok(warnings)

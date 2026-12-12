@@ -10,13 +10,9 @@
 use std::path::Path;
 use varif_core::{
     load_world_with_quests, map_layout_warnings, quest_warnings, read_factions_file,
-    read_people_dir, read_quests_dir, read_world_dir, world_warnings,
+    read_people_dir, read_quests_dir, read_world_dir, world_warnings, MAP_HEIGHT, MAP_WIDTH,
 };
 
-/// The size of the map image the layout's pixels are on
-/// (`umbara_roads_only.png`, see the header of `map_layout.ron`).
-const MAP_WIDTH: u32 = 2770;
-const MAP_HEIGHT: u32 = 2316;
 
 /// What a check found, as messages ready to print.
 #[derive(Debug, Default, PartialEq, Eq)]

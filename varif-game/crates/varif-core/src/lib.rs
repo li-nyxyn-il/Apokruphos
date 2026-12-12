@@ -35,6 +35,7 @@ pub mod rng;
 pub mod sandbox;
 pub mod schedule;
 pub mod sky;
+pub mod space;
 pub mod town;
 pub mod trip;
 pub mod units;
@@ -105,6 +106,10 @@ pub use sandbox::{sandbox, stand_before, SandboxSetup};
 pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sky::{
     Minor, Sky, MAJORS_PER_NIGHT, MINORS_PER_NIGHT, MINOR_CONSTELLATIONS, SKY_TURNS_AT_HOUR,
+};
+pub use space::{
+    map_cell_centre, map_cell_origin, on_the_map, ChunkCoord, WorldCell, CELLS_PER_MAP_CELL,
+    CHUNK_SIZE, MAP_HEIGHT, MAP_WIDTH,
 };
 pub use town::{
     walk_minutes, CellPos, TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT,
