@@ -74,8 +74,10 @@ Tap or click the title screen to begin. The party starts at Sthepenhall's gate.
 
 Every push to `main` that touches this folder builds both front ends for the web and publishes them (the `Web build` workflow, `.github/workflows/web.yml`):
 
-- the Bevy game at <https://li-nyxyn-il.github.io/Apokruphos/bevy/>;
-- the egui window at <https://li-nyxyn-il.github.io/Apokruphos/>.
+- the Bevy game at <https://li-nyxyn-il.github.io/Apokruphos/>;
+- the egui window at <https://li-nyxyn-il.github.io/Apokruphos/egui/>.
+
+The old Bevy address, `/bevy/`, forwards to the front page. egui saves made before the move still load at `/egui/`, because the browser keeps them for the whole site.
 
 Phones work too.
 
