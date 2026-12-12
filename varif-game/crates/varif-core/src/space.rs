@@ -45,10 +45,7 @@ impl WorldCell {
 
     /// The chunk that holds this cell.
     pub fn chunk(self) -> ChunkCoord {
-        ChunkCoord::new(
-            self.x.div_euclid(CHUNK_SIZE),
-            self.y.div_euclid(CHUNK_SIZE),
-        )
+        ChunkCoord::new(self.x.div_euclid(CHUNK_SIZE), self.y.div_euclid(CHUNK_SIZE))
     }
 
     /// Where this cell sits inside its chunk: `0..CHUNK_SIZE` each way.

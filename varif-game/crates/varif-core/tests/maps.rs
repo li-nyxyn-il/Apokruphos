@@ -1,8 +1,7 @@
 //! The height and biome map loaders (C2 step 26).
 
 use varif_core::{
-    BiomeMap, BiomeTable, HeightMap, MapError, MapGrid, WorldCell, WorldMaps, MAP_HEIGHT,
-    MAP_WIDTH,
+    BiomeMap, BiomeTable, HeightMap, MapError, MapGrid, WorldCell, WorldMaps, MAP_HEIGHT, MAP_WIDTH,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
@@ -80,7 +79,10 @@ fn the_biome_table_has_the_twelve_signed_off_biomes() {
     assert_eq!(table.unpainted, "#07080E");
     let gorge = table.find("yhlvyn_gorge").unwrap();
     assert_eq!(table.biomes[gorge].colour, "#1E465C");
-    assert_eq!(table.biomes[table.find("kamlor").unwrap()].colour, "#555862");
+    assert_eq!(
+        table.biomes[table.find("kamlor").unwrap()].colour,
+        "#555862"
+    );
 }
 
 #[test]
@@ -126,7 +128,14 @@ fn a_wrong_size_is_refused_with_a_clear_error() {
 
     let png = grey16(3, 3, |_, _| 0);
     let error = HeightMap::from_png(&png, "(white_metres: 8000)").unwrap_err();
-    assert!(matches!(error, MapError::WrongSize { width: 3, height: 3, .. }));
+    assert!(matches!(
+        error,
+        MapError::WrongSize {
+            width: 3,
+            height: 3,
+            ..
+        }
+    ));
 }
 
 #[test]

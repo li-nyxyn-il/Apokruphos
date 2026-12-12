@@ -58,7 +58,11 @@ pub enum MapError {
     NotIndexed { file: String, found: String },
     /// A map with no scale in its sidecar is not the whole strategic map at a
     /// whole multiple of 2770 x 2316.
-    WrongSize { file: String, width: u32, height: u32 },
+    WrongSize {
+        file: String,
+        width: u32,
+        height: u32,
+    },
     /// A map's scale does not divide 744, so its pixels would not be whole
     /// world cells.
     ScaleOffCells { file: String, scale: u32 },
@@ -228,7 +232,8 @@ impl MapGrid {
         let per = self.cells_per_pixel();
         let x = i64::from(cell.x.div_euclid(per)) - i64::from(self.offset.0);
         let y = i64::from(cell.y.div_euclid(per)) - i64::from(self.offset.1);
-        let inside = (0..i64::from(self.width)).contains(&x) && (0..i64::from(self.height)).contains(&y);
+        let inside =
+            (0..i64::from(self.width)).contains(&x) && (0..i64::from(self.height)).contains(&y);
         inside.then_some((x as u32, y as u32))
     }
 
@@ -563,7 +568,9 @@ impl BiomeMap {
     /// The biome of a pixel, by its place in the table, or `None` for sea or
     /// unpainted land.
     pub fn biome(&self, x: u32, y: u32) -> Option<usize> {
-        self.cells[self.grid.index(x, y)].checked_sub(1).map(usize::from)
+        self.cells[self.grid.index(x, y)]
+            .checked_sub(1)
+            .map(usize::from)
     }
 
     /// The map as an 8-bit indexed PNG whose palette is the table's colours
@@ -689,9 +696,7 @@ impl Image {
     }
 
     fn rows(&self) -> impl Iterator<Item = &[u8]> {
-        self.data
-            .chunks(self.line_size)
-            .take(self.height as usize)
+        self.data.chunks(self.line_size).take(self.height as usize)
     }
 }
 

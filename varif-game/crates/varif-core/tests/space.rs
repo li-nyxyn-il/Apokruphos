@@ -13,8 +13,12 @@ const LAYOUT: &str = include_str!("../../../data/map_layout.ron");
 /// Cells spread over the world and around it, negatives and borders included.
 fn sample_cells() -> Vec<WorldCell> {
     let mut cells = Vec::new();
-    for x in [-1_000_000, -745, -744, -33, -32, -31, -1, 0, 1, 31, 32, 743, 744, 912_144] {
-        for y in [-1_000_000, -744, -32, -1, 0, 1, 31, 32, 744, 863_784, 1_723_103] {
+    for x in [
+        -1_000_000, -745, -744, -33, -32, -31, -1, 0, 1, 31, 32, 743, 744, 912_144,
+    ] {
+        for y in [
+            -1_000_000, -744, -32, -1, 0, 1, 31, 32, 744, 863_784, 1_723_103,
+        ] {
             cells.push(WorldCell::new(x, y));
         }
     }
@@ -70,7 +74,11 @@ fn a_map_cell_is_a_whole_number_of_chunks_and_height_map_pixels() {
     // 744 cells: 23.25 chunks, so chunk borders and map-cell borders do not
     // line up, and nothing may assume they do.
     assert_eq!(CELLS_PER_MAP_CELL, 744);
-    assert_eq!(CELLS_PER_MAP_CELL % 4, 0, "a 4x map pixel is 186 whole cells");
+    assert_eq!(
+        CELLS_PER_MAP_CELL % 4,
+        0,
+        "a 4x map pixel is 186 whole cells"
+    );
     assert_eq!(CELLS_PER_MAP_CELL / 4, 186);
 }
 
