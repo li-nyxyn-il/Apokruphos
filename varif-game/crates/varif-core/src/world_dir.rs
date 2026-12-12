@@ -106,7 +106,8 @@ pub const EDITED_WORLD_FILES: [&str; 4] = ["regions.ron", "places.ron", "roads.r
 ///
 /// Each entry of a list starts on its own line. A place writes each field on
 /// its own line and each site on one line; a road is one line unless it has
-/// notes or crossings; a region writes each field on its own line; a town
+/// notes, crossings or a shape, and a shape writes each point on its own
+/// line; a region writes each field on its own line; a town
 /// grid writes each row of each layer, and each site, on its own line.
 /// Optional and empty fields are left out.
 pub fn world_part_texts(file: &WorldFile) -> [(&'static str, String); 4] {
@@ -116,7 +117,9 @@ pub fn world_part_texts(file: &WorldFile) -> [(&'static str, String); 4] {
         (
             "roads.ron",
             list_text(&file.roads, |road| {
-                if road.notes.is_empty() && road.crossings.is_empty() {
+                if !road.shape.is_empty() {
+                    2
+                } else if road.notes.is_empty() && road.crossings.is_empty() {
                     0
                 } else {
                     1

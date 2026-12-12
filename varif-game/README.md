@@ -20,6 +20,7 @@ cargo run                         # walk the road at the command line (type `hel
 cargo run -- check-data           # check the data in data/: errors and warnings
 cargo run -- check-data --strict  # the same, but warnings fail too
 cargo run -- placeholder-maps     # write the placeholder height and biome maps
+cargo run -- road-shapes          # trace the slice roads' shapes from the map
 ```
 
 The first build of `cargo bevy` or `cargo gui` takes a few minutes while the engine compiles.
@@ -294,6 +295,7 @@ These are marked `ASSUMPTION` in the code and data:
   - The town grids for Sthepenhall and Yhlgrym in `data/world/towns.ron` are placeholders until the real layouts.
 - **Crossings.** A damaged crossing takes walkers only. An NPC with no open way waits where they are. Tolls and extra minutes are stored but not yet charged.
 - **Height and biome maps.** `data/world/maps/height.png` and `biome.png` are rough shapes of the slice route, Sthepenhall to Atzhaim, at 2x the strategic map, written by `cargo run -- placeholder-maps` (see `crates/varif-cli/src/placeholder.rs`). The Blender sculpt and the painted biome map replace them. They can be repainted in any image editor; running the command again writes the shapes back.
+- **Road shapes.** The slice's three roads are traced from the roads drawn on `umbara_roads_only.png` by `cargo run -- road-shapes` (see `crates/varif-core/src/road_shape.rs`): a pixel darker than 95 is a road, a trace more than 10% off the drawn road is not written, and `check-data` warns when a shape and its `leagues` are more than 25% apart. `road-shapes draft` drafts on the height and biome maps instead, with a minute's extra cost for every 5 m climbed.
 - **Distances and encounter chances:** every road in `data/world/roads.ron`.
 - **Start date:** 1 Jhuze 192 zdy.
 - **The cast:**

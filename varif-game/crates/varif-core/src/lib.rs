@@ -33,6 +33,7 @@ pub mod quest_data;
 pub mod region;
 pub mod replay;
 pub mod rng;
+pub mod road_shape;
 pub mod sandbox;
 pub mod schedule;
 pub mod sky;
@@ -51,7 +52,9 @@ pub use character::{
     BASE_LEVEL, BASE_RESILIENCE, MAX_AGE, MAX_ATTITUDE, MIN_AGE, MIN_ATTITUDE, SUPPLY_DURABILITY,
     SUPPLY_VALUE, SUPPLY_WEIGHT,
 };
-pub use checks::{map_layout_warnings, world_warnings, DataWarning};
+pub use checks::{
+    map_layout_warnings, parse_map_layout, road_shape_warnings, world_warnings, DataWarning,
+};
 pub use command::{
     game_minutes, game_seconds, real_ms_until_next_game_minute, real_ms_until_next_minute_from,
     AdvanceKind, ClockAdvance, Command, CommandError, Event, MemberFatigue, MAKE_CAMP_HOURS,
@@ -107,6 +110,10 @@ pub use quest_data::{
 pub use region::{legacy_regions, Region, RegionId};
 pub use replay::{Replay, ReplayEntry, ReplayError};
 pub use rng::{derive, mix, roll_chance, roll_range, Rng, DOMAIN_ENCOUNTER, DOMAIN_FIGHT};
+pub use road_shape::{
+    draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,
+    SHAPE_LENGTH_SHARE, SLICE_ROADS,
+};
 pub use sandbox::{sandbox, stand_before, SandboxSetup};
 pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sky::{
