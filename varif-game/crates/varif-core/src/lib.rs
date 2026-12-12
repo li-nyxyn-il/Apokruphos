@@ -23,6 +23,7 @@ pub mod fatigue;
 pub mod ids;
 pub mod knowledge;
 pub mod layout;
+pub mod maps;
 pub mod mob;
 pub mod nav;
 pub mod npc;
@@ -80,6 +81,10 @@ pub use fatigue::{
 };
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
+pub use maps::{
+    Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,
+    WorldMaps, STEP_METRES,
+};
 pub use mob::{
     mob, mobs, Carcass, Family, Horse, MobDef, MobId, Offend, Patron, Protection, Spirit,
     Temperament, HORSE,

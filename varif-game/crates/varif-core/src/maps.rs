@@ -1,0 +1,764 @@
+//! The authored height and biome maps (C2 step 26): Casimir's painted
+//! inputs that the chunk generator reads.
+//!
+//! - **Height map:** a 16-bit greyscale PNG, linear, black at sea level, at a
+//!   whole multiple of the strategic map (the real sculpt is 4x, 11,080 x
+//!   9,264). Its sidecar gives the grey value of sea level and the real height
+//!   of white, so the core knows how tall one grey level is.
+//! - **Biome map:** an indexed-colour PNG on the same grid, one colour per
+//!   biome. A pixel's biome is found by its colour in the biome table, never by
+//!   its raw palette index, since an image editor may reorder the palette.
+//! - **Biome table:** the 12 biomes of Biomes (Design), signed off by Casimir
+//!   on 7 Dec 2026, with their map colours, and the colour of sea or unpainted
+//!   land.
+//!
+//! Either map may cover only a rectangle of the world: its sidecar then gives
+//! its scale and its offset, in its own pixels from the top-left of the
+//! world. With no scale in the sidecar, the map must cover the whole world,
+//! and its scale is worked out from its size.
+//!
+//! A map's scale must divide [`CELLS_PER_MAP_CELL`] (744), so that each of its
+//! pixels is a whole number of world cells: 1, 2, 3, 4, 6, 8, 12 or 24 (and
+//! some larger). Everything here is integers, so every machine reads the
+//! same heights.
+
+use crate::knowledge::MapCell;
+use crate::space::{WorldCell, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::io::Cursor;
+
+/// The real height of one height step, in metres. Decided 1 Dec 2026: a cell
+/// is about 2 m and a step about 1 m (Bevy world page, 5b).
+pub const STEP_METRES: u32 = 1;
+
+/// The largest decoded image the loaders accept, in bytes: room for the full
+/// 4x sculpt (about 205 MB) and an 8x one.
+const MAX_IMAGE_BYTES: usize = 1 << 30;
+
+/// The files of a maps folder, such as `data/world/maps`.
+pub const HEIGHT_PNG: &str = "height.png";
+pub const HEIGHT_SIDECAR: &str = "height.ron";
+pub const BIOME_PNG: &str = "biome.png";
+pub const BIOME_SIDECAR: &str = "biome.ron";
+pub const BIOME_TABLE: &str = "biome_table.ron";
+
+/// What is wrong with a map, its sidecar or the biome table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MapError {
+    /// A file could not be read.
+    Io { file: String, message: String },
+    /// A file is not a PNG the decoder can read.
+    Png { file: String, message: String },
+    /// A sidecar or the biome table is not valid RON of the right shape.
+    Parse { file: String, message: String },
+    /// The height map is not 16-bit greyscale.
+    NotGrey16 { file: String, found: String },
+    /// The biome map is not an indexed-colour PNG.
+    NotIndexed { file: String, found: String },
+    /// A map with no scale in its sidecar is not the whole strategic map at a
+    /// whole multiple of 2770 x 2316.
+    WrongSize { file: String, width: u32, height: u32 },
+    /// A map's scale does not divide 744, so its pixels would not be whole
+    /// world cells.
+    ScaleOffCells { file: String, scale: u32 },
+    /// A map's rectangle runs past the edge of the world, or is empty.
+    OffTheWorld {
+        file: String,
+        offset: (u32, u32),
+        width: u32,
+        height: u32,
+        scale: u32,
+    },
+    /// A pixel of the biome map has a colour the biome table does not have.
+    UnknownColour {
+        file: String,
+        colour: String,
+        x: u32,
+        y: u32,
+    },
+    /// The height sidecar's numbers make no sense.
+    BadHeightSidecar { file: String, message: String },
+    /// The biome table has a bad colour, or two biomes share a key or colour.
+    BadTable { message: String },
+    /// The height and biome maps are not on the same grid.
+    GridsDiffer { height: MapGrid, biome: MapGrid },
+}
+
+impl fmt::Display for MapError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MapError::Io { file, message } => write!(f, "{file}: {message}"),
+            MapError::Png { file, message } => write!(f, "{file}: not a readable PNG: {message}"),
+            MapError::Parse { file, message } => write!(f, "{file}: {message}"),
+            MapError::NotGrey16 { file, found } => write!(
+                f,
+                "{file}: the height map must be a 16-bit greyscale PNG, but it is {found}"
+            ),
+            MapError::NotIndexed { file, found } => write!(
+                f,
+                "{file}: the biome map must be an indexed-colour PNG, but it is {found}"
+            ),
+            MapError::WrongSize {
+                file,
+                width,
+                height,
+            } => write!(
+                f,
+                "{file}: {width} x {height} is not a whole multiple of the strategic map ({MAP_WIDTH} x {MAP_HEIGHT}); give a scale and offset in the sidecar if it covers only part of the world"
+            ),
+            MapError::ScaleOffCells { file, scale } => write!(
+                f,
+                "{file}: a scale of {scale} does not divide {CELLS_PER_MAP_CELL}, so its pixels would not be whole world cells; use 1, 2, 3, 4, 6, 8, 12 or 24"
+            ),
+            MapError::OffTheWorld {
+                file,
+                offset,
+                width,
+                height,
+                scale,
+            } => write!(
+                f,
+                "{file}: {width} x {height} pixels at offset ({}, {}) runs past the edge of the world, which is {} x {} pixels at scale {scale}",
+                offset.0,
+                offset.1,
+                MAP_WIDTH * scale,
+                MAP_HEIGHT * scale
+            ),
+            MapError::UnknownColour { file, colour, x, y } => write!(
+                f,
+                "{file}: the pixel at ({x}, {y}) is {colour}, which is no biome in the biome table"
+            ),
+            MapError::BadHeightSidecar { file, message } => write!(f, "{file}: {message}"),
+            MapError::BadTable { message } => write!(f, "{BIOME_TABLE}: {message}"),
+            MapError::GridsDiffer { height, biome } => write!(
+                f,
+                "the height and biome maps must be on the same grid, but the height map is {height} and the biome map is {biome}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MapError {}
+
+/// Where a map's pixels sit in the world: its scale (pixels to a map cell,
+/// along each side), its offset in its own pixels from the world's top-left,
+/// and its size in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapGrid {
+    pub scale: u32,
+    pub offset: (u32, u32),
+    pub width: u32,
+    pub height: u32,
+}
+
+impl fmt::Display for MapGrid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} x {} at scale {} and offset ({}, {})",
+            self.width, self.height, self.scale, self.offset.0, self.offset.1
+        )
+    }
+}
+
+impl MapGrid {
+    /// A grid for a map of `width` by `height` pixels, with the scale and
+    /// offset its sidecar gives (`file` names it in errors). With no scale,
+    /// the map must cover the whole world and its scale comes from its size.
+    pub fn new(
+        file: &str,
+        scale: Option<u32>,
+        offset: (u32, u32),
+        width: u32,
+        height: u32,
+    ) -> Result<MapGrid, MapError> {
+        let scale = match scale {
+            Some(scale) => scale,
+            None => {
+                let whole = offset == (0, 0)
+                    && width > 0
+                    && width % MAP_WIDTH == 0
+                    && height % MAP_HEIGHT == 0
+                    && width / MAP_WIDTH == height / MAP_HEIGHT;
+                if !whole {
+                    return Err(MapError::WrongSize {
+                        file: file.to_string(),
+                        width,
+                        height,
+                    });
+                }
+                width / MAP_WIDTH
+            }
+        };
+        if scale == 0 || CELLS_PER_MAP_CELL as u32 % scale != 0 {
+            return Err(MapError::ScaleOffCells {
+                file: file.to_string(),
+                scale,
+            });
+        }
+        let fits = |start: u32, len: u32, world: u32| {
+            len > 0 && u64::from(start) + u64::from(len) <= u64::from(world) * u64::from(scale)
+        };
+        if !fits(offset.0, width, MAP_WIDTH) || !fits(offset.1, height, MAP_HEIGHT) {
+            return Err(MapError::OffTheWorld {
+                file: file.to_string(),
+                offset,
+                width,
+                height,
+                scale,
+            });
+        }
+        Ok(MapGrid {
+            scale,
+            offset,
+            width,
+            height,
+        })
+    }
+
+    /// World cells to one of this map's pixels, along each side: 744 at 1x,
+    /// 186 at 4x.
+    pub fn cells_per_pixel(&self) -> i32 {
+        CELLS_PER_MAP_CELL / self.scale as i32
+    }
+
+    /// The pixel of this map that holds a world cell, or `None` outside it.
+    pub fn pixel_of(&self, cell: WorldCell) -> Option<(u32, u32)> {
+        let per = self.cells_per_pixel();
+        let x = i64::from(cell.x.div_euclid(per)) - i64::from(self.offset.0);
+        let y = i64::from(cell.y.div_euclid(per)) - i64::from(self.offset.1);
+        let inside = (0..i64::from(self.width)).contains(&x) && (0..i64::from(self.height)).contains(&y);
+        inside.then_some((x as u32, y as u32))
+    }
+
+    /// The top-left world cell of one of this map's pixels.
+    pub fn pixel_origin(&self, x: u32, y: u32) -> WorldCell {
+        let per = self.cells_per_pixel();
+        WorldCell::new(
+            (x + self.offset.0) as i32 * per,
+            (y + self.offset.1) as i32 * per,
+        )
+    }
+
+    /// The pixel at the top-left of a map cell (a strategic-map pixel), or
+    /// `None` if this map does not cover it.
+    pub fn pixel_of_map_cell(&self, cell: MapCell) -> Option<(u32, u32)> {
+        self.pixel_of(crate::space::map_cell_origin(cell))
+    }
+
+    fn index(&self, x: u32, y: u32) -> usize {
+        y as usize * self.width as usize + x as usize
+    }
+}
+
+/// The sidecar of the height map, `height.ron`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeightSidecar {
+    /// Pixels to a strategic-map pixel, along each side. Leave out for a map
+    /// of the whole world, whose scale comes from its size.
+    #[serde(default)]
+    pub scale: Option<u32>,
+    /// Where the map's top-left pixel is, in its own pixels from the world's
+    /// top-left. `(0, 0)` for a map of the whole world.
+    #[serde(default)]
+    pub offset: (u32, u32),
+    /// The grey value of sea level: 0 when black is sea level.
+    #[serde(default)]
+    pub sea_level: u16,
+    /// How many metres above sea level white (65535) stands for.
+    pub white_metres: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+}
+
+/// The sidecar of the biome map, `biome.ron`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BiomeSidecar {
+    #[serde(default)]
+    pub scale: Option<u32>,
+    #[serde(default)]
+    pub offset: (u32, u32),
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+}
+
+/// One biome and the colour it is painted in on the biome map.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Biome {
+    pub key: String,
+    pub name: String,
+    /// `#RRGGBB`.
+    pub colour: String,
+}
+
+/// The biome table, `biome_table.ron`: the colour of sea or unpainted land,
+/// and each biome with its colour.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BiomeTable {
+    /// `#RRGGBB` for sea and unpainted land, which is no biome.
+    pub unpainted: String,
+    pub biomes: Vec<Biome>,
+}
+
+impl BiomeTable {
+    /// Reads the text of a biome table, and checks that every colour is
+    /// `#RRGGBB` and that no two biomes share a key or a colour.
+    pub fn from_text(text: &str) -> Result<BiomeTable, MapError> {
+        let table: BiomeTable = ron::from_str(text).map_err(|e| MapError::Parse {
+            file: BIOME_TABLE.to_string(),
+            message: e.to_string(),
+        })?;
+        table.colours()?;
+        let mut keys = std::collections::BTreeSet::new();
+        for biome in &table.biomes {
+            if !keys.insert(biome.key.as_str()) {
+                return Err(MapError::BadTable {
+                    message: format!("two biomes have the key \"{}\"", biome.key),
+                });
+            }
+        }
+        Ok(table)
+    }
+
+    /// The table's colours: unpainted first, then each biome in order.
+    fn colours(&self) -> Result<Vec<[u8; 3]>, MapError> {
+        let mut colours = vec![parse_colour(&self.unpainted)?];
+        for biome in &self.biomes {
+            let colour = parse_colour(&biome.colour)?;
+            if colours.contains(&colour) {
+                return Err(MapError::BadTable {
+                    message: format!(
+                        "the biome \"{}\" has the colour {}, which is already taken",
+                        biome.key, biome.colour
+                    ),
+                });
+            }
+            colours.push(colour);
+        }
+        Ok(colours)
+    }
+
+    /// The biome with this key, and its place in the table.
+    pub fn find(&self, key: &str) -> Option<usize> {
+        self.biomes.iter().position(|b| b.key == key)
+    }
+}
+
+fn parse_colour(text: &str) -> Result<[u8; 3], MapError> {
+    let bad = || MapError::BadTable {
+        message: format!("\"{text}\" is not a colour of the form #RRGGBB"),
+    };
+    let hex = text.strip_prefix('#').ok_or_else(bad)?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(bad());
+    }
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| bad());
+    Ok([byte(0)?, byte(2)?, byte(4)?])
+}
+
+fn colour_text(colour: [u8; 3]) -> String {
+    format!("#{:02X}{:02X}{:02X}", colour[0], colour[1], colour[2])
+}
+
+/// The height map: one 16-bit grey value per pixel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeightMap {
+    pub grid: MapGrid,
+    pub sea_level: u16,
+    pub white_metres: u32,
+    grey: Vec<u16>,
+}
+
+impl HeightMap {
+    /// A height map from its grey values, a row at a time from the top.
+    pub fn new(grid: MapGrid, sea_level: u16, white_metres: u32, grey: Vec<u16>) -> HeightMap {
+        assert_eq!(grey.len(), grid.width as usize * grid.height as usize);
+        HeightMap {
+            grid,
+            sea_level,
+            white_metres,
+            grey,
+        }
+    }
+
+    /// Reads a height map from the bytes of its PNG and the text of its
+    /// sidecar.
+    pub fn from_png(png_bytes: &[u8], sidecar: &str) -> Result<HeightMap, MapError> {
+        let sidecar: HeightSidecar = ron::from_str(sidecar).map_err(|e| MapError::Parse {
+            file: HEIGHT_SIDECAR.to_string(),
+            message: e.to_string(),
+        })?;
+        if sidecar.white_metres == 0 || sidecar.sea_level == u16::MAX {
+            return Err(MapError::BadHeightSidecar {
+                file: HEIGHT_SIDECAR.to_string(),
+                message: "white_metres must be above 0, and sea_level below 65535".to_string(),
+            });
+        }
+        let image = decode(HEIGHT_PNG, png_bytes)?;
+        if image.colour != png::ColorType::Grayscale || image.depth != png::BitDepth::Sixteen {
+            return Err(MapError::NotGrey16 {
+                file: HEIGHT_PNG.to_string(),
+                found: image.describe(),
+            });
+        }
+        let grid = MapGrid::new(
+            HEIGHT_PNG,
+            sidecar.scale,
+            sidecar.offset,
+            image.width,
+            image.height,
+        )?;
+        let mut grey = Vec::with_capacity(grid.width as usize * grid.height as usize);
+        for row in image.rows() {
+            grey.extend(
+                row.chunks_exact(2)
+                    .take(grid.width as usize)
+                    .map(|pair| u16::from_be_bytes([pair[0], pair[1]])),
+            );
+        }
+        Ok(HeightMap::new(
+            grid,
+            sidecar.sea_level,
+            sidecar.white_metres,
+            grey,
+        ))
+    }
+
+    /// The grey value of a pixel.
+    pub fn grey(&self, x: u32, y: u32) -> u16 {
+        self.grey[self.grid.index(x, y)]
+    }
+
+    /// The height of a pixel above sea level, in whole metres (rounded to
+    /// the nearest; below sea level is negative).
+    pub fn metres(&self, x: u32, y: u32) -> i32 {
+        let above = i64::from(self.grey(x, y)) - i64::from(self.sea_level);
+        let span = i64::from(u16::MAX - self.sea_level);
+        let scaled = above * i64::from(self.white_metres);
+        ((2 * scaled + span).div_euclid(2 * span)) as i32
+    }
+
+    /// The height of a pixel in height steps above sea level.
+    pub fn steps(&self, x: u32, y: u32) -> i32 {
+        self.metres(x, y).div_euclid(STEP_METRES as i32)
+    }
+
+    /// The grey value that stands for `metres` above sea level, rounded to
+    /// the nearest and kept inside 0 to 65535.
+    pub fn grey_for(sea_level: u16, white_metres: u32, metres: i32) -> u16 {
+        let span = i64::from(u16::MAX - sea_level);
+        let scaled = i64::from(metres) * span;
+        let above = (2 * scaled + i64::from(white_metres)).div_euclid(2 * i64::from(white_metres));
+        (i64::from(sea_level) + above).clamp(0, i64::from(u16::MAX)) as u16
+    }
+
+    /// The map as a 16-bit greyscale PNG. The same map gives the same bytes
+    /// on every run and every machine.
+    pub fn to_png(&self) -> Vec<u8> {
+        let mut data = Vec::with_capacity(self.grey.len() * 2);
+        for value in &self.grey {
+            data.extend_from_slice(&value.to_be_bytes());
+        }
+        encode(
+            &self.grid,
+            png::ColorType::Grayscale,
+            png::BitDepth::Sixteen,
+            None,
+            &data,
+        )
+    }
+}
+
+/// The biome map: for each pixel, a biome in the table or none (sea or
+/// unpainted).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BiomeMap {
+    pub grid: MapGrid,
+    /// 0 for none, otherwise one more than the biome's place in the table.
+    cells: Vec<u8>,
+}
+
+impl BiomeMap {
+    /// A biome map from each pixel's biome (its place in the table, or
+    /// `None`), a row at a time from the top.
+    pub fn new(grid: MapGrid, biomes: &[Option<usize>]) -> BiomeMap {
+        assert_eq!(biomes.len(), grid.width as usize * grid.height as usize);
+        let cells = biomes
+            .iter()
+            .map(|b| b.map_or(0, |i| u8::try_from(i + 1).expect("at most 255 biomes")))
+            .collect();
+        BiomeMap { grid, cells }
+    }
+
+    /// Reads a biome map from the bytes of its PNG and the text of its
+    /// sidecar, finding each pixel's biome by its colour in `table`.
+    pub fn from_png(
+        png_bytes: &[u8],
+        sidecar: &str,
+        table: &BiomeTable,
+    ) -> Result<BiomeMap, MapError> {
+        let sidecar: BiomeSidecar = ron::from_str(sidecar).map_err(|e| MapError::Parse {
+            file: BIOME_SIDECAR.to_string(),
+            message: e.to_string(),
+        })?;
+        let image = decode(BIOME_PNG, png_bytes)?;
+        let palette = match (&image.palette, image.colour) {
+            (Some(palette), png::ColorType::Indexed) => palette.clone(),
+            _ => {
+                return Err(MapError::NotIndexed {
+                    file: BIOME_PNG.to_string(),
+                    found: image.describe(),
+                })
+            }
+        };
+        let grid = MapGrid::new(
+            BIOME_PNG,
+            sidecar.scale,
+            sidecar.offset,
+            image.width,
+            image.height,
+        )?;
+        let colours = table.colours()?;
+        // Each palette entry's biome cell value, or None for a colour the
+        // table does not have. A stray colour is an error only where used.
+        let lookup: Vec<Option<u8>> = palette
+            .chunks_exact(3)
+            .map(|rgb| {
+                colours
+                    .iter()
+                    .position(|c| c[..] == rgb[..])
+                    .map(|i| i as u8)
+            })
+            .collect();
+        let bits = match image.depth {
+            png::BitDepth::One => 1,
+            png::BitDepth::Two => 2,
+            png::BitDepth::Four => 4,
+            _ => 8,
+        };
+        let mut cells = Vec::with_capacity(grid.width as usize * grid.height as usize);
+        for (y, row) in image.rows().enumerate() {
+            for x in 0..grid.width {
+                let index = palette_index(row, x, bits);
+                match lookup.get(index as usize).copied().flatten() {
+                    Some(cell) => cells.push(cell),
+                    None => {
+                        let rgb = palette
+                            .get(index as usize * 3..index as usize * 3 + 3)
+                            .map_or([0, 0, 0], |c| [c[0], c[1], c[2]]);
+                        return Err(MapError::UnknownColour {
+                            file: BIOME_PNG.to_string(),
+                            colour: colour_text(rgb),
+                            x,
+                            y: y as u32,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(BiomeMap { grid, cells })
+    }
+
+    /// The biome of a pixel, by its place in the table, or `None` for sea or
+    /// unpainted land.
+    pub fn biome(&self, x: u32, y: u32) -> Option<usize> {
+        self.cells[self.grid.index(x, y)].checked_sub(1).map(usize::from)
+    }
+
+    /// The map as an 8-bit indexed PNG whose palette is the table's colours
+    /// in order, unpainted first. The same map gives the same bytes on every
+    /// run and every machine.
+    pub fn to_png(&self, table: &BiomeTable) -> Result<Vec<u8>, MapError> {
+        let palette: Vec<u8> = table.colours()?.into_iter().flatten().collect();
+        Ok(encode(
+            &self.grid,
+            png::ColorType::Indexed,
+            png::BitDepth::Eight,
+            Some(palette),
+            &self.cells,
+        ))
+    }
+}
+
+/// The height map, the biome map and the biome table, on one grid.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorldMaps {
+    pub height: HeightMap,
+    pub biome: BiomeMap,
+    pub table: BiomeTable,
+}
+
+impl WorldMaps {
+    /// Reads all three from their bytes and texts, and checks that the two
+    /// maps are on the same grid.
+    pub fn from_parts(
+        height_png: &[u8],
+        height_sidecar: &str,
+        biome_png: &[u8],
+        biome_sidecar: &str,
+        table: &str,
+    ) -> Result<WorldMaps, MapError> {
+        let table = BiomeTable::from_text(table)?;
+        let height = HeightMap::from_png(height_png, height_sidecar)?;
+        let biome = BiomeMap::from_png(biome_png, biome_sidecar, &table)?;
+        if height.grid != biome.grid {
+            return Err(MapError::GridsDiffer {
+                height: height.grid,
+                biome: biome.grid,
+            });
+        }
+        Ok(WorldMaps {
+            height,
+            biome,
+            table,
+        })
+    }
+
+    /// Reads the five files of a maps folder, such as `data/world/maps`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn read(dir: &std::path::Path) -> Result<WorldMaps, MapError> {
+        let bytes = |name: &str| {
+            std::fs::read(dir.join(name)).map_err(|e| MapError::Io {
+                file: name.to_string(),
+                message: e.to_string(),
+            })
+        };
+        let text = |name: &str| {
+            bytes(name).and_then(|b| {
+                String::from_utf8(b).map_err(|e| MapError::Io {
+                    file: name.to_string(),
+                    message: e.to_string(),
+                })
+            })
+        };
+        WorldMaps::from_parts(
+            &bytes(HEIGHT_PNG)?,
+            &text(HEIGHT_SIDECAR)?,
+            &bytes(BIOME_PNG)?,
+            &text(BIOME_SIDECAR)?,
+            &text(BIOME_TABLE)?,
+        )
+    }
+
+    /// The key of the biome at a world cell, or `None` for sea, unpainted
+    /// land or a cell the maps do not cover.
+    pub fn biome_at(&self, cell: WorldCell) -> Option<&str> {
+        let (x, y) = self.biome.grid.pixel_of(cell)?;
+        let index = self.biome.biome(x, y)?;
+        Some(self.table.biomes[index].key.as_str())
+    }
+
+    /// The painted height at a world cell's map pixel, in metres above sea
+    /// level, or `None` outside the maps. No blending between pixels yet:
+    /// that is the chunk generator's (step 29).
+    pub fn metres_at(&self, cell: WorldCell) -> Option<i32> {
+        let (x, y) = self.height.grid.pixel_of(cell)?;
+        Some(self.height.metres(x, y))
+    }
+}
+
+/// A decoded PNG, before it is checked as a height or biome map.
+struct Image {
+    width: u32,
+    height: u32,
+    colour: png::ColorType,
+    depth: png::BitDepth,
+    palette: Option<Vec<u8>>,
+    line_size: usize,
+    data: Vec<u8>,
+}
+
+impl Image {
+    fn describe(&self) -> String {
+        let colour = match self.colour {
+            png::ColorType::Grayscale => "greyscale",
+            png::ColorType::Rgb => "RGB",
+            png::ColorType::Indexed => "indexed colour",
+            png::ColorType::GrayscaleAlpha => "greyscale with alpha",
+            png::ColorType::Rgba => "RGBA",
+        };
+        let bits = match self.depth {
+            png::BitDepth::One => 1,
+            png::BitDepth::Two => 2,
+            png::BitDepth::Four => 4,
+            png::BitDepth::Eight => 8,
+            png::BitDepth::Sixteen => 16,
+        };
+        format!("{bits}-bit {colour}")
+    }
+
+    fn rows(&self) -> impl Iterator<Item = &[u8]> {
+        self.data
+            .chunks(self.line_size)
+            .take(self.height as usize)
+    }
+}
+
+fn decode(file: &str, bytes: &[u8]) -> Result<Image, MapError> {
+    let error = |e: png::DecodingError| MapError::Png {
+        file: file.to_string(),
+        message: e.to_string(),
+    };
+    let limits = png::Limits {
+        bytes: MAX_IMAGE_BYTES,
+    };
+    let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), limits);
+    decoder.set_transformations(png::Transformations::IDENTITY);
+    let mut reader = decoder.read_info().map_err(error)?;
+    let info = reader.info();
+    let (width, height, colour, depth) = (info.width, info.height, info.color_type, info.bit_depth);
+    let palette = info.palette.as_ref().map(|p| p.to_vec());
+    let size = reader.output_buffer_size().ok_or_else(|| MapError::Png {
+        file: file.to_string(),
+        message: "the image is too large".to_string(),
+    })?;
+    let mut data = vec![0; size];
+    let frame = reader.next_frame(&mut data).map_err(error)?;
+    Ok(Image {
+        width,
+        height,
+        colour,
+        depth,
+        palette,
+        line_size: frame.line_size,
+        data,
+    })
+}
+
+/// The palette index of pixel `x` in a row packed at `bits` bits a pixel,
+/// high bits first.
+fn palette_index(row: &[u8], x: u32, bits: u32) -> u8 {
+    if bits == 8 {
+        return row[x as usize];
+    }
+    let per_byte = 8 / bits;
+    let byte = row[(x / per_byte) as usize];
+    let shift = 8 - bits * (x % per_byte + 1);
+    (byte >> shift) & ((1u8 << bits) - 1)
+}
+
+fn encode(
+    grid: &MapGrid,
+    colour: png::ColorType,
+    depth: png::BitDepth,
+    palette: Option<Vec<u8>>,
+    data: &[u8],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, grid.width, grid.height);
+        encoder.set_color(colour);
+        encoder.set_depth(depth);
+        if let Some(palette) = palette {
+            encoder.set_palette(palette);
+        }
+        // fdeflate, not flate2: flate2's output can change with the backend
+        // another crate in the build turns on, and these bytes must not.
+        encoder.set_deflate_compression(png::DeflateCompression::FdeflateUltraFast);
+        encoder.set_filter(png::Filter::Paeth);
+        let mut writer = encoder.write_header().expect("writing to memory");
+        writer.write_image_data(data).expect("writing to memory");
+    }
+    out
+}

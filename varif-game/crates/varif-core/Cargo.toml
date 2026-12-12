@@ -7,3 +7,6 @@ description = "The world model of Varif: state, rules, commands and events. No e
 [dependencies]
 serde.workspace = true
 ron.workspace = true
+# Reads and writes the height and biome maps (C2). Pure Rust, so the web
+# build keeps it.
+png = "0.18"
