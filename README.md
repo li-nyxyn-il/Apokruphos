@@ -16,9 +16,9 @@ Act 1 is being built first, since it brings in most of the world, characters and
 
 | Folder | What it holds |
 |---|---|
-| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions and the world), a command-line front end and an egui window. See its [README](varif-game/README.md). |
+| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions, the world and quests), a command-line rules tester (`varif-cli`), and a frozen egui window (`varif-gui`). See its [README](varif-game/README.md). |
 | [`varif-master/`](varif-master/) | The lore of Varif as an Obsidian vault: the Ecumency, the Phionyx, peoples, regions, cities, eras, and every character grouped by Line. Start at [`Variff Home.md`](varif-master/Variff%20Home.md). |
-| [`varif-art/`](varif-art/) | Visual reference: the style guide and palette (`style/`), plus the whiteboard script alphabet (`language/`). |
+| [`varif-art/`](varif-art/) | Visual reference and art pipeline: the style guide and locked v2.3 palette (`style/`), concept art and references (`references/`), mythic item icons (`items/`), the whiteboard script alphabet (`language/`), and Python validation, generation and atlas-packing tools (`tools/`). |
 
 ### Key lore documents
 
@@ -33,18 +33,18 @@ You need Rust, which you can install from <https://rustup.rs>. Then:
 
 ```sh
 cd varif-game
-cargo test                # run the tests
+cargo test                # run the core and CLI tests
 cargo bevy                # play: the Bevy game
-cargo bevy -- --edit      # the editor: people, factions and the world
-cargo gui                 # the egui window
+cargo bevy -- --edit      # the editor: people, factions, the world and quests
+cargo gui                 # the egui window (frozen; no new features)
 cargo run                 # walk the road at the command line (type `help`)
 ```
 
 The first build takes a few minutes while the engine compiles.
 
-Both front ends also run in a browser, phones included:
-- the Bevy game at <https://li-nyxyn-il.github.io/Apokruphos/bevy/>;
-- the egui window at <https://li-nyxyn-il.github.io/Apokruphos/>.
+Both graphical front ends also run in a browser, phones included:
+- the Bevy game (player-facing target) at <https://li-nyxyn-il.github.io/Apokruphos/bevy/>;
+- the frozen egui window at <https://li-nyxyn-il.github.io/Apokruphos/>.
 
 Every push to `main` that touches `varif-game/` rebuilds them. The [game README](varif-game/README.md#playing-the-bevy-game) says how to play.
 
@@ -55,7 +55,7 @@ Every push to `main` that touches `varif-game/` rebuilds them. The [game README]
 - **Change goes through commands.** A front end calls `world.apply(command)` and gets back events, or an error that leaves the world unchanged.
 - **Deterministic.** The seeded random number generator lives inside the world, so the same seed and the same commands always produce the same history.
 
-A month is 50 days, so a year is 400 days. Other placeholder values, such as travel speed, distances and the starting cast, are marked `ASSUMPTION` in the code and data. The [game README](varif-game/README.md#placeholders-to-replace) lists them.
+A month is 50 days, so a year is 400 days. Other placeholder values, such as travel speeds, encounter chances, combat tuning numbers and the starting cast, are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data. The [game README](varif-game/README.md#placeholders-to-replace) lists them.
 
 ## Browsing the lore
 
@@ -63,12 +63,13 @@ Open the repository root as a vault in [Obsidian](https://obsidian.md). The note
 
 ## Status
 
-This is early work in progress. The playable world is being built in Bevy, step by step, following the implementation roadmap in the design page "Apokruphos: Playable World Space in Bevy". The rules stay in the engine-free `varif-core`, and Bevy only draws the world and sends commands.
+This is active work in progress. The playable game is built in **Bevy 0.20** (`varif-bevy`), while `varif-gui` (egui) is frozen and `varif-cli` remains the rules tester. All rules stay in the engine-free `varif-core`; Bevy only renders the world and sends commands.
 
-Steps 1–19 of the roadmap are done, which completes phases A–E. On placeholder art you can:
-- travel the Neck on the strategic map;
-- walk a town's grid in real time or turn by turn;
-- find NPCs where their schedules put them;
-- talk to them.
+What is built on `main` (on placeholder art):
+- **Playable World Space Phases A–F (steps 1–24):** strategic travel across the Neck, real-time and turn-based town walking, scheduled NPCs, branching dialogue, crossings and lazy NPC replanning, and the Bevy authoring editor (`People`, `Factions`, `World`, `Map`, `Schedule timeline`, `Town painter`, and `Quests`).
+- **Faction hierarchy, crimes and quests:** full 192 zdy Umbara → Pynumbra → Province → County hierarchy, Lines, role sets, and crime ledger in `data/factions.ron`; branching quest state machines and dynamic dialogue topics in `varif-core` and the editor (`data/quests/` is still empty — see [`example-gate-word.ron`](varif-game/docs/quests/example-gate-word.ron)).
+- **Character combat and NPC combat AI (C0–C8):** simultaneous 6-sub-step rounds, predictive reach-zone/habit/morale/pack AI planner, a placeholder fight screen in Bevy, 10 mob species in `data/mobs/`, per-faction defeat tables and lasting wounds, wraiths/kryptids/rites/wards/mounts, and haunting.
+- **C2 walkable roads & generated ground — Phase G (steps 25–28):** unified world frame (744 cells per map pixel, 32×32 chunks), 16-bit height and indexed biome map loaders with the 12-biome table, deterministic 2× slice placeholder maps, and traced road shapes with drawn lengths for the slice roads.
+- **Art pipeline:** locked v2.3 palette (99 colours), Python palette checker/fixer, Grok Imagine prompt runner, and Bevy atlas packer in [`varif-art/tools/`](varif-art/tools/) with CI checks; in-game sprites and tilesets are still placeholders (`varif-game/assets/sprites/` is empty).
 
-Next come the editor tools for authoring towns and data (phase F). After that, the work waits on the real height and biome maps, the real town layouts, and the first art. The plan and findings of each step are in [`varif-game/docs/superpowers/plans/`](varif-game/docs/superpowers/plans/).
+Next up: C2 Phases H–J (steps 29–39: deterministic chunk generation, roads and town stamps on generated ground, drop-in/pull-out road walking, chunk streaming, and editor stamp/road tools), Fauna biome encounter tables (Mob0–Mob1), Act I quests and Sthepenhall cast, and replacing the placeholder maps, town layouts and sprites with final art. The plan and findings of each step are in [`varif-game/docs/superpowers/plans/`](varif-game/docs/superpowers/plans/) and design specs in [`varif-game/docs/superpowers/specs/`](varif-game/docs/superpowers/specs/).

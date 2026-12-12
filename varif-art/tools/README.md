@@ -2,9 +2,12 @@
 
 [[apokruphos-documents-hub]]
 
-Checks and fixes for the asset pipeline's Layer 3 (Validation). See the Notion page
-*Asset Design Pipeline — Groundwork*. Python 3.9+. PNG needs nothing installed;
-JPEG needs Pillow (`pip install pillow`).
+Tools for the Apokruphos art pipeline: Layer 3 validation and palette fixing
+(`palette_check.py`), Layer 2 Grok Imagine generation and post-processing
+(`art_gen.py`), and Bevy atlas packing (`atlas_pack.py`). See the Notion page
+*Asset Design Pipeline — Groundwork*. Requires Python 3.9+ (`art_gen.py`
+requires Python 3.11+ for stdlib `tomllib`). PNG works with the standard
+library alone; JPEG or WebP input requires Pillow (`pip install pillow`).
 
 ## Palette checker
 
