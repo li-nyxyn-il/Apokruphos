@@ -217,7 +217,9 @@
     ),
     // A month on the road across the neck and back: a stay in Yhlgrym,
     // the canyon to Atzhaim, a stay there, and the canyon home.
-    // 540 + 60 + 540 + 60 = 1200 hours, which is fifty days.
+    // 514 + 86 + 514 + 86 = 1200 hours, which is fifty days. Each leg is
+    // the canyon road's 86 leagues at a league an hour (the stays were 540
+    // when the road was 60 leagues).
     // ASSUMPTION: the person, until the cast of the era is decided.
     (
         key: "iorvyn",
@@ -237,16 +239,16 @@
         ),
         schedule: (
             spans: [
-                (hours: 540, place: "yhlgrym", site: Some("inn")),
+                (hours: 514, place: "yhlgrym", site: Some("inn")),
                 (
-                    hours: 60,
+                    hours: 86,
                     place: "atzhaim",
                     road_from: Some("yhlgrym"),
                     road_to: Some("atzhaim"),
                 ),
-                (hours: 540, place: "atzhaim", site: Some("market")),
+                (hours: 514, place: "atzhaim", site: Some("market")),
                 (
-                    hours: 60,
+                    hours: 86,
                     place: "yhlgrym",
                     road_from: Some("atzhaim"),
                     road_to: Some("yhlgrym"),

@@ -110,8 +110,8 @@ fn atzhaim_can_be_reached_by_the_road_or_through_maphlia() {
     assert_eq!(names(&world, &routes[0].stops), ["Atzhaim"]);
     assert_eq!(
         routes[0].time,
-        GameMinutes::from_hours(60),
-        "sixty leagues is sixty hours"
+        GameMinutes::from_hours(86),
+        "eighty-six leagues is eighty-six hours"
     );
 
     // The map has many loops, so there are many slower ways. The quickest

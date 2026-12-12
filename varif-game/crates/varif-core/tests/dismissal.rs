@@ -9,8 +9,12 @@ use varif_core::{
     Entry, Event, FactionId, GameMinutes, Node, PersonId, Role, World,
 };
 
+/// The real data, with no road encounters to stop the walks these tests
+/// take.
 fn first_leg() -> World {
-    load_world(FIRST_LEG).unwrap()
+    let mut world = load_world(FIRST_LEG).unwrap();
+    common::without_encounters(&mut world);
+    world
 }
 
 fn person(world: &World, key: &str) -> PersonId {

@@ -7,8 +7,12 @@ use varif_core::{
 mod common;
 use common::FIRST_LEG;
 
+/// The real data, with no road encounters to stop the walks these tests
+/// take.
 fn first_leg() -> World {
-    load_world(FIRST_LEG).expect("the first leg data should load")
+    let mut world = load_world(FIRST_LEG).expect("the first leg data should load");
+    common::without_encounters(&mut world);
+    world
 }
 
 fn person(world: &World, key: &str) -> PersonId {

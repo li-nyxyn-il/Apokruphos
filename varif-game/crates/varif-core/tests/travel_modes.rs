@@ -66,7 +66,7 @@ fn the_time_for_a_distance_rounds_up_to_a_whole_minute() {
 }
 
 #[test]
-fn on_horseback_the_falls_road_takes_thirteen_and_a_half_hours() {
+fn on_horseback_the_falls_road_takes_twenty_two_and_a_half_hours() {
     let mut world = first_leg();
     world
         .apply(Command::SetTravelMode {
@@ -85,9 +85,9 @@ fn on_horseback_the_falls_road_takes_thirteen_and_a_half_hours() {
     assert!(events.iter().any(|e| matches!(
         e,
         Event::Traveled { distance, time, .. }
-            if *distance == Distance::from_leagues(27) && *time == GameMinutes::new(810)
+            if *distance == Distance::from_leagues(45) && *time == GameMinutes::new(1350)
     )));
-    assert_eq!(clock(&world) - start, 810);
+    assert_eq!(clock(&world) - start, 1350);
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn one_long_order_and_many_short_ones_cost_the_same_fatigue() {
         }
         tiredness(&world)
     };
-    let at_once = falls_road(27);
+    let at_once = falls_road(45);
     assert_eq!(at_once, falls_road(1));
     assert_eq!(at_once, falls_road(9));
     assert_eq!(
@@ -116,7 +116,7 @@ fn one_long_order_and_many_short_ones_cost_the_same_fatigue() {
         "an order may run past the road's end"
     );
     // ASSUMPTION: half a point an hour on foot on a road.
-    assert_eq!(at_once[0], (100 - 13, FATIGUE_UNITS_PER_POINT / 2));
+    assert_eq!(at_once[0], (100 - 22, FATIGUE_UNITS_PER_POINT / 2));
 }
 
 #[test]

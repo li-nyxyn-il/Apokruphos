@@ -40,6 +40,15 @@ pub fn with_crossings(text: &str, road: (&str, &str), crossings: &str) -> String
     format!("{} crossings: [{crossings}],{}", &text[..at], &text[at..])
 }
 
+/// Takes every road's encounter chance to nothing, for tests of something
+/// else that walk the real roads and must not be stopped by a fight.
+#[allow(dead_code)]
+pub fn without_encounters(world: &mut varif_core::World) {
+    for road in &mut world.roads {
+        road.encounter_chance = 0;
+    }
+}
+
 /// The people files of `data/people`, which the factions file's heads name.
 #[allow(dead_code)]
 pub fn people() -> Vec<(String, String)> {
