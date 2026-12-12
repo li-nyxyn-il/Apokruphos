@@ -4,18 +4,19 @@
 
 The Apokruphos game, as a Rust workspace:
 - `varif-core` holds the state and rules of Varif, the world model, as a plain library with no game engine in it.
-- `varif-bevy` is the playable world, built in Bevy.
-- A command-line program and an egui window are kept beside it for testing the rules.
+- `varif-bevy` is the playable game and authoring editor, built in Bevy 0.20.
+- `varif-cli` is the command-line rules tester, and `varif-gui` is an earlier egui window (now frozen; new gameplay goes to `varif-bevy` only).
 
 ## Run it
 
 Install Rust from <https://rustup.rs>, then from this folder:
 
 ```
-cargo test                        # run the tests
+cargo test                        # run the core and CLI tests
+cargo test --workspace            # include varif-bevy and varif-gui
 cargo bevy                        # play: the Bevy game
-cargo bevy -- --edit              # the editor: people, factions and the world
-cargo gui                         # the egui window
+cargo bevy -- --edit              # the editor: people, factions, the world and quests
+cargo gui                         # the egui window (frozen)
 cargo run                         # walk the road at the command line (type `help`)
 cargo run -- check-data           # check the data in data/: errors and warnings
 cargo run -- check-data --strict  # the same, but warnings fail too
@@ -28,11 +29,13 @@ The first build of `cargo bevy` or `cargo gui` takes a few minutes while the eng
 `check-data` loads the data the way the game does.
 - **Errors** are what the game refuses to load. A height or biome map in `data/world/maps` that cannot be read (wrong size or kind, a scale that does not divide 744, a colour no biome has) is an error too.
 - **Warnings** are worth a look but don't stop it:
+  - a faction whose parent has an unexpected kind in the hierarchy;
   - a place no road reaches;
   - a gate that faces a place with no road to it;
   - a person stored somewhere their schedule doesn't put them;
-  - a gap in the map layout;
+  - a gap in the map layout, or a place sitting off the map;
   - a town grid whose origin is not in its place's map cell (origin = map position times 744);
+  - a road shape whose length differs from `leagues` by more than 25%, or whose endpoint is off its place on the map;
   - dialogue or an item that names a crossing that doesn't exist.
 
 A place no road is meant to reach can be marked `unconnected: true` in `data/world/places.ron` to silence its warning.
@@ -56,6 +59,12 @@ Tap or click the title screen to begin. The party starts at Sthepenhall's gate.
 - Each Travel order covers one road leg, at most 8 game hours. Press Travel again to go on.
 - The journey plays back on the map. **Skip** jumps ahead.
 - An encounter on the road stops on a card. Press **Continue**.
+
+**In a fight** (placeholder fight screen):
+- Tap a party fighter, then tap a cell to move there or a foe to strike (or speak a rite at a wraith).
+- Use **Defend**, **Hold**, **Ward**, **Dismount**, **Flee**, **Yield**, **Undo** and **Clear** to shape each 6-sub-step round.
+- Press **Go** to commit everyone's orders at once, or **Auto** to let the AI play the fight out.
+- After winning, choose a fate (**Kill**, **Rob**, **Capture** or **Leave**) for each fallen foe.
 
 **The other buttons:**
 - **Make camp**, **Rest** and **Pack up** handle the night on the road.
@@ -90,60 +99,72 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | Path | What it holds |
 |---|---|
 | `crates/varif-core` | The library: types, rules, commands and events |
-| `crates/varif-bevy` | The Bevy game (the `varif-bevy` program, run with `cargo bevy`) and the editor (`cargo bevy -- --edit`) |
-| `crates/varif-cli` | The command-line front end (the `varif` program) |
-| `crates/varif-gui` | The egui window (the `varif-gui` program) |
-| `data/world/` | The world data, split into seven files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron` (with any crossings), `cast.ron`, `dialogue.ron` and `towns.ron` (the town grids, placeholders for now) |
+| `crates/varif-bevy` | The Bevy game (`cargo bevy`) and the editor (`cargo bevy -- --edit`) |
+| `crates/varif-cli` | The command-line front end and rules tester (`varif`) |
+| `crates/varif-gui` | The earlier egui window (`varif-gui`, frozen) |
+| `data/world/` | The world data, split into seven files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron` (with shapes and any crossings), `cast.ron`, `dialogue.ron` and `towns.ron` (the town grids, placeholders for now) |
 | `data/world/maps/` | The height map (`height.png`, 16-bit grey, black at sea level) and biome map (`biome.png`, indexed colour) the ground will be generated from, each with a sidecar (`height.ron`, `biome.ron`) giving its scale, offset and, for height, the height of white; and the biome table (`biome_table.ron`), the 12 biomes and their map colours. The maps are placeholders of the slice route for now |
 | `data/people/` | One file per person made or edited in the NPC editor, `<key>.ron` |
-| `data/factions.ron` | Every faction, its head, and the hostility between them |
+| `data/factions.ron` | Every faction, its kind, parent, role set, head, hostility, crime kinds, surrender policy and defeat table |
+| `data/ai/` | Built-in enemy combat AI tables: `archetypes.ron` and `difficulty.ron` |
+| `data/mobs/` | Built-in species definitions (`<key>.ron`) for animals, mounts, wraiths and kryptids in fights |
 | `data/map_layout.ron` | Where each place is drawn on the strategic map, in pixels of the Umbara map |
 | `data/umbara_roads_only.png` | The Umbara roads-only map, built in as the strategic map's background |
-| `assets/sprites/` | The images an NPC can be shown with, picked in the editor's Sprites tab |
+| `assets/sprites/` | The images an NPC can be shown with, picked in the editor's Sprites tab (empty placeholder folder for now) |
+| `docs/quests/` | Worked example quest (`example-gate-word.ron`); live quests will go under `data/quests/` |
 | `docs/superpowers/plans/` | The plan and findings of each roadmap step |
+| `docs/superpowers/specs/` | Design specs for the NPC editor, factions, faction hierarchy and quest system |
 
 Inside `varif-core/src`:
 
 | File | What it holds |
 |---|---|
-| `world.rs` | `World` and its tables: places, roads, people, the party, the journal |
+| `world.rs` | `World` and its tables: places, roads, people, the party, active fight, haunts, carcasses, quests, the journal |
 | `command.rs` | `Command`, `Event` and the rules in `World::apply` |
-| `data.rs`, `world_dir.rs` | Loading a world from its data files |
+| `data.rs`, `world_dir.rs` | Loading and saving a world from its data files |
 | `checks.rs` | The data checks that warn without refusing |
+| `authoring.rs` | `AuthoringDoc`, exact-inverse edits, and undo/redo shared by the editor |
 | `calendar.rs` | `Date`, with eight months and five weekdays |
 | `units.rs` | `Distance` (walk-minutes, 60 to the league) and `GameMinutes`, kept apart, and the paces of each travel mode |
 | `fatigue.rs` | Fatigue by the game minute, and rest |
 | `pump.rs` | The clock pump: the real time a host's frame hands to the world clock |
 | `replay.rs` | The replay log of commands and elapsed time, which plays a run again exactly |
+| `space.rs` | Unified world coordinate frame (`WorldCell`, `ChunkCoord`, 744 cells per map pixel, 32×32 chunks) |
+| `maps.rs` | Height map (16-bit greyscale), biome map (indexed PNG), and 12-biome table loaders |
+| `road_shape.rs` | Road polylines, strategic-map tracing, terrain drafting and length checks |
 | `town.rs` | Town grids, positions in sixteenths of a cell, and walks across a town |
 | `schedule.rs` | Where an NPC is, as a repeating cycle of spans |
 | `trip.rs` | NPC trips that replan when a crossing changes, and dismissed followers travelling home |
 | `crossing.rs` | Bridges, fords, ferries and the other crossings, with their state |
 | `knowledge.rs` | What the player knows: known crossings and explored map cells |
-| `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (not used by the game yet) |
+| `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; not yet wired to off-road travel) |
 | `layout.rs` | Where places sit on the strategic map, for the front ends |
-| `character.rs` | The shared sheet: role, factions, attitude, blood, heritage, akstada, tongues, vitals, inventory |
-| `faction.rs` | Factions as data, faction heads, and hostility |
+| `character.rs` | The shared sheet: role, factions, attitude, blood, heritage, akstada, tongues, vitals, wounds, inventory |
+| `faction.rs` | Faction hierarchy (Umbara, Pynumbri, provinces, counties, Lines, orders), roles, heads, hostility, surrender and defeat tables |
+| `crime.rs` | Crime ledger, severity, decay and grievance propagation up the faction tree |
 | `npc.rs` | Whether an NPC will talk, and what can be said to them |
-| `dialogue.rs` | Dialogue trees: entries, nodes and choices, with their `Condition`s and `Action`s |
+| `dialogue.rs` | Dialogue trees: entries, nodes, topics and choices, with their `Condition`s and `Action`s |
+| `quest.rs`, `quest_data.rs` | Branching quest state machines, triggers, dynamic dialogue topics and RON loading |
+| `combat/` | Simultaneous 6-sub-step combat resolver, enemy AI planner, reach zones/tactics, fates, wounds, wildlife, spirits/mounts and haunting (C1–C8) |
+| `mob.rs` | Mob species definitions (`MobDef`), carcasses, protections and offences |
 | `region.rs` | Regions, as data |
-| `rng.rs` | The seeded random number generator |
+| `rng.rs` | The seeded SplitMix64 random number generator and keyed `derive` streams |
 | `sky.rs` | The night sky: four Akstada and ten minor constellations a night, turned at noon |
 | `ids.rs` | `PlaceId`, `SiteId` and `PersonId` |
-| `sandbox.rs` | A world to try one person's conversation in, for the editor's test pane |
+| `sandbox.rs` | A scratch world to test one person's conversation or a quest in the editor |
 
 Inside `varif-bevy/src`:
 
 | Path | What it holds |
 |---|---|
 | `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, and the HUD's actions |
-| `render/` | The pixel canvas and isometric coordinates, the strategic map, the town view, the townspeople, the HUD and the dialogue overlay |
+| `render/` | The pixel canvas and isometric coordinates, the strategic map, the town view, the townspeople, the placeholder fight screen (`fight.rs`), the DX12 sprite shader workaround (`sprite_dx12.rs`), the HUD and the dialogue overlay |
 | `input.rs` | One pointer for mouse and touch: tap, drag and pinch |
-| `editor/` | The editor: People, Factions and World modes |
+| `editor/` | The editor: People, Factions, World and Quests modes |
 
-## Editing NPCs and factions
+## Editing NPCs, factions, world and quests
 
-The Bevy front end has an editor for people, their conversations, the factions, and the world's places, roads and regions:
+The Bevy front end has an editor for people, their conversations, the factions, the world's places, roads and regions, and branching quests:
 
 ```
 cargo bevy -- --edit                    # edit the data in data/ (the world folder data/world)
@@ -164,28 +185,29 @@ Plain `cargo bevy` is the game.
 
 **Where files go.**
 - Save writes one file per person, `data/people/<key>.ron`, beside the world folder.
-- People mode never writes the files in `data/world`. World mode writes `regions.ron`, `places.ron`, `roads.ron` and `towns.ron` there, and `data/map_layout.ron` beside it (see below).
+- People mode never writes the files in `data/world`. World mode writes `regions.ron`, `places.ron`, `roads.ron` and `towns.ron` there, and `data/map_layout.ron` beside it (see below). Quests mode writes one file per quest under `data/quests/<key>.ron`.
 - A people file replaces the person with the same key in `data/world/cast.ron`.
   - To change someone who is already there, such as Jonnoj, open them, edit, and save.
   - The editor then says the copy in `world/cast.ron` is shadowed, and you can delete it by hand.
 - Two files with the same key is a load error, and so is a file whose name is not its key.
-- The command-line program, the window and the Bevy game all read `data/people/`, and the web builds embed it.
+- The command-line program, the window and the Bevy game all read `data/people/` and `data/quests/`, and the web builds embed them.
 
-**Factions.** `data/factions.ron` lists every faction. Each has:
-- a `key`: lowercase letters, digits, `-` and `_`. People and dialogue refer to it.
-- a `name`;
-- `joinable`;
-- an optional `head`: the key of the person who leads it. A head must belong to the faction, as primary or secondary.
+**Factions.** `data/factions.ron` holds the full faction hierarchy (Umbara, 11 Pynumbri, 28 provinces, 73 counties, 28 Lines, plus orders and other factions), shared `role_sets`, and `crime_kinds`. Each faction has:
+- a `key`: lowercase letters, digits, `-` and `_`. People, quests and dialogue refer to it.
+- a `name`, optional `kind` (`Umbara`, `Pynumbra`, `Province`, `County`, `Line`), and optional `parent`;
+- `joinable` and `active` (defaults to true; `active: false` marks factions not in play in 192 zdy);
+- an optional `role_set` and custom `roles`, plus an optional `head` (the key of the person who leads it; must belong to the faction);
+- optional `surrender` policy and `defeat` table (inherited from parent; used by combat aftermath);
 - free-text `notes`;
 - a `hostility` map: this faction's index toward each faction named by key.
 
-Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` is the index of any pair the file does not name, and a faction toward itself is always 100. The `player` faction must be there; it cannot be joined, renamed or deleted.
+Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` is the index of any pair the file does not name, and a faction toward itself is always 100. Crimes lower felt hostility and decay over time across the faction tree. The `player` faction must be there; it cannot be joined, renamed or deleted.
 
-**Factions mode.** The selector at the top of the left panel switches between People and Factions.
+**Factions mode.** The selector at the top of the left panel switches between People, Factions, World and Quests.
 - **The list.** Factions mode lists the factions with New, Duplicate and Delete, and shows the file's problems under the list.
 - **Editing a faction.** The right side edits the selected faction:
   - its key. Rename changes it in every person and conversation that names it.
-  - its name, joinable, notes and head;
+  - its name, kind, parent, joinable, active, notes and head;
   - its members. A click opens that person in People mode.
   - a hostility grid: this faction toward each other faction, and each other faction toward this one, each a number from 0 to 100. A grey number is the default. Set it to give the pair a number of its own, and reset to go back. The file's default is at the top.
 - **Saving.** Save factions is refused while the file has a problem or nothing has changed.
@@ -218,6 +240,9 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
 - **Notes, not comments.** The four files are rewritten whole below their opening comments, so a note on one entry goes in its `notes`. The comments that were on single entries are now their notes.
 - World mode saves only into a world folder, not a single world file.
 
+**Quests mode.** The selector's fourth choice authors branching quests stored in `data/quests/<key>.ron` (see `docs/quests/example-gate-word.ron` for a worked example).
+- Its tabs are **Overview**, **Stages** (ordered exits, triggers, guard conditions, actions and objectives), **Graph** (visual branch graph), **Dialogue** (dynamic topics attached to NPCs while a stage is active) and **Test** (a scratch world bench to fire triggers, advance time, kill/attack people and step through stages).
+
 **Saves keep their own factions.** A saved game carries its own faction table and hostility, so editing `factions.ron` affects new games only.
 
 **Sprites.**
@@ -233,9 +258,9 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
 - A choice has a condition, a list of actions, and a next node, or none to end the conversation.
 - A node nothing leads to is a warning.
 
-Conditions: Always, All, Any, Not, Attitude, Hostility, Friendliness, Bucket, FactionHostility, IsFactionHead, IsFollower, InParty, Recruitable, Dismissed, PlayerHas, NpcHas, Flag, HourBetween, PartyAtSite and Knows (the player knows a crossing or has explored an area).
+Conditions: Always, All, Any, Not, Attitude, Hostility, Friendliness, Bucket, FactionHostility, IsFactionHead, HasRole, IsWithin, FactionActive, OpenCrimes, IsFollower, InParty, Recruitable, Dismissed, PlayerHas, NpcHas, Flag, HourBetween, PartyAtSite, Knows (the player knows a crossing or has explored an area), QuestAt, QuestRunning, QuestEnded, QuestVisited, ObjectiveDone, HasTopic, PlayerInFaction, PersonDead and About.
 
-Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, GrantItem, Recruit, Dismiss (the follower leaves and travels home), Reveal (tell the player of a crossing or an area), SetRecruitable, SetFlag, ClearFlag, WriteJournal and StartCombat (a placeholder until combat exists).
+Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, GrantItem, Recruit, Dismiss (the follower leaves and travels home), Reveal (tell the player of a crossing or an area), SetRecruitable, SetFlag, ClearFlag, WriteJournal, StartCombat (opens a fight), AssignRole, RemoveRole, RecordCrime, PardonCrimes, StartQuest, SetQuestStage, RevealQuest, FailQuest, Signal, AddTopic, RemoveTopic, JoinFaction and LeaveFaction.
 
 **Test pane.** On the Dialogue tab, the panel on the right runs the person's conversation in a scratch world.
 - **Setting it up.** Set:
@@ -267,7 +292,7 @@ Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, Grant
   - Fighters may pass through each other mid-move. Only where they end the round is settled: a fighter on its own start cell keeps it, then momentum, size and a keyed draw decide, and losers walk back along their own path.
   - Every random draw is keyed from the fight's seed, the round, the sub-step, the fighter and what the draw is for, so the same seed and plans always give the same log.
   - In the world, a fight opens when someone is too hostile to talk to, when a dialogue choice starts combat, or when the player attacks someone (`attack` in the command-line game). The clock turns turn-based until it ends, and each round spends 6 game seconds.
-  - The party plans with `SubmitPlans`; `AutoResolve` plays the fight out. The enemy planner (`plan_side`, from the NPC Combat AI design) plans every other side from the fight as it stands, never from the party's orders, and plays the party too in `AutoResolve`. Each fighter has an archetype: a bandit is a Raider (goes for the weakest, breaks early, runs when hurt), a holder of a `guard` role a Guard (holds its post, never leaves its leash, steady), anyone else a Brawler (presses in, defends when hurt); a Beast archetype waits for animals. The planner works out where each opponent could stand and strike on each sub-step (its reach zone), plays each opponent three ways (it holds, closes or steps back, weighted by what it did in its last 2 rounds), and scores a short list of plans (strike, close in, wait on guard, intercept, flank, kite, break off, defend) by expected damage dealt against damage risked. The side picks one target to focus, stops sending fighters at it once their expected damage passes 130% of its health as seen, and gives each fighter its own cell beside it. Health is seen only as a band of four. Morale starts at willpower, falls with hits, lost health bands, fallen allies and being outnumbered, rises while the side's leader stands (the player leads the party, the person the fight is with leads the foes), and a fighter at or below its break value may break. A broken fighter runs for an exit; if an opponent could strike it on the way it first backs off to the safest cell and runs the next round. A person who is cornered (the way out is cut within 3 sub-steps, or there is none, or the leader is down and fewer than half the side stand) may yield instead (`Order::Yield`): they leave the fight where they stand and nobody strikes them. Whether a faction's members may yield is its `surrender` setting in the factions file (inherited from the parent; yes when none says). Animals never yield. When a leader falls or half a side is down, everyone left on that side rolls morale. A PackHunter archetype (for wolves and the like, once animals exist) stalks at Far until its pack is in position, breaks with its pack, and breaks when outnumbered. Left alone for 2 rounds a broken fighter rallies. Each round reports why each planned fighter did what it did, after it is played. The Bevy game has a placeholder fight screen (combat spec C4): the field as a grid, with the chosen fighter's range bands and the party's planned paths drawn on it, and a timeline of the round's 6 sub-steps for each party fighter. Tap one of the party, then a cell to move there or a foe to strike it (closing in first when it is out of reach); Defend, Hold, Flee and Yield add those orders, Undo and Clear take them back, Go commits the round and Auto lets the fight play out. The preview holds every target still, because the enemy's orders are hidden. Each played round is then shown back one sub-step at a time, with Faster and Skip. The window (egui) is frozen and still plays a fight out at once.
+  - The party plans with `SubmitPlans`; `AutoResolve` plays the fight out. The enemy planner (`plan_side`, from the NPC Combat AI design) plans every other side from the fight as it stands, never from the party's orders, and plays the party too in `AutoResolve`. Each fighter has an archetype: a bandit is a Raider (goes for the weakest, breaks early, runs when hurt), a holder of a `guard` role a Guard (holds its post, never leaves its leash, steady), anyone else a Brawler (presses in, defends when hurt), and animals in `data/mobs/` use Beast or PackHunter. The planner works out where each opponent could stand and strike on each sub-step (its reach zone), plays each opponent three ways (it holds, closes or steps back, weighted by what it did in its last 2 rounds), and scores a short list of plans (strike, close in, wait on guard, intercept, flank, kite, break off, defend) by expected damage dealt against damage risked. The side picks one target to focus, stops sending fighters at it once their expected damage passes 130% of its health as seen, and gives each fighter its own cell beside it. Health is seen only as a band of four. Morale starts at willpower, falls with hits, lost health bands, fallen allies and being outnumbered, rises while the side's leader stands (the player leads the party, the person the fight is with leads the foes), and a fighter at or below its break value may break. A broken fighter runs for an exit; if an opponent could strike it on the way it first backs off to the safest cell and runs the next round. A person who is cornered (the way out is cut within 3 sub-steps, or there is none, or the leader is down and fewer than half the side stand) may yield instead (`Order::Yield`): they leave the fight where they stand and nobody strikes them. Whether a faction's members may yield is its `surrender` setting in the factions file (inherited from the parent; yes when none says). Animals never yield. When a leader falls or half a side is down, everyone left on that side rolls morale. The PackHunter archetype (used by wolves and other pack predators in `data/mobs/`) stalks at Far until its pack is in position, breaks with its pack, and breaks when outnumbered. Left alone for 2 rounds a broken fighter rallies. Each round reports why each planned fighter did what it did, after it is played. The Bevy game has a placeholder fight screen (combat spec C4): the field as a grid, with the chosen fighter's range bands and the party's planned paths drawn on it, and a timeline of the round's 6 sub-steps for each party fighter. Tap one of the party, then a cell to move there or a foe to strike it (closing in first when it is out of reach); Defend, Hold, Flee and Yield add those orders, Undo and Clear take them back, Go commits the round and Auto lets the fight play out. The preview holds every target still, because the enemy's orders are hidden. Each played round is then shown back one sub-step at a time, with Faster and Skip. The window (egui) is frozen and still plays a fight out at once.
   - Fighting back, and harming a bandit, is no crime; the player's first strike at anyone else is an assault.
   - When a side wins, it decides what happens to everyone on the losing side who went down or yielded (combat spec C6): Kill, Rob (their copper is taken), Capture (nothing holds a captive yet, so this only raises `Captured` for quests and the story) or Leave. When the party wins, the fight waits for the player's `ChooseFate` for each fallen foe (`fate` in the command-line game, the Kill, Rob, Capture and Leave buttons on the Bevy fight screen; the egui window leaves them all). When another side wins, it draws each fate from its faction's defeat table (`defeat` in the factions file, with a row for the player and one for followers, inherited from the parent): the default 70 times in 100, otherwise another allowed fate. Bandits rob by default; a faction with no table anywhere above it allows Rob, Capture and Leave and means Leave. Killing someone is murder and robbing them theft when the player does it, except that killing someone whose side opened the fight is self-defence and harming a bandit is no crime. A party member who yields may be refused: the party always takes a yield, but another side takes it only when the fate it means for the yielder is not Kill, when it is losing, when its fighters are calm (aggression under 50), or on a 25% draw, and hunting animals never take one. A refused fighter stays on their feet.
   - Hard hits and going down leave lasting wounds, saved on the sheet. A wound lowers the most health the body can hold until it heals, a day off each midnight and one more for a night at an inn or a residence. Everyone still alive gets up after the fight with their wounds, at 1 health if they went down.
@@ -277,7 +302,7 @@ Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, Grant
 
 ## Placeholders to replace
 
-These are marked `ASSUMPTION` in the code and data:
+These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
 
 - **Travel paces.** Road lengths are counted in walk-minutes, 60 to the league.
   - On foot: a league an hour on a road, 2/3 of that on open ground and 1/2 on rough ground. Casimir set these.
@@ -296,12 +321,11 @@ These are marked `ASSUMPTION` in the code and data:
 - **Crossings.** A damaged crossing takes walkers only. An NPC with no open way waits where they are. Tolls and extra minutes are stored but not yet charged.
 - **Height and biome maps.** `data/world/maps/height.png` and `biome.png` are rough shapes of the slice route, Sthepenhall to Atzhaim, at 2x the strategic map, written by `cargo run -- placeholder-maps` (see `crates/varif-cli/src/placeholder.rs`). The Blender sculpt and the painted biome map replace them. They can be repainted in any image editor; running the command again writes the shapes back.
 - **Road shapes.** The slice's three roads are traced from the roads drawn on `umbara_roads_only.png` by `cargo run -- road-shapes` (see `crates/varif-core/src/road_shape.rs`): a pixel darker than 95 is a road, a trace more than 10% off the drawn road is not written, and `check-data` warns when a shape and its `leagues` are more than 25% apart. `road-shapes draft` drafts on the height and biome maps instead, with a minute's extra cost for every 5 m climbed.
-- **Distances and encounter chances:** every road in `data/world/roads.ron`.
+- **Distances and encounter chances:** every road in `data/world/roads.ron` (except the slice roads, which now use their drawn map lengths: 45 leagues for falls–Sthepenhall, 15 for falls–Yhlgrym, and 86 for Yhlgrym–Atzhaim).
 - **Start date:** 1 Jhuze 192 zdy.
 - **The cast:**
   - The player, "The Pylgrym": age 20, red blood, Shentzi, born under the Pylgrym, speaking Shentz and Maphlian, with a pack of starting supplies and sample items.
-  - Template followers, and Yhlgrym's townspeople with their schedules.
-  - All of them are in `data/world/cast.ron` and `data/people/`.
+  - Template followers and Yhlgrym's townspeople in `data/world/cast.ron`, plus Donold Audsen, Maikah Umbryhelm and the four new faction heads in `data/people/`.
 - **Combat numbers:** range bands (Engaged to 1 cell, Near to 4, Far to 10), a base 60% to hit within 5% to 95%, +2 a level, a defend worth 20, 1 off per 5 fatigue under 50, armour plus a twentieth of fortitude off each hit (at least 1 on a hit), fists at 1 to 4, attacks of 2 sub-steps (3 heavy, costing 5 fatigue), move speeds of 12, 16 or 20 sixteenths of a cell a sub-step by vitality, a 12 by 9 open field as every fight's scene with a way out on each side's edge, and at most 600 rounds per `AutoResolve`.
 - **Fates and wounds numbers:** a wound from any single hit of 25 or more (light), 40 (serious) or 60 (grave), and a serious one for going down; 5, 15 and 30 off the most health the body can hold (never below 10); 3, 10 and 30 days to heal at 100 resilience, fewer above it (200 halves them), never under a day; a drawn fate keeps the default 70 times in 100.
 - **Spirit and mount numbers (C7):** a ward worth 20 against spirits for 2 rounds, rites of 3 sub-steps reaching Near that land correctly 40% of the time plus the level bonus and a fifth of willpower and take 15 to 30, a twentieth of willpower off each drain, wards and dismounts of 2 and 1 sub-steps, half of the hits on a mounted unit landing on the horse, a horse of 120 health moving 4 faster than its 20, daylight from 6 to 18, every horse the one breed given to anyone who rides into a fight without one, and nothing restoring drained resilience yet.
