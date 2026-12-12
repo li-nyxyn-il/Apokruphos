@@ -10,13 +10,9 @@
 use std::path::Path;
 use varif_core::{
     load_world_with_quests, map_layout_warnings, quest_warnings, read_factions_file,
-    read_people_dir, read_quests_dir, read_world_dir, world_warnings,
+    read_people_dir, read_quests_dir, read_world_dir, world_warnings, WorldMaps, MAP_HEIGHT,
+    MAP_WIDTH,
 };
-
-/// The size of the map image the layout's pixels are on
-/// (`umbara_roads_only.png`, see the header of `map_layout.ron`).
-const MAP_WIDTH: u32 = 2770;
-const MAP_HEIGHT: u32 = 2316;
 
 /// What a check found, as messages ready to print.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -105,6 +101,13 @@ pub fn check_data(dir: &Path) -> Report {
         },
         Err(error) => report.warnings.push(format!("map_layout.ron: {error}")),
     }
+    // The height and biome maps, where the data has them.
+    let maps = world_dir.join("maps");
+    if maps.is_dir() {
+        if let Err(error) = WorldMaps::read(&maps) {
+            report.errors.push(format!("world/maps: {error}"));
+        }
+    }
     report
 }
 
@@ -135,6 +138,35 @@ mod tests {
         let report = check_data(&data());
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         assert_eq!(report.exit_code(false), 0);
+    }
+
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_dir(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_broken_height_map_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("varif-check-maps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        copy_dir(&data(), &dir);
+        std::fs::write(dir.join("world/maps/height.png"), b"not a png").unwrap();
+        let report = check_data(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+        assert!(
+            report.errors[0].contains("height.png"),
+            "{:?}",
+            report.errors
+        );
     }
 
     #[test]

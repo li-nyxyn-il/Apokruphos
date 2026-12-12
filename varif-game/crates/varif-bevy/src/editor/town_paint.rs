@@ -6,10 +6,9 @@
 use varif_core::{Place, SiteKind, TownGrid, MAX_TOWN_HEIGHT};
 
 /// Cells to a pixel of the strategic map: a new grid's origin is its place's
-/// map position times this.
-/// Casimir, 10 Dec 2026: 744, or 186 cells to a pixel of the 4x height and
-/// biome maps, so those maps land on whole cells.
-pub const CELLS_PER_MAP_PIXEL: i32 = 744;
+/// map position times this. The core's one world frame owns the number
+/// (Casimir, 10 Dec 2026: 744); see [`varif_core::space`].
+pub const CELLS_PER_MAP_PIXEL: i32 = varif_core::CELLS_PER_MAP_CELL;
 
 /// The size of a new grid, at least.
 pub const NEW_GRID_WIDTH: u32 = 24;

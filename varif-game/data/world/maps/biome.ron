@@ -1,0 +1,12 @@
+// PLACEHOLDER (C2 step 27). Written by `varif placeholder-maps`: rough maps
+// of the slice route, Sthepenhall to Atzhaim, from a few simple shapes (see
+// crates/varif-cli/src/placeholder.rs). Casimir's Blender sculpt and painted
+// biome map replace them. They can be repainted in any image editor, keeping
+// the size and the colour kind; running the command again writes the shapes
+// back over them.
+//
+// The biome map: indexed colour, a biome per colour of biome_table.ron.
+(
+    scale: Some(2),
+    offset: (2120, 2000),
+)

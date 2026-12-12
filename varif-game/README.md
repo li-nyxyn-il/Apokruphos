@@ -19,17 +19,19 @@ cargo gui                         # the egui window
 cargo run                         # walk the road at the command line (type `help`)
 cargo run -- check-data           # check the data in data/: errors and warnings
 cargo run -- check-data --strict  # the same, but warnings fail too
+cargo run -- placeholder-maps     # write the placeholder height and biome maps
 ```
 
 The first build of `cargo bevy` or `cargo gui` takes a few minutes while the engine compiles.
 
 `check-data` loads the data the way the game does.
-- **Errors** are what the game refuses to load.
+- **Errors** are what the game refuses to load. A height or biome map in `data/world/maps` that cannot be read (wrong size or kind, a scale that does not divide 744, a colour no biome has) is an error too.
 - **Warnings** are worth a look but don't stop it:
   - a place no road reaches;
   - a gate that faces a place with no road to it;
   - a person stored somewhere their schedule doesn't put them;
   - a gap in the map layout;
+  - a town grid whose origin is not in its place's map cell (origin = map position times 744);
   - dialogue or an item that names a crossing that doesn't exist.
 
 A place no road is meant to reach can be marked `unconnected: true` in `data/world/places.ron` to silence its warning.
@@ -91,6 +93,7 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `crates/varif-cli` | The command-line front end (the `varif` program) |
 | `crates/varif-gui` | The egui window (the `varif-gui` program) |
 | `data/world/` | The world data, split into seven files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron` (with any crossings), `cast.ron`, `dialogue.ron` and `towns.ron` (the town grids, placeholders for now) |
+| `data/world/maps/` | The height map (`height.png`, 16-bit grey, black at sea level) and biome map (`biome.png`, indexed colour) the ground will be generated from, each with a sidecar (`height.ron`, `biome.ron`) giving its scale, offset and, for height, the height of white; and the biome table (`biome_table.ron`), the 12 biomes and their map colours. The maps are placeholders of the slice route for now |
 | `data/people/` | One file per person made or edited in the NPC editor, `<key>.ron` |
 | `data/factions.ron` | Every faction, its head, and the hostility between them |
 | `data/map_layout.ron` | Where each place is drawn on the strategic map, in pixels of the Umbara map |
@@ -290,6 +293,7 @@ These are marked `ASSUMPTION` in the code and data:
   - Someone within 2 cells, counting a diagonal as one, is near enough to talk to.
   - The town grids for Sthepenhall and Yhlgrym in `data/world/towns.ron` are placeholders until the real layouts.
 - **Crossings.** A damaged crossing takes walkers only. An NPC with no open way waits where they are. Tolls and extra minutes are stored but not yet charged.
+- **Height and biome maps.** `data/world/maps/height.png` and `biome.png` are rough shapes of the slice route, Sthepenhall to Atzhaim, at 2x the strategic map, written by `cargo run -- placeholder-maps` (see `crates/varif-cli/src/placeholder.rs`). The Blender sculpt and the painted biome map replace them. They can be repainted in any image editor; running the command again writes the shapes back.
 - **Distances and encounter chances:** every road in `data/world/roads.ron`.
 - **Start date:** 1 Jhuze 192 zdy.
 - **The cast:**

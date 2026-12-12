@@ -5,8 +5,12 @@
 //!
 //! `cargo run -- check-data [--strict] [data folder]` checks the data instead
 //! and prints its errors and warnings.
+//!
+//! `cargo run -- placeholder-maps [maps folder]` writes the placeholder
+//! height and biome maps of the slice route into `data/world/maps`.
 
 mod check;
+mod placeholder;
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -105,6 +109,9 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     if args.get(1).map(String::as_str) == Some("check-data") {
         process::exit(check::run(&args[2..]));
+    }
+    if args.get(1).map(String::as_str) == Some("placeholder-maps") {
+        process::exit(placeholder::run(&args[2..]));
     }
     let path = env::args()
         .nth(1)

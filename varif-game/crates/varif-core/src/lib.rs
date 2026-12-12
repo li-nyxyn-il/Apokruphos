@@ -23,6 +23,7 @@ pub mod fatigue;
 pub mod ids;
 pub mod knowledge;
 pub mod layout;
+pub mod maps;
 pub mod mob;
 pub mod nav;
 pub mod npc;
@@ -35,6 +36,7 @@ pub mod rng;
 pub mod sandbox;
 pub mod schedule;
 pub mod sky;
+pub mod space;
 pub mod town;
 pub mod trip;
 pub mod units;
@@ -79,6 +81,10 @@ pub use fatigue::{
 };
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
+pub use maps::{
+    Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,
+    WorldMaps, STEP_METRES,
+};
 pub use mob::{
     mob, mobs, Carcass, Family, Horse, MobDef, MobId, Offend, Patron, Protection, Spirit,
     Temperament, HORSE,
@@ -105,6 +111,10 @@ pub use sandbox::{sandbox, stand_before, SandboxSetup};
 pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sky::{
     Minor, Sky, MAJORS_PER_NIGHT, MINORS_PER_NIGHT, MINOR_CONSTELLATIONS, SKY_TURNS_AT_HOUR,
+};
+pub use space::{
+    map_cell_centre, map_cell_origin, on_the_map, ChunkCoord, WorldCell, CELLS_PER_MAP_CELL,
+    CHUNK_SIZE, MAP_HEIGHT, MAP_WIDTH,
 };
 pub use town::{
     walk_minutes, CellPos, TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT,

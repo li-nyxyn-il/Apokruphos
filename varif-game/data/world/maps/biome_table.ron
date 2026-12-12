@@ -1,0 +1,26 @@
+// The biome table for the biome map (biome.png): each biome's key, name and
+// the colour it is painted in. A pixel's biome is found by its colour, not
+// by its index in the PNG's palette, since an image editor may reorder the
+// palette.
+//
+// The 12 biomes of Biomes (Design) and their map colours (v0.1, from palette
+// v2.2), signed off by Casimir on 7 Dec 2026. The keys are the page's
+// proposed ids. "unpainted" is the colour of sea and unpainted land, which
+// is no biome (Casimir, 7 Dec: index 0 for sea / unpainted).
+(
+    unpainted: "#07080E",
+    biomes: [
+        (key: "shentzlia", name: "Shentzlia (Lower Shentz)", colour: "#D7CB75"),
+        (key: "upper_shentz", name: "Upper Shentz", colour: "#A7A391"),
+        (key: "yhlvyn_gorge", name: "Yhl'vyn gorge and path", colour: "#1E465C"),
+        (key: "maphlia_piedmont", name: "Maphlia piedmont", colour: "#AA885C"),
+        (key: "greenwood", name: "Greenwood", colour: "#2A2E1B"),
+        (key: "ptormyk_valley", name: "Ptormyk valley", colour: "#C59B44"),
+        (key: "shentz_ptormia_belt", name: "Shentz-Ptormia mountain belt", colour: "#404629"),
+        (key: "vin_vonelhyl", name: "Vin and Vonelhyl high country", colour: "#B8BCC5"),
+        (key: "koloudian_desert", name: "Koloudian desert", colour: "#E6D2B6"),
+        (key: "aphlora_lowlands", name: "Aphlora lowlands", colour: "#6D7A65"),
+        (key: "yhlmahn", name: "Yhlmahn", colour: "#623B3E"),
+        (key: "kamlor", name: "Kamlor / far west", colour: "#555862"),
+    ],
+)
