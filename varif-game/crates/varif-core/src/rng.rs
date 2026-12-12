@@ -47,6 +47,9 @@ pub const DOMAIN_FIGHT: u64 = 0x4649_4748_5400_0001;
 /// The domain of road and chunk encounter rolls (Fauna 8.4). Nothing uses it
 /// yet; it is fixed here so that it can never collide with a fight.
 pub const DOMAIN_ENCOUNTER: u64 = 0x454E_434F_554E_5401;
+/// The domain of the generated ground: the chunk generator's height noise
+/// and biome dithering (C2 step 29, [`crate::chunk`]).
+pub const DOMAIN_GROUND: u64 = 0x4752_4F55_4E44_0001;
 
 /// A random value from a key, without a stream.
 ///

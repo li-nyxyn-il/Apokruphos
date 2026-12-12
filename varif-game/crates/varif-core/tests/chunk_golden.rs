@@ -1,0 +1,62 @@
+//! Pinned chunks (C2 step 29): the chunk generator gives byte-identical
+//! chunks on every run and on every target. CI runs this file natively and
+//! on `wasm32-wasip1` (see `.github/workflows/tests.yml`), so the numbers
+//! below hold on both. It reads its maps with `include_bytes!`, not from the
+//! disk, so it needs no file system on `wasm32`.
+//!
+//! If a change to the generator moves these numbers on purpose, every
+//! chunk of the world changes with it: say so in the pull request.
+
+use varif_core::{generate_chunk, map_cell_centre, ChunkCoord, MapCell, WorldMaps};
+
+fn placeholder_maps() -> WorldMaps {
+    WorldMaps::from_parts(
+        include_bytes!("../../../data/world/maps/height.png"),
+        include_str!("../../../data/world/maps/height.ron"),
+        include_bytes!("../../../data/world/maps/biome.png"),
+        include_str!("../../../data/world/maps/biome.ron"),
+        include_str!("../../../data/world/maps/biome_table.ron"),
+    )
+    .unwrap()
+}
+
+/// The chunk at the middle of a strategic-map cell, nudged by whole chunks.
+fn chunk(map_cell: (i32, i32), nudge: (i32, i32)) -> ChunkCoord {
+    let c = map_cell_centre(MapCell::new(map_cell.0, map_cell.1)).chunk();
+    ChunkCoord::new(c.x + nudge.0, c.y + nudge.1)
+}
+
+/// Sthepenhall, the falls, Yhlgrym, the canyon a little past Yhlgrym, the
+/// piedmont between Sthepenhall and the falls, Atzhaim's butte, and a chunk
+/// at negative coordinates off the maps, at assorted seeds.
+fn pinned_chunks() -> Vec<(u64, ChunkCoord)> {
+    vec![
+        (0, chunk((1117, 1303), (0, 0))),
+        (1, chunk((1192, 1205), (0, 0))),
+        (192, chunk((1226, 1161), (0, 0))),
+        (192, chunk((1228, 1161), (3, -2))),
+        (7, chunk((1150, 1250), (0, 0))),
+        (u64::MAX, chunk((1386, 1054), (0, 0))),
+        (3, ChunkCoord::new(-4, -9)),
+    ]
+}
+
+#[test]
+fn pinned_chunks_give_the_same_bytes_on_every_target() {
+    let maps = placeholder_maps();
+    let digests: Vec<u64> = pinned_chunks()
+        .into_iter()
+        .map(|(seed, coord)| generate_chunk(seed, coord, &maps).digest())
+        .collect();
+    assert_eq!(digests, PINNED, "got {digests:#018X?}");
+}
+
+const PINNED: [u64; 7] = [
+    0xDF1C_28EE_4EB4_BE32,
+    0xA050_7A5E_6B3E_E42C,
+    0x6621_EF1A_C416_620D,
+    0xB6B2_31D8_6D80_4FE8,
+    0x2A42_3A54_71D6_CF8A,
+    0x0A6F_9236_8D90_1B0B,
+    0x3F39_FA67_1503_0BC0,
+];
