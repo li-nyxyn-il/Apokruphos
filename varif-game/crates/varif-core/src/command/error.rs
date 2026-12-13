@@ -194,6 +194,11 @@ pub enum CommandError {
     UnknownPersonKey(String),
     /// The person has no topic with this id.
     UnknownTopic(String),
+    /// Walking a road cell by cell is on foot only for now.
+    NotOnFoot,
+    /// A walk along the road must end further along it than the party is,
+    /// and no further than its end.
+    NotAlongRoad,
 }
 
 impl fmt::Display for CommandError {
@@ -395,6 +400,13 @@ impl fmt::Display for CommandError {
             }
             CommandError::BadWait => write!(f, "wait from 1 to 24 hours"),
             CommandError::BadTimeScale => write!(f, "the time scale must be from 1 to 60"),
+            CommandError::NotOnFoot => write!(f, "walking the road is on foot only"),
+            CommandError::NotAlongRoad => {
+                write!(
+                    f,
+                    "the walk must end further along the road, and not past its end"
+                )
+            }
         }
     }
 }

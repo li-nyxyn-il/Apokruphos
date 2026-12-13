@@ -191,6 +191,19 @@ pub enum Command {
     /// ([`crate::fatigue`]). Refused when the order would drop any member who
     /// has a sheet below zero; the world is left unchanged.
     Travel { to: PlaceId, time: GameMinutes },
+    /// Walk the road toward `to` until the party has walked `walked` of it,
+    /// counted from the place it set out from: the road walked a cell at a
+    /// time in the generated world (C2 step 35, [`crate::Bubble::step`]).
+    /// The time is the road time for the distance covered, so walking a road
+    /// in many short orders spends the same minutes and fatigue, and rolls
+    /// the same daily encounters, as fast-travelling it with
+    /// [`Command::Travel`]. Starting from a place sets out on the road, as
+    /// [`Command::Travel`] does. On the road, `to` is the place the journey
+    /// is bound for, or the place it set out from, which turns the party
+    /// around: the journey then runs back, with `walked` counted from the
+    /// far end. Reaching the road's length arrives. On foot only
+    /// (Casimir, 7 Dec 2026: the slice is on foot).
+    WalkRoad { to: PlaceId, walked: Distance },
     /// Travel from now on in `mode`: on foot, on horseback or by caravan.
     /// ASSUMPTION: every mode is open to the party; mounts and wagons are
     /// not items yet.
@@ -432,6 +445,7 @@ impl World {
             && !matches!(
                 command,
                 Command::Travel { .. }
+                    | Command::WalkRoad { .. }
                     | Command::MakeCamp
                     | Command::Rest
                     | Command::PackUp
@@ -476,6 +490,7 @@ impl World {
         }
         match command {
             Command::Travel { to, time } => self.travel(to, time),
+            Command::WalkRoad { to, walked } => self.walk_road(to, walked),
             Command::SetTravelMode { mode } => {
                 self.travel_mode = mode;
                 Ok(vec![Event::TravelModeChanged { mode }])

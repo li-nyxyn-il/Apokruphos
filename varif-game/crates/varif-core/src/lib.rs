@@ -10,6 +10,7 @@
 //! 3. shows the player the [`Event`]s that come back.
 
 pub mod authoring;
+pub mod bubble;
 pub mod calendar;
 pub mod character;
 pub mod checks;
@@ -52,6 +53,7 @@ pub mod world;
 pub mod world_dir;
 
 pub use authoring::{AuthoringDoc, EditError, EditOp, History, ListOp};
+pub use bubble::{Bubble, BubbleError, RoadSpot, RoadTrack, WorldGen, BUBBLE_SIDE, TRACK_WINDOW};
 pub use calendar::{Date, DAYS_PER_WEEK, HOURS_PER_DAY, MINUTES_PER_HOUR};
 pub use character::{
     Akstada, Blood, Character, Effect, EffectKind, EffectPayload, EquipSlot, Equipped, Heritage,

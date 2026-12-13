@@ -1,0 +1,386 @@
+//! Dropping in and pulling out (C2 step 34): the party's macro position
+//! maps to a cell of the generated world, the bubble of chunks around it is
+//! built, and pulling out maps the cell back without changing the world.
+
+mod common;
+use common::FIRST_LEG;
+use varif_core::{
+    load_world, parse_world_file, Bubble, BubbleError, Command, Distance, GameMinutes, Journey,
+    PersonId, PlaceId, RoadLeg, ScatterTable, Schedule, Span, Whereabouts, World, WorldCell,
+    WorldGen, WorldMaps, BUBBLE_SIDE, ROAD,
+};
+
+const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
+
+fn placeholder_maps() -> WorldMaps {
+    WorldMaps::from_parts(
+        include_bytes!("../../../data/world/maps/height.png"),
+        include_str!("../../../data/world/maps/height.ron"),
+        include_bytes!("../../../data/world/maps/biome.png"),
+        include_str!("../../../data/world/maps/biome.ron"),
+        TABLE,
+    )
+    .unwrap()
+}
+
+fn first_leg() -> World {
+    load_world(FIRST_LEG).expect("the first leg data should load")
+}
+
+/// The generated world of the first leg, for `world`'s seed, without props.
+fn ground(world: &World) -> WorldGen {
+    WorldGen::new(
+        world.game_seed(),
+        &parse_world_file(FIRST_LEG).unwrap(),
+        placeholder_maps(),
+    )
+}
+
+/// The same, with props scattered.
+fn ground_with_props(world: &World) -> WorldGen {
+    let maps = placeholder_maps();
+    let table = ScatterTable::from_text(
+        include_str!("../../../data/world/maps/scatter.ron"),
+        &maps.table,
+    )
+    .unwrap();
+    WorldGen::new(
+        world.game_seed(),
+        &parse_world_file(FIRST_LEG).unwrap(),
+        maps,
+    )
+    .with_scatter(table)
+}
+
+fn place(world: &World, key: &str) -> PlaceId {
+    world.find_place(key).unwrap()
+}
+
+/// Puts the party, its members included, at a site of a place.
+fn stand_at(world: &mut World, key: &str, site: &str) {
+    let at = place(world, key);
+    let site = world.place(at).unwrap().find_site(site).unwrap();
+    world.party_at = at;
+    world.party_site = Some(site);
+    world.party_pos = None;
+    world.town_walk = None;
+    world.journey = None;
+    for member in world.people.iter_mut().filter(|p| p.in_party) {
+        member.at = at;
+    }
+}
+
+/// Puts the party `walked` along the road from `from` to `to`.
+fn on_the_road(world: &mut World, from: &str, to: &str, walked: Distance) {
+    let (a, b) = (place(world, from), place(world, to));
+    let road = *world.road_between(a, b).unwrap();
+    world.party_at = a;
+    world.party_site = None;
+    world.party_pos = None;
+    world.town_walk = None;
+    world.journey = Some(Journey {
+        from: a,
+        to: b,
+        length: road.length,
+        walked,
+        encounter_chance: road.encounter_chance,
+        last_encounter_roll: None,
+    });
+}
+
+/// A small, fixed sequence of numbers for picking moments.
+struct Draws(u64);
+
+impl Draws {
+    fn next(&mut self, below: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 33) % below
+    }
+}
+
+#[test]
+fn dropping_in_and_pulling_out_on_the_road_leaves_the_world_as_it_was() {
+    let mut world = first_leg();
+    let gen = ground(&world);
+    let mut draws = Draws(34);
+    for (from, to) in [
+        ("yhlgrym", "atzhaim"),
+        ("atzhaim", "yhlgrym"),
+        ("falls", "sthepenhall"),
+        ("sthepenhall", "falls"),
+        ("falls", "yhlgrym"),
+    ] {
+        let length = world
+            .road_between(place(&world, from), place(&world, to))
+            .unwrap()
+            .length
+            .walk_minutes();
+        for _ in 0..60 {
+            let walked = Distance::from_walk_minutes(draws.next(u64::from(length)) as u32);
+            on_the_road(&mut world, from, to, walked);
+            let before = world.clone();
+            let bubble = Bubble::drop_in(&world, &gen).unwrap();
+            assert_eq!(world, before, "dropping in changes nothing");
+            assert_eq!(bubble.walked(&world, &gen).unwrap(), Some(walked));
+            bubble.pull_out(&mut world, &gen).unwrap();
+            assert_eq!(world, before, "{from} to {to} at {walked:?}");
+        }
+    }
+}
+
+#[test]
+fn on_the_road_the_party_stands_on_a_road_cell_in_the_middle_of_its_bubble() {
+    let mut world = first_leg();
+    let gen = ground(&world);
+    let mut draws = Draws(7);
+    let length = world
+        .road_between(place(&world, "yhlgrym"), place(&world, "atzhaim"))
+        .unwrap()
+        .length
+        .walk_minutes();
+    for _ in 0..40 {
+        let walked = 1 + draws.next(u64::from(length - 1)) as u32;
+        on_the_road(
+            &mut world,
+            "yhlgrym",
+            "atzhaim",
+            Distance::from_walk_minutes(walked),
+        );
+        let bubble = Bubble::drop_in(&world, &gen).unwrap();
+        assert_eq!(bubble.chunks.len(), (BUBBLE_SIDE * BUBBLE_SIDE) as usize);
+        assert_eq!(bubble.party.chunk(), bubble.centre);
+        let (_, flags) = bubble.cell(bubble.party).unwrap();
+        assert_ne!(flags & ROAD, 0, "walked {walked}: the party is on the road");
+    }
+}
+
+#[test]
+fn the_party_is_placed_along_the_line_in_proportion_to_walked() {
+    let mut world = first_leg();
+    let gen = ground(&world);
+    let line = gen.roads.line("yhlgrym", "atzhaim").unwrap().clone();
+    let length = world
+        .road_between(place(&world, "yhlgrym"), place(&world, "atzhaim"))
+        .unwrap()
+        .length;
+    let distance = |a: WorldCell, b: WorldCell| {
+        (i64::from(a.x - b.x).pow(2) + i64::from(a.y - b.y).pow(2)).isqrt()
+    };
+
+    // One walk-minute from each end, the party is near that end's gate.
+    let one = Distance::from_walk_minutes(1);
+    on_the_road(&mut world, "yhlgrym", "atzhaim", one);
+    let near_yhlgrym = Bubble::drop_in(&world, &gen).unwrap().party;
+    on_the_road(&mut world, "atzhaim", "yhlgrym", one);
+    let near_atzhaim = Bubble::drop_in(&world, &gen).unwrap().party;
+    assert!(distance(near_yhlgrym, line.start()) < 100);
+    assert!(distance(near_atzhaim, line.end()) < 100);
+
+    // Halfway is the same cell whichever way the party walks.
+    let half = Distance::from_walk_minutes(length.walk_minutes() / 2);
+    let rest = length - half;
+    on_the_road(&mut world, "yhlgrym", "atzhaim", half);
+    let there = Bubble::drop_in(&world, &gen).unwrap().party;
+    on_the_road(&mut world, "atzhaim", "yhlgrym", rest);
+    let back = Bubble::drop_in(&world, &gen).unwrap().party;
+    assert!(distance(there, back) <= 1, "{there:?} and {back:?}");
+}
+
+#[test]
+fn dropping_in_twice_at_the_same_moment_gives_the_same_scene() {
+    let mut world = first_leg();
+    let gen = ground_with_props(&world);
+    on_the_road(
+        &mut world,
+        "yhlgrym",
+        "atzhaim",
+        Distance::from_walk_minutes(1234),
+    );
+    let first = Bubble::drop_in(&world, &gen).unwrap();
+    let again = Bubble::drop_in(&world, &ground_with_props(&world)).unwrap();
+    assert_eq!(first, again);
+}
+
+#[test]
+fn in_a_town_the_party_stands_on_its_cell_of_the_town_grid() {
+    let mut world = first_leg();
+    let gen = ground(&world);
+    stand_at(&mut world, "yhlgrym", "market");
+    let before = world.clone();
+    let bubble = Bubble::drop_in(&world, &gen).unwrap();
+    let grid = world
+        .place(place(&world, "yhlgrym"))
+        .unwrap()
+        .grid
+        .clone()
+        .unwrap();
+    assert_eq!(bubble.party, grid.world_cell(world.party_cell().unwrap()));
+    assert_eq!(bubble.road, None);
+    let (_, flags) = bubble.cell(bubble.party).unwrap();
+    assert!(varif_core::chunk::cell_walkable(flags));
+    bubble.pull_out(&mut world, &gen).unwrap();
+    assert_eq!(world, before);
+}
+
+#[test]
+fn travel_after_dropping_in_and_pulling_out_rolls_the_same_encounters() {
+    // Two parties walk Yhlgrym to Atzhaim on the same seed with the same
+    // orders. One drops in and pulls out before every order. Every result,
+    // encounters and fights included, and the end state are the same.
+    let mut plain = first_leg();
+    stand_at(&mut plain, "yhlgrym", "gate");
+    let gen = ground(&plain);
+    let mut dropping = plain.clone();
+    let atzhaim = place(&plain, "atzhaim");
+    let mut draws = Draws(86);
+    let mut arrived = false;
+    let mut encounters = 0;
+    for _ in 0..400 {
+        if dropping.journey.is_some() {
+            let bubble = Bubble::drop_in(&dropping, &gen).unwrap();
+            bubble.pull_out(&mut dropping, &gen).unwrap();
+        }
+        assert_eq!(dropping, plain);
+        let hours = 1 + draws.next(8) as u32;
+        let travel = Command::Travel {
+            to: atzhaim,
+            time: GameMinutes::from_hours(hours),
+        };
+        let result = plain.apply(travel.clone());
+        assert_eq!(dropping.apply(travel), result);
+        match result {
+            Ok(events) => {
+                encounters += events
+                    .iter()
+                    .filter(|e| matches!(e, varif_core::Event::RoadEncounter { .. }))
+                    .count();
+                if events
+                    .iter()
+                    .any(|e| matches!(e, varif_core::Event::Arrived { .. }))
+                {
+                    arrived = true;
+                    break;
+                }
+            }
+            Err(_) => {
+                // Settle a fight, or rest when too tired, the same way in
+                // both worlds.
+                for fix in [
+                    Command::AutoResolve,
+                    Command::MakeCamp,
+                    Command::Sleep,
+                    Command::PackUp,
+                ] {
+                    assert_eq!(dropping.apply(fix.clone()), plain.apply(fix));
+                }
+            }
+        }
+    }
+    assert!(arrived, "the party reaches Atzhaim");
+    assert!(encounters > 0, "the walk meets at least one encounter");
+    assert_eq!(dropping, plain);
+}
+
+#[test]
+fn people_on_the_road_stand_where_their_schedule_puts_them() {
+    let mut world = first_leg();
+    let gen = ground(&world);
+    let (yhlgrym, atzhaim) = (place(&world, "yhlgrym"), place(&world, "atzhaim"));
+    let bren = PersonId(world.people.iter().position(|p| p.key == "bren").unwrap() as u32);
+    let length = world.road_between(yhlgrym, atzhaim).unwrap().length;
+    // Bren walks the whole road in 86 hours, then spends a day in Atzhaim.
+    let hours = length.walk_minutes() / 60;
+    world
+        .apply(Command::SetSchedule {
+            person: bren,
+            schedule: Schedule {
+                spans: vec![
+                    Span {
+                        hours,
+                        whereabouts: Whereabouts {
+                            place: atzhaim,
+                            site: None,
+                            on_the_road: Some(RoadLeg {
+                                from: yhlgrym,
+                                to: atzhaim,
+                            }),
+                        },
+                    },
+                    Span {
+                        hours: 24,
+                        whereabouts: Whereabouts {
+                            place: atzhaim,
+                            site: None,
+                            on_the_road: None,
+                        },
+                    },
+                ],
+            },
+        })
+        .unwrap();
+    let Some(varif_core::NpcPosition::OnRoad { from, to, along }) = world.npc_position(bren) else {
+        panic!("Bren is on the road at the start of the cycle or later in it");
+    };
+    // The party stands just where Bren is: Bren is in the bubble, on the
+    // party's own cell.
+    on_the_road(&mut world, "yhlgrym", "atzhaim", along);
+    assert_eq!((from, to), (yhlgrym, atzhaim));
+    let bubble = Bubble::drop_in(&world, &gen).unwrap();
+    let met = bubble.people.iter().find(|(id, _)| *id == bren);
+    assert_eq!(met, Some(&(bren, bubble.party)));
+}
+
+#[test]
+fn a_road_without_a_shape_or_another_seed_cannot_be_dropped_into() {
+    let mut world = first_leg();
+    let gen = ground(&world);
+    let (heedhaim, atzhaim) = (place(&world, "heedhaim"), place(&world, "atzhaim"));
+    on_the_road(
+        &mut world,
+        "heedhaim",
+        "atzhaim",
+        Distance::from_walk_minutes(60),
+    );
+    assert_eq!(
+        Bubble::drop_in(&world, &gen),
+        Err(BubbleError::NoRoadShape {
+            from: heedhaim,
+            to: atzhaim
+        })
+    );
+
+    let other = WorldGen::new(
+        world.game_seed() + 1,
+        &parse_world_file(FIRST_LEG).unwrap(),
+        placeholder_maps(),
+    );
+    assert!(matches!(
+        Bubble::drop_in(&world, &other),
+        Err(BubbleError::SeedMismatch { .. })
+    ));
+}
+
+#[test]
+fn pulling_out_after_the_party_has_left_that_road_is_refused() {
+    let mut world = first_leg();
+    let gen = ground(&world);
+    on_the_road(
+        &mut world,
+        "yhlgrym",
+        "atzhaim",
+        Distance::from_walk_minutes(600),
+    );
+    let bubble = Bubble::drop_in(&world, &gen).unwrap();
+    on_the_road(
+        &mut world,
+        "falls",
+        "yhlgrym",
+        Distance::from_walk_minutes(60),
+    );
+    let before = world.clone();
+    assert_eq!(bubble.pull_out(&mut world, &gen), Err(BubbleError::Stale));
+    assert_eq!(world, before);
+}
