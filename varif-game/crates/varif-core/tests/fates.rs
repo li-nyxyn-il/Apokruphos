@@ -624,3 +624,13 @@ fn an_old_sheet_has_no_wounds() {
     let back: varif_core::Character = ron::from_str(&text).unwrap();
     assert!(back.wounds.is_empty());
 }
+
+#[test]
+fn a_wounded_fighter_starts_with_the_wounded_maximum() {
+    let mut sheet = world_sheet();
+    sheet.wounds.push(Wound::new(Severity::Grave, 100));
+    sheet.health = sheet.max_health();
+    let fighter = Combatant::from_sheet(ActorKey(1), Side::PARTY, Cell::new(0, 0), &sheet);
+    assert_eq!(fighter.max_health, BASE_HEALTH - Severity::Grave.penalty());
+    assert_eq!(fighter.health, fighter.max_health);
+}

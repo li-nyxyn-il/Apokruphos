@@ -36,12 +36,32 @@ pub struct TownPainter {
     /// The site the Sites brush moves.
     pub site: Option<String>,
     /// The size typed for a resize, before it is applied.
-    pub size: Option<(u32, u32)>,
+    pub size: Option<TypedSize>,
     /// Where the grid was drawn last frame, and a cell's side there.
     pub rect: Option<(egui::Rect, f32)>,
     /// The cell the stroke last painted, to fill in the cells a fast drag
     /// skips.
     last: Option<(u32, u32)>,
+}
+
+/// A size typed into the resize boxes, and the grid it was typed for: the
+/// place and the grid's size then. It counts only while both still hold, so
+/// it does not follow the painter to another place or survive an undo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedSize {
+    pub place: String,
+    pub was: (u32, u32),
+    pub typed: (u32, u32),
+}
+
+impl TownPainter {
+    /// The size the resize boxes show for `place`'s grid, now `current`.
+    pub fn size_for(&self, place: &str, current: (u32, u32)) -> (u32, u32) {
+        match &self.size {
+            Some(typed) if typed.place == place && typed.was == current => typed.typed,
+            _ => current,
+        }
+    }
 }
 
 impl Default for TownPainter {
@@ -192,12 +212,19 @@ pub fn town_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) 
     let mut changed: Option<TownGrid> = None;
     let mut delete = false;
     ui.horizontal(|ui| {
-        let (mut width, mut depth) = painter.size.unwrap_or((grid.width(), grid.depth()));
+        let current = (grid.width(), grid.depth());
+        let (mut width, mut depth) = painter.size_for(&place.key, current);
         ui.label("Size");
-        ui.add(egui::DragValue::new(&mut width).range(1..=256));
+        let wide = ui.add(egui::DragValue::new(&mut width).range(1..=256));
         ui.label("×");
-        ui.add(egui::DragValue::new(&mut depth).range(1..=256));
-        painter.size = Some((width, depth));
+        let deep = ui.add(egui::DragValue::new(&mut depth).range(1..=256));
+        if wide.changed() || deep.changed() {
+            painter.size = Some(TypedSize {
+                place: place.key.clone(),
+                was: current,
+                typed: (width, depth),
+            });
+        }
         let differs = (width, depth) != (grid.width(), grid.depth());
         if ui
             .add_enabled(differs, egui::Button::new("Resize"))
@@ -431,6 +458,22 @@ fn draw_grid(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_typed_size_stays_with_its_place_and_grid() {
+        let painter = TownPainter {
+            size: Some(TypedSize {
+                place: "sthepenhall".into(),
+                was: (18, 10),
+                typed: (24, 12),
+            }),
+            ..TownPainter::default()
+        };
+        assert_eq!(painter.size_for("sthepenhall", (18, 10)), (24, 12));
+        // Another place, or the same grid after an undo changed its size.
+        assert_eq!(painter.size_for("yhlgrym", (20, 12)), (20, 12));
+        assert_eq!(painter.size_for("sthepenhall", (30, 20)), (30, 20));
+    }
     use super::*;
     use crate::editor::logic::{data_copy, scratch_dir, TEST_MAIN};
     use crate::editor::world_mode::{WorldAction, WorldView};

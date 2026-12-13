@@ -1,8 +1,8 @@
 //! NPC schedules: a repeating cycle, looked up from the clock.
 
 use varif_core::{
-    load_world, Command, Event, Person, PersonId, PlaceId, RoadLeg, Schedule, SiteId, Span,
-    Whereabouts, World,
+    load_world, Command, CommandError, Event, Person, PersonId, PlaceId, RoadLeg, Schedule, SiteId,
+    Span, Whereabouts, World,
 };
 
 mod common;
@@ -184,4 +184,48 @@ fn a_lookup_does_not_simulate_the_other_npcs() {
     assert_eq!(crowded.whereabouts(bren), expected);
     assert_eq!(crowded.people, before);
     assert_eq!(schedule.at(hour), expected);
+}
+
+#[test]
+fn a_set_schedule_refuses_a_bad_road_leg() {
+    let mut world = first_leg();
+    let bren = person(&world, "bren");
+    let (a, b) = (world.roads[0].a, world.roads[0].b);
+    let unjoined = (0..world.places.len() as u32)
+        .map(PlaceId)
+        .find(|&p| p != a && world.road_between(a, p).is_none())
+        .expect("some place has no road from the first road's end");
+    let site = (!world.place(b).unwrap().sites.is_empty()).then_some(SiteId(0));
+    let span = |place, site, from, to| Span {
+        hours: 24,
+        whereabouts: Whereabouts {
+            place,
+            site,
+            on_the_road: Some(RoadLeg { from, to }),
+        },
+    };
+    let mut cases = vec![
+        (
+            span(unjoined, None, a, unjoined),
+            CommandError::NoRoadForLeg {
+                from: a,
+                to: unjoined,
+            },
+        ),
+        (span(a, None, a, b), CommandError::LegNotToPlace),
+    ];
+    if site.is_some() {
+        cases.push((span(b, site, a, b), CommandError::SiteOnTheRoad));
+    }
+    for (bad, error) in cases {
+        let before = world.clone();
+        assert_eq!(
+            world.apply(Command::SetSchedule {
+                person: bren,
+                schedule: Schedule { spans: vec![bad] },
+            }),
+            Err(error)
+        );
+        assert_eq!(world, before);
+    }
 }

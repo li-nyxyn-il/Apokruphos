@@ -13,7 +13,7 @@
 //! Each haunt is a [`Haunt`] on [`World::haunts`]. Nothing here draws a
 //! random number, so the same seed and commands give the same haunts.
 
-use super::scene::{line_up, open_field, ActiveFight, FightCause, FOES, SCENE_WIDTH};
+use super::scene::{every_row, open_field, ActiveFight, FightCause, FOES, SCENE_WIDTH};
 use super::{ActorKey, AiProfile, Cell, CombatEvent, Combatant, Fight, Side};
 use crate::calendar::Date;
 use crate::command::{CommandError, Event};
@@ -415,8 +415,8 @@ fn free_foe_cell(fight: &Fight) -> Option<Cell> {
     let taken: BTreeSet<Cell> = fight.fighters.values().map(|f| f.cell).collect();
     let width = SCENE_WIDTH as i32;
     for x in (width / 2..width - 1).rev() {
-        for i in 0..super::SCENE_HEIGHT as usize {
-            let cell = Cell::new(x, line_up(i));
+        for row in every_row() {
+            let cell = Cell::new(x, row);
             if fight.grid.in_bounds(cell) && !taken.contains(&cell) {
                 return Some(cell);
             }

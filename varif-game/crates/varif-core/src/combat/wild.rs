@@ -12,8 +12,8 @@
 //! mobs out of a fight yet (Fauna Mob3), so a beast that flees or is left
 //! is gone, and the next one met is a new one.
 
-use super::scene::{line_up, open_field, ActiveFight, FightCause, FOES, SCENE_WIDTH};
-use super::{ActorKey, AiProfile, Cell, Combatant, Fate, Fight, Side};
+use super::scene::{formation_cell, open_field, ActiveFight, FightCause, FOES, SCENE_WIDTH};
+use super::{ActorKey, AiProfile, Combatant, Fate, Fight, Side};
 use crate::command::{CommandError, Event};
 use crate::ids::PersonId;
 use crate::mob::{mob, mobs, Carcass, MobDef, MobId, Offend};
@@ -32,14 +32,6 @@ const ENCOUNTER_ROLL: u64 = 4;
 /// which stands in the middle of the field. PLACEHOLDER.
 const HUNT_PARTY_X: i32 = 3;
 const HUNT_PREY_X: i32 = 6;
-
-/// The cell of the `i`-th member of a group lined up at column `x`: five
-/// to a column, from the middle outward, each further column a step back
-/// (away from the party) and a row off.
-fn group_cell(i: usize, x: i32, back: i32) -> Cell {
-    let column = (i / 5) as i32;
-    Cell::new(x + back * column, line_up(i % 5) - column % 2)
-}
 
 impl World {
     /// The minute it is now, counted from the first minute of the
@@ -116,7 +108,7 @@ impl World {
         for i in 0..usize::from(count) {
             let key = ActorKey::mob(self.next_mob_uid);
             self.next_mob_uid = self.next_mob_uid.wrapping_add(1);
-            let cell = group_cell(i, prey_x, back);
+            let cell = formation_cell(i, prey_x, back);
             fighters.push(Combatant::from_mob(key, FOES, cell, def));
             let mut profile = AiProfile::new(archetype, def.morale, cell);
             // The first of the group leads it: when it falls the rest
@@ -177,7 +169,7 @@ impl World {
                 .person(person_id)
                 .ok_or(CommandError::UnknownPerson(person_id))?;
             let key = ActorKey::person(&person.key);
-            let cell = Cell::new(party_x, line_up(i));
+            let cell = formation_cell(i, party_x, -1);
             let mut fighter = match &person.sheet {
                 Some(sheet) => Combatant::from_sheet(key, Side::PARTY, cell, sheet),
                 None => Combatant::new(key, Side::PARTY, cell),

@@ -280,7 +280,12 @@ impl Combatant {
             cell,
             standing: Standing::Up,
             health,
-            max_health: health.max(crate::BASE_HEALTH),
+            // The wounded cap (combat spec 7) plus whatever equipment adds,
+            // never below what the fighter has now.
+            max_health: sheet
+                .max_health()
+                .saturating_add(health.saturating_sub(sheet.health))
+                .max(health),
             fatigue: sheet.fatigue,
             resilience: sheet.resilience,
             level: sheet.level,

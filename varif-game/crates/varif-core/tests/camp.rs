@@ -349,3 +349,16 @@ fn a_journey_cannot_continue_until_pack_up() {
         .unwrap();
     assert!(world.journey.is_some());
 }
+
+#[test]
+fn the_party_cannot_camp_in_a_temple_city() {
+    let mut world = first_leg();
+    let here = world.party_at.index();
+    world.places[here].kind = varif_core::PlaceKind::TempleCity;
+    let before = world.clone();
+    assert_eq!(
+        world.apply(Command::MakeCamp),
+        Err(CommandError::CannotCampInTown)
+    );
+    assert_eq!(world, before);
+}
