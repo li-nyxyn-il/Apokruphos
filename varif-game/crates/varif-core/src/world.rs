@@ -1109,9 +1109,10 @@ impl World {
     /// Followers travel with the party, so they are nearby everywhere. A
     /// place with no sites has everyone there nearby.
     pub fn nearby_npcs(&self) -> Vec<PersonId> {
-        let Some(player) = self.player() else {
+        // With no player there is no one to be near.
+        if self.player().is_none() {
             return Vec::new();
-        };
+        }
         if self.journey.is_some() {
             return self
                 .people
@@ -1128,7 +1129,8 @@ impl World {
                 .map(|(i, _)| PersonId(i as u32))
                 .collect();
         }
-        let here = player.at;
+        // Where the party is, as travel, walking, sleep and camp read it.
+        let here = self.party_at;
         let place = self.place(here);
         let sited = place.is_some_and(|place| !place.sites.is_empty());
         let standing = self.party_site;

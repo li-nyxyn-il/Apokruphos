@@ -75,6 +75,22 @@ impl RangeBand {
 pub const STEP_COST: u32 = 10;
 pub const DIAGONAL_COST: u32 = 14;
 
+/// Movement credit is kept in sixteenths of a cell times ten, so that the
+/// 10 and 14 step costs stay whole numbers: an orthogonal step costs 160 and
+/// a diagonal one 224, and a fighter gains its speed times ten a sub-step.
+/// The resolver and the planner both count in it.
+pub(crate) const SUBCELLS: u32 = 16;
+
+/// What one step from `from` to the next cell `to` costs, in [`SUBCELLS`].
+pub(crate) fn step_cost(from: Cell, to: Cell) -> u32 {
+    let per_ten = if from.x != to.x && from.y != to.y {
+        DIAGONAL_COST
+    } else {
+        STEP_COST
+    };
+    per_ten * SUBCELLS
+}
+
 /// The neighbours in a fixed order, so nothing depends on visiting order.
 const DIRECTIONS: [(i32, i32); 8] = [
     (0, -1),

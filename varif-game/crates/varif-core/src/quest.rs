@@ -469,7 +469,7 @@ impl QuestDialogue {
 pub struct QuestState {
     /// The current stage; for an ended quest, the one it ended at.
     pub stage: String,
-    /// The minute the quest started ([`World::now_minutes`]).
+    /// The minute the quest started ([`World::absolute_minute`]).
     pub started: u64,
     /// Every stage visited, in order, with the minute it was entered.
     pub path: Vec<(String, u64)>,
@@ -517,11 +517,6 @@ enum Hold {
 }
 
 impl World {
-    /// Minutes since the start of the calendar, now.
-    pub fn now_minutes(&self) -> u64 {
-        minutes_at(self.date, self.hour) + u64::from(self.minute)
-    }
-
     /// The quest with this key.
     pub fn quest(&self, key: &str) -> Option<&QuestDef> {
         self.quests.iter().find(|q| q.key == key)
@@ -557,7 +552,7 @@ impl World {
         if self.quest_states.contains_key(key) {
             return Err(CommandError::QuestStarted(key.to_string()));
         }
-        let now = self.now_minutes();
+        let now = self.absolute_minute();
         let known = !def.hidden || def.kind == QuestKind::Main;
         self.quest_states.insert(
             key.to_string(),
@@ -657,7 +652,7 @@ impl World {
                 quest: key.to_string(),
                 stage: stage_key.to_string(),
             })?;
-        let now = self.now_minutes();
+        let now = self.absolute_minute();
         let mut events = Vec::new();
         let state = self.quest_states.get_mut(key).expect("started");
         state.stage = stage_key.to_string();
@@ -864,7 +859,7 @@ impl World {
     /// Brings each running quest's clocks up to now. Paused time does not
     /// count.
     fn tick_quest_clocks(&mut self) {
-        let now = self.now_minutes();
+        let now = self.absolute_minute();
         let keys: Vec<String> = self.quest_states.keys().cloned().collect();
         for key in keys {
             let hold = self.hold_of(&key);
@@ -1173,7 +1168,7 @@ impl World {
             }
             Trigger::AtPlace(place) => self.place(self.party_at).is_some_and(|p| &p.key == place),
             Trigger::Has { item, count } => self.player_holds(item) >= *count,
-            Trigger::Date { date, hour } => self.now_minutes() >= minutes_at(*date, *hour),
+            Trigger::Date { date, hour } => self.absolute_minute() >= minutes_at(*date, *hour),
             Trigger::StageAge { days, hours } => {
                 state.is_some_and(|s| s.stage_minutes >= span_minutes(*days, *hours))
             }

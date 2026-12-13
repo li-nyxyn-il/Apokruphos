@@ -174,7 +174,7 @@ The references are oil paintings, museum photos, and photographs: soft edges, hu
 For hand-drawn assets (designated case by case) and manual touch-ups in Photoshop or a close equivalent (Clip Studio, Krita, Aseprite). This is the intended setup:
 
 - **Document.** New file in **pixels**, 72 ppi is fine, with an exact canvas (32×16 floor tile, 32×32 character or 1-step block, 16×16 token, 8×8 or 16×16 banner, or a power-of-two atlas). Do not start from a print preset or a 300 ppi sheet.
-- **Swatches.** Load `palette-v2.2.aco` or `palette-v2.2.ase` into the Swatches panel (panel menu → Load Swatches… or Replace Swatches…). Keep a dedicated Varif set. Pick only from it.
+- **Swatches.** Load `palette-v2.2.aco` or `palette-v2.2.ase` into the Swatches panel (v2.3 `.aco`/`.ase` files are not exported yet, so add the 4 Basin Green colours from `palette-v2.3.hex` by hand until they are) (panel menu → Load Swatches… or Replace Swatches…). Keep a dedicated Varif set. Pick only from it.
 - **Pencil, not Brush.** Use the Pencil tool at 1 px, 100% opacity and hardness. The Brush tool anti-aliases and will dirty the palette.
 - **No anti-aliasing.** Turn anti-alias off on the Pencil, Eraser (block / pencil mode), Marquee, Lasso, Magic Wand, Elliptical and Custom Shape tools, and on type if you set any bitmap labels. Do not use Smooth, Align Edges, or stroke with anti-aliased brushes.
 - **Nearest-neighbour resampling.** Set image interpolation to **Nearest Neighbor** in Preferences, and again whenever you use Image Size or Free Transform. Never resample a sprite with Bicubic or Bilinear. Judge pixels at 100%, 200%, 400%, or 800% zoom only.

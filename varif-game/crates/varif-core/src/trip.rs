@@ -220,7 +220,8 @@ struct Trip {
 }
 
 impl World {
-    /// Minutes from minute 0 of year 0 to now.
+    /// Minutes from minute 0 of year 0 to now: the one minute count the
+    /// rules use (carcasses spoil by it, quest dates are read against it).
     pub fn absolute_minute(&self) -> u64 {
         self.absolute_hour() * 60 + u64::from(self.minute)
     }

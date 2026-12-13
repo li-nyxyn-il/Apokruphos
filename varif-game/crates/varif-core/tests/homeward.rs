@@ -136,7 +136,11 @@ fn recruited_at_yhlgrym(text: &str, key: &str) -> (World, PersonId) {
 
 /// Puts the party in `key`, as if it had walked there with its followers.
 fn arrive_at(world: &mut World, key: &str) {
-    world.party_at = place(world, key);
+    let at = place(world, key);
+    world.party_at = at;
+    for member in world.people.iter_mut().filter(|p| p.in_party) {
+        member.at = at;
+    }
     world.party_site = None;
     world.party_pos = None;
     world.town_walk = None;

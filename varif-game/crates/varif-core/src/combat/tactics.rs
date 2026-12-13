@@ -35,7 +35,7 @@
 
 use super::event::Struck;
 use super::fighter::{Combatant, Side};
-use super::grid::{Cell, FightGrid, RangeBand, DIAGONAL_COST, STEP_COST};
+use super::grid::{step_cost, Cell, FightGrid, RangeBand, STEP_COST, SUBCELLS};
 use super::key::ActorKey;
 use super::order::{Order, Plan, SUB_STEPS};
 use super::planner::{
@@ -48,8 +48,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const STEPS: usize = SUB_STEPS as usize;
-/// Sixteenths of a cell, as in the resolver's movement credit.
-const SUBCELLS: u32 = 16;
 /// How far a retreating opponent is expected to go: as far from us as it
 /// can get in this many sub-steps. PLACEHOLDER.
 pub const RETREAT_SUB_STEPS: u8 = 2;
@@ -76,15 +74,6 @@ impl Zone {
     pub fn threatens(&self, cell: Cell, n: u8) -> bool {
         self.first_threat.get(&cell).is_some_and(|&t| t <= n)
     }
-}
-
-fn step_cost(from: Cell, to: Cell) -> u32 {
-    let per_ten = if from.x != to.x && from.y != to.y {
-        DIAGONAL_COST
-    } else {
-        STEP_COST
-    };
-    per_ten * SUBCELLS
 }
 
 /// Sub-steps a mover at `speed` needs to cover a path costing `cost`.
