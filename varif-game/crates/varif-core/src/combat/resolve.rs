@@ -889,13 +889,20 @@ impl Fight {
                     .expect("contested cell has contenders");
                 losers.extend(contenders.into_iter().filter(|&k| k != winner));
             }
-            if losers.is_empty() {
-                break;
-            }
+            // A loser steps back one cell along its path. One already on its
+            // own start cannot: that only happens when two fighters began
+            // the round on one cell, which a sound fight never does, and
+            // they are left sharing it rather than looping for ever.
+            let mut stepped_back = false;
             for key in losers {
                 let i = at.get_mut(&key).expect("loser");
-                // A loser is never on its own start: it would have won it.
-                *i = i.saturating_sub(1);
+                if *i > 0 {
+                    *i -= 1;
+                    stepped_back = true;
+                }
+            }
+            if !stepped_back {
+                break;
             }
         }
 

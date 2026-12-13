@@ -104,11 +104,15 @@ fn game_world(_path: &str) -> varif_core::World {
 #[cfg(not(target_arch = "wasm32"))]
 fn insert_map_layout(app: &mut App, path: &str) {
     let file = std::path::Path::new(path).with_file_name("map_layout.ron");
-    match varif_core::layout::MapLayout::read(&file) {
-        Ok(layout) => {
-            app.insert_resource(GameLayout(layout));
+    // `MapLayout::read` gives an empty layout for a missing file, which
+    // would wipe out the built-in one, so only a file that is there counts.
+    if file.exists() {
+        match varif_core::layout::MapLayout::read(&file) {
+            Ok(layout) => {
+                app.insert_resource(GameLayout(layout));
+            }
+            Err(error) => warn!("Could not read {}: {error}", file.display()),
         }
-        Err(error) => warn!("Could not read {}: {error}", file.display()),
     }
     // Watched, so a layout saved from the editor moves the dots while the
     // game runs.

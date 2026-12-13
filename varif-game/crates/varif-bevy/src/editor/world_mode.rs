@@ -7,13 +7,13 @@
 //! it differs, as one edit. Typing into a field, or dragging a number, is
 //! one undo step from when it starts to when it stops.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use bevy_egui::egui;
 use varif_core::{
-    load_world_with, read_world_text, world_file_text, Distance, PersonFile, PlaceKind, Region,
-    RegionId, Site, SiteKind, Temple, World, WorldFile,
+    load_world_with, read_world_text, Distance, PersonFile, PlaceKind, Region, RegionId, Site,
+    SiteKind, Temple, World, WorldFile,
 };
 
 use super::widgets::{enum_combo, key_combo};
@@ -22,6 +22,8 @@ use super::world_map::{self, MapCanvas};
 use super::world_town::{self, TownPainter};
 use super::{EditorContext, EditorState};
 
+/// Where each place sits on the map, by place key.
+type Layout = BTreeMap<String, (i32, i32)>;
 /// The table World mode shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WorldTable {
@@ -89,7 +91,8 @@ pub struct WorldMode {
     pub region: Option<usize>,
     pub problems: WorldProblems,
     /// The world `problems` were worked out for.
-    checked: Option<WorldFile>,
+    /// The world and layout the problems were last worked out for.
+    checked: Option<(WorldFile, Layout)>,
     /// What is typed into a list field (items between commas) while it has
     /// the focus, so a half-typed list is not tidied away under the cursor.
     drafts: HashMap<egui::Id, String>,
@@ -156,20 +159,19 @@ impl EditorState {
     /// Works out World mode's problems again if the world changed since.
     pub fn refresh_world_problems(&mut self) {
         let world = self.world.doc.world();
-        if self.world.checked.as_ref() == Some(world) {
-            return;
+        let layout = self.world.doc.layout();
+        if let Some((was_world, was_layout)) = &self.world.checked {
+            if was_world == world && was_layout == layout {
+                return;
+            }
         }
-        self.world.problems = self
+        let (problems, loaded) = self
             .world
             .doc
-            .problems(self.factions_text.as_deref(), &self.disk);
-        self.world.loaded = load_world_with(
-            &world_file_text(world),
-            self.factions_text.as_deref(),
-            &self.disk,
-        )
-        .ok();
-        self.world.checked = Some(world.clone());
+            .check(self.factions_text.as_deref(), &self.disk);
+        self.world.problems = problems;
+        self.world.loaded = loaded;
+        self.world.checked = Some((world.clone(), layout.clone()));
     }
 
     pub fn run_world_action(&mut self, action: WorldAction, context: &mut EditorContext) {

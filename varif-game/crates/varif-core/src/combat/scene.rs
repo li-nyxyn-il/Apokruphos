@@ -136,12 +136,12 @@ impl World {
         let mut people = BTreeMap::new();
         let mut fighters = Vec::new();
         let mut profiles = BTreeMap::new();
-        for (sides, x) in [(&party[..], 2), (foes, SCENE_WIDTH as i32 - 3)] {
+        for (sides, x, back) in [(&party[..], 2, -1), (foes, SCENE_WIDTH as i32 - 3, 1)] {
             let side = if x == 2 { Side::PARTY } else { FOES };
             for (i, &id) in sides.iter().enumerate() {
                 let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
                 let key = ActorKey::person(&person.key);
-                let cell = Cell::new(x, line_up(i));
+                let cell = formation_cell(i, x, back);
                 let mut fighter = match &person.sheet {
                     Some(sheet) => Combatant::from_sheet(key, side, cell, sheet),
                     None => Combatant::new(key, side, cell),
@@ -713,15 +713,55 @@ pub(crate) fn open_field() -> FightGrid {
     grid
 }
 
-/// The row of the `i`-th fighter of a side: from the middle outward.
-pub(crate) fn line_up(i: usize) -> i32 {
-    let middle = SCENE_HEIGHT as i32 / 2;
-    let step = (i as i32 + 1) / 2 * 2;
-    if i.is_multiple_of(2) {
-        middle + step
-    } else {
-        middle - step
+/// The cell of the `i`-th fighter in a formation that starts at column `x`:
+/// the first column takes the even rows from the middle outward (4, 2, 6,
+/// 0, 8), the next column `back` from it the odd rows (3, 5, 1, 7), and so
+/// on alternating, each column further back towards the side's own edge. Once
+/// the field behind is full it fills forward of `x`. Every cell is on the
+/// field, whatever the count; past a full field (more fighters than cells)
+/// the rest stand on the middle of column `x`.
+pub(crate) fn formation_cell(i: usize, x: i32, back: i32) -> Cell {
+    let width = SCENE_WIDTH as i32;
+    let behind = (0..)
+        .map(|n| x + back * n)
+        .take_while(|c| (0..width).contains(c));
+    let ahead = (1..)
+        .map(|n| x - back * n)
+        .take_while(|c| (0..width).contains(c));
+    let mut rest = i;
+    for column in behind.chain(ahead) {
+        let rows = rows_of_parity((column - x).rem_euclid(2) == 1);
+        if let Some(&row) = rows.get(rest) {
+            return Cell::new(column, row);
+        }
+        rest -= rows.len();
     }
+    Cell::new(x, SCENE_HEIGHT as i32 / 2)
+}
+
+/// The rows of the field from the middle outward, the even steps from the
+/// middle (`odd == false`: 4, 2, 6, 0, 8) or the odd ones (3, 5, 1, 7).
+fn rows_of_parity(odd: bool) -> Vec<i32> {
+    every_row()
+        .into_iter()
+        .filter(|row| (row - SCENE_HEIGHT as i32 / 2).rem_euclid(2) == i32::from(odd))
+        .collect()
+}
+
+/// Every row of the field, from the middle outward: 4, 3, 5, 2, 6, 1, 7, 0,
+/// 8 on a field nine high.
+pub(crate) fn every_row() -> Vec<i32> {
+    let height = SCENE_HEIGHT as i32;
+    let middle = height / 2;
+    let mut rows = vec![middle];
+    for step in 1..=height {
+        for row in [middle - step, middle + step] {
+            if (0..height).contains(&row) {
+                rows.push(row);
+            }
+        }
+    }
+    rows
 }
 
 impl World {
@@ -774,4 +814,27 @@ fn winner_person(active: &ActiveFight, winner: Side) -> Option<PersonId> {
         .or_else(|| up.clone().next())
         .or(leader)
         .and_then(|key| active.person_of(key))
+}
+
+#[cfg(test)]
+mod formation_tests {
+    use super::*;
+
+    #[test]
+    fn the_first_five_keep_the_old_line() {
+        let rows: Vec<i32> = (0..5).map(|i| formation_cell(i, 2, -1).y).collect();
+        assert_eq!(rows, vec![4, 2, 6, 0, 8]);
+        assert!((0..5).all(|i| formation_cell(i, 2, -1).x == 2));
+    }
+
+    #[test]
+    fn a_crowd_stays_on_the_field_and_never_shares_a_cell() {
+        let grid = open_field();
+        for (x, back) in [(2, -1), (SCENE_WIDTH as i32 - 3, 1), (6, 1)] {
+            let cells: Vec<Cell> = (0..30).map(|i| formation_cell(i, x, back)).collect();
+            assert!(cells.iter().all(|&c| grid.in_bounds(c)), "{cells:?}");
+            let unique: BTreeSet<Cell> = cells.iter().copied().collect();
+            assert_eq!(unique.len(), cells.len());
+        }
+    }
 }

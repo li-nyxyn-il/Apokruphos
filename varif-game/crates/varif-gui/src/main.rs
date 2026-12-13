@@ -1494,7 +1494,7 @@ fn party_panel(
         if ui.button("Pack up (1 hour)").clicked() {
             *action = Some(Action::Send(Command::PackUp));
         }
-        if at_a_bed(world) && ui.button("Sleep here (8 hours)").clicked() {
+        if at_a_bed(world) && !world.camped && ui.button("Sleep here (8 hours)").clicked() {
             *action = Some(Action::Send(Command::Sleep));
         }
         if world.camped {

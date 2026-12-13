@@ -258,3 +258,45 @@ fn an_unreadable_layout_is_an_error() {
         Err(DataError::LayoutParse(_))
     ));
 }
+
+#[test]
+fn a_travel_span_names_no_site() {
+    let mut file = file();
+    let courier = file
+        .people
+        .iter_mut()
+        .find(|p| p.schedule.spans.iter().any(|s| s.road_from.is_some()))
+        .unwrap();
+    let key = courier.key.clone();
+    let leg = courier
+        .schedule
+        .spans
+        .iter_mut()
+        .find(|s| s.road_from.is_some())
+        .unwrap();
+    let place = leg.place.clone();
+    let site = file
+        .places
+        .iter()
+        .find(|p| p.key == place)
+        .and_then(|p| p.sites.first())
+        .map(|s| s.key.clone())
+        .unwrap();
+    let leg = file
+        .people
+        .iter_mut()
+        .find(|p| p.key == key)
+        .unwrap()
+        .schedule
+        .spans
+        .iter_mut()
+        .find(|s| s.road_from.is_some())
+        .unwrap();
+    leg.site = Some(site);
+    assert_eq!(
+        check_world_file(&file, None, &[]),
+        Err(DataError::SiteOnTheRoad {
+            person: courier_name(&file, &key),
+        })
+    );
+}

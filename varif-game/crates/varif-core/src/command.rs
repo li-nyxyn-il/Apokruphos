@@ -997,15 +997,24 @@ pub enum CommandError {
     TooTired,
     /// A schedule span lasts no hours.
     EmptySpan,
+    /// A travel span walks between two places that no road joins.
+    NoRoadForLeg {
+        from: PlaceId,
+        to: PlaceId,
+    },
+    /// A travel span's place is not the end of the road it walks toward.
+    LegNotToPlace,
+    /// A span names a site and a road at once.
+    SiteOnTheRoad,
     /// The party is not standing at an inn or a residence.
     NotAtAnInn,
     /// A camp is already pitched.
     AlreadyCamped,
     /// No camp is pitched.
     NotCamped,
-    /// The party must pack up before it travels.
+    /// The party must pack up first: before it travels, or sleeps at an inn.
     StillCamped,
-    /// The party is inside a town, and cannot pitch camp there.
+    /// The party is inside a town or temple city, and cannot pitch camp there.
     CannotCampInTown,
     /// An inn night costs copper the party does not have.
     CannotAfford,
@@ -1227,13 +1236,28 @@ impl fmt::Display for CommandError {
             CommandError::NoAttitude => write!(f, "they have no attitude toward the player"),
             CommandError::TooTired => write!(f, "the party is too tired to travel that long"),
             CommandError::EmptySpan => write!(f, "a schedule span needs at least one hour"),
+            CommandError::NoRoadForLeg { from, to } => {
+                write!(
+                    f,
+                    "no road joins places {} and {} for that travel span",
+                    from.0, to.0
+                )
+            }
+            CommandError::LegNotToPlace => {
+                write!(f, "a travel span must be in the place its road leads to")
+            }
+            CommandError::SiteOnTheRoad => {
+                write!(f, "a span cannot name both a site and a road")
+            }
             CommandError::NotAtAnInn => {
                 write!(f, "the party is not at an inn or a residence")
             }
             CommandError::AlreadyCamped => write!(f, "the party is already camped"),
             CommandError::NotCamped => write!(f, "the party is not camped"),
-            CommandError::StillCamped => write!(f, "the party must pack up before it travels"),
-            CommandError::CannotCampInTown => write!(f, "the party cannot camp inside a town"),
+            CommandError::StillCamped => write!(f, "the party must pack up first"),
+            CommandError::CannotCampInTown => {
+                write!(f, "the party cannot camp inside a town or temple city")
+            }
             CommandError::CannotAfford => write!(f, "the party cannot pay for the inn"),
             CommandError::NoPlayer => write!(f, "there is no player"),
             CommandError::NotCarrying(name) => {
@@ -2543,6 +2567,18 @@ impl World {
                 if self.place(road.to).is_none() {
                     return Err(CommandError::UnknownPlace(road.to));
                 }
+                if self.road_between(road.from, road.to).is_none() {
+                    return Err(CommandError::NoRoadForLeg {
+                        from: road.from,
+                        to: road.to,
+                    });
+                }
+                if span.whereabouts.place != road.to {
+                    return Err(CommandError::LegNotToPlace);
+                }
+                if span.whereabouts.site.is_some() {
+                    return Err(CommandError::SiteOnTheRoad);
+                }
             }
         }
         self.people[id.index()].schedule = schedule;
@@ -3071,6 +3107,11 @@ impl World {
     }
 
     fn sleep(&mut self) -> Result<Vec<Event>, CommandError> {
+        // A camped party sleeps in camp (Rest); a night at an inn would
+        // leave the camp standing.
+        if self.camped {
+            return Err(CommandError::StillCamped);
+        }
         let at = self.party_at;
         let site = self.party_site.ok_or(CommandError::NotAtAnInn)?;
         let kind = self
@@ -3204,11 +3245,12 @@ impl World {
             return Err(CommandError::AlreadyCamped);
         }
         // On the road the party has left the place, even while `party_at`
-        // still names it. A town only refuses a camp pitched inside it.
+        // still names it. A town or temple city only refuses a camp pitched
+        // inside it.
         if self.journey.is_none()
             && self
                 .place(self.party_at)
-                .is_some_and(|place| place.kind == PlaceKind::Town)
+                .is_some_and(|place| matches!(place.kind, PlaceKind::Town | PlaceKind::TempleCity))
         {
             return Err(CommandError::CannotCampInTown);
         }

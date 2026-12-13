@@ -290,3 +290,17 @@ fn fatigue_pair_pylgrym(world: &World) -> (u32, bool) {
 fn fatigue_pair(world: &World) -> (u32, u32) {
     (fatigue(world, "pylgrym").0, fatigue(world, "donold").0)
 }
+
+#[test]
+fn a_camped_party_cannot_sleep_at_an_inn() {
+    // The review's case: a camp left standing through an inn night blocked
+    // travel afterwards. A camped party packs up first.
+    let mut world = first_leg();
+    let here = world.party_at;
+    let inn = world.place(here).unwrap().find_site("inn").unwrap();
+    world.apply(Command::Walk { to: inn }).unwrap();
+    world.camped = true;
+    let before = world.clone();
+    assert_eq!(world.apply(Command::Sleep), Err(CommandError::StillCamped));
+    assert_eq!(world, before);
+}

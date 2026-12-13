@@ -60,6 +60,9 @@ pub struct PlanBook {
     pub selected: Option<ActorKey>,
     /// What the screen says back after a tap or a refusal.
     pub note: Option<String>,
+    /// The next foe tapped is spoken a rite at instead of struck (the Rite
+    /// button), so a kryptid can be banished rather than its body slain.
+    pub rite: bool,
 }
 
 /// The party's fighters still on their feet, in key order.
@@ -165,8 +168,14 @@ impl PlanBook {
                 let orders = self.orders.get(&me.key).cloned().unwrap_or_default();
                 let from = preview(fight, me.key, &orders).map_or(me.cell, |t| t.cells[STEPS]);
                 // A weapon passes through a wraith: tapping one speaks a
-                // rite at it instead (C7).
-                let (act, reach) = if me.can_harm(foe) {
+                // rite at it instead (C7). After the Rite button any spirit,
+                // a kryptid too, is spoken a rite at.
+                if self.rite && foe.spirit.is_none() {
+                    self.note = Some("A rite only answers a spirit.".into());
+                    return;
+                }
+                let rite = std::mem::take(&mut self.rite);
+                let (act, reach) = if me.can_harm(foe) && !rite {
                     let strike = Order::Attack {
                         target: foe.key,
                         heavy: false,
@@ -644,6 +653,8 @@ pub enum FightButton {
     Yield,
     /// Raise a ward against spirits (C7).
     Ward,
+    /// Speak a rite at the next spirit tapped, a kryptid too (C7).
+    Rite,
     /// Get down from the horse (C7).
     Dismount,
     Undo,
@@ -686,13 +697,22 @@ pub fn fate_due(world: &VarifWorld) -> Option<ActorKey> {
     world.fight.as_ref()?.fates_due.iter().next().copied()
 }
 
+/// True when the fate due is an animal's.
+fn animal_due(world: &VarifWorld) -> bool {
+    let Some(active) = world.fight.as_ref() else {
+        return false;
+    };
+    fate_due(world).is_some_and(|key| active.mobs.contains_key(&key))
+}
+
 impl FightButton {
-    const ALL: [FightButton; 16] = [
+    const ALL: [FightButton; 17] = [
         FightButton::Defend,
         FightButton::Hold,
         FightButton::Flee,
         FightButton::Yield,
         FightButton::Ward,
+        FightButton::Rite,
         FightButton::Dismount,
         FightButton::Undo,
         FightButton::Clear,
@@ -713,6 +733,7 @@ impl FightButton {
             FightButton::Flee => "Flee",
             FightButton::Yield => "Yield",
             FightButton::Ward => "Ward",
+            FightButton::Rite => "Rite",
             FightButton::Dismount => "Dismount",
             FightButton::Undo => "Undo",
             FightButton::Clear => "Clear",
@@ -725,14 +746,21 @@ impl FightButton {
     }
 
     /// Whether it shows: the planning buttons while planning, the playback
-    /// buttons while playing, the fates while one is due.
-    pub fn shows(self, moment: Moment) -> bool {
+    /// buttons while playing, the fates while one is due. A beaten animal
+    /// can only be killed or left, so Rob and Capture hide for one.
+    pub fn shows(self, moment: Moment, world: &VarifWorld) -> bool {
         let wanted = match self {
             FightButton::Skip | FightButton::Faster => Moment::Playing,
             FightButton::Fate(_) => Moment::Choosing,
             _ => Moment::Planning,
         };
-        wanted == moment
+        if wanted != moment {
+            return false;
+        }
+        match self {
+            FightButton::Fate(Fate::Rob | Fate::Capture) => !animal_due(world),
+            _ => true,
+        }
     }
 }
 
@@ -893,7 +921,7 @@ fn show_panel(
     }
     let moment = Moment::of(&game.0, &screen);
     for (button, mut node) in &mut buttons {
-        let display = if button.shows(moment) {
+        let display = if button.shows(moment, &game.0) {
             Display::Flex
         } else {
             Display::None
@@ -1345,7 +1373,9 @@ fn press_fight(
         let pressed = buttons
             .iter()
             .find(|(button, node, transform, visible)| {
-                visible.get() && button.shows(moment) && node.contains_point(**transform, point)
+                visible.get()
+                    && button.shows(moment, &game.0)
+                    && node.contains_point(**transform, point)
             })
             .map(|(button, ..)| *button);
         if let Some(button) = pressed {
@@ -1411,6 +1441,12 @@ pub fn press_command(
         FightButton::Flee => book.push(fight, &[Order::Flee]),
         FightButton::Yield => book.push(fight, &[Order::Yield]),
         FightButton::Ward => book.push(fight, &[Order::Ward]),
+        FightButton::Rite => {
+            book.rite = !book.rite;
+            book.note = book
+                .rite
+                .then(|| "Tap a spirit to speak a rite at it.".into());
+        }
         FightButton::Dismount => {
             let mounted = book
                 .selected
@@ -1511,6 +1547,29 @@ mod tests {
                 }
             ]
         );
+    }
+
+    #[test]
+    fn the_rite_button_speaks_a_rite_at_the_next_spirit_tapped() {
+        let mut fight = field();
+        let mut book = PlanBook::default();
+        book.follow(&fight);
+        // A plain foe answers no rite: nothing is queued.
+        book.rite = true;
+        book.tap(&fight, Cell::new(9, 4));
+        assert!(book.orders.get(&A).is_none_or(|o| o.is_empty()));
+        assert!(book.note.is_some());
+        assert!(book.rite, "still waiting for a spirit");
+        book.rite = false;
+        // A kryptid can be struck, but after Rite it is spoken a rite at.
+        fight.fighters.get_mut(&F).unwrap().spirit = Some(varif_core::mob::Spirit::Daemon);
+        book.tap(&fight, Cell::new(9, 4));
+        assert!(matches!(book.orders[&A].last(), Some(Order::Attack { .. })));
+        book.clear();
+        book.rite = true;
+        book.tap(&fight, Cell::new(9, 4));
+        assert_eq!(book.orders[&A].last(), Some(&Order::Rite { target: F }));
+        assert!(!book.rite, "the rite is for one tap");
     }
 
     #[test]

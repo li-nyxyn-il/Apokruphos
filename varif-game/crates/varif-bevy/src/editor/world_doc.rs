@@ -17,7 +17,7 @@ use varif_core::layout::{layout_file_text, MapLayout};
 use varif_core::{
     check_world_file, load_world_with, map_layout_warnings, person_file_text, save_world_dir,
     world_file_text, world_warnings, AuthoringDoc, Distance, EditOp, History, ListOp, PersonFile,
-    Place, PlaceKind, Region, RegionId, RoadData, Site, SiteKind, TownGrid, WorldFile,
+    Place, PlaceKind, Region, RegionId, RoadData, Site, SiteKind, TownGrid, World, WorldFile,
 };
 
 use super::town_paint::{blank_grid, free_cell, CELLS_PER_MAP_PIXEL};
@@ -640,6 +640,16 @@ impl WorldDoc {
     /// its warnings. `factions` is the text of the factions file and
     /// `people` the people files, as (key, text).
     pub fn problems(&self, factions: Option<&str>, people: &[(String, String)]) -> WorldProblems {
+        self.check(factions, people).0
+    }
+
+    /// [`WorldDoc::problems`], and the world as the game would load it when
+    /// it loads at all, from one load.
+    pub fn check(
+        &self,
+        factions: Option<&str>,
+        people: &[(String, String)],
+    ) -> (WorldProblems, Option<World>) {
         let world = self.world();
         let mut problems = WorldProblems::default();
         for place in &world.places {
@@ -666,6 +676,7 @@ impl WorldDoc {
         if let Err(error) = check_world_file(world, factions, people) {
             problems.errors.push(error.to_string());
         }
+        let mut world_loaded = None;
         if problems.errors.is_empty() {
             match load_world_with(&world_file_text(world), factions, people) {
                 Ok(loaded) => {
@@ -683,11 +694,16 @@ impl WorldDoc {
                             Err(error) => problems.errors.push(error.to_string()),
                         }
                     }
+                    world_loaded = Some(loaded);
                 }
                 Err(error) => problems.errors.push(error.to_string()),
             }
+        } else {
+            // A key the editor refuses may still load, and the views want
+            // the loaded world whenever there is one.
+            world_loaded = load_world_with(&world_file_text(world), factions, people).ok();
         }
-        problems
+        (problems, world_loaded)
     }
 
     /// Writes the regions, places and roads that changed into the world

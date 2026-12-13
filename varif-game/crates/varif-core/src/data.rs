@@ -462,6 +462,11 @@ pub enum DataError {
     LegNotToPlace {
         person: String,
     },
+    /// A span names a site and a road at once: someone on the road is at
+    /// no site.
+    SiteOnTheRoad {
+        person: String,
+    },
     /// The map layout file could not be read.
     LayoutParse(String),
     /// A town grid names a place that is not in the file.
@@ -671,6 +676,10 @@ impl fmt::Display for DataError {
             DataError::LegNotToPlace { person } => write!(
                 f,
                 "a travel span in {person}'s schedule is not in the place its road leads to"
+            ),
+            DataError::SiteOnTheRoad { person } => write!(
+                f,
+                "a span in {person}'s schedule names both a site and a road: someone on the road is at no site"
             ),
             DataError::LayoutParse(message) => {
                 write!(f, "the map layout file could not be read: {message}")
@@ -1825,6 +1834,11 @@ fn load_schedule(
             }
             if place != leg.to {
                 return Err(DataError::LegNotToPlace {
+                    person: person.to_string(),
+                });
+            }
+            if site.is_some() {
+                return Err(DataError::SiteOnTheRoad {
                     person: person.to_string(),
                 });
             }

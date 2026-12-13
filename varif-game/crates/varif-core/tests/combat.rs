@@ -729,3 +729,15 @@ fn an_old_save_gets_a_seed_once_and_keeps_it() {
     let again = World::from_ron(&old.to_ron().unwrap()).unwrap();
     assert_eq!(again.game_seed(), seed);
 }
+
+#[test]
+fn two_fighters_starting_on_one_cell_do_not_hang_the_round() {
+    // A sound fight never does this, but a bad save or a spawn bug might:
+    // the round must still end, leaving them on the cell they share.
+    let mut fight = fight(1, vec![fighter(A, 0, 3, 3), fighter(B, 0, 3, 3)]);
+    fight
+        .resolve_round(&plans(&[(A, Plan::default()), (B, Plan::default())]))
+        .unwrap();
+    assert_eq!(cell_of(&fight, A), Cell::new(3, 3));
+    assert_eq!(cell_of(&fight, B), Cell::new(3, 3));
+}
