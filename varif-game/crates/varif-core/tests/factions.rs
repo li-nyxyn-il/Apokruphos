@@ -41,7 +41,7 @@ fn hostility_starts_from_the_table() {
         let id = &faction.id;
         assert_eq!(world.hostility_toward(id, id), MAX_HOSTILITY);
         let toward_player = world.hostility_toward(id, &player);
-        assert!(toward_player >= MIN_HOSTILITY && toward_player <= MAX_HOSTILITY);
+        assert!((MIN_HOSTILITY..=MAX_HOSTILITY).contains(&toward_player));
     }
 }
 
@@ -325,20 +325,20 @@ fn hostility_round_trips_through_ron_in_a_fixed_order() {
 
 #[test]
 fn a_followers_attitude_stays_inside_the_scale() {
-    let mut sheet = varif_core::Character::new(
-        Role::Npc {
+    let mut sheet = varif_core::Character::new(varif_core::NewCharacter {
+        role: Role::Npc {
             follower: true,
             attitude: BASE_ATTITUDE,
         },
-        30,
-        varif_core::Blood::Red,
-        varif_core::Heritage::Shentzi,
-        varif_core::Akstada::Bastion,
-        vec![varif_core::Tongue::Shentz],
-        "Sellsword",
-        FactionId::AUDSEN,
-        Vec::new(),
-    )
+        age: 30,
+        blood: varif_core::Blood::Red,
+        heritage: varif_core::Heritage::Shentzi,
+        akstada: varif_core::Akstada::Bastion,
+        tongues: vec![varif_core::Tongue::Shentz],
+        background: "Sellsword".to_string(),
+        primary: FactionId::AUDSEN,
+        secondary: Vec::new(),
+    })
     .unwrap();
     assert_eq!(sheet.secondary, vec![FactionId::PLAYER]);
     assert_eq!(sheet.role.attitude(), Some(BASE_ATTITUDE));

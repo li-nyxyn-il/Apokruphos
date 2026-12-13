@@ -1,6 +1,9 @@
 //! Where places sit on the strategic map: `map_layout.ron`, which only the
 //! front ends read.
 
+// The layout is drawn, never ruled on, so measuring it with floats is fine.
+#![allow(clippy::disallowed_methods)]
+
 mod common;
 use common::FIRST_LEG;
 use std::collections::BTreeMap;

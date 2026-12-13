@@ -461,7 +461,7 @@ mod tests {
     fn worn_options_hide_slot_and_count_and_default_shows_both() {
         let all = ItemEditorOptions::default();
         assert!(all.show_slot && all.show_count);
-        assert!(!ItemEditorOptions::WORN.show_slot && !ItemEditorOptions::WORN.show_count);
+        const { assert!(!ItemEditorOptions::WORN.show_slot && !ItemEditorOptions::WORN.show_count) };
     }
 
     #[test]

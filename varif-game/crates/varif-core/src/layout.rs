@@ -5,6 +5,10 @@
 //! their own file beside the data and the rules never read them. A place the
 //! file leaves out (one added in play, say) is put beside a neighbour.
 
+// The layout is only how the map is drawn, and the rules never read it,
+// so float results that differ by platform cannot change the game.
+#![allow(clippy::disallowed_methods)]
+
 use crate::{PlaceId, World};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::TAU;

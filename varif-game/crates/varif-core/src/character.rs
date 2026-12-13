@@ -783,20 +783,36 @@ fn floor_sqrt_product(x: u32, y: u32) -> u32 {
     product.isqrt() as u32
 }
 
+/// Who a new character is: the fields [`Character::new`] takes, named so a
+/// call site cannot swap two of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewCharacter {
+    pub role: Role,
+    pub age: u32,
+    pub blood: Blood,
+    pub heritage: Heritage,
+    pub akstada: Akstada,
+    pub tongues: Vec<Tongue>,
+    pub background: String,
+    pub primary: FactionId,
+    pub secondary: Vec<FactionId>,
+}
+
 impl Character {
     /// A new character at full health, fatigue and resilience, level 1,
     /// carrying nothing.
-    pub fn new(
-        role: Role,
-        age: u32,
-        blood: Blood,
-        heritage: Heritage,
-        akstada: Akstada,
-        tongues: Vec<Tongue>,
-        background: impl Into<String>,
-        primary: FactionId,
-        secondary: Vec<FactionId>,
-    ) -> Result<Character, SheetError> {
+    pub fn new(who: NewCharacter) -> Result<Character, SheetError> {
+        let NewCharacter {
+            role,
+            age,
+            blood,
+            heritage,
+            akstada,
+            tongues,
+            background,
+            primary,
+            secondary,
+        } = who;
         let mut sheet = Character {
             role,
             age,
@@ -811,7 +827,7 @@ impl Character {
             resilience_max: base_resilience(),
             vitality_bonus: 0,
             tongues,
-            background: background.into(),
+            background,
             primary,
             secondary,
             level: base_level(),

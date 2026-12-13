@@ -247,8 +247,7 @@ impl World {
                 u64::from(k.half_life_days.max(1)) * u64::from(HOURS_PER_DAY)
             });
         let age = self.absolute_hour().saturating_sub(record.at);
-        let halvings = age as f64 / half_life_hours as f64;
-        (f64::from(record.weight) * 0.5f64.powf(halvings)).floor() as u32
+        faded(record.weight, age, half_life_hours)
     }
 
     /// The faded weight of the open records `faction` itself holds against
@@ -376,4 +375,85 @@ pub(crate) fn effective(table: u32, up: u32, down: u32) -> u32 {
         .saturating_sub(up)
         .saturating_sub(down)
         .min(MAX_HOSTILITY)
+}
+
+/// `2^(-1/2^(k+1))` in 32-bit fixed point (`× 2^32`, rounded down), for
+/// `k` = 0 to 15: the halving factor of one binary digit of a fractional
+/// half-life.
+const INV_ROOTS_OF_TWO: [u64; 16] = [
+    0xB504_F333,
+    0xD744_FCCA,
+    0xEAC0_C6E7,
+    0xF525_7D15,
+    0xFA83_B2DB,
+    0xFD3E_0C0C,
+    0xFE9E_115C,
+    0xFF4E_CB59,
+    0xFFA7_5652,
+    0xFFD3_A751,
+    0xFFE9_D2B2,
+    0xFFF4_E91B,
+    0xFFFA_747E,
+    0xFFFD_3A3B,
+    0xFFFE_9D1C,
+    0xFFFF_4E8E,
+];
+
+/// `weight × 2^(-age / half_life)`, rounded down, in integers only, so it
+/// gives the same answer on every machine and on the web build.
+///
+/// Whole half-lives are shifts. The part of a half-life left over is read
+/// one binary digit at a time (16 digits), multiplying by `2^(-1/2^k)` in
+/// 32-bit fixed point for each digit that is set.
+fn faded(weight: u32, age: u64, half_life: u64) -> u32 {
+    let half_life = half_life.max(1);
+    let whole = age / half_life;
+    if whole >= 32 {
+        return 0;
+    }
+    let mut rest = age % half_life;
+    let mut factor: u64 = 1 << 32;
+    for root in INV_ROOTS_OF_TWO {
+        rest *= 2;
+        if rest >= half_life {
+            rest -= half_life;
+            factor = (factor * root) >> 32;
+        }
+    }
+    ((u64::from(weight) * factor) >> 32 >> whole) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::faded;
+
+    #[test]
+    fn whole_half_lives_halve() {
+        assert_eq!(faded(100, 0, 24), 100);
+        assert_eq!(faded(100, 24, 24), 50);
+        assert_eq!(faded(100, 48, 24), 25);
+        assert_eq!(faded(100, 24 * 40, 24), 0);
+    }
+
+    #[test]
+    fn half_a_half_life_is_one_over_root_two() {
+        // 100 / √2 = 70.71
+        assert_eq!(faded(100, 12, 24), 70);
+        // 1000 × 2^(-1/4) = 840.9
+        assert_eq!(faded(1000, 6, 24), 840);
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods)]
+    fn matches_the_float_curve_within_one() {
+        for half in [24u64, 72, 168, 720] {
+            for age in (0..half * 6).step_by(5) {
+                for weight in [1u32, 7, 25, 100, 999] {
+                    let float = (f64::from(weight) * 0.5f64.powf(age as f64 / half as f64)).floor();
+                    let int = f64::from(faded(weight, age, half));
+                    assert!((float - int).abs() <= 1.0, "{weight} {age} {half}");
+                }
+            }
+        }
+    }
 }

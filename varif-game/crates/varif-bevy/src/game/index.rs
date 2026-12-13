@@ -64,6 +64,9 @@ fn place_in(slots: &mut Vec<Option<Entity>>, index: usize, entity: Entity) {
     *slot = Some(slot.map_or(entity, |held| held.min(entity)));
 }
 
+/// Any place, site or person reference added or changed this frame.
+type AnyRefChanged = Or<(Changed<PlaceRef>, Changed<SiteRef>, Changed<PersonRef>)>;
+
 /// Rebuilds the three indexes when anything they read has changed.
 #[allow(clippy::too_many_arguments)]
 pub fn rebuild_indexes(
@@ -71,7 +74,7 @@ pub fn rebuild_indexes(
     places: Query<(Entity, &PlaceRef)>,
     sites: Query<(Entity, &SiteRef)>,
     people: Query<(Entity, &PersonRef)>,
-    changed: Query<(), Or<(Changed<PlaceRef>, Changed<SiteRef>, Changed<PersonRef>)>>,
+    changed: Query<(), AnyRefChanged>,
     mut gone_places: RemovedComponents<PlaceRef>,
     mut gone_sites: RemovedComponents<SiteRef>,
     mut gone_people: RemovedComponents<PersonRef>,

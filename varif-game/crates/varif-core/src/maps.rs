@@ -182,8 +182,8 @@ impl MapGrid {
             None => {
                 let whole = offset == (0, 0)
                     && width > 0
-                    && width % MAP_WIDTH == 0
-                    && height % MAP_HEIGHT == 0
+                    && width.is_multiple_of(MAP_WIDTH)
+                    && height.is_multiple_of(MAP_HEIGHT)
                     && width / MAP_WIDTH == height / MAP_HEIGHT;
                 if !whole {
                     return Err(MapError::WrongSize {
@@ -195,7 +195,7 @@ impl MapGrid {
                 width / MAP_WIDTH
             }
         };
-        if scale == 0 || CELLS_PER_MAP_CELL as u32 % scale != 0 {
+        if scale == 0 || !(CELLS_PER_MAP_CELL as u32).is_multiple_of(scale) {
             return Err(MapError::ScaleOffCells {
                 file: file.to_string(),
                 scale,
@@ -417,9 +417,11 @@ impl HeightMap {
         let mut grey = Vec::with_capacity(grid.width as usize * grid.height as usize);
         for row in image.rows() {
             grey.extend(
-                row.chunks_exact(2)
+                row.as_chunks::<2>()
+                    .0
+                    .iter()
                     .take(grid.width as usize)
-                    .map(|pair| u16::from_be_bytes([pair[0], pair[1]])),
+                    .map(|pair| u16::from_be_bytes(*pair)),
             );
         }
         Ok(HeightMap::new(
@@ -528,7 +530,9 @@ impl BiomeMap {
         // Each palette entry's biome cell value, or None for a colour the
         // table does not have. A stray colour is an error only where used.
         let lookup: Vec<Option<u8>> = palette
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|rgb| {
                 colours
                     .iter()

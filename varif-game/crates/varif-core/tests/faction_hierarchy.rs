@@ -117,9 +117,12 @@ fn a_faction_without_roles_still_has_a_head_role() {
     assert!(ecumenci.role(&RoleId::new("head")).unwrap().unique);
 }
 
+/// A named way to spoil a factions file, for the loader to refuse.
+type BadCase = (&'static str, Box<dyn Fn(&mut FactionsFile)>);
+
 #[test]
 fn the_loader_refuses_bad_trees_and_roles() {
-    let cases: Vec<(&str, Box<dyn Fn(&mut FactionsFile)>)> = vec![
+    let cases: Vec<BadCase> = vec![
         (
             "unknown parent",
             Box::new(|f| f.factions.last_mut().unwrap().parent = Some("atlantis".into())),

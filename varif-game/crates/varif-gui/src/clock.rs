@@ -27,12 +27,14 @@ mod tests {
 
     /// Draws one play frame at `time` seconds on egui's clock, with no window.
     fn show_play(app: &mut crate::App, ctx: &eframe::egui::Context, time: f64) {
-        let mut raw = eframe::egui::RawInput::default();
-        raw.screen_rect = Some(eframe::egui::Rect::from_min_size(
-            eframe::egui::Pos2::ZERO,
-            eframe::egui::vec2(1240.0, 800.0),
-        ));
-        raw.time = Some(time);
+        let raw = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(
+                eframe::egui::Pos2::ZERO,
+                eframe::egui::vec2(1240.0, 800.0),
+            )),
+            time: Some(time),
+            ..Default::default()
+        };
         let mut frame = eframe::Frame::_new_kittest();
         ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, &mut frame))
             .drop_without_applying_deltas();

@@ -683,7 +683,7 @@ fn roles(
     if ui.button("Add a role of its own").clicked() {
         let n = entry.roles.len() + 1;
         entry.roles.push(FactionRole {
-            key: RoleId::new(&format!("role-{n}")),
+            key: RoleId::new(format!("role-{n}")),
             name: format!("Role {n}"),
             unique: false,
             weight: BASE_ROLE_WEIGHT,
