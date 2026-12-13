@@ -9,8 +9,8 @@
 
 mod common;
 use varif_core::{
-    gate_cell, generate_chunk, generate_chunk_with_roads, map_cell_centre, parse_world_file,
-    ChunkCoord, MapCell, RoadNet, WorldMaps,
+    gate_cell, generate_chunk, generate_chunk_stamped, generate_chunk_with_roads, map_cell_centre,
+    parse_world_file, ChunkCoord, MapCell, RoadNet, Stamps, WorldMaps,
 };
 
 fn placeholder_maps() -> WorldMaps {
@@ -67,12 +67,16 @@ const PINNED: [u64; 7] = [
 
 /// Chunks with the slice roads laid on them (step 30): the one holding
 /// Sthepenhall's gate, the one holding Yhlgrym's, and one on the canyon road.
+/// Step 31 changed the first two: a road now leaves its gate straight out
+/// through the town's apron before it turns toward its shape. The canyon
+/// chunk (the same chunk as before; the line has one more point) did not
+/// change.
 #[test]
 fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
     let maps = placeholder_maps();
     let file = parse_world_file(common::FIRST_LEG).unwrap();
     let roads = RoadNet::of(&file);
-    let canyon = roads.line("yhlgrym", "atzhaim").unwrap().points[10];
+    let canyon = roads.line("yhlgrym", "atzhaim").unwrap().points[11];
     let coords = [
         gate_cell(&file, "sthepenhall", "falls").unwrap().chunk(),
         gate_cell(&file, "yhlgrym", "atzhaim").unwrap().chunk(),
@@ -86,7 +90,39 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
 }
 
 const PINNED_ROADS: [u64; 3] = [
-    0x522E_04B6_4160_226A,
-    0x22F4_3FD9_B036_90FD,
+    0x5684_27EE_AD1A_D54A,
+    0x68D8_1080_C542_6E25,
     0x7B99_AA03_30B2_B89F,
+];
+
+/// Chunks with the slice towns stamped on them (step 31): the ones holding
+/// each town's gate and each town's far corner.
+#[test]
+fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
+    let maps = placeholder_maps();
+    let file = parse_world_file(common::FIRST_LEG).unwrap();
+    let roads = RoadNet::of(&file);
+    let stamps = Stamps::of(192, &file, &maps);
+    let mut coords = Vec::new();
+    for stamp in &stamps.stamps {
+        coords.push(stamp.gate_cells()[0].chunk());
+        coords.push(
+            stamp
+                .origin
+                .offset(stamp.width - 1, stamp.depth - 1)
+                .chunk(),
+        );
+    }
+    let digests: Vec<u64> = coords
+        .iter()
+        .map(|&coord| generate_chunk_stamped(coord, &maps, &roads, &stamps).digest())
+        .collect();
+    assert_eq!(digests, PINNED_STAMPS, "got {digests:#018X?}");
+}
+
+const PINNED_STAMPS: [u64; 4] = [
+    0x19F6_8C25_8A49_99DF,
+    0x8E39_1B73_205D_7291,
+    0xB9F0_96EE_0E3E_FA79,
+    0xFC5E_2F0A_91D0_5C00,
 ];

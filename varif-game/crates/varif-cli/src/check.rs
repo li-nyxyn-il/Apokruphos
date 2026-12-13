@@ -11,7 +11,7 @@ use std::path::Path;
 use varif_core::{
     load_world_with_quests, map_layout_warnings, parse_world_file, quest_warnings,
     read_factions_file, read_people_dir, read_quests_dir, read_world_dir, road_shape_warnings,
-    world_warnings, WorldMaps, MAP_HEIGHT, MAP_WIDTH,
+    stamp_problems, world_warnings, WorldMaps, CHECK_SEEDS, MAP_HEIGHT, MAP_WIDTH,
 };
 
 /// What a check found, as messages ready to print.
@@ -100,8 +100,8 @@ pub fn check_data(dir: &Path) -> Report {
     }
     // The roads' shapes: their lengths against their leagues, and their ends
     // against the map layout (a layout that cannot be read is reported above).
-    let roads = text.ok().and_then(|text| parse_world_file(&text).ok());
-    if let Some(file) = roads {
+    let file = text.ok().and_then(|text| parse_world_file(&text).ok());
+    if let Some(file) = &file {
         let layout = layout.as_deref().ok();
         let warnings = road_shape_warnings(&file.roads, layout)
             .or_else(|_| road_shape_warnings(&file.roads, None));
@@ -111,11 +111,27 @@ pub fn check_data(dir: &Path) -> Report {
                 .extend(warnings.iter().map(ToString::to_string));
         }
     }
-    // The height and biome maps, where the data has them.
+    // The height and biome maps, where the data has them, and the town
+    // stamps on the ground they generate (C2 step 31): the gate check rerun
+    // on a few seeds.
     let maps = world_dir.join("maps");
     if maps.is_dir() {
-        if let Err(error) = WorldMaps::read(&maps) {
-            report.errors.push(format!("world/maps: {error}"));
+        match WorldMaps::read(&maps) {
+            Err(error) => report.errors.push(format!("world/maps: {error}")),
+            Ok(maps) => {
+                if let Some(file) = &file {
+                    let mut problems: Vec<String> = Vec::new();
+                    for seed in CHECK_SEEDS {
+                        for problem in stamp_problems(seed, file, &maps) {
+                            let line = problem.to_string();
+                            if !problems.contains(&line) {
+                                problems.push(line);
+                            }
+                        }
+                    }
+                    report.warnings.extend(problems);
+                }
+            }
         }
     }
     report

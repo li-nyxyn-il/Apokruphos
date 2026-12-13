@@ -41,6 +41,7 @@ pub mod sandbox;
 pub mod schedule;
 pub mod sky;
 pub mod space;
+pub mod stamp;
 pub mod town;
 pub mod trip;
 pub mod units;
@@ -60,7 +61,7 @@ pub use checks::{
 };
 pub use chunk::{
     biome_of, cell_walkable, cells_join, generate_chunk, generate_chunk_with_roads, ground_height,
-    ground_joins, is_water, Chunk, BRIDGE, CLIFF, RAMP, ROAD, STAIRS, WATER,
+    ground_joins, is_water, Chunk, BRIDGE, CLIFF, RAMP, ROAD, STAIRS, STAMP, WATER,
 };
 pub use command::{
     game_minutes, game_seconds, real_ms_until_next_game_minute, real_ms_until_next_minute_from,
@@ -119,7 +120,7 @@ pub use replay::{Replay, ReplayEntry, ReplayError};
 pub use rng::{
     derive, mix, roll_chance, roll_range, Rng, DOMAIN_ENCOUNTER, DOMAIN_FIGHT, DOMAIN_GROUND,
 };
-pub use road_raster::{gate_cell, water_crossings, RoadLine, RoadNet};
+pub use road_raster::{gate_cell, gate_exit, water_crossings, RoadLine, RoadNet, GATE_EXIT};
 pub use road_shape::{
     draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,
     SHAPE_LENGTH_SHARE, SLICE_ROADS,
@@ -133,9 +134,14 @@ pub use space::{
     map_cell_centre, map_cell_origin, on_the_map, ChunkCoord, WorldCell, CELLS_PER_MAP_CELL,
     CHUNK_SIZE, MAP_HEIGHT, MAP_WIDTH,
 };
+pub use stamp::{
+    generate_chunk_stamped, stamp_problems, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
+    CHECK_SEEDS,
+};
 pub use town::{
-    walk_minutes, CellPos, TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT,
-    SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE, WALK_SUBCELLS_PER_MINUTE,
+    row_heights, walk_minutes, write_height_row, CellPos, StampMode, TownGrid, TownWalk,
+    INTERACTION_RANGE, MAX_TOWN_HEIGHT, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
+    WALK_SUBCELLS_PER_MINUTE,
 };
 pub use trip::NpcPosition;
 pub use units::{

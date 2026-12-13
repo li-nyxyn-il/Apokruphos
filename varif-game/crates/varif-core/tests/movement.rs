@@ -57,6 +57,7 @@ fn open_grid(height: &[&str]) -> TownGrid {
         ramp: height.iter().map(|r| ".".repeat(r.len())).collect(),
         sites: Default::default(),
         notes: String::new(),
+        stamp: Default::default(),
     }
 }
 

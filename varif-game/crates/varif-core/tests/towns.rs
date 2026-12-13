@@ -3,7 +3,9 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::{check_world_file, load_world, parse_world_file, DataError, TownGrid, WorldFile};
+use varif_core::{
+    check_world_file, load_world, parse_world_file, DataError, StampMode, TownGrid, WorldFile,
+};
 
 fn file() -> WorldFile {
     parse_world_file(FIRST_LEG).unwrap()
@@ -49,6 +51,7 @@ fn neighbours_join_when_the_step_is_one_or_a_ramp_bridges_it() {
         ramp: vec!["...r".to_string()],
         sites: Default::default(),
         notes: String::new(),
+        stamp: Default::default(),
     };
     assert!(grid.connects((0, 0), (1, 0)), "a step of one is a slope");
     assert!(!grid.connects((1, 0), (2, 0)), "a step of two is a cliff");
@@ -68,6 +71,7 @@ fn a_blocked_cell_joins_nothing() {
         ramp: vec!["..".to_string()],
         sites: Default::default(),
         notes: String::new(),
+        stamp: Default::default(),
     };
     assert!(!grid.connects((0, 0), (1, 0)));
 }
@@ -180,10 +184,16 @@ fn a_site_off_the_grid_is_refused() {
 }
 
 #[test]
-fn heights_run_from_zero_to_seven() {
+fn a_height_layer_takes_any_digit_and_refuses_a_letter() {
     let mut file = file();
     let grid = town(&mut file, "yhlgrym");
-    set(&mut grid.height, 0, 0, '8');
+    set(&mut grid.height, 0, 0, '9');
+    assert!(
+        check_world_file(&file, None, &[]).is_ok(),
+        "no 0 to 7 cap (C2 step 31)"
+    );
+    let grid = town(&mut file, "yhlgrym");
+    set(&mut grid.height, 0, 0, 'a');
     assert_eq!(
         refused(&file),
         DataError::BadTownCell {
@@ -191,8 +201,69 @@ fn heights_run_from_zero_to_seven() {
             layer: "height".to_string(),
             x: 0,
             y: 0,
-            found: '8',
+            found: 'a',
         }
+    );
+}
+
+#[test]
+fn a_height_row_with_spaces_holds_whole_numbers() {
+    let mut file = file();
+    let grid = town(&mut file, "yhlgrym");
+    let width = grid.width() as usize;
+    let mut heights = vec![0i16; width];
+    heights[0] = -3;
+    heights[1] = 40;
+    grid.height[0] = varif_core::write_height_row(&heights);
+    assert!(grid.height[0].starts_with("-3 40 0"));
+    assert_eq!(grid.height_at(0, 0), Some(-3));
+    assert_eq!(grid.height_at(1, 0), Some(40));
+    assert_eq!(grid.width() as usize, width);
+    assert!(check_world_file(&file, None, &[]).is_ok());
+
+    let grid = town(&mut file, "yhlgrym");
+    grid.height[0] = format!("{} x", "0 ".repeat(width - 1).trim_end());
+    assert_eq!(
+        refused(&file),
+        DataError::BadTownCell {
+            place: "yhlgrym".to_string(),
+            layer: "height".to_string(),
+            x: width as u32 - 1,
+            y: 0,
+            found: 'x',
+        }
+    );
+    let grid = town(&mut file, "yhlgrym");
+    grid.height[0] = "0 ".repeat(width + 1).trim_end().to_string();
+    assert!(matches!(refused(&file), DataError::BadTownShape { .. }));
+}
+
+#[test]
+fn a_digit_row_is_written_back_as_digits() {
+    assert_eq!(varif_core::write_height_row(&[0, 1, 9]), "019");
+    assert_eq!(varif_core::write_height_row(&[0, 10]), "0 10");
+    assert_eq!(varif_core::row_heights("019"), Some(vec![0, 1, 9]));
+    assert_eq!(varif_core::row_heights("0 -2 300"), Some(vec![0, -2, 300]));
+    assert_eq!(varif_core::row_heights("0 b"), None);
+}
+
+#[test]
+fn a_grid_is_terraced_unless_it_says_draped() {
+    let mut file = file();
+    assert_eq!(town(&mut file, "yhlgrym").stamp, StampMode::Terraced);
+    let text = varif_core::world_file_text(&file);
+    assert!(!text.contains("stamp:"), "the default is not written");
+    town(&mut file, "yhlgrym").stamp = StampMode::Draped;
+    let text = varif_core::world_file_text(&file);
+    assert!(text.contains("stamp: Draped"));
+    let back = parse_world_file(&text).unwrap();
+    assert_eq!(
+        back.towns
+            .iter()
+            .find(|t| t.place == "yhlgrym")
+            .unwrap()
+            .stamp,
+        StampMode::Draped
     );
 }
 

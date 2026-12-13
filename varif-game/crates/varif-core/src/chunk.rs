@@ -101,8 +101,16 @@ pub const ROAD: u8 = 8;
 pub const BRIDGE: u8 = 16;
 /// The flag of a road cell graded as stairs or a switchback, where the road
 /// climbs more than a step between two of its cells: it joins its next-door
-/// cells whatever the step, as a town's ramp cell does.
+/// cells whatever the step, as a town's ramp cell does. A town stamp's ramp
+/// cells (step 31) are marked the same way.
 pub const STAIRS: u8 = 32;
+/// The flag of a cell a person cannot stand on although it is dry ground: a
+/// town stamp's blocked cell (a wall, a building), or, from step 32, a
+/// blocking prop.
+pub const BLOCKED: u8 = 64;
+/// The flag of a cell inside a town stamp's footprint (step 31,
+/// [`crate::stamp`]): the stamp replaced the generated ground there.
+pub const STAMP: u8 = 128;
 
 /// The cells along one side of a chunk.
 const SIDE: usize = CHUNK_SIZE as usize;
@@ -171,13 +179,24 @@ impl Chunk {
         self.flags(x, y) & BRIDGE != 0
     }
 
-    /// True when cell `(x, y)` is a road cell graded as stairs.
+    /// True when cell `(x, y)` is a road cell graded as stairs, or a town
+    /// stamp's ramp cell.
     pub fn stairs(&self, x: u32, y: u32) -> bool {
         self.flags(x, y) & STAIRS != 0
     }
 
-    /// True when a person can stand on cell `(x, y)`: it is dry ground or a
-    /// road cell (a bridge included).
+    /// True when cell `(x, y)` is blocked dry ground.
+    pub fn blocked(&self, x: u32, y: u32) -> bool {
+        self.flags(x, y) & BLOCKED != 0
+    }
+
+    /// True when cell `(x, y)` is inside a town stamp's footprint.
+    pub fn stamped(&self, x: u32, y: u32) -> bool {
+        self.flags(x, y) & STAMP != 0
+    }
+
+    /// True when a person can stand on cell `(x, y)`: it is dry ground that
+    /// is not blocked, or a road cell (a bridge included).
     pub fn walkable(&self, x: u32, y: u32) -> bool {
         cell_walkable(self.flags(x, y))
     }
@@ -196,6 +215,11 @@ impl Chunk {
     /// Adds flags to cell `(x, y)`.
     pub(crate) fn add_flags(&mut self, x: u32, y: u32, flags: u8) {
         self.flags[Self::index(x, y)] |= flags;
+    }
+
+    /// Takes flags off cell `(x, y)`.
+    pub(crate) fn clear_flags(&mut self, x: u32, y: u32, flags: u8) {
+        self.flags[Self::index(x, y)] &= !flags;
     }
 
     /// The chunk's layers as bytes, for comparing chunks across runs and
@@ -237,10 +261,10 @@ pub fn ground_joins(a: i16, b: i16) -> bool {
     a.abs_diff(b) <= 1
 }
 
-/// True when a cell with these flags can be stood on: dry ground, or a road
-/// cell (a bridge over water included).
+/// True when a cell with these flags can be stood on: dry ground that is not
+/// [`BLOCKED`], or a road cell (a bridge over water included).
 pub fn cell_walkable(flags: u8) -> bool {
-    flags & WATER == 0 || flags & ROAD != 0
+    flags & BLOCKED == 0 && (flags & WATER == 0 || flags & ROAD != 0)
 }
 
 /// True when two next-door cells, each given as its height and flags, join:
@@ -261,6 +285,18 @@ pub fn is_water(cell: WorldCell, maps: &WorldMaps) -> bool {
 /// The rule layers of one chunk: its height and biome, and its ramps and
 /// cliffs. The same seed, chunk and maps give the same chunk every time.
 pub fn generate_chunk(seed: u64, coord: ChunkCoord, maps: &WorldMaps) -> Chunk {
+    generate_chunk_with_heights(seed, coord, maps, |cell| ground_height(seed, cell, maps))
+}
+
+/// [`generate_chunk`] with each cell's height from `height` in place of the
+/// generated ground's: the ramps and cliffs follow those heights. Town
+/// stamps (step 31) use it.
+pub(crate) fn generate_chunk_with_heights(
+    seed: u64,
+    coord: ChunkCoord,
+    maps: &WorldMaps,
+    height_of: impl Fn(WorldCell) -> i16,
+) -> Chunk {
     let origin = coord.origin();
     // The chunk's heights with a one-cell apron from each neighbour, so the
     // edge cells' ramps and cliffs see the cells across the border.
@@ -268,7 +304,7 @@ pub fn generate_chunk(seed: u64, coord: ChunkCoord, maps: &WorldMaps) -> Chunk {
     let mut heights = Vec::with_capacity(apron * apron);
     for y in -1..=CHUNK_SIZE {
         for x in -1..=CHUNK_SIZE {
-            heights.push(ground_height(seed, origin.offset(x, y), maps));
+            heights.push(height_of(origin.offset(x, y)));
         }
     }
     // (x, y) in apron coordinates, where the chunk's own cells are 1..=32.
