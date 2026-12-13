@@ -1411,8 +1411,8 @@ fn build_world(
         if place.sites.is_empty() {
             return Err(DataError::TownWithoutSites(grid.place.clone()));
         }
-        check_town(grid, place)?;
-        grids.push((id.index(), grid.clone()));
+        let filled = check_town(grid, place)?;
+        grids.push((id.index(), filled));
     }
 
     let start = &data.start;

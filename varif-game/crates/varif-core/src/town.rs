@@ -10,7 +10,9 @@
 //!   any `i16`, negative included (`"0 0 12 -3"`). There is no 0 to 7 cap
 //!   in the rules (Casimir, 7 Dec 2026); the editor's brush still paints
 //!   0 to [`MAX_TOWN_HEIGHT`] until step 39.
-//! - `walkable`: `.` for a cell a person can stand on, `#` for one they cannot.
+//! - `walkable`: `.` for a cell a person can stand on, `#` for one they
+//!   cannot, and `+` for a lot the town kit fills with streets and houses
+//!   (C2 step 33, [`crate::town_fill`]).
 //! - `ramp`: `r` for a cell that joins its neighbours whatever the step
 //!   (stairs, a switchback), `.` otherwise.
 //!
@@ -379,8 +381,10 @@ impl TownGrid {
 
 /// Checks a grid against its place: the layers are one rectangle of known
 /// characters, every site has a walkable cell on the grid, the grid names no
-/// other site, and a person can walk from a gate to every site.
-pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<(), DataError> {
+/// other site, and a person can walk from a gate to every site. Gives the
+/// grid with its lots filled from the town kit ([`crate::town_fill`]), which
+/// is what the walks are checked on and what the place keeps.
+pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<TownGrid, DataError> {
     let key = &grid.place;
     let shape = |problem: &str| DataError::BadTownShape {
         place: key.clone(),
@@ -392,7 +396,7 @@ pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<(), DataError
         return Err(shape("the grid has no cells"));
     }
     let layers: [(&str, &Vec<String>, &str); 2] = [
-        ("walkable", &grid.walkable, ".#"),
+        ("walkable", &grid.walkable, ".#+"),
         ("ramp", &grid.ramp, ".r"),
     ];
     if let Some(y) = grid.height.iter().position(|row| row_cells(row) != width) {
@@ -475,6 +479,18 @@ pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<(), DataError
                 &site.key,
             ));
         }
+    }
+    let gates: Vec<(u32, u32)> = place
+        .sites
+        .iter()
+        .filter(|site| site.kind == SiteKind::Gate)
+        .map(|site| grid.sites[&site.key])
+        .collect();
+    // Lots fill from the town kit (C2 step 33) before the walks are checked.
+    let filled = crate::town_fill::fill_town(grid, &gates).grid;
+    let grid = &filled;
+    for site in &place.sites {
+        let (x, y) = grid.sites[&site.key];
         if !grid.walkable(x, y) {
             return Err(site_error(
                 |place, site| DataError::SiteNotWalkable { place, site },
@@ -483,12 +499,6 @@ pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<(), DataError
         }
     }
 
-    let gates: Vec<(u32, u32)> = place
-        .sites
-        .iter()
-        .filter(|site| site.kind == SiteKind::Gate)
-        .map(|site| grid.sites[&site.key])
-        .collect();
     let reached = grid.reachable_from(&gates);
     for site in &place.sites {
         let (x, y) = grid.sites[&site.key];
@@ -499,5 +509,5 @@ pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<(), DataError
             ));
         }
     }
-    Ok(())
+    Ok(filled)
 }

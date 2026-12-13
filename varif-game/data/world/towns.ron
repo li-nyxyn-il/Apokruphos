@@ -8,7 +8,8 @@
 //   height    steps of about a metre above the town's base: a row of digits
 //             is one digit a cell; a row with spaces is one whole number a
 //             cell, negative or above 9 too ("0 12 -3")
-//   walkable  . open, # blocked
+//   walkable  . open, # blocked, + a lot the town kit fills with streets and
+//             houses (C2 step 33)
 //   ramp      r joins its neighbours whatever the step (stairs), . otherwise
 // Next-door cells join when both are open and differ by at most one step, or
 // when either is a ramp. A grid sits on the generated ground terraced (the
