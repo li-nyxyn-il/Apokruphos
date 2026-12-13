@@ -33,8 +33,9 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::combat::{
     preview, ActorKey, Cell, CombatEvent, Fate, Fight, Order, Plan, RangeBand, Side, Standing,
-    Struck, WhiffReason, RITE_REACH, SUB_STEPS,
+    Struck, RITE_REACH, SUB_STEPS,
 };
+use varif_core::text;
 use varif_core::{Command, Event, World as VarifWorld};
 
 use super::hud::{BlocksTaps, BUTTON, INK};
@@ -357,7 +358,7 @@ pub fn beats(start: &Board, round: u32, events: &[CombatEvent]) -> Vec<Beat> {
         let Some(beat) = out.last_mut() else {
             continue;
         };
-        let say = |line: String, beat: &mut Beat| beat.lines.push(line);
+        let line = text::combat_line(event, &|key| board.name(key).to_string());
         match event {
             CombatEvent::Moved { actor, cells } => {
                 beat.moves.entry(*actor).or_default().extend(cells);
@@ -366,116 +367,19 @@ pub fn beats(start: &Board, round: u32, events: &[CombatEvent]) -> Vec<Beat> {
                 }
             }
             CombatEvent::AttackResolved {
-                attacker,
                 target,
-                hit,
                 damage,
-                struck,
-            } => {
-                let (a, t) = (board.name(*attacker), board.name(*target));
-                let line = match (*hit, struck) {
-                    (false, _) => format!("{a} misses {t}."),
-                    (true, Struck::Health) => format!("{a} hits {t} for {damage}."),
-                    (true, Struck::Resilience) => {
-                        format!("{a} drains {damage} resilience from {t}.")
-                    }
-                    (true, Struck::MountHealth) => format!("{a} hits {t}'s horse for {damage}."),
-                    (true, Struck::MountResilience) => {
-                        format!("{a} drains {damage} resilience from {t}'s horse.")
-                    }
-                };
-                if *struck == Struck::Health {
-                    if let Some(token) = board.tokens.get_mut(target) {
-                        token.health = token.health.saturating_sub(*damage);
-                    }
-                }
-                say(line, beat);
+                struck: Struck::Health,
+                ..
             }
-            CombatEvent::StrikeWhiffed {
-                attacker,
-                target,
-                reason,
-            } => {
-                let (a, t) = (board.name(*attacker), board.name(*target));
-                let line = match reason {
-                    WhiffReason::OutOfReach => format!("{a} swings at {t}, who is out of reach."),
-                    WhiffReason::PassedThrough => {
-                        format!("{a}'s blow passes through {t}.")
-                    }
-                };
-                say(line, beat);
-            }
-            CombatEvent::RiteResolved {
-                actor,
-                target,
-                correct,
-                damage,
-            } => {
-                let (a, t) = (board.name(*actor), board.name(*target));
-                let line = if *correct {
-                    format!("{a} speaks the rite over {t}, and it takes {damage}.")
-                } else {
-                    format!("{a} stumbles over the rite against {t}.")
-                };
+            | CombatEvent::RiteResolved { target, damage, .. } => {
                 if let Some(token) = board.tokens.get_mut(target) {
                     token.health = token.health.saturating_sub(*damage);
                 }
-                say(line, beat);
             }
-            CombatEvent::Warded { actor, .. } => {
-                say(format!("{} raises a ward.", board.name(*actor)), beat);
-            }
-            CombatEvent::Banished { actor } => {
-                say(format!("{} is banished.", board.name(*actor)), beat);
-            }
-            CombatEvent::MountKilled { rider } => {
-                say(
-                    format!(
-                        "{}'s horse is killed, and they are thrown.",
-                        board.name(*rider)
-                    ),
-                    beat,
-                );
-            }
-            CombatEvent::MountBolted { rider } => {
-                say(format!("{}'s horse bolts.", board.name(*rider)), beat);
-            }
-            CombatEvent::Dismounted { actor } => {
-                say(
-                    format!("{} gets down from the horse.", board.name(*actor)),
-                    beat,
-                );
-            }
-            CombatEvent::Downed { actor } => {
-                if let Some(token) = board.tokens.get_mut(actor) {
-                    token.standing = Standing::Downed;
-                }
-                say(format!("{} is down.", board.name(*actor)), beat);
-            }
-            CombatEvent::Fled { actor } => {
-                if let Some(token) = board.tokens.get_mut(actor) {
-                    token.standing = Standing::Fled;
-                }
-                say(format!("{} runs from the fight.", board.name(*actor)), beat);
-            }
-            CombatEvent::Yielded { actor } => {
-                if let Some(token) = board.tokens.get_mut(actor) {
-                    token.standing = Standing::Yielded;
-                }
-                say(format!("{} gives up.", board.name(*actor)), beat);
-            }
-            CombatEvent::YieldRefused { actor, .. } => {
-                say(
-                    format!("{} tries to give up and is refused.", board.name(*actor)),
-                    beat,
-                );
-            }
-            CombatEvent::Wounded { actor, severity } => {
-                say(
-                    format!("{} takes a {} wound.", board.name(*actor), severity.name()),
-                    beat,
-                );
-            }
+            CombatEvent::Downed { actor } => set_standing(&mut board, *actor, Standing::Downed),
+            CombatEvent::Fled { actor } => set_standing(&mut board, *actor, Standing::Fled),
+            CombatEvent::Yielded { actor } => set_standing(&mut board, *actor, Standing::Yielded),
             CombatEvent::MoveBlocked { actor, cell } => {
                 if let Some(token) = board.tokens.get_mut(actor) {
                     token.cell = *cell;
@@ -483,9 +387,16 @@ pub fn beats(start: &Board, round: u32, events: &[CombatEvent]) -> Vec<Beat> {
             }
             _ => {}
         }
+        beat.lines.extend(line);
         beat.after = board.clone();
     }
     out
+}
+
+fn set_standing(board: &mut Board, actor: ActorKey, standing: Standing) {
+    if let Some(token) = board.tokens.get_mut(&actor) {
+        token.standing = standing;
+    }
 }
 
 /// Where a fighter is drawn a fraction `t` of the way through a beat that

@@ -6,7 +6,10 @@
 //! not compile until it is described here. Plain `String` building only: the
 //! core stays engine-free.
 
-use crate::combat::{CombatEvent, FightCause, Outcome as FightOutcome, ReasonTag, Side};
+use crate::combat::{
+    ActorKey, CombatEvent, FightCause, Outcome as FightOutcome, ReasonTag, Side, Struck,
+    WhiffReason,
+};
 use crate::command::{MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE};
 use crate::{Event, MemberFatigue, PersonId, Place, RevealSource, World};
 
@@ -585,4 +588,85 @@ pub fn role_name(world: &World, faction: &crate::FactionId, role: &crate::RoleId
         .faction(faction)
         .and_then(|f| f.role(role))
         .map_or_else(|| role.key().to_string(), |r| r.name)
+}
+
+/// One line for a fight beat, or `None` for an event the playback shows
+/// without words (moves, timing, the round's bookkeeping). `name` gives a
+/// fighter's name by key, so a front end can use the names on its board.
+///
+/// The match has no catch-all arm, so a new combat event does not compile
+/// until it is either described or marked silent here.
+pub fn combat_line(event: &CombatEvent, name: &dyn Fn(ActorKey) -> String) -> Option<String> {
+    let line = match event {
+        CombatEvent::AttackResolved {
+            attacker,
+            target,
+            hit,
+            damage,
+            struck,
+        } => {
+            let (a, t) = (name(*attacker), name(*target));
+            match (*hit, struck) {
+                (false, _) => format!("{a} misses {t}."),
+                (true, Struck::Health) => format!("{a} hits {t} for {damage}."),
+                (true, Struck::Resilience) => format!("{a} drains {damage} resilience from {t}."),
+                (true, Struck::MountHealth) => format!("{a} hits {t}'s horse for {damage}."),
+                (true, Struck::MountResilience) => {
+                    format!("{a} drains {damage} resilience from {t}'s horse.")
+                }
+            }
+        }
+        CombatEvent::StrikeWhiffed {
+            attacker,
+            target,
+            reason,
+        } => {
+            let (a, t) = (name(*attacker), name(*target));
+            match reason {
+                WhiffReason::OutOfReach => format!("{a} swings at {t}, who is out of reach."),
+                WhiffReason::PassedThrough => format!("{a}'s blow passes through {t}."),
+            }
+        }
+        CombatEvent::RiteResolved {
+            actor,
+            target,
+            correct,
+            damage,
+        } => {
+            let (a, t) = (name(*actor), name(*target));
+            if *correct {
+                format!("{a} speaks the rite over {t}, and it takes {damage}.")
+            } else {
+                format!("{a} stumbles over the rite against {t}.")
+            }
+        }
+        CombatEvent::Warded { actor, .. } => format!("{} raises a ward.", name(*actor)),
+        CombatEvent::Banished { actor } => format!("{} is banished.", name(*actor)),
+        CombatEvent::MountKilled { rider } => {
+            format!("{}'s horse is killed, and they are thrown.", name(*rider))
+        }
+        CombatEvent::MountBolted { rider } => format!("{}'s horse bolts.", name(*rider)),
+        CombatEvent::Dismounted { actor } => {
+            format!("{} gets down from the horse.", name(*actor))
+        }
+        CombatEvent::Downed { actor } => format!("{} is down.", name(*actor)),
+        CombatEvent::Fled { actor } => format!("{} runs from the fight.", name(*actor)),
+        CombatEvent::Yielded { actor } => format!("{} gives up.", name(*actor)),
+        CombatEvent::YieldRefused { actor, .. } => {
+            format!("{} tries to give up and is refused.", name(*actor))
+        }
+        CombatEvent::Wounded { actor, severity } => {
+            format!("{} takes a {} wound.", name(*actor), severity.name())
+        }
+        CombatEvent::SubStepBegan { .. }
+        | CombatEvent::ConditionFired { .. }
+        | CombatEvent::AttackStarted { .. }
+        | CombatEvent::Moved { .. }
+        | CombatEvent::RiteStarted { .. }
+        | CombatEvent::TargetGone { .. }
+        | CombatEvent::MoveBlocked { .. }
+        | CombatEvent::RoundEnded { .. }
+        | CombatEvent::FightOver { .. } => return None,
+    };
+    Some(line)
 }
