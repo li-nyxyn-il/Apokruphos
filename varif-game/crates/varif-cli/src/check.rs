@@ -11,7 +11,8 @@ use std::path::Path;
 use varif_core::{
     load_world_with_quests, map_layout_warnings, parse_world_file, quest_warnings,
     read_factions_file, read_people_dir, read_quests_dir, read_world_dir, road_shape_warnings,
-    stamp_problems, world_warnings, WorldMaps, CHECK_SEEDS, MAP_HEIGHT, MAP_WIDTH,
+    stamp_problems, world_warnings, ScatterTable, WorldMaps, CHECK_SEEDS, MAP_HEIGHT, MAP_WIDTH,
+    SCATTER_TABLE,
 };
 
 /// What a check found, as messages ready to print.
@@ -114,11 +115,17 @@ pub fn check_data(dir: &Path) -> Report {
     // The height and biome maps, where the data has them, and the town
     // stamps on the ground they generate (C2 step 31): the gate check rerun
     // on a few seeds.
-    let maps = world_dir.join("maps");
-    if maps.is_dir() {
-        match WorldMaps::read(&maps) {
+    let maps_dir = world_dir.join("maps");
+    if maps_dir.is_dir() {
+        match WorldMaps::read(&maps_dir) {
             Err(error) => report.errors.push(format!("world/maps: {error}")),
             Ok(maps) => {
+                // The scatter table (C2 step 32), where the maps have one.
+                if maps_dir.join(SCATTER_TABLE).exists() {
+                    if let Err(error) = ScatterTable::read(&maps_dir, &maps.table) {
+                        report.errors.push(format!("world/maps: {error}"));
+                    }
+                }
                 if let Some(file) = &file {
                     let mut problems: Vec<String> = Vec::new();
                     for seed in CHECK_SEEDS {

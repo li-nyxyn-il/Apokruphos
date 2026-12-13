@@ -51,6 +51,10 @@ pub const DOMAIN_ENCOUNTER: u64 = 0x454E_434F_554E_5401;
 /// The domain of the generated ground: the chunk generator's height noise
 /// and biome dithering (C2 step 29, [`crate::chunk`]).
 pub const DOMAIN_GROUND: u64 = 0x4752_4F55_4E44_0001;
+/// The domain of the scatter of props on the generated ground (C2 step 32,
+/// [`crate::scatter`]). Kept apart from the ground's own draws, so a change
+/// to the props never moves a hill.
+pub const DOMAIN_SCATTER: u64 = 0x5343_4154_5445_5201;
 
 /// A random value from a key, without a stream.
 ///

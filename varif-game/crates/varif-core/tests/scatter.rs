@@ -1,0 +1,309 @@
+//! Scatter (C2 step 32): props placed on the generated ground by a biome
+//! rule table, seeded and evenly spaced, never on a road, stamp or site.
+
+mod common;
+use common::FIRST_LEG;
+use std::collections::BTreeMap;
+use varif_core::chunk::BLOCKED;
+use varif_core::{
+    generate_chunk_stamped, generate_world_chunk, parse_world_file, BiomeTable, ChunkCoord, Ground,
+    RoadNet, ScatterTable, Stamps, WorldCell, WorldMaps, APRON, CHUNK_SIZE, ROAD, STAMP, WATER,
+};
+
+const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
+const SCATTER: &str = include_str!("../../../data/world/maps/scatter.ron");
+
+fn placeholder_maps() -> WorldMaps {
+    WorldMaps::from_parts(
+        include_bytes!("../../../data/world/maps/height.png"),
+        include_str!("../../../data/world/maps/height.ron"),
+        include_bytes!("../../../data/world/maps/biome.png"),
+        include_str!("../../../data/world/maps/biome.ron"),
+        TABLE,
+    )
+    .unwrap()
+}
+
+fn table() -> ScatterTable {
+    ScatterTable::from_text(SCATTER, &BiomeTable::from_text(TABLE).unwrap()).unwrap()
+}
+
+/// The chunks round each slice town (footprint, apron and a ring more),
+/// and chunks every so often along each slice road.
+fn sample_chunks(stamps: &Stamps, roads: &RoadNet) -> Vec<ChunkCoord> {
+    let mut coords = Vec::new();
+    for stamp in &stamps.stamps {
+        let (lo, hi) = stamp.reserved_bounds();
+        let (a, b) = (lo.offset(-40, -40).chunk(), hi.offset(40, 40).chunk());
+        for y in a.y..=b.y {
+            for x in a.x..=b.x {
+                coords.push(ChunkCoord::new(x, y));
+            }
+        }
+    }
+    for line in &roads.lines {
+        for (i, cell) in line.cells().into_iter().enumerate() {
+            if i % 4000 == 0 {
+                let c = cell.chunk();
+                coords.push(c);
+                coords.push(ChunkCoord::new(c.x + 1, c.y));
+            }
+        }
+    }
+    coords.sort();
+    coords.dedup();
+    coords
+}
+
+#[test]
+fn the_table_reads_and_refuses_what_it_should() {
+    let biomes = BiomeTable::from_text(TABLE).unwrap();
+    let t = table();
+    assert!(t.props[t.find("boulder").unwrap()].blocks);
+    assert!(!t.props[t.find("tufts").unwrap()].blocks);
+    let gorge = biomes.find("yhlvyn_gorge").unwrap();
+    assert!(!t.rules[gorge].is_empty());
+    for rule in t.rules.iter().flatten() {
+        // A tile holds about one prop: spacing squared times the keep chance
+        // is the density.
+        let s = rule.spacing as u32;
+        assert!(rule.keep <= 1000);
+        assert_eq!(rule.keep, (rule.per_thousand * s * s).min(1000));
+    }
+    let refuse = |text: &str| {
+        ScatterTable::from_text(text, &biomes)
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(
+        refuse(r#"(props: [], biomes: [(biome: "nowhere", scatter: [])])"#).contains("nowhere")
+    );
+    assert!(refuse(
+        r#"(props: [], biomes: [(biome: "shentzlia", scatter: [(prop: "rock", per_thousand: 3)])])"#
+    )
+    .contains("rock"));
+    assert!(refuse(
+        r#"(props: [(key: "a", name: "A", blocks: true)], biomes: [(biome: "shentzlia", scatter: [(prop: "a", per_thousand: 0)])])"#
+    )
+    .contains("1 to 1000"));
+    assert!(refuse(
+        r#"(props: [], biomes: [(biome: "shentzlia", scatter: []), (biome: "shentzlia", scatter: [])])"#
+    )
+    .contains("twice"));
+    assert!(refuse(
+        r#"(props: [(key: "a", name: "A", blocks: true), (key: "a", name: "B", blocks: false)], biomes: [])"#
+    )
+    .contains("two props"));
+}
+
+#[test]
+fn no_prop_lands_on_a_road_stamp_site_or_water_cell() {
+    let maps = placeholder_maps();
+    let file = parse_world_file(FIRST_LEG).unwrap();
+    let roads = RoadNet::of(&file);
+    let t = table();
+    for seed in [0, 192] {
+        let stamps = Stamps::of(seed, &file, &maps);
+        let mut placed = 0;
+        for coord in sample_chunks(&stamps, &roads) {
+            let chunk = generate_world_chunk(coord, &maps, &roads, &stamps, &t);
+            for y in 0..CHUNK_SIZE as u32 {
+                for x in 0..CHUNK_SIZE as u32 {
+                    let Some(prop) = chunk.prop(x, y) else {
+                        continue;
+                    };
+                    placed += 1;
+                    let flags = chunk.flags(x, y);
+                    assert_eq!(flags & (ROAD | STAMP | WATER), 0, "{coord:?} ({x}, {y})");
+                    let cell = coord.cell(x, y);
+                    assert!(!stamps.reserved(cell));
+                    for stamp in &stamps.stamps {
+                        assert!(stamp.distance(cell) > APRON);
+                    }
+                    assert_eq!(flags & BLOCKED != 0, t.props[prop].blocks);
+                }
+            }
+        }
+        assert!(placed > 1000, "seed {seed}: only {placed} props");
+    }
+}
+
+#[test]
+fn the_same_seed_gives_the_same_props_and_another_seed_others() {
+    let maps = placeholder_maps();
+    let file = parse_world_file(FIRST_LEG).unwrap();
+    let roads = RoadNet::of(&file);
+    let t = table();
+    let stamps = Stamps::of(192, &file, &maps);
+    let coords: Vec<ChunkCoord> = sample_chunks(&stamps, &roads)
+        .into_iter()
+        .take(40)
+        .collect();
+    let digests = |stamps: &Stamps| -> Vec<u64> {
+        coords
+            .iter()
+            .map(|&c| generate_world_chunk(c, &maps, &roads, stamps, &t).props_digest())
+            .collect()
+    };
+    assert_eq!(digests(&stamps), digests(&Stamps::of(192, &file, &maps)));
+    assert_ne!(digests(&stamps), digests(&Stamps::of(193, &file, &maps)));
+}
+
+#[test]
+fn scatter_changes_nothing_but_props_and_blocked_cells() {
+    let maps = placeholder_maps();
+    let file = parse_world_file(FIRST_LEG).unwrap();
+    let roads = RoadNet::of(&file);
+    let stamps = Stamps::of(7, &file, &maps);
+    let t = table();
+    for coord in sample_chunks(&stamps, &roads).into_iter().take(60) {
+        let bare = generate_chunk_stamped(coord, &maps, &roads, &stamps);
+        let full = generate_world_chunk(coord, &maps, &roads, &stamps, &t);
+        for y in 0..CHUNK_SIZE as u32 {
+            for x in 0..CHUNK_SIZE as u32 {
+                assert_eq!(bare.height(x, y), full.height(x, y));
+                assert_eq!(bare.biome(x, y), full.biome(x, y));
+                let (b, f) = (bare.flags(x, y), full.flags(x, y));
+                assert_eq!(b & !BLOCKED, f & !BLOCKED);
+                if b & BLOCKED != 0 {
+                    assert_ne!(f & BLOCKED, 0);
+                }
+                if f & BLOCKED != b & BLOCKED {
+                    assert!(full.prop(x, y).is_some(), "only a prop adds a block");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
+    let maps = placeholder_maps();
+    let t = table();
+    let biomes = BiomeTable::from_text(TABLE).unwrap();
+    let gorge = biomes.find("yhlvyn_gorge").unwrap();
+    // A patch of the canyon well inside the gorge biome: the first cell of
+    // the canyon road whose whole neighbourhood is gorge on the biome map.
+    let file = parse_world_file(FIRST_LEG).unwrap();
+    let line = RoadNet::of(&file)
+        .line("yhlgrym", "atzhaim")
+        .unwrap()
+        .clone();
+    let deep = |c: WorldCell| {
+        [(-64, -64), (63, -64), (-64, 63), (63, 63), (0, 0)]
+            .iter()
+            .all(|&(dx, dy)| maps.biome_at(c.offset(dx, dy)) == Some("yhlvyn_gorge"))
+    };
+    let canyon = line
+        .cells()
+        .into_iter()
+        .step_by(97)
+        .find(|&c| deep(c))
+        .expect("the canyon road runs through the gorge");
+    let mut by_prop: BTreeMap<usize, Vec<WorldCell>> = BTreeMap::new();
+    let mut gorge_cells = 0u32;
+    for dy in -64..64 {
+        for dx in -64..64 {
+            let cell = canyon.offset(dx, dy);
+            let biome = varif_core::biome_of(3, cell, &maps);
+            if biome == Some(gorge) {
+                gorge_cells += 1;
+            }
+            if let Some(p) = t.prop_at(3, cell, biome) {
+                if biome == Some(gorge) {
+                    by_prop.entry(p).or_default().push(cell);
+                }
+            }
+        }
+    }
+    assert!(
+        gorge_cells > 4000,
+        "the patch is mostly gorge: {gorge_cells}"
+    );
+    for rule in &t.rules[gorge] {
+        let cells = by_prop.get(&rule.prop).cloned().unwrap_or_default();
+        // Evenly spaced: no two props of one rule closer than a third of a
+        // tile, counting a diagonal as one (later rules can lose a cell to
+        // earlier ones, never gain one).
+        let gap = rule.spacing / 3;
+        for (i, a) in cells.iter().enumerate() {
+            for b in &cells[i + 1..] {
+                let d = (a.x - b.x).abs().max((a.y - b.y).abs());
+                assert!(d > gap, "{} too close: {a:?} {b:?}", t.props[rule.prop].key);
+            }
+        }
+        // Near the density: within half to one and a half times.
+        let expected = rule.per_thousand * gorge_cells / 1000;
+        let got = cells.len() as u32;
+        assert!(
+            got * 2 >= expected && got * 2 <= expected * 3 + 4,
+            "{}: {got} against about {expected}",
+            t.props[rule.prop].key
+        );
+    }
+}
+
+#[test]
+fn chunks_agree_on_props_along_their_borders() {
+    let maps = placeholder_maps();
+    let file = parse_world_file(FIRST_LEG).unwrap();
+    let roads = RoadNet::of(&file);
+    let stamps = Stamps::of(1, &file, &maps);
+    let t = table();
+    // Every prop is worked out from its world cell alone: the chunk that
+    // holds a cell gives it the prop the table gives that cell.
+    let coords: Vec<ChunkCoord> = sample_chunks(&stamps, &roads)
+        .into_iter()
+        .take(20)
+        .collect();
+    for coord in coords {
+        let chunk = generate_world_chunk(coord, &maps, &roads, &stamps, &t);
+        for y in 0..CHUNK_SIZE as u32 {
+            for x in 0..CHUNK_SIZE as u32 {
+                let cell = coord.cell(x, y);
+                let flags = chunk.flags(x, y);
+                let free = flags & (ROAD | WATER) == 0 && !stamps.reserved(cell);
+                let want = if free {
+                    t.prop_at(1, cell, chunk.biome(x, y))
+                } else {
+                    None
+                };
+                assert_eq!(chunk.prop(x, y), want);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_towns_still_reach_their_roads_with_props_on_the_ground() {
+    let maps = placeholder_maps();
+    let file = parse_world_file(FIRST_LEG).unwrap();
+    let roads = RoadNet::of(&file);
+    let stamps = Stamps::of(192, &file, &maps);
+    let t = table();
+    let mut ground = Ground::new(&maps, &roads, &stamps).with_scatter(&t);
+    for stamp in &stamps.stamps {
+        let other = if stamp.place == "yhlgrym" {
+            "atzhaim"
+        } else {
+            "falls"
+        };
+        let (_, exit) = varif_core::gate_exit(&file, &stamp.place, other).unwrap();
+        let (lo, hi) = stamp.reserved_bounds();
+        let reached = ground.reach(&stamp.gate_cells(), (lo.offset(-2, -2), hi.offset(2, 2)));
+        for &cell in stamp.sites.values() {
+            assert!(reached.contains(&stamp.world_cell(cell)));
+        }
+        assert!(reached.contains(&exit));
+    }
+}
+
+#[test]
+fn the_scatter_table_file_names_only_biomes_of_the_biome_table() {
+    let biomes = BiomeTable::from_text(TABLE).unwrap();
+    let t = table();
+    assert_eq!(t.rules.len(), biomes.biomes.len());
+    for key in ["shentzlia", "yhlvyn_gorge", "maphlia_piedmont"] {
+        assert!(!t.rules[biomes.find(key).unwrap()].is_empty(), "{key}");
+    }
+}

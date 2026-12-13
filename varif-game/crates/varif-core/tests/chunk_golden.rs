@@ -9,8 +9,9 @@
 
 mod common;
 use varif_core::{
-    gate_cell, generate_chunk, generate_chunk_stamped, generate_chunk_with_roads, map_cell_centre,
-    parse_world_file, ChunkCoord, MapCell, RoadNet, Stamps, WorldMaps,
+    gate_cell, generate_chunk, generate_chunk_stamped, generate_chunk_with_roads,
+    generate_world_chunk, map_cell_centre, parse_world_file, BiomeTable, ChunkCoord, MapCell,
+    RoadNet, ScatterTable, Stamps, WorldMaps,
 };
 
 fn placeholder_maps() -> WorldMaps {
@@ -125,4 +126,42 @@ const PINNED_STAMPS: [u64; 4] = [
     0x8E39_1B73_205D_7291,
     0xB9F0_96EE_0E3E_FA79,
     0xFC5E_2F0A_91D0_5C00,
+];
+
+/// Chunks with props scattered on them (step 32): for each of the first
+/// five pinned chunks, its props and the whole chunk (blocking props show
+/// as blocked cells).
+#[test]
+fn pinned_scatter_gives_the_same_props_on_every_target() {
+    let maps = placeholder_maps();
+    let file = parse_world_file(common::FIRST_LEG).unwrap();
+    let roads = RoadNet::of(&file);
+    let table = ScatterTable::from_text(
+        include_str!("../../../data/world/maps/scatter.ron"),
+        &BiomeTable::from_text(include_str!("../../../data/world/maps/biome_table.ron")).unwrap(),
+    )
+    .unwrap();
+    let digests: Vec<u64> = pinned_chunks()
+        .into_iter()
+        .take(5)
+        .flat_map(|(seed, coord)| {
+            let stamps = Stamps::of(seed, &file, &maps);
+            let chunk = generate_world_chunk(coord, &maps, &roads, &stamps, &table);
+            [chunk.props_digest(), chunk.digest()]
+        })
+        .collect();
+    assert_eq!(digests, PINNED_SCATTER, "got {digests:#018X?}");
+}
+
+const PINNED_SCATTER: [u64; 10] = [
+    0x6660_DA6C_D45F_3F75,
+    0xD856_D89E_9B59_D932,
+    0x82C0_B59E_4242_B671,
+    0xAB30_332C_AD78_9D94,
+    0xD1DE_0EE9_6558_3093,
+    0xC221_BA8E_11A0_7D4D,
+    0x5CB5_6208_CA28_1599,
+    0x6FB3_C0C7_6B20_C968,
+    0xADDF_345C_8AF4_AAB2,
+    0x7C30_ECB7_E386_62CA,
 ];
