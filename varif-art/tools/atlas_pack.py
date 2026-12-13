@@ -34,7 +34,7 @@ FACING_TOKENS = {"se", "sw", "ne", "nw", "n", "s", "e", "w"}
 ACTION_TOKENS = {
     "idle", "walk", "run", "attack", "cast", "hit", "hurt", "die", "death",
     "talk", "work", "sit", "sleep", "jump", "block", "shoot", "fly", "swim",
-    "trot", "gallop", "move",
+    "trot", "gallop", "move", "dissolve",
 }
 GROUNDED_CATEGORIES = {"char", "mob", "prop", "flora"}
 CENTRED_CATEGORIES = {"item", "token", "banner", "ui", "sky"}
@@ -82,6 +82,13 @@ def _palette_label(mode: str | None) -> str:
     return f"core+{mode}"
 
 
+def parse_size_token(tok: str) -> int | None:
+    """Parse optional size token `s<px>` (e.g. s32, s48, s64). Returns pixel size or None."""
+    if len(tok) >= 2 and tok[0] == "s" and tok[1:].isdigit() and not tok[1:].startswith("0"):
+        return int(tok[1:])
+    return None
+
+
 def load_sidecar(png_path: Path) -> dict:
     """Load adjacent art_gen sidecar JSON if present, else return {}."""
     sc_path = png_path.with_suffix(".json")
@@ -98,7 +105,7 @@ def parse_asset_name(png_path: Path, sidecar: dict | None = None) -> dict:
     """Parse naming-convention tokens from a PNG filename, merged with optional sidecar metadata.
 
     Pattern (varif-art/style/naming-convention.md):
-        {category}_{subject}[_{variant}][_{action}][_{dir}][_{frame}][_{mode}]_{tier}.png
+        {category}_{subject}[_{variant}][_{action}][_{dir}][_{frame}][_{mode}][_{size}]_{tier}.png
     """
     sc = sidecar or {}
     stem = png_path.stem
@@ -111,6 +118,7 @@ def parse_asset_name(png_path: Path, sidecar: dict | None = None) -> dict:
     direction: str | None = None
     frame: int | None = None
     mode: str | None = None
+    size: int | None = None
     tier: int | None = None
 
     if tokens and tokens[0] in pc.CATEGORIES:
@@ -120,6 +128,11 @@ def parse_asset_name(png_path: Path, sidecar: dict | None = None) -> dict:
         # Parse from the right end per naming-convention.md.
         if rest and len(rest[-1]) == 2 and rest[-1][0] == "t" and rest[-1][1] in "1234":
             tier = int(rest.pop()[1])
+        if rest:
+            size_px = parse_size_token(rest[-1])
+            if size_px is not None:
+                size = size_px
+                rest.pop()
         if rest and rest[-1] in pc.MODE_TOKENS:
             mode = rest.pop()
         if rest and rest[-1].isdigit():
@@ -159,6 +172,11 @@ def parse_asset_name(png_path: Path, sidecar: dict | None = None) -> dict:
             tok = raw_frame.strip().split()[0]
             if tok.isdigit():
                 frame = int(tok)
+    if size is None and sc.get("size") is not None:
+        try:
+            size = int(sc["size"])
+        except (TypeError, ValueError):
+            pass
 
     asset_parts = [p for p in (category, subject, variant) if p]
     asset_key = "_".join(asset_parts) if asset_parts else stem
@@ -173,6 +191,7 @@ def parse_asset_name(png_path: Path, sidecar: dict | None = None) -> dict:
         "dir": direction,
         "frame": frame,
         "mode": mode,
+        "size": size,
         "tier": tier,
     }
 
@@ -536,6 +555,8 @@ def build_atlas_metadata(
                 entry["duration_ms"] = sp["duration_ms"]
             if sp.get("mode") is not None:
                 entry["mode"] = sp["mode"]
+            if sp.get("size") is not None:
+                entry["size"] = sp["size"]
             if sp.get("kind") is not None:
                 entry["kind"] = sp["kind"]
             if sp.get("height_steps") is not None:
