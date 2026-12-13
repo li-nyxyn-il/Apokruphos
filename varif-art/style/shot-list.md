@@ -39,9 +39,9 @@ All Four Swords exist in the game as mythic-tier items, extremely rare and power
 
 | id | asset | tier | canvas | frames | palette mode | status | notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| SL-020 | Niaviopti, the white sword | item | 32×32, 48×48, 64×64 | still | core metals + torchlight/sunset oranges | draft | Aiden's saber in APP. White and orange. Pearl pommel with a faint orange glow. Files: `item_niaviopti_s{32,48,64}_t1.png`, 0 off-palette pixels. A dedicated pearl and white-gold ramp is due in the next palette pass. |
-| SL-021 | Myhkiyas, the black sword | item | 48×48 and 64×64 | still | core | backlog | Black and gold. No reference image yet. |
-| SL-022 | Loukoztxui, the red sword | item | 48×48 and 64×64 | still | core + night reds | backlog | Red and black. No reference image yet. |
-| SL-023 | Kraiaghautz, the pale sword | item | 48×48 and 64×64 | still | core | backlog | Pale and black. No reference image yet. |
+| SL-020 | Niaviopti, the white sword | item | 32×32, 48×48, 64×64 | still | core metals + torchlight/sunset oranges | draft | Aiden's saber in APP. White and orange. Pearl pommel with a faint orange glow. Files use the optional size token before tier: `item_niaviopti_s32_t1.png`, `item_niaviopti_s48_t1.png`, `item_niaviopti_s64_t1.png` (0 off-palette pixels). A dedicated pearl and white-gold ramp is due in the next palette pass. |
+| SL-021 | Myhkiyas, the black sword | item | 48×48 and 64×64 | still | core | backlog | Black and gold. No reference image yet. Files: `item_myhkiyas_s48_t1.png`, `item_myhkiyas_s64_t1.png`. |
+| SL-022 | Loukoztxui, the red sword | item | 48×48 and 64×64 | still | core + night reds | backlog | Red and black. No reference image yet. Files: `item_loukoztxui_s48_t1.png`, `item_loukoztxui_s64_t1.png`. |
+| SL-023 | Kraiaghautz, the pale sword | item | 48×48 and 64×64 | still | core | backlog | Pale and black. No reference image yet. Files: `item_kraiaghautz_s48_t1.png`, `item_kraiaghautz_s64_t1.png`. |
 
 Promote a backlog row into a dated first-set (or next-set) table when it is scheduled to be drawn. Do not add named characters, Lines, or constellations that are not already in the style guide.

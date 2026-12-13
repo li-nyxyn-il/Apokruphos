@@ -83,6 +83,25 @@ Each facing of the idle cycle is 4 frames:
 
 Loop `00–03`. The same duration applies to every facing. Walk, attack, and other actions are not in the first set; when they arrive they reuse this facing set, pivot, and frame padding (`00`, `01`, …).
 
+## Wraith dissolve
+
+Mahni (plain wraiths) and other spirit sprites use a one-shot **`dissolve`** animation when they withdraw at dawn. The **simulation owns the timing**: it raises its dawn event and starts the clip; the art never decides when dissolve fires. How long the game-time dawn window lasts (for example a proposed 30 minutes of game time) is a **simulation-side open question** and is out of scope for this art spec — only the authored frame count and per-frame duration matter here.
+
+| Token | Frames | Duration | Loop | Trigger |
+| --- | --- | --- | --- | --- |
+| `dissolve` | **8** (`00`–`07`) | **100 ms** each (**0.8 s** total) | once | simulation dawn / withdraw event |
+
+**Frame roles.**
+
+| Frames | Role |
+| --- | --- |
+| `00`–`03` | Step the body down its material ramp toward black (Void Ink / Warm Black / Lace Black). Keep the silhouette readable; do not invent off-palette greys. |
+| `04`–`07` | Break the form apart into scattered pixels (gaps open, clusters drift apart) until the sprite is gone or empty. |
+
+**Alpha.** Casimir allowed **true / partial alpha** for wraiths and effects (3 Dec 2026). Dissolve (and other wraith fades) may use the permitted alpha steps from the asset pipeline — **25%, 50%, 75%, 100%**, plus fully clear — not dither-as-a-substitute-for-fade. Ordinary characters, tiles, and props stay binary alpha (fully clear or fully opaque); their softness is selective outline and sparse dither, not extra alpha. Indexed delivery with an 8-bit alpha / tRNS table still applies; every opaque RGB sample must remain on-palette.
+
+**Naming / packer.** Action token `dissolve`. Example: `mob_mahni_dissolve_se_00_t1.png`. See `naming-convention.md` and `atlas_pack.py`.
+
 ## Horses, wagons, and caravans
 
 Multi-tile mounts and vehicles (defaults; changeable before a first atlas cut). Same 4 facings (`se`, `sw`, `ne`, `nw`), catalogue `se`, and the same optional production mirrors as characters (`sw` ← horizontal flip of `se`, `ne` ← flip of `nw` via `art_gen.py` `mirror_facings` — regenerate keepers when key light or handedness must stay correct). Shadows are painted into the sprite with the same hue-shifted shading as characters; do not ship a separate shadow layer.
@@ -129,7 +148,7 @@ Taken from the style guide; repeated here so a sprite sheet can be drawn from th
 - **Hue-shifted shading.** Shadows are not a greyer mid. Day foliage shade is Grass Shade or Forest Shade. Night shade goes cool (Cliff Teal, Void Ink). Flesh shade is Skin Shade. A mid that cannot reach its shade in three steps or fewer needs a ramp review, not a new colour.
 - **Selective outline.** Close-tier characters may use a cluster outline in Warm Black or Lace Black, or a shade from the same material, not a cartoon ring of Void Ink around every form. Terrain uses outlines only at a cliff break or a tile lip that must read at Tactical zoom. Tokens and banners may use a one-pixel dark rim so they survive the phone floor.
 - **Silhouette first.** Read the character in one-bit before spending the gold trim.
-- **Nearest neighbour only.** No anti-aliased edges. Integer scale at rest.
+- **Nearest neighbour only.** No anti-aliased edges. Integer scale at rest. Ordinary sprites use binary alpha; **wraiths and allowed effects** may use the stepped true-alpha set above ([Wraith dissolve](#wraith-dissolve)), not soft anti-aliased fringes.
 
 ## Palette subsets
 

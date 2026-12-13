@@ -137,6 +137,33 @@ class NamingAndPivotTests(unittest.TestCase):
         self.assertEqual(vehicle["pivot_px"], [32, 16])
         self.assertEqual(vehicle["footprint_aabb"], [64, 32])
 
+    def test_dissolve_action_and_optional_size_token(self):
+        self.assertIn("dissolve", ap.ACTION_TOKENS)
+        wraith = ap.parse_asset_name(Path("mob_mahni_dissolve_se_07_t1.png"))
+        self.assertEqual(wraith["category"], "mob")
+        self.assertEqual(wraith["subject"], "mahni")
+        self.assertIsNone(wraith["variant"])
+        self.assertEqual(wraith["action"], "dissolve")
+        self.assertEqual(wraith["dir"], "se")
+        self.assertEqual(wraith["frame"], 7)
+        self.assertIsNone(wraith["size"])
+        self.assertEqual(wraith["tier"], 1)
+
+        icon = ap.parse_asset_name(Path("item_niaviopti_s64_t1.png"))
+        self.assertEqual(icon["category"], "item")
+        self.assertEqual(icon["subject"], "niaviopti")
+        self.assertIsNone(icon["variant"])
+        self.assertIsNone(icon["action"])
+        self.assertEqual(icon["size"], 64)
+        self.assertEqual(icon["tier"], 1)
+
+        sized_day = ap.parse_asset_name(Path("item_niaviopti_day_s48_t1.png"))
+        self.assertEqual(sized_day["mode"], "day")
+        self.assertEqual(sized_day["size"], 48)
+        self.assertEqual(ap.parse_size_token("s32"), 32)
+        self.assertIsNone(ap.parse_size_token("s0"))
+        self.assertIsNone(ap.parse_size_token("t1"))
+
 
 class PackerTests(unittest.TestCase):
     def setUp(self):
