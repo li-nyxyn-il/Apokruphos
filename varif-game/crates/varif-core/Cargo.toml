@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 description = "The world model of Varif: state, rules, commands and events. No engine dependencies."
 
+[features]
+# Embeds data/people and data/quests as varif_core::bundled, for builds
+# with no files to read (the web). See build.rs.
+bundled = []
+
 [dependencies]
 serde.workspace = true
 ron.workspace = true

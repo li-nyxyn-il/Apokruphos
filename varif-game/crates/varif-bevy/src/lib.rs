@@ -76,19 +76,8 @@ pub fn load_built_in_world() -> Result<VarifWorld, String> {
         include_str!("../../../data/world/towns.ron"),
     );
     const FACTIONS: &str = include_str!("../../../data/factions.ron");
-    // The people files in data/people, embedded by build.rs.
-    const PEOPLE: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/people.rs"));
-    // The quest files in data/quests, embedded by build.rs.
-    const QUESTS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/quests.rs"));
-
-    let people: Vec<(String, String)> = PEOPLE
-        .iter()
-        .map(|(key, text)| (key.to_string(), text.to_string()))
-        .collect();
-    let quests: Vec<(String, String)> = QUESTS
-        .iter()
-        .map(|(key, text)| (key.to_string(), text.to_string()))
-        .collect();
+    let people = varif_core::bundled::people();
+    let quests = varif_core::bundled::quests();
     load_world_with_quests(WORLD, Some(FACTIONS), &people, &quests)
         .map_err(|error| format!("Could not load the built-in data: {error}"))
 }

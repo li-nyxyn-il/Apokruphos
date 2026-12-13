@@ -11,6 +11,8 @@
 
 pub mod authoring;
 pub mod bubble;
+#[cfg(feature = "bundled")]
+pub mod bundled;
 pub mod calendar;
 pub mod character;
 pub mod checks;

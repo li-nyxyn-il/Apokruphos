@@ -17,7 +17,7 @@ editor = ["dep:bevy_egui"]
 probe = []
 
 [dependencies]
-varif-core = { path = "../varif-core" }
+varif-core = { path = "../varif-core", features = ["bundled"] }
 bevy_egui = { workspace = true, optional = true }
 # Bevy's derive macros only look in this table, so the crate has to be
 # named here. Defaults stay off on both desktop and web: the game and
