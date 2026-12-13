@@ -465,6 +465,9 @@ pub enum Event {
     Rested {
         at: PlaceId,
         on: Date,
+        /// True when the camp is beside a road, between places; `at` is
+        /// then the place the party last left.
+        on_road: bool,
         /// Fatigue of each party member who has a sheet, after the night.
         fatigue: Vec<MemberFatigue>,
         /// True when the party spent one of that supply. False means it was
@@ -477,6 +480,8 @@ pub enum Event {
     PackedUp {
         at: PlaceId,
         on: Date,
+        /// True when the camp was beside a road, as for [`Event::Rested`].
+        on_road: bool,
     },
     /// The party slept eight hours at an inn or a residence.
     Slept {
@@ -3297,6 +3302,7 @@ impl World {
         let (spent_wood, wood_effects) = self.party_spends(ItemType::Wood, 1);
         let at = self.party_at;
         let on = self.date;
+        let on_road = self.journey.is_some();
         self.restore_on_road();
         self.penalize_missing_supplies(spent_food, spent_water, spent_wood);
         let fatigue = self.member_fatigue();
@@ -3304,6 +3310,7 @@ impl World {
         let mut events = vec![Event::Rested {
             at,
             on,
+            on_road,
             fatigue,
             spent_food,
             spent_water,
@@ -3323,8 +3330,9 @@ impl World {
         }
         let on = self.date;
         let at = self.party_at;
+        let on_road = self.journey.is_some();
         self.camped = false;
-        let mut events = vec![Event::PackedUp { at, on }];
+        let mut events = vec![Event::PackedUp { at, on, on_road }];
         let moved = self.advance(hours_as_minutes(PACK_UP_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
         Ok(events)
