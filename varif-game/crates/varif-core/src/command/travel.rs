@@ -66,6 +66,65 @@ impl World {
         self.go_along(journey, starting, time, distance)
     }
 
+    /// Steps off the road, or on across country (C2 step 36):
+    /// [`Command::StepOffRoad`].
+    pub(super) fn step_off_road(
+        &mut self,
+        cell: crate::space::WorldCell,
+        quarters: u32,
+        terrain: Terrain,
+    ) -> Result<Vec<Event>, CommandError> {
+        if self.travel_mode != TravelMode::OnFoot {
+            return Err(CommandError::NotOnFoot);
+        }
+        if self.camped {
+            return Err(CommandError::StillCamped);
+        }
+        let per_minute = crate::offroad::QUARTERS_PER_MINUTE;
+        let mut off = match (self.off_road, self.journey) {
+            (Some(off), _) => off,
+            (None, Some(journey)) => crate::world::OffRoad {
+                cell,
+                left: journey,
+                carry: 0,
+                last_encounter_roll: journey.last_encounter_roll,
+            },
+            (None, None) => return Err(CommandError::NotOnARoad),
+        };
+        let total = off.carry + quarters;
+        let minutes = total / per_minute;
+        let activity = Activity::Travel {
+            mode: TravelMode::OnFoot,
+            terrain,
+        };
+        if !self.can_afford_fatigue(activity, minutes) {
+            return Err(CommandError::TooTired);
+        }
+        off.cell = cell;
+        off.carry = total % per_minute;
+        self.journey = None;
+        self.off_road = Some(off);
+        self.activity = activity;
+        let moved = self.advance(minutes, AdvanceKind::Pass);
+        self.activity = Activity::Idle;
+        Ok(moved.events)
+    }
+
+    /// Back onto the road the party stepped off: [`Command::ReturnToRoad`].
+    pub(super) fn return_to_road(&mut self, walked: Distance) -> Result<Vec<Event>, CommandError> {
+        let off = self.off_road.ok_or(CommandError::NotOffRoad)?;
+        if walked >= off.left.length {
+            return Err(CommandError::NotAlongRoad);
+        }
+        self.journey = Some(Journey {
+            walked,
+            last_encounter_roll: off.last_encounter_roll,
+            ..off.left
+        });
+        self.off_road = None;
+        Ok(Vec::new())
+    }
+
     /// The journey an order toward `to` walks: the one under way, or a new
     /// one from the party's place, and whether it is new. With `turn`, an
     /// order toward the place the journey set out from turns it around.
@@ -290,6 +349,28 @@ impl World {
         match kind {
             AdvanceKind::Pass => {}
             AdvanceKind::Elapsed | AdvanceKind::Spend => return None,
+        }
+        if let Some(off) = self.off_road {
+            // Off the road (C2 step 36): the same one roll a day, at the
+            // off-road chance. ASSUMPTION: it is reported as an encounter
+            // on the road the party left, until Fauna's biome tables.
+            if off.last_encounter_roll == Some(self.date) {
+                return None;
+            }
+            if let Some(o) = self.off_road.as_mut() {
+                o.last_encounter_roll = Some(self.date);
+            }
+            return self
+                .road_encounter_roll(
+                    u64::from(off.left.from.0),
+                    u64::from(off.left.to.0),
+                    crate::offroad::OFF_ROAD_ENCOUNTER_CHANCE,
+                )
+                .then_some(Event::RoadEncounter {
+                    from: off.left.from,
+                    to: off.left.to,
+                    on: self.date,
+                });
         }
         let journey = self.journey?;
         if journey.last_encounter_roll == Some(self.date) {

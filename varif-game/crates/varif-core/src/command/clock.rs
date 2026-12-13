@@ -100,7 +100,7 @@ impl World {
     /// returning a smaller step from here.
     pub(super) fn minutes_before_pause_check(&self, kind: AdvanceKind, within: u32) -> u32 {
         let on_the_road = match kind {
-            AdvanceKind::Pass => self.journey.is_some(),
+            AdvanceKind::Pass => self.journey.is_some() || self.off_road.is_some(),
             AdvanceKind::Elapsed | AdvanceKind::Spend => false,
         };
         if on_the_road {

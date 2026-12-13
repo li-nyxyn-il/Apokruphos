@@ -30,6 +30,7 @@ pub mod maps;
 pub mod mob;
 pub mod nav;
 pub mod npc;
+pub mod offroad;
 pub mod pump;
 pub mod quest;
 pub mod quest_data;
@@ -110,6 +111,10 @@ pub use nav::{
     NAV_BLOCK,
 };
 pub use npc::{friendliness, Band, Bucket, DialogueLine, Standing, MIN_FRIENDLINESS_TO_TALK};
+pub use offroad::{
+    biome_terrain, step_quarters, step_terrain, travel_route, MacroField, MacroRoute,
+    OFF_ROAD_ENCOUNTER_CHANCE, QUARTERS_PER_MINUTE,
+};
 pub use pump::{apply_elapsed_frame, elapsed_game_seconds, is_running, until_next_minute};
 pub use quest::{
     minutes_at, parse_quest_file, quest_file_text, Objective, Outcome, QuestDef, QuestDialogue,
@@ -160,8 +165,8 @@ pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, WALK_MINUTES_PER_LEAGUE,
 };
 pub use world::{
-    BeforeJoining, DialogueOption, Homeward, Itinerary, JournalEntry, Journey, Person, Place,
-    PlaceKind, Road, Route, Site, SiteKind, Stay, Temple, TimeMode, World,
+    BeforeJoining, DialogueOption, Homeward, Itinerary, JournalEntry, Journey, OffRoad, Person,
+    Place, PlaceKind, Road, Route, Site, SiteKind, Stay, Temple, TimeMode, World,
 };
 pub use world_dir::{
     read_world_dir, read_world_text, save_world_dir, world_part_texts, world_text_from_parts,

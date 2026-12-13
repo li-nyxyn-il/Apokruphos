@@ -438,6 +438,23 @@ pub struct Journey {
     pub last_encounter_roll: Option<Date>,
 }
 
+/// The party off the road (C2 step 36): the world cell it stands on, the
+/// journey it stepped off, what is left over of a minute, and the last day
+/// an encounter was rolled for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OffRoad {
+    pub cell: crate::space::WorldCell,
+    /// The journey the party stepped off, as it was then. Coming back onto
+    /// that road takes it up again.
+    pub left: Journey,
+    /// Quarter-seconds walked toward the next whole minute
+    /// ([`crate::offroad::QUARTERS_PER_MINUTE`]).
+    #[serde(default)]
+    pub carry: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_encounter_roll: Option<Date>,
+}
+
 /// A journey as a save writes it. A save from before lengths were
 /// [`Distance`]s has whole `leagues` and `leagues_walked` instead.
 #[derive(Deserialize)]
@@ -642,6 +659,11 @@ pub struct World {
     /// `Some`, the next travel order continues toward `to`.
     #[serde(default)]
     pub journey: Option<Journey>,
+    /// Where the party stands off the road, if it has stepped off one in
+    /// the generated world (C2 step 36). While it is `Some`, `journey` is
+    /// `None`, and the journey it left waits here to be taken up again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_road: Option<OffRoad>,
     /// How the party travels: on foot, on horseback or by caravan. Change it
     /// with [`crate::Command::SetTravelMode`].
     #[serde(default)]

@@ -204,6 +204,23 @@ pub enum Command {
     /// far end. Reaching the road's length arrives. On foot only
     /// (Casimir, 7 Dec 2026: the slice is on foot).
     WalkRoad { to: PlaceId, walked: Distance },
+    /// Step off the road, or on across open country, to the world cell
+    /// `cell` (C2 step 36): the party's macro position becomes that world
+    /// point. `quarters` is what the step costs in quarter-seconds of game
+    /// time ([`crate::offroad`]), and `terrain` the ground it crosses, for
+    /// fatigue. Whole minutes pass as the quarters add up, with the daily
+    /// encounter roll off the road ([`crate::OFF_ROAD_ENCOUNTER_CHANCE`]).
+    /// From a road, the journey waits to be taken up again with
+    /// [`Command::ReturnToRoad`]. On foot only.
+    StepOffRoad {
+        cell: crate::space::WorldCell,
+        quarters: u32,
+        terrain: Terrain,
+    },
+    /// Back onto the road the party stepped off, `walked` along it from
+    /// where its journey set out (C2 step 36). Takes no time: the step onto
+    /// the road cell was paid with [`Command::StepOffRoad`].
+    ReturnToRoad { walked: Distance },
     /// Travel from now on in `mode`: on foot, on horseback or by caravan.
     /// ASSUMPTION: every mode is open to the party; mounts and wagons are
     /// not items yet.
@@ -441,11 +458,28 @@ impl World {
         {
             return Err(CommandError::InConversation);
         }
-        if self.journey.is_some()
+        if self.off_road.is_some()
+            && matches!(
+                command,
+                Command::Travel { .. }
+                    | Command::WalkRoad { .. }
+                    | Command::MakeCamp
+                    | Command::Rest
+                    | Command::PackUp
+                    | Command::Wait { .. }
+                    | Command::Step
+            )
+        {
+            // ASSUMPTION: camping and waiting off the road come later.
+            return Err(CommandError::OffTheRoad);
+        }
+        if (self.journey.is_some() || self.off_road.is_some())
             && !matches!(
                 command,
                 Command::Travel { .. }
                     | Command::WalkRoad { .. }
+                    | Command::StepOffRoad { .. }
+                    | Command::ReturnToRoad { .. }
                     | Command::MakeCamp
                     | Command::Rest
                     | Command::PackUp
@@ -491,6 +525,12 @@ impl World {
         match command {
             Command::Travel { to, time } => self.travel(to, time),
             Command::WalkRoad { to, walked } => self.walk_road(to, walked),
+            Command::StepOffRoad {
+                cell,
+                quarters,
+                terrain,
+            } => self.step_off_road(cell, quarters, terrain),
+            Command::ReturnToRoad { walked } => self.return_to_road(walked),
             Command::SetTravelMode { mode } => {
                 self.travel_mode = mode;
                 Ok(vec![Event::TravelModeChanged { mode }])

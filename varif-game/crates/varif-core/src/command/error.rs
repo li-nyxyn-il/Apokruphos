@@ -199,6 +199,13 @@ pub enum CommandError {
     /// A walk along the road must end further along it than the party is,
     /// and no further than its end.
     NotAlongRoad,
+    /// Stepping off the road needs a road to step off, or the party
+    /// already off one.
+    NotOnARoad,
+    /// The party is off the road: it walks back to it first.
+    OffTheRoad,
+    /// The party is not off the road.
+    NotOffRoad,
 }
 
 impl fmt::Display for CommandError {
@@ -401,6 +408,9 @@ impl fmt::Display for CommandError {
             CommandError::BadWait => write!(f, "wait from 1 to 24 hours"),
             CommandError::BadTimeScale => write!(f, "the time scale must be from 1 to 60"),
             CommandError::NotOnFoot => write!(f, "walking the road is on foot only"),
+            CommandError::NotOnARoad => write!(f, "there is no road here to step off"),
+            CommandError::OffTheRoad => write!(f, "the party is off the road"),
+            CommandError::NotOffRoad => write!(f, "the party is not off the road"),
             CommandError::NotAlongRoad => {
                 write!(
                     f,
