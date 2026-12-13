@@ -2,7 +2,7 @@
 //! the one chosen, used by Quests mode for exits, objectives and starts.
 
 use super::condition::{self, outcome_editor, ConditionContext};
-use super::widgets::{faction_combo, role_combo};
+use super::widgets::{faction_combo, key_pick, role_combo};
 use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::{
@@ -213,35 +213,6 @@ pub fn explain(trigger: &Trigger) -> &'static str {
         Trigger::When(_) => "Fires whenever the condition holds, read with no NPC.",
         Trigger::Manual => "Never fires: only Set quest stage, or the test bench, takes it.",
     }
-}
-
-/// A drop-down over (key, name) options for a key. A key not offered
-/// shows as it is, and a text box beside lets any key be typed.
-fn key_pick(
-    ui: &mut egui::Ui,
-    id: &str,
-    value: &mut String,
-    options: &[(String, String)],
-    hint: &str,
-) {
-    let shown = options
-        .iter()
-        .find(|(key, _)| key == value)
-        .map(|(_, name)| name.clone())
-        .unwrap_or_else(|| {
-            if value.is_empty() {
-                format!("pick {hint}")
-            } else {
-                value.clone()
-            }
-        });
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            for (key, name) in options {
-                ui.selectable_value(value, key.clone(), format!("{name} ({key})"));
-            }
-        });
 }
 
 fn text(ui: &mut egui::Ui, value: &mut String, hint: &str) {

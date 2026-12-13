@@ -6,7 +6,7 @@ use super::condition::{self, outcome_editor, ConditionContext};
 use super::dialogue::actions_editor;
 use super::quest_doc::{self, Bench, BOX_H, BOX_W};
 use super::trigger::{self, TriggerContext};
-use super::widgets::faction_combo;
+use super::widgets::{faction_combo, key_pick};
 use super::{EditorContext, EditorState};
 use bevy_egui::egui;
 use std::path::Path;
@@ -626,38 +626,16 @@ fn kind_editor(ui: &mut egui::Ui, kind: &mut QuestKind, tctx: &TriggerContext) {
         QuestKind::Faction(faction) => {
             faction_combo(ui, "kind_faction", faction, &tctx.conditions.factions)
         }
-        QuestKind::Follower(person) => key_pick(ui, "kind_person", person, tctx.people),
+        QuestKind::Follower(person) => key_pick(ui, "kind_person", person, tctx.people, "one"),
         QuestKind::Region(region) => {
             let mut key = region.key().to_string();
-            key_pick(ui, "kind_region", &mut key, tctx.regions);
+            key_pick(ui, "kind_region", &mut key, tctx.regions, "one");
             if key != region.key() {
                 *region = RegionId::new(key);
             }
         }
         QuestKind::Main | QuestKind::Side => {}
     }
-}
-
-/// A drop-down over (key, name) options.
-fn key_pick(ui: &mut egui::Ui, id: &str, value: &mut String, options: &[(String, String)]) {
-    let shown = options
-        .iter()
-        .find(|(key, _)| key == value)
-        .map(|(_, name)| name.clone())
-        .unwrap_or_else(|| {
-            if value.is_empty() {
-                "pick one".into()
-            } else {
-                value.clone()
-            }
-        });
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            for (key, name) in options {
-                ui.selectable_value(value, key.clone(), format!("{name} ({key})"));
-            }
-        });
 }
 
 fn stage_pick(
@@ -1144,7 +1122,7 @@ fn dialogue_tab(ui: &mut egui::Ui, quest: &mut QuestDef, mode: &mut QuestsMode, 
             .filter(|(k, _)| !taken.contains(&k.as_str()))
             .cloned()
             .collect();
-        key_pick(ui, "new_person", &mut mode.new_person, &free);
+        key_pick(ui, "new_person", &mut mode.new_person, &free, "one");
         if ui
             .add_enabled(!mode.new_person.is_empty(), egui::Button::new("Add person"))
             .clicked()
@@ -1575,7 +1553,7 @@ fn bench_controls(
         }
     });
     ui.horizontal(|ui| {
-        key_pick(ui, "bench_person", person, &lists.people);
+        key_pick(ui, "bench_person", person, &lists.people, "one");
         let id = bench.world.person_by_key(person);
         ui.add_enabled_ui(id.is_some(), |ui| {
             if ui.button("Talk").clicked() {

@@ -326,7 +326,7 @@ pub fn quest_warnings(world: &World, quest: &QuestDef) -> Vec<String> {
         }
         for exit in &stage.exits {
             if let Trigger::Date { date, hour } = &exit.trigger {
-                if minutes_at(*date, *hour) <= world.now_minutes() {
+                if minutes_at(*date, *hour) <= world.absolute_minute() {
                     out.push(format!(
                         "the stage \"{}\" waits for a date that has passed at the start",
                         stage.key
@@ -397,7 +397,7 @@ impl World {
             Trigger::AtPlace(place) => self.place(self.party_at).is_some_and(|p| &p.key == place),
             Trigger::Has { item, count } => self.player_holds(item) >= *count,
             Trigger::When(condition) => condition.holds_for(self, None),
-            Trigger::Date { date, hour } => self.now_minutes() >= minutes_at(*date, *hour),
+            Trigger::Date { date, hour } => self.absolute_minute() >= minutes_at(*date, *hour),
             _ => false,
         }
     }

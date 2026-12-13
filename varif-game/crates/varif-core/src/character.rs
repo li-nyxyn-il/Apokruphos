@@ -283,8 +283,16 @@ pub const SUPPLY_VALUE: u32 = 1;
 /// How much use one food, water, wood or copper has left. Nothing reads this yet.
 pub const SUPPLY_DURABILITY: u32 = 1;
 
-fn supply_stat() -> u32 {
+fn supply_weight() -> u32 {
     SUPPLY_WEIGHT
+}
+
+fn supply_value() -> u32 {
+    SUPPLY_VALUE
+}
+
+fn supply_durability() -> u32 {
+    SUPPLY_DURABILITY
 }
 
 /// How rare an item is. The levels run from Basic to Apocryphal.
@@ -540,15 +548,15 @@ pub struct Item {
     #[serde(rename = "type")]
     pub item_type: ItemType,
     /// How heavy one of the stack is.
-    #[serde(default = "supply_stat")]
+    #[serde(default = "supply_weight")]
     pub weight: u32,
     /// What one of the stack is worth, in copper.
-    #[serde(default = "supply_stat")]
+    #[serde(default = "supply_value")]
     pub value: u32,
     /// How many are carried. Spending takes from this.
     pub count: u32,
     /// How much use one of the stack has left.
-    #[serde(default = "supply_stat")]
+    #[serde(default = "supply_durability")]
     pub durability: u32,
     /// How rare one of the stack is. Food, water, wood and copper start at
     /// [`Rarity::Basic`]. Nothing reads this yet.

@@ -414,6 +414,35 @@ pub fn item_editor(ui: &mut egui::Ui, item: &mut Item, options: ItemEditorOption
     }
 }
 
+/// A drop-down over (key, name) options for a key, shown by name. A key not
+/// offered shows as it is; with none chosen it reads "pick {hint}".
+pub fn key_pick(
+    ui: &mut egui::Ui,
+    id: &str,
+    value: &mut String,
+    options: &[(String, String)],
+    hint: &str,
+) {
+    let shown = options
+        .iter()
+        .find(|(key, _)| key == value)
+        .map(|(_, name)| name.clone())
+        .unwrap_or_else(|| {
+            if value.is_empty() {
+                format!("pick {hint}")
+            } else {
+                value.clone()
+            }
+        });
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (key, name) in options {
+                ui.selectable_value(value, key.clone(), format!("{name} ({key})"));
+            }
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

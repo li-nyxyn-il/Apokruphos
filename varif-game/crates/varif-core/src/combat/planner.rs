@@ -42,9 +42,9 @@ pub const D_TARGET_TIE: u64 = 0;
 pub const D_MORALE: u64 = 1;
 /// Draw index of the yield decision (C3c).
 pub const D_YIELD: u64 = 2;
-/// Draw index reserved for the fate pick. Unused: the fate pick (C6,
-/// [`super::pick_fate`]) draws on its own [`Purpose::Fate`] instead.
-pub const D_FATE: u64 = 3;
+// Draw index 3 was reserved for the fate pick. It stays unused, so it is
+// never given to another draw: the fate pick (C6, `pick_fate`) draws on its
+// own `Purpose::Fate` instead.
 /// First draw index of the per-candidate jitter (C3b): the base plus the
 /// candidate's number.
 pub const D_JITTER_BASE: u64 = 16;

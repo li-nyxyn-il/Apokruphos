@@ -400,7 +400,7 @@ pub struct Carcass {
     pub mob: MobId,
     pub place: crate::ids::PlaceId,
     /// The minute it spoils, counted from the start of the calendar
-    /// ([`crate::World::minute_count`]).
+    /// ([`crate::World::absolute_minute`]).
     pub spoils_at: u64,
 }
 

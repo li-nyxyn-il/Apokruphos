@@ -375,6 +375,19 @@ pub enum Command {
 }
 
 /// Something that happened in the world as the result of a command.
+///
+/// **Dates on events that take time.** An event's `on` is the date the
+/// player reads it under, so it follows what the event reports:
+///
+/// - Movement and waiting ([`Event::Traveled`], [`Event::Waited`],
+///   [`Event::Stepped`]) report where the party *arrived*, so they are
+///   dated at the end, after the clock moved and after any
+///   [`Event::DayPassed`] they caused.
+/// - Camp and sleep ([`Event::Slept`], [`Event::Camped`], [`Event::Rested`],
+///   [`Event::PackedUp`]) report the action as it *began* (a night settled
+///   into, a camp pitched or struck), so they are dated at the start,
+///   before the clock moved, and come ahead of any [`Event::DayPassed`]
+///   the action brings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
     Departed {

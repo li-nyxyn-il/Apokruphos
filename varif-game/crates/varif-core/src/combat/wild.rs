@@ -19,7 +19,7 @@ use crate::ids::PersonId;
 use crate::mob::{mob, mobs, Carcass, MobDef, MobId, Offend};
 use crate::rng::{derive, roll_chance, roll_range, DOMAIN_ENCOUNTER};
 use crate::world::{TimeMode, World};
-use crate::{HOURS_PER_DAY, MINUTES_PER_HOUR};
+use crate::MINUTES_PER_HOUR;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Draw fields under [`DOMAIN_ENCOUNTER`]. Never renumber.
@@ -34,19 +34,6 @@ const HUNT_PARTY_X: i32 = 3;
 const HUNT_PREY_X: i32 = 6;
 
 impl World {
-    /// The minute it is now, counted from the first minute of the
-    /// calendar. Carcasses spoil by it.
-    pub fn minute_count(&self) -> u64 {
-        let days = u64::from(self.date.days_since(crate::Date {
-            year: 0,
-            day_of_year: 0,
-        }));
-        let minutes_per_day = u64::from(HOURS_PER_DAY) * u64::from(MINUTES_PER_HOUR);
-        days * minutes_per_day
-            + u64::from(self.hour) * u64::from(MINUTES_PER_HOUR)
-            + u64::from(self.minute)
-    }
-
     /// See [`crate::Command::Hunt`].
     pub(crate) fn hunt(&mut self, id: &MobId) -> Result<Vec<Event>, CommandError> {
         let def = mob(id).ok_or_else(|| CommandError::UnknownMob(id.clone()))?;
@@ -221,7 +208,7 @@ impl World {
                     id: carcass,
                     mob: id.clone(),
                     place: self.party_at,
-                    spoils_at: self.minute_count()
+                    spoils_at: self.absolute_minute()
                         + u64::from(spoil_hours) * u64::from(MINUTES_PER_HOUR),
                 });
                 events.push(Event::MobKilled {
@@ -256,7 +243,7 @@ impl World {
 
     /// Takes away every carcass whose time is up.
     pub(crate) fn spoil_carcasses(&mut self, events: &mut Vec<Event>) {
-        let now = self.minute_count();
+        let now = self.absolute_minute();
         self.carcasses.retain(|carcass| {
             if carcass.spoils_at > now {
                 return true;

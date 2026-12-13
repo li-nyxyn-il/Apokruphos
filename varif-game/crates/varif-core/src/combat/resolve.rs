@@ -3,7 +3,7 @@
 use super::event::{CombatEvent, Struck, WhiffReason};
 use super::fate::accepts_yield;
 use super::fighter::{Combatant, MountState, Side, Standing};
-use super::grid::{Cell, RangeBand, DIAGONAL_COST, STEP_COST};
+use super::grid::{step_cost, Cell, RangeBand, STEP_COST};
 use super::key::ActorKey;
 use super::order::{Condition, Order, Plan, PlanError, Trigger, RITE_REACH, SUB_STEPS};
 use super::wound::{Severity, DOWNED_SEVERITY};
@@ -35,11 +35,6 @@ pub const RITE_DAMAGE: (u32, u32) = (15, 30);
 /// Out of 100, the chance that a hit on a mounted unit lands on the horse
 /// (combat spec 9). PLACEHOLDER: 50% each.
 pub const MOUNT_HIT_PCT: u32 = 50;
-
-/// Movement credit is kept in sixteenths of a cell times ten, so that the
-/// 10 and 14 step costs stay whole numbers: an orthogonal step costs 160 and
-/// a diagonal one 224, and a fighter gains its speed times ten a sub-step.
-const SUBCELLS: u32 = 16;
 
 /// Accuracy and defence from level. PLACEHOLDER: +2 a level above 1.
 pub fn level_bonus(level: u32) -> u32 {
@@ -106,15 +101,6 @@ pub fn soaked(raw: u32, defender: &Combatant, struck: Struck) -> u32 {
     raw.saturating_sub(soak).max(1)
 }
 
-fn step_cost(from: Cell, to: Cell) -> u32 {
-    let per_ten = if from.x != to.x && from.y != to.y {
-        DIAGONAL_COST
-    } else {
-        STEP_COST
-    };
-    per_ten * SUBCELLS
-}
-
 #[derive(Clone, Debug)]
 enum Active {
     /// A move to a fixed cell, or to the nearest exit when `flee` is set.
@@ -148,8 +134,9 @@ impl Fight {
     /// sub-steps and settles where everyone ends. Fighters on their feet
     /// with no plan hold. On an error nothing changes.
     ///
-    /// The caller gives every side's plans. COMBAT: once the enemy planner
-    /// exists (C3) the world will plan the sides the player does not.
+    /// The caller gives every side's plans. In play the world asks
+    /// [`super::plan_side`] for the sides the player does not plan
+    /// ([`super::ActiveFight`]).
     pub fn resolve_round(
         &mut self,
         plans: &BTreeMap<ActorKey, Plan>,
