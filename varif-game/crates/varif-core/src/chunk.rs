@@ -1,0 +1,346 @@
+//! The chunk generator (C2 step 29): the rule layers of one 32 x 32 chunk of
+//! the generated world, height and biome, from the authored maps and a seed.
+//!
+//! The micro world is a pure function of small authored data plus a seed
+//! (Bevy world page, 5b). Nobody stores the ground: [`generate_chunk`] works a
+//! chunk out whenever it is needed, from `(seed, chunk, maps)`, and gives the
+//! same bytes every time, on every machine and on `wasm32`. It never touches
+//! `World.rng`, so building a chunk can never change history.
+//!
+//! - **Height.** The height map is sampled between the centres of its
+//!   pixels (bilinear, in sixteenths of a step), seeded value noise adds the
+//!   local relief, and the sum is rounded to an absolute height step, an
+//!   `i16`: one step is [`STEP_METRES`] above sea level, the same everywhere.
+//!   There is no 0 to 7 range here; that is only for hand-made town stamps.
+//! - **Ramps and cliffs.** Where two next-door cells (sharing an edge)
+//!   differ by exactly one step, both are marked [`RAMP`]: the slope is
+//!   walkable and is drawn as a ramp. Where they differ by more, both are
+//!   marked [`CLIFF`], and a person cannot step between them. This is the
+//!   town rule for heights ([`crate::TownGrid::connects`]); a generated ramp
+//!   is only a slope, never the town's stairs that join any step.
+//! - **Biome.** Each cell reads the biome map at a point moved a little from
+//!   itself: a smooth seeded warp and a per-cell seeded jitter. Borders
+//!   between biomes then wander and dither instead of following the map's
+//!   pixel edges, with no transition art for each pair of biomes.
+//!
+//! Every value is worked out from the cell's world coordinates alone, never
+//! from its place inside a chunk, so two chunks agree along the edge they
+//! share and chunks can be built in any order. Only whole numbers are used.
+//!
+//! Every tuning number here is an `ASSUMPTION` (marked where it stands), to
+//! be retuned on the real Blender sculpt.
+
+use crate::maps::{WorldMaps, STEP_METRES};
+use crate::rng::{derive, DOMAIN_GROUND};
+use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
+
+/// Sixteenths of a height step: the fixed-point unit heights are blended in
+/// before they are rounded to whole steps.
+const SUB: i64 = 16;
+
+/// A layer of value noise: corner values on a square lattice, blended
+/// between them.
+#[derive(Clone, Copy, Debug)]
+struct Octave {
+    /// The lattice spacing, in cells.
+    spacing: i32,
+    /// The largest corner value either way, in sixteenths of a step (for
+    /// height) or in cells (for the biome warp).
+    amplitude: i64,
+}
+
+/// The local relief the generator adds to the painted height.
+/// ASSUMPTION: a broad swell of up to 3 steps (about 3 m) on a 64-cell
+/// lattice and a ripple of up to 1 step on a 16-cell lattice. Their slopes
+/// stay well under a step a cell, so the noise alone never makes a cliff:
+/// cliffs come only from steep painted ground.
+const RELIEF: [Octave; 2] = [
+    Octave {
+        spacing: 64,
+        amplitude: 3 * SUB,
+    },
+    Octave {
+        spacing: 16,
+        amplitude: SUB,
+    },
+];
+
+/// How far a biome border wanders from the map's pixel edge.
+/// ASSUMPTION: up to 24 cells (about 48 m) either way, on a 32-cell lattice.
+const BIOME_WARP: Octave = Octave {
+    spacing: 32,
+    amplitude: 24,
+};
+
+/// How far each cell's biome sample is jittered, so a border dithers.
+/// ASSUMPTION: up to 4 cells either way.
+const BIOME_DITHER: i64 = 4;
+
+/// The tags that keep the generator's draws apart inside [`DOMAIN_GROUND`].
+const TAG_RELIEF: u64 = 1;
+const TAG_WARP_X: u64 = 2;
+const TAG_WARP_Y: u64 = 3;
+const TAG_DITHER: u64 = 4;
+
+/// The flag of a cell that is one step from a next-door cell: a walkable
+/// slope, drawn as a ramp.
+pub const RAMP: u8 = 1;
+/// The flag of a cell that is more than one step from a next-door cell: a
+/// cliff edge, which a person cannot step across.
+pub const CLIFF: u8 = 2;
+
+/// The cells along one side of a chunk.
+const SIDE: usize = CHUNK_SIZE as usize;
+/// The cells of a chunk.
+const CELLS: usize = SIDE * SIDE;
+
+/// The rule layers of one generated 32 x 32 chunk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chunk {
+    pub coord: ChunkCoord,
+    /// Absolute height steps above sea level, row by row from the top left.
+    height: Vec<i16>,
+    /// The biome of each cell: 0 for none (sea, unpainted land or off the
+    /// maps), otherwise its place in the biome table plus one.
+    biome: Vec<u8>,
+    /// [`RAMP`] and [`CLIFF`] for each cell.
+    flags: Vec<u8>,
+}
+
+impl Chunk {
+    fn index(x: u32, y: u32) -> usize {
+        assert!(x < CHUNK_SIZE as u32 && y < CHUNK_SIZE as u32);
+        y as usize * SIDE + x as usize
+    }
+
+    /// The height of cell `(x, y)` of the chunk, in steps above sea level.
+    pub fn height(&self, x: u32, y: u32) -> i16 {
+        self.height[Self::index(x, y)]
+    }
+
+    /// The biome of cell `(x, y)`, by its place in the biome table, or
+    /// `None` for sea, unpainted land or a cell off the maps.
+    pub fn biome(&self, x: u32, y: u32) -> Option<usize> {
+        self.biome[Self::index(x, y)]
+            .checked_sub(1)
+            .map(usize::from)
+    }
+
+    /// The [`RAMP`] and [`CLIFF`] flags of cell `(x, y)`.
+    pub fn flags(&self, x: u32, y: u32) -> u8 {
+        self.flags[Self::index(x, y)]
+    }
+
+    /// True when cell `(x, y)` is one step from a next-door cell.
+    pub fn ramp(&self, x: u32, y: u32) -> bool {
+        self.flags(x, y) & RAMP != 0
+    }
+
+    /// True when cell `(x, y)` is more than one step from a next-door cell.
+    pub fn cliff(&self, x: u32, y: u32) -> bool {
+        self.flags(x, y) & CLIFF != 0
+    }
+
+    /// True when `a` and `b` are next-door cells of this chunk that a person
+    /// can step between: their heights differ by at most one step.
+    pub fn joins(&self, a: (u32, u32), b: (u32, u32)) -> bool {
+        a.0.abs_diff(b.0) + a.1.abs_diff(b.1) == 1
+            && ground_joins(self.height(a.0, a.1), self.height(b.0, b.1))
+    }
+
+    /// The chunk's layers as bytes, for comparing chunks across runs and
+    /// machines: its coordinates, then each cell's height (little-endian),
+    /// biome and flags, row by row.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(8 + CELLS * 4);
+        bytes.extend_from_slice(&self.coord.x.to_le_bytes());
+        bytes.extend_from_slice(&self.coord.y.to_le_bytes());
+        for i in 0..CELLS {
+            bytes.extend_from_slice(&self.height[i].to_le_bytes());
+            bytes.push(self.biome[i]);
+            bytes.push(self.flags[i]);
+        }
+        bytes
+    }
+
+    /// A 64-bit digest of [`Chunk::to_bytes`] (FNV-1a), for pinning chunks
+    /// in tests.
+    pub fn digest(&self) -> u64 {
+        fnv1a(&self.to_bytes())
+    }
+}
+
+/// FNV-1a over bytes: a fixed, well-known digest that no library upgrade
+/// can change.
+pub fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    h
+}
+
+/// True when two next-door cells of generated ground at these heights join:
+/// they differ by at most one step (the town rule, with no stairs).
+pub fn ground_joins(a: i16, b: i16) -> bool {
+    a.abs_diff(b) <= 1
+}
+
+/// The rule layers of one chunk: its height and biome, and its ramps and
+/// cliffs. The same seed, chunk and maps give the same chunk every time.
+pub fn generate_chunk(seed: u64, coord: ChunkCoord, maps: &WorldMaps) -> Chunk {
+    let origin = coord.origin();
+    // The chunk's heights with a one-cell apron from each neighbour, so the
+    // edge cells' ramps and cliffs see the cells across the border.
+    let apron = SIDE + 2;
+    let mut heights = Vec::with_capacity(apron * apron);
+    for y in -1..=CHUNK_SIZE {
+        for x in -1..=CHUNK_SIZE {
+            heights.push(ground_height(seed, origin.offset(x, y), maps));
+        }
+    }
+    // (x, y) in apron coordinates, where the chunk's own cells are 1..=32.
+    let at = |x: usize, y: usize| heights[y * apron + x];
+    let mut height = Vec::with_capacity(CELLS);
+    let mut biome = Vec::with_capacity(CELLS);
+    let mut flags = Vec::with_capacity(CELLS);
+    for y in 1..=SIDE {
+        for x in 1..=SIDE {
+            let here = at(x, y);
+            let mut flag = 0;
+            for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                match here.abs_diff(at(nx, ny)) {
+                    0 => {}
+                    1 => flag |= RAMP,
+                    _ => flag |= CLIFF,
+                }
+            }
+            height.push(here);
+            let cell = origin.offset(x as i32 - 1, y as i32 - 1);
+            biome.push(ground_biome(seed, cell, maps));
+            flags.push(flag);
+        }
+    }
+    Chunk {
+        coord,
+        height,
+        biome,
+        flags,
+    }
+}
+
+/// The generated height of one world cell, in absolute steps above sea
+/// level: the painted height blended between pixel centres, plus the seeded
+/// relief, rounded to the nearest step. A cell off the maps takes the
+/// height of the nearest edge of the maps.
+pub fn ground_height(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i16 {
+    let painted = painted_sub_steps(cell, maps);
+    let relief: i64 = RELIEF
+        .iter()
+        .enumerate()
+        .map(|(i, octave)| value_noise(seed, TAG_RELIEF, i as u64, *octave, cell))
+        .sum();
+    let steps = (painted + relief + SUB / 2).div_euclid(SUB);
+    steps.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
+}
+
+/// The generated biome of one world cell: 0 for none, otherwise its place
+/// in the biome table plus one.
+fn ground_biome(seed: u64, cell: WorldCell, maps: &WorldMaps) -> u8 {
+    let warp = |tag| value_noise(seed, tag, 0, BIOME_WARP, cell);
+    let dither = |axis: u64| {
+        let span = 2 * BIOME_DITHER as u64 + 1;
+        let h = derive(
+            seed,
+            DOMAIN_GROUND,
+            &[TAG_DITHER, axis, key(cell.x), key(cell.y)],
+        );
+        (h % span) as i64 - BIOME_DITHER
+    };
+    let grid = maps.biome.grid;
+    if grid.pixel_of(cell).is_none() {
+        return 0;
+    }
+    // The moved sample stays on the maps, so the maps' own edge does not
+    // dither into "no biome".
+    let per = i64::from(grid.cells_per_pixel());
+    let bounds = |offset: u32, size: u32| {
+        let lo = i64::from(offset) * per;
+        (lo, lo + i64::from(size) * per - 1)
+    };
+    let (x_lo, x_hi) = bounds(grid.offset.0, grid.width);
+    let (y_lo, y_hi) = bounds(grid.offset.1, grid.height);
+    let dx = warp(TAG_WARP_X) + dither(0);
+    let dy = warp(TAG_WARP_Y) + dither(1);
+    let sample = WorldCell::new(
+        (i64::from(cell.x) + dx).clamp(x_lo, x_hi) as i32,
+        (i64::from(cell.y) + dy).clamp(y_lo, y_hi) as i32,
+    );
+    match grid.pixel_of(sample) {
+        Some((x, y)) => maps.biome.biome(x, y).map_or(0, |b| b as u8 + 1),
+        None => 0,
+    }
+}
+
+/// The generated biome of one world cell, by its place in the biome table,
+/// or `None` for sea, unpainted land or a cell off the maps.
+pub fn biome_of(seed: u64, cell: WorldCell, maps: &WorldMaps) -> Option<usize> {
+    ground_biome(seed, cell, maps)
+        .checked_sub(1)
+        .map(usize::from)
+}
+
+/// The painted height at a cell's centre, blended between the centres of the
+/// height map's pixels, in sixteenths of a step.
+fn painted_sub_steps(cell: WorldCell, maps: &WorldMaps) -> i64 {
+    let map = &maps.height;
+    let grid = map.grid;
+    let per = i64::from(grid.cells_per_pixel());
+    // Half-cell units, so a cell's centre and a pixel's centre are both
+    // whole numbers: the cell's centre is 2x + 1, and pixel i's centre is
+    // 2 (i + offset) per + per.
+    let along = |c: i32, offset: u32, size: u32| {
+        let u = 2 * i64::from(c) + 1 - (2 * i64::from(offset) * per + per);
+        let i = u.div_euclid(2 * per);
+        let t = u.rem_euclid(2 * per);
+        let last = i64::from(size) - 1;
+        let lo = i.clamp(0, last) as u32;
+        let hi = (i + 1).clamp(0, last) as u32;
+        (lo, hi, t)
+    };
+    let (x0, x1, tx) = along(cell.x, grid.offset.0, grid.width);
+    let (y0, y1, ty) = along(cell.y, grid.offset.1, grid.height);
+    let sub = |x, y| i64::from(map.metres(x, y)) * SUB / i64::from(STEP_METRES);
+    let span = 2 * per;
+    let top = sub(x0, y0) * (span - tx) + sub(x1, y0) * tx;
+    let bottom = sub(x0, y1) * (span - tx) + sub(x1, y1) * tx;
+    let blended = top * (span - ty) + bottom * ty;
+    let den = span * span;
+    (2 * blended + den).div_euclid(2 * den)
+}
+
+/// Seeded value noise at a cell: corner values on the octave's lattice,
+/// each from `-amplitude` to `amplitude`, blended between the four corners
+/// around the cell.
+fn value_noise(seed: u64, tag: u64, octave: u64, o: Octave, cell: WorldCell) -> i64 {
+    let s = o.spacing;
+    let (lx, tx) = (cell.x.div_euclid(s), i64::from(cell.x.rem_euclid(s)));
+    let (ly, ty) = (cell.y.div_euclid(s), i64::from(cell.y.rem_euclid(s)));
+    let span = 2 * o.amplitude as u64 + 1;
+    let corner = |x: i32, y: i32| {
+        let h = derive(seed, DOMAIN_GROUND, &[tag, octave, key(x), key(y)]);
+        (h % span) as i64 - o.amplitude
+    };
+    let s = i64::from(s);
+    let top = corner(lx, ly) * (s - tx) + corner(lx + 1, ly) * tx;
+    let bottom = corner(lx, ly + 1) * (s - tx) + corner(lx + 1, ly + 1) * tx;
+    let blended = top * (s - ty) + bottom * ty;
+    let den = s * s;
+    (2 * blended + den).div_euclid(2 * den)
+}
+
+/// A signed coordinate as a key field for [`derive`].
+fn key(v: i32) -> u64 {
+    u64::from(v as u32)
+}

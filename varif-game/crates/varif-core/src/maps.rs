@@ -657,8 +657,8 @@ impl WorldMaps {
     }
 
     /// The painted height at a world cell's map pixel, in metres above sea
-    /// level, or `None` outside the maps. No blending between pixels yet:
-    /// that is the chunk generator's (step 29).
+    /// level, or `None` outside the maps. No blending between pixels: the
+    /// chunk generator's [`crate::chunk::ground_height`] blends them.
     pub fn metres_at(&self, cell: WorldCell) -> Option<i32> {
         let (x, y) = self.height.grid.pixel_of(cell)?;
         Some(self.height.metres(x, y))

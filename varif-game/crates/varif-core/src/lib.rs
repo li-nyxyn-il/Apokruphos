@@ -12,6 +12,7 @@ pub mod authoring;
 pub mod calendar;
 pub mod character;
 pub mod checks;
+pub mod chunk;
 pub mod combat;
 pub mod command;
 pub mod crime;
@@ -55,6 +56,7 @@ pub use character::{
 pub use checks::{
     map_layout_warnings, parse_map_layout, road_shape_warnings, world_warnings, DataWarning,
 };
+pub use chunk::{biome_of, generate_chunk, ground_height, ground_joins, Chunk, CLIFF, RAMP};
 pub use command::{
     game_minutes, game_seconds, real_ms_until_next_game_minute, real_ms_until_next_minute_from,
     AdvanceKind, ClockAdvance, Command, CommandError, Event, MemberFatigue, MAKE_CAMP_HOURS,
@@ -109,7 +111,9 @@ pub use quest_data::{
 };
 pub use region::{legacy_regions, Region, RegionId};
 pub use replay::{Replay, ReplayEntry, ReplayError};
-pub use rng::{derive, mix, roll_chance, roll_range, Rng, DOMAIN_ENCOUNTER, DOMAIN_FIGHT};
+pub use rng::{
+    derive, mix, roll_chance, roll_range, Rng, DOMAIN_ENCOUNTER, DOMAIN_FIGHT, DOMAIN_GROUND,
+};
 pub use road_shape::{
     draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,
     SHAPE_LENGTH_SHARE, SLICE_ROADS,

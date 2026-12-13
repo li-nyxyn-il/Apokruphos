@@ -43,3 +43,38 @@ jobs:
       # warnings are printed but pass (add --strict to fail on them too).
       - name: Check the data
         run: cargo run -p varif-cli --locked -- check-data data
+
+  # The chunk generator must give the same bytes on the web build as on the
+  # desktop (C2 step 29). This builds varif-core's pinned-chunk and chunk
+  # tests for wasm32 and runs them in wasmtime; the pinned numbers are the
+  # same ones the native run checks.
+  wasm-determinism:
+    name: chunks on wasm32
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: varif-game
+    env:
+      WASMTIME_VERSION: v40.0.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: varif-game
+          key: wasm32-wasip1
+
+      - name: Install wasmtime
+        run: |
+          curl -sSfL "https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/wasmtime-${WASMTIME_VERSION}-x86_64-linux.tar.xz" -o "$RUNNER_TEMP/wasmtime.tar.xz"
+          tar -xJf "$RUNNER_TEMP/wasmtime.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/wasmtime-${WASMTIME_VERSION}-x86_64-linux" >> "$GITHUB_PATH"
+
+      - name: Run the chunk tests on wasm32
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: cargo test -p varif-core --locked --target wasm32-wasip1 --test chunk_golden --test chunks

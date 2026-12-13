@@ -134,6 +134,7 @@ Inside `varif-core/src`:
 | `space.rs` | Unified world coordinate frame (`WorldCell`, `ChunkCoord`, 744 cells per map pixel, 32×32 chunks) |
 | `maps.rs` | Height map (16-bit greyscale), biome map (indexed PNG), and 12-biome table loaders |
 | `road_shape.rs` | Road polylines, strategic-map tracing, terrain drafting and length checks |
+| `chunk.rs` | The chunk generator: each 32×32 chunk's absolute heights, ramps, cliffs and dithered biomes from the maps and a seed |
 | `town.rs` | Town grids, positions in sixteenths of a cell, and walks across a town |
 | `schedule.rs` | Where an NPC is, as a repeating cycle of spans |
 | `trip.rs` | NPC trips that replan when a crossing changes, and dismissed followers travelling home |
@@ -323,6 +324,7 @@ These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
 - **Crossings.** A damaged crossing takes walkers only. An NPC with no open way waits where they are. Tolls and extra minutes are stored but not yet charged.
 - **Height and biome maps.** `data/world/maps/height.png` and `biome.png` are rough shapes of the slice route, Sthepenhall to Atzhaim, at 2x the strategic map, written by `cargo run -- placeholder-maps` (see `crates/varif-cli/src/placeholder.rs`). The Blender sculpt and the painted biome map replace them. They can be repainted in any image editor; running the command again writes the shapes back.
 - **Road shapes.** The slice's three roads are traced from the roads drawn on `umbara_roads_only.png` by `cargo run -- road-shapes` (see `crates/varif-core/src/road_shape.rs`): a pixel darker than 95 is a road, a trace more than 10% off the drawn road is not written, and `check-data` warns when a shape and its `leagues` are more than 25% apart. `road-shapes draft` drafts on the height and biome maps instead, with a minute's extra cost for every 5 m climbed.
+- **Generated ground.** `generate_chunk` blends the height map between pixel centres and adds seeded relief of up to 3 steps on a 64-cell lattice and 1 step on a 16-cell lattice; biome borders wander up to 24 cells (on a 32-cell lattice) and dither up to 4 cells. One step between next-door cells is a ramp, more is a cliff. All of these are `ASSUMPTION`s to retune on the real sculpt.
 - **Distances and encounter chances:** every road in `data/world/roads.ron` (except the slice roads, which now use their drawn map lengths: 45 leagues for falls–Sthepenhall, 15 for falls–Yhlgrym, and 86 for Yhlgrym–Atzhaim).
 - **Start date:** 1 Jhuze 192 zdy.
 - **The cast:**
