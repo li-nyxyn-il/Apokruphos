@@ -551,7 +551,9 @@ impl Bench {
     }
 }
 
-/// One line for the log.
+/// One line for the bench log. Quest machinery is shown in the author's
+/// terms (keys, signals, topics, unseen quests); every other event reads as
+/// the game says it, from [`varif_core::text::event_line`].
 pub fn describe(event: &Event, world: &World) -> String {
     let unseen = |known: &bool| if *known { "" } else { " (unseen)" };
     let name = |id: varif_core::PersonId| {
@@ -592,7 +594,7 @@ pub fn describe(event: &Event, world: &World) -> String {
             "Journal: {}",
             world.journal.last().map_or("", |e| e.text.as_str())
         ),
-        other => format!("{other:?}"),
+        other => varif_core::text::event_line(world, other),
     }
 }
 

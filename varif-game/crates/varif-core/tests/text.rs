@@ -3,7 +3,8 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::text::{camp_note, event_line};
+use varif_core::combat::{ActorKey, CombatEvent, Struck};
+use varif_core::text::{camp_note, combat_line, event_line};
 use varif_core::{load_world, Command, GameMinutes, TimeMode, World};
 
 fn first_leg() -> World {
@@ -77,4 +78,28 @@ fn the_camp_note_names_each_penalty_from_the_rules() {
         " Uses food. No water: 5 health. No wood for a fire: 5 resilience."
     );
     assert_eq!(camp_note(true, true, true), " Uses food, water, wood.");
+}
+
+#[test]
+fn a_fight_beat_names_the_fighters_it_is_given() {
+    let (ana, wolf) = (ActorKey::person("ana"), ActorKey::mob(1));
+    let name = |key: ActorKey| if key == ana { "Ana" } else { "the wolf" }.to_string();
+    let hit = CombatEvent::AttackResolved {
+        attacker: ana,
+        target: wolf,
+        hit: true,
+        damage: 4,
+        struck: Struck::Health,
+    };
+    assert_eq!(
+        combat_line(&hit, &name).as_deref(),
+        Some("Ana hits the wolf for 4.")
+    );
+    let down = CombatEvent::Downed { actor: wolf };
+    assert_eq!(
+        combat_line(&down, &name).as_deref(),
+        Some("the wolf is down.")
+    );
+    let step = CombatEvent::SubStepBegan { n: 1 };
+    assert_eq!(combat_line(&step, &name), None, "timing has no words");
 }
