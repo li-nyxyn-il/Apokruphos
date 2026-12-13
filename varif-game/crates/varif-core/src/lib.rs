@@ -43,6 +43,7 @@ pub mod schedule;
 pub mod sky;
 pub mod space;
 pub mod stamp;
+pub mod text;
 pub mod town;
 pub mod town_fill;
 pub mod trip;

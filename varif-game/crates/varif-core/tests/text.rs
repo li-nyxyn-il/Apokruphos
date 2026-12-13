@@ -1,0 +1,80 @@
+//! The shared event wording. A scripted session through the first leg is
+//! pinned line by line, so a change of words shows up in review.
+
+mod common;
+use common::FIRST_LEG;
+use varif_core::text::{camp_note, event_line};
+use varif_core::{load_world, Command, GameMinutes, TimeMode, World};
+
+fn first_leg() -> World {
+    load_world(FIRST_LEG).expect("the first leg data should load")
+}
+
+/// Applies each command and returns the lines a front end would show.
+fn session(world: &mut World, commands: Vec<Command>) -> Vec<String> {
+    let mut lines = Vec::new();
+    for command in commands {
+        let name = format!("{command:?}");
+        let events = world
+            .apply(command)
+            .unwrap_or_else(|e| panic!("{name} was refused: {e:?}"));
+        for event in events.iter().filter(|e| !e.unseen()) {
+            lines.push(event_line(world, event));
+        }
+    }
+    lines
+}
+
+#[test]
+fn a_session_on_the_first_leg_reads_as_pinned() {
+    let mut world = first_leg();
+    let falls = world.find_place("falls").unwrap();
+    let lines = session(
+        &mut world,
+        vec![
+            Command::SetTimeScale { scale: 10 },
+            Command::SetTimeMode {
+                mode: TimeMode::RealTime,
+            },
+            Command::SetTimeMode {
+                mode: TimeMode::TurnBased,
+            },
+            Command::Wait { hours: 2 },
+            Command::WriteJournal {
+                text: "Setting out for the falls.".to_string(),
+            },
+            Command::Travel {
+                to: falls,
+                time: GameMinutes::from_hours(1),
+            },
+            Command::MakeCamp,
+            Command::Rest,
+            Command::PackUp,
+        ],
+    );
+    let expected = [
+        "The clock runs at 10× real time.",
+        "The clock is now real time.",
+        "The clock is now turn-based.",
+        "The party waits 2 hours.",
+        "The entry is written.",
+        "The party leaves Sthepenhall for Hylvynhani Falls.",
+        "  Something meets the party on the road.",
+        "  2 Jackalope on the road, keeping their distance.",
+        "The party travels 1 league in 1 hour. It stops with 44 leagues left to Hylvynhani Falls. Fatigue: The Pylgrym 100, Donold Audsen 100.",
+        "The party makes camp beside the road. An hour passes.",
+        "The party sleeps eight hours in camp at Sthepenhall. Uses food, water, wood. Fatigue: The Pylgrym 100, Donold Audsen 100.",
+        "The Pylgrym's Food, consumed, restores 10 health.",
+        "The party packs up the camp at Sthepenhall. An hour passes.",
+    ];
+    assert_eq!(lines, expected);
+}
+
+#[test]
+fn the_camp_note_names_each_penalty_from_the_rules() {
+    assert_eq!(
+        camp_note(true, false, false),
+        " Uses food. No water: 5 health. No wood for a fire: 5 resilience."
+    );
+    assert_eq!(camp_note(true, true, true), " Uses food, water, wood.");
+}

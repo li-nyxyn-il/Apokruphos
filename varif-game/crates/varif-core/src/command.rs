@@ -154,13 +154,13 @@ pub fn real_ms_until_next_game_minute(carry_real_ms: u128, scale: u32) -> u128 {
 /// at an inn or a residence.
 const ROAD_REST_CEILING: u32 = 50;
 /// Fatigue a missing ration costs each party member who has a sheet.
-const MISSING_FOOD_FATIGUE: u32 = 5;
+pub const MISSING_FOOD_FATIGUE: u32 = 5;
 /// Health a dry camp costs each party member who has a sheet.
-const MISSING_WATER_HEALTH: u32 = 5;
+pub const MISSING_WATER_HEALTH: u32 = 5;
 /// Resilience a camp without a fire costs each party member who has a sheet.
-const MISSING_WOOD_RESILIENCE: u32 = 5;
+pub const MISSING_WOOD_RESILIENCE: u32 = 5;
 /// Copper a night at an inn costs. A residence costs nothing.
-const INN_COPPER: u32 = 5;
+pub const INN_COPPER: u32 = 5;
 
 /// Something the player asks the world to do.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
