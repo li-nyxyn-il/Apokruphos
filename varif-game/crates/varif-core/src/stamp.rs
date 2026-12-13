@@ -207,13 +207,14 @@ pub struct Stamps {
 }
 
 impl Stamps {
-    /// The towns of `file` on the ground of `seed`, in the file's order.
+    /// The towns of `file` on the ground of `seed`, in the file's order, each
+    /// with its lots filled from the town kit (step 33).
     pub fn of(seed: u64, file: &WorldFile, maps: &WorldMaps) -> Stamps {
         let stamps = file
             .towns
             .iter()
             .map(|grid| {
-                let gates = file
+                let gates: Vec<String> = file
                     .places
                     .iter()
                     .find(|p| p.key == grid.place)
@@ -225,7 +226,14 @@ impl Stamps {
                             .collect()
                     })
                     .unwrap_or_default();
-                Stamp::new(seed, grid, gates, maps)
+                if crate::town_fill::has_lots(grid) {
+                    let cells: Vec<(u32, u32)> =
+                        gates.iter().filter_map(|g| grid.site_cell(g)).collect();
+                    let filled = crate::town_fill::fill_town(grid, &cells).grid;
+                    Stamp::new(seed, &filled, gates, maps)
+                } else {
+                    Stamp::new(seed, grid, gates, maps)
+                }
             })
             .collect();
         Stamps { seed, stamps }
