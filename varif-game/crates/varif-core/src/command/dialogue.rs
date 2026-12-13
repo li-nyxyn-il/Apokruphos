@@ -1,0 +1,370 @@
+//! Conversations: attitudes, choices, and the actions dialogue runs.
+
+use super::*;
+
+impl World {
+    pub(super) fn set_attitude(
+        &mut self,
+        id: PersonId,
+        index: u32,
+    ) -> Result<Vec<Event>, CommandError> {
+        if !(MIN_ATTITUDE..=MAX_ATTITUDE).contains(&index) {
+            return Err(CommandError::IndexOutOfRange);
+        }
+        let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
+        let Some(follower) = person.sheet.as_ref().and_then(|sheet| match sheet.role {
+            Role::Npc { follower, .. } => Some(follower),
+            Role::Player => None,
+        }) else {
+            return Err(CommandError::NoAttitude);
+        };
+        let sheet = self.people[id.index()]
+            .sheet
+            .as_mut()
+            .expect("checked above");
+        sheet.role = Role::Npc {
+            follower,
+            attitude: index,
+        };
+        Ok(vec![Event::AttitudeChanged { person: id, index }])
+    }
+
+    pub(super) fn interact(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
+        let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
+        if person.is_player() {
+            return Err(CommandError::NotAnNpc);
+        }
+        let standing = self.standing(id).ok_or(CommandError::NotAnNpc)?;
+        if !self.nearby_npcs().contains(&id) {
+            return Err(CommandError::NotHere);
+        }
+        if !standing.will_talk() {
+            let mut events = vec![Event::TooHostileToTalk {
+                person: id,
+                friendliness: standing.friendliness,
+            }];
+            events.extend(self.begin_fight(FightCause::TooHostileToTalk { person: id }, &[id])?);
+            return Ok(events);
+        }
+        let (key, topic) = self.opening_of(id).ok_or(CommandError::NothingToSay)?;
+        let node = self.node_of(id, &key).ok_or_else(|| missing_node(&key))?;
+        // An opening topic's actions run as the conversation opens.
+        let mut more = Vec::new();
+        if let Some((topic_id, topic)) = topic {
+            more = self.apply_actions(Some(id), &topic.choice.actions)?;
+            if topic.once {
+                more.extend(self.detach_topic(id, &topic_id));
+            }
+        }
+        self.conversation = Some(id);
+        self.conversation_node = Some(key);
+        self.conversation_hub = None;
+        let mut events = vec![Event::ConversationOpened {
+            person: id,
+            standing,
+            opening: node.line,
+        }];
+        events.extend(more);
+        Ok(events)
+    }
+
+    /// Runs the `line`-th offered choice: its actions, then on to the next
+    /// node, back to the hub, or the end of the conversation.
+    pub(super) fn say(&mut self, line: usize) -> Result<Vec<Event>, CommandError> {
+        let person = self.conversation.ok_or(CommandError::NotInConversation)?;
+        let offered = self
+            .offered(person)
+            .get(line)
+            .cloned()
+            .ok_or(CommandError::UnknownLine(line))?;
+        let choice = offered.choice;
+        let current = self.current_node_key().to_string();
+        let hub = if self.is_hub(person, &current) {
+            Some(current)
+        } else {
+            self.conversation_hub.clone()
+        };
+        let next_key = match &choice.next {
+            Some(key) if key == BACK => hub.clone(),
+            other => other.clone(),
+        };
+        let next = match &next_key {
+            Some(key) => Some(self.node_of(person, key).ok_or_else(|| missing_node(key))?),
+            None => None,
+        };
+        let action_events = self.apply_actions(Some(person), &choice.actions)?;
+        let fight = action_events
+            .iter()
+            .any(|event| matches!(event, Event::CombatStarted { .. }));
+        let next = if fight { None } else { next };
+        let mut events = vec![Event::Said {
+            person,
+            text: choice.text,
+            reply: next
+                .as_ref()
+                .map(|node| node.line.clone())
+                .unwrap_or_default(),
+        }];
+        events.extend(action_events);
+        if let Some(topic_id) = &offered.topic {
+            if self.topic_of(person, topic_id).is_some_and(|t| t.once) {
+                events.extend(self.detach_topic(person, topic_id));
+            }
+        }
+        match (next, next_key) {
+            (Some(_), Some(key)) => {
+                self.conversation_node = Some(key);
+                self.conversation_hub = hub;
+            }
+            _ => {
+                self.conversation = None;
+                self.conversation_node = None;
+                self.conversation_hub = None;
+                events.push(Event::ConversationEnded { person });
+            }
+        }
+        if fight && !self.people[person.index()].in_party {
+            events.extend(self.begin_fight(FightCause::Dialogue { person }, &[person])?);
+        }
+        Ok(events)
+    }
+
+    /// Runs the actions of a dialogue choice in order for the NPC `npc`. All
+    /// of them take effect, or none: they run on a copy of the world, which
+    /// replaces this one only when every action succeeded.
+    pub(crate) fn apply_actions(
+        &mut self,
+        npc: Option<PersonId>,
+        actions: &[Action],
+    ) -> Result<Vec<Event>, CommandError> {
+        let mut trial = self.clone();
+        let mut events = Vec::new();
+        for action in actions {
+            events.extend(
+                trial
+                    .apply_action(npc, action)
+                    .map_err(|error| CommandError::ActionFailed(error.to_string()))?,
+            );
+        }
+        *self = trial;
+        Ok(events)
+    }
+
+    pub(super) fn apply_action(
+        &mut self,
+        speaker: Option<PersonId>,
+        action: &Action,
+    ) -> Result<Vec<Event>, CommandError> {
+        let npc = || speaker.ok_or(CommandError::NoSpeaker);
+        let someone = |world: &World, key: &Option<String>| match key {
+            Some(key) => world
+                .person_by_key(key)
+                .ok_or_else(|| CommandError::UnknownPersonKey(key.clone())),
+            None => npc(),
+        };
+        match action {
+            Action::StartQuest(quest) => self.start_quest(quest),
+            Action::SetQuestStage { quest, stage } => self.set_quest_stage(quest, stage),
+            Action::RevealQuest(quest) => self.reveal_quest(quest),
+            Action::FailQuest(quest) => {
+                if !self.quest_running(quest) {
+                    return Err(CommandError::QuestNotStarted(quest.clone()));
+                }
+                let mut events = self.leave_stage(quest);
+                events.extend(self.end_quest(quest, Outcome::Failed, None));
+                Ok(events)
+            }
+            Action::Signal { quest, name } => Ok(vec![Event::QuestSignal {
+                quest: quest.clone(),
+                name: name.clone(),
+            }]),
+            Action::AddTopic { person, topic } => {
+                let id = someone(self, person)?;
+                if self.topic_of(id, topic).is_none() {
+                    return Err(CommandError::UnknownTopic(topic.clone()));
+                }
+                Ok(self.attach_topic(id, topic))
+            }
+            Action::RemoveTopic { person, topic } => {
+                let id = someone(self, person)?;
+                Ok(self.detach_topic(id, topic))
+            }
+            Action::JoinFaction { faction, role } => {
+                self.join_faction(faction.clone(), role.clone())
+            }
+            Action::LeaveFaction(faction) => self.leave_faction(faction.clone()),
+            Action::ChangeAttitude(by) => {
+                let npc = npc()?;
+                let current = self.standing(npc).ok_or(CommandError::NoAttitude)?.attitude;
+                let index = (i64::from(current) + i64::from(*by))
+                    .clamp(i64::from(MIN_ATTITUDE), i64::from(MAX_ATTITUDE));
+                self.set_attitude(npc, index as u32)
+            }
+            Action::SetAttitude(index) => self.set_attitude(npc()?, *index),
+            Action::AssignRole { faction, role } => {
+                self.assign_role(faction.clone(), role.clone(), npc()?)
+            }
+            Action::RemoveRole { faction, role } => {
+                self.remove_role(faction.clone(), role.clone(), npc()?)
+            }
+            Action::RecordCrime { kind } => {
+                let offender = self.player_id().ok_or(CommandError::NoPlayer)?;
+                self.record_crime(CrimeReport {
+                    kind: kind.clone(),
+                    offender,
+                    victim: speaker,
+                    place: Some(self.party_at),
+                })
+            }
+            Action::PardonCrimes(faction) => {
+                let Some(player) = self.player_id() else {
+                    return Ok(Vec::new());
+                };
+                let tree: std::collections::BTreeSet<FactionId> =
+                    self.subtree_of(faction).into_iter().collect();
+                let open: Vec<CrimeId> = self
+                    .crimes
+                    .iter()
+                    .filter(|c| {
+                        c.status == CrimeStatus::Open
+                            && c.offender == player
+                            && tree.contains(&c.faction)
+                    })
+                    .map(|c| c.id)
+                    .collect();
+                let mut events = Vec::new();
+                for id in open {
+                    events.extend(self.resolve_crime(id, CrimeStatus::Pardoned)?);
+                }
+                Ok(events)
+            }
+            Action::ChangeHostility { from, toward, by } => {
+                let current = self.base_hostility_toward(from, toward);
+                let index = (i64::from(current) + i64::from(*by))
+                    .clamp(i64::from(MIN_HOSTILITY), i64::from(MAX_HOSTILITY));
+                self.set_hostility(from.clone(), toward.clone(), index as u32)
+            }
+            Action::GiveItem { count: 0, .. } | Action::TakeItem { count: 0, .. } => Ok(vec![]),
+            Action::GiveItem { item, count } => {
+                let npc = npc()?;
+                let player = self.player_index()?;
+                self.move_item(npc.index(), player, item, *count)?;
+                Ok(vec![Event::ItemGiven {
+                    person: npc,
+                    item: item.clone(),
+                    count: *count,
+                }])
+            }
+            Action::TakeItem { item, count } => {
+                let npc = npc()?;
+                let player = self.player_index()?;
+                self.move_item(player, npc.index(), item, *count)?;
+                Ok(vec![Event::ItemTaken {
+                    person: npc,
+                    item: item.clone(),
+                    count: *count,
+                }])
+            }
+            Action::GrantItem(item) => {
+                let player = self.player_index()?;
+                let event = Event::ItemGranted {
+                    item: item.name.clone(),
+                    count: item.count,
+                };
+                self.sheet_mut(player)?.carry(item.clone());
+                Ok(vec![event])
+            }
+            // The NPC stands where the party does, or they could not be
+            // talked to, so only `recruitable` needs setting aside.
+            Action::Recruit => self.join(npc()?, true),
+            Action::Dismiss => self.dismiss(npc()?),
+            Action::SetRecruitable(recruitable) => {
+                let npc = npc()?;
+                self.people
+                    .get_mut(npc.index())
+                    .ok_or(CommandError::UnknownPerson(npc))?
+                    .recruitable = *recruitable;
+                Ok(vec![Event::RecruitableChanged {
+                    person: npc,
+                    recruitable: *recruitable,
+                }])
+            }
+            Action::SetFlag(flag) => {
+                self.flags.insert(flag.clone());
+                Ok(vec![Event::FlagSet { flag: flag.clone() }])
+            }
+            Action::ClearFlag(flag) => {
+                self.flags.remove(flag);
+                Ok(vec![Event::FlagCleared { flag: flag.clone() }])
+            }
+            Action::WriteJournal(text) => self.write_journal(text.clone()),
+            Action::Reveal(knowledge) => {
+                let source = match speaker {
+                    Some(person) => RevealSource::Dialogue { person },
+                    None => RevealSource::Direct,
+                };
+                self.learn(knowledge, source)
+            }
+            // COMBAT: combat is not built yet, so this only says it began.
+            Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc()? }]),
+        }
+    }
+
+    /// The sheet of the person at `index`.
+    pub(super) fn sheet_mut(&mut self, index: usize) -> Result<&mut Character, CommandError> {
+        self.people
+            .get_mut(index)
+            .and_then(|person| person.sheet.as_mut())
+            .ok_or(CommandError::NoAttitude)
+    }
+
+    /// Moves `count` of the item called `name` from the pack of the person
+    /// at `from` to the pack of the person at `to`. The moved items keep
+    /// the stack's weight, value and effects.
+    pub(super) fn move_item(
+        &mut self,
+        from: usize,
+        to: usize,
+        name: &str,
+        count: u32,
+    ) -> Result<(), CommandError> {
+        let giver = self.sheet_mut(from)?;
+        let held = giver
+            .inventory
+            .iter()
+            .filter(|item| item.name == name)
+            .fold(0u32, |sum, item| sum.saturating_add(item.count));
+        if held < count {
+            return Err(CommandError::NotCarrying(name.to_string()));
+        }
+        let Some(mut moved) = giver
+            .inventory
+            .iter()
+            .find(|item| item.name == name)
+            .cloned()
+        else {
+            // A count of zero of something the pack does not hold moves nothing.
+            return Ok(());
+        };
+        moved.count = count;
+        let mut left = count;
+        for stack in giver.inventory.iter_mut().filter(|item| item.name == name) {
+            let taken = stack.count.min(left);
+            stack.count -= taken;
+            left -= taken;
+        }
+        giver.inventory.retain(|item| item.count > 0);
+        self.sheet_mut(to)?.carry(moved);
+        Ok(())
+    }
+
+    pub(super) fn end_conversation(&mut self) -> Result<Vec<Event>, CommandError> {
+        let person = self
+            .conversation
+            .take()
+            .ok_or(CommandError::NotInConversation)?;
+        self.conversation_node = None;
+        self.conversation_hub = None;
+        Ok(vec![Event::ConversationEnded { person }])
+    }
+}
