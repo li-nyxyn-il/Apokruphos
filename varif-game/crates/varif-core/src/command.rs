@@ -173,6 +173,19 @@ pub enum Command {
     /// ([`crate::fatigue`]). Refused when the order would drop any member who
     /// has a sheet below zero; the world is left unchanged.
     Travel { to: PlaceId, time: GameMinutes },
+    /// Walk the road toward `to` until the party has walked `walked` of it,
+    /// counted from the place it set out from: the road walked a cell at a
+    /// time in the generated world (C2 step 35, [`crate::Bubble::step`]).
+    /// The time is the road time for the distance covered, so walking a road
+    /// in many short orders spends the same minutes and fatigue, and rolls
+    /// the same daily encounters, as fast-travelling it with
+    /// [`Command::Travel`]. Starting from a place sets out on the road, as
+    /// [`Command::Travel`] does. On the road, `to` is the place the journey
+    /// is bound for, or the place it set out from, which turns the party
+    /// around: the journey then runs back, with `walked` counted from the
+    /// far end. Reaching the road's length arrives. On foot only
+    /// (Casimir, 7 Dec 2026: the slice is on foot).
+    WalkRoad { to: PlaceId, walked: Distance },
     /// Travel from now on in `mode`: on foot, on horseback or by caravan.
     /// ASSUMPTION: every mode is open to the party; mounts and wagons are
     /// not items yet.
@@ -1118,6 +1131,11 @@ pub enum CommandError {
     UnknownPersonKey(String),
     /// The person has no topic with this id.
     UnknownTopic(String),
+    /// Walking a road cell by cell is on foot only for now.
+    NotOnFoot,
+    /// A walk along the road must end further along it than the party is,
+    /// and no further than its end.
+    NotAlongRoad,
 }
 
 /// One party member's fatigue after a night that changed it.
@@ -1326,6 +1344,13 @@ impl fmt::Display for CommandError {
             }
             CommandError::BadWait => write!(f, "wait from 1 to 24 hours"),
             CommandError::BadTimeScale => write!(f, "the time scale must be from 1 to 60"),
+            CommandError::NotOnFoot => write!(f, "walking the road is on foot only"),
+            CommandError::NotAlongRoad => {
+                write!(
+                    f,
+                    "the walk must end further along the road, and not past its end"
+                )
+            }
         }
     }
 }
@@ -1377,6 +1402,7 @@ impl World {
             && !matches!(
                 command,
                 Command::Travel { .. }
+                    | Command::WalkRoad { .. }
                     | Command::MakeCamp
                     | Command::Rest
                     | Command::PackUp
@@ -1421,6 +1447,7 @@ impl World {
         }
         match command {
             Command::Travel { to, time } => self.travel(to, time),
+            Command::WalkRoad { to, walked } => self.walk_road(to, walked),
             Command::SetTravelMode { mode } => {
                 self.travel_mode = mode;
                 Ok(vec![Event::TravelModeChanged { mode }])
@@ -2405,54 +2432,8 @@ impl World {
         if ordered.is_zero() {
             return Err(CommandError::NoHours);
         }
-        if self.camped {
-            return Err(CommandError::StillCamped);
-        }
-        if self.place(to).is_none() {
-            return Err(CommandError::UnknownPlace(to));
-        }
-
-        let (from, length, walked, encounter_chance, last_encounter_roll, starting) =
-            if let Some(journey) = self.journey {
-                if journey.to != to {
-                    return Err(CommandError::OnTheRoad);
-                }
-                (
-                    journey.from,
-                    journey.length,
-                    journey.walked,
-                    journey.encounter_chance,
-                    journey.last_encounter_roll,
-                    false,
-                )
-            } else {
-                let here = self.party_at;
-                if here == to {
-                    return Err(CommandError::AlreadyThere);
-                }
-                // `Road` is `Copy`, so this takes a copy and stops borrowing `self`.
-                let road = *self
-                    .road_between(here, to)
-                    .ok_or(CommandError::NoRoad { from: here, to })?;
-                // ASSUMPTION: only setting out is checked; a crossing that
-                // closes while the party is on the road does not stop it yet.
-                if let Some(closed) = self
-                    .crossings_on(here, to)
-                    .find(|crossing| !crossing.open_to(self.travel_mode))
-                {
-                    return Err(CommandError::CrossingClosed(closed.key.clone()));
-                }
-                (
-                    here,
-                    road.length,
-                    Distance::ZERO,
-                    road.encounter_chance,
-                    None,
-                    true,
-                )
-            };
-
-        let left = length - walked;
+        let (journey, starting) = self.journey_toward(to, false)?;
+        let left = journey.length - journey.walked;
         let mode = self.travel_mode;
         // The order stops at the destination, so it is never longer than the
         // time the rest of the road takes in this mode.
@@ -2460,6 +2441,165 @@ impl World {
         if time.is_zero() {
             return Err(CommandError::AlreadyThere);
         }
+        self.go_along(journey, starting, time, left)
+    }
+
+    /// Walks the road toward `to` until `target` of it is walked (C2 step
+    /// 35): [`Command::WalkRoad`].
+    fn walk_road(&mut self, to: PlaceId, target: Distance) -> Result<Vec<Event>, CommandError> {
+        if self.travel_mode != TravelMode::OnFoot {
+            return Err(CommandError::NotOnFoot);
+        }
+        let (journey, starting) = self.journey_toward(to, true)?;
+        if target > journey.length || target < journey.walked {
+            return Err(CommandError::NotAlongRoad);
+        }
+        if target == journey.walked {
+            if !starting {
+                if target == journey.length {
+                    // Turned around at the very start of the road: back
+                    // through the gate, with no distance to cover.
+                    return self.go_along(journey, false, GameMinutes::new(0), Distance::ZERO);
+                }
+                return Err(CommandError::AlreadyThere);
+            }
+            // Out through the gate onto the road, no distance yet.
+            let mut events = self.set_out(&journey)?;
+            if self.town_walk.is_some() {
+                return Ok(events);
+            }
+            self.party_site = None;
+            self.party_pos = None;
+            self.journey = Some(journey);
+            events.push(Event::Departed {
+                from: journey.from,
+                to: journey.to,
+                on: self.date,
+            });
+            return Ok(events);
+        }
+        let distance = target - journey.walked;
+        let time = self.travel_mode.time_for(Terrain::Road, distance);
+        self.go_along(journey, starting, time, distance)
+    }
+
+    /// The journey an order toward `to` walks: the one under way, or a new
+    /// one from the party's place, and whether it is new. With `turn`, an
+    /// order toward the place the journey set out from turns it around.
+    /// Nothing is changed.
+    fn journey_toward(&self, to: PlaceId, turn: bool) -> Result<(Journey, bool), CommandError> {
+        if self.camped {
+            return Err(CommandError::StillCamped);
+        }
+        if self.place(to).is_none() {
+            return Err(CommandError::UnknownPlace(to));
+        }
+        if let Some(journey) = self.journey {
+            if journey.to == to {
+                return Ok((journey, false));
+            }
+            if turn && journey.from == to {
+                return Ok((
+                    Journey {
+                        from: journey.to,
+                        to: journey.from,
+                        walked: journey.length - journey.walked,
+                        ..journey
+                    },
+                    false,
+                ));
+            }
+            return Err(CommandError::OnTheRoad);
+        }
+        let here = self.party_at;
+        if here == to {
+            return Err(CommandError::AlreadyThere);
+        }
+        // `Road` is `Copy`, so this takes a copy and stops borrowing `self`.
+        let road = *self
+            .road_between(here, to)
+            .ok_or(CommandError::NoRoad { from: here, to })?;
+        // ASSUMPTION: only setting out is checked; a crossing that
+        // closes while the party is on the road does not stop it yet.
+        if let Some(closed) = self
+            .crossings_on(here, to)
+            .find(|crossing| !crossing.open_to(self.travel_mode))
+        {
+            return Err(CommandError::CrossingClosed(closed.key.clone()));
+        }
+        Ok((
+            Journey {
+                from: here,
+                to,
+                length: road.length,
+                walked: Distance::ZERO,
+                encounter_chance: road.encounter_chance,
+                last_encounter_roll: None,
+            },
+            true,
+        ))
+    }
+
+    /// Before a journey sets out: walks the party, in game time, to the
+    /// gate of its town that faces the road, if it is not standing there
+    /// (Casimir, 10 Dec 2026: travel starts only from a gate or a road
+    /// cell). In a place with no grid, or with no gate on the road's side,
+    /// the party sets out from where it is.
+    fn set_out(&mut self, journey: &Journey) -> Result<Vec<Event>, CommandError> {
+        let to_key = self.place(journey.to).map(|place| place.key.clone());
+        let Some(place) = self.place(journey.from) else {
+            return Ok(Vec::new());
+        };
+        let Some(grid) = place.grid.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let Some(gate) = place.gate_for(to_key.as_deref()) else {
+            return Ok(Vec::new());
+        };
+        let Some(gate_cell) = place.site_cell(gate) else {
+            return Ok(Vec::new());
+        };
+        let Some(start) = self.party_cell() else {
+            return Ok(Vec::new());
+        };
+        if start == gate_cell && self.town_walk.is_none() {
+            return Ok(Vec::new());
+        }
+        let path = grid
+            .path(start, gate_cell)
+            .ok_or(CommandError::Unreachable)?;
+        let walk = TownWalk {
+            path,
+            walked: 0,
+            from: match &self.town_walk {
+                Some(walk) => walk.from,
+                None => self.party_site,
+            },
+            to: Some(gate),
+            carry: 0,
+        };
+        let minutes = walk_minutes(walk.steps());
+        self.town_walk = Some(walk);
+        self.party_site = None;
+        self.party_pos = Some(CellPos::at_cell(start));
+        if minutes == 0 {
+            return Ok(self.finish_town_walk());
+        }
+        Ok(self.advance(minutes, AdvanceKind::Spend).events)
+    }
+
+    /// Moves the party along `journey` for `time`, at most `limit` further:
+    /// sets out first if the journey is new, then spends the time with
+    /// fatigue by the minute, and arrives if the road's end is reached. A
+    /// road encounter stops it early.
+    fn go_along(
+        &mut self,
+        journey: Journey,
+        starting: bool,
+        time: GameMinutes,
+        limit: Distance,
+    ) -> Result<Vec<Event>, CommandError> {
+        let mode = self.travel_mode;
         let activity = Activity::Travel {
             mode,
             terrain: Terrain::Road,
@@ -2467,9 +2607,22 @@ impl World {
         if !self.can_afford_fatigue(activity, time.minutes()) {
             return Err(CommandError::TooTired);
         }
+        let Journey {
+            from,
+            to,
+            length,
+            walked,
+            ..
+        } = journey;
 
         let mut events = Vec::new();
         if starting {
+            events.extend(self.set_out(&journey)?);
+            if self.town_walk.is_some() {
+                // Something stopped the walk to the gate; the party has not
+                // set out.
+                return Ok(events);
+            }
             events.push(Event::Departed {
                 from,
                 to,
@@ -2481,14 +2634,7 @@ impl World {
         }
         // The journey is stored before the clock moves, so the pause hook
         // can see the road this order is walking.
-        self.journey = Some(Journey {
-            from,
-            to,
-            length,
-            walked,
-            encounter_chance,
-            last_encounter_roll,
-        });
+        self.journey = Some(journey);
 
         // Fatigue accrues by the minute while the clock moves, so a pause
         // that stops the order early pays only for the minutes travelled.
@@ -2499,7 +2645,7 @@ impl World {
         let fatigue = self.member_fatigue();
         events.extend(moved.events);
 
-        let distance = mode.distance_in(Terrain::Road, spent_time).min(left);
+        let distance = mode.distance_in(Terrain::Road, spent_time).min(limit);
         let walked = walked + distance;
         let left = length - walked;
         events.push(Event::Traveled {
