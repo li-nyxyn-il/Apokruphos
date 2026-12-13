@@ -1,0 +1,590 @@
+//! Commands go in, events come out. The rules of the world live here.
+
+use crate::calendar::{Date, HOURS_PER_DAY, MINUTES_PER_HOUR};
+use crate::character::{
+    Character, EffectKind, EffectPayload, EquipSlot, Equipped, Item, ItemType, Role, BASE_FATIGUE,
+    MAX_ATTITUDE, MIN_ATTITUDE,
+};
+use crate::combat::{
+    ActorKey, CombatEvent, Fate, FightCause, Outcome as FightOutcome, Plan, PlanError, ReasonTag,
+    Severity,
+};
+use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
+use crate::crossing::CrossingState;
+use crate::dialogue::Action;
+use crate::faction::{Faction, FactionId, FactionKind, RoleId, MAX_HOSTILITY, MIN_HOSTILITY};
+use crate::fatigue::{
+    self, recovered, Activity, CAMP_RECOVERY_PER_MINUTE, INN_RECOVERY_PER_MINUTE,
+};
+use crate::ids::{PersonId, PlaceId, SiteId};
+use crate::knowledge::{Knowledge, MapCell, RevealSource, MAX_AREA_SIDE};
+use crate::mob::{MobId, Offend, Patron};
+use crate::npc::Standing;
+use crate::quest::{Outcome, BACK};
+use crate::schedule::Schedule;
+use crate::sky::SKY_TURNS_AT_HOUR;
+use crate::town::{walk_minutes, CellPos, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE};
+use crate::units::{Distance, GameMinutes, Terrain, TravelMode};
+use crate::world::{
+    BeforeJoining, Homeward, JournalEntry, Journey, Place, PlaceKind, Road, SiteKind, TimeMode,
+    World,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+
+use error::missing_node;
+pub use error::CommandError;
+pub use event::{Event, MemberFatigue};
+
+mod camp;
+mod clock;
+mod dialogue;
+mod error;
+mod event;
+mod factions;
+mod items;
+mod journal;
+mod party;
+mod schedule;
+mod town;
+mod travel;
+mod violence;
+
+/// Pitching camp takes an hour. It does not sleep and does not spend supplies.
+pub const MAKE_CAMP_HOURS: u32 = 1;
+/// Sleeping in camp takes eight hours. That is the night.
+pub const REST_HOURS: u32 = 8;
+/// Packing the camp up takes an hour.
+pub const PACK_UP_HOURS: u32 = 1;
+/// A night at an inn or a residence takes eight hours, the same length as
+/// sleeping in camp. The date rolls only when those hours cross midnight.
+const INN_HOURS: u32 = REST_HOURS;
+/// The shortest wait the player can order.
+pub const MIN_WAIT_HOURS: u32 = 1;
+/// The longest wait the player can order. Zero and anything above this are
+/// refused, and the world is left unchanged.
+pub const MAX_WAIT_HOURS: u32 = 24;
+/// One explicit step of the clock, in turn-based time.
+pub const STEP_HOURS: u32 = 1;
+/// One game minute per real minute. This matches the host clock.
+pub const MIN_TIME_SCALE: u32 = 1;
+/// The fastest real-time clock: one game minute per real second. Zero and
+/// anything above this are refused, and the world is left unchanged.
+pub const MAX_TIME_SCALE: u32 = 60;
+/// Real milliseconds in one game minute, before the time scale.
+const REAL_MS_PER_GAME_MINUTE: u128 = 60_000;
+/// Real milliseconds in one game second, before the time scale.
+const REAL_MS_PER_GAME_SECOND: u128 = 1_000;
+/// Seconds in a game minute.
+pub const SECONDS_PER_MINUTE: u32 = 60;
+
+/// Why the clock was asked to move. Every change of date, hour, or minute
+/// goes through [`World::advance`] with one of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AdvanceKind {
+    /// Minutes the host measured on its own clock, already multiplied by
+    /// [`World::time_scale`]. Applied only in [`TimeMode::RealTime`], and
+    /// only while the world clock is not paused. [`World::advance`] does
+    /// not scale these minutes again.
+    Elapsed,
+    /// A command spends this time: camp, rest, pack, sleep, or an explicit
+    /// step. Applied in either mode.
+    Spend,
+    /// Travel or wait. A road encounter can stop this before the order ends.
+    Pass,
+}
+
+/// How far [`World::advance`] actually moved the clock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClockAdvance {
+    /// Minutes added to the clock. Less than the request when a pause hook
+    /// stopped the advance early.
+    pub minutes: u32,
+    pub events: Vec<Event>,
+    /// True when a pause hook stopped the advance before the request was done.
+    pub stopped: bool,
+}
+
+/// ASSUMPTION: the encounter chance on a road the player adds by hand.
+pub const NEW_ROAD_ENCOUNTER_CHANCE: u32 = 15;
+
+/// Whole game minutes in `real_ms` at `scale`, and the real milliseconds
+/// still short of the next one.
+///
+/// `scale` is game minutes per real minute. One matches the host clock.
+/// Zero is read as one, so a save that lost its scale still runs. Camp,
+/// sleep, travel, and the other commands do not use this. Only a host
+/// turning its own elapsed time into an [`AdvanceKind::Elapsed`] call does.
+pub fn game_minutes(real_ms: u128, scale: u32) -> (u32, u128) {
+    let scale = u128::from(scale.max(MIN_TIME_SCALE));
+    let game_ms = real_ms.saturating_mul(scale);
+    let minutes_u128 = game_ms / REAL_MS_PER_GAME_MINUTE;
+    if minutes_u128 > u128::from(u32::MAX) {
+        return (u32::MAX, 0);
+    }
+    let minutes = minutes_u128 as u32;
+    let used_real = u128::from(minutes) * REAL_MS_PER_GAME_MINUTE / scale;
+    (minutes, real_ms.saturating_sub(used_real))
+}
+
+/// Whole game seconds in `real_ms` at `scale`, and the real milliseconds
+/// still short of the next one. The real-time clock moves by these, through
+/// [`World::advance_seconds`]. Zero `scale` is read as one.
+pub fn game_seconds(real_ms: u128, scale: u32) -> (u32, u128) {
+    let scale = u128::from(scale.max(MIN_TIME_SCALE));
+    let seconds_u128 = real_ms.saturating_mul(scale) / REAL_MS_PER_GAME_SECOND;
+    if seconds_u128 > u128::from(u32::MAX) {
+        return (u32::MAX, 0);
+    }
+    let seconds = seconds_u128 as u32;
+    let used_real = u128::from(seconds) * REAL_MS_PER_GAME_SECOND / scale;
+    (seconds, real_ms.saturating_sub(used_real))
+}
+
+/// Real milliseconds until the next game minute shows, at `scale`, with
+/// the clock `second` seconds into the minute and `carry_real_ms` toward
+/// the next second.
+pub fn real_ms_until_next_minute_from(second: u32, carry_real_ms: u128, scale: u32) -> u128 {
+    let scale = u128::from(scale.max(MIN_TIME_SCALE));
+    let (_, rest) = game_seconds(carry_real_ms, scale as u32);
+    let into_minute = u128::from(second.min(SECONDS_PER_MINUTE)) * REAL_MS_PER_GAME_SECOND
+        + rest.saturating_mul(scale);
+    REAL_MS_PER_GAME_MINUTE
+        .saturating_sub(into_minute)
+        .div_ceil(scale)
+        .max(1)
+}
+
+/// Real milliseconds until the next game minute, at `scale`.
+///
+/// A host uses this to wake in time for the next minute on screen. At 1×
+/// a fresh carry waits one real minute. At 60× it waits one real second.
+pub fn real_ms_until_next_game_minute(carry_real_ms: u128, scale: u32) -> u128 {
+    let (_, rest) = game_minutes(carry_real_ms, scale);
+    let scale = u128::from(scale.max(MIN_TIME_SCALE));
+    let into = rest.saturating_mul(scale);
+    let left_game = REAL_MS_PER_GAME_MINUTE.saturating_sub(into);
+    left_game.div_ceil(scale).max(1)
+}
+
+/// After fatigue has fallen below this, road camping stops here until a night
+/// at an inn or a residence.
+const ROAD_REST_CEILING: u32 = 50;
+/// Fatigue a missing ration costs each party member who has a sheet.
+pub const MISSING_FOOD_FATIGUE: u32 = 5;
+/// Health a dry camp costs each party member who has a sheet.
+pub const MISSING_WATER_HEALTH: u32 = 5;
+/// Resilience a camp without a fire costs each party member who has a sheet.
+pub const MISSING_WOOD_RESILIENCE: u32 = 5;
+/// Copper a night at an inn costs. A residence costs nothing.
+pub const INN_COPPER: u32 = 5;
+
+/// Something the player asks the world to do.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Command {
+    /// Travel along the road to `to` for `time`, in the party's
+    /// [`World::travel_mode`], covering what that mode covers in it
+    /// ([`crate::TravelMode::distance_in`]), then stop. The order ends early
+    /// at the destination. `to` is a neighbour, or the place the current
+    /// journey is already bound for. Fatigue accrues by the minute
+    /// ([`crate::fatigue`]). Refused when the order would drop any member who
+    /// has a sheet below zero; the world is left unchanged.
+    Travel { to: PlaceId, time: GameMinutes },
+    /// Walk the road toward `to` until the party has walked `walked` of it,
+    /// counted from the place it set out from: the road walked a cell at a
+    /// time in the generated world (C2 step 35, [`crate::Bubble::step`]).
+    /// The time is the road time for the distance covered, so walking a road
+    /// in many short orders spends the same minutes and fatigue, and rolls
+    /// the same daily encounters, as fast-travelling it with
+    /// [`Command::Travel`]. Starting from a place sets out on the road, as
+    /// [`Command::Travel`] does. On the road, `to` is the place the journey
+    /// is bound for, or the place it set out from, which turns the party
+    /// around: the journey then runs back, with `walked` counted from the
+    /// far end. Reaching the road's length arrives. On foot only
+    /// (Casimir, 7 Dec 2026: the slice is on foot).
+    WalkRoad { to: PlaceId, walked: Distance },
+    /// Travel from now on in `mode`: on foot, on horseback or by caravan.
+    /// ASSUMPTION: every mode is open to the party; mounts and wagons are
+    /// not items yet.
+    SetTravelMode { mode: TravelMode },
+    /// Walk to a site inside the place where the party is. In a place with a
+    /// town grid this walks to the site's cell, as [`Command::MoveTo`] does.
+    /// In a place without one the party is there at once.
+    Walk { to: SiteId },
+    /// Walk across the town grid to `cell` (column, row), along the shortest
+    /// path [`crate::TownGrid::path`] finds. Turn-based, the walk spends its
+    /// minutes and the party arrives before this returns. In real time the
+    /// party sets off, and [`World::advance`] moves it as the clock runs.
+    MoveTo { cell: (u32, u32) },
+    /// Pitch camp where the party stands, or beside the road when travelling.
+    /// Takes [`MAKE_CAMP_HOURS`]. Refused inside a town. Does not sleep, spend
+    /// supplies, or restore fatigue.
+    MakeCamp,
+    /// Sleep in the pitched camp for [`REST_HOURS`]. Spends one food, one
+    /// water and one wood when the party carries them. That spend consumes
+    /// the item, so its consumed effects fire. A missing supply is a
+    /// penalty, not a refusal. The camp stays pitched.
+    Rest,
+    /// Sleep eight hours where the party stands, when that is an inn or a
+    /// residence. An inn costs [`INN_COPPER`] copper. A residence does not,
+    /// unless the site is marked as an inn. The date rolls only when those
+    /// hours cross midnight.
+    Sleep,
+    /// Take down the pitched camp. Takes [`PACK_UP_HOURS`]. The party cannot
+    /// travel until it does.
+    PackUp,
+    /// Add an entry to the journal.
+    WriteJournal { text: String },
+    /// Put a new place on the map, joined by a new road to where the party
+    /// stands. It takes the region of the place the party is at.
+    AddPlace { name: String, length: Distance },
+    /// Take someone into the party as a follower. They must be recruitable
+    /// and where the party stands. Turning an offer down needs no command.
+    Recruit { person: PersonId },
+    /// Set one faction's hostility toward another. 100 is least hostile and 0
+    /// is most hostile. A faction's index toward itself stays at 100. Any
+    /// other index must lie from [`MIN_HOSTILITY`] to [`MAX_HOSTILITY`].
+    SetHostility {
+        from: FactionId,
+        toward: FactionId,
+        index: u32,
+    },
+    /// Name a faction's head, or clear it with `None`. The head must be a
+    /// member of the faction.
+    SetFactionHead {
+        faction: FactionId,
+        person: Option<PersonId>,
+    },
+    /// Give a member of the faction one of its roles. Assigning the head
+    /// role names the head, replacing any. Any other unique role must be
+    /// free first.
+    AssignRole {
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    },
+    /// Take a role from the person who holds it.
+    RemoveRole {
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    },
+    /// Bring a faction into play, or take it out ([`Faction::active`]).
+    SetFactionActive { faction: FactionId, active: bool },
+    /// Record a crime with every faction that records it
+    /// ([`crate::crime`]).
+    RecordCrime(CrimeReport),
+    /// Mark one record pardoned or paid. A resolved record stops causing
+    /// hostility at once.
+    ResolveCrime { id: CrimeId, status: CrimeStatus },
+    /// Set an NPC's attitude toward the player, from [`MIN_ATTITUDE`] to
+    /// [`MAX_ATTITUDE`]. The player has no attitude.
+    SetAttitude { person: PersonId, index: u32 },
+    /// Wear an item from the player's pack in `slot`. The item leaves the
+    /// pack. The slot refuses an item that does not fit it, and a slot that
+    /// already holds something.
+    Equip { item: String, slot: EquipSlot },
+    /// Take the item in `slot` off and return it to the player's pack.
+    Unequip { slot: EquipSlot },
+    /// Fire the use effects of an item in the player's pack. The item stays
+    /// in the pack. Consumed effects do not fire. When any reveal among
+    /// them would be refused, none of them fires.
+    Use { item: String },
+    /// Tell the player of a crossing, or mark an area of the map explored,
+    /// for anything the host raises: exploring, a quest, a test. Accepted on
+    /// the road. Raises an event only when something is new
+    /// ([`crate::knowledge`]).
+    Reveal { knowledge: Knowledge },
+    /// Set a crossing's state: intact, damaged, destroyed or closed. The
+    /// change is logged with its minute, and NPC trips replan from it
+    /// ([`crate::trip`]). Accepted on the road.
+    SetCrossingState {
+        crossing: String,
+        state: CrossingState,
+    },
+    /// Interact with a nearby NPC. In a city that is someone at the site the
+    /// party stands at, or a follower. One friendly enough opens a
+    /// conversation; one too hostile to talk to opens a fight instead.
+    Interact { person: PersonId },
+    /// Say one of the lines on offer, by its place in
+    /// [`World::dialogue_options`].
+    Say { line: usize },
+    /// Leave the conversation.
+    EndConversation,
+    /// Replace an NPC's schedule. The next whereabouts lookup follows the new cycle.
+    SetSchedule {
+        person: PersonId,
+        schedule: Schedule,
+    },
+    /// Jump the clock forward by `hours`, from [`MIN_WAIT_HOURS`] to
+    /// [`MAX_WAIT_HOURS`]. Zero and anything above the maximum are refused
+    /// and leave the world unchanged. On the road, a road encounter stops
+    /// the wait at that point and the rest of the order is not spent.
+    Wait { hours: u32 },
+    /// Pass [`STEP_HOURS`] on the clock. In turn-based mode this is how time
+    /// moves when no other command spends it.
+    Step,
+    /// Switch the clock between real time and turn-based.
+    SetTimeMode { mode: TimeMode },
+    /// How many game minutes pass in one real minute, from
+    /// [`MIN_TIME_SCALE`] to [`MAX_TIME_SCALE`]. One matches the host clock.
+    /// This does not change camp, sleep, travel, wait, or step. Zero and
+    /// anything above the maximum are refused and leave the world unchanged.
+    SetTimeScale { scale: u32 },
+    /// The player joins a faction that is joinable and active, as a further
+    /// faction beside their own, with the role when one is given.
+    JoinFaction {
+        faction: FactionId,
+        role: Option<RoleId>,
+    },
+    /// The player leaves a faction they joined, giving up its roles.
+    LeaveFaction { faction: FactionId },
+    /// STUB: the player forms a new faction and heads it. Only the faction,
+    /// the player's membership and headship are made; hostility, roles,
+    /// members and costs are for Act 2's design.
+    FormFaction {
+        key: String,
+        name: String,
+        kind: FactionKind,
+        parent: Option<FactionId>,
+    },
+    /// COMBAT: a placeholder until combat exists. The person dies, leaves
+    /// the party and can no longer be talked to. When `by` is the player, a
+    /// murder is recorded (if the world has that crime kind).
+    Kill {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// COMBAT: a placeholder until combat exists. When `by` is the player,
+    /// an assault is recorded (if the world has that crime kind).
+    Attack {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// The player attacks a person nearby, which opens a fight
+    /// ([`crate::combat`]). The player's side opened it, so harming the
+    /// person is a crime unless they are a bandit.
+    BeginFight { person: PersonId },
+    /// Play one round of the fight: the party's plans, by fighter. The other
+    /// sides are planned by the world, never from these plans. Party
+    /// fighters with no plan hold. The only command a fight accepts.
+    SubmitPlans { plans: BTreeMap<ActorKey, Plan> },
+    /// Play the fight out: every side, the party's too, follows the world's
+    /// orders round after round until it ends, or for at most
+    /// [`crate::combat::MAX_AUTO_ROUNDS`] rounds. The same rounds as played
+    /// by hand, so the result never depends on how it was played. A fight
+    /// the party wins still waits for [`Command::ChooseFate`].
+    AutoResolve,
+    /// Once the party has won a fight: what happens to one fallen foe
+    /// ([`Event::FatesDue`] lists them). The fight ends with the last.
+    ChooseFate { fighter: ActorKey, fate: Fate },
+    /// Go after an animal of this species where the party is (C5): a fight
+    /// in which the animals mean to get away. The party has stalked to
+    /// within Near of them and they have not noticed it yet, so they hold
+    /// for the first round. COMBAT: until Fauna's habitats exist, any
+    /// huntable species can be hunted anywhere.
+    Hunt { mob: MobId },
+    /// Animals of this species come upon the party where it is, as a
+    /// hostile road encounter does: a fight they opened, played by their
+    /// temperament. For quests and story events, and tests. `count` is
+    /// held to the species' group range.
+    MeetMobs { mob: MobId, count: u8 },
+    /// A proper rite ends the haunt of spirit `spirit` ([`Event::HauntEnded`],
+    /// combat spec 9.1, C8). PLACEHOLDER: the hook for the rites mechanic,
+    /// which is separate and undesigned and will decide which rite is proper
+    /// and whether it is performed correctly. Here it always works. In a
+    /// fight, banishing a haunting spirit ends its haunt too.
+    LiftHaunt { spirit: u32 },
+    /// Start a quest at its first stage.
+    StartQuest { quest: String },
+    /// Move a quest to a stage at once, starting it if need be. For the
+    /// editor's test bench and for debugging.
+    SetQuestStage { quest: String, stage: String },
+    /// Give up a quest whose kind allows it.
+    AbandonQuest { quest: String },
+}
+
+impl World {
+    /// The single entry point for changing the world.
+    ///
+    /// Every command is checked in full before anything changes, so an `Err`
+    /// always leaves the world exactly as it was. After a command is
+    /// accepted, quests move on ([`World::run_quests`]) and their events
+    /// follow the command's.
+    pub fn apply(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
+        let outer = !self.in_command;
+        self.in_command = true;
+        let result = self.apply_command(command);
+        if outer {
+            self.in_command = false;
+        }
+        let mut events = result?;
+        if outer {
+            let more = self.run_quests(&events);
+            events.extend(more);
+        }
+        Ok(events)
+    }
+
+    fn apply_command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
+        if self.fight.is_some()
+            && !matches!(
+                command,
+                Command::SubmitPlans { .. } | Command::AutoResolve | Command::ChooseFate { .. }
+            )
+        {
+            return Err(CommandError::InFight);
+        }
+        if self.conversation.is_some()
+            && !matches!(command, Command::Say { .. } | Command::EndConversation)
+        {
+            return Err(CommandError::InConversation);
+        }
+        if self.journey.is_some()
+            && !matches!(
+                command,
+                Command::Travel { .. }
+                    | Command::WalkRoad { .. }
+                    | Command::MakeCamp
+                    | Command::Rest
+                    | Command::PackUp
+                    | Command::Wait { .. }
+                    | Command::Step
+                    | Command::SetTimeMode { .. }
+                    | Command::SetTimeScale { .. }
+                    | Command::SetTravelMode { .. }
+                    | Command::SetHostility { .. }
+                    | Command::SetFactionHead { .. }
+                    | Command::AssignRole { .. }
+                    | Command::RemoveRole { .. }
+                    | Command::SetFactionActive { .. }
+                    | Command::RecordCrime(..)
+                    | Command::ResolveCrime { .. }
+                    | Command::SetAttitude { .. }
+                    | Command::Equip { .. }
+                    | Command::Unequip { .. }
+                    | Command::Use { .. }
+                    | Command::Reveal { .. }
+                    | Command::SetCrossingState { .. }
+                    | Command::SetSchedule { .. }
+                    | Command::JoinFaction { .. }
+                    | Command::LeaveFaction { .. }
+                    | Command::FormFaction { .. }
+                    | Command::Kill { .. }
+                    | Command::Attack { .. }
+                    | Command::StartQuest { .. }
+                    | Command::SetQuestStage { .. }
+                    | Command::AbandonQuest { .. }
+                    // A fight met on the road is fought there (C5), and
+                    // the party can hunt along the way.
+                    | Command::SubmitPlans { .. }
+                    | Command::AutoResolve
+                    | Command::ChooseFate { .. }
+                    | Command::Hunt { .. }
+                    | Command::MeetMobs { .. }
+                    | Command::LiftHaunt { .. }
+            )
+        {
+            return Err(CommandError::OnTheRoad);
+        }
+        match command {
+            Command::Travel { to, time } => self.travel(to, time),
+            Command::WalkRoad { to, walked } => self.walk_road(to, walked),
+            Command::SetTravelMode { mode } => {
+                self.travel_mode = mode;
+                Ok(vec![Event::TravelModeChanged { mode }])
+            }
+            Command::Walk { to } => self.walk(to),
+            Command::MoveTo { cell } => self.move_to(cell),
+            Command::MakeCamp => self.make_camp(),
+            Command::Rest => self.rest(),
+            Command::Sleep => self.sleep(),
+            Command::PackUp => self.pack_up(),
+            Command::WriteJournal { text } => self.write_journal(text),
+            Command::AddPlace { name, length } => self.add_place(name, length),
+            Command::Recruit { person } => self.recruit(person),
+            Command::SetHostility {
+                from,
+                toward,
+                index,
+            } => self.set_hostility(from, toward, index),
+            Command::SetFactionHead { faction, person } => self.set_faction_head(faction, person),
+            Command::AssignRole {
+                faction,
+                role,
+                person,
+            } => self.assign_role(faction, role, person),
+            Command::RemoveRole {
+                faction,
+                role,
+                person,
+            } => self.remove_role(faction, role, person),
+            Command::SetFactionActive { faction, active } => {
+                self.set_faction_active(faction, active)
+            }
+            Command::RecordCrime(report) => self.record_crime(report),
+            Command::ResolveCrime { id, status } => self.resolve_crime(id, status),
+            Command::SetAttitude { person, index } => self.set_attitude(person, index),
+            Command::Equip { item, slot } => self.equip(item, slot),
+            Command::Unequip { slot } => self.unequip(slot),
+            Command::Use { item } => self.use_item(item),
+            Command::Reveal { knowledge } => self.learn(&knowledge, RevealSource::Direct),
+            Command::SetCrossingState { crossing, state } => {
+                self.set_crossing_state(crossing, state)
+            }
+            Command::Interact { person } => self.interact(person),
+            Command::Say { line } => self.say(line),
+            Command::EndConversation => self.end_conversation(),
+            Command::SetSchedule { person, schedule } => self.set_schedule(person, schedule),
+            Command::Wait { hours } => self.wait(hours),
+            Command::Step => self.step(),
+            Command::SetTimeMode { mode } => self.set_time_mode(mode),
+            Command::SetTimeScale { scale } => self.set_time_scale(scale),
+            Command::JoinFaction { faction, role } => self.join_faction(faction, role),
+            Command::LeaveFaction { faction } => self.leave_faction(faction),
+            Command::FormFaction {
+                key,
+                name,
+                kind,
+                parent,
+            } => self.form_faction(key, name, kind, parent),
+            Command::Kill { person, by } => self.kill(person, by),
+            Command::Attack { person, by } => self.attack(person, by),
+            Command::BeginFight { person } => self.player_attacks(person),
+            Command::SubmitPlans { plans } => self.submit_plans(plans),
+            Command::AutoResolve => self.auto_resolve(),
+            Command::ChooseFate { fighter, fate } => self.choose_fate(fighter, fate),
+            Command::Hunt { mob } => self.hunt(&mob),
+            Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
+            Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
+            Command::StartQuest { quest } => self.start_quest(&quest),
+            Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
+            Command::AbandonQuest { quest } => self.abandon_quest(&quest),
+        }
+    }
+}
+
+/// How many times the clock reaches noon going from minute `from` to minute
+/// `to` of the same day, counting `to` itself but not `from`. `to` may run
+/// past the end of the day.
+fn noons_crossed(from: u64, to: u64) -> u64 {
+    let day = u64::from(HOURS_PER_DAY) * u64::from(MINUTES_PER_HOUR);
+    let noon = u64::from(SKY_TURNS_AT_HOUR) * u64::from(MINUTES_PER_HOUR);
+    // Count noons up to a minute, shifted so the count never goes negative.
+    let up_to = |m: u64| (m + day - noon) / day;
+    up_to(to) - up_to(from)
+}
+
+fn hours_as_minutes(hours: u32) -> u32 {
+    hours.saturating_mul(MINUTES_PER_HOUR)
+}
+
+/// Turns a place name into a key: "Old Mill Ford" becomes "old-mill-ford".
+fn key_for(name: &str) -> String {
+    name.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}

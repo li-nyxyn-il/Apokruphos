@@ -1,0 +1,263 @@
+//! Camp, rest, sleep and pack-up, with the fatigue they restore or cost.
+
+use super::*;
+
+impl World {
+    pub(super) fn sleep(&mut self) -> Result<Vec<Event>, CommandError> {
+        // A camped party sleeps in camp (Rest); a night at an inn would
+        // leave the camp standing.
+        if self.camped {
+            return Err(CommandError::StillCamped);
+        }
+        let at = self.party_at;
+        let site = self.party_site.ok_or(CommandError::NotAtAnInn)?;
+        let kind = self
+            .place(at)
+            .and_then(|place| place.site(site))
+            .map(|site| site.kind)
+            .ok_or(CommandError::NotAtAnInn)?;
+        let copper = match kind {
+            SiteKind::Inn => INN_COPPER,
+            SiteKind::Residence => 0,
+            SiteKind::Gate
+            | SiteKind::Temple
+            | SiteKind::Nedia
+            | SiteKind::Court
+            | SiteKind::Palace
+            | SiteKind::Market
+            | SiteKind::Landmark => return Err(CommandError::NotAtAnInn),
+        };
+        if copper > 0 && self.party_holding(ItemType::Copper) < copper {
+            return Err(CommandError::CannotAfford);
+        }
+
+        let spent = if copper > 0 {
+            let (spent, effects) = self.party_spends(ItemType::Copper, copper);
+            if !spent {
+                return Err(CommandError::CannotAfford);
+            }
+            effects
+        } else {
+            Vec::new()
+        };
+        let on = self.date;
+        let fatigue = self.restore_at_inn();
+        let mut events = vec![Event::Slept {
+            at,
+            site,
+            on,
+            fatigue,
+            copper,
+        }];
+        events.extend(spent);
+        // A night in a bed heals wounds a day faster (combat spec 7).
+        self.heal_wounds(1, true, &mut events);
+        let moved = self.advance(hours_as_minutes(INN_HOURS), AdvanceKind::Spend);
+        events.extend(moved.events);
+        Ok(events)
+    }
+
+    /// True when every party member who has a sheet can pay for `minutes`
+    /// of `activity` without falling below zero.
+    pub(super) fn can_afford_fatigue(&self, activity: Activity, minutes: u32) -> bool {
+        self.people
+            .iter()
+            .filter(|person| person.in_party)
+            .filter_map(|person| person.sheet.as_ref())
+            .all(|sheet| fatigue::cost(sheet.fatigue_carry, activity, minutes) <= sheet.fatigue)
+    }
+
+    /// Spends `minutes` of `activity` from every party member who has a
+    /// sheet. Falling below 50 sets the road rest debt.
+    pub(super) fn accrue_fatigue(&mut self, activity: Activity, minutes: u32) {
+        if minutes == 0 || activity.strain_per_minute() == 0 {
+            return;
+        }
+        for person in self.people.iter_mut().filter(|person| person.in_party) {
+            let Some(sheet) = person.sheet.as_mut() else {
+                continue;
+            };
+            let (left, carry) =
+                fatigue::spend(sheet.fatigue, sheet.fatigue_carry, activity, minutes);
+            sheet.fatigue = left;
+            sheet.fatigue_carry = carry;
+            if sheet.fatigue < ROAD_REST_CEILING {
+                sheet.road_rest_debt = true;
+            }
+        }
+    }
+
+    pub(super) fn restore_on_road(&mut self) -> Vec<MemberFatigue> {
+        let mut fatigue = Vec::new();
+        for (index, person) in self.people.iter_mut().enumerate() {
+            if !person.in_party {
+                continue;
+            }
+            let Some(sheet) = person.sheet.as_mut() else {
+                continue;
+            };
+            let current = sheet.fatigue;
+            let night = recovered(CAMP_RECOVERY_PER_MINUTE, hours_as_minutes(REST_HOURS));
+            let restored = current.saturating_add(night).min(BASE_FATIGUE);
+            sheet.fatigue = if sheet.road_rest_debt {
+                restored.min(ROAD_REST_CEILING.max(current))
+            } else {
+                restored
+            };
+            fatigue.push(MemberFatigue {
+                person: PersonId(index as u32),
+                fatigue: sheet.fatigue,
+            });
+        }
+        fatigue
+    }
+
+    pub(super) fn restore_at_inn(&mut self) -> Vec<MemberFatigue> {
+        let mut fatigue = Vec::new();
+        for (index, person) in self.people.iter_mut().enumerate() {
+            if !person.in_party {
+                continue;
+            }
+            let Some(sheet) = person.sheet.as_mut() else {
+                continue;
+            };
+            let night = recovered(INN_RECOVERY_PER_MINUTE, hours_as_minutes(INN_HOURS));
+            let restored = if sheet.fatigue < ROAD_REST_CEILING {
+                sheet.fatigue.saturating_add(night).max(ROAD_REST_CEILING)
+            } else {
+                sheet.fatigue.saturating_add(night)
+            };
+            sheet.fatigue = restored.min(BASE_FATIGUE);
+            sheet.road_rest_debt = false;
+            fatigue.push(MemberFatigue {
+                person: PersonId(index as u32),
+                fatigue: sheet.fatigue,
+            });
+        }
+        fatigue
+    }
+
+    pub(super) fn make_camp(&mut self) -> Result<Vec<Event>, CommandError> {
+        if self.camped {
+            return Err(CommandError::AlreadyCamped);
+        }
+        // On the road the party has left the place, even while `party_at`
+        // still names it. A town or temple city only refuses a camp pitched
+        // inside it.
+        if self.journey.is_none()
+            && self
+                .place(self.party_at)
+                .is_some_and(|place| matches!(place.kind, PlaceKind::Town | PlaceKind::TempleCity))
+        {
+            return Err(CommandError::CannotCampInTown);
+        }
+        let on = self.date;
+        let at = self.party_at;
+        self.camped = true;
+        let mut events = if let Some(journey) = self.journey {
+            vec![Event::CampedOnRoad {
+                from: journey.from,
+                to: journey.to,
+                on,
+            }]
+        } else {
+            vec![Event::Camped { at, on }]
+        };
+        let moved = self.advance(hours_as_minutes(MAKE_CAMP_HOURS), AdvanceKind::Spend);
+        events.extend(moved.events);
+        Ok(events)
+    }
+
+    /// Sleep in the pitched camp for [`REST_HOURS`]. This is the night:
+    /// supplies are spent, consumed effects fire, and fatigue is restored as
+    /// on a camped road. The camp stays pitched. The clock moves eight hours,
+    /// and the date rolls only when those hours cross midnight.
+    pub(super) fn rest(&mut self) -> Result<Vec<Event>, CommandError> {
+        if !self.camped {
+            return Err(CommandError::NotCamped);
+        }
+        let (spent_food, food_effects) = self.party_spends(ItemType::Food, 1);
+        let (spent_water, water_effects) = self.party_spends(ItemType::Water, 1);
+        let (spent_wood, wood_effects) = self.party_spends(ItemType::Wood, 1);
+        let at = self.party_at;
+        let on = self.date;
+        let on_road = self.journey.is_some();
+        self.restore_on_road();
+        self.penalize_missing_supplies(spent_food, spent_water, spent_wood);
+        let fatigue = self.member_fatigue();
+
+        let mut events = vec![Event::Rested {
+            at,
+            on,
+            on_road,
+            fatigue,
+            spent_food,
+            spent_water,
+            spent_wood,
+        }];
+        events.extend(food_effects);
+        events.extend(water_effects);
+        events.extend(wood_effects);
+        let moved = self.advance(hours_as_minutes(REST_HOURS), AdvanceKind::Spend);
+        events.extend(moved.events);
+        Ok(events)
+    }
+
+    pub(super) fn pack_up(&mut self) -> Result<Vec<Event>, CommandError> {
+        if !self.camped {
+            return Err(CommandError::NotCamped);
+        }
+        let on = self.date;
+        let at = self.party_at;
+        let on_road = self.journey.is_some();
+        self.camped = false;
+        let mut events = vec![Event::PackedUp { at, on, on_road }];
+        let moved = self.advance(hours_as_minutes(PACK_UP_HOURS), AdvanceKind::Spend);
+        events.extend(moved.events);
+        Ok(events)
+    }
+
+    /// Fatigue of each party member who has a sheet, as it stands now.
+    pub(super) fn member_fatigue(&self) -> Vec<MemberFatigue> {
+        self.people
+            .iter()
+            .enumerate()
+            .filter_map(|(index, person)| {
+                if !person.in_party {
+                    return None;
+                }
+                person.sheet.as_ref().map(|sheet| MemberFatigue {
+                    person: PersonId(index as u32),
+                    fatigue: sheet.fatigue,
+                })
+            })
+            .collect()
+    }
+
+    /// Each missing supply hits every party member who has a sheet. A member
+    /// without a sheet is skipped. The date and the sleepless streak stay put.
+    pub(super) fn penalize_missing_supplies(
+        &mut self,
+        spent_food: bool,
+        spent_water: bool,
+        spent_wood: bool,
+    ) {
+        if spent_food && spent_water && spent_wood {
+            return;
+        }
+        for person in self.people.iter_mut().filter(|person| person.in_party) {
+            let Some(sheet) = person.sheet.as_mut() else {
+                continue;
+            };
+            if !spent_food {
+                sheet.fatigue = sheet.fatigue.saturating_sub(MISSING_FOOD_FATIGUE);
+            }
+            if !spent_water {
+                sheet.health = sheet.health.saturating_sub(MISSING_WATER_HEALTH);
+            }
+            if !spent_wood {
+                sheet.resilience = sheet.resilience.saturating_sub(MISSING_WOOD_RESILIENCE);
+            }
+        }
+    }
+}

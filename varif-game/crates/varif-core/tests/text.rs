@@ -64,9 +64,9 @@ fn a_session_on_the_first_leg_reads_as_pinned() {
         "  2 Jackalope on the road, keeping their distance.",
         "The party travels 1 league in 1 hour. It stops with 44 leagues left to Hylvynhani Falls. Fatigue: The Pylgrym 100, Donold Audsen 100.",
         "The party makes camp beside the road. An hour passes.",
-        "The party sleeps eight hours in camp at Sthepenhall. Uses food, water, wood. Fatigue: The Pylgrym 100, Donold Audsen 100.",
+        "The party sleeps eight hours in camp beside the road. Uses food, water, wood. Fatigue: The Pylgrym 100, Donold Audsen 100.",
         "The Pylgrym's Food, consumed, restores 10 health.",
-        "The party packs up the camp at Sthepenhall. An hour passes.",
+        "The party packs up the camp beside the road. An hour passes.",
     ];
     assert_eq!(lines, expected);
 }
@@ -102,4 +102,19 @@ fn a_fight_beat_names_the_fighters_it_is_given() {
     );
     let step = CombatEvent::SubStepBegan { n: 1 };
     assert_eq!(combat_line(&step, &name), None, "timing has no words");
+}
+
+#[test]
+fn a_camp_off_the_road_is_named_by_its_place() {
+    let world = first_leg();
+    let falls = world.find_place("falls").unwrap();
+    let packed = varif_core::Event::PackedUp {
+        at: falls,
+        on: world.date,
+        on_road: false,
+    };
+    assert_eq!(
+        event_line(&world, &packed),
+        "The party packs up the camp at Hylvynhani Falls. An hour passes."
+    );
 }
