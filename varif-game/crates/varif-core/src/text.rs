@@ -11,7 +11,7 @@ use crate::combat::{
     WhiffReason,
 };
 use crate::command::{MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE};
-use crate::{Event, MemberFatigue, PersonId, Place, RevealSource, World};
+use crate::{Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, World};
 
 /// One line of English for `event`, naming people and places from `world`.
 pub fn event_line(world: &World, event: &Event) -> String {
@@ -121,21 +121,22 @@ pub fn event_line(world: &World, event: &Event) -> String {
         }
         Event::Rested {
             at,
+            on_road,
             fatigue,
             spent_food,
             spent_water,
             spent_wood,
             ..
         } => format!(
-            "The party sleeps eight hours in camp at {}.{}{}",
-            world.place_name(*at),
+            "The party sleeps eight hours in camp {}.{}{}",
+            camp_spot(world, *at, *on_road),
             camp_note(*spent_food, *spent_water, *spent_wood),
             fatigue_note(world, fatigue)
         ),
-        Event::PackedUp { at, .. } => {
+        Event::PackedUp { at, on_road, .. } => {
             format!(
-                "The party packs up the camp at {}. An hour passes.",
-                world.place_name(*at)
+                "The party packs up the camp {}. An hour passes.",
+                camp_spot(world, *at, *on_road)
             )
         }
         Event::Slept {
@@ -537,6 +538,15 @@ pub fn quest_name<'a>(world: &'a World, key: &'a str) -> &'a str {
 /// A person's name, or "someone" when the world has no such person.
 pub fn person_name(world: &World, id: PersonId) -> &str {
     world.person(id).map_or("someone", |p| p.name.as_str())
+}
+
+/// Where a camp stands, after "camp": beside the road, or at a place.
+fn camp_spot(world: &World, at: PlaceId, on_road: bool) -> String {
+    if on_road {
+        "beside the road".to_string()
+    } else {
+        format!("at {}", world.place_name(at))
+    }
 }
 
 /// What a night's camp used, and the penalty for each thing it lacked.

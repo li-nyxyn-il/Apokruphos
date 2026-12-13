@@ -1,0 +1,419 @@
+//! Why a command was refused.
+
+use super::*;
+
+/// Why a command was refused. A refused command changes nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandError {
+    UnknownPlace(PlaceId),
+    AlreadyThere,
+    NoRoad {
+        from: PlaceId,
+        to: PlaceId,
+    },
+    EmptyJournalEntry,
+    EmptyPlaceName,
+    PlaceExists(String),
+    NoDistance,
+    /// The party is between places, and this command does not belong there.
+    OnTheRoad,
+    /// A travel order named no time.
+    NoHours,
+    /// The place has nowhere inside it to walk to.
+    NowhereToWalk,
+    /// The place has no town grid to walk across.
+    NoTownGrid,
+    /// The cell is off the town grid.
+    OffGrid,
+    /// The cell cannot be stood on.
+    NotWalkable,
+    /// No walk across the grid reaches the cell from where the party stands.
+    Unreachable,
+    UnknownSite(SiteId),
+    UnknownPerson(PersonId),
+    /// The world has no faction with this key.
+    UnknownFaction(FactionId),
+    /// The person is not a member of the faction, so cannot head it.
+    NotAMember {
+        faction: FactionId,
+        person: PersonId,
+    },
+    /// The faction has no role with this key.
+    UnknownRole {
+        faction: FactionId,
+        role: RoleId,
+    },
+    /// The unique role is held by someone else.
+    RoleTaken {
+        faction: FactionId,
+        role: RoleId,
+        holder: PersonId,
+    },
+    /// The person does not hold that role.
+    DoesNotHoldRole {
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    },
+    /// The world has no crime kind with this key.
+    UnknownCrimeKind(String),
+    /// The world has no crime record with this id.
+    UnknownCrime(CrimeId),
+    /// The record is already pardoned or paid.
+    CrimeNotOpen(CrimeId),
+    AlreadyInParty,
+    /// The person is not following the party, so cannot be dismissed.
+    NotFollowing,
+    /// A crossing to reveal has a blank key.
+    BlankCrossing,
+    /// An area to reveal is wider or taller than [`MAX_AREA_SIDE`] cells.
+    AreaTooLarge,
+    /// No crossing has this key.
+    UnknownCrossing(String),
+    /// A crossing on the road is closed to the party's travel mode.
+    CrossingClosed(String),
+    /// The person is somewhere other than where the party stands.
+    NotHere,
+    /// The person will not join the party.
+    NotRecruitable,
+    /// A hostility or attitude index was outside 0 to 100.
+    IndexOutOfRange,
+    /// A faction's hostility toward itself stays at 100, the least hostile.
+    HostilityTowardItself,
+    /// The person is not an NPC, so they have no attitude.
+    NoAttitude,
+    /// The travel order would drop a party member's fatigue below zero.
+    TooTired,
+    /// A schedule span lasts no hours.
+    EmptySpan,
+    /// A travel span walks between two places that no road joins.
+    NoRoadForLeg {
+        from: PlaceId,
+        to: PlaceId,
+    },
+    /// A travel span's place is not the end of the road it walks toward.
+    LegNotToPlace,
+    /// A span names a site and a road at once.
+    SiteOnTheRoad,
+    /// The party is not standing at an inn or a residence.
+    NotAtAnInn,
+    /// A camp is already pitched.
+    AlreadyCamped,
+    /// No camp is pitched.
+    NotCamped,
+    /// The party must pack up first: before it travels, or sleeps at an inn.
+    StillCamped,
+    /// The party is inside a town or temple city, and cannot pitch camp there.
+    CannotCampInTown,
+    /// An inn night costs copper the party does not have.
+    CannotAfford,
+    /// The party has no player.
+    NoPlayer,
+    /// The player's pack does not hold this item.
+    NotCarrying(String),
+    /// The item does not fit the slot.
+    DoesNotFit {
+        item: String,
+        slot: EquipSlot,
+    },
+    /// The slot already holds an item.
+    SlotTaken(EquipSlot),
+    /// The slot is empty.
+    SlotEmpty(EquipSlot),
+    /// Only an NPC can be talked to.
+    NotAnNpc,
+    /// A conversation is under way and must be ended first.
+    InConversation,
+    /// A fight is on, and only [`Command::SubmitPlans`],
+    /// [`Command::AutoResolve`] and [`Command::ChooseFate`] are accepted.
+    InFight,
+    /// There is no fight to play a round of.
+    NoFight,
+    /// A plan was given for a fighter not on the party's side.
+    NotYourFighter(ActorKey),
+    /// No fate is waiting to be chosen for this fighter.
+    NoFateDue(ActorKey),
+    /// An animal can only be killed or left (C5).
+    FateNotForAnimals(Fate),
+    /// Only a spirit gives [`Fate::Haunt`]; the player never chooses it
+    /// (C8).
+    HauntIsNotAChoice,
+    /// No spirit with this id haunts the player (C8).
+    UnknownHaunt(u32),
+    /// No species has this key.
+    UnknownMob(MobId),
+    /// This species is not hunted: it is owned or tame.
+    NotHuntable(MobId),
+    /// The species never meets the party as a foe: a working or tame
+    /// animal, or a sprait (C7).
+    NeverAFoe(MobId),
+    /// The round's plans were refused ([`crate::combat::PlanError`]).
+    BadPlan(PlanError),
+    /// There is no conversation to say anything in.
+    NotInConversation,
+    /// No line on offer has this number.
+    UnknownLine(usize),
+    /// The NPC has a dialogue tree, but none of its entries holds, so they
+    /// have nothing to say.
+    NothingToSay,
+    /// An action of a dialogue choice could not be carried out, so none of
+    /// the choice took effect. Holds the reason.
+    ActionFailed(String),
+    /// A dialogue tree names a node it does not have.
+    MissingNode(String),
+    /// A wait was not from 1 to 24 hours.
+    BadWait,
+    /// A time scale was not from 1 to 60.
+    BadTimeScale,
+    /// The world has no quest with this key.
+    UnknownQuest(String),
+    /// The quest has started already.
+    QuestStarted(String),
+    /// The quest has not started, or is over.
+    QuestNotStarted(String),
+    /// The quest has no stage with this key.
+    UnknownStage {
+        quest: String,
+        stage: String,
+    },
+    /// The quest's kind does not allow giving it up.
+    CannotAbandon(String),
+    /// The faction cannot be joined now: not joinable, or not in play.
+    NotJoinable(FactionId),
+    /// The player belongs to the faction already.
+    AlreadyMember(FactionId),
+    /// The player does not belong to the faction, or it is their own.
+    NotInFaction(FactionId),
+    /// A faction with this key exists, or the key is not a good one.
+    BadFactionKey(String),
+    /// The person is dead.
+    Dead(PersonId),
+    /// An action about the NPC being talked to ran with no NPC (in a quest).
+    NoSpeaker,
+    /// No person has this key.
+    UnknownPersonKey(String),
+    /// The person has no topic with this id.
+    UnknownTopic(String),
+    /// Walking a road cell by cell is on foot only for now.
+    NotOnFoot,
+    /// A walk along the road must end further along it than the party is,
+    /// and no further than its end.
+    NotAlongRoad,
+}
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CommandError::UnknownPlace(id) => write!(f, "there is no place with id {}", id.0),
+            CommandError::AlreadyThere => write!(f, "the party is already there"),
+            CommandError::NoRoad { .. } => write!(f, "no road leads there from here"),
+            CommandError::EmptyJournalEntry => write!(f, "a journal entry needs some words"),
+            CommandError::EmptyPlaceName => write!(f, "a new place needs a name"),
+            CommandError::PlaceExists(name) => {
+                write!(f, "there is already a place called \"{name}\"")
+            }
+            CommandError::OnTheRoad => write!(f, "the party is on the road"),
+            CommandError::NoHours => write!(f, "say how long to travel"),
+            CommandError::NowhereToWalk => write!(f, "there is nowhere to walk to here"),
+            CommandError::NoTownGrid => write!(f, "this place has no streets to walk"),
+            CommandError::OffGrid => write!(f, "that is outside the town"),
+            CommandError::NotWalkable => write!(f, "no one can stand there"),
+            CommandError::Unreachable => write!(f, "there is no way to walk there from here"),
+            CommandError::UnknownSite(id) => write!(f, "there is no site with id {} here", id.0),
+            CommandError::UnknownPerson(id) => write!(f, "there is no person with id {}", id.0),
+            CommandError::UnknownFaction(id) => write!(f, "there is no faction \"{}\"", id.key()),
+            CommandError::UnknownRole { faction, role } => write!(
+                f,
+                "the faction \"{}\" has no role \"{}\"",
+                faction.key(),
+                role.key()
+            ),
+            CommandError::RoleTaken {
+                faction,
+                role,
+                holder,
+            } => write!(
+                f,
+                "the role \"{}\" of \"{}\" is unique and held by person {}",
+                role.key(),
+                faction.key(),
+                holder.0
+            ),
+            CommandError::DoesNotHoldRole {
+                faction,
+                role,
+                person,
+            } => write!(
+                f,
+                "person {} does not hold the role \"{}\" of \"{}\"",
+                person.0,
+                role.key(),
+                faction.key()
+            ),
+            CommandError::UnknownCrimeKind(key) => write!(f, "there is no crime kind \"{key}\""),
+            CommandError::UnknownCrime(id) => write!(f, "there is no crime record {}", id.0),
+            CommandError::CrimeNotOpen(id) => {
+                write!(f, "crime record {} is already pardoned or paid", id.0)
+            }
+            CommandError::NotAMember { faction, person } => write!(
+                f,
+                "person {} is not a member of the faction \"{}\"",
+                person.0,
+                faction.key()
+            ),
+            CommandError::AlreadyInParty => write!(f, "they are already in the party"),
+            CommandError::NotFollowing => write!(f, "they are not following the party"),
+            CommandError::BlankCrossing => write!(f, "a crossing to reveal needs a key"),
+            CommandError::UnknownCrossing(key) => write!(f, "there is no crossing \"{key}\""),
+            CommandError::CrossingClosed(key) => {
+                write!(f, "the crossing \"{key}\" is closed to the party")
+            }
+            CommandError::AreaTooLarge => write!(
+                f,
+                "an area to reveal may be at most {MAX_AREA_SIDE} cells across"
+            ),
+            CommandError::NotHere => write!(f, "they are not here"),
+            CommandError::InFight => {
+                write!(
+                    f,
+                    "a fight is on: only a round of plans or a fate is accepted"
+                )
+            }
+            CommandError::NoFight => write!(f, "there is no fight"),
+            CommandError::NotYourFighter(key) => {
+                write!(f, "{key:?} is not on the party's side")
+            }
+            CommandError::NoFateDue(key) => write!(f, "no fate is due for {key:?}"),
+            CommandError::FateNotForAnimals(fate) => {
+                write!(
+                    f,
+                    "an animal can be killed or left, not given {}",
+                    fate.name()
+                )
+            }
+            CommandError::HauntIsNotAChoice => {
+                write!(
+                    f,
+                    "only a spirit can haunt; choose kill, rob, capture or leave"
+                )
+            }
+            CommandError::UnknownHaunt(spirit) => {
+                write!(f, "no spirit {spirit} haunts the player")
+            }
+            CommandError::UnknownMob(id) => write!(f, "there is no animal \"{id}\""),
+            CommandError::NotHuntable(id) => write!(f, "{id} is not hunted"),
+            CommandError::NeverAFoe(id) => write!(f, "{id} never meets the party as a foe"),
+            CommandError::BadPlan(error) => write!(f, "{error}"),
+            CommandError::NotRecruitable => write!(f, "they will not join the party"),
+            CommandError::NoDistance => {
+                write!(f, "the road to a new place must be longer than 0 leagues")
+            }
+            CommandError::IndexOutOfRange => {
+                write!(
+                    f,
+                    "the index must lie from {MIN_HOSTILITY} to {MAX_HOSTILITY}"
+                )
+            }
+            CommandError::HostilityTowardItself => {
+                write!(
+                    f,
+                    "a faction's hostility toward itself stays at {MAX_HOSTILITY}"
+                )
+            }
+            CommandError::NoAttitude => write!(f, "they have no attitude toward the player"),
+            CommandError::TooTired => write!(f, "the party is too tired to travel that long"),
+            CommandError::EmptySpan => write!(f, "a schedule span needs at least one hour"),
+            CommandError::NoRoadForLeg { from, to } => {
+                write!(
+                    f,
+                    "no road joins places {} and {} for that travel span",
+                    from.0, to.0
+                )
+            }
+            CommandError::LegNotToPlace => {
+                write!(f, "a travel span must be in the place its road leads to")
+            }
+            CommandError::SiteOnTheRoad => {
+                write!(f, "a span cannot name both a site and a road")
+            }
+            CommandError::NotAtAnInn => {
+                write!(f, "the party is not at an inn or a residence")
+            }
+            CommandError::AlreadyCamped => write!(f, "the party is already camped"),
+            CommandError::NotCamped => write!(f, "the party is not camped"),
+            CommandError::StillCamped => write!(f, "the party must pack up first"),
+            CommandError::CannotCampInTown => {
+                write!(f, "the party cannot camp inside a town or temple city")
+            }
+            CommandError::CannotAfford => write!(f, "the party cannot pay for the inn"),
+            CommandError::NoPlayer => write!(f, "there is no player"),
+            CommandError::NotCarrying(name) => {
+                write!(f, "the pack does not hold \"{name}\"")
+            }
+            CommandError::DoesNotFit { item, slot } => {
+                write!(f, "\"{item}\" does not fit the {slot}")
+            }
+            CommandError::SlotTaken(slot) => write!(f, "the {slot} already holds an item"),
+            CommandError::SlotEmpty(slot) => write!(f, "nothing is worn on the {slot}"),
+            CommandError::NotAnNpc => write!(f, "only an NPC can be talked to"),
+            CommandError::InConversation => {
+                write!(
+                    f,
+                    "the player is talking and must end the conversation first"
+                )
+            }
+            CommandError::NotInConversation => write!(f, "the player is not talking to anyone"),
+            CommandError::UnknownLine(n) => write!(f, "there is no line {n} to say"),
+            CommandError::NothingToSay => write!(f, "they have nothing to say to you"),
+            CommandError::MissingNode(key) => {
+                write!(f, "the dialogue has no node called \"{key}\"")
+            }
+            CommandError::UnknownQuest(key) => write!(f, "there is no quest \"{key}\""),
+            CommandError::QuestStarted(key) => write!(f, "the quest \"{key}\" has started already"),
+            CommandError::QuestNotStarted(key) => {
+                write!(f, "the quest \"{key}\" is not under way")
+            }
+            CommandError::UnknownStage { quest, stage } => {
+                write!(f, "the quest \"{quest}\" has no stage \"{stage}\"")
+            }
+            CommandError::CannotAbandon(key) => {
+                write!(f, "the quest \"{key}\" cannot be abandoned")
+            }
+            CommandError::NotJoinable(faction) => {
+                write!(f, "{} cannot be joined now", faction.key())
+            }
+            CommandError::AlreadyMember(faction) => {
+                write!(f, "the player already belongs to {}", faction.key())
+            }
+            CommandError::NotInFaction(faction) => {
+                write!(f, "the player cannot leave {}", faction.key())
+            }
+            CommandError::BadFactionKey(key) => {
+                write!(f, "\"{key}\" is taken or is not a good faction key")
+            }
+            CommandError::Dead(id) => write!(f, "person {} is dead", id.0),
+            CommandError::NoSpeaker => write!(f, "this action needs someone to talk to"),
+            CommandError::UnknownPersonKey(key) => write!(f, "there is no person \"{key}\""),
+            CommandError::UnknownTopic(id) => write!(f, "there is no topic \"{id}\""),
+            CommandError::ActionFailed(why) => {
+                write!(f, "the choice could not be carried out: {why}")
+            }
+            CommandError::BadWait => write!(f, "wait from 1 to 24 hours"),
+            CommandError::BadTimeScale => write!(f, "the time scale must be from 1 to 60"),
+            CommandError::NotOnFoot => write!(f, "walking the road is on foot only"),
+            CommandError::NotAlongRoad => {
+                write!(
+                    f,
+                    "the walk must end further along the road, and not past its end"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for CommandError {}
+
+/// The error for a dialogue tree that points at a node it does not have.
+pub(super) fn missing_node(key: &str) -> CommandError {
+    CommandError::MissingNode(key.to_string())
+}
