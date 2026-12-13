@@ -41,7 +41,7 @@ pub const REST_HOURS: u32 = 8;
 pub const PACK_UP_HOURS: u32 = 1;
 /// A night at an inn or a residence takes eight hours, the same length as
 /// sleeping in camp. The date rolls only when those hours cross midnight.
-const INN_HOURS: u32 = REST_HOURS;
+pub const INN_HOURS: u32 = REST_HOURS;
 /// The shortest wait the player can order.
 pub const MIN_WAIT_HOURS: u32 = 1;
 /// The longest wait the player can order. Zero and anything above this are

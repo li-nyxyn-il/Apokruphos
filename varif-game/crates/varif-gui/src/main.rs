@@ -30,15 +30,19 @@ use eframe::egui;
 use layout::MapLayout;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{env, path::Path, process};
-use varif_core::combat::{CombatEvent, Fate, FightCause, Outcome as FightOutcome, Side};
+use varif_core::combat::Fate;
+use varif_core::command::{
+    INN_HOURS, MAKE_CAMP_HOURS, MAX_WAIT_HOURS, MIN_WAIT_HOURS, PACK_UP_HOURS, REST_HOURS,
+};
 use varif_core::layout;
 #[cfg(not(target_arch = "wasm32"))]
 use varif_core::read_factions_file;
+use varif_core::text::event_line;
 use varif_core::{
     load_world_with_quests, Akstada, Blood, Command, Distance, EffectKind, Event, FactionId,
-    GameMinutes, Heritage, Itinerary, MemberFatigue, PersonId, Place, PlaceId, PlaceKind, Replay,
-    RevealSource, Route, SiteId, SiteKind, Tongue, TravelMode, World, BASE_FATIGUE, BASE_HEALTH,
-    BASE_LEVEL, BASE_RESILIENCE, MAX_AGE, MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
+    GameMinutes, Heritage, Itinerary, PersonId, Place, PlaceId, PlaceKind, Replay, Route, SiteId,
+    SiteKind, Tongue, TravelMode, World, BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE,
+    MAX_AGE, MAX_TIME_SCALE, MIN_AGE, MIN_TIME_SCALE,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -306,7 +310,8 @@ struct App {
     new_leagues: u32,
     /// How many hours the next travel order lasts. One hour is one league.
     travel_hours: u32,
-    /// How many hours the next wait lasts, from 1 to 24.
+    /// How many hours the next wait lasts, from `MIN_WAIT_HOURS` to
+    /// `MAX_WAIT_HOURS`.
     wait_hours: u32,
     /// Real milliseconds not yet handed to the world as a whole game minute.
     /// The world's time scale turns these into game minutes.
@@ -393,7 +398,7 @@ impl App {
                     if event.unseen() || said_nothing_before_leaving(&events, i) {
                         continue;
                     }
-                    let line = describe(&self.world, event);
+                    let line = event_line(&self.world, event);
                     let timescale = matches!(event, Event::TimeScaleChanged { .. });
                     if timescale
                         && self
@@ -1098,7 +1103,7 @@ impl App {
             frame_seconds,
         );
         for event in moved.events.iter().filter(|e| !e.unseen()) {
-            self.log.push(describe(&self.world, event));
+            self.log.push(event_line(&self.world, event));
         }
     }
 }
@@ -1485,16 +1490,30 @@ fn party_panel(
         }
     }
     ui.horizontal(|ui| {
-        if ui.button("Make camp (1 hour)").clicked() {
+        if ui
+            .button(format!("Make camp ({})", hours(MAKE_CAMP_HOURS)))
+            .clicked()
+        {
             *action = Some(Action::Send(Command::MakeCamp));
         }
-        if ui.button("Sleep (8 hours)").clicked() {
+        if ui
+            .button(format!("Sleep ({})", hours(REST_HOURS)))
+            .clicked()
+        {
             *action = Some(Action::Send(Command::Rest));
         }
-        if ui.button("Pack up (1 hour)").clicked() {
+        if ui
+            .button(format!("Pack up ({})", hours(PACK_UP_HOURS)))
+            .clicked()
+        {
             *action = Some(Action::Send(Command::PackUp));
         }
-        if at_a_bed(world) && !world.camped && ui.button("Sleep here (8 hours)").clicked() {
+        if at_a_bed(world)
+            && !world.camped
+            && ui
+                .button(format!("Sleep here ({})", hours(INN_HOURS)))
+                .clicked()
+        {
             *action = Some(Action::Send(Command::Sleep));
         }
         if world.camped {
@@ -1847,447 +1866,6 @@ fn said_nothing_before_leaving(events: &[Event], index: usize) -> bool {
             .any(|e| matches!(e, Event::ConversationEnded { person: left } if left == person))
 }
 
-/// The same wording as the command-line program, so the two logs read alike.
-fn describe(world: &World, event: &Event) -> String {
-    match event {
-        Event::Departed { from, to, .. } => format!(
-            "The party leaves {} for {}.",
-            world.place_name(*from),
-            world.place_name(*to)
-        ),
-        Event::DayPassed { date } => format!("    {date}"),
-        Event::RoadEncounter { .. } => "    Something meets the party on the road.".to_string(),
-        Event::Traveled {
-            to,
-            distance,
-            left,
-            time,
-            fatigue,
-            ..
-        } => {
-            let stop = if left.is_zero() {
-                String::new()
-            } else {
-                format!(" It stops with {left} left to {}.", world.place_name(*to))
-            };
-            format!(
-                "The party travels {distance} in {time}.{stop}{}",
-                fatigue_note(world, fatigue)
-            )
-        }
-        Event::CampedOnRoad { .. } => {
-            "The party makes camp beside the road. An hour passes.".to_string()
-        }
-        Event::Arrived { at, .. } => format!("The party arrives at {}.", world.place_name(*at)),
-        Event::EnteredBy { at, gate, .. } => {
-            format!("It comes in by the {}.", site_name(world.place(*at), *gate))
-        }
-        Event::Walked { at, from, to, .. } => {
-            let place = world.place(*at);
-            match from {
-                Some(from) => format!(
-                    "The party walks from the {} to the {}.",
-                    site_name(place, *from),
-                    site_name(place, *to)
-                ),
-                None => format!("The party walks to the {}.", site_name(place, *to)),
-            }
-        }
-        Event::WalkStarted { cells, minutes, .. } => {
-            format!("The party sets off across the town, {cells} cells, about {minutes} minutes.")
-        }
-        Event::ReachedCell { cell, .. } => {
-            format!("The party stops at cell ({}, {}).", cell.0, cell.1)
-        }
-        Event::Camped { at, .. } => format!(
-            "The party makes camp at {}. An hour passes.",
-            world.place_name(*at)
-        ),
-        Event::Rested {
-            at,
-            fatigue,
-            spent_food,
-            spent_water,
-            spent_wood,
-            ..
-        } => format!(
-            "The party sleeps eight hours in camp at {}.{}{}",
-            world.place_name(*at),
-            camp_note(*spent_food, *spent_water, *spent_wood),
-            fatigue_note(world, fatigue)
-        ),
-        Event::PackedUp { at, .. } => format!(
-            "The party packs up the camp at {}. An hour passes.",
-            world.place_name(*at)
-        ),
-        Event::Slept {
-            at,
-            site,
-            fatigue,
-            copper,
-            ..
-        } => {
-            let paid = if *copper > 0 {
-                format!(" Pays {copper} copper.")
-            } else {
-                String::new()
-            };
-            format!(
-                "The party sleeps eight hours at the {} in {}.{}{}",
-                site_name(world.place(*at), *site),
-                world.place_name(*at),
-                paid,
-                fatigue_note(world, fatigue)
-            )
-        }
-        Event::JournalWritten { .. } => "The entry is written.".to_string(),
-        Event::RecruitOffered { person, .. } => format!(
-            "{} is here, and could join the party.",
-            person_name(world, *person)
-        ),
-        Event::ConversationOpened {
-            person,
-            standing,
-            opening,
-        } => {
-            let started = format!(
-                "You speak with {} (friendliness {}).",
-                person_name(world, *person),
-                standing.friendliness
-            );
-            if opening.is_empty() {
-                started
-            } else {
-                format!("{started}  {}: \"{opening}\"", person_name(world, *person))
-            }
-        }
-        Event::FlagSet { flag } => format!("Flag set: {flag}."),
-        Event::FlagCleared { flag } => format!("Flag cleared: {flag}."),
-        Event::ItemGiven {
-            person,
-            item,
-            count,
-        } => format!("{} gives you {count} {item}.", person_name(world, *person)),
-        Event::ItemTaken {
-            person,
-            item,
-            count,
-        } => format!("You give {} {count} {item}.", person_name(world, *person)),
-        Event::ItemGranted { item, count } => format!("You receive {count} {item}."),
-        Event::CombatStarted { person } => format!("{} attacks.", person_name(world, *person)),
-        Event::FightBegan { cause, .. } => match cause {
-            FightCause::TooHostileToTalk { person }
-            | FightCause::Dialogue { person }
-            | FightCause::PlayerAttack { person } => {
-                format!("A fight with {} begins.", person_name(world, *person))
-            }
-            // Frozen window: see the last arm of this function.
-            #[allow(unreachable_patterns)]
-            _ => "A fight begins.".to_string(),
-        },
-        Event::FightRound { round, events, .. } => {
-            let (mut hits, mut misses, mut downed) = (0, 0, 0);
-            for event in events {
-                match event {
-                    CombatEvent::AttackResolved { hit: true, .. } => hits += 1,
-                    CombatEvent::AttackResolved { hit: false, .. }
-                    | CombatEvent::StrikeWhiffed { .. } => misses += 1,
-                    CombatEvent::Downed { .. } => downed += 1,
-                    _ => {}
-                }
-            }
-            format!("Round {round}: {hits} hits, {misses} misses, {downed} down.")
-        }
-        Event::FightEnded { outcome, .. } => match outcome {
-            FightOutcome::Won(side) if *side == Side::PARTY => {
-                "The party wins the fight.".to_string()
-            }
-            FightOutcome::Won(_) => "The party loses the fight.".to_string(),
-            FightOutcome::NobodyStanding => "Nobody is left standing.".to_string(),
-            // Frozen window: see the last arm of this function.
-            #[allow(unreachable_patterns)]
-            _ => "The fight ends.".to_string(),
-        },
-        Event::RecruitableChanged {
-            person,
-            recruitable,
-        } => {
-            if *recruitable {
-                format!("{} could now join the party.", person_name(world, *person))
-            } else {
-                format!("{} will not join the party.", person_name(world, *person))
-            }
-        }
-        Event::Said {
-            person,
-            text,
-            reply,
-        } => {
-            if reply.trim().is_empty() {
-                format!(
-                    "You: \"{text}\"  {} says nothing.",
-                    person_name(world, *person)
-                )
-            } else {
-                format!(
-                    "You: \"{text}\"  {}: \"{reply}\"",
-                    person_name(world, *person)
-                )
-            }
-        }
-        Event::ConversationEnded { person } => {
-            format!("You leave {}.", person_name(world, *person))
-        }
-        Event::TooHostileToTalk {
-            person,
-            friendliness,
-        } => format!(
-            "{} is too hostile to talk to (friendliness {friendliness}). A fight begins.",
-            person_name(world, *person)
-        ),
-        Event::Recruited { person, .. } => {
-            format!("{} joins the party.", person_name(world, *person))
-        }
-        Event::TravelModeChanged { mode } => format!("The party travels {}.", mode.name()),
-        Event::CrossingStateChanged { crossing, state } => format!(
-            "{} is now {}.",
-            world
-                .crossing(crossing)
-                .map_or(crossing.as_str(), |c| c.name.as_str()),
-            state.name()
-        ),
-        Event::CrossingRevealed { crossing, source } => format!(
-            "You learn of the crossing {crossing}{}.",
-            reveal_source(world, source)
-        ),
-        Event::AreaRevealed {
-            from,
-            to,
-            cells,
-            source,
-        } => format!(
-            "The map from ({}, {}) to ({}, {}) is explored: {cells} new cells{}.",
-            from.x,
-            from.y,
-            to.x,
-            to.y,
-            reveal_source(world, source)
-        ),
-        Event::Dismissed {
-            person, at, home, ..
-        } if home == at => format!(
-            "{} leaves the party and stays at {}.",
-            person_name(world, *person),
-            world.place_name(*at)
-        ),
-        Event::Dismissed {
-            person, at, home, ..
-        } => format!(
-            "{} leaves the party at {} and sets off for {}.",
-            person_name(world, *person),
-            world.place_name(*at),
-            world.place_name(*home)
-        ),
-        Event::HostilityChanged {
-            from,
-            toward,
-            index,
-        } => format!(
-            "The {}'s hostility toward {} is now {index}.",
-            world.faction_name(from),
-            world.faction_name(toward)
-        ),
-        Event::FactionHeadChanged { faction, head } => match head {
-            Some(person) => format!(
-                "{} now leads the {}.",
-                person_name(world, *person),
-                world.faction_name(faction)
-            ),
-            None => format!("The {} no longer has a head.", world.faction_name(faction)),
-        },
-        Event::RoleAssigned {
-            faction,
-            role,
-            person,
-        } => format!(
-            "{} is now {} of the {}.",
-            person_name(world, *person),
-            role_name(world, faction, role),
-            world.faction_name(faction)
-        ),
-        Event::RoleRemoved {
-            faction,
-            role,
-            person,
-        } => format!(
-            "{} is no longer {} of the {}.",
-            person_name(world, *person),
-            role_name(world, faction, role),
-            world.faction_name(faction)
-        ),
-        Event::FactionActiveChanged { faction, active } => {
-            if *active {
-                format!("The {} comes into play.", world.faction_name(faction))
-            } else {
-                format!("The {} fades from play.", world.faction_name(faction))
-            }
-        }
-        Event::CrimeRecorded {
-            faction,
-            offender,
-            kind,
-            weight,
-            ..
-        } => format!(
-            "The {} records a crime of {kind} by {} (weight {weight}).",
-            world.faction_name(faction),
-            person_name(world, *offender)
-        ),
-        Event::QuestStarted { quest, .. } => {
-            format!("New quest: {}.", quest_name(world, quest))
-        }
-        Event::QuestStageChanged { quest, to, .. } => {
-            let text = world
-                .quest(quest)
-                .and_then(|q| q.stage(to))
-                .map(|s| s.objective.trim())
-                .unwrap_or("");
-            if text.is_empty() {
-                format!("{}: the quest moves on.", quest_name(world, quest))
-            } else {
-                format!("{}: {text}", quest_name(world, quest))
-            }
-        }
-        Event::ObjectiveDone {
-            quest, objective, ..
-        } => {
-            let text = world
-                .quest(quest)
-                .and_then(|q| {
-                    q.stages
-                        .iter()
-                        .flat_map(|s| &s.objectives)
-                        .find(|o| &o.key == objective)
-                })
-                .map_or(objective.as_str(), |o| o.text.as_str());
-            format!("{}: done, {text}.", quest_name(world, quest))
-        }
-        Event::QuestEnded { quest, outcome, .. } => {
-            format!("Quest {}: {}.", outcome.name(), quest_name(world, quest))
-        }
-        Event::QuestRevealed { quest } => {
-            format!("New quest: {}.", quest_name(world, quest))
-        }
-        Event::QuestSignal { .. } | Event::TopicAdded { .. } | Event::TopicRemoved { .. } => {
-            String::new()
-        }
-        Event::QuestLoopStopped => {
-            "The quests kept setting each other off, so the check stopped.".to_string()
-        }
-        Event::JoinedFaction { faction, role } => match role {
-            Some(role) => format!(
-                "You join the {} as {}.",
-                world.faction_name(faction),
-                role_name(world, faction, role)
-            ),
-            None => format!("You join the {}.", world.faction_name(faction)),
-        },
-        Event::LeftFaction { faction } => {
-            format!("You leave the {}.", world.faction_name(faction))
-        }
-        Event::FactionFormed { faction } => {
-            format!("You found the {}.", world.faction_name(faction))
-        }
-        Event::FatesDue { .. } => "The fallen wait for the winner's choice.".to_string(),
-        Event::Robbed { person, copper, .. } => {
-            format!(
-                "{} is robbed of {copper} copper.",
-                person_name(world, *person)
-            )
-        }
-        Event::Captured { person, .. } => {
-            format!("{} is taken captive.", person_name(world, *person))
-        }
-        Event::Spared { person, .. } => {
-            format!("{} is left to get up.", person_name(world, *person))
-        }
-        Event::WoundHealed { person, severity } => format!(
-            "{}'s {} wound has healed.",
-            person_name(world, *person),
-            severity.name()
-        ),
-        Event::Killed { person, by } => match by {
-            Some(by) => format!(
-                "{} kills {}.",
-                person_name(world, *by),
-                person_name(world, *person)
-            ),
-            None => format!("{} dies.", person_name(world, *person)),
-        },
-        Event::Attacked { person, by } => match by {
-            Some(by) => format!(
-                "{} attacks {}.",
-                person_name(world, *by),
-                person_name(world, *person)
-            ),
-            None => format!("{} is attacked.", person_name(world, *person)),
-        },
-        Event::CrimeResolved { id, status } => {
-            format!("Crime record {} is {}.", id.0, status.name())
-        }
-        Event::AttitudeChanged { person, index } => format!(
-            "{}'s attitude toward the player is now {index}.",
-            person_name(world, *person)
-        ),
-        Event::Equipped { person, item, slot } => format!(
-            "{} equips the {item} on the {slot}.",
-            person_name(world, *person)
-        ),
-        Event::Unequipped { person, item, slot } => format!(
-            "{} takes the {item} off the {slot} and puts it back in the pack.",
-            person_name(world, *person)
-        ),
-        Event::Used { person, item } => {
-            format!("{} uses the {item}.", person_name(world, *person))
-        }
-        Event::EffectFired {
-            person,
-            item,
-            kind,
-            payload,
-        } => format!(
-            "{}'s {item}, {}, {}.",
-            person_name(world, *person),
-            kind.name(),
-            payload.note()
-        ),
-        Event::PlaceAdded {
-            place,
-            from,
-            length,
-            ..
-        } => format!(
-            "{} is added to the map, {} from {}.",
-            world.place_name(*place),
-            length,
-            world.place_name(*from)
-        ),
-        Event::ScheduleChanged { person } => {
-            format!("{} keeps a new schedule.", person_name(world, *person))
-        }
-        Event::Waited { hours, .. } => format!("The party waits {hours} hours."),
-        Event::Stepped { .. } => "An hour passes.".to_string(),
-        Event::TimeModeChanged { mode } => format!("The clock is now {mode}."),
-        Event::TimeScaleChanged { scale } => format!("The clock runs at {scale}× real time."),
-        // This window is frozen: new systems get their wording in the Bevy
-        // game and the command line. An event it has no sentence for still
-        // shows, in its raw form, instead of stopping the build. While every
-        // event has a sentence above, this arm is unreachable, hence the allow.
-        #[allow(unreachable_patterns)]
-        other => format!("    {other:?}"),
-    }
-}
-
 fn clock_text(world: &World) -> String {
     let paused = if world.clock_paused { "  paused" } else { "" };
     format!(
@@ -2332,7 +1910,7 @@ fn clock_speed(ui: &mut egui::Ui, world: &World, action: &mut Option<Action>) {
 
 fn wait_row(ui: &mut egui::Ui, wait_hours: &mut u32, action: &mut Option<Action>) {
     ui.horizontal(|ui| {
-        ui.add(egui::Slider::new(wait_hours, 1..=24).text("wait"));
+        ui.add(egui::Slider::new(wait_hours, MIN_WAIT_HOURS..=MAX_WAIT_HOURS).text("wait"));
         if ui.button("Wait").clicked() {
             *action = Some(Action::Send(Command::Wait { hours: *wait_hours }));
         }
@@ -2340,63 +1918,6 @@ fn wait_row(ui: &mut egui::Ui, wait_hours: &mut u32, action: &mut Option<Action>
             *action = Some(Action::Send(Command::Step));
         }
     });
-}
-
-/// The quest's name, or its key when the world has no such quest.
-fn quest_name<'a>(world: &'a World, key: &'a str) -> &'a str {
-    world.quest(key).map_or(key, |q| q.name.as_str())
-}
-
-fn person_name(world: &World, id: PersonId) -> &str {
-    world.person(id).map_or("someone", |p| p.name.as_str())
-}
-
-/// Where a reveal came from, as the end of a sentence.
-fn reveal_source(world: &World, source: &RevealSource) -> String {
-    match source {
-        RevealSource::Direct => String::new(),
-        RevealSource::Item { item } => format!(", from the {item}"),
-        RevealSource::Dialogue { person } => format!(", from {}", person_name(world, *person)),
-    }
-}
-
-fn camp_note(spent_food: bool, spent_water: bool, spent_wood: bool) -> String {
-    let mut note = String::new();
-    let mut used = Vec::new();
-    if spent_food {
-        used.push("food");
-    }
-    if spent_water {
-        used.push("water");
-    }
-    if spent_wood {
-        used.push("wood");
-    }
-    if !used.is_empty() {
-        note.push_str(&format!(" Uses {}.", used.join(", ")));
-    }
-    if !spent_food {
-        note.push_str(" No food: 5 fatigue.");
-    }
-    if !spent_water {
-        note.push_str(" No water: 5 health.");
-    }
-    if !spent_wood {
-        note.push_str(" No wood for a fire: 5 resilience.");
-    }
-    note
-}
-
-fn fatigue_note(world: &World, fatigue: &[MemberFatigue]) -> String {
-    if fatigue.is_empty() {
-        return String::new();
-    }
-    let parts = fatigue
-        .iter()
-        .map(|entry| format!("{} {}", person_name(world, entry.person), entry.fatigue))
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!(" Fatigue: {parts}.")
 }
 
 /// True when the party is standing at an inn or a residence.
@@ -2408,12 +1929,6 @@ fn at_a_bed(world: &World) -> bool {
         return false;
     };
     matches!(site.kind, SiteKind::Inn | SiteKind::Residence)
-}
-
-fn site_name(place: Option<&Place>, id: SiteId) -> &str {
-    place
-        .and_then(|p| p.site(id))
-        .map_or("an unknown spot", |s| s.name.as_str())
 }
 
 /// The places a way passes, without its destination.
@@ -2440,15 +1955,16 @@ fn travel_mode_row(ui: &mut egui::Ui, world: &World, action: &mut Option<Action>
     });
 }
 
+/// "1 hour" or "8 hours", for a button that says how long it takes.
+fn hours(n: u32) -> String {
+    if n == 1 {
+        "1 hour".to_string()
+    } else {
+        format!("{n} hours")
+    }
+}
+
 /// Whole hours in `time`, rounded up, for an order given in hours.
 fn whole_hours_up(time: GameMinutes) -> u32 {
     time.minutes().div_ceil(60)
-}
-
-/// A role's name in a faction, or its key if the faction doesn't know it.
-fn role_name(world: &World, faction: &FactionId, role: &varif_core::RoleId) -> String {
-    world
-        .faction(faction)
-        .and_then(|f| f.role(role))
-        .map_or_else(|| role.key().to_string(), |r| r.name)
 }
