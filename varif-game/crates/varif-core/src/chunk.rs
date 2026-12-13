@@ -128,6 +128,11 @@ pub struct Chunk {
     biome: Vec<u8>,
     /// [`RAMP`] and [`CLIFF`] for each cell.
     flags: Vec<u8>,
+    /// The prop scattered on each cell (step 32, [`crate::scatter`]): 0 for
+    /// none, otherwise its place in the scatter table's props plus one. Not
+    /// part of [`Chunk::to_bytes`]: a blocking prop already shows there as
+    /// [`BLOCKED`], and [`Chunk::props_digest`] pins the rest.
+    props: Vec<u8>,
 }
 
 impl Chunk {
@@ -193,6 +198,29 @@ impl Chunk {
     /// True when cell `(x, y)` is inside a town stamp's footprint.
     pub fn stamped(&self, x: u32, y: u32) -> bool {
         self.flags(x, y) & STAMP != 0
+    }
+
+    /// The prop scattered on cell `(x, y)`, by its place in the scatter
+    /// table's props, or `None`.
+    pub fn prop(&self, x: u32, y: u32) -> Option<usize> {
+        self.props[Self::index(x, y)]
+            .checked_sub(1)
+            .map(usize::from)
+    }
+
+    /// Puts a prop on cell `(x, y)`, by its place in the scatter table.
+    pub(crate) fn set_prop(&mut self, x: u32, y: u32, prop: usize) {
+        self.props[Self::index(x, y)] = u8::try_from(prop + 1).expect("at most 255 props");
+    }
+
+    /// A 64-bit digest of the chunk's coordinates and its props, row by row
+    /// (FNV-1a), for pinning scatter in tests.
+    pub fn props_digest(&self) -> u64 {
+        let mut bytes = Vec::with_capacity(8 + CELLS);
+        bytes.extend_from_slice(&self.coord.x.to_le_bytes());
+        bytes.extend_from_slice(&self.coord.y.to_le_bytes());
+        bytes.extend_from_slice(&self.props);
+        fnv1a(&bytes)
     }
 
     /// True when a person can stand on cell `(x, y)`: it is dry ground that
@@ -337,6 +365,7 @@ pub(crate) fn generate_chunk_with_heights(
         height,
         biome,
         flags,
+        props: vec![0; CELLS],
     }
 }
 

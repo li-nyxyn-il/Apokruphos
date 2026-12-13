@@ -38,6 +38,7 @@ pub mod rng;
 pub mod road_raster;
 pub mod road_shape;
 pub mod sandbox;
+pub mod scatter;
 pub mod schedule;
 pub mod sky;
 pub mod space;
@@ -126,6 +127,9 @@ pub use road_shape::{
     SHAPE_LENGTH_SHARE, SLICE_ROADS,
 };
 pub use sandbox::{sandbox, stand_before, SandboxSetup};
+pub use scatter::{
+    generate_world_chunk, scatter_chunk, Prop, ScatterRule, ScatterTable, SCATTER_TABLE,
+};
 pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sky::{
     Minor, Sky, MAJORS_PER_NIGHT, MINORS_PER_NIGHT, MINOR_CONSTELLATIONS, SKY_TURNS_AT_HOUR,

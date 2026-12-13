@@ -311,6 +311,7 @@ pub struct Ground<'a> {
     maps: &'a WorldMaps,
     roads: &'a RoadNet,
     stamps: &'a Stamps,
+    scatter: Option<&'a crate::scatter::ScatterTable>,
     chunks: BTreeMap<ChunkCoord, Chunk>,
 }
 
@@ -320,16 +321,25 @@ impl<'a> Ground<'a> {
             maps,
             roads,
             stamps,
+            scatter: None,
             chunks: BTreeMap::new(),
         }
     }
 
+    /// The same, with props scattered on the ground (step 32).
+    pub fn with_scatter(mut self, table: &'a crate::scatter::ScatterTable) -> Ground<'a> {
+        self.scatter = Some(table);
+        self.chunks.clear();
+        self
+    }
+
     /// The chunk at `coord`, generated the first time it is asked for.
     pub fn chunk(&mut self, coord: ChunkCoord) -> &Chunk {
-        let (maps, roads, stamps) = (self.maps, self.roads, self.stamps);
-        self.chunks
-            .entry(coord)
-            .or_insert_with(|| generate_chunk_stamped(coord, maps, roads, stamps))
+        let (maps, roads, stamps, scatter) = (self.maps, self.roads, self.stamps, self.scatter);
+        self.chunks.entry(coord).or_insert_with(|| match scatter {
+            Some(table) => crate::scatter::generate_world_chunk(coord, maps, roads, stamps, table),
+            None => generate_chunk_stamped(coord, maps, roads, stamps),
+        })
     }
 
     /// A world cell's height and flags.

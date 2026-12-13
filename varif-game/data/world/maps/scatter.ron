@@ -1,0 +1,69 @@
+// The biome rule table for scatter (C2 step 32): the props the generator
+// scatters on the ground, and how thickly, in props per thousand cells, for
+// each biome of biome_table.ron. A blocking prop goes in the rule layer and a
+// person walks round it; the rest only the view draws. No prop lands on a
+// road, on water, or in a town's footprint or apron.
+//
+// The props follow Iyve's split on the Bevy world page (Decals and props:
+// Blocking or Walk-through), one cell each. The fallen log (two cells), the
+// waymarker (set by the road, not scattered), cart ruts and shallow puddles
+// (road and water decals) are left out.
+//
+// ASSUMPTION: every density below is a PLACEHOLDER for the slice's three
+// placeholder biomes and Upper Shentz, to retune on the real biome map and
+// the tile kits. Biomes not listed get no scatter yet.
+(
+    props: [
+        (key: "tufts", name: "Tufts", blocks: false),
+        (key: "dry_grass", name: "Dry grass", blocks: false),
+        (key: "small_stones", name: "Small stones", blocks: false),
+        (key: "small_bush", name: "Small bush", blocks: false),
+        (key: "stump", name: "Stump", blocks: true),
+        (key: "cairn", name: "Cairn", blocks: true),
+        (key: "boulder", name: "Boulder", blocks: true),
+        (key: "dense_bush", name: "Dense bush", blocks: true),
+    ],
+    biomes: [
+        (
+            biome: "shentzlia",
+            scatter: [
+                (prop: "boulder", per_thousand: 2),
+                (prop: "dense_bush", per_thousand: 3),
+                (prop: "stump", per_thousand: 1),
+                (prop: "small_bush", per_thousand: 10),
+                (prop: "small_stones", per_thousand: 10),
+                (prop: "dry_grass", per_thousand: 30),
+                (prop: "tufts", per_thousand: 60),
+            ],
+        ),
+        (
+            biome: "upper_shentz",
+            scatter: [
+                (prop: "boulder", per_thousand: 5),
+                (prop: "cairn", per_thousand: 1),
+                (prop: "small_bush", per_thousand: 15),
+                (prop: "small_stones", per_thousand: 30),
+                (prop: "tufts", per_thousand: 40),
+            ],
+        ),
+        (
+            biome: "yhlvyn_gorge",
+            scatter: [
+                (prop: "boulder", per_thousand: 8),
+                (prop: "small_stones", per_thousand: 50),
+                (prop: "tufts", per_thousand: 10),
+            ],
+        ),
+        (
+            biome: "maphlia_piedmont",
+            scatter: [
+                (prop: "boulder", per_thousand: 2),
+                (prop: "stump", per_thousand: 2),
+                (prop: "dense_bush", per_thousand: 4),
+                (prop: "small_bush", per_thousand: 12),
+                (prop: "dry_grass", per_thousand: 30),
+                (prop: "tufts", per_thousand: 50),
+            ],
+        ),
+    ],
+)
