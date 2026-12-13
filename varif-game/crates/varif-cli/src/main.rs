@@ -24,11 +24,11 @@ use std::{env, fs, process};
 use varif_core::combat::{
     plan_side, CombatEvent, Fate, FightCause, Order, Outcome as FightOutcome, Plan, ReasonTag, Side,
 };
+use varif_core::pump;
 use varif_core::{
-    game_minutes, load_world_with_quests, read_factions_file, AdvanceKind, Command, CrossingState,
-    Distance, EquipSlot, Event, GameMinutes, Itinerary, Knowledge, MapCell, MemberFatigue,
-    PersonId, Place, PlaceId, RevealSource, TimeMode, TravelMode, World, MAX_TIME_SCALE,
-    MIN_TIME_SCALE,
+    load_world_with_quests, read_factions_file, Command, CrossingState, Distance, EquipSlot, Event,
+    GameMinutes, Itinerary, Knowledge, MapCell, MemberFatigue, PersonId, Place, PlaceId,
+    RevealSource, TimeMode, TravelMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -1111,30 +1111,25 @@ fn describe(world: &World, event: &Event) -> String {
     }
 }
 
-/// Minutes the host has measured and not yet handed to the world clock.
+/// Real time the host has measured and not yet handed to the world clock.
 struct HostClock {
     last: Instant,
     carry_ms: u128,
 }
 
-/// Passes minutes this process has seen since the last call. The world's
-/// time scale turns those real milliseconds into game minutes first. The
-/// core does not read the operating system clock. In turn-based mode, and
-/// while the clock is paused, the gap is dropped.
+/// Passes the real time this process has seen since the last call, through
+/// the same pump as the game: the world's time scale turns it into whole
+/// game seconds, so a walk moves as it does in the game. The core does not
+/// read the operating system clock. In turn-based mode, and while the clock
+/// is paused, the gap is dropped.
 fn pass_elapsed(world: &mut World, clock: &mut HostClock) {
     let elapsed = clock.last.elapsed();
     clock.last = Instant::now();
-    if world.time_mode != TimeMode::RealTime || world.clock_paused {
-        clock.carry_ms = 0;
+    let seconds = pump::elapsed_game_seconds(world, &mut clock.carry_ms, elapsed.as_secs_f32());
+    if seconds == 0 {
         return;
     }
-    clock.carry_ms = clock.carry_ms.saturating_add(elapsed.as_millis());
-    let (minutes, rest) = game_minutes(clock.carry_ms, world.time_scale);
-    clock.carry_ms = rest;
-    if minutes == 0 {
-        return;
-    }
-    let moved = world.advance(minutes, AdvanceKind::Elapsed);
+    let moved = world.advance_seconds(seconds);
     for event in moved.events.iter().filter(|e| !e.unseen()) {
         println!("{}", describe(world, event));
     }

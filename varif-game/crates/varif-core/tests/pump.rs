@@ -5,8 +5,8 @@ mod common;
 use common::FIRST_LEG;
 use std::time::Duration;
 use varif_core::{
-    apply_elapsed_frame, is_running, load_world, until_next_minute, Command, Event, Replay,
-    ReplayEntry, TimeMode, World,
+    apply_elapsed_frame, elapsed_game_seconds, is_running, load_world, until_next_minute, Command,
+    Event, Replay, ReplayEntry, TimeMode, World,
 };
 
 fn loaded() -> World {
@@ -147,4 +147,23 @@ fn the_wake_waits_out_the_seconds_not_yet_a_minute() {
     world.second = 0;
     world.time_scale = 60;
     assert_eq!(until_next_minute(&world, 0), Duration::from_secs(1));
+}
+
+#[test]
+fn elapsed_seconds_keep_the_part_short_of_a_second() {
+    let (world, _) = realtime();
+    let mut carry = 0;
+    assert_eq!(elapsed_game_seconds(&world, &mut carry, 0.4), 0);
+    assert_eq!(carry, 400);
+    assert_eq!(elapsed_game_seconds(&world, &mut carry, 1.7), 2);
+    assert_eq!(carry, 100);
+}
+
+#[test]
+fn elapsed_seconds_drop_the_carry_while_the_clock_is_paused() {
+    let (mut world, _) = realtime();
+    let mut carry = 700;
+    world.clock_paused = true;
+    assert_eq!(elapsed_game_seconds(&world, &mut carry, 30.0), 0);
+    assert_eq!(carry, 0, "paused time does not arrive later");
 }
