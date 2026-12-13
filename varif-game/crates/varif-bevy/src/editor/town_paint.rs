@@ -138,6 +138,7 @@ pub fn blank_grid(place: &Place, origin: (i32, i32)) -> TownGrid {
         ramp: rows('.'),
         sites,
         notes: String::new(),
+        stamp: Default::default(),
     }
 }
 
@@ -218,7 +219,7 @@ mod tests {
             paint(&grid, (0, 0), &Brush::Height(9))
                 .unwrap()
                 .height_at(0, 0),
-            Some(MAX_TOWN_HEIGHT)
+            Some(i16::from(MAX_TOWN_HEIGHT))
         );
     }
 

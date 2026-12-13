@@ -41,17 +41,23 @@ use crate::input::PointerGesture;
 /// is catching up or showing a turn-based walk. ASSUMPTION.
 pub const STROLL_CELLS_PER_SECOND: f32 = 6.0;
 
+/// A town height as the town view draws it: 0 to 255 steps above the
+/// town's base. The rules take any `i16` (C2 step 31); the town view clamps
+/// until the generated world is drawn (step 37).
+pub fn view_height(height: i16) -> u8 {
+    height.clamp(0, i16::from(u8::MAX)) as u8
+}
+
 /// A grid's heights, as `cell_at` reads them.
 pub struct GridHeights<'a>(pub &'a TownGrid);
 
 impl Heights for GridHeights<'_> {
     fn max_height(&self) -> u8 {
-        self.0
-            .height
-            .iter()
-            .flat_map(|row| row.as_bytes().iter().copied())
-            .filter(u8::is_ascii_digit)
-            .map(|b| b - b'0')
+        let grid = self.0;
+        (0..grid.depth())
+            .flat_map(|y| (0..grid.width()).map(move |x| (x, y)))
+            .filter_map(|(x, y)| grid.height_at(x, y))
+            .map(view_height)
             .max()
             .unwrap_or(0)
     }
@@ -59,7 +65,7 @@ impl Heights for GridHeights<'_> {
     fn height_at(&self, cell: IVec2) -> Option<u8> {
         let x = u32::try_from(cell.x).ok()?;
         let y = u32::try_from(cell.y).ok()?;
-        self.0.height_at(x, y)
+        self.0.height_at(x, y).map(view_height)
     }
 }
 
@@ -615,7 +621,7 @@ pub(crate) fn build_town(
         .with_children(|root| {
             for y in 0..grid.depth() {
                 for x in 0..grid.width() {
-                    let h = grid.height_at(x, y).unwrap_or(0);
+                    let h = view_height(grid.height_at(x, y).unwrap_or(0));
                     let look = cell_look(grid, (x, y));
                     let image = cache
                         .0
@@ -1045,7 +1051,7 @@ mod tests {
         let mut found = Vec::new();
         for ty in 0..grid.depth() {
             for tx in 0..grid.width() {
-                let th = grid.height_at(tx, ty).unwrap_or(0);
+                let th = view_height(grid.height_at(tx, ty).unwrap_or(0));
                 if tile_z(tx, ty, th) <= figure.z {
                     continue;
                 }

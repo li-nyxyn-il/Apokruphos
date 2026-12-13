@@ -4,7 +4,8 @@
 //! A road's line runs through the world cells of its shape
 //! ([`RoadData::shape`]), each point the centre of its map cell, except that
 //! an end at a place with a town grid starts at the gate the road comes in
-//! by ([`Place::gate_for`]). The line is laid one cell wide: a cell is a
+//! by ([`Place::gate_for`]) and leaves it straight out through the town
+//! stamp's apron (step 31, [`GATE_EXIT`]) before it turns toward its shape. The line is laid one cell wide: a cell is a
 //! road cell when the line touches its square, edges and corners included
 //! (a "supercover" line). Such a line always joins each road cell to the
 //! next by a shared edge, so the road can be walked cell by cell, across
@@ -51,11 +52,13 @@ impl RoadLine {
             .iter()
             .map(|&(x, y)| map_cell_centre(MapCell::new(x, y)))
             .collect();
-        if let Some(gate) = gate_cell(file, &road.from, &road.to) {
-            points[0] = gate;
+        if let Some((gate, exit)) = gate_exit(file, &road.from, &road.to) {
+            points[0] = exit;
+            points.insert(0, gate);
         }
-        if let Some(gate) = gate_cell(file, &road.to, &road.from) {
-            *points.last_mut().expect("two points at least") = gate;
+        if let Some((gate, exit)) = gate_exit(file, &road.to, &road.from) {
+            *points.last_mut().expect("two points at least") = exit;
+            points.push(gate);
         }
         points.dedup();
         Some(RoadLine {
@@ -104,6 +107,35 @@ pub fn gate_cell(file: &WorldFile, place: &str, other: &str) -> Option<WorldCell
     let gate = place.gate_for(Some(other))?;
     let cell = grid.site_cell(&place.site(gate)?.key)?;
     Some(grid.world_cell(cell))
+}
+
+/// How far a road runs straight out of a town's gate before it turns toward
+/// the next point of its shape, in cells: through the town stamp's apron
+/// ([`crate::stamp::APRON`]) and one cell past it, so that a road never
+/// cuts back across the town it leaves.
+pub const GATE_EXIT: i32 = crate::stamp::APRON + 1;
+
+/// The gate cell a road from `place` toward `other` comes in by, and the
+/// cell [`GATE_EXIT`] cells straight out from it, away from the side of the
+/// town grid the gate stands on. A gate inside the grid, on no side, has
+/// its exit on itself.
+pub fn gate_exit(file: &WorldFile, place: &str, other: &str) -> Option<(WorldCell, WorldCell)> {
+    let gate = gate_cell(file, place, other)?;
+    let grid = file.towns.iter().find(|t| t.place == place)?;
+    let local = (gate.x - grid.origin.0, gate.y - grid.origin.1);
+    let (w, d) = (grid.width() as i32, grid.depth() as i32);
+    let out = if local.0 == 0 {
+        (-1, 0)
+    } else if local.0 == w - 1 {
+        (1, 0)
+    } else if local.1 == 0 {
+        (0, -1)
+    } else if local.1 == d - 1 {
+        (0, 1)
+    } else {
+        (0, 0)
+    };
+    Some((gate, gate.offset(out.0 * GATE_EXIT, out.1 * GATE_EXIT)))
 }
 
 /// The roads of the world with shapes, laid as lines.
@@ -168,11 +200,28 @@ impl RoadNet {
     /// water [`BRIDGE`], and road cells more than a step from a road cell
     /// beside them, in this chunk or the next, [`STAIRS`].
     pub fn lay(&self, chunk: &mut Chunk, seed: u64, maps: &WorldMaps) {
+        self.lay_with(
+            chunk,
+            |cell| crate::chunk::ground_height(seed, cell, maps),
+            |_| false,
+        );
+    }
+
+    /// [`RoadNet::lay`] on a chunk whose heights come from `height_of`
+    /// (town stamps, step 31), leaving out the road cells `skip` names (a
+    /// stamp's footprint, which the stamp has replaced). A road cell next to
+    /// a skipped one still gets stairs if the step between them needs it.
+    pub(crate) fn lay_with(
+        &self,
+        chunk: &mut Chunk,
+        height_of: impl Fn(WorldCell) -> i16,
+        skip: impl Fn(WorldCell) -> bool,
+    ) {
         let mask = self.road_mask(chunk.coord);
         let side = CHUNK_SIZE as u32;
         for y in 0..side {
             for x in 0..side {
-                if !mask[(y * side + x) as usize] {
+                if !mask[(y * side + x) as usize] || skip(chunk.coord.cell(x, y)) {
                     continue;
                 }
                 let mut flags = ROAD;
@@ -189,10 +238,7 @@ impl RoadNet {
                         (mask[i], chunk.height(nx as u32, ny as u32))
                     } else {
                         let next = cell.offset(dx, dy);
-                        (
-                            self.is_road(next),
-                            crate::chunk::ground_height(seed, next, maps),
-                        )
+                        (self.is_road(next), height_of(next))
                     };
                     if road && here.abs_diff(there) > 1 {
                         flags |= STAIRS;

@@ -4,10 +4,18 @@
 //! as the design's 32x16 isometric projection reads them. Each layer is
 //! written as rows of characters so the data diffs well:
 //!
-//! - `height`: `0` to `7`, steps of about one metre, relative to the town's base.
+//! - `height`: steps of about one metre, relative to the town's base. A row
+//!   of digits gives one cell a digit (`0` to `9`), as every grid did before
+//!   C2 step 31; a row with spaces in it gives one whole number a cell,
+//!   any `i16`, negative included (`"0 0 12 -3"`). There is no 0 to 7 cap
+//!   in the rules (Casimir, 7 Dec 2026); the editor's brush still paints
+//!   0 to [`MAX_TOWN_HEIGHT`] until step 39.
 //! - `walkable`: `.` for a cell a person can stand on, `#` for one they cannot.
 //! - `ramp`: `r` for a cell that joins its neighbours whatever the step
 //!   (stairs, a switchback), `.` otherwise.
+//!
+//! A grid also says how it sits on the generated ground (C2 step 31,
+//! [`StampMode`]): terraced, the default, or draped.
 //!
 //! Two next-door cells (sharing an edge) join when both are walkable and
 //! their heights differ by at most one step, or when either is a ramp. A
@@ -21,8 +29,72 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 
-/// The highest step a town cell may have.
+/// The highest step the editor's height brush paints. The rules have no cap
+/// (C2 step 31: stamp heights are `i16`); the editor takes taller heights
+/// in step 39.
 pub const MAX_TOWN_HEIGHT: u8 = 7;
+
+/// How a town grid sits on the generated ground (C2 step 31; Casimir,
+/// 7 Dec 2026).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StampMode {
+    /// A flat base: the ground under the grid is cut and filled to one
+    /// height, the grid's heights stand on it, and an apron round the grid
+    /// grades back to the ground with ramps, or a retaining wall where the
+    /// drop is more than the apron can take. The default.
+    #[default]
+    Terraced,
+    /// Each cell's height is relative to the generated ground under it, so
+    /// a butte or a slope comes from the height map and the grid adds its
+    /// streets, stairs, terraces and walls (hill towns such as Atzhaim).
+    Draped,
+}
+
+impl StampMode {
+    /// True for the default, [`StampMode::Terraced`].
+    pub fn is_terraced(&self) -> bool {
+        *self == StampMode::Terraced
+    }
+}
+
+/// The heights of one row of a grid's height layer, one a cell, or `None`
+/// if any cell is not a height. See the module notes for the two forms.
+pub fn row_heights(row: &str) -> Option<Vec<i16>> {
+    if row.contains(' ') {
+        row.split_whitespace().map(|t| t.parse().ok()).collect()
+    } else {
+        row.bytes()
+            .map(|b| b.is_ascii_digit().then(|| i16::from(b - b'0')))
+            .collect()
+    }
+}
+
+/// The cells in one row of a grid's height layer.
+fn row_cells(row: &str) -> usize {
+    if row.contains(' ') {
+        row.split_whitespace().count()
+    } else {
+        row.chars().count()
+    }
+}
+
+/// One row of a height layer, written the way [`row_heights`] reads it:
+/// digits when every height is 0 to 9, otherwise whole numbers split by
+/// spaces.
+pub fn write_height_row(heights: &[i16]) -> String {
+    if heights.iter().all(|h| (0..=9).contains(h)) {
+        heights
+            .iter()
+            .map(|&h| char::from(b'0' + h as u8))
+            .collect()
+    } else {
+        heights
+            .iter()
+            .map(i16::to_string)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
 
 /// How finely a position inside a town is counted: sixteenths of a cell.
 pub const SUBCELLS_PER_CELL: i32 = 16;
@@ -145,6 +217,10 @@ pub struct TownGrid {
     /// when there are any.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// How the grid sits on the generated ground (C2 step 31). Written only
+    /// when it is not the default, terraced.
+    #[serde(default, skip_serializing_if = "StampMode::is_terraced")]
+    pub stamp: StampMode,
 }
 
 impl TownGrid {
@@ -160,7 +236,7 @@ impl TownGrid {
 
     /// Columns in the grid.
     pub fn width(&self) -> u32 {
-        self.height.first().map_or(0, |row| row.len() as u32)
+        self.height.first().map_or(0, |row| row_cells(row) as u32)
     }
 
     /// Rows in the grid.
@@ -172,11 +248,17 @@ impl TownGrid {
         rows.get(y as usize)?.as_bytes().get(x as usize).copied()
     }
 
-    /// The height of a cell in steps, or `None` off the grid.
-    pub fn height_at(&self, x: u32, y: u32) -> Option<u8> {
-        Self::byte(&self.height, x, y)
-            .filter(u8::is_ascii_digit)
-            .map(|b| b - b'0')
+    /// The height of a cell in steps above the town's base, or `None` off
+    /// the grid.
+    pub fn height_at(&self, x: u32, y: u32) -> Option<i16> {
+        let row = self.height.get(y as usize)?;
+        if row.contains(' ') {
+            row.split_whitespace().nth(x as usize)?.parse().ok()
+        } else {
+            Self::byte(&self.height, x, y)
+                .filter(u8::is_ascii_digit)
+                .map(|b| i16::from(b - b'0'))
+        }
     }
 
     /// True for a cell on the grid that a person can stand on.
@@ -305,15 +387,19 @@ pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<(), DataError
         problem: problem.to_string(),
     };
     let depth = grid.height.len();
-    let width = grid.height.first().map_or(0, |row| row.chars().count());
+    let width = grid.height.first().map_or(0, |row| row_cells(row));
     if depth == 0 || width == 0 {
         return Err(shape("the grid has no cells"));
     }
-    let layers: [(&str, &Vec<String>, &str); 3] = [
-        ("height", &grid.height, "01234567"),
+    let layers: [(&str, &Vec<String>, &str); 2] = [
         ("walkable", &grid.walkable, ".#"),
         ("ramp", &grid.ramp, ".r"),
     ];
+    if let Some(y) = grid.height.iter().position(|row| row_cells(row) != width) {
+        return Err(shape(&format!(
+            "row {y} of the height layer is not {width} cells wide"
+        )));
+    }
     for (name, rows, _) in &layers {
         if rows.len() != depth {
             return Err(shape(&format!(
@@ -325,6 +411,28 @@ pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<(), DataError
             return Err(shape(&format!(
                 "row {y} of the {name} layer is not {width} cells wide"
             )));
+        }
+    }
+    for (y, row) in grid.height.iter().enumerate() {
+        if row_heights(row).is_some() {
+            continue;
+        }
+        let bad = if row.contains(' ') {
+            row.split_whitespace()
+                .enumerate()
+                .find(|(_, t)| t.parse::<i16>().is_err())
+                .map(|(x, t)| (x, t.chars().next().unwrap_or(' ')))
+        } else {
+            row.chars().enumerate().find(|(_, c)| !c.is_ascii_digit())
+        };
+        if let Some((x, found)) = bad {
+            return Err(DataError::BadTownCell {
+                place: key.clone(),
+                layer: "height".to_string(),
+                x: x as u32,
+                y: y as u32,
+                found,
+            });
         }
     }
     for (name, rows, allowed) in &layers {

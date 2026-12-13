@@ -390,7 +390,8 @@ fn draw_grid(
             let min = rect.min + egui::vec2(x as f32 * side, y as f32 * side);
             let cell = egui::Rect::from_min_size(min, egui::vec2(side, side));
             let height = grid.height_at(x, y).unwrap_or(0);
-            painter.rect_filled(cell, 0.0, height_colour(height));
+            let shade = height.clamp(0, i16::from(MAX_TOWN_HEIGHT)) as u8;
+            painter.rect_filled(cell, 0.0, height_colour(shade));
             if !grid.walkable(x, y) {
                 painter.rect_filled(cell.shrink(side * 0.1), 0.0, BLOCKED);
                 let stroke = egui::Stroke::new(1.0, egui::Color32::from_gray(120));
