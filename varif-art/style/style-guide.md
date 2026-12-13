@@ -39,6 +39,17 @@ Bierstadt's **compositions** — dark framing foreground, luminous middle distan
 
 Do not carry framing-foreground / lit-valley / shaft composition onto map tiles or open-ground sprite lighting.
 
+## Golden hour (approved 12 Dec 2026)
+
+Approved golden-hour lighting pass for the first-fight-on-real-tiles slice (`varif-art/slices/gh_v4/`). Palette stays **v2.3**; no new colours.
+
+- **Uniform lighting.** Lighting is uniform per time of day. One sun angle and one colour ramp apply across the whole region. Light varies only with slopes, cast shadows, and clouds. There is no banded or gradient lighting, and haze is added at render time, never baked into tiles. Same rule as [The Neck and Bierstadt](#the-neck-and-bierstadt) map lighting.
+- **Grass ramp (golden hour).** Shade `#404629` Needle Mid, Mid `#BE8B54` Lamp Gold, Lit `#D6AA5C` Star Gold, Highlight `#E5C695` Sunset Gold. Mid share about 59–69%; Shade share about 16–25%.
+- **Character cast shadows.** Separate overlay sprites in `#10271B` Forest Shade, about 1.75× the character's height, falling toward the lower right (east), anchored from their JSON (see `shadow_kaenyn_cast_golden.json` in the slice).
+- **Character rim light.** `#EFD7A5` Highlight Gold, 2 px on the head and shoulders.
+
+The Kaenyn in this approved slice is the generated SL-001 stand-in, not the hand-redrawn 32×32 final.
+
 ## Camera and zoom tiers
 
 The camera is a seamless, isometric-style view that mixes three-quarter characters with a more top-down map, and that zooms between close RPG play and grand strategy. Art is **authored at four fixed tiers**. The engine may interpolate the camera between them; do not author a fifth unofficial scale. At rest, snap to an integer pixel scale (see [Readability floor](#readability-floor-phone-and-browser)).
@@ -386,6 +397,7 @@ The floor grid (32×16, 2:1 isometric) and the 32×32 character canvas were conf
 
 ## Change log
 
+- **12 Dec 2026 — Golden hour slice v4 approved (Casimir).** Documented the approved golden-hour lighting pass for the first-fight-on-real-tiles slice: uniform per-mode lighting; grass ramp Needle Mid / Lamp Gold / Star Gold / Sunset Gold; separate Forest Shade cast-shadow overlays (~1.75× figure height, east / lower-right); 2 px Highlight Gold rim on head and shoulders. Assets under `varif-art/slices/gh_v4/`. No new palette colours; palette stays v2.3.
 - **12 Dec 2026 — Neck / Bierstadt scope corrected (Casimir).** On the top-down isometric map, Bierstadt is palette, colour, and light quality only (greens, ambers, alpenglow rose, storm slates, warm sandstone) — not a composition guide. Map lighting is physically even per mode; local variation only from slopes, cast shadows, and cloud shadows; distance haze is a camera/render effect, never baked into tiles. Bierstadt composition (framing foreground, luminous middle distance, horizon, storm-break shafts) is limited to horizon views: camp view, key art, loading or menu illustrations. Cross-links in art pillars, mood and lighting, day / golden hour, atmospheric perspective, biomes, environment, and the landscape reference list updated to match. No palette hexes, canvas specs, or engine rules changed.
 - **10 Dec 2026 — Neck landscape anchor: Albert Bierstadt.** Documented that Apokruphos is set in the Neck (a region of Varif) and that Albert Bierstadt is the primary artistic anchor for its landscape, atmosphere, and lighting, from Casimir's fourteen Bierstadt look-dev references. Added luminist daylight chiaroscuro, monumental verticality, and ground-level material-harmony principles. Scope later corrected on 12 Dec 2026 (map colour vs horizon-view composition). No palette hexes, canvas specs, or engine rules changed.
 - **8 Dec 2026, Casimir: Basin Green ramp from northern Shentz river-basin reference.** Palette moved to v2.3 (99 colours: 42 core, 52 day, 5 night; cap raised to 100). Basin Green is restricted to river basins and wet lowland grass; dry Shentz steppe stays on straw and golden grass. Art director ruling: the palette's minimum-distance target of ΔE 8 is measured in CIEDE2000.
