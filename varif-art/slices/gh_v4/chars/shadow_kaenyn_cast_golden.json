@@ -1,0 +1,16 @@
+{
+ "overlay": "shadow_kaenyn_cast_golden.png",
+ "size": [
+  65,
+  56
+ ],
+ "anchor_in_overlay_of_sprite_0_0": [
+  0,
+  0
+ ],
+ "length_factor": 1.75,
+ "figure_height_px": 32,
+ "direction": "east / lower-right, iso ground axis (2,1)",
+ "colour": "#10271B Forest Shade",
+ "note": "draw before the sprite at sprite_origin - anchor; painted only on ground"
+}

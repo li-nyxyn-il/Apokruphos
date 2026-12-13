@@ -1,0 +1,54 @@
+{
+ "grown day": {
+  "overlap": 0,
+  "gaps_in_bbox": 9216,
+  "covered": 9216,
+  "border_px_per_tile": 60,
+  "nonbase_border_px": {
+   "d01": 0,
+   "d02": 0,
+   "d03": 0,
+   "d04": 0
+  },
+  "pass": true
+ },
+ "v4": {
+  "overlap": 0,
+  "gaps_in_bbox": 9216,
+  "covered": 9216,
+  "border_px_per_tile": 60,
+  "nonbase_border_px": {
+   "d01": 0,
+   "d02": 0,
+   "d03": 0,
+   "d04": 0
+  },
+  "pass": true
+ },
+ "alt-b": {
+  "overlap": 0,
+  "gaps_in_bbox": 9216,
+  "covered": 9216,
+  "border_px_per_tile": 60,
+  "nonbase_border_px": {
+   "d01": 0,
+   "d02": 0,
+   "d03": 0,
+   "d04": 0
+  },
+  "pass": true
+ },
+ "alt-c": {
+  "overlap": 0,
+  "gaps_in_bbox": 9216,
+  "covered": 9216,
+  "border_px_per_tile": 60,
+  "nonbase_border_px": {
+   "d01": 0,
+   "d02": 0,
+   "d03": 0,
+   "d04": 0
+  },
+  "pass": true
+ }
+}
