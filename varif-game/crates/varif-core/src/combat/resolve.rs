@@ -261,33 +261,46 @@ impl Fight {
     ) -> (BTreeSet<ActorKey>, BTreeSet<ActorKey>) {
         events.push(CombatEvent::SubStepBegan { n });
         let prev = self.fighters.clone();
+        fire_conditions(runners, &prev, last_attacked, last_downed, events);
+        self.start_orders(n, runners, &prev, events);
+        self.move_all(runners, &prev, events);
+        let blows = self.strike(n, runners, &prev, events);
+        let finishing = tick_windups(runners);
+        let (downed, thrown) = self.land_blows(&blows, runners, events);
+        throw_riders(runners, thrown);
+        self.finish_wards_and_dismounts(finishing, events);
+        self.flee(runners, events);
+        self.settle_yields(n, runners, events);
+        (blows.attacked, downed)
+    }
 
-        // 1. Conditions.
-        for (&key, runner) in runners.iter_mut() {
-            let Some(condition) = runner.condition else {
-                continue;
-            };
-            if fires(condition.trigger, key, &prev, last_attacked, last_downed) {
-                runner.condition = None;
-                runner.queue = VecDeque::from([condition.then]);
-                runner.active = None;
-                runner.credit = 0;
-                events.push(CombatEvent::ConditionFired {
-                    actor: key,
-                    trigger: condition.trigger,
-                });
-            }
-        }
-
+    /// Stage 2: finish moves that are done and start each fighter's next
+    /// order.
+    fn start_orders(
+        &self,
+        n: u8,
+        runners: &mut BTreeMap<ActorKey, Runner>,
+        prev: &BTreeMap<ActorKey, Combatant>,
+        events: &mut Vec<CombatEvent>,
+    ) {
         // 2. Targets: finish moves that are done and start the next order.
         for (&key, runner) in runners.iter_mut() {
-            self.advance_orders(n, key, runner, &prev, events);
+            self.advance_orders(n, key, runner, prev, events);
         }
+    }
 
+    /// Stages 3 to 5: trace every move against `prev`, record it, and move
+    /// the fighters all at once.
+    fn move_all(
+        &mut self,
+        runners: &mut BTreeMap<ActorKey, Runner>,
+        prev: &BTreeMap<ActorKey, Combatant>,
+        events: &mut Vec<CombatEvent>,
+    ) {
         // 3 to 5. Trace, record and move, all at once.
         let mut traced: BTreeMap<ActorKey, Vec<Cell>> = BTreeMap::new();
         for (&key, runner) in runners.iter_mut() {
-            let cells = self.trace(key, runner, &prev);
+            let cells = self.trace(key, runner, prev);
             runner.moved_last = !cells.is_empty();
             if !cells.is_empty() {
                 traced.insert(key, cells);
@@ -301,7 +314,17 @@ impl Fight {
             }
             events.push(CombatEvent::Moved { actor: key, cells });
         }
+    }
 
+    /// Stage 6: strikes and rites that land this sub-step, against the
+    /// positions after its moves. Damage is collected, not yet applied.
+    fn strike(
+        &mut self,
+        n: u8,
+        runners: &mut BTreeMap<ActorKey, Runner>,
+        prev: &BTreeMap<ActorKey, Combatant>,
+        events: &mut Vec<CombatEvent>,
+    ) -> Blows {
         // 6. Strikes, against the positions after this sub-step's moves.
         // Damage is collected and applied together in the next stage.
         let defending: BTreeSet<ActorKey> = runners
@@ -455,28 +478,24 @@ impl Fight {
                 a.fatigue = a.fatigue.saturating_sub(HEAVY_FATIGUE_COST);
             }
         }
-        // Wards and dismounts that finish this sub-step.
-        let finishing: Vec<(ActorKey, Order)> = runners
-            .iter()
-            .filter_map(|(&key, r)| match r.active {
-                Some(Active::Fixed {
-                    order: order @ (Order::Ward | Order::Dismount),
-                    left: 1,
-                }) => Some((key, order)),
-                _ => None,
-            })
-            .collect();
-        for runner in runners.values_mut() {
-            if let Some(Active::Fixed { left, .. }) = &mut runner.active {
-                *left -= 1;
-                if *left == 0 {
-                    runner.active = None;
-                }
-            }
+        Blows {
+            harm,
+            spirit_blows,
+            wounds,
+            attacked,
         }
+    }
 
+    /// Stage 7, first part: damage and wounds land together; then who went
+    /// down and which riders were thrown.
+    fn land_blows(
+        &mut self,
+        blows: &Blows,
+        runners: &mut BTreeMap<ActorKey, Runner>,
+        events: &mut Vec<CombatEvent>,
+    ) -> (BTreeSet<ActorKey>, BTreeSet<ActorKey>) {
         // 7. Status: damage lands together, then the fallen and the fled.
-        for (target, severity, on_mount) in wounds {
+        for &(target, severity, on_mount) in &blows.wounds {
             let fighter = self.fighters.get_mut(&target).expect("struck fighter");
             match fighter.mount.as_mut().filter(|_| on_mount) {
                 Some(mount) => mount.wounds.push(severity),
@@ -485,7 +504,7 @@ impl Fight {
         }
         let mut downed = BTreeSet::new();
         let mut thrown = BTreeSet::new();
-        for ((target, struck), dealt) in harm {
+        for (&(target, struck), &dealt) in &blows.harm {
             let fighter = self.fighters.get_mut(&target).expect("struck fighter");
             let fell = match struck {
                 Struck::Health => {
@@ -544,7 +563,7 @@ impl Fight {
                     severity: DOWNED_SEVERITY,
                 });
             }
-            if fighter.spirit.is_some() && spirit_blows.contains(&target) {
+            if fighter.spirit.is_some() && blows.spirit_blows.contains(&target) {
                 fighter.banished = true;
                 events.push(CombatEvent::Banished { actor: target });
             }
@@ -554,15 +573,15 @@ impl Fight {
                 events.push(CombatEvent::MountBolted { rider: target });
             }
         }
-        // A thrown rider drops the rest of its orders, like a Downed
-        // fighter, and plans on foot next round (AI design 8.5).
-        for key in thrown {
-            if let Some(runner) = runners.get_mut(&key) {
-                runner.queue.clear();
-                runner.active = None;
-                runner.condition = None;
-            }
-        }
+        (downed, thrown)
+    }
+
+    /// Stage 7: wards and dismounts whose windup ended this sub-step.
+    fn finish_wards_and_dismounts(
+        &mut self,
+        finishing: Vec<(ActorKey, Order)>,
+        events: &mut Vec<CombatEvent>,
+    ) {
         for (key, order) in finishing {
             let Some(fighter) = self.fighters.get_mut(&key).filter(|f| f.is_up()) else {
                 continue;
@@ -583,6 +602,10 @@ impl Fight {
                 }
             }
         }
+    }
+
+    /// Stage 7: fighters who reached an exit leave the field.
+    fn flee(&mut self, runners: &mut BTreeMap<ActorKey, Runner>, events: &mut Vec<CombatEvent>) {
         for (&key, runner) in runners.iter_mut() {
             if !runner.arrived_at_exit {
                 continue;
@@ -597,6 +620,15 @@ impl Fight {
                 events.push(CombatEvent::Fled { actor: key });
             }
         }
+    }
+
+    /// Stage 7, last: yields are accepted or refused.
+    fn settle_yields(
+        &mut self,
+        n: u8,
+        runners: &mut BTreeMap<ActorKey, Runner>,
+        events: &mut Vec<CombatEvent>,
+    ) {
         // Yields, each decided on the state before any of this sub-step's
         // yields, so the order fighters are taken in does not matter.
         let mut decided: Vec<(ActorKey, Option<Side>)> = Vec::new();
@@ -638,7 +670,6 @@ impl Fight {
             runner.condition = None;
             events.push(CombatEvent::Yielded { actor: key });
         }
-        (attacked, downed)
     }
 
     /// Ends a move that is done and starts orders until one is running or
@@ -937,5 +968,80 @@ fn fires(
         Trigger::AllyDowned => last_downed
             .iter()
             .any(|downed| *downed != actor && prev.get(downed).is_some_and(|d| d.side == me.side)),
+    }
+}
+
+/// What a sub-step's strikes and rites did, before it lands (stage 6).
+struct Blows {
+    harm: BTreeMap<(ActorKey, Struck), u32>,
+    /// Spirits taking harm from a rite or a spirit-bane blow this sub-step:
+    /// brought down now, they are banished.
+    spirit_blows: BTreeSet<ActorKey>,
+    wounds: Vec<(ActorKey, Severity, bool)>,
+    attacked: BTreeSet<ActorKey>,
+}
+
+/// Stage 1: conditions that fire replace the rest of their fighter's plan.
+fn fire_conditions(
+    runners: &mut BTreeMap<ActorKey, Runner>,
+    prev: &BTreeMap<ActorKey, Combatant>,
+    last_attacked: &BTreeSet<ActorKey>,
+    last_downed: &BTreeSet<ActorKey>,
+    events: &mut Vec<CombatEvent>,
+) {
+    // 1. Conditions.
+    for (&key, runner) in runners.iter_mut() {
+        let Some(condition) = runner.condition else {
+            continue;
+        };
+        if fires(condition.trigger, key, prev, last_attacked, last_downed) {
+            runner.condition = None;
+            runner.queue = VecDeque::from([condition.then]);
+            runner.active = None;
+            runner.credit = 0;
+            events.push(CombatEvent::ConditionFired {
+                actor: key,
+                trigger: condition.trigger,
+            });
+        }
+    }
+}
+
+/// Counts every fixed order down one sub-step, and returns the wards and
+/// dismounts that finish now.
+fn tick_windups(runners: &mut BTreeMap<ActorKey, Runner>) -> Vec<(ActorKey, Order)> {
+    // Wards and dismounts that finish this sub-step.
+    let finishing: Vec<(ActorKey, Order)> = runners
+        .iter()
+        .filter_map(|(&key, r)| match r.active {
+            Some(Active::Fixed {
+                order: order @ (Order::Ward | Order::Dismount),
+                left: 1,
+            }) => Some((key, order)),
+            _ => None,
+        })
+        .collect();
+    for runner in runners.values_mut() {
+        if let Some(Active::Fixed { left, .. }) = &mut runner.active {
+            *left -= 1;
+            if *left == 0 {
+                runner.active = None;
+            }
+        }
+    }
+    finishing
+}
+
+/// A thrown rider drops the rest of its orders and plans on foot next
+/// round.
+fn throw_riders(runners: &mut BTreeMap<ActorKey, Runner>, thrown: BTreeSet<ActorKey>) {
+    // A thrown rider drops the rest of its orders, like a Downed
+    // fighter, and plans on foot next round (AI design 8.5).
+    for key in thrown {
+        if let Some(runner) = runners.get_mut(&key) {
+            runner.queue.clear();
+            runner.active = None;
+            runner.condition = None;
+        }
     }
 }

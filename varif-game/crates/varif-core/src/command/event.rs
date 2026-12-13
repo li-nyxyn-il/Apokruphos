@@ -1,0 +1,567 @@
+//! What happened: the events a command reports.
+
+use super::*;
+
+/// Something that happened in the world as the result of a command.
+///
+/// **Dates on events that take time.** An event's `on` is the date the
+/// player reads it under, so it follows what the event reports:
+///
+/// - Movement and waiting ([`Event::Traveled`], [`Event::Waited`],
+///   [`Event::Stepped`]) report where the party *arrived*, so they are
+///   dated at the end, after the clock moved and after any
+///   [`Event::DayPassed`] they caused.
+/// - Camp and sleep ([`Event::Slept`], [`Event::Camped`], [`Event::Rested`],
+///   [`Event::PackedUp`]) report the action as it *began* (a night settled
+///   into, a camp pitched or struck), so they are dated at the start,
+///   before the clock moved, and come ahead of any [`Event::DayPassed`]
+///   the action brings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Event {
+    Departed {
+        from: PlaceId,
+        to: PlaceId,
+        on: Date,
+    },
+    DayPassed {
+        date: Date,
+    },
+    RoadEncounter {
+        from: PlaceId,
+        to: PlaceId,
+        on: Date,
+    },
+    /// The party walked `distance` in `time` in this order and stopped.
+    /// `left` is what remains of the road. Zero means the next event is the
+    /// arrival. `on`, `hour` and `minute` are when it stopped.
+    Traveled {
+        from: PlaceId,
+        to: PlaceId,
+        distance: Distance,
+        left: Distance,
+        time: GameMinutes,
+        on: Date,
+        hour: u32,
+        minute: u32,
+        /// Fatigue of each party member who has a sheet, after this order.
+        fatigue: Vec<MemberFatigue>,
+    },
+    /// The party pitched camp beside the road. The night has not passed.
+    CampedOnRoad {
+        from: PlaceId,
+        to: PlaceId,
+        on: Date,
+    },
+    Arrived {
+        at: PlaceId,
+        on: Date,
+    },
+    /// The party came into a place with sites by one of its gates.
+    EnteredBy {
+        at: PlaceId,
+        gate: SiteId,
+        on: Date,
+    },
+    /// The party walked from one site to another inside a place. `from` is
+    /// `None` if it was not standing at any site.
+    Walked {
+        at: PlaceId,
+        from: Option<SiteId>,
+        to: SiteId,
+        on: Date,
+    },
+    /// In real time, the party set off across the town grid toward `to`, a
+    /// walk of `cells` steps that will take `minutes` game minutes.
+    WalkStarted {
+        at: PlaceId,
+        to: (u32, u32),
+        cells: u32,
+        minutes: u32,
+    },
+    /// The party finished a walk on a cell where no site stands.
+    ReachedCell {
+        at: PlaceId,
+        cell: (u32, u32),
+        on: Date,
+    },
+    /// The party pitched camp. The night has not passed and nothing was spent.
+    Camped {
+        at: PlaceId,
+        on: Date,
+    },
+    /// The party slept in its pitched camp and the night passed.
+    Rested {
+        at: PlaceId,
+        on: Date,
+        /// True when the camp is beside a road, between places; `at` is
+        /// then the place the party last left.
+        on_road: bool,
+        /// Fatigue of each party member who has a sheet, after the night.
+        fatigue: Vec<MemberFatigue>,
+        /// True when the party spent one of that supply. False means it was
+        /// missing, and the penalty for it was applied.
+        spent_food: bool,
+        spent_water: bool,
+        spent_wood: bool,
+    },
+    /// The pitched camp was taken down.
+    PackedUp {
+        at: PlaceId,
+        on: Date,
+        /// True when the camp was beside a road, as for [`Event::Rested`].
+        on_road: bool,
+    },
+    /// The party slept eight hours at an inn or a residence.
+    Slept {
+        at: PlaceId,
+        site: SiteId,
+        on: Date,
+        /// Fatigue of each party member who has a sheet, after the night.
+        fatigue: Vec<MemberFatigue>,
+        /// Copper paid. Zero at a residence. An inn pays [`INN_COPPER`].
+        copper: u32,
+    },
+    JournalWritten {
+        at: PlaceId,
+        on: Date,
+    },
+    PlaceAdded {
+        place: PlaceId,
+        from: PlaceId,
+        length: Distance,
+        on: Date,
+    },
+    /// Someone where the party has just arrived could join it. The front end
+    /// asks the player, and answers yes with [`Command::Recruit`].
+    RecruitOffered {
+        person: PersonId,
+        at: PlaceId,
+        on: Date,
+    },
+    /// Someone joined the party as a follower.
+    Recruited {
+        person: PersonId,
+        at: PlaceId,
+        on: Date,
+    },
+    /// The party travels in `mode` from now on.
+    TravelModeChanged {
+        mode: TravelMode,
+    },
+    /// The player learned of a crossing.
+    CrossingRevealed {
+        crossing: String,
+        source: RevealSource,
+    },
+    /// The player explored the map cells between `from` and `to`, lowest
+    /// first. `cells` counts the ones that were new.
+    AreaRevealed {
+        from: MapCell,
+        to: MapCell,
+        cells: u64,
+        source: RevealSource,
+    },
+    /// A crossing's state changed.
+    CrossingStateChanged {
+        crossing: String,
+        state: CrossingState,
+    },
+    /// A follower was sent away at `at`, and sets off for `home`: where
+    /// their schedule, or their post, has them. `home` is `at` when they
+    /// are home already.
+    Dismissed {
+        person: PersonId,
+        at: PlaceId,
+        home: PlaceId,
+        on: Date,
+    },
+    /// One faction's hostility toward another changed.
+    HostilityChanged {
+        from: FactionId,
+        toward: FactionId,
+        index: u32,
+    },
+    /// A faction's head changed. `None` means it has none now.
+    FactionHeadChanged {
+        faction: FactionId,
+        head: Option<PersonId>,
+    },
+    /// A person took a role other than the head role.
+    RoleAssigned {
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    },
+    /// A person gave up a role other than the head role.
+    RoleRemoved {
+        faction: FactionId,
+        role: RoleId,
+        person: PersonId,
+    },
+    /// A faction came into play, or left it.
+    FactionActiveChanged {
+        faction: FactionId,
+        active: bool,
+    },
+    /// A faction recorded a crime. One crime can be recorded by several.
+    CrimeRecorded {
+        id: CrimeId,
+        faction: FactionId,
+        offender: PersonId,
+        victim: Option<PersonId>,
+        kind: String,
+        weight: u32,
+    },
+    /// A record was pardoned or paid.
+    CrimeResolved {
+        id: CrimeId,
+        status: CrimeStatus,
+    },
+    /// An NPC's attitude toward the player changed.
+    AttitudeChanged {
+        person: PersonId,
+        index: u32,
+    },
+    /// The player put an item from the pack into a slot.
+    Equipped {
+        person: PersonId,
+        item: String,
+        slot: EquipSlot,
+    },
+    /// The player took an item out of a slot and put it back in the pack.
+    Unequipped {
+        person: PersonId,
+        item: String,
+        slot: EquipSlot,
+    },
+    /// The player used an item in the pack. The item is still carried.
+    Used {
+        person: PersonId,
+        item: String,
+    },
+    /// A use or consumed effect fired.
+    EffectFired {
+        person: PersonId,
+        item: String,
+        kind: EffectKind,
+        payload: EffectPayload,
+    },
+    /// A conversation began. While it lasts, only [`Command::Say`] and
+    /// [`Command::EndConversation`] are accepted.
+    ConversationOpened {
+        person: PersonId,
+        standing: Standing,
+        /// What the NPC says first: the line of the entry node of their
+        /// dialogue tree. Blank for a default tree.
+        opening: String,
+    },
+    /// The player said a line, and the NPC answered with `reply`, which may be
+    /// blank.
+    Said {
+        person: PersonId,
+        text: String,
+        reply: String,
+    },
+    ConversationEnded {
+        person: PersonId,
+    },
+    /// A dialogue action set a world flag.
+    FlagSet {
+        flag: String,
+    },
+    /// A dialogue action cleared a world flag.
+    FlagCleared {
+        flag: String,
+    },
+    /// An NPC handed items from their pack to the player.
+    ItemGiven {
+        person: PersonId,
+        item: String,
+        count: u32,
+    },
+    /// The player handed items from the pack to an NPC.
+    ItemTaken {
+        person: PersonId,
+        item: String,
+        count: u32,
+    },
+    /// Items were made from nothing and given to the player.
+    ItemGranted {
+        item: String,
+        count: u32,
+    },
+    /// A conversation ended in a fight. [`Event::FightBegan`] follows once
+    /// the conversation has closed.
+    CombatStarted {
+        person: PersonId,
+    },
+    /// An NPC became willing, or unwilling, to join the party.
+    RecruitableChanged {
+        person: PersonId,
+        recruitable: bool,
+    },
+    /// The NPC is too hostile to talk to, so interacting with them starts
+    /// combat: [`Event::FightBegan`] follows.
+    TooHostileToTalk {
+        person: PersonId,
+        friendliness: u32,
+    },
+    /// An NPC's schedule was replaced.
+    ScheduleChanged {
+        person: PersonId,
+    },
+    /// The party waited `hours` hours. This is how far the clock moved, which
+    /// is shorter than the order when a road encounter stopped it.
+    Waited {
+        hours: u32,
+        on: Date,
+        hour: u32,
+        minute: u32,
+    },
+    /// An explicit step moved the clock.
+    Stepped {
+        on: Date,
+        hour: u32,
+        minute: u32,
+    },
+    /// The clock changed mode.
+    TimeModeChanged {
+        mode: TimeMode,
+    },
+    /// How many game minutes now pass in one real minute.
+    TimeScaleChanged {
+        scale: u32,
+    },
+    /// A quest started. `known` is false for an unseen quest; a front end
+    /// leaves those out.
+    QuestStarted {
+        quest: String,
+        known: bool,
+    },
+    /// A quest moved from one stage to another.
+    QuestStageChanged {
+        quest: String,
+        from: String,
+        to: String,
+        known: bool,
+    },
+    /// An objective of a quest's stage was done.
+    ObjectiveDone {
+        quest: String,
+        objective: String,
+        known: bool,
+    },
+    /// A quest ended. `reason` names the kind rule that ended it, if one did.
+    QuestEnded {
+        quest: String,
+        outcome: Outcome,
+        reason: Option<String>,
+        known: bool,
+    },
+    /// An unseen quest became known.
+    QuestRevealed {
+        quest: String,
+    },
+    /// A dialogue choice signalled a quest.
+    QuestSignal {
+        quest: String,
+        name: String,
+    },
+    /// A topic was attached to a person.
+    TopicAdded {
+        person: PersonId,
+        topic: String,
+    },
+    /// A topic was detached from a person.
+    TopicRemoved {
+        person: PersonId,
+        topic: String,
+    },
+    /// Quests kept waking each other, and the check stopped after
+    /// [`crate::quest::MAX_QUEST_ROUNDS`] rounds.
+    QuestLoopStopped,
+    /// The player joined a faction.
+    JoinedFaction {
+        faction: FactionId,
+        role: Option<RoleId>,
+    },
+    /// The player left a faction.
+    LeftFaction {
+        faction: FactionId,
+    },
+    /// The player formed a faction.
+    FactionFormed {
+        faction: FactionId,
+    },
+    /// Someone was killed: by the placeholder command, or as a fallen
+    /// fighter's fate.
+    Killed {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// Someone was attacked: by the placeholder command, or by a fighter's
+    /// first strike at them in a fight.
+    Attacked {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// A fight opened ([`crate::combat`]). The clock is turn-based until it
+    /// ends, and only [`Command::SubmitPlans`] is accepted.
+    FightBegan {
+        fight: u32,
+        cause: FightCause,
+    },
+    /// One round of the fight was played. `events` are the round's, for the
+    /// view to play back sub-step by sub-step. `reasons` says why each
+    /// fighter the planner played did what it did, shown only now that the
+    /// round is played (AI design R5).
+    FightRound {
+        round: u32,
+        events: Vec<CombatEvent>,
+        #[serde(default)]
+        reasons: BTreeMap<ActorKey, ReasonTag>,
+    },
+    /// The fight is over and written back to the sheets.
+    FightEnded {
+        fight: u32,
+        outcome: FightOutcome,
+    },
+    /// The party won a fight and these fallen foes wait for the player's
+    /// [`Command::ChooseFate`]. The fight is not over until each has one.
+    FatesDue {
+        fighters: Vec<ActorKey>,
+    },
+    /// A fallen fighter's copper was taken (the Rob fate).
+    Robbed {
+        person: PersonId,
+        by: Option<PersonId>,
+        copper: u32,
+    },
+    /// A fallen fighter was taken captive (the Capture fate). COMBAT:
+    /// nothing holds a captive yet; quests and the story can react.
+    Captured {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// A fallen fighter was left to get up (the Leave fate).
+    Spared {
+        person: PersonId,
+        by: Option<PersonId>,
+    },
+    /// A wound closed ([`crate::combat::Wound`]).
+    WoundHealed {
+        person: PersonId,
+        severity: Severity,
+    },
+    /// What a road encounter met (C5): `count` of a species. A hostile
+    /// group opens a fight at once ([`Event::FightBegan`] follows); any
+    /// other keeps its distance.
+    MobsMet {
+        mob: MobId,
+        count: u8,
+        hostile: bool,
+    },
+    /// A beaten animal was killed (the Kill fate), leaving a carcass.
+    MobKilled {
+        mob: MobId,
+        fighter: ActorKey,
+        by: Option<PersonId>,
+        carcass: u32,
+    },
+    /// A beaten animal was left to limp away (the Leave fate).
+    MobSpared {
+        mob: MobId,
+        fighter: ActorKey,
+        by: Option<PersonId>,
+    },
+    /// An animal under a god's or a faction's protection was harmed (Fauna
+    /// 6.10; Decided, 3 Dec 2026: the cost is the patron's own). Nothing
+    /// applies the cost yet: favour and standing read this when they exist.
+    Offence {
+        mob: MobId,
+        trigger: Offend,
+        by: Option<PersonId>,
+        patron: Patron,
+        standing: i32,
+        place: PlaceId,
+    },
+    /// A carcass spoiled and is gone.
+    CarcassSpoiled {
+        carcass: u32,
+        mob: MobId,
+    },
+    /// A spirit the party beat was banished: a rite or a spirit-bane blow
+    /// brought it down, so it is ended, not only beaten (C7). No fate is
+    /// chosen for it.
+    SpiritBanished {
+        mob: MobId,
+        fighter: ActorKey,
+        by: Option<PersonId>,
+    },
+    /// A kryptid's body was slain with an ordinary weapon (the Kill fate,
+    /// C7). It leaves no carcass, and its spirit survives (Decided, 8 Dec
+    /// 2026): haunting (C8) starts a haunt from this.
+    KryptidBodySlain {
+        mob: MobId,
+        fighter: ActorKey,
+        by: Option<PersonId>,
+    },
+    /// A spirit began to haunt the player (combat spec 9.1, C8): it takes
+    /// [`crate::combat::HAUNT_RESILIENCE_PENALTY`] off the player's maximum
+    /// resilience until a proper rite ends it.
+    HauntStarted {
+        spirit: u32,
+        mob: MobId,
+        source: crate::combat::HauntSource,
+    },
+    /// A haunting spirit came back to attack, as `fighter` in the fight in
+    /// progress: after nights in the mountains, or because the party met
+    /// new wraiths (C8).
+    HauntReemerged {
+        spirit: u32,
+        mob: MobId,
+        fighter: ActorKey,
+    },
+    /// The fight a haunting spirit came back for ended without a rite
+    /// ending it: the haunt goes on, quiet again (Decided, 8 Dec 2026).
+    HauntDormant {
+        spirit: u32,
+        mob: MobId,
+    },
+    /// A proper rite ended a haunt: the spirit is eradicated, and the
+    /// player's maximum resilience comes back (C8).
+    HauntEnded {
+        spirit: u32,
+        mob: MobId,
+    },
+    /// A party member's horse was killed under them in a fight (C7). The
+    /// party goes on foot ([`Event::TravelModeChanged`] follows when it
+    /// was riding).
+    HorseKilled {
+        rider: PersonId,
+    },
+}
+
+impl Event {
+    /// True for a quest event the player has not seen: an event of an unseen
+    /// quest. Front ends leave these out of what they show.
+    pub fn unseen(&self) -> bool {
+        match self {
+            Event::QuestStarted { known, .. }
+            | Event::QuestStageChanged { known, .. }
+            | Event::ObjectiveDone { known, .. }
+            | Event::QuestEnded { known, .. } => !known,
+            Event::QuestSignal { .. } | Event::TopicAdded { .. } | Event::TopicRemoved { .. } => {
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// One party member's fatigue after a night that changed it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberFatigue {
+    pub person: PersonId,
+    pub fatigue: u32,
+}
