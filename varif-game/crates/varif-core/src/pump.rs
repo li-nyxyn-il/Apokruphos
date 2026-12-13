@@ -9,9 +9,9 @@
 //! keep using [`World::advance`] in minutes, and the scale does not shorten
 //! them.
 //!
-//! Every host uses these functions, so the egui window and the Bevy game run
-//! the clock the same way, and each frame that moves it goes into the
-//! host's [`Replay`].
+//! Every host uses these functions, so the egui window, the Bevy game and
+//! the rules tester run the clock the same way. The game and the egui
+//! window also put each frame that moves it into their [`Replay`].
 
 use std::time::Duration;
 
@@ -34,9 +34,24 @@ pub fn apply_elapsed_frame(
     carry_real_ms: &mut u128,
     frame_seconds: f32,
 ) -> ClockAdvance {
+    let seconds = elapsed_game_seconds(world, carry_real_ms, frame_seconds);
+    if seconds == 0 {
+        return idle();
+    }
+    replay.advance_seconds(world, seconds)
+}
+
+/// The whole game seconds a frame of `frame_seconds` real time is worth,
+/// with the part short of a second kept in `carry_real_ms`.
+///
+/// This is the arithmetic of [`apply_elapsed_frame`] without the advance,
+/// for a host that keeps no [`Replay`], such as the rules tester. It
+/// returns 0 and drops the carry in turn-based mode and while the clock is
+/// paused.
+pub fn elapsed_game_seconds(world: &World, carry_real_ms: &mut u128, frame_seconds: f32) -> u32 {
     if !is_running(world) {
         *carry_real_ms = 0;
-        return idle();
+        return 0;
     }
     if frame_seconds.is_finite() && frame_seconds > 0.0 {
         let added = (frame_seconds * 1000.0).round() as u128;
@@ -44,10 +59,7 @@ pub fn apply_elapsed_frame(
     }
     let (seconds, rest) = game_seconds(*carry_real_ms, world.time_scale);
     *carry_real_ms = rest;
-    if seconds == 0 {
-        return idle();
-    }
-    replay.advance_seconds(world, seconds)
+    seconds
 }
 
 fn idle() -> ClockAdvance {
