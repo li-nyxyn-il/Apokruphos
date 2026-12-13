@@ -379,21 +379,6 @@ fn steps_that_cannot_be_taken_change_nothing() {
         bubble.step(&mut world, &gen, path[3]),
         Err(BubbleError::NotNextDoor)
     );
-    // Off the road beside it (leaving the road is step 36).
-    let off = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-        .into_iter()
-        .map(|(dx, dy)| path[1].offset(dx, dy))
-        .find(|c| {
-            !path.contains(c)
-                && bubble
-                    .cell(*c)
-                    .is_some_and(|(_, f)| f & varif_core::ROAD == 0)
-        })
-        .unwrap();
-    assert!(matches!(
-        bubble.step(&mut world, &gen, off),
-        Err(BubbleError::CannotStep(_))
-    ));
     // On horseback.
     world
         .apply(Command::SetTravelMode {
