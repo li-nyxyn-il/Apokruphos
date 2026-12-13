@@ -52,7 +52,9 @@ impl Distance {
 
     /// Whole leagues, when the length is exactly that.
     pub fn whole_leagues(self) -> Option<u32> {
-        (self.0 % WALK_MINUTES_PER_LEAGUE == 0).then_some(self.0 / WALK_MINUTES_PER_LEAGUE)
+        self.0
+            .is_multiple_of(WALK_MINUTES_PER_LEAGUE)
+            .then_some(self.0 / WALK_MINUTES_PER_LEAGUE)
     }
 
     pub const fn is_zero(self) -> bool {

@@ -1065,9 +1065,11 @@ impl App {
         question(
             ui,
             &self.world,
-            &self.offers,
-            &self.ways,
-            &self.heading,
+            Prompt {
+                offers: &self.offers,
+                ways: &self.ways,
+                heading: &self.heading,
+            },
             &mut self.travel_hours,
             &mut self.wait_hours,
             action,
@@ -1101,19 +1103,31 @@ impl App {
     }
 }
 
+/// What the window is offering the player this frame, read by [`question`]:
+/// people to recruit, ways to choose from, and the legs still to walk.
+#[derive(Clone, Copy)]
+struct Prompt<'a> {
+    offers: &'a [PersonId],
+    ways: &'a Option<(PlaceId, Vec<Itinerary>, usize)>,
+    heading: &'a [PlaceId],
+}
+
 /// Whatever the window is waiting for the player to decide, shown under the
 /// map: whether to camp, what to say in a conversation, whether to recruit
 /// someone, which way to take, or whether to walk the next leg.
 fn question(
     ui: &mut egui::Ui,
     world: &World,
-    offers: &[PersonId],
-    ways: &Option<(PlaceId, Vec<Itinerary>, usize)>,
-    heading: &[PlaceId],
+    prompt: Prompt<'_>,
     hours: &mut u32,
     wait_hours: &mut u32,
     action: &mut Option<Action>,
 ) {
+    let Prompt {
+        offers,
+        ways,
+        heading,
+    } = prompt;
     if let Some(journey) = world.journey {
         ui.group(|ui| {
             if world.camped {

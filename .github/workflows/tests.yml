@@ -39,17 +39,47 @@ jobs:
       - name: Run the tests
         run: cargo test --workspace --locked
 
-      # Loads the data in data/ the way the game does. Fails on any error;
-      # warnings are printed but pass (add --strict to fail on them too).
+      # Loads the data in data/ the way the game does. Fails on any error or
+      # warning.
       - name: Check the data
-        run: cargo run -p varif-cli --locked -- check-data data
+        run: cargo run -p varif-cli --locked -- check-data --strict data
 
-  # The chunk generator must give the same bytes on the web build as on the
-  # desktop (C2 step 29). This builds varif-core's pinned-chunk and chunk
-  # tests for wasm32 and runs them in wasmtime; the pinned numbers are the
-  # same ones the native run checks.
+  # Every crate, tests included, must pass clippy with no warnings. The core
+  # also bans unordered maps and float functions that differ by platform
+  # (crates/varif-core/clippy.toml).
+  clippy:
+    name: cargo clippy
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: varif-game
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system libraries for the window
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libgl1-mesa-dev libasound2-dev libudev-dev libwayland-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: varif-game
+          key: clippy
+
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+  # The chunk generator and the fight rules must give the same bytes on the
+  # web build as on the desktop (C2 step 29, combat spec "Determinism"). This
+  # builds varif-core's pinned-chunk, chunk and combat golden-log tests for
+  # wasm32 and runs them in wasmtime; the pinned numbers and log hashes are
+  # the same ones the native run checks.
   wasm-determinism:
-    name: chunks on wasm32
+    name: determinism on wasm32
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -74,7 +104,7 @@ jobs:
           tar -xJf "$RUNNER_TEMP/wasmtime.tar.xz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/wasmtime-${WASMTIME_VERSION}-x86_64-linux" >> "$GITHUB_PATH"
 
-      - name: Run the chunk tests on wasm32
+      - name: Run the chunk and combat golden tests on wasm32
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
-        run: cargo test -p varif-core --locked --target wasm32-wasip1 --test chunk_golden --test chunks
+        run: cargo test -p varif-core --locked --target wasm32-wasip1 --test chunk_golden --test chunks --test combat --test planner

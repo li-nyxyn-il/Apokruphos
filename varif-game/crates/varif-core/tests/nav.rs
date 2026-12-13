@@ -21,7 +21,7 @@ fn assert_walk(grid: &NavGrid, path: &NavPath, from: MapCell, to: MapCell) {
         let step = grid
             .step_cost(pair[0], pair[1])
             .unwrap_or_else(|| panic!("no step from {:?} to {:?}", pair[0], pair[1]));
-        minutes += u64::from(step);
+        minutes += step;
     }
     assert_eq!(minutes, path.minutes);
 }

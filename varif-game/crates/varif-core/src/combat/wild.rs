@@ -17,7 +17,7 @@ use super::{ActorKey, AiProfile, Cell, Combatant, Fate, Fight, Side};
 use crate::command::{CommandError, Event};
 use crate::ids::PersonId;
 use crate::mob::{mob, mobs, Carcass, MobDef, MobId, Offend};
-use crate::rng::{derive, roll_range, DOMAIN_ENCOUNTER};
+use crate::rng::{derive, roll_chance, roll_range, DOMAIN_ENCOUNTER};
 use crate::world::{TimeMode, World};
 use crate::{HOURS_PER_DAY, MINUTES_PER_HOUR};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const ENCOUNTER_SPECIES: u64 = 1;
 const ENCOUNTER_GROUP: u64 = 2;
 const HUNT_GROUP: u64 = 3;
+const ENCOUNTER_ROLL: u64 = 4;
 
 /// Where the party stands in a hunt: it has stalked to Near of the herd,
 /// which stands in the middle of the field. PLACEHOLDER.
@@ -281,6 +282,24 @@ impl World {
     /// drawn from the game seed, the day and the road (Fauna 8.4), never
     /// from the world's running random stream. PLACEHOLDER for Fauna's
     /// encounter tables by biome and hour (Mob1).
+    /// Whether the party meets something on the road between `from` and
+    /// `to` today, with `percent` chance. Drawn from the game seed, the day
+    /// and the road like [`World::road_mobs`], never from the world's
+    /// running random stream, so it cannot shift any other draw.
+    pub(crate) fn road_encounter_roll(&self, from: u64, to: u64, percent: u32) -> bool {
+        let day = u64::from(self.date.days_since(crate::Date {
+            year: 0,
+            day_of_year: 0,
+        }));
+        let (a, b) = if from <= to { (from, to) } else { (to, from) };
+        let draw = derive(
+            self.game_seed(),
+            DOMAIN_ENCOUNTER,
+            &[day, a, b, ENCOUNTER_ROLL],
+        );
+        roll_chance(draw, percent)
+    }
+
     pub(crate) fn road_mobs(&self, from: u64, to: u64) -> Option<(&'static MobDef, u8)> {
         let day = u64::from(self.date.days_since(crate::Date {
             year: 0,

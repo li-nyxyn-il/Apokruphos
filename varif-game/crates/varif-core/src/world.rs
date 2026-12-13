@@ -880,7 +880,7 @@ impl World {
                     length + road.length,
                     stops + 1,
                 );
-                let better = best[nbr.index()].map_or(true, |old| candidate < old);
+                let better = best[nbr.index()].is_none_or(|old| candidate < old);
                 if better {
                     best[nbr.index()] = Some(candidate);
                     parent[nbr.index()] = Some(here);
@@ -950,7 +950,7 @@ impl World {
                     roads: here.roads + 1,
                     first_step: if here.roads == 0 { to } else { here.first_step },
                 };
-                let better = best[to.index()].map_or(true, |old| {
+                let better = best[to.index()].is_none_or(|old| {
                     (candidate.length, candidate.roads) < (old.length, old.roads)
                 });
                 if !settled[to.index()] && better {

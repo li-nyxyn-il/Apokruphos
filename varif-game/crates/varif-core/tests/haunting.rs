@@ -254,10 +254,12 @@ fn only_the_player_can_be_given_haunt() {
         followers: haunt,
     };
     assert!(table.problem().is_some());
-    let mut table = DefeatTable::default();
-    table.player = FateRule {
-        allowed: vec![Fate::Haunt, Fate::Leave],
-        default: Fate::Haunt,
+    let table = DefeatTable {
+        player: FateRule {
+            allowed: vec![Fate::Haunt, Fate::Leave],
+            default: Fate::Haunt,
+        },
+        ..DefeatTable::default()
     };
     assert_eq!(table.problem(), None);
     assert!(table.haunts());

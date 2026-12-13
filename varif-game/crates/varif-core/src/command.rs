@@ -2683,7 +2683,11 @@ impl World {
         if let Some(j) = self.journey.as_mut() {
             j.last_encounter_roll = Some(self.date);
         }
-        if self.rng.chance(journey.encounter_chance) {
+        if self.road_encounter_roll(
+            u64::from(journey.from.0),
+            u64::from(journey.to.0),
+            journey.encounter_chance,
+        ) {
             Some(Event::RoadEncounter {
                 from: journey.from,
                 to: journey.to,

@@ -9,7 +9,7 @@ use std::{
 use varif_core::{
     check_person_file, factions_file_text, load_world_with, parse_factions_file, person_file_of,
     person_file_text, unreachable_nodes, Akstada, Blood, Character, FactionId, Heritage,
-    PersonFile, PersonId, Role, Tongue, BASE_ATTITUDE,
+    NewCharacter, PersonFile, PersonId, Role, Tongue, BASE_ATTITUDE,
 };
 
 /// Key given to a new person, before it is made unique.
@@ -74,20 +74,20 @@ pub fn is_saved(disk: &[(String, String)], key: &str) -> bool {
 
 /// A sheet for a new ordinary NPC.
 pub fn blank_sheet() -> Character {
-    Character::new(
-        Role::Npc {
+    Character::new(NewCharacter {
+        role: Role::Npc {
             follower: false,
             attitude: BASE_ATTITUDE,
         },
-        30,
-        Blood::Red,
-        Heritage::Shentzi,
-        Akstada::Thief,
-        vec![Tongue::Shentz],
-        "ASSUMPTION: to be written",
-        FactionId::ECUMENCI,
-        Vec::new(),
-    )
+        age: 30,
+        blood: Blood::Red,
+        heritage: Heritage::Shentzi,
+        akstada: Akstada::Thief,
+        tongues: vec![Tongue::Shentz],
+        background: "ASSUMPTION: to be written".to_string(),
+        primary: FactionId::ECUMENCI,
+        secondary: Vec::new(),
+    })
     .expect("the blank sheet is valid")
 }
 

@@ -44,8 +44,9 @@ pub fn mix(mut z: u64) -> u64 {
 
 /// The domain of every draw a fight makes ([`crate::combat`]).
 pub const DOMAIN_FIGHT: u64 = 0x4649_4748_5400_0001;
-/// The domain of road and chunk encounter rolls (Fauna 8.4). Nothing uses it
-/// yet; it is fixed here so that it can never collide with a fight.
+/// The domain of road and chunk encounter rolls (Fauna 8.4): whether the
+/// party meets something on a road today, what it meets, and hunts. Kept
+/// apart so that it can never collide with a fight.
 pub const DOMAIN_ENCOUNTER: u64 = 0x454E_434F_554E_5401;
 /// The domain of the generated ground: the chunk generator's height noise
 /// and biome dithering (C2 step 29, [`crate::chunk`]).

@@ -194,7 +194,7 @@ impl Plan {
                     }
                     let mut stretch = *stretch;
                     if left.is_empty() {
-                        stretch.start = stretch.start + walked;
+                        stretch.start += walked;
                     }
                     left.push(stretch);
                 }
@@ -531,7 +531,7 @@ impl World {
     ) -> bool {
         plan.ahead(minute).iter().any(|stretch| {
             self.crossings_on(stretch.from, stretch.to)
-                .filter(|crossing| only.map_or(true, |key| crossing.key == key))
+                .filter(|crossing| only.is_none_or(|key| crossing.key == key))
                 .any(|crossing| {
                     !self.open_after(crossing, entries, mode) && self.lies_on(crossing, *stretch)
                 })
@@ -590,12 +590,12 @@ impl World {
                             return false;
                         }
                         let at = c.along_from(stretch.from, road.length);
-                        let on_stretch = if strict_start {
+
+                        if strict_start {
                             stretch.start < at && at <= stretch.end
                         } else {
                             stretch.start <= at && at <= stretch.end
-                        };
-                        on_stretch
+                        }
                     });
                     if !shut {
                         ways.push((Some(stretch), end, stretch.length()));
