@@ -22,6 +22,7 @@ use std::path::Path;
 use std::time::Instant;
 use std::{env, fs, process};
 use varif_core::combat::{plan_side, Fate, Order, Plan, Side};
+use varif_core::command::{INN_COPPER, MAX_WAIT_HOURS, MIN_WAIT_HOURS};
 use varif_core::pump;
 use varif_core::text::{event_line, person_name, site_name};
 use varif_core::{
@@ -35,7 +36,10 @@ const DEFAULT_DATA: &str = "data/world";
 /// many, the quickest, are offered.
 const MAX_WAYS: usize = 5;
 
-const HELP: &str = "\
+/// The command list. The numbers come from the rules, so they cannot drift.
+fn help() -> String {
+    format!(
+        "\
 Commands:
   look            describe where the party is and where the roads lead
   sheet           show the player character
@@ -72,7 +76,7 @@ Commands:
   rest            sleep eight hours in camp; spends one food, one water
                   and one wood
   pack            pack up the camp; this takes an hour
-  wait <hours>    wait from 1 to 24 hours; on the road an encounter
+  wait <hours>    wait from {MIN_WAIT_HOURS} to {MAX_WAIT_HOURS} hours; on the road an encounter
                   stops the wait and the rest of the order is not spent
   step            pass one hour
   travel          show how the party travels
@@ -84,9 +88,9 @@ Commands:
   mode turn       ignore elapsed minutes; time moves when a command spends
                   it, or on step
   scale           show how many game minutes pass per real minute
-  scale <n>       set that, from 1 to 60; 1 matches the wall clock.
+  scale <n>       set that, from {MIN_TIME_SCALE} to {MAX_TIME_SCALE}; 1 matches the wall clock.
                   Camp, sleep, travel, wait, and step are not sped up
-  sleep           sleep eight hours at an inn for 5 copper, or at a
+  sleep           sleep eight hours at an inn for {INN_COPPER} copper, or at a
                   residence for free
   write <text>    add a journal entry
   journal         read the journal
@@ -107,7 +111,9 @@ Commands:
                   set a crossing intact, damaged, destroyed or closed
   save <file>     write the whole world to a file
   help            show this list
-  quit            leave";
+  quit            leave"
+    )
+}
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -159,7 +165,7 @@ fn main() {
         }
     };
 
-    println!("{HELP}\n");
+    println!("{}\n", help());
     look(&world);
 
     let stdin = io::stdin();
@@ -385,7 +391,7 @@ fn main() {
         match word {
             "" => {}
             "quit" | "exit" => break,
-            "help" => println!("{HELP}"),
+            "help" => println!("{}", help()),
             "look" => look(&world),
             "nearby" => nearby(&world),
             "interact" | "talk" => interact(&mut world, rest),
@@ -647,7 +653,7 @@ fn wait(world: &mut World, rest: &str) {
         Ok(hours) => {
             run(world, Command::Wait { hours });
         }
-        Err(_) => println!("Wait from 1 to 24 hours: wait <hours>."),
+        Err(_) => println!("Wait from {MIN_WAIT_HOURS} to {MAX_WAIT_HOURS} hours: wait <hours>."),
     }
 }
 
