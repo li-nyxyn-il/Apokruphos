@@ -16,22 +16,28 @@ Locked colour set: **palette v2.3, 99 colours** (42 core / shared, 52 daylight /
 
 1. **Scale contrast.** People are small under stone. Robed figures at the foot of colossal pillars, a single rider under a sky of red stars, a valley that could swallow a column: this is the world's first impression.
 2. **Two lighting worlds, one core.** Night is still low-key gold against black: most of a night frame lives in the void ramps, and gold, ivory, and torchlight are small, hard, and precious. Day is daylight grandeur — open sky, sunlit grass, long views — without abandoning the same metals, cloth, and caste colours. Do not paint a day valley in the blood-red celestia, and do not fill a night sky with Zenith Blue.
-3. **Aerial perspective.** Layered ridges fade one ramp step at a time toward Distance Blue and Horizon Veil. Depth is a colour rule, not a blur. This is the Blue Ridge, the winter Appalachian valley, and the Hudson River School / Bierstadt / Cole light: air as a stack of hues. For the **Neck** — the region of Varif in which Apokruphos is set — **Albert Bierstadt** is the primary, top-level artistic anchor for landscape, atmosphere, and lighting (see [The Neck and Bierstadt](#the-neck-and-bierstadt)).
+3. **Aerial perspective.** Where a view shows distance and a horizon, layered ridges fade one ramp step at a time toward Distance Blue and Horizon Veil. Depth is a colour rule, not a blur — the Blue Ridge, the winter Appalachian valley, and Hudson River School / Bierstadt / Cole air as a stack of hues. That stack belongs on painted views with a horizon (camp view, key art, loading or menu illustrations), not as banded lighting baked into isometric map tiles. For the **Neck** — the region of Varif in which Apokruphos is set — **Albert Bierstadt** anchors palette, colour, and light quality on the map, and composition only on horizon views (see [The Neck and Bierstadt](#the-neck-and-bierstadt)).
 4. **The red celestia.** Stars are red, and they move from night to night into new constellations. The night sky is a character, built as its own layer, never a generic blue-black starfield.
 5. **Roman dress in a harsh mountain world.** Lorica, paludamentum, laurel, and cut stone — not generic medieval Europe. The clothes are imperial; the land is mountains, valleys, meadows, and canyons.
 6. **Blood made visible at every zoom.** Red-blood, blue-blood, and black-blood must read as skin (and, at a distance, as a colour block or banner) from a close character view down to a grand-strategy map, including on a phone screen.
 
 ## The Neck and Bierstadt
 
-**Apokruphos is set in the Neck**, a region of Varif. Landscape, atmosphere, and lighting for Neck exteriors take **Albert Bierstadt** as the primary artistic anchor — above any single photograph or biome note — drawn from Casimir's Bierstadt reference set (fourteen look-dev paintings). Do not trace or filter those paintings into sprites; take composition, value structure, and light. Palette hexes, canvas sizes, and engine rules stay as elsewhere in this guide and in `sprite-tile-spec.md`.
+**Apokruphos is set in the Neck**, a region of Varif. Casimir's Bierstadt reference set (fourteen look-dev paintings) is the top-level Neck colour and light-quality anchor — above any single photograph or biome note. Do not trace or filter those paintings into sprites or tiles. Palette hexes, canvas sizes, and engine rules stay as elsewhere in this guide and in `sprite-tile-spec.md`.
 
-Three visual principles, used together:
+### Map (top-down isometric world)
 
-1. **Luminist chiaroscuro in open daylight.** Bridges the project's gold-on-dark chiaroscuro pillar with daytime exteriors. Deep, shadowed foregrounds — dark pines, rocks, mossy ledges — frame glowing sunlit valleys. Heavy slate storm clouds break open with diagonal shafts of warm amber light. Distant air holds an atmospheric golden or rosy haze. Day and golden-hour modes carry this structure; overcast keeps the soft even light already defined below, without inventing new colours.
-2. **Monumental scale and verticality.** Sheer cathedral-like rock cliffs, towering snow peaks, tall waterfalls plunging into sunlit mist, and glassy reflective basin lakes. Scale contrast (pillar 1) is not only architecture: the land itself must dwarf figures and tokens at Close through Operational zoom.
-3. **Ground-level and material harmony.** One cohesive Neck world from existing palette ramps — not new hexes. Dappled warm sunlight across sandstone architecture and deep shadowed doorways (old Yhlgori stonework); golden-ochre steppe and plains (straw / golden grass); mossy woodland clearings and wet lowland greens (**Basin Green** only where the river-basin rule allows); cool slate storm fronts (overcast / Mid Ridge / Near Mass); rose-gold alpenglow on high peaks (Alpenglow ramp at dusk). Biome notes below still name which ramp belongs where; Bierstadt is how those ramps sit in one frame.
+On the game map, Bierstadt is a reference for **palette, colour, and light quality only**: his greens, ambers, alpenglow rose, storm slates, and warm sandstone. He is **not** a composition guide for the map. There is no framing dark foreground, no lit valley, and no horizon, because the map has no fixed foreground or horizon.
 
-Cole and the photograph set remain supporting references. When a Neck day or golden-hour scene must choose a lighting story, prefer Bierstadt's luminist daylight structure over a flat, evenly lit meadow postcard.
+**Even lighting.** Lighting on the map is physically even. Golden hour, like any time of day, is **one uniform lighting state** applied across all open ground; the same rule holds for day and night. Light only varies where something causes it: slopes facing toward or away from the sun, cast shadows from cliffs, trees, and buildings, and cloud shadows. Distance haze is a camera or rendering effect, not something baked into the tiles. Do not bake banded or gradient lighting across tile regions.
+
+**Material harmony from Bierstadt's colours.** One cohesive Neck world from existing palette ramps — not new hexes. Sandstone architecture and deep shadowed doorways (old Yhlgori stonework); golden-ochre steppe and plains (straw / golden grass); mossy woodland clearings and wet lowland greens (**Basin Green** only where the river-basin rule allows); cool slate storm fronts (overcast / Mid Ridge / Near Mass); rose-gold alpenglow on high peaks (Alpenglow ramp at dusk). Biome notes below still name which ramp belongs where; Bierstadt is how those hues sit together under one even lighting mode.
+
+### Horizon views (camp, key art, loading / menu)
+
+Bierstadt's **compositions** — dark framing foreground, luminous middle distance, visible horizon, storm-break light shafts — apply to painted views that show a horizon: the **camp view** Casimir is considering, plus key art and loading or menu illustrations. There, luminist daylight chiaroscuro, monumental verticality (cathedral cliffs, snow peaks, waterfall mist, reflective basin lakes), and layered aerial haze are in scope. Cole and the photograph set remain supporting references for those surfaces.
+
+Do not carry framing-foreground / lit-valley / shaft composition onto map tiles or open-ground sprite lighting.
 
 ## Camera and zoom tiers
 
@@ -42,9 +48,9 @@ The floor grid is a **2:1 isometric 32×16 diamond** (confirmed 2026-11-16). The
 | Tier | Working name | Camera feel | Character LOD | Terrain LOD | What must still read |
 | --- | --- | --- | --- | --- | --- |
 | 1 | **Close / RPG** | Three-quarter isometric. A character is large enough to show a face. | Full **32×32** sprite (default): cloth folds, gold trim, weapon, hair or helm, inverted eyes. | **32×16** diamond tiles with full material ramps and props. | Caste skin, eye treatment, Line colours on cloak or jewellery, silhouette. |
-| 2 | **Tactical / party** | Still three-quarter, pulled back over a street, camp, or skirmish. | Same 32×32 asset nearest-neighbour scaled, or a **16×16 LOD**: silhouette, helm or hair mass, cloak colour. Eyes may collapse to one iris pixel or disappear. | 32×16 diamond tiles, fewer props, broader material blocks. Atmospheric layers start to tell. | Caste as a colour block, Line colour, unit role (soldier, rider, civilian). |
-| 3 | **Operational / province** | Flatter isometric, almost top-down. Valleys and roads become the subject. | **16×16 unit token**: helm, cloak, shield; a caste tint on the body. No face. | Chunked terrain, roads, keeps, river and ridge masses. Distance blues do real work. | Token type, caste tint, a fragment of Line colour, biome mass. |
-| 4 | **Strategic / map** | Grand-strategy map of the Neck (or a theatre of it). Shallow 2:1 or flattened iso. | **8×8 or 16×16 banner or icon.** No body. | Biome fills, mountain glyphs, city and keep marks, roads as strokes, a simplified aerial-perspective stack. | Line heraldry, faction or caste colour, terrain mass (mountain, valley, water, meadow, desert, settlement). |
+| 2 | **Tactical / party** | Still three-quarter, pulled back over a street, camp, or skirmish. | Same 32×32 asset nearest-neighbour scaled, or a **16×16 LOD**: silhouette, helm or hair mass, cloak colour. Eyes may collapse to one iris pixel or disappear. | 32×16 diamond tiles, fewer props, broader material blocks; even mode lighting, local cast shadows only. | Caste as a colour block, Line colour, unit role (soldier, rider, civilian). |
+| 3 | **Operational / province** | Flatter isometric, almost top-down. Valleys and roads become the subject. | **16×16 unit token**: helm, cloak, shield; a caste tint on the body. No face. | Chunked terrain, roads, keeps, river and ridge masses under even mode lighting; any distance haze is render-side, not baked into tiles. | Token type, caste tint, a fragment of Line colour, biome mass. |
+| 4 | **Strategic / map** | Grand-strategy map of the Neck (or a theatre of it). Shallow 2:1 or flattened iso. | **8×8 or 16×16 banner or icon.** No body. | Biome fills, mountain glyphs, city and keep marks, roads as strokes; simplified distance may be a render pass, not pre-banded tile fills. | Line heraldry, faction or caste colour, terrain mass (mountain, valley, water, meadow, desert, settlement). |
 
 Switch LOD at the tier thresholds. A short crossfade is fine during a seamless zoom. Do not bilinear-filter the sprites on the way through.
 
@@ -63,25 +69,27 @@ The game is **desktop first**, and may also ship on **phone and in a browser**. 
 
 ## Mood and lighting
 
-**Key light, production default:** upper-left, about 10–11 o'clock, 30–45° elevation. Tile bevels and face planes stay consistent across the atlas. If a scene is deliberately flipped (a west-facing cliff at dusk, a shrine lit from a right-hand fire), note the exception on the asset. Neck day and golden-hour exteriors may add Bierstadt-style diagonal shafts through broken storm cloud (still nearest-neighbour, still locked palette — amber from Sunset Gold / Straw Sun / Highlight Gold, not a soft wash).
+**Key light, production default:** upper-left, about 10–11 o'clock, 30–45° elevation. Tile bevels and face planes stay consistent across the atlas. If a scene is deliberately flipped (a west-facing cliff at dusk, a shrine lit from a right-hand fire), note the exception on the asset.
 
-**Hue-shifted shading.** Shadows are not a darker version of the mid painted in grey. Night shadows go cool (Cliff Teal, Void Ink). Torch shadows go to Hearth Dark and Cloak Shade. Daytime flesh shadows go to Skin Shade, slightly red, not a cold grey. Daytime foliage shadows go to Forest Shade or Grass Shade, not Charcoal. A mid that cannot reach its shade in three steps or fewer needs a ramp review, not a new colour. In Neck daylight, keep the luminist split: near mass in deep shade (Needle Dark, Forest Shade, Granite Shade, Canyon Shade), playfield and far cleft lit — the same gold-on-dark idea as night portraits, translated to open air ([The Neck and Bierstadt](#the-neck-and-bierstadt)).
+**Map lighting is even.** On the isometric map, each lighting mode is one uniform state across open ground. Do not paint Bierstadt framing-foreground / lit-valley splits or storm-break diagonal shafts into map tiles. Local light variation comes only from geometry and occlusion: sun-facing vs away-facing slopes, and cast shadows from cliffs, trees, buildings, and clouds ([The Neck and Bierstadt](#the-neck-and-bierstadt)). Storm-break amber shafts (Sunset Gold / Straw Sun / Highlight Gold, nearest-neighbour, locked palette — a click, not a soft wash) belong on horizon views such as camp, key art, and loading or menu illustrations.
+
+**Hue-shifted shading.** Shadows are not a darker version of the mid painted in grey. Night shadows go cool (Cliff Teal, Void Ink). Torch shadows go to Hearth Dark and Cloak Shade. Daytime flesh shadows go to Skin Shade, slightly red, not a cold grey. Daytime foliage shadows go to Forest Shade or Grass Shade, not Charcoal. A mid that cannot reach its shade in three steps or fewer needs a ramp review, not a new colour. On the map, shade open ground with the mode's even key light and only those local causes — not a baked near-dark / far-lit luminist split across the playfield.
 
 ## Time of day and lighting modes
 
-Pick **one** lighting mode per scene (and per sprite, except for a deliberate mixed-light interior). The core ramps — void, gold, torch, caste, cloth, linen, shared stone — are available in every mode. The night-sky ramp and the daylight landscape ramps are not interchangeable.
+Pick **one** lighting mode per scene (and per sprite, except for a deliberate mixed-light interior). On the map, that mode is a **uniform lighting state** for all open ground. The core ramps — void, gold, torch, caste, cloth, linen, shared stone — are available in every mode. The night-sky ramp and the daylight landscape ramps are not interchangeable.
 
 ### Day
 
-Clear or lightly clouded daylight. The heavens use **Day sky blue**: Zenith Blue at the top of the dome, Sky Mid and Sky Light lower, Sky Pale for thin cloud and the brightest atmosphere. The land uses the biome ramps at full contrast. Sun edges are small and hard: Grass Sun, Lime Pale, Highlight Gold, Snow Lit — a click, not a wash. Far ridges follow the [atmospheric-perspective](#atmospheric-perspective) rule, cool and blue.
+Clear or lightly clouded daylight. The heavens use **Day sky blue**: Zenith Blue at the top of the dome, Sky Mid and Sky Light lower, Sky Pale for thin cloud and the brightest atmosphere. The land uses the biome ramps at full contrast under one even day key. Sun edges are small and hard: Grass Sun, Lime Pale, Highlight Gold, Snow Lit — a click, not a wash. Do not bake cool banded haze into day map tiles; distance haze is a camera or rendering effect (see [atmospheric perspective](#atmospheric-perspective)).
 
-References: Casimir's Bierstadt set for Neck luminist daylight; the Yellowstone meadow, the sunlit clearing, the lake with fireweed, the waterfall, the Big Bend cliff and canyon mouth, the juniper-and-sandstone cliff.
+Colour quality references: Casimir's Bierstadt set for Neck day greens, ambers, and warm sandstone; the Yellowstone meadow, the sunlit clearing, the lake with fireweed, the waterfall, the Big Bend cliff and canyon mouth, the juniper-and-sandstone cliff. Bierstadt day *composition* (framing foreground, lit valley, shafts) is for horizon views only.
 
 ### Golden hour
 
-Low sun, long shadows, gold in the air. Shadows go to Forest Shade, Sunset Shade, or Canyon Shade, not Void Ink. Near the sun, the sky and lit stone shift toward Sunset Gold, Sunset Orange, and Straw Sun. The opposite sky may stay at Sky Mid or Sky Pale. Far ridges may take the two farthest atmospheric steps *tinted* toward Sunset Gold and Straw Sun rather than Horizon Veil. Keep Sunset Orange rare — a sun-disk fringe, a backlit leaf, a fire-edge. On the Neck, allow rose-gold alpenglow on high peaks (Alpenglow ramp) when the hour turns toward dusk.
+Low sun, long shadows, gold in the air — still **one uniform lighting state** across open ground on the map, not a gradient that warms one half of a tileset and cools the other. Shadows go to Forest Shade, Sunset Shade, or Canyon Shade, not Void Ink. Lit stone and sky accents shift toward Sunset Gold, Sunset Orange, and Straw Sun. Keep Sunset Orange rare — a sun-disk fringe, a backlit leaf, a fire-edge. On the Neck, allow rose-gold alpenglow on high peaks (Alpenglow ramp) when the hour turns toward dusk. Long shadows and warmer ramps come from the mode and from local slope / cast-shadow causes; do not bake golden-hour banding across tile regions.
 
-References: Casimir's Bierstadt set (primary for Neck atmosphere); the alpine sunset over granite, the Blue Ridge layered-ridge sunset, the backlit orange forest, Cole's gold light on the crag, the cropped Bierstadt (`4901f966.png`).
+Colour quality references: Casimir's Bierstadt set (ambers, alpenglow rose, warm sandstone); the alpine sunset over granite, the Blue Ridge layered-ridge sunset, the backlit orange forest, Cole's gold light on the crag, the cropped Bierstadt (`4901f966.png`). Layered golden haze and luminist composition belong on horizon views (camp, key art, loading / menu), not on map tiles.
 
 ### Overcast
 
@@ -99,7 +107,11 @@ References: `runaway 1.webp`, `worlds splash.png` (gold stars are a special pass
 
 Build depth as a **stack of colour steps**, one step per parallax layer. Do not simulate distance with a blur, a transparent wash, or a new ad-hoc blue.
 
-**Default day stack, back to front:**
+**Map tiles.** Do **not** bake this stack — or any banded / gradient lighting — into isometric floor tiles or open-ground sprites. Distance haze on the map is a camera or rendering effect. Open ground stays in the mode's even lighting state; local shade comes only from slopes and cast shadows ([The Neck and Bierstadt](#the-neck-and-bierstadt)).
+
+**Horizon views.** The stack below is for painted surfaces that show a horizon and layered distance: camp view, key art, loading or menu illustrations, and any deliberate parallax backdrop authored for those views. Cole and Bierstadt supply that language — air as layered light, a bright distant cleft, a darker near shore — on those surfaces only.
+
+**Default day stack, back to front (horizon views):**
 
 | Layer | Role | Ramp step |
 | --- | --- | --- |
@@ -111,19 +123,17 @@ Build depth as a **stack of colour steps**, one step per parallax layer. Do not 
 | 5 | Playfield | Full biome ramps (granite, conifer, grass, straw, stone, water) |
 | 6 | Foreground / close props | Same ramps, slightly darker (Forest Shade, Canyon Shade, Granite Shade); full contrast |
 
-Do not skip a step — a playfield tile should not jump to Horizon Veil. At Operational and Strategic zoom the stack may flatten, but the order stays the same: farther is cooler and lighter, nearer is darker and more olive or tan.
+Do not skip a step on a horizon view — a playfield band should not jump to Horizon Veil. At Operational and Strategic zoom a simplified aerial stack may still inform *rendering* of distant land, but terrain assets themselves stay on biome ramps under even mode lighting, not pre-banded haze fills.
 
-**Golden hour.** Layers 1–2 may shift toward Sunset Gold and Straw Sun. Layers 3–4 stay closer to Mid Ridge and Near Mass, or take a little Sunset Shade. The playfield warms; it does not become a second sunset wash.
+**Golden hour (horizon views).** Layers 1–2 may shift toward Sunset Gold and Straw Sun. Layers 3–4 stay closer to Mid Ridge and Near Mass, or take a little Sunset Shade. The playfield warms; it does not become a second sunset wash. On the map, golden hour remains one uniform state — use warmer ramps and longer local shadows, not this layer gradient in the tiles.
 
-**Overcast.** Layers 1–2 may sit between Horizon Veil, Pale Silver, and Ivory. Contrast across the stack is shallower.
+**Overcast (horizon views).** Layers 1–2 may sit between Horizon Veil, Pale Silver, and Ivory. Contrast across the stack is shallower.
 
-**Night.** Do not use the haze ramp. Far silhouettes are Void Ink, Charcoal, Cliff Teal, or Ember Void against the blood-red sky.
-
-This is also the language of the Cole and Bierstadt references: air as layered light, a bright distant cleft, a darker near shore. On the Neck, Bierstadt leads — shadowed near shore, luminous valley or mist, haze stacking into the atmospheric ramp above.
+**Night (horizon views).** Do not use the haze ramp. Far silhouettes are Void Ink, Charcoal, Cliff Teal, or Ember Void against the blood-red sky.
 
 ## Biome notes
 
-Mountains and valleys remain the thematic centre, but they are no longer a single brown-and-teal stand-in. Author tilesets per biome, then share the atmospheric stack and the core stone ramps. For Neck composition and lighting, apply [The Neck and Bierstadt](#the-neck-and-bierstadt) on top of the biome recipes below.
+Mountains and valleys remain the thematic centre, but they are no longer a single brown-and-teal stand-in. Author tilesets per biome, then share the core stone ramps. For Neck map colour and light quality — greens, ambers, alpenglow rose, storm slates, warm sandstone under even mode lighting — apply [The Neck and Bierstadt](#the-neck-and-bierstadt) on top of the biome recipes below. Do not apply Bierstadt composition or atmospheric banding to map tilesets.
 
 **Alpine granite.** Granite Shade / Mid / Lit, Snow Mid / Snow Lit on the high faces and cirque floor, Water Deep and Lake or River Teal in a tarn, Needle Dark in krummholz patches, Sky Mid or an overcast Ivory dome. The cirque with snow and the alpine sunset are the references. Keep snow as a cool, slightly blue-grey — not Ivory unless it is a specular click.
 
@@ -133,7 +143,7 @@ Mountains and valleys remain the thematic centre, but they are no longer a singl
 
 **Desert canyon.** Canyon Shade, Sandstone, Sun Stone, then Lime Lit and Lime Pale on the hottest limestone. Straw through the wash and the trail. Sparse Needle Lit or juniper-dark against the wall. The sky is often the deepest Zenith Blue — this is the Big Bend pair (cliff and canyon mouth), the canyon trail, the prickly-pear rock, and the golden tamarisk. Prickly pear pads may use Needle Mid with a Straw or Lime edge; do not invent a cactus green.
 
-**Appalachian ridge.** The atmospheric ramp *is* the subject: stacked ridges fading to Horizon Veil, tan fields in Straw Mid / Straw Lit, near treelines in Near Mass and Charcoal (winter) or Needle Dark (summer). Overcast Ivory skies. The winter valley and the Blue Ridge sunset (warmer, golden-hour variant) are the references.
+**Appalachian ridge.** Stacked ridges and tan fields are the subject: fields in Straw Mid / Straw Lit, near treelines in Near Mass and Charcoal (winter) or Needle Dark (summer), cooler Distance Blue / Horizon Veil only on horizon views or as a render haze — not as banded fills across map tiles. Overcast Ivory skies. The winter valley and the Blue Ridge sunset (warmer, golden-hour colour quality) are the references.
 
 **Ptormyk (v2.1).** Yellows and purples, with Japanese-Norse timber-on-stone buildings. Valley grass is Needle Mid → Straw Mid → Ptormyk Grass Sun (golden in sun, greener in shade). Mountains are Deep Blue Blood → Violet Rock → Violet Rock Lit; the snow on them stays cool blue-grey (Blue Skin, Snow Lit), and the violet read comes from the rock. Lakes are Ptormyk Lake Deep and Ptormyk Lake, the most saturated water in the set. Reference: `ptormyk_mountain_valley.jpg`.
 
@@ -198,11 +208,11 @@ Daylight does not recolour caste skin into the landscape ramps. A blue-blood in 
 
 ## Environment rules
 
-Mountains and valleys are a central theme, not a backdrop. Give ridges a granite or cut-stone mass and a hard lip; give valleys a broader floor in grass, straw, or water, then fade the far walls through the atmospheric ramp. The canyon pillars painting remains the architecture reference: colossal, dressed stone, a little sand, a lot of air. The photographs supply biome materials; **Bierstadt supplies the Neck's landscape and lighting grammar** — cathedral cliffs, snow peaks, waterfall mist, and reflective basin lakes ([The Neck and Bierstadt](#the-neck-and-bierstadt)).
+Mountains and valleys are a central theme, not a backdrop. Give ridges a granite or cut-stone mass and a hard lip; give valleys a broader floor in grass, straw, or water. On the map, keep open ground under the mode's even lighting; do not fade tile regions through a baked atmospheric ramp. The canyon pillars painting remains the architecture reference: colossal, dressed stone, a little sand, a lot of air. The photographs supply biome materials; **Bierstadt supplies the Neck's palette and light-quality grammar on the map** (greens, ambers, alpenglow rose, storm slates, warm sandstone) and **composition only on horizon views** such as camp, key art, and loading or menu illustrations ([The Neck and Bierstadt](#the-neck-and-bierstadt)).
 
 **Scale contrast.** A Close scene should still be able to show a figure against something that dwarfs them (a keep door, a cliff, a pillar base, a cirque wall, a waterfall face). At Operational and Strategic tiers, the land is the character: ridge, pass, lake, and road do more work than any token.
 
-**Parallax.** Build in layers, back to front, following the [atmospheric-perspective](#atmospheric-perspective) table. Far layers use fewer ramps and no dither except a light sky grain. Do not put gameplay collision in a parallax layer.
+**Parallax.** Horizon views and deliberate backdrop layers may build back to front following the [atmospheric-perspective](#atmospheric-perspective) table. Far layers use fewer ramps and no dither except a light sky grain. Do not put gameplay collision in a parallax layer, and do not encode that stack into map floor tiles.
 
 **Hexagonal Krypts** appear as a later architectural type (whiteboard notes, summary of *causal knot theory*): hexagonal temples / engines. They are not in the first tileset, but leave room in the language of cut stone for a hexagonal plan.
 
@@ -300,15 +310,15 @@ Drive filenames from `Varif_Project_Files / Pictures / Portraits`. They were mat
 
 ### Landscape references (v2, twenty)
 
-Mostly the user's own photographs, plus two museum / reproduction paintings. Working files live under `refs/landscapes/`. Do not trace them into tiles; take lighting, biome, and aerial-perspective structure. **For the Neck**, Casimir's fourteen Albert Bierstadt look-dev paintings are the top-level landscape and lighting anchor ([The Neck and Bierstadt](#the-neck-and-bierstadt)); the cropped Bierstadt below (`4901f966.png`) is the v2 measured sample from that tradition. Cole and the photographs remain supporting biome and material references.
+Mostly the user's own photographs, plus two museum / reproduction paintings. Working files live under `refs/landscapes/`. Do not trace them into tiles; take biome materials and colour / light quality. **For the Neck**, Casimir's fourteen Albert Bierstadt look-dev paintings are the top-level palette and light-quality anchor on the map, and the composition anchor for horizon views ([The Neck and Bierstadt](#the-neck-and-bierstadt)); the cropped Bierstadt below (`4901f966.png`) is the v2 measured sample from that tradition. Cole and the photographs remain supporting biome and material references.
 
-12. **`652703d5.jpg`** — Hazy Blue Ridge–style sunset over layered ridges. *Take:* golden-hour atmosphere, near-black foreground ridge, warm gold haze on the far layers.
+12. **`652703d5.jpg`** — Hazy Blue Ridge–style sunset over layered ridges. *Take:* golden-hour colour quality (ambers, warm haze hues). Framing dark ridge and layered haze composition are for horizon views, not map tiles.
 13. **`18a2338d.jpg`** — Yellowstone-style meadow with dead pines. *Take:* open day sky, tan-green meadow, dead wood in charcoal / granite, distant treeline.
 14. **`d451c096.jpg`** — Conifer forest trail. *Take:* needle ramps, a narrow path, sky as a vertical slit.
 15. **`050fa191.jpg`** — Sunlit grass clearing in a conifer stand. *Take:* the bright yellow-green grass ramp (Grass Lit / Grass Sun) against dark firs.
 16. **`4d18ba47.jpg`** — Lake under a blue sky with fireweed. *Take:* Lake water, pale day sky, late-season dusty-rose fireweed plumes (not peak magenta).
 17. **`07a610a1.jpg`** — Rocky Mountain valley under overcast sky. *Take:* overcast lighting mode, the core conifer ramp (`#404629`, `#545B35`), Ivory atmosphere.
-18. **`65c69405.jpg`** — Alpine sunset over granite. *Take:* golden hour on rock, Sunset Gold in the sky, long foreground shadow.
+18. **`65c69405.jpg`** — Alpine sunset over granite. *Take:* golden-hour colour on rock, Sunset Gold in the sky; long cast shadows from local geometry, not a baked foreground band on map tiles.
 19. **`d26d83ac.jpg`** — Granite cirque with snow and a tarn. *Take:* granite ramps, cool snow, dark tarn water reflecting stone.
 20. **`9b085a9b.jpg`** — Forested valley under storm clouds. *Take:* overcast-to-storm sky, mid-distance conifer mass, granite lips.
 21. **`401840a0.jpg`** — Waterfall over a boulder field. *Take:* wet granite, foam (use Snow Lit / Ivory), yellow alpine flowers (use Grass Sun).
@@ -319,8 +329,8 @@ Mostly the user's own photographs, plus two museum / reproduction paintings. Wor
 26. **`06992e87.jpg`** — Golden tamarisk against a deep blue sky. *Take:* straw-gold canopy, deep day sky.
 27. **`f3c86a5b.jpg`** — Canyon trail through dry grass. *Take:* the dry-grass / straw ramp, a narrow wash, a slit of Zenith Blue.
 28. **`766e72f4.jpg`** — Big Bend–style limestone canyon mouth under a deep blue sky. *Take:* monumental desert scale, Lime Lit / Lime Pale, the deepest day zenith (`#456EC0`).
-29. **`a219bdbf.jpg`** — Thomas Cole–style painting, castle on a crag, gold light (museum gold frame cropped before measuring). *Take:* Hudson River School composition, gold atmosphere, olive-teal River Teal, a bright distant cleft.
-30. **`4901f966.png`** — Albert Bierstadt painting, from a phone screenshot of an X post (phone UI and compose button cropped or masked before measuring). *Take:* cathedral light in a mountain valley, gold air, a luminous far gap, dark near shore. Part of the Neck's Bierstadt landscape anchor (see [The Neck and Bierstadt](#the-neck-and-bierstadt)).
+29. **`a219bdbf.jpg`** — Thomas Cole–style painting, castle on a crag, gold light (museum gold frame cropped before measuring). *Take:* gold atmosphere and olive-teal River Teal for colour; Hudson River School composition (bright distant cleft, framed depth) for horizon views only.
+30. **`4901f966.png`** — Albert Bierstadt painting, from a phone screenshot of an X post (phone UI and compose button cropped or masked before measuring). *Take:* gold air and warm sandstone / amber colour for the map; cathedral light, luminous far gap, and dark near shore as composition for horizon views (camp, key art, loading / menu). Part of the Neck's Bierstadt colour and (on horizon views) composition anchor (see [The Neck and Bierstadt](#the-neck-and-bierstadt)).
 31. **`8649050e.jpg`** — Sun through forest, backlit orange. *Take:* the sunset-orange ramp, Forest Shade as the tree mass, a small hard sun.
 
 ### Game references (2026-11-20 sweep, four)
@@ -376,7 +386,8 @@ The floor grid (32×16, 2:1 isometric) and the 32×32 character canvas were conf
 
 ## Change log
 
-- **10 Dec 2026 — Neck landscape anchor: Albert Bierstadt.** Documented that Apokruphos is set in the Neck (a region of Varif) and that Albert Bierstadt is the primary artistic anchor for its landscape, atmosphere, and lighting, from Casimir's fourteen Bierstadt look-dev references. Added luminist daylight chiaroscuro, monumental verticality, and ground-level material-harmony principles. No palette hexes, canvas specs, or engine rules changed.
+- **12 Dec 2026 — Neck / Bierstadt scope corrected (Casimir).** On the top-down isometric map, Bierstadt is palette, colour, and light quality only (greens, ambers, alpenglow rose, storm slates, warm sandstone) — not a composition guide. Map lighting is physically even per mode; local variation only from slopes, cast shadows, and cloud shadows; distance haze is a camera/render effect, never baked into tiles. Bierstadt composition (framing foreground, luminous middle distance, horizon, storm-break shafts) is limited to horizon views: camp view, key art, loading or menu illustrations. Cross-links in art pillars, mood and lighting, day / golden hour, atmospheric perspective, biomes, environment, and the landscape reference list updated to match. No palette hexes, canvas specs, or engine rules changed.
+- **10 Dec 2026 — Neck landscape anchor: Albert Bierstadt.** Documented that Apokruphos is set in the Neck (a region of Varif) and that Albert Bierstadt is the primary artistic anchor for its landscape, atmosphere, and lighting, from Casimir's fourteen Bierstadt look-dev references. Added luminist daylight chiaroscuro, monumental verticality, and ground-level material-harmony principles. Scope later corrected on 12 Dec 2026 (map colour vs horizon-view composition). No palette hexes, canvas specs, or engine rules changed.
 - **8 Dec 2026, Casimir: Basin Green ramp from northern Shentz river-basin reference.** Palette moved to v2.3 (99 colours: 42 core, 52 day, 5 night; cap raised to 100). Basin Green is restricted to river basins and wet lowland grass; dry Shentz steppe stays on straw and golden grass. Art director ruling: the palette's minimum-distance target of ΔE 8 is measured in CIEDE2000.
 - **8 Dec 2026, Casimir — production path updated.** Image generation is now the default production path for most game assets, replacing the earlier rule that all game art is drawn by hand and forbidding image models. Hand-drawn assets are designated case by case. Every generated asset must pass palette snapping and the palette checker, and a human must accept it before it is promoted into game assets. All other style, projection, readability, lighting, and palette rules remain unchanged.
 
