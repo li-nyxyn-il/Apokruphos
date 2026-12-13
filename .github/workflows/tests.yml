@@ -74,10 +74,10 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
   # The chunk generator and the fight rules must give the same bytes on the
-  # web build as on the desktop (C2 step 29, combat spec "Determinism"). This
-  # builds varif-core's pinned-chunk, chunk and combat golden-log tests for
-  # wasm32 and runs them in wasmtime; the pinned numbers and log hashes are
-  # the same ones the native run checks.
+  # web build as on the desktop (C2 steps 29 and 30, combat spec "Determinism").
+  # This builds varif-core's pinned-chunk, chunk, road-cell and combat
+  # golden-log tests for wasm32 and runs them in wasmtime; the pinned numbers
+  # and log hashes are the same ones the native run checks.
   wasm-determinism:
     name: determinism on wasm32
     runs-on: ubuntu-latest
@@ -107,4 +107,4 @@ jobs:
       - name: Run the chunk and combat golden tests on wasm32
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
-        run: cargo test -p varif-core --locked --target wasm32-wasip1 --test chunk_golden --test chunks --test combat --test planner
+        run: cargo test -p varif-core --locked --target wasm32-wasip1 --test chunk_golden --test chunks --test road_cells --test combat --test planner

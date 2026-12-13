@@ -34,6 +34,7 @@ pub mod quest_data;
 pub mod region;
 pub mod replay;
 pub mod rng;
+pub mod road_raster;
 pub mod road_shape;
 pub mod sandbox;
 pub mod schedule;
@@ -56,7 +57,10 @@ pub use character::{
 pub use checks::{
     map_layout_warnings, parse_map_layout, road_shape_warnings, world_warnings, DataWarning,
 };
-pub use chunk::{biome_of, generate_chunk, ground_height, ground_joins, Chunk, CLIFF, RAMP};
+pub use chunk::{
+    biome_of, cell_walkable, cells_join, generate_chunk, generate_chunk_with_roads, ground_height,
+    ground_joins, is_water, Chunk, BRIDGE, CLIFF, RAMP, ROAD, STAIRS, WATER,
+};
 pub use command::{
     game_minutes, game_seconds, real_ms_until_next_game_minute, real_ms_until_next_minute_from,
     AdvanceKind, ClockAdvance, Command, CommandError, Event, MemberFatigue, MAKE_CAMP_HOURS,
@@ -114,6 +118,7 @@ pub use replay::{Replay, ReplayEntry, ReplayError};
 pub use rng::{
     derive, mix, roll_chance, roll_range, Rng, DOMAIN_ENCOUNTER, DOMAIN_FIGHT, DOMAIN_GROUND,
 };
+pub use road_raster::{gate_cell, water_crossings, RoadLine, RoadNet};
 pub use road_shape::{
     draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,
     SHAPE_LENGTH_SHARE, SLICE_ROADS,

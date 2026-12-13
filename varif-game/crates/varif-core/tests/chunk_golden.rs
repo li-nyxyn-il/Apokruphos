@@ -7,7 +7,11 @@
 //! If a change to the generator moves these numbers on purpose, every
 //! chunk of the world changes with it: say so in the pull request.
 
-use varif_core::{generate_chunk, map_cell_centre, ChunkCoord, MapCell, WorldMaps};
+mod common;
+use varif_core::{
+    gate_cell, generate_chunk, generate_chunk_with_roads, map_cell_centre, parse_world_file,
+    ChunkCoord, MapCell, RoadNet, WorldMaps,
+};
 
 fn placeholder_maps() -> WorldMaps {
     WorldMaps::from_parts(
@@ -59,4 +63,30 @@ const PINNED: [u64; 7] = [
     0x2A42_3A54_71D6_CF8A,
     0x0A6F_9236_8D90_1B0B,
     0x3F39_FA67_1503_0BC0,
+];
+
+/// Chunks with the slice roads laid on them (step 30): the one holding
+/// Sthepenhall's gate, the one holding Yhlgrym's, and one on the canyon road.
+#[test]
+fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
+    let maps = placeholder_maps();
+    let file = parse_world_file(common::FIRST_LEG).unwrap();
+    let roads = RoadNet::of(&file);
+    let canyon = roads.line("yhlgrym", "atzhaim").unwrap().points[10];
+    let coords = [
+        gate_cell(&file, "sthepenhall", "falls").unwrap().chunk(),
+        gate_cell(&file, "yhlgrym", "atzhaim").unwrap().chunk(),
+        canyon.chunk(),
+    ];
+    let digests: Vec<u64> = coords
+        .iter()
+        .map(|&coord| generate_chunk_with_roads(192, coord, &maps, &roads).digest())
+        .collect();
+    assert_eq!(digests, PINNED_ROADS, "got {digests:#018X?}");
+}
+
+const PINNED_ROADS: [u64; 3] = [
+    0x522E_04B6_4160_226A,
+    0x22F4_3FD9_B036_90FD,
+    0x7B99_AA03_30B2_B89F,
 ];
