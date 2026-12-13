@@ -2,8 +2,12 @@
 # publishes both to GitHub Pages, so the latest builds can be opened from a
 # phone:
 #
-#   the egui window  https://li-nyxyn-il.github.io/Apokruphos/
-#   the Bevy game    https://li-nyxyn-il.github.io/Apokruphos/bevy/
+#   the Bevy game    https://li-nyxyn-il.github.io/Apokruphos/
+#   the egui window  https://li-nyxyn-il.github.io/Apokruphos/egui/ (frozen)
+#
+# The old Bevy address, /bevy/, forwards to the front page. The egui
+# window's saves are kept by the browser for the whole site, so they still
+# load at /egui/.
 #
 # A pull request only builds them, to show they still compile for the
 # browser.
@@ -46,11 +50,11 @@ jobs:
       matrix:
         include:
           # Served at the root of the site.
-          - crate: varif-gui
-            under: ""
-          # Served under /bevy/.
           - crate: varif-bevy
-            under: "bevy/"
+            under: ""
+          # Served under /egui/.
+          - crate: varif-gui
+            under: "egui/"
     defaults:
       run:
         working-directory: varif-game/crates/${{ matrix.crate }}
@@ -99,13 +103,33 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: varif-gui
+          name: varif-bevy
           path: site
 
       - uses: actions/download-artifact@v4
         with:
-          name: varif-bevy
-          path: site/bevy
+          name: varif-gui
+          path: site/egui
+
+      # The Bevy game used to live at /bevy/. This page sends old links and
+      # bookmarks there on to the front page.
+      - name: Forward the old Bevy address
+        run: |
+          mkdir -p site/bevy
+          cat > site/bevy/index.html <<'HTML'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <title>Varif</title>
+            <meta http-equiv="refresh" content="0; url=../" />
+            <link rel="canonical" href="../" />
+          </head>
+          <body>
+            <p>Varif has moved to the <a href="../">front page</a>.</p>
+          </body>
+          </html>
+          HTML
 
       - uses: actions/upload-pages-artifact@v3
         with:

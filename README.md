@@ -43,8 +43,8 @@ cargo run                 # walk the road at the command line (type `help`)
 The first build takes a few minutes while the engine compiles.
 
 Both graphical front ends also run in a browser, phones included:
-- the Bevy game (player-facing target) at <https://li-nyxyn-il.github.io/Apokruphos/bevy/>;
-- the frozen egui window at <https://li-nyxyn-il.github.io/Apokruphos/>.
+- the Bevy game (player-facing target) at <https://li-nyxyn-il.github.io/Apokruphos/>;
+- the frozen egui window at <https://li-nyxyn-il.github.io/Apokruphos/egui/>.
 
 Every push to `main` that touches `varif-game/` rebuilds them. The [game README](varif-game/README.md#playing-the-bevy-game) says how to play.
 
