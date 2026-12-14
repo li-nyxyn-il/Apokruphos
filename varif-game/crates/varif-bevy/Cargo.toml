@@ -19,6 +19,9 @@ probe = []
 [dependencies]
 varif-core = { path = "../varif-core", features = ["bundled"] }
 bevy_egui = { workspace = true, optional = true }
+# Reads the locked palette, varif-art/style/palette-v2.3.json (render::palette).
+serde.workspace = true
+serde_json = "1"
 # Bevy's derive macros only look in this table, so the crate has to be
 # named here. Defaults stay off: the game takes 2D, 3D and UI, and leaves
 # audio (including ALSA on Linux) out. The 3D renderer is on from roadmap
