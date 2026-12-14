@@ -20,6 +20,7 @@ use bevy::camera::{
     CameraProjection, ClearColorConfig, PerspectiveProjection, Projection, RenderTarget,
     ScalingMode,
 };
+use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -316,9 +317,11 @@ pub(crate) fn spawn_canvas(
                 Projection::Perspective(perspective_projection(size.0, *guard)),
                 // The surface buffer stays as drawn (spec §1.2): no tone
                 // curve and no dither between the palette colours and the
-                // canvas.
+                // canvas. DepthPrepass gives the outline pass a readable
+                // depth buffer (step 46).
                 Tonemapping::None,
                 DebandDither::Disabled,
+                DepthPrepass,
                 shared,
             ));
         }
