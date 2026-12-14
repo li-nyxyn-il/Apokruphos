@@ -79,7 +79,7 @@ Every push to `main` that touches this folder builds both front ends for the web
 
 The old Bevy address, `/bevy/`, forwards to the front page. egui saves made before the move still load at `/egui/`, because the browser keeps them for the whole site.
 
-Phones work too.
+The Bevy game draws with WebGPU (from roadmap step 40), so it needs a browser that offers it, such as a recent desktop Chrome or Edge. Other browsers get a notice that points to the egui window. Phones are no longer a target for the Bevy game; the egui window still works on them.
 
 In the browser the data is built in. In the egui window, **Save** and **Load** use the browser's own storage under the name in the save box. A save made on the phone stays on the phone. The Bevy game has no saves yet, and its web build leaves the editor out.
 

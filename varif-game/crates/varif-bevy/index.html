@@ -3,6 +3,9 @@
   The page for the web build of varif-bevy. Trunk reads this file, builds
   the crate for the browser without the editor, and writes the finished
   site to dist/. The game draws into the canvas below.
+
+  The game draws with WebGPU (roadmap step 40). A browser without it gets
+  the notice in #no-webgpu instead of a blank page.
 -->
 <html lang="en">
 <head>
@@ -36,6 +39,27 @@
       text-align: center;
       padding: 1em;
     }
+    /* Covers the canvas when the browser has no WebGPU. */
+    #no-webgpu {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: #05050f;
+      color: #ccc;
+      font-family: sans-serif;
+      text-align: center;
+      padding: 1em;
+    }
+    #no-webgpu p {
+      max-width: 32em;
+      line-height: 1.5;
+    }
+    #no-webgpu a {
+      color: #9cf;
+    }
     #bevy {
       position: relative;
       z-index: 1;
@@ -54,6 +78,30 @@
 </head>
 <body>
   <div id="loading"><p>Loading Varif…<br />The first visit can take a while on a phone.</p></div>
+  <div id="no-webgpu">
+    <p>
+      Varif draws with WebGPU, and this browser doesn't offer it.<br />
+      Try a recent desktop browser, such as Chrome or Edge.<br />
+      The <a href="egui/">egui window</a> still works here.
+    </p>
+  </div>
   <canvas id="bevy" style="touch-action: none"></canvas>
+  <script>
+    // Shows the notice when the browser has no WebGPU, or has it switched
+    // off or blocked for this graphics card (no adapter). The game itself
+    // asks for WebGPU only, so it could not start here anyway.
+    (async () => {
+      let adapter = null;
+      try {
+        adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
+      } catch (error) {
+        adapter = null;
+      }
+      if (!adapter) {
+        document.getElementById("loading").style.display = "none";
+        document.getElementById("no-webgpu").style.display = "flex";
+      }
+    })();
+  </script>
 </body>
 </html>
