@@ -1261,8 +1261,10 @@ mod tests {
     /// Yhlgrym with the fight screen, the party beside Bren, and Bren to
     /// pick a fight with.
     fn fight_app() -> (App, PersonId) {
-        use crate::render::people::tests::{into_yhlgrym, person, put_party, short_of_bren};
-        use crate::render::town::view::{core, town_app_with};
+        use crate::render::view2d::people::tests::{
+            into_yhlgrym, person, put_party, short_of_bren,
+        };
+        use crate::render::view2d::town::view::{core, town_app_with};
         let mut app = town_app_with(|app| {
             app.add_plugins(FightScreenPlugin);
         });

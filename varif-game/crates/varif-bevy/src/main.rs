@@ -6,19 +6,23 @@
 //! Add `--edit` to open the NPC editor instead of the game:
 //! `cargo bevy -- --edit [data file]`.
 //!
+//! Add `--view 3d` to draw the world with the 3D view instead of the 2D
+//! one (Pixel Vista roadmap step 41; it draws nothing yet):
+//! `cargo bevy -- --view 3d [data file]`.
+//!
 //! The web build (`trunk build` in this crate's folder) has no editor and no
 //! files: it plays the data built into the program.
 
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 use std::{env, process};
-use varif_bevy::render::sprite_dx12::SpriteDx12FixPlugin;
+use varif_bevy::render::view2d::sprite_dx12::SpriteDx12FixPlugin;
 #[cfg(not(target_arch = "wasm32"))]
-use varif_bevy::render::strategic_view::GameLayout;
-use varif_bevy::{InsertWorld, VarifGamePlugins, DEFAULT_DATA};
+use varif_bevy::render::view2d::strategic_view::GameLayout;
+use varif_bevy::{InsertWorld, VarifGamePlugins, View, DEFAULT_DATA};
 
 fn main() {
-    let (edit, path) = arguments();
+    let Arguments { edit, view, path } = arguments().unwrap_or_else(fail);
     let mut app = App::new();
     app.add_plugins(default_plugins(edit))
         // After Bevy's plugins, so this overwrites the sprite shader they embedded.
@@ -27,25 +31,44 @@ fn main() {
     if edit {
         open_editor(&mut app, &path);
     } else {
-        app.add_plugins(VarifGamePlugins)
+        app.add_plugins(VarifGamePlugins { view })
             .insert_world(game_world(&path));
         insert_map_layout(&mut app, &path);
     }
     app.run();
 }
 
-/// Whether `--edit` was given, and the data path (or the default).
-fn arguments() -> (bool, String) {
+/// What the command line asked for.
+struct Arguments {
+    /// `--edit`: open the editor instead of the game.
+    edit: bool,
+    /// `--view 2d` or `--view 3d`: which view draws the world.
+    view: View,
+    /// The data path, or the default.
+    path: String,
+}
+
+fn arguments() -> Result<Arguments, String> {
     let mut edit = false;
+    let mut view = View::default();
     let mut path = None;
-    for argument in env::args().skip(1) {
+    let mut args = env::args().skip(1);
+    while let Some(argument) = args.next() {
         if argument == "--edit" {
             edit = true;
+        } else if argument == "--view" {
+            let name = args.next().unwrap_or_default();
+            view = View::from_name(&name)
+                .ok_or_else(|| format!("--view takes 2d or 3d, not \"{name}\"."))?;
         } else if path.is_none() {
             path = Some(argument);
         }
     }
-    (edit, path.unwrap_or_else(|| DEFAULT_DATA.to_string()))
+    Ok(Arguments {
+        edit,
+        view,
+        path: path.unwrap_or_else(|| DEFAULT_DATA.to_string()),
+    })
 }
 
 fn default_plugins(edit: bool) -> PluginGroupBuilder {
@@ -116,7 +139,9 @@ fn insert_map_layout(app: &mut App, path: &str) {
     }
     // Watched, so a layout saved from the editor moves the dots while the
     // game runs.
-    app.insert_resource(varif_bevy::render::strategic_view::LayoutFile::new(file));
+    app.insert_resource(varif_bevy::render::view2d::strategic_view::LayoutFile::new(
+        file,
+    ));
 }
 
 /// The web build keeps the built-in layout.

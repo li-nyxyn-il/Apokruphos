@@ -16,6 +16,7 @@ cargo test                        # run the core and CLI tests
 cargo test --workspace            # include varif-bevy and varif-gui
 cargo bevy                        # play: the Bevy game
 cargo bevy -- --edit              # the editor: people, factions, the world and quests
+cargo bevy -- --view 3d           # the game with the 3D view (empty until Pixel Vista step 43)
 cargo gui                         # the egui window (frozen)
 cargo run                         # walk the road at the command line (type `help`)
 cargo run -- check-data           # check the data in data/: errors and warnings
