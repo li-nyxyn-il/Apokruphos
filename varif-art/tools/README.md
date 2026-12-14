@@ -70,6 +70,19 @@ You must pick one of `--dry-run`, `--out` or `--in-place`, so nothing is
 overwritten by accident. `--out` keeps the subfolders of any folder you pass.
 Files that are already clean are not rewritten.
 
+## The game's palette (`palette_fixture.py`)
+
+The 3D view loads palette v2.3 in Rust (`varif-game/crates/varif-bevy/src/render/palette.rs`)
+and must pick the same nearest colour as `palette_check.py`. Its test checks
+867 sample colours against the picks this script writes with the checker's own
+`nearest`. After any change to the palette, run it and commit what it writes:
+
+```sh
+python varif-art/tools/palette_fixture.py
+```
+
+The Art checks workflow fails when the sample set is out of date.
+
 **Use it as a first pass, not a replacement for review.** Nearest-colour snapping
 can collapse a ramp: two neighbouring off-palette shades can land on the same
 swatch, and a shade far from any swatch can jump to a different hue. The report

@@ -31,3 +31,12 @@ jobs:
       # printed but pass; add --strict-mode once the mode rule is settled.
       - name: Check every named asset
         run: python varif-art/tools/palette_check.py check varif-art
+
+      # The Rust palette (varif-bevy, render/palette.rs) is tested against a
+      # sample set this script writes with palette_check.py's own picks.
+      # Fails when a palette change leaves that sample set behind: run the
+      # script and commit what it writes.
+      - name: Check the Rust palette's sample set is current
+        run: |
+          python varif-art/tools/palette_fixture.py
+          git diff --exit-code -- varif-game/crates/varif-bevy/tests/data/

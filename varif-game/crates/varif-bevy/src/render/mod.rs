@@ -11,13 +11,15 @@
 //!
 //! The rest is shared by both: the pixel canvas and screen camera
 //! ([`camera`]), the HUD, the dialogue panel, the fight screen (bevy_ui
-//! over whichever view is under it) and the parchment map pieces
-//! ([`strategic`]), which the editor reads too.
+//! over whichever view is under it), the parchment map pieces
+//! ([`strategic`]), which the editor reads too, and the locked palette
+//! with its ramp table and LUTs ([`palette`]).
 
 pub mod camera;
 pub mod dialogue;
 pub mod fight;
 pub mod hud;
+pub mod palette;
 pub mod strategic;
 pub mod view2d;
 pub mod view3d;
