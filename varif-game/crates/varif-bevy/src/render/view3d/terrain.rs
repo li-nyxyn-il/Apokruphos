@@ -326,7 +326,7 @@ fn sunward(normal: [f32; 3]) -> f32 {
 }
 
 /// Ramp steps to move a cell's top by for its slope (PLACEHOLDER bands).
-fn top_band(normal: [f32; 3]) -> i32 {
+pub(crate) fn top_band(normal: [f32; 3]) -> i32 {
     match sunward(normal) {
         d if d > 0.9 => 1,
         d if d > 0.7 => 0,

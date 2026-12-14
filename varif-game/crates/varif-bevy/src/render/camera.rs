@@ -81,6 +81,10 @@ impl CanvasGuard {
 /// (Pixel Vista spec D18: the third-person camera is locked at 60°).
 pub const PERSPECTIVE_FOV_DEGREES: f32 = 60.0;
 
+/// How far the 3D view's camera sees, in metres: past the far terrain's
+/// level 6 (about 16 km either way, Pixel Vista roadmap step 45).
+pub const PERSPECTIVE_FAR_METRES: f32 = 40_000.0;
+
 /// The perspective projection for a shown canvas of `shown` with `guard`.
 ///
 /// The field of view is [`PERSPECTIVE_FOV_DEGREES`] across the shown
@@ -95,6 +99,7 @@ pub fn perspective_projection(shown: UVec2, guard: CanvasGuard) -> PerspectivePr
     PerspectiveProjection {
         fov: 2.0 * (per_pixel * image.y / 2.0).atan(),
         aspect_ratio: image.x / image.y,
+        far: PERSPECTIVE_FAR_METRES,
         ..default()
     }
 }
