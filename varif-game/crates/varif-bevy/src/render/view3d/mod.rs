@@ -49,7 +49,6 @@ pub(crate) mod tests {
     };
     use bevy::camera::{Projection, RenderTarget};
     use bevy::image::{ImageFilterMode, ImageSampler};
-    use bevy::prelude::*;
     use bevy::render::render_resource::TextureFormat;
     use bevy::render::view::{DebandDither, Msaa, Tonemapping};
     use bevy::window::{PrimaryWindow, WindowResolution};
