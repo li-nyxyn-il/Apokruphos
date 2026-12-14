@@ -1,12 +1,222 @@
-//! The 3D view (Pixel Vista spec, roadmap steps 43 onward). Empty for now:
-//! with it chosen, the game runs with its HUD, dialogue and fight screen
-//! but draws no world. Step 43 adds the 640×360 3D canvas.
+//! The 3D view (Pixel Vista spec, roadmap steps 43 onward).
+//!
+//! Step 43 gives it its canvas (spec §1.2 and §1.3): a perspective world
+//! camera drawing a 640 × 360 canvas with a 2 px guard band, MSAA and
+//! tonemapping off, shown at a whole-number scale by the shared
+//! [`CanvasFit`](crate::render::camera::CanvasFit). Beside the canvas,
+//! which is the SURFACE target, it makes the ID and EFFECTS targets
+//! ([`targets`]) that later steps draw into. A placeholder test scene
+//! ([`test_scene`]) stands in for the world until the near terrain arrives
+//! at step 44.
 
-use bevy::app::{App, Plugin};
+pub mod targets;
+pub mod test_scene;
 
-/// Draws the world in 3D. Nothing yet.
+use bevy::prelude::*;
+
+use crate::render::camera::{spawn_canvas, CanvasGuard, CanvasSize, WorldCameraKind};
+
+/// The 3D view's shown canvas, in art pixels (spec §1.3, D6): whole-number
+/// scales ×2 at 720p, ×3 at 1080p, ×4 at 1440p and ×6 at 4K.
+pub const CANVAS_3D: UVec2 = UVec2::new(640, 360);
+
+/// Art pixels drawn beyond each edge of the 3D canvas and never shown, for
+/// the camera's sub-pixel offset (spec §3.3, step 47).
+pub const GUARD_3D: u32 = 2;
+
+/// Draws the world in 3D. So far: the canvas, its targets and a test scene.
 pub struct View3dPlugin;
 
 impl Plugin for View3dPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.insert_resource(CanvasSize(CANVAS_3D))
+            .insert_resource(CanvasGuard(GUARD_3D))
+            .insert_resource(WorldCameraKind::Perspective)
+            .add_systems(
+                Startup,
+                (targets::spawn_targets, test_scene::spawn_test_scene).after(spawn_canvas),
+            );
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::targets::{PixelVistaTargets, EFFECTS_FORMAT, ID_FORMAT};
+    use super::*;
+    use crate::render::camera::{
+        fit_canvas, CanvasFit, CanvasSprite, PixelCanvas, PixelCanvasPlugin, WorldCamera,
+        PERSPECTIVE_FOV_DEGREES,
+    };
+    use bevy::camera::{Projection, RenderTarget};
+    use bevy::image::{ImageFilterMode, ImageSampler};
+    use bevy::prelude::*;
+    use bevy::render::render_resource::TextureFormat;
+    use bevy::render::view::{DebandDither, Msaa, Tonemapping};
+    use bevy::window::{PrimaryWindow, WindowResolution};
+
+    /// The canvas, its cameras and the 3D view, headless on a window of
+    /// `width` × `height` physical pixels.
+    pub(crate) fn view3d_app(width: u32, height: u32) -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            PixelCanvasPlugin,
+            View3dPlugin,
+        ))
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>();
+        app.world_mut().spawn((
+            Window {
+                resolution: WindowResolution::new(width, height).with_scale_factor_override(1.0),
+                ..default()
+            },
+            PrimaryWindow,
+        ));
+        app.update();
+        app
+    }
+
+    /// Component `T` of the one entity marked `C`.
+    fn one<C: Component, T: Component + Clone>(app: &mut App) -> T {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&T, With<C>>()
+            .single(world)
+            .expect("exactly one")
+            .clone()
+    }
+
+    fn image(app: &App, handle: &Handle<Image>) -> Image {
+        app.world()
+            .resource::<Assets<Image>>()
+            .get(handle)
+            .expect("the image exists")
+            .clone()
+    }
+
+    fn assert_nearest(image: &Image) {
+        let ImageSampler::Descriptor(sampler) = &image.sampler else {
+            panic!("the target sets its own sampler");
+        };
+        assert_eq!(sampler.mag_filter, ImageFilterMode::Nearest);
+        assert_eq!(sampler.min_filter, ImageFilterMode::Nearest);
+    }
+
+    #[test]
+    fn the_3d_canvas_is_640_by_360_inside_a_2_px_guard() {
+        let app = view3d_app(1920, 1080);
+        assert_eq!(app.world().resource::<CanvasSize>().0, UVec2::new(640, 360));
+        assert_eq!(*app.world().resource::<CanvasGuard>(), CanvasGuard(2));
+        let canvas = image(&app, &app.world().resource::<PixelCanvas>().0);
+        assert_eq!(canvas.size(), UVec2::new(644, 364));
+        assert_eq!(
+            canvas.texture_descriptor.format,
+            TextureFormat::Rgba8UnormSrgb
+        );
+        assert_nearest(&canvas);
+    }
+
+    #[test]
+    fn the_world_camera_is_3d_with_msaa_tonemapping_and_dither_off() {
+        let mut app = view3d_app(1920, 1080);
+        let canvas = app.world().resource::<PixelCanvas>().0.clone();
+        let world = app.world_mut();
+        let mut cameras = world.query_filtered::<Entity, (With<WorldCamera>, With<Camera3d>)>();
+        assert_eq!(cameras.iter(world).count(), 1, "one 3D world camera");
+        assert_eq!(
+            world
+                .query_filtered::<Entity, (With<WorldCamera>, With<Camera2d>)>()
+                .iter(world)
+                .count(),
+            0,
+            "no flat world camera"
+        );
+        assert_eq!(one::<WorldCamera, Msaa>(&mut app), Msaa::Off);
+        assert_eq!(one::<WorldCamera, Tonemapping>(&mut app), Tonemapping::None);
+        assert_eq!(
+            one::<WorldCamera, DebandDither>(&mut app),
+            DebandDither::Disabled
+        );
+        let target = one::<WorldCamera, RenderTarget>(&mut app);
+        assert!(matches!(target, RenderTarget::Image(image) if image.handle == canvas));
+    }
+
+    #[test]
+    fn the_field_of_view_is_60_degrees_across_the_shown_canvas() {
+        let mut app = view3d_app(1920, 1080);
+        let Projection::Perspective(projection) = one::<WorldCamera, Projection>(&mut app) else {
+            panic!("the 3D world camera has a perspective projection");
+        };
+        // Bevy's angle is vertical, over the whole 364 px image. Taken per
+        // pixel to the 320 px half of the shown width, it is 30° each way.
+        let per_pixel = (projection.fov / 2.0).tan() / 182.0;
+        let across = (per_pixel * 320.0).atan().to_degrees() * 2.0;
+        assert!(
+            (across - PERSPECTIVE_FOV_DEGREES).abs() < 1e-3,
+            "{across}° across"
+        );
+        assert!((projection.aspect_ratio - 644.0 / 364.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_id_and_effects_targets_match_the_canvas_image() {
+        let app = view3d_app(1920, 1080);
+        let targets = app.world().resource::<PixelVistaTargets>().clone();
+        let id = image(&app, &targets.id);
+        let effects = image(&app, &targets.effects);
+        for (target, format) in [(&id, ID_FORMAT), (&effects, EFFECTS_FORMAT)] {
+            assert_eq!(target.size(), UVec2::new(644, 364));
+            assert_eq!(target.texture_descriptor.format, format);
+            assert_nearest(target);
+        }
+        assert_eq!(ID_FORMAT, TextureFormat::R16Uint);
+        assert_eq!(EFFECTS_FORMAT, TextureFormat::Rgba16Float);
+    }
+
+    /// Done when (Pixel Vista roadmap step 43): the test scene shows sharp
+    /// square pixels at ×2, ×3 and ×4. Headless, that is: the shown canvas
+    /// is the 640 × 360 inside of the guard, sampled nearest, at a whole
+    /// scale, on a whole screen pixel. How it looks is checked on screen.
+    #[test]
+    fn the_canvas_shows_whole_square_pixels_at_x2_x3_and_x4() {
+        for (width, height, scale) in [(1280, 720, 2), (1920, 1080, 3), (2560, 1440, 4)] {
+            let mut app = view3d_app(width, height);
+            assert_eq!(
+                *app.world().resource::<CanvasFit>(),
+                CanvasFit {
+                    scale,
+                    offset: IVec2::ZERO
+                },
+                "{width} × {height}"
+            );
+            let sprite = one::<CanvasSprite, Sprite>(&mut app);
+            assert_eq!(
+                sprite.custom_size,
+                Some(Vec2::new(640.0, 360.0) * scale as f32)
+            );
+            assert_eq!(
+                sprite.rect,
+                Some(Rect::new(2.0, 2.0, 642.0, 362.0)),
+                "the guard is not shown"
+            );
+            assert_eq!(
+                one::<CanvasSprite, Transform>(&mut app)
+                    .translation
+                    .truncate(),
+                Vec2::ZERO
+            );
+            assert_nearest(&image(&app, &sprite.image));
+        }
+        // A window that is not a whole multiple keeps whole pixels too.
+        let fit = fit_canvas(UVec2::new(1366, 768), CANVAS_3D);
+        assert_eq!(
+            fit,
+            CanvasFit {
+                scale: 2,
+                offset: IVec2::new(43, 24)
+            }
+        );
+    }
 }
