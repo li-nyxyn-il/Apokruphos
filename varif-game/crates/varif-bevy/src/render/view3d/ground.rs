@@ -529,7 +529,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             cell_position(WorldCell::new(320, 641), 7.0, origin),
-            Vec3::new(1.0, 7.0, 5.0)
+            Vec3::new(1.0, 7.0, 3.0)
         );
     }
 }

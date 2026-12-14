@@ -219,7 +219,7 @@ impl TerrainMesh {
 
     /// The triangles, as corner positions.
     pub fn triangles(&self) -> impl Iterator<Item = [[f32; 3]; 3]> + '_ {
-        self.indices.chunks_exact(3).map(|t| {
+        self.indices.as_chunks::<3>().0.iter().map(|t| {
             [
                 self.positions[t[0] as usize],
                 self.positions[t[1] as usize],
@@ -481,7 +481,9 @@ mod tests {
             // Faces are the triangles with a level normal.
             ledges += mesh
                 .indices
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .filter(|t| mesh.normals[t[0] as usize][1] == 0.0)
                 .count();
             let offset = [dx as f32 * CHUNK_METRES, 0.0, dy as f32 * CHUNK_METRES];
