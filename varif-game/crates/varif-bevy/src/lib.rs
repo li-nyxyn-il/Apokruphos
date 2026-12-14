@@ -32,7 +32,8 @@ pub enum View {
     /// Today's isometric map and town views ([`render::view2d`]).
     #[default]
     TwoD,
-    /// The Pixel Vista 3D view ([`render::view3d`]), empty for now.
+    /// The Pixel Vista 3D view ([`render::view3d`]): so far a test scene
+    /// on its 640 × 360 canvas.
     ThreeD,
 }
 
@@ -163,6 +164,8 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .add_message::<bevy::input::mouse::MouseWheel>()
             .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 250,
             )))
@@ -198,6 +201,39 @@ mod tests {
         assert_eq!(*three.world().resource::<View>(), View::ThreeD);
         assert!(two.world().contains_resource::<ShownView>());
         assert!(!three.world().contains_resource::<ShownView>());
+    }
+
+    /// Pixel Vista roadmap step 43: the 3D view draws with a 3D camera into
+    /// its 640 × 360 canvas; the 2D view keeps its flat camera and canvas.
+    #[test]
+    fn each_view_draws_with_its_own_world_camera() {
+        use crate::render::camera::{CanvasSize, WorldCamera};
+        let mut two = launch(View::TwoD);
+        let mut three = launch(View::ThreeD);
+        let cameras = |app: &mut App| {
+            let world = app.world_mut();
+            let flat = world
+                .query_filtered::<(), (With<WorldCamera>, With<Camera2d>)>()
+                .iter(world)
+                .count();
+            let perspective = world
+                .query_filtered::<(), (With<WorldCamera>, With<Camera3d>)>()
+                .iter(world)
+                .count();
+            (flat, perspective)
+        };
+        assert_eq!(cameras(&mut two), (1, 0));
+        assert_eq!(cameras(&mut three), (0, 1));
+        assert_eq!(
+            three.world().resource::<CanvasSize>().0,
+            render::view3d::CANVAS_3D
+        );
+        assert!(three
+            .world()
+            .contains_resource::<render::view3d::targets::PixelVistaTargets>());
+        assert!(!two
+            .world()
+            .contains_resource::<render::view3d::targets::PixelVistaTargets>());
     }
 
     #[test]

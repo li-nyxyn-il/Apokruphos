@@ -6,14 +6,24 @@
 //! bars around it where the window is not an exact multiple. Every art pixel
 //! is then a square of whole screen pixels, and the field of view is the
 //! same on every screen. Text on the screen camera stays sharp.
+//!
+//! The 2D view draws with a flat camera into a 480 × 270 canvas. The 3D
+//! view (Pixel Vista roadmap step 43, spec §1.2 and §1.3) asks for a
+//! perspective camera ([`WorldCameraKind::Perspective`]) into a 640 × 360
+//! canvas with a 2 px guard band ([`CanvasGuard`]) on every side. The
+//! guard is drawn but never shown: it is the room the camera's sub-pixel
+//! offset (spec §3.3, step 47) slides the shown canvas into.
 
 use bevy::asset::AssetEvent;
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{CameraProjection, ClearColorConfig, Projection, RenderTarget, ScalingMode};
+use bevy::camera::{
+    CameraProjection, ClearColorConfig, PerspectiveProjection, Projection, RenderTarget,
+    ScalingMode,
+};
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
-use bevy::render::view::Msaa;
+use bevy::render::view::{DebandDither, Msaa, Tonemapping};
 use bevy::window::PrimaryWindow;
 
 /// The canvas size the game starts with, in art pixels: Tier 1's. A view
@@ -30,6 +40,64 @@ pub const SCREEN_LAYER: usize = 1;
 
 /// The colour of the world where nothing is drawn.
 const CANVAS_CLEAR: Color = Color::srgb(0.02, 0.02, 0.06);
+
+/// The kind of camera that draws the world into the canvas, chosen by the
+/// view before the canvas is made.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorldCameraKind {
+    /// A 2D camera with an orthographic projection: the 2D view's.
+    #[default]
+    Flat,
+    /// A 3D camera with a perspective projection, MSAA and tonemapping off
+    /// (Pixel Vista spec §1.2): the 3D view's.
+    Perspective,
+}
+
+/// Art pixels drawn beyond each edge of the canvas and never shown, so
+/// the shown canvas can slide by part of a pixel without an empty edge
+/// (Pixel Vista spec §3.3). The canvas image is [`CanvasSize`] plus twice
+/// this on each axis. Canvas pixel positions ([`CanvasFit::window_to_canvas`])
+/// are measured from the shown canvas's corner, inside the guard.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CanvasGuard(pub u32);
+
+impl CanvasGuard {
+    /// The size of the canvas image for a shown canvas of `shown`.
+    pub fn image_size(self, shown: UVec2) -> UVec2 {
+        shown + UVec2::splat(2 * self.0)
+    }
+
+    /// The part of the canvas image that is shown, in image pixels, or
+    /// `None` when there is no guard and the whole image is shown.
+    pub fn shown_rect(self, shown: UVec2) -> Option<Rect> {
+        (self.0 > 0).then(|| {
+            let corner = Vec2::splat(self.0 as f32);
+            Rect::from_corners(corner, corner + shown.as_vec2())
+        })
+    }
+}
+
+/// The 3D view's horizontal field of view across the shown canvas
+/// (Pixel Vista spec D18: the third-person camera is locked at 60°).
+pub const PERSPECTIVE_FOV_DEGREES: f32 = 60.0;
+
+/// The perspective projection for a shown canvas of `shown` with `guard`.
+///
+/// The field of view is [`PERSPECTIVE_FOV_DEGREES`] across the shown
+/// width, so the guard widens the drawn view by its own pixels rather than
+/// squeezing the shown ones: every canvas pixel covers the same angle,
+/// guard or not. Bevy's projection takes the vertical angle, over the
+/// whole image, and sets the aspect from the image.
+pub fn perspective_projection(shown: UVec2, guard: CanvasGuard) -> PerspectiveProjection {
+    let image = guard.image_size(shown).as_vec2();
+    // tan of half the angle, per canvas pixel from the centre.
+    let per_pixel = (PERSPECTIVE_FOV_DEGREES.to_radians() / 2.0).tan() / (shown.x as f32 / 2.0);
+    PerspectiveProjection {
+        fov: 2.0 * (per_pixel * image.y / 2.0).atan(),
+        aspect_ratio: image.x / image.y,
+        ..default()
+    }
+}
 
 /// How the canvas sits in the window, in physical pixels.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,6 +227,8 @@ impl Plugin for PixelCanvasPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CanvasFit>()
             .init_resource::<CanvasSize>()
+            .init_resource::<CanvasGuard>()
+            .init_resource::<WorldCameraKind>()
             .add_message::<AssetEvent<Image>>()
             .add_systems(Startup, spawn_canvas)
             .add_systems(Update, (resize_canvas, fit_to_window).chain());
@@ -174,53 +244,80 @@ impl Plugin for PixelCanvasPlugin {
 /// flushes them, so the new image is announced here, in this frame.
 pub(crate) fn resize_canvas(
     size: Res<CanvasSize>,
+    guard: Res<CanvasGuard>,
     mut canvas: ResMut<PixelCanvas>,
     mut images: ResMut<Assets<Image>>,
     mut cameras: Query<&mut RenderTarget, With<WorldCamera>>,
     mut sprites: Query<&mut Sprite, With<CanvasSprite>>,
     mut added: MessageWriter<AssetEvent<Image>>,
 ) {
+    let wanted = guard.image_size(size.0);
     let current = images.get(&canvas.0).map(|image| image.size());
-    if current.is_some_and(|current| current == size.0) {
+    if current.is_some_and(|current| current == wanted) {
         return;
     }
-    let mut image =
-        Image::new_target_texture(size.0.x, size.0.y, TextureFormat::Rgba8UnormSrgb, None);
-    image.sampler = ImageSampler::nearest();
-    let handle = images.add(image);
+    let handle = images.add(canvas_image(wanted));
     added.write(AssetEvent::Added { id: handle.id() });
     for mut target in &mut cameras {
         *target = RenderTarget::from(handle.clone());
     }
     for mut sprite in &mut sprites {
         sprite.image = handle.clone();
+        sprite.rect = guard.shown_rect(size.0);
     }
     canvas.0 = handle;
+}
+
+/// A canvas image of `size`, sampled nearest so that art pixels stay
+/// square blocks when the canvas is scaled up.
+fn canvas_image(size: UVec2) -> Image {
+    let mut image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
+    image.sampler = ImageSampler::nearest();
+    image
 }
 
 /// Behind the text on the screen layer.
 const CANVAS_Z: f32 = -10.0;
 
-fn spawn_canvas(mut commands: Commands, mut images: ResMut<Assets<Image>>, size: Res<CanvasSize>) {
-    let mut image =
-        Image::new_target_texture(size.0.x, size.0.y, TextureFormat::Rgba8UnormSrgb, None);
-    // Art pixels stay square blocks when the canvas is scaled up.
-    image.sampler = ImageSampler::nearest();
-    let canvas = images.add(image);
+pub(crate) fn spawn_canvas(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    size: Res<CanvasSize>,
+    guard: Res<CanvasGuard>,
+    kind: Res<WorldCameraKind>,
+) {
+    let canvas = images.add(canvas_image(guard.image_size(size.0)));
     commands.insert_resource(PixelCanvas(canvas.clone()));
 
-    commands.spawn((
-        Camera2d,
-        Camera {
-            order: -2,
-            clear_color: ClearColorConfig::Custom(CANVAS_CLEAR),
-            ..default()
-        },
+    let camera = Camera {
+        order: -2,
+        clear_color: ClearColorConfig::Custom(CANVAS_CLEAR),
+        ..default()
+    };
+    let shared = (
         RenderTarget::from(canvas.clone()),
         Msaa::Off,
         RenderLayers::layer(WORLD_LAYER),
         WorldCamera,
-    ));
+    );
+    match *kind {
+        WorldCameraKind::Flat => {
+            commands.spawn((Camera2d, camera, shared));
+        }
+        WorldCameraKind::Perspective => {
+            commands.spawn((
+                Camera3d::default(),
+                camera,
+                Projection::Perspective(perspective_projection(size.0, *guard)),
+                // The surface buffer stays as drawn (spec §1.2): no tone
+                // curve and no dither between the palette colours and the
+                // canvas.
+                Tonemapping::None,
+                DebandDither::Disabled,
+                shared,
+            ));
+        }
+    }
     commands.spawn((
         Camera2d,
         Msaa::Off,
@@ -233,6 +330,7 @@ fn spawn_canvas(mut commands: Commands, mut images: ResMut<Assets<Image>>, size:
         Sprite {
             image: canvas,
             custom_size: Some(size.0.as_vec2()),
+            rect: guard.shown_rect(size.0),
             ..default()
         },
         Transform::from_xyz(0.0, 0.0, CANVAS_Z),
