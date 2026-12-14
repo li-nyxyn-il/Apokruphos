@@ -260,12 +260,15 @@ pub(crate) mod tests {
                 .iter(world)
                 .map(|chunk| chunk.0)
                 .collect();
-            let Some(focus) = world.get_resource::<ViewFocus>() else {
+            let levels = world.query::<&super::far::FarLevel>().iter(world).count();
+            let Some(centre) = world
+                .get_resource::<ViewFocus>()
+                .map(|focus| focus.cell.chunk())
+            else {
                 continue;
             };
-            let levels = world.query::<&super::far::FarLevel>().iter(world).count();
             if levels == super::far::FAR_LEVELS as usize
-                && ring(focus.cell.chunk(), VIEW_RADIUS)
+                && ring(centre, VIEW_RADIUS)
                     .iter()
                     .all(|coord| drawn.contains(coord))
             {

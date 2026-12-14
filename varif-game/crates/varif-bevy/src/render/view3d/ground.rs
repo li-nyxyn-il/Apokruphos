@@ -200,6 +200,9 @@ pub fn chunk_position(coord: ChunkCoord, origin: GroundOrigin) -> Vec3 {
     )
 }
 
+/// The entities that draw terrain: near chunks and far levels.
+type DrawnTerrain = Or<(With<TerrainChunk>, With<super::far::FarLevel>)>;
+
 /// Builds the ground for the loaded world, and starts the view on the
 /// party, when there is no ground yet or a new world was loaded.
 #[allow(clippy::too_many_arguments)]
@@ -209,7 +212,7 @@ pub(crate) fn build_ground(
     generation: Res<WorldGeneration>,
     ground: Option<Res<Ground>>,
     stream: Option<ResMut<TerrainStream>>,
-    chunks: Query<Entity, Or<(With<TerrainChunk>, With<super::far::FarLevel>)>>,
+    chunks: Query<Entity, DrawnTerrain>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     material: Option<Res<TerrainMaterial>>,
 ) {
