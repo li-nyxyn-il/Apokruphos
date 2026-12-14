@@ -1,0 +1,351 @@
+// Effects and composite (Pixel Vista roadmap step 48, spec §1.2 steps 3 and
+// 4, §3.1, §4.2, D12, D13 and D19).
+//
+// Two entry points share this module:
+// - `effects_fragment` draws the EFFECTS target (Rgba16Float, premultiplied,
+//   HDR): one fog bank and up to four fires, each a world-space volume marched
+//   along the pixel's ray and cut off at the surface depth, so they are
+//   depth-tested against the ground.
+// - `composite_fragment` runs after the surface LUT + outline pass: the sky
+//   dome where ID == 0 (ramp gradient, 2x2 ordered dither anchored to the dome,
+//   sun disc and glow), distance haze in 4 undithered bands on surfaces, the
+//   EFFECTS target over that, and bloom from the HDR part of EFFECTS only.
+//
+// Every colour an effect adds is looked up in the palette ramp table (D19):
+// a ramp row and a 0..1 position, blended between adjacent steps. No effect
+// takes a free RGB colour. HDR values are brought back to range by scaling by
+// their largest channel, never by clamping channels apart, so hues hold.
+// `effects.rs` mirrors this file on the CPU for the headless tests.
+
+import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
+
+struct EffectsUniform {
+    view_from_clip: mat4x4<f32>,
+    world_from_view: mat4x4<f32>,
+    sun_dir: vec4<f32>,
+    // xyz: the fog bank's low corner; w: its density per metre at the floor.
+    fog_min: vec4<f32>,
+    // xyz: its high corner; w: 1 when there is a fog bank.
+    fog_max: vec4<f32>,
+    // xyz: a fire's base; w: its radius.
+    fires: array<vec4<f32>, 4>,
+    fire_heights: vec4<f32>,
+    haze_bands: vec4<f32>,
+    haze_amounts: vec4<f32>,
+    dome_cell: f32,
+    fire_count: u32,
+    time_step: u32,
+    sky_row: u32,
+    haze_row: u32,
+    gold_row: u32,
+    torch_row: u32,
+    bloom_strength: f32,
+}
+
+@group(0) @binding(0)
+var<uniform> fx: EffectsUniform;
+@group(0) @binding(1)
+var ramp_tex: texture_2d<f32>;
+@group(0) @binding(2)
+var depth_tex: texture_depth_2d;
+// Composite only.
+@group(0) @binding(3)
+var id_tex: texture_2d<u32>;
+@group(0) @binding(4)
+var surface_tex: texture_2d<f32>;
+@group(0) @binding(5)
+var effects_tex: texture_2d<f32>;
+
+const SKY_TOP: f32 = 1.0471976; // 60 degrees: the zenith colour is reached here.
+const SKY_BANDS: f32 = 4.0;
+const SUN_RADIUS: f32 = 0.0104720; // 0.6 degrees.
+const SUN_GLOW: f32 = 0.1396263; // 8 degrees.
+const SUN_GLOW_STRENGTH: f32 = 0.6;
+const HAZE_SUN_TINT: f32 = 0.3;
+const FOG_SUN_TINT: f32 = 0.2;
+const FOG_COLOUR_POS: f32 = 1.0;
+const ALPHA_STEPS: f32 = 6.0;
+const MARCH_STEPS: u32 = 8u;
+const FIRE_GRID: f32 = 10.0;
+const FIRE_GLOW: f32 = 2.0;
+const FIRE_DENSITY: f32 = 6.0;
+const NO_SURFACE: f32 = 1e9;
+
+fn hash_u32(v_in: u32) -> u32 {
+    var v = v_in;
+    v = v ^ (v >> 16u);
+    v = v * 0x7feb352du;
+    v = v ^ (v >> 15u);
+    v = v * 0x846ca68bu;
+    v = v ^ (v >> 16u);
+    return v;
+}
+
+fn max3(c: vec3<f32>) -> f32 {
+    return max(c.r, max(c.g, c.b));
+}
+
+// Brings an HDR colour back to range by its largest channel, keeping its hue.
+fn fit_range(c: vec3<f32>) -> vec3<f32> {
+    return c / max(1.0, max3(c));
+}
+
+fn posterise(a: f32) -> f32 {
+    return round(clamp(a, 0.0, 1.0) * ALPHA_STEPS) / ALPHA_STEPS;
+}
+
+// The colour at `pos` (0 darkest, 1 lightest) along ramp `row`, blended
+// between its two nearest steps.
+fn ramp_colour(row: u32, pos: f32) -> vec3<f32> {
+    let first = textureLoad(ramp_tex, vec2<i32>(0, i32(row)), 0);
+    let steps = max(u32(round(first.a * 255.0)), 1u);
+    let x = clamp(pos, 0.0, 1.0) * f32(steps - 1u);
+    let i = u32(floor(x));
+    let j = min(i + 1u, steps - 1u);
+    let a = textureLoad(ramp_tex, vec2<i32>(i32(i), i32(row)), 0).rgb;
+    let b = textureLoad(ramp_tex, vec2<i32>(i32(j), i32(row)), 0).rgb;
+    return mix(a, b, x - f32(i));
+}
+
+fn sun_colour() -> vec3<f32> {
+    return ramp_colour(fx.gold_row, 1.0);
+}
+
+fn linear_distance(ndc_depth: f32) -> f32 {
+    if ndc_depth <= 1e-7 {
+        return NO_SURFACE;
+    }
+    let view_pos = fx.view_from_clip * vec4<f32>(0.0, 0.0, ndc_depth, 1.0);
+    if abs(view_pos.w) <= 1e-7 {
+        return NO_SURFACE;
+    }
+    return max(-view_pos.z / view_pos.w, 0.0);
+}
+
+struct Ray {
+    origin: vec3<f32>,
+    dir: vec3<f32>,
+    // How far along `dir` the surface is, or NO_SURFACE.
+    surface: f32,
+}
+
+fn pixel_ray(pixel: vec2<i32>, dims: vec2<i32>, depth: f32) -> Ray {
+    let uv = (vec2<f32>(pixel) + vec2<f32>(0.5)) / vec2<f32>(dims);
+    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    let near = fx.view_from_clip * vec4<f32>(ndc, 1.0, 1.0);
+    let view_dir = normalize(near.xyz / near.w);
+    let dir = normalize((fx.world_from_view * vec4<f32>(view_dir, 0.0)).xyz);
+    let origin = fx.world_from_view[3].xyz;
+    let z = linear_distance(depth);
+    var surface = NO_SURFACE;
+    if z < NO_SURFACE {
+        surface = z / max(-view_dir.z, 1e-4);
+    }
+    return Ray(origin, dir, surface);
+}
+
+// --- Effects pass ------------------------------------------------------------
+
+// Where `ray` is inside the box from `lo` to `hi`, cut at the surface: x..y,
+// empty when y <= x.
+fn box_span(ray: Ray, lo: vec3<f32>, hi: vec3<f32>) -> vec2<f32> {
+    let inv = 1.0 / select(ray.dir, vec3<f32>(1e-6), abs(ray.dir) < vec3<f32>(1e-6));
+    let a = (lo - ray.origin) * inv;
+    let b = (hi - ray.origin) * inv;
+    let near = min(a, b);
+    let far = max(a, b);
+    let t0 = max(max(max(near.x, near.y), near.z), 0.0);
+    let t1 = min(min(min(far.x, far.y), far.z), ray.surface);
+    return vec2<f32>(t0, t1);
+}
+
+// The fog bank over `ray`: premultiplied colour and coverage, and where it
+// starts along the ray.
+fn fog_over(ray: Ray) -> vec4<f32> {
+    if fx.fog_max.w < 0.5 {
+        return vec4<f32>(0.0);
+    }
+    let lo = fx.fog_min.xyz;
+    let hi = fx.fog_max.xyz;
+    let span = box_span(ray, lo, hi);
+    if span.y <= span.x {
+        return vec4<f32>(0.0);
+    }
+    let dt = (span.y - span.x) / f32(MARCH_STEPS);
+    var depth = 0.0;
+    for (var i = 0u; i < MARCH_STEPS; i = i + 1u) {
+        let p = ray.origin + ray.dir * (span.x + (f32(i) + 0.5) * dt);
+        let up = clamp((p.y - lo.y) / max(hi.y - lo.y, 1e-3), 0.0, 1.0);
+        depth = depth + fx.fog_min.w * (1.0 - up) * dt;
+    }
+    let alpha = posterise(1.0 - exp(-depth));
+    let colour = mix(ramp_colour(fx.haze_row, FOG_COLOUR_POS), sun_colour(), FOG_SUN_TINT);
+    return vec4<f32>(colour * alpha, alpha);
+}
+
+fn fire_noise(cell: vec3<i32>) -> f32 {
+    let h = hash_u32(
+        (u32(cell.x) * 73856093u) ^ (u32(cell.y) * 19349663u) ^ (u32(cell.z) * 83492791u)
+            ^ (fx.time_step * 2654435761u),
+    );
+    return f32(h & 1023u) / 1023.0;
+}
+
+// Fire `k` over `ray`: premultiplied HDR colour and coverage.
+fn fire_over(ray: Ray, k: u32) -> vec4<f32> {
+    let base = fx.fires[k].xyz;
+    let radius = fx.fires[k].w;
+    let height = fx.fire_heights[k];
+    let half = vec3<f32>(radius, height * 0.5, radius);
+    let centre = base + vec3<f32>(0.0, height * 0.5, 0.0);
+    // Ray against the flame's ellipsoid, as a unit sphere.
+    let o = (ray.origin - centre) / half;
+    let d = ray.dir / half;
+    let a = dot(d, d);
+    let b = dot(o, d);
+    let c = dot(o, o) - 1.0;
+    let disc = b * b - a * c;
+    if disc <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let root = sqrt(disc);
+    let t0 = max((-b - root) / a, 0.0);
+    let t1 = min((-b + root) / a, ray.surface);
+    if t1 <= t0 {
+        return vec4<f32>(0.0);
+    }
+    let dt = (t1 - t0) / f32(MARCH_STEPS);
+    var glow = 0.0;
+    var hottest = 0.0;
+    for (var i = 0u; i < MARCH_STEPS; i = i + 1u) {
+        let p = ray.origin + ray.dir * (t0 + (f32(i) + 0.5) * dt);
+        let u = (p - centre) / half;
+        // Hot at the core and low down, fading up the flame.
+        let core = max(1.0 - dot(u, u), 0.0) * (1.0 - 0.5 * (u.y * 0.5 + 0.5));
+        let cell = vec3<i32>(floor((p - base) * FIRE_GRID));
+        let heat = max(core * 1.6 - fire_noise(cell) * 0.6, 0.0);
+        glow = glow + heat * dt;
+        hottest = max(hottest, heat);
+    }
+    let alpha = posterise(1.0 - exp(-glow * FIRE_DENSITY));
+    if alpha <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let colour = ramp_colour(fx.torch_row, clamp(hottest, 0.0, 1.0));
+    let intensity = 1.0 + FIRE_GLOW * clamp(hottest, 0.0, 1.0);
+    return vec4<f32>(colour * intensity * alpha, alpha);
+}
+
+// `front` over `back`, premultiplied.
+fn over(front: vec4<f32>, back: vec4<f32>) -> vec4<f32> {
+    return front + back * (1.0 - front.a);
+}
+
+@fragment
+fn effects_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let dims = vec2<i32>(textureDimensions(depth_tex));
+    let p = clamp(vec2<i32>(in.position.xy), vec2<i32>(0), dims - vec2<i32>(1));
+    let ray = pixel_ray(p, dims, textureLoad(depth_tex, p, 0));
+    var out = fog_over(ray);
+    let fog_start = box_span(ray, fx.fog_min.xyz, fx.fog_max.xyz).x;
+    for (var k = 0u; k < fx.fire_count; k = k + 1u) {
+        let fire = fire_over(ray, k);
+        if fire.a <= 0.0 {
+            continue;
+        }
+        let to_fire = dot(fx.fires[k].xyz - ray.origin, ray.dir);
+        if to_fire < fog_start {
+            out = over(fire, out);
+        } else {
+            out = over(out, fire);
+        }
+    }
+    return out;
+}
+
+// --- Composite ---------------------------------------------------------------
+
+// The sky dome along `dir`: the mode's sky ramp from horizon (lightest) to
+// SKY_TOP (darkest) in SKY_BANDS bands a step, 2x2 ordered dither on dome
+// cells, then the sun disc and its glow.
+fn sky(dir: vec3<f32>) -> vec3<f32> {
+    let elevation = asin(clamp(dir.y, -1.0, 1.0));
+    let azimuth = atan2(dir.x, -dir.z);
+    let first = textureLoad(ramp_tex, vec2<i32>(0, i32(fx.sky_row)), 0);
+    let steps = max(u32(round(first.a * 255.0)), 1u);
+    let pos = 1.0 - clamp(elevation / SKY_TOP, 0.0, 1.0);
+    let levels = SKY_BANDS * f32(steps - 1u);
+    let x = pos * levels;
+    let cell = vec2<i32>(floor(vec2<f32>(azimuth, elevation) / fx.dome_cell));
+    var bayer = array<f32, 4>(0.125, 0.625, 0.875, 0.375);
+    let threshold = bayer[u32(cell.x & 1) + 2u * u32(cell.y & 1)];
+    let level = floor(x) + select(0.0, 1.0, fract(x) > threshold);
+    var colour = ramp_colour(fx.sky_row, min(level, levels) / max(levels, 1.0));
+    let to_sun = acos(clamp(dot(dir, fx.sun_dir.xyz), -1.0, 1.0));
+    if to_sun < SUN_RADIUS {
+        return sun_colour();
+    }
+    if to_sun < SUN_GLOW {
+        let glow = posterise(1.0 - to_sun / SUN_GLOW) * SUN_GLOW_STRENGTH;
+        colour = mix(colour, ramp_colour(fx.gold_row, 0.75), glow);
+    }
+    return colour;
+}
+
+// Haze over a surface `distance` metres along `dir`: 4 bands, no dither.
+fn haze(surface: vec3<f32>, distance: f32, dir: vec3<f32>) -> vec3<f32> {
+    var band = 0u;
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        if distance >= fx.haze_bands[i] {
+            band = i + 1u;
+        }
+    }
+    if band == 0u {
+        return surface;
+    }
+    let amount = fx.haze_amounts[band - 1u];
+    let toward_sun = pow(max(dot(dir, fx.sun_dir.xyz), 0.0), 4.0) * HAZE_SUN_TINT;
+    let tint = mix(ramp_colour(fx.haze_row, f32(band) / 4.0), sun_colour(), toward_sun);
+    return mix(surface, tint, amount);
+}
+
+// What of an EFFECTS texel blooms: its HDR part, scaled so the hue holds.
+fn bright(c: vec4<f32>) -> vec3<f32> {
+    let top = max3(c.rgb);
+    if top <= 1.0 {
+        return vec3<f32>(0.0);
+    }
+    return c.rgb * ((top - 1.0) / top);
+}
+
+@fragment
+fn composite_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let dims = vec2<i32>(textureDimensions(surface_tex));
+    let p = clamp(vec2<i32>(in.position.xy), vec2<i32>(0), dims - vec2<i32>(1));
+    let id = textureLoad(id_tex, p, 0).r;
+    let ray = pixel_ray(p, dims, textureLoad(depth_tex, p, 0));
+    var base: vec3<f32>;
+    if id == 0u {
+        base = sky(ray.dir);
+    } else {
+        base = haze(textureLoad(surface_tex, p, 0).rgb, ray.surface, ray.dir);
+    }
+    let fx_here = textureLoad(effects_tex, p, 0);
+    var out = base * (1.0 - fx_here.a) + fit_range(fx_here.rgb);
+    var taps = array<vec3<f32>, 12>(
+        vec3<f32>(1.0, 0.0, 0.16), vec3<f32>(-1.0, 0.0, 0.16),
+        vec3<f32>(0.0, 1.0, 0.16), vec3<f32>(0.0, -1.0, 0.16),
+        vec3<f32>(2.0, 2.0, 0.08), vec3<f32>(-2.0, 2.0, 0.08),
+        vec3<f32>(2.0, -2.0, 0.08), vec3<f32>(-2.0, -2.0, 0.08),
+        vec3<f32>(4.0, 0.0, 0.04), vec3<f32>(-4.0, 0.0, 0.04),
+        vec3<f32>(0.0, 4.0, 0.04), vec3<f32>(0.0, -4.0, 0.04),
+    );
+    var bloom = bright(fx_here) * 0.2;
+    for (var i = 0u; i < 12u; i = i + 1u) {
+        let tap = taps[i];
+        let q = clamp(p + vec2<i32>(tap.xy), vec2<i32>(0), dims - vec2<i32>(1));
+        bloom = bloom + bright(textureLoad(effects_tex, q, 0)) * tap.z;
+    }
+    out = fit_range(out + bloom * fx.bloom_strength);
+    return vec4<f32>(out, 1.0);
+}

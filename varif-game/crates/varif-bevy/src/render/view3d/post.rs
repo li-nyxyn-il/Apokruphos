@@ -85,9 +85,15 @@ pub(crate) fn build_post_pass(app: &mut App) {
             Core3d,
             surface_post_pass
                 .in_set(Core3dSystems::PostProcess)
+                .in_set(SurfacePostSet)
                 .before(tonemapping),
         );
 }
+
+/// The surface LUT + outline pass, for passes that run after it (the
+/// effects composite, step 48).
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SurfacePostSet;
 
 #[derive(Clone, Copy, ShaderType)]
 struct SurfacePostUniform {

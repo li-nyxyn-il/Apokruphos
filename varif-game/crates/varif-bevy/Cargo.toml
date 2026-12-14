@@ -35,5 +35,7 @@ bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui
 bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui", "png", "default_font", "webgpu"] }
 
 [dev-dependencies]
+# Validates the 3D view's WESL shaders as the GPU would (the version Bevy's wgpu uses).
+naga = { version = "30.0.2", features = ["wgsl-in"] }
 # Checks that `render::view2d::iso` agrees with the tilemap crate's diamond axes.
 bevy_ecs_tilemap.workspace = true
