@@ -319,10 +319,10 @@ pub(crate) mod tests {
     use crate::game::travel::HudNote;
     use crate::game::GameCommand;
     use crate::input::PointerGesture;
-    use crate::render::town::view::{
+    use crate::render::view2d::town::view::{
         core, count, figure_cell, run, town_app, window_at_cell, window_at_point,
     };
-    use crate::render::town::FIGURE_SIZE;
+    use crate::render::view2d::town::FIGURE_SIZE;
     use std::collections::BTreeMap;
     use varif_core::town::{CellPos, TownGrid};
     use varif_core::{Command, SUBCELLS_PER_CELL};

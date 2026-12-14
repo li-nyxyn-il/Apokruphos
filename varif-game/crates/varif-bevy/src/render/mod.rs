@@ -1,16 +1,26 @@
 //! Drawing the world (design, section 4, Iyve). Rendering only reads the
 //! world: it never applies a command.
+//!
+//! The world is drawn by one of two views, chosen at launch ([`crate::View`],
+//! Pixel Vista roadmap step 41):
+//!
+//! - [`view2d`]: today's isometric map and town views, the default. It is
+//!   deleted at step 72, once the 3D view draws everything.
+//! - [`view3d`]: the Pixel Vista 3D view, built up from step 43. Empty for
+//!   now.
+//!
+//! The rest is shared by both: the pixel canvas and screen camera
+//! ([`camera`]), the HUD, the dialogue panel, the fight screen (bevy_ui
+//! over whichever view is under it) and the parchment map pieces
+//! ([`strategic`]), which the editor reads too.
 
 pub mod camera;
 pub mod dialogue;
 pub mod fight;
 pub mod hud;
-pub mod iso;
-pub mod people;
-pub mod sprite_dx12;
 pub mod strategic;
-pub mod strategic_view;
-pub mod town;
+pub mod view2d;
+pub mod view3d;
 
 #[cfg(test)]
 mod tests {

@@ -24,8 +24,35 @@ pub use game::{
 /// The data the game loads when no path is given.
 pub const DEFAULT_DATA: &str = "data/world";
 
-/// Every plugin of the game, to add after Bevy's own.
-pub struct VarifGamePlugins;
+/// Which view draws the world, chosen at launch (Pixel Vista roadmap step
+/// 41). `cargo bevy -- --view 3d` picks the 3D view; the 2D view is the
+/// default.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    /// Today's isometric map and town views ([`render::view2d`]).
+    #[default]
+    TwoD,
+    /// The Pixel Vista 3D view ([`render::view3d`]), empty for now.
+    ThreeD,
+}
+
+impl View {
+    /// The view a `--view` argument names: `2d` or `3d`.
+    pub fn from_name(name: &str) -> Option<View> {
+        match name {
+            "2d" => Some(View::TwoD),
+            "3d" => Some(View::ThreeD),
+            _ => None,
+        }
+    }
+}
+
+/// Every plugin of the game, to add after Bevy's own, with the chosen view.
+/// `VarifGamePlugins::default()` is the 2D game.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct VarifGamePlugins {
+    pub view: View,
+}
 
 impl PluginGroup for VarifGamePlugins {
     fn build(self) -> PluginGroupBuilder {
@@ -35,16 +62,29 @@ impl PluginGroup for VarifGamePlugins {
             .add(game::travel::TravelPlugin)
             .add(game::clock::ClockPlugin)
             .add(input::PointerPlugin)
-            .add(render::camera::PixelCanvasPlugin)
-            .add(render::strategic_view::StrategicViewPlugin)
-            .add(render::town::TownViewPlugin)
+            .add(render::camera::PixelCanvasPlugin);
+        let group = match self.view {
+            View::TwoD => group.add(render::view2d::View2dPlugin),
+            View::ThreeD => group.add(render::view3d::View3dPlugin),
+        };
+        let group = group
             .add(render::hud::HudPlugin)
             .add(render::dialogue::DialoguePlugin)
             .add(render::fight::FightScreenPlugin)
-            .add(game::title::TitlePlugin);
+            .add(game::title::TitlePlugin)
+            .add(ChosenView(self.view));
         #[cfg(feature = "probe")]
         let group = group.add(game::probe::ProbePlugin);
         group
+    }
+}
+
+/// Puts the chosen [`View`] in the app, so systems can ask which one runs.
+struct ChosenView(View);
+
+impl Plugin for ChosenView {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(self.0);
     }
 }
 
@@ -85,6 +125,80 @@ pub fn load_built_in_world() -> Result<VarifWorld, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::testing::first_leg;
+    use crate::render::view2d::town::ShownView;
+    use bevy::time::TimeUpdateStrategy;
+    use bevy::window::{PrimaryWindow, WindowResolution};
+    use std::time::Duration;
+
+    #[test]
+    fn a_view_is_named_2d_or_3d() {
+        assert_eq!(View::from_name("2d"), Some(View::TwoD));
+        assert_eq!(View::from_name("3d"), Some(View::ThreeD));
+        assert_eq!(View::from_name("iso"), None);
+        assert_eq!(View::default(), View::TwoD);
+    }
+
+    #[test]
+    fn the_game_takes_only_the_chosen_view() {
+        let two = VarifGamePlugins { view: View::TwoD }.build();
+        assert!(two.contains::<render::view2d::View2dPlugin>());
+        assert!(!two.contains::<render::view3d::View3dPlugin>());
+        let three = VarifGamePlugins { view: View::ThreeD }.build();
+        assert!(three.contains::<render::view3d::View3dPlugin>());
+        assert!(!three.contains::<render::view2d::View2dPlugin>());
+    }
+
+    /// The whole game, headless on a 1920 × 1080 window, out of the title
+    /// screen onto the map.
+    fn launch(view: View) -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            VarifGamePlugins { view },
+        ));
+        // What Bevy's input and window plugins would give a real window.
+        app.init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<bevy::input::mouse::MouseWheel>()
+            .init_asset::<Image>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                250,
+            )))
+            .insert_world(first_leg());
+        app.world_mut().spawn((
+            Window {
+                resolution: WindowResolution::new(1920, 1080),
+                ..default()
+            },
+            PrimaryWindow,
+        ));
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<Mode>>()
+            .set(Mode::Strategic);
+        for _ in 0..4 {
+            app.update();
+        }
+        app
+    }
+
+    /// Done when (Pixel Vista roadmap step 41): both views launch. Both
+    /// leave the title screen for the same mode, since the game logic is
+    /// shared; only the 2D view builds its map and town view.
+    #[test]
+    fn both_views_launch() {
+        let two = launch(View::TwoD);
+        let three = launch(View::ThreeD);
+        let mode = |app: &App| *app.world().resource::<State<Mode>>().get();
+        assert_ne!(mode(&two), Mode::Title);
+        assert_eq!(mode(&three), mode(&two));
+        assert_eq!(*two.world().resource::<View>(), View::TwoD);
+        assert_eq!(*three.world().resource::<View>(), View::ThreeD);
+        assert!(two.world().contains_resource::<ShownView>());
+        assert!(!three.world().contains_resource::<ShownView>());
+    }
 
     #[test]
     fn the_built_in_world_is_the_data_folder() {

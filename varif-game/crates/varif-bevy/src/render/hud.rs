@@ -261,7 +261,7 @@ fn show_buttons(
         camped: world.camped,
         busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
         card: card.is_some(),
-        in_town: *mode.get() == Mode::Place && super::town::in_a_town(world),
+        in_town: *mode.get() == Mode::Place && super::view2d::town::in_a_town(world),
         // A fight takes only its own orders, like a conversation.
         talking: world.conversation.is_some() || world.fight.is_some(),
     };

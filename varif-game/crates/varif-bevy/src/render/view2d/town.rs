@@ -23,10 +23,6 @@ use varif_core::pump::is_running;
 use varif_core::town::{TownGrid, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE};
 use varif_core::{Command, PlaceId, World as VarifWorld};
 
-use super::camera::{
-    canvas_to_world, fit_projection, projection_matches, CanvasFit, CanvasSize, WorldCamera,
-};
-use super::hud::{on_panel, BlocksTaps};
 use super::iso::{
     cell_at, cell_to_world, depth_z, Heights, GROUND_BAND, OBJECTS_BAND, STEP_PX, TILE_H, TILE_W,
 };
@@ -36,6 +32,10 @@ use crate::game::playback::PlaybackQueue;
 use crate::game::travel::MapOpen;
 use crate::game::{GameCommand, GameSet, GameWorld, Mode, PersonRef, WorldGeneration};
 use crate::input::PointerGesture;
+use crate::render::camera::{
+    canvas_to_world, fit_projection, projection_matches, CanvasFit, CanvasSize, WorldCamera,
+};
+use crate::render::hud::{on_panel, BlocksTaps};
 
 /// How fast the figure may walk on screen, in cells a real second, when it
 /// is catching up or showing a turn-based walk. ASSUMPTION.
@@ -476,7 +476,7 @@ pub(crate) const FIGURE_LIFT: f32 = 0.001 / 16.0;
 
 /// How far a figure's rim sits under the figure: a quarter of the party's
 /// lift, so on one cell an NPC and their rim, lifted
-/// [`crate::render::people::NPC_LIFT`], both stay under the party's rim.
+/// [`crate::render::view2d::people::NPC_LIFT`], both stay under the party's rim.
 const RIM_DROP: f32 = FIGURE_LIFT / 4.0;
 
 /// Cached placeholder block textures, keyed by `(height, look)`, so
@@ -521,7 +521,7 @@ impl Plugin for TownViewPlugin {
                     .in_set(GameSet::Presentation)
                     .after(crate::game::playback::play)
                     .run_if(resource_exists::<GameWorld>)
-                    .before(super::camera::resize_canvas),
+                    .before(crate::render::camera::resize_canvas),
             )
             .add_systems(
                 Update,
@@ -533,7 +533,7 @@ impl Plugin for TownViewPlugin {
                     .in_set(GameSet::Presentation)
                     .after(TownBuilt)
                     .run_if(resource_exists::<GameWorld>)
-                    .before(super::camera::resize_canvas),
+                    .before(crate::render::camera::resize_canvas),
             )
             .add_systems(
                 PostUpdate,
@@ -1192,7 +1192,7 @@ pub(crate) mod view {
     use crate::render::camera::{CanvasSize, PixelCanvas, PixelCanvasPlugin, WorldCamera};
     use crate::render::hud::{HudButton, HudPlugin};
     use crate::render::strategic::TIER_4_CANVAS;
-    use crate::render::strategic_view::StrategicViewPlugin;
+    use crate::render::view2d::strategic_view::StrategicViewPlugin;
     use bevy::time::TimeUpdateStrategy;
     use bevy::window::{PrimaryWindow, WindowResolution};
     use std::time::Duration;

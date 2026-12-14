@@ -12,16 +12,16 @@ use bevy::window::PrimaryWindow;
 use varif_core::layout::MapLayout;
 use varif_core::{PlaceId, World as VarifWorld};
 
-use super::camera::{
-    canvas_to_world, fit_projection, projection_matches, CanvasFit, CanvasSize, WorldCamera,
-};
-use super::hud::{on_panel, BlocksTaps};
-use super::strategic::*;
 use super::town::{map_shown, ShownView};
 use crate::game::playback::{PlaybackQueue, Shown, Spot};
 use crate::game::travel::HudNote;
 use crate::game::{GameSet, GameWorld, Mode, WorldGeneration};
 use crate::input::PointerGesture;
+use crate::render::camera::{
+    canvas_to_world, fit_projection, projection_matches, CanvasFit, CanvasSize, WorldCamera,
+};
+use crate::render::hud::{on_panel, BlocksTaps};
+use crate::render::strategic::*;
 
 /// Where the strategic view is looking, in world units, before rounding.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -242,7 +242,7 @@ impl Plugin for StrategicViewPlugin {
                     .run_if(resource_exists::<PlaceSpots>)
                     // The canvas image is replaced after this asks for the
                     // tier's shape, so the new picture matches the window.
-                    .before(super::camera::resize_canvas),
+                    .before(crate::render::camera::resize_canvas),
             );
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(

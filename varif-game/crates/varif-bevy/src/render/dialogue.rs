@@ -241,8 +241,10 @@ mod tests {
     use crate::game::testing::messages;
     use crate::game::CoreEvent;
     use crate::render::hud::{HudButton, HudPlugin};
-    use crate::render::people::tests::{into_yhlgrym, person, put_party, short_of_bren, tap};
-    use crate::render::town::view::{core, run, town_app_with};
+    use crate::render::view2d::people::tests::{
+        into_yhlgrym, person, put_party, short_of_bren, tap,
+    };
+    use crate::render::view2d::town::view::{core, run, town_app_with};
     use varif_core::{Event, PersonId};
 
     /// Yhlgrym with the HUD and the overlay, the party beside Bren.
