@@ -209,7 +209,7 @@ pub(crate) fn build_ground(
     generation: Res<WorldGeneration>,
     ground: Option<Res<Ground>>,
     stream: Option<ResMut<TerrainStream>>,
-    chunks: Query<Entity, With<TerrainChunk>>,
+    chunks: Query<Entity, Or<(With<TerrainChunk>, With<super::far::FarLevel>)>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     material: Option<Res<TerrainMaterial>>,
 ) {
@@ -234,6 +234,7 @@ pub(crate) fn build_ground(
     } else {
         commands.insert_resource(TerrainStream::default());
     }
+    commands.insert_resource(super::far::FarTerrain::default());
     if material.is_none() {
         let handle = materials.add(StandardMaterial {
             base_color: Color::WHITE,
@@ -297,11 +298,12 @@ pub(crate) fn walk_the_road(
 }
 
 /// Moves [`GroundOrigin`] to the focus when it has got far from it, and
-/// every chunk with it.
+/// every chunk and far level with it.
 pub(crate) fn keep_origin_near(
     focus: Option<Res<ViewFocus>>,
     origin: Option<ResMut<GroundOrigin>>,
-    mut chunks: Query<(&TerrainChunk, &mut Transform)>,
+    mut chunks: Query<(&TerrainChunk, &mut Transform), Without<super::far::FarLevel>>,
+    mut levels: Query<(&super::far::FarLevel, &mut Transform), Without<TerrainChunk>>,
 ) {
     let (Some(focus), Some(mut origin)) = (focus, origin) else {
         return;
@@ -313,6 +315,9 @@ pub(crate) fn keep_origin_near(
     origin.0 = here;
     for (chunk, mut transform) in &mut chunks {
         transform.translation = chunk_position(chunk.0, *origin);
+    }
+    for (level, mut transform) in &mut levels {
+        transform.translation = super::far::level_position(&level.0, *origin);
     }
 }
 

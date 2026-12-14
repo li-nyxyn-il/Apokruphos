@@ -10,7 +10,10 @@
 //! Step 44 puts the near terrain on it ([`ground`]): the chunks the core
 //! generates for the game's seed, meshed ([`terrain`]) and streamed in a
 //! 7 × 7 ring around the view's focus on background tasks ([`stream`]).
+//! Step 45 rings it with the far terrain ([`far`]): six coarser levels
+//! out to about 16 km, from the core's coarse ground height.
 
+pub mod far;
 pub mod ground;
 pub mod stream;
 pub mod targets;
@@ -47,6 +50,7 @@ impl Plugin for View3dPlugin {
                     ground::walk_the_road,
                     ground::keep_origin_near,
                     ground::stream_terrain,
+                    far::stream_far_terrain,
                     ground::follow_focus,
                 )
                     .chain(),
@@ -236,7 +240,8 @@ pub(crate) mod tests {
 
     /// The near terrain streams in around the party when a world is
     /// loaded: every chunk of the 7 × 7 around the focus is drawn, from
-    /// background tasks, and the camera looks at the focus.
+    /// background tasks, with the six far levels round it, and the camera
+    /// looks at the focus.
     #[test]
     fn the_near_terrain_streams_in_around_the_party() {
         use super::ground::{cell_position, GroundOrigin, TerrainChunk, ViewFocus, CHASE};
@@ -258,9 +263,11 @@ pub(crate) mod tests {
             let Some(focus) = world.get_resource::<ViewFocus>() else {
                 continue;
             };
-            if ring(focus.cell.chunk(), VIEW_RADIUS)
-                .iter()
-                .all(|coord| drawn.contains(coord))
+            let levels = world.query::<&super::far::FarLevel>().iter(world).count();
+            if levels == super::far::FAR_LEVELS as usize
+                && ring(focus.cell.chunk(), VIEW_RADIUS)
+                    .iter()
+                    .all(|coord| drawn.contains(coord))
             {
                 break;
             }
