@@ -7,7 +7,7 @@
 //! - [`view2d`]: today's isometric map and town views, the default. It is
 //!   deleted at step 72, once the 3D view draws everything.
 //! - [`view3d`]: the Pixel Vista 3D view, built up from step 43: so far
-//!   its 640 × 360 canvas, render targets and a placeholder test scene.
+//!   its 640 × 360 canvas, render targets and the near terrain.
 //!
 //! The rest is shared by both: the pixel canvas and screen camera
 //! ([`camera`], with a flat or a perspective world camera as the view

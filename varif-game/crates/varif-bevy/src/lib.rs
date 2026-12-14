@@ -32,8 +32,8 @@ pub enum View {
     /// Today's isometric map and town views ([`render::view2d`]).
     #[default]
     TwoD,
-    /// The Pixel Vista 3D view ([`render::view3d`]): so far a test scene
-    /// on its 640 × 360 canvas.
+    /// The Pixel Vista 3D view ([`render::view3d`]): so far the near
+    /// terrain on its 640 × 360 canvas.
     ThreeD,
 }
 
@@ -104,22 +104,25 @@ pub fn load_game_world(path: &str) -> Result<VarifWorld, String> {
         .map_err(|error| format!("Could not load {path}: {error}"))
 }
 
+/// The world file of `data/world` (start, regions, places, roads, cast,
+/// dialogue and towns), built into the program.
+pub const BUILT_IN_WORLD: &str = varif_core::world_text!(
+    include_str!("../../../data/world/start.ron"),
+    include_str!("../../../data/world/regions.ron"),
+    include_str!("../../../data/world/places.ron"),
+    include_str!("../../../data/world/roads.ron"),
+    include_str!("../../../data/world/cast.ron"),
+    include_str!("../../../data/world/dialogue.ron"),
+    include_str!("../../../data/world/towns.ron"),
+);
+
 /// The world in `data/`, built into the program: the web build has no files
 /// to read. The same data as [`load_game_world`] reads from `data/world`.
 pub fn load_built_in_world() -> Result<VarifWorld, String> {
-    const WORLD: &str = varif_core::world_text!(
-        include_str!("../../../data/world/start.ron"),
-        include_str!("../../../data/world/regions.ron"),
-        include_str!("../../../data/world/places.ron"),
-        include_str!("../../../data/world/roads.ron"),
-        include_str!("../../../data/world/cast.ron"),
-        include_str!("../../../data/world/dialogue.ron"),
-        include_str!("../../../data/world/towns.ron"),
-    );
     const FACTIONS: &str = include_str!("../../../data/factions.ron");
     let people = varif_core::bundled::people();
     let quests = varif_core::bundled::quests();
-    load_world_with_quests(WORLD, Some(FACTIONS), &people, &quests)
+    load_world_with_quests(BUILT_IN_WORLD, Some(FACTIONS), &people, &quests)
         .map_err(|error| format!("Could not load the built-in data: {error}"))
 }
 

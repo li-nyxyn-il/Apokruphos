@@ -1,0 +1,630 @@
+//! The near terrain's mesh (Pixel Vista roadmap step 44, spec §2.2): one
+//! mesh per 32 × 32 chunk, built from the chunk the core generates
+//! ([`varif_core::WorldGen::chunk`]), so it is exactly the ground the
+//! simulation walks on.
+//!
+//! - **Smooth ground.** Each cell has a height at each of its four corners.
+//!   Around a corner, the cells that join smoothly (next-door ground within
+//!   a step) share one value there: the mean of their heights. So gentle
+//!   ground is one smooth surface.
+//! - **Cliff faces.** Where two next-door cells do not share their corner
+//!   values, a face closes the gap between them. Where they cannot be
+//!   walked between (more than a step apart), it is drawn in the rock
+//!   ramp: what you cannot walk across is visibly a ledge.
+//! - **Flat tops.** Road, stairs and town stamp cells keep their own height
+//!   at every corner, so they are flat at their exact step.
+//! - **Seams.** A corner's value depends only on the world cells around it,
+//!   never on which chunk is asking, and each chunk closes the gaps on the
+//!   east and south edges of its cells, its far borders included. Two
+//!   chunks built apart therefore meet with no holes.
+//!
+//! Colours are palette indices: each biome's map colour (a palette colour),
+//! moved along its ramp by a fixed sun in three bands (PLACEHOLDER: the
+//! index-space lighting of step 46 replaces it). Heights are in metres
+//! ([`varif_core::STEP_METRES`] a step) and positions are 2 m a cell, from
+//! the chunk's top-left corner: x east, y up, z south.
+
+use std::sync::Arc;
+
+use varif_core::{
+    cell_walkable, cells_join, BiomeTable, Chunk, ChunkCoord, CHUNK_SIZE, ROAD, STAIRS, STAMP,
+    STEP_METRES, WATER,
+};
+
+use crate::render::palette::Palette;
+
+/// Metres along one side of a cell (spec §2.1: 2 m per cell).
+pub const CELL_METRES: f32 = 2.0;
+
+/// Metres along one side of a chunk.
+pub const CHUNK_METRES: f32 = CELL_METRES * CHUNK_SIZE as f32;
+
+/// Metres in one height step.
+pub const STEP_HEIGHT: f32 = STEP_METRES as f32;
+
+const SIDE: i32 = CHUNK_SIZE;
+
+/// The flags of a cell that is drawn as a flat top at its own height.
+const FLAT: u8 = ROAD | STAIRS | STAMP;
+
+/// The direction toward the sun for the placeholder bands, not normalised:
+/// from the south-west and high. PLACEHOLDER until step 46.
+const SUN: [f32; 3] = [-0.4, 0.8, 0.45];
+
+/// A chunk and the eight around it, which its mesh reads along its edges.
+#[derive(Clone)]
+pub struct Neighbourhood {
+    /// Row by row from the north-west: index `(dy + 1) * 3 + (dx + 1)`.
+    chunks: [Arc<Chunk>; 9],
+}
+
+impl Neighbourhood {
+    /// The chunks around `centre`, from `get`. `None` if any is missing.
+    pub fn gather(
+        centre: ChunkCoord,
+        mut get: impl FnMut(ChunkCoord) -> Option<Arc<Chunk>>,
+    ) -> Option<Neighbourhood> {
+        let mut chunks = Vec::with_capacity(9);
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                chunks.push(get(ChunkCoord::new(centre.x + dx, centre.y + dy))?);
+            }
+        }
+        let chunks: [Arc<Chunk>; 9] = chunks.try_into().ok()?;
+        Some(Neighbourhood { chunks })
+    }
+
+    /// The middle chunk, the one meshed.
+    pub fn centre(&self) -> &Chunk {
+        &self.chunks[4]
+    }
+
+    /// The chunk holding cell `(x, y)`, counted from the middle chunk's
+    /// top-left cell one chunk out either way, and the cell inside it.
+    fn locate(&self, x: i32, y: i32) -> (&Chunk, u32, u32) {
+        let (dx, dy) = (x.div_euclid(SIDE), y.div_euclid(SIDE));
+        assert!((-1..=1).contains(&dx) && (-1..=1).contains(&dy));
+        let chunk = &self.chunks[((dy + 1) * 3 + (dx + 1)) as usize];
+        (chunk, x.rem_euclid(SIDE) as u32, y.rem_euclid(SIDE) as u32)
+    }
+
+    /// The height and flags of cell `(x, y)`, as [`Neighbourhood::locate`]
+    /// counts it.
+    fn cell(&self, x: i32, y: i32) -> (i16, u8) {
+        let (chunk, lx, ly) = self.locate(x, y);
+        (chunk.height(lx, ly), chunk.flags(lx, ly))
+    }
+}
+
+/// The palette colours the terrain is drawn in, as palette indices.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerrainColours {
+    /// Each biome's map colour, by its place in the biome table.
+    pub biomes: Vec<u8>,
+    /// Land with no biome.
+    pub unpainted: u8,
+    /// The faces of ledges a person cannot climb.
+    pub rock: u8,
+    pub road: u8,
+    pub bridge: u8,
+    pub stairs: u8,
+    /// A town stamp's open ground.
+    pub stamp: u8,
+    /// A town stamp's blocked cells (its walls and buildings, until the
+    /// building kit of step 63 stands on them).
+    pub wall: u8,
+    pub water: u8,
+}
+
+impl TerrainColours {
+    /// The colours for `table`'s biomes. Every biome map colour is a
+    /// palette colour (palette v2.2 and on); one that is not is drawn in
+    /// its nearest.
+    pub fn new(palette: &Palette, table: &BiomeTable) -> TerrainColours {
+        let named = |name: &str| {
+            palette
+                .swatches
+                .iter()
+                .position(|swatch| swatch.name == name)
+                .unwrap_or_else(|| panic!("the palette has no colour called {name}"))
+                as u8
+        };
+        let all = &[
+            crate::render::palette::SwatchMode::Core,
+            crate::render::palette::SwatchMode::Day,
+            crate::render::palette::SwatchMode::Night,
+        ];
+        let biomes = table
+            .biomes
+            .iter()
+            .map(|biome| palette.nearest(hex_rgb(&biome.colour), all))
+            .collect();
+        TerrainColours {
+            biomes,
+            unpainted: named("Granite Mid"),
+            rock: named("Granite Mid"),
+            road: named("Sandstone"),
+            bridge: named("Antique Bronze"),
+            stairs: named("Sun Stone"),
+            stamp: named("Cold Ashlar"),
+            wall: named("Cliff Teal"),
+            water: named("River Teal"),
+        }
+    }
+
+    /// The colour of a cell's top, before light.
+    fn top(&self, chunk: &Chunk, x: u32, y: u32) -> u8 {
+        let flags = chunk.flags(x, y);
+        if flags & STAIRS != 0 {
+            self.stairs
+        } else if flags & ROAD != 0 {
+            if flags & WATER != 0 {
+                self.bridge
+            } else {
+                self.road
+            }
+        } else if flags & STAMP != 0 {
+            if cell_walkable(flags) {
+                self.stamp
+            } else {
+                self.wall
+            }
+        } else if flags & WATER != 0 {
+            self.water
+        } else {
+            chunk
+                .biome(x, y)
+                .and_then(|biome| self.biomes.get(biome).copied())
+                .unwrap_or(self.unpainted)
+        }
+    }
+}
+
+/// `#RRGGBB` as bytes; black if it does not read.
+fn hex_rgb(hex: &str) -> [u8; 3] {
+    let hex = hex.trim_start_matches('#');
+    let byte = |i: usize| {
+        hex.get(i..i + 2)
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+            .unwrap_or(0)
+    };
+    [byte(0), byte(2), byte(4)]
+}
+
+/// A chunk's terrain mesh, ready to hand to the GPU: triangles over
+/// `positions`, with a normal and a palette colour index per vertex.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TerrainMesh {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub colours: Vec<u8>,
+    pub indices: Vec<u32>,
+}
+
+impl TerrainMesh {
+    fn vertex(&mut self, at: [f32; 3], normal: [f32; 3], colour: u8) -> u32 {
+        let index = self.positions.len() as u32;
+        self.positions.push(at);
+        self.normals.push(normal);
+        self.colours.push(colour);
+        index
+    }
+
+    fn triangle(&mut self, corners: [[f32; 3]; 3], normal: [f32; 3], colour: u8) {
+        for at in corners {
+            let index = self.vertex(at, normal, colour);
+            self.indices.push(index);
+        }
+    }
+
+    /// The triangles, as corner positions.
+    pub fn triangles(&self) -> impl Iterator<Item = [[f32; 3]; 3]> + '_ {
+        self.indices.chunks_exact(3).map(|t| {
+            [
+                self.positions[t[0] as usize],
+                self.positions[t[1] as usize],
+                self.positions[t[2] as usize],
+            ]
+        })
+    }
+}
+
+/// True when two next-door cells around a corner share it smoothly: two
+/// flat tops or a flat top and ground at the same height, or two cells of
+/// ground within a step of each other.
+fn smooth(a: (i16, u8), b: (i16, u8)) -> bool {
+    match (a.1 & FLAT != 0, b.1 & FLAT != 0) {
+        (false, false) => a.0.abs_diff(b.0) <= 1,
+        _ => a.0 == b.0,
+    }
+}
+
+/// The height, in steps, of cell `(x, y)` at the corner `(x + kx, y + ky)`.
+fn corner(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> f32 {
+    let me = n.cell(x, y);
+    if me.1 & FLAT != 0 {
+        return f32::from(me.0);
+    }
+    let (px, py) = (x + kx, y + ky);
+    // The four cells around the corner, in order round it.
+    let ring = [(px - 1, py - 1), (px, py - 1), (px, py), (px - 1, py)];
+    let cells = ring.map(|(cx, cy)| n.cell(cx, cy));
+    let start = ring
+        .iter()
+        .position(|&c| c == (x, y))
+        .expect("a cell is around its own corner");
+    // The cells joined to this one round the corner, by smooth links.
+    let mut joined = [false; 4];
+    joined[start] = true;
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            if joined[i] != joined[j] && smooth(cells[i], cells[j]) {
+                joined[i] = true;
+                joined[j] = true;
+                grew = true;
+            }
+        }
+    }
+    let group: Vec<(i16, u8)> = (0..4).filter(|&i| joined[i]).map(|i| cells[i]).collect();
+    let flats: Vec<i16> = group
+        .iter()
+        .filter(|cell| cell.1 & FLAT != 0)
+        .map(|cell| cell.0)
+        .collect();
+    if let Some(&first) = flats.first() {
+        if flats.iter().all(|&h| h == first) {
+            return f32::from(first);
+        }
+    }
+    let ground: Vec<f32> = group
+        .iter()
+        .filter(|cell| cell.1 & FLAT == 0)
+        .map(|cell| f32::from(cell.0))
+        .collect();
+    ground.iter().sum::<f32>() / ground.len() as f32
+}
+
+/// The four corner heights of cell `(x, y)`, in steps: north-west,
+/// north-east, south-east, south-west.
+fn corners(n: &Neighbourhood, x: i32, y: i32) -> [f32; 4] {
+    [
+        corner(n, x, y, 0, 0),
+        corner(n, x, y, 1, 0),
+        corner(n, x, y, 1, 1),
+        corner(n, x, y, 0, 1),
+    ]
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn normalise(v: [f32; 3]) -> [f32; 3] {
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if length == 0.0 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [v[0] / length, v[1] / length, v[2] / length]
+    }
+}
+
+/// How far toward the sun a surface faces, -1 to 1.
+fn sunward(normal: [f32; 3]) -> f32 {
+    let sun = normalise(SUN);
+    normal[0] * sun[0] + normal[1] * sun[1] + normal[2] * sun[2]
+}
+
+/// Ramp steps to move a cell's top by for its slope (PLACEHOLDER bands).
+fn top_band(normal: [f32; 3]) -> i32 {
+    match sunward(normal) {
+        d if d > 0.9 => 1,
+        d if d > 0.7 => 0,
+        d if d > 0.45 => -1,
+        _ => -2,
+    }
+}
+
+/// Builds the mesh of the middle chunk of `n`.
+pub fn mesh_chunk(n: &Neighbourhood, palette: &Palette, colours: &TerrainColours) -> TerrainMesh {
+    let mut mesh = TerrainMesh::default();
+    let at = |x: i32, y: i32, height: f32| {
+        [
+            x as f32 * CELL_METRES,
+            height * STEP_HEIGHT,
+            y as f32 * CELL_METRES,
+        ]
+    };
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let [nw, ne, se, sw] = corners(n, x, y);
+            let (pnw, pne, pse, psw) = (
+                at(x, y, nw),
+                at(x + 1, y, ne),
+                at(x + 1, y + 1, se),
+                at(x, y + 1, sw),
+            );
+            let a = cross(sub(psw, pnw), sub(pse, pnw));
+            let b = cross(sub(pse, pnw), sub(pne, pnw));
+            let normal = normalise([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+            let base = colours.top(n.centre(), x as u32, y as u32);
+            let colour = palette.shift(base, top_band(normal));
+            mesh.triangle([pnw, psw, pse], normal, colour);
+            mesh.triangle([pnw, pse, pne], normal, colour);
+        }
+    }
+    // The east and south edge of every cell, the chunk's far borders
+    // included: the west and north ones belong to the chunks there.
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let here = corners(n, x, y);
+            let east = corners(n, x + 1, y);
+            edge_face(
+                &mut mesh,
+                n,
+                palette,
+                colours,
+                ((x, y), (x + 1, y)),
+                (at(x + 1, y, 0.0), at(x + 1, y + 1, 0.0)),
+                (here[1], here[2]),
+                (east[0], east[3]),
+                [1.0, 0.0, 0.0],
+            );
+            let south = corners(n, x, y + 1);
+            edge_face(
+                &mut mesh,
+                n,
+                palette,
+                colours,
+                ((x, y), (x, y + 1)),
+                (at(x, y + 1, 0.0), at(x + 1, y + 1, 0.0)),
+                (here[3], here[2]),
+                (south[0], south[1]),
+                [0.0, 0.0, 1.0],
+            );
+        }
+    }
+    mesh
+}
+
+/// Closes the gap between cell `a` and cell `b` along their shared edge,
+/// from `p` to `q` (positions at height 0), where `a` is at `(ap, aq)` and
+/// `b` at `(bp, bq)` steps. `toward_b` points from `a` to `b`.
+#[allow(clippy::too_many_arguments)]
+fn edge_face(
+    mesh: &mut TerrainMesh,
+    n: &Neighbourhood,
+    palette: &Palette,
+    colours: &TerrainColours,
+    (a, b): ((i32, i32), (i32, i32)),
+    (p, q): ([f32; 3], [f32; 3]),
+    (ap, aq): (f32, f32),
+    (bp, bq): (f32, f32),
+    toward_b: [f32; 3],
+) {
+    if ap == bp && aq == bq {
+        return;
+    }
+    let (ca, cb) = (n.cell(a.0, a.1), n.cell(b.0, b.1));
+    // The face looks out over the lower side.
+    let a_higher = ap + aq > bp + bq;
+    let normal = if a_higher {
+        toward_b
+    } else {
+        [-toward_b[0], -toward_b[1], -toward_b[2]]
+    };
+    let ledge = !cells_join(ca, cb) && ca.0.abs_diff(cb.0) > 1;
+    let colour = if ledge {
+        palette.shift(colours.rock, if sunward(normal) > 0.2 { 0 } else { -1 })
+    } else {
+        // A small step between ground that joins: the lower cell's colour,
+        // in shade.
+        let (x, y) = if a_higher { b } else { a };
+        let (chunk, lx, ly) = n.locate(x, y);
+        palette.shift(colours.top(chunk, lx, ly), -1)
+    };
+    let up = |base: [f32; 3], steps: f32| [base[0], steps * STEP_HEIGHT, base[2]];
+    let (dp, dq) = (ap - bp, aq - bq);
+    if dp * dq < 0.0 {
+        // The two sides cross: two triangles meeting where they do.
+        let t = dp / (dp - dq);
+        let x = [
+            p[0] + (q[0] - p[0]) * t,
+            (ap + (aq - ap) * t) * STEP_HEIGHT,
+            p[2] + (q[2] - p[2]) * t,
+        ];
+        mesh.triangle([up(p, ap), up(p, bp), x], normal, colour);
+        mesh.triangle([x, up(q, aq), up(q, bq)], normal, colour);
+    } else {
+        mesh.triangle([up(p, ap), up(q, aq), up(q, bq)], normal, colour);
+        mesh.triangle([up(p, ap), up(q, bq), up(p, bp)], normal, colour);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::view3d::ground::tests::slice_ground;
+    use varif_core::{RoadTrack, WorldGen};
+
+    /// The triangles of the 2 × 2 chunks whose top-left one is `corner`,
+    /// each meshed on its own, in metres from `corner`'s top-left, and how
+    /// many of them are faces closing a step.
+    fn block(gen: &WorldGen, corner: ChunkCoord) -> (Vec<[[f32; 3]; 3]>, usize) {
+        let palette = Palette::bundled();
+        let colours = TerrainColours::new(&palette, &gen.maps.table);
+        let mut chunks = std::collections::BTreeMap::new();
+        let mut triangles = Vec::new();
+        let mut ledges = 0;
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let coord = ChunkCoord::new(corner.x + dx, corner.y + dy);
+            let n = Neighbourhood::gather(coord, |c| {
+                Some(
+                    chunks
+                        .entry(c)
+                        .or_insert_with(|| Arc::new(gen.chunk(c)))
+                        .clone(),
+                )
+            })
+            .unwrap();
+            let mesh = mesh_chunk(&n, &palette, &colours);
+            // Faces are the triangles with a level normal.
+            ledges += mesh
+                .indices
+                .chunks_exact(3)
+                .filter(|t| mesh.normals[t[0] as usize][1] == 0.0)
+                .count();
+            let offset = [dx as f32 * CHUNK_METRES, 0.0, dy as f32 * CHUNK_METRES];
+            triangles.extend(
+                mesh.triangles()
+                    .map(|t| t.map(|p| [p[0] + offset[0], p[1], p[2] + offset[2]])),
+            );
+        }
+        (triangles, ledges)
+    }
+
+    /// How many times the segment from `a` to `b` passes through the
+    /// triangles (Möller–Trumbore, flat triangles left out).
+    fn crossings(triangles: &[[[f32; 3]; 3]], a: [f32; 3], b: [f32; 3]) -> usize {
+        let dir = sub(b, a);
+        let dot = |u: [f32; 3], v: [f32; 3]| u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+        triangles
+            .iter()
+            .filter(|[p0, p1, p2]| {
+                let (e1, e2) = (sub(*p1, *p0), sub(*p2, *p0));
+                let h = cross(dir, e2);
+                let det = dot(e1, h);
+                if det.abs() < 1e-9 {
+                    return false;
+                }
+                let s = sub(a, *p0);
+                let u = dot(s, h) / det;
+                if !(0.0..=1.0).contains(&u) {
+                    return false;
+                }
+                let q = cross(s, e1);
+                let v = dot(dir, q) / det;
+                if v < 0.0 || u + v > 1.0 {
+                    return false;
+                }
+                let t = dot(e2, q) / det;
+                (0.0..=1.0).contains(&t)
+            })
+            .count()
+    }
+
+    /// Done when (Pixel Vista roadmap step 44), for the mesh half: no
+    /// holes at chunk edges. Blocks of 2 × 2 chunks along every shaped road
+    /// of the slice, each chunk meshed on its own, are watertight: a line
+    /// of sight from above the ground to below it, slanted as a camera's
+    /// is, crosses the surface an odd number of times. Through a hole it
+    /// would cross it an even number. The lines cluster on the chunk
+    /// borders, and the blocks hold faces closing steps (at least along
+    /// the road's edges), so those are tested too.
+    #[test]
+    fn chunks_meshed_apart_meet_with_no_holes() {
+        let gen = slice_ground();
+        let mut ledges = 0;
+        let mut seed: u64 = 0x5EED;
+        let mut draw = move |below: f32| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 40) as f32 / (1u64 << 24) as f32 * below
+        };
+        for line in &gen.roads.lines {
+            let track = RoadTrack::of(line);
+            for share in [1, 4, 7] {
+                let cell = track.cell_at(track.length() * share / 9);
+                // The 2 × 2 block whose middle corner is nearest the cell.
+                let corner = cell.offset(-CHUNK_SIZE / 2, -CHUNK_SIZE / 2).chunk();
+                let (triangles, block_ledges) = block(&gen, corner);
+                ledges += block_ledges;
+                let (low, high) = triangles
+                    .iter()
+                    .flatten()
+                    .fold((f32::MAX, f32::MIN), |(low, high), p| {
+                        (low.min(p[1]), high.max(p[1]))
+                    });
+                for i in 0..200 {
+                    // Half the lines near the border between the columns
+                    // of chunks, half near the border between the rows.
+                    let across = CHUNK_METRES + draw(12.0) - 6.0;
+                    let along = 8.0 + draw(2.0 * CHUNK_METRES - 16.0);
+                    let (x, z) = if i % 2 == 0 {
+                        (across, along)
+                    } else {
+                        (along, across)
+                    };
+                    let (dx, dz) = (draw(10.0) - 5.0, draw(10.0) - 5.0);
+                    let a = [x, high + 20.0, z];
+                    let b = [x + dx, low - 20.0, z + dz];
+                    let count = crossings(&triangles, a, b);
+                    assert!(
+                        count % 2 == 1,
+                        "a line of sight at ({x}, {z}) near chunk ({}, {}) crosses the ground {count} times",
+                        corner.x,
+                        corner.y
+                    );
+                }
+            }
+        }
+        assert!(ledges > 0, "the blocks hold faces closing steps");
+    }
+
+    #[test]
+    fn flat_tops_are_flat_and_smooth_ground_is_shared() {
+        let gen = slice_ground();
+        let line = &gen.roads.lines[0];
+        let coord = line.start().chunk();
+        let n = Neighbourhood::gather(coord, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
+        let mut roads = 0;
+        for y in 0..SIDE {
+            for x in 0..SIDE {
+                let (height, flags) = n.cell(x, y);
+                let here = corners(&n, x, y);
+                if flags & FLAT != 0 {
+                    roads += 1;
+                    assert_eq!(here, [f32::from(height); 4]);
+                }
+                // Next-door ground that joins smoothly on both sides of an
+                // edge shares its corners there.
+                let east = n.cell(x + 1, y);
+                if flags & FLAT == 0 && east.1 & FLAT == 0 && height == east.0 {
+                    let there = corners(&n, x + 1, y);
+                    let (top, bottom) = (n.cell(x, y - 1), n.cell(x + 1, y - 1));
+                    if [top, bottom]
+                        .iter()
+                        .all(|c| c.1 & FLAT == 0 && c.0 == height)
+                    {
+                        assert_eq!(here[1], there[0], "({x}, {y})");
+                    }
+                }
+            }
+        }
+        assert!(roads > 0, "the chunk at the road's start has road cells");
+    }
+
+    #[test]
+    fn every_biome_is_drawn_in_its_own_palette_colour() {
+        let gen = slice_ground();
+        let palette = Palette::bundled();
+        let colours = TerrainColours::new(&palette, &gen.maps.table);
+        for (biome, &index) in gen.maps.table.biomes.iter().zip(&colours.biomes) {
+            assert_eq!(
+                palette.swatches[usize::from(index)].rgb,
+                hex_rgb(&biome.colour)
+            );
+        }
+    }
+}

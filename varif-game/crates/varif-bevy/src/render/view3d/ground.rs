@@ -1,0 +1,535 @@
+//! The near terrain in the 3D view (Pixel Vista roadmap step 44, spec §2):
+//! the generated world built from the game's own data, streamed in chunks
+//! around a focus on background tasks, meshed ([`super::terrain`]) and
+//! drawn.
+//!
+//! - **The ground.** [`Ground`] is the world the core generates for the
+//!   game's seed ([`varif_core::WorldGen`]): the maps, roads, town stamps
+//!   and scatter of `data/world`, built into the program. It is rebuilt
+//!   when a new world is loaded. `ASSUMPTION`: a game started from another
+//!   data file still stands on the built-in maps and roads, until the 3D
+//!   view loads ground from files (with the strategy view, step 65).
+//! - **The focus.** [`ViewFocus`] starts on the party's cell, worked out as
+//!   the core's dropping in does ([`party_focus`]). Rendering only reads
+//!   the world (D11), so moving the focus moves the view, never the party.
+//! - **Walking the road.** PLACEHOLDER until the camera rig (step 47) and
+//!   switching levels (step 66): W or Up walks the view along a shaped road
+//!   at running pace (6 m/s), S or Down walks back, Shift runs four times
+//!   as fast, and Tab moves to the next shaped road. This is the road walk
+//!   the step's check is made on.
+//! - **Floating origin.** Positions on the GPU are `f32`, and the world is
+//!   millions of metres across, so chunks are placed from [`GroundOrigin`],
+//!   a chunk near the focus, and everything is moved when the focus gets
+//!   far from it.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::Indices;
+use bevy::prelude::*;
+use bevy::render::render_resource::PrimitiveTopology;
+use bevy::tasks::futures::check_ready;
+use bevy::tasks::{AsyncComputeTaskPool, Task};
+use varif_core::{
+    parse_world_file, Chunk, ChunkCoord, RoadTrack, ScatterTable, World as VarifWorld, WorldCell,
+    WorldGen, WorldMaps, CHUNK_SIZE,
+};
+
+use super::stream::{Job, Streamer};
+use super::terrain::{mesh_chunk, TerrainColours, TerrainMesh, CELL_METRES, STEP_HEIGHT};
+use crate::game::{GameWorld, WorldGeneration};
+use crate::render::camera::WorldCamera;
+use crate::render::palette::Palette;
+
+const HEIGHT_PNG: &[u8] = include_bytes!("../../../../../data/world/maps/height.png");
+const HEIGHT_RON: &str = include_str!("../../../../../data/world/maps/height.ron");
+const BIOME_PNG: &[u8] = include_bytes!("../../../../../data/world/maps/biome.png");
+const BIOME_RON: &str = include_str!("../../../../../data/world/maps/biome.ron");
+const BIOME_TABLE: &str = include_str!("../../../../../data/world/maps/biome_table.ron");
+const SCATTER: &str = include_str!("../../../../../data/world/maps/scatter.ron");
+
+/// The generated world of `data/world` for `seed`, with props.
+pub fn built_in_ground(seed: u64) -> WorldGen {
+    let maps = WorldMaps::from_parts(HEIGHT_PNG, HEIGHT_RON, BIOME_PNG, BIOME_RON, BIOME_TABLE)
+        .expect("the built-in maps read");
+    let scatter = ScatterTable::from_text(SCATTER, &maps.table).expect("the scatter table reads");
+    let file = parse_world_file(crate::BUILT_IN_WORLD).expect("the built-in world reads");
+    WorldGen::new(seed, &file, maps).with_scatter(scatter)
+}
+
+/// The ground the 3D view stands on, and how it is coloured.
+#[derive(Resource, Clone)]
+pub struct Ground {
+    pub gen: Arc<WorldGen>,
+    pub palette: Arc<Palette>,
+    pub colours: Arc<TerrainColours>,
+    /// The [`WorldGeneration`] it was built for.
+    pub generation: u32,
+}
+
+/// Where the view is centred.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct ViewFocus {
+    pub cell: WorldCell,
+    /// The road the view walks along, when it is on one.
+    pub walk: Option<RoadWalk>,
+}
+
+/// The view's place on a shaped road.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoadWalk {
+    /// The road's line, by its place in the road net.
+    pub line: usize,
+    /// How far along the line from its start, in half cells.
+    pub along: f32,
+}
+
+/// The chunk positions on the GPU are measured from.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroundOrigin(pub ChunkCoord);
+
+/// How far the focus may get from [`GroundOrigin`], in chunks, before the
+/// origin moves (about 4 km).
+pub const ORIGIN_REACH: i32 = 64;
+
+/// The view's running pace along a road (spec §2.3: about 6 m/s), in half
+/// cells a second.
+pub const RUN_HALF_CELLS: f32 = 6.0 / CELL_METRES * 2.0;
+
+/// How much faster Shift runs.
+pub const SPRINT: f32 = 4.0;
+
+/// Marks a drawn chunk of the near terrain.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TerrainChunk(pub ChunkCoord);
+
+/// The near terrain's chunks and the jobs building them.
+#[derive(Resource, Default)]
+pub struct TerrainStream {
+    pub streamer: Streamer,
+    generating: Vec<Task<Chunk>>,
+    meshing: Vec<(ChunkCoord, Task<TerrainMesh>)>,
+    entities: BTreeMap<ChunkCoord, Entity>,
+}
+
+/// The one material every terrain chunk is drawn with: unlit, its colours
+/// on the vertices, seen from both sides (faces of ledges are).
+#[derive(Resource, Clone)]
+pub struct TerrainMaterial(pub Handle<StandardMaterial>);
+
+/// The party's cell in the generated world, as the core's dropping in
+/// finds it ([`varif_core::Bubble::drop_in`]): off the road its own cell;
+/// on a road the cell of the road's line it has walked to; in a town its
+/// cell of the town's grid; at a place with no grid the end of the first
+/// shaped road that meets it. `None` where there is no such cell.
+pub fn party_focus(world: &VarifWorld, gen: &WorldGen) -> Option<WorldCell> {
+    if let Some(off) = world.off_road {
+        return Some(off.cell);
+    }
+    if let Some(journey) = world.journey {
+        let key = |id| world.place(id).map(|p| p.key.as_str()).unwrap_or("");
+        let track = gen.track(key(journey.from), key(journey.to))?;
+        let reversed = track.from != key(journey.from);
+        let line_length = track.length();
+        let share = i128::from(line_length) * i128::from(journey.walked.walk_minutes())
+            / i128::from(journey.length.walk_minutes().max(1));
+        let from_start = (share as i64).clamp(0, line_length);
+        let on_line = if reversed {
+            line_length - from_start
+        } else {
+            from_start
+        };
+        return Some(track.cell_at(on_line));
+    }
+    let place = world.place(world.party_at)?;
+    if let Some(grid) = &place.grid {
+        return Some(grid.world_cell(world.party_cell()?));
+    }
+    gen.roads.lines.iter().find_map(|line| {
+        if line.from == place.key {
+            Some(line.start())
+        } else if line.to == place.key {
+            Some(line.end())
+        } else {
+            None
+        }
+    })
+}
+
+/// The focus for `world`: the party's cell, on the road the party is on or
+/// the first shaped road from its place. Falls back to the start of the
+/// first shaped road.
+pub fn starting_focus(world: &VarifWorld, gen: &WorldGen) -> Option<ViewFocus> {
+    let here = world
+        .journey
+        .map(|journey| journey.from)
+        .unwrap_or(world.party_at);
+    let key = world.place(here).map(|p| p.key.clone()).unwrap_or_default();
+    let line = gen
+        .roads
+        .lines
+        .iter()
+        .position(|line| line.from == key || line.to == key)
+        .or((!gen.roads.lines.is_empty()).then_some(0));
+    let cell = party_focus(world, gen).or_else(|| line.map(|i| gen.roads.lines[i].start()))?;
+    let walk = line.map(|line| RoadWalk {
+        line,
+        along: RoadTrack::of(&gen.roads.lines[line]).nearest(cell) as f32,
+    });
+    Some(ViewFocus { cell, walk })
+}
+
+/// The position of `cell`'s centre at `height` steps, from `origin`.
+pub fn cell_position(cell: WorldCell, height: f32, origin: GroundOrigin) -> Vec3 {
+    let corner = origin.0.origin();
+    Vec3::new(
+        ((i64::from(cell.x) - i64::from(corner.x)) as f32 + 0.5) * CELL_METRES,
+        height * STEP_HEIGHT,
+        ((i64::from(cell.y) - i64::from(corner.y)) as f32 + 0.5) * CELL_METRES,
+    )
+}
+
+/// Where chunk `coord` is placed: its top-left corner, from `origin`.
+pub fn chunk_position(coord: ChunkCoord, origin: GroundOrigin) -> Vec3 {
+    let side = CHUNK_SIZE as f32 * CELL_METRES;
+    Vec3::new(
+        (coord.x - origin.0.x) as f32 * side,
+        0.0,
+        (coord.y - origin.0.y) as f32 * side,
+    )
+}
+
+/// Builds the ground for the loaded world, and starts the view on the
+/// party, when there is no ground yet or a new world was loaded.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_ground(
+    mut commands: Commands,
+    world: Option<Res<GameWorld>>,
+    generation: Res<WorldGeneration>,
+    ground: Option<Res<Ground>>,
+    stream: Option<ResMut<TerrainStream>>,
+    chunks: Query<Entity, With<TerrainChunk>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    material: Option<Res<TerrainMaterial>>,
+) {
+    let Some(world) = world else {
+        return;
+    };
+    if ground.is_some_and(|ground| ground.generation == generation.0) {
+        return;
+    }
+    let gen = built_in_ground(world.0.game_seed());
+    let palette = Palette::bundled();
+    let colours = TerrainColours::new(&palette, &gen.maps.table);
+    if let Some(focus) = starting_focus(&world.0, &gen) {
+        commands.insert_resource(GroundOrigin(focus.cell.chunk()));
+        commands.insert_resource(focus);
+    }
+    for entity in &chunks {
+        commands.entity(entity).despawn();
+    }
+    if let Some(mut stream) = stream {
+        *stream = TerrainStream::default();
+    } else {
+        commands.insert_resource(TerrainStream::default());
+    }
+    if material.is_none() {
+        let handle = materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        });
+        commands.insert_resource(TerrainMaterial(handle));
+    }
+    commands.insert_resource(Ground {
+        gen: Arc::new(gen),
+        palette: Arc::new(palette),
+        colours: Arc::new(colours),
+        generation: generation.0,
+    });
+}
+
+/// Walks the view along its road from the keyboard (PLACEHOLDER, see the
+/// module notes).
+pub(crate) fn walk_the_road(
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    time: Res<Time>,
+    ground: Option<Res<Ground>>,
+    focus: Option<ResMut<ViewFocus>>,
+) {
+    let (Some(keys), Some(ground), Some(mut focus)) = (keys, ground, focus) else {
+        return;
+    };
+    let lines = &ground.gen.roads.lines;
+    if lines.is_empty() {
+        return;
+    }
+    if keys.just_pressed(KeyCode::Tab) {
+        let line = focus
+            .walk
+            .as_ref()
+            .map_or(0, |walk| (walk.line + 1) % lines.len());
+        let along = RoadTrack::of(&lines[line]).nearest(focus.cell) as f32;
+        focus.walk = Some(RoadWalk { line, along });
+    }
+    let forward = keys.any_pressed([KeyCode::KeyW, KeyCode::ArrowUp]);
+    let back = keys.any_pressed([KeyCode::KeyS, KeyCode::ArrowDown]);
+    let way = f32::from(i8::from(forward) - i8::from(back));
+    let sprint = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let Some(walk) = focus.walk.clone() else {
+        return;
+    };
+    let track = RoadTrack::of(&lines[walk.line]);
+    let speed = RUN_HALF_CELLS * if sprint { SPRINT } else { 1.0 };
+    let along = (walk.along + way * speed * time.delta_secs()).clamp(0.0, track.length() as f32);
+    let cell = track.cell_at(along as i64);
+    let next = ViewFocus {
+        cell,
+        walk: Some(RoadWalk {
+            line: walk.line,
+            along,
+        }),
+    };
+    focus.set_if_neq(next);
+}
+
+/// Moves [`GroundOrigin`] to the focus when it has got far from it, and
+/// every chunk with it.
+pub(crate) fn keep_origin_near(
+    focus: Option<Res<ViewFocus>>,
+    origin: Option<ResMut<GroundOrigin>>,
+    mut chunks: Query<(&TerrainChunk, &mut Transform)>,
+) {
+    let (Some(focus), Some(mut origin)) = (focus, origin) else {
+        return;
+    };
+    let here = focus.cell.chunk();
+    if super::stream::reach(here, origin.0) <= ORIGIN_REACH {
+        return;
+    }
+    origin.0 = here;
+    for (chunk, mut transform) in &mut chunks {
+        transform.translation = chunk_position(chunk.0, *origin);
+    }
+}
+
+/// Collects finished jobs, starts new ones around the focus, and spawns
+/// and drops the drawn chunks.
+pub(crate) fn stream_terrain(
+    mut commands: Commands,
+    ground: Option<Res<Ground>>,
+    focus: Option<Res<ViewFocus>>,
+    origin: Option<Res<GroundOrigin>>,
+    stream: Option<ResMut<TerrainStream>>,
+    material: Option<Res<TerrainMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let (Some(ground), Some(focus), Some(origin), Some(mut stream), Some(material)) =
+        (ground, focus, origin, stream, material)
+    else {
+        return;
+    };
+    let stream = &mut *stream;
+
+    let mut i = 0;
+    while i < stream.generating.len() {
+        if let Some(chunk) = check_ready(&mut stream.generating[i]) {
+            drop(stream.generating.swap_remove(i));
+            stream.streamer.generated(Arc::new(chunk));
+        } else {
+            i += 1;
+        }
+    }
+    let mut i = 0;
+    while i < stream.meshing.len() {
+        let coord = stream.meshing[i].0;
+        if let Some(mesh) = check_ready(&mut stream.meshing[i].1) {
+            drop(stream.meshing.swap_remove(i));
+            if stream.streamer.meshed(coord) {
+                let entity = commands
+                    .spawn((
+                        Mesh3d(meshes.add(to_bevy_mesh(&mesh, &ground.palette))),
+                        MeshMaterial3d(material.0.clone()),
+                        Transform::from_translation(chunk_position(coord, *origin)),
+                        TerrainChunk(coord),
+                    ))
+                    .id();
+                stream.entities.insert(coord, entity);
+            }
+        } else {
+            i += 1;
+        }
+    }
+
+    let plan = stream.streamer.plan(focus.cell.chunk());
+    for coord in plan.unmesh {
+        if let Some(entity) = stream.entities.remove(&coord) {
+            commands.entity(entity).despawn();
+        }
+    }
+    let pool = AsyncComputeTaskPool::get();
+    for job in plan.jobs {
+        match job {
+            Job::Generate(coord) => {
+                let gen = ground.gen.clone();
+                stream
+                    .generating
+                    .push(pool.spawn(async move { gen.chunk(coord) }));
+            }
+            Job::Mesh(coord) => {
+                let Some(neighbourhood) = stream.streamer.neighbourhood(coord) else {
+                    continue;
+                };
+                let (palette, colours) = (ground.palette.clone(), ground.colours.clone());
+                stream.meshing.push((
+                    coord,
+                    pool.spawn(async move { mesh_chunk(&neighbourhood, &palette, &colours) }),
+                ));
+            }
+        }
+    }
+}
+
+/// A terrain mesh as a Bevy mesh, its palette indices as vertex colours.
+pub fn to_bevy_mesh(mesh: &TerrainMesh, palette: &Palette) -> Mesh {
+    let colours: Vec<[f32; 4]> = mesh
+        .colours
+        .iter()
+        .map(|&index| {
+            let [r, g, b] = palette.swatches[usize::from(index)].rgb;
+            Color::srgb_u8(r, g, b).to_linear().to_f32_array()
+        })
+        .collect();
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, mesh.positions.clone())
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, mesh.normals.clone())
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+    .with_inserted_indices(Indices::U32(mesh.indices.clone()))
+}
+
+/// Where the placeholder camera stands from the focus: behind (south of)
+/// and above it, looking north and down. PLACEHOLDER until the camera rig
+/// (step 47).
+pub const CHASE: Vec3 = Vec3::new(0.0, 9.0, 14.0);
+
+/// Keeps the world camera on the focus.
+pub(crate) fn follow_focus(
+    focus: Option<Res<ViewFocus>>,
+    origin: Option<Res<GroundOrigin>>,
+    stream: Option<Res<TerrainStream>>,
+    mut cameras: Query<&mut Transform, With<WorldCamera>>,
+) {
+    let (Some(focus), Some(origin)) = (focus, origin) else {
+        return;
+    };
+    let height = stream.and_then(|stream| {
+        let chunk = stream.streamer.chunk(focus.cell.chunk())?;
+        let (x, y) = focus.cell.in_chunk();
+        Some(f32::from(chunk.height(x, y)))
+    });
+    for mut camera in &mut cameras {
+        let at = match height {
+            Some(height) => cell_position(focus.cell, height, *origin),
+            // Until the focus's chunk is built, keep the camera's height.
+            None => {
+                let at = cell_position(focus.cell, 0.0, *origin);
+                Vec3::new(at.x, camera.translation.y - CHASE.y, at.z)
+            }
+        };
+        let wanted = Transform::from_translation(at + CHASE).looking_at(at + Vec3::Y, Vec3::Y);
+        if *camera != wanted {
+            *camera = wanted;
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::game::testing::first_leg;
+    use varif_core::{Bubble, Distance, Journey};
+
+    /// The ground of the first leg's seed.
+    pub(crate) fn slice_ground() -> WorldGen {
+        built_in_ground(first_leg().game_seed())
+    }
+
+    /// Puts the party `walked` along the road from `from` to `to`.
+    fn on_the_road(world: &mut VarifWorld, from: &str, to: &str, walked: Distance) {
+        let (a, b) = (
+            world.find_place(from).unwrap(),
+            world.find_place(to).unwrap(),
+        );
+        let road = *world.road_between(a, b).unwrap();
+        world.party_at = a;
+        world.party_site = None;
+        world.party_pos = None;
+        world.town_walk = None;
+        world.journey = Some(Journey {
+            from: a,
+            to: b,
+            length: road.length,
+            walked,
+            encounter_chance: road.encounter_chance,
+            last_encounter_roll: None,
+        });
+    }
+
+    /// The view starts where the core drops the party in: at its place,
+    /// and anywhere along a road, either way along its line.
+    #[test]
+    fn the_focus_is_the_cell_the_party_drops_in_on() {
+        let world = first_leg();
+        let gen = slice_ground();
+        let dropped = Bubble::drop_in(&world, &gen).unwrap().party;
+        assert_eq!(party_focus(&world, &gen), Some(dropped));
+        for line in &gen.roads.lines {
+            for (from, to) in [(&line.from, &line.to), (&line.to, &line.from)] {
+                let mut world = first_leg();
+                let length = {
+                    let (a, b) = (
+                        world.find_place(from).unwrap(),
+                        world.find_place(to).unwrap(),
+                    );
+                    world.road_between(a, b).unwrap().length
+                };
+                for share in [0, 1, 3, 7, 9] {
+                    let walked = Distance::from_walk_minutes(length.walk_minutes() * share / 10);
+                    on_the_road(&mut world, from, to, walked);
+                    let dropped = Bubble::drop_in(&world, &gen).unwrap().party;
+                    assert_eq!(party_focus(&world, &gen), Some(dropped), "{from} to {to}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_view_starts_on_a_road_from_the_partys_place() {
+        let world = first_leg();
+        let gen = slice_ground();
+        let focus = starting_focus(&world, &gen).unwrap();
+        let walk = focus.walk.unwrap();
+        let line = &gen.roads.lines[walk.line];
+        let here = &world.place(world.party_at).unwrap().key;
+        assert!(&line.from == here || &line.to == here);
+    }
+
+    #[test]
+    fn chunks_and_cells_are_placed_from_the_origin() {
+        let origin = GroundOrigin(ChunkCoord::new(10, 20));
+        assert_eq!(
+            chunk_position(ChunkCoord::new(12, 19), origin),
+            Vec3::new(128.0, 0.0, -64.0)
+        );
+        assert_eq!(
+            cell_position(WorldCell::new(320, 641), 7.0, origin),
+            Vec3::new(1.0, 7.0, 5.0)
+        );
+    }
+}

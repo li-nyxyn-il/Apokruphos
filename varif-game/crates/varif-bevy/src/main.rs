@@ -7,7 +7,8 @@
 //! `cargo bevy -- --edit [data file]`.
 //!
 //! Add `--view 3d` to draw the world with the 3D view instead of the 2D
-//! one (Pixel Vista roadmap step 41; from step 43 it draws a test scene):
+//! one (Pixel Vista roadmap step 41; from step 44 it draws the near
+//! terrain, and W or S walks the view along a road):
 //! `cargo bevy -- --view 3d [data file]`.
 //!
 //! The web build (`trunk build` in this crate's folder) has no editor and no
