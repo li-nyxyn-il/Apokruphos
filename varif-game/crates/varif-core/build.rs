@@ -1,15 +1,20 @@
-//! Embeds the people and quest files in `data/people` and `data/quests`, for the web build (a copy of
-//! `varif-gui`'s).
+//! With the `bundled` feature, embeds the people and quest files in
+//! `data/people` and `data/quests` for [`varif_core::bundled`].
 //!
-//! A browser page has no files to read, so every `*.ron` file in that folder
-//! is written into `people.rs` as one expression, a slice of (key, text) pairs,
-//! so the web build can use it as the value of a constant. Only the web build
-//! includes it; native builds read the folder when they start.
+//! A browser page has no files to read, so every `*.ron` file in those
+//! folders is written into `people.rs` or `quests.rs` as one expression, a
+//! slice of (key, text) pairs, which the crate uses as the value of a
+//! constant. Without the feature this does nothing; native builds read the
+//! folders when they start.
 
 use std::path::Path;
 use std::{env, fs};
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_BUNDLED");
+    if env::var_os("CARGO_FEATURE_BUNDLED").is_none() {
+        return;
+    }
     let manifest = env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
     let out = env::var("OUT_DIR").expect("cargo sets OUT_DIR");
     for folder in ["people", "quests"] {

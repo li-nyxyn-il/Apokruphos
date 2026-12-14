@@ -110,24 +110,14 @@ fn main() {
     );
     const WEB_LAYOUT: &str = include_str!("../../../data/map_layout.ron");
     const WEB_FACTIONS: &str = include_str!("../../../data/factions.ron");
-    // The people files in data/people, embedded by build.rs as a slice
-    // expression.
-    const PEOPLE: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/people.rs"));
-    const QUESTS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/quests.rs"));
 
     // Panics show up in the browser's console instead of vanishing.
     std::panic::set_hook(Box::new(|info| {
         eframe::web_sys::console::error_1(&info.to_string().into());
     }));
 
-    let people: Vec<(String, String)> = PEOPLE
-        .iter()
-        .map(|(key, text)| (key.to_string(), text.to_string()))
-        .collect();
-    let quests: Vec<(String, String)> = QUESTS
-        .iter()
-        .map(|(key, text)| (key.to_string(), text.to_string()))
-        .collect();
+    let people = varif_core::bundled::people();
+    let quests = varif_core::bundled::quests();
     let world = load_world_with_quests(WEB_DATA, Some(WEB_FACTIONS), &people, &quests)
         .expect("the built-in data file and people files should load");
     let (layout, layout_note) = match MapLayout::from_text(WEB_LAYOUT) {
