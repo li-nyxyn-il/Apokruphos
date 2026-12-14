@@ -16,6 +16,7 @@
 use bevy::asset::{Assets, Handle};
 use bevy::image::{Image, ImageSampler};
 use bevy::prelude::{Commands, Res, ResMut, Resource};
+use bevy::render::extract_resource::ExtractResource;
 use bevy::render::render_resource::TextureFormat;
 
 use crate::render::camera::{CanvasGuard, CanvasSize};
@@ -28,7 +29,8 @@ pub const ID_FORMAT: TextureFormat = TextureFormat::R16Uint;
 pub const EFFECTS_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 
 /// The ID and EFFECTS targets beside the canvas.
-#[derive(Resource, Clone, Debug)]
+#[derive(Resource, ExtractResource, Clone, Debug)]
+#[extract_app(bevy::render::RenderApp)]
 pub struct PixelVistaTargets {
     pub id: Handle<Image>,
     pub effects: Handle<Image>,

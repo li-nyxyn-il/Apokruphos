@@ -12,17 +12,31 @@
 //! 7 × 7 ring around the view's focus on background tasks ([`stream`]).
 //! Step 45 rings it with the far terrain ([`far`]): six coarser levels
 //! out to about 16 km, from the core's coarse ground height.
+//!
+//! Step 46 gives surfaces their look ([`surface`], [`id_pass`], [`post`]):
+//! index-space banded lighting on a custom surface material, world-anchored
+//! texels, an `R16Uint` surface ID pass, and the OKLab surface LUT + ID/depth
+//! outline post-process pass.
 
 pub mod far;
 pub mod ground;
+pub mod id_pass;
+pub mod post;
 pub mod stream;
+pub mod surface;
 pub mod targets;
 pub mod terrain;
 
+use bevy::pbr::MaterialPlugin;
 use bevy::prelude::*;
+use bevy::render::extract_component::ExtractComponentPlugin;
+use bevy::render::extract_resource::ExtractResourcePlugin;
 
 use crate::game::WorldGeneration;
-use crate::render::camera::{spawn_canvas, CanvasGuard, CanvasSize, WorldCameraKind};
+use crate::render::camera::{spawn_canvas, CanvasGuard, CanvasSize, WorldCamera, WorldCameraKind};
+use id_pass::PixelVistaSurfacePass;
+use surface::{SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu};
+use targets::PixelVistaTargets;
 
 /// The 3D view's shown canvas, in art pixels (spec §1.3, D6): whole-number
 /// scales ×2 at 720p, ×3 at 1080p, ×4 at 1440p and ×6 at 4K.
@@ -32,29 +46,58 @@ pub const CANVAS_3D: UVec2 = UVec2::new(640, 360);
 /// the camera's sub-pixel offset (spec §3.3, step 47).
 pub const GUARD_3D: u32 = 2;
 
-/// Draws the world in 3D. So far: the canvas, its targets and the near
-/// terrain.
+/// Draws the world in 3D: the canvas, its targets, near and far terrain,
+/// index-space banded surface lighting, ID pass, and OKLab LUT + outline pass.
 pub struct View3dPlugin;
 
 impl Plugin for View3dPlugin {
     fn build(&self, app: &mut App) {
+        surface::embed_surface_shader(app);
+
         app.insert_resource(CanvasSize(CANVAS_3D))
             .insert_resource(CanvasGuard(GUARD_3D))
             .insert_resource(WorldCameraKind::Perspective)
             .init_resource::<WorldGeneration>()
-            .add_systems(Startup, targets::spawn_targets.after(spawn_canvas))
+            .init_resource::<SurfaceLighting>()
+            .add_plugins((
+                MaterialPlugin::<SurfaceMaterial>::default(),
+                ExtractResourcePlugin::<PixelVistaTargets>::default(),
+                ExtractResourcePlugin::<SurfacePaletteGpu>::default(),
+                ExtractResourcePlugin::<SurfaceLighting>::default(),
+                ExtractComponentPlugin::<PixelVistaSurfacePass>::default(),
+            ))
+            .add_systems(
+                Startup,
+                (
+                    targets::spawn_targets,
+                    surface::init_palette_gpu,
+                    attach_surface_pass,
+                )
+                    .after(spawn_canvas),
+            )
             .add_systems(
                 Update,
                 (
                     ground::build_ground,
                     ground::walk_the_road,
                     ground::keep_origin_near,
+                    surface::sync_surface_uniform,
                     ground::stream_terrain,
                     far::stream_far_terrain,
                     ground::follow_focus,
                 )
                     .chain(),
             );
+
+        id_pass::build_id_pass(app);
+        post::build_post_pass(app);
+    }
+}
+
+/// Marks the 3D world camera so the surface ID and LUT+outline passes run on it.
+fn attach_surface_pass(mut commands: Commands, cameras: Query<Entity, With<WorldCamera>>) {
+    for entity in &cameras {
+        commands.entity(entity).insert(PixelVistaSurfacePass);
     }
 }
 
@@ -67,6 +110,7 @@ pub(crate) mod tests {
         PERSPECTIVE_FOV_DEGREES,
     };
     use bevy::camera::{Projection, RenderTarget};
+    use bevy::core_pipeline::prepass::DepthPrepass;
     use bevy::image::{ImageFilterMode, ImageSampler};
     use bevy::render::render_resource::TextureFormat;
     use bevy::render::view::{DebandDither, Msaa, Tonemapping};
@@ -157,6 +201,12 @@ pub(crate) mod tests {
             one::<WorldCamera, DebandDither>(&mut app),
             DebandDither::Disabled
         );
+        let _depth_prepass = one::<WorldCamera, DepthPrepass>(&mut app);
+        assert_eq!(
+            one::<WorldCamera, PixelVistaSurfacePass>(&mut app),
+            PixelVistaSurfacePass
+        );
+        assert!(app.world().contains_resource::<SurfacePaletteGpu>());
         let target = one::<WorldCamera, RenderTarget>(&mut app);
         assert!(matches!(target, RenderTarget::Image(image) if image.handle == canvas));
     }

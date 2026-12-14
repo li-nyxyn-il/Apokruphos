@@ -34,6 +34,9 @@ use varif_core::{
 
 use super::ground::{to_bevy_mesh, Ground, GroundOrigin, TerrainMaterial, ViewFocus};
 use super::stream::VIEW_RADIUS;
+use super::surface::{
+    SURFACE_FLAG_SHADE_STEP, SURFACE_ID_GROUND, SURFACE_ID_SKIRT, SURFACE_ID_WATER,
+};
 use super::terrain::{TerrainColours, TerrainMesh, CELL_METRES};
 use crate::render::palette::Palette;
 
@@ -169,7 +172,7 @@ pub fn level_heights(frame: &LevelFrame, gen: &WorldGen) -> Vec<f32> {
 pub fn mesh_level(
     frame: &LevelFrame,
     gen: &WorldGen,
-    palette: &Palette,
+    _palette: &Palette,
     colours: &TerrainColours,
 ) -> TerrainMesh {
     let n = (LEVEL_QUADS + 1) as usize;
@@ -184,12 +187,19 @@ pub fn mesh_level(
         ]
     };
     let mut mesh = TerrainMesh::default();
-    let quad = |mesh: &mut TerrainMesh, corners: [[f32; 3]; 4], normal: [f32; 3], colour: u8| {
+    let quad = |mesh: &mut TerrainMesh,
+                corners: [[f32; 3]; 4],
+                normal: [f32; 3],
+                colour: u8,
+                surface_id: u16,
+                flags: u8| {
         let base = mesh.positions.len() as u32;
         for corner in corners {
             mesh.positions.push(corner);
             mesh.normals.push(normal);
             mesh.colours.push(colour);
+            mesh.surface_ids.push(surface_id);
+            mesh.flags.push(flags);
         }
         mesh.indices
             .extend([base, base + 3, base + 2, base, base + 2, base + 1]);
@@ -208,25 +218,21 @@ pub fn mesh_level(
             ];
             let normal = quad_normal(&corners);
             let middle = WorldCell::new(x + s / 2, y + s / 2);
-            let base = if ground_height_coarse(gen.seed, &gen.maps, middle, frame.level) <= 0 {
-                colours.water
-            } else {
-                biome_of(gen.seed, middle, &gen.maps)
-                    .and_then(|biome| colours.biomes.get(biome).copied())
-                    .unwrap_or(colours.unpainted)
-            };
-            quad(
-                &mut mesh,
-                corners,
-                normal,
-                palette.shift(base, super::terrain::top_band(normal)),
-            );
+            let (base, surface_id) =
+                if ground_height_coarse(gen.seed, &gen.maps, middle, frame.level) <= 0 {
+                    (colours.water, SURFACE_ID_WATER)
+                } else {
+                    let colour = biome_of(gen.seed, middle, &gen.maps)
+                        .and_then(|biome| colours.biomes.get(biome).copied())
+                        .unwrap_or(colours.unpainted);
+                    (colour, SURFACE_ID_GROUND)
+                };
+            quad(&mut mesh, corners, normal, base, surface_id, 0);
         }
     }
     // The skirt round the hole: along each grid edge on the hole's border.
     let skirt = frame.skirt();
     let index = |v: i32, min: i32| (v - min) / s;
-    let shade = palette.shift(colours.rock, -1);
     let (hx0, hy0) = frame.hole_min;
     let (hx1, hy1) = frame.hole_max;
     let hang = |mesh: &mut TerrainMesh, a: (i32, i32), b: (i32, i32), normal: [f32; 3]| {
@@ -242,7 +248,9 @@ pub fn mesh_level(
                 at(ai, aj, ha - skirt),
             ],
             normal,
-            shade,
+            colours.rock,
+            SURFACE_ID_SKIRT,
+            SURFACE_FLAG_SHADE_STEP,
         );
     };
     let mut x = hx0;

@@ -18,9 +18,9 @@
 //!   east and south edges of its cells, its far borders included. Two
 //!   chunks built apart therefore meet with no holes.
 //!
-//! Colours are palette indices: each biome's map colour (a palette colour),
-//! moved along its ramp by a fixed sun in three bands (PLACEHOLDER: the
-//! index-space lighting of step 46 replaces it). Heights are in metres
+//! Colours are unshaded base palette indices, paired with per-face surface
+//! material IDs and flags; index-space banded lighting and world-anchored
+//! texels run in `surface.wesl` (step 46). Heights are in metres
 //! ([`varif_core::STEP_METRES`] a step) and positions are 2 m a cell, from
 //! the chunk's top-left corner: x east, y up, z south.
 
@@ -31,6 +31,11 @@ use varif_core::{
     STEP_METRES, WATER,
 };
 
+use super::surface::{
+    SURFACE_FLAG_GROUND_NOISE, SURFACE_FLAG_SHADE_STEP, SURFACE_ID_BRIDGE, SURFACE_ID_CLIFF,
+    SURFACE_ID_GROUND, SURFACE_ID_ROAD, SURFACE_ID_STAIRS, SURFACE_ID_STAMP, SURFACE_ID_WALL,
+    SURFACE_ID_WATER,
+};
 use crate::render::palette::Palette;
 
 /// Metres along one side of a cell (spec §2.1: 2 m per cell).
@@ -46,10 +51,6 @@ const SIDE: i32 = CHUNK_SIZE;
 
 /// The flags of a cell that is drawn as a flat top at its own height.
 const FLAT: u8 = ROAD | STAIRS | STAMP;
-
-/// The direction toward the sun for the placeholder bands, not normalised:
-/// from the south-west and high. PLACEHOLDER until step 46.
-const SUN: [f32; 3] = [-0.4, 0.8, 0.45];
 
 /// A chunk and the eight around it, which its mesh reads along its edges.
 #[derive(Clone)]
@@ -152,30 +153,31 @@ impl TerrainColours {
         }
     }
 
-    /// The colour of a cell's top, before light.
-    fn top(&self, chunk: &Chunk, x: u32, y: u32) -> u8 {
+    /// The unshaded swatch, surface material ID, and flags of a cell's top.
+    fn top_surface(&self, chunk: &Chunk, x: u32, y: u32) -> (u8, u16, u8) {
         let flags = chunk.flags(x, y);
         if flags & STAIRS != 0 {
-            self.stairs
+            (self.stairs, SURFACE_ID_STAIRS, 0)
         } else if flags & ROAD != 0 {
             if flags & WATER != 0 {
-                self.bridge
+                (self.bridge, SURFACE_ID_BRIDGE, 0)
             } else {
-                self.road
+                (self.road, SURFACE_ID_ROAD, 0)
             }
         } else if flags & STAMP != 0 {
             if cell_walkable(flags) {
-                self.stamp
+                (self.stamp, SURFACE_ID_STAMP, 0)
             } else {
-                self.wall
+                (self.wall, SURFACE_ID_WALL, 0)
             }
         } else if flags & WATER != 0 {
-            self.water
+            (self.water, SURFACE_ID_WATER, 0)
         } else {
-            chunk
+            let colour = chunk
                 .biome(x, y)
                 .and_then(|biome| self.biomes.get(biome).copied())
-                .unwrap_or(self.unpainted)
+                .unwrap_or(self.unpainted);
+            (colour, SURFACE_ID_GROUND, SURFACE_FLAG_GROUND_NOISE)
         }
     }
 }
@@ -192,27 +194,46 @@ fn hex_rgb(hex: &str) -> [u8; 3] {
 }
 
 /// A chunk's terrain mesh, ready to hand to the GPU: triangles over
-/// `positions`, with a normal and a palette colour index per vertex.
+/// `positions`, with a flat face normal, an unshaded palette colour index, a
+/// surface material ID and surface flags per vertex.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TerrainMesh {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub colours: Vec<u8>,
+    pub surface_ids: Vec<u16>,
+    pub flags: Vec<u8>,
     pub indices: Vec<u32>,
 }
 
 impl TerrainMesh {
-    fn vertex(&mut self, at: [f32; 3], normal: [f32; 3], colour: u8) -> u32 {
+    fn vertex(
+        &mut self,
+        at: [f32; 3],
+        normal: [f32; 3],
+        colour: u8,
+        surface_id: u16,
+        flags: u8,
+    ) -> u32 {
         let index = self.positions.len() as u32;
         self.positions.push(at);
         self.normals.push(normal);
         self.colours.push(colour);
+        self.surface_ids.push(surface_id);
+        self.flags.push(flags);
         index
     }
 
-    fn triangle(&mut self, corners: [[f32; 3]; 3], normal: [f32; 3], colour: u8) {
+    fn triangle(
+        &mut self,
+        corners: [[f32; 3]; 3],
+        normal: [f32; 3],
+        colour: u8,
+        surface_id: u16,
+        flags: u8,
+    ) {
         for at in corners {
-            let index = self.vertex(at, normal, colour);
+            let index = self.vertex(at, normal, colour, surface_id, flags);
             self.indices.push(index);
         }
     }
@@ -319,24 +340,8 @@ fn normalise(v: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// How far toward the sun a surface faces, -1 to 1.
-fn sunward(normal: [f32; 3]) -> f32 {
-    let sun = normalise(SUN);
-    normal[0] * sun[0] + normal[1] * sun[1] + normal[2] * sun[2]
-}
-
-/// Ramp steps to move a cell's top by for its slope (PLACEHOLDER bands).
-pub(crate) fn top_band(normal: [f32; 3]) -> i32 {
-    match sunward(normal) {
-        d if d > 0.9 => 1,
-        d if d > 0.7 => 0,
-        d if d > 0.45 => -1,
-        _ => -2,
-    }
-}
-
 /// Builds the mesh of the middle chunk of `n`.
-pub fn mesh_chunk(n: &Neighbourhood, palette: &Palette, colours: &TerrainColours) -> TerrainMesh {
+pub fn mesh_chunk(n: &Neighbourhood, _palette: &Palette, colours: &TerrainColours) -> TerrainMesh {
     let mut mesh = TerrainMesh::default();
     let at = |x: i32, y: i32, height: f32| {
         [
@@ -357,10 +362,9 @@ pub fn mesh_chunk(n: &Neighbourhood, palette: &Palette, colours: &TerrainColours
             let a = cross(sub(psw, pnw), sub(pse, pnw));
             let b = cross(sub(pse, pnw), sub(pne, pnw));
             let normal = normalise([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
-            let base = colours.top(n.centre(), x as u32, y as u32);
-            let colour = palette.shift(base, top_band(normal));
-            mesh.triangle([pnw, psw, pse], normal, colour);
-            mesh.triangle([pnw, pse, pne], normal, colour);
+            let (base, surface_id, flags) = colours.top_surface(n.centre(), x as u32, y as u32);
+            mesh.triangle([pnw, psw, pse], normal, base, surface_id, flags);
+            mesh.triangle([pnw, pse, pne], normal, base, surface_id, flags);
         }
     }
     // The east and south edge of every cell, the chunk's far borders
@@ -372,7 +376,6 @@ pub fn mesh_chunk(n: &Neighbourhood, palette: &Palette, colours: &TerrainColours
             edge_face(
                 &mut mesh,
                 n,
-                palette,
                 colours,
                 ((x, y), (x + 1, y)),
                 (at(x + 1, y, 0.0), at(x + 1, y + 1, 0.0)),
@@ -384,7 +387,6 @@ pub fn mesh_chunk(n: &Neighbourhood, palette: &Palette, colours: &TerrainColours
             edge_face(
                 &mut mesh,
                 n,
-                palette,
                 colours,
                 ((x, y), (x, y + 1)),
                 (at(x, y + 1, 0.0), at(x + 1, y + 1, 0.0)),
@@ -404,7 +406,6 @@ pub fn mesh_chunk(n: &Neighbourhood, palette: &Palette, colours: &TerrainColours
 fn edge_face(
     mesh: &mut TerrainMesh,
     n: &Neighbourhood,
-    palette: &Palette,
     colours: &TerrainColours,
     (a, b): ((i32, i32), (i32, i32)),
     (p, q): ([f32; 3], [f32; 3]),
@@ -424,14 +425,15 @@ fn edge_face(
         [-toward_b[0], -toward_b[1], -toward_b[2]]
     };
     let ledge = !cells_join(ca, cb) && ca.0.abs_diff(cb.0) > 1;
-    let colour = if ledge {
-        palette.shift(colours.rock, if sunward(normal) > 0.2 { 0 } else { -1 })
+    let (colour, surface_id, flags) = if ledge {
+        (colours.rock, SURFACE_ID_CLIFF, 0)
     } else {
         // A small step between ground that joins: the lower cell's colour,
-        // in shade.
+        // shaded one extra step darker in the surface shader.
         let (x, y) = if a_higher { b } else { a };
         let (chunk, lx, ly) = n.locate(x, y);
-        palette.shift(colours.top(chunk, lx, ly), -1)
+        let (base, id, _) = colours.top_surface(chunk, lx, ly);
+        (base, id, SURFACE_FLAG_SHADE_STEP)
     };
     let up = |base: [f32; 3], steps: f32| [base[0], steps * STEP_HEIGHT, base[2]];
     let (dp, dq) = (ap - bp, aq - bq);
@@ -443,11 +445,23 @@ fn edge_face(
             (ap + (aq - ap) * t) * STEP_HEIGHT,
             p[2] + (q[2] - p[2]) * t,
         ];
-        mesh.triangle([up(p, ap), up(p, bp), x], normal, colour);
-        mesh.triangle([x, up(q, aq), up(q, bq)], normal, colour);
+        mesh.triangle([up(p, ap), up(p, bp), x], normal, colour, surface_id, flags);
+        mesh.triangle([x, up(q, aq), up(q, bq)], normal, colour, surface_id, flags);
     } else {
-        mesh.triangle([up(p, ap), up(q, aq), up(q, bq)], normal, colour);
-        mesh.triangle([up(p, ap), up(q, bq), up(p, bp)], normal, colour);
+        mesh.triangle(
+            [up(p, ap), up(q, aq), up(q, bq)],
+            normal,
+            colour,
+            surface_id,
+            flags,
+        );
+        mesh.triangle(
+            [up(p, ap), up(q, bq), up(p, bp)],
+            normal,
+            colour,
+            surface_id,
+            flags,
+        );
     }
 }
 

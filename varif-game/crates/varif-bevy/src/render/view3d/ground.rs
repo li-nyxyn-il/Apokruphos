@@ -37,6 +37,9 @@ use varif_core::{
 };
 
 use super::stream::{Job, Streamer};
+use super::surface::{
+    pack_surface_vertex, SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu, SurfaceUniform,
+};
 use super::terrain::{mesh_chunk, TerrainColours, TerrainMesh, CELL_METRES, STEP_HEIGHT};
 use crate::game::{GameWorld, WorldGeneration};
 use crate::render::camera::WorldCamera;
@@ -113,10 +116,11 @@ pub struct TerrainStream {
     entities: BTreeMap<ChunkCoord, Entity>,
 }
 
-/// The one material every terrain chunk is drawn with: unlit, its colours
-/// on the vertices, seen from both sides (faces of ledges are).
+/// The surface material every terrain chunk and far level is drawn with:
+/// index-space banded lighting and world-anchored texels (`surface.wesl`,
+/// step 46).
 #[derive(Resource, Clone)]
-pub struct TerrainMaterial(pub Handle<StandardMaterial>);
+pub struct TerrainMaterial(pub Handle<SurfaceMaterial>);
 
 /// The party's cell in the generated world, as the core's dropping in
 /// finds it ([`varif_core::Bubble::drop_in`]): off the road its own cell;
@@ -213,8 +217,10 @@ pub(crate) fn build_ground(
     ground: Option<Res<Ground>>,
     stream: Option<ResMut<TerrainStream>>,
     chunks: Query<Entity, DrawnTerrain>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<SurfaceMaterial>>,
     material: Option<Res<TerrainMaterial>>,
+    palette_gpu: Option<Res<SurfacePaletteGpu>>,
+    lighting: Res<SurfaceLighting>,
 ) {
     let Some(world) = world else {
         return;
@@ -222,13 +228,18 @@ pub(crate) fn build_ground(
     if ground.is_some_and(|ground| ground.generation == generation.0) {
         return;
     }
+    let Some(palette_gpu) = palette_gpu else {
+        return;
+    };
     let gen = built_in_ground(world.0.game_seed());
     let palette = Palette::bundled();
     let colours = TerrainColours::new(&palette, &gen.maps.table);
-    if let Some(focus) = starting_focus(&world.0, &gen) {
-        commands.insert_resource(GroundOrigin(focus.cell.chunk()));
+    let initial_origin = starting_focus(&world.0, &gen).map(|focus| {
+        let origin = focus.cell.chunk();
+        commands.insert_resource(GroundOrigin(origin));
         commands.insert_resource(focus);
-    }
+        origin
+    });
     for entity in &chunks {
         commands.entity(entity).despawn();
     }
@@ -239,12 +250,10 @@ pub(crate) fn build_ground(
     }
     commands.insert_resource(super::far::FarTerrain::default());
     if material.is_none() {
-        let handle = materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            unlit: true,
-            double_sided: true,
-            cull_mode: None,
-            ..default()
+        let origin = initial_origin.unwrap_or(ChunkCoord::new(0, 0));
+        let handle = materials.add(SurfaceMaterial {
+            uniform: SurfaceUniform::from_lighting(&lighting, origin),
+            ramp_texture: palette_gpu.ramps.clone(),
         });
         commands.insert_resource(TerrainMaterial(handle));
     }
@@ -401,14 +410,17 @@ pub(crate) fn stream_terrain(
     }
 }
 
-/// A terrain mesh as a Bevy mesh, its palette indices as vertex colours.
+/// A terrain mesh as a Bevy mesh: each vertex carries its packed `(ramp,
+/// base_step, surface_id, flags)` in `Mesh::ATTRIBUTE_COLOR` for
+/// `surface.wesl` and `surface_id.wesl`.
 pub fn to_bevy_mesh(mesh: &TerrainMesh, palette: &Palette) -> Mesh {
-    let colours: Vec<[f32; 4]> = mesh
+    let packed: Vec<[f32; 4]> = mesh
         .colours
         .iter()
-        .map(|&index| {
-            let [r, g, b] = palette.swatches[usize::from(index)].rgb;
-            Color::srgb_u8(r, g, b).to_linear().to_f32_array()
+        .zip(&mesh.surface_ids)
+        .zip(&mesh.flags)
+        .map(|((&index, &surface_id), &flags)| {
+            pack_surface_vertex(palette, index, surface_id, flags)
         })
         .collect();
     Mesh::new(
@@ -417,7 +429,7 @@ pub fn to_bevy_mesh(mesh: &TerrainMesh, palette: &Palette) -> Mesh {
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, mesh.positions.clone())
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, mesh.normals.clone())
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, packed)
     .with_inserted_indices(Indices::U32(mesh.indices.clone()))
 }
 
