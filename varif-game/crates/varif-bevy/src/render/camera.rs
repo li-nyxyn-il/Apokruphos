@@ -12,7 +12,8 @@
 //! perspective camera ([`WorldCameraKind::Perspective`]) into a 640 × 360
 //! canvas with a 2 px guard band ([`CanvasGuard`]) on every side. The
 //! guard is drawn but never shown: it is the room the camera's sub-pixel
-//! offset (spec §3.3, step 47) slides the shown canvas into.
+//! offset (spec §3.3, step 47, [`CanvasSubPixel`]) slides the shown canvas
+//! into.
 
 use bevy::asset::AssetEvent;
 use bevy::camera::visibility::RenderLayers;
@@ -78,6 +79,29 @@ impl CanvasGuard {
     }
 }
 
+/// How far the shown canvas slides inside its guard band, in art pixels
+/// (Pixel Vista spec §3.3, step 47): the part of a pixel the 3D camera's
+/// snapped position is off from where it should be. Positive x shows the
+/// canvas from further right (the picture moves left on the screen);
+/// positive y from further down (the picture moves up). Always a whole
+/// number of screen pixels, and never more than the guard. Zero in the 2D
+/// view.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct CanvasSubPixel(pub Vec2);
+
+impl CanvasGuard {
+    /// [`CanvasGuard::shown_rect`] slid by `shift` art pixels, held inside
+    /// the guard.
+    pub fn shifted_rect(self, shown: UVec2, shift: Vec2) -> Option<Rect> {
+        let limit = Vec2::splat(self.0 as f32);
+        let shift = shift.clamp(-limit, limit);
+        self.shown_rect(shown).map(|rect| Rect {
+            min: rect.min + shift,
+            max: rect.max + shift,
+        })
+    }
+}
+
 /// The 3D view's horizontal field of view across the shown canvas
 /// (Pixel Vista spec D18: the third-person camera is locked at 60°).
 pub const PERSPECTIVE_FOV_DEGREES: f32 = 60.0;
@@ -94,9 +118,20 @@ pub const PERSPECTIVE_FAR_METRES: f32 = 40_000.0;
 /// guard or not. Bevy's projection takes the vertical angle, over the
 /// whole image, and sets the aspect from the image.
 pub fn perspective_projection(shown: UVec2, guard: CanvasGuard) -> PerspectiveProjection {
+    perspective_projection_across(shown, guard, PERSPECTIVE_FOV_DEGREES)
+}
+
+/// [`perspective_projection`] with `across_degrees` across the shown width
+/// in place of the third-person 60°: the first-person camera's own field of
+/// view (Pixel Vista spec §5.1, step 47).
+pub fn perspective_projection_across(
+    shown: UVec2,
+    guard: CanvasGuard,
+    across_degrees: f32,
+) -> PerspectiveProjection {
     let image = guard.image_size(shown).as_vec2();
     // tan of half the angle, per canvas pixel from the centre.
-    let per_pixel = (PERSPECTIVE_FOV_DEGREES.to_radians() / 2.0).tan() / (shown.x as f32 / 2.0);
+    let per_pixel = (across_degrees.to_radians() / 2.0).tan() / (shown.x as f32 / 2.0);
     PerspectiveProjection {
         fov: 2.0 * (per_pixel * image.y / 2.0).atan(),
         aspect_ratio: image.x / image.y,
@@ -235,9 +270,10 @@ impl Plugin for PixelCanvasPlugin {
             .init_resource::<CanvasSize>()
             .init_resource::<CanvasGuard>()
             .init_resource::<WorldCameraKind>()
+            .init_resource::<CanvasSubPixel>()
             .add_message::<AssetEvent<Image>>()
             .add_systems(Startup, spawn_canvas)
-            .add_systems(Update, (resize_canvas, fit_to_window).chain());
+            .add_systems(Update, (resize_canvas, fit_to_window, shift_canvas).chain());
     }
 }
 
@@ -377,9 +413,40 @@ fn fit_to_window(
     }
 }
 
+/// Slides the shown canvas inside its guard by [`CanvasSubPixel`]. Runs
+/// after the canvas is resized, which shows it unslid.
+pub(crate) fn shift_canvas(
+    size: Res<CanvasSize>,
+    guard: Res<CanvasGuard>,
+    shift: Res<CanvasSubPixel>,
+    mut sprites: Query<&mut Sprite, With<CanvasSprite>>,
+) {
+    let wanted = guard.shifted_rect(size.0, shift.0);
+    for mut sprite in &mut sprites {
+        if sprite.rect != wanted {
+            sprite.rect = wanted;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shown_canvas_slides_inside_its_guard_and_no_further() {
+        let guard = CanvasGuard(2);
+        let shown = UVec2::new(640, 360);
+        assert_eq!(
+            guard.shifted_rect(shown, Vec2::new(0.25, -0.5)),
+            Some(Rect::new(2.25, 1.5, 642.25, 361.5))
+        );
+        assert_eq!(
+            guard.shifted_rect(shown, Vec2::new(5.0, -5.0)),
+            Some(Rect::new(4.0, 0.0, 644.0, 360.0))
+        );
+        assert_eq!(CanvasGuard(0).shifted_rect(shown, Vec2::ONE), None);
+    }
 
     #[test]
     fn a_1080p_screen_shows_the_canvas_four_times_over_with_no_bars() {

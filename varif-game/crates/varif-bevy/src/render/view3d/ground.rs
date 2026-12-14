@@ -12,8 +12,7 @@
 //! - **The focus.** [`ViewFocus`] starts on the party's cell, worked out as
 //!   the core's dropping in does ([`party_focus`]). Rendering only reads
 //!   the world (D11), so moving the focus moves the view, never the party.
-//! - **Walking the road.** PLACEHOLDER until the camera rig (step 47) and
-//!   switching levels (step 66): W or Up walks the view along a shaped road
+//! - **Walking the road.** PLACEHOLDER until switching levels (step 66): W or Up walks the view along a shaped road
 //!   at running pace (6 m/s), S or Down walks back, Shift runs four times
 //!   as fast, and Tab moves to the next shaped road. This is the road walk
 //!   the step's check is made on.
@@ -42,7 +41,6 @@ use super::surface::{
 };
 use super::terrain::{mesh_chunk, TerrainColours, TerrainMesh, CELL_METRES, STEP_HEIGHT};
 use crate::game::{GameWorld, WorldGeneration};
-use crate::render::camera::WorldCamera;
 use crate::render::palette::Palette;
 
 const HEIGHT_PNG: &[u8] = include_bytes!("../../../../../data/world/maps/height.png");
@@ -431,42 +429,6 @@ pub fn to_bevy_mesh(mesh: &TerrainMesh, palette: &Palette) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, mesh.normals.clone())
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, packed)
     .with_inserted_indices(Indices::U32(mesh.indices.clone()))
-}
-
-/// Where the placeholder camera stands from the focus: behind (south of)
-/// and above it, looking north and down. PLACEHOLDER until the camera rig
-/// (step 47).
-pub const CHASE: Vec3 = Vec3::new(0.0, 9.0, 14.0);
-
-/// Keeps the world camera on the focus.
-pub(crate) fn follow_focus(
-    focus: Option<Res<ViewFocus>>,
-    origin: Option<Res<GroundOrigin>>,
-    stream: Option<Res<TerrainStream>>,
-    mut cameras: Query<&mut Transform, With<WorldCamera>>,
-) {
-    let (Some(focus), Some(origin)) = (focus, origin) else {
-        return;
-    };
-    let height = stream.and_then(|stream| {
-        let chunk = stream.streamer.chunk(focus.cell.chunk())?;
-        let (x, y) = focus.cell.in_chunk();
-        Some(f32::from(chunk.height(x, y)))
-    });
-    for mut camera in &mut cameras {
-        let at = match height {
-            Some(height) => cell_position(focus.cell, height, *origin),
-            // Until the focus's chunk is built, keep the camera's height.
-            None => {
-                let at = cell_position(focus.cell, 0.0, *origin);
-                Vec3::new(at.x, camera.translation.y - CHASE.y, at.z)
-            }
-        };
-        let wanted = Transform::from_translation(at + CHASE).looking_at(at + Vec3::Y, Vec3::Y);
-        if *camera != wanted {
-            *camera = wanted;
-        }
-    }
 }
 
 #[cfg(test)]
