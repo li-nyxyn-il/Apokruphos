@@ -20,13 +20,16 @@ probe = []
 varif-core = { path = "../varif-core", features = ["bundled"] }
 bevy_egui = { workspace = true, optional = true }
 # Bevy's derive macros only look in this table, so the crate has to be
-# named here. Defaults stay off on both desktop and web: the game and
-# editor are 2D + UI only, so 3D and audio (including ALSA on Linux) are
-# left out.
-bevy = { version = "0.20", default-features = false, features = ["2d", "ui", "png", "default_font"] }
+# named here. Defaults stay off: the game takes 2D, 3D and UI, and leaves
+# audio (including ALSA on Linux) out. The 3D renderer is on from roadmap
+# step 40, so the Pixel Vista view can be built beside the 2D one.
+bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui", "png", "default_font"] }
 
+# The web build draws with WebGPU, not WebGL2 (Pixel Vista spec, D1). With
+# `webgpu` on, Bevy asks the browser for WebGPU only, so a browser without
+# it gets the notice in index.html instead of the game.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-bevy = { version = "0.20", default-features = false, features = ["2d", "ui", "png", "default_font", "webgl2"] }
+bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui", "png", "default_font", "webgpu"] }
 
 [dev-dependencies]
 # Checks that `render::iso` agrees with the tilemap crate's diamond axes.
