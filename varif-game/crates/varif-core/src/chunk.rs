@@ -384,6 +384,25 @@ pub fn ground_height(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i16 {
     steps.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
 }
 
+/// Sixteenths of a height step: the unit of [`ground_height_coarse`].
+pub const SUB_STEPS: i32 = SUB as i32;
+
+/// The coarse height of the ground at a world cell, for drawing distant
+/// ground (Pixel Vista spec §2.1, roadmap step 45), in sixteenths of a step
+/// ([`SUB_STEPS`]) above sea level: the painted height blended between pixel
+/// centres, the same blend [`ground_height`] starts from, without the
+/// seeded local relief of up to 4 steps and without rounding to a step.
+///
+/// `lod` is the far terrain's level: its samples are 2^`lod` cells apart.
+/// Neither `seed` nor `lod` changes the height yet. Both are taken now for
+/// the macro relief (spec D2, roadmap step 56), which is seeded and leaves
+/// out the detail finer than a level's spacing; callers then need not
+/// change. Only whole numbers are used, so every machine and `wasm32`
+/// agree.
+pub fn ground_height_coarse(_seed: u64, maps: &WorldMaps, cell: WorldCell, _lod: u32) -> i32 {
+    painted_sub_steps(cell, maps).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
 /// The generated biome of one world cell: 0 for none, otherwise its place
 /// in the biome table plus one.
 fn ground_biome(seed: u64, cell: WorldCell, maps: &WorldMaps) -> u8 {

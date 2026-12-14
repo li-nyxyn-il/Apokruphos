@@ -69,7 +69,8 @@ pub use checks::{
 };
 pub use chunk::{
     biome_of, cell_walkable, cells_join, generate_chunk, generate_chunk_with_roads, ground_height,
-    ground_joins, is_water, Chunk, BRIDGE, CLIFF, RAMP, ROAD, STAIRS, STAMP, WATER,
+    ground_height_coarse, ground_joins, is_water, Chunk, BRIDGE, CLIFF, RAMP, ROAD, STAIRS, STAMP,
+    SUB_STEPS, WATER,
 };
 pub use command::{
     game_minutes, game_seconds, real_ms_until_next_game_minute, real_ms_until_next_minute_from,
