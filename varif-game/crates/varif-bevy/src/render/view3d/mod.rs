@@ -5,15 +5,20 @@
 //! tonemapping off, shown at a whole-number scale by the shared
 //! [`CanvasFit`](crate::render::camera::CanvasFit). Beside the canvas,
 //! which is the SURFACE target, it makes the ID and EFFECTS targets
-//! ([`targets`]) that later steps draw into. A placeholder test scene
-//! ([`test_scene`]) stands in for the world until the near terrain arrives
-//! at step 44.
+//! ([`targets`]) that later steps draw into.
+//!
+//! Step 44 puts the near terrain on it ([`ground`]): the chunks the core
+//! generates for the game's seed, meshed ([`terrain`]) and streamed in a
+//! 7 × 7 ring around the view's focus on background tasks ([`stream`]).
 
+pub mod ground;
+pub mod stream;
 pub mod targets;
-pub mod test_scene;
+pub mod terrain;
 
 use bevy::prelude::*;
 
+use crate::game::WorldGeneration;
 use crate::render::camera::{spawn_canvas, CanvasGuard, CanvasSize, WorldCameraKind};
 
 /// The 3D view's shown canvas, in art pixels (spec §1.3, D6): whole-number
@@ -24,7 +29,8 @@ pub const CANVAS_3D: UVec2 = UVec2::new(640, 360);
 /// the camera's sub-pixel offset (spec §3.3, step 47).
 pub const GUARD_3D: u32 = 2;
 
-/// Draws the world in 3D. So far: the canvas, its targets and a test scene.
+/// Draws the world in 3D. So far: the canvas, its targets and the near
+/// terrain.
 pub struct View3dPlugin;
 
 impl Plugin for View3dPlugin {
@@ -32,9 +38,18 @@ impl Plugin for View3dPlugin {
         app.insert_resource(CanvasSize(CANVAS_3D))
             .insert_resource(CanvasGuard(GUARD_3D))
             .insert_resource(WorldCameraKind::Perspective)
+            .init_resource::<WorldGeneration>()
+            .add_systems(Startup, targets::spawn_targets.after(spawn_canvas))
             .add_systems(
-                Startup,
-                (targets::spawn_targets, test_scene::spawn_test_scene).after(spawn_canvas),
+                Update,
+                (
+                    ground::build_ground,
+                    ground::walk_the_road,
+                    ground::keep_origin_near,
+                    ground::stream_terrain,
+                    ground::follow_focus,
+                )
+                    .chain(),
             );
     }
 }
@@ -217,5 +232,54 @@ pub(crate) mod tests {
                 offset: IVec2::new(43, 24)
             }
         );
+    }
+
+    /// The near terrain streams in around the party when a world is
+    /// loaded: every chunk of the 7 × 7 around the focus is drawn, from
+    /// background tasks, and the camera looks at the focus.
+    #[test]
+    fn the_near_terrain_streams_in_around_the_party() {
+        use super::ground::{cell_position, GroundOrigin, TerrainChunk, ViewFocus, CHASE};
+        use super::stream::{ring, VIEW_RADIUS};
+        use crate::game::testing::first_leg;
+        use crate::InsertWorld;
+
+        let mut app = view3d_app(1920, 1080);
+        app.insert_world(first_leg());
+        let mut drawn = Vec::new();
+        for _ in 0..3000 {
+            app.update();
+            let world = app.world_mut();
+            drawn = world
+                .query::<&TerrainChunk>()
+                .iter(world)
+                .map(|chunk| chunk.0)
+                .collect();
+            let Some(focus) = world.get_resource::<ViewFocus>() else {
+                continue;
+            };
+            if ring(focus.cell.chunk(), VIEW_RADIUS)
+                .iter()
+                .all(|coord| drawn.contains(coord))
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let focus = app.world().resource::<ViewFocus>().clone();
+        for coord in ring(focus.cell.chunk(), VIEW_RADIUS) {
+            assert!(
+                drawn.contains(&coord),
+                "chunk ({}, {}) is drawn",
+                coord.x,
+                coord.y
+            );
+        }
+        app.update();
+        let origin = *app.world().resource::<GroundOrigin>();
+        let camera = one::<WorldCamera, Transform>(&mut app);
+        let below = cell_position(focus.cell, 0.0, origin);
+        assert_eq!(camera.translation.x, below.x + CHASE.x);
+        assert_eq!(camera.translation.z, below.z + CHASE.z);
     }
 }
