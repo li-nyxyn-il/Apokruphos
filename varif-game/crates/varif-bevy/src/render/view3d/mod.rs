@@ -22,7 +22,14 @@
 //! locked 60°, first person at 75°, collision with the ground, and
 //! translation snapped to the pixel lattice with the rest made up by
 //! sliding the canvas inside its guard.
+//!
+//! Step 48 adds effects and the composite ([`effects`]): the sky dome,
+//! distance haze, a fog bank and a fire drawn into the EFFECTS target, and
+//! a composite after the surface LUT that lays them over the in-palette
+//! surfaces with bloom from the effects only, every colour bound to a
+//! palette ramp (D19).
 
+pub mod effects;
 pub mod far;
 pub mod ground;
 pub mod id_pass;
@@ -73,6 +80,7 @@ impl Plugin for View3dPlugin {
                 ExtractResourcePlugin::<PixelVistaTargets>::default(),
                 ExtractResourcePlugin::<SurfacePaletteGpu>::default(),
                 ExtractResourcePlugin::<SurfaceLighting>::default(),
+                ExtractResourcePlugin::<effects::EffectsFrame>::default(),
                 ExtractComponentPlugin::<PixelVistaSurfacePass>::default(),
             ))
             .add_systems(
@@ -95,6 +103,8 @@ impl Plugin for View3dPlugin {
                     ground::stream_terrain,
                     far::stream_far_terrain,
                     rig::place_camera,
+                    effects::place_effects_scene,
+                    effects::update_effects_frame,
                 )
                     .chain()
                     .before(shift_canvas),
@@ -102,6 +112,7 @@ impl Plugin for View3dPlugin {
 
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
+        effects::build_effects_passes(app);
     }
 }
 
