@@ -17,11 +17,17 @@
 //! index-space banded lighting on a custom surface material, world-anchored
 //! texels, an `R16Uint` surface ID pass, and the OKLab surface LUT + ID/depth
 //! outline post-process pass.
+//!
+//! Step 47 gives it its camera rig ([`rig`]): third person orbiting at a
+//! locked 60°, first person at 75°, collision with the ground, and
+//! translation snapped to the pixel lattice with the rest made up by
+//! sliding the canvas inside its guard.
 
 pub mod far;
 pub mod ground;
 pub mod id_pass;
 pub mod post;
+pub mod rig;
 pub mod stream;
 pub mod surface;
 pub mod targets;
@@ -33,7 +39,9 @@ use bevy::render::extract_component::ExtractComponentPlugin;
 use bevy::render::extract_resource::ExtractResourcePlugin;
 
 use crate::game::WorldGeneration;
-use crate::render::camera::{spawn_canvas, CanvasGuard, CanvasSize, WorldCamera, WorldCameraKind};
+use crate::render::camera::{
+    shift_canvas, spawn_canvas, CanvasGuard, CanvasSize, WorldCamera, WorldCameraKind,
+};
 use id_pass::PixelVistaSurfacePass;
 use surface::{SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu};
 use targets::PixelVistaTargets;
@@ -43,7 +51,7 @@ use targets::PixelVistaTargets;
 pub const CANVAS_3D: UVec2 = UVec2::new(640, 360);
 
 /// Art pixels drawn beyond each edge of the 3D canvas and never shown, for
-/// the camera's sub-pixel offset (spec §3.3, step 47).
+/// the camera's sub-pixel offset (spec §3.3, [`rig`]).
 pub const GUARD_3D: u32 = 2;
 
 /// Draws the world in 3D: the canvas, its targets, near and far terrain,
@@ -59,6 +67,7 @@ impl Plugin for View3dPlugin {
             .insert_resource(WorldCameraKind::Perspective)
             .init_resource::<WorldGeneration>()
             .init_resource::<SurfaceLighting>()
+            .init_resource::<rig::CameraRig>()
             .add_plugins((
                 MaterialPlugin::<SurfaceMaterial>::default(),
                 ExtractResourcePlugin::<PixelVistaTargets>::default(),
@@ -79,14 +88,16 @@ impl Plugin for View3dPlugin {
                 Update,
                 (
                     ground::build_ground,
+                    rig::steer_rig,
                     ground::walk_the_road,
                     ground::keep_origin_near,
                     surface::sync_surface_uniform,
                     ground::stream_terrain,
                     far::stream_far_terrain,
-                    ground::follow_focus,
+                    rig::place_camera,
                 )
-                    .chain(),
+                    .chain()
+                    .before(shift_canvas),
             );
 
         id_pass::build_id_pass(app);
@@ -288,19 +299,11 @@ pub(crate) mod tests {
         );
     }
 
-    /// The near terrain streams in around the party when a world is
-    /// loaded: every chunk of the 7 × 7 around the focus is drawn, from
-    /// background tasks, with the six far levels round it, and the camera
-    /// looks at the focus.
-    #[test]
-    fn the_near_terrain_streams_in_around_the_party() {
-        use super::ground::{cell_position, GroundOrigin, TerrainChunk, ViewFocus, CHASE};
+    /// Runs `app` until every chunk of the 7 × 7 around the focus is drawn
+    /// and the six far levels are up, and returns the drawn chunks.
+    fn stream_in(app: &mut App) -> Vec<varif_core::ChunkCoord> {
+        use super::ground::{TerrainChunk, ViewFocus};
         use super::stream::{ring, VIEW_RADIUS};
-        use crate::game::testing::first_leg;
-        use crate::InsertWorld;
-
-        let mut app = view3d_app(1920, 1080);
-        app.insert_world(first_leg());
         let mut drawn = Vec::new();
         for _ in 0..3000 {
             app.update();
@@ -326,6 +329,88 @@ pub(crate) mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        drawn
+    }
+
+    /// What the world camera draws from, and when each part last changed.
+    fn camera_state(
+        app: &mut App,
+    ) -> (
+        Transform,
+        Projection,
+        Option<Rect>,
+        [bevy::ecs::change_detection::Tick; 3],
+    ) {
+        let world = app.world_mut();
+        let (transform, projection) = world
+            .query_filtered::<(Ref<Transform>, Ref<Projection>), With<WorldCamera>>()
+            .single(world)
+            .expect("one world camera");
+        let (t, p) = (
+            (*transform, transform.last_changed()),
+            ((*projection).clone(), projection.last_changed()),
+        );
+        let sprite = world
+            .query_filtered::<Ref<Sprite>, With<CanvasSprite>>()
+            .single(world)
+            .expect("one canvas sprite");
+        (t.0, p.0, sprite.rect, [t.1, p.1, sprite.last_changed()])
+    }
+
+    /// Done when (Pixel Vista roadmap step 47): a still camera gives 0
+    /// changed pixels in both modes. Headless, that is: with no input, the
+    /// world camera's place, turn and projection and the canvas's slide are
+    /// not just equal frame to frame but never written, in third person
+    /// and in first person, after the ground has streamed in. What the
+    /// pixels are is then a pure function of an unchanged scene; the
+    /// on-screen capture is step 50's.
+    #[test]
+    fn a_still_camera_changes_nothing_in_either_mode() {
+        use super::rig::{CameraRig, RigMode};
+        use crate::game::testing::first_leg;
+        use crate::InsertWorld;
+
+        let mut app = view3d_app(1920, 1080);
+        app.insert_world(first_leg());
+        stream_in(&mut app);
+        for mode in [RigMode::ThirdPerson, RigMode::FirstPerson] {
+            app.world_mut().resource_mut::<CameraRig>().set_mode(mode);
+            for _ in 0..3 {
+                app.update();
+            }
+            let before = camera_state(&mut app);
+            for _ in 0..60 {
+                app.update();
+            }
+            let after = camera_state(&mut app);
+            assert_eq!(before.0, after.0, "{mode:?}: the camera stays put");
+            assert_eq!(before.2, after.2, "{mode:?}: the canvas stays put");
+            assert_eq!(before.3, after.3, "{mode:?}: nothing is rewritten");
+            let Projection::Perspective(projection) = after.1 else {
+                panic!("perspective");
+            };
+            let per_pixel = (projection.fov / 2.0).tan() / 182.0;
+            let across = (per_pixel * 320.0).atan().to_degrees() * 2.0;
+            let wanted = app.world().resource::<CameraRig>().fov_degrees();
+            assert!((across - wanted).abs() < 1e-3, "{mode:?}: {across}°");
+        }
+    }
+
+    /// The near terrain streams in around the party when a world is
+    /// loaded: every chunk of the 7 × 7 around the focus is drawn, from
+    /// background tasks, with the six far levels round it, and the camera
+    /// looks at the focus.
+    #[test]
+    fn the_near_terrain_streams_in_around_the_party() {
+        use super::ground::{cell_position, GroundOrigin, ViewFocus};
+        use super::rig::{ORBIT_DISTANCE, SHOULDER_OFFSET};
+        use super::stream::{ring, VIEW_RADIUS};
+        use crate::game::testing::first_leg;
+        use crate::InsertWorld;
+
+        let mut app = view3d_app(1920, 1080);
+        app.insert_world(first_leg());
+        let drawn = stream_in(&mut app);
         let focus = app.world().resource::<ViewFocus>().clone();
         for coord in ring(focus.cell.chunk(), VIEW_RADIUS) {
             assert!(
@@ -338,8 +423,13 @@ pub(crate) mod tests {
         app.update();
         let origin = *app.world().resource::<GroundOrigin>();
         let camera = one::<WorldCamera, Transform>(&mut app);
-        let below = cell_position(focus.cell, 0.0, origin);
-        assert_eq!(camera.translation.x, below.x + CHASE.x);
-        assert_eq!(camera.translation.z, below.z + CHASE.z);
+        let feet = cell_position(focus.cell, 0.0, origin);
+        // The default third-person orbit: south of the party, at most 4 m
+        // and a shoulder away across the ground, looking north and down.
+        let across = Vec2::new(camera.translation.x - feet.x, camera.translation.z - feet.z);
+        assert!(across.length() <= ORBIT_DISTANCE + SHOULDER_OFFSET + 0.01);
+        assert!(across.y > 0.0, "the camera is south of the party");
+        let forward = camera.rotation * Vec3::NEG_Z;
+        assert!(forward.z < 0.0 && forward.y < 0.0, "{forward:?}");
     }
 }
