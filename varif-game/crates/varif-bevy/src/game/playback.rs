@@ -347,15 +347,37 @@ fn fresh_queue(
     }
 }
 
-/// This frame's events become beats.
+/// This frame's events become beats. While dropped into a ground [`ActiveBubble`],
+/// road steps advance live on the ground rather than playing strategy-map
+/// `Beat::Move` tweens (encounters still open their card).
 pub(crate) fn queue_events(
     game: Res<GameWorld>,
+    bubble: Option<Res<super::level::ActiveBubble>>,
     mut incoming: MessageReader<CoreEvent>,
     queue: Option<ResMut<PlaybackQueue>>,
 ) {
     let events: Vec<Event> = incoming.read().map(|event| event.0.clone()).collect();
     if let (Some(mut queue), false) = (queue, events.is_empty()) {
-        let beats = beats_for(&game.0, &events);
+        let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
+        let beats = if dropped_in {
+            let encounters: Vec<Beat> = events
+                .iter()
+                .filter_map(|event| match *event {
+                    Event::RoadEncounter { from, to, .. } => Some(Beat::Encounter { from, to }),
+                    _ => None,
+                })
+                .collect();
+            if encounters.is_empty() {
+                Vec::new()
+            } else {
+                encounters
+                    .into_iter()
+                    .chain([Beat::Sync(Shown::of(&game.0))])
+                    .collect()
+            }
+        } else {
+            beats_for(&game.0, &events)
+        };
         if !beats.is_empty() {
             queue.0.push(beats);
         } else if !queue.0.busy() {

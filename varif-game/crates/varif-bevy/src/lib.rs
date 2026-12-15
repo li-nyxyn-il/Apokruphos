@@ -61,6 +61,7 @@ impl PluginGroup for VarifGamePlugins {
             .add(GamePlugin)
             .add(game::playback::PlaybackPlugin)
             .add(game::travel::TravelPlugin)
+            .add(game::level::LevelPlugin)
             .add(game::clock::ClockPlugin)
             .add(input::PointerPlugin)
             .add(render::camera::PixelCanvasPlugin);

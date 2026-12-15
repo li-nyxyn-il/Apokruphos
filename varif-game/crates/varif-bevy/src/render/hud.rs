@@ -241,6 +241,9 @@ fn show_buttons(
     queue: Option<Res<PlaybackQueue>>,
     mode: Res<State<Mode>>,
     map_open: Option<Res<MapOpen>>,
+    view: Option<Res<crate::View>>,
+    bubble: Option<Res<crate::game::level::ActiveBubble>>,
+    ground: Option<Res<crate::game::level::WorldGround>>,
     added: Query<(), Added<HudButton>>,
     mut buttons: Query<(&HudButton, &mut Node, &Children), Without<EncounterCard>>,
     mut labels: Query<&mut Text, (With<ButtonLabel>, Without<CardText>)>,
@@ -251,17 +254,29 @@ fn show_buttons(
         || mode.is_changed()
         || queue.as_ref().is_some_and(|queue| queue.is_changed())
         || map_open.as_ref().is_some_and(|open| open.is_changed())
+        || bubble.as_ref().is_some_and(|bubble| bubble.is_changed())
+        || ground.as_ref().is_some_and(|ground| ground.is_changed())
         || !added.is_empty();
     if !changed {
         return;
     }
     let world = &game.0;
+    let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
+    let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
+    let can_switch_3d = dropped_in
+        || ground
+            .as_deref()
+            .is_some_and(|g| crate::game::level::can_drop_in(world, &g.gen));
     let card = queue.as_ref().and_then(|queue| queue.0.card());
     let state = HudState {
         camped: world.camped,
         busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
         card: card.is_some(),
-        in_town: *mode.get() == Mode::Place && super::view2d::town::in_a_town(world),
+        in_town: if is_3d {
+            can_switch_3d
+        } else {
+            *mode.get() == Mode::Place && super::view2d::town::in_a_town(world)
+        },
         // A fight takes only its own orders, like a conversation.
         talking: world.conversation.is_some() || world.fight.is_some(),
     };
@@ -277,7 +292,15 @@ fn show_buttons(
         }
         for child in children.iter() {
             if let Ok(mut text) = labels.get_mut(child) {
-                let words = label(button.0, world.time_mode, map_open);
+                let words = if is_3d && button.0 == HudAction::ToggleMap {
+                    if dropped_in {
+                        "Map"
+                    } else {
+                        "Drop in"
+                    }
+                } else {
+                    label(button.0, world.time_mode, map_open)
+                };
                 if text.0 != words {
                     text.0 = words.to_string();
                 }
