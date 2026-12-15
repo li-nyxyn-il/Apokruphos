@@ -240,6 +240,21 @@ impl Chunk {
             )
     }
 
+    /// A chunk with these heights and flags, row by row from the top
+    /// left, and no biome or props: for tests that need exact ground.
+    #[cfg(test)]
+    pub(crate) fn from_layers(coord: ChunkCoord, height: Vec<i16>, flags: Vec<u8>) -> Chunk {
+        assert_eq!(height.len(), CELLS);
+        assert_eq!(flags.len(), CELLS);
+        Chunk {
+            coord,
+            height,
+            biome: vec![0; CELLS],
+            flags,
+            props: vec![0; CELLS],
+        }
+    }
+
     /// Adds flags to cell `(x, y)`.
     pub(crate) fn add_flags(&mut self, x: u32, y: u32, flags: u8) {
         self.flags[Self::index(x, y)] |= flags;

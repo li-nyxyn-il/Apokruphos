@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
+use crate::chunk::{cell_walkable, cells_join, Chunk};
+use crate::space::{ChunkCoord, WorldCell};
+
 /// One cell of the walkable grid. A cell is 2 m (combat spec 4.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Cell {
@@ -113,6 +116,26 @@ pub struct FightGrid {
     pub blocked: BTreeSet<Cell>,
     #[serde(default)]
     pub exits: BTreeSet<Cell>,
+    /// Edges between next-door cells that cannot be stepped across: ledges
+    /// on real ground, where the cells do not join by the walking rule
+    /// ([`cells_join`], Pixel Vista spec §5.6, D7). Each pair is stored
+    /// lower cell first ([`wall_key`]). Empty on an open field, and left out
+    /// of saves when empty, so older fights read and write as before.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub walls: BTreeSet<(Cell, Cell)>,
+    /// The world cell under the grid's cell `(0, 0)`, for a fight on real
+    /// ground ([`FightGrid::from_ground`]); `None` on a placeholder field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<WorldCell>,
+}
+
+/// How a wall between `a` and `b` is keyed: the lower cell first.
+pub fn wall_key(a: Cell, b: Cell) -> (Cell, Cell) {
+    if a <= b {
+        (a, b)
+    } else {
+        (b, a)
+    }
 }
 
 impl FightGrid {
@@ -123,7 +146,78 @@ impl FightGrid {
             height,
             blocked: BTreeSet::new(),
             exits: BTreeSet::new(),
+            walls: BTreeSet::new(),
+            origin: None,
         }
+    }
+
+    /// A `width × height` fight on the generated ground whose top-left
+    /// cell is the world cell `origin` (Pixel Vista roadmap step 51, spec
+    /// §5.6). `chunks` must hold every chunk the rectangle touches; a cell
+    /// whose chunk is missing is blocked.
+    ///
+    /// - A cell nobody can walk on (blocked by a prop or wall, or water
+    ///   that is not a bridge, as [`cell_walkable`] reads it) is
+    ///   [`blocked`](Self::blocked).
+    /// - Two next-door walkable cells that do not join by the walking rule
+    ///   ([`cells_join`]: more than a step apart, unless one is stairs) have
+    ///   a [`wall`](Self::walls) between them. Edges, not cells: a ledge you
+    ///   can walk along outside a fight can be fought on (D7).
+    /// - Every walkable cell on the rectangle's edge is an exit.
+    pub fn from_ground(origin: WorldCell, width: u32, height: u32, chunks: &[Chunk]) -> FightGrid {
+        let by_coord: BTreeMap<ChunkCoord, &Chunk> =
+            chunks.iter().map(|chunk| (chunk.coord, chunk)).collect();
+        let ground = |cell: Cell| -> Option<(i16, u8)> {
+            let world = WorldCell::new(origin.x + cell.x, origin.y + cell.y);
+            let chunk = by_coord.get(&world.chunk())?;
+            let (x, y) = world.in_chunk();
+            Some((chunk.height(x, y), chunk.flags(x, y)))
+        };
+        let mut grid = FightGrid::open(width, height);
+        grid.origin = Some(origin);
+        let cells: Vec<Cell> = (0..height as i32)
+            .flat_map(|y| (0..width as i32).map(move |x| Cell::new(x, y)))
+            .collect();
+        for &cell in &cells {
+            if !ground(cell).is_some_and(|(_, flags)| cell_walkable(flags)) {
+                grid.blocked.insert(cell);
+            }
+        }
+        for &cell in &cells {
+            if !grid.walkable(cell) {
+                continue;
+            }
+            for next in [Cell::new(cell.x + 1, cell.y), Cell::new(cell.x, cell.y + 1)] {
+                if !grid.walkable(next) {
+                    continue;
+                }
+                let (Some(a), Some(b)) = (ground(cell), ground(next)) else {
+                    continue;
+                };
+                if !cells_join(a, b) {
+                    grid.walls.insert(wall_key(cell, next));
+                }
+            }
+            let edge = cell.x == 0
+                || cell.y == 0
+                || cell.x == width as i32 - 1
+                || cell.y == height as i32 - 1;
+            if edge {
+                grid.exits.insert(cell);
+            }
+        }
+        grid
+    }
+
+    /// True when a wall stands between the next-door cells `a` and `b`.
+    pub fn walled(&self, a: Cell, b: Cell) -> bool {
+        !self.walls.is_empty() && self.walls.contains(&wall_key(a, b))
+    }
+
+    /// The world cell under grid cell `cell`, on real ground.
+    pub fn world_cell(&self, cell: Cell) -> Option<WorldCell> {
+        self.origin
+            .map(|origin| WorldCell::new(origin.x + cell.x, origin.y + cell.y))
     }
 
     pub fn in_bounds(&self, cell: Cell) -> bool {
@@ -201,7 +295,8 @@ impl FightGrid {
     }
 
     /// The walkable neighbours of `cell` and what stepping to each costs,
-    /// with no diagonal that cuts a blocked corner.
+    /// with no step across a wall and no diagonal that cuts a blocked or
+    /// walled corner.
     fn steps_from(&self, cell: Cell) -> impl Iterator<Item = (Cell, u32)> + '_ {
         DIRECTIONS.iter().filter_map(move |&(dx, dy)| {
             let next = Cell::new(cell.x + dx, cell.y + dy);
@@ -209,11 +304,24 @@ impl FightGrid {
                 return None;
             }
             let diagonal = dx != 0 && dy != 0;
-            if diagonal
-                && (!self.walkable(Cell::new(cell.x + dx, cell.y))
-                    || !self.walkable(Cell::new(cell.x, cell.y + dy)))
-            {
+            if !diagonal && self.walled(cell, next) {
                 return None;
+            }
+            if diagonal {
+                let across = Cell::new(cell.x + dx, cell.y);
+                let down = Cell::new(cell.x, cell.y + dy);
+                if !self.walkable(across) || !self.walkable(down) {
+                    return None;
+                }
+                // The same rule for walls as for blocked corners: none of
+                // the four edges round the corner may be walled.
+                if self.walled(cell, across)
+                    || self.walled(cell, down)
+                    || self.walled(across, next)
+                    || self.walled(down, next)
+                {
+                    return None;
+                }
             }
             Some((next, if diagonal { DIAGONAL_COST } else { STEP_COST }))
         })
@@ -349,5 +457,178 @@ mod tests {
         assert_eq!(path.len(), 4);
         let (exit, _) = grid.nearest_exit(Cell::new(6, 4)).unwrap();
         assert_eq!(exit, Cell::new(8, 4));
+    }
+
+    // Step 51: fights on real ground (Pixel Vista spec §5.6).
+
+    use crate::chunk::{Chunk, BLOCKED, BRIDGE, ROAD, STAIRS, WATER};
+    use crate::space::CHUNK_SIZE;
+
+    /// One flat chunk at `coord`, at height 10, with `edit` run over each
+    /// cell's (height, flags) by its place in the chunk.
+    fn ground(coord: ChunkCoord, edit: impl Fn(u32, u32, &mut i16, &mut u8)) -> Chunk {
+        let side = CHUNK_SIZE as u32;
+        let mut heights = Vec::new();
+        let mut flags = Vec::new();
+        for y in 0..side {
+            for x in 0..side {
+                let (mut h, mut f) = (10, 0);
+                edit(x, y, &mut h, &mut f);
+                heights.push(h);
+                flags.push(f);
+            }
+        }
+        Chunk::from_layers(coord, heights, flags)
+    }
+
+    /// A ledge: every cell with x >= 5 stands three steps higher.
+    fn ledge(x: u32, _y: u32, h: &mut i16, _f: &mut u8) {
+        if x >= 5 {
+            *h = 13;
+        }
+    }
+
+    #[test]
+    fn a_ledge_refuses_a_step_across_its_wall() {
+        let chunk = ground(ChunkCoord::new(0, 0), ledge);
+        let grid = FightGrid::from_ground(WorldCell::new(0, 0), 10, 6, &[chunk]);
+        // Both sides are standing room: a ledge is edges, not cells.
+        assert!(grid.walkable(Cell::new(4, 2)) && grid.walkable(Cell::new(5, 2)));
+        assert!(grid.walled(Cell::new(4, 2), Cell::new(5, 2)));
+        assert!(grid.walled(Cell::new(5, 2), Cell::new(4, 2)));
+        assert_eq!(grid.walls.len(), 6);
+        // No way up: the wall runs the grid's whole height.
+        assert_eq!(grid.path(Cell::new(4, 2), Cell::new(5, 2)), None);
+        assert!(grid
+            .costs_from(Cell::new(0, 0), u32::MAX)
+            .keys()
+            .all(|cell| cell.x < 5));
+        // Each side is still a field of its own.
+        assert!(grid.path(Cell::new(0, 0), Cell::new(4, 5)).is_some());
+        assert!(grid.path(Cell::new(5, 0), Cell::new(9, 5)).is_some());
+    }
+
+    #[test]
+    fn a_step_or_stairs_is_no_wall() {
+        let chunk = ground(ChunkCoord::new(0, 0), |x, y, h, f| {
+            if x >= 5 {
+                *h = 13;
+            }
+            if x == 6 {
+                *h = 12;
+            }
+            if (x == 4 || x == 5) && y == 3 {
+                *f |= STAIRS;
+            }
+        });
+        let grid = FightGrid::from_ground(WorldCell::new(0, 0), 10, 6, &[chunk]);
+        // One step (13 to 12) joins; the stairs row crosses the ledge.
+        assert!(!grid.walled(Cell::new(5, 0), Cell::new(6, 0)));
+        assert!(!grid.walled(Cell::new(4, 3), Cell::new(5, 3)));
+        assert!(grid.walled(Cell::new(4, 2), Cell::new(5, 2)));
+        let path = grid.path(Cell::new(4, 2), Cell::new(5, 2)).unwrap();
+        assert!(path.contains(&Cell::new(4, 3)) && path.contains(&Cell::new(5, 3)));
+    }
+
+    #[test]
+    fn a_diagonal_may_not_cut_a_walled_corner() {
+        let mut grid = FightGrid::open(4, 4);
+        let (from, to) = (Cell::new(1, 1), Cell::new(2, 2));
+        assert_eq!(grid.path(from, to), Some(vec![to]));
+        for (a, b) in [
+            (from, Cell::new(2, 1)),
+            (from, Cell::new(1, 2)),
+            (Cell::new(2, 1), to),
+            (Cell::new(1, 2), to),
+        ] {
+            grid.walls = BTreeSet::from([wall_key(b, a)]);
+            let path = grid.path(from, to).unwrap();
+            assert_eq!(path.len(), 2, "a wall between {a:?} and {b:?}");
+            assert_ne!(path, vec![to]);
+        }
+    }
+
+    #[test]
+    fn water_and_blocked_ground_are_blocked_but_a_bridge_is_not() {
+        let chunk = ground(ChunkCoord::new(0, 0), |x, y, _h, f| match (x, y) {
+            (1, 1) => *f |= BLOCKED,
+            (2, 1) => *f |= WATER,
+            (3, 1) => *f |= WATER | ROAD | BRIDGE,
+            _ => {}
+        });
+        let grid = FightGrid::from_ground(WorldCell::new(0, 0), 5, 3, &[chunk]);
+        assert_eq!(
+            grid.blocked,
+            BTreeSet::from([Cell::new(1, 1), Cell::new(2, 1)])
+        );
+        assert!(grid.walkable(Cell::new(3, 1)));
+        assert!(grid.walls.is_empty());
+    }
+
+    #[test]
+    fn a_fight_spans_chunks_from_its_world_origin() {
+        // The grid starts two cells left of a chunk edge and one row above
+        // it, so it reads four chunks; the ledge is the right-hand chunks.
+        let chunks = [
+            ground(ChunkCoord::new(-1, -1), |_, _, _, _| {}),
+            ground(ChunkCoord::new(0, -1), |_, _, h, _| *h = 14),
+            ground(ChunkCoord::new(-1, 0), |_, _, _, _| {}),
+            ground(ChunkCoord::new(0, 0), |_, _, h, _| *h = 14),
+        ];
+        let origin = WorldCell::new(-2, -1);
+        let grid = FightGrid::from_ground(origin, 6, 4, &chunks);
+        assert_eq!(grid.origin, Some(origin));
+        assert_eq!(grid.world_cell(Cell::new(2, 1)), Some(WorldCell::new(0, 0)));
+        assert!(grid.blocked.is_empty());
+        let expected: BTreeSet<_> = (0..4).map(|y| (Cell::new(1, y), Cell::new(2, y))).collect();
+        assert_eq!(grid.walls, expected);
+    }
+
+    #[test]
+    fn a_missing_chunk_is_blocked_ground() {
+        let chunk = ground(ChunkCoord::new(0, 0), |_, _, _, _| {});
+        let grid = FightGrid::from_ground(WorldCell::new(30, 0), 4, 2, &[chunk]);
+        assert_eq!(
+            grid.blocked,
+            BTreeSet::from([
+                Cell::new(2, 0),
+                Cell::new(3, 0),
+                Cell::new(2, 1),
+                Cell::new(3, 1)
+            ])
+        );
+    }
+
+    #[test]
+    fn exits_are_the_walkable_edge() {
+        let chunk = ground(ChunkCoord::new(0, 0), |x, y, _h, f| {
+            if (x, y) == (0, 1) {
+                *f |= BLOCKED;
+            }
+        });
+        let grid = FightGrid::from_ground(WorldCell::new(0, 0), 4, 3, &[chunk]);
+        // The 4 x 3 rectangle's ring is 10 cells; one is blocked.
+        assert_eq!(grid.exits.len(), 9);
+        assert!(!grid.exits.contains(&Cell::new(0, 1)));
+        assert!(!grid.exits.contains(&Cell::new(1, 1)));
+    }
+
+    #[test]
+    fn an_open_field_reads_and_writes_as_before() {
+        let grid = FightGrid::open(3, 2);
+        let text = ron::to_string(&grid).unwrap();
+        assert!(
+            !text.contains("walls") && !text.contains("origin"),
+            "{text}"
+        );
+        let old = "(width: 3, height: 2, blocked: [], exits: [])";
+        let read: FightGrid = ron::from_str(old).unwrap();
+        assert_eq!(read, grid);
+
+        let chunk = ground(ChunkCoord::new(0, 0), ledge);
+        let on_ground = FightGrid::from_ground(WorldCell::new(0, 0), 8, 2, &[chunk]);
+        let text = ron::to_string(&on_ground).unwrap();
+        let back: FightGrid = ron::from_str(&text).unwrap();
+        assert_eq!(back, on_ground);
     }
 }
