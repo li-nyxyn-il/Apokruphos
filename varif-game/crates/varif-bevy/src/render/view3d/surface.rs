@@ -268,7 +268,7 @@ fn nearest_image(width: u32, height: u32, format: TextureFormat, data: Vec<u8>) 
 }
 
 /// Uniform block bound to [`SurfaceMaterial`]. Layout matches `SurfaceUniform`
-/// in `surface.wesl` (48 bytes, 16-byte aligned).
+/// in `surface.wesl` (80 bytes, 16-byte aligned).
 #[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
 pub struct SurfaceUniform {
     pub sun_dir: Vec4,
@@ -276,6 +276,10 @@ pub struct SurfaceUniform {
     pub origin_texels: IVec2,
     pub texels_per_metre: f32,
     pub flags: u32,
+    /// x: a water texel's glint chance in 256 a step; y: the glint step.
+    pub glint: UVec4,
+    /// xyz: the camera, in the view's floating-origin metres.
+    pub eye: Vec4,
 }
 
 impl SurfaceUniform {
@@ -286,8 +290,89 @@ impl SurfaceUniform {
             origin_texels: origin_texels(origin),
             texels_per_metre: lighting.texels_per_metre,
             flags: 0,
+            glint: UVec4::ZERO,
+            eye: Vec4::ZERO,
         }
     }
+
+    /// This uniform with the water's `glints`, seen from `eye`.
+    pub fn with_water(self, glints: WaterGlints, eye: Vec3) -> Self {
+        Self {
+            glint: UVec4::new(glints.chance, glints.step, 0, 0),
+            eye: eye.extend(1.0),
+            ..self
+        }
+    }
+}
+
+// --- Water (step 61, spec §4.2) ------------------------------------------------
+
+/// Where the eye's ray meets water closer to the surface than this sine
+/// (about 11.5°), the water shows the sky: one step lighter. PLACEHOLDER.
+pub const GRAZING_SIN: f32 = 0.2;
+/// How far from the eye water glints, in metres: about where a 0.25 m texel
+/// shrinks below one canvas pixel at the 60° view. PLACEHOLDER.
+pub const GLINT_REACH: f32 = 150.0;
+/// The sun's glitter path: where the eye's ray, reflected off the water,
+/// points within this cosine of the sun. PLACEHOLDER.
+pub const GLITTER_COS: f32 = 0.9;
+/// How many times likelier a glint is on the glitter path. PLACEHOLDER.
+pub const GLITTER_BOOST: u32 = 8;
+
+/// The water's glints this frame: each water texel's chance in 256 to glint
+/// at each step, and the step (12 a second). Set by
+/// the small-life system (`small_life::update_small_life`).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WaterGlints {
+    pub chance: u32,
+    pub step: u32,
+}
+
+/// True when water texel `(tx, tz)` glints at `step`, at `chance` in 256,
+/// as `water_glint` in `surface.wesl`.
+pub fn water_glint(tx: i32, tz: i32, step: u32, chance: u32) -> bool {
+    let h = hash_u32(
+        (tx as u32).wrapping_mul(0x9e37_79b1)
+            ^ (tz as u32).wrapping_mul(0xc2b2_ae3d)
+            ^ step.wrapping_mul(0x27d4_eb2f),
+    ) & 0xff;
+    h < chance
+}
+
+/// CPU reference of `surface.wesl` for a water sample seen from `eye`:
+/// [`shade_surface`]'s shading, a step lighter at a grazing angle, and the
+/// ramp's top step where it glints.
+#[allow(clippy::too_many_arguments)]
+pub fn shade_water(
+    palette: &Palette,
+    base_swatch: u8,
+    normal: Vec3,
+    world_pos: Vec3,
+    eye: Vec3,
+    origin: ChunkCoord,
+    flags: u8,
+    lighting: &SurfaceLighting,
+    glints: WaterGlints,
+) -> u8 {
+    let n = normal.normalize_or(Vec3::Y);
+    let to_eye = eye - world_pos;
+    let dist = to_eye.length();
+    let v = to_eye / dist.max(1e-4);
+    let grazing = i32::from(v.dot(n) < GRAZING_SIN);
+    let shift = surface_shift(normal, world_pos, origin, flags, lighting) + grazing;
+    if glints.chance > 0 && dist < GLINT_REACH {
+        let sun = lighting.sun_dir.normalize_or(Vec3::Y);
+        let chance = if (-v).reflect(n).dot(sun) > GLITTER_COS {
+            (glints.chance * GLITTER_BOOST).min(256)
+        } else {
+            glints.chance
+        };
+        let [tx, _, tz] = world_texel(world_pos, lighting.texels_per_metre, origin_texels(origin));
+        if water_glint(tx, tz, glints.step, chance) {
+            return palette.shift(base_swatch, i32::from(u8::MAX));
+        }
+    }
+    palette.shift(base_swatch, shift)
 }
 
 /// World-texel offset of `origin`'s top-left corner, using wrapping `i32`
@@ -361,10 +446,13 @@ pub(crate) fn init_palette_gpu(mut commands: Commands, mut images: ResMut<Assets
     commands.insert_resource(gpu);
 }
 
-/// Keeps [`SurfaceMaterial`]'s uniform in sync with [`SurfaceLighting`] and
-/// [`super::ground::GroundOrigin`].
+/// Keeps [`SurfaceMaterial`]'s uniform in sync with [`SurfaceLighting`],
+/// [`super::ground::GroundOrigin`], the [`WaterGlints`] and the camera's
+/// place. Runs after the camera is placed, so the water sees this frame's eye.
 pub(crate) fn sync_surface_uniform(
     lighting: Res<SurfaceLighting>,
+    glints: Option<Res<WaterGlints>>,
+    camera: Query<&Transform, With<crate::render::camera::WorldCamera>>,
     origin: Option<Res<super::ground::GroundOrigin>>,
     terrain_material: Option<Res<super::ground::TerrainMaterial>>,
     mut materials: ResMut<Assets<SurfaceMaterial>>,
@@ -373,7 +461,10 @@ pub(crate) fn sync_surface_uniform(
         return;
     };
     let origin_coord = origin.map_or(ChunkCoord::new(0, 0), |o| o.0);
-    let wanted = SurfaceUniform::from_lighting(&lighting, origin_coord);
+    let wanted = SurfaceUniform::from_lighting(&lighting, origin_coord).with_water(
+        glints.map_or_else(WaterGlints::default, |g| *g),
+        camera.single().map_or(Vec3::ZERO, |t| t.translation),
+    );
     if let Some(material) = materials.get(&terrain_material.0) {
         if material.uniform == wanted {
             return;
@@ -457,6 +548,21 @@ pub fn shade_surface(
     flags: u8,
     lighting: &SurfaceLighting,
 ) -> u8 {
+    palette.shift(
+        base_swatch,
+        surface_shift(normal, world_pos, origin, flags, lighting),
+    )
+}
+
+/// The ramp steps `surface.wesl` moves a sample by, before any water term:
+/// its light band, ground noise and shade step.
+fn surface_shift(
+    normal: Vec3,
+    world_pos: Vec3,
+    origin: ChunkCoord,
+    flags: u8,
+    lighting: &SurfaceLighting,
+) -> i32 {
     let band = if flags & SURFACE_FLAG_FAR_SHADOW != 0 {
         -2
     } else {
@@ -473,7 +579,7 @@ pub fn shade_surface(
     } else {
         0
     };
-    palette.shift(base_swatch, band + noise + extra)
+    band + noise + extra
 }
 
 #[cfg(test)]
@@ -580,6 +686,235 @@ mod tests {
                 &lighting,
             );
             assert_eq!(col_a, col_b);
+        }
+    }
+
+    fn water_colours(palette: &Palette) -> (u8, Vec<u8>) {
+        let ramp = palette
+            .ramps
+            .ramps
+            .iter()
+            .find(|r| r.name == "Water")
+            .expect("the Water ramp");
+        let river = palette
+            .swatches
+            .iter()
+            .position(|s| s.name == "River Teal")
+            .unwrap() as u8;
+        (river, ramp.steps.clone())
+    }
+
+    /// Step 61: water glints are single world texels at the top of the
+    /// Water ramp, so the water stays on its ramp and in palette; they come
+    /// and go with the step, are many more on the sun's glitter path, and
+    /// there are none with no chance or beyond the reach.
+    #[test]
+    fn water_glints_on_its_ramp_and_most_on_the_glitter_path() {
+        let palette = Palette::bundled();
+        let (river, steps) = water_colours(&palette);
+        let top = *steps.last().unwrap();
+        let lighting = SurfaceLighting {
+            sun_dir: Vec3::new(0.0, 0.5, -1.0).normalize(),
+            ..SurfaceLighting::default()
+        };
+        let origin = ChunkCoord::new(0, 0);
+        let eye = Vec3::new(0.0, 6.0, 0.0);
+        let count = |glints: WaterGlints, ahead: f32, step: u32| {
+            let mut lit = 0;
+            for i in 0..80 {
+                for j in 0..20 {
+                    let at = Vec3::new(
+                        i as f32 * 0.25 - 10.0 + 0.125,
+                        0.0,
+                        -ahead - j as f32 * 0.25,
+                    );
+                    let shaded = shade_water(
+                        &palette,
+                        river,
+                        Vec3::Y,
+                        at,
+                        eye,
+                        origin,
+                        0,
+                        &lighting,
+                        WaterGlints { step, ..glints },
+                    );
+                    assert!(steps.contains(&shaded), "water stays on its ramp");
+                    if shaded == top {
+                        lit += 1;
+                    }
+                }
+            }
+            lit
+        };
+        let glints = WaterGlints { chance: 6, step: 0 };
+        let none = WaterGlints { chance: 0, step: 0 };
+        // Looking north toward the sun, 6 m up: the glitter path lies
+        // ahead about where the reflected ray meets the sun.
+        let path = count(glints, 10.0, 3);
+        let aside = {
+            let side = SurfaceLighting {
+                sun_dir: Vec3::new(1.0, 0.5, 0.0).normalize(),
+                ..lighting
+            };
+            let mut lit = 0;
+            for i in 0..80 {
+                for j in 0..20 {
+                    let at =
+                        Vec3::new(i as f32 * 0.25 - 10.0 + 0.125, 0.0, -10.0 - j as f32 * 0.25);
+                    if shade_water(
+                        &palette,
+                        river,
+                        Vec3::Y,
+                        at,
+                        eye,
+                        origin,
+                        0,
+                        &side,
+                        WaterGlints { step: 3, ..glints },
+                    ) == top
+                    {
+                        lit += 1;
+                    }
+                }
+            }
+            lit
+        };
+        assert!(path > 3 * aside.max(1), "{path} on the path, {aside} aside");
+        assert!(aside > 0, "a few glints off the path");
+        assert_eq!(count(none, 10.0, 3), 0, "no chance, no glints");
+        assert_eq!(
+            count(glints, GLINT_REACH + 1.0, 3),
+            0,
+            "none past the reach"
+        );
+        // The same step gives the same glints; another step others.
+        assert_eq!(count(glints, 10.0, 3), path);
+        let glints_at = |step: u32| -> Vec<bool> {
+            (0..400)
+                .map(|i| {
+                    let at = Vec3::new(
+                        (i % 40) as f32 * 0.25 + 0.125,
+                        0.0,
+                        -10.0 - (i / 40) as f32 * 0.25,
+                    );
+                    shade_water(
+                        &palette,
+                        river,
+                        Vec3::Y,
+                        at,
+                        eye,
+                        origin,
+                        0,
+                        &lighting,
+                        WaterGlints { chance: 64, step },
+                    ) == top
+                })
+                .collect()
+        };
+        assert_eq!(glints_at(5), glints_at(5));
+        assert_ne!(glints_at(5), glints_at(6));
+    }
+
+    /// Glints are anchored to world texels: a floating-origin rebase moves
+    /// none of them.
+    #[test]
+    fn water_glints_survive_floating_origin_shifts() {
+        let palette = Palette::bundled();
+        let (river, _) = water_colours(&palette);
+        let lighting = SurfaceLighting::default();
+        let glints = WaterGlints {
+            chance: 128,
+            step: 9,
+        };
+        let origin_a = ChunkCoord::new(100, 200);
+        let origin_b = ChunkCoord::new(103, 198);
+        let delta = Vec3::new(
+            (origin_a.x - origin_b.x) as f32 * CHUNK_METRES,
+            0.0,
+            (origin_a.y - origin_b.y) as f32 * CHUNK_METRES,
+        );
+        let eye_a = Vec3::new(0.0, 5.0, 0.0);
+        for i in 0..60 {
+            let at_a = Vec3::new(i as f32 * 0.25 - 7.125, 0.0, -(i as f32) * 0.5 - 3.125);
+            let a = shade_water(
+                &palette,
+                river,
+                Vec3::Y,
+                at_a,
+                eye_a,
+                origin_a,
+                0,
+                &lighting,
+                glints,
+            );
+            let b = shade_water(
+                &palette,
+                river,
+                Vec3::Y,
+                at_a + delta,
+                eye_a + delta,
+                origin_b,
+                0,
+                &lighting,
+                glints,
+            );
+            assert_eq!(a, b);
+        }
+    }
+
+    /// Seen at a grazing angle the water shows the sky: one step lighter.
+    #[test]
+    fn grazing_water_shows_the_sky() {
+        let palette = Palette::bundled();
+        let (river, _) = water_colours(&palette);
+        let lighting = SurfaceLighting::default();
+        let origin = ChunkCoord::new(0, 0);
+        let none = WaterGlints::default();
+        let at = Vec3::new(0.125, 0.0, -40.125);
+        let plain = shade_surface(&palette, river, Vec3::Y, at, origin, 0, &lighting);
+        let steep = shade_water(
+            &palette,
+            river,
+            Vec3::Y,
+            at,
+            Vec3::new(0.0, 30.0, 0.0),
+            origin,
+            0,
+            &lighting,
+            none,
+        );
+        let grazing = shade_water(
+            &palette,
+            river,
+            Vec3::Y,
+            at,
+            Vec3::new(0.0, 2.0, 0.0),
+            origin,
+            0,
+            &lighting,
+            none,
+        );
+        assert_eq!(steep, plain);
+        assert_eq!(grazing, palette.shift(plain, 1));
+    }
+
+    /// The shader's water constants are the CPU's.
+    #[test]
+    fn the_shader_has_the_water_constants() {
+        let src = SURFACE_SHADER_SOURCE;
+        assert!(src.contains(&format!("const WATER_ID: u32 = {SURFACE_ID_WATER}u;")));
+        assert!(src.contains(&format!("const GLITTER_BOOST: u32 = {GLITTER_BOOST}u;")));
+        for (name, value) in [
+            ("GRAZING_SIN", GRAZING_SIN),
+            ("GLINT_REACH", GLINT_REACH),
+            ("GLITTER_COS", GLITTER_COS),
+        ] {
+            let line = format!("const {name}: f32 = ");
+            let at = src.find(&line).expect(name) + line.len();
+            let text = &src[at..];
+            let shader: f32 = text[..text.find(';').unwrap()].parse().unwrap();
+            assert_eq!(shader, value, "{name}");
         }
     }
 
