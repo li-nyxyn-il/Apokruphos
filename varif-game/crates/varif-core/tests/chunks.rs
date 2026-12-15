@@ -27,7 +27,19 @@ fn maps(
     metres: impl Fn(u32, u32) -> i32,
     biome: impl Fn(u32, u32) -> Option<usize>,
 ) -> WorldMaps {
-    let grid = MapGrid::new("test", Some(24), (0, 0), width, height).unwrap();
+    maps_at(24, width, height, metres, biome)
+}
+
+/// [`maps`] at another scale: at scale 1 a pixel is a whole strategic-map
+/// cell, 744 cells (about 1.5 km) across, as on the real maps.
+fn maps_at(
+    scale: u32,
+    width: u32,
+    height: u32,
+    metres: impl Fn(u32, u32) -> i32,
+    biome: impl Fn(u32, u32) -> Option<usize>,
+) -> WorldMaps {
+    let grid = MapGrid::new("test", Some(scale), (0, 0), width, height).unwrap();
     let mut grey = Vec::new();
     let mut biomes = Vec::new();
     for y in 0..height {
@@ -199,10 +211,11 @@ fn steep_painted_ground_makes_cliffs_a_person_cannot_cross() {
 
 #[test]
 fn the_painted_height_is_blended_between_pixel_centres() {
-    // Two pixels, 100 m and 200 m: across the 31 cells between their centres
-    // the height climbs from about 100 to about 200 steps.
-    let maps = maps(2, 1, |x, _| 100 + 100 * x as i32, |_, _| Some(0));
-    let per = 31;
+    // Two whole map cells, 100 m and 200 m: across the 744 cells between
+    // their centres the height climbs from about 100 to about 200 steps. (A
+    // grade of under 7%, low and gentle, so there is no macro relief.)
+    let maps = maps_at(1, 2, 1, |x, _| 100 + 100 * x as i32, |_, _| Some(0));
+    let per = 744;
     let centre = |i: i32| per * i + per / 2;
     let h = |x: i32| i32::from(ground_height(4, WorldCell::new(x, 15), &maps));
     assert!((h(centre(0)) - 100).abs() <= 4);
@@ -211,7 +224,7 @@ fn the_painted_height_is_blended_between_pixel_centres() {
     assert!((h(middle) - 150).abs() <= 6, "{}", h(middle));
     // Past the last centre, and off the maps, the height stays at the edge's.
     assert!((h(5 * per) - 200).abs() <= 4);
-    assert!((h(-40) - 100).abs() <= 4);
+    assert!((h(-400) - 100).abs() <= 4);
 }
 
 #[test]
