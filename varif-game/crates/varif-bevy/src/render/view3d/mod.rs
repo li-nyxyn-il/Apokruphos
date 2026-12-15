@@ -311,12 +311,12 @@ pub(crate) mod tests {
     }
 
     /// Runs `app` until every chunk of the 7 × 7 around the focus is drawn
-    /// and the six far levels are up, and returns the drawn chunks.
+    /// and every far level is up, and returns the drawn chunks.
     fn stream_in(app: &mut App) -> Vec<varif_core::ChunkCoord> {
         use super::ground::{TerrainChunk, ViewFocus};
         use super::stream::{ring, VIEW_RADIUS};
         let mut drawn = Vec::new();
-        for _ in 0..3000 {
+        for _ in 0..6000 {
             app.update();
             let world = app.world_mut();
             drawn = world
@@ -409,7 +409,7 @@ pub(crate) mod tests {
 
     /// The near terrain streams in around the party when a world is
     /// loaded: every chunk of the 7 × 7 around the focus is drawn, from
-    /// background tasks, with the six far levels round it, and the camera
+    /// background tasks, with every far level round it, and the camera
     /// looks at the focus.
     #[test]
     fn the_near_terrain_streams_in_around_the_party() {

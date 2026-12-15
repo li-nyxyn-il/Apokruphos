@@ -69,6 +69,9 @@ pub const SURFACE_ID_OBJECT_BASE: u16 = 256;
 pub const SURFACE_FLAG_GROUND_NOISE: u8 = 1;
 /// Shade one extra ramp step darker (small non-cliff risers and skirts).
 pub const SURFACE_FLAG_SHADE_STEP: u8 = 2;
+/// In the shadow of the far horizon (step 57): the shadow band, whatever the
+/// face's N·L. Baked per far quad from its corners' horizon angles.
+pub const SURFACE_FLAG_FAR_SHADOW: u8 = 4;
 
 /// World-anchored terrain texel density (texels per metre). 4 t/m = 0.25 m
 /// texels, dividing `CHUNK_METRES = 64 m` evenly (256 texels per chunk).
@@ -454,7 +457,11 @@ pub fn shade_surface(
     flags: u8,
     lighting: &SurfaceLighting,
 ) -> u8 {
-    let band = band_shift(normal, lighting.sun_dir, lighting.band_thresholds);
+    let band = if flags & SURFACE_FLAG_FAR_SHADOW != 0 {
+        -2
+    } else {
+        band_shift(normal, lighting.sun_dir, lighting.band_thresholds)
+    };
     let noise = if flags & SURFACE_FLAG_GROUND_NOISE != 0 {
         let [tx, ty, tz] = world_texel(world_pos, lighting.texels_per_metre, origin_texels(origin));
         texel_noise_shift(tx, ty, tz)
@@ -502,6 +509,35 @@ mod tests {
                 let out = &palette.swatches[usize::from(shaded)];
                 assert_eq!(out.ramp, swatch.ramp);
                 assert_eq!(out.mode, swatch.mode);
+            }
+        }
+    }
+
+    /// A far quad in the horizon's shadow takes the shadow band even when
+    /// it faces the sun (step 57), as `surface.wesl` does.
+    #[test]
+    fn the_far_shadow_flag_forces_the_shadow_band() {
+        let palette = Palette::bundled();
+        let lighting = SurfaceLighting::default();
+        let sun = lighting.sun_dir;
+        let origin = ChunkCoord::new(0, 0);
+        let at = Vec3::new(1.25, 0.0, 2.75);
+        for index in 0..palette.swatches.len() {
+            let base = index as u8;
+            let shadow = shade_surface(&palette, base, -sun, at, origin, 0, &lighting);
+            for normal in [sun, Vec3::Y, -sun] {
+                assert_eq!(
+                    shade_surface(
+                        &palette,
+                        base,
+                        normal,
+                        at,
+                        origin,
+                        SURFACE_FLAG_FAR_SHADOW,
+                        &lighting
+                    ),
+                    shadow
+                );
             }
         }
     }
