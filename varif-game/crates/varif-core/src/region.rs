@@ -75,13 +75,28 @@ pub struct Region {
     /// [`crate::sun::DEFAULT_LATITUDE_MDEG`]; written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latitude_mdeg: Option<i32>,
+    /// The palette colour, by name, of the region's sun (Pixel Vista spec
+    /// §4.1: one sun per region; D19: haze and fog tint toward it). `None`
+    /// takes [`DEFAULT_SUN_COLOUR`]; written only when set. The core does
+    /// not know the palette: the view checks the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sun_colour: Option<String>,
 }
+
+/// The sun's palette colour where a region names none (PLACEHOLDER: the
+/// brightest step of "Gold / bronze", the sun disc's colour until step 59).
+pub const DEFAULT_SUN_COLOUR: &str = "Highlight Gold";
 
 impl Region {
     /// The latitude the sun is worked out at in this region.
     pub fn latitude(&self) -> i32 {
         self.latitude_mdeg
             .unwrap_or(crate::sun::DEFAULT_LATITUDE_MDEG)
+    }
+
+    /// The palette colour of this region's sun, by name.
+    pub fn sun_colour(&self) -> &str {
+        self.sun_colour.as_deref().unwrap_or(DEFAULT_SUN_COLOUR)
     }
 }
 
@@ -93,6 +108,7 @@ pub fn legacy_regions() -> Vec<Region> {
         name: name.to_string(),
         notes: String::new(),
         latitude_mdeg: None,
+        sun_colour: None,
     };
     vec![
         region(RegionId::APHLORA, "Aphlora"),

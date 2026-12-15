@@ -18,6 +18,7 @@ fn region(key: &str, name: &str) -> Region {
         name: name.to_string(),
         notes: String::new(),
         latitude_mdeg: None,
+        sun_colour: None,
     }
 }
 
@@ -128,4 +129,26 @@ fn a_new_place_takes_the_region_of_where_the_party_stands() {
     let mill = world.find_place("old-mill").unwrap();
     assert_eq!(world.region_name_of(mill), world.region_name_of(here));
     assert!(world.region_name_of(mill).is_some());
+}
+
+/// A region's sun colour (Pixel Vista step 59) is optional data: written
+/// only when set, read back as set, and the default when not.
+#[test]
+fn a_regions_sun_colour_round_trips_and_defaults() {
+    let mut file = file();
+    let text = world_file_text(&file);
+    assert!(!text.contains("sun_colour"), "unset, it is not written");
+    let maphlia = file
+        .regions
+        .iter_mut()
+        .find(|r| r.key == RegionId::MAPHLIA)
+        .unwrap();
+    maphlia.sun_colour = Some("Sunset Gold".to_string());
+    let world = load_world(&world_file_text(&file)).unwrap();
+    // The party starts at Sthepenhall, in Maphlia: its sun is Maphlia's.
+    let region = world.party_region().unwrap();
+    assert_eq!(region.key, RegionId::MAPHLIA);
+    assert_eq!(region.sun_colour(), "Sunset Gold");
+    let aphlora = world.region(&RegionId::APHLORA).unwrap();
+    assert_eq!(aphlora.sun_colour(), varif_core::DEFAULT_SUN_COLOUR);
 }

@@ -40,6 +40,12 @@ struct EffectsUniform {
     gold_row: u32,
     torch_row: u32,
     bloom_strength: f32,
+    // The region's sun colour (step 59): its ramp row and place along it.
+    sun_row: u32,
+    sun_pos: f32,
+    star_count: u32,
+    // xyz: a star's direction; w: its place on the gold ramp.
+    stars: array<vec4<f32>, 36>,
 }
 
 @group(0) @binding(0)
@@ -108,7 +114,19 @@ fn ramp_colour(row: u32, pos: f32) -> vec3<f32> {
 }
 
 fn sun_colour() -> vec3<f32> {
-    return ramp_colour(fx.gold_row, 1.0);
+    return ramp_colour(fx.sun_row, fx.sun_pos);
+}
+
+// The place on the gold ramp of a star in dome `cell`, or -1 for none.
+fn star_at(cell: vec2<i32>) -> f32 {
+    for (var i = 0u; i < min(fx.star_count, 36u); i = i + 1u) {
+        let s = fx.stars[i];
+        let at = vec2<i32>(floor(vec2<f32>(atan2(s.x, -s.z), asin(clamp(s.y, -1.0, 1.0))) / fx.dome_cell));
+        if all(at == cell) {
+            return s.w;
+        }
+    }
+    return -1.0;
 }
 
 fn linear_distance(ndc_depth: f32) -> f32 {
@@ -284,6 +302,10 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
     let to_sun = acos(clamp(dot(dir, fx.sun_dir.xyz), -1.0, 1.0));
     if to_sun < SUN_RADIUS {
         return sun_colour();
+    }
+    let star = star_at(cell);
+    if star >= 0.0 {
+        return ramp_colour(fx.gold_row, star);
     }
     if to_sun < SUN_GLOW {
         let glow = posterise(1.0 - to_sun / SUN_GLOW) * SUN_GLOW_STRENGTH;

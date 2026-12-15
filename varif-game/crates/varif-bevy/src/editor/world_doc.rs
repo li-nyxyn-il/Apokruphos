@@ -591,6 +591,7 @@ impl WorldDoc {
             name: "New region".to_string(),
             notes: String::new(),
             latitude_mdeg: None,
+            sun_colour: None,
         };
         self.edit(EditOp::Regions(ListOp::Insert {
             index,

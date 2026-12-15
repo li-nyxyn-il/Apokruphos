@@ -1,0 +1,429 @@
+//! Sky and light (Pixel Vista roadmap step 59, spec §4.1, §4.2 and the
+//! day-and-night row of §6).
+//!
+//! Each frame the view reads the world's clock and the party's region and
+//! works out [`SkyLight`]:
+//!
+//! - **The sun** from the core's [`sun_at`] at the region's latitude. The
+//!   direction that lights surfaces steps every [`SUN_STEP_MINUTES`] game
+//!   minutes (spec §2.4), so the far terrain's baked shadows rebuild only
+//!   then. The sun disc and the haze follow the whole game minute.
+//! - **The palette mode** from the sun's height: day, then golden below
+//!   [`GOLDEN_BELOW_MDEG`], then night below [`NIGHT_BELOW_MDEG`]. One sun
+//!   per region: the party's region owns the mode and the sun colour, and
+//!   the mode changes only at a whole game minute. Overcast waits for the
+//!   weather (step 60).
+//! - **The sun colour**: the region's palette colour by name
+//!   ([`Region::sun_colour`](varif_core::Region::sun_colour)), as a ramp
+//!   and a step, for the sun disc and for the haze and fog tint (D19).
+//! - **Stars**: at night, the core's [`Sky`] for the night (its four
+//!   Akstada and ten minors), each a few fixed points on the dome, turning
+//!   with sidereal time.
+//! - **Torches** light below [`TORCHES_BELOW_MDEG`], from dusk to dawn.
+//!
+//! At night the surfaces are lit from opposite the sun (PLACEHOLDER for a
+//! moon), so the night palette still has its bands.
+
+use bevy::prelude::*;
+use varif_core::{
+    sun_at, Akstada, Sky, Sun, World, WorldTime, DAYS_PER_YEAR, DEFAULT_LATITUDE_MDEG,
+    DEFAULT_SUN_COLOUR, MINUTES_PER_DAY, SUNRISE_ELEVATION_MDEG,
+};
+
+use super::surface::SurfaceLighting;
+use crate::game::GameWorld;
+use crate::render::palette::{LightMode, Palette};
+
+/// Game minutes between steps of the surface light (spec §2.4:
+/// PLACEHOLDER).
+pub const SUN_STEP_MINUTES: u32 = 10;
+
+/// Below this sun height the palette mode is golden (PLACEHOLDER).
+pub const GOLDEN_BELOW_MDEG: i32 = 8_000;
+
+/// Below this sun height the palette mode is night, and the stars are out:
+/// the end of civil twilight (PLACEHOLDER).
+pub const NIGHT_BELOW_MDEG: i32 = -6_000;
+
+/// Below this sun height torches and windows are lit (PLACEHOLDER).
+pub const TORCHES_BELOW_MDEG: i32 = 3_000;
+
+/// Points a major constellation (an Akstada) is drawn with (PLACEHOLDER).
+pub const MAJOR_POINTS: u32 = 4;
+
+/// Points a minor constellation is drawn with (PLACEHOLDER).
+pub const MINOR_POINTS: u32 = 2;
+
+/// Stars on the dome at most: four Akstada and ten minors.
+pub const MAX_STARS: usize = (varif_core::MAJORS_PER_NIGHT as u32 * MAJOR_POINTS
+    + varif_core::MINORS_PER_NIGHT as u32 * MINOR_POINTS) as usize;
+
+/// A star on the dome: its direction in the view's frame (x east, y up,
+/// z south) and whether it is an Akstada's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Star {
+    pub dir: Vec3,
+    pub major: bool,
+}
+
+/// The light the view draws by, worked out from the world each frame.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct SkyLight {
+    /// The world's clock, at its whole minute.
+    pub time: WorldTime,
+    /// The latitude of the party's region.
+    pub latitude_mdeg: i32,
+    /// The sun at [`SkyLight::time`].
+    pub sun: Sun,
+    pub mode: LightMode,
+    /// Toward the sun, at the whole minute: the sun disc, glow and haze.
+    pub sun_dir: Vec3,
+    /// The direction surfaces are lit from, stepped every
+    /// [`SUN_STEP_MINUTES`].
+    pub light_dir: Vec3,
+    /// The region's sun colour, by palette colour name.
+    pub sun_colour: String,
+    pub torches_lit: bool,
+    /// The night's stars; none by day.
+    pub stars: Vec<Star>,
+}
+
+impl SkyLight {
+    /// The light for `world`'s clock and the party's region.
+    pub fn of(world: &World) -> SkyLight {
+        let region = world.party_region();
+        let latitude = region.map_or(DEFAULT_LATITUDE_MDEG, |r| r.latitude());
+        let sun_colour = region.map_or(DEFAULT_SUN_COLOUR, |r| r.sun_colour());
+        SkyLight::at(world.world_time(), latitude, sun_colour, &world.sky)
+    }
+
+    /// The light at `time` and `latitude_mdeg`, with the region's
+    /// `sun_colour` and the night's `sky`.
+    pub fn at(time: WorldTime, latitude_mdeg: i32, sun_colour: &str, sky: &Sky) -> SkyLight {
+        let sun = sun_at(time, latitude_mdeg);
+        let mode = light_mode(sun);
+        let stars = if mode == LightMode::Night {
+            stars(sky, time, latitude_mdeg)
+        } else {
+            Vec::new()
+        };
+        SkyLight {
+            time,
+            latitude_mdeg,
+            sun,
+            mode,
+            sun_dir: sun_vector(sun),
+            light_dir: light_dir(sun_at(stepped(time), latitude_mdeg)),
+            sun_colour: sun_colour.to_string(),
+            torches_lit: sun.elevation_mdeg < TORCHES_BELOW_MDEG,
+            stars,
+        }
+    }
+}
+
+/// `time` rounded down to its [`SUN_STEP_MINUTES`].
+pub fn stepped(time: WorldTime) -> WorldTime {
+    WorldTime {
+        date: time.date,
+        minute: time.minute / SUN_STEP_MINUTES * SUN_STEP_MINUTES,
+    }
+}
+
+/// The palette mode under `sun` (spec §6: day → golden → night).
+pub fn light_mode(sun: Sun) -> LightMode {
+    if sun.elevation_mdeg < NIGHT_BELOW_MDEG {
+        LightMode::Night
+    } else if sun.elevation_mdeg < GOLDEN_BELOW_MDEG {
+        LightMode::Golden
+    } else {
+        LightMode::Day
+    }
+}
+
+/// A direction in the view's frame (x east, y up, z south) from an azimuth
+/// clockwise from north and an elevation, in thousandths of a degree.
+pub fn dome_vector(azimuth_mdeg: i32, elevation_mdeg: i32) -> Vec3 {
+    let az = (azimuth_mdeg as f32 / 1000.0).to_radians();
+    let el = (elevation_mdeg as f32 / 1000.0).to_radians();
+    Vec3::new(az.sin() * el.cos(), el.sin(), -az.cos() * el.cos())
+}
+
+/// Toward `sun`.
+pub fn sun_vector(sun: Sun) -> Vec3 {
+    dome_vector(sun.azimuth_mdeg, sun.elevation_mdeg)
+}
+
+/// The direction surfaces are lit from under `sun`: the sun while it is up,
+/// and opposite it once it has set (PLACEHOLDER for the moon).
+pub fn light_dir(sun: Sun) -> Vec3 {
+    let toward = sun_vector(sun);
+    if sun.elevation_mdeg > SUNRISE_ELEVATION_MDEG {
+        toward
+    } else {
+        -toward
+    }
+}
+
+/// The sky's turn at `time`, in degrees: the hour angle of the point of
+/// right ascension 0. It turns once a day and once more a year.
+pub fn sidereal_degrees(time: WorldTime) -> f32 {
+    let day = time.minute as f32 / MINUTES_PER_DAY as f32;
+    let year = time.date.day_of_year as f32 / DAYS_PER_YEAR as f32;
+    ((day + year) * 360.0).rem_euclid(360.0)
+}
+
+/// A constellation's points on the celestial sphere, as right ascension and
+/// declination in degrees. PLACEHOLDER: hashed from the constellation's
+/// number until the star chart is drawn: each is a cluster within about
+/// 6° of a centre between declinations −20° and 70°.
+pub fn constellation_points(id: u32, points: u32) -> Vec<(f32, f32)> {
+    let hash = |v: u32| -> u32 {
+        let mut x = v.wrapping_mul(0x9E37_79B9) ^ 0x5bd1_e995;
+        x ^= x >> 16;
+        x = x.wrapping_mul(0x7feb_352d);
+        x ^= x >> 15;
+        x = x.wrapping_mul(0x846c_a68b);
+        x ^ (x >> 16)
+    };
+    let unit = |v: u32| (hash(v) % 10_000) as f32 / 10_000.0;
+    let ra = unit(id * 7 + 1) * 360.0;
+    let dec = -20.0 + unit(id * 7 + 2) * 90.0;
+    (0..points)
+        .map(|p| {
+            let key = id * 7 + 3 + p * 101;
+            (
+                ra + (unit(key) - 0.5) * 12.0,
+                (dec + (unit(key + 50) - 0.5) * 12.0).min(89.0),
+            )
+        })
+        .collect()
+}
+
+/// Where a point of the celestial sphere stands, as a direction in the
+/// view's frame, with the sky turned to `sidereal` degrees at
+/// `latitude_mdeg`.
+pub fn star_vector(ra: f32, dec: f32, sidereal: f32, latitude_mdeg: i32) -> Vec3 {
+    let lat = (latitude_mdeg as f32 / 1000.0).to_radians();
+    let (east, north, up) = (Vec3::X, Vec3::NEG_Z, Vec3::Y);
+    // The pole, and the equator's point on the meridian.
+    let pole = north * lat.cos() + up * lat.sin();
+    let meridian = -north * lat.sin() + up * lat.cos();
+    let hour = (sidereal - ra).to_radians();
+    let dec = dec.to_radians();
+    (pole * dec.sin() + (meridian * hour.cos() - east * hour.sin()) * dec.cos()).normalize()
+}
+
+/// The night's stars at `time` and `latitude_mdeg`: each of `sky`'s
+/// Akstada as [`MAJOR_POINTS`] points and each minor as [`MINOR_POINTS`].
+pub fn stars(sky: &Sky, time: WorldTime, latitude_mdeg: i32) -> Vec<Star> {
+    let sidereal = sidereal_degrees(time);
+    let majors = sky.majors().iter().filter_map(|a| {
+        Akstada::ALL
+            .iter()
+            .position(|b| b == a)
+            .map(|i| (i as u32, MAJOR_POINTS, true))
+    });
+    let minors = sky
+        .minors()
+        .iter()
+        .map(|m| (100 + u32::from(m.0), MINOR_POINTS, false));
+    majors
+        .chain(minors)
+        .flat_map(|(id, points, major)| {
+            constellation_points(id, points)
+                .into_iter()
+                .map(move |(ra, dec)| Star {
+                    dir: star_vector(ra, dec, sidereal, latitude_mdeg),
+                    major,
+                })
+        })
+        .take(MAX_STARS)
+        .collect()
+}
+
+/// A palette colour's ramp row and step, by name.
+pub fn colour_on_ramp(palette: &Palette, name: &str) -> Option<(u32, u32)> {
+    palette
+        .swatches
+        .iter()
+        .find(|s| s.name == name)
+        .map(|s| (s.ramp as u32, s.step as u32))
+}
+
+/// Works out [`SkyLight`] from the world, and sets the surfaces' palette
+/// mode and light direction from it.
+pub(crate) fn update_sky_light(
+    mut commands: Commands,
+    world: Option<Res<GameWorld>>,
+    sky_light: Option<ResMut<SkyLight>>,
+    mut lighting: ResMut<SurfaceLighting>,
+) {
+    let Some(world) = world else {
+        return;
+    };
+    let wanted = SkyLight::of(&world.0);
+    let surfaces = SurfaceLighting {
+        mode: wanted.mode,
+        sun_dir: wanted.light_dir,
+        ..*lighting
+    };
+    lighting.set_if_neq(surfaces);
+    match sky_light {
+        Some(mut light) => {
+            light.set_if_neq(wanted);
+        }
+        None => commands.insert_resource(wanted),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use varif_core::Date;
+
+    fn at(day: u32, hour: u32, minute: u32) -> WorldTime {
+        WorldTime::new(
+            Date {
+                year: 1,
+                day_of_year: day,
+            },
+            hour,
+            minute,
+        )
+    }
+
+    /// The sun's direction agrees with the core: up at noon in the south
+    /// (from 45° north), east in the morning, west in the evening.
+    #[test]
+    fn the_sun_rises_east_and_stands_south_at_noon() {
+        let lat = DEFAULT_LATITUDE_MDEG;
+        let noon = sun_vector(sun_at(at(100, 12, 0), lat));
+        assert!(
+            noon.y > 0.5 && noon.z > 0.5 && noon.x.abs() < 0.05,
+            "{noon}"
+        );
+        let morning = sun_vector(sun_at(at(100, 8, 0), lat));
+        assert!(morning.x > 0.3, "{morning}");
+        let evening = sun_vector(sun_at(at(100, 16, 0), lat));
+        assert!(evening.x < -0.3, "{evening}");
+        for v in [noon, morning, evening] {
+            assert!((v.length() - 1.0).abs() < 1e-5);
+        }
+    }
+
+    /// Day, then golden, then night, through an evening; the mode changes
+    /// only at whole minutes, and the surface light only every ten.
+    #[test]
+    fn the_mode_goes_day_golden_night_and_the_light_steps() {
+        let lat = DEFAULT_LATITUDE_MDEG;
+        let sky = Sky::new(7);
+        let mut modes = Vec::new();
+        for minute in (12 * 60)..(24 * 60) {
+            let light = SkyLight::at(at(100, 0, minute), lat, DEFAULT_SUN_COLOUR, &sky);
+            if modes.last() != Some(&light.mode) {
+                modes.push(light.mode);
+            }
+            let step = SkyLight::at(stepped(light.time), lat, DEFAULT_SUN_COLOUR, &sky);
+            assert_eq!(light.light_dir, step.light_dir);
+        }
+        assert_eq!(modes, [LightMode::Day, LightMode::Golden, LightMode::Night]);
+        assert_eq!(stepped(at(3, 7, 59)), at(3, 7, 50));
+        assert_eq!(stepped(at(3, 7, 50)), at(3, 7, 50));
+    }
+
+    /// Torches light at dusk and go out after dawn; at night the light
+    /// comes from above, opposite the sun.
+    #[test]
+    fn torches_light_at_dusk_and_the_night_has_a_light() {
+        let lat = DEFAULT_LATITUDE_MDEG;
+        let sky = Sky::new(7);
+        let noon = SkyLight::at(at(100, 12, 0), lat, DEFAULT_SUN_COLOUR, &sky);
+        let midnight = SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky);
+        assert!(!noon.torches_lit && midnight.torches_lit);
+        assert!(noon.stars.is_empty());
+        assert!(midnight.light_dir.y > 0.0);
+        assert_eq!(midnight.light_dir, -midnight.sun_dir);
+        // Lit before the sun is down, as golden light begins.
+        let dusk = (12 * 60..24 * 60)
+            .map(|m| SkyLight::at(at(100, 0, m), lat, DEFAULT_SUN_COLOUR, &sky))
+            .find(|l| l.torches_lit)
+            .unwrap();
+        assert!(dusk.sun.elevation_mdeg > SUNRISE_ELEVATION_MDEG);
+        assert_eq!(dusk.mode, LightMode::Golden);
+    }
+
+    /// The night's stars are the sky's: four Akstada and ten minors, each
+    /// a cluster of points, fixed for a moment and turning westward.
+    #[test]
+    fn the_nights_stars_turn_with_the_sky() {
+        let lat = DEFAULT_LATITUDE_MDEG;
+        let sky = Sky::new(7);
+        let night = SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky);
+        assert_eq!(night.stars.len(), MAX_STARS);
+        assert_eq!(night.stars.iter().filter(|s| s.major).count(), 16);
+        assert_eq!(
+            night.stars,
+            SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky).stars
+        );
+        // An hour on, a star on the meridian has moved west (toward -x).
+        let on_meridian = star_vector(30.0, 20.0, 30.0, lat);
+        let later = star_vector(30.0, 20.0, 45.0, lat);
+        assert!(on_meridian.x.abs() < 1e-5 && later.x < -0.1);
+        // The pole star stays put.
+        let pole = star_vector(0.0, 90.0, 0.0, lat);
+        assert!((pole - star_vector(0.0, 90.0, 200.0, lat)).length() < 1e-5);
+        assert!((pole.y - (45f32).to_radians().sin()).abs() < 1e-4 && pole.z < 0.0);
+        // Another night shows another set.
+        let mut next = sky.clone();
+        next.turn();
+        let other = SkyLight::at(at(101, 0, 0), lat, DEFAULT_SUN_COLOUR, &next);
+        assert_ne!(night.stars, other.stars);
+    }
+
+    /// The world's clock sets the surfaces' mode and light: night at
+    /// midnight, the day's sun at noon.
+    #[test]
+    fn the_clock_sets_the_surface_light() {
+        use crate::InsertWorld;
+        let mut app = App::new();
+        app.init_resource::<SurfaceLighting>()
+            .add_systems(Update, update_sky_light);
+        let mut world = crate::load_built_in_world().unwrap();
+        world.hour = 0;
+        world.minute = 0;
+        app.insert_world(world);
+        app.update();
+        let lighting = *app.world().resource::<SurfaceLighting>();
+        let light = app.world().resource::<SkyLight>().clone();
+        assert_eq!(lighting.mode, LightMode::Night);
+        assert_eq!(lighting.sun_dir, light.light_dir);
+        assert!(!light.stars.is_empty() && light.torches_lit);
+        app.world_mut().resource_mut::<GameWorld>().0.hour = 12;
+        app.update();
+        let lighting = *app.world().resource::<SurfaceLighting>();
+        assert_eq!(lighting.mode, LightMode::Day);
+        assert!(lighting.sun_dir.y > 0.3);
+        assert!(app.world().resource::<SkyLight>().stars.is_empty());
+    }
+
+    /// Every bundled region's sun colour is a palette colour, and the
+    /// default is the sun disc's old colour.
+    #[test]
+    fn region_sun_colours_are_palette_colours() {
+        let palette = Palette::bundled();
+        let world = crate::load_built_in_world().unwrap();
+        for region in &world.regions {
+            assert!(
+                colour_on_ramp(&palette, region.sun_colour()).is_some(),
+                "{}: {}",
+                region.key.key(),
+                region.sun_colour()
+            );
+        }
+        let (row, step) = colour_on_ramp(&palette, DEFAULT_SUN_COLOUR).unwrap();
+        let ramp = &palette.ramps.ramps[row as usize];
+        assert_eq!(ramp.name, "Gold / bronze");
+        assert_eq!(step as usize, ramp.steps.len() - 1);
+        assert_eq!(colour_on_ramp(&palette, "No Such Colour"), None);
+    }
+}

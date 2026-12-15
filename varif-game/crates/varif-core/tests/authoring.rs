@@ -723,6 +723,7 @@ fn random_edit(doc: &AuthoringDoc, base: &AuthoringDoc, rng: &mut Rng, count: &m
                     name: key.clone(),
                     notes: String::new(),
                     latitude_mdeg: None,
+                    sun_colour: None,
                 },
                 |rng, before| Region {
                     notes: format!("note {}", below(rng, 1000)),

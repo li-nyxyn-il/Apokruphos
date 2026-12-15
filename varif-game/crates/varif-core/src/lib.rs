@@ -58,7 +58,9 @@ pub mod world_dir;
 
 pub use authoring::{AuthoringDoc, EditError, EditOp, History, ListOp};
 pub use bubble::{Bubble, BubbleError, RoadSpot, RoadTrack, WorldGen, BUBBLE_SIDE, TRACK_WINDOW};
-pub use calendar::{Date, DAYS_PER_WEEK, HOURS_PER_DAY, MINUTES_PER_HOUR};
+pub use calendar::{
+    Date, DAYS_PER_WEEK, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR,
+};
 pub use character::{
     Akstada, Blood, Character, Effect, EffectKind, EffectPayload, EquipSlot, Equipped, Heritage,
     Item, ItemType, NewCharacter, Rarity, Role, SheetError, Tongue, BASE_ATTITUDE, BASE_FATIGUE,
@@ -129,7 +131,7 @@ pub use quest_data::{
     load_quests, people_quest_problems, quest_nodes, quest_problems, quest_warnings,
     read_quests_dir,
 };
-pub use region::{legacy_regions, Region, RegionId};
+pub use region::{legacy_regions, Region, RegionId, DEFAULT_SUN_COLOUR};
 pub use replay::{Replay, ReplayEntry, ReplayError};
 pub use rng::{
     derive, mix, roll_chance, roll_range, Rng, DOMAIN_ENCOUNTER, DOMAIN_FIGHT, DOMAIN_GROUND,
