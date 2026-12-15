@@ -50,6 +50,7 @@ use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
 use super::post::SurfacePostSet;
 use super::rig::CameraRig;
+use super::sky_light::{SkyLight, Star, MAX_STARS};
 use super::surface::{SurfaceLighting, SurfacePaletteGpu};
 use super::targets::{PixelVistaTargets, EFFECTS_FORMAT};
 use super::terrain::STEP_HEIGHT;
@@ -98,6 +99,20 @@ pub const BLOOM_STRENGTH: f32 = 1.0;
 /// The most fires drawn at once.
 pub const MAX_FIRES: usize = 4;
 
+/// Where an Akstada's star sits on the gold ramp: "Star Gold".
+pub const MAJOR_STAR_POS: f32 = 0.75;
+/// Where a minor constellation's star sits on it: "Ornament Gold".
+pub const MINOR_STAR_POS: f32 = 0.5;
+
+/// A star's place on the gold ramp.
+pub fn star_pos(star: &Star) -> f32 {
+    if star.major {
+        MAJOR_STAR_POS
+    } else {
+        MINOR_STAR_POS
+    }
+}
+
 const NO_SURFACE: f32 = 1e9;
 
 /// A fire on the ground, by its cell.
@@ -106,6 +121,8 @@ pub struct FireSpot {
     pub cell: WorldCell,
     pub radius: f32,
     pub height: f32,
+    /// How far above the ground its base is, in metres.
+    pub lift: f32,
 }
 
 /// A fog bank lying on the ground around a cell.
@@ -126,6 +143,46 @@ pub struct FogBank {
 pub struct EffectsScene {
     pub fires: Vec<FireSpot>,
     pub fog: Option<FogBank>,
+    /// Torches, lit from dusk to dawn (step 59). PLACEHOLDER: [`town_torches`].
+    pub torches: Vec<FireSpot>,
+}
+
+/// Torches lit at once, at most: the fires' slots left by the campfire.
+pub const MAX_TORCHES: usize = MAX_FIRES - 1;
+
+/// How far from the view's start a torch is set, at most, in cells (600 m).
+pub const TORCH_REACH: i32 = 300;
+
+/// The torches near `start`: one 2 m up at each town site, the
+/// [`MAX_TORCHES`] nearest within [`TORCH_REACH`]. PLACEHOLDER until the
+/// town kit (step 63) gives doors and windows to light.
+pub fn town_torches(gen: &varif_core::WorldGen, start: WorldCell) -> Vec<FireSpot> {
+    let mut sites: Vec<(i64, WorldCell)> = gen
+        .stamps
+        .stamps
+        .iter()
+        .flat_map(|stamp| {
+            stamp.sites.values().map(move |&(x, y)| {
+                WorldCell::new(stamp.origin.x + x as i32, stamp.origin.y + y as i32)
+            })
+        })
+        .map(|cell| {
+            let (dx, dy) = (i64::from(cell.x - start.x), i64::from(cell.y - start.y));
+            (dx * dx + dy * dy, cell)
+        })
+        .filter(|&(d2, _)| d2 <= i64::from(TORCH_REACH).pow(2))
+        .collect();
+    sites.sort_by_key(|&(d2, cell)| (d2, cell.x, cell.y));
+    sites
+        .into_iter()
+        .take(MAX_TORCHES)
+        .map(|(_, cell)| FireSpot {
+            cell,
+            radius: 0.15,
+            height: 0.5,
+            lift: 2.0,
+        })
+        .collect()
 }
 
 /// The placeholder campfire and fog bank for a view starting at `start`:
@@ -137,6 +194,7 @@ pub fn placeholder_scene(start: WorldCell) -> EffectsScene {
             cell: WorldCell::new(start.x + 3, start.y - 4),
             radius: 0.5,
             height: 1.4,
+            lift: 0.0,
         }],
         fog: Some(FogBank {
             cell: WorldCell::new(start.x, start.y - 24),
@@ -144,6 +202,7 @@ pub fn placeholder_scene(start: WorldCell) -> EffectsScene {
             height: 4.0,
             density: 0.15,
         }),
+        torches: Vec::new(),
     }
 }
 
@@ -154,6 +213,9 @@ pub struct EffectRows {
     pub haze: u32,
     pub gold: u32,
     pub torch: u32,
+    /// The region's sun colour: its ramp row and its step on that ramp.
+    pub sun: u32,
+    pub sun_step: u32,
 }
 
 /// The sky ramp of a palette mode (spec §4.2).
@@ -167,7 +229,8 @@ pub fn sky_ramp_name(mode: LightMode) -> &'static str {
 }
 
 pub const HAZE_RAMP: &str = "Atmospheric haze / distance";
-/// PLACEHOLDER for the region's sun colour (step 59).
+/// The sun glow's and the stars' ramp. The sun disc and the haze and fog
+/// tint take the region's sun colour (step 59, [`EffectRows::with_sun`]).
 pub const SUN_RAMP: &str = "Gold / bronze";
 pub const FIRE_RAMP: &str = "Torchlight";
 
@@ -181,11 +244,40 @@ impl EffectRows {
                 .position(|ramp| ramp.name == name)
                 .unwrap_or_else(|| panic!("the palette has the {name} ramp")) as u32
         };
+        let gold = row(SUN_RAMP);
         EffectRows {
             sky: row(sky_ramp_name(mode)),
             haze: row(HAZE_RAMP),
-            gold: row(SUN_RAMP),
+            gold,
             torch: row(FIRE_RAMP),
+            sun: gold,
+            sun_step: palette.ramps.ramps[gold as usize]
+                .steps
+                .len()
+                .saturating_sub(1) as u32,
+        }
+    }
+
+    /// These rows with the sun colour `name`, a palette colour, or as they
+    /// are if the palette has no colour of that name.
+    pub fn with_sun(self, palette: &Palette, name: &str) -> EffectRows {
+        match super::sky_light::colour_on_ramp(palette, name) {
+            Some((sun, sun_step)) => EffectRows {
+                sun,
+                sun_step,
+                ..self
+            },
+            None => self,
+        }
+    }
+
+    /// The sun colour's place along its ramp, 0 to 1.
+    pub fn sun_pos(&self, palette: &Palette) -> f32 {
+        let steps = palette.ramps.ramps[self.sun as usize].steps.len();
+        if steps <= 1 {
+            0.0
+        } else {
+            self.sun_step as f32 / (steps - 1) as f32
         }
     }
 }
@@ -204,6 +296,10 @@ pub struct EffectsFrame {
     pub dome_cell: f32,
     pub time_step: u32,
     pub rows: EffectRows,
+    /// The sun colour's place along its ramp ([`EffectRows::sun_pos`]).
+    pub sun_pos: f32,
+    /// The night's stars (step 59); none by day.
+    pub stars: Vec<Star>,
 }
 
 /// The uniform `effects.wesl` reads.
@@ -226,6 +322,11 @@ pub struct EffectsUniform {
     pub gold_row: u32,
     pub torch_row: u32,
     pub bloom_strength: f32,
+    pub sun_row: u32,
+    pub sun_pos: f32,
+    pub star_count: u32,
+    /// xyz: a star's direction; w: its place on the gold ramp.
+    pub stars: [Vec4; MAX_STARS],
 }
 
 impl EffectsUniform {
@@ -234,6 +335,10 @@ impl EffectsUniform {
             Some((lo, hi, density)) => (lo.extend(density), hi.extend(1.0)),
             None => (Vec4::ZERO, Vec4::ZERO),
         };
+        let mut stars = [Vec4::ZERO; MAX_STARS];
+        for (slot, star) in stars.iter_mut().zip(&frame.stars) {
+            *slot = star.dir.extend(star_pos(star));
+        }
         let mut fires = [Vec4::ZERO; MAX_FIRES];
         let mut heights = [0.0; MAX_FIRES];
         for (i, (base, radius, height)) in frame.fires.iter().take(MAX_FIRES).enumerate() {
@@ -258,6 +363,10 @@ impl EffectsUniform {
             gold_row: frame.rows.gold,
             torch_row: frame.rows.torch,
             bloom_strength: BLOOM_STRENGTH,
+            sun_row: frame.rows.sun,
+            sun_pos: frame.sun_pos,
+            star_count: frame.stars.len().min(MAX_STARS) as u32,
+            stars,
         }
     }
 }
@@ -278,7 +387,10 @@ pub(crate) fn place_effects_scene(
         return;
     }
     *placed_for = Some(ground.generation);
-    commands.insert_resource(placeholder_scene(focus.cell));
+    commands.insert_resource(EffectsScene {
+        torches: town_torches(&ground.gen, focus.cell),
+        ..placeholder_scene(focus.cell)
+    });
 }
 
 /// The height of `cell`'s ground, in metres, if its chunk is loaded.
@@ -297,6 +409,7 @@ pub(crate) fn update_effects_frame(
     origin: Option<Res<GroundOrigin>>,
     stream: Option<Res<TerrainStream>>,
     lighting: Res<SurfaceLighting>,
+    sky: Option<Res<SkyLight>>,
     rig: Res<CameraRig>,
     time: Res<Time>,
     frame: Option<ResMut<EffectsFrame>>,
@@ -317,10 +430,12 @@ pub(crate) fn update_effects_frame(
     };
     let mut fires = Vec::new();
     let mut fog = None;
+    let torches_lit = sky.as_ref().is_some_and(|sky| sky.torches_lit);
     if let Some(scene) = &scene {
-        for fire in &scene.fires {
+        let lit: &[FireSpot] = if torches_lit { &scene.torches } else { &[] };
+        for fire in scene.fires.iter().chain(lit).take(MAX_FIRES) {
             if let Some(base) = at(fire.cell) {
-                fires.push((base, fire.radius, fire.height));
+                fires.push((base + Vec3::Y * fire.lift, fire.radius, fire.height));
             }
         }
         if let Some(bank) = scene.fog {
@@ -331,13 +446,25 @@ pub(crate) fn update_effects_frame(
             }
         }
     }
+    let rows = EffectRows::new(palette, lighting.mode);
+    let rows = match &sky {
+        Some(sky) => rows.with_sun(palette, &sky.sun_colour),
+        None => rows,
+    };
     let wanted = EffectsFrame {
-        sun_dir: lighting.sun_dir.normalize_or(Vec3::Y),
+        // The sun disc and haze follow the sun at the whole minute; the
+        // surfaces' light steps (and is opposite the sun at night).
+        sun_dir: sky
+            .as_ref()
+            .map_or(lighting.sun_dir, |sky| sky.sun_dir)
+            .normalize_or(Vec3::Y),
         fog,
         fires,
         dome_cell: rig.fov_degrees().to_radians() / super::CANVAS_3D.x as f32,
         time_step: (time.elapsed_secs() * FIRE_STEPS_PER_SECOND) as u32,
-        rows: EffectRows::new(palette, lighting.mode),
+        sun_pos: rows.sun_pos(palette),
+        rows,
+        stars: sky.as_ref().map_or_else(Vec::new, |sky| sky.stars.clone()),
     };
     match frame {
         Some(mut frame) => {
@@ -661,6 +788,7 @@ pub mod source {
     pub const HAZE: u8 = 2;
     pub const SUN: u8 = 4;
     pub const FIRE: u8 = 8;
+    pub const STAR: u8 = 16;
 }
 
 /// A colour from 8-bit sRGB to linear.
@@ -770,7 +898,21 @@ impl EffectsCpu {
     }
 
     fn sun_colour(&self) -> Vec3 {
-        self.ramp_colour(self.uniform.gold_row, 1.0)
+        self.ramp_colour(self.uniform.sun_row, self.uniform.sun_pos)
+    }
+
+    /// The place on the gold ramp of a star in dome `cell`, if there is one.
+    fn star_at(&self, cell: IVec2) -> Option<f32> {
+        let u = &self.uniform;
+        u.stars[..(u.star_count as usize).min(MAX_STARS)]
+            .iter()
+            .find(|s| {
+                let star = (Vec2::new(s.x.atan2(-s.z), s.y.clamp(-1.0, 1.0).asin()) / u.dome_cell)
+                    .floor()
+                    .as_ivec2();
+                star == cell
+            })
+            .map(|s| s.w)
     }
 
     fn linear_distance(&self, ndc_depth: f32) -> f32 {
@@ -946,6 +1088,9 @@ impl EffectsCpu {
         let to_sun = dir.dot(u.sun_dir.truncate()).clamp(-1.0, 1.0).acos();
         if to_sun < SUN_RADIUS_DEGREES.to_radians() {
             return (self.sun_colour(), source::SUN);
+        }
+        if let Some(pos) = self.star_at(cell) {
+            return (self.ramp_colour(u.gold_row, pos), source::STAR);
         }
         let mut sources = source::SKY;
         let glow_reach = SUN_GLOW_DEGREES.to_radians();
@@ -1124,6 +1269,8 @@ pub fn hue_check(
             (source::SKY, rows.sky),
             (source::HAZE, rows.haze),
             (source::SUN, rows.gold),
+            (source::SUN, rows.sun),
+            (source::STAR, rows.gold),
             (source::FIRE, rows.torch),
         ] {
             if pixel.sources & bit != 0 {
@@ -1224,8 +1371,18 @@ mod tests {
     /// The test scene: flat "Grass Mid" ground (id 1) under the sky, a fire
     /// 6 m ahead, a fog bank 30 m ahead, and the sun low in front.
     fn scene(palette: &Palette, yaw: f32, far_ground: bool) -> (EffectsCpu, CompositeInput) {
+        scene_with(palette, yaw, far_ground, |_| {})
+    }
+
+    /// [`scene`] with its frame changed by `edit` first.
+    fn scene_with(
+        palette: &Palette,
+        yaw: f32,
+        far_ground: bool,
+        edit: impl FnOnce(&mut EffectsFrame),
+    ) -> (EffectsCpu, CompositeInput) {
         let (clip_from_view, world_from_view, _) = camera(yaw);
-        let frame = EffectsFrame {
+        let mut frame = EffectsFrame {
             sun_dir: Vec3::new(0.2, 0.12, -1.0).normalize(),
             fog: Some((
                 Vec3::new(-15.0, -1.0, -50.0),
@@ -1236,7 +1393,10 @@ mod tests {
             dome_cell: 60f32.to_radians() / W as f32,
             time_step: 7,
             rows: EffectRows::new(palette, LightMode::Day),
+            sun_pos: 1.0,
+            stars: Vec::new(),
         };
+        edit(&mut frame);
         let fx = EffectsCpu::new(
             palette,
             EffectsUniform::new(&frame, clip_from_view.inverse(), world_from_view),
@@ -1318,6 +1478,93 @@ mod tests {
 
     fn fx_rows(palette: &Palette) -> EffectRows {
         EffectRows::new(palette, LightMode::Day)
+    }
+
+    /// Step 59: a golden-hour frame with the region's sun colour and the
+    /// stars out keeps the hue check, with the sun disc in the region's
+    /// colour and each star one dome cell of a gold step.
+    #[test]
+    fn a_golden_hour_with_stars_keeps_the_hue_check() {
+        let palette = Palette::bundled();
+        let rows = EffectRows::new(&palette, LightMode::Golden).with_sun(&palette, "Sunset Gold");
+        let sun_pos = rows.sun_pos(&palette);
+        let up = |az: f32, el: f32| {
+            let (az, el) = (az.to_radians(), el.to_radians());
+            Vec3::new(az.sin() * el.cos(), el.sin(), -az.cos() * el.cos())
+        };
+        let stars = vec![
+            Star {
+                dir: up(5.0, 12.0),
+                major: true,
+            },
+            Star {
+                dir: up(-8.0, 20.0),
+                major: false,
+            },
+        ];
+        let sun = up(10.0, 3.0);
+        let (fx, input) = scene_with(&palette, 0.0, true, |frame| {
+            frame.rows = rows;
+            frame.sun_pos = sun_pos;
+            frame.sun_dir = sun;
+            frame.stars = stars.clone();
+        });
+        let output = fx.composite(&input);
+        let failing = hue_check(&palette, rows, &input, &output);
+        assert!(failing.is_empty(), "{} pixels stray in hue", failing.len());
+        // The disc is the region's colour.
+        let sunset_gold = palette
+            .swatches
+            .iter()
+            .find(|s| s.name == "Sunset Gold")
+            .unwrap()
+            .rgb;
+        let disc = fx.sky(sun).0;
+        let want = Vec3::from_array(sunset_gold.map(srgb_to_linear));
+        assert!((disc - want).length() < 1e-5, "{disc} vs {want}");
+        // The stars: Star Gold for an Akstada, Ornament Gold for a minor.
+        assert_eq!(
+            fx.sky(stars[0].dir),
+            (fx.ramp_colour(rows.gold, MAJOR_STAR_POS), source::STAR)
+        );
+        assert_eq!(
+            fx.sky(stars[1].dir),
+            (fx.ramp_colour(rows.gold, MINOR_STAR_POS), source::STAR)
+        );
+        // Two dome cells away the sky is plain sky.
+        let cell = 60f32.to_radians() / W as f32;
+        let beside = up(5.0 + 2.0 * cell.to_degrees(), 12.0);
+        assert_eq!(fx.sky(beside).1 & source::STAR, 0);
+        // An unknown sun colour keeps the default.
+        let plain = EffectRows::new(&palette, LightMode::Golden);
+        assert_eq!(plain.with_sun(&palette, "No Such Colour"), plain);
+        assert_eq!(plain.sun_pos(&palette), 1.0);
+    }
+
+    /// The shader's star array is as long as the CPU's.
+    #[test]
+    fn the_shader_holds_every_star() {
+        assert!(EFFECTS_SHADER_SOURCE.contains(&format!("array<vec4<f32>, {MAX_STARS}>")));
+        assert!(EFFECTS_SHADER_SOURCE.contains(&format!("min(fx.star_count, {MAX_STARS}u)")));
+    }
+
+    /// Torches stand at the town sites nearest the start, never more than
+    /// the fire slots left, and only within reach.
+    #[test]
+    fn torches_stand_at_the_nearest_town_sites() {
+        let gen = super::super::ground::tests::slice_ground();
+        let stamp = &gen.stamps.stamps[0];
+        let (x, y) = *stamp.sites.values().next().unwrap();
+        let start = WorldCell::new(stamp.origin.x + x as i32, stamp.origin.y + y as i32);
+        let torches = town_torches(&gen, start);
+        assert!(!torches.is_empty() && torches.len() <= MAX_TORCHES);
+        assert_eq!(torches[0].cell, start);
+        assert!(torches.iter().all(|t| t.lift > 0.0));
+        let far = WorldCell::new(start.x + 10 * TORCH_REACH, start.y);
+        assert!(town_torches(&gen, far).iter().all(|t| {
+            let (dx, dy) = (t.cell.x - far.x, t.cell.y - far.y);
+            dx * dx + dy * dy <= TORCH_REACH * TORCH_REACH
+        }));
     }
 
     #[test]

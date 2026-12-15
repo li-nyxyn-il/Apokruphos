@@ -35,6 +35,7 @@ pub mod ground;
 pub mod id_pass;
 pub mod post;
 pub mod rig;
+pub mod sky_light;
 pub mod stream;
 pub mod surface;
 pub mod targets;
@@ -99,6 +100,7 @@ impl Plugin for View3dPlugin {
                     rig::steer_rig,
                     ground::walk_the_road,
                     ground::keep_origin_near,
+                    sky_light::update_sky_light,
                     surface::sync_surface_uniform,
                     ground::stream_terrain,
                     far::stream_far_terrain,

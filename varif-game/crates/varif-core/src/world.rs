@@ -797,10 +797,16 @@ impl World {
     /// of the place the party is at, or [`crate::sun::DEFAULT_LATITUDE_MDEG`]
     /// where it has none.
     pub fn party_latitude(&self) -> i32 {
+        self.party_region()
+            .map_or(crate::sun::DEFAULT_LATITUDE_MDEG, |r| r.latitude())
+    }
+
+    /// The region of the place the party is at, if it has one in the
+    /// table: the region that owns the party's sun (spec §4.1).
+    pub fn party_region(&self) -> Option<&Region> {
         self.place(self.party_at)
             .and_then(|place| place.region.as_ref())
             .and_then(|key| self.region(key))
-            .map_or(crate::sun::DEFAULT_LATITUDE_MDEG, |r| r.latitude())
     }
 
     /// True when the sun is up where the party is (spec D3): plain wraiths
