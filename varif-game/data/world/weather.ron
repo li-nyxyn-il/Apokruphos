@@ -1,0 +1,42 @@
+// Visual weather (Pixel Vista roadmap step 60, spec §6, D4): for each
+// climate, how the sky moves from one hour to the next, by season. Only the
+// view reads it; no sim system does. A region takes its climate's key in
+// `climate` (regions.ron), or "temperate".
+//
+// Each row is a state and where it goes in the next hour, with whole-number
+// weights. Every state a table can reach needs a row, and clear always does.
+// PLACEHOLDER: one climate, guessed, until Casimir sets the climates of
+// the Neck.
+(
+    climates: [
+        (
+            key: "temperate",
+            name: "Temperate",
+            // From the west, off the Triadyk sea (PLACEHOLDER).
+            prevailing_wind_deg: 270,
+            tables: [
+                (
+                    seasons: [Winter],
+                    hourly: [
+                        (from: Clear, to: [(Clear, 92), (Haze, 2), (Overcast, 5), (Fog, 1)]),
+                        (from: Haze, to: [(Haze, 85), (Clear, 8), (Overcast, 5), (Fog, 2)]),
+                        (from: Overcast, to: [(Overcast, 88), (Clear, 5), (Snow, 5), (Fog, 2)]),
+                        (from: Snow, to: [(Snow, 90), (Overcast, 10)]),
+                        (from: Fog, to: [(Fog, 80), (Haze, 10), (Overcast, 10)]),
+                    ],
+                ),
+                (
+                    seasons: [Spring, Summer, Autumn],
+                    hourly: [
+                        (from: Clear, to: [(Clear, 93), (Haze, 3), (Overcast, 3), (Fog, 1)]),
+                        (from: Haze, to: [(Haze, 85), (Clear, 10), (Overcast, 5)]),
+                        (from: Overcast, to: [(Overcast, 85), (Clear, 6), (Rain, 7), (Fog, 2)]),
+                        (from: Rain, to: [(Rain, 85), (Overcast, 12), (Storm, 3)]),
+                        (from: Storm, to: [(Storm, 70), (Rain, 30)]),
+                        (from: Fog, to: [(Fog, 75), (Haze, 15), (Clear, 10)]),
+                    ],
+                ),
+            ],
+        ),
+    ],
+)

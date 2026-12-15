@@ -81,6 +81,11 @@ pub struct Region {
     /// not know the palette: the view checks the name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sun_colour: Option<String>,
+    /// The key of the region's climate in `data/world/weather.ron` (Pixel
+    /// Vista step 60). `None` takes [`crate::weather::DEFAULT_CLIMATE`];
+    /// written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub climate: Option<String>,
 }
 
 /// The sun's palette colour where a region names none (PLACEHOLDER: the
@@ -98,6 +103,13 @@ impl Region {
     pub fn sun_colour(&self) -> &str {
         self.sun_colour.as_deref().unwrap_or(DEFAULT_SUN_COLOUR)
     }
+
+    /// The key of this region's climate.
+    pub fn climate(&self) -> &str {
+        self.climate
+            .as_deref()
+            .unwrap_or(crate::weather::DEFAULT_CLIMATE)
+    }
 }
 
 /// The four Pynumbra, as they were when regions were a fixed list. A world
@@ -109,6 +121,7 @@ pub fn legacy_regions() -> Vec<Region> {
         notes: String::new(),
         latitude_mdeg: None,
         sun_colour: None,
+        climate: None,
     };
     vec![
         region(RegionId::APHLORA, "Aphlora"),

@@ -11,8 +11,8 @@ use std::path::Path;
 use varif_core::{
     load_world_with_quests, map_layout_warnings, parse_world_file, quest_warnings,
     read_factions_file, read_people_dir, read_quests_dir, read_world_dir, road_shape_warnings,
-    stamp_problems, world_warnings, ScatterTable, WorldMaps, CHECK_SEEDS, MAP_HEIGHT, MAP_WIDTH,
-    SCATTER_TABLE,
+    stamp_problems, world_warnings, Climates, ScatterTable, WorldMaps, CHECK_SEEDS, MAP_HEIGHT,
+    MAP_WIDTH, SCATTER_TABLE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -112,6 +112,22 @@ pub fn check_data(dir: &Path) -> Report {
                 .extend(warnings.iter().map(ToString::to_string));
         }
     }
+    // The climates of the visual weather (Pixel Vista step 60), where the
+    // data has them, and every region's climate among them.
+    let weather = world_dir.join(WEATHER_FILE);
+    if weather.exists() {
+        match std::fs::read_to_string(&weather)
+            .map_err(|e| format!("{WEATHER_FILE}: {e}"))
+            .and_then(|text| Climates::parse(&text).map_err(|e| e.to_string()))
+            .and_then(|climates| {
+                climates
+                    .check_regions(&world.regions)
+                    .map_err(|e| e.to_string())
+            }) {
+            Ok(()) => {}
+            Err(error) => report.errors.push(error),
+        }
+    }
     // The height and biome maps, where the data has them, and the town
     // stamps on the ground they generate (C2 step 31): the gate check rerun
     // on a few seeds.
@@ -184,6 +200,24 @@ mod tests {
                 std::fs::copy(entry.path(), target).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn a_broken_weather_file_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("varif-check-weather-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        copy_dir(&data(), &dir);
+        std::fs::write(dir.join("world/weather.ron"), "(climates: [])").unwrap();
+        let report = check_data(&dir);
+        assert!(
+            report
+                .errors
+                .iter()
+                .any(|e| e.contains("weather.ron: no climates")),
+            "{:?}",
+            report.errors
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

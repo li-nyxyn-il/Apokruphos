@@ -53,6 +53,7 @@ pub mod town;
 pub mod town_fill;
 pub mod trip;
 pub mod units;
+pub mod weather;
 pub mod world;
 pub mod world_dir;
 
@@ -173,6 +174,10 @@ pub use town_fill::{
 pub use trip::NpcPosition;
 pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, WALK_MINUTES_PER_LEAGUE,
+};
+pub use weather::{
+    absolute_hour, weather_at, Climate, Climates, Season, SeasonTable, SkyState, Visibility,
+    Weather, WeatherError, WeatherRow, DEFAULT_CLIMATE, DOMAIN_WEATHER, WEATHER_FILE,
 };
 pub use world::{
     BeforeJoining, DialogueOption, Homeward, Itinerary, JournalEntry, Journey, OffRoad, Person,
