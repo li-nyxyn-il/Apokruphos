@@ -17,6 +17,7 @@ fn region(key: &str, name: &str) -> Region {
         key: RegionId::new(key),
         name: name.to_string(),
         notes: String::new(),
+        latitude_mdeg: None,
     }
 }
 

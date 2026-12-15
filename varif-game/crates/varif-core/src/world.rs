@@ -788,6 +788,28 @@ impl World {
         self.regions.iter().find(|r| &r.key == key)
     }
 
+    /// The moment the world's clock shows (Pixel Vista spec §4.1).
+    pub fn world_time(&self) -> crate::sun::WorldTime {
+        crate::sun::WorldTime::new(self.date, self.hour, self.minute)
+    }
+
+    /// The latitude the party's sun is worked out at: that of the region
+    /// of the place the party is at, or [`crate::sun::DEFAULT_LATITUDE_MDEG`]
+    /// where it has none.
+    pub fn party_latitude(&self) -> i32 {
+        self.place(self.party_at)
+            .and_then(|place| place.region.as_ref())
+            .and_then(|key| self.region(key))
+            .map_or(crate::sun::DEFAULT_LATITUDE_MDEG, |r| r.latitude())
+    }
+
+    /// True when the sun is up where the party is (spec D3): plain wraiths
+    /// withdraw from a fight then (Fauna 6.8). Read at the start of each
+    /// round, at the world clock's whole minute.
+    pub fn is_daylight(&self) -> bool {
+        crate::sun::is_daylight(self.world_time(), self.party_latitude())
+    }
+
     /// The name of the region a place is in, or `None` when the place has no
     /// region or is not in the table.
     pub fn region_name_of(&self, place: PlaceId) -> Option<&str> {
