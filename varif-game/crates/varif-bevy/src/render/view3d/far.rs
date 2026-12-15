@@ -9,8 +9,9 @@
 //!   so its corners are corners of the next level's grid and every hole is
 //!   exactly the square inside it.
 //! - **Heights.** The core's [`ground_height_coarse`]: the painted height
-//!   without the local relief, the same whole-number function at every
-//!   level, so the levels agree.
+//!   and the macro relief, without the local relief. Each level leaves out
+//!   the ridges finer than its spacing, so a level's outer edge takes the
+//!   next level's heights and the two share it exactly.
 //! - **Geomorphing.** On a level's outer edge every other vertex sits on
 //!   the straight edge of the coarser level's quad beyond it, and the next
 //!   ring in is half way there, so the levels meet with no cracks and no
@@ -131,6 +132,7 @@ pub fn frames(focus: WorldCell) -> Vec<LevelFrame> {
 /// row), geomorphed toward the next level on its outer two rings.
 pub fn level_heights(frame: &LevelFrame, gen: &WorldGen) -> Vec<f32> {
     let n = (LEVEL_QUADS + 1) as usize;
+    let last = n - 1;
     let s = frame.spacing;
     let metres = |sub: i32| sub as f32 / SUB_STEPS as f32 * STEP_METRES as f32;
     let raw: Vec<f32> = (0..n)
@@ -140,11 +142,15 @@ pub fn level_heights(frame: &LevelFrame, gen: &WorldGen) -> Vec<f32> {
                 frame.outer_min.0 + i as i32 * s,
                 frame.outer_min.1 + j as i32 * s,
             );
-            metres(ground_height_coarse(gen.seed, &gen.maps, cell, frame.level))
+            // The outer edge is the next level's too, and a level leaves
+            // out the macro ridges finer than its spacing: take the next
+            // level's height there, so both levels have the same edge.
+            let outer = i == 0 || j == 0 || i == last || j == last;
+            let level = frame.level + u32::from(outer);
+            metres(ground_height_coarse(gen.seed, &gen.maps, cell, level))
         })
         .collect();
     let at = |i: usize, j: usize| raw[j * n + i];
-    let last = n - 1;
     let mut heights = raw.clone();
     for j in 0..n {
         for i in 0..n {
@@ -374,7 +380,7 @@ pub(crate) fn stream_far_terrain(
 mod tests {
     use super::*;
     use crate::render::view3d::ground::tests::slice_ground;
-    use varif_core::RoadTrack;
+    use varif_core::{BiomeMap, HeightMap, RoadTrack};
 
     fn foci(gen: &WorldGen) -> Vec<WorldCell> {
         gen.roads
@@ -449,11 +455,35 @@ mod tests {
     fn each_level_meets_the_next_with_no_crack() {
         let gen = slice_ground();
         let focus = RoadTrack::of(&gen.roads.lines[0]).cell_at(40);
+        assert_no_cracks(&gen, focus, 3);
+    }
+
+    /// The same on mountains (step 56), where every far level has macro
+    /// ridges and each drops the octave finer than its spacing: the levels
+    /// still share their edges.
+    #[test]
+    fn levels_meet_with_no_crack_on_mountains() {
+        let mut gen = slice_ground();
+        let grid = gen.maps.height.grid;
+        let pixels = (grid.width * grid.height) as usize;
+        gen.maps.height = HeightMap::new(
+            grid,
+            0,
+            8000,
+            vec![HeightMap::grey_for(0, 8000, 3500); pixels],
+        );
+        gen.maps.biome = BiomeMap::new(grid, &vec![None; pixels]);
+        let focus = RoadTrack::of(&gen.roads.lines[0]).cell_at(40);
+        assert_no_cracks(&gen, focus, FAR_LEVELS as usize - 1);
+    }
+
+    /// Checks the first `pairs` pairs of next-door levels round `focus`.
+    fn assert_no_cracks(gen: &WorldGen, focus: WorldCell, pairs: usize) {
         let frames = frames(focus);
         let n = (LEVEL_QUADS + 1) as usize;
-        for pair in frames.windows(2).take(3) {
+        for pair in frames.windows(2).take(pairs) {
             let (fine, coarse) = (&pair[0], &pair[1]);
-            let (hf, hc) = (level_heights(fine, &gen), level_heights(coarse, &gen));
+            let (hf, hc) = (level_heights(fine, gen), level_heights(coarse, gen));
             // The coarse level's height at a cell corner on one of its grid
             // edges, along that edge.
             let coarse_at = |x: i32, y: i32| {

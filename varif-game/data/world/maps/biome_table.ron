@@ -7,6 +7,10 @@
 // v2.2), signed off by Casimir on 7 Dec 2026. The keys are the page's
 // proposed ids. "unpainted" is the colour of sea and unpainted land, which
 // is no biome (Casimir, 7 Dec: index 0 for sea / unpainted).
+//
+// `mountain: true` lays the full macro relief over a biome wherever it is
+// painted (Pixel Vista spec D2, roadmap step 56). PLACEHOLDER: the mountain
+// belt and the high country, pending Casimir's say.
 (
     unpainted: "#07080E",
     biomes: [
@@ -16,8 +20,8 @@
         (key: "maphlia_piedmont", name: "Maphlia piedmont", colour: "#AA885C"),
         (key: "greenwood", name: "Greenwood", colour: "#2A2E1B"),
         (key: "ptormyk_valley", name: "Ptormyk valley", colour: "#C59B44"),
-        (key: "shentz_ptormia_belt", name: "Shentz-Ptormia mountain belt", colour: "#404629"),
-        (key: "vin_vonelhyl", name: "Vin and Vonelhyl high country", colour: "#B8BCC5"),
+        (key: "shentz_ptormia_belt", name: "Shentz-Ptormia mountain belt", colour: "#404629", mountain: true),
+        (key: "vin_vonelhyl", name: "Vin and Vonelhyl high country", colour: "#B8BCC5", mountain: true),
         (key: "koloudian_desert", name: "Koloudian desert", colour: "#E6D2B6"),
         (key: "aphlora_lowlands", name: "Aphlora lowlands", colour: "#6D7A65"),
         (key: "yhlmahn", name: "Yhlmahn", colour: "#623B3E"),

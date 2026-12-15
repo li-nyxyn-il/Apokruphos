@@ -32,7 +32,7 @@
 //! Every tuning number here is an `ASSUMPTION` (marked where it stands), to
 //! be retuned on the real Blender sculpt.
 
-use crate::maps::{WorldMaps, STEP_METRES};
+use crate::maps::{MapGrid, WorldMaps, STEP_METRES};
 use crate::rng::{derive, DOMAIN_GROUND};
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
 
@@ -67,6 +67,49 @@ const RELIEF: [Octave; 2] = [
     },
 ];
 
+/// The macro relief (Pixel Vista spec D2, roadmap step 56): the mountain
+/// detail the painted map is too coarse to hold, as ridged value noise on
+/// lattices of 64 to 1,024 cells. Amplitudes are in sixteenths of a step,
+/// and each octave is in [`ground_height`] and in [`ground_height_coarse`]
+/// at the far levels whose samples are close enough to show it.
+/// PLACEHOLDER: about 160 m of ridge on the 2 km lattice, falling off by
+/// about 0.4 an octave, up to about 260 m in all; each octave's slope stays
+/// under a step a cell, so cliffs come where several ridges meet.
+const MACRO: [Octave; 5] = [
+    Octave {
+        spacing: 1024,
+        amplitude: 160 * SUB,
+    },
+    Octave {
+        spacing: 512,
+        amplitude: 64 * SUB,
+    },
+    Octave {
+        spacing: 256,
+        amplitude: 24 * SUB,
+    },
+    Octave {
+        spacing: 128,
+        amplitude: 8 * SUB,
+    },
+    Octave {
+        spacing: 64,
+        amplitude: 3 * SUB,
+    },
+];
+
+/// The macro relief's mask, from the painted map: none at all below these,
+/// and full at or above the second (Pixel Vista spec §2.4: "masked by
+/// painted slope, elevation and the mountain biomes"). The strongest of the
+/// three wins. PLACEHOLDER: elevation from 1,500 m to 3,000 m, and slope
+/// from a grade of 20% to 40% across a map pixel. A mountain biome is full.
+const MACRO_HEIGHT: (i64, i64) = (1500, 3000);
+const MACRO_GRADE_PERMILLE: (i64, i64) = (200, 400);
+/// Full strength of the mask.
+const MASK_FULL: i64 = 256;
+/// The side of a cell, in metres.
+const CELL_METRES: i64 = 2;
+
 /// How far a biome border wanders from the map's pixel edge.
 /// ASSUMPTION: up to 24 cells (about 48 m) either way, on a 32-cell lattice.
 const BIOME_WARP: Octave = Octave {
@@ -83,6 +126,7 @@ const TAG_RELIEF: u64 = 1;
 const TAG_WARP_X: u64 = 2;
 const TAG_WARP_Y: u64 = 3;
 const TAG_DITHER: u64 = 4;
+const TAG_MACRO: u64 = 5;
 
 /// The flag of a cell that is one step from a next-door cell: a walkable
 /// slope, drawn as a ramp.
@@ -385,9 +429,10 @@ pub(crate) fn generate_chunk_with_heights(
 }
 
 /// The generated height of one world cell, in absolute steps above sea
-/// level: the painted height blended between pixel centres, plus the seeded
-/// relief, rounded to the nearest step. A cell off the maps takes the
-/// height of the nearest edge of the maps.
+/// level: the painted height blended between pixel centres, plus the macro
+/// relief where the map is high, steep or mountain (spec D2), plus the
+/// seeded local relief, rounded to the nearest step. A cell off the maps
+/// takes the height of the nearest edge of the maps.
 pub fn ground_height(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i16 {
     let painted = painted_sub_steps(cell, maps);
     let relief: i64 = RELIEF
@@ -395,7 +440,8 @@ pub fn ground_height(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i16 {
         .enumerate()
         .map(|(i, octave)| value_noise(seed, TAG_RELIEF, i as u64, *octave, cell))
         .sum();
-    let steps = (painted + relief + SUB / 2).div_euclid(SUB);
+    let macro_relief = macro_sub_steps(seed, cell, maps, 1);
+    let steps = (painted + macro_relief + relief + SUB / 2).div_euclid(SUB);
     steps.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
 }
 
@@ -405,17 +451,82 @@ pub const SUB_STEPS: i32 = SUB as i32;
 /// The coarse height of the ground at a world cell, for drawing distant
 /// ground (Pixel Vista spec §2.1, roadmap step 45), in sixteenths of a step
 /// ([`SUB_STEPS`]) above sea level: the painted height blended between pixel
-/// centres, the same blend [`ground_height`] starts from, without the
-/// seeded local relief of up to 4 steps and without rounding to a step.
+/// centres and the macro relief (spec D2, roadmap step 56), the same as
+/// [`ground_height`] without the seeded local relief of up to 4 steps and
+/// without rounding to a step.
 ///
-/// `lod` is the far terrain's level: its samples are 2^`lod` cells apart.
-/// Neither `seed` nor `lod` changes the height yet. Both are taken now for
-/// the macro relief (spec D2, roadmap step 56), which is seeded and leaves
-/// out the detail finer than a level's spacing; callers then need not
-/// change. Only whole numbers are used, so every machine and `wasm32`
-/// agree.
-pub fn ground_height_coarse(_seed: u64, maps: &WorldMaps, cell: WorldCell, _lod: u32) -> i32 {
-    painted_sub_steps(cell, maps).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+/// `lod` is the far terrain's level: its samples are 2^`lod` cells apart,
+/// and a macro octave is left out once its lattice is less than twice that,
+/// so a level never shows detail finer than its samples. At level 0 every
+/// octave is in, so the near and far ground agree. Only whole numbers are
+/// used, so every machine and `wasm32` agree.
+pub fn ground_height_coarse(seed: u64, maps: &WorldMaps, cell: WorldCell, lod: u32) -> i32 {
+    let spacing = 1i64 << (lod + 1).min(40);
+    let height = painted_sub_steps(cell, maps) + macro_sub_steps(seed, cell, maps, spacing);
+    height.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
+/// The macro relief at a cell, in sixteenths of a step: the octaves of
+/// [`MACRO`] on lattices of at least `min_spacing` cells, ridged, scaled by
+/// the painted map's mask at the cell. Each octave is ridged as
+/// `(A - |n|)² / A` for value noise `n` of amplitude `A`, which folds the
+/// noise's zero line into a sharp crest, and less `A / 3`, about its mean,
+/// so the relief carves as much as it raises and the painted height stays
+/// the ground's average.
+fn macro_sub_steps(seed: u64, cell: WorldCell, maps: &WorldMaps, min_spacing: i64) -> i64 {
+    let mask = macro_mask(cell, maps);
+    if mask == 0 {
+        return 0;
+    }
+    let ridges: i64 = MACRO
+        .iter()
+        .enumerate()
+        .filter(|(_, octave)| i64::from(octave.spacing) >= min_spacing)
+        .map(|(i, octave)| {
+            let a = octave.amplitude;
+            let r = a - value_noise(seed, TAG_MACRO, i as u64, *octave, cell).abs();
+            (r * r).div_euclid(a) - a / 3
+        })
+        .sum();
+    (ridges * mask).div_euclid(MASK_FULL)
+}
+
+/// The macro relief's strength at a cell, 0 to [`MASK_FULL`]: each map
+/// pixel's strongest of its height, its slope and its biome, blended between
+/// pixel centres as the painted height is, so the relief fades in and out
+/// with no seam at a pixel's edge.
+fn macro_mask(cell: WorldCell, maps: &WorldMaps) -> i64 {
+    let height = &maps.height;
+    let grid = height.grid;
+    let per = i64::from(grid.cells_per_pixel());
+    let ramp = |value: i64, (lo, hi): (i64, i64)| {
+        ((value - lo) * MASK_FULL / (hi - lo)).clamp(0, MASK_FULL)
+    };
+    let pixel = |x: u32, y: u32| -> i64 {
+        if maps.biome.grid == grid
+            && maps
+                .biome
+                .biome(x, y)
+                .and_then(|b| maps.table.biomes.get(b))
+                .is_some_and(|b| b.mountain)
+        {
+            return MASK_FULL;
+        }
+        let metres = |x: u32, y: u32| i64::from(height.metres(x, y));
+        let elevation = ramp(metres(x, y), MACRO_HEIGHT);
+        // The steeper way across the pixel, from its neighbours either side
+        // (or itself at the map's edge), as a grade in thousandths.
+        let (xl, xr) = (x.saturating_sub(1), (x + 1).min(grid.width - 1));
+        let (yt, yb) = (y.saturating_sub(1), (y + 1).min(grid.height - 1));
+        let permille = |rise: i64, a: u32, b: u32| {
+            rise.abs() * 1000 / (i64::from(b - a).max(1) * per * CELL_METRES)
+        };
+        let across = permille(metres(xr, y) - metres(xl, y), xl, xr);
+        let down = permille(metres(x, yb) - metres(x, yt), yt, yb);
+        let grade = ramp(across.max(down), MACRO_GRADE_PERMILLE);
+        elevation.max(grade)
+    };
+    blend_pixels(cell, grid, pixel)
 }
 
 /// The generated biome of one world cell: 0 for none, otherwise its place
@@ -468,7 +579,15 @@ pub fn biome_of(seed: u64, cell: WorldCell, maps: &WorldMaps) -> Option<usize> {
 /// height map's pixels, in sixteenths of a step.
 fn painted_sub_steps(cell: WorldCell, maps: &WorldMaps) -> i64 {
     let map = &maps.height;
-    let grid = map.grid;
+    blend_pixels(cell, map.grid, |x, y| {
+        i64::from(map.metres(x, y)) * SUB / i64::from(STEP_METRES)
+    })
+}
+
+/// A value of each map pixel, blended between pixel centres at a cell's
+/// centre and rounded to a whole number. A cell off the map takes the value
+/// of the nearest edge.
+fn blend_pixels(cell: WorldCell, grid: MapGrid, value: impl Fn(u32, u32) -> i64) -> i64 {
     let per = i64::from(grid.cells_per_pixel());
     // Half-cell units, so a cell's centre and a pixel's centre are both
     // whole numbers: the cell's centre is 2x + 1, and pixel i's centre is
@@ -484,10 +603,9 @@ fn painted_sub_steps(cell: WorldCell, maps: &WorldMaps) -> i64 {
     };
     let (x0, x1, tx) = along(cell.x, grid.offset.0, grid.width);
     let (y0, y1, ty) = along(cell.y, grid.offset.1, grid.height);
-    let sub = |x, y| i64::from(map.metres(x, y)) * SUB / i64::from(STEP_METRES);
     let span = 2 * per;
-    let top = sub(x0, y0) * (span - tx) + sub(x1, y0) * tx;
-    let bottom = sub(x0, y1) * (span - tx) + sub(x1, y1) * tx;
+    let top = value(x0, y0) * (span - tx) + value(x1, y0) * tx;
+    let bottom = value(x0, y1) * (span - tx) + value(x1, y1) * tx;
     let blended = top * (span - ty) + bottom * ty;
     let den = span * span;
     (2 * blended + den).div_euclid(2 * den)

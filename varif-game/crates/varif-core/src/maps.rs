@@ -295,6 +295,11 @@ pub struct Biome {
     pub name: String,
     /// `#RRGGBB`.
     pub colour: String,
+    /// True for a mountain biome: the generator lays its full macro relief
+    /// (Pixel Vista spec D2, roadmap step 56) over it whatever its painted
+    /// height and slope. Left out of the file when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mountain: bool,
 }
 
 /// The biome table, `biome_table.ron`: the colour of sea or unpainted land,
