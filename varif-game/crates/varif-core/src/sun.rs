@@ -22,10 +22,13 @@ pub const MDEG: i32 = 1000;
 /// The tilt of Varif's axis. PLACEHOLDER: Earth's, 23.44°.
 pub const AXIAL_TILT_MDEG: i32 = 23_440;
 
-/// The day of the year (counted from 0) of midwinter, when the sun is
-/// lowest. PLACEHOLDER: the first day of the year, 1 Jhuze; midsummer is
-/// then 1 Aetyr.
-pub const MIDWINTER_DAY: u32 = 0;
+/// The day of the year (counted from 0) of the winter solstice, when the
+/// sun is lowest. Varif's year opens on it (Casimir, 15 Dec 2026): 1 Jhuze
+/// is the first day of winter, as 21 December is on Earth, and the year's
+/// last day is the last of autumn. With four 100-day seasons, 1 Pyndas is
+/// the spring equinox, 1 Aetyr the summer solstice and 1 Measli the autumn
+/// equinox.
+pub const WINTER_SOLSTICE_DAY: u32 = 0;
 
 /// The latitude of a region that names none. PLACEHOLDER: 45° north, one
 /// latitude for the whole slice (spec §4.1).
@@ -169,15 +172,17 @@ struct Sky {
 
 impl Sky {
     fn at(time: WorldTime, latitude_mdeg: i32) -> Sky {
-        // The year's angle from midwinter: 900 mdeg a day, as a 400-day
+        // The year's angle from the winter solstice: 900 mdeg a day, as a 400-day
         // year is 360°, with the minute for a smooth turn through the day.
         let day = i64::from(
-            (time.date.day_of_year + DAYS_PER_YEAR - MIDWINTER_DAY % DAYS_PER_YEAR) % DAYS_PER_YEAR,
+            (time.date.day_of_year + DAYS_PER_YEAR - WINTER_SOLSTICE_DAY % DAYS_PER_YEAR)
+                % DAYS_PER_YEAR,
         );
         let minutes_into_year = day * i64::from(MINUTES_PER_DAY) + i64::from(time.minute);
         let minutes_a_year = i64::from(DAYS_PER_YEAR) * i64::from(MINUTES_PER_DAY);
         let season = (minutes_into_year * 360_000 / minutes_a_year) as i32;
-        // The declination: -tilt at midwinter, +tilt at midsummer.
+        // The declination: -tilt at the winter solstice, +tilt at the summer
+        // solstice.
         let sin_dec = -(sin_mdeg(AXIAL_TILT_MDEG) * cos_mdeg(season)) >> 30;
         let cos_dec = isqrt(i128::from(ONE) * i128::from(ONE) - i128::from(sin_dec).pow(2)) as i64;
         // The hour angle: 0 at noon, 15° an hour, 250 mdeg a minute.

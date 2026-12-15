@@ -545,16 +545,16 @@ fn wraiths_keep_the_suns_hours_not_the_clocks() {
         world.minute = minute;
         world
     };
-    // Midsummer: light from about 4:12 to 19:49.
+    // The summer solstice, 1 Aetyr: light from about 4:12 to 19:49.
     assert!(at(5, 19, 30).is_daylight());
     assert!(at(5, 5, 0).is_daylight());
     assert!(!at(5, 20, 0).is_daylight());
-    // Midwinter: light from about 7:38 to 16:23.
+    // The winter solstice, 1 Jhuze: light from about 7:38 to 16:23.
     assert!(!at(1, 17, 0).is_daylight());
     assert!(!at(1, 7, 0).is_daylight());
     assert!(at(1, 8, 0).is_daylight());
 
-    // A midsummer evening fight: the wraiths withdraw and leave the field.
+    // A summer evening fight: the wraiths withdraw and leave the field.
     let mut world = at(5, 19, 30);
     meet(&mut world, "mahni", 2);
     let mut events = Vec::new();
@@ -575,7 +575,7 @@ fn wraiths_keep_the_suns_hours_not_the_clocks() {
         .iter()
         .any(|e| matches!(e, Event::SpiritBanished { .. } | Event::FatesDue { .. })));
 
-    // The same hour in midwinter is night: they come on.
+    // The same hour in winter is night: they come on.
     let mut world = at(1, 19, 30);
     meet(&mut world, "mahni", 2);
     world

@@ -25,8 +25,9 @@ fn day_length(d: Date, latitude: i32) -> u32 {
 
 #[test]
 fn noon_stands_due_south_at_the_textbook_heights() {
-    // At 45° north: 90 - 45 - 23.44 = 21.56° at midwinter, 68.44° at
-    // midsummer, and about 45° at the equinoxes.
+    // At 45° north: 90 - 45 - 23.44 = 21.56° at the winter solstice
+    // (1 Jhuze), 68.44° at the summer solstice (1 Aetyr), and about 45° at
+    // the spring equinox (1 Pyndas).
     let noon = |d| sun_at(WorldTime::new(d, 12, 0), LAT);
     for (d, expected) in [
         (date(1, 1), 21_560),
@@ -61,8 +62,9 @@ fn the_sun_rises_in_the_east_and_sets_in_the_west() {
 
 #[test]
 fn days_are_long_in_summer_and_short_in_winter() {
-    // At 45° north, as on Earth: about 8 h 45 m, 12 h 10 m and 15 h 35 m
-    // (the equinox day runs a little long for the sun's radius).
+    // At 45° north, as on Earth: about 8 h 45 m at the winter solstice,
+    // 12 h 10 m at the spring equinox (a little long, for the sun's radius)
+    // and 15 h 35 m at the summer solstice.
     let winter = day_length(date(1, 1), LAT);
     let equinox = day_length(date(3, 1), LAT);
     let summer = day_length(date(5, 1), LAT);
@@ -78,8 +80,8 @@ fn days_are_long_in_summer_and_short_in_winter() {
 fn past_the_polar_circle_the_sun_may_not_rise_or_set() {
     assert_eq!(sunrise(date(1, 1), 70_000), None, "polar night");
     assert_eq!(sunrise(date(5, 1), 70_000), None, "midnight sun");
-    let midsummer_midnight = WorldTime::new(date(5, 1), 0, 0);
-    assert!(is_daylight(midsummer_midnight, 70_000));
+    let summer_solstice_midnight = WorldTime::new(date(5, 1), 0, 0);
+    assert!(is_daylight(summer_solstice_midnight, 70_000));
     assert!(!is_daylight(WorldTime::new(date(1, 1), 12, 0), 70_000));
 }
 
