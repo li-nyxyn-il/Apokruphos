@@ -269,8 +269,12 @@ pub(crate) fn walk_the_road(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     time: Res<Time>,
     ground: Option<Res<Ground>>,
+    strategy: Option<Res<super::strategy::StrategyView>>,
     focus: Option<ResMut<ViewFocus>>,
 ) {
+    if strategy.is_some_and(|s| s.active) {
+        return;
+    }
     let (Some(keys), Some(ground), Some(mut focus)) = (keys, ground, focus) else {
         return;
     };

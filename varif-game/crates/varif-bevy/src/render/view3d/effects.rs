@@ -455,11 +455,13 @@ pub(crate) fn update_effects_frame(
     lighting: Res<SurfaceLighting>,
     sky: Option<Res<SkyLight>>,
     rig: Res<CameraRig>,
+    strategy: Option<Res<super::strategy::StrategyView>>,
     time: Res<Time>,
     frame: Option<ResMut<EffectsFrame>>,
     mut palette: Local<Option<Palette>>,
 ) {
     let palette = palette.get_or_insert_with(Palette::bundled);
+    let in_strategy = strategy.is_some_and(|s| s.active);
     let (scene, origin) = match (scene, origin) {
         (Some(scene), Some(origin)) => (Some(scene), Some(*origin)),
         _ => (None, None),
@@ -476,25 +478,27 @@ pub(crate) fn update_effects_frame(
     let mut smokes = Vec::new();
     let mut fog = None;
     let torches_lit = sky.as_ref().is_some_and(|sky| sky.torches_lit);
-    if let Some(scene) = &scene {
-        let lit: &[FireSpot] = if torches_lit { &scene.torches } else { &[] };
-        for fire in scene.fires.iter().chain(lit).take(MAX_FIRES) {
-            if let Some(base) = at(fire.cell) {
-                fires.push((base + Vec3::Y * fire.lift, fire.radius, fire.height));
-            }
-        }
-        if let Some(minute) = sky.as_ref().map(|sky| sky.time.minute) {
-            for chimney in scene.chimneys.iter().filter(|c| c.smoking(minute)) {
-                if let Some(base) = at(chimney.cell) {
-                    smokes.push(base + Vec3::Y * CHIMNEY_LIFT);
+    if !in_strategy {
+        if let Some(scene) = &scene {
+            let lit: &[FireSpot] = if torches_lit { &scene.torches } else { &[] };
+            for fire in scene.fires.iter().chain(lit).take(MAX_FIRES) {
+                if let Some(base) = at(fire.cell) {
+                    fires.push((base + Vec3::Y * fire.lift, fire.radius, fire.height));
                 }
             }
-        }
-        if let Some(bank) = scene.fog {
-            if let Some(floor) = at(bank.cell) {
-                let lo = floor - Vec3::new(bank.half.x, 1.0, bank.half.y);
-                let hi = floor + Vec3::new(bank.half.x, bank.height, bank.half.y);
-                fog = Some((lo, hi, bank.density));
+            if let Some(minute) = sky.as_ref().map(|sky| sky.time.minute) {
+                for chimney in scene.chimneys.iter().filter(|c| c.smoking(minute)) {
+                    if let Some(base) = at(chimney.cell) {
+                        smokes.push(base + Vec3::Y * CHIMNEY_LIFT);
+                    }
+                }
+            }
+            if let Some(bank) = scene.fog {
+                if let Some(floor) = at(bank.cell) {
+                    let lo = floor - Vec3::new(bank.half.x, 1.0, bank.half.y);
+                    let hi = floor + Vec3::new(bank.half.x, bank.height, bank.half.y);
+                    fog = Some((lo, hi, bank.density));
+                }
             }
         }
     }
@@ -502,6 +506,11 @@ pub(crate) fn update_effects_frame(
     let rows = match &sky {
         Some(sky) => rows.with_sun(palette, &sky.sun_colour),
         None => rows,
+    };
+    let haze_bands = if in_strategy {
+        [NO_SURFACE; 4]
+    } else {
+        sky.as_ref().map_or(HAZE_BANDS, |sky| sky.haze_bands)
     };
     let wanted = EffectsFrame {
         // The sun disc and haze follow the sun at the whole minute; the
@@ -517,7 +526,7 @@ pub(crate) fn update_effects_frame(
         sun_pos: rows.sun_pos(palette),
         rows,
         stars: sky.as_ref().map_or_else(Vec::new, |sky| sky.stars.clone()),
-        haze_bands: sky.as_ref().map_or(HAZE_BANDS, |sky| sky.haze_bands),
+        haze_bands,
         smokes,
         smoke_lean: smoke_lean(sky.as_ref().and_then(|sky| sky.weather)),
     };

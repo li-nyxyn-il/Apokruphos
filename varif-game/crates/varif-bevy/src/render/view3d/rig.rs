@@ -316,14 +316,19 @@ pub fn ground_height(stream: &TerrainStream, origin: GroundOrigin, at: Vec3) -> 
 }
 
 /// Turns, zooms and switches the rig from the mouse and V.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn steer_rig(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
     motion: Option<Res<AccumulatedMouseMotion>>,
     scroll: Option<Res<AccumulatedMouseScroll>>,
     world: Option<Res<GameWorld>>,
+    strategy: Option<Res<super::strategy::StrategyView>>,
     mut rig: ResMut<CameraRig>,
 ) {
+    if strategy.is_some_and(|s| s.active) {
+        return;
+    }
     let fighting = world.is_some_and(|world| world.0.fight.is_some());
     let mut next = *rig;
     if fighting && next.mode == RigMode::FirstPerson {
@@ -356,6 +361,7 @@ pub(crate) fn steer_rig(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn place_camera(
     rig: Res<CameraRig>,
+    strategy: Option<Res<super::strategy::StrategyView>>,
     focus: Option<Res<ViewFocus>>,
     origin: Option<Res<GroundOrigin>>,
     stream: Option<Res<TerrainStream>>,
@@ -366,6 +372,9 @@ pub(crate) fn place_camera(
     mut shift: ResMut<CanvasSubPixel>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<WorldCamera>>,
 ) {
+    if strategy.is_some_and(|s| s.active) {
+        return;
+    }
     let (Some(focus), Some(origin)) = (focus, origin) else {
         return;
     };

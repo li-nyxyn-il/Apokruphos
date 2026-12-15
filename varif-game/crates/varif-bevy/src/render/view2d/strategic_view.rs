@@ -9,7 +9,6 @@
 use bevy::camera::Projection;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use varif_core::layout::MapLayout;
 use varif_core::{PlaceId, World as VarifWorld};
 
 use super::town::{map_shown, ShownView};
@@ -30,60 +29,9 @@ pub struct MapView {
 }
 
 pub use crate::game::travel::SelectedPlace;
-
-/// The positions of the places, from `map_layout.ron` unless the app is
-/// given another.
-#[derive(Resource, Clone, Debug)]
-pub struct GameLayout(pub MapLayout);
-
-impl Default for GameLayout {
-    fn default() -> Self {
-        Self(MapLayout::from_text(MAP_LAYOUT).expect("the built-in map layout reads"))
-    }
-}
-
-/// The layout file a native build read its layout from. It is watched, so
-/// a layout saved from the editor moves the dots in a running game.
+pub use crate::render::strategic::GameLayout;
 #[cfg(not(target_arch = "wasm32"))]
-#[derive(Resource, Clone, Debug)]
-pub struct LayoutFile {
-    pub path: std::path::PathBuf,
-    /// When the file was last changed, as last read.
-    seen: Option<std::time::SystemTime>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl LayoutFile {
-    /// Watches `path`, as it stands now: only a later change is read.
-    pub fn new(path: std::path::PathBuf) -> LayoutFile {
-        let seen = changed_at(&path);
-        LayoutFile { path, seen }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn changed_at(path: &std::path::Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(path)
-        .and_then(|metadata| metadata.modified())
-        .ok()
-}
-
-/// Reads the layout file again when it has changed. A file that does not
-/// read (half written, say) is tried again next frame.
-#[cfg(not(target_arch = "wasm32"))]
-fn watch_layout_file(mut file: ResMut<LayoutFile>, mut layout: ResMut<GameLayout>) {
-    let changed = changed_at(&file.path);
-    if changed == file.seen {
-        return;
-    }
-    match MapLayout::read(&file.path) {
-        Ok(read) => {
-            layout.0 = read;
-            file.seen = changed;
-        }
-        Err(error) => warn!("Could not read {}: {error}", file.path.display()),
-    }
-}
+pub use crate::render::strategic::LayoutFile;
 
 /// Each place's world point, by place index. Made when the map is laid out.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -684,6 +632,7 @@ mod tests {
     use crate::render::camera::PixelCanvasPlugin;
     use bevy::camera::ScalingMode;
     use bevy::window::WindowResolution;
+    use varif_core::layout::MapLayout;
     use varif_core::{Command, GameMinutes};
 
     /// A headless app on the title screen, with a window of `width` ×

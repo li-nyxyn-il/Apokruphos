@@ -247,12 +247,23 @@ fn surface_post_pass(
         return;
     };
 
+    let is_ortho = (extracted_view.clip_from_view.w_axis.w - 1.0).abs() < 1e-4;
+    let (depth_threshold, haze_distance, haze_far_distance, fade_distance) = if is_ortho {
+        (1.0, 1e9, 1e9, 1e9)
+    } else {
+        (
+            DEPTH_EDGE_THRESHOLD,
+            OUTLINE_HAZE_DISTANCE,
+            OUTLINE_HAZE_FAR_DISTANCE,
+            OUTLINE_FADE_DISTANCE,
+        )
+    };
     let mut uniform = UniformBuffer::from(SurfacePostUniform {
         view_from_clip: extracted_view.clip_from_view.inverse(),
-        depth_threshold: DEPTH_EDGE_THRESHOLD,
-        haze_distance: OUTLINE_HAZE_DISTANCE,
-        haze_far_distance: OUTLINE_HAZE_FAR_DISTANCE,
-        fade_distance: OUTLINE_FADE_DISTANCE,
+        depth_threshold,
+        haze_distance,
+        haze_far_distance,
+        fade_distance,
         haze_near_index: u32::from(palette_gpu.haze_near_index),
         haze_far_index: u32::from(palette_gpu.haze_far_index),
         sky_index: u32::from(palette_gpu.sky_index),
