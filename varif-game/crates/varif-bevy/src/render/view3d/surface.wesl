@@ -27,6 +27,8 @@ var ramp_texture: texture_2d<f32>;
 
 const FLAG_GROUND_NOISE: u32 = 1u;
 const FLAG_SHADE_STEP: u32 = 2u;
+// The far terrain's baked horizon shadow (step 57): the shadow band.
+const FLAG_FAR_SHADOW: u32 = 4u;
 
 fn hash_u32(v_in: u32) -> u32 {
     var v = v_in;
@@ -90,7 +92,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 @else
     let surf_flags = 0u;
 
-    let band = band_shift(in.world_normal, surface.sun_dir.xyz, surface.band_thresholds.xyz);
+    var band = band_shift(in.world_normal, surface.sun_dir.xyz, surface.band_thresholds.xyz);
+    if (surf_flags & FLAG_FAR_SHADOW) != 0u {
+        band = -2;
+    }
 
     var noise = 0;
     if (surf_flags & FLAG_GROUND_NOISE) != 0u {
