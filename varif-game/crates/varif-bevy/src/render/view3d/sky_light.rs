@@ -21,18 +21,44 @@
 //!   with sidereal time.
 //! - **Torches** light below [`TORCHES_BELOW_MDEG`], from dusk to dawn.
 //!
+//! - **Weather** (step 60): the core's visual weather for the party's
+//!   region and the clock's hour, from `data/world/weather.ron`. A cloudy,
+//!   wet or foggy sky turns day and golden light overcast and hides the
+//!   stars, and the visibility sets the haze bands ([`haze_bands`]).
+//!
 //! At night the surfaces are lit from opposite the sun (PLACEHOLDER for a
 //! moon), so the night palette still has its bands.
 
 use bevy::prelude::*;
 use varif_core::{
-    sun_at, Akstada, Sky, Sun, World, WorldTime, DAYS_PER_YEAR, DEFAULT_LATITUDE_MDEG,
-    DEFAULT_SUN_COLOUR, MINUTES_PER_DAY, SUNRISE_ELEVATION_MDEG,
+    sun_at, Akstada, Climates, Sky, SkyState, Sun, Visibility, Weather, World, WorldTime,
+    DAYS_PER_YEAR, DEFAULT_LATITUDE_MDEG, DEFAULT_SUN_COLOUR, MINUTES_PER_DAY,
+    SUNRISE_ELEVATION_MDEG,
 };
 
 use super::surface::SurfaceLighting;
 use crate::game::GameWorld;
 use crate::render::palette::{LightMode, Palette};
+
+/// The climates of the visual weather, built into the program.
+pub const WEATHER_RON: &str = include_str!("../../../../../data/world/weather.ron");
+
+/// Haze band edges in metres for each visibility (spec §4.2: clear about
+/// 8/25/80/200 km, fog 0.3/1/3/8 km; the three between are PLACEHOLDERs).
+pub fn haze_bands(visibility: Visibility) -> [f32; 4] {
+    match visibility {
+        Visibility::Clear => [8_000.0, 25_000.0, 80_000.0, 200_000.0],
+        Visibility::Hazy => [4_000.0, 12_000.0, 40_000.0, 100_000.0],
+        Visibility::Reduced => [2_000.0, 6_000.0, 20_000.0, 50_000.0],
+        Visibility::Poor => [800.0, 2_500.0, 8_000.0, 20_000.0],
+        Visibility::Fog => [300.0, 1_000.0, 3_000.0, 8_000.0],
+    }
+}
+
+/// True when `sky` hides the sun and stars: overcast light by day.
+pub fn clouded(sky: SkyState) -> bool {
+    !matches!(sky, SkyState::Clear | SkyState::Haze)
+}
 
 /// Game minutes between steps of the surface light (spec §2.4:
 /// PLACEHOLDER).
@@ -84,17 +110,38 @@ pub struct SkyLight {
     /// The region's sun colour, by palette colour name.
     pub sun_colour: String,
     pub torches_lit: bool,
-    /// The night's stars; none by day.
+    /// The night's stars; none by day or under cloud.
     pub stars: Vec<Star>,
+    /// The hour's weather, when the climates are known.
+    pub weather: Option<Weather>,
+    /// The haze band edges for the weather's visibility, in metres.
+    pub haze_bands: [f32; 4],
 }
 
 impl SkyLight {
     /// The light for `world`'s clock and the party's region.
-    pub fn of(world: &World) -> SkyLight {
+    pub fn of(world: &World, climates: Option<&Climates>) -> SkyLight {
         let region = world.party_region();
         let latitude = region.map_or(DEFAULT_LATITUDE_MDEG, |r| r.latitude());
         let sun_colour = region.map_or(DEFAULT_SUN_COLOUR, |r| r.sun_colour());
         SkyLight::at(world.world_time(), latitude, sun_colour, &world.sky)
+            .with_weather(climates.and_then(|c| world.party_weather(c)))
+    }
+
+    /// This light under `weather`: overcast by day under cloud, no stars
+    /// under cloud, and the haze bands of its visibility.
+    pub fn with_weather(mut self, weather: Option<Weather>) -> SkyLight {
+        if let Some(w) = weather {
+            if clouded(w.sky) {
+                if self.mode != LightMode::Night {
+                    self.mode = LightMode::Overcast;
+                }
+                self.stars.clear();
+            }
+            self.haze_bands = haze_bands(w.visibility);
+        }
+        self.weather = weather;
+        self
     }
 
     /// The light at `time` and `latitude_mdeg`, with the region's
@@ -117,6 +164,8 @@ impl SkyLight {
             sun_colour: sun_colour.to_string(),
             torches_lit: sun.elevation_mdeg < TORCHES_BELOW_MDEG,
             stars,
+            weather: None,
+            haze_bands: haze_bands(Visibility::Clear),
         }
     }
 }
@@ -257,11 +306,19 @@ pub(crate) fn update_sky_light(
     world: Option<Res<GameWorld>>,
     sky_light: Option<ResMut<SkyLight>>,
     mut lighting: ResMut<SurfaceLighting>,
+    mut climates: Local<Option<Option<Climates>>>,
 ) {
     let Some(world) = world else {
         return;
     };
-    let wanted = SkyLight::of(&world.0);
+    let climates = climates.get_or_insert_with(|| match Climates::parse(WEATHER_RON) {
+        Ok(climates) => Some(climates),
+        Err(error) => {
+            warn!("no visual weather: {error}");
+            None
+        }
+    });
+    let wanted = SkyLight::of(&world.0, climates.as_ref());
     let surfaces = SurfaceLighting {
         mode: wanted.mode,
         sun_dir: wanted.light_dir,
@@ -397,13 +454,76 @@ mod tests {
         let light = app.world().resource::<SkyLight>().clone();
         assert_eq!(lighting.mode, LightMode::Night);
         assert_eq!(lighting.sun_dir, light.light_dir);
-        assert!(!light.stars.is_empty() && light.torches_lit);
+        assert!(light.torches_lit);
+        let clear = light.weather.is_none_or(|w| !clouded(w.sky));
+        assert_eq!(light.stars.is_empty(), !clear);
         app.world_mut().resource_mut::<GameWorld>().0.hour = 12;
         app.update();
         let lighting = *app.world().resource::<SurfaceLighting>();
-        assert_eq!(lighting.mode, LightMode::Day);
+        let noon = app.world().resource::<SkyLight>().clone();
+        let day = if noon.weather.is_some_and(|w| clouded(w.sky)) {
+            LightMode::Overcast
+        } else {
+            LightMode::Day
+        };
+        assert_eq!(lighting.mode, day);
         assert!(lighting.sun_dir.y > 0.3);
         assert!(app.world().resource::<SkyLight>().stars.is_empty());
+    }
+
+    /// The bundled climates load, and under cloud the day is overcast and
+    /// the night starless, with the haze closing in as visibility drops.
+    #[test]
+    fn the_weather_sets_overcast_and_the_haze() {
+        let climates = Climates::parse(WEATHER_RON).unwrap();
+        let world = crate::load_built_in_world().unwrap();
+        assert_eq!(climates.check_regions(&world.regions), Ok(()));
+        let light = SkyLight::of(&world, Some(&climates));
+        assert_eq!(light.weather, world.party_weather(&climates));
+        let lat = DEFAULT_LATITUDE_MDEG;
+        let sky = Sky::new(7);
+        let w = |sky: SkyState| Weather {
+            sky,
+            wind_from_deg: 270,
+            wind_force: 2,
+            visibility: sky.visibility(),
+        };
+        let noon = SkyLight::at(at(100, 12, 0), lat, DEFAULT_SUN_COLOUR, &sky);
+        let night = SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky);
+        assert_eq!(
+            noon.clone().with_weather(Some(w(SkyState::Clear))).mode,
+            LightMode::Day
+        );
+        assert_eq!(
+            noon.clone().with_weather(Some(w(SkyState::Rain))).mode,
+            LightMode::Overcast
+        );
+        let cloudy_night = night.clone().with_weather(Some(w(SkyState::Overcast)));
+        assert_eq!(cloudy_night.mode, LightMode::Night);
+        assert!(cloudy_night.stars.is_empty());
+        assert!(!night
+            .clone()
+            .with_weather(Some(w(SkyState::Haze)))
+            .stars
+            .is_empty());
+        let fog = noon.clone().with_weather(Some(w(SkyState::Fog)));
+        assert_eq!(fog.haze_bands, [300.0, 1_000.0, 3_000.0, 8_000.0]);
+        assert_eq!(
+            noon.with_weather(None).haze_bands,
+            haze_bands(Visibility::Clear)
+        );
+        // The bands close in as visibility drops.
+        let order = [
+            Visibility::Clear,
+            Visibility::Hazy,
+            Visibility::Reduced,
+            Visibility::Poor,
+            Visibility::Fog,
+        ];
+        for pair in order.windows(2) {
+            let (a, b) = (haze_bands(pair[0]), haze_bands(pair[1]));
+            assert!((0..4).all(|i| b[i] < a[i]));
+        }
     }
 
     /// Every bundled region's sun colour is a palette colour, and the

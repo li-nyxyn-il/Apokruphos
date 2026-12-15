@@ -809,6 +809,25 @@ impl World {
             .and_then(|key| self.region(key))
     }
 
+    /// The weather where the party is (Pixel Vista spec §6; visual only,
+    /// D4): its region's climate from `climates`, at the clock's hour.
+    /// `None` when `climates` lacks that climate.
+    pub fn party_weather(
+        &self,
+        climates: &crate::weather::Climates,
+    ) -> Option<crate::weather::Weather> {
+        let region = self.party_region();
+        let key = region.map_or(crate::weather::DEFAULT_CLIMATE, |r| r.climate());
+        let climate = climates.climate(key)?;
+        let place = region.map_or("", |r| r.key.key());
+        Some(crate::weather::weather_at(
+            self.game_seed(),
+            climate,
+            place,
+            crate::weather::absolute_hour(self.world_time()),
+        ))
+    }
+
     /// True when the sun is up where the party is (spec D3): plain wraiths
     /// withdraw from a fight then (Fauna 6.8). Read at the start of each
     /// round, at the world clock's whole minute.

@@ -19,6 +19,7 @@ fn region(key: &str, name: &str) -> Region {
         notes: String::new(),
         latitude_mdeg: None,
         sun_colour: None,
+        climate: None,
     }
 }
 

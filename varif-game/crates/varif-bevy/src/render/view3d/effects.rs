@@ -90,7 +90,8 @@ pub const FIRE_DENSITY: f32 = 6.0;
 /// Fire flicker steps a second, like stepped animation (spec §5.3).
 pub const FIRE_STEPS_PER_SECOND: f32 = 12.0;
 /// The haze bands' near edges, in metres, in clear weather (spec §4.2:
-/// 8, 25, 80 and 200 km, PLACEHOLDER).
+/// 8, 25, 80 and 200 km, PLACEHOLDER); other weather takes
+/// [`super::sky_light::haze_bands`].
 pub const HAZE_BANDS: [f32; 4] = [8_000.0, 25_000.0, 80_000.0, 200_000.0];
 /// How much each haze band veils a surface. PLACEHOLDER.
 pub const HAZE_AMOUNTS: [f32; 4] = [0.2, 0.4, 0.6, 0.8];
@@ -300,6 +301,8 @@ pub struct EffectsFrame {
     pub sun_pos: f32,
     /// The night's stars (step 59); none by day.
     pub stars: Vec<Star>,
+    /// The haze band edges in metres, by the weather's visibility (step 60).
+    pub haze_bands: [f32; 4],
 }
 
 /// The uniform `effects.wesl` reads.
@@ -353,7 +356,7 @@ impl EffectsUniform {
             fog_max,
             fires,
             fire_heights: Vec4::from_array(heights),
-            haze_bands: Vec4::from_array(HAZE_BANDS),
+            haze_bands: Vec4::from_array(frame.haze_bands),
             haze_amounts: Vec4::from_array(HAZE_AMOUNTS),
             dome_cell: frame.dome_cell,
             fire_count: frame.fires.len().min(MAX_FIRES) as u32,
@@ -465,6 +468,7 @@ pub(crate) fn update_effects_frame(
         sun_pos: rows.sun_pos(palette),
         rows,
         stars: sky.as_ref().map_or_else(Vec::new, |sky| sky.stars.clone()),
+        haze_bands: sky.as_ref().map_or(HAZE_BANDS, |sky| sky.haze_bands),
     };
     match frame {
         Some(mut frame) => {
@@ -1108,7 +1112,12 @@ impl EffectsCpu {
     /// bits (0 when there is none).
     pub fn haze(&self, surface: Vec3, distance: f32, dir: Vec3) -> (Vec3, u8) {
         let u = &self.uniform;
-        let band = HAZE_BANDS.iter().filter(|&&edge| distance >= edge).count();
+        let band = u
+            .haze_bands
+            .to_array()
+            .iter()
+            .filter(|&&edge| distance >= edge)
+            .count();
         if band == 0 {
             return (surface, 0);
         }
@@ -1395,6 +1404,7 @@ mod tests {
             rows: EffectRows::new(palette, LightMode::Day),
             sun_pos: 1.0,
             stars: Vec::new(),
+            haze_bands: HAZE_BANDS,
         };
         edit(&mut frame);
         let fx = EffectsCpu::new(
