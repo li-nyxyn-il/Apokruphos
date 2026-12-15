@@ -41,6 +41,7 @@ pub mod post;
 pub mod rig;
 pub mod sky_light;
 pub mod small_life;
+pub mod strategy;
 pub mod stream;
 pub mod surface;
 pub mod targets;
@@ -51,10 +52,13 @@ use bevy::prelude::*;
 use bevy::render::extract_component::ExtractComponentPlugin;
 use bevy::render::extract_resource::ExtractResourcePlugin;
 
-use crate::game::WorldGeneration;
+use crate::game::travel::SelectedPlace;
+use crate::game::{GameSet, WorldGeneration};
+use crate::input::PointerGesture;
 use crate::render::camera::{
     shift_canvas, spawn_canvas, CanvasGuard, CanvasSize, WorldCamera, WorldCameraKind,
 };
+use crate::render::strategic::GameLayout;
 use id_pass::PixelVistaSurfacePass;
 use surface::{SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu};
 use targets::PixelVistaTargets;
@@ -68,7 +72,8 @@ pub const CANVAS_3D: UVec2 = UVec2::new(640, 360);
 pub const GUARD_3D: u32 = 2;
 
 /// Draws the world in 3D: the canvas, its targets, near and far terrain,
-/// index-space banded surface lighting, ID pass, and OKLab LUT + outline pass.
+/// index-space banded surface lighting, ID pass, OKLab LUT + outline pass,
+/// effects composite, small life, and orthographic strategy view.
 pub struct View3dPlugin;
 
 impl Plugin for View3dPlugin {
@@ -81,6 +86,12 @@ impl Plugin for View3dPlugin {
             .init_resource::<WorldGeneration>()
             .init_resource::<SurfaceLighting>()
             .init_resource::<rig::CameraRig>()
+            .init_resource::<strategy::StrategyView>()
+            .init_resource::<strategy::StrategyTerrainState>()
+            .init_resource::<strategy::StrategyOverlayState>()
+            .init_resource::<GameLayout>()
+            .init_resource::<SelectedPlace>()
+            .add_message::<PointerGesture>()
             .add_plugins((
                 MaterialPlugin::<SurfaceMaterial>::default(),
                 ExtractResourcePlugin::<PixelVistaTargets>::default(),
@@ -101,22 +112,45 @@ impl Plugin for View3dPlugin {
             .add_systems(
                 Update,
                 (
-                    ground::build_ground,
-                    rig::steer_rig,
-                    ground::walk_the_road,
-                    ground::keep_origin_near,
-                    sky_light::update_sky_light,
-                    small_life::update_small_life,
-                    ground::stream_terrain,
-                    far::stream_far_terrain,
-                    rig::place_camera,
-                    surface::sync_surface_uniform,
-                    effects::place_effects_scene,
-                    effects::update_effects_frame,
+                    (
+                        strategy::sync_strategy_active,
+                        ground::build_ground,
+                        rig::steer_rig,
+                        ground::walk_the_road,
+                        ground::keep_origin_near,
+                        sky_light::update_sky_light,
+                        small_life::update_small_life,
+                        ground::stream_terrain,
+                        far::stream_far_terrain,
+                    )
+                        .chain(),
+                    (
+                        strategy::build_strategy_overlays,
+                        strategy::spawn_strategy_hud,
+                        strategy::use_strategy_gestures,
+                        strategy::sync_parchment_layer,
+                        rig::place_camera,
+                        strategy::place_strategy_camera,
+                        strategy::update_strategy_3d_visuals,
+                        strategy::update_strategy_parchment_and_hud,
+                        surface::sync_surface_uniform,
+                        effects::place_effects_scene,
+                        effects::update_effects_frame,
+                    )
+                        .chain(),
                 )
                     .chain()
+                    .in_set(GameSet::Presentation)
+                    .after(crate::game::playback::play)
                     .before(shift_canvas),
             );
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_systems(
+            Update,
+            crate::render::strategic::watch_layout_file
+                .run_if(resource_exists::<crate::render::strategic::LayoutFile>)
+                .before(GameSet::Presentation),
+        );
 
         id_pass::build_id_pass(app);
         post::build_post_pass(app);

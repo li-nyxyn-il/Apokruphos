@@ -11,6 +11,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use varif_core::layout::MapLayout;
 
 /// The map picture: "The Umbara, roads only", built into the program so the
 /// web build needs no file.
@@ -18,6 +19,60 @@ pub const MAP_PICTURE: &[u8] = include_bytes!("../../../../data/umbara_roads_onl
 
 /// Where each place sits on the picture, built in for the same reason.
 pub const MAP_LAYOUT: &str = include_str!("../../../../data/map_layout.ron");
+
+/// The positions of the places, from `map_layout.ron` unless the app is
+/// given another. Shared between the 2D and 3D views and the launcher.
+#[derive(Resource, Clone, Debug)]
+pub struct GameLayout(pub MapLayout);
+
+impl Default for GameLayout {
+    fn default() -> Self {
+        Self(MapLayout::from_text(MAP_LAYOUT).expect("the built-in map layout reads"))
+    }
+}
+
+/// The layout file a native build read its layout from. It is watched, so
+/// a layout saved from the editor moves the places in a running game.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Resource, Clone, Debug)]
+pub struct LayoutFile {
+    pub path: std::path::PathBuf,
+    /// When the file was last changed, as last read.
+    seen: Option<std::time::SystemTime>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl LayoutFile {
+    /// Watches `path`, as it stands now: only a later change is read.
+    pub fn new(path: std::path::PathBuf) -> LayoutFile {
+        let seen = changed_at(&path);
+        LayoutFile { path, seen }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn changed_at(path: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+}
+
+/// Reads the layout file again when it has changed. A file that does not
+/// read (half written, say) is tried again next frame.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn watch_layout_file(mut file: ResMut<LayoutFile>, mut layout: ResMut<GameLayout>) {
+    let changed = changed_at(&file.path);
+    if changed == file.seen {
+        return;
+    }
+    match MapLayout::read(&file.path) {
+        Ok(read) => {
+            layout.0 = read;
+            file.seen = changed;
+        }
+        Err(error) => warn!("Could not read {}: {error}", file.path.display()),
+    }
+}
 
 /// The picture's size, in map pixels.
 pub const MAP_SIZE: UVec2 = UVec2::new(2770, 2316);
