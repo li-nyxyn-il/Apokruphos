@@ -47,6 +47,7 @@ pub mod schedule;
 pub mod sky;
 pub mod space;
 pub mod stamp;
+pub mod sun;
 pub mod text;
 pub mod town;
 pub mod town_fill;
@@ -153,6 +154,10 @@ pub use space::{
 pub use stamp::{
     generate_chunk_stamped, stamp_problems, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
     CHECK_SEEDS,
+};
+pub use sun::{
+    in_dawn_window, is_daylight, sun_at, sunrise, Sun, WorldTime, DAWN_WINDOW_MINUTES,
+    DEFAULT_LATITUDE_MDEG, SUNRISE_ELEVATION_MDEG,
 };
 pub use town::{
     row_heights, walk_minutes, write_height_row, CellPos, StampMode, TownGrid, TownWalk,

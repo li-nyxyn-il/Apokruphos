@@ -70,6 +70,19 @@ pub struct Region {
     /// Free text the editor shows and keeps. Written only when there is any.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// The region's latitude for the sun, in thousandths of a degree north
+    /// (Pixel Vista spec §4.1). `None` takes
+    /// [`crate::sun::DEFAULT_LATITUDE_MDEG`]; written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latitude_mdeg: Option<i32>,
+}
+
+impl Region {
+    /// The latitude the sun is worked out at in this region.
+    pub fn latitude(&self) -> i32 {
+        self.latitude_mdeg
+            .unwrap_or(crate::sun::DEFAULT_LATITUDE_MDEG)
+    }
 }
 
 /// The four Pynumbra, as they were when regions were a fixed list. A world
@@ -79,6 +92,7 @@ pub fn legacy_regions() -> Vec<Region> {
         key,
         name: name.to_string(),
         notes: String::new(),
+        latitude_mdeg: None,
     };
     vec![
         region(RegionId::APHLORA, "Aphlora"),

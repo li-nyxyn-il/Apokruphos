@@ -27,17 +27,6 @@ pub const MAX_AUTO_ROUNDS: u32 = 600;
 /// The side the party's foes fight on.
 pub const FOES: Side = Side(1);
 
-/// The hours of daylight, from the first to the one it ends at: plain
-/// wraiths withdraw from a fight while it is light (Fauna 6.8, C7).
-/// PLACEHOLDER: no sky model gives dawn and dusk yet.
-pub const DAYLIGHT_FROM: u32 = 6;
-pub const DAYLIGHT_UNTIL: u32 = 18;
-
-/// Whether `hour` is in daylight.
-pub fn is_daylight(hour: u32) -> bool {
-    (DAYLIGHT_FROM..DAYLIGHT_UNTIL).contains(&hour)
-}
-
 /// PLACEHOLDER scene: a field this many cells wide and high. The real scene
 /// comes from where the fight happens, with the view (combat spec C4).
 pub const SCENE_WIDTH: u32 = 12;
@@ -300,7 +289,7 @@ impl World {
         plans: BTreeMap<ActorKey, Plan>,
         party_planned: SidePlans,
     ) -> Result<Vec<Event>, CommandError> {
-        let daylight = is_daylight(self.hour);
+        let daylight = self.is_daylight();
         let active = self.fight.as_mut().ok_or(CommandError::NoFight)?;
         active.fight.ai.daylight = daylight;
         let active = &*active;
@@ -588,7 +577,7 @@ impl World {
         }
         let mut events = Vec::new();
         for _ in 0..MAX_AUTO_ROUNDS {
-            let daylight = is_daylight(self.hour);
+            let daylight = self.is_daylight();
             let Some(active) = self.fight.as_mut().filter(|a| a.fight.outcome.is_none()) else {
                 break;
             };

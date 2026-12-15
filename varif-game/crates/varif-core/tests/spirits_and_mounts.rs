@@ -16,6 +16,7 @@ use varif_core::{
 
 mod common;
 use common::FIRST_LEG;
+use varif_core::calendar::Date;
 
 const A: ActorKey = ActorKey(1);
 const B: ActorKey = ActorKey(2);
@@ -530,6 +531,60 @@ fn wraiths_withdraw_in_daylight_and_come_on_at_night() {
     assert!(!events
         .iter()
         .any(|e| matches!(e, Event::SpiritBanished { .. } | Event::FatesDue { .. })));
+}
+
+/// The sun sets the wraiths' daylight (Pixel Vista roadmap step 58): with
+/// a fixed date at the slice's latitude (45° north), the same hour is light
+/// in summer and dark in winter.
+#[test]
+fn wraiths_keep_the_suns_hours_not_the_clocks() {
+    let at = |month: u32, hour: u32, minute: u32| {
+        let mut world = world();
+        world.date = Date::new(192, month, 1).unwrap();
+        world.hour = hour;
+        world.minute = minute;
+        world
+    };
+    // Midsummer: light from about 4:12 to 19:49.
+    assert!(at(5, 19, 30).is_daylight());
+    assert!(at(5, 5, 0).is_daylight());
+    assert!(!at(5, 20, 0).is_daylight());
+    // Midwinter: light from about 7:38 to 16:23.
+    assert!(!at(1, 17, 0).is_daylight());
+    assert!(!at(1, 7, 0).is_daylight());
+    assert!(at(1, 8, 0).is_daylight());
+
+    // A midsummer evening fight: the wraiths withdraw and leave the field.
+    let mut world = at(5, 19, 30);
+    meet(&mut world, "mahni", 2);
+    let mut events = Vec::new();
+    for _ in 0..20 {
+        if world.fight.is_none() {
+            break;
+        }
+        events.extend(
+            world
+                .apply(Command::SubmitPlans {
+                    plans: BTreeMap::new(),
+                })
+                .unwrap(),
+        );
+    }
+    assert!(world.fight.is_none());
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, Event::SpiritBanished { .. } | Event::FatesDue { .. })));
+
+    // The same hour in midwinter is night: they come on.
+    let mut world = at(1, 19, 30);
+    meet(&mut world, "mahni", 2);
+    world
+        .apply(Command::SubmitPlans {
+            plans: BTreeMap::new(),
+        })
+        .unwrap();
+    let active = world.fight.as_ref().expect("the fight goes on at night");
+    assert!(!active.fight.ai.daylight);
 }
 
 #[test]
