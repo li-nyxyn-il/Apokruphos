@@ -1,7 +1,8 @@
 //! Effects and composite (Pixel Vista roadmap step 48, spec §1.2 steps 3
 //! and 4, §3.1, §4.2, D12, D13 and D19).
 //!
-//! - **EFFECTS pass.** One fog bank and up to four fires, each a world-space
+//! - **EFFECTS pass.** One fog bank, up to four fires and up to three
+//!   chimney smokes (step 61), each a world-space
 //!   volume marched along the pixel's ray and cut off at the surface depth,
 //!   drawn premultiplied and HDR into the EFFECTS target. Their places are a
 //!   PLACEHOLDER ([`EffectsScene`]): a campfire and a fog bank set down near
@@ -51,6 +52,7 @@ use super::id_pass::PixelVistaSurfacePass;
 use super::post::SurfacePostSet;
 use super::rig::CameraRig;
 use super::sky_light::{SkyLight, Star, MAX_STARS};
+use super::small_life::{smoke_lean, town_chimneys, Chimney, CHIMNEY_LIFT, MAX_SMOKES};
 use super::surface::{SurfaceLighting, SurfacePaletteGpu};
 use super::targets::{PixelVistaTargets, EFFECTS_FORMAT};
 use super::terrain::STEP_HEIGHT;
@@ -100,6 +102,21 @@ pub const BLOOM_STRENGTH: f32 = 1.0;
 /// The most fires drawn at once.
 pub const MAX_FIRES: usize = 4;
 
+/// How high chimney smoke rises before it is gone, in metres. PLACEHOLDER.
+pub const SMOKE_HEIGHT: f32 = 12.0;
+/// The plume's radius at the chimney, in metres. PLACEHOLDER.
+pub const SMOKE_RADIUS: f32 = 0.3;
+/// How much wider it grows for each metre it rises. PLACEHOLDER.
+pub const SMOKE_SPREAD: f32 = 0.12;
+/// Puff cells a metre. PLACEHOLDER.
+pub const SMOKE_GRID: f32 = 3.0;
+/// How far the puffs rise each 12 fps step, in metres (1.2 m/s). PLACEHOLDER.
+pub const SMOKE_RISE_PER_STEP: f32 = 0.1;
+pub const SMOKE_DENSITY: f32 = 1.5;
+/// Where smoke sits on the haze ramp, between "Mid Ridge" and "Distance
+/// Blue". PLACEHOLDER.
+pub const SMOKE_COLOUR_POS: f32 = 0.4;
+
 /// Where an Akstada's star sits on the gold ramp: "Star Gold".
 pub const MAJOR_STAR_POS: f32 = 0.75;
 /// Where a minor constellation's star sits on it: "Ornament Gold".
@@ -146,6 +163,9 @@ pub struct EffectsScene {
     pub fog: Option<FogBank>,
     /// Torches, lit from dusk to dawn (step 59). PLACEHOLDER: [`town_torches`].
     pub torches: Vec<FireSpot>,
+    /// Chimneys, smoking at meal hours (step 61). PLACEHOLDER:
+    /// [`town_chimneys`](super::small_life::town_chimneys).
+    pub chimneys: Vec<Chimney>,
 }
 
 /// Torches lit at once, at most: the fires' slots left by the campfire.
@@ -204,6 +224,7 @@ pub fn placeholder_scene(start: WorldCell) -> EffectsScene {
             density: 0.15,
         }),
         torches: Vec::new(),
+        chimneys: Vec::new(),
     }
 }
 
@@ -303,6 +324,10 @@ pub struct EffectsFrame {
     pub stars: Vec<Star>,
     /// The haze band edges in metres, by the weather's visibility (step 60).
     pub haze_bands: [f32; 4],
+    /// The tops of the chimneys smoking now (step 61).
+    pub smokes: Vec<Vec3>,
+    /// How far the smoke drifts across for each metre up (step 61).
+    pub smoke_lean: Vec3,
 }
 
 /// The uniform `effects.wesl` reads.
@@ -330,6 +355,11 @@ pub struct EffectsUniform {
     pub star_count: u32,
     /// xyz: a star's direction; w: its place on the gold ramp.
     pub stars: [Vec4; MAX_STARS],
+    /// xyz: a smoking chimney's top; w unused.
+    pub smokes: [Vec4; MAX_SMOKES],
+    /// xyz: the smoke's drift across a metre up; w: how high it rises.
+    pub smoke_lean: Vec4,
+    pub smoke_count: u32,
 }
 
 impl EffectsUniform {
@@ -341,6 +371,10 @@ impl EffectsUniform {
         let mut stars = [Vec4::ZERO; MAX_STARS];
         for (slot, star) in stars.iter_mut().zip(&frame.stars) {
             *slot = star.dir.extend(star_pos(star));
+        }
+        let mut smokes = [Vec4::ZERO; MAX_SMOKES];
+        for (slot, top) in smokes.iter_mut().zip(&frame.smokes) {
+            *slot = top.extend(1.0);
         }
         let mut fires = [Vec4::ZERO; MAX_FIRES];
         let mut heights = [0.0; MAX_FIRES];
@@ -370,6 +404,9 @@ impl EffectsUniform {
             sun_pos: frame.sun_pos,
             star_count: frame.stars.len().min(MAX_STARS) as u32,
             stars,
+            smokes,
+            smoke_lean: frame.smoke_lean.extend(SMOKE_HEIGHT),
+            smoke_count: frame.smokes.len().min(MAX_SMOKES) as u32,
         }
     }
 }
@@ -381,6 +418,7 @@ pub(crate) fn place_effects_scene(
     mut commands: Commands,
     ground: Option<Res<super::ground::Ground>>,
     focus: Option<Res<ViewFocus>>,
+    world: Option<Res<crate::game::GameWorld>>,
     mut placed_for: Local<Option<u32>>,
 ) {
     let (Some(ground), Some(focus)) = (ground, focus) else {
@@ -392,6 +430,9 @@ pub(crate) fn place_effects_scene(
     *placed_for = Some(ground.generation);
     commands.insert_resource(EffectsScene {
         torches: town_torches(&ground.gen, focus.cell),
+        chimneys: world.map_or_else(Vec::new, |world| {
+            town_chimneys(&world.0, &ground.gen, focus.cell)
+        }),
         ..placeholder_scene(focus.cell)
     });
 }
@@ -432,6 +473,7 @@ pub(crate) fn update_effects_frame(
         Some(p)
     };
     let mut fires = Vec::new();
+    let mut smokes = Vec::new();
     let mut fog = None;
     let torches_lit = sky.as_ref().is_some_and(|sky| sky.torches_lit);
     if let Some(scene) = &scene {
@@ -439,6 +481,13 @@ pub(crate) fn update_effects_frame(
         for fire in scene.fires.iter().chain(lit).take(MAX_FIRES) {
             if let Some(base) = at(fire.cell) {
                 fires.push((base + Vec3::Y * fire.lift, fire.radius, fire.height));
+            }
+        }
+        if let Some(minute) = sky.as_ref().map(|sky| sky.time.minute) {
+            for chimney in scene.chimneys.iter().filter(|c| c.smoking(minute)) {
+                if let Some(base) = at(chimney.cell) {
+                    smokes.push(base + Vec3::Y * CHIMNEY_LIFT);
+                }
             }
         }
         if let Some(bank) = scene.fog {
@@ -469,6 +518,8 @@ pub(crate) fn update_effects_frame(
         rows,
         stars: sky.as_ref().map_or_else(Vec::new, |sky| sky.stars.clone()),
         haze_bands: sky.as_ref().map_or(HAZE_BANDS, |sky| sky.haze_bands),
+        smokes,
+        smoke_lean: smoke_lean(sky.as_ref().and_then(|sky| sky.weather)),
     };
     match frame {
         Some(mut frame) => {
@@ -793,6 +844,7 @@ pub mod source {
     pub const SUN: u8 = 4;
     pub const FIRE: u8 = 8;
     pub const STAR: u8 = 16;
+    pub const SMOKE: u8 = 32;
 }
 
 /// A colour from 8-bit sRGB to linear.
@@ -1046,6 +1098,58 @@ impl EffectsCpu {
         (colour * intensity * alpha).extend(alpha)
     }
 
+    fn smoke_noise(&self, cell: IVec3, k: usize) -> f32 {
+        let h = hash_u32(
+            (cell.x as u32).wrapping_mul(73_856_093)
+                ^ (cell.y as u32).wrapping_mul(19_349_663)
+                ^ (cell.z as u32).wrapping_mul(83_492_791)
+                ^ (k as u32).wrapping_mul(2_246_822_519),
+        );
+        (h & 1023) as f32 / 1023.0
+    }
+
+    fn smoke_over(&self, ray: &PixelRay, k: usize) -> Vec4 {
+        let u = &self.uniform;
+        let base = u.smokes[k].truncate();
+        let lean = u.smoke_lean.truncate();
+        let height = u.smoke_lean.w;
+        let reach = SMOKE_RADIUS + SMOKE_SPREAD * height;
+        let top = base + lean * height;
+        let lo = Vec3::new(base.x.min(top.x) - reach, base.y, base.z.min(top.z) - reach);
+        let hi = Vec3::new(
+            base.x.max(top.x) + reach,
+            base.y + height,
+            base.z.max(top.z) + reach,
+        );
+        let (t0, t1) = Self::box_span(ray, lo, hi);
+        if t1 <= t0 {
+            return Vec4::ZERO;
+        }
+        let rise = u.time_step as f32 * SMOKE_RISE_PER_STEP;
+        let dt = (t1 - t0) / MARCH_STEPS as f32;
+        let mut depth = 0.0;
+        for i in 0..MARCH_STEPS {
+            let p = ray.origin + ray.dir * (t0 + (i as f32 + 0.5) * dt);
+            let h = (p.y - base.y).clamp(0.0, height);
+            let centre = base + lean * h;
+            let across = Vec2::new(p.x - centre.x, p.z - centre.z);
+            let r = SMOKE_RADIUS + SMOKE_SPREAD * h;
+            let core = (1.0 - across.dot(across) / (r * r)).max(0.0) * (1.0 - h / height);
+            let cell = (Vec3::new(across.x, h - rise, across.y) * SMOKE_GRID)
+                .floor()
+                .as_ivec3();
+            depth += (core * 1.5 - self.smoke_noise(cell, k) * 0.7).max(0.0) * dt;
+        }
+        let alpha = posterise(1.0 - (-depth * SMOKE_DENSITY).exp());
+        if alpha <= 0.0 {
+            return Vec4::ZERO;
+        }
+        let colour = self
+            .ramp_colour(u.haze_row, SMOKE_COLOUR_POS)
+            .lerp(self.sun_colour(), FOG_SUN_TINT);
+        (colour * alpha).extend(alpha)
+    }
+
     /// One EFFECTS texel, premultiplied, with its [`source`] bits.
     pub fn effects_pixel(&self, ray: &PixelRay) -> (Vec4, u8) {
         let u = &self.uniform;
@@ -1068,6 +1172,19 @@ impl EffectsCpu {
                 over(fire, out)
             } else {
                 over(out, fire)
+            };
+        }
+        for (k, top) in u.smokes.iter().enumerate().take(u.smoke_count as usize) {
+            let smoke = self.smoke_over(ray, k);
+            if smoke.w <= 0.0 {
+                continue;
+            }
+            sources |= source::SMOKE | source::HAZE | source::SUN;
+            let to_smoke = (top.truncate() - ray.origin).dot(ray.dir);
+            out = if to_smoke < fog_start {
+                over(smoke, out)
+            } else {
+                over(out, smoke)
             };
         }
         (out, sources)
@@ -1405,6 +1522,8 @@ mod tests {
             sun_pos: 1.0,
             stars: Vec::new(),
             haze_bands: HAZE_BANDS,
+            smokes: Vec::new(),
+            smoke_lean: Vec3::ZERO,
         };
         edit(&mut frame);
         let fx = EffectsCpu::new(
@@ -1575,6 +1694,139 @@ mod tests {
             let (dx, dy) = (t.cell.x - far.x, t.cell.y - far.y);
             dx * dx + dy * dy <= TORCH_REACH * TORCH_REACH
         }));
+    }
+
+    /// Step 61: a chimney 30 m ahead, its top 1 m up, smoking.
+    fn chimney_scene(palette: &Palette, lean: Vec3) -> (EffectsCpu, CompositeInput) {
+        scene_with(palette, 0.0, false, |frame| {
+            frame.fires.clear();
+            frame.fog = None;
+            frame.smokes = vec![Vec3::new(-1.5, 1.0, -30.0)];
+            frame.smoke_lean = lean;
+        })
+    }
+
+    /// The canvas pixel `p` lands on.
+    fn pixel_of(fx: &EffectsCpu, p: Vec3) -> (u32, u32) {
+        let u = &fx.uniform;
+        let view = u.world_from_view.inverse() * p.extend(1.0);
+        let clip = u.view_from_clip.inverse() * view;
+        let ndc = clip.truncate() / clip.w;
+        (
+            ((ndc.x * 0.5 + 0.5) * W as f32) as u32,
+            ((0.5 - ndc.y * 0.5) * H as f32) as u32,
+        )
+    }
+
+    /// Chimney smoke (step 61) keeps the hue check: it is the haze ramp
+    /// tinted toward the sun colour, never blooms, and covers some sky
+    /// above the chimney.
+    #[test]
+    fn chimney_smoke_keeps_the_hue_check_and_never_blooms() {
+        let palette = Palette::bundled();
+        let (fx, input) = chimney_scene(&palette, Vec3::ZERO);
+        let output = fx.composite(&input);
+        let failing = hue_check(&palette, fx_rows(&palette), &input, &output);
+        assert!(failing.is_empty(), "{} pixels stray in hue", failing.len());
+        let smoky: Vec<usize> = (0..output.len())
+            .filter(|&i| output[i].sources & source::SMOKE != 0)
+            .collect();
+        assert!(smoky.len() > 10, "the smoke is drawn: {}", smoky.len());
+        assert!(output.iter().all(|p| p.sources & source::FIRE == 0));
+        for y in 0..H {
+            for x in 0..W {
+                let ray = fx.pixel_ray(x, y, W, H, input.depth[(y * W + x) as usize]);
+                let (smoke, _) = fx.effects_pixel(&ray);
+                assert!(smoke.truncate().max_element() <= 1.0, "no HDR, so no bloom");
+            }
+        }
+    }
+
+    /// The smoke rises from the chimney's top and, in a wind, drifts the
+    /// way the wind blows; in a calm it stands straight.
+    #[test]
+    fn smoke_rises_and_leans_downwind() {
+        let palette = Palette::bundled();
+        let top = Vec3::new(-1.5, 1.0, -30.0);
+        let coverage = |fx: &EffectsCpu, input: &CompositeInput| -> (f32, usize) {
+            let (mut sum_x, mut n) = (0.0, 0);
+            for y in 0..H {
+                for x in 0..W {
+                    let i = (y * W + x) as usize;
+                    let ray = fx.pixel_ray(x, y, W, H, input.depth[i]);
+                    if fx.effects_pixel(&ray).0.w > 0.0 {
+                        sum_x += x as f32;
+                        n += 1;
+                    }
+                }
+            }
+            (sum_x / n.max(1) as f32, n)
+        };
+        let (calm_fx, calm_input) = chimney_scene(&palette, Vec3::ZERO);
+        let (calm_x, calm_n) = coverage(&calm_fx, &calm_input);
+        assert!(calm_n > 0);
+        let (base_x, base_y) = pixel_of(&calm_fx, top);
+        assert!(
+            (calm_x - base_x as f32).abs() < 3.0,
+            "{calm_x} over {base_x}"
+        );
+        // Nothing below the chimney's top.
+        for y in (base_y + 2)..H {
+            for x in 0..W {
+                let i = (y * W + x) as usize;
+                let ray = calm_fx.pixel_ray(x, y, W, H, calm_input.depth[i]);
+                assert_eq!(calm_fx.effects_pixel(&ray).0.w, 0.0, "at ({x}, {y})");
+            }
+        }
+        // A wind from the west blows it east, to the right.
+        let east = smoke_lean(Some(varif_core::Weather {
+            sky: varif_core::SkyState::Clear,
+            wind_from_deg: 270,
+            wind_force: 5,
+            visibility: varif_core::Visibility::Clear,
+        }));
+        assert!(east.x > 0.5 && east.z.abs() < 1e-5, "{east}");
+        let (windy_fx, windy_input) = chimney_scene(&palette, east);
+        let (windy_x, _) = coverage(&windy_fx, &windy_input);
+        assert!(windy_x > calm_x + 5.0, "{windy_x} east of {calm_x}");
+    }
+
+    /// The puffs move up a cell each 12 fps step, and stand still between.
+    #[test]
+    fn the_smoke_moves_in_steps() {
+        let palette = Palette::bundled();
+        let draw = |step: u32| {
+            let (fx, input) = scene_with(&palette, 0.0, false, |frame| {
+                frame.fires.clear();
+                frame.fog = None;
+                frame.smokes = vec![Vec3::new(-1.5, 1.0, -30.0)];
+                frame.time_step = step;
+            });
+            let output = fx.composite(&input);
+            output.iter().map(|p| p.rgb).collect::<Vec<_>>()
+        };
+        assert_eq!(draw(40), draw(40));
+        assert_ne!(draw(40), draw(43));
+    }
+
+    #[test]
+    fn the_shader_holds_every_smoke() {
+        assert!(EFFECTS_SHADER_SOURCE.contains(&format!("smokes: array<vec4<f32>, {MAX_SMOKES}>")));
+        assert!(EFFECTS_SHADER_SOURCE.contains(&format!("min(fx.smoke_count, {MAX_SMOKES}u)")));
+        for (name, value) in [
+            ("SMOKE_RADIUS", SMOKE_RADIUS),
+            ("SMOKE_SPREAD", SMOKE_SPREAD),
+            ("SMOKE_GRID", SMOKE_GRID),
+            ("SMOKE_RISE_PER_STEP", SMOKE_RISE_PER_STEP),
+            ("SMOKE_DENSITY", SMOKE_DENSITY),
+            ("SMOKE_COLOUR_POS", SMOKE_COLOUR_POS),
+        ] {
+            let line = format!("const {name}: f32 = ");
+            let at = EFFECTS_SHADER_SOURCE.find(&line).expect(name) + line.len();
+            let text = &EFFECTS_SHADER_SOURCE[at..];
+            let shader: f32 = text[..text.find(';').unwrap()].parse().unwrap();
+            assert_eq!(shader, value, "{name}");
+        }
     }
 
     #[test]

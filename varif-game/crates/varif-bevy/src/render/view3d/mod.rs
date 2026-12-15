@@ -28,6 +28,10 @@
 //! a composite after the surface LUT that lays them over the in-palette
 //! surfaces with bloom from the effects only, every colour bound to a
 //! palette ramp (D19).
+//!
+//! Step 61 adds small life ([`small_life`]): chimney smoke at meal hours,
+//! leaning with the visual weather's wind, and glints on the water, both
+//! read-only views of the world.
 
 pub mod effects;
 pub mod far;
@@ -36,6 +40,7 @@ pub mod id_pass;
 pub mod post;
 pub mod rig;
 pub mod sky_light;
+pub mod small_life;
 pub mod stream;
 pub mod surface;
 pub mod targets;
@@ -101,10 +106,11 @@ impl Plugin for View3dPlugin {
                     ground::walk_the_road,
                     ground::keep_origin_near,
                     sky_light::update_sky_light,
-                    surface::sync_surface_uniform,
+                    small_life::update_small_life,
                     ground::stream_terrain,
                     far::stream_far_terrain,
                     rig::place_camera,
+                    surface::sync_surface_uniform,
                     effects::place_effects_scene,
                     effects::update_effects_frame,
                 )
@@ -407,6 +413,50 @@ pub(crate) mod tests {
             let wanted = app.world().resource::<CameraRig>().fov_degrees();
             assert!((across - wanted).abs() < 1e-3, "{mode:?}: {across}°");
         }
+    }
+
+    /// Done when (Pixel Vista roadmap step 61): drop in and pull out
+    /// still change nothing. At breakfast, with the chimneys smoking and
+    /// the water glinting, drawing the 3D view leaves the world exactly as
+    /// it was, and dropping in and pulling out of it afterwards gives the
+    /// same bubble and the same world as it does on a world the view never
+    /// saw.
+    #[test]
+    fn smoke_and_glints_leave_drop_in_and_pull_out_unchanged() {
+        use super::effects::EffectsFrame;
+        use super::surface::WaterGlints;
+        use crate::game::testing::first_leg;
+        use crate::game::GameWorld;
+        use crate::InsertWorld;
+        use varif_core::Bubble;
+
+        let mut world = first_leg();
+        (world.hour, world.minute) = (7, 15);
+        let untouched = world.clone();
+        let mut app = view3d_app(1920, 1080);
+        app.insert_world(world);
+        stream_in(&mut app);
+        let mut steps = Vec::new();
+        for _ in 0..30 {
+            app.update();
+            steps.push(app.world().resource::<WaterGlints>().step);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(
+            !app.world().resource::<EffectsFrame>().smokes.is_empty(),
+            "the chimneys smoke at breakfast"
+        );
+        assert!(steps.first() < steps.last(), "the glints step: {steps:?}");
+        let seen = app.world().resource::<GameWorld>().0.clone();
+        assert_eq!(seen, untouched, "the view wrote nothing back");
+
+        let gen = super::ground::tests::slice_ground();
+        let round_trip = |mut world: varif_core::World| {
+            let bubble = Bubble::drop_in(&world, &gen).expect("drops in");
+            bubble.pull_out(&mut world, &gen).expect("pulls out");
+            (bubble, world)
+        };
+        assert_eq!(round_trip(seen), round_trip(untouched));
     }
 
     /// The near terrain streams in around the party when a world is

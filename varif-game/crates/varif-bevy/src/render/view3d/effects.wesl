@@ -3,7 +3,8 @@
 //
 // Two entry points share this module:
 // - `effects_fragment` draws the EFFECTS target (Rgba16Float, premultiplied,
-//   HDR): one fog bank and up to four fires, each a world-space volume marched
+//   HDR): one fog bank, up to four fires and up to three chimney smokes
+//   (step 61), each a world-space volume marched
 //   along the pixel's ray and cut off at the surface depth, so they are
 //   depth-tested against the ground.
 // - `composite_fragment` runs after the surface LUT + outline pass: the sky
@@ -46,6 +47,11 @@ struct EffectsUniform {
     star_count: u32,
     // xyz: a star's direction; w: its place on the gold ramp.
     stars: array<vec4<f32>, 36>,
+    // Chimney smoke (step 61). xyz: a smoking chimney's top.
+    smokes: array<vec4<f32>, 3>,
+    // xyz: the smoke's drift across a metre up; w: how high it rises.
+    smoke_lean: vec4<f32>,
+    smoke_count: u32,
 }
 
 @group(0) @binding(0)
@@ -76,6 +82,12 @@ const FIRE_GRID: f32 = 10.0;
 const FIRE_GLOW: f32 = 2.0;
 const FIRE_DENSITY: f32 = 6.0;
 const NO_SURFACE: f32 = 1e9;
+const SMOKE_RADIUS: f32 = 0.3;
+const SMOKE_SPREAD: f32 = 0.12;
+const SMOKE_GRID: f32 = 3.0;
+const SMOKE_RISE_PER_STEP: f32 = 0.1;
+const SMOKE_DENSITY: f32 = 1.5;
+const SMOKE_COLOUR_POS: f32 = 0.4;
 
 fn hash_u32(v_in: u32) -> u32 {
     var v = v_in;
@@ -254,6 +266,49 @@ fn fire_over(ray: Ray, k: u32) -> vec4<f32> {
     return vec4<f32>(colour * intensity * alpha, alpha);
 }
 
+fn smoke_noise(cell: vec3<i32>, k: u32) -> f32 {
+    let h = hash_u32(
+        (u32(cell.x) * 73856093u) ^ (u32(cell.y) * 19349663u) ^ (u32(cell.z) * 83492791u)
+            ^ (k * 2246822519u),
+    );
+    return f32(h & 1023u) / 1023.0;
+}
+
+// Chimney `k`'s smoke over `ray`: a column widening as it rises, leaning
+// downwind, its puffs rising a cell at a time. Premultiplied, never HDR.
+fn smoke_over(ray: Ray, k: u32) -> vec4<f32> {
+    let base = fx.smokes[k].xyz;
+    let lean = fx.smoke_lean.xyz;
+    let height = fx.smoke_lean.w;
+    let reach = SMOKE_RADIUS + SMOKE_SPREAD * height;
+    let top = base + lean * height;
+    let lo = vec3<f32>(min(base.x, top.x) - reach, base.y, min(base.z, top.z) - reach);
+    let hi = vec3<f32>(max(base.x, top.x) + reach, base.y + height, max(base.z, top.z) + reach);
+    let span = box_span(ray, lo, hi);
+    if span.y <= span.x {
+        return vec4<f32>(0.0);
+    }
+    let rise = f32(fx.time_step) * SMOKE_RISE_PER_STEP;
+    let dt = (span.y - span.x) / f32(MARCH_STEPS);
+    var depth = 0.0;
+    for (var i = 0u; i < MARCH_STEPS; i = i + 1u) {
+        let p = ray.origin + ray.dir * (span.x + (f32(i) + 0.5) * dt);
+        let h = clamp(p.y - base.y, 0.0, height);
+        let centre = base + lean * h;
+        let across = vec2<f32>(p.x - centre.x, p.z - centre.z);
+        let r = SMOKE_RADIUS + SMOKE_SPREAD * h;
+        let core = max(1.0 - dot(across, across) / (r * r), 0.0) * (1.0 - h / height);
+        let cell = vec3<i32>(floor(vec3<f32>(across.x, h - rise, across.y) * SMOKE_GRID));
+        depth = depth + max(core * 1.5 - smoke_noise(cell, k) * 0.7, 0.0) * dt;
+    }
+    let alpha = posterise(1.0 - exp(-depth * SMOKE_DENSITY));
+    if alpha <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let colour = mix(ramp_colour(fx.haze_row, SMOKE_COLOUR_POS), sun_colour(), FOG_SUN_TINT);
+    return vec4<f32>(colour * alpha, alpha);
+}
+
 // `front` over `back`, premultiplied.
 fn over(front: vec4<f32>, back: vec4<f32>) -> vec4<f32> {
     return front + back * (1.0 - front.a);
@@ -276,6 +331,18 @@ fn effects_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             out = over(fire, out);
         } else {
             out = over(out, fire);
+        }
+    }
+    for (var k = 0u; k < min(fx.smoke_count, 3u); k = k + 1u) {
+        let smoke = smoke_over(ray, k);
+        if smoke.a <= 0.0 {
+            continue;
+        }
+        let to_smoke = dot(fx.smokes[k].xyz - ray.origin, ray.dir);
+        if to_smoke < fog_start {
+            out = over(smoke, out);
+        } else {
+            out = over(out, smoke);
         }
     }
     return out;
