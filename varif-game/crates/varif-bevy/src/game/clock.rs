@@ -37,7 +37,7 @@ impl Plugin for ClockPlugin {
     }
 }
 
-fn pump_clock(
+pub(crate) fn pump_clock(
     time: Res<Time>,
     queue: Option<Res<PlaybackQueue>>,
     mut game: ResMut<GameWorld>,

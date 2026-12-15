@@ -212,6 +212,7 @@ pub(crate) fn build_ground(
     mut commands: Commands,
     world: Option<Res<GameWorld>>,
     generation: Res<WorldGeneration>,
+    shared_ground: Option<Res<crate::game::level::WorldGround>>,
     ground: Option<Res<Ground>>,
     stream: Option<ResMut<TerrainStream>>,
     chunks: Query<Entity, DrawnTerrain>,
@@ -229,7 +230,10 @@ pub(crate) fn build_ground(
     let Some(palette_gpu) = palette_gpu else {
         return;
     };
-    let gen = built_in_ground(world.0.game_seed());
+    let gen = shared_ground
+        .filter(|g| g.generation == generation.0)
+        .map(|g| g.gen.clone())
+        .unwrap_or_else(|| Arc::new(built_in_ground(world.0.game_seed())));
     let palette = Palette::bundled();
     let colours = TerrainColours::new(&palette, &gen.maps.table);
     let initial_origin = starting_focus(&world.0, &gen).map(|focus| {
@@ -256,22 +260,32 @@ pub(crate) fn build_ground(
         commands.insert_resource(TerrainMaterial(handle));
     }
     commands.insert_resource(Ground {
-        gen: Arc::new(gen),
+        gen,
         palette: Arc::new(palette),
         colours: Arc::new(colours),
         generation: generation.0,
     });
 }
 
-/// Walks the view along its road from the keyboard (PLACEHOLDER, see the
-/// module notes).
+/// Keeps [`ViewFocus`] on the active bubble's party cell when dropped in
+/// (step 66), or falls back to the placeholder road walk in standalone 3D
+/// harnesses without [`ActiveBubble`].
 pub(crate) fn walk_the_road(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     time: Res<Time>,
     ground: Option<Res<Ground>>,
     strategy: Option<Res<super::strategy::StrategyView>>,
+    bubble: Option<Res<crate::game::level::ActiveBubble>>,
     focus: Option<ResMut<ViewFocus>>,
 ) {
+    if let Some(bubble) = bubble.as_deref() {
+        if let (Some(cell), Some(mut focus)) = (bubble.party_cell(), focus) {
+            if focus.cell != cell {
+                focus.cell = cell;
+            }
+        }
+        return;
+    }
     if strategy.is_some_and(|s| s.active) {
         return;
     }

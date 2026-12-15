@@ -9,6 +9,7 @@
 pub mod clock;
 pub mod commands;
 pub mod index;
+pub mod level;
 pub mod mode;
 pub mod playback;
 pub mod probe;

@@ -160,12 +160,17 @@ pub(crate) fn perform_actions(
     mut actions: MessageReader<HudAction>,
     game: Res<GameWorld>,
     selected: Res<SelectedPlace>,
+    view: Option<Res<crate::View>>,
+    bubble: Option<Res<super::level::ActiveBubble>>,
     mut plan: ResMut<TravelPlan>,
     mut queue: Option<ResMut<PlaybackQueue>>,
     mut note: ResMut<HudNote>,
     mut map_open: ResMut<MapOpen>,
     mut commands: MessageWriter<GameCommand>,
+    mut level_actions: Option<MessageWriter<super::level::LevelAction>>,
 ) {
+    let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
+    let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
     for action in actions.read() {
         let busy = queue.as_ref().is_some_and(|queue| queue.0.busy());
         let command = match action {
@@ -183,11 +188,30 @@ pub(crate) fn perform_actions(
             }
             _ if busy => continue,
             HudAction::ToggleMap => {
-                map_open.0 = !map_open.0;
+                if is_3d {
+                    if let Some(level) = level_actions.as_mut() {
+                        if dropped_in {
+                            level.write(super::level::LevelAction::PullOut);
+                        } else {
+                            level.write(super::level::LevelAction::DropIn);
+                        }
+                    } else {
+                        map_open.0 = !map_open.0;
+                    }
+                } else {
+                    map_open.0 = !map_open.0;
+                }
                 continue;
             }
             HudAction::Travel => match next_travel(&game.0, &mut plan.0, selected.0) {
-                Ok(command) => command,
+                Ok(command) => {
+                    if is_3d && dropped_in {
+                        if let Some(level) = level_actions.as_mut() {
+                            level.write(super::level::LevelAction::PullOut);
+                        }
+                    }
+                    command
+                }
                 Err(problem) => {
                     note.0 = Some(problem.note().to_string());
                     continue;

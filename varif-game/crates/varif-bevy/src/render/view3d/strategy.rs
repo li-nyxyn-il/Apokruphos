@@ -806,14 +806,16 @@ fn named_swatch(palette: &Palette, name: &str) -> u8 {
 
 // --- Systems -----------------------------------------------------------------
 
-/// Updates [`StrategyView::active`] from `Mode`, `MapOpen`, `PlaybackQueue`
-/// and the `M` hotkey, and manages `MapOpen` when leaving `Mode::Place`.
+/// Updates [`StrategyView::active`] from [`ActiveBubble`] (when [`LevelPlugin`]
+/// is present) or `Mode`, `MapOpen`, `PlaybackQueue` and `M` in standalone
+/// harnesses.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sync_strategy_active(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mode: Option<Res<State<Mode>>>,
     world: Option<Res<GameWorld>>,
     queue: Option<Res<PlaybackQueue>>,
+    bubble: Option<Res<crate::game::level::ActiveBubble>>,
     mut map_open: Option<ResMut<MapOpen>>,
     mut strategy: ResMut<StrategyView>,
 ) {
@@ -823,6 +825,18 @@ pub(crate) fn sync_strategy_active(
         .is_some_and(|w| w.0.conversation.is_some() || w.0.fight.is_some());
     let card_open = queue.as_deref().is_some_and(|q| q.0.card().is_some());
     let busy = queue.as_deref().is_some_and(|q| q.0.busy());
+
+    if let Some(bubble) = bubble.as_deref() {
+        let active = match mode_val {
+            Some(Mode::Title | Mode::Editor) => false,
+            Some(_) => !bubble.is_dropped_in(),
+            None => !bubble.is_dropped_in() && strategy.manual_open,
+        };
+        if strategy.active != active {
+            strategy.active = active;
+        }
+        return;
+    }
 
     if mode_val.is_some_and(|m| m != Mode::Place) {
         if let Some(open) = map_open.as_mut() {
