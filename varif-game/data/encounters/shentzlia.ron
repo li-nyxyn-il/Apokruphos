@@ -1,0 +1,19 @@
+// The encounter table of one biome (Fauna 6.3, 8.1; Mob0 and Mob1). See
+// yhlvyn_gorge.ron for the format.
+//
+// PLACEHOLDER weights and hours (Casimir, 16 Dec 2026: start with the two
+// slice biomes, placeholder weights). Roster from the Fauna page, sections 4
+// and 5 (the whiteboard ecology): bison, wild oxen, pronghorn, jackalopes,
+// coyotes and the mirasyn. Mole squirrels, eagles and the white falcon are
+// scenery, not encounters.
+EncounterTable(
+    biome: "shentzlia",
+    entries: [
+        (mob: "pronghorn", weight: 22),
+        (mob: "jackalope", weight: 20),
+        (mob: "bison", weight: 18),
+        (mob: "wild_ox", weight: 14),
+        (mob: "coyote", weight: 14, hours: Some((17, 7))),
+        (mob: "mirasyn", weight: 5, hours: Some((6, 19))),
+    ],
+)

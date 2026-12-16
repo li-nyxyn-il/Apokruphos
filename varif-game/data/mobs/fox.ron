@@ -1,0 +1,23 @@
+// One species (Fauna design 8.1; combat spec C5). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// A stand-in for the Act I slice (Casimir, 16 Dec 2026: start the fauna
+// tables). road_weight is 0: it is met through the biome encounter tables
+// in data/encounters/, not on every road.
+// Hunts jackalopes and hares; shy of people (Fauna section 5).
+MobDef(
+    id: "fox",
+    name: "Fox",
+    family: SmallPredator,
+    temperament: Skittish,
+    group: (1, 1),
+    threat: 1,
+    health: 15,
+    damage: (1, 3),
+    damage_kind: Pierce,
+    combat_speed: 20,
+    morale: 20,
+    hostile: false,
+    spoil_hours: 24,
+    road_weight: 0,
+)

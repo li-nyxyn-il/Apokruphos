@@ -1,0 +1,23 @@
+// One species (Fauna design 8.1; combat spec C5). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// A stand-in for the Act I slice (Casimir, 16 Dec 2026: start the fauna
+// tables). road_weight is 0: it is met through the biome encounter tables
+// in data/encounters/, not on every road.
+// Fast and skittish, in herds on open flats; food and hide (Fauna section 5).
+MobDef(
+    id: "pronghorn",
+    name: "Pronghorn",
+    family: Grazer,
+    temperament: Skittish,
+    group: (2, 8),
+    threat: 1,
+    health: 35,
+    damage: (1, 4),
+    damage_kind: Pierce,
+    combat_speed: 20,
+    morale: 25,
+    hostile: false,
+    spoil_hours: 48,
+    road_weight: 0,
+)

@@ -12,10 +12,10 @@
 //! is a wraith, and a sprait or daemon is a kryptid, a wraith with a body.
 //! A working animal's definition (the horse) gives a mount its numbers.
 //!
-//! Not here yet: encounter tables by biome, habitat, senses and the AI
-//! states of mobs out of a fight (Fauna Mob0 to Mob3), and tracking,
-//! taming, harvest and ownership (Mob7). Until encounter tables exist, a
-//! definition's `road_weight` stands in for them on every road. Wraiths
+//! Encounter tables by biome are in [`crate::encounter`]. Not here yet:
+//! habitat, senses and the AI states of mobs out of a fight (Fauna Mob2 and
+//! Mob3), and tracking, taming, harvest and ownership (Mob7). Where a road
+//! has no biome table, a definition's `road_weight` stands in for one. Wraiths
 //! spawn by height, mist and hour (Fauna 6.8), which is not built either,
 //! so they are only met through [`crate::Command::MeetMobs`].
 
@@ -343,7 +343,9 @@ pub fn parse_mob(text: &str) -> Result<MobDef, String> {
 const MOB_FILES: &[(&str, &str)] = &[
     ("bear", include_str!("../../../data/mobs/bear.ron")),
     ("bison", include_str!("../../../data/mobs/bison.ron")),
+    ("coyote", include_str!("../../../data/mobs/coyote.ron")),
     ("deer", include_str!("../../../data/mobs/deer.ron")),
+    ("fox", include_str!("../../../data/mobs/fox.ron")),
     ("horse", include_str!("../../../data/mobs/horse.ron")),
     (
         "jackalope",
@@ -351,11 +353,17 @@ const MOB_FILES: &[(&str, &str)] = &[
     ),
     ("lion", include_str!("../../../data/mobs/lion.ron")),
     ("mahni", include_str!("../../../data/mobs/mahni.ron")),
+    ("mirasyn", include_str!("../../../data/mobs/mirasyn.ron")),
+    (
+        "pronghorn",
+        include_str!("../../../data/mobs/pronghorn.ron"),
+    ),
     (
         "red_falcon",
         include_str!("../../../data/mobs/red_falcon.ron"),
     ),
     ("whyndigo", include_str!("../../../data/mobs/whyndigo.ron")),
+    ("wild_ox", include_str!("../../../data/mobs/wild_ox.ron")),
     ("wolf", include_str!("../../../data/mobs/wolf.ron")),
 ];
 

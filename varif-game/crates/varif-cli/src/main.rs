@@ -177,6 +177,18 @@ fn main() {
         Ok(layout) => world.set_map_layout(&layout),
         Err(error) => eprintln!("Could not read the map layout beside {path}: {error}"),
     }
+    // Encounters come from the biome tables along each road's line, read
+    // from the maps in the data, as in the game.
+    match varif_core::WorldMaps::read(&Path::new(&path).join("maps")) {
+        Ok(maps) => match varif_core::parse_world_file(&text) {
+            Ok(file) => {
+                let gen = varif_core::WorldGen::new(world.game_seed(), &file, maps);
+                world.set_road_biomes(varif_core::encounter::road_biome_profiles(&gen));
+            }
+            Err(error) => eprintln!("Could not read the roads of {path}: {error}"),
+        },
+        Err(error) => eprintln!("Could not read the maps in {path}: {error}"),
+    }
 
     println!("{}\n", help());
     look(&world);
