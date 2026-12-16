@@ -84,7 +84,7 @@ mod tests {
             dir.to_path_buf(),
         )
         .unwrap();
-        assert_eq!(context.factions.len(), 148);
+        assert_eq!(context.factions.len(), 150);
         assert!(context
             .factions
             .iter()
@@ -98,7 +98,7 @@ mod tests {
             .map(|faction| faction.id.key())
             .filter(|key| *key != "ecumenci")
             .collect();
-        assert_eq!(keys.len(), 147);
+        assert_eq!(keys.len(), 149);
         assert_eq!(keys, expected);
     }
 }
