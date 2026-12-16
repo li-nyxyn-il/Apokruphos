@@ -208,6 +208,104 @@ impl World {
     ///
     /// COMBAT: PROPOSED links, and friendliness does not raise aggression
     /// yet (C3b).
+    /// Moves a fight that has just begun onto the generated ground around
+    /// the party, when the party is dropped in (Pixel Vista step 52). The
+    /// field keeps its size; [`FightGrid::from_ground`] reads it from the
+    /// bubble's chunks, placed so the party's leader stands on the party's
+    /// own cell, where the open field would have put them. Every fighter
+    /// then takes the free walkable cell nearest where it would stand: the
+    /// party by the usual formation, a foe where it stands in the bubble if
+    /// that is on the field, else by the formation. A new post goes to each
+    /// fighter's planner.
+    ///
+    /// Only a fight that has played no round and is still on the open field
+    /// moves; returns whether it moved. Nothing moves when the party's cell
+    /// cannot be stood on or the field has too few free cells, so the fight
+    /// stays on the open field. ASSUMPTION: the field faces east, party
+    /// west, foes east, as the open field does.
+    pub fn lay_fight_on_ground(&mut self, bubble: &crate::bubble::Bubble) -> bool {
+        let Some(active) = self.fight.as_ref() else {
+            return false;
+        };
+        if active.fight.round != 1 || active.fight.grid.origin.is_some() {
+            return false;
+        }
+        let lead = formation_cell(0, 2, -1);
+        let origin = crate::space::WorldCell::new(bubble.party.x - lead.x, bubble.party.y - lead.y);
+        let chunks: Vec<_> = bubble.chunks.values().cloned().collect();
+        let grid = FightGrid::from_ground(origin, SCENE_WIDTH, SCENE_HEIGHT, &chunks);
+        if !grid.walkable(lead) {
+            return false;
+        }
+        let local = |cell: crate::space::WorldCell| Cell::new(cell.x - origin.x, cell.y - origin.y);
+        let on_field = |cell: Cell| {
+            (0..SCENE_WIDTH as i32).contains(&cell.x) && (0..SCENE_HEIGHT as i32).contains(&cell.y)
+        };
+        let stands: BTreeMap<PersonId, Cell> = bubble
+            .people
+            .iter()
+            .map(|&(id, cell)| (id, local(cell)))
+            .filter(|&(_, cell)| on_field(cell))
+            .collect();
+        // Party first, in formation order, so the leader keeps the party's
+        // cell; then the foes, in formation order.
+        let mut order: Vec<(Side, Cell, ActorKey)> = active
+            .fight
+            .fighters
+            .values()
+            .map(|f| (f.side, f.cell, f.key))
+            .collect();
+        order.sort_by_key(|&(side, cell, _)| {
+            (
+                side != Side::PARTY,
+                cell != lead,
+                (cell.x - lead.x).abs(),
+                cell.y,
+            )
+        });
+        let free: Vec<Cell> = (0..SCENE_HEIGHT as i32)
+            .flat_map(|y| (0..SCENE_WIDTH as i32).map(move |x| Cell::new(x, y)))
+            .filter(|&cell| grid.walkable(cell))
+            .collect();
+        if free.len() < order.len() {
+            return false;
+        }
+        let mut taken = BTreeSet::new();
+        let mut placed = Vec::new();
+        for (side, cell, key) in order {
+            let want = if side == Side::PARTY {
+                cell
+            } else {
+                active
+                    .people
+                    .get(&key)
+                    .and_then(|id| stands.get(id))
+                    .copied()
+                    .unwrap_or(cell)
+            };
+            let Some(&at) = free
+                .iter()
+                .filter(|c| !taken.contains(*c))
+                .min_by_key(|c| ((c.x - want.x).abs() + (c.y - want.y).abs(), c.y, c.x))
+            else {
+                return false;
+            };
+            taken.insert(at);
+            placed.push((key, at));
+        }
+        let active = self.fight.as_mut().expect("checked above");
+        active.fight.grid = grid;
+        for (key, at) in placed {
+            if let Some(fighter) = active.fight.fighters.get_mut(&key) {
+                fighter.cell = at;
+            }
+            if let Some(profile) = active.fight.ai.profiles.get_mut(&key) {
+                profile.post = at;
+            }
+        }
+        true
+    }
+
     pub(super) fn ai_profile(&self, id: PersonId, post: Cell) -> AiProfile {
         let Some(sheet) = self.person(id).and_then(|p| p.sheet.as_ref()) else {
             return AiProfile::new(Archetype::Brawler, DEFAULT_MORALE, post);

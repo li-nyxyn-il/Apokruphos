@@ -416,3 +416,37 @@ fn a_save_on_the_ground_reloads_to_the_same_world_and_bubble() {
     let old = GameSave::from_ron(&world.to_ron().unwrap()).unwrap();
     assert_eq!((old.world, old.ground), (world, None));
 }
+
+#[test]
+fn a_fight_begun_dropped_in_moves_onto_the_ground_around_the_party() {
+    let mut world = first_leg();
+    let gen = ground(&world);
+    stand_at(&mut world, "yhlgrym", "market");
+    let bubble = Bubble::drop_in(&world, &gen).unwrap();
+    let foe = world
+        .nearby_npcs()
+        .into_iter()
+        .find(|&id| !world.person(id).unwrap().in_party)
+        .expect("someone at the market");
+    world.apply(Command::BeginFight { person: foe }).unwrap();
+
+    assert!(world.lay_fight_on_ground(&bubble));
+    let fight = &world.fight.as_ref().unwrap().fight;
+    let grid = &fight.grid;
+    let leader = fight
+        .fighters
+        .values()
+        .find(|f| grid.world_cell(f.cell) == Some(bubble.party));
+    assert!(leader.is_some(), "the leader stands on the party's cell");
+    let cells: std::collections::BTreeSet<_> = fight.fighters.values().map(|f| f.cell).collect();
+    assert_eq!(cells.len(), fight.fighters.len(), "one fighter a cell");
+    assert!(cells.iter().all(|&c| grid.walkable(c)));
+    assert!(!world.lay_fight_on_ground(&bubble), "a fight moves once");
+
+    // The fight plays out on the ground.
+    world.apply(Command::AutoResolve).unwrap();
+    assert!(world
+        .fight
+        .as_ref()
+        .is_none_or(|f| f.fight.outcome.is_some()));
+}
