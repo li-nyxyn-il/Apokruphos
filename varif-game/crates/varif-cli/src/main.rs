@@ -6,6 +6,9 @@
 //! `cargo run -- check-data [--strict] [data folder]` checks the data instead
 //! and prints its errors and warnings.
 //!
+//! `cargo run -- gen-npcs --place <key> [options]` makes a batch of NPCs who
+//! live there and prints them as people files; `--help` lists the options.
+//!
 //! `cargo run -- placeholder-maps [maps folder]` writes the placeholder
 //! height and biome maps of the slice route into `data/world/maps`.
 //!
@@ -14,6 +17,7 @@
 //! default, and writes it into `data/world/roads.ron`.
 
 mod check;
+mod gen;
 mod placeholder;
 mod road_shapes;
 
@@ -119,6 +123,9 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     if args.get(1).map(String::as_str) == Some("check-data") {
         process::exit(check::run(&args[2..]));
+    }
+    if args.get(1).map(String::as_str) == Some("gen-npcs") {
+        process::exit(gen::run(&args[2..]));
     }
     if args.get(1).map(String::as_str) == Some("placeholder-maps") {
         process::exit(placeholder::run(&args[2..]));

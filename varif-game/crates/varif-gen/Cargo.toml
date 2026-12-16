@@ -1,0 +1,10 @@
+[package]
+name = "varif-gen"
+version.workspace = true
+edition.workspace = true
+description = "Authoring tools that generate world data for Varif, starting with NPCs. The game never calls them."
+
+[dependencies]
+varif-core = { path = "../varif-core" }
+serde.workspace = true
+ron.workspace = true
