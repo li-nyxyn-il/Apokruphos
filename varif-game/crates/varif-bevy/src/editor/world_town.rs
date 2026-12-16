@@ -7,7 +7,7 @@
 //! step. The logic is in [`super::town_paint`].
 
 use bevy_egui::egui;
-use varif_core::{Place, TownGrid, MAX_TOWN_HEIGHT};
+use varif_core::{Place, StampMode, TownGrid, MAX_TOWN_HEIGHT};
 
 use super::town_paint::{paint, resize, unreached, Brush};
 use super::world_mode::WorldMode;
@@ -159,6 +159,26 @@ pub fn town_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) 
         }
         return;
     };
+    let grid = world.doc.world().towns[town].clone();
+
+    // ---- How the grid sits on the ground (step 69) ----
+    ui.horizontal(|ui| {
+        ui.label("Sits on the ground");
+        let mut stamp = grid.stamp;
+        ui.radio_value(&mut stamp, StampMode::Terraced, "Terraced")
+            .on_hover_text("A flat base, graded back to the ground round it");
+        ui.radio_value(&mut stamp, StampMode::Draped, "Draped")
+            .on_hover_text("Each height stands on the ground under it");
+        if stamp != grid.stamp {
+            let mut after = grid.clone();
+            after.stamp = stamp;
+            *status = match world.doc.set_town(town, after) {
+                Ok(()) => format!("{} is now {stamp:?}. It is not saved yet.", place.name),
+                Err(message) => message,
+            };
+        }
+        ui.toggle_value(&mut world.preview.open, "3D preview");
+    });
     let grid = world.doc.world().towns[town].clone();
 
     // ---- The brush ----
