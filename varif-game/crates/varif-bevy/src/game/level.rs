@@ -209,8 +209,24 @@ pub struct LevelPlugin;
 impl Plugin for LevelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ActiveBubble>()
+            .init_resource::<super::save::SavePath>()
+            .init_resource::<super::save::PendingGround>()
+            .add_message::<super::save::SaveAction>()
             .init_resource::<FreeWalk>()
             .add_message::<LevelAction>()
+            .add_systems(
+                Update,
+                super::save::read_save_keys
+                    .in_set(GameSet::Input)
+                    .run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                super::save::run_save_actions
+                    .in_set(GameSet::Command)
+                    .before(super::commands::load_worlds)
+                    .run_if(resource_exists::<GameWorld>),
+            )
             .add_systems(
                 Update,
                 read_level_keys
@@ -346,12 +362,37 @@ fn apply_level_actions(
     mut refused: MessageWriter<CommandRefused>,
     mut seen_generation: Local<Option<u32>>,
     mut auto_dropped_for_mode: Local<bool>,
+    mut pending: ResMut<super::save::PendingGround>,
 ) {
     let current_gen = generation.0;
     if *seen_generation != Some(current_gen) {
         *seen_generation = Some(current_gen);
         bubble.0 = None;
         *auto_dropped_for_mode = false;
+    }
+
+    // A loaded save's bubble (step 70), once the loaded world's ground is
+    // built: the party stands where it stood when it was saved.
+    if let Some(ground) = ground.as_deref().filter(|g| g.generation == current_gen) {
+        if let Some(save) = pending.0.take() {
+            match save.restore(&ground.gen) {
+                Ok((_, restored, edited)) => {
+                    bubble.0 = restored;
+                    *auto_dropped_for_mode = true;
+                    if let Some(open) = map_open.as_mut() {
+                        open.set_if_neq(MapOpen(false));
+                    }
+                    if let (Some(text), Some(note)) = (edited, note.as_mut()) {
+                        note.0 = Some(text);
+                    }
+                }
+                Err(error) => {
+                    if let Some(note) = note.as_mut() {
+                        note.0 = Some(format!("The save's ground could not be restored: {error}."));
+                    }
+                }
+            }
+        }
     }
 
     // Pull out automatically if the party camped or entered the title/editor.
@@ -685,6 +726,33 @@ mod tests {
             "road advances from {start:?} toward {end:?}"
         );
         path
+    }
+
+    #[test]
+    fn a_save_reloads_to_the_same_world_and_bubble() {
+        let mut app = three_d_app();
+        let scratch = std::env::temp_dir().join(format!("varif-save-{}.ron", std::process::id()));
+        app.insert_resource(super::super::save::SavePath(scratch.clone()));
+        assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
+        let world = app.world().resource::<GameWorld>().0.clone();
+        let bubble = app.world().resource::<ActiveBubble>().0.clone();
+        app.world_mut()
+            .write_message(super::super::save::SaveAction::Save);
+        app.update();
+
+        // Pull out, so the state differs, then load.
+        press_hud(&mut app, HudAction::ToggleMap);
+        app.update();
+        assert!(!app.world().resource::<ActiveBubble>().is_dropped_in());
+        app.world_mut()
+            .write_message(super::super::save::SaveAction::Load);
+        app.update();
+        app.update();
+        std::fs::remove_file(&scratch).ok();
+
+        assert_eq!(app.world().resource::<GameWorld>().0, world);
+        assert_eq!(app.world().resource::<ActiveBubble>().0, bubble);
+        assert!(!app.world().resource::<StrategyView>().active);
     }
 
     #[test]

@@ -204,6 +204,20 @@ impl TerrainEdits {
         TerrainEdits::from_files(&files, table)
     }
 
+    /// A short fingerprint of every edit, `fnv1a:` and 16 hex digits, so a
+    /// save can tell whether the ground it stood on has been edited since
+    /// (roadmap step 70). No edits at all is `none`.
+    pub fn digest(&self) -> String {
+        if self.chunks.is_empty() {
+            return "none".to_string();
+        }
+        let mut text = String::new();
+        for (coord, edits) in &self.chunks {
+            text.push_str(&edits.to_text(*coord));
+        }
+        format!("fnv1a:{:016x}", crate::chunk::fnv1a(text.as_bytes()))
+    }
+
     /// True when there are no edits at all.
     pub fn is_empty(&self) -> bool {
         self.chunks.is_empty()
