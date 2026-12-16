@@ -24,6 +24,7 @@ pub mod crossing;
 pub mod data;
 pub mod dialogue;
 pub mod edits;
+pub mod encounter;
 pub mod faction;
 pub mod fatigue;
 pub mod ids;

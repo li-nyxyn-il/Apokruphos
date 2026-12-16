@@ -280,7 +280,7 @@ impl Plugin for LevelPlugin {
             )
             .add_systems(
                 Update,
-                (ensure_world_ground, apply_level_actions)
+                (ensure_world_ground, apply_level_actions, give_road_biomes)
                     .chain()
                     .in_set(GameSet::Command)
                     .after(apply_commands)
@@ -422,6 +422,16 @@ fn ensure_world_ground(
         gen: Arc::new(built_in_ground(game.0.game_seed())),
         generation: generation.0,
     });
+}
+
+/// Gives the world each drawn road's biomes from the generated ground, for
+/// the encounter tables ([`varif_core::encounter`]), whenever the world has
+/// none (a new or loaded world: they are not saved).
+fn give_road_biomes(ground: Option<Res<WorldGround>>, mut game: ResMut<GameWorld>) {
+    if let (Some(ground), true) = (ground, game.0.road_biomes.is_empty()) {
+        game.0
+            .set_road_biomes(varif_core::encounter::road_biome_profiles(&ground.gen));
+    }
 }
 
 /// Applies [`LevelAction`]s to [`ActiveBubble`] and [`GameWorld`], and keeps
@@ -864,9 +874,11 @@ mod tests {
             .expect("a free cell next to the party");
         let cell = WorldCell::new(corner.x + target.x, corner.y + target.y);
         // The ground streams in on background tasks: wait for the field's
-        // cell and for the camera to finish easing.
+        // cell and for the camera to finish easing. A deadline, not a count of
+        // updates, so a busy test machine gets the same wall-clock time.
         let mut height = None;
-        for _ in 0..600 {
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while std::time::Instant::now() < deadline {
             app.update();
             let stream = app
                 .world()
@@ -1166,6 +1178,7 @@ mod tests {
         let mut cli = first_leg();
         // The CLI reads the map layout beside the data, as the game does.
         cli.set_map_layout(&crate::render::strategic::GameLayout::default().0);
+        cli.set_road_biomes(varif_core::encounter::road_biome_profiles(&gen));
         let mut cli_events: Vec<Event> = Vec::new();
         let mut cli_bubble: Option<Bubble> = None;
 

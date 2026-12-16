@@ -256,11 +256,6 @@ impl World {
         });
     }
 
-    /// What a road encounter meets, if any species is met on roads: a
-    /// species by its road weight and a group size from its range, both
-    /// drawn from the game seed, the day and the road (Fauna 8.4), never
-    /// from the world's running random stream. PLACEHOLDER for Fauna's
-    /// encounter tables by biome and hour (Mob1).
     /// Whether the party meets something on the road between `from` and
     /// `to` today, with `percent` chance. Drawn from the game seed, the day
     /// and the road like [`World::road_mobs`], never from the world's
@@ -279,6 +274,13 @@ impl World {
         roll_chance(draw, percent)
     }
 
+    /// What a road encounter meets: a species and a group size from its
+    /// range, both drawn from the game seed, the day and the road (Fauna
+    /// 8.4), never from the world's running random stream. The species
+    /// comes from the encounter table of the biome the party is walking
+    /// through ([`crate::encounter`]), by weight among those about at the
+    /// hour; where the road has no biome profile or the biome no table, by
+    /// every species' own road weight.
     pub(crate) fn road_mobs(&self, from: u64, to: u64) -> Option<(&'static MobDef, u8)> {
         let day = u64::from(self.date.days_since(crate::Date {
             year: 0,
@@ -286,25 +288,36 @@ impl World {
         }));
         let (a, b) = if from <= to { (from, to) } else { (to, from) };
         let fields = [day, a, b];
-        let total: u64 = mobs().values().map(|d| u64::from(d.road_weight)).sum();
-        if total == 0 {
-            return None;
-        }
         let draw = derive(
             self.game_seed(),
             DOMAIN_ENCOUNTER,
             &[&fields[..], &[ENCOUNTER_SPECIES]].concat(),
         );
-        let mut pick = draw % total;
-        let def = mobs().values().find(|d| {
-            let weight = u64::from(d.road_weight);
-            if pick < weight {
-                true
-            } else {
-                pick -= weight;
-                false
+        let table = self
+            .journey_biome(
+                crate::ids::PlaceId(from as u32),
+                crate::ids::PlaceId(to as u32),
+            )
+            .and_then(|biome| crate::encounter::encounter_tables().get(biome));
+        let def = match table {
+            Some(table) => crate::mob::mob(table.pick(self.hour as u8, draw)?)?,
+            None => {
+                let total: u64 = mobs().values().map(|d| u64::from(d.road_weight)).sum();
+                if total == 0 {
+                    return None;
+                }
+                let mut pick = draw % total;
+                mobs().values().find(|d| {
+                    let weight = u64::from(d.road_weight);
+                    if pick < weight {
+                        true
+                    } else {
+                        pick -= weight;
+                        false
+                    }
+                })?
             }
-        })?;
+        };
         let draw = derive(
             self.game_seed(),
             DOMAIN_ENCOUNTER,

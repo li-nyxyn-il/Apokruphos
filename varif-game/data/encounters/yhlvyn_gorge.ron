@@ -1,0 +1,24 @@
+// The encounter table of one biome (Fauna 6.3, 8.1; Mob0 and Mob1): what
+// meets the party on a road through it. Built into the program, so a change
+// needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/encounter.rs. A road's encounter chance still says
+// whether something turns up on a day; this table says what. Each entry is
+// a species from data/mobs/, its weight against the others, and the hours
+// it is about (from, to, on the 24-hour clock, wrapping past midnight; left
+// out for any hour). The group size is the species' own.
+//
+// PLACEHOLDER weights and hours (Casimir, 16 Dec 2026: start with the two
+// slice biomes, placeholder weights). Roster from the Fauna page, section 4:
+// the Yhl'vyn path in spring has bison, jackalopes, deer and foxes (ducks,
+// turtles and songbirds are scenery, not encounters).
+EncounterTable(
+    biome: "yhlvyn_gorge",
+    entries: [
+        (mob: "jackalope", weight: 25),
+        (mob: "deer", weight: 20),
+        (mob: "fox", weight: 15),
+        (mob: "bison", weight: 10),
+        (mob: "wolf", weight: 8, hours: Some((18, 6))),
+        (mob: "lion", weight: 4, hours: Some((17, 8))),
+    ],
+)

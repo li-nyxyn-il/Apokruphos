@@ -620,6 +620,12 @@ pub struct World {
     /// the map moves its sun. Empty: every region's own latitude stands.
     #[serde(skip)]
     pub map_positions: BTreeMap<String, (i32, i32)>,
+    /// Each drawn road's biomes along its line, for the encounter tables
+    /// ([`crate::encounter`]). The front end sets it from the biome map with
+    /// [`World::set_road_biomes`]; it is not saved. Empty: every road meets
+    /// species by their own road weight.
+    #[serde(skip)]
+    pub road_biomes: crate::encounter::RoadBiomes,
     /// The id the next carcass gets.
     #[serde(default)]
     pub next_carcass_id: u32,
@@ -812,6 +818,39 @@ impl World {
         }
         self.party_region()
             .map_or(crate::sun::DEFAULT_LATITUDE_MDEG, |r| r.latitude())
+    }
+
+    /// Sets each road's biomes along its line, for the encounter tables.
+    pub fn set_road_biomes(&mut self, biomes: crate::encounter::RoadBiomes) {
+        self.road_biomes = biomes;
+    }
+
+    /// The biome the party is walking through on the road from `from` to
+    /// `to`, when it is on that road and the road has a biome profile.
+    pub fn journey_biome(&self, from: PlaceId, to: PlaceId) -> Option<&str> {
+        let journey = self.journey.as_ref()?;
+        let same_road =
+            (journey.from, journey.to) == (from, to) || (journey.from, journey.to) == (to, from);
+        if !same_road {
+            return None;
+        }
+        let key = |id: PlaceId| self.place(id).map(|p| p.key.clone());
+        let (a, b) = (key(journey.from)?, key(journey.to)?);
+        let (profile, reversed) = match self.road_biomes.get(&(a.clone(), b.clone())) {
+            Some(profile) => (profile, false),
+            None => (self.road_biomes.get(&(b, a))?, true),
+        };
+        let steps = profile.len();
+        if steps == 0 {
+            return None;
+        }
+        let length = u64::from(journey.length.walk_minutes()).max(1);
+        let walked = u64::from(journey.walked.walk_minutes()).min(length);
+        let mut index = ((walked * steps as u64) / length).min(steps as u64 - 1) as usize;
+        if reversed {
+            index = steps - 1 - index;
+        }
+        profile[index].as_deref()
     }
 
     /// Sets where the places sit on the strategic map, for the sun.
