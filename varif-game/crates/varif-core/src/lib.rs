@@ -45,6 +45,7 @@ pub mod road_shape;
 pub mod sandbox;
 pub mod scatter;
 pub mod schedule;
+pub mod sculpt;
 pub mod sky;
 pub mod space;
 pub mod stamp;
@@ -152,6 +153,7 @@ pub use scatter::{
     generate_world_chunk, scatter_chunk, Prop, ScatterRule, ScatterTable, SCATTER_TABLE,
 };
 pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
+pub use sculpt::{bake, clear, clear_preview, Brush, ClearMode, Dab, Leftover, Patch, Sculptor};
 pub use sky::{
     Minor, Sky, MAJORS_PER_NIGHT, MINORS_PER_NIGHT, MINOR_CONSTELLATIONS, SKY_TURNS_AT_HOUR,
 };
