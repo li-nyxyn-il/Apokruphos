@@ -869,20 +869,16 @@ mod tests {
 
     /// Done when (Pixel Vista roadmap step 45), between far levels: where
     /// a level's outer edge meets the next level's hole, every vertex of
-    /// the finer level lies on the coarser level's edge: no cracks.
+    /// the finer level lies on the coarser level's edge: no cracks. The
+    /// same holds on mountains (step 56), where every far level has macro
+    /// ridges and each drops the octave finer than its spacing.
     #[test]
     fn each_level_meets_the_next_with_no_crack() {
         let gen = slice_ground();
         let focus = RoadTrack::of(&gen.roads.lines[0]).cell_at(40);
         assert_no_cracks(&gen, focus, 3);
-    }
 
-    /// The same on mountains (step 56), where every far level has macro
-    /// ridges and each drops the octave finer than its spacing: the levels
-    /// still share their edges.
-    #[test]
-    fn levels_meet_with_no_crack_on_mountains() {
-        let mut gen = slice_ground();
+        let mut gen = gen;
         let grid = gen.maps.height.grid;
         let pixels = (grid.width * grid.height) as usize;
         gen.maps.height = HeightMap::new(
@@ -892,7 +888,6 @@ mod tests {
             vec![HeightMap::grey_for(0, 8000, 3500); pixels],
         );
         gen.maps.biome = BiomeMap::new(grid, &vec![None; pixels]);
-        let focus = RoadTrack::of(&gen.roads.lines[0]).cell_at(40);
         assert_no_cracks(&gen, focus, FAR_LEVELS as usize - 1);
     }
 

@@ -130,6 +130,8 @@ fn follower(world: &World, who: PersonId) -> bool {
     world.person(who).unwrap().is_follower()
 }
 
+/// Dismissal gives back the role, faction and post from before joining, and
+/// the dismissed follower then walks home to where their schedule puts them.
 #[test]
 fn dismissal_gives_back_the_role_faction_and_post_from_before_joining() {
     let (mut world, bren) = with_bren();
@@ -175,23 +177,15 @@ fn dismissal_gives_back_the_role_faction_and_post_from_before_joining() {
     assert_eq!((after.at, after.site), (before.at, before.site), "the post");
     assert_eq!(after.recruitable, before.recruitable);
     assert_eq!(after.schedule, before.schedule, "the schedule was kept");
-}
 
-#[test]
-fn a_dismissed_follower_walks_home_to_where_their_schedule_puts_them() {
-    let (mut world, bren) = with_bren();
-    talk(&mut world, bren);
-    travel(&mut world, "falls");
-    let falls = world.party_at;
+    // Then Bren walks home to where the schedule puts them.
     let here = world.party_site;
-    talk(&mut world, bren);
     assert_eq!(
         world.current_site(bren),
         Some((falls, here)),
         "still here at once"
     );
     assert!(world.nearby_npcs().contains(&bren));
-
     // Fifteen leagues back to Yhlgrym, a league an hour on foot.
     world.apply(Command::Wait { hours: 14 }).unwrap();
     assert_eq!(world.current_site(bren), None, "on the road home");

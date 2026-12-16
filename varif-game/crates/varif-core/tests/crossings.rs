@@ -79,6 +79,8 @@ fn minute(world: &World) -> u64 {
 
 // --- Data ---------------------------------------------------------------
 
+/// A crossing loads on its road with the defaults of its kind, or with every
+/// field set.
 #[test]
 fn a_crossing_loads_on_its_road_with_the_defaults_of_its_kind() {
     let world = bridged();
@@ -98,10 +100,8 @@ fn a_crossing_loads_on_its_road_with_the_defaults_of_its_kind() {
 
     let ford = world.crossing("home-ford").unwrap();
     assert_eq!(ford.modes, vec![TravelMode::OnFoot, TravelMode::Horse]);
-}
 
-#[test]
-fn a_crossing_may_set_every_field() {
+    // A crossing may set every field.
     let text = with_crossings(
         FIRST_LEG,
         YHL_ROAD,
@@ -190,6 +190,8 @@ fn which_modes_a_crossing_lets_over_follows_its_state() {
     assert_eq!(open(&ford), vec![], "a damaged crossing takes only walkers");
 }
 
+/// A crossing changes state by command and the change is logged; setting the
+/// state it already has changes nothing, and an unknown crossing is refused.
 #[test]
 fn a_crossing_changes_state_by_command_and_the_change_is_logged() {
     let mut world = bridged();
@@ -213,21 +215,15 @@ fn a_crossing_changes_state_by_command_and_the_change_is_logged() {
     assert_eq!(change.before, CrossingState::Intact);
     assert_eq!(change.after, CrossingState::Destroyed);
     assert_eq!(change.minute, at);
-}
 
-#[test]
-fn setting_the_state_a_crossing_has_changes_nothing() {
-    let mut world = bridged();
+    // Setting the state a crossing has changes nothing, and logs nothing.
+    let logged = world.crossing_log.len();
     assert_eq!(
-        set_state(&mut world, "yhl-bridge", CrossingState::Intact),
+        set_state(&mut world, "yhl-bridge", CrossingState::Destroyed),
         vec![]
     );
-    assert!(world.crossing_log.is_empty());
-}
+    assert_eq!(world.crossing_log.len(), logged);
 
-#[test]
-fn an_unknown_crossing_is_refused() {
-    let mut world = bridged();
     assert_eq!(
         world.apply(Command::SetCrossingState {
             crossing: "nowhere".into(),
@@ -236,8 +232,6 @@ fn an_unknown_crossing_is_refused() {
         Err(CommandError::UnknownCrossing("nowhere".into()))
     );
 }
-
-// --- The party --------------------------------------------------------------
 
 #[test]
 fn the_party_cannot_set_out_over_a_crossing_closed_to_its_mode() {
@@ -447,6 +441,8 @@ fn on_road(world: &World, from: &str, to: &str, along: u32) -> NpcPosition {
     }
 }
 
+/// With nothing closed ahead (the bridge falls once he is past it), an NPC
+/// is where the schedule puts him.
 #[test]
 fn with_nothing_closed_an_npc_is_where_the_schedule_puts_him() {
     let mut world = bridged();
@@ -458,7 +454,16 @@ fn with_nothing_closed_an_npc_is_where_the_schedule_puts_him() {
     );
     assert_eq!(world.current_site(iorvyn), None);
 
-    wait(&mut world, 77);
+    // A crossing already behind him changes nothing.
+    wait(&mut world, 30);
+    set_state(&mut world, "yhl-bridge", CrossingState::Destroyed);
+    wait(&mut world, 4);
+    assert_eq!(
+        world.npc_position(iorvyn),
+        Some(on_road(&world, "yhlgrym", "atzhaim", 44))
+    );
+
+    wait(&mut world, 43);
     assert_eq!(
         world.npc_position(iorvyn),
         Some(NpcPosition::At {
@@ -468,6 +473,8 @@ fn with_nothing_closed_an_npc_is_where_the_schedule_puts_him() {
     );
 }
 
+/// A bridge destroyed ahead turns him back from that moment only, and the
+/// long way round runs on past his schedule.
 #[test]
 fn a_bridge_destroyed_ahead_turns_him_back_from_that_moment_only() {
     let mut world = bridged();
@@ -503,19 +510,18 @@ fn a_bridge_destroyed_ahead_turns_him_back_from_that_moment_only() {
         world.npc_position(iorvyn),
         Some(on_road(&world, "yhlgrym", "falls", 4))
     );
-}
 
-#[test]
-fn a_crossing_already_behind_him_changes_nothing() {
-    let mut world = bridged();
-    let iorvyn = iorvyn_sets_out(&mut world);
-    wait(&mut world, 40);
-    set_state(&mut world, "yhl-bridge", CrossingState::Destroyed);
-    wait(&mut world, 4);
-    assert_eq!(
-        world.npc_position(iorvyn),
-        Some(on_road(&world, "yhlgrym", "atzhaim", 44))
-    );
+    // The long way round runs on past his schedule: 130 hours after the
+    // bridge fell he is still far from Atzhaim.
+    wait(&mut world, 116);
+    let atzhaim = place(&world, "atzhaim");
+    match world.npc_position(iorvyn) {
+        Some(NpcPosition::OnRoad { from, to, .. }) => {
+            assert!(from != atzhaim && to != atzhaim, "still far from Atzhaim");
+        }
+        other => panic!("expected him still on the road, not {other:?}"),
+    }
+    assert_eq!(world.current_site(iorvyn), None);
 }
 
 #[test]
@@ -570,25 +576,6 @@ fn with_no_way_round_he_waits_and_walks_on_when_the_bridge_is_mended() {
         world.current_site(iorvyn),
         Some((place(&world, "atzhaim"), Some(market(&world))))
     );
-}
-
-#[test]
-fn the_long_way_round_runs_on_past_his_schedule() {
-    let mut world = bridged();
-    let iorvyn = iorvyn_sets_out(&mut world);
-    wait(&mut world, 10);
-    set_state(&mut world, "yhl-bridge", CrossingState::Destroyed);
-
-    wait(&mut world, 130);
-
-    let atzhaim = place(&world, "atzhaim");
-    match world.npc_position(iorvyn) {
-        Some(NpcPosition::OnRoad { from, to, .. }) => {
-            assert!(from != atzhaim && to != atzhaim, "still far from Atzhaim");
-        }
-        other => panic!("expected him still on the road, not {other:?}"),
-    }
-    assert_eq!(world.current_site(iorvyn), None);
 }
 
 #[test]

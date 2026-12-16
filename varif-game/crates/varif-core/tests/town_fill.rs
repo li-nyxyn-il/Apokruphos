@@ -104,6 +104,8 @@ fn test_town(place: &str) -> (TownGrid, Vec<(u32, u32)>) {
     (grid, gates)
 }
 
+/// A true-scale town fills its lots with streets joining every site to a
+/// gate and with house lots, leaving painted cells as they were.
 #[test]
 fn a_true_scale_town_fills_with_streets_joining_every_site_to_a_gate() {
     let (grid, gates) = test_town("testburg");
@@ -124,26 +126,8 @@ fn a_true_scale_town_fills_with_streets_joining_every_site_to_a_gate() {
     }
     // The terrace's site is reached up its stairs.
     assert_eq!(filled.height_at(170, 40), Some(4));
-}
 
-#[test]
-fn the_fill_is_the_same_on_every_run_and_differs_by_town() {
-    let (grid, gates) = test_town("testburg");
-    let a = fill_town(&grid, &gates);
-    let b = fill_town(&grid, &gates);
-    assert_eq!(a, b);
-    let (other, gates) = test_town("otherburg");
-    let c = fill_town(&other, &gates);
-    assert_ne!(
-        a.grid.walkable, c.grid.walkable,
-        "another town, another plan"
-    );
-}
-
-#[test]
-fn painted_cells_stay_as_they_were() {
-    let (grid, gates) = test_town("testburg");
-    let fill = fill_town(&grid, &gates);
+    // Painted cells stay as they were.
     assert_eq!(fill.grid.height, grid.height);
     assert_eq!(fill.grid.ramp, grid.ramp);
     assert_eq!(fill.grid.sites, grid.sites);
@@ -157,12 +141,8 @@ fn painted_cells_stay_as_they_were() {
             }
         }
     }
-}
 
-#[test]
-fn most_lots_become_houses_in_lots_of_about_four_cells() {
-    let (grid, gates) = test_town("testburg");
-    let fill = fill_town(&grid, &gates);
+    // Most lots become houses, in lots of about four cells by four.
     let (mut street, mut house) = (0u32, 0u32);
     let mut per_lot: BTreeMap<u32, u32> = BTreeMap::new();
     for y in 0..SIZE as u32 {
@@ -183,6 +163,20 @@ fn most_lots_become_houses_in_lots_of_about_four_cells() {
     assert!(
         per_lot.values().all(|&n| n <= 16),
         "a house lot is at most 4 x 4"
+    );
+}
+
+#[test]
+fn the_fill_is_the_same_on_every_run_and_differs_by_town() {
+    let (grid, gates) = test_town("testburg");
+    let a = fill_town(&grid, &gates);
+    let b = fill_town(&grid, &gates);
+    assert_eq!(a, b);
+    let (other, gates) = test_town("otherburg");
+    let c = fill_town(&other, &gates);
+    assert_ne!(
+        a.grid.walkable, c.grid.walkable,
+        "another town, another plan"
     );
 }
 

@@ -765,16 +765,13 @@ mod tests {
         assert_eq!(after, map_to_world(Vec2::new(1000.0, 1000.0)));
     }
 
-    #[test]
-    fn the_title_screen_shows_no_map() {
-        let mut app = map_app(1920, 1080);
-        assert_eq!(count::<MapPiece>(&mut app), 0);
-        assert_eq!(count::<PlaceDot>(&mut app), 0);
-    }
-
+    /// The title screen shows no map; leaving it lays out the map around
+    /// the party, with the HUD saying where the party is.
     #[test]
     fn leaving_the_title_lays_out_the_map_around_the_party() {
         let mut app = map_app(1920, 1080);
+        assert_eq!(count::<MapPiece>(&mut app), 0);
+        assert_eq!(count::<PlaceDot>(&mut app), 0);
         leave_title(&mut app);
         let world = first_leg();
 
@@ -790,6 +787,7 @@ mod tests {
             *app.world().resource::<CanvasSize>(),
             CanvasSize(TIER_4_CANVAS)
         );
+        assert!(hud(&mut app).starts_with("At Sthepenhall"));
     }
 
     #[test]
@@ -1078,12 +1076,5 @@ mod tests {
             .translation
             .truncate();
         assert_eq!(marker, expected);
-    }
-
-    #[test]
-    fn leaving_the_title_shows_the_hud() {
-        let mut app = map_app(1920, 1080);
-        leave_title(&mut app);
-        assert!(hud(&mut app).starts_with("At Sthepenhall"));
     }
 }

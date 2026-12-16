@@ -32,8 +32,17 @@ fn tree_with(entries: &str, nodes: &str) -> String {
 
 const GOOD_ENTRY: &str = "(when: Always, node: \"a\")";
 
+/// A tree with one choice that runs the given actions, in RON.
+fn tree_with_actions(actions: &str) -> String {
+    tree_with(
+        GOOD_ENTRY,
+        &format!("(key: \"a\", line: \"hi\", choices: [(text: \"x\", actions: [{actions}])])"),
+    )
+}
+
+/// A good tree with sprites loads, and so do good actions of every kind.
 #[test]
-fn good_tree_and_sprites_load() {
+fn good_trees_and_sprites_load() {
     let extra = format!(
         "{}\nsprites: [(name: \"portrait\", path: \"p.png\")],",
         tree_with(
@@ -45,130 +54,98 @@ fn good_tree_and_sprites_load() {
     let hest = world.people.iter().find(|p| p.key == "hest").unwrap();
     assert_eq!(hest.tree.as_ref().unwrap().nodes.len(), 1);
     assert_eq!(hest.sprites.len(), 1);
+
+    let actions = "WriteJournal(\"met Hest\"), ChangeHostility(from: Bandit, toward: Ecumenci, by: 1), GiveItem(item: \"bread\", count: 1), GrantItem((name: \"lamp\", type: Goods, count: 1))";
+    load_world(&with_hest(&tree_with_actions(actions))).unwrap();
 }
 
+/// Each problem a tree can have is refused when the world loads, with its
+/// own reason; so is a sprite name used twice.
 #[test]
-fn tree_with_no_entries_is_refused() {
-    assert_eq!(
-        bad_tree(&tree_with("", "(key: \"a\", line: \"hi\")")),
-        TreeProblem::NoEntries
-    );
-}
-
-#[test]
-fn duplicate_node_key_is_refused() {
-    assert_eq!(
-        bad_tree(&tree_with(
-            GOOD_ENTRY,
-            "(key: \"a\", line: \"1\"), (key: \"a\", line: \"2\")"
-        )),
-        TreeProblem::DuplicateNode("a".into())
-    );
-}
-
-#[test]
-fn entry_naming_missing_node_is_refused() {
-    assert_eq!(
-        bad_tree(&tree_with(
-            "(when: Always, node: \"zzz\")",
-            "(key: \"a\", line: \"hi\")"
-        )),
-        TreeProblem::MissingNode("zzz".into())
-    );
-}
-
-#[test]
-fn choice_naming_missing_node_is_refused() {
-    assert_eq!(
-        bad_tree(&tree_with(
-            GOOD_ENTRY,
-            "(key: \"a\", line: \"hi\", choices: [(text: \"x\", next: Some(\"nowhere\"))])"
-        )),
-        TreeProblem::MissingNode("nowhere".into())
-    );
-}
-
-#[test]
-fn hour_past_23_is_refused_even_when_nested() {
-    assert_eq!(
-        bad_tree(&tree_with(
-            "(when: All([Not(HourBetween(from: 4, to: 24))]), node: \"a\")",
-            "(key: \"a\", line: \"hi\")"
-        )),
-        TreeProblem::BadHour(24)
-    );
-}
-
-#[test]
-fn party_at_site_not_in_place_is_refused() {
-    assert_eq!(
-        bad_tree(&tree_with(
-            GOOD_ENTRY,
-            "(key: \"a\", line: \"hi\", choices: [(text: \"x\", when: PartyAtSite(\"moat\"))])"
-        )),
-        TreeProblem::UnknownSite("moat".into())
-    );
-}
-
-#[test]
-fn blank_flag_is_refused_in_conditions_and_actions() {
-    assert_eq!(
-        bad_tree(&tree_with(
-            "(when: Flag(\"  \"), node: \"a\")",
-            "(key: \"a\", line: \"hi\")"
-        )),
-        TreeProblem::BlankFlag
-    );
-    assert_eq!(
-        bad_tree(&tree_with(
-            GOOD_ENTRY,
-            "(key: \"a\", line: \"hi\", choices: [(text: \"x\", actions: [ClearFlag(\"\")])])"
-        )),
-        TreeProblem::BlankFlag
-    );
-}
-
-/// A tree with one choice that runs the given actions, in RON.
-fn tree_with_actions(actions: &str) -> String {
-    tree_with(
-        GOOD_ENTRY,
-        &format!("(key: \"a\", line: \"hi\", choices: [(text: \"x\", actions: [{actions}])])"),
-    )
-}
-
-#[test]
-fn blank_journal_entry_is_refused() {
-    assert_eq!(
-        bad_tree(&tree_with_actions("WriteJournal(\"  \")")),
-        TreeProblem::BlankJournal
-    );
-}
-
-#[test]
-fn hostility_toward_itself_is_refused() {
-    assert_eq!(
-        bad_tree(&tree_with_actions(
-            "ChangeHostility(from: Bandit, toward: Bandit, by: 1)"
-        )),
-        TreeProblem::HostilityTowardItself(varif_core::FactionId::BANDIT)
-    );
-}
-
-#[test]
-fn blank_item_name_is_refused_when_giving_and_taking() {
-    for action in [
-        "GiveItem(item: \" \", count: 1)",
-        "TakeItem(item: \"\", count: 1)",
+fn a_bad_tree_is_refused_with_its_problem() {
+    let hi = "(key: \"a\", line: \"hi\")";
+    for (case, extra, problem) in [
+        ("no entries", tree_with("", hi), TreeProblem::NoEntries),
+        (
+            "a node key twice",
+            tree_with(
+                GOOD_ENTRY,
+                "(key: \"a\", line: \"1\"), (key: \"a\", line: \"2\")",
+            ),
+            TreeProblem::DuplicateNode("a".into()),
+        ),
+        (
+            "an entry naming a missing node",
+            tree_with("(when: Always, node: \"zzz\")", hi),
+            TreeProblem::MissingNode("zzz".into()),
+        ),
+        (
+            "a choice naming a missing node",
+            tree_with(
+                GOOD_ENTRY,
+                "(key: \"a\", line: \"hi\", choices: [(text: \"x\", next: Some(\"nowhere\"))])",
+            ),
+            TreeProblem::MissingNode("nowhere".into()),
+        ),
+        (
+            "an hour past 23, nested",
+            tree_with(
+                "(when: All([Not(HourBetween(from: 4, to: 24))]), node: \"a\")",
+                hi,
+            ),
+            TreeProblem::BadHour(24),
+        ),
+        (
+            "a site not in the place",
+            tree_with(
+                GOOD_ENTRY,
+                "(key: \"a\", line: \"hi\", choices: [(text: \"x\", when: PartyAtSite(\"moat\"))])",
+            ),
+            TreeProblem::UnknownSite("moat".into()),
+        ),
+        (
+            "a blank flag in a condition",
+            tree_with("(when: Flag(\"  \"), node: \"a\")", hi),
+            TreeProblem::BlankFlag,
+        ),
+        (
+            "a blank flag in an action",
+            tree_with_actions("ClearFlag(\"\")"),
+            TreeProblem::BlankFlag,
+        ),
+        (
+            "a blank journal entry",
+            tree_with_actions("WriteJournal(\"  \")"),
+            TreeProblem::BlankJournal,
+        ),
+        (
+            "hostility toward itself",
+            tree_with_actions("ChangeHostility(from: Bandit, toward: Bandit, by: 1)"),
+            TreeProblem::HostilityTowardItself(varif_core::FactionId::BANDIT),
+        ),
+        (
+            "a blank item given",
+            tree_with_actions("GiveItem(item: \" \", count: 1)"),
+            TreeProblem::BlankItemName,
+        ),
+        (
+            "a blank item taken",
+            tree_with_actions("TakeItem(item: \"\", count: 1)"),
+            TreeProblem::BlankItemName,
+        ),
+        (
+            "an unknown sprite",
+            tree_with(
+                GOOD_ENTRY,
+                "(key: \"a\", line: \"hi\", sprite: Some(\"ghost\"))",
+            ),
+            TreeProblem::UnknownSprite("ghost".into()),
+        ),
     ] {
-        assert_eq!(
-            bad_tree(&tree_with_actions(action)),
-            TreeProblem::BlankItemName
-        );
+        assert_eq!(bad_tree(&extra), problem, "{case}");
     }
-}
 
-#[test]
-fn a_granted_item_that_cannot_be_carried_is_refused() {
+    // A granted item that cannot be carried.
     for action in [
         "GrantItem((name: \" \", type: Goods, count: 1))",
         "GrantItem((name: \"lamp\", type: Goods, count: 0))",
@@ -181,28 +158,7 @@ fn a_granted_item_that_cannot_be_carried_is_refused() {
             "{action}"
         );
     }
-}
 
-#[test]
-fn good_actions_still_load() {
-    let actions = "WriteJournal(\"met Hest\"), ChangeHostility(from: Bandit, toward: Ecumenci, by: 1), GiveItem(item: \"bread\", count: 1), GrantItem((name: \"lamp\", type: Goods, count: 1))";
-    let extra = tree_with_actions(actions);
-    load_world(&with_hest(&extra)).unwrap();
-}
-
-#[test]
-fn unknown_sprite_is_refused() {
-    assert_eq!(
-        bad_tree(&tree_with(
-            GOOD_ENTRY,
-            "(key: \"a\", line: \"hi\", sprite: Some(\"ghost\"))"
-        )),
-        TreeProblem::UnknownSprite("ghost".into())
-    );
-}
-
-#[test]
-fn duplicate_sprite_name_is_refused() {
     let extra =
         "sprites: [(name: \"portrait\", path: \"a.png\"), (name: \"portrait\", path: \"b.png\")],";
     assert_eq!(
@@ -251,8 +207,10 @@ fn hest_id(world: &World) -> PersonId {
     PersonId(world.people.iter().position(|p| p.key == "hest").unwrap() as u32)
 }
 
+/// A tree, its sprites and the world's flags round-trip through a save, and
+/// an old save without them still loads, and Hest still talks.
 #[test]
-fn tree_and_sprites_round_trip_through_save() {
+fn trees_and_sprites_save_and_old_saves_without_them_load() {
     let extra = format!(
         "{}\nsprites: [(name: \"portrait\", path: \"p.png\", frame: Some((columns: 2, rows: 2, index: 3)))],",
         tree_with(GOOD_ENTRY, "(key: \"a\", line: \"hi\", sprite: Some(\"portrait\"))")
@@ -270,10 +228,7 @@ fn tree_and_sprites_round_trip_through_save() {
     );
     assert_eq!(back.people[b.index()].sprites.len(), 1);
     assert_eq!(back.flags, world.flags);
-}
 
-#[test]
-fn old_save_without_new_fields_loads() {
     let world = load_world(FIRST_LEG).unwrap();
     let text = world.to_ron().unwrap();
     let old: String = text

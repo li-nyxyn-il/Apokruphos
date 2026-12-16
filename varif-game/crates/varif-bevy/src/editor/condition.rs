@@ -521,68 +521,74 @@ mod tests {
         }
     }
 
+    /// Switching keeps what the two variants share: a compound's children
+    /// (a Not keeps the first, a compound wraps a Not's child), a compare,
+    /// an item. Anything else takes the new variant's default.
     #[test]
-    fn all_and_any_swap_keeping_their_children() {
-        let all = Condition::All(vec![flag("a"), flag("b")]);
-        let any = switch_variant(all, 2);
-        assert_eq!(any, Condition::Any(vec![flag("a"), flag("b")]));
-        assert_eq!(
-            switch_variant(any, 1),
-            Condition::All(vec![flag("a"), flag("b")])
-        );
-    }
-
-    #[test]
-    fn not_to_a_compound_wraps_its_child_and_back_takes_the_first() {
-        let not = Condition::Not(Box::new(flag("a")));
-        let all = switch_variant(not, 1);
-        assert_eq!(all, Condition::All(vec![flag("a")]));
-
-        let many = Condition::Any(vec![flag("x"), flag("y")]);
-        assert_eq!(switch_variant(many, 3), Condition::Not(Box::new(flag("x"))));
-        assert_eq!(
-            switch_variant(Condition::All(Vec::new()), 3),
-            Condition::Not(Box::new(Condition::Always))
-        );
-    }
-
-    #[test]
-    fn a_leaf_becomes_a_compound_with_no_children() {
-        assert_eq!(
-            switch_variant(Condition::InParty, 1),
-            Condition::All(Vec::new())
-        );
-    }
-
-    #[test]
-    fn leaves_take_defaults_but_compares_and_items_carry_over() {
-        let hostility = switch_variant(Condition::Attitude(Compare::Between(10, 20)), 5);
-        assert_eq!(hostility, Condition::Hostility(Compare::Between(10, 20)));
-
-        let npc = switch_variant(
-            Condition::PlayerHas {
-                item: "Salt".to_string(),
-                count: 3,
-            },
-            13,
-        );
-        assert_eq!(
-            npc,
-            Condition::NpcHas {
-                item: "Salt".to_string(),
-                count: 3
-            }
-        );
-        assert_eq!(
-            switch_variant(flag("x"), 14),
-            flag("x"),
-            "the same variant is left alone"
-        );
-        assert_eq!(switch_variant(flag("x"), 9), Condition::IsFollower);
-        assert_eq!(
-            switch_variant(Condition::All(vec![flag("a")]), 4),
-            Condition::Attitude(Compare::AtLeast(50))
-        );
+    fn switching_a_variant_keeps_what_it_can() {
+        let ab = || vec![flag("a"), flag("b")];
+        let salt = || ("Salt".to_string(), 3);
+        for (name, from, index, expected) in [
+            ("all to any", Condition::All(ab()), 2, Condition::Any(ab())),
+            ("any to all", Condition::Any(ab()), 1, Condition::All(ab())),
+            (
+                "not to all wraps its child",
+                Condition::Not(Box::new(flag("a"))),
+                1,
+                Condition::All(vec![flag("a")]),
+            ),
+            (
+                "any to not takes the first child",
+                Condition::Any(vec![flag("x"), flag("y")]),
+                3,
+                Condition::Not(Box::new(flag("x"))),
+            ),
+            (
+                "an empty compound to not",
+                Condition::All(Vec::new()),
+                3,
+                Condition::Not(Box::new(Condition::Always)),
+            ),
+            (
+                "a leaf to a compound has no children",
+                Condition::InParty,
+                1,
+                Condition::All(Vec::new()),
+            ),
+            (
+                "the compare carries over",
+                Condition::Attitude(Compare::Between(10, 20)),
+                5,
+                Condition::Hostility(Compare::Between(10, 20)),
+            ),
+            (
+                "the item carries over",
+                Condition::PlayerHas {
+                    item: salt().0,
+                    count: salt().1,
+                },
+                13,
+                Condition::NpcHas {
+                    item: salt().0,
+                    count: salt().1,
+                },
+            ),
+            ("the same variant is left alone", flag("x"), 14, flag("x")),
+            (
+                "a leaf takes the default",
+                flag("x"),
+                9,
+                Condition::IsFollower,
+            ),
+            (
+                "a compound to a leaf takes the default",
+                Condition::All(vec![flag("a")]),
+                4,
+                Condition::Attitude(Compare::AtLeast(50)),
+            ),
+        ] {
+            assert_eq!(switch_variant(from, index), expected, "{name}");
+        }
     }
 
     #[test]

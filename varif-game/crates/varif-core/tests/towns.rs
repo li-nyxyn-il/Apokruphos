@@ -41,6 +41,8 @@ fn the_placeholder_towns_load_onto_their_places() {
     }
 }
 
+/// Neighbours join when the step is one or a ramp bridges it, and a
+/// blocked cell joins nothing.
 #[test]
 fn neighbours_join_when_the_step_is_one_or_a_ramp_bridges_it() {
     let grid = TownGrid {
@@ -59,58 +61,141 @@ fn neighbours_join_when_the_step_is_one_or_a_ramp_bridges_it() {
     ramped.ramp = vec!["..r.".to_string()];
     assert!(ramped.connects((1, 0), (2, 0)), "a ramp crosses the cliff");
     assert!(!grid.connects((0, 0), (2, 0)), "only next-door cells join");
-}
-
-#[test]
-fn a_blocked_cell_joins_nothing() {
-    let grid = TownGrid {
-        place: "test".to_string(),
-        origin: (0, 0),
-        height: vec!["00".to_string()],
-        walkable: vec![".#".to_string()],
-        ramp: vec!["..".to_string()],
-        sites: Default::default(),
-        notes: String::new(),
-        stamp: Default::default(),
-    };
-    assert!(!grid.connects((0, 0), (1, 0)));
-}
-
-#[test]
-fn a_site_on_a_blocked_cell_is_refused() {
-    let mut file = file();
-    let grid = town(&mut file, "yhlgrym");
-    let (x, y) = grid.sites["inn"];
-    set(&mut grid.walkable, x, y, '#');
-    assert_eq!(
-        refused(&file),
-        DataError::SiteNotWalkable {
-            place: "yhlgrym".to_string(),
-            site: "inn".to_string(),
-        }
+    let mut blocked = grid.clone();
+    blocked.walkable = vec![".#..".to_string()];
+    assert!(
+        !blocked.connects((0, 0), (1, 0)),
+        "a blocked cell joins nothing"
     );
 }
 
+/// The checker refuses a site on a blocked cell or walled in, a site with
+/// no cell, a cell for a site the place lacks, a site off the grid, a town
+/// for an unknown place or a place with no sites, two towns for one place,
+/// and layers that are not the same rectangle.
 #[test]
-fn a_site_no_gate_can_reach_is_refused() {
-    let mut file = file();
-    let grid = town(&mut file, "yhlgrym");
-    let (x, y) = grid.sites["inn"];
-    for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
-        set(
-            &mut grid.walkable,
-            (x as i32 + dx) as u32,
-            (y as i32 + dy) as u32,
-            '#',
+fn the_checker_refuses_broken_towns() {
+    let site = |site: &str| (String::from("yhlgrym"), site.to_string());
+    let around = |grid: &mut TownGrid, x: u32, y: u32| {
+        for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
+            set(
+                &mut grid.walkable,
+                (x as i32 + dx) as u32,
+                (y as i32 + dy) as u32,
+                '#',
+            );
+        }
+    };
+    // Each case: its name, the change to the file and the error.
+    type Case = (&'static str, Box<dyn Fn(&mut WorldFile)>, DataError);
+    let cases: Vec<Case> = vec![
+        (
+            "site on a blocked cell",
+            Box::new(|file| {
+                let grid = town(file, "yhlgrym");
+                let (x, y) = grid.sites["inn"];
+                set(&mut grid.walkable, x, y, '#');
+            }),
+            {
+                let (place, site) = site("inn");
+                DataError::SiteNotWalkable { place, site }
+            },
+        ),
+        (
+            "site no gate can reach",
+            Box::new(move |file| {
+                let grid = town(file, "yhlgrym");
+                let (x, y) = grid.sites["inn"];
+                around(grid, x, y);
+            }),
+            {
+                let (place, site) = site("inn");
+                DataError::SiteUnreachable { place, site }
+            },
+        ),
+        (
+            "site with no cell",
+            Box::new(|file| {
+                town(file, "yhlgrym").sites.remove("inn");
+            }),
+            {
+                let (place, site) = site("inn");
+                DataError::UnplacedSite { place, site }
+            },
+        ),
+        (
+            "cell for a site the place lacks",
+            Box::new(|file| {
+                town(file, "yhlgrym")
+                    .sites
+                    .insert("harbour".to_string(), (1, 1));
+            }),
+            {
+                let (place, site) = site("harbour");
+                DataError::UnknownTownSite { place, site }
+            },
+        ),
+        (
+            "site off the grid",
+            Box::new(|file| {
+                town(file, "yhlgrym")
+                    .sites
+                    .insert("inn".to_string(), (999, 0));
+            }),
+            {
+                let (place, site) = site("inn");
+                DataError::SiteOffGrid { place, site }
+            },
+        ),
+        (
+            "town for an unknown place",
+            Box::new(|file| {
+                let mut stray = file.towns[0].clone();
+                stray.place = "nowhere".to_string();
+                file.towns.push(stray);
+            }),
+            DataError::TownForUnknownPlace("nowhere".to_string()),
+        ),
+        (
+            "town for a place with no sites",
+            Box::new(|file| {
+                let mut falls = file.towns[0].clone();
+                falls.place = "falls".to_string();
+                file.towns.push(falls);
+            }),
+            DataError::TownWithoutSites("falls".to_string()),
+        ),
+        (
+            "two towns for one place",
+            Box::new(|file| {
+                let twin = file.towns[0].clone();
+                file.towns.push(twin);
+            }),
+            DataError::DuplicateTown(file().towns[0].place.clone()),
+        ),
+    ];
+    for (name, change, expected) in cases {
+        let mut file = file();
+        change(&mut file);
+        assert_eq!(refused(&file), expected, "{name}");
+    }
+
+    // The layers must be the same rectangle.
+    type Change = fn(&mut TownGrid);
+    let shapes: [(&str, Change); 2] = [
+        ("a row short", |grid| {
+            grid.ramp.pop();
+        }),
+        ("a row long", |grid| grid.walkable[0].push('.')),
+    ];
+    for (name, change) in shapes {
+        let mut file = file();
+        change(town(&mut file, "yhlgrym"));
+        assert!(
+            matches!(refused(&file), DataError::BadTownShape { place, .. } if place == "yhlgrym"),
+            "{name}"
         );
     }
-    assert_eq!(
-        refused(&file),
-        DataError::SiteUnreachable {
-            place: "yhlgrym".to_string(),
-            site: "inn".to_string(),
-        }
-    );
 }
 
 #[test]
@@ -138,49 +223,6 @@ fn a_cliff_around_a_site_cuts_it_off_and_a_ramp_opens_it() {
     let grid = town(&mut file, "yhlgrym");
     set(&mut grid.ramp, x, y, 'r');
     assert_eq!(check_world_file(&file, None, &[]), Ok(()));
-}
-
-#[test]
-fn every_site_needs_a_cell() {
-    let mut file = file();
-    town(&mut file, "yhlgrym").sites.remove("inn");
-    assert_eq!(
-        refused(&file),
-        DataError::UnplacedSite {
-            place: "yhlgrym".to_string(),
-            site: "inn".to_string(),
-        }
-    );
-}
-
-#[test]
-fn a_cell_for_a_site_the_place_lacks_is_refused() {
-    let mut file = file();
-    town(&mut file, "yhlgrym")
-        .sites
-        .insert("harbour".to_string(), (1, 1));
-    assert_eq!(
-        refused(&file),
-        DataError::UnknownTownSite {
-            place: "yhlgrym".to_string(),
-            site: "harbour".to_string(),
-        }
-    );
-}
-
-#[test]
-fn a_site_off_the_grid_is_refused() {
-    let mut file = file();
-    town(&mut file, "yhlgrym")
-        .sites
-        .insert("inn".to_string(), (999, 0));
-    assert_eq!(
-        refused(&file),
-        DataError::SiteOffGrid {
-            place: "yhlgrym".to_string(),
-            site: "inn".to_string(),
-        }
-    );
 }
 
 #[test]
@@ -247,6 +289,8 @@ fn a_digit_row_is_written_back_as_digits() {
     assert_eq!(varif_core::row_heights("0 b"), None);
 }
 
+/// A grid is terraced unless it says draped, and keeps its notes; neither
+/// the default stamp nor empty notes are written.
 #[test]
 fn a_grid_is_terraced_unless_it_says_draped() {
     let mut file = file();
@@ -265,51 +309,7 @@ fn a_grid_is_terraced_unless_it_says_draped() {
             .stamp,
         StampMode::Draped
     );
-}
 
-#[test]
-fn the_layers_must_be_the_same_rectangle() {
-    let mut file = file();
-    town(&mut file, "yhlgrym").ramp.pop();
-    assert!(matches!(refused(&file), DataError::BadTownShape { place, .. } if place == "yhlgrym"));
-    let mut file = self::file();
-    town(&mut file, "yhlgrym").walkable[0].push('.');
-    assert!(matches!(refused(&file), DataError::BadTownShape { place, .. } if place == "yhlgrym"));
-}
-
-#[test]
-fn a_town_needs_a_place_with_sites() {
-    let mut file = file();
-    let mut stray = file.towns[0].clone();
-    stray.place = "nowhere".to_string();
-    file.towns.push(stray);
-    assert_eq!(
-        refused(&file),
-        DataError::TownForUnknownPlace("nowhere".to_string())
-    );
-
-    let mut file = self::file();
-    let mut falls = file.towns[0].clone();
-    falls.place = "falls".to_string();
-    file.towns.push(falls);
-    assert_eq!(
-        refused(&file),
-        DataError::TownWithoutSites("falls".to_string())
-    );
-}
-
-#[test]
-fn one_town_per_place() {
-    let mut file = file();
-    let twin = file.towns[0].clone();
-    let place = twin.place.clone();
-    file.towns.push(twin);
-    assert_eq!(refused(&file), DataError::DuplicateTown(place));
-}
-
-#[test]
-fn a_town_grid_keeps_its_notes_and_writes_none_when_it_has_none() {
-    let mut file = file();
     town(&mut file, "yhlgrym").notes = "PLACEHOLDER until the real town.".to_string();
     let again = parse_world_file(&varif_core::world_file_text(&file)).unwrap();
     assert_eq!(again, file);

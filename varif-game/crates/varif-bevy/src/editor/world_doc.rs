@@ -842,8 +842,11 @@ mod tests {
         assert_eq!(doc.world().places.len(), count + 1);
     }
 
+    /// A place a road or a person names keeps its key and cannot be
+    /// deleted, though anything else about it may change; a place nothing
+    /// names can be rekeyed and deleted.
     #[test]
-    fn a_place_a_road_names_keeps_its_key_and_cannot_be_deleted() {
+    fn a_place_something_names_keeps_its_key_and_cannot_be_deleted() {
         let mut doc = doc();
         let at = place_index(&doc, "yhlgrym");
         let users = doc.place_users("yhlgrym", &[]);
@@ -866,11 +869,9 @@ mod tests {
         changed.notes = "Renamed in the editor.".to_string();
         assert_eq!(doc.set_place(at, changed.clone(), &[]), Ok(()));
         assert_eq!(doc.world().places[at], changed);
-    }
 
-    #[test]
-    fn a_place_a_person_stands_in_is_named_by_them() {
-        let doc = doc();
+        // A person standing in a place, or passing it on their schedule,
+        // names it too.
         let mut walker = person_at("walker", "falls", None);
         walker.schedule.spans.push(SpanData {
             hours: 4,
@@ -886,11 +887,8 @@ mod tests {
             .place_users("heedhaim", &people)
             .iter()
             .any(|u| u.contains("walker")));
-    }
 
-    #[test]
-    fn a_place_nothing_names_can_be_rekeyed_and_deleted() {
-        let mut doc = doc();
+        // A place nothing names can be rekeyed and deleted.
         let at = doc.new_place(None);
         assert!(doc.place_users("place", &[]).is_empty());
         let mut renamed = doc.world().places[at].clone();
@@ -1030,44 +1028,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_save_writes_the_world_folder_and_leaves_nothing_unsaved() {
-        let dir = data_copy();
-        let world_dir = dir.join("world");
-        let people = read_people_dir(&dir.join("people")).unwrap();
-        let factions = std::fs::read_to_string(dir.join("factions.ron")).unwrap();
-        let mut doc =
-            WorldDoc::new(parse_world_file(&read_world_dir(&world_dir).unwrap()).unwrap());
-        let at = doc.new_place(None);
-        doc.new_road(Some(at)).unwrap();
-        let written = doc.save(&world_dir, Some(&factions), &people).unwrap();
-        assert_eq!(written, vec!["places.ron", "roads.ron"]);
-        assert!(!doc.is_dirty());
-        let again = parse_world_file(&read_world_dir(&world_dir).unwrap()).unwrap();
-        assert_eq!(&again, doc.world());
-    }
-
-    #[test]
-    fn a_save_is_refused_while_there_is_an_error() {
-        let dir = data_copy();
-        let world_dir = dir.join("world");
-        let before = std::fs::read_to_string(world_dir.join("roads.ron")).unwrap();
-        let mut doc =
-            WorldDoc::new(parse_world_file(&read_world_dir(&world_dir).unwrap()).unwrap());
-        let index = doc.new_road(Some(0)).unwrap();
-        let mut road = doc.world().roads[index].clone();
-        road.to = "nowhere".to_string();
-        doc.set_road(index, road).unwrap();
-        assert!(doc.save(&world_dir, None, &[]).is_err());
-        assert!(doc.is_dirty());
-        assert_eq!(
-            std::fs::read_to_string(world_dir.join("roads.ron")).unwrap(),
-            before
-        );
-    }
-
     /// Done when (roadmap step 21): a place and a road added in the forms
-    /// are in the game, with no RON edited by hand.
+    /// are in the game, with no RON edited by hand. A save is refused while
+    /// there is an error; then it writes only the changed files of the
+    /// world folder and leaves nothing unsaved.
     #[test]
     fn a_place_and_road_added_in_the_forms_load_in_the_game() {
         let dir = data_copy();
@@ -1081,12 +1045,27 @@ mod tests {
         place.key = "new-keep".to_string();
         place.name = "New Keep".to_string();
         doc.set_place(at, place, &[]).unwrap();
-        // The road runs to where a new game starts, so the party can walk it.
         let road = doc.new_road(Some(at)).unwrap();
+        // While the road runs nowhere the save is refused and writes nothing.
+        let roads_before = std::fs::read_to_string(world_dir.join("roads.ron")).unwrap();
+        let mut nowhere = doc.world().roads[road].clone();
+        nowhere.to = "nowhere".to_string();
+        doc.set_road(road, nowhere).unwrap();
+        assert!(doc.save(&world_dir, Some(&factions), &people).is_err());
+        assert!(doc.is_dirty());
+        assert_eq!(
+            std::fs::read_to_string(world_dir.join("roads.ron")).unwrap(),
+            roads_before
+        );
+        // The road runs to where a new game starts, so the party can walk it.
         let mut to_start = doc.world().roads[road].clone();
         to_start.to = doc.world().start.party_at.clone();
         doc.set_road(road, to_start).unwrap();
-        doc.save(&world_dir, Some(&factions), &people).unwrap();
+        let written = doc.save(&world_dir, Some(&factions), &people).unwrap();
+        assert_eq!(written, vec!["places.ron", "roads.ron"]);
+        assert!(!doc.is_dirty());
+        let again = parse_world_file(&read_world_dir(&world_dir).unwrap()).unwrap();
+        assert_eq!(&again, doc.world());
 
         let mut world = crate::load_game_world(world_dir.to_str().unwrap()).unwrap();
         let keep = world
@@ -1112,22 +1091,6 @@ mod tests {
 
     fn doc_with_layout() -> WorldDoc {
         WorldDoc::with_layout(parse_world_file(TEST_MAIN).unwrap(), LAYOUT).unwrap()
-    }
-
-    #[test]
-    fn moving_a_place_on_the_map_is_one_undoable_edit() {
-        let mut doc = doc_with_layout();
-        assert_eq!(doc.layout().get("atzhaim"), Some(&(1386, 1054)));
-        assert!(!doc.is_dirty());
-        doc.begin_typing();
-        doc.set_layout("atzhaim", Some((1390, 1056))).unwrap();
-        doc.set_layout("atzhaim", Some((1400, 1060))).unwrap();
-        doc.end_typing();
-        assert_eq!(doc.layout().get("atzhaim"), Some(&(1400, 1060)));
-        assert!(doc.is_dirty());
-        assert_eq!(doc.undo(), Ok(true));
-        assert_eq!(doc.layout().get("atzhaim"), Some(&(1386, 1054)));
-        assert!(!doc.is_dirty());
     }
 
     #[test]

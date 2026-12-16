@@ -121,6 +121,8 @@ fn supplies_are_spent_when_the_party_sleeps() {
     assert_eq!(world, pitched);
 }
 
+/// Each missing supply applies only its own penalty, and an empty pack
+/// applies all three without stopping the sleep.
 #[test]
 fn each_missing_supply_applies_only_its_penalty() {
     // Food is also sitting on someone outside the party. It is not the party's.
@@ -160,6 +162,12 @@ fn each_missing_supply_applies_only_its_penalty() {
     assert_eq!(party_vitals(&cold), vec![(100, 100, 95), (100, 100, 95)]);
     assert_eq!(holding(&cold, "pylgrym", ItemType::Food), 1);
     assert_eq!(holding(&cold, "pylgrym", ItemType::Water), 1);
+
+    // With an empty pack sleep still succeeds, and every penalty applies.
+    let mut empty = first_leg();
+    clear_packs(&mut empty);
+    camp_missing(&mut empty, false, false, false);
+    assert_eq!(party_vitals(&empty), vec![(95, 95, 95), (95, 95, 95)]);
 }
 
 fn camp_missing(world: &mut World, spent_food: bool, spent_water: bool, spent_wood: bool) {
@@ -182,30 +190,6 @@ fn camp_missing(world: &mut World, spent_food: bool, spent_water: bool, spent_wo
     assert!(world.camped);
     assert_eq!(world.date, date);
     assert_eq!(world.hour, 10);
-}
-
-#[test]
-fn sleeping_still_succeeds_with_an_empty_pack() {
-    let mut world = first_leg();
-    clear_packs(&mut world);
-    leave_town(&mut world);
-    let date = world.date;
-    world.apply(Command::MakeCamp).unwrap();
-    assert_eq!(party_vitals(&world), vec![(100, 100, 100), (100, 100, 100)]);
-    let events = world.apply(Command::Rest).unwrap();
-    assert!(matches!(
-        events.first(),
-        Some(Event::Rested {
-            spent_food: false,
-            spent_water: false,
-            spent_wood: false,
-            ..
-        })
-    ));
-    assert!(world.camped);
-    assert_eq!(world.date, date);
-    assert_eq!(world.hour, 10);
-    assert_eq!(party_vitals(&world), vec![(95, 95, 95), (95, 95, 95)]);
 }
 
 #[test]
@@ -232,38 +216,54 @@ fn a_second_night_in_the_same_camp_spends_supplies_again() {
     assert_eq!(holding(&world, "pylgrym", ItemType::Copper), 10);
 }
 
+/// In a town or a temple city the party cannot camp, and without a camp it
+/// can neither sleep nor pack up. A refused command changes nothing.
 #[test]
-fn the_party_cannot_camp_in_a_town() {
-    let mut world = first_leg();
+fn camp_commands_are_refused_where_they_make_no_sense() {
+    let world = first_leg();
     assert_eq!(world.place_name(world.party_at), "Sthepenhall");
     assert!(world.journey.is_none());
+    let mut temple_city = world.clone();
+    let here = temple_city.party_at.index();
+    temple_city.places[here].kind = varif_core::PlaceKind::TempleCity;
 
-    let before = world.clone();
-    assert_eq!(
-        world.apply(Command::MakeCamp),
-        Err(CommandError::CannotCampInTown)
-    );
-    assert_eq!(world, before, "a refused camp must change nothing");
+    for (case, mut world, command, error) in [
+        (
+            "camp in a town",
+            world.clone(),
+            Command::MakeCamp,
+            CommandError::CannotCampInTown,
+        ),
+        (
+            "camp in a temple city",
+            temple_city,
+            Command::MakeCamp,
+            CommandError::CannotCampInTown,
+        ),
+        (
+            "sleep without a camp",
+            world.clone(),
+            Command::Rest,
+            CommandError::NotCamped,
+        ),
+        (
+            "pack up without a camp",
+            world,
+            Command::PackUp,
+            CommandError::NotCamped,
+        ),
+    ] {
+        let before = world.clone();
+        assert_eq!(world.apply(command), Err(error), "{case}");
+        assert_eq!(
+            world, before,
+            "{case}: a refused command must change nothing"
+        );
+    }
 }
 
-#[test]
-fn make_camp_does_not_sleep() {
-    let mut world = first_leg();
-    set_fatigue(&mut world, "pylgrym", 80, false);
-    set_fatigue(&mut world, "donold", 80, false);
-    leave_town(&mut world);
-    let date = world.date;
-
-    let events = world.apply(Command::MakeCamp).unwrap();
-    assert!(events
-        .iter()
-        .all(|event| !matches!(event, Event::DayPassed { .. } | Event::Rested { .. })));
-    assert!(world.camped);
-    assert_eq!(world.date, date);
-    assert_eq!(world.hour, 2);
-    assert_eq!(party_vitals(&world), vec![(80, 100, 100), (80, 100, 100)]);
-}
-
+/// Making camp does not sleep; sleeping in it restores fatigue like a road
+/// camp, up to the caps.
 #[test]
 fn sleeping_in_camp_restores_fatigue_like_a_road_camp() {
     let mut world = first_leg();
@@ -272,7 +272,13 @@ fn sleeping_in_camp_restores_fatigue_like_a_road_camp() {
     set_fatigue(&mut world, "donold", 80, false);
     leave_town(&mut world);
     let date = world.date;
-    world.apply(Command::MakeCamp).unwrap();
+
+    // Making camp does not sleep: no day passes and no one rests.
+    let events = world.apply(Command::MakeCamp).unwrap();
+    assert!(events
+        .iter()
+        .all(|event| !matches!(event, Event::DayPassed { .. } | Event::Rested { .. })));
+    assert_eq!(party_vitals(&world), vec![(47, 100, 100), (80, 100, 100)]);
 
     let events = world.apply(Command::Rest).unwrap();
     assert!(matches!(
@@ -298,22 +304,6 @@ fn sleeping_in_camp_restores_fatigue_like_a_road_camp() {
     set_fatigue(&mut world, "donold", 100, false);
     world.apply(Command::Rest).unwrap();
     assert_eq!(party_vitals(&world), vec![(100, 100, 100), (100, 100, 100)]);
-}
-
-#[test]
-fn sleep_is_refused_without_a_camp() {
-    let mut world = first_leg();
-    let before = world.clone();
-    assert_eq!(world.apply(Command::Rest), Err(CommandError::NotCamped));
-    assert_eq!(world, before);
-}
-
-#[test]
-fn pack_up_is_refused_when_not_camped() {
-    let mut world = first_leg();
-    let before = world.clone();
-    assert_eq!(world.apply(Command::PackUp), Err(CommandError::NotCamped));
-    assert_eq!(world, before);
 }
 
 #[test]
@@ -348,17 +338,4 @@ fn a_journey_cannot_continue_until_pack_up() {
         })
         .unwrap();
     assert!(world.journey.is_some());
-}
-
-#[test]
-fn the_party_cannot_camp_in_a_temple_city() {
-    let mut world = first_leg();
-    let here = world.party_at.index();
-    world.places[here].kind = varif_core::PlaceKind::TempleCity;
-    let before = world.clone();
-    assert_eq!(
-        world.apply(Command::MakeCamp),
-        Err(CommandError::CannotCampInTown)
-    );
-    assert_eq!(world, before);
 }

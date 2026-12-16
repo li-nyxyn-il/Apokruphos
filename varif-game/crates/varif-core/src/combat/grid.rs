@@ -391,21 +391,30 @@ mod tests {
         assert_eq!(RangeBand::of_distance(11), RangeBand::Out);
     }
 
+    /// On an open field a straight path is straight and a diagonal path is
+    /// diagonal, and equal paths always pick the same one.
     #[test]
-    fn a_straight_path_is_straight() {
+    fn open_paths_are_straight_and_always_the_same() {
         let grid = FightGrid::open(10, 10);
-        let path = grid.path(Cell::new(0, 0), Cell::new(3, 0)).unwrap();
-        assert_eq!(
-            path,
-            vec![Cell::new(1, 0), Cell::new(2, 0), Cell::new(3, 0)]
-        );
-    }
-
-    #[test]
-    fn a_diagonal_path_is_diagonal() {
-        let grid = FightGrid::open(10, 10);
-        let path = grid.path(Cell::new(0, 0), Cell::new(2, 2)).unwrap();
-        assert_eq!(path, vec![Cell::new(1, 1), Cell::new(2, 2)]);
+        let cases = [
+            (
+                "straight",
+                Cell::new(3, 0),
+                vec![Cell::new(1, 0), Cell::new(2, 0), Cell::new(3, 0)],
+            ),
+            (
+                "diagonal",
+                Cell::new(2, 2),
+                vec![Cell::new(1, 1), Cell::new(2, 2)],
+            ),
+        ];
+        for (name, to, expected) in cases {
+            assert_eq!(grid.path(Cell::new(0, 0), to).unwrap(), expected, "{name}");
+        }
+        let a = grid.path(Cell::new(0, 0), Cell::new(4, 2)).unwrap();
+        for _ in 0..10 {
+            assert_eq!(grid.path(Cell::new(0, 0), Cell::new(4, 2)).unwrap(), a);
+        }
     }
 
     #[test]
@@ -425,15 +434,6 @@ mod tests {
                 assert!(grid.walkable(Cell::new(at.x, next.y)));
             }
             at = next;
-        }
-    }
-
-    #[test]
-    fn equal_paths_always_pick_the_same_one() {
-        let grid = FightGrid::open(10, 10);
-        let a = grid.path(Cell::new(0, 0), Cell::new(4, 2)).unwrap();
-        for _ in 0..10 {
-            assert_eq!(grid.path(Cell::new(0, 0), Cell::new(4, 2)).unwrap(), a);
         }
     }
 
@@ -548,6 +548,8 @@ mod tests {
         }
     }
 
+    /// Water, blocked ground and a missing chunk are blocked, but a bridge is
+    /// not.
     #[test]
     fn water_and_blocked_ground_are_blocked_but_a_bridge_is_not() {
         let chunk = ground(ChunkCoord::new(0, 0), |x, y, _h, f| match (x, y) {
@@ -563,6 +565,19 @@ mod tests {
         );
         assert!(grid.walkable(Cell::new(3, 1)));
         assert!(grid.walls.is_empty());
+
+        // A missing chunk is blocked ground.
+        let chunk = ground(ChunkCoord::new(0, 0), |_, _, _, _| {});
+        let grid = FightGrid::from_ground(WorldCell::new(30, 0), 4, 2, &[chunk]);
+        assert_eq!(
+            grid.blocked,
+            BTreeSet::from([
+                Cell::new(2, 0),
+                Cell::new(3, 0),
+                Cell::new(2, 1),
+                Cell::new(3, 1)
+            ])
+        );
     }
 
     #[test]
@@ -582,21 +597,6 @@ mod tests {
         assert!(grid.blocked.is_empty());
         let expected: BTreeSet<_> = (0..4).map(|y| (Cell::new(1, y), Cell::new(2, y))).collect();
         assert_eq!(grid.walls, expected);
-    }
-
-    #[test]
-    fn a_missing_chunk_is_blocked_ground() {
-        let chunk = ground(ChunkCoord::new(0, 0), |_, _, _, _| {});
-        let grid = FightGrid::from_ground(WorldCell::new(30, 0), 4, 2, &[chunk]);
-        assert_eq!(
-            grid.blocked,
-            BTreeSet::from([
-                Cell::new(2, 0),
-                Cell::new(3, 0),
-                Cell::new(2, 1),
-                Cell::new(3, 1)
-            ])
-        );
     }
 
     #[test]

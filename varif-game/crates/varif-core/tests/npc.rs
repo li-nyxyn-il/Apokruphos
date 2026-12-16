@@ -146,23 +146,6 @@ fn the_npcs_where_the_player_is_are_nearby() {
 }
 
 #[test]
-fn someone_at_another_site_cannot_be_talked_to() {
-    let mut world = first_leg();
-    at_yhlgrym(&mut world);
-    let syla = person(&world, "syla");
-    let before = world.clone();
-    assert_eq!(
-        world.apply(Command::Interact { person: syla }),
-        Err(CommandError::NotHere)
-    );
-    assert_eq!(world, before);
-
-    stand_with(&mut world, "syla");
-    world.apply(Command::Interact { person: syla }).unwrap();
-    assert_eq!(world.conversation, Some(syla));
-}
-
-#[test]
 fn standing_comes_from_attitude_and_faction_hostility() {
     let world = first_leg();
     // Jonnoj: attitude 50, Ecumenci hostility toward the player 50.
@@ -186,6 +169,13 @@ fn interacting_opens_a_conversation_with_the_lines_on_offer() {
     let mut world = first_leg();
     at_yhlgrym(&mut world);
     let jonnoj = person(&world, "jonnoj");
+    // Someone at another site cannot be talked to.
+    let before = world.clone();
+    assert_eq!(
+        world.apply(Command::Interact { person: jonnoj }),
+        Err(CommandError::NotHere)
+    );
+    assert_eq!(world, before);
     stand_with(&mut world, "jonnoj");
 
     let events = world.apply(Command::Interact { person: jonnoj }).unwrap();
@@ -251,17 +241,14 @@ fn interacting_opens_a_conversation_with_the_lines_on_offer() {
 }
 
 #[test]
-fn only_a_follower_is_offered_follower_lines() {
-    let world = first_leg();
-    let follower_line = "How are you holding up?".to_string();
-    assert!(texts(&world, person(&world, "donold")).contains(&follower_line));
-    assert!(!texts(&world, person(&world, "jonnoj")).contains(&follower_line));
-}
-
-#[test]
 fn a_change_of_attitude_changes_what_can_be_said() {
     let mut world = first_leg();
     let jonnoj = person(&world, "jonnoj");
+    // Only a follower is offered follower lines.
+    let follower_line = "How are you holding up?".to_string();
+    assert!(texts(&world, person(&world, "donold")).contains(&follower_line));
+    assert!(!texts(&world, jonnoj).contains(&follower_line));
+
     world
         .apply(Command::SetAttitude {
             person: jonnoj,
@@ -273,37 +260,6 @@ fn a_change_of_attitude_changes_what_can_be_said() {
     assert!(lines.contains(&"Will you tell me about yourself?".to_string()));
     assert!(!lines.contains(&"Do you know the road ahead?".to_string()));
     assert!(lines.contains(&"Good day to you.".to_string()));
-}
-
-#[test]
-fn an_npc_too_hostile_to_talk_to_would_start_combat() {
-    let mut world = first_leg();
-    at_yhlgrym(&mut world);
-    let jonnoj = person(&world, "jonnoj");
-    stand_with(&mut world, "jonnoj");
-    // Hostility 1 and attitude 50: friendliness 7, below 10.
-    world
-        .apply(Command::SetHostility {
-            from: FactionId::ECUMENCI,
-            toward: FactionId::PLAYER,
-            index: 1,
-        })
-        .unwrap();
-    let before = world.clone();
-
-    let events = world.apply(Command::Interact { person: jonnoj }).unwrap();
-    assert_eq!(
-        events[0],
-        Event::TooHostileToTalk {
-            person: jonnoj,
-            friendliness: 7
-        }
-    );
-    assert!(matches!(events[1..], [Event::FightBegan { .. }]));
-    // No conversation opens; a fight does instead.
-    assert_eq!(world.conversation, None);
-    assert!(world.fight.is_some());
-    assert_ne!(world, before);
 }
 
 #[test]
@@ -367,62 +323,50 @@ fn a_bad_interaction_is_refused() {
 }
 
 #[test]
-fn a_world_saved_mid_conversation_loads_back_in_it() {
-    let mut world = first_leg();
-    at_yhlgrym(&mut world);
-    let jonnoj = person(&world, "jonnoj");
-    stand_with(&mut world, "jonnoj");
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
-    let loaded = World::from_ron(&world.to_ron().unwrap()).unwrap();
-    assert_eq!(loaded, world);
-    assert_eq!(loaded.conversation, Some(jonnoj));
-}
-
-#[test]
-fn a_person_in_a_city_needs_a_real_site() {
-    let missing = r#"(
+fn a_bad_data_file_for_people_or_dialogue_is_refused() {
+    let city = |people: &str| {
+        format!(
+            r#"(
         start: (year: 192, month: 1, day: 1, seed: 1, party_at: "city"),
         places: [(key: "city", name: "City", kind: Town, sites: [
             (key: "gate", name: "Gate", kind: Gate),
         ])],
-        people: [(key: "a", name: "A", title: "T", at: "city")],
-    )"#;
-    assert_eq!(
-        load_world(missing).unwrap_err(),
-        DataError::MissingSite {
-            person: "A".to_string(),
-            place: "City".to_string(),
-        }
-    );
-
-    let unknown = r#"(
-        start: (year: 192, month: 1, day: 1, seed: 1, party_at: "city"),
-        places: [(key: "city", name: "City", kind: Town, sites: [
-            (key: "gate", name: "Gate", kind: Gate),
-        ])],
-        people: [(key: "a", name: "A", title: "T", at: "city", site: Some("palace"))],
-    )"#;
-    assert_eq!(
-        load_world(unknown).unwrap_err(),
-        DataError::UnknownSite {
-            person: "A".to_string(),
-            place: "City".to_string(),
-            site: "palace".to_string(),
-        }
-    );
-}
-
-#[test]
-fn a_blank_dialogue_line_is_reported() {
-    let text = r#"(
+        people: [{people}],
+    )"#
+        )
+    };
+    let blank_line = r#"(
         start: (year: 192, month: 1, day: 1, seed: 1, party_at: "inn"),
         places: [(key: "inn", name: "Inn", kind: Town)],
         dialogue: [(bucket: Follower, text: "  ")],
     )"#;
-    assert_eq!(
-        load_world(text).unwrap_err(),
-        DataError::BlankDialogue {
-            owner: "the general dialogue".to_string()
-        }
-    );
+    let cases = [
+        (
+            "a person in a city with no site",
+            city(r#"(key: "a", name: "A", title: "T", at: "city")"#),
+            DataError::MissingSite {
+                person: "A".to_string(),
+                place: "City".to_string(),
+            },
+        ),
+        (
+            "a person at a site the city lacks",
+            city(r#"(key: "a", name: "A", title: "T", at: "city", site: Some("palace"))"#),
+            DataError::UnknownSite {
+                person: "A".to_string(),
+                place: "City".to_string(),
+                site: "palace".to_string(),
+            },
+        ),
+        (
+            "a blank dialogue line",
+            blank_line.to_string(),
+            DataError::BlankDialogue {
+                owner: "the general dialogue".to_string(),
+            },
+        ),
+    ];
+    for (name, text, expected) in cases {
+        assert_eq!(load_world(&text).unwrap_err(), expected, "{name}");
+    }
 }

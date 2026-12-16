@@ -136,16 +136,13 @@ mod tests {
     use bevy::window::{PrimaryWindow, WindowResolution};
     use std::time::Duration;
 
+    /// A view is named 2d or 3d, and the game takes only the chosen one.
     #[test]
-    fn a_view_is_named_2d_or_3d() {
+    fn the_game_takes_only_the_chosen_view() {
         assert_eq!(View::from_name("2d"), Some(View::TwoD));
         assert_eq!(View::from_name("3d"), Some(View::ThreeD));
         assert_eq!(View::from_name("iso"), None);
         assert_eq!(View::default(), View::TwoD);
-    }
-
-    #[test]
-    fn the_game_takes_only_the_chosen_view() {
         let two = VarifGamePlugins { view: View::TwoD }.build();
         assert!(two.contains::<render::view2d::View2dPlugin>());
         assert!(!two.contains::<render::view3d::View3dPlugin>());
@@ -193,11 +190,14 @@ mod tests {
 
     /// Done when (Pixel Vista roadmap step 41): both views launch. Both
     /// leave the title screen for the same mode, since the game logic is
-    /// shared; only the 2D view builds its map and town view.
+    /// shared; only the 2D view builds its map and town view. And (step
+    /// 43) the 3D view draws with a 3D camera into its 640 × 360 canvas;
+    /// the 2D view keeps its flat camera and canvas.
     #[test]
     fn both_views_launch() {
-        let two = launch(View::TwoD);
-        let three = launch(View::ThreeD);
+        use crate::render::camera::{CanvasSize, WorldCamera};
+        let mut two = launch(View::TwoD);
+        let mut three = launch(View::ThreeD);
         let mode = |app: &App| *app.world().resource::<State<Mode>>().get();
         assert_ne!(mode(&two), Mode::Title);
         assert_eq!(mode(&three), mode(&two));
@@ -205,15 +205,7 @@ mod tests {
         assert_eq!(*three.world().resource::<View>(), View::ThreeD);
         assert!(two.world().contains_resource::<ShownView>());
         assert!(!three.world().contains_resource::<ShownView>());
-    }
 
-    /// Pixel Vista roadmap step 43: the 3D view draws with a 3D camera into
-    /// its 640 × 360 canvas; the 2D view keeps its flat camera and canvas.
-    #[test]
-    fn each_view_draws_with_its_own_world_camera() {
-        use crate::render::camera::{CanvasSize, WorldCamera};
-        let mut two = launch(View::TwoD);
-        let mut three = launch(View::ThreeD);
         let cameras = |app: &mut App| {
             let world = app.world_mut();
             let flat = world

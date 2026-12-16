@@ -102,15 +102,6 @@ fn an_npc_walks_to_their_new_site_when_the_hour_turns() {
 }
 
 #[test]
-fn a_walk_starts_on_the_hour_inside_a_longer_advance() {
-    let mut world = street();
-    let bren = gate_then_palace(&mut world);
-    world.advance(61, AdvanceKind::Spend);
-    assert_eq!((world.hour, world.minute), (1, 1));
-    assert_eq!(world.npc_cell(bren), Some((40, 0)));
-}
-
-#[test]
 fn someone_still_walking_over_is_not_yet_near() {
     let mut world = street();
     let bren = gate_then_palace(&mut world);
@@ -132,11 +123,15 @@ fn someone_still_walking_over_is_not_yet_near() {
     assert!(world.nearby_npcs().contains(&bren), "he has arrived");
 }
 
+/// A walk starts on the hour inside a longer advance, and a new schedule
+/// ends it.
 #[test]
-fn a_new_schedule_ends_the_walk() {
+fn a_walk_starts_on_the_hour_inside_a_longer_advance_and_a_new_schedule_ends_it() {
     let mut world = street();
     let bren = gate_then_palace(&mut world);
     world.advance(61, AdvanceKind::Spend);
+    assert_eq!((world.hour, world.minute), (1, 1));
+    assert_eq!(world.npc_cell(bren), Some((40, 0)));
     assert!(world.npc_walks.contains_key(&bren));
     world
         .apply(Command::SetSchedule {

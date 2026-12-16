@@ -101,7 +101,7 @@ fn attacked(events: &[Event]) -> bool {
 // ---- starting a haunt ---------------------------------------------------------
 
 #[test]
-fn wraiths_that_beat_the_party_haunt_the_player() {
+fn wraiths_that_beat_the_party_haunt_the_player_but_not_a_party_that_runs() {
     let mut world = world();
     let before = max_resilience(&world);
     let events = haunted_by_a_defeat(&mut world);
@@ -119,11 +119,9 @@ fn wraiths_that_beat_the_party_haunt_the_player() {
     let player = world.player_id().unwrap();
     let sheet = world.people[player.index()].sheet.as_ref().unwrap();
     assert!(sheet.resilience <= sheet.max_resilience());
-}
 
-#[test]
-fn a_party_that_runs_from_wraiths_is_not_haunted() {
-    let mut world = world();
+    // A party that runs from wraiths is not haunted.
+    let mut world = crate::world();
     world.hour = 23;
     meet(&mut world, "mahni", 1);
     let active = world.fight.as_mut().unwrap();
@@ -138,39 +136,31 @@ fn a_party_that_runs_from_wraiths_is_not_haunted() {
 }
 
 #[test]
-fn a_slain_kryptid_body_haunts_the_player() {
-    let mut world = world();
-    meet(&mut world, "whyndigo", 1);
-    let key = *world.fight.as_ref().unwrap().mobs.keys().next().unwrap();
-    foes_fall(&mut world, false);
-    world.apply(no_plans()).unwrap();
-    let events = world
-        .apply(Command::ChooseFate {
-            fighter: key,
-            fate: Fate::Kill,
-        })
-        .unwrap();
-    assert!(events.iter().any(|e| matches!(
-        e,
-        Event::HauntStarted { source: HauntSource::KryptidBodySlain, mob, .. } if mob.as_str() == "whyndigo"
-    )));
-    assert_eq!(world.haunts.len(), 1);
-}
-
-#[test]
-fn a_kryptid_left_alive_does_not_haunt() {
-    let mut world = world();
-    meet(&mut world, "whyndigo", 1);
-    let key = *world.fight.as_ref().unwrap().mobs.keys().next().unwrap();
-    foes_fall(&mut world, false);
-    world.apply(no_plans()).unwrap();
-    world
-        .apply(Command::ChooseFate {
-            fighter: key,
-            fate: Fate::Leave,
-        })
-        .unwrap();
-    assert!(world.haunts.is_empty());
+fn a_slain_kryptid_body_haunts_the_player_and_one_left_alive_does_not() {
+    for (fate, haunts) in [(Fate::Kill, 1), (Fate::Leave, 0)] {
+        let mut world = world();
+        meet(&mut world, "whyndigo", 1);
+        let key = *world.fight.as_ref().unwrap().mobs.keys().next().unwrap();
+        foes_fall(&mut world, false);
+        world.apply(no_plans()).unwrap();
+        assert_eq!(
+            world.apply(Command::ChooseFate {
+                fighter: key,
+                fate: Fate::Haunt,
+            }),
+            Err(CommandError::HauntIsNotAChoice)
+        );
+        let events = world
+            .apply(Command::ChooseFate { fighter: key, fate })
+            .unwrap();
+        assert_eq!(world.haunts.len(), haunts, "{fate:?}");
+        if haunts > 0 {
+            assert!(events.iter().any(|e| matches!(
+                e,
+                Event::HauntStarted { source: HauntSource::KryptidBodySlain, mob, .. } if mob.as_str() == "whyndigo"
+            )));
+        }
+    }
 }
 
 #[test]
@@ -228,22 +218,6 @@ fn a_rite_performed_wrongly_haunts_the_player_once_per_spirit() {
 }
 
 #[test]
-fn the_player_never_chooses_haunt() {
-    let mut world = world();
-    meet(&mut world, "whyndigo", 1);
-    let key = *world.fight.as_ref().unwrap().mobs.keys().next().unwrap();
-    foes_fall(&mut world, false);
-    world.apply(no_plans()).unwrap();
-    assert_eq!(
-        world.apply(Command::ChooseFate {
-            fighter: key,
-            fate: Fate::Haunt,
-        }),
-        Err(CommandError::HauntIsNotAChoice)
-    );
-}
-
-#[test]
 fn only_the_player_can_be_given_haunt() {
     let haunt = FateRule {
         allowed: vec![Fate::Haunt],
@@ -268,7 +242,7 @@ fn only_the_player_can_be_given_haunt() {
 // ---- the debuff -----------------------------------------------------------------
 
 #[test]
-fn haunts_stack_up_to_the_cap() {
+fn haunts_stack_up_to_the_cap_and_a_proper_rite_lifts_them() {
     let mut world = world();
     let before = max_resilience(&world);
     for n in 1..=4u32 {
@@ -282,31 +256,24 @@ fn haunts_stack_up_to_the_cap() {
     let first = world.haunts[0].spirit;
     world.apply(Command::LiftHaunt { spirit: first }).unwrap();
     assert_eq!(max_resilience(&world), before - MAX_HAUNT_PENALTY);
+    // A proper rite lifts each haunt, and a lifted one is gone.
     let rest: Vec<u32> = world.haunts.iter().map(|h| h.spirit).collect();
     for spirit in rest {
-        world.apply(Command::LiftHaunt { spirit }).unwrap();
+        let events = world.apply(Command::LiftHaunt { spirit }).unwrap();
+        assert!(matches!(events[..], [Event::HauntEnded { spirit: s, .. }] if s == spirit));
     }
-    assert_eq!(max_resilience(&world), before);
-}
-
-#[test]
-fn a_proper_rite_lifts_a_haunt() {
-    let mut world = world();
-    haunted_by_a_defeat(&mut world);
-    let spirit = world.haunts[0].spirit;
-    let events = world.apply(Command::LiftHaunt { spirit }).unwrap();
-    assert!(matches!(events[..], [Event::HauntEnded { spirit: s, .. }] if s == spirit));
     assert!(world.haunts.is_empty());
+    assert_eq!(max_resilience(&world), before);
     assert_eq!(
-        world.apply(Command::LiftHaunt { spirit }),
-        Err(CommandError::UnknownHaunt(spirit))
+        world.apply(Command::LiftHaunt { spirit: first }),
+        Err(CommandError::UnknownHaunt(first))
     );
 }
 
 // ---- coming back ------------------------------------------------------------------
 
 #[test]
-fn two_mountain_nights_in_a_row_bring_the_spirit_back() {
+fn two_mountain_nights_in_a_row_bring_the_spirit_back_and_low_ground_resets_the_count() {
     let mut world = world();
     haunted_by_a_defeat(&mut world);
     set_party_elevation(&mut world, Some(MOUNTAIN_ELEVATION));
@@ -324,11 +291,9 @@ fn two_mountain_nights_in_a_row_bring_the_spirit_back() {
     assert_eq!(active.haunters.len(), 1);
     assert_eq!(world.haunts[0].state, HauntState::Reemerged);
     assert_eq!(world.haunts[0].mountain_nights, 0);
-}
 
-#[test]
-fn a_night_on_low_ground_starts_the_count_again() {
-    let mut world = world();
+    // A night on low ground starts the count again.
+    let mut world = crate::world();
     haunted_by_a_defeat(&mut world);
     set_party_elevation(&mut world, Some(MOUNTAIN_ELEVATION + 500));
     assert!(!attacked(&pass_the_night(&mut world)));
@@ -340,14 +305,25 @@ fn a_night_on_low_ground_starts_the_count_again() {
     assert!(attacked(&pass_the_night(&mut world)));
 }
 
-#[test]
-fn a_spirit_beaten_without_a_rite_goes_quiet_and_still_haunts() {
+/// A haunted world whose spirit has just come back after two mountain
+/// nights, with the fight on.
+fn reemerged() -> World {
     let mut world = world();
     haunted_by_a_defeat(&mut world);
-    let spirit = world.haunts[0].spirit;
     set_party_elevation(&mut world, Some(MOUNTAIN_ELEVATION));
     pass_the_night(&mut world);
     assert!(attacked(&pass_the_night(&mut world)));
+    world
+}
+
+/// How the fight with a returned spirit ends: beaten without a rite it goes
+/// quiet and still haunts; winning again it does not haunt twice; banished
+/// it ends its haunt.
+#[test]
+fn a_returned_spirit_goes_quiet_unless_banished() {
+    // Beaten without a rite.
+    let mut world = reemerged();
+    let spirit = world.haunts[0].spirit;
     foes_fall(&mut world, false);
     let events = world.apply(no_plans()).unwrap();
     assert!(
@@ -361,15 +337,9 @@ fn a_spirit_beaten_without_a_rite_goes_quiet_and_still_haunts() {
     assert_eq!(world.haunts.len(), 1);
     assert_eq!(world.haunts[0].state, HauntState::Dormant);
     assert_eq!(world.haunts[0].mountain_nights, 0);
-}
 
-#[test]
-fn a_haunter_that_wins_again_does_not_haunt_twice() {
-    let mut world = world();
-    haunted_by_a_defeat(&mut world);
-    set_party_elevation(&mut world, Some(MOUNTAIN_ELEVATION));
-    pass_the_night(&mut world);
-    assert!(attacked(&pass_the_night(&mut world)));
+    // Winning again.
+    let mut world = reemerged();
     party_falls(&mut world);
     let events = world.apply(no_plans()).unwrap();
     assert!(!events
@@ -377,16 +347,10 @@ fn a_haunter_that_wins_again_does_not_haunt_twice() {
         .any(|e| matches!(e, Event::HauntStarted { .. })));
     assert_eq!(world.haunts.len(), 1);
     assert_eq!(world.haunts[0].state, HauntState::Dormant);
-}
 
-#[test]
-fn banishing_a_haunting_spirit_ends_its_haunt() {
-    let mut world = world();
-    let before = max_resilience(&world);
-    haunted_by_a_defeat(&mut world);
-    set_party_elevation(&mut world, Some(MOUNTAIN_ELEVATION));
-    pass_the_night(&mut world);
-    assert!(attacked(&pass_the_night(&mut world)));
+    // Banished.
+    let before = max_resilience(&crate::world());
+    let mut world = reemerged();
     foes_fall(&mut world, true);
     let events = world.apply(no_plans()).unwrap();
     assert!(events.iter().any(|e| matches!(e, Event::HauntEnded { .. })));
@@ -395,7 +359,7 @@ fn banishing_a_haunting_spirit_ends_its_haunt() {
 }
 
 #[test]
-fn meeting_new_wraiths_brings_every_quiet_haunter_back() {
+fn meeting_new_wraiths_brings_every_quiet_haunter_back_but_animals_do_not() {
     let mut world = world();
     haunted_by_a_defeat(&mut world);
     haunted_by_a_defeat(&mut world);
@@ -418,11 +382,9 @@ fn meeting_new_wraiths_brings_every_quiet_haunter_back() {
         .haunts
         .iter()
         .all(|h| h.state == HauntState::Reemerged));
-}
 
-#[test]
-fn meeting_animals_leaves_a_haunt_quiet() {
-    let mut world = world();
+    // Meeting animals leaves a haunt quiet.
+    let mut world = crate::world();
     haunted_by_a_defeat(&mut world);
     let events = meet(&mut world, "wolf", 2);
     assert!(!events

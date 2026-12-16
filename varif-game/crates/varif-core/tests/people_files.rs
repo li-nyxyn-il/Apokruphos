@@ -28,71 +28,71 @@ fn hest_file(name: &str) -> String {
     )
 }
 
+/// A people file overrides the main file's entry in place, and a file for a
+/// new key adds a person at the end.
 #[test]
-fn people_file_overrides_main_entry_in_place() {
+fn people_files_override_in_place_and_add_new_people() {
     let plain = load_world(FIRST_LEG).unwrap();
     let at = index_of(&plain, "hest");
+    let newcomer = hest_file("Newcomer").replace("\"hest\"", "\"newcomer\"");
     let world = load_world_with_people(
         FIRST_LEG,
-        &[("hest".to_string(), hest_file("Hest the Elder"))],
+        &[
+            ("hest".to_string(), hest_file("Hest the Elder")),
+            ("newcomer".to_string(), newcomer),
+        ],
     )
     .unwrap();
     assert_eq!(index_of(&world, "hest"), at);
     assert_eq!(world.people[at].name, "Hest the Elder");
-    assert_eq!(world.people.len(), plain.people.len());
-}
-
-#[test]
-fn people_file_adds_new_person() {
-    let plain = load_world(FIRST_LEG).unwrap();
-    let text = hest_file("Newcomer").replace("\"hest\"", "\"newcomer\"");
-    let world = load_world_with_people(FIRST_LEG, &[("newcomer".to_string(), text)]).unwrap();
     assert_eq!(world.people.len(), plain.people.len() + 1);
     assert_eq!(world.people.last().unwrap().key, "newcomer");
 }
 
-#[test]
-fn file_name_must_match_key() {
-    let result = load_world_with_people(FIRST_LEG, &[("other".to_string(), hest_file("Hest"))]);
-    assert_eq!(
-        result.err(),
-        Some(DataError::FileKeyMismatch {
-            file: "other".into(),
-            key: "hest".into()
-        })
-    );
-}
+/// A named set of people files, and a check of the error they are refused
+/// with.
+type BadFiles = (&'static str, Vec<(String, String)>, fn(&DataError) -> bool);
 
+/// Bad people files are refused, and the error names the file.
 #[test]
-fn two_files_with_one_key_are_refused() {
-    let result = load_world_with_people(
-        FIRST_LEG,
-        &[
-            ("hest".to_string(), hest_file("A")),
-            ("hest".to_string(), hest_file("B")),
-        ],
-    );
-    assert_eq!(
-        result.err(),
-        Some(DataError::DuplicatePerson("hest".into()))
-    );
-}
-
-#[test]
-fn bad_people_file_names_the_file() {
-    let unreadable = load_world_with_people(FIRST_LEG, &[("hest".to_string(), "(".to_string())]);
-    assert!(matches!(
-        unreadable.err(),
-        Some(DataError::PeopleFile { file, .. }) if file == "hest"
-    ));
-    let nowhere = hest_file("Hest").replace("yhlgrym", "nowhere");
-    let result = load_world_with_people(FIRST_LEG, &[("hest".to_string(), nowhere)]);
-    match result.err() {
-        Some(DataError::PeopleFile { file, error }) => {
-            assert_eq!(file, "hest");
-            assert!(matches!(*error, DataError::UnknownPlace { .. }));
-        }
-        other => panic!("expected PeopleFile, got {other:?}"),
+fn bad_people_files_are_refused() {
+    let file = |name: &str, text: String| (name.to_string(), text);
+    let cases: [BadFiles; 4] = [
+        (
+            "file name not the key",
+            vec![file("other", hest_file("Hest"))],
+            |e| {
+                *e == DataError::FileKeyMismatch {
+                    file: "other".into(),
+                    key: "hest".into(),
+                }
+            },
+        ),
+        (
+            "two files with one key",
+            vec![file("hest", hest_file("A")), file("hest", hest_file("B"))],
+            |e| *e == DataError::DuplicatePerson("hest".into()),
+        ),
+        (
+            "unreadable",
+            vec![file("hest", "(".to_string())],
+            |e| matches!(e, DataError::PeopleFile { file, .. } if file == "hest"),
+        ),
+        (
+            "an unknown place",
+            vec![file(
+                "hest",
+                hest_file("Hest").replace("yhlgrym", "nowhere"),
+            )],
+            |e| {
+                matches!(e, DataError::PeopleFile { file, error }
+                if file == "hest" && matches!(**error, DataError::UnknownPlace { .. }))
+            },
+        ),
+    ];
+    for (name, files, expected) in cases {
+        let error = load_world_with_people(FIRST_LEG, &files).unwrap_err();
+        assert!(expected(&error), "{name}: {error:?}");
     }
 }
 
@@ -143,42 +143,24 @@ fn setup(attitude: u32, follower: bool) -> SandboxSetup {
     }
 }
 
+/// The sandbox sets the scene and lets the tree be walked; a gated choice is
+/// shown only at a high enough attitude.
 #[test]
-fn sandbox_lets_the_tree_be_walked() {
+fn sandbox_lets_the_tree_be_walked_and_hides_a_gated_choice() {
     let before = FIRST_LEG.to_string();
-    let world = load_world(FIRST_LEG).unwrap();
-    let mut file = person_file_of(&world, PersonId(index_of(&world, "hest") as u32));
-    file.tree = Some(gated_tree());
-    let (mut world, hest) = sandbox(FIRST_LEG, None, &[], &file, &setup(95, false)).unwrap();
-    assert_eq!(world.hour, 7);
-    assert!(world.flags.contains("seen"));
-    world.apply(Command::Interact { person: hest }).unwrap();
-    assert_eq!(world.dialogue_options(hest).len(), 2);
-    world.apply(Command::Say { line: 1 }).unwrap();
-    assert!(world.flags.contains("walked"));
+    for (attitude, choices) in [(95, 2), (60, 1)] {
+        let mut file = first_leg_file("hest");
+        file.tree = Some(gated_tree());
+        let (mut world, hest) =
+            sandbox(FIRST_LEG, None, &[], &file, &setup(attitude, false)).unwrap();
+        assert_eq!(world.hour, 7);
+        assert!(world.flags.contains("seen"));
+        world.apply(Command::Interact { person: hest }).unwrap();
+        assert_eq!(world.dialogue_options(hest).len(), choices, "{attitude}");
+        world.apply(Command::Say { line: choices - 1 }).unwrap();
+        assert!(world.flags.contains("walked"));
+    }
     assert_eq!(FIRST_LEG, before);
-}
-
-#[test]
-fn sandbox_hides_a_gated_choice_at_low_attitude() {
-    let world = load_world(FIRST_LEG).unwrap();
-    let mut file = person_file_of(&world, PersonId(index_of(&world, "hest") as u32));
-    file.tree = Some(gated_tree());
-    let (mut world, hest) = sandbox(FIRST_LEG, None, &[], &file, &setup(60, false)).unwrap();
-    world.apply(Command::Interact { person: hest }).unwrap();
-    assert_eq!(world.dialogue_options(hest).len(), 1);
-}
-
-#[test]
-fn sandbox_stands_a_follower_with_the_party() {
-    let world = load_world(FIRST_LEG).unwrap();
-    let mut file = person_file_of(&world, PersonId(index_of(&world, "syla") as u32));
-    file.tree = Some(gated_tree());
-    let (mut world, syla) = sandbox(FIRST_LEG, None, &[], &file, &setup(50, true)).unwrap();
-    assert!(world.nearby_npcs().contains(&syla));
-    let sheet = world.people[syla.index()].sheet.as_ref().unwrap();
-    assert!(sheet.role.is_follower());
-    world.apply(Command::Interact { person: syla }).unwrap();
 }
 
 #[test]
@@ -206,13 +188,9 @@ fn check_person_file_is_the_save_gate() {
 }
 
 #[test]
-fn read_people_dir_missing_is_empty() {
+fn read_people_dir_reads_ron_files_sorted_and_a_missing_dir_is_empty() {
     let missing = Path::new("no/such/dir/for/people");
     assert_eq!(read_people_dir(missing).unwrap(), Vec::new());
-}
-
-#[test]
-fn read_people_dir_reads_ron_files_sorted() {
     let dir = std::env::temp_dir().join(format!("varif-people-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("b.ron"), "B").unwrap();

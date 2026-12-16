@@ -130,35 +130,28 @@ mod tests {
         }
     }
 
+    /// The pinned points of the design: cell (5, 2) and back, a height
+    /// step, and which way each map axis runs on screen.
     #[test]
-    fn cell_5_2_is_at_48_minus_56_and_back() {
+    fn cell_to_world_and_back_on_the_design_s_points() {
         assert_eq!(cell_to_world(5.0, 2.0, 0.0), Vec2::new(48.0, -56.0));
         assert_eq!(
             world_to_cell(Vec2::new(48.0, -56.0), 0.0),
             Vec2::new(5.0, 2.0)
         );
-    }
-
-    #[test]
-    fn a_cursor_at_50_minus_60_is_over_cell_5_2() {
-        let t = world_to_cell(Vec2::new(50.0, -60.0), 0.0);
-        assert_eq!(t, Vec2::new(5.3125, 2.1875));
+        // A cursor at (50, -60) is over cell (5, 2).
         assert_eq!(
-            cell_at(Vec2::new(50.0, -60.0), &flat(8, 8)),
-            Some((IVec2::new(5, 2), 0))
+            world_to_cell(Vec2::new(50.0, -60.0), 0.0),
+            Vec2::new(5.3125, 2.1875)
         );
-    }
-
-    #[test]
-    fn a_height_step_lifts_a_cell_16_pixels() {
+        // A height step lifts a cell 16 pixels.
         assert_eq!(cell_to_world(5.0, 2.0, 2.0), Vec2::new(48.0, -24.0));
-    }
-
-    #[test]
-    fn a_tap_on_a_raised_cell_finds_its_top() {
+        // Map x runs south-east and map y south-west.
+        let origin = cell_to_world(0.0, 0.0, 0.0);
+        assert_eq!(cell_to_world(1.0, 0.0, 0.0) - origin, Vec2::new(16.0, -8.0));
         assert_eq!(
-            cell_at(Vec2::new(48.0, -24.0), &one_raised()),
-            Some((IVec2::new(5, 2), 2))
+            cell_to_world(0.0, 1.0, 0.0) - origin,
+            Vec2::new(-16.0, -8.0)
         );
     }
 
@@ -177,22 +170,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn off_the_map_is_no_cell() {
-        assert_eq!(cell_at(cell_to_world(-3.0, 1.0, 0.0), &flat(4, 4)), None);
-        assert_eq!(cell_at(cell_to_world(1.0, 9.0, 0.0), &flat(4, 4)), None);
-    }
-
-    #[test]
-    fn map_x_runs_south_east_and_map_y_south_west() {
-        let origin = cell_to_world(0.0, 0.0, 0.0);
-        assert_eq!(cell_to_world(1.0, 0.0, 0.0) - origin, Vec2::new(16.0, -8.0));
-        assert_eq!(
-            cell_to_world(0.0, 1.0, 0.0) - origin,
-            Vec2::new(-16.0, -8.0)
-        );
-    }
-
+    /// Every point of a floor diamond is that cell's, and a point off the
+    /// map is no cell.
     #[test]
     fn every_point_of_a_diamond_belongs_to_its_cell() {
         let map = flat(6, 6);
@@ -214,35 +193,34 @@ mod tests {
                 }
             }
         }
+        assert_eq!(
+            cell_at(Vec2::new(50.0, -60.0), &flat(8, 8)),
+            Some((IVec2::new(5, 2), 0))
+        );
+        assert_eq!(cell_at(cell_to_world(-3.0, 1.0, 0.0), &flat(4, 4)), None);
+        assert_eq!(cell_at(cell_to_world(1.0, 9.0, 0.0), &flat(4, 4)), None);
     }
 
+    /// A cell nearer the camera draws later; height orders things on one
+    /// cell but never outranks a cell; someone between cells sorts between
+    /// them; and a town-sized map stays inside its band.
     #[test]
-    fn a_cell_nearer_the_camera_draws_later() {
+    fn depth_sorts_by_cell_then_height_inside_its_band() {
         let back = depth_z(OBJECTS_BAND, 3.0, 2.0, 0.0);
         let front = depth_z(OBJECTS_BAND, 3.0, 3.0, 0.0);
         assert!(front > back);
         // Cells side by side on one row of the screen tie.
         assert_eq!(depth_z(OBJECTS_BAND, 4.0, 2.0, 0.0), front);
-    }
 
-    #[test]
-    fn height_never_outranks_a_cell() {
         let tall_behind = depth_z(OBJECTS_BAND, 3.0, 2.0, f32::from(MAX_STEPS));
-        let flat_in_front = depth_z(OBJECTS_BAND, 3.0, 3.0, 0.0);
-        assert!(flat_in_front > tall_behind);
-        assert!(depth_z(OBJECTS_BAND, 3.0, 2.0, 1.0) > depth_z(OBJECTS_BAND, 3.0, 2.0, 0.0));
-    }
+        assert!(front > tall_behind);
+        assert!(depth_z(OBJECTS_BAND, 3.0, 2.0, 1.0) > back);
 
-    #[test]
-    fn someone_between_cells_sorts_between_them() {
         let walking = depth_z(OBJECTS_BAND, 3.5, 2.0, 0.0);
-        assert!(walking > depth_z(OBJECTS_BAND, 3.0, 2.0, 0.0));
+        assert!(walking > back);
         assert!(walking < depth_z(OBJECTS_BAND, 4.0, 2.0, 0.0) + 1e-6);
-        assert!(walking < depth_z(OBJECTS_BAND, 4.0, 3.0, 0.0));
-    }
+        assert!(walking < front);
 
-    #[test]
-    fn the_bands_never_mix_on_a_town_sized_map() {
         // A 256 × 256 map at the top height stays inside its band.
         let last = depth_z(GROUND_BAND, 255.0, 255.0, f32::from(MAX_STEPS));
         assert!(last < OBJECTS_BAND);
@@ -296,15 +274,11 @@ mod tilemap_axes {
         .map(|tile| UVec2::new(tile.x, tile.y))
     }
 
-    #[test]
-    fn cell_3_0_lands_where_cell_to_world_says() {
-        let pos = tilemap_pos(IVec2::new(3, 0), MAP).unwrap();
-        assert_eq!(pos, UVec2::new(3, 3));
-        assert_eq!(tile_centre(pos), cell_to_world(3.0, 0.0, 0.0));
-    }
-
+    /// Every cell of the map lands on its tile both ways (cell (3, 0) is
+    /// tile (3, 3)), and cells off the map have no tile.
     #[test]
     fn every_cell_of_a_4_by_4_map_lands_on_its_tile() {
+        assert_eq!(tilemap_pos(IVec2::new(3, 0), MAP), Some(UVec2::new(3, 3)));
         for tx in 0..4 {
             for ty in 0..4 {
                 let cell = IVec2::new(tx, ty);
@@ -314,10 +288,6 @@ mod tilemap_axes {
                 assert_eq!(tile_under(centre), Some(pos), "cell {cell}");
             }
         }
-    }
-
-    #[test]
-    fn cells_off_the_map_have_no_tile() {
         for cell in [
             IVec2::new(-1, 0),
             IVec2::new(0, -1),

@@ -45,16 +45,14 @@ fn standing_at(world: &World) -> Option<&str> {
     Some(place.site(world.party_site?)?.name.as_str())
 }
 
+/// The party starts at the gate of Sthepenhall, walks to the palace and back
+/// within the day, and is refused a walk to where it stands or to a site the
+/// city does not have.
 #[test]
-fn the_party_starts_at_the_gate_of_sthepenhall() {
-    let world = first_leg();
+fn the_party_walks_from_the_gate_to_the_palace_and_back() {
+    let mut world = first_leg();
     assert_eq!(world.place_name(world.party_at), "Sthepenhall");
     assert_eq!(standing_at(&world), Some("Gate"));
-}
-
-#[test]
-fn the_party_walks_to_the_palace_and_back() {
-    let mut world = first_leg();
     let sthepenhall = world.party_at;
     let place = world.place(sthepenhall).unwrap();
     let (gate, palace) = (
@@ -85,26 +83,7 @@ fn the_party_walks_to_the_palace_and_back() {
         world.apply(Command::Walk { to: gate }),
         Err(CommandError::AlreadyThere)
     );
-}
 
-#[test]
-fn a_place_without_sites_has_nowhere_to_walk() {
-    let mut world = first_leg();
-    travel(&mut world, &["falls"]);
-    assert_eq!(world.party_site, None);
-    let before = world.clone();
-    assert_eq!(
-        world.apply(Command::Walk {
-            to: varif_core::SiteId(0)
-        }),
-        Err(CommandError::NowhereToWalk)
-    );
-    assert_eq!(world, before);
-}
-
-#[test]
-fn an_unknown_site_is_refused() {
-    let mut world = first_leg();
     let before = world.clone();
     let to = varif_core::SiteId(99);
     assert_eq!(
@@ -114,8 +93,10 @@ fn an_unknown_site_is_refused() {
     assert_eq!(world, before);
 }
 
+/// Leaving a city leaves its sites behind, and a place without sites has
+/// nowhere to walk.
 #[test]
-fn leaving_a_city_leaves_its_sites_behind() {
+fn off_a_city_there_is_nowhere_to_walk() {
     let mut world = first_leg();
     let falls = world.find_place("falls").unwrap();
     world
@@ -125,6 +106,18 @@ fn leaving_a_city_leaves_its_sites_behind() {
         })
         .unwrap();
     assert_eq!(world.party_site, None);
+
+    travel(&mut world, &["falls"]);
+    assert_eq!(world.party_at, falls);
+    assert_eq!(world.party_site, None);
+    let before = world.clone();
+    assert_eq!(
+        world.apply(Command::Walk {
+            to: varif_core::SiteId(0)
+        }),
+        Err(CommandError::NowhereToWalk)
+    );
+    assert_eq!(world, before);
 }
 
 #[test]

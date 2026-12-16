@@ -80,6 +80,8 @@ fn edge_connected(cells: &BTreeSet<WorldCell>) -> bool {
     seen.len() == cells.len()
 }
 
+/// A road line is laid as cells that join edge to edge, and a shallow
+/// slant stays one cell wide.
 #[test]
 fn a_road_line_is_laid_as_cells_that_join_edge_to_edge() {
     // Slants of every kind, a perfect diagonal through cell corners, and
@@ -111,43 +113,14 @@ fn a_road_line_is_laid_as_cells_that_join_edge_to_edge() {
             }
         }
     }
-}
-
-#[test]
-fn a_shallow_slant_is_one_cell_wide() {
-    // 37 across and 11 down: each column holds one cell, or two where the
-    // line crosses into the next row.
-    let road = line(&[(0, 0), (37, 11)]);
+    // A shallow slant, 37 across and 11 down, is one cell wide: each column
+    // holds one cell, or two where the line crosses into the next row.
     let mut per_column: BTreeMap<i32, u32> = BTreeMap::new();
-    for cell in road.cells() {
+    for cell in line(&[(0, 0), (37, 11)]).cells() {
         *per_column.entry(cell.x).or_default() += 1;
     }
     assert!(per_column.values().all(|&n| n <= 2));
     assert_eq!(per_column.len(), 38);
-}
-
-#[test]
-fn a_chunk_marks_the_road_cells_the_lines_touch() {
-    let maps = maps(8, 8, |_, _| 400);
-    let roads = net(vec![
-        line(&[(5, 40), (200, 70)]),
-        line(&[(60, 0), (61, 230)]),
-    ]);
-    for cy in 0..8 {
-        for cx in 0..7 {
-            let coord = ChunkCoord::new(cx, cy);
-            let chunk = generate_chunk_with_roads(1, coord, &maps, &roads);
-            for y in 0..32 {
-                for x in 0..32 {
-                    let cell = coord.cell(x, y);
-                    assert_eq!(chunk.road(x, y), roads.is_road(cell), "{cell:?}");
-                    if chunk.road(x, y) {
-                        assert!(chunk.walkable(x, y));
-                    }
-                }
-            }
-        }
-    }
 }
 
 #[test]
@@ -300,6 +273,8 @@ fn the_slice_route_is_walkable_on_road_cells_from_sthepenhall_to_atzhaim() {
     assert_eq!(seen.len(), cells.len());
 }
 
+/// A chunk marks as road exactly the cells the road lines touch, and a road
+/// cell is walkable.
 #[test]
 fn chunks_along_the_slice_route_agree_with_the_road_lines() {
     let roads = slice_roads();
@@ -324,6 +299,9 @@ fn chunks_along_the_slice_route_agree_with_the_road_lines() {
             for x in 0..CHUNK_SIZE as u32 {
                 let cell = coord.cell(x, y);
                 assert_eq!(chunk.road(x, y), roads.is_road(cell));
+                if chunk.road(x, y) {
+                    assert!(chunk.walkable(x, y), "{cell:?}");
+                }
                 // Laying roads leaves the ground's height and biome alone.
                 assert_eq!(chunk.height(x, y), ground_height(seed, cell, &maps));
             }

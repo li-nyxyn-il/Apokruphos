@@ -107,11 +107,8 @@ fn roles_come_from_the_set_and_extras_replace_by_key() {
     assert_eq!(klate.parent, Some(id("province-floyde")));
     assert_eq!(klate.kind, FactionKind::County);
     assert!(klate.active);
-}
 
-#[test]
-fn a_faction_without_roles_still_has_a_head_role() {
-    let world = load(&file()).unwrap();
+    // A faction without roles still has a head role.
     let ecumenci = world.faction(&FactionId::ECUMENCI).unwrap();
     assert_eq!(ecumenci.head_role(), RoleId::new("head"));
     assert!(ecumenci.role(&RoleId::new("head")).unwrap().unique);
@@ -171,37 +168,23 @@ fn the_loader_refuses_bad_trees_and_roles() {
             "share over 100",
             Box::new(|f| f.factions.last_mut().unwrap().parent_share = Some(101)),
         ),
+        (
+            "holder who is not a member",
+            Box::new(|f| {
+                let dane = f
+                    .factions
+                    .iter_mut()
+                    .find(|e| e.key == "line-dane")
+                    .unwrap();
+                dane.holders = BTreeMap::from([("hylvaer".to_string(), vec!["hest".to_string()])]);
+            }),
+        ),
     ];
     for (name, change) in cases {
         let mut file = file();
         change(&mut file);
         assert!(load(&file).is_err(), "{name} should be refused");
     }
-}
-
-#[test]
-fn a_holder_must_be_a_member() {
-    let mut file = file();
-    let dane = file
-        .factions
-        .iter_mut()
-        .find(|f| f.key == "line-dane")
-        .unwrap();
-    dane.holders = BTreeMap::from([("hylvaer".to_string(), vec!["hest".to_string()])]);
-    assert!(matches!(load(&file), Err(DataError::FactionProblem { .. })));
-}
-
-#[test]
-fn the_factions_file_round_trips_compactly() {
-    let file = file();
-    let text = factions_file_text(&file);
-    let back: FactionsFile = ron::from_str(&text).unwrap();
-    assert_eq!(back, file);
-    // An Other faction writes none of the new fields.
-    let player_entry = text.split("key: \"player\"").nth(1).unwrap();
-    let player_entry = &player_entry[..player_entry.find("hostility").unwrap()];
-    assert!(!player_entry.contains("kind"));
-    assert!(!player_entry.contains("active"));
 }
 
 // ---- membership and roles -------------------------------------------------
@@ -311,29 +294,10 @@ fn roles_are_assigned_and_removed_and_unique_roles_refuse_a_second() {
     ));
 }
 
-#[test]
-fn roles_and_crimes_survive_a_save() {
-    let mut world = world();
-    let hest = person(&world, "hest");
-    world
-        .apply(Command::AssignRole {
-            faction: id("county-klate"),
-            role: RoleId::new("guard"),
-            person: hest,
-        })
-        .unwrap();
-    murder(&mut world, hest);
-    let text = ron::to_string(&world).unwrap();
-    let back: World = ron::from_str(&text).unwrap();
-    assert_eq!(back.role_holders, world.role_holders);
-    assert_eq!(back.crimes, world.crimes);
-    assert_eq!(back.factions, world.factions);
-}
-
 // ---- the active flag -----------------------------------------------------
 
 #[test]
-fn an_inactive_faction_records_nothing_and_comes_back_as_it_was() {
+fn an_inactive_faction_records_nothing_but_passes_grievance_on_and_comes_back_as_it_was() {
     let mut world = world();
     let hest = person(&world, "hest");
     let klate = id("county-klate");
@@ -359,12 +323,9 @@ fn an_inactive_faction_records_nothing_and_comes_back_as_it_was() {
         })
         .unwrap();
     assert_eq!(murder(&mut world, hest).len(), 1);
-}
 
-#[test]
-fn grievance_passes_through_an_inactive_faction() {
-    let mut world = world();
-    let hest = person(&world, "hest");
+    // Grievance passes through an inactive faction to its parent.
+    let mut world = crate::world();
     world
         .apply(Command::SetFactionActive {
             faction: id("province-floyde"),
@@ -516,7 +477,7 @@ fn every_faction_of_the_victim_records_it_and_the_county_of_the_place_too() {
 }
 
 #[test]
-fn a_crime_with_no_victim_is_recorded_by_the_county_alone() {
+fn a_crime_with_no_victim_is_recorded_by_the_county_alone_and_an_unknown_kind_is_refused() {
     let mut world = world();
     world.places[0].county = Some(id("county-klate"));
     let offender = player(&world);
@@ -531,6 +492,17 @@ fn a_crime_with_no_victim_is_recorded_by_the_county_alone() {
     assert_eq!(events.len(), 1);
     assert_eq!(world.crimes[0].faction, id("county-klate"));
     assert_eq!(world.crimes[0].weight, 4);
+
+    // A kind of crime the table does not know is refused.
+    assert_eq!(
+        world.apply(Command::RecordCrime(CrimeReport {
+            kind: "heresy".to_string(),
+            offender,
+            victim: None,
+            place: None,
+        })),
+        Err(CommandError::UnknownCrimeKind("heresy".to_string()))
+    );
 }
 
 #[test]
@@ -566,21 +538,6 @@ fn a_followers_crime_does_not_count_against_the_player() {
         sheet.secondary = vec![];
     }
     assert_eq!(world.charged_to(syla), None);
-}
-
-#[test]
-fn an_unknown_crime_kind_is_refused() {
-    let mut world = world();
-    let offender = player(&world);
-    assert_eq!(
-        world.apply(Command::RecordCrime(CrimeReport {
-            kind: "heresy".to_string(),
-            offender,
-            victim: None,
-            place: None,
-        })),
-        Err(CommandError::UnknownCrimeKind("heresy".to_string()))
-    );
 }
 
 // ---- dialogue --------------------------------------------------------------

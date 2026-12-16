@@ -587,6 +587,8 @@ mod tests {
     use super::*;
     use crate::render::view3d::terrain::CHUNK_METRES;
 
+    /// Lighting has three lit bands plus shadow and stays on its ramp; the
+    /// far-shadow flag forces the shadow band.
     #[test]
     fn lighting_has_three_lit_bands_plus_shadow_and_stays_on_ramp() {
         let palette = Palette::bundled();
@@ -617,15 +619,9 @@ mod tests {
                 assert_eq!(out.mode, swatch.mode);
             }
         }
-    }
 
-    /// A far quad in the horizon's shadow takes the shadow band even when
-    /// it faces the sun (step 57), as `surface.wesl` does.
-    #[test]
-    fn the_far_shadow_flag_forces_the_shadow_band() {
-        let palette = Palette::bundled();
-        let lighting = SurfaceLighting::default();
-        let sun = lighting.sun_dir;
+        // A far quad in the horizon's shadow takes the shadow band even
+        // when it faces the sun (step 57), as `surface.wesl` does.
         let origin = ChunkCoord::new(0, 0);
         let at = Vec3::new(1.25, 0.0, 2.75);
         for index in 0..palette.swatches.len() {
@@ -648,6 +644,8 @@ mod tests {
         }
     }
 
+    /// Ground texels and water glints are anchored to world texels: a
+    /// floating-origin rebase moves none of them.
     #[test]
     fn world_anchored_texels_survive_floating_origin_shifts() {
         let palette = Palette::bundled();
@@ -686,6 +684,39 @@ mod tests {
                 &lighting,
             );
             assert_eq!(col_a, col_b);
+        }
+
+        let (river, _) = water_colours(&palette);
+        let glints = WaterGlints {
+            chance: 128,
+            step: 9,
+        };
+        let eye_a = Vec3::new(0.0, 5.0, 0.0);
+        for i in 0..60 {
+            let at_a = Vec3::new(i as f32 * 0.25 - 7.125, 0.0, -(i as f32) * 0.5 - 3.125);
+            let a = shade_water(
+                &palette,
+                river,
+                Vec3::Y,
+                at_a,
+                eye_a,
+                origin_a,
+                0,
+                &lighting,
+                glints,
+            );
+            let b = shade_water(
+                &palette,
+                river,
+                Vec3::Y,
+                at_a + delta,
+                eye_a + delta,
+                origin_b,
+                0,
+                &lighting,
+                glints,
+            );
+            assert_eq!(a, b, "the glint at {at_a} unchanged across origin rebase");
         }
     }
 
@@ -814,53 +845,6 @@ mod tests {
         };
         assert_eq!(glints_at(5), glints_at(5));
         assert_ne!(glints_at(5), glints_at(6));
-    }
-
-    /// Glints are anchored to world texels: a floating-origin rebase moves
-    /// none of them.
-    #[test]
-    fn water_glints_survive_floating_origin_shifts() {
-        let palette = Palette::bundled();
-        let (river, _) = water_colours(&palette);
-        let lighting = SurfaceLighting::default();
-        let glints = WaterGlints {
-            chance: 128,
-            step: 9,
-        };
-        let origin_a = ChunkCoord::new(100, 200);
-        let origin_b = ChunkCoord::new(103, 198);
-        let delta = Vec3::new(
-            (origin_a.x - origin_b.x) as f32 * CHUNK_METRES,
-            0.0,
-            (origin_a.y - origin_b.y) as f32 * CHUNK_METRES,
-        );
-        let eye_a = Vec3::new(0.0, 5.0, 0.0);
-        for i in 0..60 {
-            let at_a = Vec3::new(i as f32 * 0.25 - 7.125, 0.0, -(i as f32) * 0.5 - 3.125);
-            let a = shade_water(
-                &palette,
-                river,
-                Vec3::Y,
-                at_a,
-                eye_a,
-                origin_a,
-                0,
-                &lighting,
-                glints,
-            );
-            let b = shade_water(
-                &palette,
-                river,
-                Vec3::Y,
-                at_a + delta,
-                eye_a + delta,
-                origin_b,
-                0,
-                &lighting,
-                glints,
-            );
-            assert_eq!(a, b);
-        }
     }
 
     /// Seen at a grazing angle the water shows the sky: one step lighter.

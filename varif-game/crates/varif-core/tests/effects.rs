@@ -63,6 +63,8 @@ fn holding(world: &World, name: &str) -> u32 {
         .map_or(0, |item| item.count)
 }
 
+/// The starting food restores ten health when camp sleep consumes it, and
+/// only the sleeper who ate it gains.
 #[test]
 fn the_consumed_sample_restores_ten_health() {
     let mut world = first_leg();
@@ -79,22 +81,48 @@ fn the_consumed_sample_restores_ten_health() {
         }]
     );
     player_sheet_mut(&mut world).health = 40;
+    assert_eq!(holding(&world, "Food"), 5);
+    assert_eq!(holding(&world, "Water"), 5);
+    assert_eq!(holding(&world, "Wood"), 5);
 
     leave_town(&mut world);
     world.apply(Command::MakeCamp).unwrap();
     let events = world.apply(Command::Rest).unwrap();
 
-    assert!(events.iter().any(|event| matches!(
-        event,
-        Event::EffectFired {
-            item,
-            kind: EffectKind::Consumed,
-            payload: EffectPayload::RestoreHealth { amount: 10 },
+    assert!(matches!(
+        events.first(),
+        Some(Event::Rested {
+            spent_food: true,
+            spent_water: true,
+            spent_wood: true,
             ..
-        } if item == "Food"
-    )));
+        })
+    ));
+    // Sleep consumes one food, and its consumed effect is the only one fired.
+    let fired: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::EffectFired {
+                item,
+                kind,
+                payload,
+                ..
+            } => Some((item.as_str(), *kind, payload.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        fired,
+        vec![(
+            "Food",
+            EffectKind::Consumed,
+            EffectPayload::RestoreHealth { amount: 10 }
+        )]
+    );
     assert_eq!(player_sheet(&world).health, 50);
     assert_eq!(holding(&world, "Food"), 4);
+    assert_eq!(holding(&world, "Water"), 4);
+    assert_eq!(holding(&world, "Wood"), 4);
     let donold = world
         .people
         .iter()
@@ -116,6 +144,8 @@ fn a_consumed_restore_stops_at_base_health() {
     assert_eq!(player_sheet(&world).health, BASE_HEALTH);
 }
 
+/// Inventory effects work while carried: the hearth stone raises maximum
+/// resilience by ten, and a carried restore raises effective health only.
 #[test]
 fn the_inventory_sample_raises_max_resilience_by_ten() {
     let mut world = first_leg();
@@ -145,6 +175,17 @@ fn the_inventory_sample_raises_max_resilience_by_ten() {
     let sheet = player_sheet(&world);
     assert_eq!(sheet.resilience, BASE_RESILIENCE);
     assert_eq!(sheet.max_resilience(), BASE_RESILIENCE);
+
+    // A carried restore raises effective health, not stored health.
+    let mut balm = Item::goods("Balm", 1);
+    balm.effects.push(Effect {
+        kind: EffectKind::Inventory,
+        payload: EffectPayload::RestoreHealth { amount: 7 },
+    });
+    player_sheet_mut(&mut world).carry(balm);
+    let sheet = player_sheet(&world);
+    assert_eq!(sheet.health, BASE_HEALTH);
+    assert_eq!(sheet.effective_health(), BASE_HEALTH + 7);
 }
 
 #[test]
@@ -291,53 +332,8 @@ fn an_item_can_carry_two_effects_and_use_does_not_consume() {
     assert_eq!(player_sheet(&world).max_resilience(), BASE_RESILIENCE + 6);
 }
 
-#[test]
-fn camp_sleep_consumes_food_and_fires_its_consumed_effect() {
-    let mut world = first_leg();
-    player_sheet_mut(&mut world).health = 70;
-    assert_eq!(holding(&world, "Food"), 5);
-    assert_eq!(holding(&world, "Water"), 5);
-    assert_eq!(holding(&world, "Wood"), 5);
-
-    leave_town(&mut world);
-    world.apply(Command::MakeCamp).unwrap();
-    let events = world.apply(Command::Rest).unwrap();
-
-    assert!(matches!(
-        events.first(),
-        Some(Event::Rested {
-            spent_food: true,
-            spent_water: true,
-            spent_wood: true,
-            ..
-        })
-    ));
-    let fired: Vec<_> = events
-        .iter()
-        .filter_map(|event| match event {
-            Event::EffectFired {
-                item,
-                kind,
-                payload,
-                ..
-            } => Some((item.as_str(), *kind, payload.clone())),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        fired,
-        vec![(
-            "Food",
-            EffectKind::Consumed,
-            EffectPayload::RestoreHealth { amount: 10 }
-        )]
-    );
-    assert_eq!(holding(&world, "Food"), 4);
-    assert_eq!(holding(&world, "Water"), 4);
-    assert_eq!(holding(&world, "Wood"), 4);
-    assert_eq!(player_sheet(&world).health, 80);
-}
-
+/// Equip and unequip move the item between pack and slot, and a slot
+/// rejects an item that does not fit.
 #[test]
 fn equip_and_unequip_move_the_item_between_pack_and_slot() {
     let mut world = first_leg();
@@ -376,36 +372,25 @@ fn equip_and_unequip_move_the_item_between_pack_and_slot() {
     assert_eq!(holding(&world, "Trail Shoes"), 1);
     assert!(player_sheet(&world).in_slot(EquipSlot::Shoes).is_none());
     assert!(player_sheet(&world).equipped.is_empty());
-}
 
-#[test]
-fn a_slot_rejects_an_item_that_does_not_fit() {
-    let mut world = first_leg();
+    // A slot rejects an item that does not fit it, or one with no slot.
     let before = world.clone();
-
-    assert_eq!(
-        world.apply(Command::Equip {
-            item: "Trail Shoes".to_string(),
-            slot: EquipSlot::Head,
-        }),
-        Err(CommandError::DoesNotFit {
-            item: "Trail Shoes".to_string(),
-            slot: EquipSlot::Head,
-        })
-    );
-    assert_eq!(world, before);
-
-    assert_eq!(
-        world.apply(Command::Equip {
-            item: "Hearth Stone".to_string(),
-            slot: EquipSlot::Neck,
-        }),
-        Err(CommandError::DoesNotFit {
-            item: "Hearth Stone".to_string(),
-            slot: EquipSlot::Neck,
-        })
-    );
-    assert_eq!(world, before);
+    for (item, slot) in [
+        ("Trail Shoes", EquipSlot::Head),
+        ("Hearth Stone", EquipSlot::Neck),
+    ] {
+        assert_eq!(
+            world.apply(Command::Equip {
+                item: item.to_string(),
+                slot,
+            }),
+            Err(CommandError::DoesNotFit {
+                item: item.to_string(),
+                slot,
+            })
+        );
+        assert_eq!(world, before);
+    }
 }
 
 #[test]
@@ -426,18 +411,4 @@ fn the_eleven_slot_samples_sit_in_the_starting_pack() {
     }
     let saved = World::from_ron(&world.to_ron().unwrap()).unwrap();
     assert_eq!(saved.player().unwrap().sheet, world.player().unwrap().sheet);
-}
-
-#[test]
-fn a_carried_restore_does_not_change_stored_health() {
-    let mut item = Item::goods("Balm", 1);
-    item.effects.push(Effect {
-        kind: EffectKind::Inventory,
-        payload: EffectPayload::RestoreHealth { amount: 7 },
-    });
-    let mut world = first_leg();
-    player_sheet_mut(&mut world).carry(item);
-    let sheet = player_sheet(&world);
-    assert_eq!(sheet.health, BASE_HEALTH);
-    assert_eq!(sheet.effective_health(), BASE_HEALTH + 7);
 }

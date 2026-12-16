@@ -16,31 +16,13 @@ fn world() -> World {
 
 #[test]
 fn hostility_starts_from_the_table() {
-    let (ecumenci, bandit, audsen, player) = (
-        FactionId::ECUMENCI,
-        FactionId::BANDIT,
-        FactionId::AUDSEN,
-        FactionId::PLAYER,
-    );
+    // The numbers themselves are checked in `legacy_hostility_is_todays_table`.
     let world = world();
-    assert_eq!(world.hostility_toward(&ecumenci, &player), 50);
-    assert_eq!(world.hostility_toward(&ecumenci, &bandit), 0);
-    assert_eq!(world.hostility_toward(&ecumenci, &audsen), 50);
-
-    assert_eq!(world.hostility_toward(&audsen, &player), 70);
-    assert_eq!(world.hostility_toward(&audsen, &bandit), 0);
-    assert_eq!(world.hostility_toward(&audsen, &ecumenci), 50);
-
-    for other in [&player, &ecumenci, &audsen] {
-        assert_eq!(world.hostility_toward(&bandit, other), 0);
-    }
-    for other in [&ecumenci, &bandit, &audsen] {
-        assert_eq!(world.hostility_toward(&player, other), 50);
-    }
+    assert_eq!(world.hostility, Hostility::legacy());
     for faction in legacy_factions() {
         let id = &faction.id;
         assert_eq!(world.hostility_toward(id, id), MAX_HOSTILITY);
-        let toward_player = world.hostility_toward(id, &player);
+        let toward_player = world.hostility_toward(id, &FactionId::PLAYER);
         assert!((MIN_HOSTILITY..=MAX_HOSTILITY).contains(&toward_player));
     }
 }
@@ -121,17 +103,7 @@ fn hostility_toward_or_from_an_unknown_faction_is_refused() {
 }
 
 #[test]
-fn the_player_faction_is_not_joinable() {
-    let world = world();
-    assert!(!world.joinable(&FactionId::PLAYER));
-    assert!(world.joinable(&FactionId::ECUMENCI));
-    assert!(world.joinable(&FactionId::BANDIT));
-    assert!(world.joinable(&FactionId::AUDSEN));
-    assert!(!world.joinable(&FactionId::new("unknown")));
-}
-
-#[test]
-fn the_world_names_its_factions() {
+fn the_world_names_its_factions_and_which_can_be_joined() {
     let world = world();
     assert_eq!(world.factions, legacy_factions());
     assert_eq!(world.faction_name(&FactionId::AUDSEN), "Audsen Line");
@@ -142,6 +114,12 @@ fn the_world_names_its_factions() {
     );
     assert!(world.faction(&FactionId::new("unknown")).is_none());
     assert!(world.heads.is_empty());
+    // Every faction but the player's own can be joined.
+    assert!(!world.joinable(&FactionId::PLAYER));
+    assert!(world.joinable(&FactionId::ECUMENCI));
+    assert!(world.joinable(&FactionId::BANDIT));
+    assert!(world.joinable(&FactionId::AUDSEN));
+    assert!(!world.joinable(&FactionId::new("unknown")));
 }
 
 #[test]
@@ -258,7 +236,7 @@ fn legacy_hostility_is_todays_table() {
 }
 
 #[test]
-fn unset_pairs_read_the_default_and_clear_restores_it() {
+fn unset_pairs_read_the_default_and_a_faction_can_be_renamed_or_removed() {
     let mut h = Hostility::new(50);
     let (x, y) = (FactionId::new("x"), FactionId::new("y"));
     assert_eq!(h.get(&x, &y), 50);
@@ -276,22 +254,15 @@ fn unset_pairs_read_the_default_and_clear_restores_it() {
         (h.default_index(), h.get(&x, &y), h.get(&x, &x)),
         (30, 30, 100)
     );
-}
 
-#[test]
-fn a_faction_can_be_renamed_or_removed_in_the_table() {
-    let (x, y, z) = (
-        FactionId::new("x"),
-        FactionId::new("y"),
-        FactionId::new("z"),
-    );
+    // A faction can be renamed or removed in the table.
+    let z = FactionId::new("z");
     let mut h = Hostility::new(50);
     h.set(&x, &y, 7);
     h.set(&y, &x, 8);
     h.rename_faction(&x, &z);
     assert_eq!((h.get(&z, &y), h.get(&y, &z)), (7, 8));
     assert!(!h.is_set(&x, &y) && !h.is_set(&y, &x));
-
     h.remove_faction(&z);
     assert!(!h.is_set(&z, &y) && !h.is_set(&y, &z));
     assert_eq!(h, Hostility::new(50));

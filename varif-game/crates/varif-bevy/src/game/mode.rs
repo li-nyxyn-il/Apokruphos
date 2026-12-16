@@ -85,11 +85,6 @@ mod tests {
     use varif_core::{Command, GameMinutes};
 
     #[test]
-    fn the_start_is_a_place_with_sites() {
-        assert_eq!(wanted_mode(&first_leg()), Mode::Place);
-    }
-
-    #[test]
     fn the_road_is_the_strategic_map_and_a_camp_is_the_camp() {
         let mut world = first_leg();
         let falls = world.find_place("falls").unwrap();
@@ -108,16 +103,14 @@ mod tests {
         *app.world().resource::<State<Mode>>().get()
     }
 
-    #[test]
-    fn the_title_screen_stays_until_something_leaves_it() {
-        let mut app = test_app();
-        app.update();
-        assert_eq!(mode(&app), Mode::Title);
-    }
-
+    /// The title screen stays until something leaves it; out of it, the
+    /// mode follows the core: the start is a place with sites, the road
+    /// the strategic map.
     #[test]
     fn out_of_the_title_the_mode_follows_the_core() {
         let mut app = test_app();
+        app.update();
+        assert_eq!(mode(&app), Mode::Title);
         app.world_mut()
             .resource_mut::<NextState<Mode>>()
             .set(Mode::Strategic);

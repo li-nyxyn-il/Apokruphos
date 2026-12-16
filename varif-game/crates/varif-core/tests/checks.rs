@@ -35,64 +35,9 @@ fn lone_place(key: &str) -> Place {
     }
 }
 
-// ---- Errors ----
-
-#[test]
-fn a_road_of_no_leagues_is_refused() {
-    let mut file = file();
-    file.roads[0].leagues = varif_core::Distance::ZERO;
-    let RoadData { from, to, .. } = file.roads[0].clone();
-    assert_eq!(
-        check_world_file(&file, None, &[]),
-        Err(DataError::NoLeagues { from, to })
-    );
-}
-
-#[test]
-fn an_encounter_chance_over_a_hundred_is_refused() {
-    let mut file = file();
-    file.roads[0].encounter_chance = 101;
-    let RoadData { from, to, .. } = file.roads[0].clone();
-    assert_eq!(
-        check_world_file(&file, None, &[]),
-        Err(DataError::BadEncounterChance {
-            from,
-            to,
-            chance: 101
-        })
-    );
-}
-
-#[test]
-fn a_place_key_must_be_lower_case_letters_digits_and_dashes() {
-    for bad in ["Lone-Keep", "lone keep", "lone_keep", ""] {
-        let mut file = file();
-        file.places.push(lone_place(bad));
-        assert_eq!(
-            check_world_file(&file, None, &[]),
-            Err(DataError::BadPlaceKey(bad.to_string())),
-            "{bad:?}"
-        );
-    }
-}
-
-#[test]
-fn a_site_key_follows_the_same_rule() {
-    let mut file = file();
-    let yhlgrym = file.places.iter_mut().find(|p| p.key == "yhlgrym").unwrap();
-    yhlgrym.sites[1].key = "Krypt".to_string();
-    assert_eq!(
-        check_world_file(&file, None, &[]),
-        Err(DataError::BadSiteKey {
-            place: "yhlgrym".to_string(),
-            site: "Krypt".to_string(),
-        })
-    );
-}
-
-#[test]
-fn a_travel_span_must_follow_a_real_road() {
-    let mut file = file();
+/// The first span of the courier (the first person whose schedule walks a
+/// road): the person's key and the span.
+fn courier_leg(file: &mut WorldFile) -> (String, &mut varif_core::SpanData) {
     let courier = file
         .people
         .iter_mut()
@@ -105,45 +50,7 @@ fn a_travel_span_must_follow_a_real_road() {
         .iter_mut()
         .find(|s| s.road_from.is_some())
         .unwrap();
-    // There is no road straight from Sthepenhall to Atzhaim.
-    leg.road_from = Some("sthepenhall".to_string());
-    leg.road_to = Some("atzhaim".to_string());
-    leg.place = "atzhaim".to_string();
-    leg.site = None;
-    assert_eq!(
-        check_world_file(&file, None, &[]),
-        Err(DataError::NoRoadForLeg {
-            person: courier_name(&file, &key),
-            from: "sthepenhall".to_string(),
-            to: "atzhaim".to_string(),
-        })
-    );
-}
-
-#[test]
-fn a_travel_span_is_in_the_place_it_walks_to() {
-    let mut file = file();
-    let courier = file
-        .people
-        .iter_mut()
-        .find(|p| p.schedule.spans.iter().any(|s| s.road_from.is_some()))
-        .unwrap();
-    let key = courier.key.clone();
-    let leg = courier
-        .schedule
-        .spans
-        .iter_mut()
-        .find(|s| s.road_from.is_some())
-        .unwrap();
-    // The span names the road's start as its place, not its destination.
-    leg.place = leg.road_from.clone().unwrap();
-    leg.site = None;
-    assert_eq!(
-        check_world_file(&file, None, &[]),
-        Err(DataError::LegNotToPlace {
-            person: courier_name(&file, &key),
-        })
-    );
+    (key, leg)
 }
 
 fn courier_name(file: &WorldFile, key: &str) -> String {
@@ -155,20 +62,167 @@ fn courier_name(file: &WorldFile, key: &str) -> String {
         .clone()
 }
 
-// ---- Warnings ----
+/// Breaks one rule in a world file and gives the error it should be refused
+/// with.
+type Spoil = fn(&mut WorldFile) -> DataError;
 
+/// Makes one doubtful change to a world file and gives the warning it should
+/// raise.
+type Doubt = fn(&mut WorldFile) -> DataWarning;
+
+// ---- Errors ----
+
+/// Each broken rule is refused with its own error: an encounter chance over
+/// a hundred, a bad place or site key, and a travel span that does not
+/// follow a real road, is not in the place it walks to, or names a site.
+/// (A road of no leagues is in `distance.rs`.)
 #[test]
-fn a_place_no_road_reaches_is_a_warning() {
-    let mut file = file();
-    file.places.push(lone_place("lone-keep"));
-    let warnings = world_warnings(&world_of(&file));
-    assert!(warnings.contains(&DataWarning::Unreachable {
-        place: "lone-keep".to_string()
-    }));
+fn a_world_file_that_breaks_a_rule_is_refused() {
+    for bad in ["Lone-Keep", "lone keep", "lone_keep", ""] {
+        let mut file = file();
+        file.places.push(lone_place(bad));
+        assert_eq!(
+            check_world_file(&file, None, &[]),
+            Err(DataError::BadPlaceKey(bad.to_string())),
+            "{bad:?}"
+        );
+    }
+
+    let cases: [(&str, Spoil); 5] = [
+        ("an encounter chance over a hundred", |file| {
+            file.roads[0].encounter_chance = 101;
+            let RoadData { from, to, .. } = file.roads[0].clone();
+            DataError::BadEncounterChance {
+                from,
+                to,
+                chance: 101,
+            }
+        }),
+        ("a site key with a capital", |file| {
+            let yhlgrym = file.places.iter_mut().find(|p| p.key == "yhlgrym").unwrap();
+            yhlgrym.sites[1].key = "Krypt".to_string();
+            DataError::BadSiteKey {
+                place: "yhlgrym".to_string(),
+                site: "Krypt".to_string(),
+            }
+        }),
+        ("a travel span off any road", |file| {
+            // There is no road straight from Sthepenhall to Atzhaim.
+            let (key, leg) = courier_leg(file);
+            leg.road_from = Some("sthepenhall".to_string());
+            leg.road_to = Some("atzhaim".to_string());
+            leg.place = "atzhaim".to_string();
+            leg.site = None;
+            DataError::NoRoadForLeg {
+                person: courier_name(file, &key),
+                from: "sthepenhall".to_string(),
+                to: "atzhaim".to_string(),
+            }
+        }),
+        ("a travel span in the road's start", |file| {
+            // The span names the road's start as its place, not its
+            // destination.
+            let (key, leg) = courier_leg(file);
+            leg.place = leg.road_from.clone().unwrap();
+            leg.site = None;
+            DataError::LegNotToPlace {
+                person: courier_name(file, &key),
+            }
+        }),
+        ("a travel span that names a site", |file| {
+            let (key, leg) = courier_leg(file);
+            let place = leg.place.clone();
+            let site = file
+                .places
+                .iter()
+                .find(|p| p.key == place)
+                .and_then(|p| p.sites.first())
+                .map(|s| s.key.clone())
+                .unwrap();
+            courier_leg(file).1.site = Some(site);
+            DataError::SiteOnTheRoad {
+                person: courier_name(file, &key),
+            }
+        }),
+    ];
+    for (case, spoil) in cases {
+        let mut file = file();
+        let error = spoil(&mut file);
+        assert_eq!(check_world_file(&file, None, &[]), Err(error), "{case}");
+    }
 }
 
+// ---- Warnings ----
+
+/// A place no road reaches, a gate that faces a place with no road here, and
+/// a post that disagrees with the schedule are each a warning. A place marked
+/// unconnected is not warned about.
 #[test]
-fn a_place_marked_unconnected_is_not_warned_about() {
+fn doubtful_data_is_a_warning() {
+    let cases: [(&str, Doubt); 3] = [
+        ("a place no road reaches", |file| {
+            file.places.push(lone_place("lone-keep"));
+            DataWarning::Unreachable {
+                place: "lone-keep".to_string(),
+            }
+        }),
+        ("a gate facing a place with no road here", |file| {
+            // Made here so the check does not depend on whatever the live
+            // world still happens to warn about. There is no road straight
+            // from Sthepenhall.
+            let atzhaim = file.places.iter_mut().find(|p| p.key == "atzhaim").unwrap();
+            atzhaim.sites.push(Site {
+                key: "east-gate".to_string(),
+                name: "East Gate".to_string(),
+                kind: SiteKind::Gate,
+                faces: vec!["sthepenhall".to_string()],
+            });
+            DataWarning::GateFacesNoRoad {
+                place: "atzhaim".to_string(),
+                gate: "east-gate".to_string(),
+                faces: "sthepenhall".to_string(),
+            }
+        }),
+        ("a post that disagrees with the schedule", |file| {
+            let person = file
+                .people
+                .iter_mut()
+                .find(|p| {
+                    !p.in_party
+                        && !p.schedule.spans.is_empty()
+                        && p.schedule.spans[0].site.is_some()
+                })
+                .unwrap();
+            let key = person.key.clone();
+            // Stand them somewhere their schedule never puts them at the
+            // start.
+            let place = person.at.clone();
+            let first_site = person.schedule.spans[0].site.clone().unwrap();
+            let elsewhere = file
+                .places
+                .iter()
+                .find(|p| p.key == place)
+                .unwrap()
+                .sites
+                .iter()
+                .map(|s| s.key.clone())
+                .find(|s| *s != first_site)
+                .unwrap();
+            let person = file.people.iter_mut().find(|p| p.key == key).unwrap();
+            person.site = Some(elsewhere);
+            person.schedule.spans.truncate(1);
+            DataWarning::PostDiffersFromSchedule { person: key }
+        }),
+    ];
+    for (case, doubt) in cases {
+        let mut file = file();
+        let warning = doubt(&mut file);
+        assert!(
+            world_warnings(&world_of(&file)).contains(&warning),
+            "{case}"
+        );
+    }
+
     let mut file = file();
     let mut keep = lone_place("lone-keep");
     keep.unconnected = true;
@@ -180,63 +234,16 @@ fn a_place_marked_unconnected_is_not_warned_about() {
 }
 
 #[test]
-fn a_gate_that_faces_a_place_with_no_road_here_is_a_warning() {
-    let mut file = file();
-    // Made here so the check does not depend on whatever the live world still
-    // happens to warn about. There is no road straight from Sthepenhall.
-    let atzhaim = file.places.iter_mut().find(|p| p.key == "atzhaim").unwrap();
-    atzhaim.sites.push(Site {
-        key: "east-gate".to_string(),
-        name: "East Gate".to_string(),
-        kind: SiteKind::Gate,
-        faces: vec!["sthepenhall".to_string()],
-    });
-    let warnings = world_warnings(&world_of(&file));
-    assert!(warnings.contains(&DataWarning::GateFacesNoRoad {
-        place: "atzhaim".to_string(),
-        gate: "east-gate".to_string(),
-        faces: "sthepenhall".to_string(),
-    }));
-}
-
-#[test]
-fn a_post_that_disagrees_with_the_schedule_is_a_warning() {
-    let mut file = file();
-    let person = file
-        .people
-        .iter_mut()
-        .find(|p| !p.in_party && !p.schedule.spans.is_empty() && p.schedule.spans[0].site.is_some())
-        .unwrap();
-    let key = person.key.clone();
-    // Stand them somewhere their schedule never puts them at the start.
-    let place = person.at.clone();
-    let first_site = person.schedule.spans[0].site.clone().unwrap();
-    let elsewhere = file
-        .places
-        .iter()
-        .find(|p| p.key == place)
-        .unwrap()
-        .sites
-        .iter()
-        .map(|s| s.key.clone())
-        .find(|s| *s != first_site)
-        .unwrap();
-    let person = file.people.iter_mut().find(|p| p.key == key).unwrap();
-    person.site = Some(elsewhere);
-    person.schedule.spans.truncate(1);
-    let warnings = world_warnings(&world_of(&file));
-    assert!(warnings.contains(&DataWarning::PostDiffersFromSchedule { person: key }));
-}
-
-#[test]
 fn every_place_has_a_spot_on_the_map() {
     let world = load_world(FIRST_LEG).unwrap();
     let warnings = map_layout_warnings(&world, LAYOUT, 2770, 2316).unwrap();
     assert_eq!(warnings, Vec::new());
 }
 
+/// A place missing from the layout or off the map is a warning, and a layout
+/// that cannot be read is an error.
 #[test]
-fn a_place_missing_from_the_layout_or_off_the_map_is_a_warning() {
+fn a_bad_map_layout_is_reported() {
     let world = load_world(FIRST_LEG).unwrap();
     let layout = r#"{ "yhlgrym": (5000, 10) }"#;
     let warnings = map_layout_warnings(&world, layout, 2770, 2316).unwrap();
@@ -248,55 +255,8 @@ fn a_place_missing_from_the_layout_or_off_the_map_is_a_warning() {
     assert!(warnings.contains(&DataWarning::NoMapPosition {
         place: "atzhaim".to_string()
     }));
-}
-
-#[test]
-fn an_unreadable_layout_is_an_error() {
-    let world = load_world(FIRST_LEG).unwrap();
     assert!(matches!(
         map_layout_warnings(&world, "{ oops", 2770, 2316),
         Err(DataError::LayoutParse(_))
     ));
-}
-
-#[test]
-fn a_travel_span_names_no_site() {
-    let mut file = file();
-    let courier = file
-        .people
-        .iter_mut()
-        .find(|p| p.schedule.spans.iter().any(|s| s.road_from.is_some()))
-        .unwrap();
-    let key = courier.key.clone();
-    let leg = courier
-        .schedule
-        .spans
-        .iter_mut()
-        .find(|s| s.road_from.is_some())
-        .unwrap();
-    let place = leg.place.clone();
-    let site = file
-        .places
-        .iter()
-        .find(|p| p.key == place)
-        .and_then(|p| p.sites.first())
-        .map(|s| s.key.clone())
-        .unwrap();
-    let leg = file
-        .people
-        .iter_mut()
-        .find(|p| p.key == key)
-        .unwrap()
-        .schedule
-        .spans
-        .iter_mut()
-        .find(|s| s.road_from.is_some())
-        .unwrap();
-    leg.site = Some(site);
-    assert_eq!(
-        check_world_file(&file, None, &[]),
-        Err(DataError::SiteOnTheRoad {
-            person: courier_name(&file, &key),
-        })
-    );
 }

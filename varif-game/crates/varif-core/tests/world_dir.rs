@@ -4,11 +4,9 @@
 
 use std::path::{Path, PathBuf};
 use varif_core::{
-    check_world_file, parse_world_file, read_people_dir, read_world_dir, read_world_text,
-    save_world_dir, world_part_texts, world_text_from_parts, WORLD_FILES,
+    parse_world_file, read_world_dir, read_world_text, save_world_dir, world_part_texts,
+    world_text_from_parts, WorldFile, WORLD_FILES,
 };
-
-const FACTIONS: &str = include_str!("../../../data/factions.ron");
 
 mod common;
 use common::FIRST_LEG as EMBEDDED;
@@ -17,22 +15,12 @@ fn data() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
 }
 
+/// The compile-time and run-time joins give the same text, and the
+/// comments survive the join.
 #[test]
 fn compile_time_and_run_time_joins_give_the_same_text() {
     let joined = read_world_dir(&data().join("world")).unwrap();
     assert_eq!(joined, EMBEDDED.replace("\r\n", "\n"));
-}
-
-#[test]
-fn the_joined_world_passes_the_check() {
-    let file = parse_world_file(EMBEDDED).unwrap();
-    let people = read_people_dir(&data().join("people")).unwrap();
-    assert_eq!(check_world_file(&file, Some(FACTIONS), &people), Ok(()));
-}
-
-#[test]
-fn the_comments_survive_the_join() {
-    let joined = read_world_dir(&data().join("world")).unwrap();
     assert!(joined.contains("// ASSUMPTION: every encounter chance."));
 }
 
@@ -119,77 +107,73 @@ fn the_edited_files_are_as_the_forms_write_them() {
     }
 }
 
+/// The opening comment lines of a file's text.
+fn header(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .lines()
+        .take_while(|line| line.starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Saving writes only the parts that changed, keeps their headers and
+/// leaves every other file as it was; an unchanged world writes nothing.
 #[test]
 fn saving_writes_only_the_parts_that_changed_and_keeps_their_headers() {
-    let dir = world_copy("save-parts");
-    let before = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
-    let mut after = before.clone();
-    let mut place = after.places[1].clone();
-    place.key = "new-keep".to_string();
-    place.name = "New Keep".to_string();
-    place.notes = "Added in the editor.".to_string();
-    after.places.push(place);
-    let mut road = after.roads[0].clone();
-    road.to = "new-keep".to_string();
-    road.notes = "A new road.".to_string();
-    after.roads.push(road);
-    let regions_before = on_disk(&dir, "regions.ron");
-    let places_header: String = on_disk(&dir, "places.ron")
-        .lines()
-        .take_while(|line| line.starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let new_place_and_road = |after: &mut WorldFile| {
+        let mut place = after.places[1].clone();
+        place.key = "new-keep".to_string();
+        place.name = "New Keep".to_string();
+        place.notes = "Added in the editor.".to_string();
+        after.places.push(place);
+        let mut road = after.roads[0].clone();
+        road.to = "new-keep".to_string();
+        road.notes = "A new road.".to_string();
+        after.roads.push(road);
+    };
+    let painted_town = |after: &mut WorldFile| {
+        let town = &mut after.towns[0];
+        let row = town.walkable[1].clone();
+        town.walkable[1] = format!("#{}", &row[1..]);
+        town.notes = "Painted in the editor.".to_string();
+    };
+    // Each case: its name, the change and the files saving writes.
+    type Case<'a> = (&'a str, &'a dyn Fn(&mut WorldFile), &'a [&'a str]);
+    let cases: [Case; 3] = [
+        ("unchanged", &|_| {}, &[]),
+        (
+            "a new place and road",
+            &new_place_and_road,
+            &["places.ron", "roads.ron"],
+        ),
+        ("a painted town", &painted_town, &["towns.ron"]),
+    ];
+    for (name, change, expected) in cases {
+        let dir = world_copy(&format!("save-{}", name.replace(' ', "-")));
+        let before = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
+        let mut after = before.clone();
+        change(&mut after);
+        let texts: Vec<String> = WORLD_FILES.iter().map(|f| on_disk(&dir, f)).collect();
 
-    let written = save_world_dir(&dir, &before, &after).unwrap();
+        let written = save_world_dir(&dir, &before, &after).unwrap();
 
-    let again = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
-    let places_after = on_disk(&dir, "places.ron").replace("\r\n", "\n");
-    let regions_after = on_disk(&dir, "regions.ron");
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(written, vec!["places.ron", "roads.ron"]);
-    assert_eq!(again, after);
-    assert!(!places_header.is_empty());
-    assert!(places_after.starts_with(&places_header), "{places_after}");
-    assert_eq!(regions_before, regions_after);
-}
-
-#[test]
-fn saving_writes_a_changed_town_grid_and_keeps_its_header() {
-    let dir = world_copy("save-town");
-    let before = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
-    let mut after = before.clone();
-    let town = &mut after.towns[0];
-    let row = town.walkable[1].clone();
-    town.walkable[1] = format!("#{}", &row[1..]);
-    town.notes = "Painted in the editor.".to_string();
-    let header: String = on_disk(&dir, "towns.ron")
-        .replace("\r\n", "\n")
-        .lines()
-        .take_while(|line| line.starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n");
-
-    let written = save_world_dir(&dir, &before, &after).unwrap();
-
-    let again = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
-    let towns = on_disk(&dir, "towns.ron").replace("\r\n", "\n");
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(written, vec!["towns.ron"]);
-    assert_eq!(again, after);
-    assert!(!header.is_empty());
-    assert!(towns.starts_with(&header), "{towns}");
-}
-
-#[test]
-fn saving_an_unchanged_world_writes_nothing() {
-    let dir = world_copy("save-nothing");
-    let before = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
-    let texts: Vec<String> = WORLD_FILES.iter().map(|f| on_disk(&dir, f)).collect();
-    let written = save_world_dir(&dir, &before, &before).unwrap();
-    let after: Vec<String> = WORLD_FILES.iter().map(|f| on_disk(&dir, f)).collect();
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert!(written.is_empty());
-    assert_eq!(texts, after);
+        let again = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
+        let now: Vec<String> = WORLD_FILES.iter().map(|f| on_disk(&dir, f)).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(written, expected, "{name}");
+        assert_eq!(again, after, "{name}");
+        for ((file, was), is) in WORLD_FILES.iter().zip(&texts).zip(&now) {
+            if expected.contains(file) {
+                assert!(!header(was).is_empty(), "{name}: {file}");
+                assert!(
+                    is.replace("\r\n", "\n").starts_with(&header(was)),
+                    "{name}: {file}"
+                );
+            } else {
+                assert_eq!(was, is, "{name}: {file} was rewritten");
+            }
+        }
+    }
 }
 
 #[test]

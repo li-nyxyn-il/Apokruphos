@@ -457,28 +457,58 @@ mod tests {
         assert_eq!(table.len(), MOB_FILES.len());
     }
 
+    /// A species is refused when its group is too large for the scene, an
+    /// animal's defeat table does more than kill or leave, a working animal
+    /// is hostile, or a sprait is hostile.
     #[test]
-    fn a_group_too_large_for_the_scene_is_refused() {
-        let mut def = mob(&MobId::new("wolf")).unwrap().clone();
-        def.group = (2, MAX_GROUP + 1);
-        assert!(def.problem().is_some());
+    fn a_species_breaking_the_rules_is_refused() {
+        // Each case: its name, the species, the change and what the
+        // problem says.
+        type Case = (&'static str, &'static str, fn(&mut MobDef), &'static str);
+        let cases: [Case; 4] = [
+            (
+                "group too large",
+                "wolf",
+                |def| def.group = (2, MAX_GROUP + 1),
+                "",
+            ),
+            (
+                "animal defeat table",
+                "wolf",
+                |def| def.defeat = Some(DefeatTable::default()),
+                "only Kill or Leave",
+            ),
+            (
+                "hostile working animal",
+                "bison",
+                |def| {
+                    def.family = Family::WorkingAnimal;
+                    def.hostile = true;
+                },
+                "",
+            ),
+            (
+                "hostile sprait",
+                "whyndigo",
+                |def| def.spirit = Some(Spirit::Sprait),
+                "sprait",
+            ),
+        ];
+        for (name, id, change, says) in cases {
+            let mut def = mob(&MobId::new(id)).unwrap().clone();
+            change(&mut def);
+            let problem = def.problem().unwrap_or_else(|| panic!("{name} passed"));
+            assert!(problem.contains(says), "{name}: {problem}");
+        }
+        // A sprait that is not hostile is allowed, but never met.
+        let mut def = mob(&MobId::new("whyndigo")).unwrap().clone();
+        def.spirit = Some(Spirit::Sprait);
+        def.hostile = false;
+        assert!(def.problem().is_none());
+        assert!(!def.meetable());
     }
 
-    #[test]
-    fn an_animal_defeat_table_only_kills_or_leaves() {
-        let mut def = mob(&MobId::new("wolf")).unwrap().clone();
-        def.defeat = Some(DefeatTable::default());
-        assert!(def.problem().unwrap().contains("only Kill or Leave"));
-    }
-
-    #[test]
-    fn a_working_animal_is_never_a_foe() {
-        let mut def = mob(&MobId::new("bison")).unwrap().clone();
-        def.family = Family::WorkingAnimal;
-        def.hostile = true;
-        assert!(def.problem().is_some());
-    }
-
+    /// Spirits and the horse are not game; the horse is never met as a foe.
     #[test]
     fn spirits_are_not_game() {
         let mahni = mob(&MobId::new("mahni")).unwrap();
@@ -489,20 +519,7 @@ mod tests {
         let whyndigo = mob(&MobId::new("whyndigo")).unwrap();
         assert!(whyndigo.spirit.unwrap().is_kryptid());
         assert!(!whyndigo.spirit.unwrap().is_immaterial());
-    }
-
-    #[test]
-    fn a_hostile_sprait_is_refused() {
-        let mut def = mob(&MobId::new("whyndigo")).unwrap().clone();
-        def.spirit = Some(Spirit::Sprait);
-        assert!(def.problem().unwrap().contains("sprait"));
-        def.hostile = false;
-        assert!(def.problem().is_none());
-        assert!(!def.meetable());
-    }
-
-    #[test]
-    fn the_horse_is_never_a_foe() {
+        // Nor is the horse, which is never a foe either.
         let horse = mob(&MobId::new(HORSE)).unwrap();
         assert!(!horse.huntable());
         assert!(!horse.meetable());

@@ -387,20 +387,15 @@ pub(crate) mod tests {
         Vec2::new(cell.0 as f32, cell.1 as f32)
     }
 
+    /// Everyone the core puts in the town has a figure where it puts them:
+    /// Bren among them, at the site his schedule names for the hour.
     #[test]
     fn everyone_the_core_puts_in_the_town_has_a_figure_where_it_puts_them() {
         let mut app = in_yhlgrym();
         let world = core(&app);
         let wanted = on_the_grid(world);
-        assert!(wanted.contains_key(&person(world, "bren")), "{wanted:?}");
-        assert_eq!(npc_figures(&mut app), wanted);
-    }
-
-    #[test]
-    fn bren_stands_at_the_site_his_schedule_names_for_the_hour() {
-        let mut app = in_yhlgrym();
-        let world = core(&app);
         let bren = person(world, "bren");
+        assert!(wanted.contains_key(&bren), "{wanted:?}");
         let span = world
             .person(bren)
             .unwrap()
@@ -412,7 +407,9 @@ pub(crate) mod tests {
             .unwrap()
             .site_cell(span.site.unwrap())
             .unwrap();
-        assert_eq!(npc_figures(&mut app)[&bren], cell(site_cell));
+        let figures = npc_figures(&mut app);
+        assert_eq!(figures, wanted);
+        assert_eq!(figures[&bren], cell(site_cell));
     }
 
     #[test]

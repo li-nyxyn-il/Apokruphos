@@ -349,39 +349,8 @@ mod tests {
         talking: false,
     };
 
-    #[test]
-    fn while_talking_the_bar_offers_nothing() {
-        let talking = HudState {
-            talking: true,
-            in_town: true,
-            ..IDLE
-        };
-        assert!(BAR.into_iter().all(|action| !shows(action, talking)));
-    }
-
-    #[test]
-    fn in_a_town_the_map_button_shows_and_says_where_it_goes() {
-        let town = HudState {
-            in_town: true,
-            ..IDLE
-        };
-        assert!(shows(HudAction::ToggleMap, town));
-        assert!(!shows(HudAction::ToggleMap, IDLE));
-        assert!(!shows(
-            HudAction::ToggleMap,
-            HudState { busy: true, ..town }
-        ));
-        assert_eq!(
-            label(HudAction::ToggleMap, TimeMode::TurnBased, false),
-            "Map"
-        );
-        assert_eq!(
-            label(HudAction::ToggleMap, TimeMode::TurnBased, true),
-            "Town"
-        );
-        assert_eq!(BAR[0], HudAction::ToggleMap);
-    }
-
+    /// The buttons shown follow the state: idle, camped, busy, a card, in a
+    /// town, and talking.
     #[test]
     fn the_buttons_follow_the_state() {
         let shown = |state| -> Vec<HudAction> {
@@ -414,6 +383,35 @@ mod tests {
             ..IDLE
         };
         assert_eq!(shown(card), vec![HudAction::Continue]);
+
+        // In a town the Map button shows, first on the bar, unless busy.
+        let town = HudState {
+            in_town: true,
+            ..IDLE
+        };
+        assert!(shows(HudAction::ToggleMap, town));
+        assert!(!shows(HudAction::ToggleMap, IDLE));
+        assert!(!shows(
+            HudAction::ToggleMap,
+            HudState { busy: true, ..town }
+        ));
+        assert_eq!(BAR[0], HudAction::ToggleMap);
+        // While talking the bar offers nothing.
+        let talking = HudState {
+            talking: true,
+            ..town
+        };
+        assert!(BAR.into_iter().all(|action| !shows(action, talking)));
+
+        // The Map button says where it goes.
+        assert_eq!(
+            label(HudAction::ToggleMap, TimeMode::TurnBased, false),
+            "Map"
+        );
+        assert_eq!(
+            label(HudAction::ToggleMap, TimeMode::TurnBased, true),
+            "Town"
+        );
     }
 
     fn hud_app() -> App {

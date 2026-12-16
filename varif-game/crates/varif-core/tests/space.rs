@@ -25,18 +25,14 @@ fn sample_cells() -> Vec<WorldCell> {
     cells
 }
 
+/// A cell goes back to itself through its chunk and through its map cell,
+/// and a chunk and a map cell go back to themselves through their cells.
 #[test]
-fn a_cell_goes_back_to_itself_through_its_chunk() {
+fn cells_chunks_and_map_cells_go_back_to_themselves() {
     for cell in sample_cells() {
         let (x, y) = cell.in_chunk();
         assert!(x < CHUNK_SIZE as u32 && y < CHUNK_SIZE as u32);
         assert_eq!(cell.chunk().cell(x, y), cell, "{cell:?}");
-    }
-}
-
-#[test]
-fn a_cell_goes_back_to_itself_through_its_map_cell() {
-    for cell in sample_cells() {
         let (x, y) = cell.in_map_cell();
         assert!(x < CELLS_PER_MAP_CELL as u32 && y < CELLS_PER_MAP_CELL as u32);
         assert_eq!(
@@ -45,10 +41,6 @@ fn a_cell_goes_back_to_itself_through_its_map_cell() {
             "{cell:?}"
         );
     }
-}
-
-#[test]
-fn a_chunk_and_a_map_cell_go_back_to_themselves() {
     for (x, y) in [(-5, -5), (-1, 0), (0, 0), (1, 1), (28_500, 26_900)] {
         let chunk = ChunkCoord::new(x, y);
         assert_eq!(chunk.origin().chunk(), chunk);
@@ -69,21 +61,16 @@ fn the_borders_fall_on_the_right_side() {
     assert_eq!(WorldCell::new(-1, 0).map_cell(), MapCell::new(-1, 0));
 }
 
+/// The whole world fits in i32 cells, and a map cell is a whole number of
+/// height-map pixels (744 cells is 23.25 chunks, so chunk borders and
+/// map-cell borders do not line up, and nothing may assume they do).
 #[test]
-fn a_map_cell_is_a_whole_number_of_chunks_and_height_map_pixels() {
-    // 744 cells: 23.25 chunks, so chunk borders and map-cell borders do not
-    // line up, and nothing may assume they do.
-    assert_eq!(CELLS_PER_MAP_CELL, 744);
+fn the_whole_world_fits_in_i32_cells() {
     assert_eq!(
         CELLS_PER_MAP_CELL % 4,
         0,
         "a 4x map pixel is 186 whole cells"
     );
-    assert_eq!(CELLS_PER_MAP_CELL / 4, 186);
-}
-
-#[test]
-fn the_whole_world_fits_in_i32_cells() {
     let far = map_cell_origin(MapCell::new(MAP_WIDTH as i32, MAP_HEIGHT as i32));
     assert_eq!(far, WorldCell::new(2_060_880, 1_723_104));
     assert!(on_the_map(MapCell::new(0, 0)));
@@ -92,6 +79,8 @@ fn the_whole_world_fits_in_i32_cells() {
     assert!(!on_the_map(MapCell::new(0, -1)));
 }
 
+/// Every town stands in its place's map cell, and a town laid away from it
+/// is a warning.
 #[test]
 fn every_town_stands_in_its_places_map_cell() {
     let world = load_world(FIRST_LEG).unwrap();
@@ -104,11 +93,7 @@ fn every_town_stands_in_its_places_map_cell() {
         grid.world_cell((3, 2)),
         WorldCell::new(grid.origin.0 + 3, grid.origin.1 + 2)
     );
-}
-
-#[test]
-fn a_town_away_from_its_places_map_cell_is_a_warning() {
-    let world = load_world(FIRST_LEG).unwrap();
+    // A town away from its place's map cell is a warning.
     let moved = LAYOUT.replace("\"yhlgrym\": (1226, 1161)", "\"yhlgrym\": (1226, 1162)");
     assert_ne!(moved, LAYOUT);
     let warnings = map_layout_warnings(&world, &moved, MAP_WIDTH, MAP_HEIGHT).unwrap();

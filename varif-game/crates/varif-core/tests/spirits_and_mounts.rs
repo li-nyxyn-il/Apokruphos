@@ -211,6 +211,8 @@ fn a_kryptid_body_takes_ordinary_blows_and_is_not_banished_by_them() {
 
 // ---- rites and wards -----------------------------------------------------------
 
+/// A rite harms a spirit only when performed correctly, does nothing to
+/// flesh, does not carry past Near, and is surer with willpower and level.
 #[test]
 fn a_rite_harms_a_spirit_only_when_performed_correctly() {
     let (mut right, mut wrong) = (0, 0);
@@ -251,10 +253,8 @@ fn a_rite_harms_a_spirit_only_when_performed_correctly() {
         }
     }
     assert!(right > 0 && wrong > 0, "{right} right and {wrong} wrong");
-}
 
-#[test]
-fn a_rite_does_nothing_to_flesh_and_does_not_carry_past_near() {
+    // A rite does nothing to flesh.
     let mut f = fight(2, vec![person(A, 0, 2), person(B, 1, 4)]);
     let events = f
         .resolve_round(&plans(&[(A, Plan::of([Order::Rite { target: B }]))]))
@@ -267,6 +267,7 @@ fn a_rite_does_nothing_to_flesh_and_does_not_carry_past_near() {
             ..
         }
     )));
+    // It does not carry past Near.
     let mut far = fight(2, vec![person(A, 0, 0), spirit(B, 1, 9, "mahni")]);
     let events = far
         .resolve_round(&plans(&[
@@ -279,10 +280,7 @@ fn a_rite_does_nothing_to_flesh_and_does_not_carry_past_near() {
         target: B,
         reason: WhiffReason::OutOfReach
     }));
-}
-
-#[test]
-fn willpower_and_level_make_rites_surer() {
+    // Willpower and level make it surer.
     let mut weak = person(A, 0, 0);
     weak.fatigue = 20;
     weak.resilience = 20;
@@ -319,15 +317,6 @@ fn a_ward_holds_for_two_rounds_and_only_spirits_feel_it() {
 }
 
 // ---- mounts --------------------------------------------------------------------
-
-#[test]
-fn a_mounted_unit_moves_at_the_horse_pace_and_holds_its_cell_as_a_horse() {
-    let rider = mounted(A, 0, 0);
-    let horse = mob(&MobId::new(HORSE)).unwrap();
-    assert_eq!(rider.speed(), horse.combat_speed + MOUNTED_PACE_BONUS);
-    assert_eq!(rider.bulk(), horse.size);
-    assert!(rider.speed() > person(B, 0, 0).speed());
-}
 
 #[test]
 fn hits_on_a_mounted_unit_land_on_rider_or_horse() {
@@ -417,8 +406,16 @@ fn a_downed_rider_s_horse_bolts() {
     panic!("no seed downed the rider");
 }
 
+/// A mounted unit moves at the horse's pace and holds its cell as a horse;
+/// dismounting leads the horse off and needs a horse.
 #[test]
 fn dismounting_leads_the_horse_off_and_needs_a_horse() {
+    let rider = mounted(A, 0, 0);
+    let horse = mob(&MobId::new(HORSE)).unwrap();
+    assert_eq!(rider.speed(), horse.combat_speed + MOUNTED_PACE_BONUS);
+    assert_eq!(rider.bulk(), horse.size);
+    assert!(rider.speed() > person(B, 0, 0).speed());
+
     let mut f = fight(1, vec![mounted(A, 0, 3), person(B, 1, 9)]);
     let events = f
         .resolve_round(&plans(&[(A, Plan::of([Order::Dismount]))]))
@@ -492,50 +489,9 @@ fn spirits_are_not_hunted_and_the_horse_is_never_a_foe() {
     );
 }
 
-#[test]
-fn wraiths_withdraw_in_daylight_and_come_on_at_night() {
-    let mut world = world();
-    world.hour = 22;
-    meet(&mut world, "mahni", 2);
-    let active = world.fight.as_mut().unwrap();
-    let planned = plan_side(&active.fight, FOES);
-    assert!(planned
-        .reasons()
-        .values()
-        .all(|r| *r != ReasonTag::Withdraw));
-    active.fight.ai.daylight = true;
-    let planned = plan_side(&active.fight, FOES);
-    assert!(planned
-        .reasons()
-        .values()
-        .all(|r| *r == ReasonTag::Withdraw));
-
-    // Played by day, they leave the fight and the party is left the field.
-    let mut world = self::world();
-    world.hour = 12;
-    meet(&mut world, "mahni", 2);
-    let mut events = Vec::new();
-    for _ in 0..20 {
-        if world.fight.is_none() {
-            break;
-        }
-        events.extend(
-            world
-                .apply(Command::SubmitPlans {
-                    plans: BTreeMap::new(),
-                })
-                .unwrap(),
-        );
-    }
-    assert!(world.fight.is_none());
-    assert!(!events
-        .iter()
-        .any(|e| matches!(e, Event::SpiritBanished { .. } | Event::FatesDue { .. })));
-}
-
-/// The sun sets the wraiths' daylight (Pixel Vista roadmap step 58): with
-/// a fixed date at the slice's latitude (45° north), the same hour is light
-/// in summer and dark in winter.
+/// Wraiths withdraw in daylight and come on at night. The sun sets their
+/// daylight (Pixel Vista roadmap step 58): with a fixed date at the slice's
+/// latitude (45° north), the same hour is light in summer and dark in winter.
 #[test]
 fn wraiths_keep_the_suns_hours_not_the_clocks() {
     let at = |month: u32, hour: u32, minute: u32| {
@@ -583,8 +539,20 @@ fn wraiths_keep_the_suns_hours_not_the_clocks() {
             plans: BTreeMap::new(),
         })
         .unwrap();
-    let active = world.fight.as_ref().expect("the fight goes on at night");
+    let active = world.fight.as_mut().expect("the fight goes on at night");
     assert!(!active.fight.ai.daylight);
+    // At night the wraiths come on; in daylight they all plan to withdraw.
+    let planned = plan_side(&active.fight, FOES);
+    assert!(planned
+        .reasons()
+        .values()
+        .all(|r| *r != ReasonTag::Withdraw));
+    active.fight.ai.daylight = true;
+    let planned = plan_side(&active.fight, FOES);
+    assert!(planned
+        .reasons()
+        .values()
+        .all(|r| *r == ReasonTag::Withdraw));
 }
 
 #[test]

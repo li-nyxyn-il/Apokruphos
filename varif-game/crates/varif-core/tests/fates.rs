@@ -284,7 +284,7 @@ fn a_beaten_party_gets_its_fates_from_the_winner() {
 // ---- the defeat table --------------------------------------------------------------
 
 #[test]
-fn bandits_rob_by_default_and_others_go_by_the_placeholder() {
+fn bandits_rob_by_default_others_go_by_the_placeholder_or_their_parents_table() {
     let file = parse_factions_file(FACTIONS).unwrap();
     let mut world = load_world(FIRST_LEG).unwrap();
     for faction in world.factions.iter_mut() {
@@ -300,11 +300,8 @@ fn bandits_rob_by_default_and_others_go_by_the_placeholder() {
         DefeatTable::default()
     );
     assert_eq!(DefeatTable::default().player.default, Fate::Leave);
-}
 
-#[test]
-fn a_faction_without_a_table_takes_its_parents() {
-    let mut world = load_world(FIRST_LEG).unwrap();
+    // A faction without a table takes its parent's.
     let mut realm = Faction::new(FactionId::new("realm"), "Realm", false);
     realm.defeat = Some(DefeatTable {
         player: FateRule {
@@ -426,14 +423,6 @@ fn outmatched(seed: u64) -> Fight {
 }
 
 #[test]
-fn a_side_that_means_no_harm_takes_a_yield() {
-    for seed in 0..20 {
-        let f = outmatched(seed);
-        assert!(accepts_yield(&f, Side(1), A, 1));
-    }
-}
-
-#[test]
 fn a_killing_side_sometimes_refuses_and_the_refused_fight_on() {
     let (mut taken, mut refused) = (0, 0);
     for seed in 0..60 {
@@ -465,9 +454,14 @@ fn a_killing_side_sometimes_refuses_and_the_refused_fight_on() {
 }
 
 #[test]
-fn a_killing_side_that_is_losing_or_calm_takes_a_yield() {
+fn who_takes_a_yield() {
     for seed in 0..20 {
-        // Losing: C is down, so one raider faces A and two allies.
+        // A side that means no harm takes it.
+        let f = outmatched(seed);
+        assert!(accepts_yield(&f, Side(1), A, 1));
+
+        // A killing side that is losing takes it: C is down, so one raider
+        // faces A and two allies.
         let mut f = outmatched(seed);
         f.ai.defeat.insert(Side(1), lethal());
         f.fighters.get_mut(&C).unwrap().standing = Standing::Downed;
@@ -475,19 +469,16 @@ fn a_killing_side_that_is_losing_or_calm_takes_a_yield() {
             f.fighters.insert(key, fighter(key, 0, 3, y));
         }
         assert!(accepts_yield(&f, Side(1), A, 1));
-        // Calm: guards are not aggressive.
+
+        // So does a calm one: guards are not aggressive.
         let mut f = outmatched(seed);
         f.ai.defeat.insert(Side(1), lethal());
         for key in [B, C] {
             f.ai.profiles.get_mut(&key).unwrap().archetype = Archetype::Guard;
         }
         assert!(accepts_yield(&f, Side(1), A, 1));
-    }
-}
 
-#[test]
-fn hunting_animals_never_take_a_yield_and_the_party_always_does() {
-    for seed in 0..20 {
+        // Hunting animals never take one, and the party always does.
         let mut f = outmatched(seed);
         for key in [B, C] {
             f.ai.profiles.get_mut(&key).unwrap().archetype = Archetype::PackHunter;

@@ -53,6 +53,8 @@ fn plans(list: &[(ActorKey, Plan)]) -> BTreeMap<ActorKey, Plan> {
 
 // ---- the data files ----------------------------------------------------------
 
+/// The data files read and name everything; a file missing an archetype is
+/// refused.
 #[test]
 fn the_data_files_read_and_name_everything() {
     let archetypes = parse_archetypes(include_str!("../../../data/ai/archetypes.ron")).unwrap();
@@ -61,6 +63,10 @@ fn the_data_files_read_and_name_everything() {
     }
     let levels = parse_difficulty(include_str!("../../../data/ai/difficulty.ron")).unwrap();
     assert_eq!(levels[&DifficultyLevel::Normal], Difficulty::default());
+    // A file missing an archetype is refused, and names it.
+    let error = parse_archetypes("{}").unwrap_err();
+    assert!(error.contains("Brawler"), "{error}");
+    assert!(parse_difficulty("{}").is_err());
 }
 
 #[test]
@@ -87,13 +93,8 @@ fn the_presets_are_the_designs() {
     assert_eq!(hard.jitter_pct, 0);
 }
 
-#[test]
-fn a_file_missing_an_archetype_is_refused() {
-    let error = parse_archetypes("{}").unwrap_err();
-    assert!(error.contains("Brawler"), "{error}");
-    assert!(parse_difficulty("{}").is_err());
-}
-
+/// A saved fight keeps its own copy of the numbers; a memory saved without
+/// the tables takes the built-in ones.
 #[test]
 fn a_fight_keeps_its_own_copy_of_the_numbers() {
     let mut f = Fight::new(0, 1, field(), [fighter(A, 0, 2, 2), fighter(B, 1, 6, 2)]);
@@ -103,10 +104,7 @@ fn a_fight_keeps_its_own_copy_of_the_numbers() {
         .break_at = 99;
     let reloaded: Fight = ron::from_str(&ron::to_string(&f).unwrap()).unwrap();
     assert_eq!(reloaded.ai.def(Archetype::Brawler).break_at, 99);
-}
-
-#[test]
-fn a_memory_saved_without_the_tables_takes_the_built_in_ones() {
+    // A memory saved without the tables takes the built-in ones.
     let memory: AiMemory = ron::from_str("(profiles: {})").unwrap();
     assert_eq!(memory, AiMemory::default());
     assert_eq!(memory.def(Archetype::Guard), Archetype::Guard.def());
@@ -180,6 +178,8 @@ fn a_surrender_setting_round_trips_through_the_factions_file() {
 
 // ---- yielding in the resolver ---------------------------------------------
 
+/// A yield takes a fighter out where it stands, a side that has all
+/// yielded has lost, and nobody strikes a fighter who yielded.
 #[test]
 fn a_yield_takes_a_fighter_out_where_it_stands() {
     let mut f = Fight::new(
@@ -204,10 +204,8 @@ fn a_yield_takes_a_fighter_out_where_it_stands() {
     f.resolve_round(&plans(&[(C, Plan::of([Order::Yield]))]))
         .unwrap();
     assert_eq!(f.outcome, Some(Outcome::Won(Side(0))));
-}
 
-#[test]
-fn nobody_strikes_a_fighter_who_yielded() {
+    // Nobody strikes a fighter who yielded.
     let mut f = Fight::new(0, 1, field(), [fighter(A, 0, 2, 2), fighter(B, 1, 3, 2)]);
     let strike = Order::Attack {
         target: B,
@@ -246,25 +244,21 @@ fn cornered(archetype: Archetype) -> Fight {
     f
 }
 
+/// A cornered, broken person yields; one whose faction never surrenders
+/// fights on; an animal never yields; and unwilling people do not yield.
 #[test]
-fn a_cornered_broken_person_yields() {
+fn a_cornered_broken_person_yields_unless_something_forbids_it() {
     let f = cornered(Archetype::Brawler);
     let planned = plan_side(&f, Side(1));
     assert!(planned.broke.contains(&B));
     assert_eq!(planned.plans[&B].reason, ReasonTag::Yield);
     assert_eq!(planned.plans[&B].plan.orders, vec![Order::Yield]);
-}
 
-#[test]
-fn a_person_whose_faction_never_surrenders_fights_on() {
     let mut f = cornered(Archetype::Brawler);
     f.ai.profiles.get_mut(&B).unwrap().yields = false;
     let planned = plan_side(&f, Side(1));
     assert_eq!(planned.plans[&B].reason, ReasonTag::Defend);
-}
 
-#[test]
-fn an_animal_never_yields() {
     for archetype in [Archetype::Beast, Archetype::PackHunter] {
         let f = cornered(archetype);
         let planned = plan_side(&f, Side(1));
@@ -276,10 +270,7 @@ fn an_animal_never_yields() {
             .iter()
             .all(|o| *o != Order::Yield));
     }
-}
 
-#[test]
-fn unwilling_people_do_not_yield() {
     let mut f = cornered(Archetype::Brawler);
     f.ai.difficulty.yield_willingness_pct = 0;
     for seed in 0..20 {
@@ -314,6 +305,8 @@ fn a_side_whose_leader_fell_and_lost_half_gives_up() {
 
 // ---- runs that can be cut ------------------------------------------------------
 
+/// A run past an opponent is cut and becomes a break-off; a clear run is a
+/// run.
 #[test]
 fn a_run_past_an_opponent_is_cut_and_becomes_a_break_off() {
     // A stands between B and the only way out.
@@ -327,10 +320,8 @@ fn a_run_past_an_opponent_is_cut_and_becomes_a_break_off() {
         panic!("a break-off is a move to a cell");
     };
     assert!(cell.distance(Cell::new(3, 5)) > 2);
-}
 
-#[test]
-fn a_clear_run_is_a_run() {
+    // A clear run is a run.
     let mut f = Fight::new(0, 1, field(), [fighter(A, 0, 9, 5), fighter(B, 1, 5, 5)]);
     profile(&mut f, B, Archetype::Raider, 0);
     assert_eq!(way_out(&f, f.fighter(B).unwrap()), WayOut::Free);

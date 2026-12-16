@@ -10,17 +10,16 @@ fn data(folder: &str) -> std::path::PathBuf {
         .join(folder)
 }
 
+/// The built-in people and quests are exactly what the `people` and
+/// `quests` folders hold.
 #[test]
-fn the_built_in_people_are_the_people_folder() {
-    let mut on_disk = read_people_dir(&data("people")).unwrap();
-    on_disk.sort();
-    assert!(!on_disk.is_empty());
-    assert_eq!(bundled::people(), on_disk);
-}
+fn the_built_in_people_and_quests_are_the_data_folders() {
+    let mut people = read_people_dir(&data("people")).unwrap();
+    people.sort();
+    assert!(!people.is_empty());
+    assert_eq!(bundled::people(), people);
 
-#[test]
-fn the_built_in_quests_are_the_quests_folder() {
-    let mut on_disk = read_quests_dir(&data("quests")).unwrap();
-    on_disk.sort();
-    assert_eq!(bundled::quests(), on_disk);
+    let mut quests = read_quests_dir(&data("quests")).unwrap();
+    quests.sort();
+    assert_eq!(bundled::quests(), quests);
 }

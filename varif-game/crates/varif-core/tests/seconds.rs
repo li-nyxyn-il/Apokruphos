@@ -77,17 +77,6 @@ fn a_walk_arrives_on_the_second_it_ends() {
 }
 
 #[test]
-fn sixty_seconds_roll_the_minute() {
-    let mut world = realtime();
-    let moved = world.advance_seconds(59);
-    assert_eq!(moved.minutes, 0);
-    assert_eq!((world.minute, world.second), (0, 59));
-    let moved = world.advance_seconds(2);
-    assert_eq!(moved.minutes, 1);
-    assert_eq!((world.minute, world.second), (1, 1));
-}
-
-#[test]
 fn turn_based_seconds_pass_nothing() {
     let mut world = load_world(FIRST_LEG).unwrap();
     let before = world.clone();
@@ -96,6 +85,8 @@ fn turn_based_seconds_pass_nothing() {
     assert_eq!(world, before);
 }
 
+/// Seconds in many calls make the same world as in one, and sixty of them
+/// roll the minute.
 #[test]
 fn seconds_in_many_calls_make_the_same_world_as_in_one() {
     let mut split = realtime();
@@ -104,7 +95,8 @@ fn seconds_in_many_calls_make_the_same_world_as_in_one() {
     for _ in 0..125 {
         split.advance_seconds(1);
     }
-    whole.advance_seconds(125);
+    // 125 seconds roll the minute twice and leave five seconds over.
+    assert_eq!(whole.advance_seconds(125).minutes, 2);
     assert_eq!(split, whole);
     assert_eq!((whole.minute, whole.second), (2, 5));
 }

@@ -76,24 +76,23 @@ fn sub_steps(metres: i32) -> i32 {
     metres * SUB_STEPS / STEP_METRES as i32
 }
 
+/// At a pixel centre it is the painted height, and between pixel centres it
+/// blends smoothly.
 #[test]
-fn at_a_pixel_centre_it_is_the_painted_height() {
+fn it_is_the_painted_height_at_pixel_centres_and_blends_between() {
     // Low ground with a grade of at most 10%: no macro relief.
-    let maps = maps(3, 3, |x, y| 50 * (x + 3 * y) as i32);
+    let sloped = maps(3, 3, |x, y| 50 * (x + 3 * y) as i32);
     for y in 0..3 {
         for x in 0..3 {
-            let painted = maps.height.metres(x as u32, y as u32);
-            let coarse = ground_height_coarse(7, &maps, pixel_centre(x, y), 0);
+            let painted = sloped.height.metres(x as u32, y as u32);
+            let coarse = ground_height_coarse(7, &sloped, pixel_centre(x, y), 0);
             assert!(
                 (coarse - sub_steps(painted)).abs() <= 3,
                 "pixel ({x}, {y}): {coarse}"
             );
         }
     }
-}
 
-#[test]
-fn between_pixel_centres_it_blends_smoothly() {
     let maps = maps(2, 1, |x, _| if x == 0 { 100 } else { 200 });
     let (from, to) = (pixel_centre(0, 0), pixel_centre(1, 0));
     let mut last = ground_height_coarse(7, &maps, from, 0);

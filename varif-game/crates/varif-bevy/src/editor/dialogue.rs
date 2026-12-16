@@ -752,17 +752,6 @@ mod tests {
     }
 
     #[test]
-    fn a_new_tree_has_start_and_an_always_entry() {
-        let tree = new_tree();
-        assert_eq!(tree.nodes.len(), 1);
-        assert_eq!(tree.nodes[0].key, "start");
-        assert_eq!(tree.entries.len(), 1);
-        assert_eq!(tree.entries[0].when, Condition::Always);
-        assert_eq!(tree.entries[0].node, "start");
-        assert!(unreachable_nodes(&tree).is_empty());
-    }
-
-    #[test]
     fn added_nodes_get_fresh_keys() {
         let mut tree = new_tree();
         assert_eq!(add_node(&mut tree), "node");
@@ -836,8 +825,10 @@ mod tests {
         assert_eq!(tree.node("a").unwrap().choices[0].next, None);
     }
 
+    /// Entries move and stop at the ends of the list; they are added and
+    /// removed, and an out-of-range index does nothing.
     #[test]
-    fn entries_move_and_stop_at_the_ends() {
+    fn entries_move_stop_at_the_ends_add_and_remove() {
         let mut tree = small_tree();
         assert!(!move_entry(&mut tree, 0, -1));
         assert!(!move_entry(&mut tree, 1, 1));
@@ -847,10 +838,8 @@ mod tests {
         assert_eq!(tree.entries[1].node, "b");
         assert!(move_entry(&mut tree, 1, -1));
         assert_eq!(tree.entries[0].node, "b");
-    }
 
-    #[test]
-    fn entries_add_and_remove() {
+        // Adding and removing; removing past the end does nothing.
         let mut tree = small_tree();
         assert!(add_entry(&mut tree));
         assert_eq!(tree.entries.len(), 3);

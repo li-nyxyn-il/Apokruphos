@@ -23,6 +23,8 @@ fn day_length(d: Date, latitude: i32) -> u32 {
     set - rise
 }
 
+/// Noon stands due south at the textbook heights; the sun rises in the
+/// east, sets in the west, and is far below the horizon at midnight.
 #[test]
 fn noon_stands_due_south_at_the_textbook_heights() {
     // At 45° north: 90 - 45 - 23.44 = 21.56° at the winter solstice
@@ -38,10 +40,7 @@ fn noon_stands_due_south_at_the_textbook_heights() {
         assert_eq!(sun.azimuth_mdeg, 180_000, "{d}");
         assert!((sun.elevation_mdeg - expected).abs() <= 250, "{d}: {sun:?}");
     }
-}
-
-#[test]
-fn the_sun_rises_in_the_east_and_sets_in_the_west() {
+    // It rises in the east and sets in the west.
     let d = date(3, 1);
     let morning = sun_at(WorldTime::new(d, 9, 0), LAT);
     let evening = sun_at(WorldTime::new(d, 15, 0), LAT);
@@ -60,6 +59,8 @@ fn the_sun_rises_in_the_east_and_sets_in_the_west() {
     assert!(midnight.elevation_mdeg < -40_000, "{midnight:?}");
 }
 
+/// Days are long in summer and short in winter, the more so further north,
+/// and past the polar circle the sun may not rise or set.
 #[test]
 fn days_are_long_in_summer_and_short_in_winter() {
     // At 45° north, as on Earth: about 8 h 45 m at the winter solstice,
@@ -74,10 +75,7 @@ fn days_are_long_in_summer_and_short_in_winter() {
     // Further north, the seasons swing wider.
     assert!(day_length(date(5, 1), 60_000) > summer);
     assert!(day_length(date(1, 1), 60_000) < winter);
-}
-
-#[test]
-fn past_the_polar_circle_the_sun_may_not_rise_or_set() {
+    // Past the polar circle the sun may not rise or set.
     assert_eq!(sunrise(date(1, 1), 70_000), None, "polar night");
     assert_eq!(sunrise(date(5, 1), 70_000), None, "midnight sun");
     let summer_solstice_midnight = WorldTime::new(date(5, 1), 0, 0);

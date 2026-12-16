@@ -242,20 +242,9 @@ mod tests {
         assert!(groups.windows(2).all(|pair| pair[0].0 < pair[1].0));
     }
 
-    #[test]
-    fn a_courier_is_on_the_road_between_his_posts() {
-        let iorvyn = person("iorvyn");
-        let roads: Vec<u64> = (0..cycle_hours(&iorvyn.schedule.spans))
-            .filter(|&hour| matches!(where_at(&iorvyn, hour), Where::Road { .. }))
-            .collect();
-        assert!(!roads.is_empty());
-        let on_road = where_at(&iorvyn, roads[0]);
-        assert!(
-            post_from_schedule(&iorvyn, roads[0]).is_err(),
-            "{on_road:?}"
-        );
-    }
-
+    /// The post comes from the span at the hour. With no spans, or on the
+    /// road, there is none to take; with no spans the person stands at
+    /// their post, or with the party.
     #[test]
     fn the_post_comes_from_the_span_at_the_hour() {
         let bren = person("bren");
@@ -270,6 +259,13 @@ mod tests {
         assert_eq!(where_at(&idle, day), at("yhlgrym", "farms"));
         idle.in_party = true;
         assert_eq!(where_at(&idle, day), Where::Party);
+
+        // A courier on the road between posts has no post to take.
+        let iorvyn = person("iorvyn");
+        let road = (0..cycle_hours(&iorvyn.schedule.spans))
+            .find(|&hour| matches!(where_at(&iorvyn, hour), Where::Road { .. }))
+            .expect("iorvyn is on the road at some hour");
+        assert!(post_from_schedule(&iorvyn, road).is_err(), "hour {road}");
     }
 
     #[test]

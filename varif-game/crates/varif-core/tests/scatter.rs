@@ -55,6 +55,8 @@ fn sample_chunks(stamps: &Stamps, roads: &RoadNet) -> Vec<ChunkCoord> {
     coords
 }
 
+/// The real table reads, covers every biome, and works out its keep
+/// chances; a broken table is refused with the reason.
 #[test]
 fn the_table_reads_and_refuses_what_it_should() {
     let biomes = BiomeTable::from_text(TABLE).unwrap();
@@ -70,30 +72,40 @@ fn the_table_reads_and_refuses_what_it_should() {
         assert!(rule.keep <= 1000);
         assert_eq!(rule.keep, (rule.per_thousand * s * s).min(1000));
     }
-    let refuse = |text: &str| {
-        ScatterTable::from_text(text, &biomes)
+    // The real file has a rule list for every biome of the biome table, and
+    // the slice's biomes are not bare.
+    assert_eq!(t.rules.len(), biomes.biomes.len());
+    for key in ["shentzlia", "yhlvyn_gorge", "maphlia_piedmont"] {
+        assert!(!t.rules[biomes.find(key).unwrap()].is_empty(), "{key}");
+    }
+    let refused = [
+        (
+            r#"(props: [], biomes: [(biome: "nowhere", scatter: [])])"#,
+            "nowhere",
+        ),
+        (
+            r#"(props: [], biomes: [(biome: "shentzlia", scatter: [(prop: "rock", per_thousand: 3)])])"#,
+            "rock",
+        ),
+        (
+            r#"(props: [(key: "a", name: "A", blocks: true)], biomes: [(biome: "shentzlia", scatter: [(prop: "a", per_thousand: 0)])])"#,
+            "1 to 1000",
+        ),
+        (
+            r#"(props: [], biomes: [(biome: "shentzlia", scatter: []), (biome: "shentzlia", scatter: [])])"#,
+            "twice",
+        ),
+        (
+            r#"(props: [(key: "a", name: "A", blocks: true), (key: "a", name: "B", blocks: false)], biomes: [])"#,
+            "two props",
+        ),
+    ];
+    for (text, names) in refused {
+        let error = ScatterTable::from_text(text, &biomes)
             .unwrap_err()
-            .to_string()
-    };
-    assert!(
-        refuse(r#"(props: [], biomes: [(biome: "nowhere", scatter: [])])"#).contains("nowhere")
-    );
-    assert!(refuse(
-        r#"(props: [], biomes: [(biome: "shentzlia", scatter: [(prop: "rock", per_thousand: 3)])])"#
-    )
-    .contains("rock"));
-    assert!(refuse(
-        r#"(props: [(key: "a", name: "A", blocks: true)], biomes: [(biome: "shentzlia", scatter: [(prop: "a", per_thousand: 0)])])"#
-    )
-    .contains("1 to 1000"));
-    assert!(refuse(
-        r#"(props: [], biomes: [(biome: "shentzlia", scatter: []), (biome: "shentzlia", scatter: [])])"#
-    )
-    .contains("twice"));
-    assert!(refuse(
-        r#"(props: [(key: "a", name: "A", blocks: true), (key: "a", name: "B", blocks: false)], biomes: [])"#
-    )
-    .contains("two props"));
+            .to_string();
+        assert!(error.contains(names), "{names}: {error}");
+    }
 }
 
 #[test]
@@ -295,15 +307,5 @@ fn the_towns_still_reach_their_roads_with_props_on_the_ground() {
             assert!(reached.contains(&stamp.world_cell(cell)));
         }
         assert!(reached.contains(&exit));
-    }
-}
-
-#[test]
-fn the_scatter_table_file_names_only_biomes_of_the_biome_table() {
-    let biomes = BiomeTable::from_text(TABLE).unwrap();
-    let t = table();
-    assert_eq!(t.rules.len(), biomes.biomes.len());
-    for key in ["shentzlia", "yhlvyn_gorge", "maphlia_piedmont"] {
-        assert!(!t.rules[biomes.find(key).unwrap()].is_empty(), "{key}");
     }
 }

@@ -192,8 +192,11 @@ mod tests {
             .unwrap()
     }
 
+    /// Each brush sets its own layer and leaves the others; a brush that
+    /// changes nothing or misses the grid gives nothing, and a height is
+    /// capped.
     #[test]
-    fn each_brush_sets_its_own_layer() {
+    fn each_brush_sets_its_own_layer_or_gives_nothing() {
         let grid = grid();
         let painted = paint(&grid, (3, 3), &Brush::Height(4)).unwrap();
         assert_eq!(painted.height_at(3, 3), Some(4));
@@ -205,11 +208,8 @@ mod tests {
         assert!(painted.ramp(3, 3));
         let painted = paint(&grid, (3, 3), &Brush::Site("inn".to_string())).unwrap();
         assert_eq!(painted.site_cell("inn"), Some((3, 3)));
-    }
 
-    #[test]
-    fn a_brush_that_changes_nothing_or_misses_the_grid_gives_nothing() {
-        let grid = grid();
+        // A brush that changes nothing or misses the grid gives nothing.
         assert_eq!(paint(&grid, (3, 3), &Brush::Height(0)), None);
         assert_eq!(paint(&grid, (3, 3), &Brush::Walkable(true)), None);
         assert_eq!(paint(&grid, (grid.width(), 0), &Brush::Height(3)), None);

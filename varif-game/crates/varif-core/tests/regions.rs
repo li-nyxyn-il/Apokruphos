@@ -46,67 +46,58 @@ fn a_fifth_region_needs_no_code() {
     assert_eq!(world.region_name_of(lytzvia), Some("Kamlor"));
 }
 
+/// The checker refuses a place in an unknown region, two regions with one
+/// key, a key that is not lower case and a region with a blank name.
 #[test]
-fn a_place_in_an_unknown_region_is_refused() {
-    let mut file = file();
-    let place = file.places.iter_mut().find(|p| p.key == "yhlgrym").unwrap();
-    place.region = Some(RegionId::new("atlantis"));
-    assert_eq!(
-        check_world_file(&file, None, &[]),
-        Err(DataError::UnknownRegion {
-            place: "yhlgrym".to_string(),
-            region: "atlantis".to_string(),
-        })
-    );
+fn the_checker_refuses_bad_regions() {
+    let unknown = |file: &mut WorldFile| {
+        let place = file.places.iter_mut().find(|p| p.key == "yhlgrym").unwrap();
+        place.region = Some(RegionId::new("atlantis"));
+    };
+    // Each case: its name, the change to the file and the error.
+    type Case<'a> = (&'a str, &'a dyn Fn(&mut WorldFile), DataError);
+    let cases: [Case; 4] = [
+        (
+            "unknown region",
+            &unknown,
+            DataError::UnknownRegion {
+                place: "yhlgrym".to_string(),
+                region: "atlantis".to_string(),
+            },
+        ),
+        (
+            "duplicate key",
+            &|file| file.regions.push(region("shentzlia", "Shentzlia again")),
+            DataError::DuplicateRegion("shentzlia".to_string()),
+        ),
+        (
+            "upper-case key",
+            &|file| file.regions.push(region("Kamlor", "Kamlor")),
+            DataError::BadRegionKey("Kamlor".to_string()),
+        ),
+        (
+            "blank name",
+            &|file| file.regions.push(region("kamlor", "  ")),
+            DataError::BlankRegionName("kamlor".to_string()),
+        ),
+    ];
+    for (name, change, expected) in cases {
+        let mut file = file();
+        change(&mut file);
+        assert_eq!(check_world_file(&file, None, &[]), Err(expected), "{name}");
+    }
 }
 
+/// A world file from before the regions file gets the four regions, and
+/// its places may still name a region the old way.
 #[test]
-fn two_regions_with_one_key_are_refused() {
-    let mut file = file();
-    file.regions.push(region("shentzlia", "Shentzlia again"));
-    assert_eq!(
-        check_world_file(&file, None, &[]),
-        Err(DataError::DuplicateRegion("shentzlia".to_string()))
-    );
-}
-
-#[test]
-fn a_region_key_must_be_lower_case() {
-    let mut file = file();
-    file.regions.push(region("Kamlor", "Kamlor"));
-    assert_eq!(
-        check_world_file(&file, None, &[]),
-        Err(DataError::BadRegionKey("Kamlor".to_string()))
-    );
-}
-
-#[test]
-fn a_region_needs_a_name() {
-    let mut file = file();
-    file.regions.push(region("kamlor", "  "));
-    assert_eq!(
-        check_world_file(&file, None, &[]),
-        Err(DataError::BlankRegionName("kamlor".to_string()))
-    );
-}
-
-#[test]
-fn a_world_file_without_regions_gets_the_four() {
-    let text = r#"(
-        start: (year: 192, month: 1, day: 1, seed: 1, party_at: "yhlgrym"),
-        places: [(key: "yhlgrym", name: "Yhlgrym", kind: TempleCity, region: Some("shentzlia"))],
-    )"#;
-    let world = load_world(text).unwrap();
-    assert_eq!(world.regions, legacy_regions());
-}
-
-#[test]
-fn the_old_region_names_still_load() {
+fn an_old_world_file_gets_the_four_regions_and_keeps_its_region_names() {
     let text = r#"(
         start: (year: 192, month: 1, day: 1, seed: 1, party_at: "yhlgrym"),
         places: [(key: "yhlgrym", name: "Yhlgrym", kind: TempleCity, region: Some(Shentzlia))],
     )"#;
     let world = load_world(text).unwrap();
+    assert_eq!(world.regions, legacy_regions());
     let yhlgrym = world.find_place("yhlgrym").unwrap();
     assert_eq!(
         world.place(yhlgrym).unwrap().region,

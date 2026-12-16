@@ -721,11 +721,25 @@ mod tests {
         }
     }
 
+    /// A new quest is saved only once it has no errors, and then loads
+    /// again; a rename moves its file and a delete removes it.
     #[test]
     fn a_new_quest_saves_and_loads_again() {
         let dir = scratch_dir();
         let (mut state, _) = state(&dir);
         let index = ask_hest(&mut state);
+
+        // A quest with errors is not saved.
+        let to = std::mem::replace(
+            &mut state.quests.quests[index].stages[0].exits[0].to,
+            "nowhere".into(),
+        );
+        state.run_quest_action(QuestAction::Save);
+        assert!(state.status.starts_with("Not saved"), "{}", state.status);
+        assert!(state.quests.edited[index]);
+        assert!(super::QuestsMode::load(&dir).0.quests.is_empty());
+        state.quests.quests[index].stages[0].exits[0].to = to;
+
         state.refresh_quest_problems();
         assert!(state.quests.errors.is_empty(), "{:?}", state.quests.errors);
         state.run_quest_action(QuestAction::Save);
@@ -743,17 +757,6 @@ mod tests {
         state.run_quest_action(QuestAction::ConfirmDelete);
         let (again, _) = super::QuestsMode::load(&dir);
         assert!(again.quests.is_empty());
-    }
-
-    #[test]
-    fn a_quest_with_errors_is_not_saved() {
-        let dir = scratch_dir();
-        let (mut state, _) = state(&dir);
-        let index = ask_hest(&mut state);
-        state.quests.quests[index].stages[0].exits[0].to = "nowhere".into();
-        state.run_quest_action(QuestAction::Save);
-        assert!(state.status.starts_with("Not saved"), "{}", state.status);
-        assert!(state.quests.edited[index]);
     }
 
     #[test]

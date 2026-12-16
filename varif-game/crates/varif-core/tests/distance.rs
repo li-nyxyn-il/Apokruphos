@@ -18,15 +18,13 @@ fn clock(world: &World) -> u32 {
     world.hour * 60 + world.minute
 }
 
+/// A league is sixty walk-minutes, and on foot a walk-minute takes a game
+/// minute.
 #[test]
-fn a_league_is_sixty_walk_minutes() {
+fn a_league_is_sixty_walk_minutes_and_one_on_foot_takes_a_game_minute() {
     assert_eq!(Distance::LEAGUE.walk_minutes(), 60);
     assert_eq!(Distance::from_leagues(3), Distance::from_walk_minutes(180));
     assert_eq!(GameMinutes::from_hours(2).minutes(), 120);
-}
-
-#[test]
-fn on_foot_a_walk_minute_takes_a_game_minute() {
     assert_eq!(
         on_foot(GameMinutes::new(30)),
         Distance::from_walk_minutes(30)
@@ -48,18 +46,17 @@ fn lengths_and_times_read_in_their_own_words() {
     assert_eq!(GameMinutes::new(150).to_string(), "2 hours 30 minutes");
 }
 
+/// Every existing road keeps its length, and whole leagues are written back
+/// as whole numbers.
 #[test]
-fn every_existing_road_keeps_its_length() {
+fn existing_roads_keep_their_whole_league_lengths() {
     let world = first_leg();
     let sthepenhall = world.find_place("sthepenhall").unwrap();
     let falls = world.find_place("falls").unwrap();
     let road = world.road_between(sthepenhall, falls).unwrap();
     assert_eq!(road.length, Distance::from_leagues(45));
     assert_eq!(road.time_on_foot(), GameMinutes::from_hours(45));
-}
 
-#[test]
-fn whole_leagues_are_written_as_whole_numbers() {
     let file = parse_world_file(FIRST_LEG).unwrap();
     let text = world_file_text(&file);
     assert!(text.contains("leagues: 45,"), "{text}");

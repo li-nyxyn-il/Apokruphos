@@ -15,15 +15,34 @@ fn first_leg() -> World {
     load_world(FIRST_LEG).expect("the first leg data should load")
 }
 
+/// Night after night: four different Akstada and ten different minors,
+/// no minor two nights running, and streaks that count nights running and
+/// reset.
 #[test]
-fn every_night_has_four_different_akstada_and_ten_different_minors() {
-    let mut sky = Sky::new(42);
-    for _ in 0..500 {
-        let majors: BTreeSet<_> = sky.majors().iter().map(|a| a.name()).collect();
-        let minors: BTreeSet<_> = sky.minors().iter().copied().collect();
-        assert_eq!(majors.len(), MAJORS_PER_NIGHT);
-        assert_eq!(minors.len(), MINORS_PER_NIGHT);
-        sky.turn();
+fn every_night_follows_the_draw_rules() {
+    for seed in [42, 7, 11] {
+        let mut sky = Sky::new(seed);
+        for _ in 0..500 {
+            let majors: BTreeSet<_> = sky.majors().iter().map(|a| a.name()).collect();
+            let minors: BTreeSet<_> = sky.minors().iter().copied().collect();
+            assert_eq!(majors.len(), MAJORS_PER_NIGHT, "seed {seed}");
+            assert_eq!(minors.len(), MINORS_PER_NIGHT, "seed {seed}");
+            let last: Vec<Minor> = sky.minors().to_vec();
+            let before: Vec<u32> = Akstada::ALL.iter().map(|&a| sky.streak(a)).collect();
+            sky.turn();
+            assert!(
+                sky.minors().iter().all(|m| !last.contains(m)),
+                "seed {seed}"
+            );
+            for (i, &a) in Akstada::ALL.iter().enumerate() {
+                let up = sky.majors().contains(&a);
+                assert_eq!(
+                    sky.streak(a),
+                    if up { before[i] + 1 } else { 0 },
+                    "seed {seed}"
+                );
+            }
+        }
     }
 }
 
@@ -44,29 +63,6 @@ fn the_same_seed_gives_the_same_skies() {
         s
     });
     assert_ne!(Sky::new(1).majors(), Sky::new(2).majors());
-}
-
-#[test]
-fn a_minor_never_shows_two_nights_running() {
-    let mut sky = Sky::new(7);
-    for _ in 0..500 {
-        let last: Vec<Minor> = sky.minors().to_vec();
-        sky.turn();
-        assert!(sky.minors().iter().all(|m| !last.contains(m)));
-    }
-}
-
-#[test]
-fn streaks_count_nights_running_and_reset() {
-    let mut sky = Sky::new(11);
-    for _ in 0..500 {
-        let before: Vec<u32> = Akstada::ALL.iter().map(|&a| sky.streak(a)).collect();
-        sky.turn();
-        for (i, &a) in Akstada::ALL.iter().enumerate() {
-            let up = sky.majors().contains(&a);
-            assert_eq!(sky.streak(a), if up { before[i] + 1 } else { 0 });
-        }
-    }
 }
 
 #[test]
@@ -130,18 +126,13 @@ fn akstada_return_more_and_then_fade() {
     assert!(rate(5) < rate(4), "and it keeps fading");
 }
 
-#[test]
-fn the_world_starts_with_a_sky_from_its_seed() {
-    let a = first_leg();
-    let b = first_leg();
-    assert!(!a.sky.is_empty());
-    assert_eq!(a.sky, b.sky);
-    assert_eq!(a.sky.night(), 0);
-}
-
+/// The world starts with night 0 of a sky from its seed, which turns at
+/// noon and only at noon, and survives a save.
 #[test]
 fn the_sky_turns_at_noon_and_only_at_noon() {
     let mut world = first_leg();
+    assert!(!world.sky.is_empty());
+    assert_eq!(world.sky, Sky::on_night(FIRST_LEG_SEED, 0));
     world.hour = 10;
     world.minute = 0;
     let start = world.sky.clone();
@@ -157,6 +148,8 @@ fn the_sky_turns_at_noon_and_only_at_noon() {
     world.advance(3 * 24 * 60, AdvanceKind::Spend); // three more noons
     assert_eq!(world.sky.night(), 5);
     assert_eq!(world.sky, Sky::on_night(FIRST_LEG_SEED, 5));
+    let loaded = World::from_ron(&world.to_ron().unwrap()).unwrap();
+    assert_eq!(loaded.sky, world.sky);
 }
 
 #[test]
@@ -175,12 +168,4 @@ fn other_draws_on_the_world_do_not_change_the_sky() {
     }
     assert_eq!(a.sky.night(), b.sky.night());
     assert_eq!(a.sky, b.sky);
-}
-
-#[test]
-fn the_sky_survives_a_save() {
-    let mut world = first_leg();
-    world.advance(3 * 24 * 60, AdvanceKind::Spend);
-    let loaded = World::from_ron(&world.to_ron().unwrap()).unwrap();
-    assert_eq!(loaded.sky, world.sky);
 }

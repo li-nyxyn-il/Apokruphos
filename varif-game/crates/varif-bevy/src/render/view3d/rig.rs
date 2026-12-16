@@ -439,6 +439,8 @@ mod tests {
         a.distance(b) < 1e-4
     }
 
+    /// Third person orbits four metres behind the shoulder; first person
+    /// is at eye height.
     #[test]
     fn third_person_orbits_four_metres_behind_the_shoulder() {
         let rig = CameraRig {
@@ -467,6 +469,16 @@ mod tests {
         assert!(near(forward, Vec3::new(down.cos(), -down.sin(), 0.0)));
         let target = Vec3::new(0.0, ORBIT_HEIGHT, SHOULDER_OFFSET);
         assert!(near(placed.translation, target - forward * ORBIT_DISTANCE));
+
+        // First person is at eye height, whatever the ground round it.
+        let rig = CameraRig {
+            mode: RigMode::FirstPerson,
+            yaw: 45.0,
+            ..default()
+        };
+        let feet = Vec3::new(10.0, 3.0, -2.0);
+        let placed = pose(&rig, feet, |_| Some(100.0));
+        assert_eq!(placed.translation, feet + Vec3::Y * EYE_HEIGHT);
     }
 
     #[test]
@@ -504,18 +516,6 @@ mod tests {
         // Not in a fight.
         rig.zoom(10.0, true);
         assert_eq!(rig.mode, RigMode::ThirdPerson);
-    }
-
-    #[test]
-    fn first_person_is_at_eye_height() {
-        let rig = CameraRig {
-            mode: RigMode::FirstPerson,
-            yaw: 45.0,
-            ..default()
-        };
-        let feet = Vec3::new(10.0, 3.0, -2.0);
-        let placed = pose(&rig, feet, |_| Some(100.0));
-        assert_eq!(placed.translation, feet + Vec3::Y * EYE_HEIGHT);
     }
 
     #[test]
@@ -578,16 +578,12 @@ mod tests {
                 assert!((slide.y + below).abs() <= tolerance);
             }
         }
-    }
 
-    #[test]
-    fn moving_the_origin_does_not_move_the_lattice() {
-        let rotation = CameraRig::default().rotation();
-        let pixel = pixel_metres(4.0, 60.0, 640);
-        let origin = DVec3::new(64_000.0, 0.0, 128_000.0);
+        // Moving the origin does not move the lattice: the same spot,
+        // measured from an origin one chunk east, snaps to the same place.
         let at = Vec3::new(12.25, 6.0, -7.75);
+        let origin = DVec3::new(64_000.0, 0.0, 128_000.0);
         let (placed, slide) = snap(at, rotation, origin, pixel, 3);
-        // The same spot, measured from an origin one chunk east.
         let moved = origin + DVec3::new(64.0, 0.0, 0.0);
         let (again, slide_again) = snap(at - Vec3::X * 64.0, rotation, moved, pixel, 3);
         assert!(near(placed, again + Vec3::X * 64.0));

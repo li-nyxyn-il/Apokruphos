@@ -273,39 +273,55 @@ mod tests {
         explored.rows.get(&y).cloned().unwrap_or_default()
     }
 
+    /// Inserting a run: separate runs stay apart in order, touching runs
+    /// merge, a run bridging two others merges all three and counts the gap,
+    /// a run inside another adds nothing, and runs at the edges of the
+    /// number range merge without overflow. Each case gives the runs already
+    /// on the row, the new run, the cells it adds and the row after.
     #[test]
-    fn separate_runs_stay_apart_in_order() {
-        let mut explored = Explored::default();
-        assert_eq!(explored.insert_run(0, 10, 12), 3);
-        assert_eq!(explored.insert_run(0, 0, 2), 3);
-        assert_eq!(runs(&explored, 0), vec![(0, 2), (10, 12)]);
-        assert_eq!(explored.len(), 6);
-    }
-
-    #[test]
-    fn touching_runs_merge() {
-        let mut explored = Explored::default();
-        explored.insert_run(0, 0, 2);
-        assert_eq!(explored.insert_run(0, 3, 4), 2);
-        assert_eq!(runs(&explored, 0), vec![(0, 4)]);
-    }
-
-    #[test]
-    fn a_run_bridging_two_others_merges_all_three_and_counts_the_gap() {
-        let mut explored = Explored::default();
-        explored.insert_run(0, 0, 2);
-        explored.insert_run(0, 6, 8);
-        explored.insert_run(0, 20, 21);
-        assert_eq!(explored.insert_run(0, 1, 7), 3);
-        assert_eq!(runs(&explored, 0), vec![(0, 8), (20, 21)]);
-    }
-
-    #[test]
-    fn a_run_inside_another_adds_nothing() {
-        let mut explored = Explored::default();
-        explored.insert_run(4, -5, 5);
-        assert_eq!(explored.insert_run(4, -1, 1), 0);
-        assert_eq!(runs(&explored, 4), vec![(-5, 5)]);
+    fn inserting_a_run_merges_and_counts_new_cells() {
+        type Case = (
+            &'static str,
+            Vec<(i32, i32)>,
+            (i32, i32),
+            u64,
+            Vec<(i32, i32)>,
+        );
+        let cases: Vec<Case> = vec![
+            (
+                "separate",
+                vec![(10, 12)],
+                (0, 2),
+                3,
+                vec![(0, 2), (10, 12)],
+            ),
+            ("touching", vec![(0, 2)], (3, 4), 2, vec![(0, 4)]),
+            (
+                "bridging",
+                vec![(0, 2), (6, 8), (20, 21)],
+                (1, 7),
+                3,
+                vec![(0, 8), (20, 21)],
+            ),
+            ("inside", vec![(-5, 5)], (-1, 1), 0, vec![(-5, 5)]),
+            (
+                "range edges",
+                vec![(i32::MAX - 1, i32::MAX), (i32::MIN, i32::MIN + 1)],
+                (i32::MAX - 3, i32::MAX - 2),
+                2,
+                vec![(i32::MIN, i32::MIN + 1), (i32::MAX - 3, i32::MAX)],
+            ),
+        ];
+        for (name, before, (from, to), added, after) in cases {
+            let mut explored = Explored::default();
+            for (a, b) in before {
+                explored.insert_run(4, a, b);
+            }
+            let cells = explored.len();
+            assert_eq!(explored.insert_run(4, from, to), added, "{name}");
+            assert_eq!(runs(&explored, 4), after, "{name}");
+            assert_eq!(explored.len(), cells + added, "{name}");
+        }
     }
 
     #[test]
@@ -321,18 +337,6 @@ mod tests {
         assert!(!explored.contains(MapCell::new(4, 0)));
         assert!(explored.covers_run(1, 3, 5));
         assert!(!explored.covers_run(1, 3, 9));
-    }
-
-    #[test]
-    fn runs_at_the_edges_of_the_number_range_merge_without_overflow() {
-        let mut explored = Explored::default();
-        explored.insert_run(0, i32::MAX - 1, i32::MAX);
-        explored.insert_run(0, i32::MIN, i32::MIN + 1);
-        assert_eq!(explored.insert_run(0, i32::MAX - 3, i32::MAX - 2), 2);
-        assert_eq!(
-            runs(&explored, 0),
-            vec![(i32::MIN, i32::MIN + 1), (i32::MAX - 3, i32::MAX)]
-        );
     }
 
     #[test]

@@ -61,55 +61,54 @@ fn open_grid(height: &[&str]) -> TownGrid {
     }
 }
 
+/// Paths across a town grid: through joined cells, around a cliff, the
+/// shortest way and the same every time, and none to a cut-off cell.
 #[test]
-fn a_path_runs_from_one_end_to_the_other_through_joined_cells() {
-    let grid = open_grid(&["00000"]);
-    assert_eq!(
-        grid.path((0, 0), (4, 0)),
-        Some(vec![(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)])
-    );
-    assert_eq!(grid.path((2, 0), (2, 0)), Some(vec![(2, 0)]));
-}
-
-#[test]
-fn a_path_goes_around_a_cliff() {
+fn a_path_is_the_shortest_walk_through_joined_cells() {
+    let line = open_grid(&["00000"]);
     // The middle column stands two steps up, a cliff on both sides.
-    let grid = open_grid(&["020", "020", "000"]);
-    let path = grid.path((0, 0), (2, 0)).unwrap();
-    assert_eq!(
-        path,
-        vec![(0, 0), (0, 1), (0, 2), (1, 2), (2, 2), (2, 1), (2, 0)]
-    );
-    for pair in path.windows(2) {
-        assert!(grid.connects(pair[0], pair[1]));
+    let cliff = open_grid(&["020", "020", "000"]);
+    let square = open_grid(&["0000", "0000", "0000", "0000"]);
+    let mut walled = open_grid(&["030", "000"]);
+    walled.walkable = vec!["...".to_string(), "#.#".to_string()];
+    let cases = [
+        (
+            "end to end",
+            &line,
+            (0, 0),
+            (4, 0),
+            Some(vec![(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]),
+        ),
+        (
+            "to where you stand",
+            &line,
+            (2, 0),
+            (2, 0),
+            Some(vec![(2, 0)]),
+        ),
+        (
+            "around a cliff",
+            &cliff,
+            (0, 0),
+            (2, 0),
+            Some(vec![(0, 0), (0, 1), (0, 2), (1, 2), (2, 2), (2, 1), (2, 0)]),
+        ),
+        ("to a cut-off cell", &walled, (0, 0), (1, 1), None),
+        ("off the grid", &line, (0, 0), (5, 5), None),
+    ];
+    for (name, grid, from, to, expected) in cases {
+        let path = grid.path(from, to);
+        assert_eq!(path, expected, "{name}");
+        for pair in path.iter().flat_map(|p| p.windows(2)) {
+            assert!(grid.connects(pair[0], pair[1]), "{name}");
+        }
     }
-}
 
-#[test]
-fn a_path_is_shortest_and_the_same_every_time() {
-    let grid = open_grid(&["0000", "0000", "0000", "0000"]);
-    let first = grid.path((0, 0), (3, 3)).unwrap();
+    let first = square.path((0, 0), (3, 3)).unwrap();
     assert_eq!(first.len(), 7, "six steps across an open square");
     for _ in 0..10 {
-        assert_eq!(grid.path((0, 0), (3, 3)).unwrap(), first);
+        assert_eq!(square.path((0, 0), (3, 3)).unwrap(), first);
     }
-}
-
-#[test]
-fn there_is_no_path_to_a_cut_off_cell() {
-    let grid = open_grid(&["000", "030"]);
-    let mut walled = grid.clone();
-    walled.walkable = vec!["...".to_string(), "#.#".to_string()];
-    walled.height = vec!["030".to_string(), "000".to_string()];
-    assert_eq!(walled.path((0, 0), (1, 1)), None);
-    assert_eq!(grid.path((0, 0), (5, 5)), None, "off the grid");
-}
-
-#[test]
-fn a_cell_position_counts_sixteenths_of_a_cell() {
-    let pos = CellPos::at_cell((3, 2));
-    assert_eq!((pos.x, pos.y), (48, 32));
-    assert_eq!(pos.cell(), (3, 2));
 }
 
 #[test]
@@ -119,6 +118,10 @@ fn the_party_starts_on_the_gate_cell_of_sthepenhall() {
     let gate = grid.site_cell("gate").unwrap();
     assert_eq!(world.party_pos, Some(CellPos::at_cell(gate)));
     assert_eq!(world.party_cell(), Some(gate));
+    // A cell position counts sixteenths of a cell.
+    let pos = CellPos::at_cell((3, 2));
+    assert_eq!((pos.x, pos.y), (48, 32));
+    assert_eq!(pos.cell(), (3, 2));
 }
 
 #[test]
@@ -149,7 +152,7 @@ fn a_turn_based_walk_spends_exactly_its_minutes() {
 }
 
 #[test]
-fn moving_to_a_cell_with_no_site_reaches_the_cell() {
+fn moving_to_a_cell_reaches_it_and_a_site_cell_stands_at_the_site() {
     let mut world = street();
     let at = world.party_at;
     let start = clock(&world);
@@ -165,11 +168,8 @@ fn moving_to_a_cell_with_no_site_reaches_the_cell() {
             on: world.date,
         }]
     );
-}
 
-#[test]
-fn moving_onto_a_site_cell_stands_at_the_site() {
-    let mut world = street();
+    // Moving onto a site's cell stands the party at the site.
     let market = site(&world, "market");
     world.apply(Command::MoveTo { cell: (20, 0) }).unwrap();
     assert_eq!(world.party_site, Some(market));

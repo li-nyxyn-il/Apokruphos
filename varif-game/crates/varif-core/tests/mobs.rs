@@ -59,7 +59,7 @@ fn play_out(world: &mut World) -> Vec<Event> {
 // ---- the species files ---------------------------------------------------------
 
 #[test]
-fn the_species_files_load_with_stats_on_the_definition() {
+fn the_species_files_load_and_a_fighter_takes_its_numbers_from_them() {
     let wolf = mob(&MobId::new("wolf")).expect("the wolf is defined");
     assert_eq!(wolf.temperament, Temperament::Hunting);
     assert!(wolf.group.0 >= 2, "wolves come in packs");
@@ -68,11 +68,8 @@ fn the_species_files_load_with_stats_on_the_definition() {
     for def in mobs().values() {
         assert_eq!(def.problem(), None, "{}", def.id);
     }
-}
 
-#[test]
-fn an_animal_fighter_takes_its_numbers_from_its_species() {
-    let wolf = mob(&MobId::new("wolf")).unwrap();
+    // An animal fighter takes its numbers from its species.
     let f = Combatant::from_mob(ActorKey::mob(1), FOES, Cell::new(1, 1), wolf);
     assert_eq!(f.max_health, wolf.health);
     assert_eq!((f.weapon.min, f.weapon.max), wolf.damage);
@@ -81,9 +78,17 @@ fn an_animal_fighter_takes_its_numbers_from_its_species() {
 
 // ---- hunting -------------------------------------------------------------------
 
+/// A hunt opens a fight the party started against unaware animals; hunted
+/// deer run once they notice; an unknown species is not hunted.
 #[test]
-fn a_hunt_opens_a_fight_the_party_started_against_unaware_animals() {
+fn a_hunt_opens_a_fight_against_unaware_animals_that_run_once_they_notice() {
     let mut world = world();
+    assert_eq!(
+        world.apply(Command::Hunt {
+            mob: MobId::new("dragon")
+        }),
+        Err(CommandError::UnknownMob(MobId::new("dragon")))
+    );
     let events = world
         .apply(Command::Hunt {
             mob: MobId::new("deer"),
@@ -104,19 +109,8 @@ fn a_hunt_opens_a_fight_the_party_started_against_unaware_animals() {
     let deer = mob(&MobId::new("deer")).unwrap();
     let count = active.mobs.len() as u8;
     assert!((deer.group.0..=deer.group.1).contains(&count));
-    // The first round they have not noticed the party.
-    let planned = plan_side(&active.fight, FOES);
-    assert!(planned.reasons().values().all(|r| *r == ReasonTag::Unaware));
-}
 
-#[test]
-fn hunted_deer_run_once_they_notice() {
-    let mut world = world();
-    world
-        .apply(Command::Hunt {
-            mob: MobId::new("deer"),
-        })
-        .unwrap();
+    // The first round they have not noticed the party.
     let events = world
         .apply(Command::SubmitPlans {
             plans: BTreeMap::new(),
@@ -148,17 +142,6 @@ fn hunted_deer_run_once_they_notice() {
             ..
         }
     )));
-}
-
-#[test]
-fn an_unknown_species_is_not_hunted() {
-    let mut world = world();
-    assert_eq!(
-        world.apply(Command::Hunt {
-            mob: MobId::new("dragon")
-        }),
-        Err(CommandError::UnknownMob(MobId::new("dragon")))
-    );
 }
 
 #[test]

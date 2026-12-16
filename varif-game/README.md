@@ -44,6 +44,19 @@ A place no road is meant to reach can be marked `unconnected: true` in `data/wor
 
 CI runs the tests and the check on every pull request.
 
+### Writing tests
+
+Keep the suite lean. A new step should add as few tests as it can while still checking every behaviour it adds.
+
+- **One test per behaviour.** Name it after what the game does, not after the function. Before adding a test, search for one that already drives the same code. Add an assert to it rather than a second test that sets up the same thing.
+- **Cases go in a table.** When the same call is checked with several inputs, such as refusals, distances or conversions, write one test that loops over `(case, input, expected)` rows. Each assert message should name its case. Keep one row per branch, not one per example.
+- **Share expensive setup.** If several checks need the same world, chunk or app, run them in one test.
+- **Don't test what can't break on its own.** Skip plain getters, constructors that only set fields, derived traits, and serde or Bevy behaviour with no logic of ours.
+- **Always keep:**
+  - golden and pinned tests (chunk digests, combat logs, hashes), and never change a pinned value to make a test pass;
+  - a regression test for every real bug, named after the bug;
+  - the tests the wasm32 CI job runs by name (`.github/workflows/tests.yml`).
+
 ## Playing the Bevy game
 
 Tap or click the title screen to begin. The party starts at Sthepenhall's gate.

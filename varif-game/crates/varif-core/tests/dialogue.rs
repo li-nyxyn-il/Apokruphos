@@ -63,37 +63,51 @@ fn compare_between_is_inclusive() {
     assert!(!Compare::AtMost(5).holds(6));
 }
 
+/// The conditions that read the NPC and the factions: attitude, the primary
+/// faction's hostility, friendliness and its band, and a faction's hostility
+/// toward another from the table.
 #[test]
-fn attitude_condition_reads_the_npc() {
+fn conditions_read_the_npc_and_the_factions() {
     let mut world = first_leg();
-    let hest = person(&world, "hest");
-    set_attitude(&mut world, hest, 60);
-    assert!(Condition::Attitude(Compare::AtLeast(60)).holds(&world, hest));
-    assert!(!Condition::Attitude(Compare::AtLeast(61)).holds(&world, hest));
-}
-
-#[test]
-fn hostility_condition_reads_primary_faction() {
-    let world = first_leg();
     let hest = person(&world, "hest");
     assert!(Condition::Hostility(Compare::AtMost(50)).holds(&world, hest));
     assert!(!Condition::Hostility(Compare::AtMost(49)).holds(&world, hest));
-}
 
-#[test]
-fn friendliness_and_bucket() {
-    let mut world = first_leg();
-    let hest = person(&world, "hest");
+    set_attitude(&mut world, hest, 60);
+    assert!(Condition::Attitude(Compare::AtLeast(60)).holds(&world, hest));
+    assert!(!Condition::Attitude(Compare::AtLeast(61)).holds(&world, hest));
+
     set_attitude(&mut world, hest, 50);
     assert!(Condition::Friendliness(Compare::Between(50, 50)).holds(&world, hest));
     assert!(Condition::Bucket(Bucket::Friendliness(Band::Average)).holds(&world, hest));
     assert!(!Condition::Bucket(Bucket::Friendliness(Band::High)).holds(&world, hest));
+
+    let faction = |cmp| Condition::FactionHostility {
+        from: FactionId::ECUMENCI,
+        toward: FactionId::PLAYER,
+        cmp,
+    };
+    assert!(faction(Compare::Between(50, 50)).holds(&world, hest));
+    world
+        .apply(Command::SetHostility {
+            from: FactionId::ECUMENCI,
+            toward: FactionId::PLAYER,
+            index: 20,
+        })
+        .unwrap();
+    assert!(faction(Compare::AtMost(20)).holds(&world, hest));
+    assert!(!faction(Compare::AtLeast(21)).holds(&world, hest));
 }
 
+/// The conditions that read the rest of the world: nesting with All, Any and
+/// Not, items the player or the NPC carries, flags, an hour span that may
+/// wrap past midnight, follower, party and recruitable marks, and the site
+/// the party stands at.
 #[test]
-fn all_any_not_nest() {
+fn conditions_read_the_world() {
     let mut world = first_leg();
     let hest = person(&world, "hest");
+
     let cond = Condition::All(vec![
         Condition::Always,
         Condition::Not(Box::new(Condition::Flag("x".into()))),
@@ -103,34 +117,28 @@ fn all_any_not_nest() {
     assert!(!cond.holds(&world, hest));
     assert!(!Condition::Any(vec![]).holds(&world, hest));
     assert!(Condition::All(vec![]).holds(&world, hest));
-}
 
-#[test]
-fn items_and_flags() {
-    let mut world = first_leg();
-    let hest = person(&world, "hest");
     let has = |count| Condition::PlayerHas {
         item: "Hearth Stone".into(),
         count,
     };
     assert!(has(1).holds(&world, hest));
     assert!(!has(2).holds(&world, hest));
-    let npc_has = Condition::NpcHas {
-        item: "Hearth Stone".into(),
-        count: 1,
+    let npc_has = |item: &str, count| Condition::NpcHas {
+        item: item.into(),
+        count,
     };
-    assert!(!npc_has.holds(&world, hest));
+    assert!(!npc_has("Hearth Stone", 1).holds(&world, hest));
+    give_hest(&mut world, goods("Seal", 2));
+    assert!(npc_has("Seal", 2).holds(&world, hest));
+    assert!(!npc_has("Seal", 3).holds(&world, hest));
     assert!(!Condition::Flag("seen".into()).holds(&world, hest));
     world.flags.insert("seen".into());
     assert!(Condition::Flag("seen".into()).holds(&world, hest));
-}
 
-#[test]
-fn hour_between_wraps() {
-    let mut world = first_leg();
-    let hest = person(&world, "hest");
     let night = Condition::HourBetween { from: 22, to: 3 };
     let day = Condition::HourBetween { from: 9, to: 17 };
+    let hour = world.hour;
     for (hour, is_night, is_day) in [
         (23, true, false),
         (1, true, false),
@@ -143,11 +151,8 @@ fn hour_between_wraps() {
         assert_eq!(night.holds(&world, hest), is_night, "night at {hour}");
         assert_eq!(day.holds(&world, hest), is_day, "day at {hour}");
     }
-}
+    world.hour = hour;
 
-#[test]
-fn follower_party_recruitable() {
-    let world = first_leg();
     let donold = person(&world, "donold");
     let jonnoj = person(&world, "jonnoj");
     assert!(Condition::IsFollower.holds(&world, donold));
@@ -155,49 +160,10 @@ fn follower_party_recruitable() {
     assert!(Condition::Recruitable.holds(&world, jonnoj));
     assert!(!Condition::IsFollower.holds(&world, jonnoj));
     assert!(!Condition::InParty.holds(&world, jonnoj));
-}
 
-#[test]
-fn party_at_site() {
-    let mut world = first_leg();
     at_yhlgrym(&mut world);
-    let hest = person(&world, "hest");
     assert!(Condition::PartyAtSite("gate".into()).holds(&world, hest));
     assert!(!Condition::PartyAtSite("market".into()).holds(&world, hest));
-}
-
-#[test]
-fn faction_hostility_condition_reads_the_table() {
-    let mut world = first_leg();
-    let hest = person(&world, "hest");
-    let cond = |cmp| Condition::FactionHostility {
-        from: FactionId::ECUMENCI,
-        toward: FactionId::PLAYER,
-        cmp,
-    };
-    assert!(cond(Compare::Between(50, 50)).holds(&world, hest));
-    world
-        .apply(Command::SetHostility {
-            from: FactionId::ECUMENCI,
-            toward: FactionId::PLAYER,
-            index: 20,
-        })
-        .unwrap();
-    assert!(cond(Compare::AtMost(20)).holds(&world, hest));
-    assert!(!cond(Compare::AtLeast(21)).holds(&world, hest));
-}
-
-#[test]
-fn npc_has_holds_once_the_npc_carries_the_item() {
-    let mut world = first_leg();
-    let hest = person(&world, "hest");
-    give_hest(&mut world, goods("Seal", 2));
-    let has = |count| Condition::NpcHas {
-        item: "Seal".into(),
-        count,
-    };
-    assert!(has(2).holds(&world, hest));
-    assert!(!has(3).holds(&world, hest));
 }
 
 fn goods(name: &str, count: u32) -> Item {
@@ -360,6 +326,8 @@ fn choice_conditions_filter_options() {
     assert_eq!(world.dialogue_options(hest).len(), 2);
 }
 
+/// Say follows the choice's next node and replies with its line, or ends the
+/// conversation when there is none.
 #[test]
 fn say_follows_next_and_replies_with_its_line() {
     let (mut world, hest) = with_tree(one_choice(vec![], Some("after")));
@@ -373,10 +341,8 @@ fn say_follows_next_and_replies_with_its_line() {
     assert_eq!(world.npc_line().as_deref(), Some("after line"));
     assert_eq!(world.conversation, Some(hest));
     assert_eq!(world.conversation_node.as_deref(), Some("after"));
-}
 
-#[test]
-fn next_none_ends_the_conversation() {
+    // A choice whose next is none ends the conversation.
     let (mut world, hest) = with_tree(one_choice(vec![], None));
     world.apply(Command::Interact { person: hest }).unwrap();
     let events = world.apply(Command::Say { line: 0 }).unwrap();
@@ -388,9 +354,12 @@ fn next_none_ends_the_conversation() {
     assert_eq!(world.conversation_node, None);
 }
 
+/// Changing attitude clamps to 0 to 100; changing hostility moves the
+/// faction index.
 #[test]
-fn change_attitude_clamps() {
+fn change_attitude_clamps_and_change_hostility_moves_the_index() {
     let (mut world, hest) = with_tree(one_choice(vec![Action::ChangeAttitude(200)], None));
+    let attitude = world.standing(hest).unwrap().attitude;
     world.apply(Command::Interact { person: hest }).unwrap();
     world.apply(Command::Say { line: 0 }).unwrap();
     assert_eq!(world.standing(hest).unwrap().attitude, 100);
@@ -399,16 +368,18 @@ fn change_attitude_clamps() {
     world.apply(Command::Interact { person: hest }).unwrap();
     world.apply(Command::Say { line: 0 }).unwrap();
     assert_eq!(world.standing(hest).unwrap().attitude, 0);
-}
 
-#[test]
-fn change_hostility_moves_the_faction_index() {
-    let actions = vec![Action::ChangeHostility {
-        from: FactionId::ECUMENCI,
-        toward: FactionId::PLAYER,
-        by: -30,
-    }];
-    let (mut world, hest) = with_tree(one_choice(actions, None));
+    // Changing hostility moves the faction index. (Back at the starting
+    // attitude first, as at 0 Hest will not talk.)
+    set_attitude(&mut world, hest, attitude);
+    world.people[hest.index()].tree = Some(one_choice(
+        vec![Action::ChangeHostility {
+            from: FactionId::ECUMENCI,
+            toward: FactionId::PLAYER,
+            by: -30,
+        }],
+        None,
+    ));
     world.apply(Command::Interact { person: hest }).unwrap();
     let events = world.apply(Command::Say { line: 0 }).unwrap();
     assert!(events
@@ -420,6 +391,7 @@ fn change_hostility_moves_the_faction_index() {
     );
 }
 
+/// Give and take move stacks of goods, and of supplies by name.
 #[test]
 fn give_and_take_items_move_stacks() {
     let actions = vec![
@@ -449,16 +421,13 @@ fn give_and_take_items_move_stacks() {
         e,
         Event::ItemTaken { item, count: 1, .. } if item == "Hearth Stone"
     )));
-}
 
-#[test]
-fn supplies_move_by_name_too() {
+    // Supplies move by name too.
     let actions = vec![Action::TakeItem {
         item: "Food".into(),
         count: 2,
     }];
-    let (mut world, hest) = with_tree(one_choice(actions, None));
-    let player = player_id(&world);
+    world.people[hest.index()].tree = Some(one_choice(actions, None));
     let before = count_of(&world, player, "Food");
     assert!(before >= 2);
     world.apply(Command::Interact { person: hest }).unwrap();
@@ -583,6 +552,9 @@ fn grant_and_journal_and_flags() {
     )));
 }
 
+/// An NPC without a tree opens the default start node; a line with a reply
+/// moves to it and offers the lines again; and an old save mid-conversation
+/// without a node reads as the start.
 #[test]
 fn npc_without_a_tree_opens_the_default_start_node() {
     let mut world = first_leg();
@@ -594,20 +566,10 @@ fn npc_without_a_tree_opens_the_default_start_node() {
     assert_eq!(opening(&events), "");
     assert_eq!(world.conversation_node.as_deref(), Some(DEFAULT_START));
     assert_eq!(world.npc_line(), None);
-    let options = world.dialogue_options(syla);
-    assert!(!options.is_empty());
-    assert!(options.iter().any(|o| o.label == "average friendliness"));
-}
-
-#[test]
-fn a_default_line_with_a_reply_moves_to_it_and_offers_the_lines_again() {
-    let mut world = first_leg();
-    at_yhlgrym(&mut world);
-    let syla = person(&world, "syla");
-    let site = world.people[syla.index()].site.expect("at a site");
-    world.apply(Command::Walk { to: site }).unwrap();
-    world.apply(Command::Interact { person: syla }).unwrap();
     let before = world.dialogue_options(syla);
+    assert!(!before.is_empty());
+    assert!(before.iter().any(|o| o.label == "average friendliness"));
+
     let tree = world.tree_of(syla).unwrap();
     let start = tree.node(DEFAULT_START).unwrap();
     let index = before
@@ -631,6 +593,10 @@ fn a_default_line_with_a_reply_moves_to_it_and_offers_the_lines_again() {
     assert_eq!(world.npc_line(), Some(reply));
     assert_eq!(world.conversation, Some(syla), "still talking");
     assert_eq!(world.dialogue_options(syla), before);
+
+    world.conversation_node = None;
+    assert_eq!(world.dialogue_options(syla), before);
+    world.apply(Command::Say { line: 0 }).unwrap();
 }
 
 #[test]
@@ -661,20 +627,6 @@ fn default_tree_makes_a_start_node_and_a_node_per_reply() {
     assert_eq!(tree.node("reply-1").unwrap().line, "Hi");
     assert_eq!(tree.node("reply-1").unwrap().choices, start.choices);
     assert_eq!(varif_core::check_tree(&tree, &[], &[], &[]), Ok(()));
-}
-
-#[test]
-fn an_old_save_mid_conversation_without_a_node_reads_as_the_start() {
-    let mut world = first_leg();
-    at_yhlgrym(&mut world);
-    let syla = person(&world, "syla");
-    let site = world.people[syla.index()].site.expect("at a site");
-    world.apply(Command::Walk { to: site }).unwrap();
-    world.apply(Command::Interact { person: syla }).unwrap();
-    let offered = world.dialogue_options(syla);
-    world.conversation_node = None;
-    assert_eq!(world.dialogue_options(syla), offered);
-    world.apply(Command::Say { line: 0 }).unwrap();
 }
 
 #[test]

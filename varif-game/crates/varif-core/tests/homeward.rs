@@ -234,10 +234,22 @@ fn every_replay_of_the_walk_home_agrees() {
     }
 }
 
+/// The travel mode is read from the data, on foot by default, and a rider
+/// gets home sooner.
 #[test]
 fn a_rider_gets_home_sooner() {
-    let (mut world, bren) = recruited_at_yhlgrym(FIRST_LEG, "bren");
-    world.people[bren.index()].travel_mode = TravelMode::Horse;
+    let text = FIRST_LEG.replacen(
+        "key: \"bren\",",
+        "key: \"bren\",\n        travel_mode: Horse,",
+        1,
+    );
+    assert_ne!(text, FIRST_LEG);
+    let (mut world, bren) = recruited_at_yhlgrym(&text, "bren");
+    assert_eq!(world.person(bren).unwrap().travel_mode, TravelMode::Horse);
+    assert_eq!(
+        world.person(person(&world, "jonnoj")).unwrap().travel_mode,
+        TravelMode::OnFoot
+    );
     arrive_at(&mut world, "atzhaim");
     talk(&mut world, bren);
 
@@ -254,25 +266,6 @@ fn a_rider_gets_home_sooner() {
     assert_eq!(
         world.current_site(bren).map(|(at, _)| at),
         Some(place(&world, "yhlgrym"))
-    );
-}
-
-#[test]
-fn the_travel_mode_is_read_from_the_data_and_is_on_foot_by_default() {
-    let text = FIRST_LEG.replacen(
-        "key: \"bren\",",
-        "key: \"bren\",\n        travel_mode: Horse,",
-        1,
-    );
-    assert_ne!(text, FIRST_LEG);
-    let world = load_world(&text).unwrap();
-    assert_eq!(
-        world.person(person(&world, "bren")).unwrap().travel_mode,
-        TravelMode::Horse
-    );
-    assert_eq!(
-        world.person(person(&world, "jonnoj")).unwrap().travel_mode,
-        TravelMode::OnFoot
     );
 }
 

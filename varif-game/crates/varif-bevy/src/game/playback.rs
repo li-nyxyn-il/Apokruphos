@@ -442,14 +442,6 @@ mod tests {
     }
 
     #[test]
-    fn the_start_is_shown_at_the_party_s_place_and_the_world_s_hour() {
-        let world = first_leg();
-        let shown = Shown::of(&world);
-        assert_eq!(shown.spot, Spot::Place(world.party_at));
-        assert_eq!(shown.moment, Moment::of(&world));
-    }
-
-    #[test]
     fn the_clock_runs_across_midnight() {
         let day = first_leg().date;
         let late = at(day, 22, 0);
@@ -460,10 +452,15 @@ mod tests {
         assert_eq!(late.lerp(early, 0.25), at(day, 23, 0));
     }
 
+    /// The start is shown at the party's place and the world's hour; an
+    /// hour on the road is then a move, then the world.
     #[test]
     fn an_hour_on_the_road_is_a_move_then_the_world() {
         let mut world = first_leg();
         let from = world.party_at;
+        let shown = Shown::of(&world);
+        assert_eq!(shown.spot, Spot::Place(from));
+        assert_eq!(shown.moment, Moment::of(&world));
         let (to, length) = long_road(&world);
         let events = travel(&mut world, to, 1);
         let beats = beats_for(&world, &events);

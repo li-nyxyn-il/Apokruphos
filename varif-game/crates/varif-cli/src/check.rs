@@ -264,57 +264,52 @@ mod tests {
         }
     }
 
+    /// A broken weather file is an error, and so is a broken height map,
+    /// each reported alone.
     #[test]
-    fn a_broken_weather_file_is_an_error() {
-        let dir = std::env::temp_dir().join(format!("varif-check-weather-{}", std::process::id()));
+    fn a_broken_weather_file_or_height_map_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("varif-check-broken-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         copy_dir(&data(), &dir);
-        std::fs::write(dir.join("world/weather.ron"), "(climates: [])").unwrap();
-        let report = check_data(&dir);
+        let weather = dir.join("world/weather.ron");
+        let good = std::fs::read(&weather).unwrap();
+        std::fs::write(&weather, "(climates: [])").unwrap();
+        let broken_weather = check_data(&dir);
+        std::fs::write(&weather, good).unwrap();
+        std::fs::write(dir.join("world/maps/height.png"), b"not a png").unwrap();
+        let broken_map = check_data(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
         assert!(
-            report
+            broken_weather
                 .errors
                 .iter()
                 .any(|e| e.contains("weather.ron: no climates")),
             "{:?}",
-            report.errors
+            broken_weather.errors
         );
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_broken_height_map_is_an_error() {
-        let dir = std::env::temp_dir().join(format!("varif-check-maps-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        copy_dir(&data(), &dir);
-        std::fs::write(dir.join("world/maps/height.png"), b"not a png").unwrap();
-        let report = check_data(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+        assert_eq!(broken_map.errors.len(), 1, "{:?}", broken_map.errors);
         assert!(
-            report.errors[0].contains("height.png"),
+            broken_map.errors[0].contains("height.png"),
             "{:?}",
-            report.errors
+            broken_map.errors
         );
     }
 
+    /// Strict mode fails on warnings and plain mode does not; an error
+    /// always fails.
     #[test]
-    fn strict_fails_on_warnings_and_plain_does_not() {
-        let report = Report {
-            errors: Vec::new(),
-            warnings: vec!["a warning".to_string()],
+    fn the_exit_code_follows_errors_and_strictness() {
+        let report = |errors: &[&str], warnings: &[&str]| Report {
+            errors: errors.iter().map(|e| e.to_string()).collect(),
+            warnings: warnings.iter().map(|w| w.to_string()).collect(),
         };
-        assert_eq!(report.exit_code(false), 0);
-        assert_eq!(report.exit_code(true), 1);
-    }
-
-    #[test]
-    fn an_error_always_fails() {
-        let report = Report {
-            errors: vec!["an error".to_string()],
-            warnings: Vec::new(),
-        };
-        assert_eq!(report.exit_code(false), 1);
+        for (name, report, strict, code) in [
+            ("a warning, plain", report(&[], &["a warning"]), false, 0),
+            ("a warning, strict", report(&[], &["a warning"]), true, 1),
+            ("an error, plain", report(&["an error"], &[]), false, 1),
+        ] {
+            assert_eq!(report.exit_code(strict), code, "{name}");
+        }
     }
 
     #[test]

@@ -344,25 +344,31 @@ mod tests {
         }
     }
 
+    /// The cell of a sheet by row and column; an index past the end clamps
+    /// to the last cell, and an empty sheet is the whole image.
     #[test]
-    fn cell_uv_picks_the_cell_by_row_and_column() {
-        // 4 x 2 sheet, index 5 is column 1 of row 1.
-        let (min, max) = cell_uv(frame(4, 2, 5));
-        assert_eq!(min, [0.25, 0.5]);
-        assert_eq!(max, [0.5, 1.0]);
-        let (min, max) = cell_uv(frame(4, 2, 0));
-        assert_eq!(min, [0.0, 0.0]);
-        assert_eq!(max, [0.25, 0.5]);
-        let (min, max) = cell_uv(frame(1, 1, 0));
-        assert_eq!((min, max), ([0.0, 0.0], [1.0, 1.0]));
-    }
-
-    #[test]
-    fn cell_uv_does_not_panic_on_bad_frames() {
-        let (min, max) = cell_uv(frame(2, 2, 99));
-        assert_eq!((min, max), ([0.5, 0.5], [1.0, 1.0]));
-        let (min, max) = cell_uv(frame(0, 0, 3));
-        assert_eq!((min, max), ([0.0, 0.0], [1.0, 1.0]));
+    fn cell_uv_picks_the_cell_and_does_not_panic_on_bad_frames() {
+        for (name, cell, expected) in [
+            (
+                "4 x 2, index 5 is column 1 of row 1",
+                frame(4, 2, 5),
+                ([0.25, 0.5], [0.5, 1.0]),
+            ),
+            ("4 x 2, index 0", frame(4, 2, 0), ([0.0, 0.0], [0.25, 0.5])),
+            ("one cell", frame(1, 1, 0), ([0.0, 0.0], [1.0, 1.0])),
+            (
+                "index past the end",
+                frame(2, 2, 99),
+                ([0.5, 0.5], [1.0, 1.0]),
+            ),
+            (
+                "no rows or columns",
+                frame(0, 0, 3),
+                ([0.0, 0.0], [1.0, 1.0]),
+            ),
+        ] {
+            assert_eq!(cell_uv(cell), expected, "{name}");
+        }
     }
 
     #[test]
@@ -373,9 +379,12 @@ mod tests {
         assert_eq!(fit_size(0.0, 16.0, 256.0), [0.0, 0.0]);
     }
 
+    /// A missing sprites folder scans as empty; otherwise every png under
+    /// it, sorted, as paths relative to the data folder.
     #[test]
     fn scan_finds_pngs_sorted_with_relative_paths() {
         let root = scratch_dir();
+        assert!(scan_pngs(&root).is_empty());
         let sprites = root.join("sprites");
         fs::create_dir_all(sprites.join("npc")).unwrap();
         fs::write(sprites.join("b.png"), b"").unwrap();
@@ -389,12 +398,6 @@ mod tests {
             scan_pngs(&root),
             vec!["sprites/A.PNG", "sprites/b.png", "sprites/npc/c.png"]
         );
-    }
-
-    #[test]
-    fn scan_of_a_missing_folder_is_empty() {
-        let root = scratch_dir();
-        assert!(scan_pngs(&root).is_empty());
     }
 
     #[test]

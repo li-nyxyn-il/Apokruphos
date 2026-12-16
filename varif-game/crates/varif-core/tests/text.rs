@@ -72,15 +72,6 @@ fn a_session_on_the_first_leg_reads_as_pinned() {
 }
 
 #[test]
-fn the_camp_note_names_each_penalty_from_the_rules() {
-    assert_eq!(
-        camp_note(true, false, false),
-        " Uses food. No water: 5 health. No wood for a fire: 5 resilience."
-    );
-    assert_eq!(camp_note(true, true, true), " Uses food, water, wood.");
-}
-
-#[test]
 fn a_fight_beat_names_the_fighters_it_is_given() {
     let (ana, wolf) = (ActorKey::person("ana"), ActorKey::mob(1));
     let name = |key: ActorKey| if key == ana { "Ana" } else { "the wolf" }.to_string();
@@ -104,8 +95,10 @@ fn a_fight_beat_names_the_fighters_it_is_given() {
     assert_eq!(combat_line(&step, &name), None, "timing has no words");
 }
 
+/// A camp off the road is named by its place, and the camp note names each
+/// penalty from the rules.
 #[test]
-fn a_camp_off_the_road_is_named_by_its_place() {
+fn camp_lines_name_the_place_and_each_penalty() {
     let world = first_leg();
     let falls = world.find_place("falls").unwrap();
     let packed = varif_core::Event::PackedUp {
@@ -117,4 +110,10 @@ fn a_camp_off_the_road_is_named_by_its_place() {
         event_line(&world, &packed),
         "The party packs up the camp at Hylvynhani Falls. An hour passes."
     );
+    // The camp note names each penalty from the rules.
+    assert_eq!(
+        camp_note(true, false, false),
+        " Uses food. No water: 5 health. No wood for a fire: 5 resilience."
+    );
+    assert_eq!(camp_note(true, true, true), " Uses food, water, wood.");
 }

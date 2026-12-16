@@ -449,67 +449,32 @@ mod tests {
         assert_eq!(CanvasGuard(0).shifted_rect(shown, Vec2::ONE), None);
     }
 
+    /// The canvas is shown at the largest whole scale that fits, centred,
+    /// with any odd pixel of bar after it; a window smaller than the canvas
+    /// shows it once, cropped.
     #[test]
-    fn a_1080p_screen_shows_the_canvas_four_times_over_with_no_bars() {
-        let fit = fit_canvas(UVec2::new(1920, 1080), CANVAS_SIZE);
-        assert_eq!(
-            fit,
-            CanvasFit {
-                scale: 4,
-                offset: IVec2::ZERO
-            }
-        );
+    fn the_canvas_fits_each_screen_at_a_whole_scale() {
+        for (name, window, scale, offset) in [
+            ("1080p, four times over, no bars", (1920, 1080), 4, (0, 0)),
+            ("1440p, five times, thin bars", (2560, 1440), 5, (80, 45)),
+            // 360 × 780 logical pixels at a pixel ratio of 3.
+            ("a phone held upright", (1080, 2340), 2, (60, 900)),
+            ("a window under the canvas", (400, 200), 1, (-40, -35)),
+            ("uneven bars", (1921, 1083), 4, (0, 1)),
+        ] {
+            assert_eq!(
+                fit_canvas(UVec2::new(window.0, window.1), CANVAS_SIZE),
+                CanvasFit {
+                    scale,
+                    offset: IVec2::new(offset.0, offset.1)
+                },
+                "{name}"
+            );
+        }
     }
 
-    #[test]
-    fn a_1440p_screen_fits_five_times_with_thin_bars() {
-        let fit = fit_canvas(UVec2::new(2560, 1440), CANVAS_SIZE);
-        assert_eq!(
-            fit,
-            CanvasFit {
-                scale: 5,
-                offset: IVec2::new(80, 45)
-            }
-        );
-    }
-
-    #[test]
-    fn a_phone_held_upright_fits_twice_across() {
-        // 360 × 780 logical pixels at a pixel ratio of 3.
-        let fit = fit_canvas(UVec2::new(1080, 2340), CANVAS_SIZE);
-        assert_eq!(
-            fit,
-            CanvasFit {
-                scale: 2,
-                offset: IVec2::new(60, 900)
-            }
-        );
-    }
-
-    #[test]
-    fn a_window_smaller_than_the_canvas_shows_it_once_cropped() {
-        let fit = fit_canvas(UVec2::new(400, 200), CANVAS_SIZE);
-        assert_eq!(
-            fit,
-            CanvasFit {
-                scale: 1,
-                offset: IVec2::new(-40, -35)
-            }
-        );
-    }
-
-    #[test]
-    fn uneven_bars_put_the_extra_pixel_after_the_canvas() {
-        let fit = fit_canvas(UVec2::new(1921, 1083), CANVAS_SIZE);
-        assert_eq!(
-            fit,
-            CanvasFit {
-                scale: 4,
-                offset: IVec2::new(0, 1)
-            }
-        );
-    }
-
+    /// Window positions inside the canvas map to canvas pixels; the bars
+    /// are outside it.
     #[test]
     fn window_positions_map_into_canvas_pixels() {
         let fit = fit_canvas(UVec2::new(2560, 1440), CANVAS_SIZE);
@@ -518,22 +483,13 @@ mod tests {
         assert_eq!(to_canvas(1280.0, 720.0), Some(Vec2::new(240.0, 135.0)));
         assert_eq!(to_canvas(85.0, 55.0), Some(Vec2::new(1.0, 2.0)));
         assert_eq!(to_canvas(2479.5, 1394.5), Some(Vec2::new(479.9, 269.9)));
-    }
-
-    #[test]
-    fn the_bars_are_outside_the_canvas() {
-        let fit = fit_canvas(UVec2::new(2560, 1440), CANVAS_SIZE);
         for (x, y) in [
             (79.0, 500.0),
             (2480.0, 500.0),
             (900.0, 44.0),
             (900.0, 1395.0),
         ] {
-            assert_eq!(
-                fit.window_to_canvas(Vec2::new(x, y), CANVAS_SIZE),
-                None,
-                "({x}, {y})"
-            );
+            assert_eq!(to_canvas(x, y), None, "the bar at ({x}, {y})");
         }
     }
 
@@ -610,23 +566,21 @@ mod plugin_tests {
             .clone()
     }
 
+    /// The canvas is a 480 × 270 image sampled nearest, and the world
+    /// camera draws the world layer into it, shown by the screen camera.
     #[test]
-    fn the_canvas_is_a_480_by_270_image_sampled_nearest() {
-        let app = canvas_app(window(1280, 720, 1.0));
+    fn the_world_camera_draws_the_world_layer_into_the_canvas() {
+        let mut app = canvas_app(window(1280, 720, 1.0));
+        let canvas = canvas(&app);
         let images = app.world().resource::<Assets<Image>>();
-        let image = images.get(&canvas(&app)).unwrap();
+        let image = images.get(&canvas).unwrap();
         assert_eq!(image.size(), CANVAS_SIZE);
         let ImageSampler::Descriptor(sampler) = &image.sampler else {
             panic!("the canvas sets its own sampler");
         };
         assert_eq!(sampler.mag_filter, ImageFilterMode::Nearest);
         assert_eq!(sampler.min_filter, ImageFilterMode::Nearest);
-    }
 
-    #[test]
-    fn the_world_camera_draws_the_world_layer_into_the_canvas() {
-        let mut app = canvas_app(window(1280, 720, 1.0));
-        let canvas = canvas(&app);
         let target = one::<WorldCamera, RenderTarget>(&mut app);
         assert!(matches!(target, RenderTarget::Image(image) if image.handle == canvas));
         assert_eq!(

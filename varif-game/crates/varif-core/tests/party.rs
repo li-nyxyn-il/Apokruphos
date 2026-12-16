@@ -99,7 +99,7 @@ fn kraiark_jonnoj_waits_in_yhlgrym() {
 }
 
 #[test]
-fn entering_yhlgrym_asks_about_jonnoj() {
+fn entering_yhlgrym_asks_about_jonnoj_each_time() {
     let mut world = first_leg();
     let jonnoj = person(&world, "jonnoj");
 
@@ -111,6 +111,11 @@ fn entering_yhlgrym_asks_about_jonnoj() {
     let events = walk(&mut world, &["yhlgrym"]);
     assert_eq!(offers(&events), [jonnoj]);
     assert!(matches!(events.last(), Some(Event::RecruitOffered { .. })));
+
+    // Answering no needs no command: he stays, and is asked again next time.
+    let events = walk(&mut world, &["falls", "yhlgrym"]);
+    assert_eq!(offers(&events), [jonnoj]);
+    assert!(!world.person(jonnoj).unwrap().in_party);
 }
 
 #[test]
@@ -145,17 +150,6 @@ fn recruiting_jonnoj_makes_him_a_follower() {
     // A save keeps him in the party.
     let loaded = World::from_ron(&world.to_ron().unwrap()).unwrap();
     assert_eq!(loaded, world);
-}
-
-#[test]
-fn turning_jonnoj_down_leaves_him_where_he_is() {
-    // Answering no needs no command: he stays, and is asked again next time.
-    let mut world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
-    walk(&mut world, &["falls", "yhlgrym"]);
-    let events = walk(&mut world, &["falls", "yhlgrym"]);
-    assert_eq!(offers(&events), [jonnoj]);
-    assert!(!world.person(jonnoj).unwrap().in_party);
 }
 
 #[test]

@@ -88,19 +88,16 @@ fn a_quest_file_round_trips() {
     assert_eq!(quest, again);
 }
 
+/// An at-start quest runs from the start and writes its journal; the first
+/// exit to fire decides the branch, and an exit runs its actions.
 #[test]
-fn an_at_start_quest_runs_from_the_start_and_writes_its_journal() {
-    let world = one("ledger", LEDGER);
+fn the_first_exit_to_fire_decides_the_branch_and_runs_its_actions() {
+    let mut world = one("ledger", LEDGER);
     assert_eq!(stage(&world, "ledger"), "choose");
     assert!(world
         .journal
         .iter()
         .any(|e| e.text == "Someone asked me to burn a ledger."));
-}
-
-#[test]
-fn the_first_exit_to_fire_decides_the_branch() {
-    let mut world = one("ledger", LEDGER);
     world.flags.insert("kept".into());
     world.flags.insert("burned".into());
     let events = world.apply(Command::Step).unwrap();
@@ -119,10 +116,8 @@ fn the_first_exit_to_fire_decides_the_branch() {
     world.apply(Command::Step).unwrap();
     assert_eq!(stage(&world, "ledger"), "burned");
     assert!(!world.flags.contains("keeper"));
-}
 
-#[test]
-fn an_exit_runs_its_actions() {
+    // With only "kept" set, that exit fires and runs its action.
     let mut world = one("ledger", LEDGER);
     world.flags.insert("kept".into());
     world.apply(Command::Step).unwrap();

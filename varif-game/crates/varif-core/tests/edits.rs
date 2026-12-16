@@ -46,20 +46,18 @@ fn edits(coord: ChunkCoord, body: &str) -> TerrainEdits {
 /// A chunk well inside the test maps.
 const HERE: ChunkCoord = ChunkCoord { x: 2, y: 2 };
 
-#[test]
-fn no_edits_change_nothing() {
-    let plain = maps(12, 12, |x, y| 100 + 7 * x as i32 + 3 * y as i32);
-    let edited = plain.clone().with_edits(TerrainEdits::new());
-    for coord in [HERE, ChunkCoord::new(0, 0), ChunkCoord::new(-3, 5)] {
-        assert_eq!(
-            generate_chunk(9, coord, &plain).digest(),
-            generate_chunk(9, coord, &edited).digest()
-        );
-    }
-}
-
+/// No edits change nothing; an edit adds whole steps to its own cell only.
 #[test]
 fn an_edit_adds_whole_steps_to_its_cell_only() {
+    let sloped = maps(12, 12, |x, y| 100 + 7 * x as i32 + 3 * y as i32);
+    let unedited = sloped.clone().with_edits(TerrainEdits::new());
+    for coord in [HERE, ChunkCoord::new(0, 0), ChunkCoord::new(-3, 5)] {
+        assert_eq!(
+            generate_chunk(9, coord, &sloped).digest(),
+            generate_chunk(9, coord, &unedited).digest()
+        );
+    }
+
     let plain = maps(12, 12, |_, _| 100);
     let edited = plain.clone().with_edits(edits(
         HERE,
@@ -194,6 +192,7 @@ fn a_file_reads_back_from_its_own_text() {
     assert_eq!((again, back), (coord, chunk));
 }
 
+/// A bad file, or a chunk edited in two files, is refused with the reason.
 #[test]
 fn bad_files_are_refused_with_the_reason() {
     let table = table();
@@ -222,23 +221,28 @@ fn bad_files_are_refused_with_the_reason() {
     .unwrap_err();
     assert!(format.message.contains("format 2"));
     assert_eq!(format.file, "1_2.ron");
-}
 
-#[test]
-fn a_chunk_cannot_be_edited_twice() {
+    // A chunk cannot be edited twice.
     let text = "(format: 1, chunk: (cx: 1, cy: 2), cells: [(x: 0, y: 0, dh: 1)])".to_string();
     let files = vec![("1_2".to_string(), text.clone()), ("1_2".to_string(), text)];
-    let error = TerrainEdits::from_files(&files, &table()).unwrap_err();
+    let error = TerrainEdits::from_files(&files, &table).unwrap_err();
     assert!(error.message.contains("edited twice"));
 }
 
+/// Edits are found by world cell, across negative chunks too, and clearing
+/// a chunk removes it.
 #[test]
-fn clearing_a_chunk_removes_it() {
+fn edits_are_found_by_world_cell_and_clearing_a_chunk_removes_it() {
     let mut all = edits(HERE, "cells: [(x: 1, y: 1, dh: 2)]");
     assert_eq!(all.height_delta(HERE.cell(1, 1)), 2);
     all.set_chunk(HERE, ChunkEdits::default());
     assert!(all.is_empty());
     assert_eq!(all.height_delta(HERE.cell(1, 1)), 0);
+
+    // Edits are found by world cell across negative chunks too.
+    let all = edits(ChunkCoord::new(-1, -1), "cells: [(x: 31, y: 31, dh: 4)]");
+    assert_eq!(all.height_delta(WorldCell::new(-1, -1)), 4);
+    assert_eq!(all.height_delta(WorldCell::new(0, 0)), 0);
 }
 
 #[test]
@@ -256,12 +260,4 @@ fn the_base_is_the_height_maps_sha256() {
         height_base(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
         "sha256:248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
     );
-}
-
-#[test]
-fn edits_are_found_by_world_cell_across_negative_chunks() {
-    let coord = ChunkCoord::new(-1, -1);
-    let all = edits(coord, "cells: [(x: 31, y: 31, dh: 4)]");
-    assert_eq!(all.height_delta(WorldCell::new(-1, -1)), 4);
-    assert_eq!(all.height_delta(WorldCell::new(0, 0)), 0);
 }

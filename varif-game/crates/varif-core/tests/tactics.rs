@@ -254,8 +254,10 @@ fn a_fighter_who_keeps_stepping_back_gets_caught() {
         .any(|r| matches!(r, ReasonTag::Intercept | ReasonTag::Pursue)));
 }
 
+/// The planner's memory: habit keeps the last two rounds, and who hurt whom
+/// is kept for a round.
 #[test]
-fn habit_remembers_the_last_two_rounds() {
+fn the_planner_remembers_habits_and_who_hurt_whom() {
     let mut fight = Fight::new(0, 1, field(), [fighter(A, 0, 5, 5), fighter(B, 1, 8, 5)]);
     let step = |fight: &mut Fight, to: Cell| {
         round(
@@ -269,6 +271,26 @@ fn habit_remembers_the_last_two_rounds() {
     assert_eq!(fight.ai.habit[&A], vec![Move::Closed, Move::Held]);
     // B never moved.
     assert_eq!(fight.ai.habit[&B], vec![Move::Held, Move::Held]);
+
+    // Who hurt whom is remembered for a round.
+    let mut fight = Fight::new(0, 5, field(), [fighter(A, 0, 2, 2), fighter(B, 1, 3, 2)]);
+    let strike = Order::Attack {
+        target: B,
+        heavy: false,
+    };
+    // Six light strikes at 60%: some land.
+    for _ in 0..3 {
+        round(
+            &mut fight,
+            BTreeMap::from([(A, Plan::of([strike, strike, strike]))]),
+        );
+        if fight.ai.hurt_by.contains_key(&B) {
+            break;
+        }
+    }
+    assert_eq!(fight.ai.hurt_by.get(&B), Some(&A));
+    round(&mut fight, BTreeMap::new());
+    assert!(fight.ai.hurt_by.is_empty());
 }
 
 // ---- the side ---------------------------------------------------------------
@@ -322,28 +344,6 @@ fn a_hurt_fighter_breaks_off() {
         panic!("breaking off is a move to a cell");
     };
     assert!(cell.distance(Cell::new(2, 2)) > 1);
-}
-
-#[test]
-fn who_hurt_whom_is_remembered_for_a_round() {
-    let mut fight = Fight::new(0, 5, field(), [fighter(A, 0, 2, 2), fighter(B, 1, 3, 2)]);
-    let strike = Order::Attack {
-        target: B,
-        heavy: false,
-    };
-    // Six light strikes at 60%: some land.
-    for _ in 0..3 {
-        round(
-            &mut fight,
-            BTreeMap::from([(A, Plan::of([strike, strike, strike]))]),
-        );
-        if fight.ai.hurt_by.contains_key(&B) {
-            break;
-        }
-    }
-    assert_eq!(fight.ai.hurt_by.get(&B), Some(&A));
-    round(&mut fight, BTreeMap::new());
-    assert!(fight.ai.hurt_by.is_empty());
 }
 
 #[test]
