@@ -1,0 +1,52 @@
+(
+    key: "aetras-audsen",
+    name: "Aetras Audsen the Elder",
+    title: "Patron of Audsen, Grymsol Pynumbros of Hale",
+    at: "ebynshor",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 65,
+        ),
+        age: 54,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Wall,
+        health: 95,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+            Maphlian,
+            Ecumene,
+        ],
+        background: "Patron",
+        primary: "line-audsen",
+        secondary: [
+            "pynumbra-hale",
+        ],
+        level: 5,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "ebynshor",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

@@ -1,0 +1,51 @@
+(
+    key: "aedric-dhunkyn",
+    name: "Aedric Dhunkyn",
+    title: "Courier to the Draknitzi",
+    at: "atzch-midili",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 45,
+        ),
+        age: 19,
+        blood: Red,
+        heritage: Shentzi,
+        akstada: Harbinger,
+        health: 105,
+        fatigue: 115,
+        road_rest_debt: false,
+        resilience: 100,
+        resilience_max: 100,
+        vitality_bonus: 0,
+        tongues: [
+            Shentz,
+            OldShentz,
+        ],
+        background: "Nivaer",
+        primary: "line-dhunkyn",
+        secondary: [
+            "drakonyk",
+        ],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "atzch-midili",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

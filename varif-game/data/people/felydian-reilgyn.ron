@@ -30,7 +30,7 @@
         secondary: [
             "umbara",
         ],
-        level: 1,
+        level: 5,
         inventory: [],
         equipped: [],
     )),

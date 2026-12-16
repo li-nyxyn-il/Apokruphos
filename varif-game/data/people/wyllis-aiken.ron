@@ -1,0 +1,51 @@
+(
+    key: "wyllis-aiken",
+    name: "Wyllis Aiken",
+    title: "Senate's Voice of Dannon",
+    at: "danon",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 48,
+        blood: Red,
+        heritage: Maphlian,
+        akstada: Raven,
+        health: 90,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Maphlian,
+            Ecumene,
+        ],
+        background: "Hylvisi",
+        primary: "line-aiken",
+        secondary: [
+            "county-dannon",
+        ],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "danon",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

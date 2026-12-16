@@ -1,0 +1,51 @@
+(
+    key: "brandor-aiken",
+    name: "Brandor Aiken",
+    title: "Heir of Aiken, Prefect of Dannon",
+    at: "danon",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 29,
+        blood: Red,
+        heritage: Maphlian,
+        akstada: Bastion,
+        health: 110,
+        fatigue: 110,
+        road_rest_debt: false,
+        resilience: 100,
+        resilience_max: 100,
+        vitality_bonus: 0,
+        tongues: [
+            Maphlian,
+            Aphlian,
+        ],
+        background: "Hylvaer",
+        primary: "line-aiken",
+        secondary: [
+            "county-dannon",
+        ],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "danon",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

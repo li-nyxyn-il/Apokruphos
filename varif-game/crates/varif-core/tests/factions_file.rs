@@ -92,7 +92,7 @@ fn the_factions_file_loads_and_keeps_the_old_numbers() {
         ]
     );
     // The Umbara, its eleven Pynumbri, 28 provinces and 73 counties, and the
-    // 28 Lines of the wiki.
+    // 28 Lines of the wiki, plus Dhunkyn and the Low Line of Kharvyn (192 zdy).
     let count = |kind| world.factions.iter().filter(|f| f.kind == kind).count();
     use varif_core::FactionKind::*;
     assert_eq!(
@@ -103,7 +103,7 @@ fn the_factions_file_loads_and_keeps_the_old_numbers() {
             count(County),
             count(Line)
         ],
-        [1, 11, 28, 73, 28]
+        [1, 11, 28, 73, 30]
     );
     assert!(world.faction(&FactionId::AUDSEN).is_some());
     assert_eq!(

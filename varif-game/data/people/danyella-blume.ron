@@ -1,0 +1,51 @@
+(
+    key: "danyella-blume",
+    name: "Danyella Blume",
+    title: "Governor of Myturhem",
+    at: "donnan",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 60,
+        ),
+        age: 25,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Hare,
+        health: 95,
+        fatigue: 105,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+            Maphlian,
+        ],
+        background: "Hylvisi",
+        primary: "line-blume",
+        secondary: [
+            "province-myturhem",
+        ],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "donnan",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

@@ -1,0 +1,51 @@
+(
+    key: "khozryn-khaz",
+    name: "Khozryn Khaz",
+    title: "Warden of Vinniv'pti",
+    at: "vinniv-pti",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 27,
+        blood: Red,
+        heritage: Ptormic,
+        akstada: Bastion,
+        health: 105,
+        fatigue: 110,
+        road_rest_debt: false,
+        resilience: 100,
+        resilience_max: 100,
+        vitality_bonus: 0,
+        tongues: [
+            Ptormyk,
+            Yhlgori,
+        ],
+        background: "Nivaer",
+        primary: "line-khaz",
+        secondary: [
+            "county-vinniv",
+        ],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "vinniv-pti",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

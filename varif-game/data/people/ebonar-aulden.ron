@@ -1,0 +1,51 @@
+(
+    key: "ebonar-aulden",
+    name: "Ebonar Aulden",
+    title: "Heir of Aulden, Governor of Reim",
+    at: "donnan",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 27,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Chisel,
+        health: 100,
+        fatigue: 105,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+            Maphlian,
+        ],
+        background: "Hylvaer",
+        primary: "line-aulden",
+        secondary: [
+            "province-reim",
+        ],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "donnan",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

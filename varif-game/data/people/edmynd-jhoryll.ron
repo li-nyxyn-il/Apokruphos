@@ -1,0 +1,52 @@
+(
+    key: "edmynd-jhoryll",
+    name: "Edmynd Jhoryll",
+    title: "Patron of Jhoryll, Right Hand of Maphlia",
+    at: "klate",
+    site: Some("seat"),
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 56,
+        blood: Red,
+        heritage: Maphlian,
+        akstada: Fox,
+        health: 95,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Maphlian,
+            Aphlian,
+            Ecumene,
+        ],
+        background: "Patron",
+        primary: "line-jhoryll",
+        secondary: [
+            "pynumbra-maphlia",
+        ],
+        level: 5,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "klate",
+                site: Some("seat"),
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

@@ -1,0 +1,50 @@
+(
+    key: "halvard-jahne",
+    name: "Halvard Jahne",
+    title: "Patron of Jahne, Prefect of Iden",
+    at: "iden",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 52,
+        blood: Red,
+        heritage: Maphlian,
+        akstada: Bastion,
+        health: 105,
+        fatigue: 110,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Maphlian,
+        ],
+        background: "Patron",
+        primary: "line-jahne",
+        secondary: [
+            "county-iden",
+        ],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "iden",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

@@ -1,0 +1,52 @@
+(
+    key: "vaelor-gjurl",
+    name: "Vaelor Gjurl",
+    title: "Patron of Gjurl, Grymsol Pynumbros of Veryll",
+    at: "allenia",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 35,
+        ),
+        age: 58,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Dragon,
+        health: 90,
+        fatigue: 90,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+            Yhlgori,
+            Ecumene,
+        ],
+        background: "Patron",
+        primary: "line-gjurl",
+        secondary: [
+            "pynumbra-veryll",
+        ],
+        level: 5,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "allenia",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

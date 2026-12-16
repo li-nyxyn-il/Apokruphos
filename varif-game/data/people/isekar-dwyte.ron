@@ -1,0 +1,50 @@
+(
+    key: "isekar-dwyte",
+    name: "Isekar Dwyte",
+    title: "Heir of Dwyte, Legion Captain",
+    at: "stonesteps",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 40,
+        ),
+        age: 25,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Crow,
+        health: 110,
+        fatigue: 110,
+        road_rest_debt: false,
+        resilience: 100,
+        resilience_max: 100,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+        ],
+        background: "Hylvaer",
+        primary: "line-dwyte",
+        secondary: [
+            "county-stonesteps",
+        ],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "stonesteps",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

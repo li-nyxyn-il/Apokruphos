@@ -1,0 +1,52 @@
+(
+    key: "elynor-skyf-audsen",
+    name: "Elynor Skyf-Audsen",
+    title: "Matron-Consort of Audsen",
+    at: "ebynshor",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 60,
+        ),
+        age: 49,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Raven,
+        health: 90,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+            Maphlian,
+            Yhlgori,
+        ],
+        background: "Hylvisi",
+        primary: "line-audsen",
+        secondary: [
+            "line-skyf",
+        ],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "ebynshor",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

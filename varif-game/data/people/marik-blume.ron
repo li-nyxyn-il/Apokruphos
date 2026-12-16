@@ -1,0 +1,50 @@
+(
+    key: "marik-blume",
+    name: "Marik Blume",
+    title: "Heir of Blume, Governor of Donwoud",
+    at: "donnan",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 28,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Chisel,
+        health: 105,
+        fatigue: 105,
+        road_rest_debt: false,
+        resilience: 100,
+        resilience_max: 100,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+        ],
+        background: "Hylvaer",
+        primary: "line-blume",
+        secondary: [
+            "province-donwoud",
+        ],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "donnan",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

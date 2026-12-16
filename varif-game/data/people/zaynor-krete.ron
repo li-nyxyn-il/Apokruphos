@@ -1,0 +1,51 @@
+(
+    key: "zaynor-krete",
+    name: "Zaynor Krete",
+    title: "Patron of Krete, Prefect of Ptormvos",
+    at: "voleutz",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 55,
+        blood: Red,
+        heritage: Ptormic,
+        akstada: Flame,
+        health: 95,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Ptormyk,
+            Ecumene,
+        ],
+        background: "Patron",
+        primary: "line-krete",
+        secondary: [
+            "county-ptormvos",
+        ],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "voleutz",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)
