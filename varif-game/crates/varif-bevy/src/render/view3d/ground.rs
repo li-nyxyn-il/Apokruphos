@@ -31,8 +31,8 @@ use bevy::render::render_resource::PrimitiveTopology;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use varif_core::{
-    parse_world_file, Chunk, ChunkCoord, RoadTrack, ScatterTable, World as VarifWorld, WorldCell,
-    WorldGen, WorldMaps, CHUNK_SIZE,
+    parse_world_file, Chunk, ChunkCoord, RoadTrack, ScatterTable, TerrainEdits,
+    World as VarifWorld, WorldCell, WorldGen, WorldMaps, CHUNK_SIZE,
 };
 
 use super::stream::{Job, Streamer};
@@ -50,10 +50,14 @@ const BIOME_RON: &str = include_str!("../../../../../data/world/maps/biome.ron")
 const BIOME_TABLE: &str = include_str!("../../../../../data/world/maps/biome_table.ron");
 const SCATTER: &str = include_str!("../../../../../data/world/maps/scatter.ron");
 
-/// The generated world of `data/world` for `seed`, with props.
+/// The generated world of `data/world` for `seed`, with props and the
+/// terrain edits of `data/world/edits/heights` (step 67).
 pub fn built_in_ground(seed: u64) -> WorldGen {
     let maps = WorldMaps::from_parts(HEIGHT_PNG, HEIGHT_RON, BIOME_PNG, BIOME_RON, BIOME_TABLE)
         .expect("the built-in maps read");
+    let edits = TerrainEdits::from_files(&varif_core::bundled::edits(), &maps.table)
+        .expect("the built-in terrain edits read");
+    let maps = maps.with_edits(edits);
     let scatter = ScatterTable::from_text(SCATTER, &maps.table).expect("the scatter table reads");
     let file = parse_world_file(crate::BUILT_IN_WORLD).expect("the built-in world reads");
     WorldGen::new(seed, &file, maps).with_scatter(scatter)

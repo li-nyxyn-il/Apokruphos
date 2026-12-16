@@ -1,0 +1,24 @@
+// Terrain edits fixture for the golden tests (roadmap step 67): a mound in
+// Sthepenhall's chunk, a hollow on its west edge (which reaches the chunk
+// next door), and two painted biome cells.
+(
+    format: 1,
+    chunk: (cx: 25981, cy: 30306),
+    base: "sha256:61189b8a9630072c447dd2b7bcf19301c67a7bca675dc6e3ba6a9ef5b9764308",
+    cells: [
+        (x: 0, y: 5, dh: -6),
+        (x: 11, y: 10, dh: 2),
+        (x: 12, y: 10, dh: 3),
+        (x: 10, y: 11, dh: 2),
+        (x: 11, y: 11, dh: 5),
+        (x: 12, y: 11, dh: 6),
+        (x: 13, y: 11, dh: 3),
+        (x: 11, y: 12, dh: 3),
+        (x: 12, y: 12, dh: 4),
+        (x: 12, y: 13, dh: 1),
+    ],
+    biome: [
+        (x: 20, y: 20, biome: "upper_shentz"),
+        (x: 21, y: 20, biome: "greenwood"),
+    ],
+)

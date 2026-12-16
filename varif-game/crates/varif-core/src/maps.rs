@@ -22,6 +22,7 @@
 //! some larger). Everything here is integers, so every machine reads the
 //! same heights.
 
+use crate::edits::TerrainEdits;
 use crate::knowledge::MapCell;
 use crate::space::{WorldCell, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH};
 use serde::{Deserialize, Serialize};
@@ -603,6 +604,10 @@ pub struct WorldMaps {
     pub height: HeightMap,
     pub biome: BiomeMap,
     pub table: BiomeTable,
+    /// Hand-made corrections to the generated ground (roadmap step 67),
+    /// read against `table`. Empty unless [`WorldMaps::with_edits`] adds
+    /// some, and empty edits change nothing.
+    pub edits: TerrainEdits,
 }
 
 impl WorldMaps {
@@ -628,7 +633,15 @@ impl WorldMaps {
             height,
             biome,
             table,
+            edits: TerrainEdits::new(),
         })
+    }
+
+    /// These maps with `edits` on the ground they generate. The edits must
+    /// have been read against these maps' biome table.
+    pub fn with_edits(mut self, edits: TerrainEdits) -> WorldMaps {
+        self.edits = edits;
+        self
     }
 
     /// Reads the five files of a maps folder, such as `data/world/maps`.

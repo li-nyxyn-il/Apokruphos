@@ -23,6 +23,7 @@ pub mod crime;
 pub mod crossing;
 pub mod data;
 pub mod dialogue;
+pub mod edits;
 pub mod faction;
 pub mod fatigue;
 pub mod ids;
@@ -94,6 +95,10 @@ pub use data::{
 pub use dialogue::{
     default_tree, Action, Choice, Compare, Condition, DialogueTree, Entry, Frame, Node, Sprite,
     Topic, TopicPlace, DEFAULT_START,
+};
+pub use edits::{
+    edits_file_stem, height_base, BiomeEdit, ChunkEdits, EditsError, HeightEdit, TerrainEdits,
+    EDITS_DIR, EDITS_FORMAT,
 };
 pub use faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind, FactionRole,

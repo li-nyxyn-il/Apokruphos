@@ -41,6 +41,7 @@ fn maps(width: u32, height: u32, metres: impl Fn(u32, u32) -> i32) -> WorldMaps 
         height: HeightMap::new(grid, 0, 8000, grey),
         biome: BiomeMap::new(grid, &biomes),
         table: BiomeTable::from_text(TABLE).unwrap(),
+        edits: varif_core::TerrainEdits::new(),
     }
 }
 

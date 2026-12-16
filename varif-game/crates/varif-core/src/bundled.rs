@@ -1,13 +1,24 @@
-//! The people and quest files, built into the program for front ends that
-//! have no files to read (the web build). Turned on by the `bundled`
-//! feature; `build.rs` writes the slices from `data/people` and
-//! `data/quests`.
+//! The people and quest files and the terrain edits, built into the program
+//! for front ends that have no files to read (the web build, and the 3D
+//! view's built-in ground). Turned on by the `bundled` feature; `build.rs`
+//! writes the slices from `data/people`, `data/quests` and
+//! `data/world/edits/heights`.
 
 /// Every `data/people/*.ron` file: (file stem, text), sorted by stem.
 pub const PEOPLE: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/people.rs"));
 
 /// Every `data/quests/*.ron` file: (file stem, text), sorted by stem.
 pub const QUESTS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/quests.rs"));
+
+/// Every `data/world/edits/heights/*.ron` file (roadmap step 67): (file
+/// stem, text), sorted by stem. Empty while the world has no terrain edits.
+pub const EDITS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/edits.rs"));
+
+/// [`EDITS`] as owned pairs, the form [`crate::TerrainEdits::from_files`]
+/// takes.
+pub fn edits() -> Vec<(String, String)> {
+    owned(EDITS)
+}
 
 /// [`PEOPLE`] as owned pairs, the form the loaders take.
 pub fn people() -> Vec<(String, String)> {
