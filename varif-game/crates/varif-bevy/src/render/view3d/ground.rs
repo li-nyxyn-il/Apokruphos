@@ -293,9 +293,7 @@ pub(crate) fn walk_the_road(
 ) {
     if let Some(bubble) = bubble.as_deref() {
         if let (Some(cell), Some(mut focus)) = (bubble.party_cell(), focus) {
-            let offset = free
-                .filter(|free| free.cell == Some(cell))
-                .map_or(Vec2::ZERO, |free| free.offset);
+            let offset = free.map_or(Vec2::ZERO, |free| party_offset(&free, cell));
             if focus.cell != cell || focus.offset != offset {
                 focus.cell = cell;
                 focus.offset = offset;
@@ -341,6 +339,20 @@ pub(crate) fn walk_the_road(
         }),
     };
     focus.set_if_neq(next);
+}
+
+/// Where the free walk stands, from the centre of the party's `cell`, in
+/// cells. On the frame the core takes a step the walk still measures from
+/// the cell it left (it catches up on the next frame), so its place is
+/// moved over to the new cell rather than dropped to the new cell's centre,
+/// which made the view jump at every cell crossed (playtest of 16 Dec).
+pub fn party_offset(free: &crate::game::level::FreeWalk, cell: WorldCell) -> Vec2 {
+    match free.cell {
+        Some(here) if here.x.abs_diff(cell.x) <= 1 && here.y.abs_diff(cell.y) <= 1 => {
+            free.offset + Vec2::new((here.x - cell.x) as f32, (here.y - cell.y) as f32)
+        }
+        _ => Vec2::ZERO,
+    }
 }
 
 /// Moves [`GroundOrigin`] to the focus when it has got far from it, and
@@ -536,6 +548,22 @@ pub(crate) mod tests {
         let line = &gen.roads.lines[walk.line];
         let here = &world.place(world.party_at).unwrap().key;
         assert!(&line.from == here || &line.to == here);
+    }
+
+    /// The view keeps the walker's place across the frame a step is taken
+    /// and the walk has not caught up: no jump to the new cell's centre.
+    #[test]
+    fn the_walkers_place_carries_over_a_step_just_taken() {
+        let mut free = crate::game::level::FreeWalk::default();
+        let here = WorldCell::new(10, 10);
+        free.settle(here);
+        free.offset = Vec2::new(0.5, -0.2);
+        assert_eq!(party_offset(&free, here), Vec2::new(0.5, -0.2));
+        assert_eq!(
+            party_offset(&free, here.offset(1, 0)),
+            Vec2::new(-0.5, -0.2)
+        );
+        assert_eq!(party_offset(&free, WorldCell::new(40, 40)), Vec2::ZERO);
     }
 
     #[test]
