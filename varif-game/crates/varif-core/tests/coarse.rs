@@ -42,6 +42,7 @@ fn maps_with(
         height: HeightMap::new(grid, 0, 8000, grey),
         biome: BiomeMap::new(grid, &biomes),
         table: BiomeTable::from_text(TABLE).unwrap(),
+        edits: varif_core::TerrainEdits::new(),
     }
 }
 

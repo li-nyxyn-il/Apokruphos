@@ -11,7 +11,7 @@ mod common;
 use varif_core::{
     gate_cell, generate_chunk, generate_chunk_stamped, generate_chunk_with_roads,
     generate_world_chunk, map_cell_centre, parse_world_file, BiomeTable, ChunkCoord, MapCell,
-    RoadNet, ScatterTable, Stamps, WorldMaps,
+    RoadNet, ScatterTable, Stamps, TerrainEdits, WorldMaps,
 };
 
 fn placeholder_maps() -> WorldMaps {
@@ -55,6 +55,48 @@ fn pinned_chunks_give_the_same_bytes_on_every_target() {
         .collect();
     assert_eq!(digests, PINNED, "got {digests:#018X?}");
 }
+
+/// The terrain edits fixture (roadmap step 67): Sthepenhall's chunk with a
+/// mound, a hollow on its west edge and two painted biome cells, and the
+/// chunk west of it, whose edge cell now looks down into the hollow. With
+/// no edits every chunk is unchanged ([`PINNED`] above), and an edited
+/// chunk moves only by its edits.
+#[test]
+fn edited_chunks_give_the_same_bytes_on_every_target() {
+    let maps = placeholder_maps();
+    assert!(maps.edits.is_empty());
+    let edits = TerrainEdits::from_files(
+        &[(
+            "25981_30306".to_string(),
+            include_str!("fixtures/edits/25981_30306.ron").to_string(),
+        )],
+        &maps.table,
+    )
+    .unwrap();
+    let edited = maps.clone().with_edits(edits);
+    let here = chunk((1117, 1303), (0, 0));
+    assert_eq!(here, ChunkCoord::new(25981, 30306));
+    let west = ChunkCoord::new(here.x - 1, here.y);
+    let digests = [
+        generate_chunk(0, here, &edited).digest(),
+        generate_chunk(0, west, &edited).digest(),
+    ];
+    assert_eq!(digests, PINNED_EDITED, "got {digests:#018X?}");
+    // The edits moved both chunks, and nothing past them.
+    assert_ne!(digests[0], generate_chunk(0, here, &maps).digest());
+    assert_ne!(digests[1], generate_chunk(0, west, &maps).digest());
+    for far in [
+        ChunkCoord::new(here.x + 1, here.y),
+        ChunkCoord::new(here.x, here.y - 2),
+    ] {
+        assert_eq!(
+            generate_chunk(0, far, &edited).digest(),
+            generate_chunk(0, far, &maps).digest()
+        );
+    }
+}
+
+const PINNED_EDITED: [u64; 2] = [0xEAF8_D8D6_34D5_1CEE, 0xAB96_4400_79B4_82A8];
 
 const PINNED: [u64; 7] = [
     0xDF1C_28EE_4EB4_BE32,

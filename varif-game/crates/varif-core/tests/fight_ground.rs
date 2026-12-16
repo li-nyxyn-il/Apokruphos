@@ -34,6 +34,7 @@ fn steep_maps() -> WorldMaps {
         height: HeightMap::new(grid, 0, 8000, grey),
         biome: BiomeMap::new(grid, &[Some(0); 8]),
         table: BiomeTable::from_text(TABLE).unwrap(),
+        edits: varif_core::TerrainEdits::new(),
     }
 }
 

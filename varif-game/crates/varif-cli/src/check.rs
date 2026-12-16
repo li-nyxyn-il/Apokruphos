@@ -9,10 +9,10 @@
 
 use std::path::Path;
 use varif_core::{
-    load_world_with_quests, map_layout_warnings, parse_world_file, quest_warnings,
-    read_factions_file, read_people_dir, read_quests_dir, read_world_dir, road_shape_warnings,
-    stamp_problems, world_warnings, Climates, ScatterTable, WorldMaps, CHECK_SEEDS, MAP_HEIGHT,
-    MAP_WIDTH, SCATTER_TABLE, WEATHER_FILE,
+    edits_file_stem, height_base, load_world_with_quests, map_layout_warnings, parse_world_file,
+    quest_warnings, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
+    road_shape_warnings, stamp_problems, world_warnings, Climates, ScatterTable, TerrainEdits,
+    WorldMaps, CHECK_SEEDS, EDITS_DIR, MAP_HEIGHT, MAP_WIDTH, SCATTER_TABLE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -142,6 +142,22 @@ pub fn check_data(dir: &Path) -> Report {
                         report.errors.push(format!("world/maps: {error}"));
                     }
                 }
+                // The terrain edits (Pixel Vista step 67), where there are
+                // any: they must read, and each one's base should still be
+                // today's height map. The stamp check below stands on the
+                // edited ground, as the game does.
+                let maps = match TerrainEdits::read(&world_dir.join(EDITS_DIR), &maps.table) {
+                    Err(error) => {
+                        report.errors.push(format!("world/{EDITS_DIR}: {error}"));
+                        maps
+                    }
+                    Ok(edits) => {
+                        report
+                            .warnings
+                            .extend(edit_base_warnings(&maps_dir, &edits));
+                        maps.with_edits(edits)
+                    }
+                };
                 if let Some(file) = &file {
                     let mut problems: Vec<String> = Vec::new();
                     for seed in CHECK_SEEDS {
@@ -158,6 +174,31 @@ pub fn check_data(dir: &Path) -> Report {
         }
     }
     report
+}
+
+/// A warning for each edited chunk whose `base` is not the height map in
+/// `maps_dir` today: the edit was made against another sculpt, so it may
+/// now be applied twice or in the wrong place (spec §10.2).
+fn edit_base_warnings(maps_dir: &Path, edits: &TerrainEdits) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if edits.is_empty() {
+        return warnings;
+    }
+    let Ok(png) = std::fs::read(maps_dir.join(varif_core::maps::HEIGHT_PNG)) else {
+        return warnings;
+    };
+    let today = height_base(&png);
+    for (coord, chunk) in edits.chunks() {
+        if let Some(base) = &chunk.base {
+            if *base != today {
+                warnings.push(format!(
+                    "world/{EDITS_DIR}/{}.ron: made against another height.png ({base}); today's is {today}",
+                    edits_file_stem(coord)
+                ));
+            }
+        }
+    }
+    warnings
 }
 
 /// Runs `check-data` with the arguments after it, prints the report, and

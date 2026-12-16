@@ -24,6 +24,10 @@
 //!   itself: a smooth seeded warp and a per-cell seeded jitter. Borders
 //!   between biomes then wander and dither instead of following the map's
 //!   pixel edges, with no transition art for each pair of biomes.
+//! - **Terrain edits.** Hand-made corrections in whole steps, and painted
+//!   biomes, from `data/world/edits/heights` ([`crate::edits`], step 67),
+//!   are added last, before rounding; ramps, cliffs and water follow them.
+//!   With no edits the ground is exactly the maps' and the seed's.
 //!
 //! Every value is worked out from the cell's world coordinates alone, never
 //! from its place inside a chunk, so two chunks agree along the edge they
@@ -364,9 +368,17 @@ pub fn cells_join(a: (i16, u8), b: (i16, u8)) -> bool {
 }
 
 /// True when a world cell is water: its painted height, blended between
-/// pixel centres, is at or below sea level.
+/// pixel centres, plus its terrain edit (step 67), is at or below sea
+/// level. So an edit can raise a shore out of the sea or sink a cell into
+/// it.
 pub fn is_water(cell: WorldCell, maps: &WorldMaps) -> bool {
-    painted_sub_steps(cell, maps) <= 0
+    painted_sub_steps(cell, maps) + edit_sub_steps(cell, maps) <= 0
+}
+
+/// A cell's terrain edit (roadmap step 67), in sixteenths of a step: 0
+/// where the cell is unedited.
+fn edit_sub_steps(cell: WorldCell, maps: &WorldMaps) -> i64 {
+    i64::from(maps.edits.height_delta(cell)) * SUB
 }
 
 /// The rule layers of one chunk: its height and biome, and its ramps and
@@ -431,7 +443,8 @@ pub(crate) fn generate_chunk_with_heights(
 /// The generated height of one world cell, in absolute steps above sea
 /// level: the painted height blended between pixel centres, plus the macro
 /// relief where the map is high, steep or mountain (spec D2), plus the
-/// seeded local relief, rounded to the nearest step. A cell off the maps
+/// seeded local relief, plus the cell's terrain edit in whole steps (step
+/// 67, spec §10.3), rounded to the nearest step. A cell off the maps
 /// takes the height of the nearest edge of the maps.
 pub fn ground_height(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i16 {
     let painted = painted_sub_steps(cell, maps);
@@ -441,7 +454,8 @@ pub fn ground_height(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i16 {
         .map(|(i, octave)| value_noise(seed, TAG_RELIEF, i as u64, *octave, cell))
         .sum();
     let macro_relief = macro_sub_steps(seed, cell, maps, 1);
-    let steps = (painted + macro_relief + relief + SUB / 2).div_euclid(SUB);
+    let edit = edit_sub_steps(cell, maps);
+    let steps = (painted + macro_relief + relief + edit + SUB / 2).div_euclid(SUB);
     steps.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
 }
 
@@ -453,7 +467,8 @@ pub const SUB_STEPS: i32 = SUB as i32;
 /// ([`SUB_STEPS`]) above sea level: the painted height blended between pixel
 /// centres and the macro relief (spec D2, roadmap step 56), the same as
 /// [`ground_height`] without the seeded local relief of up to 4 steps and
-/// without rounding to a step.
+/// without rounding to a step. A cell's terrain edit (step 67) is in at
+/// every level, as it is in the near ground.
 ///
 /// `lod` is the far terrain's level: its samples are 2^`lod` cells apart,
 /// and a macro octave is left out once its lattice is less than twice that,
@@ -462,7 +477,9 @@ pub const SUB_STEPS: i32 = SUB as i32;
 /// used, so every machine and `wasm32` agree.
 pub fn ground_height_coarse(seed: u64, maps: &WorldMaps, cell: WorldCell, lod: u32) -> i32 {
     let spacing = 1i64 << (lod + 1).min(40);
-    let height = painted_sub_steps(cell, maps) + macro_sub_steps(seed, cell, maps, spacing);
+    let height = painted_sub_steps(cell, maps)
+        + macro_sub_steps(seed, cell, maps, spacing)
+        + edit_sub_steps(cell, maps);
     height.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
@@ -532,6 +549,9 @@ fn macro_mask(cell: WorldCell, maps: &WorldMaps) -> i64 {
 /// The generated biome of one world cell: 0 for none, otherwise its place
 /// in the biome table plus one.
 fn ground_biome(seed: u64, cell: WorldCell, maps: &WorldMaps) -> u8 {
+    if let Some(painted) = maps.edits.biome(cell) {
+        return painted as u8 + 1;
+    }
     let warp = |tag| value_noise(seed, tag, 0, BIOME_WARP, cell);
     let dither = |axis: u64| {
         let span = 2 * BIOME_DITHER as u64 + 1;

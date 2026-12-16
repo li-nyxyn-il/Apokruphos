@@ -1,5 +1,6 @@
 //! With the `bundled` feature, embeds the people and quest files in
-//! `data/people` and `data/quests` for [`varif_core::bundled`].
+//! `data/people` and `data/quests`, and the terrain edits in
+//! `data/world/edits/heights`, for [`varif_core::bundled`].
 //!
 //! A browser page has no files to read, so every `*.ron` file in those
 //! folders is written into `people.rs` or `quests.rs` as one expression, a
@@ -17,9 +18,13 @@ fn main() {
     }
     let manifest = env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
     let out = env::var("OUT_DIR").expect("cargo sets OUT_DIR");
-    for folder in ["people", "quests"] {
+    for (folder, target) in [
+        ("people", "people.rs"),
+        ("quests", "quests.rs"),
+        ("world/edits/heights", "edits.rs"),
+    ] {
         let dir = Path::new(&manifest).join("../../data").join(folder);
-        embed(&dir, &Path::new(&out).join(format!("{folder}.rs")));
+        embed(&dir, &Path::new(&out).join(target));
     }
 }
 
