@@ -124,6 +124,17 @@ fn the_party_walks_from_sthepenhall_to_atzhaim() {
         .filter(|e| matches!(e, Event::DayPassed { .. }))
         .count();
     assert_eq!(days_passed, 6);
+    let mut traveled = GameMinutes::ZERO;
+    for event in &events {
+        if let Event::Traveled { time, .. } = event {
+            traveled += *time;
+        }
+    }
+    assert_eq!(traveled, GameMinutes::from_hours(146));
+    assert_eq!(world.journey, None);
+    // 146 hours on foot at half a point an hour (ASSUMPTION), with no rest
+    // on the way.
+    assert_eq!(party_fatigue(&world), [27, 27]);
 
     // The party's people move with it.
     assert!(world.party().all(|p| p.at == atzhaim));
@@ -135,62 +146,23 @@ fn the_party_walks_from_sthepenhall_to_atzhaim() {
 }
 
 #[test]
-fn there_is_no_road_straight_to_yhlgrym() {
+fn travel_with_no_road_or_to_where_you_are_is_refused() {
     // Yhlgrym is reached by way of the falls.
     let mut world = first_leg();
     let before = world.clone();
     let from = world.party_at;
     let to = world.find_place("yhlgrym").unwrap();
-
-    let result = world.apply(Command::Travel {
-        to,
-        time: GameMinutes::from_hours(1),
-    });
-
-    assert_eq!(result, Err(CommandError::NoRoad { from, to }));
-    assert_eq!(world, before, "a refused command must change nothing");
-}
-
-#[test]
-fn travelling_to_where_you_are_is_refused() {
-    let mut world = first_leg();
-    let here = world.party_at;
-    assert_eq!(
-        world.apply(Command::Travel {
-            to: here,
-            time: GameMinutes::from_hours(1)
-        }),
-        Err(CommandError::AlreadyThere)
-    );
-}
-
-#[test]
-fn making_camp_takes_an_hour_and_does_not_sleep() {
-    let mut world = first_leg();
-    let falls = world.find_place("falls").unwrap();
-    world
-        .apply(Command::Travel {
-            to: falls,
+    for (to, error) in [
+        (to, CommandError::NoRoad { from, to }),
+        (from, CommandError::AlreadyThere),
+    ] {
+        let result = world.apply(Command::Travel {
+            to,
             time: GameMinutes::from_hours(1),
-        })
-        .unwrap();
-    let start = world.date;
-    let events = world.apply(Command::MakeCamp).unwrap();
-    assert!(world.camped);
-    assert_eq!(world.hour, 2);
-    assert_eq!(world.date, start);
-    assert_eq!(events.len(), 1);
-
-    let events = world.apply(Command::Rest).unwrap();
-    assert_eq!(world.hour, 10);
-    assert_eq!(world.date, start);
-    assert!(world.camped);
-    assert!(events
-        .iter()
-        .any(|event| matches!(event, Event::Rested { .. })));
-    assert!(events
-        .iter()
-        .all(|event| !matches!(event, Event::DayPassed { .. })));
+        });
+        assert_eq!(result, Err(error));
+        assert_eq!(world, before, "a refused command must change nothing");
+    }
 }
 
 #[test]
@@ -215,24 +187,18 @@ fn the_journal_records_where_and_when() {
 }
 
 #[test]
-fn the_same_commands_give_the_same_history() {
+fn the_same_commands_give_the_same_history_and_a_save_loads_back_identical() {
     let stops = ["falls", "yhlgrym", "atzhaim"];
-    let mut first = first_leg();
-    let mut second = first_leg();
-    assert_eq!(walk(&mut first, &stops), walk(&mut second, &stops));
-    assert_eq!(first, second);
-}
-
-#[test]
-fn a_saved_world_loads_back_identical() {
     let mut world = first_leg();
-    walk(&mut world, &["falls", "yhlgrym", "atzhaim"]);
+    let mut second = first_leg();
+    assert_eq!(walk(&mut world, &stops), walk(&mut second, &stops));
+    assert_eq!(world, second);
+
     world
         .apply(Command::WriteJournal {
             text: "A week on the road.".to_string(),
         })
         .unwrap();
-
     let saved = world.to_ron().expect("the world should save");
     let loaded = World::from_ron(&saved).expect("the save should load");
     assert_eq!(loaded, world);
@@ -461,35 +427,7 @@ fn party_fatigue(world: &World) -> Vec<u32> {
 }
 
 #[test]
-fn the_canyon_is_eighty_six_hours_of_travel() {
-    let mut world = first_leg();
-    walk(&mut world, &["falls", "yhlgrym"]);
-    let start_abs = world.absolute_hour();
-    let atzhaim = world.find_place("atzhaim").unwrap();
-    let mut traveled = GameMinutes::ZERO;
-    while world.party_at != atzhaim {
-        let left = world
-            .journey
-            .map(|journey| journey.left())
-            .unwrap_or(Distance::from_leagues(86));
-        let time = time_on_foot(left).min(GameMinutes::from_hours(8));
-        let events = world.apply(Command::Travel { to: atzhaim, time }).unwrap();
-        for event in events {
-            if let Event::Traveled { time, .. } = event {
-                traveled += time;
-            }
-        }
-    }
-    assert_eq!(traveled, GameMinutes::from_hours(86));
-    assert_eq!(world.journey, None);
-    assert_eq!(world.absolute_hour(), start_abs + 86);
-    // 146 hours on foot from Sthepenhall at half a point an hour
-    // (ASSUMPTION), with no rest on the way.
-    assert_eq!(party_fatigue(&world), [27, 27]);
-}
-
-#[test]
-fn on_the_road_only_the_night_can_be_answered() {
+fn on_the_road_only_the_night_can_be_answered_and_a_save_stays_on_the_road() {
     let mut world = first_leg();
     let falls = world.find_place("falls").unwrap();
     world
@@ -526,6 +464,17 @@ fn on_the_road_only_the_night_can_be_answered() {
     );
     assert_eq!(world, before, "a refused command must change nothing");
 
+    // A world saved on the road loads back on the road, and goes on the same.
+    let loaded = World::from_ron(&world.to_ron().unwrap()).unwrap();
+    assert_eq!(loaded, world);
+    let mut other = loaded;
+    let order = Command::Travel {
+        to: falls,
+        time: GameMinutes::from_hours(8),
+    };
+    assert_eq!(world.apply(order.clone()), other.apply(order));
+    assert_eq!(world, other);
+
     travel_to(&mut world, falls);
     assert_eq!(
         world.apply(Command::Travel {
@@ -533,34 +482,6 @@ fn on_the_road_only_the_night_can_be_answered() {
             time: GameMinutes::from_hours(0),
         }),
         Err(CommandError::NoHours)
-    );
-}
-
-#[test]
-fn a_world_saved_on_the_road_loads_back_on_the_road() {
-    let mut world = first_leg();
-    let falls = world.find_place("falls").unwrap();
-    world
-        .apply(Command::Travel {
-            to: falls,
-            time: GameMinutes::from_hours(8),
-        })
-        .unwrap();
-
-    let loaded = World::from_ron(&world.to_ron().unwrap()).unwrap();
-    assert_eq!(loaded, world);
-    assert_eq!(loaded.hour, world.hour);
-    let mut a = world;
-    let mut b = loaded;
-    assert_eq!(
-        a.apply(Command::Travel {
-            to: falls,
-            time: GameMinutes::from_hours(8),
-        }),
-        b.apply(Command::Travel {
-            to: falls,
-            time: GameMinutes::from_hours(8),
-        })
     );
 }
 

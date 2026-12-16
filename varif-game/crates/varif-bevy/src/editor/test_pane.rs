@@ -287,6 +287,8 @@ mod tests {
         }
     }
 
+    /// A gated choice shows only at high attitude, and saying a choice
+    /// logs its events and ends the conversation.
     #[test]
     fn a_gated_choice_shows_only_at_high_attitude() {
         let file = person_with(Condition::Always);
@@ -296,34 +298,28 @@ mod tests {
         assert!(!low.log.is_empty());
         assert!(low.log.iter().all(|l| !l.error));
 
-        let high = start(TEST_MAIN, None, &[], &file, &setup(80)).unwrap();
+        let mut high = start(TEST_MAIN, None, &[], &file, &setup(80)).unwrap();
         assert_eq!(high.options().len(), 2);
+
+        // Saying a choice logs its events and ends the conversation.
+        let before = high.log.len();
+        say(&mut high, 1);
+        assert!(high.log.len() > before);
+        assert!(high.log.iter().all(|l| !l.error));
+        assert!(high.line().is_none());
+        assert!(high.options().is_empty());
     }
 
+    /// An entry that does not hold logs an error; setting its flag opens
+    /// it, and saying a choice that is not there logs an error.
     #[test]
-    fn saying_a_choice_logs_its_events_and_ends_the_conversation() {
-        let file = person_with(Condition::Always);
-        let mut session = start(TEST_MAIN, None, &[], &file, &setup(80)).unwrap();
-        let before = session.log.len();
-        say(&mut session, 1);
-        assert!(session.log.len() > before);
-        assert!(session.log.iter().all(|l| !l.error));
-        assert!(session.line().is_none());
-        assert!(session.options().is_empty());
-    }
-
-    #[test]
-    fn an_entry_that_does_not_hold_logs_an_error() {
-        let file = person_with(Condition::Flag("never".to_string()));
+    fn a_flagged_entry_opens_only_with_its_flag_and_a_bad_say_logs_an_error() {
+        let file = person_with(Condition::Flag("met".to_string()));
         let session = start(TEST_MAIN, None, &[], &file, &setup(50)).unwrap();
         let last = session.log.last().unwrap();
         assert!(last.error, "{:?}", session.log);
         assert!(last.text.contains("nothing to say"), "{}", last.text);
-    }
 
-    #[test]
-    fn a_set_flag_opens_the_entry_and_a_bad_say_logs_an_error() {
-        let file = person_with(Condition::Flag("met".to_string()));
         let mut flagged = setup(50);
         flagged.flags = parse_flags("met");
         let mut session = start(TEST_MAIN, None, &[], &file, &flagged).unwrap();

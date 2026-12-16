@@ -28,33 +28,37 @@ fn tiredness(world: &World) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// Each mode covers its own distance in an hour on each terrain, and the
+/// time for a distance rounds up to a whole minute.
 #[test]
-fn each_mode_covers_its_own_distance_in_an_hour_on_a_road() {
+fn each_mode_covers_its_own_distance_and_time_rounds_up() {
     let hour = GameMinutes::from_hours(1);
-    assert_eq!(
-        TravelMode::OnFoot.distance_in(Terrain::Road, hour),
-        Distance::LEAGUE
-    );
-    assert_eq!(
-        TravelMode::Horse.distance_in(Terrain::Road, hour),
-        Distance::from_leagues(2)
-    );
-    assert_eq!(
-        TravelMode::Caravan.distance_in(Terrain::Road, hour),
-        Distance::from_walk_minutes(75)
-    );
-    assert_eq!(
-        TravelMode::OnFoot.distance_in(Terrain::Open, hour),
-        Distance::from_walk_minutes(40)
-    );
-    assert_eq!(
-        TravelMode::Caravan.distance_in(Terrain::Rough, hour),
-        Distance::from_walk_minutes(15)
-    );
-}
-
-#[test]
-fn the_time_for_a_distance_rounds_up_to_a_whole_minute() {
+    let distances = [
+        (TravelMode::OnFoot, Terrain::Road, Distance::LEAGUE),
+        (TravelMode::Horse, Terrain::Road, Distance::from_leagues(2)),
+        (
+            TravelMode::Caravan,
+            Terrain::Road,
+            Distance::from_walk_minutes(75),
+        ),
+        (
+            TravelMode::OnFoot,
+            Terrain::Open,
+            Distance::from_walk_minutes(40),
+        ),
+        (
+            TravelMode::Caravan,
+            Terrain::Rough,
+            Distance::from_walk_minutes(15),
+        ),
+    ];
+    for (mode, terrain, expected) in distances {
+        assert_eq!(
+            mode.distance_in(terrain, hour),
+            expected,
+            "{mode:?} on {terrain:?}"
+        );
+    }
     assert_eq!(
         TravelMode::Horse.time_for(Terrain::Road, Distance::from_leagues(27)),
         GameMinutes::new(810)
@@ -132,31 +136,16 @@ fn the_old_rule_is_gone_and_short_orders_tire_too() {
     assert_eq!(tiredness(&world)[0], (96, 0), "eight hours cost 4");
 }
 
+/// A horse tires the rider less each minute than walking, rough ground
+/// tires more than open ground and open more than a road, and idling costs
+/// nothing.
 #[test]
-fn a_horse_tires_the_rider_less_each_minute() {
-    let foot = Activity::Travel {
-        mode: TravelMode::OnFoot,
-        terrain: Terrain::Road,
-    };
-    let horse = Activity::Travel {
-        mode: TravelMode::Horse,
-        terrain: Terrain::Road,
-    };
-    assert!(horse.strain_per_minute() < foot.strain_per_minute());
+fn strain_follows_the_mode_and_the_terrain() {
+    let travel = |mode, terrain| Activity::Travel { mode, terrain }.strain_per_minute();
+    assert!(travel(TravelMode::Horse, Terrain::Road) < travel(TravelMode::OnFoot, Terrain::Road));
+    assert!(travel(TravelMode::OnFoot, Terrain::Road) < travel(TravelMode::OnFoot, Terrain::Open));
+    assert!(travel(TravelMode::OnFoot, Terrain::Open) < travel(TravelMode::OnFoot, Terrain::Rough));
     assert_eq!(Activity::Idle.strain_per_minute(), 0);
-}
-
-#[test]
-fn rough_ground_tires_more_than_a_road() {
-    let on = |terrain| {
-        Activity::Travel {
-            mode: TravelMode::OnFoot,
-            terrain,
-        }
-        .strain_per_minute()
-    };
-    assert!(on(Terrain::Road) < on(Terrain::Open));
-    assert!(on(Terrain::Open) < on(Terrain::Rough));
 }
 
 #[test]

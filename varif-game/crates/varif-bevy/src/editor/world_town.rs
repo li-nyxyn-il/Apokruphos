@@ -618,6 +618,8 @@ mod tests {
         (state, dir)
     }
 
+    /// A drag paints every cell it crosses, even one skipped between
+    /// frames, in one undo step.
     #[test]
     fn a_drag_paints_every_cell_it_crosses_in_one_undo_step() {
         let (mut state, _dir) = state();
@@ -637,15 +639,11 @@ mod tests {
         assert_eq!(state.world.doc.undo(), Ok(true));
         assert_eq!(town(&state, "sthepenhall"), before);
         assert!(!state.world.doc.is_dirty());
-    }
 
-    #[test]
-    fn the_height_brush_raises_the_cells_it_crosses() {
-        let (mut state, _dir) = state();
-        let mut screen = sthepenhall(&mut state);
+        // The height brush, on a drag that skips a cell between frames:
+        // the stroke still fills it.
         state.world.painter.layer = Layer::Height;
         state.world.painter.height = 3;
-        // Skips a cell between frames: the stroke still fills it.
         screen.drag(&mut state, &[(2, 7), (4, 7)]);
         let after = town(&state, "sthepenhall");
         for x in 2..=4 {

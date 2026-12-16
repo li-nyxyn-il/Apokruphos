@@ -57,19 +57,17 @@ fn the_slice_roads_have_shapes_from_place_to_place() {
     );
 }
 
+/// A road with no shape writes no shape; a shape writes each point on its
+/// own line and reads back.
 #[test]
-fn a_road_with_no_shape_still_loads_and_writes_no_shape() {
-    let file = file();
+fn a_shape_writes_each_point_on_its_own_line_and_reads_back() {
+    let mut file = file();
     let road = file.roads.iter().find(|r| r.shape.is_empty()).unwrap();
     let text = world_part_texts(&file)[2].1.clone();
     let line = format!("(from: \"{}\", to: \"{}\"", road.from, road.to);
     let written = text.lines().find(|l| l.contains(&line)).unwrap();
     assert!(!written.contains("shape"), "{written}");
-}
 
-#[test]
-fn a_shape_writes_each_point_on_its_own_line_and_reads_back() {
-    let mut file = file();
     file.roads[0].shape = vec![(10, 20), (30, 40), (50, 60)];
     let parts = world_part_texts(&file);
     let roads = &parts[2].1;
@@ -81,8 +79,9 @@ fn a_shape_writes_each_point_on_its_own_line_and_reads_back() {
     assert_eq!(back, file.roads);
 }
 
+/// A shape of one point, or with a point off the map, is refused.
 #[test]
-fn a_shape_of_one_point_is_refused() {
+fn a_bad_shape_is_refused() {
     let mut file = file();
     file.roads[0].shape = vec![(10, 20)];
     let (from, to) = (file.roads[0].from.clone(), file.roads[0].to.clone());
@@ -91,11 +90,6 @@ fn a_shape_of_one_point_is_refused() {
         matches!(&refused, Err(DataError::BadRoadShape { from: f, to: t, .. }) if *f == from && *t == to),
         "{refused:?}"
     );
-}
-
-#[test]
-fn a_shape_off_the_map_is_refused() {
-    let mut file = file();
     file.roads[0].shape = vec![(10, 20), (2770, 20)];
     let refused = check_world_file(&file, None, &[]).unwrap_err();
     assert!(
@@ -177,50 +171,78 @@ fn road_end_moved(file: &mut WorldFile) {
 
 // ---- Simplifying ----
 
+/// Simplifying keeps only a straight run's ends, keeps a corner, gives a
+/// staircase its slant, and leaves paths of two points or fewer alone.
 #[test]
-fn simplifying_a_straight_run_keeps_only_its_ends() {
+fn simplifying_keeps_only_the_turns() {
     let run: Vec<MapCell> = (0..20).map(|x| MapCell::new(x, 5)).collect();
-    assert_eq!(simplify(&run, 1), cells(&[(0, 5), (19, 5)]));
-}
-
-#[test]
-fn simplifying_keeps_a_corner() {
-    let mut path: Vec<MapCell> = (0..=10).map(|x| MapCell::new(x, 0)).collect();
-    path.extend((1..=10).map(|y| MapCell::new(10, y)));
-    assert_eq!(simplify(&path, 1), cells(&[(0, 0), (10, 0), (10, 10)]));
-}
-
-#[test]
-fn simplifying_a_staircase_gives_its_slant() {
-    let mut path = vec![MapCell::new(0, 0)];
+    let mut corner: Vec<MapCell> = (0..=10).map(|x| MapCell::new(x, 0)).collect();
+    corner.extend((1..=10).map(|y| MapCell::new(10, y)));
+    let mut staircase = vec![MapCell::new(0, 0)];
     for i in 1..=10 {
-        path.push(MapCell::new(i, i - 1));
-        path.push(MapCell::new(i, i));
+        staircase.push(MapCell::new(i, i - 1));
+        staircase.push(MapCell::new(i, i));
     }
-    assert_eq!(simplify(&path, 1), cells(&[(0, 0), (10, 10)]));
-}
-
-#[test]
-fn short_paths_are_kept_as_they_are() {
-    assert_eq!(simplify(&[], 1), Vec::<MapCell>::new());
-    assert_eq!(simplify(&cells(&[(1, 1)]), 1), cells(&[(1, 1)]));
-    assert_eq!(
-        simplify(&cells(&[(1, 1), (4, 4)]), 1),
-        cells(&[(1, 1), (4, 4)])
-    );
+    let cases = [
+        ("straight run", run, cells(&[(0, 5), (19, 5)])),
+        ("corner", corner, cells(&[(0, 0), (10, 0), (10, 10)])),
+        ("staircase", staircase, cells(&[(0, 0), (10, 10)])),
+        ("empty", vec![], vec![]),
+        ("one point", cells(&[(1, 1)]), cells(&[(1, 1)])),
+        (
+            "two points",
+            cells(&[(1, 1), (4, 4)]),
+            cells(&[(1, 1), (4, 4)]),
+        ),
+    ];
+    for (name, path, expected) in cases {
+        assert_eq!(simplify(&path, 1), expected, "{name}");
+    }
 }
 
 // ---- Tracing the drawn road ----
 
+/// The trace follows the drawn road round its bend, and bridges a gap in
+/// the stroke and counts the pixels it took off the stroke.
 #[test]
-fn the_trace_follows_the_drawn_road_round_its_bend() {
+fn the_trace_follows_the_drawn_road_and_bridges_gaps() {
     // An L-shaped road: east along row 10, then south down column 50.
-    let mut stroke: Vec<(i32, i32)> = (5..=50).map(|x| (x, 10)).collect();
-    stroke.extend((10..=50).map(|y| (50, y)));
-    let image = image(80, 80, &stroke);
-    let found = trace_drawn_road(&image, MapCell::new(5, 10), MapCell::new(50, 50)).unwrap();
-    assert_eq!(found.points, cells(&[(5, 10), (50, 10), (50, 50)]));
-    assert_eq!(found.off_stroke, 0);
+    let mut bend: Vec<(i32, i32)> = (5..=50).map(|x| (x, 10)).collect();
+    bend.extend((10..=50).map(|y| (50, y)));
+    // A straight road with five pixels missing; the two at each edge of the
+    // gap touch it, so three are off the stroke.
+    let gap: Vec<(i32, i32)> = (5..=50)
+        .filter(|x| !(25..30).contains(x))
+        .map(|x| (x, 20))
+        .collect();
+    let cases = [
+        (
+            "bend",
+            image(80, 80, &bend),
+            (5, 10),
+            (50, 50),
+            cells(&[(5, 10), (50, 10), (50, 50)]),
+            0,
+        ),
+        (
+            "gap",
+            image(60, 40, &gap),
+            (5, 20),
+            (50, 20),
+            cells(&[(5, 20), (50, 20)]),
+            3,
+        ),
+    ];
+    for (name, image, from, to, points, off_stroke) in cases {
+        let found = trace_drawn_road(
+            &image,
+            MapCell::new(from.0, from.1),
+            MapCell::new(to.0, to.1),
+        )
+        .unwrap();
+        assert_eq!(found.points, points, "{name}");
+        assert_eq!(found.off_stroke, off_stroke, "{name}");
+    }
 }
 
 #[test]
@@ -239,25 +261,14 @@ fn the_trace_keeps_to_a_slanting_road_a_pixel_wide() {
 }
 
 #[test]
-fn the_trace_bridges_a_gap_and_counts_it() {
-    let stroke: Vec<(i32, i32)> = (5..=50)
-        .filter(|x| !(25..30).contains(x))
-        .map(|x| (x, 20))
-        .collect();
-    let image = image(60, 40, &stroke);
-    let found = trace_drawn_road(&image, MapCell::new(5, 20), MapCell::new(50, 20)).unwrap();
-    assert_eq!(found.points, cells(&[(5, 20), (50, 20)]));
-    // Five pixels are missing; the two at each edge of the gap touch it.
-    assert_eq!(found.off_stroke, 3);
-}
-
-#[test]
 fn a_trace_from_off_the_image_finds_nothing() {
     let image = image(10, 10, &[]);
     assert!(trace_drawn_road(&image, MapCell::new(-1, 0), MapCell::new(5, 5)).is_none());
     assert!(trace_drawn_road(&image, MapCell::new(0, 0), MapCell::new(10, 5)).is_none());
 }
 
+/// The strategic map image is read as brightness, and tracing on it is
+/// repeatable.
 #[test]
 fn the_strategic_map_image_is_read_as_brightness() {
     let bytes = std::fs::read(data().join("umbara_roads_only.png")).unwrap();
@@ -266,12 +277,7 @@ fn the_strategic_map_image_is_read_as_brightness() {
     // Sthepenhall's dot is drawn dark; the land is light.
     assert!(image.on_stroke(MapCell::new(1117, 1303)));
     assert!(!image.on_stroke(MapCell::new(1300, 1200)));
-}
-
-#[test]
-fn the_same_image_gives_the_same_trace() {
-    let bytes = std::fs::read(data().join("umbara_roads_only.png")).unwrap();
-    let image = StrategicImage::from_png(&bytes).unwrap();
+    // The same image gives the same trace.
     let (a, b) = (MapCell::new(1226, 1161), MapCell::new(1386, 1054));
     assert_eq!(
         trace_drawn_road(&image, a, b),
@@ -281,6 +287,8 @@ fn the_same_image_gives_the_same_trace() {
 
 // ---- Drafting on the terrain ----
 
+/// The terrain draft keeps the falls road in the gorge, and finds nothing
+/// off the maps.
 #[test]
 fn the_terrain_draft_keeps_the_falls_road_in_the_gorge() {
     let maps = WorldMaps::read(&data().join("world/maps")).unwrap();
@@ -298,11 +306,6 @@ fn the_terrain_draft_keeps_the_falls_road_in_the_gorge() {
             "{p:?}"
         );
     }
-}
-
-#[test]
-fn the_terrain_draft_finds_nothing_off_the_maps() {
-    let maps = WorldMaps::read(&data().join("world/maps")).unwrap();
     // Maphlamar is far east of the slice's maps.
     assert!(draft_on_terrain(&maps, MapCell::new(1192, 1205), MapCell::new(1713, 1140)).is_none());
 }

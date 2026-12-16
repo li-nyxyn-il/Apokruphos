@@ -1039,6 +1039,20 @@ mod tests {
                 }
             ]
         );
+
+        // A strike in reach needs no closing.
+        let mut fight = field();
+        fight.fighters.get_mut(&F).unwrap().cell = Cell::new(3, 4);
+        let mut book = PlanBook::default();
+        book.follow(&fight);
+        book.tap(&fight, Cell::new(3, 4));
+        assert_eq!(
+            book.orders[&A],
+            vec![Order::Attack {
+                target: F,
+                heavy: false
+            }]
+        );
     }
 
     #[test]
@@ -1064,8 +1078,10 @@ mod tests {
         assert!(!book.rite, "the rite is for one tap");
     }
 
+    /// A plan that runs out of round says so, and a plan never outgrows
+    /// the round: past six orders a push is refused with a note.
     #[test]
-    fn a_plan_that_runs_out_of_round_says_so() {
+    fn a_plan_never_outgrows_the_round() {
         let fight = field();
         let mut book = PlanBook::default();
         book.follow(&fight);
@@ -1075,27 +1091,7 @@ mod tests {
         assert_eq!(book.note, None);
         book.tap(&fight, Cell::new(9, 4));
         assert!(book.note.as_deref().unwrap().contains("runs out"));
-    }
 
-    #[test]
-    fn a_strike_in_reach_needs_no_closing() {
-        let mut fight = field();
-        fight.fighters.get_mut(&F).unwrap().cell = Cell::new(3, 4);
-        let mut book = PlanBook::default();
-        book.follow(&fight);
-        book.tap(&fight, Cell::new(3, 4));
-        assert_eq!(
-            book.orders[&A],
-            vec![Order::Attack {
-                target: F,
-                heavy: false
-            }]
-        );
-    }
-
-    #[test]
-    fn a_plan_never_outgrows_the_round() {
-        let fight = field();
         let mut book = PlanBook::default();
         book.follow(&fight);
         for _ in 0..8 {

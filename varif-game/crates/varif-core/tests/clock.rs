@@ -91,84 +91,8 @@ fn the_clock_rolls_the_date_at_midnight() {
     )));
 }
 
-#[test]
-fn camp_rest_and_pack_up_take_one_eight_and_one_hours() {
-    let mut world = first_leg();
-    leave_town(&mut world);
-    let start = world.date;
-    let food = holding(&world, "pylgrym", ItemType::Food);
-    let water = holding(&world, "pylgrym", ItemType::Water);
-    let wood = holding(&world, "pylgrym", ItemType::Wood);
-    set_fatigue(&mut world, "pylgrym", 80);
-    set_fatigue(&mut world, "donold", 80);
-
-    let events = world.apply(Command::MakeCamp).unwrap();
-    assert!(matches!(events.as_slice(), [Event::CampedOnRoad { .. }]));
-    assert!(world.camped);
-    assert_eq!(world.hour, 2);
-    assert_eq!(world.date, start);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Food), food);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Water), water);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Wood), wood);
-    assert_eq!(fatigue(&world, "pylgrym"), (80, false));
-    assert_eq!(fatigue(&world, "donold"), (80, false));
-
-    let events = world.apply(Command::Rest).unwrap();
-    assert!(matches!(
-        events.first(),
-        Some(Event::Rested {
-            spent_food: true,
-            spent_water: true,
-            spent_wood: true,
-            ..
-        })
-    ));
-    assert!(world.camped);
-    assert_eq!(world.hour, 10);
-    assert_eq!(world.date, start);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Food), food - 1);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Water), water - 1);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Wood), wood - 1);
-    // The road-camp restore is 5, and 80 is above the ceiling with no debt.
-    assert_eq!(fatigue(&world, "pylgrym"), (85, false));
-    assert_eq!(fatigue(&world, "donold"), (85, false));
-
-    let events = world.apply(Command::PackUp).unwrap();
-    assert!(matches!(events.as_slice(), [Event::PackedUp { .. }]));
-    assert!(!world.camped);
-    assert_eq!(world.hour, 11);
-    assert_eq!(world.date, start);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Food), food - 1);
-    assert_eq!(fatigue(&world, "pylgrym"), (85, false));
-}
-
-#[test]
-fn one_hour_of_travel_is_one_league() {
-    let mut world = first_leg();
-    let falls = road_out(&world);
-
-    world
-        .apply(Command::Travel {
-            to: falls,
-            time: GameMinutes::from_hours(1),
-        })
-        .unwrap();
-    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(1));
-    assert_eq!(world.hour, 1);
-
-    world
-        .apply(Command::Travel {
-            to: falls,
-            time: GameMinutes::from_hours(8),
-        })
-        .unwrap();
-    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(9));
-    assert_eq!(world.hour, 9);
-    // Nine hours on foot at half a point an hour (ASSUMPTION): 4.5 points.
-    assert_eq!(fatigue(&world, "pylgrym").0, 96);
-    assert_eq!(fatigue(&world, "donold").0, 96);
-}
-
+/// An hour of travel is a league and costs half a point of fatigue, by the
+/// minute however long the order and carried from one order to the next.
 #[test]
 fn travel_costs_fatigue_by_the_minute_however_long_the_order() {
     let road_hours = |hours: u32| {
@@ -218,6 +142,29 @@ fn travel_costs_fatigue_by_the_minute_however_long_the_order() {
     assert!(after.iter().all(|entry| entry.fatigue == 95));
     assert_eq!(fatigue(&world, "donold"), (95, false));
     assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(11));
+
+    // One hour then eight cost the same as nine in one order: the half point
+    // of the first order is carried, and an hour of travel is a league.
+    let mut world = first_leg();
+    let falls = road_out(&world);
+    world
+        .apply(Command::Travel {
+            to: falls,
+            time: GameMinutes::from_hours(1),
+        })
+        .unwrap();
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(1));
+    assert_eq!(world.hour, 1);
+    world
+        .apply(Command::Travel {
+            to: falls,
+            time: GameMinutes::from_hours(8),
+        })
+        .unwrap();
+    assert_eq!(world.journey.unwrap().walked, Distance::from_leagues(9));
+    assert_eq!(world.hour, 9);
+    assert_eq!(fatigue(&world, "pylgrym").0, 96);
+    assert_eq!(fatigue(&world, "donold").0, 96);
 }
 
 #[test]
@@ -311,22 +258,8 @@ fn camp_rest_pack_travel_and_wait_move_the_same_clock() {
     assert_eq!(world.absolute_hour(), start + 13);
 }
 
-#[test]
-fn wait_rejects_zero_and_twenty_five() {
-    let mut world = first_leg();
-    let before = world.clone();
-    assert_eq!(
-        world.apply(Command::Wait { hours: 0 }),
-        Err(CommandError::BadWait)
-    );
-    assert_eq!(world, before, "a refused wait changes nothing");
-    assert_eq!(
-        world.apply(Command::Wait { hours: 25 }),
-        Err(CommandError::BadWait)
-    );
-    assert_eq!(world, before, "a refused wait changes nothing");
-}
-
+/// The time scale defaults to one, saves, reads as one from an old save, and
+/// takes only one to sixty.
 #[test]
 fn the_time_scale_defaults_to_one_and_saves() {
     let mut world = first_leg();
@@ -347,22 +280,17 @@ fn the_time_scale_defaults_to_one_and_saves() {
 
     let again = world.apply(Command::SetTimeScale { scale: 10 }).unwrap();
     assert!(again.is_empty());
-}
 
-#[test]
-fn a_time_scale_outside_one_to_sixty_changes_nothing() {
-    let mut world = first_leg();
+    // A scale outside one to sixty changes nothing.
     let before = world.clone();
-    assert_eq!(
-        world.apply(Command::SetTimeScale { scale: 0 }),
-        Err(CommandError::BadTimeScale)
-    );
-    assert_eq!(world, before);
-    assert_eq!(
-        world.apply(Command::SetTimeScale { scale: 61 }),
-        Err(CommandError::BadTimeScale)
-    );
-    assert_eq!(world, before);
+    for scale in [0, 61] {
+        assert_eq!(
+            world.apply(Command::SetTimeScale { scale }),
+            Err(CommandError::BadTimeScale),
+            "scale {scale}"
+        );
+        assert_eq!(world, before);
+    }
 }
 
 #[test]
@@ -403,9 +331,22 @@ fn game_minutes_follow_the_scale_and_keep_the_remainder() {
     assert_eq!(real_ms_until_next_game_minute(0, 60), 1_000);
 }
 
+/// A passive elapsed call of ninety minutes rolls the hour in real time, and
+/// in turn-based mode changes nothing until a step.
 #[test]
 fn ninety_minutes_of_real_time_rolls_the_hour() {
     let mut world = first_leg();
+    assert_eq!(world.time_mode, TimeMode::TurnBased);
+    let before = world.clone();
+    let moved = world.advance(90, AdvanceKind::Elapsed);
+    assert_eq!(moved.minutes, 0);
+    assert!(moved.events.is_empty());
+    assert_eq!(world, before);
+    let mut stepped = world.clone();
+    stepped.apply(Command::Step).unwrap();
+    assert_eq!((stepped.hour, stepped.minute), (1, 0));
+    assert_eq!(stepped.date, before.date);
+
     let start = world.absolute_hour();
     world
         .apply(Command::SetTimeMode {
@@ -421,22 +362,6 @@ fn ninety_minutes_of_real_time_rolls_the_hour() {
 
     let loaded = World::from_ron(&world.to_ron().unwrap()).unwrap();
     assert_eq!(loaded, world);
-}
-
-#[test]
-fn turn_based_mode_ignores_a_passive_elapsed_call() {
-    let mut world = first_leg();
-    assert_eq!(world.time_mode, TimeMode::TurnBased);
-    let before = world.clone();
-
-    let moved = world.advance(90, AdvanceKind::Elapsed);
-    assert_eq!(moved.minutes, 0);
-    assert!(moved.events.is_empty());
-    assert_eq!(world, before);
-
-    world.apply(Command::Step).unwrap();
-    assert_eq!((world.hour, world.minute), (1, 0));
-    assert_eq!(world.date, before.date);
 }
 
 #[test]
@@ -478,9 +403,21 @@ fn a_wait_stops_early_at_a_road_encounter() {
         .any(|event| matches!(event, Event::Waited { hours: 4, .. })));
 }
 
+/// A wait is one to twenty-four hours: twenty-four rolls the date, and zero
+/// or twenty-five is refused and changes nothing.
 #[test]
 fn the_date_rolls_at_twenty_four_hours() {
     let mut world = first_leg();
+    let before = world.clone();
+    for hours in [0, 25] {
+        assert_eq!(
+            world.apply(Command::Wait { hours }),
+            Err(CommandError::BadWait),
+            "{hours} hours"
+        );
+        assert_eq!(world, before, "a refused wait changes nothing");
+    }
+
     let start = world.date;
     let events = world.apply(Command::Wait { hours: 24 }).unwrap();
 

@@ -517,6 +517,8 @@ mod tests {
         open
     }
 
+    /// Drawing changes no one and opens nothing; a scrubber past the end of
+    /// the round is brought back inside it.
     #[test]
     fn the_timeline_draws_without_changing_anyone() {
         for mut person in cast() {
@@ -526,10 +528,7 @@ mod tests {
             assert_eq!(person, before, "{}", before.key);
             assert_eq!(scrub, 14);
         }
-    }
 
-    #[test]
-    fn the_scrubber_stays_inside_the_round() {
         let mut bren = cast().into_iter().find(|p| p.key == "bren").unwrap();
         let mut scrub = 500;
         draw(&mut bren, &mut scrub);

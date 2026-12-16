@@ -31,11 +31,25 @@ fn stand_at(world: &mut World, place: &str, site: &str) {
     }
 }
 
+/// At hour eighteen Bren's schedule puts him at the market: his current
+/// site says so, he is nearby and can be talked to there, and not at his
+/// stored post at the farms.
 #[test]
-fn bren_is_at_the_market_at_hour_eighteen_and_can_be_talked_to_there() {
+fn at_hour_eighteen_bren_is_at_the_market_not_his_stored_post() {
     let mut world = first_leg();
     let bren = person(&world, "bren");
+    let yhlgrym = world.find_place("yhlgrym").unwrap();
+    let market = world.place(yhlgrym).unwrap().find_site("market").unwrap();
     world.hour = 18;
+    assert_eq!(world.current_site(bren), Some((yhlgrym, Some(market))));
+
+    stand_at(&mut world, "yhlgrym", "farms");
+    assert!(!world.nearby_npcs().contains(&bren));
+    assert_eq!(
+        world.apply(Command::Interact { person: bren }),
+        Err(CommandError::NotHere)
+    );
+
     stand_at(&mut world, "yhlgrym", "market");
     assert!(world.nearby_npcs().contains(&bren));
     let events = world.apply(Command::Interact { person: bren }).unwrap();
@@ -43,29 +57,6 @@ fn bren_is_at_the_market_at_hour_eighteen_and_can_be_talked_to_there() {
         events.as_slice(),
         [Event::ConversationOpened { .. }] | [Event::TooHostileToTalk { .. }]
     ));
-}
-
-#[test]
-fn at_hour_eighteen_bren_is_not_at_his_stored_post() {
-    let mut world = first_leg();
-    let bren = person(&world, "bren");
-    world.hour = 18;
-    stand_at(&mut world, "yhlgrym", "farms");
-    assert!(!world.nearby_npcs().contains(&bren));
-    assert_eq!(
-        world.apply(Command::Interact { person: bren }),
-        Err(CommandError::NotHere)
-    );
-}
-
-#[test]
-fn current_site_reads_the_schedule() {
-    let mut world = first_leg();
-    let bren = person(&world, "bren");
-    let yhlgrym = world.find_place("yhlgrym").unwrap();
-    let market = world.place(yhlgrym).unwrap().find_site("market").unwrap();
-    world.hour = 18;
-    assert_eq!(world.current_site(bren), Some((yhlgrym, Some(market))));
 }
 
 #[test]

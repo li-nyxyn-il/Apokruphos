@@ -238,6 +238,8 @@ pub(crate) mod tests {
         assert_eq!(sampler.min_filter, ImageFilterMode::Nearest);
     }
 
+    /// The 3D canvas is 640 × 360 inside a 2 px guard, and the id and
+    /// effects targets match its image.
     #[test]
     fn the_3d_canvas_is_640_by_360_inside_a_2_px_guard() {
         let app = view3d_app(1920, 1080);
@@ -250,8 +252,21 @@ pub(crate) mod tests {
             TextureFormat::Rgba8UnormSrgb
         );
         assert_nearest(&canvas);
+        // The id and effects targets match the canvas image.
+        let targets = app.world().resource::<PixelVistaTargets>().clone();
+        let id = image(&app, &targets.id);
+        let effects = image(&app, &targets.effects);
+        for (target, format) in [(&id, ID_FORMAT), (&effects, EFFECTS_FORMAT)] {
+            assert_eq!(target.size(), UVec2::new(644, 364));
+            assert_eq!(target.texture_descriptor.format, format);
+            assert_nearest(target);
+        }
+        assert_eq!(ID_FORMAT, TextureFormat::R16Uint);
+        assert_eq!(EFFECTS_FORMAT, TextureFormat::Rgba16Float);
     }
 
+    /// The world camera is 3D, with MSAA, tonemapping and dither off,
+    /// drawing into the canvas at 60° across the shown canvas.
     #[test]
     fn the_world_camera_is_3d_with_msaa_tonemapping_and_dither_off() {
         let mut app = view3d_app(1920, 1080);
@@ -281,11 +296,6 @@ pub(crate) mod tests {
         assert!(app.world().contains_resource::<SurfacePaletteGpu>());
         let target = one::<WorldCamera, RenderTarget>(&mut app);
         assert!(matches!(target, RenderTarget::Image(image) if image.handle == canvas));
-    }
-
-    #[test]
-    fn the_field_of_view_is_60_degrees_across_the_shown_canvas() {
-        let mut app = view3d_app(1920, 1080);
         let Projection::Perspective(projection) = one::<WorldCamera, Projection>(&mut app) else {
             panic!("the 3D world camera has a perspective projection");
         };
@@ -298,21 +308,6 @@ pub(crate) mod tests {
             "{across}° across"
         );
         assert!((projection.aspect_ratio - 644.0 / 364.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn the_id_and_effects_targets_match_the_canvas_image() {
-        let app = view3d_app(1920, 1080);
-        let targets = app.world().resource::<PixelVistaTargets>().clone();
-        let id = image(&app, &targets.id);
-        let effects = image(&app, &targets.effects);
-        for (target, format) in [(&id, ID_FORMAT), (&effects, EFFECTS_FORMAT)] {
-            assert_eq!(target.size(), UVec2::new(644, 364));
-            assert_eq!(target.texture_descriptor.format, format);
-            assert_nearest(target);
-        }
-        assert_eq!(ID_FORMAT, TextureFormat::R16Uint);
-        assert_eq!(EFFECTS_FORMAT, TextureFormat::Rgba16Float);
     }
 
     /// Done when (Pixel Vista roadmap step 43): the test scene shows sharp

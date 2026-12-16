@@ -243,7 +243,6 @@ pub fn run(args: &[String]) -> i32 {
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use varif_core::{road_shape_warnings, DataWarning};
 
     fn data() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
@@ -262,11 +261,21 @@ mod tests {
             .roads
     }
 
+    /// The committed slice shapes are what the trace gives, and each trace
+    /// keeps to the drawn road.
     #[test]
     fn the_committed_slice_shapes_are_what_the_trace_gives() {
         let outcomes = shapes(&data(), Way::Trace, &slice(), true).unwrap();
         let roads = committed_roads();
         for outcome in outcomes {
+            assert!(
+                outcome.off_stroke * 20 <= outcome.path_cells,
+                "{} to {}: {} of {} cells off the drawn road",
+                outcome.from,
+                outcome.to,
+                outcome.off_stroke,
+                outcome.path_cells
+            );
             let shape = outcome.shape.expect("the slice roads are all drawn");
             let road = roads
                 .iter()
@@ -282,37 +291,6 @@ mod tests {
     }
 
     #[test]
-    fn the_slice_traces_keep_to_the_drawn_roads() {
-        for outcome in shapes(&data(), Way::Trace, &slice(), true).unwrap() {
-            assert!(
-                outcome.off_stroke * 20 <= outcome.path_cells,
-                "{} to {}: {} of {} cells off the drawn road",
-                outcome.from,
-                outcome.to,
-                outcome.off_stroke,
-                outcome.path_cells
-            );
-        }
-    }
-
-    #[test]
-    fn every_slice_shape_runs_from_place_to_place() {
-        let layout = std::fs::read_to_string(data().join("map_layout.ron")).unwrap();
-        let roads = committed_roads();
-        let warnings = road_shape_warnings(&roads, Some(&layout)).unwrap();
-        assert!(
-            !warnings
-                .iter()
-                .any(|w| matches!(w, DataWarning::ShapeEndOffItsPlace { .. })),
-            "{warnings:?}"
-        );
-        for (a, b) in SLICE_ROADS {
-            let road = roads.iter().find(|r| r.from == a && r.to == b).unwrap();
-            assert!(road.shape.len() >= 2, "{a} to {b} has no shape");
-        }
-    }
-
-    #[test]
     fn the_terrain_draft_finds_a_way_for_each_slice_road() {
         for outcome in shapes(&data(), Way::Draft, &slice(), true).unwrap() {
             let shape = outcome.shape.unwrap();
@@ -320,6 +298,8 @@ mod tests {
         }
     }
 
+    /// A road named backwards still runs from its from, and a road that is
+    /// not there is reported.
     #[test]
     fn a_road_named_backwards_still_runs_from_its_from() {
         let roads = vec![("sthepenhall".to_string(), "falls".to_string())];
@@ -331,10 +311,8 @@ mod tests {
         let shape = outcome.shape.as_ref().unwrap();
         assert_eq!(shape[0], (1192, 1205));
         assert_eq!(*shape.last().unwrap(), (1117, 1303));
-    }
 
-    #[test]
-    fn a_road_that_is_not_there_is_reported() {
+        // A road that is not there is reported.
         let roads = vec![("falls".to_string(), "atzhaim".to_string())];
         let outcome = &shapes(&data(), Way::Trace, &roads, true).unwrap()[0];
         assert!(outcome.shape.is_err());

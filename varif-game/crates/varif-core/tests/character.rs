@@ -117,37 +117,101 @@ fn derived_stats_are_the_floor_of_the_square_root_of_the_product() {
     assert_eq!(sheet.fortitude(), 10);
 }
 
+/// A player's age must fall between sixteen and forty (an NPC is not held to
+/// it); a sheet needs one each of its tongues and a background; and an
+/// inventory may hold no empty stack, blank item name or item twice.
 #[test]
-fn age_must_fall_between_sixteen_and_forty() {
-    assert!(with_sheet("Player", 16, "Maphlian", "Farmer", "").is_ok());
-    assert!(with_sheet("Player", 40, "Maphlian", "Farmer", "").is_ok());
-    assert_eq!(
-        bad_sheet(with_sheet("Player", 15, "Maphlian", "Farmer", "")),
-        SheetError::AgeOutOfRange(15)
-    );
-    assert_eq!(
-        bad_sheet(with_sheet("Player", 41, "Maphlian", "Farmer", "")),
-        SheetError::AgeOutOfRange(41)
-    );
-    // An NPC is not held to the player's age.
-    assert!(with_sheet("Npc(follower: false)", 8, "Maphlian", "Farmer", "").is_ok());
-    assert!(with_sheet("Npc(follower: false)", 80, "Maphlian", "Farmer", "").is_ok());
-}
-
-#[test]
-fn a_sheet_needs_a_tongue_and_a_background() {
-    assert_eq!(
-        bad_sheet(with_sheet("Player", 20, "", "Farmer", "")),
-        SheetError::NoTongue
-    );
-    assert_eq!(
-        bad_sheet(with_sheet("Player", 20, "Maphlian, Maphlian", "Farmer", "")),
-        SheetError::DuplicateTongue(Tongue::Maphlian)
-    );
-    assert_eq!(
-        bad_sheet(with_sheet("Player", 20, "Maphlian", "   ", "")),
-        SheetError::BlankBackground
-    );
+fn a_sheet_out_of_the_rules_is_refused_with_its_reason() {
+    for age in [16, 40] {
+        assert!(
+            with_sheet("Player", age, "Maphlian", "Farmer", "").is_ok(),
+            "age {age}"
+        );
+    }
+    for age in [8, 80] {
+        assert!(
+            with_sheet("Npc(follower: false)", age, "Maphlian", "Farmer", "").is_ok(),
+            "an NPC of {age}"
+        );
+    }
+    let knife = r#"(name: "Knife", type: Goods, count: 1)"#;
+    for (case, age, tongues, background, inventory, error) in [
+        (
+            "too young",
+            15,
+            "Maphlian",
+            "Farmer",
+            String::new(),
+            SheetError::AgeOutOfRange(15),
+        ),
+        (
+            "too old",
+            41,
+            "Maphlian",
+            "Farmer",
+            String::new(),
+            SheetError::AgeOutOfRange(41),
+        ),
+        (
+            "no tongue",
+            20,
+            "",
+            "Farmer",
+            String::new(),
+            SheetError::NoTongue,
+        ),
+        (
+            "a tongue twice",
+            20,
+            "Maphlian, Maphlian",
+            "Farmer",
+            String::new(),
+            SheetError::DuplicateTongue(Tongue::Maphlian),
+        ),
+        (
+            "blank background",
+            20,
+            "Maphlian",
+            "   ",
+            String::new(),
+            SheetError::BlankBackground,
+        ),
+        (
+            "an empty stack",
+            20,
+            "Shentz",
+            "Farmer",
+            r#"(name: "Knife", type: Goods, count: 0)"#.to_string(),
+            SheetError::EmptyStack("Knife".to_string()),
+        ),
+        (
+            "a blank item",
+            20,
+            "Shentz",
+            "Farmer",
+            r#"(name: "  ", type: Goods, count: 1)"#.to_string(),
+            SheetError::BlankItem,
+        ),
+        (
+            "an item twice",
+            20,
+            "Shentz",
+            "Farmer",
+            format!("{knife}, {knife}"),
+            SheetError::DuplicateItem("Knife".to_string()),
+        ),
+    ] {
+        let extra = if inventory.is_empty() {
+            String::new()
+        } else {
+            format!("inventory: [{inventory}]")
+        };
+        assert_eq!(
+            bad_sheet(with_sheet("Player", age, tongues, background, &extra)),
+            error,
+            "{case}"
+        );
+    }
 }
 
 #[test]
@@ -281,43 +345,6 @@ fn rarity_is_seven_levels_and_supplies_start_basic() {
         }
         other => panic!("expected a parse error, got {other}"),
     }
-}
-
-#[test]
-fn a_bad_inventory_is_reported() {
-    assert_eq!(
-        bad_sheet(with_sheet(
-            "Player",
-            20,
-            "Shentz",
-            "Farmer",
-            r#"inventory: [(name: "Knife", type: Goods, count: 0)]"#,
-        )),
-        SheetError::EmptyStack("Knife".to_string())
-    );
-    assert_eq!(
-        bad_sheet(with_sheet(
-            "Player",
-            20,
-            "Shentz",
-            "Farmer",
-            r#"inventory: [(name: "  ", type: Goods, count: 1)]"#,
-        )),
-        SheetError::BlankItem
-    );
-    assert_eq!(
-        bad_sheet(with_sheet(
-            "Player",
-            20,
-            "Shentz",
-            "Farmer",
-            r#"inventory: [
-                (name: "Knife", type: Goods, count: 1),
-                (name: "Knife", type: Goods, count: 1),
-            ]"#,
-        )),
-        SheetError::DuplicateItem("Knife".to_string())
-    );
 }
 
 #[test]

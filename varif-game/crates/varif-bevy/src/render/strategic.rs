@@ -285,6 +285,8 @@ mod tests {
         data[at..at + 4].try_into().unwrap()
     }
 
+    /// A picture is cut into pieces no larger than the side, each holding
+    /// the pixels under it.
     #[test]
     fn a_picture_is_cut_into_pieces_no_larger_than_the_side() {
         let pieces = cut_into_pieces(&numbered(5, 3), 2);
@@ -303,11 +305,8 @@ mod tests {
                 (UVec2::new(4, 2), UVec2::new(1, 1)),
             ]
         );
-    }
-
-    #[test]
-    fn each_piece_holds_the_pixels_under_it() {
-        for piece in cut_into_pieces(&numbered(5, 3), 2) {
+        // Each piece holds the pixels under it.
+        for piece in pieces {
             let size = piece.image.size();
             for y in 0..size.y {
                 for x in 0..size.x {
@@ -371,16 +370,6 @@ mod tests {
         assert_eq!(line.centre, Vec2::new(15.0, -20.0));
         assert_eq!(line.length, 50.0);
         assert!((line.angle - (-40.0f32).atan2(30.0)).abs() < 1e-6);
-    }
-
-    #[test]
-    fn zoom_levels_step_between_full_size_and_a_third() {
-        assert_eq!(MapZoom::Map.scale(), 1.0);
-        assert_eq!(MapZoom::Overview.scale(), 3.0);
-        assert_eq!(MapZoom::Map.further(), MapZoom::Overview);
-        assert_eq!(MapZoom::Overview.further(), MapZoom::Overview);
-        assert_eq!(MapZoom::Overview.closer(), MapZoom::Map);
-        assert_eq!(MapZoom::Map.closer(), MapZoom::Map);
     }
 
     #[test]

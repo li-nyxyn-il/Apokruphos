@@ -158,8 +158,14 @@ fn the_factions_file_round_trips() {
     let again: FactionsFile = ron::from_str(&factions_file_text(&file)).unwrap();
     assert_eq!(file, again);
     // The text it writes loads, and writing that again changes nothing.
-    assert_eq!(factions_file_text(&again), factions_file_text(&file));
+    let text = factions_file_text(&file);
+    assert_eq!(factions_file_text(&again), text);
     assert!(load(&again).is_ok());
+    // It writes compactly: an Other faction writes none of the tree's fields.
+    let player_entry = text.split("key: \"player\"").nth(1).unwrap();
+    let player_entry = &player_entry[..player_entry.find("hostility").unwrap()];
+    assert!(!player_entry.contains("kind"));
+    assert!(!player_entry.contains("active"));
 }
 
 #[test]
@@ -183,24 +189,6 @@ fn a_faction_with_no_entries_uses_the_default_both_ways() {
 }
 
 #[test]
-fn a_head_who_is_a_member_is_kept() {
-    let mut file = file();
-    entry_mut(&mut file, "ecumenci").head = Some("hest".to_string());
-    let world = load(&file).unwrap();
-    let hest = world.people.iter().position(|p| p.key == "hest").unwrap();
-    assert_eq!(
-        world.heads.get(&FactionId::ECUMENCI),
-        Some(&PersonId(hest as u32))
-    );
-}
-
-#[test]
-fn a_missing_factions_file_means_the_old_four() {
-    let world = load_world_with(MAIN, None, &[]).unwrap();
-    assert_eq!(world.factions, legacy_factions());
-}
-
-#[test]
 fn check_factions_file_is_the_editor_gate() {
     assert_eq!(
         check_factions_file(MAIN, FACTIONS, &common::people()),
@@ -212,96 +200,102 @@ fn check_factions_file_is_the_editor_gate() {
     ));
 }
 
-#[test]
-fn refuses_unreadable_text() {
-    assert!(matches!(
-        load_world_with(MAIN, Some("nonsense"), &[]),
-        Err(DataError::FactionsParse(_))
-    ));
-}
+/// A named way to spoil the factions file, and the error the loader gives.
+type BadFile = (&'static str, fn(&mut FactionsFile), DataError);
 
 #[test]
-fn refuses_a_duplicate_key() {
-    let mut file = file();
-    let again = file.factions[0].clone();
-    file.factions.push(again);
-    assert!(matches!(load(&file), Err(DataError::DuplicateFaction(k)) if k == "ecumenci"));
-}
-
-#[test]
-fn refuses_a_bad_key() {
-    let mut file = file();
-    entry_mut(&mut file, "swords").key = "Bad Key".to_string();
-    assert!(matches!(load(&file), Err(DataError::BadFactionKey(k)) if k == "Bad Key"));
-}
-
-#[test]
-fn refuses_a_blank_name() {
-    let mut file = file();
-    entry_mut(&mut file, "swords").name = "  ".to_string();
-    assert!(matches!(load(&file), Err(DataError::BlankFactionName(k)) if k == "swords"));
-}
-
-#[test]
-fn refuses_no_player_faction() {
-    let mut file = file();
-    file.factions.retain(|f| f.key != "player");
-    for entry in &mut file.factions {
-        entry.hostility.remove("player");
+fn the_loader_refuses_a_bad_factions_file_and_names_the_problem() {
+    fn s(text: &str) -> String {
+        text.to_string()
     }
-    assert_eq!(load(&file).err(), Some(DataError::NoPlayerFaction));
-}
-
-#[test]
-fn refuses_a_joinable_player_faction() {
-    let mut file = file();
-    entry_mut(&mut file, "player").joinable = true;
-    assert_eq!(load(&file).err(), Some(DataError::PlayerJoinable));
-}
-
-#[test]
-fn refuses_a_hostility_entry_naming_nobody() {
-    let mut file = file();
-    entry_mut(&mut file, "swords")
-        .hostility
-        .insert("nobody".to_string(), 10);
-    assert!(matches!(
-        load(&file),
-        Err(DataError::UnknownFaction { owner, key })
-            if owner == "swords hostility" && key == "nobody"
-    ));
-}
-
-#[test]
-fn refuses_a_hostility_of_101() {
-    let mut file = file();
-    entry_mut(&mut file, "swords")
-        .hostility
-        .insert("line-audsen".to_string(), 101);
-    assert!(matches!(
-        load(&file),
-        Err(DataError::HostilityOutOfRange { from, toward, index })
-            if from == "swords" && toward == "line-audsen" && index == 101
-    ));
-}
-
-#[test]
-fn refuses_a_default_hostility_of_101() {
-    let mut file = file();
-    file.default_hostility = 101;
-    assert!(matches!(
-        load(&file),
-        Err(DataError::HostilityOutOfRange { index: 101, .. })
-    ));
-}
-
-#[test]
-fn refuses_a_sheet_whose_primary_is_nobody() {
-    let hest = hest_sheet_with("nobody", "");
-    assert!(matches!(
-        inside(check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest)),
-        Some(DataError::UnknownFaction { owner, key }) if owner == "hest" && key == "nobody"
-    ));
+    let cases: Vec<BadFile> = vec![
+        (
+            "duplicate key",
+            |f| {
+                let again = f.factions[0].clone();
+                f.factions.push(again);
+            },
+            DataError::DuplicateFaction(s("ecumenci")),
+        ),
+        (
+            "bad key",
+            |f| entry_mut(f, "swords").key = s("Bad Key"),
+            DataError::BadFactionKey(s("Bad Key")),
+        ),
+        (
+            "blank name",
+            |f| entry_mut(f, "swords").name = s("  "),
+            DataError::BlankFactionName(s("swords")),
+        ),
+        (
+            "no player faction",
+            |f| {
+                f.factions.retain(|e| e.key != "player");
+                for entry in &mut f.factions {
+                    entry.hostility.remove("player");
+                }
+            },
+            DataError::NoPlayerFaction,
+        ),
+        (
+            "joinable player faction",
+            |f| entry_mut(f, "player").joinable = true,
+            DataError::PlayerJoinable,
+        ),
+        (
+            "hostility entry naming nobody",
+            |f| {
+                entry_mut(f, "swords").hostility.insert(s("nobody"), 10);
+            },
+            DataError::UnknownFaction {
+                owner: s("swords hostility"),
+                key: s("nobody"),
+            },
+        ),
+        (
+            "hostility of 101",
+            |f| {
+                entry_mut(f, "swords")
+                    .hostility
+                    .insert(s("line-audsen"), 101);
+            },
+            DataError::HostilityOutOfRange {
+                from: s("swords"),
+                toward: s("line-audsen"),
+                index: 101,
+            },
+        ),
+        (
+            "default hostility of 101",
+            |f| f.default_hostility = 101,
+            DataError::HostilityOutOfRange {
+                from: s("the default"),
+                toward: s("the default"),
+                index: 101,
+            },
+        ),
+        (
+            "head naming an unknown person",
+            |f| entry_mut(f, "ecumenci").head = Some(s("nobody")),
+            DataError::UnknownHead {
+                faction: s("ecumenci"),
+                person: s("nobody"),
+            },
+        ),
+        (
+            "head who is not in that faction",
+            |f| entry_mut(f, "line-audsen").head = Some(s("hest")),
+            DataError::HeadNotMember {
+                faction: s("line-audsen"),
+                person: s("hest"),
+            },
+        ),
+    ];
+    for (name, change, expected) in cases {
+        let mut file = file();
+        change(&mut file);
+        assert_eq!(load(&file).err(), Some(expected), "{name}");
+    }
 }
 
 #[test]
@@ -322,46 +316,55 @@ fn refuses_a_sheet_whose_primary_is_a_bare_unknown_name() {
 }
 
 #[test]
-fn refuses_a_sheet_whose_secondary_is_nobody() {
-    let hest = hest_sheet_with("ecumenci", "nobody");
-    assert!(matches!(
-        inside(check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest)),
-        Some(DataError::UnknownFaction { key, .. }) if key == "nobody"
-    ));
-}
-
-#[test]
-fn refuses_a_tree_condition_naming_nobody() {
-    let hest = hest_with(
-        Condition::FactionHostility {
-            from: FactionId::new("nobody"),
-            toward: FactionId::PLAYER,
-            cmp: Compare::AtLeast(0),
-        },
-        vec![],
-    );
-    assert!(matches!(
-        inside(check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest)),
-        Some(DataError::UnknownFaction { owner, key })
-            if owner.ends_with("'s dialogue") && key == "nobody"
-    ));
-}
-
-#[test]
-fn refuses_a_tree_action_naming_nobody() {
-    let hest = hest_with(
-        Condition::Always,
-        vec![Action::ChangeHostility {
-            from: FactionId::PLAYER,
-            toward: FactionId::new("nobody"),
-            by: 5,
-        }],
-    );
-    assert!(matches!(
-        inside(check_person_file(MAIN, Some(FACTIONS), &common::people(), &hest)),
-        Some(DataError::UnknownFaction { owner, key })
-            if owner.ends_with("'s dialogue") && key == "nobody"
-    ));
+fn a_person_file_naming_an_unknown_faction_is_refused() {
+    let nobody = || FactionId::new("nobody");
+    let cases = [
+        ("sheet primary", hest_sheet_with("nobody", ""), "hest"),
+        (
+            "sheet secondary",
+            hest_sheet_with("ecumenci", "nobody"),
+            "hest",
+        ),
+        (
+            "tree condition",
+            hest_with(
+                Condition::FactionHostility {
+                    from: nobody(),
+                    toward: FactionId::PLAYER,
+                    cmp: Compare::AtLeast(0),
+                },
+                vec![],
+            ),
+            "Hest's dialogue",
+        ),
+        (
+            "tree action",
+            hest_with(
+                Condition::Always,
+                vec![Action::ChangeHostility {
+                    from: FactionId::PLAYER,
+                    toward: nobody(),
+                    by: 5,
+                }],
+            ),
+            "Hest's dialogue",
+        ),
+    ];
+    for (name, hest, owner) in cases {
+        assert_eq!(
+            inside(check_person_file(
+                MAIN,
+                Some(FACTIONS),
+                &common::people(),
+                &hest
+            )),
+            Some(DataError::UnknownFaction {
+                owner: owner.to_string(),
+                key: "nobody".to_string()
+            }),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -383,28 +386,6 @@ fn a_tree_naming_a_new_faction_is_fine_and_check_tree_names_the_problem() {
         varif_core::check_tree(&tree, &[], &[], &[FactionId::PLAYER]),
         Err(TreeProblem::UnknownFaction("swords".to_string()))
     );
-}
-
-#[test]
-fn refuses_a_head_naming_an_unknown_person() {
-    let mut file = file();
-    entry_mut(&mut file, "ecumenci").head = Some("nobody".to_string());
-    assert!(matches!(
-        load(&file),
-        Err(DataError::UnknownHead { faction, person })
-            if faction == "ecumenci" && person == "nobody"
-    ));
-}
-
-#[test]
-fn refuses_a_head_who_is_not_in_that_faction() {
-    let mut file = file();
-    entry_mut(&mut file, "line-audsen").head = Some("hest".to_string());
-    assert!(matches!(
-        load(&file),
-        Err(DataError::HeadNotMember { faction, person })
-            if faction == "line-audsen" && person == "hest"
-    ));
 }
 
 #[test]

@@ -46,6 +46,8 @@ fn names(world: &World, stops: &[varif_core::PlaceId]) -> Vec<String> {
         .collect()
 }
 
+/// Every way round the loop is found, quickest first; a cut-off place has
+/// none.
 #[test]
 fn every_way_round_the_loop_is_found_quickest_first() {
     let world = loop_map();
@@ -65,6 +67,11 @@ fn every_way_round_the_loop_is_found_quickest_first() {
         (routes[1].length, routes[1].time),
         (Distance::from_leagues(20), GameMinutes::from_hours(20))
     );
+
+    // A cut-off place, and the place itself, have no routes.
+    let isle = world.find_place("isle").unwrap();
+    assert!(world.routes_between(gate, isle).is_empty());
+    assert!(world.routes_between(gate, gate).is_empty());
 }
 
 #[test]
@@ -88,15 +95,6 @@ fn a_route_never_passes_the_same_place_twice() {
         );
     }
     assert_eq!(world.routes_between(well, hill).len(), 2);
-}
-
-#[test]
-fn a_cut_off_place_has_no_routes() {
-    let world = loop_map();
-    let gate = world.find_place("gate").unwrap();
-    let isle = world.find_place("isle").unwrap();
-    assert!(world.routes_between(gate, isle).is_empty());
-    assert!(world.routes_between(gate, gate).is_empty());
 }
 
 #[test]

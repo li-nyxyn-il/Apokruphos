@@ -30,14 +30,6 @@ fn hour_of(day: u32) -> u64 {
     ))
 }
 
-#[test]
-fn the_real_file_loads_and_every_region_has_its_climate() {
-    let climates = climates();
-    assert!(climates.climate(DEFAULT_CLIMATE).is_some());
-    let world = load_world(FIRST_LEG).unwrap();
-    assert_eq!(climates.check_regions(&world.regions), Ok(()));
-}
-
 /// Done when (roadmap step 60): the same seed and time give the same
 /// weather, whatever was asked before and in whatever order.
 #[test]
@@ -135,9 +127,14 @@ fn asking_the_weather_changes_nothing_in_the_world() {
     assert_eq!(world.party_weather(&empty), None);
 }
 
+/// The real file loads and every region has its climate; broken climate
+/// files are refused.
 #[test]
 fn broken_climate_files_are_refused() {
     let base = climates();
+    assert!(base.climate(DEFAULT_CLIMATE).is_some());
+    let mut world = load_world(FIRST_LEG).unwrap();
+    assert_eq!(base.check_regions(&world.regions), Ok(()));
     let refused = |edit: &dyn Fn(&mut Climates)| {
         let mut climates = base.clone();
         edit(&mut climates);
@@ -197,7 +194,6 @@ fn broken_climate_files_are_refused() {
         Err(WeatherError::Parse(_))
     ));
     // A region naming a climate the file lacks.
-    let mut world = load_world(FIRST_LEG).unwrap();
     world.regions[0].climate = Some("tundra".to_string());
     assert!(matches!(
         base.check_regions(&world.regions),

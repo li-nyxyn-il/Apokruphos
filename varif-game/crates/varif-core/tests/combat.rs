@@ -164,26 +164,17 @@ fn brawl(seed: u64, order: &[usize]) -> (Fight, Vec<Vec<CombatEvent>>) {
     (fight, log)
 }
 
+/// The same seed and plans give the same log and the same fight, in
+/// whatever order the fighters are listed; another seed gives another fight.
 #[test]
-fn the_same_seed_and_plans_give_the_same_log() {
-    let (fight_a, log_a) = brawl(77, &[0, 1, 2, 3]);
-    let (fight_b, log_b) = brawl(77, &[0, 1, 2, 3]);
-    assert_eq!(log_a, log_b);
-    assert_eq!(fight_a, fight_b);
-}
-
-#[test]
-fn shuffling_the_fighters_changes_nothing() {
+fn a_brawl_depends_on_its_seed_and_plans_alone() {
     let (fight_a, log_a) = brawl(5, &[0, 1, 2, 3]);
-    for order in [[3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2]] {
+    for order in [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2]] {
         let (fight_b, log_b) = brawl(5, &order);
-        assert_eq!(log_a, log_b);
-        assert_eq!(fight_a, fight_b);
+        assert_eq!(log_a, log_b, "{order:?}");
+        assert_eq!(fight_a, fight_b, "{order:?}");
     }
-}
 
-#[test]
-fn another_seed_gives_another_fight() {
     let logs: Vec<_> = (0..8).map(|seed| brawl(seed, &[0, 1, 2, 3]).1).collect();
     assert!(logs.iter().any(|log| log != &logs[0]));
 }
@@ -200,23 +191,21 @@ fn a_golden_brawl_keeps_its_log() {
 
 const GOLDEN_BRAWL: u64 = 1_729_428_482_597_018_608;
 
+/// Two fighters can swap cells, and three can rotate, with no one blocked.
 #[test]
-fn two_fighters_can_swap_cells() {
-    let mut fight = fight(1, vec![fighter(A, 0, 3, 3), fighter(B, 0, 4, 3)]);
-    let events = fight
+fn fighters_can_swap_and_rotate_cells() {
+    let mut swap = fight(1, vec![fighter(A, 0, 3, 3), fighter(B, 0, 4, 3)]);
+    let events = swap
         .resolve_round(&plans(&[
             (A, Plan::of([tile(4, 3)])),
             (B, Plan::of([tile(3, 3)])),
         ]))
         .unwrap();
     assert!(blocked(&events).is_empty());
-    assert_eq!(cell_of(&fight, A), Cell::new(4, 3));
-    assert_eq!(cell_of(&fight, B), Cell::new(3, 3));
-}
+    assert_eq!(cell_of(&swap, A), Cell::new(4, 3));
+    assert_eq!(cell_of(&swap, B), Cell::new(3, 3));
 
-#[test]
-fn three_fighters_can_rotate() {
-    let mut fight = fight(
+    let mut rotate = fight(
         1,
         vec![
             fighter(A, 0, 3, 3),
@@ -224,16 +213,16 @@ fn three_fighters_can_rotate() {
             fighter(C, 0, 4, 4),
         ],
     );
-    fight
+    rotate
         .resolve_round(&plans(&[
             (A, Plan::of([tile(4, 3)])),
             (B, Plan::of([tile(4, 4)])),
             (C, Plan::of([tile(3, 3)])),
         ]))
         .unwrap();
-    assert_eq!(cell_of(&fight, A), Cell::new(4, 3));
-    assert_eq!(cell_of(&fight, B), Cell::new(4, 4));
-    assert_eq!(cell_of(&fight, C), Cell::new(3, 3));
+    assert_eq!(cell_of(&rotate, A), Cell::new(4, 3));
+    assert_eq!(cell_of(&rotate, B), Cell::new(4, 4));
+    assert_eq!(cell_of(&rotate, C), Cell::new(3, 3));
 }
 
 #[test]
@@ -698,6 +687,8 @@ fn a_fighter_from_a_sheet_carries_their_weapon_and_armour() {
     assert_eq!(me.weapon, Weapon::FISTS);
 }
 
+/// A world keeps its seed and counts its fights, through a save; an old save
+/// without a seed gets one once and keeps it.
 #[test]
 fn a_world_keeps_its_seed_and_counts_its_fights() {
     let mut world: World = load_world(FIRST_LEG).unwrap();
@@ -711,15 +702,11 @@ fn a_world_keeps_its_seed_and_counts_its_fights() {
     world.open_fight_seed();
     assert_eq!(world.rng, before);
 
-    let reloaded = World::from_ron(&world.to_ron().unwrap()).unwrap();
+    let mut text = world.to_ron().unwrap();
+    let reloaded = World::from_ron(&text).unwrap();
     assert_eq!(reloaded.game_seed(), seed);
     assert_eq!(reloaded.next_fight_id, 3);
-}
 
-#[test]
-fn an_old_save_gets_a_seed_once_and_keeps_it() {
-    let world: World = load_world(FIRST_LEG).unwrap();
-    let mut text = world.to_ron().unwrap();
     // Remove the game seed, as a save from before it was kept.
     let start = text.find("game_seed:").unwrap();
     let end = start + text[start..].find('\n').unwrap() + 1;

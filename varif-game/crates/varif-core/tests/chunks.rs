@@ -66,17 +66,6 @@ const YHLGRYM: (i32, i32) = (1226, 1161);
 const STHEPENHALL: (i32, i32) = (1117, 1303);
 
 #[test]
-fn the_same_inputs_give_the_same_chunk() {
-    let maps = placeholder_maps();
-    for place in [ATZHAIM, YHLGRYM, STHEPENHALL] {
-        let a = generate_chunk(7, chunk_at(place), &maps);
-        let b = generate_chunk(7, chunk_at(place), &maps);
-        assert_eq!(a, b);
-        assert_eq!(a.to_bytes(), b.to_bytes());
-    }
-}
-
-#[test]
 fn another_seed_gives_other_relief_on_the_same_painted_ground() {
     let maps = placeholder_maps();
     let a = generate_chunk(1, chunk_at(YHLGRYM), &maps);

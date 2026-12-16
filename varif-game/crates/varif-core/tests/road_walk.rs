@@ -361,6 +361,8 @@ fn travel_from_inside_a_town_walks_to_the_gate_first() {
     assert_eq!(world.journey.unwrap().walked.walk_minutes(), 60);
 }
 
+/// A step two cells away, on horseback, or off a town's streets other than
+/// by its gate is refused, and a refused step changes nothing.
 #[test]
 fn steps_that_cannot_be_taken_change_nothing() {
     let mut world = first_leg();
@@ -394,13 +396,10 @@ fn steps_that_cannot_be_taken_change_nothing() {
     world.travel_mode = TravelMode::OnFoot;
     assert_eq!(world, before);
     assert_eq!(bubble, kept);
-}
 
-#[test]
-fn in_a_town_only_a_gate_leads_onto_the_road() {
+    // In a town, only a gate leads onto the road.
     let mut world = first_leg();
     stand_at(&mut world, "yhlgrym", "market");
-    let gen = ground(&world);
     let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
     let here = bubble.party;
     let next = [(1, 0), (-1, 0), (0, 1), (0, -1)]

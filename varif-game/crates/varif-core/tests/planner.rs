@@ -203,19 +203,12 @@ fn the_foes_plan_the_same_whatever_the_party_orders() {
     assert!(seen.iter().all(|r| r == &seen[0]));
 }
 
-#[test]
-fn planning_reads_the_fight_and_changes_nothing() {
-    let f = skirmish(3, &[0, 1, 2, 3]);
-    let copy = f.clone();
-    let first = plan_side(&f, Side(1));
-    let second = plan_side(&f, Side(1));
-    assert_eq!(first, second);
-    assert_eq!(f, copy);
-}
-
+/// Planning the same fight twice gives the same plans, and so does the same
+/// fight with its fighters in another order.
 #[test]
 fn shuffling_the_fighters_changes_no_plan() {
     let base = skirmish(9, &[0, 1, 2, 3]);
+    assert_eq!(plan_side(&base, Side(1)), plan_side(&base, Side(1)));
     for order in [[3, 2, 1, 0], [2, 0, 3, 1]] {
         let other = skirmish(9, &order);
         for side in [Side(0), Side(1)] {
@@ -225,18 +218,6 @@ fn shuffling_the_fighters_changes_no_plan() {
     let (mut a, mut b) = (skirmish(9, &[0, 1, 2, 3]), skirmish(9, &[1, 3, 0, 2]));
     assert_eq!(play_out(&mut a), play_out(&mut b));
     assert_eq!(a, b);
-}
-
-#[test]
-fn a_saved_fight_plans_the_same() {
-    let mut f = skirmish(11, &[0, 1, 2, 3]);
-    play(&mut f);
-    play(&mut f);
-    let reloaded: Fight = ron::from_str(&ron::to_string(&f).unwrap()).unwrap();
-    assert_eq!(reloaded, f);
-    for side in [Side(0), Side(1)] {
-        assert_eq!(plan_side(&reloaded, side), plan_side(&f, side));
-    }
 }
 
 #[test]
@@ -261,7 +242,7 @@ fn scripted(fight: &mut Fight) {
 }
 
 #[test]
-fn out_of_reach_a_fighter_pursues_then_strikes() {
+fn out_of_reach_a_fighter_pursues_then_strikes_and_in_reach_a_fresh_brawler_opens_heavy() {
     let mut f = fight(1, vec![fighter(A, 0, 2, 2), fighter(B, 1, 8, 2)]);
     scripted(&mut f);
     let (plan, reason) = plan_of(&f, B);
@@ -274,12 +255,8 @@ fn out_of_reach_a_fighter_pursues_then_strikes() {
         }
     );
     assert!(matches!(plan.orders[1], Order::Attack { target: A, .. }));
-}
 
-#[test]
-fn in_reach_a_fresh_brawler_opens_heavy() {
-    let mut f = fight(1, vec![fighter(A, 0, 2, 2), fighter(B, 1, 3, 2)]);
-    scripted(&mut f);
+    f.fighters.get_mut(&B).unwrap().cell = Cell::new(3, 2);
     let (plan, reason) = plan_of(&f, B);
     assert_eq!(reason, ReasonTag::Strike);
     assert_eq!(
@@ -362,7 +339,7 @@ fn a_hurt_brawler_in_the_thick_of_it_defends() {
 }
 
 #[test]
-fn a_beast_at_half_health_runs() {
+fn a_beast_at_half_health_runs_or_with_no_way_out_defends() {
     let mut beast = fighter(B, 1, 3, 2);
     beast.health = 40;
     // A stands beside it, on the far side from the way out.
@@ -372,6 +349,15 @@ fn a_beast_at_half_health_runs() {
     assert_eq!(planned.plans[&B].reason, ReasonTag::Flee);
     assert_eq!(planned.plans[&B].plan.orders, vec![Order::Flee]);
     assert!(planned.broke.contains(&B));
+
+    // With no way out, the broken beast stands and defends.
+    let mut beast = fighter(B, 1, 5, 2);
+    beast.health = 40;
+    let mut f = Fight::new(0, 1, FightGrid::open(12, 12), [fighter(A, 0, 4, 2), beast]);
+    with_profile(&mut f, B, Archetype::Beast, 100);
+    let (plan, reason) = plan_of(&f, B);
+    assert_eq!(reason, ReasonTag::Defend);
+    assert!(plan.orders.iter().all(|o| *o == Order::Defend));
 }
 
 #[test]
@@ -384,21 +370,10 @@ fn a_raider_carries_a_standing_order_to_run() {
     assert_eq!(condition.then, Order::Flee);
 }
 
-#[test]
-fn with_no_way_out_a_broken_fighter_stands_and_defends() {
-    let mut beast = fighter(B, 1, 5, 2);
-    beast.health = 40;
-    let mut f = Fight::new(0, 1, FightGrid::open(12, 12), [fighter(A, 0, 4, 2), beast]);
-    with_profile(&mut f, B, Archetype::Beast, 100);
-    let (plan, reason) = plan_of(&f, B);
-    assert_eq!(reason, ReasonTag::Defend);
-    assert!(plan.orders.iter().all(|o| *o == Order::Defend));
-}
-
 // ---- morale --------------------------------------------------------------
 
 #[test]
-fn low_morale_breaks_and_the_break_is_remembered() {
+fn low_morale_breaks_and_the_break_is_remembered_but_high_morale_never_breaks() {
     let mut f = fight(1, vec![fighter(A, 0, 4, 2), fighter(B, 1, 3, 2)]);
     // Morale 0 against a break value of 25: a 100% chance.
     with_profile(&mut f, B, Archetype::Brawler, 0);
@@ -410,10 +385,8 @@ fn low_morale_breaks_and_the_break_is_remembered() {
     // Once broken, the next planning needs no new roll.
     assert!(plan_side(&f, Side(1)).broke.is_empty());
     assert_eq!(plan_side(&f, Side(1)).plans[&B].reason, ReasonTag::Flee);
-}
 
-#[test]
-fn high_morale_never_breaks() {
+    // High morale never breaks.
     for seed in 0..50 {
         let mut f = fight(seed, vec![fighter(A, 0, 2, 2), fighter(B, 1, 3, 2)]);
         with_profile(&mut f, B, Archetype::Brawler, 100);

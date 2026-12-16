@@ -94,22 +94,17 @@ pub fn roll_range(value: u64, min: u32, max: u32) -> u32 {
 mod tests {
     use super::*;
 
+    /// The generator is pinned: the same seed gives the same numbers,
+    /// SplitMix from seed zero gives the known first value, and `mix` is the
+    /// generator's own step.
     #[test]
-    fn the_same_seed_gives_the_same_numbers() {
+    fn the_generator_is_pinned() {
         let mut a = Rng::new(192);
         let mut b = Rng::new(192);
         for _ in 0..100 {
             assert_eq!(a.next_u64(), b.next_u64());
         }
-    }
-
-    #[test]
-    fn splitmix_from_seed_zero_gives_the_known_first_value() {
         assert_eq!(Rng::new(0).next_u64(), 0xE220_A839_7B1D_CDAF);
-    }
-
-    #[test]
-    fn mix_matches_the_generator() {
         assert_eq!(mix(0x9E37_79B9_7F4A_7C15), Rng::new(0).next_u64());
     }
 

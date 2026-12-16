@@ -1578,6 +1578,7 @@ mod tests {
     /// sun, a fire and a fog bank on grass: every pixel an effect touched
     /// keeps to the hues of what it was blended from (no stray hue), and
     /// every pixel no effect touched is its surface's exact palette colour.
+    /// A stray hue put in by hand fails the check.
     #[test]
     fn the_effect_hue_check_passes_and_surfaces_stay_in_palette() {
         let palette = Palette::bundled();
@@ -1612,6 +1613,18 @@ mod tests {
                 assert!(clear > 0, "some ground is clear of every effect");
             }
         }
+
+        // And the check does catch a stray hue: a saturated green where
+        // the fire is.
+        let (fx, input) = scene(&palette, 0.0, false);
+        let mut output = fx.composite(&input);
+        let fire = output
+            .iter()
+            .position(|p| p.covered && p.sources & source::FIRE != 0)
+            .expect("a fire pixel");
+        output[fire].rgb = [40, 200, 40];
+        let failing = hue_check(&palette, fx_rows(&palette), &input, &output);
+        assert_eq!(failing, vec![fire]);
     }
 
     fn fx_rows(palette: &Palette) -> EffectRows {
@@ -1677,13 +1690,6 @@ mod tests {
         let plain = EffectRows::new(&palette, LightMode::Golden);
         assert_eq!(plain.with_sun(&palette, "No Such Colour"), plain);
         assert_eq!(plain.sun_pos(&palette), 1.0);
-    }
-
-    /// The shader's star array is as long as the CPU's.
-    #[test]
-    fn the_shader_holds_every_star() {
-        assert!(EFFECTS_SHADER_SOURCE.contains(&format!("array<vec4<f32>, {MAX_STARS}>")));
-        assert!(EFFECTS_SHADER_SOURCE.contains(&format!("min(fx.star_count, {MAX_STARS}u)")));
     }
 
     /// Torches stand at the town sites nearest the start, never more than
@@ -1818,8 +1824,12 @@ mod tests {
         assert_ne!(draw(40), draw(43));
     }
 
+    /// The shader's star and smoke arrays are as long as the CPU's, and
+    /// its smoke constants are the CPU's.
     #[test]
-    fn the_shader_holds_every_smoke() {
+    fn the_shader_holds_every_star_and_smoke() {
+        assert!(EFFECTS_SHADER_SOURCE.contains(&format!("array<vec4<f32>, {MAX_STARS}>")));
+        assert!(EFFECTS_SHADER_SOURCE.contains(&format!("min(fx.star_count, {MAX_STARS}u)")));
         assert!(EFFECTS_SHADER_SOURCE.contains(&format!("smokes: array<vec4<f32>, {MAX_SMOKES}>")));
         assert!(EFFECTS_SHADER_SOURCE.contains(&format!("min(fx.smoke_count, {MAX_SMOKES}u)")));
         for (name, value) in [
@@ -1836,21 +1846,6 @@ mod tests {
             let shader: f32 = text[..text.find(';').unwrap()].parse().unwrap();
             assert_eq!(shader, value, "{name}");
         }
-    }
-
-    #[test]
-    fn a_stray_hue_fails_the_check() {
-        let palette = Palette::bundled();
-        let (fx, input) = scene(&palette, 0.0, false);
-        let mut output = fx.composite(&input);
-        let fire = output
-            .iter()
-            .position(|p| p.covered && p.sources & source::FIRE != 0)
-            .expect("a fire pixel");
-        // A saturated green where the fire is.
-        output[fire].rgb = [40, 200, 40];
-        let failing = hue_check(&palette, fx_rows(&palette), &input, &output);
-        assert_eq!(failing, vec![fire]);
     }
 
     #[test]

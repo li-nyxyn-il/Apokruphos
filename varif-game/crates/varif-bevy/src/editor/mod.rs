@@ -1108,13 +1108,20 @@ mod tests {
         assert!(!person_path(&dir, "jonnoj").exists());
     }
 
+    /// Deleting a main file person who was never saved does nothing; once
+    /// saved, Delete removes the file and brings back the original.
     #[test]
-    fn deleting_a_saved_main_file_person_restores_the_original() {
+    fn deleting_a_main_file_person_restores_the_original_only_once_saved() {
         let dir = scratch_dir();
         let mut state = state_in(&dir);
         let at = index_of(&state, "jonnoj");
         let original = state.people[at].clone();
         state.select(Some(at));
+        let count = state.people.len();
+        state.delete();
+        assert_eq!(state.people.len(), count);
+        assert!(state.status.contains("nothing to delete"));
+
         state.people[at].name = "Changed".to_string();
         state.save();
         let count = state.people.len();
@@ -1126,18 +1133,6 @@ mod tests {
         assert_eq!(state.people[at], original);
         assert!(state.is_unsaved_main_person(at));
         assert!(state.status.contains("back in the list"));
-    }
-
-    #[test]
-    fn deleting_an_unsaved_main_file_person_does_nothing() {
-        let dir = scratch_dir();
-        let mut state = state_in(&dir);
-        let at = index_of(&state, "jonnoj");
-        let count = state.people.len();
-        state.select(Some(at));
-        state.delete();
-        assert_eq!(state.people.len(), count);
-        assert!(state.status.contains("nothing to delete"));
     }
 
     #[test]
@@ -1185,20 +1180,8 @@ mod tests {
         assert!(!state.status.contains("shadowed"));
     }
 
-    #[test]
-    fn a_broken_people_file_does_not_stop_the_editor_opening() {
-        let dir = scratch_dir();
-        fs::create_dir_all(logic::people_dir(&dir)).unwrap();
-        fs::write(person_path(&dir, "broken"), "this is not ron").unwrap();
-        let plain = people_from(TEST_MAIN, None, &[]).unwrap().len();
-
-        let state = state_in(&dir);
-        assert_eq!(state.broken.len(), 1);
-        assert_eq!(state.broken[0].0, "broken");
-        assert_eq!(state.people.len(), plain);
-        assert!(state.status.contains("do not load"));
-    }
-
+    /// Broken people files do not stop the editor opening: they are set
+    /// aside, New and Duplicate skip their keys, and Save refuses them.
     #[test]
     fn new_and_duplicate_skip_a_set_aside_file_and_save_refuses_its_key() {
         let dir = scratch_dir();
@@ -1207,8 +1190,13 @@ mod tests {
         let copy_path = person_path(&dir, "jonnoj-copy");
         fs::write(&new_path, "not ron").unwrap();
         fs::write(&copy_path, "not ron either").unwrap();
+        let plain = people_from(TEST_MAIN, None, &[]).unwrap().len();
         let mut state = state_in(&dir);
-        assert_eq!(state.broken.len(), 2);
+        let mut broken: Vec<&str> = state.broken.iter().map(|b| b.0.as_str()).collect();
+        broken.sort_unstable();
+        assert_eq!(broken, ["jonnoj-copy", "new-npc"]);
+        assert_eq!(state.people.len(), plain);
+        assert!(state.status.contains("do not load"), "{}", state.status);
 
         state.new_person("yhlgrym", Some("gate"));
         assert_eq!(state.people[state.selected.unwrap()].key, "new-npc-2");
@@ -1281,8 +1269,10 @@ mod tests {
         .is_some());
     }
 
+    /// World mode refuses a delete that something names, saying what, and
+    /// does not write a single world file.
     #[test]
-    fn world_mode_does_not_write_a_single_world_file() {
+    fn world_mode_refuses_a_named_delete_and_a_single_world_file() {
         use world_mode::WorldAction;
         let dir = scratch_dir();
         let mut state = state_in(&dir);
@@ -1290,20 +1280,8 @@ mod tests {
             .unwrap()
             .1;
         assert!(state.world.dir.is_none());
-        state.run_world_action(WorldAction::New, &mut context);
-        state.run_world_action(WorldAction::Save, &mut context);
-        assert!(state.status.contains("world folder"), "{}", state.status);
-        assert!(state.world.doc.is_dirty());
-    }
 
-    #[test]
-    fn a_refused_world_delete_says_what_names_the_row() {
-        use world_mode::WorldAction;
-        let dir = scratch_dir();
-        let mut state = state_in(&dir);
-        let mut context = EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf())
-            .unwrap()
-            .1;
+        // A refused delete says what names the row and changes nothing.
         state.run_world_action(WorldAction::SelectPlace(0), &mut context);
         state.run_world_action(WorldAction::Delete, &mut context);
         assert!(
@@ -1312,6 +1290,11 @@ mod tests {
             state.status
         );
         assert!(!state.world.doc.is_dirty());
+
+        state.run_world_action(WorldAction::New, &mut context);
+        state.run_world_action(WorldAction::Save, &mut context);
+        assert!(state.status.contains("world folder"), "{}", state.status);
+        assert!(state.world.doc.is_dirty());
     }
 
     #[test]
@@ -1395,6 +1378,8 @@ mod tests {
         assert!(!state.has_error, "{:?}", state.problems);
     }
 
+    /// Renaming a faction with a saved member saves factions.ron and the
+    /// member together, and does so again on a second rename.
     #[test]
     fn renaming_a_faction_with_a_saved_member_saves_both_files_together() {
         let dir = scratch_dir();
@@ -1434,6 +1419,17 @@ mod tests {
         assert!(!state.edited[at]);
         assert!(state.renamed_people.is_empty());
         assert!(context.factions.iter().any(|f| f.id.key() == "renamed"));
+        assert_files_load(&dir, &state);
+
+        // A second rename in the same session writes the member again.
+        state.rename_to = "renamed-again".to_string();
+        state.rename_faction();
+        state.save_factions(&mut context);
+        assert_eq!(state.status, "Saved factions.ron and 1 renamed person.");
+        assert_files_load(&dir, &state);
+        let people = varif_core::read_people_dir(&logic::people_dir(&dir)).unwrap();
+        let moved = people.iter().find(|(stem, _)| stem == "moved").unwrap();
+        assert!(moved.1.contains("renamed-again"), "{}", moved.1);
     }
 
     /// Writes a person who is a primary member of `faction` and adds them
@@ -1463,11 +1459,20 @@ mod tests {
         load_world_with(TEST_MAIN, Some(&factions), &people).unwrap();
     }
 
+    /// A save of factions whose check fails writes no file at all: none is
+    /// made where there was none, and none that was there is changed.
     #[test]
     fn a_failed_check_writes_nothing() {
         let dir = scratch_dir();
         let (mut state, mut context) =
             EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
+        let first = state.faction_doc.file.factions[0].key.clone();
+        state.faction_doc.file.factions[0].key = "Bad Key".to_string();
+        state.save_factions(&mut context);
+        assert!(!dir.join("factions.ron").exists());
+        assert!(!logic::people_dir(&dir).exists());
+        state.faction_doc.file.factions[0].key = first;
+
         // A saved member of a faction that is then renamed, so a people file
         // would be written if the check let it through.
         let key = state.faction_doc.new_faction();
@@ -1497,44 +1502,6 @@ mod tests {
             .map(|(stem, _)| stem)
             .collect();
         assert_eq!(names, ["moved"]);
-    }
-
-    #[test]
-    fn a_failed_check_writes_no_files_at_all() {
-        let dir = scratch_dir();
-        let mut state = state_in(&dir);
-        let (_, mut context) =
-            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
-        state.faction_doc.file.factions[0].key = "Bad Key".to_string();
-        state.save_factions(&mut context);
-        assert!(!dir.join("factions.ron").exists());
-        assert!(!logic::people_dir(&dir).exists());
-    }
-
-    #[test]
-    fn renaming_a_faction_twice_in_one_session_keeps_the_member_saved() {
-        let dir = scratch_dir();
-        let (mut state, mut context) =
-            EditorState::from_parts(TEST_MAIN.to_string(), None, dir.to_path_buf()).unwrap();
-        let key = state.faction_doc.new_faction();
-        state.save_factions(&mut context);
-        add_saved_member(&mut state, &context, "moved", &key);
-
-        state.selected_faction = Some(key);
-        state.rename_to = "renamed".to_string();
-        state.rename_faction();
-        state.save_factions(&mut context);
-        assert_eq!(state.status, "Saved factions.ron and 1 renamed person.");
-        assert_files_load(&dir, &state);
-
-        state.rename_to = "renamed-again".to_string();
-        state.rename_faction();
-        state.save_factions(&mut context);
-        assert_eq!(state.status, "Saved factions.ron and 1 renamed person.");
-        assert_files_load(&dir, &state);
-        let people = varif_core::read_people_dir(&logic::people_dir(&dir)).unwrap();
-        let moved = people.iter().find(|(stem, _)| stem == "moved").unwrap();
-        assert!(moved.1.contains("renamed-again"), "{}", moved.1);
     }
 
     /// A state with a saved person who heads the faction `bandit`, with the

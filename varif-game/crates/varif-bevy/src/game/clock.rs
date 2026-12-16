@@ -107,19 +107,16 @@ mod tests {
         world.hour * 60 + world.minute
     }
 
-    #[test]
-    fn turn_based_time_waits_for_commands() {
-        let mut app = clock_app(60);
-        let before = minutes(&app);
-        for _ in 0..5 {
-            app.update();
-        }
-        assert_eq!(minutes(&app), before);
-    }
-
+    /// Turn-based time waits for commands; real time runs a game minute a
+    /// real minute, and is logged so that the log replays to the world.
     #[test]
     fn real_time_runs_a_game_minute_a_real_minute_and_is_logged() {
         let mut app = clock_app(60);
+        let start = minutes(&app);
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(minutes(&app), start, "turn-based time waits");
         app.world_mut()
             .write_message(GameCommand(Command::SetTimeMode {
                 mode: TimeMode::RealTime,

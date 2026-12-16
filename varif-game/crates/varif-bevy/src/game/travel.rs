@@ -253,15 +253,6 @@ mod tests {
     }
 
     #[test]
-    fn nothing_selected_is_no_destination() {
-        let world = first_leg();
-        assert_eq!(
-            next_travel(&world, &mut Vec::new(), None),
-            Err(TravelProblem::NoDestination)
-        );
-    }
-
-    #[test]
     fn the_party_s_own_place_is_already_there() {
         let world = first_leg();
         assert_eq!(
@@ -465,6 +456,8 @@ mod route {
         assert_eq!(app.world().resource::<GameLog>().0.entries.len(), entries);
     }
 
+    /// A refusal is noted and cleared by the next thing done; travel with
+    /// nothing selected says how.
     #[test]
     fn a_refusal_is_noted_and_cleared_by_the_next_thing_done() {
         let mut app = route_app();
@@ -473,11 +466,8 @@ mod route {
         assert!(note.is_some_and(|note| note.starts_with("Refused:")));
         press(&mut app, HudAction::ToggleClock);
         assert_eq!(app.world().resource::<HudNote>().0, None);
-    }
 
-    #[test]
-    fn travel_with_nothing_selected_says_how() {
-        let mut app = route_app();
+        // Travel with nothing selected says how.
         press(&mut app, HudAction::Travel);
         assert_eq!(
             app.world().resource::<HudNote>().0.as_deref(),

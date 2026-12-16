@@ -280,39 +280,47 @@ mod tests {
         }
     }
 
+    /// Switching keeps what the two variants share (the item, the flag)
+    /// and otherwise takes the new variant's default.
     #[test]
-    fn give_and_take_swap_keeping_the_item() {
-        let give = Action::GiveItem {
-            item: "Bread".to_string(),
-            count: 2,
-        };
-        assert_eq!(
-            switch_variant(give, 4),
-            Action::TakeItem {
-                item: "Bread".to_string(),
-                count: 2
+    fn switching_a_variant_keeps_what_it_can() {
+        let bread = |give: bool| {
+            let item = "Bread".to_string();
+            if give {
+                Action::GiveItem { item, count: 2 }
+            } else {
+                Action::TakeItem { item, count: 2 }
             }
-        );
-    }
-
-    #[test]
-    fn flag_actions_swap_keeping_the_flag_and_others_take_defaults() {
-        assert_eq!(
-            switch_variant(Action::SetFlag("met".to_string()), 9),
-            Action::ClearFlag("met".to_string())
-        );
-        assert_eq!(
-            switch_variant(Action::SetFlag("met".to_string()), 6),
-            Action::Recruit
-        );
-        assert_eq!(
-            switch_variant(Action::Recruit, 0),
-            Action::ChangeAttitude(5)
-        );
-        assert_eq!(
-            switch_variant(Action::Recruit, 6),
-            Action::Recruit,
-            "the same variant is left alone"
-        );
+        };
+        let met = || "met".to_string();
+        for (name, from, index, expected) in [
+            ("give to take", bread(true), 4, bread(false)),
+            (
+                "set to clear",
+                Action::SetFlag(met()),
+                9,
+                Action::ClearFlag(met()),
+            ),
+            (
+                "flag to recruit",
+                Action::SetFlag(met()),
+                6,
+                Action::Recruit,
+            ),
+            (
+                "recruit to attitude",
+                Action::Recruit,
+                0,
+                Action::ChangeAttitude(5),
+            ),
+            (
+                "the same variant is left alone",
+                Action::Recruit,
+                6,
+                Action::Recruit,
+            ),
+        ] {
+            assert_eq!(switch_variant(from, index), expected, "{name}");
+        }
     }
 }

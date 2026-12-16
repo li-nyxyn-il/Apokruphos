@@ -764,24 +764,19 @@ mod tests {
             .all(|f| !f.hostility.contains_key(&key)));
     }
 
+    /// Delete is refused, and the faction kept, for the player and while a
+    /// person's sheet, a person's tree (in a condition or an action) or a
+    /// head elsewhere names the faction.
     #[test]
-    fn delete_is_refused_for_player() {
+    fn delete_is_refused_for_player_or_while_anything_names_it() {
         let mut d = doc();
         assert!(d.delete("player", TEST_MAIN, &people()).is_err());
         assert!(has(&d, "player"));
-    }
 
-    #[test]
-    fn delete_is_refused_while_a_person_names_it() {
-        let mut d = doc();
         let reasons = d.delete("ecumenci", TEST_MAIN, &people()).unwrap_err();
         assert!(!reasons.is_empty());
         assert!(has(&d, "ecumenci"));
-    }
 
-    #[test]
-    fn delete_is_refused_while_a_tree_names_it() {
-        let mut d = doc();
         let key = d.new_faction();
         let key2 = d.new_faction();
         for (faction, in_action) in [(&key, false), (&key2, true)] {
@@ -791,12 +786,7 @@ mod tests {
             assert!(reasons.iter().any(|r| r.contains("talker")), "{reasons:?}");
             assert!(has(&d, faction));
         }
-    }
 
-    #[test]
-    fn delete_is_refused_while_it_has_a_head_elsewhere() {
-        let mut d = doc();
-        let key = d.new_faction();
         let mut people = people();
         let mut head = people.remove(0);
         let sheet = head.sheet.as_mut().unwrap();
@@ -843,33 +833,28 @@ mod tests {
         assert!(!d.references("guild", TEST_MAIN, &people).is_empty());
     }
 
+    /// Rename refuses the player, a bad, taken or unchanged key, and a
+    /// faction the main file names, and changes nothing when it refuses.
     #[test]
-    fn rename_is_blocked_by_a_reference_in_the_main_file() {
+    fn rename_refuses_and_changes_nothing() {
         let mut d = doc();
+        let key = d.new_faction();
         let before = d.file.clone();
         let mut people = people();
         let before_people = people.clone();
-        let err = d
-            .rename("ecumenci", "ecumene", TEST_MAIN, &mut people)
-            .unwrap_err();
-        assert!(matches!(err, RenameFactionError::NamedInMainFile(_)));
-        assert_eq!(d.file, before);
-        assert_eq!(people, before_people);
-    }
-
-    #[test]
-    fn rename_refuses_player_bad_taken_and_unchanged_keys() {
-        let mut d = doc();
-        let key = d.new_faction();
-        let mut people = people();
         let mut go = |old: &str, new: &str| d.rename(old, new, TEST_MAIN, &mut people);
         assert_eq!(go("player", "p2"), Err(RenameFactionError::Player));
         assert_eq!(go(&key, "Bad Key"), Err(RenameFactionError::BadKey));
         assert_eq!(go(&key, ""), Err(RenameFactionError::BadKey));
         assert_eq!(go(&key, "bandit"), Err(RenameFactionError::Taken));
         assert_eq!(go(&key, &key), Err(RenameFactionError::Unchanged));
+        assert!(matches!(
+            go("ecumenci", "ecumene"),
+            Err(RenameFactionError::NamedInMainFile(_))
+        ));
         assert!(!RenameFactionError::Taken.to_string().is_empty());
-        assert!(has(&d, "bandit") && has(&d, &key));
+        assert_eq!(d.file, before);
+        assert_eq!(people, before_people);
     }
 
     #[test]

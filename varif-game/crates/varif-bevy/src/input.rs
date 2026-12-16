@@ -197,71 +197,71 @@ mod tests {
             .collect()
     }
 
+    /// What each run of contacts makes: a press and release in one spot is
+    /// a tap; held too long it is nothing; moving past the slop drags and
+    /// does not tap; spreading two fingers zooms closer and pinching zooms
+    /// out; and a second finger turns a tap into nothing.
     #[test]
-    fn a_press_and_release_in_one_spot_is_a_tap() {
-        let gestures = play(&[&[(A, at(10.0, 10.0))], &[(A, at(12.0, 11.0))], &[]]);
-        assert_eq!(gestures, vec![PointerGesture::Tap { at: at(12.0, 11.0) }]);
-    }
-
-    #[test]
-    fn a_press_held_too_long_is_not_a_tap() {
+    fn contacts_make_taps_drags_and_zooms() {
         let held: &[(u64, Vec2)] = &[(A, at(10.0, 10.0))];
-        let mut frames = vec![held; 7];
-        frames.push(&[]);
-        assert_eq!(play(&frames), vec![]);
-    }
-
-    #[test]
-    fn moving_past_the_slop_drags_and_does_not_tap() {
-        let gestures = play(&[
-            &[(A, at(10.0, 10.0))],
-            &[(A, at(14.0, 10.0))],
-            &[(A, at(30.0, 15.0))],
-            &[(A, at(35.0, 15.0))],
-            &[],
-        ]);
-        assert_eq!(
-            gestures,
-            vec![
-                PointerGesture::Drag { by: at(16.0, 5.0) },
-                PointerGesture::Drag { by: at(5.0, 0.0) },
-            ]
-        );
-    }
-
-    #[test]
-    fn spreading_two_fingers_zooms_closer_and_pinching_zooms_out() {
-        let gestures = play(&[
-            &[(A, at(100.0, 100.0)), (B, at(200.0, 100.0))],
-            &[(A, at(90.0, 100.0)), (B, at(210.0, 100.0))],
-            &[(A, at(80.0, 100.0)), (B, at(220.0, 100.0))],
-            &[(A, at(130.0, 100.0)), (B, at(170.0, 100.0))],
-            &[],
-        ]);
-        assert_eq!(
-            gestures,
-            vec![
-                PointerGesture::Zoom {
-                    closer: true,
-                    at: at(150.0, 100.0)
-                },
-                PointerGesture::Zoom {
-                    closer: false,
-                    at: at(150.0, 100.0)
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_second_finger_turns_a_tap_into_no_tap() {
-        let gestures = play(&[
-            &[(A, at(10.0, 10.0))],
-            &[(A, at(10.0, 10.0)), (B, at(50.0, 10.0))],
-            &[(A, at(10.0, 10.0))],
-            &[],
-        ]);
-        assert_eq!(gestures, vec![]);
+        let mut held_too_long = vec![held; 7];
+        held_too_long.push(&[]);
+        type Frames<'a> = &'a [&'a [(u64, Vec2)]];
+        let cases: [(&str, Frames, Vec<PointerGesture>); 5] = [
+            (
+                "a press and release in one spot",
+                &[&[(A, at(10.0, 10.0))], &[(A, at(12.0, 11.0))], &[]],
+                vec![PointerGesture::Tap { at: at(12.0, 11.0) }],
+            ),
+            ("a press held too long", &held_too_long, vec![]),
+            (
+                "moving past the slop",
+                &[
+                    &[(A, at(10.0, 10.0))],
+                    &[(A, at(14.0, 10.0))],
+                    &[(A, at(30.0, 15.0))],
+                    &[(A, at(35.0, 15.0))],
+                    &[],
+                ],
+                vec![
+                    PointerGesture::Drag { by: at(16.0, 5.0) },
+                    PointerGesture::Drag { by: at(5.0, 0.0) },
+                ],
+            ),
+            (
+                "spreading then pinching two fingers",
+                &[
+                    &[(A, at(100.0, 100.0)), (B, at(200.0, 100.0))],
+                    &[(A, at(90.0, 100.0)), (B, at(210.0, 100.0))],
+                    &[(A, at(80.0, 100.0)), (B, at(220.0, 100.0))],
+                    &[(A, at(130.0, 100.0)), (B, at(170.0, 100.0))],
+                    &[],
+                ],
+                vec![
+                    PointerGesture::Zoom {
+                        closer: true,
+                        at: at(150.0, 100.0),
+                    },
+                    PointerGesture::Zoom {
+                        closer: false,
+                        at: at(150.0, 100.0),
+                    },
+                ],
+            ),
+            (
+                "a second finger during a tap",
+                &[
+                    &[(A, at(10.0, 10.0))],
+                    &[(A, at(10.0, 10.0)), (B, at(50.0, 10.0))],
+                    &[(A, at(10.0, 10.0))],
+                    &[],
+                ],
+                vec![],
+            ),
+        ];
+        for (name, frames, wanted) in cases {
+            assert_eq!(play(frames), wanted, "{name}");
+        }
     }
 }
 
@@ -270,8 +270,8 @@ mod plugin_tests {
     use super::*;
     use bevy::math::DVec2;
 
-    #[test]
-    fn a_mouse_click_is_a_tap_where_the_cursor_is() {
+    /// A headless app with the pointer plugin and the cursor at (300, 200).
+    fn mouse_app() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, PointerPlugin))
             .init_resource::<ButtonInput<MouseButton>>()
@@ -280,7 +280,22 @@ mod plugin_tests {
         window.set_physical_cursor_position(Some(DVec2::new(300.0, 200.0)));
         app.world_mut().spawn((window, PrimaryWindow));
         app.update();
+        app
+    }
 
+    fn gestures(app: &App) -> Vec<PointerGesture> {
+        let messages = app.world().resource::<Messages<PointerGesture>>();
+        messages.get_cursor().read(messages).copied().collect()
+    }
+
+    /// A mouse click is a tap where the cursor is, even one quicker than a
+    /// frame.
+    #[test]
+    fn a_mouse_click_is_a_tap_where_the_cursor_is() {
+        let tap = vec![PointerGesture::Tap {
+            at: Vec2::new(300.0, 200.0),
+        }];
+        let mut app = mouse_app();
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Left);
@@ -298,32 +313,11 @@ mod plugin_tests {
         buttons.clear();
         buttons.release(MouseButton::Left);
         app.update();
-        assert_eq!(
-            gestures(&app),
-            vec![PointerGesture::Tap {
-                at: Vec2::new(300.0, 200.0)
-            }]
-        );
-    }
-
-    fn gestures(app: &App) -> Vec<PointerGesture> {
-        let messages = app.world().resource::<Messages<PointerGesture>>();
-        messages.get_cursor().read(messages).copied().collect()
-    }
-
-    #[test]
-    fn a_click_quicker_than_a_frame_is_still_a_tap() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PointerPlugin))
-            .init_resource::<ButtonInput<MouseButton>>()
-            .add_message::<MouseWheel>();
-        let mut window = Window::default();
-        window.set_physical_cursor_position(Some(DVec2::new(300.0, 200.0)));
-        app.world_mut().spawn((window, PrimaryWindow));
-        app.update();
+        assert_eq!(gestures(&app), tap);
 
         // Both edges arrive between two frames, as a browser's quick click
         // can.
+        let mut app = mouse_app();
         let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
         buttons.press(MouseButton::Left);
         buttons.release(MouseButton::Left);
@@ -332,12 +326,7 @@ mod plugin_tests {
             .resource_mut::<ButtonInput<MouseButton>>()
             .clear();
         app.update();
-        assert_eq!(
-            gestures(&app),
-            vec![PointerGesture::Tap {
-                at: Vec2::new(300.0, 200.0)
-            }]
-        );
+        assert_eq!(gestures(&app), tap, "a click quicker than a frame");
     }
 
     #[test]

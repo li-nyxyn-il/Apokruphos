@@ -101,6 +101,10 @@ impl Draws {
     }
 }
 
+/// On every sampled moment of five roads, the bubble is whole and centred on
+/// the party, the party stands on a road cell (away from the road's ends),
+/// dropping in reads back how far it has walked, and pulling out leaves the
+/// world as it was.
 #[test]
 fn dropping_in_and_pulling_out_on_the_road_leaves_the_world_as_it_was() {
     let mut world = first_leg();
@@ -124,36 +128,16 @@ fn dropping_in_and_pulling_out_on_the_road_leaves_the_world_as_it_was() {
             let before = world.clone();
             let bubble = Bubble::drop_in(&world, &gen).unwrap();
             assert_eq!(world, before, "dropping in changes nothing");
+            assert_eq!(bubble.chunks.len(), (BUBBLE_SIDE * BUBBLE_SIDE) as usize);
+            assert_eq!(bubble.party.chunk(), bubble.centre);
+            if !walked.is_zero() {
+                let (_, flags) = bubble.cell(bubble.party).unwrap();
+                assert_ne!(flags & ROAD, 0, "{from} to {to} at {walked:?}: on the road");
+            }
             assert_eq!(bubble.walked(&world, &gen).unwrap(), Some(walked));
             bubble.pull_out(&mut world, &gen).unwrap();
             assert_eq!(world, before, "{from} to {to} at {walked:?}");
         }
-    }
-}
-
-#[test]
-fn on_the_road_the_party_stands_on_a_road_cell_in_the_middle_of_its_bubble() {
-    let mut world = first_leg();
-    let gen = ground(&world);
-    let mut draws = Draws(7);
-    let length = world
-        .road_between(place(&world, "yhlgrym"), place(&world, "atzhaim"))
-        .unwrap()
-        .length
-        .walk_minutes();
-    for _ in 0..40 {
-        let walked = 1 + draws.next(u64::from(length - 1)) as u32;
-        on_the_road(
-            &mut world,
-            "yhlgrym",
-            "atzhaim",
-            Distance::from_walk_minutes(walked),
-        );
-        let bubble = Bubble::drop_in(&world, &gen).unwrap();
-        assert_eq!(bubble.chunks.len(), (BUBBLE_SIDE * BUBBLE_SIDE) as usize);
-        assert_eq!(bubble.party.chunk(), bubble.centre);
-        let (_, flags) = bubble.cell(bubble.party).unwrap();
-        assert_ne!(flags & ROAD, 0, "walked {walked}: the party is on the road");
     }
 }
 
@@ -333,8 +317,11 @@ fn people_on_the_road_stand_where_their_schedule_puts_them() {
     assert_eq!(met, Some(&(bren, bubble.party)));
 }
 
+/// A road without a shape, or a generated world of another seed, cannot be
+/// dropped into; and a bubble cannot be pulled out of once the party has
+/// left its road, which leaves the world as it was.
 #[test]
-fn a_road_without_a_shape_or_another_seed_cannot_be_dropped_into() {
+fn dropping_in_and_pulling_out_refuse_what_they_cannot_map() {
     let mut world = first_leg();
     let gen = ground(&world);
     let (heedhaim, atzhaim) = (place(&world, "heedhaim"), place(&world, "atzhaim"));
@@ -361,12 +348,7 @@ fn a_road_without_a_shape_or_another_seed_cannot_be_dropped_into() {
         Bubble::drop_in(&world, &other),
         Err(BubbleError::SeedMismatch { .. })
     ));
-}
 
-#[test]
-fn pulling_out_after_the_party_has_left_that_road_is_refused() {
-    let mut world = first_leg();
-    let gen = ground(&world);
     on_the_road(
         &mut world,
         "yhlgrym",

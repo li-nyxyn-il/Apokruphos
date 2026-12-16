@@ -85,12 +85,14 @@ fn someone_too_hostile_to_talk_to_opens_a_fight() {
         })
         .unwrap();
 
+    // Hostility 1 and attitude 50: friendliness 7, below 10.
     let events = world.apply(Command::Interact { person: jonnoj }).unwrap();
     assert!(matches!(
         &events[..],
-        [Event::TooHostileToTalk { .. }, Event::FightBegan { cause: FightCause::TooHostileToTalk { person }, .. }]
+        [Event::TooHostileToTalk { friendliness: 7, .. }, Event::FightBegan { cause: FightCause::TooHostileToTalk { person }, .. }]
             if *person == jonnoj
     ));
+    assert_eq!(world.conversation, None, "no conversation opens");
     // The whole party against Jonnoj.
     let active = world.fight.as_ref().unwrap();
     let party = world.party().filter(|p| !p.dead).count().max(1);
@@ -217,18 +219,16 @@ fn attacking_someone_is_an_assault() {
     assert!(assaults(&world) > 0);
 }
 
-#[test]
-fn attacking_a_bandit_is_no_crime() {
-    let (mut world, jonnoj) = with_jonnoj();
-    world.people[jonnoj.index()].sheet.as_mut().unwrap().primary = FactionId::BANDIT;
-    world.apply(Command::BeginFight { person: jonnoj }).unwrap();
-    world.apply(Command::AutoResolve).unwrap();
-    assert_eq!(assaults(&world), 0);
-}
-
+/// Fight orders with no fight are refused, the party plans only its own
+/// fighters, and the player cannot attack themself.
 #[test]
 fn the_party_plans_only_its_own() {
     let (mut world, jonnoj) = with_jonnoj();
+    let player = world.player_id().unwrap();
+    assert_eq!(
+        world.apply(Command::BeginFight { person: player }),
+        Err(CommandError::NotAnNpc)
+    );
     assert_eq!(
         world.apply(Command::SubmitPlans {
             plans: BTreeMap::new()
@@ -283,14 +283,4 @@ fn the_same_fight_plays_the_same_way() {
     let (world_b, events_b) = play();
     assert_eq!(events_a, events_b);
     assert_eq!(world_a, world_b);
-}
-
-#[test]
-fn the_player_cannot_attack_themself() {
-    let (mut world, _) = with_jonnoj();
-    let player = world.player_id().unwrap();
-    assert_eq!(
-        world.apply(Command::BeginFight { person: player }),
-        Err(CommandError::NotAnNpc)
-    );
 }

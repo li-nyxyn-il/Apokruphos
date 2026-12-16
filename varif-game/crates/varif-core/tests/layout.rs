@@ -28,6 +28,9 @@ fn a_place_in_the_file_is_where_the_file_says() {
     assert!(layout.has("yhlgrym"));
     assert_eq!(spot(&world, &layout, "yhlgrym"), (1226.0, 1161.0));
     assert_eq!(layout.positions(&world).len(), world.places.len());
+    // A layout made from the file's entries lays out as the file does.
+    let from_entries = MapLayout::new(entries(LAYOUT));
+    assert_eq!(from_entries.positions(&world), layout.positions(&world));
 }
 
 #[test]
@@ -69,9 +72,11 @@ fn a_place_left_out_goes_beside_a_neighbour_as_far_as_its_road_is_long() {
 }
 
 #[test]
-fn with_no_layout_every_place_is_lined_up_in_one_row() {
+fn with_no_layout_file_every_place_is_lined_up_in_one_row() {
     let world = world();
-    let spots = MapLayout::default().positions(&world);
+    let missing = MapLayout::read(std::path::Path::new("no/such/map_layout.ron")).unwrap();
+    assert!(!missing.has("yhlgrym"));
+    let spots = missing.positions(&world);
     assert_eq!(spots.len(), world.places.len());
     assert!(spots.iter().all(|spot| spot.1 == spots[0].1));
 }
@@ -85,12 +90,6 @@ fn bounds_hold_every_spot() {
     );
 }
 
-#[test]
-fn a_missing_layout_file_is_an_empty_layout() {
-    let layout = MapLayout::read(std::path::Path::new("no/such/map_layout.ron")).unwrap();
-    assert!(!layout.has("yhlgrym"));
-}
-
 // ---- Writing the layout file (the editor's map tools) ----
 
 fn entries(text: &str) -> BTreeMap<String, (i32, i32)> {
@@ -98,17 +97,13 @@ fn entries(text: &str) -> BTreeMap<String, (i32, i32)> {
 }
 
 #[test]
-fn an_unchanged_layout_writes_the_file_back_as_it_was() {
-    let layout = entries(LAYOUT);
+fn a_moved_place_keeps_its_line_and_its_comments() {
+    // Unchanged, the file is written back as it was.
+    let mut layout = entries(LAYOUT);
     assert_eq!(
         layout_file_text(LAYOUT, &layout),
         LAYOUT.replace("\r\n", "\n")
     );
-}
-
-#[test]
-fn a_moved_place_keeps_its_line_and_its_comments() {
-    let mut layout = entries(LAYOUT);
     layout.insert("atzhaim".to_string(), (1400, 1060));
     let text = layout_file_text(LAYOUT, &layout);
     assert_eq!(entries(&text), layout);
@@ -155,12 +150,4 @@ fn a_layout_with_no_file_yet_is_written_whole() {
     let text = layout_file_text("", &layout);
     assert_eq!(text, "{\n    \"falls\": (1, 2),\n}\n");
     assert_eq!(entries(&text), layout);
-}
-
-#[test]
-fn a_layout_made_from_entries_lays_out_as_the_file_does() {
-    let world = world();
-    let from_text = MapLayout::from_text(LAYOUT).unwrap();
-    let from_entries = MapLayout::new(entries(LAYOUT));
-    assert_eq!(from_entries.positions(&world), from_text.positions(&world));
 }

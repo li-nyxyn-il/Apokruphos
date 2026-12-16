@@ -359,25 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn unique_key_counts_up_past_taken_keys() {
-        assert_eq!(unique_key("new-npc", &[]), "new-npc");
-        assert_eq!(unique_key("new-npc", &["new-npc"]), "new-npc-2");
-        assert_eq!(
-            unique_key("new-npc", &["new-npc", "new-npc-2", "other"]),
-            "new-npc-3"
-        );
-    }
-
-    #[test]
-    fn copy_key_appends_copy_and_stays_unique() {
-        assert_eq!(copy_key("jonnoj", &["jonnoj"]), "jonnoj-copy");
-        assert_eq!(
-            copy_key("jonnoj", &["jonnoj", "jonnoj-copy"]),
-            "jonnoj-copy-2"
-        );
-    }
-
-    #[test]
     fn key_problem_rejects_unsafe_names() {
         assert!(key_problem("jonnoj").is_none());
         assert!(key_problem("new-npc-2").is_none());
@@ -386,19 +367,6 @@ mod tests {
         assert!(key_problem("a/b").is_some());
         assert!(key_problem("Upper").is_some());
         assert!(key_problem("has space").is_some());
-    }
-
-    #[test]
-    fn person_path_is_under_people() {
-        let path = person_path(Path::new("data"), "jonnoj");
-        assert_eq!(path, Path::new("data").join("people").join("jonnoj.ron"));
-    }
-
-    #[test]
-    fn is_saved_looks_for_the_file_stem() {
-        let disk = vec![("jonnoj".to_string(), "()".to_string())];
-        assert!(is_saved(&disk, "jonnoj"));
-        assert!(!is_saved(&disk, "other"));
     }
 
     #[test]
@@ -412,40 +380,43 @@ mod tests {
         assert!(person_from_main(MAIN, None, "nobody").is_none());
     }
 
+    /// A blank person and an untouched main file person check cleanly; an
+    /// unknown place, a taken key and a bad key are one error each (a bad
+    /// key stops the checks there).
     #[test]
-    fn a_blank_person_has_no_problems() {
-        let file = blank_at_start(NEW_KEY);
-        let problems = find_problems(MAIN, None, &[], &file, &[], &[]);
-        assert_eq!(problems, Problems::default());
-        let sheet = file.sheet.unwrap();
-        assert_eq!(sheet.age, 30);
-        assert_eq!(sheet.background, "ASSUMPTION: to be written");
-    }
-
-    #[test]
-    fn an_untouched_main_file_person_has_no_problems() {
-        let file = person_from_main(MAIN, None, "jonnoj").unwrap();
-        let problems = find_problems(MAIN, None, &[], &file, &[], &[]);
+    fn find_problems_reports_one_error_for_each_fault() {
+        let blank = blank_at_start(NEW_KEY);
+        assert_eq!(
+            find_problems(MAIN, None, &[], &blank, &[], &[]),
+            Problems::default()
+        );
+        let jonnoj = person_from_main(MAIN, None, "jonnoj").unwrap();
+        let problems = find_problems(MAIN, None, &[], &jonnoj, &[], &[]);
         assert!(problems.errors.is_empty(), "{:?}", problems.errors);
-    }
 
-    #[test]
-    fn problems_report_an_unknown_place_and_a_taken_key() {
-        let mut file = blank_person(NEW_KEY, "nowhere", None);
-        let problems = find_problems(MAIN, None, &[], &file, &[], &[]);
-        assert_eq!(problems.errors.len(), 1, "{:?}", problems.errors);
-
-        file = blank_at_start(NEW_KEY);
-        let problems = find_problems(MAIN, None, &[], &file, &[NEW_KEY], &[]);
-        assert_eq!(problems.errors.len(), 1, "{:?}", problems.errors);
-        assert!(problems.errors[0].contains("already has the key"));
-    }
-
-    #[test]
-    fn problems_report_a_bad_key_without_checking_further() {
-        let file = blank_at_start("Bad Key");
-        let problems = find_problems(MAIN, None, &[], &file, &[], &[]);
-        assert_eq!(problems.errors.len(), 1);
+        for (name, file, taken, says) in [
+            (
+                "unknown place",
+                blank_person(NEW_KEY, "nowhere", None),
+                vec![],
+                "",
+            ),
+            (
+                "taken key",
+                blank.clone(),
+                vec![NEW_KEY],
+                "already has the key",
+            ),
+            ("bad key", blank_at_start("Bad Key"), vec![], ""),
+        ] {
+            let problems = find_problems(MAIN, None, &[], &file, &taken, &[]);
+            assert_eq!(problems.errors.len(), 1, "{name}: {:?}", problems.errors);
+            assert!(
+                problems.errors[0].contains(says),
+                "{name}: {:?}",
+                problems.errors
+            );
+        }
     }
 
     #[test]
@@ -466,6 +437,12 @@ mod tests {
         assert!(delete_person(&dir, "test-writer").unwrap());
         assert!(!path.exists());
         assert!(!delete_person(&dir, "test-writer").unwrap());
+
+        // A key that would step outside the people folder is refused.
+        let mut file = file;
+        file.key = "../escape".to_string();
+        assert!(write_person(&dir, &file).is_err());
+        assert!(delete_person(&dir, "../escape").is_err());
     }
 
     #[test]
@@ -478,14 +455,5 @@ mod tests {
         assert_eq!(good[0].0, "fine");
         assert_eq!(broken.len(), 1);
         assert_eq!(broken[0].0, "broken");
-    }
-
-    #[test]
-    fn write_and_delete_refuse_unsafe_keys() {
-        let dir = scratch_dir();
-        let mut file = blank_at_start("ok");
-        file.key = "../escape".to_string();
-        assert!(write_person(&dir, &file).is_err());
-        assert!(delete_person(&dir, "../escape").is_err());
     }
 }

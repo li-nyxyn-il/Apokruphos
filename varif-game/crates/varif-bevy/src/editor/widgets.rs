@@ -447,43 +447,69 @@ pub fn key_pick(
 mod tests {
     use super::*;
 
+    /// Every payload has its own place in the picker. Switching keeps the
+    /// amount where both kinds have one; a reveal has no amount, and
+    /// switching back from it starts from one.
     #[test]
     fn switching_payload_variant_keeps_the_amount() {
-        let before = EffectPayload::RestoreHealth { amount: 5 };
-        let after = switch_payload(before, 1);
-        assert_eq!(after, EffectPayload::RaiseMaxResilience { amount: 5 });
-        assert_eq!(payload_index(&after), 1);
-        assert_eq!(
-            switch_payload(after, 2),
-            EffectPayload::AddVitality { amount: 5 }
-        );
         for index in 0..PAYLOAD_NAMES.len() {
             let switched = switch_payload(EffectPayload::AddVitality { amount: 9 }, index);
             assert_eq!(payload_index(&switched), index);
         }
-    }
 
-    #[test]
-    fn a_reveal_switches_to_an_amount_of_one_and_back_to_a_blank_crossing() {
-        let reveal = switch_payload(EffectPayload::RestoreHealth { amount: 5 }, 3);
-        assert_eq!(reveal, EffectPayload::Reveal(new_knowledge()));
-        assert_eq!(payload_amount(&reveal), None);
-        let weapon = switch_payload(EffectPayload::RestoreHealth { amount: 5 }, 4);
-        assert_eq!(weapon, EffectPayload::Weapon(Weapon::FISTS));
+        let health = || EffectPayload::RestoreHealth { amount: 5 };
+        for (name, from, index, expected) in [
+            (
+                "to max resilience",
+                health(),
+                1,
+                EffectPayload::RaiseMaxResilience { amount: 5 },
+            ),
+            (
+                "max resilience to vitality",
+                EffectPayload::RaiseMaxResilience { amount: 5 },
+                2,
+                EffectPayload::AddVitality { amount: 5 },
+            ),
+            (
+                "to a reveal",
+                health(),
+                3,
+                EffectPayload::Reveal(new_knowledge()),
+            ),
+            (
+                "to a weapon",
+                health(),
+                4,
+                EffectPayload::Weapon(Weapon::FISTS),
+            ),
+            (
+                "to armour",
+                health(),
+                5,
+                EffectPayload::Armour { reduce: 5 },
+            ),
+            (
+                "a reveal back to an amount",
+                EffectPayload::Reveal(new_knowledge()),
+                0,
+                EffectPayload::RestoreHealth { amount: 1 },
+            ),
+        ] {
+            assert_eq!(switch_payload(from, index), expected, "{name}");
+        }
         assert_eq!(
-            switch_payload(EffectPayload::RestoreHealth { amount: 5 }, 5),
-            EffectPayload::Armour { reduce: 5 }
+            payload_amount(&EffectPayload::Reveal(new_knowledge())),
+            None
         );
-        assert_eq!(
-            switch_payload(reveal, 0),
-            EffectPayload::RestoreHealth { amount: 1 }
-        );
-    }
 
-    #[test]
-    fn knowledge_kinds_start_blank() {
+        // What the editor starts a new reveal, effect and item from.
         assert_eq!(new_knowledge(), Knowledge::Crossing(String::new()));
         assert!(matches!(knowledge_of_kind(true), Knowledge::Area { .. }));
+        assert_eq!(new_effect().kind, EffectKind::Consumed);
+        let item = new_item();
+        assert_eq!((item.item_type, item.count), (ItemType::Goods, 1));
+        assert!(!item.name.is_empty());
     }
 
     #[test]
@@ -491,14 +517,5 @@ mod tests {
         let all = ItemEditorOptions::default();
         assert!(all.show_slot && all.show_count);
         const { assert!(!ItemEditorOptions::WORN.show_slot && !ItemEditorOptions::WORN.show_count) };
-    }
-
-    #[test]
-    fn a_new_item_is_a_named_goods_stack_of_one() {
-        let item = new_item();
-        assert_eq!(item.item_type, ItemType::Goods);
-        assert_eq!(item.count, 1);
-        assert!(!item.name.is_empty());
-        assert_eq!(new_effect().kind, EffectKind::Consumed);
     }
 }

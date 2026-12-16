@@ -386,41 +386,42 @@ fn a_road_climbing_out_of_a_lifted_town_takes_stairs() {
     assert_ne!(ground.cell(next).1 & STAIRS, 0, "stairs off the wall");
 }
 
+/// The stamp check reports a town cut off on the ground and a road through
+/// a town.
 #[test]
-fn a_town_cut_off_on_the_ground_is_reported() {
+fn a_town_cut_off_or_crossed_by_a_road_is_reported() {
     let maps = placeholder_maps();
-    let mut file = file();
-    let yhl = file
+    // A wall of 9-step cells across Yhlgrym, with no ramp: the south half
+    // can no longer be reached from the North Gate.
+    let mut cut_off = file();
+    let yhl = cut_off
         .towns
         .iter_mut()
         .find(|t| t.place == "yhlgrym")
         .unwrap();
-    // A wall of 9-step cells across the town, with no ramp: the south half
-    // can no longer be reached from the North Gate.
     let width = yhl.width() as usize;
     yhl.height[5] = "9".repeat(width);
     yhl.height[6] = "0".repeat(width);
-    let problems = stamp_problems(192, &file, &maps);
-    assert!(problems.iter().any(|p| matches!(p,
-        StampProblem::SiteCutOff { place, .. } if place == "yhlgrym")));
-}
-
-#[test]
-fn a_road_through_a_town_is_reported() {
-    let maps = placeholder_maps();
-    let mut file = file();
-    // Slide Sthepenhall's grid onto the falls road a little way out.
-    let line = RoadNet::of(&file)
+    // Sthepenhall's grid slid onto the falls road a little way out.
+    let mut crossed = file();
+    let line = RoadNet::of(&crossed)
         .line("falls", "sthepenhall")
         .unwrap()
         .points[8];
-    let st = file
+    let st = crossed
         .towns
         .iter_mut()
         .find(|t| t.place == "sthepenhall")
         .unwrap();
     st.origin = (line.x - 5, line.y - 5);
-    let problems = stamp_problems(192, &file, &maps);
+
+    let problems = stamp_problems(192, &cut_off, &maps);
+    assert!(
+        problems.iter().any(|p| matches!(p,
+            StampProblem::SiteCutOff { place, .. } if place == "yhlgrym")),
+        "{problems:?}"
+    );
+    let problems = stamp_problems(192, &crossed, &maps);
     assert!(
         problems.iter().any(|p| matches!(p,
             StampProblem::RoadCrossesTown { place, .. } if place == "sthepenhall")),

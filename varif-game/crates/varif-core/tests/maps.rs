@@ -111,8 +111,10 @@ fn a_map_of_the_whole_world_takes_its_scale_from_its_size() {
     assert_eq!(grid.cells_per_pixel(), 186);
 }
 
+/// A map grid of the wrong size, a scale that does not divide 744, or a
+/// rectangle past the edge of the world is refused with a clear error.
 #[test]
-fn a_wrong_size_is_refused_with_a_clear_error() {
+fn a_bad_map_grid_is_refused_with_a_clear_error() {
     let error = MapGrid::new("height.png", None, (0, 0), 5541, 4632).unwrap_err();
     assert_eq!(
         error,
@@ -136,10 +138,7 @@ fn a_wrong_size_is_refused_with_a_clear_error() {
             ..
         }
     ));
-}
 
-#[test]
-fn a_scale_that_does_not_divide_744_is_refused() {
     let error = MapGrid::new("biome.png", Some(5), (0, 0), 10, 10).unwrap_err();
     assert_eq!(
         error,
@@ -152,17 +151,14 @@ fn a_scale_that_does_not_divide_744_is_refused() {
     for scale in [1, 2, 3, 4, 6, 8, 12, 24] {
         assert!(MapGrid::new("biome.png", Some(scale), (0, 0), 1, 1).is_ok());
     }
-}
 
-#[test]
-fn a_rectangle_past_the_edge_of_the_world_is_refused() {
     let error = MapGrid::new("height.png", Some(2), (5539, 0), 2, 1).unwrap_err();
     assert!(matches!(error, MapError::OffTheWorld { .. }));
     assert!(MapGrid::new("height.png", Some(2), (5538, 0), 2, 1).is_ok());
 }
 
 #[test]
-fn a_height_map_that_is_not_16_bit_grey_is_refused() {
+fn a_height_map_that_is_not_16_bit_grey_or_has_a_bad_sidecar_is_refused() {
     let png = png_of(
         2,
         2,
@@ -181,6 +177,13 @@ fn a_height_map_that_is_not_16_bit_grey_is_refused() {
     );
     let error = HeightMap::from_png(b"not a png", TWO_X_HEIGHT).unwrap_err();
     assert!(matches!(error, MapError::Png { .. }));
+
+    // A bad sidecar is refused too.
+    let png = grey16(1, 1, |_, _| 0);
+    let error = HeightMap::from_png(&png, "(scale: Some(2), white_metres: 0)").unwrap_err();
+    assert!(matches!(error, MapError::BadHeightSidecar { .. }));
+    let error = HeightMap::from_png(&png, "(scale: Some(2))").unwrap_err();
+    assert!(matches!(error, MapError::Parse { .. }));
 }
 
 #[test]
@@ -209,15 +212,6 @@ fn heights_come_from_sea_level_and_the_height_of_white() {
 }
 
 #[test]
-fn a_bad_height_sidecar_is_refused() {
-    let png = grey16(1, 1, |_, _| 0);
-    let error = HeightMap::from_png(&png, "(scale: Some(2), white_metres: 0)").unwrap_err();
-    assert!(matches!(error, MapError::BadHeightSidecar { .. }));
-    let error = HeightMap::from_png(&png, "(scale: Some(2))").unwrap_err();
-    assert!(matches!(error, MapError::Parse { .. }));
-}
-
-#[test]
 fn biomes_are_found_by_colour_not_by_palette_index() {
     let table = table();
     // A palette in an order of its own: gorge, unpainted, piedmont.
@@ -229,7 +223,7 @@ fn biomes_are_found_by_colour_not_by_palette_index() {
 }
 
 #[test]
-fn an_unknown_biome_colour_is_refused_with_its_place() {
+fn a_biome_map_with_an_unknown_colour_or_not_indexed_is_refused() {
     let png = indexed(2, 2, &["#D7CB75", "#FF00FF"], &[0, 0, 0, 1]);
     let error = BiomeMap::from_png(&png, TWO_X_BIOME, &table()).unwrap_err();
     assert_eq!(
@@ -242,12 +236,23 @@ fn an_unknown_biome_colour_is_refused_with_its_place() {
         }
     );
     assert!(error.to_string().contains("(1, 1)"));
-}
 
-#[test]
-fn a_stray_colour_no_pixel_uses_is_fine() {
+    // A stray colour no pixel uses is fine.
     let png = indexed(1, 1, &["#D7CB75", "#FF00FF"], &[0]);
     assert!(BiomeMap::from_png(&png, TWO_X_BIOME, &table()).is_ok());
+
+    // A biome map that is not indexed is refused.
+    let png = png_of(
+        1,
+        1,
+        png::ColorType::Rgb,
+        png::BitDepth::Eight,
+        None,
+        &[0xD7, 0xCB, 0x75],
+    );
+    let error = BiomeMap::from_png(&png, TWO_X_BIOME, &table()).unwrap_err();
+    assert!(matches!(error, MapError::NotIndexed { .. }));
+    assert!(error.to_string().contains("8-bit RGB"));
 }
 
 #[test]
@@ -270,21 +275,6 @@ fn a_biome_map_packed_at_four_bits_reads_the_same() {
     assert_eq!(map.biome(0, 0), table.find("shentzlia"));
     assert_eq!(map.biome(1, 0), table.find("yhlvyn_gorge"));
     assert_eq!(map.biome(2, 0), None);
-}
-
-#[test]
-fn a_biome_map_that_is_not_indexed_is_refused() {
-    let png = png_of(
-        1,
-        1,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
-        None,
-        &[0xD7, 0xCB, 0x75],
-    );
-    let error = BiomeMap::from_png(&png, TWO_X_BIOME, &table()).unwrap_err();
-    assert!(matches!(error, MapError::NotIndexed { .. }));
-    assert!(error.to_string().contains("8-bit RGB"));
 }
 
 #[test]

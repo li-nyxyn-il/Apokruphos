@@ -44,8 +44,12 @@ mod tests {
     use bevy::sprite_render::SpriteMeshMaterialPlugin;
     use bevy::tasks::block_on;
 
+    /// The patched shader does not copy the instance index, which is what
+    /// DX12 doubles. Bevy embeds the broken shader while its plugins build;
+    /// this plugin is added afterwards and has to overwrite that exact path,
+    /// or DX12 still loads the copy.
     #[test]
-    fn the_patched_shader_does_not_copy_the_instance_index() {
+    fn the_fix_replaces_the_shader_bevy_embedded() {
         assert!(
             !SHADER.contains("let instance_index"),
             "a copy of instance_index is what DX12 doubles"
@@ -53,13 +57,7 @@ mod tests {
         assert!(SHADER.contains("decompress_vertex(vertex, vertex.instance_index)"));
         assert!(SHADER.contains("get_world_from_local(vertex.instance_index)"));
         assert!(SHADER.contains("out.instance_index = vertex.instance_index"));
-    }
 
-    /// Bevy embeds the broken shader while its plugins build. This plugin is
-    /// added afterwards and has to overwrite that exact path, or DX12 still
-    /// loads the copy.
-    #[test]
-    fn the_fix_replaces_the_shader_bevy_embedded() {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,

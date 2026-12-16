@@ -427,20 +427,22 @@ fn faded(weight: u32, age: u64, half_life: u64) -> u32 {
 mod tests {
     use super::faded;
 
+    /// Whole half-lives halve, and half a half-life is one over root two:
+    /// (weight, age, half-life, faded weight).
     #[test]
-    fn whole_half_lives_halve() {
-        assert_eq!(faded(100, 0, 24), 100);
-        assert_eq!(faded(100, 24, 24), 50);
-        assert_eq!(faded(100, 48, 24), 25);
-        assert_eq!(faded(100, 24 * 40, 24), 0);
-    }
-
-    #[test]
-    fn half_a_half_life_is_one_over_root_two() {
-        // 100 / √2 = 70.71
-        assert_eq!(faded(100, 12, 24), 70);
-        // 1000 × 2^(-1/4) = 840.9
-        assert_eq!(faded(1000, 6, 24), 840);
+    fn faded_weights_are_pinned() {
+        for (weight, age, half, expected) in [
+            (100, 0, 24, 100),
+            (100, 24, 24, 50),
+            (100, 48, 24, 25),
+            (100, 24 * 40, 24, 0),
+            // 100 / √2 = 70.71
+            (100, 12, 24, 70),
+            // 1000 × 2^(-1/4) = 840.9
+            (1000, 6, 24, 840),
+        ] {
+            assert_eq!(faded(weight, age, half), expected, "{weight} {age} {half}");
+        }
     }
 
     #[test]

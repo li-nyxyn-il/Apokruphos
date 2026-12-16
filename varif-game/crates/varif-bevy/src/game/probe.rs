@@ -139,6 +139,8 @@ mod tests {
     use crate::game::{GamePlugin, InsertWorld};
     use crate::render::camera::WORLD_LAYER;
 
+    /// The title screen renders a card of the canvas size into an image it
+    /// shows, and the card is drawn on a layer of its own.
     #[test]
     fn the_title_screen_renders_a_card_of_the_canvas_size_into_an_image_it_shows() {
         let mut app = App::new();
@@ -182,22 +184,8 @@ mod tests {
             .map(|layers| layers.cloned())
             .collect();
         assert_eq!(lines, vec![Some(RenderLayers::layer(SCREEN_LAYER))]);
-    }
 
-    #[test]
-    fn the_card_is_drawn_on_a_layer_of_its_own() {
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            AssetPlugin::default(),
-            GamePlugin,
-            ProbePlugin,
-        ))
-        .init_asset::<Image>()
-        .insert_world(first_leg());
-        app.update();
-
-        let world = app.world_mut();
+        // The card is drawn on a layer of its own.
         let card_camera = world
             .query_filtered::<&RenderLayers, With<RenderTarget>>()
             .single(world)

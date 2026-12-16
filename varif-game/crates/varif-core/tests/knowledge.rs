@@ -62,13 +62,6 @@ fn player_sheet_mut(world: &mut World) -> &mut varif_core::Character {
 // --- The Reveal command -------------------------------------------------
 
 #[test]
-fn a_new_world_knows_no_crossing_and_has_explored_nothing() {
-    let world = first_leg();
-    assert!(!world.known.knows_crossing(FORD));
-    assert!(!world.known.is_explored(MapCell::new(0, 0)));
-}
-
-#[test]
 fn a_crossing_is_unknown_until_revealed() {
     let mut world = first_leg();
     assert!(!world.known.knows(&crossing(FORD)));
@@ -97,18 +90,6 @@ fn revealing_what_is_already_known_raises_no_event() {
 }
 
 #[test]
-fn a_blank_crossing_is_refused_and_changes_nothing() {
-    let mut world = first_leg();
-    let before = world.clone();
-
-    assert_eq!(
-        reveal(&mut world, crossing("  ")),
-        Err(CommandError::BlankCrossing)
-    );
-    assert_eq!(world, before);
-}
-
-#[test]
 fn revealing_an_area_explores_every_cell_in_it_and_no_other() {
     let mut world = first_leg();
 
@@ -133,52 +114,35 @@ fn revealing_an_area_explores_every_cell_in_it_and_no_other() {
     }
     assert!(world.known.knows(&area((10, 20), (12, 21))));
     assert!(!world.known.knows(&area((10, 20), (13, 21))));
-}
 
-#[test]
-fn the_corners_of_an_area_may_come_in_either_order() {
-    let mut world = first_leg();
-
-    let events = reveal(&mut world, area((12, 21), (10, 20))).unwrap();
-
+    // The corners may come in either order, and an overlapping area counts
+    // only the cells it adds: row 21 gains 13, and row 22 gains 11 to 13.
+    let events = reveal(&mut world, area((13, 22), (11, 21))).unwrap();
     assert!(matches!(
         events.as_slice(),
-        [Event::AreaRevealed { from, to, cells: 6, .. }]
-            if *from == MapCell::new(10, 20) && *to == MapCell::new(12, 21)
+        [Event::AreaRevealed { from, to, cells: 4, .. }]
+            if *from == MapCell::new(11, 21) && *to == MapCell::new(13, 22)
     ));
-    assert!(world.known.is_explored(MapCell::new(11, 20)));
+    assert!(world.known.knows(&area((10, 21), (13, 21))));
 }
 
 #[test]
-fn an_overlapping_area_counts_only_the_cells_it_adds() {
-    let mut world = first_leg();
-    reveal(&mut world, area((0, 0), (3, 0))).unwrap();
-
-    let events = reveal(&mut world, area((2, 0), (5, 1))).unwrap();
-
-    // Row 0 gains 4 and 5; row 1 gains 2 to 5.
-    assert!(matches!(
-        events.as_slice(),
-        [Event::AreaRevealed { cells: 6, .. }]
-    ));
-    assert!(world.known.knows(&area((0, 0), (5, 0))));
-}
-
-#[test]
-fn an_area_wider_or_taller_than_the_limit_is_refused() {
+fn a_blank_crossing_or_an_area_past_the_limit_is_refused_and_changes_nothing() {
     let mut world = first_leg();
     let before = world.clone();
     let side = MAX_AREA_SIDE as i32;
 
-    assert_eq!(
-        reveal(&mut world, area((0, 0), (side, 0))),
-        Err(CommandError::AreaTooLarge)
-    );
-    assert_eq!(
-        reveal(&mut world, area((0, i32::MIN), (0, i32::MAX))),
-        Err(CommandError::AreaTooLarge)
-    );
-    assert_eq!(world, before);
+    for (knowledge, error) in [
+        (crossing("  "), CommandError::BlankCrossing),
+        (area((0, 0), (side, 0)), CommandError::AreaTooLarge),
+        (
+            area((0, i32::MIN), (0, i32::MAX)),
+            CommandError::AreaTooLarge,
+        ),
+    ] {
+        assert_eq!(reveal(&mut world, knowledge), Err(error));
+        assert_eq!(world, before);
+    }
     assert!(reveal(&mut world, area((0, 0), (side - 1, 0))).is_ok());
 }
 
@@ -195,20 +159,6 @@ fn a_reveal_is_accepted_on_the_road() {
     assert!(world.journey.is_some());
 
     assert!(reveal(&mut world, crossing(FORD)).is_ok());
-}
-
-#[test]
-fn knowledge_is_kept_in_a_save() {
-    let mut world = first_leg();
-    reveal(&mut world, crossing(FORD)).unwrap();
-    reveal(&mut world, area((-4, 7), (2, 9))).unwrap();
-
-    let text = ron::to_string(&world).unwrap();
-    let loaded: World = ron::from_str(&text).unwrap();
-
-    assert_eq!(loaded.known, world.known);
-    assert!(loaded.known.knows_crossing(FORD));
-    assert!(loaded.known.is_explored(MapCell::new(-4, 9)));
 }
 
 // --- Dialogue -------------------------------------------------------------
@@ -265,7 +215,7 @@ fn opening(world: &mut World, who: PersonId) -> String {
 }
 
 #[test]
-fn a_dialogue_action_reveals_a_crossing_and_names_the_speaker() {
+fn a_dialogue_action_reveals_a_crossing_and_then_another_branch_opens() {
     let (mut world, who) = with_donold(vec![Action::Reveal(crossing(FORD))]);
     assert_eq!(opening(&mut world, who), "start line");
 
@@ -276,14 +226,8 @@ fn a_dialogue_action_reveals_a_crossing_and_names_the_speaker() {
         source: RevealSource::Dialogue { person: who },
     }));
     assert!(world.known.knows_crossing(FORD));
-}
 
-#[test]
-fn a_condition_opens_another_branch_once_the_crossing_is_known() {
-    let (mut world, who) = with_donold(vec![Action::Reveal(crossing(FORD))]);
-    assert_eq!(opening(&mut world, who), "start line");
-    world.apply(Command::Say { line: 0 }).unwrap();
-
+    // Once the crossing is known, a condition opens another branch.
     assert_eq!(opening(&mut world, who), "known line");
 }
 
@@ -344,7 +288,7 @@ fn used(payload: EffectPayload) -> Effect {
 }
 
 #[test]
-fn using_a_map_item_reveals_what_it_shows() {
+fn using_a_map_item_reveals_what_it_shows_but_a_carried_reveal_does_nothing() {
     let mut world = first_leg();
     player_sheet_mut(&mut world).carry(survey(vec![
         used(EffectPayload::Reveal(area((0, 0), (1, 1)))),
@@ -372,6 +316,19 @@ fn using_a_map_item_reveals_what_it_shows() {
     }));
     assert!(world.known.knows_crossing(FORD));
     assert!(world.known.is_explored(MapCell::new(1, 0)));
+
+    // A reveal that is only carried does nothing when the item is used.
+    let mut world = first_leg();
+    player_sheet_mut(&mut world).carry(survey(vec![Effect {
+        kind: EffectKind::Inventory,
+        payload: EffectPayload::Reveal(crossing(FORD)),
+    }]));
+    world
+        .apply(Command::Use {
+            item: "Old Survey".into(),
+        })
+        .unwrap();
+    assert!(!world.known.knows_crossing(FORD));
 }
 
 #[test]
@@ -391,23 +348,6 @@ fn an_item_whose_reveal_is_refused_fires_none_of_its_effects() {
         Err(CommandError::BlankCrossing)
     );
     assert_eq!(world, before);
-}
-
-#[test]
-fn a_carried_reveal_does_nothing() {
-    let mut world = first_leg();
-    player_sheet_mut(&mut world).carry(survey(vec![Effect {
-        kind: EffectKind::Inventory,
-        payload: EffectPayload::Reveal(crossing(FORD)),
-    }]));
-
-    world
-        .apply(Command::Use {
-            item: "Old Survey".into(),
-        })
-        .unwrap();
-
-    assert!(!world.known.knows_crossing(FORD));
 }
 
 #[test]

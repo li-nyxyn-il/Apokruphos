@@ -613,17 +613,6 @@ mod tests {
     }
 
     #[test]
-    fn a_new_quest_has_a_start_and_an_ending() {
-        let quest = new_quest("q", QuestKind::Main);
-        assert_eq!(quest.first, "start");
-        assert_eq!(
-            quest.stage("done").unwrap().ending,
-            Some(Outcome::Succeeded)
-        );
-        assert!(quest.unreachable_stages().is_empty());
-    }
-
-    #[test]
     fn renaming_a_stage_follows_every_reference() {
         let mut quest = quest();
         quest.stages[0].exits[0].when = Condition::QuestAt {

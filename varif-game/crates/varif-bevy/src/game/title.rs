@@ -119,12 +119,7 @@ mod tests {
         for layers in layers {
             assert_eq!(layers, Some(RenderLayers::layer(SCREEN_LAYER)));
         }
-    }
-
-    #[test]
-    fn the_title_brings_no_camera_of_its_own() {
-        let mut app = title_app();
-        let world = app.world_mut();
+        // The title brings no camera of its own.
         assert_eq!(world.query::<&Camera>().iter(world).count(), 0);
     }
 
@@ -132,17 +127,14 @@ mod tests {
         *app.world().resource::<State<Mode>>().get()
     }
 
+    /// The title waits for the player; a tap leaves it for the mode the
+    /// core calls for.
     #[test]
-    fn the_title_waits_for_the_player() {
+    fn a_tap_leaves_the_title_for_the_mode_the_core_calls_for() {
         let mut app = title_app();
         app.update();
         app.update();
         assert_eq!(mode(&app), Mode::Title);
-    }
-
-    #[test]
-    fn a_tap_leaves_the_title_for_the_mode_the_core_calls_for() {
-        let mut app = title_app();
         app.world_mut().write_message(PointerGesture::Tap {
             at: Vec2::new(10.0, 10.0),
         });

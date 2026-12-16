@@ -330,16 +330,16 @@ mod tests {
         run(app, 2);
     }
 
-    #[test]
-    fn no_one_talking_shows_no_overlay() {
-        let (mut app, _) = beside_bren();
-        assert!(!panel_shown(&mut app));
-        assert_eq!(talk_view(core(&app)), None);
-    }
-
+    /// With no one talking there is no overlay. Talking to Bren shows his
+    /// name, his line and what to say; while talking the HUD bar offers
+    /// nothing and a tap on the town walks nowhere; leaving ends the talk
+    /// and hides the overlay.
     #[test]
     fn talking_to_bren_shows_his_name_his_line_and_what_to_say() {
         let (mut app, bren) = beside_bren();
+        assert!(!panel_shown(&mut app));
+        assert_eq!(talk_view(core(&app)), None);
+
         talk_to(&mut app, bren);
         assert!(panel_shown(&mut app));
         let world = core(&app);
@@ -350,6 +350,25 @@ mod tests {
         assert_eq!(text_of::<SpeakerText>(&mut app), name);
         assert_eq!(text_of::<LineText>(&mut app), line);
         assert_eq!(choices(&mut app), said);
+
+        let world = app.world_mut();
+        let bar = world
+            .query::<(&HudButton, &Node)>()
+            .iter(world)
+            .filter(|(_, node)| node.display != Display::None)
+            .count();
+        assert_eq!(bar, 0, "while talking the HUD bar offers nothing");
+
+        let before = core(&app).party_cell();
+        tap(&mut app, Vec2::new(200.0, 200.0));
+        run(&mut app, 2);
+        assert_eq!(core(&app).party_cell(), before);
+        assert!(core(&app).town_walk.is_none());
+        assert_eq!(core(&app).conversation, Some(bren));
+
+        press(&mut app, TalkButton::Leave);
+        assert_eq!(core(&app).conversation, None);
+        assert!(!panel_shown(&mut app));
     }
 
     #[test]
@@ -366,39 +385,5 @@ mod tests {
 
     fn world_option(app: &App, id: PersonId, line: usize) -> String {
         core(app).dialogue_options(id)[line].text.clone()
-    }
-
-    #[test]
-    fn leaving_ends_the_talk_and_hides_the_overlay() {
-        let (mut app, bren) = beside_bren();
-        talk_to(&mut app, bren);
-        press(&mut app, TalkButton::Leave);
-        assert_eq!(core(&app).conversation, None);
-        assert!(!panel_shown(&mut app));
-    }
-
-    #[test]
-    fn while_talking_the_hud_bar_offers_nothing() {
-        let (mut app, bren) = beside_bren();
-        talk_to(&mut app, bren);
-        let world = app.world_mut();
-        let shown = world
-            .query::<(&HudButton, &Node)>()
-            .iter(world)
-            .filter(|(_, node)| node.display != Display::None)
-            .count();
-        assert_eq!(shown, 0);
-    }
-
-    #[test]
-    fn while_talking_a_tap_on_the_town_walks_nowhere() {
-        let (mut app, bren) = beside_bren();
-        talk_to(&mut app, bren);
-        let before = core(&app).party_cell();
-        tap(&mut app, Vec2::new(200.0, 200.0));
-        run(&mut app, 2);
-        assert_eq!(core(&app).party_cell(), before);
-        assert!(core(&app).town_walk.is_none());
-        assert_eq!(core(&app).conversation, Some(bren));
     }
 }

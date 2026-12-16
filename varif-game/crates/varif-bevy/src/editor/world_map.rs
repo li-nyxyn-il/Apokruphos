@@ -662,8 +662,11 @@ mod tests {
         egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(800.0, 600.0))
     }
 
+    /// Screen and map points turn into each other, the centre of the map
+    /// is the centre of the view, and zooming keeps the point under the
+    /// pointer, up to the most zoom.
     #[test]
-    fn screen_and_map_points_turn_into_each_other() {
+    fn screen_and_map_points_turn_into_each_other_and_zoom_about_the_pointer() {
         let canvas = MapCanvas {
             zoom: 2.5,
             ..MapCanvas::default()
@@ -673,10 +676,7 @@ mod tests {
         let back = canvas.to_map(rect(), screen);
         assert!((back.0 - map.0).abs() < 1e-3 && (back.1 - map.1).abs() < 1e-3);
         assert_eq!(canvas.to_screen(rect(), (1300.0, 1100.0)), rect().center());
-    }
 
-    #[test]
-    fn zooming_keeps_the_point_under_the_pointer() {
         let mut canvas = MapCanvas::default();
         let pointer = egui::pos2(300.0, 200.0);
         let before = canvas.to_map(rect(), pointer);

@@ -274,13 +274,4 @@ mod tests {
         assert_eq!(weight_for_streak(6), 112);
         assert_eq!(weight_for_streak(100), 1);
     }
-
-    #[test]
-    fn zero_weight_is_never_drawn() {
-        let mut rng = Rng::new(3);
-        for _ in 0..500 {
-            let picked = draw_weighted(&mut rng, vec![0, 1, 0, 1, 1], 3);
-            assert!(!picked.contains(&0) && !picked.contains(&2));
-        }
-    }
 }

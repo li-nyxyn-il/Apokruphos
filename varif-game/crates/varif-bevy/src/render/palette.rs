@@ -422,7 +422,8 @@ mod tests {
     }
 
     /// Done when (Pixel Vista roadmap step 42): Rust and `palette_check.py`
-    /// pick the same colour for a fixed sample set.
+    /// pick the same colour for a fixed sample set. Every colour is its own
+    /// nearest.
     #[test]
     fn rust_and_palette_check_pick_the_same_colours() {
         let palette = Palette::bundled();
@@ -435,11 +436,7 @@ mod tests {
             assert_eq!(palette.nearest(rgb, night_modes), night, "night, {rgb:?}");
             assert_eq!(palette.nearest(rgb, &[]), all, "every colour, {rgb:?}");
         }
-    }
-
-    #[test]
-    fn every_colour_is_its_own_nearest() {
-        let palette = Palette::bundled();
+        // Every colour of the palette is its own nearest.
         for (index, swatch) in palette.swatches.iter().enumerate() {
             assert_eq!(usize::from(palette.nearest(swatch.rgb, &[])), index);
         }
@@ -523,6 +520,8 @@ mod tests {
         }
     }
 
+    /// Each light mode bakes a LUT of its own colours, laid out as a 512
+    /// square texture of 8 × 8 slices.
     #[test]
     fn each_light_mode_bakes_a_lut_of_its_own_colours() {
         let palette = Palette::bundled();
@@ -552,13 +551,9 @@ mod tests {
         }
         // Golden and overcast draw on the day colours.
         assert_eq!(PaletteLut::bake(&palette, LightMode::Golden).bins, day.bins);
-    }
 
-    #[test]
-    fn the_lut_texture_is_512_square_in_8_by_8_slices() {
-        let palette = Palette::bundled();
-        let lut = PaletteLut::bake(&palette, LightMode::Day);
-        let texture = lut.texture();
+        // The texture is 512 square, in 8 × 8 slices.
+        let texture = day.texture();
         assert_eq!(texture.len(), 512 * 512);
         assert_eq!(PaletteLut::texel(0, 0, 0), (0, 0));
         assert_eq!(PaletteLut::texel(63, 63, 63), (511, 511));
@@ -566,7 +561,7 @@ mod tests {
         for (r, g, b) in [(0, 0, 0), (63, 0, 0), (10, 20, 30), (63, 63, 63)] {
             let (x, y) = PaletteLut::texel(r, g, b);
             let rgb = [bin_value(r), bin_value(g), bin_value(b)];
-            assert_eq!(texture[x + 512 * y], lut.index(rgb));
+            assert_eq!(texture[x + 512 * y], day.index(rgb));
         }
     }
 

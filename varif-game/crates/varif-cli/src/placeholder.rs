@@ -317,15 +317,13 @@ mod tests {
         map_cell_origin(MapCell::new(place.0 as i32, place.1 as i32))
     }
 
+    /// The command gives the same bytes every run and the committed files,
+    /// which pass the loader's checks on the expected grid.
     #[test]
-    fn the_committed_files_pass_the_loaders_checks() {
+    fn the_command_gives_the_same_bytes_every_run_and_the_committed_files() {
         let maps = committed();
         assert_eq!(maps.height.grid, grid());
         assert_eq!(maps.height.grid.cells_per_pixel(), 372);
-    }
-
-    #[test]
-    fn the_command_gives_the_same_bytes_every_run_and_the_committed_files() {
         let table = table();
         let first = files(&table);
         assert_eq!(first, files(&table));
@@ -338,6 +336,8 @@ mod tests {
         }
     }
 
+    /// Atzhaim stands well above the canyon floor, and the slice places are
+    /// in their biomes.
     #[test]
     fn atzhaim_stands_well_above_the_canyon_floor() {
         let maps = committed();
@@ -362,11 +362,7 @@ mod tests {
             atzhaim >= floor + 150,
             "Atzhaim {atzhaim} m, floor {floor} m"
         );
-    }
-
-    #[test]
-    fn the_slice_places_are_in_their_biomes() {
-        let maps = committed();
+        // The slice places are in their biomes.
         assert_eq!(
             maps.biome_at(cell_of(STHEPENHALL)),
             Some("maphlia_piedmont")

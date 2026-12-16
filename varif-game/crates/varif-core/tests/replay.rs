@@ -52,6 +52,8 @@ fn recorded_run() -> (World, Replay) {
     (world, replay)
 }
 
+/// A replayed log reproduces the world exactly, also after the log is
+/// written and read back.
 #[test]
 fn a_replayed_log_reproduces_the_world_exactly() {
     let (world, replay) = recorded_run();
@@ -59,6 +61,10 @@ fn a_replayed_log_reproduces_the_world_exactly() {
     let played = replay.replay().unwrap();
     assert_eq!(played.party_pos, world.party_pos);
     assert_eq!(played, world);
+    // Written and read back, the log is the same and still plays the same.
+    let read = Replay::from_ron(&replay.to_ron().unwrap()).unwrap();
+    assert_eq!(read, replay);
+    assert_eq!(read.replay().unwrap(), world);
 }
 
 #[test]
@@ -101,13 +107,4 @@ fn a_log_that_does_not_fit_its_start_names_the_entry() {
             error: CommandError::BadWait
         })
     );
-}
-
-#[test]
-fn a_log_survives_being_written_and_read() {
-    let (world, replay) = recorded_run();
-    let text = replay.to_ron().unwrap();
-    let read = Replay::from_ron(&text).unwrap();
-    assert_eq!(read, replay);
-    assert_eq!(read.replay().unwrap(), world);
 }

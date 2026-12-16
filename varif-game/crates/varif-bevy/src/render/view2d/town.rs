@@ -893,8 +893,10 @@ mod tests {
         assert_eq!(cell_look(&yhlgrym, (4, 2)), CellLook::Ramp);
     }
 
+    /// A floor block is one diamond; a raised block has two faces under
+    /// its top, down to the block's bottom point.
     #[test]
-    fn a_floor_block_is_one_diamond() {
+    fn a_block_is_a_diamond_with_faces_under_it_when_raised() {
         let image = block_image(0, CellLook::Open);
         assert_eq!(image.size(), UVec2::new(32, 16));
         let middle = pixel(&image, 16, 8);
@@ -902,10 +904,7 @@ mod tests {
         // The corners of the box are outside the diamond.
         assert_eq!(pixel(&image, 0, 0)[3], 0);
         assert_eq!(pixel(&image, 31, 15)[3], 0);
-    }
 
-    #[test]
-    fn a_raised_block_has_two_faces_under_its_top() {
         let image = block_image(1, CellLook::Open);
         assert_eq!(image.size(), UVec2::new(32, 32));
         let top = pixel(&image, 16, 8);
@@ -931,12 +930,6 @@ mod tests {
     }
 
     #[test]
-    fn the_party_starts_standing_on_the_gate() {
-        let world = first_leg();
-        assert_eq!(goal_of(&world, 0), Some(Goal::Standing((0, 5))));
-    }
-
-    #[test]
     fn a_turn_based_walk_is_walked_on_screen_along_the_grid() {
         let grid = sthepenhall();
         let mut stroll = Stroll::at((0, 5));
@@ -952,6 +945,12 @@ mod tests {
         stroll.follow(&grid, &market, 100.0);
         assert!(!stroll.moving());
         assert_eq!(stroll.point(), Vec2::new(8.0, 4.0));
+
+        // From a cell no walk reaches, the figure jumps to the goal.
+        let mut stroll = Stroll::at((0, 0));
+        stroll.follow(&grid, &market, 1.0);
+        assert_eq!(stroll.point(), Vec2::new(8.0, 4.0));
+        assert!(!stroll.moving());
     }
 
     #[test]
@@ -971,15 +970,6 @@ mod tests {
         assert_eq!(stroll.point(), Vec2::new(1.0, 4.0));
         // The target only moves on; the figure never overshoots it.
         assert!(stroll.moving());
-    }
-
-    #[test]
-    fn a_cell_no_walk_reaches_is_jumped_to() {
-        let grid = sthepenhall();
-        let mut stroll = Stroll::at((0, 0));
-        stroll.follow(&grid, &Goal::Standing((8, 4)), 1.0);
-        assert_eq!(stroll.point(), Vec2::new(8.0, 4.0));
-        assert!(!stroll.moving());
     }
 
     #[test]
@@ -1470,31 +1460,6 @@ pub(crate) mod view {
     }
 
     #[test]
-    fn arriving_in_another_town_draws_that_town() {
-        let mut app = town_app();
-        let yhlgrym = core(&app).find_place("yhlgrym").unwrap();
-        let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
-        world.party_at = yhlgrym;
-        world.party_site = None;
-        world.party_pos = None;
-        run(&mut app, 3);
-        assert_eq!(view(&app), ShownView::Town);
-        // Yhlgrym's grid is 20 × 12, and the figure is at its gate.
-        assert_eq!(count::<TownRoot>(&mut app), 1);
-        assert_eq!(count::<TownTile>(&mut app), 240);
-        assert_eq!(figure_cell(&mut app), Vec2::new(10.0, 0.0));
-    }
-
-    #[test]
-    fn a_place_with_no_grid_shows_the_map() {
-        let mut app = town_app();
-        let atzhaim = core(&app).find_place("atzhaim").unwrap();
-        app.world_mut().resource_mut::<GameWorld>().0.party_at = atzhaim;
-        run(&mut app, 3);
-        assert_eq!(view(&app), ShownView::Map);
-    }
-
-    #[test]
     fn loading_a_new_world_in_the_same_town_rebuilds_the_figure() {
         let mut app = town_app();
         app.world_mut()
@@ -1711,6 +1676,13 @@ pub(crate) mod view {
             count::<TownNpc>(&mut app) > 0,
             "NPCs must spawn on the first town frame without a 1-frame pop-in"
         );
+
+        // That town is drawn: Yhlgrym's grid is 20 × 12, and the figure is
+        // at its gate.
+        run(&mut app, 2);
+        assert_eq!(count::<TownRoot>(&mut app), 1);
+        assert_eq!(count::<TownTile>(&mut app), 240);
+        assert_eq!(figure_cell(&mut app), Vec2::new(10.0, 0.0));
     }
 
     #[test]

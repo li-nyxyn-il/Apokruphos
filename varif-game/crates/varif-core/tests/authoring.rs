@@ -60,6 +60,8 @@ fn round_trip(doc: &mut AuthoringDoc, op: EditOp) {
     assert_eq!(*doc, before, "the inverse of {op:?} did not put it back");
 }
 
+/// The real data reads into a document; a people file whose name is not its
+/// key is refused.
 #[test]
 fn the_real_data_reads_into_a_document() {
     let doc = real();
@@ -74,10 +76,8 @@ fn the_real_data_reads_into_a_document() {
         .as_ref()
         .is_some_and(|f| !f.factions.is_empty()));
     assert!(doc.layout.contains_key("sthepenhall"));
-}
 
-#[test]
-fn a_people_file_whose_name_is_not_its_key_is_refused() {
+    // A people file whose name is not its key is refused.
     let mut files = people();
     files[0].0 = "someone-else".to_string();
     assert!(AuthoringDoc::from_texts(FIRST_LEG, &files, Some(FACTIONS), Some(LAYOUT)).is_err());
@@ -333,6 +333,8 @@ fn refused(doc: &mut AuthoringDoc, op: EditOp, error: EditError) {
     assert_eq!(*doc, before, "a refused {op:?} changed the document");
 }
 
+/// An edit made against another state is refused and changes nothing, and
+/// so is a group with one such edit in it.
 #[test]
 fn an_edit_made_against_another_state_is_refused_and_changes_nothing() {
     let mut doc = real();
@@ -440,12 +442,8 @@ fn an_edit_made_against_another_state_is_refused_and_changes_nothing() {
         },
         EditError::Stale,
     );
-}
 
-#[test]
-fn a_group_with_a_refused_edit_changes_nothing() {
-    let mut doc = real();
-    let first = doc.world.places[0].clone();
+    // A group with one refused edit changes nothing at all.
     refused(
         &mut doc,
         EditOp::Group(vec![
@@ -477,6 +475,8 @@ fn nudge(doc: &AuthoringDoc, to: (i32, i32)) -> EditOp {
     }
 }
 
+/// Undo and redo walk the states back and forth; a new edit clears what
+/// could be redone; and a drag in an open group is one undo step.
 #[test]
 fn undo_and_redo_walk_the_states_back_and_forth() {
     let mut doc = real();
@@ -499,44 +499,24 @@ fn undo_and_redo_walk_the_states_back_and_forth() {
     }
     assert_eq!(history.redo(&mut doc), Ok(false));
     assert!(history.can_undo() && !history.can_redo());
-}
 
-#[test]
-fn a_new_edit_clears_what_could_be_redone() {
-    let mut doc = real();
-    let mut history = History::new();
-    {
-        let op = nudge(&doc, (1, 1));
-        history.apply(&mut doc, op)
-    }
-    .unwrap();
     history.undo(&mut doc).unwrap();
     assert!(history.can_redo());
-    {
-        let op = nudge(&doc, (2, 2));
-        history.apply(&mut doc, op)
-    }
-    .unwrap();
+    let op = nudge(&doc, (4, 4));
+    history.apply(&mut doc, op).unwrap();
     assert!(!history.can_redo());
-}
 
-#[test]
-fn a_drag_in_an_open_group_is_one_undo_step() {
     let mut doc = real();
     let start = doc.clone();
     let mut history = History::new();
     history.open_group();
     for step in 1..=5 {
-        {
-            let op = nudge(&doc, (step, step));
-            history.apply(&mut doc, op)
-        }
-        .unwrap();
+        let op = nudge(&doc, (step, step));
+        history.apply(&mut doc, op).unwrap();
     }
     history.close_group();
     let dragged = doc.clone();
     assert_eq!(doc.layout["sthepenhall"], (5, 5));
-
     assert_eq!(history.undo(&mut doc), Ok(true));
     assert_eq!(doc, start);
     assert!(!history.can_undo());
@@ -544,56 +524,38 @@ fn a_drag_in_an_open_group_is_one_undo_step() {
     assert_eq!(doc, dragged);
 }
 
+/// The history records only what it can put back: an empty group records
+/// nothing, a refused edit is not recorded, undo closes a group still open,
+/// and undo is refused once the document changed behind its back (keeping
+/// the step to try again).
 #[test]
-fn an_empty_group_records_nothing() {
+fn the_history_records_only_what_it_can_put_back() {
     let mut history = History::new();
     history.open_group();
     history.close_group();
-    assert!(!history.can_undo());
-}
+    assert!(!history.can_undo(), "an empty group");
 
-#[test]
-fn undo_closes_a_group_still_open() {
     let mut doc = real();
     let start = doc.clone();
-    let mut history = History::new();
-    history.open_group();
-    {
-        let op = nudge(&doc, (1, 1));
-        history.apply(&mut doc, op)
-    }
-    .unwrap();
-    {
-        let op = nudge(&doc, (2, 2));
-        history.apply(&mut doc, op)
-    }
-    .unwrap();
-    assert_eq!(history.undo(&mut doc), Ok(true));
-    assert_eq!(doc, start);
-}
-
-#[test]
-fn a_refused_edit_is_not_recorded() {
-    let mut doc = real();
-    let mut history = History::new();
     let stale = EditOp::Layout {
         place: "sthepenhall".into(),
         before: None,
         after: Some((1, 1)),
     };
     assert_eq!(history.apply(&mut doc, stale), Err(EditError::Stale));
-    assert!(!history.can_undo());
-}
+    assert!(!history.can_undo(), "a refused edit");
 
-#[test]
-fn undo_after_the_document_changed_behind_its_back_is_refused() {
-    let mut doc = real();
-    let mut history = History::new();
-    {
-        let op = nudge(&doc, (1, 1));
-        history.apply(&mut doc, op)
+    history.open_group();
+    for to in [(1, 1), (2, 2)] {
+        let op = nudge(&doc, to);
+        history.apply(&mut doc, op).unwrap();
     }
-    .unwrap();
+    assert_eq!(history.undo(&mut doc), Ok(true));
+    assert_eq!(doc, start, "undo closes the open group");
+
+    let mut history = History::new();
+    let op = nudge(&doc, (1, 1));
+    history.apply(&mut doc, op).unwrap();
     // Changed outside the history.
     doc.layout.insert("sthepenhall".into(), (9, 9));
     let changed = doc.clone();

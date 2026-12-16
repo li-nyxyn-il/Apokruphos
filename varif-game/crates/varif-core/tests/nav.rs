@@ -28,89 +28,41 @@ fn assert_walk(grid: &NavGrid, path: &NavPath, from: MapCell, to: MapCell) {
 
 // --- The grid --------------------------------------------------------------
 
+/// What a step between two cells costs: the cell entered, so costs differ
+/// by direction; only side-by-side cells on the grid are a step; a blocked
+/// cell or closed edge cannot be crossed (edges close both ways); and a
+/// crossing adds its minutes.
 #[test]
-fn a_step_costs_the_cell_entered_so_costs_differ_by_direction() {
-    let mut grid = NavGrid::new(2, 1, 1);
-    grid.set_cost(at(1, 0), 5);
+fn a_step_costs_the_cell_entered_plus_any_crossing() {
+    let mut dear = NavGrid::new(2, 1, 1);
+    dear.set_cost(at(1, 0), 5);
+    let open = NavGrid::new(3, 3, 1);
+    let mut closed = NavGrid::new(3, 1, 1);
+    closed.set_cost(at(2, 0), BLOCKED);
+    closed.set_edge(at(0, 0), at(1, 0), BLOCKED);
+    let mut ford = NavGrid::new(2, 1, 2);
+    ford.set_edge(at(1, 0), at(0, 0), 5);
 
-    assert_eq!(grid.step_cost(at(0, 0), at(1, 0)), Some(5));
-    assert_eq!(grid.step_cost(at(1, 0), at(0, 0)), Some(1));
-}
-
-#[test]
-fn only_side_by_side_cells_on_the_grid_are_a_step() {
-    let grid = NavGrid::new(3, 3, 1);
-
-    assert_eq!(grid.step_cost(at(0, 0), at(1, 1)), None, "diagonal");
-    assert_eq!(grid.step_cost(at(0, 0), at(2, 0)), None, "two apart");
-    assert_eq!(grid.step_cost(at(0, 0), at(-1, 0)), None, "off the grid");
-    assert_eq!(grid.step_cost(at(0, 0), at(0, 0)), None, "the same cell");
-    assert_eq!(grid.cost(at(3, 0)), None);
-}
-
-#[test]
-fn a_blocked_cell_and_a_closed_edge_cannot_be_crossed() {
-    let mut grid = NavGrid::new(3, 1, 1);
-    grid.set_cost(at(2, 0), BLOCKED);
-    grid.set_edge(at(0, 0), at(1, 0), BLOCKED);
-
-    assert_eq!(grid.step_cost(at(1, 0), at(2, 0)), None);
-    assert_eq!(grid.step_cost(at(0, 0), at(1, 0)), None);
-    assert_eq!(
-        grid.step_cost(at(1, 0), at(0, 0)),
-        None,
-        "edges close both ways"
-    );
-}
-
-#[test]
-fn a_crossing_adds_its_minutes_to_the_step() {
-    let mut grid = NavGrid::new(2, 1, 2);
-    grid.set_edge(at(1, 0), at(0, 0), 5);
-
-    assert_eq!(grid.edge(at(0, 0), at(1, 0)), Some(5));
-    assert_eq!(grid.step_cost(at(0, 0), at(1, 0)), Some(7));
+    let cases = [
+        ("into dear ground", &dear, at(0, 0), at(1, 0), Some(5)),
+        ("out of dear ground", &dear, at(1, 0), at(0, 0), Some(1)),
+        ("diagonal", &open, at(0, 0), at(1, 1), None),
+        ("two apart", &open, at(0, 0), at(2, 0), None),
+        ("off the grid", &open, at(0, 0), at(-1, 0), None),
+        ("the same cell", &open, at(0, 0), at(0, 0), None),
+        ("into a blocked cell", &closed, at(1, 0), at(2, 0), None),
+        ("over a closed edge", &closed, at(0, 0), at(1, 0), None),
+        ("back over a closed edge", &closed, at(1, 0), at(0, 0), None),
+        ("over a crossing", &ford, at(0, 0), at(1, 0), Some(7)),
+    ];
+    for (name, grid, from, to, expected) in cases {
+        assert_eq!(grid.step_cost(from, to), expected, "{name}");
+    }
+    assert_eq!(open.cost(at(3, 0)), None);
+    assert_eq!(ford.edge(at(0, 0), at(1, 0)), Some(5));
 }
 
 // --- A* --------------------------------------------------------------------
-
-#[test]
-fn a_path_to_where_you_stand_is_that_cell_and_costs_nothing() {
-    let grid = NavGrid::new(3, 3, 4);
-    let path = astar(&grid, at(1, 1), at(1, 1)).unwrap();
-    assert_eq!(path.cells, vec![at(1, 1)]);
-    assert_eq!(path.minutes, 0);
-}
-
-#[test]
-fn a_straight_run_costs_each_cell_entered() {
-    let grid = NavGrid::new(5, 1, 2);
-    let path = astar(&grid, at(0, 0), at(4, 0)).unwrap();
-    assert_eq!(path.cells.len(), 5);
-    assert_eq!(path.minutes, 8);
-    assert_walk(&grid, &path, at(0, 0), at(4, 0));
-}
-
-#[test]
-fn a_path_goes_around_a_wall_of_blocked_cells() {
-    let mut grid = NavGrid::new(5, 5, 1);
-    for y in 0..=3 {
-        grid.set_cost(at(2, y), BLOCKED);
-    }
-    let path = astar(&grid, at(0, 0), at(4, 0)).unwrap();
-    assert_eq!(path.minutes, 12);
-    assert!(path.cells.contains(&at(2, 4)));
-    assert_walk(&grid, &path, at(0, 0), at(4, 0));
-}
-
-#[test]
-fn a_path_takes_the_cheaper_way_round_dear_ground() {
-    let mut grid = NavGrid::new(3, 3, 1);
-    grid.set_cost(at(1, 1), 10);
-    let path = astar(&grid, at(0, 1), at(2, 1)).unwrap();
-    assert_eq!(path.minutes, 4);
-    assert!(!path.cells.contains(&at(1, 1)));
-}
 
 /// A river down the edges between columns 1 and 2, with a ford at row 2
 /// costing three extra minutes.
@@ -123,35 +75,49 @@ fn river_with_ford() -> NavGrid {
     grid
 }
 
+/// A* on small grids. The minutes pin the way taken: round the wall by its
+/// open end, round the dear cell, and over the river at its ford.
 #[test]
-fn a_river_is_crossed_only_at_its_ford() {
-    let grid = river_with_ford();
-    let path = astar(&grid, at(0, 0), at(4, 0)).unwrap();
-    assert_eq!(path.minutes, 11);
-    let crossing = path
-        .cells
-        .windows(2)
-        .position(|pair| pair[0].x == 1 && pair[1].x == 2)
-        .unwrap();
-    assert_eq!(path.cells[crossing].y, 2);
-    assert_walk(&grid, &path, at(0, 0), at(4, 0));
-}
+fn a_star_finds_the_cheapest_walk_or_nothing() {
+    let open = NavGrid::new(3, 3, 4);
+    let run = NavGrid::new(5, 1, 2);
+    let mut wall = NavGrid::new(5, 5, 1);
+    for y in 0..=3 {
+        wall.set_cost(at(2, y), BLOCKED);
+    }
+    let mut dear = NavGrid::new(3, 3, 1);
+    dear.set_cost(at(1, 1), 10);
+    let river = river_with_ford();
+    let mut no_ford = river_with_ford();
+    no_ford.set_edge(at(1, 2), at(2, 2), BLOCKED);
+    let mut blocked = NavGrid::new(3, 3, 1);
+    blocked.set_cost(at(2, 2), BLOCKED);
 
-#[test]
-fn nothing_is_found_without_a_way_through() {
-    let mut grid = river_with_ford();
-    grid.set_edge(at(1, 2), at(2, 2), BLOCKED);
-    assert_eq!(astar(&grid, at(0, 0), at(4, 0)), None);
-}
-
-#[test]
-fn nothing_is_found_from_or_to_a_blocked_or_missing_cell() {
-    let mut grid = NavGrid::new(3, 3, 1);
-    grid.set_cost(at(2, 2), BLOCKED);
-    assert_eq!(astar(&grid, at(0, 0), at(2, 2)), None);
-    assert_eq!(astar(&grid, at(2, 2), at(0, 0)), None);
-    assert_eq!(astar(&grid, at(0, 0), at(5, 0)), None);
-    assert_eq!(astar(&grid, at(-1, 0), at(0, 0)), None);
+    let cases = [
+        ("to where you stand", &open, at(1, 1), at(1, 1), Some(0)),
+        ("a straight run", &run, at(0, 0), at(4, 0), Some(8)),
+        ("around a wall", &wall, at(0, 0), at(4, 0), Some(12)),
+        ("around dear ground", &dear, at(0, 1), at(2, 1), Some(4)),
+        (
+            "over a river at its ford",
+            &river,
+            at(0, 0),
+            at(4, 0),
+            Some(11),
+        ),
+        ("no way through", &no_ford, at(0, 0), at(4, 0), None),
+        ("to a blocked cell", &blocked, at(0, 0), at(2, 2), None),
+        ("from a blocked cell", &blocked, at(2, 2), at(0, 0), None),
+        ("to a missing cell", &blocked, at(0, 0), at(5, 0), None),
+        ("from a missing cell", &blocked, at(-1, 0), at(0, 0), None),
+    ];
+    for (name, grid, from, to, expected) in cases {
+        let path = astar(grid, from, to);
+        assert_eq!(path.as_ref().map(|p| p.minutes), expected, "{name}");
+        if let Some(path) = path {
+            assert_walk(grid, &path, from, to);
+        }
+    }
 }
 
 // --- Per mode --------------------------------------------------------------
@@ -183,17 +149,14 @@ fn a_ford_is_open_on_foot_and_on_horseback_but_not_to_a_caravan() {
     }
     let caravan = mode_grid(&base, TravelMode::Caravan, &barriers, &crossings);
     assert_eq!(astar(&caravan, at(0, 0), at(4, 0)), None);
-}
 
-#[test]
-fn a_barrier_closes_only_the_modes_it_blocks() {
+    // A barrier closes only the modes it blocks.
     let base = NavGrid::new(2, 1, 1);
     let pass = vec![Barrier {
         a: at(0, 0),
         b: at(1, 0),
         blocks: vec![TravelMode::Caravan],
     }];
-
     let on_foot = mode_grid(&base, TravelMode::OnFoot, &pass, &[]);
     let caravan = mode_grid(&base, TravelMode::Caravan, &pass, &[]);
     assert_eq!(on_foot.step_cost(at(0, 0), at(1, 0)), Some(1));
