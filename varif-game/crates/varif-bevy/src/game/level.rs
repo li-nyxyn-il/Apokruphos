@@ -242,7 +242,30 @@ impl Plugin for LevelPlugin {
                     .after(apply_commands)
                     .before(super::clock::pump_clock)
                     .run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                ground_new_fights
+                    .in_set(GameSet::Command)
+                    .after(super::clock::pump_clock)
+                    .run_if(resource_exists::<GameWorld>),
             );
+    }
+}
+
+/// A fight that begins while the party is dropped in moves onto the
+/// generated ground around the party ([`varif_core::World::lay_fight_on_ground`]),
+/// before its first round is planned.
+fn ground_new_fights(
+    mut events: MessageReader<CoreEvent>,
+    bubble: Res<ActiveBubble>,
+    mut game: ResMut<GameWorld>,
+) {
+    let began = events
+        .read()
+        .any(|CoreEvent(event)| matches!(event, varif_core::Event::FightBegan { .. }));
+    if let (true, Some(bubble)) = (began, bubble.0.as_ref()) {
+        game.0.lay_fight_on_ground(bubble);
     }
 }
 
@@ -561,6 +584,10 @@ mod tests {
     }
 
     fn three_d_app() -> App {
+        three_d_app_with(first_leg())
+    }
+
+    fn three_d_app_with(world: VarifWorld) -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -578,7 +605,7 @@ mod tests {
             100,
         )))
         .add_systems(Update, record_events.after(GameSet::Command))
-        .insert_world(first_leg());
+        .insert_world(world);
         app.world_mut().spawn((
             Window {
                 resolution: WindowResolution::new(1920, 1080).with_scale_factor_override(1.0),
@@ -726,6 +753,34 @@ mod tests {
             "road advances from {start:?} toward {end:?}"
         );
         path
+    }
+
+    #[test]
+    fn a_fight_begun_dropped_in_is_fought_on_the_ground() {
+        // At Yhlgrym's market, where someone stands near.
+        let mut world = first_leg();
+        let at = world.find_place("yhlgrym").unwrap();
+        world.party_site = world.place(at).unwrap().find_site("market");
+        world.party_at = at;
+        world.party_pos = None;
+        for member in world.people.iter_mut().filter(|p| p.in_party) {
+            member.at = at;
+        }
+        let mut app = three_d_app_with(world);
+        assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
+        let world = &app.world().resource::<GameWorld>().0;
+        let foe = world
+            .nearby_npcs()
+            .into_iter()
+            .find(|&id| !world.person(id).unwrap().in_party)
+            .expect("someone nearby");
+        app.world_mut()
+            .write_message(crate::game::GameCommand(Command::BeginFight {
+                person: foe,
+            }));
+        app.update();
+        let fight = &app.world().resource::<GameWorld>().0.fight;
+        assert!(fight.as_ref().unwrap().fight.grid.origin.is_some());
     }
 
     #[test]
