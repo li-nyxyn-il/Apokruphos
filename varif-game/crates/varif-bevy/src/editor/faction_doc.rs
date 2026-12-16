@@ -305,7 +305,7 @@ impl FactionDoc {
 
     /// Adds a copy of the faction after it and returns the copy's key. The
     /// copy feels what the original feels, and is felt toward as the
-    /// original is. It has no head.
+    /// original is. It has no head and no role holders.
     pub fn duplicate(&mut self, key: &str) -> Option<String> {
         let at = self.position(key)?;
         let copy_key = self.unique_key(&format!("{key}-copy"));
@@ -313,6 +313,7 @@ impl FactionDoc {
         copy.key = copy_key.clone();
         copy.name = format!("{} (copy)", copy.name);
         copy.head = None;
+        copy.holders.clear();
         for other in &mut self.file.factions {
             if let Some(index) = other.hostility.get(key).copied() {
                 other.hostility.insert(copy_key.clone(), index);
@@ -322,13 +323,15 @@ impl FactionDoc {
         Some(copy_key)
     }
 
-    /// The factions file as text with every head cleared. A head is a person
-    /// who may live in a people file the main file alone knows nothing of,
-    /// and the main file's references do not depend on heads.
+    /// The factions file as text with every head and role holder cleared.
+    /// Both are people who may live in a people file the main file alone
+    /// knows nothing of, and the main file's references do not depend on
+    /// them.
     fn headless_text(&self) -> String {
         let mut file = self.file.clone();
         for entry in &mut file.factions {
             entry.head = None;
+            entry.holders.clear();
         }
         factions_file_text(&file)
     }
@@ -590,12 +593,14 @@ mod tests {
 
     const FACTIONS: &str = include_str!("../../../../data/factions.ron");
 
-    /// The game's factions file with its heads cleared. The heads are people
-    /// in data/people, and these tests load the main file alone.
+    /// The game's factions file with its heads and role holders cleared.
+    /// They are people in data/people, and these tests load the main file
+    /// alone.
     fn doc() -> FactionDoc {
         let mut file = parse_factions_file(FACTIONS).unwrap();
         for entry in &mut file.factions {
             entry.head = None;
+            entry.holders.clear();
         }
         FactionDoc::new(file)
     }

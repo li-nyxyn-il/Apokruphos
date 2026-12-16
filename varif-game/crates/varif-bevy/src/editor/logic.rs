@@ -105,9 +105,10 @@ pub fn blank_person(key: &str, place: &str, site: Option<&str>) -> PersonFile {
     }
 }
 
-/// The factions file with every head cleared, for a load that leaves some
-/// or all of the people files out. A head may live in a people file such a
-/// load does not have; the load with every people file checks the heads.
+/// The factions file with every head and role holder cleared, for a load
+/// that leaves some or all of the people files out. A head or holder may
+/// live in a people file such a load does not have; the load with every
+/// people file checks them.
 /// Text that does not parse is given back as it is, so the load reports it.
 pub fn without_heads(factions: Option<&str>) -> Option<String> {
     let text = factions?;
@@ -115,6 +116,7 @@ pub fn without_heads(factions: Option<&str>) -> Option<String> {
         Ok(mut file) => {
             for entry in &mut file.factions {
                 entry.head = None;
+                entry.holders.clear();
             }
             Some(factions_file_text(&file))
         }
