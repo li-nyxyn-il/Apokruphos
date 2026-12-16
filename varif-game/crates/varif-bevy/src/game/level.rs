@@ -843,6 +843,76 @@ mod tests {
         app.update();
         let fight = &app.world().resource::<GameWorld>().0.fight;
         assert!(fight.as_ref().unwrap().fight.grid.origin.is_some());
+
+        // The camera eases to the fight view; a click on a free cell of
+        // the ground plans a move there.
+        use crate::render::view3d::tactical::{canvas_point, TacticalView};
+        let world = app.world().resource::<GameWorld>().0.clone();
+        let fight = &world.fight.as_ref().unwrap().fight;
+        let corner = fight.grid.origin.unwrap();
+        let taken: Vec<_> = fight.fighters.values().map(|f| f.cell).collect();
+        let lead = fight
+            .fighters
+            .values()
+            .find(|f| f.side == varif_core::combat::Side::PARTY)
+            .unwrap()
+            .cell;
+        let target = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+            .map(|(dx, dy)| varif_core::combat::Cell::new(lead.x + dx, lead.y + dy))
+            .into_iter()
+            .find(|c| fight.grid.walkable(*c) && !taken.contains(c))
+            .expect("a free cell next to the party");
+        let cell = WorldCell::new(corner.x + target.x, corner.y + target.y);
+        // The ground streams in on background tasks: wait for the field's
+        // cell and for the camera to finish easing.
+        let mut height = None;
+        for _ in 0..600 {
+            app.update();
+            let stream = app
+                .world()
+                .resource::<crate::render::view3d::ground::TerrainStream>();
+            height = stream.streamer.chunk(cell.chunk()).map(|chunk| {
+                let (x, y) = cell.in_chunk();
+                chunk.height(x, y)
+            });
+            if height.is_some() && app.world().resource::<TacticalView>().blend == 1.0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let height = height.expect("the field's ground is built");
+        let origin = *app
+            .world()
+            .resource::<crate::render::view3d::ground::GroundOrigin>();
+        let point = crate::render::view3d::ground::cell_position(cell, f32::from(height), origin);
+        let camera = *app
+            .world_mut()
+            .query_filtered::<&Transform, With<crate::render::camera::WorldCamera>>()
+            .single(app.world())
+            .unwrap();
+        let fit = *app.world().resource::<crate::render::camera::CanvasFit>();
+        let size = app
+            .world()
+            .resource::<crate::render::camera::CanvasSize>()
+            .0;
+        let slide = app
+            .world()
+            .resource::<crate::render::camera::CanvasSubPixel>()
+            .0;
+        let on_canvas = canvas_point(
+            point,
+            size,
+            slide,
+            crate::render::camera::PERSPECTIVE_FOV_DEGREES,
+            &camera,
+        );
+        let at = on_canvas * fit.scale as f32 + fit.offset.as_vec2();
+        app.world_mut()
+            .write_message(crate::input::PointerGesture::Tap { at });
+        app.update();
+        let book = app.world().resource::<crate::render::fight::PlanBook>();
+        let chosen = book.selected.unwrap();
+        assert_eq!(book.path(fight, chosen).last(), Some(&target));
     }
 
     #[test]

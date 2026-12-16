@@ -254,6 +254,9 @@ pub struct Board {
     pub blocked: BTreeSet<Cell>,
     pub exits: BTreeSet<Cell>,
     pub tokens: BTreeMap<ActorKey, Token>,
+    /// The world cell under cell `(0, 0)` when the fight is on the
+    /// generated ground (step 52); `None` on the open field.
+    pub origin: Option<varif_core::WorldCell>,
 }
 
 impl Board {
@@ -291,6 +294,7 @@ impl Board {
             blocked: fight.grid.blocked.clone(),
             exits: fight.grid.exits.clone(),
             tokens,
+            origin: fight.grid.origin,
         })
     }
 
