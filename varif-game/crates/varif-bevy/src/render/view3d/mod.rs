@@ -53,6 +53,7 @@ pub mod surface;
 pub mod tactical;
 pub mod targets;
 pub mod terrain;
+pub mod town_kit;
 
 use bevy::pbr::MaterialPlugin;
 use bevy::prelude::*;

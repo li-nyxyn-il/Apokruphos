@@ -91,7 +91,7 @@ impl Neighbourhood {
 
     /// The height and flags of cell `(x, y)`, as [`Neighbourhood::locate`]
     /// counts it.
-    fn cell(&self, x: i32, y: i32) -> (i16, u8) {
+    pub(crate) fn cell(&self, x: i32, y: i32) -> (i16, u8) {
         let (chunk, lx, ly) = self.locate(x, y);
         (chunk.height(lx, ly), chunk.flags(lx, ly))
     }
@@ -224,7 +224,7 @@ impl TerrainMesh {
         index
     }
 
-    fn triangle(
+    pub(crate) fn triangle(
         &mut self,
         corners: [[f32; 3]; 3],
         normal: [f32; 3],
