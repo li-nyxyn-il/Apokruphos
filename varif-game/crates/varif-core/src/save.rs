@@ -1,0 +1,134 @@
+//! Saving and loading a game with the party on the ground (Pixel Vista
+//! roadmap step 70).
+//!
+//! A save is the whole [`World`] (the macro state, with the game seed), and,
+//! when the party has dropped in, the bubble's own state: the minute it was
+//! made at, its middle chunk, the party's cell, where on the road the party
+//! is, and where the people in it stand. The bubble's chunks are not saved:
+//! they are generated again from the seed and the ground, which gives the
+//! same bytes every time.
+//!
+//! Terrain edits (step 67) are world data, never part of a save (spec
+//! §10.4). A save records only their fingerprint ([`TerrainEdits::digest`]),
+//! so a load can say when the ground has been edited since.
+//!
+//! A save written before this format (a bare world, as `varif-cli save` and
+//! the egui window write) still loads, with no bubble.
+
+use serde::{Deserialize, Serialize};
+
+use crate::bubble::{Bubble, RoadSpot, WorldGen};
+use crate::edits::TerrainEdits;
+use crate::ids::PersonId;
+use crate::space::{ChunkCoord, WorldCell};
+use crate::world::World;
+
+/// The version of the save format this build writes.
+pub const SAVE_FORMAT: u32 = 1;
+
+/// A saved game.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GameSave {
+    pub format: u32,
+    pub world: World,
+    /// The bubble, when the party had dropped in.
+    #[serde(default)]
+    pub ground: Option<GroundSave>,
+    /// The fingerprint of the terrain edits the ground stood on.
+    #[serde(default)]
+    pub edits: Option<String>,
+}
+
+/// The bubble's own state, without its chunks.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroundSave {
+    pub minute: u64,
+    pub centre: ChunkCoord,
+    pub party: WorldCell,
+    pub road: Option<RoadSpot>,
+    pub people: Vec<(PersonId, WorldCell)>,
+}
+
+impl GameSave {
+    /// A save of `world`, with `bubble` when the party has dropped in, on
+    /// ground with `edits`.
+    pub fn new(world: &World, bubble: Option<&Bubble>, edits: &TerrainEdits) -> GameSave {
+        GameSave {
+            format: SAVE_FORMAT,
+            world: world.clone(),
+            ground: bubble.map(|b| GroundSave {
+                minute: b.minute,
+                centre: b.centre,
+                party: b.party,
+                road: b.road.clone(),
+                people: b.people.clone(),
+            }),
+            edits: Some(edits.digest()),
+        }
+    }
+
+    /// The save as text.
+    pub fn to_ron(&self) -> Result<String, String> {
+        ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Reads a save, or a bare world from before this format.
+    pub fn from_ron(text: &str) -> Result<GameSave, String> {
+        match ron::from_str::<GameSave>(text) {
+            Ok(mut save) => {
+                if save.format != SAVE_FORMAT {
+                    return Err(format!(
+                        "save format {} is not one this build reads ({SAVE_FORMAT})",
+                        save.format
+                    ));
+                }
+                save.world.settle_after_reading();
+                Ok(save)
+            }
+            Err(error) => World::from_ron(text)
+                .map(|world| GameSave {
+                    format: SAVE_FORMAT,
+                    world,
+                    ground: None,
+                    edits: None,
+                })
+                .map_err(|_| error.to_string()),
+        }
+    }
+
+    /// The world and the bubble, on `gen`, with a note when the ground has
+    /// been edited since the save. Refused when `gen` is another seed's
+    /// ground.
+    pub fn restore(
+        &self,
+        gen: &WorldGen,
+    ) -> Result<(World, Option<Bubble>, Option<String>), String> {
+        let world = self.world.clone();
+        if gen.seed != world.game_seed() {
+            return Err(format!(
+                "the ground is for seed {}, the save for seed {}",
+                gen.seed,
+                world.game_seed()
+            ));
+        }
+        let note = match &self.edits {
+            Some(saved) if *saved != gen.maps.edits.digest() && self.ground.is_some() => Some(
+                "The ground has been edited since this save; the party stands on today's ground."
+                    .to_string(),
+            ),
+            _ => None,
+        };
+        let bubble = self.ground.as_ref().map(|g| {
+            Bubble::restore(
+                gen,
+                g.minute,
+                g.centre,
+                g.party,
+                g.road.clone(),
+                g.people.clone(),
+            )
+        });
+        Ok((world, bubble, note))
+    }
+}

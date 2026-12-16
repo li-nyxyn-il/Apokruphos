@@ -5,9 +5,9 @@
 mod common;
 use common::FIRST_LEG;
 use varif_core::{
-    load_world, parse_world_file, Bubble, BubbleError, Command, Distance, GameMinutes, Journey,
-    PersonId, PlaceId, RoadLeg, ScatterTable, Schedule, Span, Whereabouts, World, WorldCell,
-    WorldGen, WorldMaps, BUBBLE_SIDE, ROAD,
+    load_world, parse_world_file, Bubble, BubbleError, Command, Distance, GameMinutes, GameSave,
+    Journey, PersonId, PlaceId, RoadLeg, ScatterTable, Schedule, Span, Whereabouts, World,
+    WorldCell, WorldGen, WorldMaps, BUBBLE_SIDE, ROAD,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
@@ -383,4 +383,54 @@ fn pulling_out_after_the_party_has_left_that_road_is_refused() {
     let before = world.clone();
     assert_eq!(bubble.pull_out(&mut world, &gen), Err(BubbleError::Stale));
     assert_eq!(world, before);
+}
+
+#[test]
+fn a_save_on_the_ground_reloads_to_the_same_world_and_bubble() {
+    // Roadmap step 70: drop in on the road, walk a few cells, save, load.
+    let mut world = first_leg();
+    let gen = ground(&world);
+    on_the_road(
+        &mut world,
+        "yhlgrym",
+        "atzhaim",
+        Distance::from_walk_minutes(30),
+    );
+    let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+    let mut walked = 0;
+    for _ in 0..40 {
+        let here = bubble.party;
+        let next = [
+            here.offset(1, 0),
+            here.offset(0, 1),
+            here.offset(-1, 0),
+            here.offset(0, -1),
+        ]
+        .into_iter()
+        .find(|&c| {
+            bubble.cell(c).is_some_and(|(_, f)| f & ROAD != 0)
+                && bubble.clone().step(&mut world.clone(), &gen, c).is_ok()
+                && c != here
+        });
+        let Some(next) = next else { break };
+        bubble.step(&mut world, &gen, next).unwrap();
+        walked += 1;
+        if walked == 6 {
+            break;
+        }
+    }
+    assert!(walked > 0, "the party walked on the road");
+    let text = GameSave::new(&world, Some(&bubble), &gen.maps.edits)
+        .to_ron()
+        .unwrap();
+    let (loaded, loaded_bubble, note) = GameSave::from_ron(&text)
+        .unwrap()
+        .restore(&ground(&world))
+        .unwrap();
+    assert_eq!(loaded, world);
+    assert_eq!(loaded_bubble, Some(bubble));
+    assert_eq!(note, None);
+    // A bare world, as older saves are, loads with no bubble.
+    let old = GameSave::from_ron(&world.to_ron().unwrap()).unwrap();
+    assert_eq!((old.world, old.ground), (world, None));
 }

@@ -43,6 +43,7 @@ pub mod rng;
 pub mod road_raster;
 pub mod road_shape;
 pub mod sandbox;
+pub mod save;
 pub mod scatter;
 pub mod schedule;
 pub mod sculpt;
@@ -149,6 +150,7 @@ pub use road_shape::{
     SHAPE_LENGTH_SHARE, SLICE_ROADS,
 };
 pub use sandbox::{sandbox, stand_before, SandboxSetup};
+pub use save::{GameSave, GroundSave, SAVE_FORMAT};
 pub use scatter::{
     generate_world_chunk, scatter_chunk, Prop, ScatterRule, ScatterTable, SCATTER_TABLE,
 };

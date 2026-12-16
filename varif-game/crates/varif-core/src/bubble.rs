@@ -254,7 +254,7 @@ fn half_to_cell(num: (i64, i64), den: (i64, i64)) -> WorldCell {
 }
 
 /// Where the party is on a road in the bubble.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RoadSpot {
     /// The journey's ends, as the journey has them.
     pub from: PlaceId,
@@ -379,6 +379,31 @@ impl Bubble {
             chunks,
             people,
         })
+    }
+
+    /// A bubble as saved (roadmap step 70): its moment, its middle chunk,
+    /// the party and the people where they stood, with its chunks generated
+    /// again on `gen`. The same ground and state give the same bubble.
+    pub fn restore(
+        gen: &WorldGen,
+        minute: u64,
+        centre: ChunkCoord,
+        party: WorldCell,
+        road: Option<RoadSpot>,
+        people: Vec<(PersonId, WorldCell)>,
+    ) -> Bubble {
+        Bubble {
+            minute,
+            seed: gen.seed,
+            centre,
+            party,
+            road,
+            chunks: bubble_chunks(centre)
+                .into_iter()
+                .map(|coord| (coord, gen.chunk(coord)))
+                .collect(),
+            people,
+        }
     }
 
     /// The chunk holding `cell`, when it is in the bubble.
