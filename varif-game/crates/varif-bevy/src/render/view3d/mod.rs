@@ -29,6 +29,10 @@
 //! surfaces with bloom from the effects only, every colour bound to a
 //! palette ramp (D19).
 //!
+//! The playtest of 16 Dec adds mouse look and the game's own cursor
+//! ([`look`]): click the world to look round with the mouse, Esc or C for
+//! the cursor.
+//!
 //! Step 61 adds small life ([`small_life`]): chimney smoke at meal hours,
 //! leaning with the visual weather's wind, and glints on the water, both
 //! read-only views of the world.
@@ -37,6 +41,7 @@ pub mod effects;
 pub mod far;
 pub mod ground;
 pub mod id_pass;
+pub mod look;
 pub mod post;
 pub mod rig;
 pub mod sky_light;
@@ -152,6 +157,7 @@ impl Plugin for View3dPlugin {
                 .before(GameSet::Presentation),
         );
 
+        look::build_look(app);
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
         effects::build_effects_passes(app);

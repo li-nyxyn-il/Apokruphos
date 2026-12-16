@@ -7,7 +7,7 @@
 use bevy::input::mouse::MouseWheel;
 use bevy::input::touch::Touches;
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::game::GameSet;
 
@@ -122,7 +122,7 @@ impl Plugin for PointerPlugin {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn read_pointer(
-    windows: Query<&Window, With<PrimaryWindow>>,
+    windows: Query<(&Window, Option<&CursorOptions>), With<PrimaryWindow>>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
     touches: Option<Res<Touches>>,
     mut wheel: MessageReader<MouseWheel>,
@@ -131,7 +131,15 @@ pub(crate) fn read_pointer(
     mut pointer: ResMut<Pointer>,
     mut gestures: MessageWriter<PointerGesture>,
 ) {
-    let cursor = windows.single().ok().and_then(Window::cursor_position);
+    // A locked pointer (mouse look in the 3D view) points at nothing and
+    // presses nothing.
+    let cursor = windows
+        .single()
+        .ok()
+        .filter(|(_, options)| {
+            options.is_none_or(|options| options.grab_mode == CursorGrabMode::None)
+        })
+        .and_then(|(window, _)| window.cursor_position());
     // A press counts for the frame it began in even if it has already ended:
     // a quick click or tap can start and end between two frames.
     let mut contacts: Vec<(u64, Vec2)> = Vec::new();
