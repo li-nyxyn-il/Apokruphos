@@ -30,6 +30,29 @@ pub const AXIAL_TILT_MDEG: i32 = 23_440;
 /// equinox.
 pub const WINTER_SOLSTICE_DAY: u32 = 0;
 
+/// The place smooth latitude is measured from, and its latitude: Danon at
+/// 33°N, about Texas (Casimir, 16 Dec 2026).
+pub const LATITUDE_REFERENCE: &str = "danon";
+pub const LATITUDE_REFERENCE_MDEG: i32 = 33_000;
+
+/// Metres to one degree of latitude: about 111 km, an Earth-sized world, as
+/// the far vista's radius (Casimir, 16 Dec 2026).
+pub const METRES_PER_DEGREE: i64 = 111_000;
+
+/// Metres to one map cell, north to south: 744 cells of 2 m.
+pub const METRES_PER_MAP_CELL: i64 = crate::space::CELLS_PER_MAP_CELL as i64 * 2;
+
+/// The latitude of map row `y`, in thousandths of a degree, with the
+/// reference place ([`LATITUDE_REFERENCE`]) on row `reference_y`. Rows grow
+/// south, so a smaller row is further north. Integer, so every platform
+/// agrees.
+pub fn latitude_at_map_y(y: i64, reference_y: i32) -> i32 {
+    let north = i64::from(reference_y) - y;
+    let mdeg =
+        i64::from(LATITUDE_REFERENCE_MDEG) + north * METRES_PER_MAP_CELL * 1000 / METRES_PER_DEGREE;
+    mdeg.clamp(-90_000, 90_000) as i32
+}
+
 /// The latitude of a region that names none. PLACEHOLDER: 45° north, one
 /// latitude for the whole slice (spec §4.1).
 pub const DEFAULT_LATITUDE_MDEG: i32 = 45_000;

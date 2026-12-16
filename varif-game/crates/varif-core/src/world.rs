@@ -613,6 +613,13 @@ pub struct World {
     /// Dead animals lying where they fell until they spoil (C5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carcasses: Vec<crate::mob::Carcass>,
+    /// Where each place sits on the strategic map (`map_layout.ron`), by
+    /// place key, in map cells. The sun reads it for smooth latitude
+    /// (Casimir, 16 Dec 2026: "Read the map file"). The front end sets it
+    /// with [`World::set_map_layout`]; it is not saved, so moving a place on
+    /// the map moves its sun. Empty: every region's own latitude stands.
+    #[serde(skip)]
+    pub map_positions: BTreeMap<String, (i32, i32)>,
     /// The id the next carcass gets.
     #[serde(default)]
     pub next_carcass_id: u32,
@@ -793,12 +800,45 @@ impl World {
         crate::sun::WorldTime::new(self.date, self.hour, self.minute)
     }
 
-    /// The latitude the party's sun is worked out at: that of the region
-    /// of the place the party is at, or [`crate::sun::DEFAULT_LATITUDE_MDEG`]
+    /// The latitude the party's sun is worked out at. With the map's
+    /// positions set ([`World::set_map_layout`]) it follows the party's
+    /// place on the map, smoothly along a road
+    /// ([`crate::sun::latitude_at_map_y`]); otherwise that of the region of
+    /// the place the party is at, or [`crate::sun::DEFAULT_LATITUDE_MDEG`]
     /// where it has none.
     pub fn party_latitude(&self) -> i32 {
+        if let Some(latitude) = self.party_map_latitude() {
+            return latitude;
+        }
         self.party_region()
             .map_or(crate::sun::DEFAULT_LATITUDE_MDEG, |r| r.latitude())
+    }
+
+    /// Sets where the places sit on the strategic map, for the sun.
+    pub fn set_map_layout(&mut self, layout: &crate::layout::MapLayout) {
+        self.map_positions = layout.entries().clone();
+    }
+
+    /// The party's latitude from the map's positions: at its place, or on a
+    /// road part way from one end to the other by the distance walked.
+    /// `None` without the reference place or the party's place on the map.
+    fn party_map_latitude(&self) -> Option<i32> {
+        let reference = self.map_positions.get(crate::sun::LATITUDE_REFERENCE)?.1;
+        let y_of = |id: PlaceId| {
+            self.place(id)
+                .and_then(|place| self.map_positions.get(&place.key))
+                .map(|&(_, y)| i64::from(y))
+        };
+        let y = match &self.journey {
+            Some(journey) => {
+                let (from, to) = (y_of(journey.from)?, y_of(journey.to)?);
+                let length = i64::from(journey.length.walk_minutes()).max(1);
+                let walked = i64::from(journey.walked.walk_minutes()).min(length);
+                from + (to - from) * walked / length
+            }
+            None => y_of(self.party_at)?,
+        };
+        Some(crate::sun::latitude_at_map_y(y, reference))
     }
 
     /// The region of the place the party is at, if it has one in the

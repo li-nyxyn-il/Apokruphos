@@ -618,6 +618,7 @@ fn build_world(
         fight: None,
         next_mob_uid: 0,
         carcasses: Vec::new(),
+        map_positions: BTreeMap::new(),
         next_carcass_id: 0,
         horses: BTreeMap::new(),
         haunts: Vec::new(),

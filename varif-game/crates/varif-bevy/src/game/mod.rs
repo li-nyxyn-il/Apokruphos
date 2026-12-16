@@ -78,8 +78,28 @@ impl Plugin for GamePlugin {
             )
             .add_systems(
                 Update,
+                follow_map_layout
+                    .in_set(GameSet::Command)
+                    .after(apply_commands)
+                    .run_if(resource_exists::<GameWorld>)
+                    .run_if(resource_exists::<crate::render::strategic::GameLayout>),
+            )
+            .add_systems(
+                Update,
                 (mode::follow_core_mode, index::rebuild_indexes).in_set(GameSet::Sync),
             );
+    }
+}
+
+/// Gives the world the map's place positions, for the sun's smooth
+/// latitude, whenever the layout or the world changes (Casimir, 16 Dec
+/// 2026: the sun reads the map file).
+fn follow_map_layout(
+    layout: Res<crate::render::strategic::GameLayout>,
+    mut game: ResMut<GameWorld>,
+) {
+    if game.0.map_positions != *layout.0.entries() {
+        game.0.set_map_layout(&layout.0);
     }
 }
 
