@@ -2,6 +2,7 @@
 //! model, daylight from sunrise to sunset, and the dawn window. CI runs this
 //! file on `wasm32-wasip1` too, so the pinned numbers hold on both.
 
+mod common;
 use varif_core::calendar::Date;
 use varif_core::{
     in_dawn_window, is_daylight, sun_at, sunrise, WorldTime, DAWN_WINDOW_MINUTES,
@@ -128,4 +129,51 @@ fn fnv1a(bytes: &[u8]) -> u64 {
         h = h.wrapping_mul(0x0000_0100_0000_01B3);
     }
     h
+}
+
+/// With the map's positions set, the party's latitude follows the map:
+/// Danon at 33°N, 1° a 111 km north, part way along a road by the distance
+/// walked; without them, the region's own latitude stands.
+#[test]
+fn the_party_s_latitude_follows_the_map() {
+    use varif_core::layout::MapLayout;
+    use varif_core::{load_world, Distance, Journey};
+    let mut world = load_world(common::FIRST_LEG).unwrap();
+    let region = world.party_latitude();
+    let layout = MapLayout::from_text(include_str!("../../../data/map_layout.ron")).unwrap();
+    world.set_map_layout(&layout);
+    let at = |world: &mut varif_core::World, key: &str| {
+        world.party_at = world.find_place(key).unwrap();
+        world.journey = None;
+        world.party_latitude()
+    };
+    assert_eq!(at(&mut world, "danon"), 33_000);
+    // Yhlgrym is 188 map cells (about 280 km) north of Danon.
+    let yhlgrym = at(&mut world, "yhlgrym");
+    assert_eq!(yhlgrym, 33_000 + 188 * 1_488 * 1000 / 111_000);
+    let atzhaim = at(&mut world, "atzhaim");
+    assert!(atzhaim > yhlgrym, "Atzhaim is further north");
+
+    // Halfway along the road, halfway between.
+    let (a, b) = (
+        world.find_place("yhlgrym").unwrap(),
+        world.find_place("atzhaim").unwrap(),
+    );
+    let road = *world.road_between(a, b).unwrap();
+    world.party_at = a;
+    world.journey = Some(Journey {
+        from: a,
+        to: b,
+        length: road.length,
+        walked: Distance::from_walk_minutes(road.length.walk_minutes() / 2),
+        encounter_chance: road.encounter_chance,
+        last_encounter_roll: None,
+    });
+    let halfway = world.party_latitude();
+    assert!((halfway - (yhlgrym + atzhaim) / 2).abs() <= 20);
+
+    world.map_positions.clear();
+    world.journey = None;
+    world.party_at = a;
+    assert_eq!(world.party_latitude(), region);
 }

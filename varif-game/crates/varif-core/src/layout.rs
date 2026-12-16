@@ -1,12 +1,15 @@
 //! Where places sit on the strategic map (`map_layout.ron`), for the front
 //! ends to draw.
 //!
-//! Positions are how the map is drawn, not part of the world, so they live in
-//! their own file beside the data and the rules never read them. A place the
-//! file leaves out (one added in play, say) is put beside a neighbour.
+//! Positions are how the map is drawn, so they live in their own file beside
+//! the data. One rule reads them: the sun's latitude follows a place's row
+//! on the map ([`crate::World::set_map_layout`], Casimir, 16 Dec 2026), in
+//! integers. A place the file leaves out (one added in play, say) is put
+//! beside a neighbour.
 
-// The layout is only how the map is drawn, and the rules never read it,
-// so float results that differ by platform cannot change the game.
+// The float maths here only places dots on the drawn map; the sun reads
+// the file's whole-number positions, so platform float differences cannot
+// change the game.
 #![allow(clippy::disallowed_methods)]
 
 use crate::{PlaceId, World};

@@ -1164,6 +1164,8 @@ mod tests {
         let mut app = three_d_app();
         let gen = app.world().resource::<WorldGround>().gen.clone();
         let mut cli = first_leg();
+        // The CLI reads the map layout beside the data, as the game does.
+        cli.set_map_layout(&crate::render::strategic::GameLayout::default().0);
         let mut cli_events: Vec<Event> = Vec::new();
         let mut cli_bubble: Option<Bubble> = None;
 

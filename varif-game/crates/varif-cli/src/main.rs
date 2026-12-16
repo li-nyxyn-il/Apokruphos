@@ -171,6 +171,12 @@ fn main() {
             process::exit(1);
         }
     };
+    // The sun's latitude follows the map (`map_layout.ron` beside the data),
+    // as in the game.
+    match varif_core::layout::MapLayout::read(&Path::new(&path).with_file_name("map_layout.ron")) {
+        Ok(layout) => world.set_map_layout(&layout),
+        Err(error) => eprintln!("Could not read the map layout beside {path}: {error}"),
+    }
 
     println!("{}\n", help());
     look(&world);
