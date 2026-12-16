@@ -26,5 +26,5 @@ engine spec §10.4). Each edited chunk has one file here, named
 
 With no `.ron` files here the ground is exactly what the maps generate.
 `varif-cli check-data` reads this folder, and the Bevy game builds the files
-in (the core's `bundled` feature). The editor's sculpt mode (step 68) will
-write them.
+in (the core's `bundled` feature). The editor's Terrain mode
+(`cargo bevy -- --edit data/world`) writes them when you save.
