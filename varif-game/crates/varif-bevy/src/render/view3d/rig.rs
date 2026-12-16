@@ -14,10 +14,9 @@
 //! - **Switching.** V switches, as does the wheel: zooming in past 2.5 m
 //!   goes to first person, and zooming out of first person comes back at
 //!   2.5 m. First person is not allowed in a fight.
-//! - **Turning.** PLACEHOLDER: dragging with the right mouse button turns
-//!   the camera (orbit in third person, look in first). The free mouse-look
-//!   of the spec needs the cursor captured, which waits for the 3D view's
-//!   own input and HUD.
+//! - **Turning.** In mouse look ([`super::look`]) moving the mouse turns
+//!   the camera (orbit in third person, look in first) with no button held.
+//!   With the cursor showing, dragging with the right button still turns it.
 //! - **Snapping (§3.2, §3.3).** Translation is snapped, rotation is not.
 //!   The camera's position, taken in its own right and up axes, snaps to
 //!   the world size of one canvas pixel at the focus distance (the orbit
@@ -324,6 +323,7 @@ pub(crate) fn steer_rig(
     scroll: Option<Res<AccumulatedMouseScroll>>,
     world: Option<Res<GameWorld>>,
     strategy: Option<Res<super::strategy::StrategyView>>,
+    pointer: Option<Res<super::look::PointerMode>>,
     mut rig: ResMut<CameraRig>,
 ) {
     if strategy.is_some_and(|s| s.active) {
@@ -341,7 +341,8 @@ pub(crate) fn steer_rig(
         });
     }
     let dragging = buttons.is_some_and(|buttons| buttons.pressed(MouseButton::Right));
-    if let (true, Some(motion)) = (dragging, motion) {
+    let looking = pointer.is_some_and(|mode| *mode == super::look::PointerMode::Look);
+    if let (true, Some(motion)) = (dragging || looking, motion) {
         if motion.delta != Vec2::ZERO {
             next.turn(motion.delta);
         }
