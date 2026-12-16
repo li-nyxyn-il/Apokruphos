@@ -37,6 +37,7 @@
 //! leaning with the visual weather's wind, and glints on the water, both
 //! read-only views of the world.
 
+pub mod compass;
 pub mod effects;
 pub mod far;
 pub mod ground;
@@ -158,6 +159,7 @@ impl Plugin for View3dPlugin {
         );
 
         look::build_look(app);
+        compass::build_compass(app);
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
         effects::build_effects_passes(app);
