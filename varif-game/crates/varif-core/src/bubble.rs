@@ -392,6 +392,17 @@ impl Bubble {
         self.chunk(cell).map(|c| (c.height(x, y), c.flags(x, y)))
     }
 
+    /// What one whole step into `cell` costs off the road, in quarter-seconds
+    /// ([`step_quarters`]): the pace of the road on a road cell, otherwise of
+    /// the map cell it lies in. `None` outside the bubble.
+    pub fn step_cost(&self, gen: &WorldGen, cell: WorldCell) -> Option<u32> {
+        let (_, flags) = self.cell(cell)?;
+        Some(step_quarters(step_terrain(
+            flags,
+            gen.field().terrain(cell.map_cell()),
+        )))
+    }
+
     /// How far along the road the party's cell is, as the journey counts it:
     /// the nearest point of the road's line to the cell, as a share of the
     /// line, times the road's length, rounded to the nearest walk-minute and
@@ -446,6 +457,22 @@ impl Bubble {
         gen: &WorldGen,
         to: WorldCell,
     ) -> Result<Vec<Event>, BubbleError> {
+        self.step_paying(world, gen, to, None)
+    }
+
+    /// [`Bubble::step`], paying `quarters` of game time for a step off the
+    /// road or across country in place of one whole cell's
+    /// ([`step_quarters`]), when given. A front end walking freely pays for
+    /// the distance it walked, so a diagonal costs what its straight length
+    /// does, not the two cells it crosses. Steps along the road are paid by
+    /// how far along the road's line they reach, as before.
+    pub fn step_paying(
+        &mut self,
+        world: &mut World,
+        gen: &WorldGen,
+        to: WorldCell,
+        quarters: Option<u32>,
+    ) -> Result<Vec<Event>, BubbleError> {
         let here = self.party;
         if here.x.abs_diff(to.x) + here.y.abs_diff(to.y) != 1 {
             return Err(BubbleError::NotNextDoor);
@@ -463,10 +490,10 @@ impl Bubble {
         }
         let on_road = to_cell.1 & ROAD != 0;
         let events = if world.off_road.is_some() {
-            self.step_across_country(world, gen, to_cell, to)?
+            self.step_across_country(world, gen, to_cell, to, quarters)?
         } else {
             match self.road.clone() {
-                Some(spot) => self.step_on_road(world, gen, &spot, to, to_cell)?,
+                Some(spot) => self.step_on_road(world, gen, &spot, to, to_cell, quarters)?,
                 None => self.step_out_of_town(world, gen, to, on_road)?,
             }
         };
@@ -482,6 +509,7 @@ impl Bubble {
         spot: &RoadSpot,
         to: WorldCell,
         to_cell: (i16, u8),
+        quarters: Option<u32>,
     ) -> Result<Vec<Event>, BubbleError> {
         let on_road = to_cell.1 & ROAD != 0;
         let journey = world.journey.ok_or(BubbleError::Stale)?;
@@ -496,7 +524,7 @@ impl Bubble {
             if to_cell.1 & STAMP != 0 {
                 return Err(BubbleError::CannotStep(to));
             }
-            let events = self.step_off(world, gen, to_cell, to)?;
+            let events = self.step_off(world, gen, to_cell, to, quarters)?;
             self.road = None;
             return Ok(events);
         }
@@ -663,12 +691,13 @@ impl Bubble {
         gen: &WorldGen,
         to_cell: (i16, u8),
         to: WorldCell,
+        quarters: Option<u32>,
     ) -> Result<Vec<Event>, BubbleError> {
         let terrain = step_terrain(to_cell.1, gen.field().terrain(to.map_cell()));
         world
             .apply(Command::StepOffRoad {
                 cell: to,
-                quarters: step_quarters(terrain),
+                quarters: quarters.unwrap_or(step_quarters(terrain)),
                 terrain,
             })
             .map_err(BubbleError::Refused)
@@ -683,13 +712,14 @@ impl Bubble {
         gen: &WorldGen,
         to_cell: (i16, u8),
         to: WorldCell,
+        quarters: Option<u32>,
     ) -> Result<Vec<Event>, BubbleError> {
         let off = world.off_road.ok_or(BubbleError::Stale)?;
         if to_cell.1 & STAMP != 0 {
             return Err(BubbleError::CannotStep(to));
         }
         if to_cell.1 & ROAD == 0 {
-            return self.step_off(world, gen, to_cell, to);
+            return self.step_off(world, gen, to_cell, to, quarters);
         }
         let left = off.left;
         let (track, reversed) = journey_track(world, gen, left.from, left.to)?;
@@ -715,7 +745,7 @@ impl Bubble {
             on_line
         };
         let walked = walked_for(along, line_length, left.length);
-        let mut events = self.step_off(world, gen, to_cell, to)?;
+        let mut events = self.step_off(world, gen, to_cell, to, quarters)?;
         events.extend(
             world
                 .apply(Command::ReturnToRoad { walked })

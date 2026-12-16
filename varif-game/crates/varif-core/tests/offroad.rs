@@ -62,7 +62,9 @@ fn on_the_road(world: &mut World, from: &str, to: &str, walked: u32) {
 /// What the bubble charges for stepping into `cell`, in quarter-seconds.
 fn quarters_into(bubble: &Bubble, gen: &WorldGen, cell: WorldCell) -> u32 {
     let (_, flags) = bubble.cell(cell).unwrap();
-    step_quarters(step_terrain(flags, gen.field().terrain(cell.map_cell())))
+    let quarters = step_quarters(step_terrain(flags, gen.field().terrain(cell.map_cell())));
+    assert_eq!(bubble.step_cost(gen, cell), Some(quarters));
+    quarters
 }
 
 #[test]
@@ -137,7 +139,7 @@ fn off_road_steps(bubble: &Bubble, cell: WorldCell) -> Vec<WorldCell> {
 }
 
 #[test]
-fn walking_off_the_road_and_back_costs_what_the_macro_field_charges_for_that_path() {
+fn walking_off_the_road_and_back_costs_what_the_macro_field_charges_or_what_is_paid() {
     let mut world = first_leg();
     on_the_road(&mut world, "yhlgrym", "atzhaim", 2000);
     let gen = ground(&world);
@@ -174,9 +176,14 @@ fn walking_off_the_road_and_back_costs_what_the_macro_field_charges_for_that_pat
     assert!(world.journey.is_none());
     assert_eq!(world.off_road.unwrap().cell, *path.last().unwrap());
     assert_eq!(bubble.road, None);
+    // Back, paying half of each step, as a free walk does for a shorter
+    // distance walked than a whole cell.
     for &cell in path[..path.len() - 1].iter().rev() {
-        quarters += quarters_into(&bubble, &gen, cell);
-        bubble.step(&mut world, &gen, cell).unwrap();
+        let half = quarters_into(&bubble, &gen, cell) / 2;
+        quarters += half;
+        bubble
+            .step_paying(&mut world, &gen, cell, Some(half))
+            .unwrap();
     }
     assert_eq!(world.off_road, None, "back on the road");
     assert_eq!(world.journey.unwrap().walked, walked);

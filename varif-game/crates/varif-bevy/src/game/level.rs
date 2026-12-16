@@ -68,6 +68,9 @@ pub enum LevelAction {
     SetOut(PlaceId),
     /// Step the party to an adjacent [`WorldCell`] in the active bubble.
     Step(WorldCell),
+    /// Step as [`LevelAction::Step`] does, paying this many quarter-seconds
+    /// off the road ([`Bubble::step_paying`]): the free walk's step.
+    StepPaying(WorldCell, u32),
 }
 
 /// True when [`Bubble::drop_in`] can succeed for `world` on `gen` without
@@ -131,10 +134,24 @@ pub struct FreeWalk {
     /// From the cell's centre, in cells, x east and y south; each in
     /// `[-0.5, 0.5]`.
     pub offset: Vec2,
-    /// A step sent and not yet seen: the cell, and the offset there.
-    pending: Option<(WorldCell, Vec2)>,
+    /// How far the party has walked since its last step, in cells.
+    walked: f32,
+    /// Game time walked and not yet paid, in quarter-seconds: what rounding
+    /// each step's cost to whole quarters left over.
+    owed: f32,
+    /// A step sent and not yet seen.
+    pending: Option<Pending>,
     /// The cell the last refused step went to.
     blocked: Option<WorldCell>,
+}
+
+/// A step [`FreeWalk`] sent to the core: the cell, the offset there, and
+/// what is still owed once it is paid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pending {
+    to: WorldCell,
+    offset: Vec2,
+    owed: f32,
 }
 
 impl FreeWalk {
@@ -143,19 +160,21 @@ impl FreeWalk {
     pub fn settle(&mut self, party: WorldCell) {
         let pending = self.pending.take();
         match (self.cell, pending) {
-            (_, Some((to, offset))) if to == party => {
-                self.cell = Some(to);
-                self.offset = offset;
+            (_, Some(step)) if step.to == party => {
+                self.cell = Some(step.to);
+                self.offset = step.offset;
+                self.owed = step.owed;
+                self.walked = 0.0;
                 self.blocked = None;
             }
-            (Some(here), Some((to, _))) if here == party => {
-                if to.x != here.x {
+            (Some(here), Some(step)) if here == party => {
+                if step.to.x != here.x {
                     self.offset.x = self.offset.x.clamp(-FREE_WALK_EDGE, FREE_WALK_EDGE);
                 }
-                if to.y != here.y {
+                if step.to.y != here.y {
                     self.offset.y = self.offset.y.clamp(-FREE_WALK_EDGE, FREE_WALK_EDGE);
                 }
-                self.blocked = Some(to);
+                self.blocked = Some(step.to);
             }
             (here, _) if here != Some(party) => {
                 *self = FreeWalk {
@@ -167,11 +186,20 @@ impl FreeWalk {
         }
     }
 
-    /// Moves by `motion` cells, and gives the next-door cell to step to
-    /// when the party crosses into it. Call [`FreeWalk::settle`] first.
-    pub fn advance(&mut self, motion: Vec2) -> Option<WorldCell> {
+    /// Moves by `motion` cells. When the party crosses into a next-door
+    /// cell, gives that cell and what the step pays in quarter-seconds: the
+    /// distance walked since the last step at the pace of the cell entered,
+    /// from `cost`, its price for one whole cell ([`Bubble::step_cost`]).
+    /// So a diagonal pays its straight length, not the two cells it
+    /// crosses. Call [`FreeWalk::settle`] first.
+    pub fn advance(
+        &mut self,
+        motion: Vec2,
+        cost: impl Fn(WorldCell) -> Option<u32>,
+    ) -> Option<(WorldCell, Option<u32>)> {
         let here = self.cell?;
-        let next = self.offset + motion;
+        let before = self.offset;
+        let next = before + motion;
         if let Some(blocked) = self.blocked {
             let way = Vec2::new((blocked.x - here.x) as f32, (blocked.y - here.y) as f32);
             if next.dot(way) < FREE_WALK_BACK_OFF {
@@ -187,13 +215,29 @@ impl FreeWalk {
         if over.y > over.x {
             ways.swap(0, 1);
         }
-        let (_, way) = ways
+        let Some((_, way)) = ways
             .into_iter()
-            .find(|&(over, way)| over > 0.0 && Some(here.offset(way.x, way.y)) != self.blocked)?;
+            .find(|&(over, way)| over > 0.0 && Some(here.offset(way.x, way.y)) != self.blocked)
+        else {
+            self.walked += (self.offset - before).length();
+            return None;
+        };
+        self.walked += motion.length();
         let to = here.offset(way.x, way.y);
-        let there = (next - way.as_vec2()).clamp(Vec2::splat(-0.5), Vec2::splat(0.5));
-        self.pending = Some((to, there));
-        Some(to)
+        let (quarters, owed) = match cost(to) {
+            Some(whole) => {
+                let due = whole as f32 * self.walked + self.owed;
+                let paid = due.round().max(0.0);
+                (Some(paid as u32), due - paid)
+            }
+            None => (None, 0.0),
+        };
+        self.pending = Some(Pending {
+            to,
+            offset: (next - way.as_vec2()).clamp(Vec2::splat(-0.5), Vec2::splat(0.5)),
+            owed,
+        });
+        Some((to, quarters))
     }
 
     /// Back to the cell's centre, as a fight wants.
@@ -245,6 +289,7 @@ fn read_level_keys(
     queue: Option<Res<PlaybackQueue>>,
     bubble: Res<ActiveBubble>,
     rig: Option<Res<CameraRig>>,
+    ground: Option<Res<WorldGround>>,
     mut walk: ResMut<FreeWalk>,
     mut hud_actions: MessageWriter<HudAction>,
     mut level_actions: MessageWriter<LevelAction>,
@@ -300,8 +345,20 @@ fn read_level_keys(
     };
     let sprint = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let rate = WALK_CELLS_PER_SECOND * if sprint { WALK_SPRINT } else { 1.0 };
-    if let Some(to) = walk.advance(way * rate * time.delta_secs()) {
-        level_actions.write(LevelAction::Step(to));
+    let active = bubble.0.as_ref();
+    let cost = |cell| {
+        active
+            .zip(ground.as_deref())
+            .and_then(|(active, ground)| active.step_cost(&ground.gen, cell))
+    };
+    match walk.advance(way * rate * time.delta_secs(), cost) {
+        Some((to, Some(quarters))) => {
+            level_actions.write(LevelAction::StepPaying(to, quarters));
+        }
+        Some((to, None)) => {
+            level_actions.write(LevelAction::Step(to));
+        }
+        None => {}
     }
 }
 
@@ -465,14 +522,19 @@ fn apply_level_actions(
                     }
                 }
             }
-            LevelAction::Step(to) => {
+            LevelAction::Step(_) | LevelAction::StepPaying(..) => {
                 if busy {
                     continue;
                 }
                 let Some(active) = bubble.0.as_mut() else {
                     continue;
                 };
-                match active.step(&mut game.0, &ground.gen, to) {
+                let (to, quarters) = match *action {
+                    LevelAction::StepPaying(to, quarters) => (to, Some(quarters)),
+                    LevelAction::Step(to) => (to, None),
+                    _ => unreachable!(),
+                };
+                match active.step_paying(&mut game.0, &ground.gen, to, quarters) {
                     Ok(ev) => {
                         events.write_batch(ev.into_iter().map(CoreEvent));
                     }
@@ -711,7 +773,8 @@ mod tests {
 
     /// Walking goes any way the camera faces, and the core hears one step
     /// per cell crossed: taken, refused (held at the edge, sliding along
-    /// it, not retried), or overtaken by the party moving elsewhere.
+    /// it, not retried), or overtaken by the party moving elsewhere. Each
+    /// step pays for the distance walked, so a diagonal costs its length.
     #[test]
     fn free_walk_moves_any_way_and_steps_the_core_at_each_cell() {
         assert_eq!(walk_direction(0.0, 0.0, 0.0), None);
@@ -719,35 +782,50 @@ mod tests {
         assert!((north_east - Vec2::new(1.0, -1.0).normalize()).length() < 1e-5);
         assert!((walk_direction(1.0, 1.0, 0.0).unwrap().length() - 1.0).abs() < 1e-5);
 
+        let cost = |_| Some(8);
         let start = WorldCell::new(10, 10);
         let mut walk = FreeWalk::default();
         walk.settle(start);
         // Inside the cell: moves, no step.
-        assert_eq!(walk.advance(Vec2::new(0.3, -0.2)), None);
+        assert_eq!(walk.advance(Vec2::new(0.3, -0.2), cost), None);
         assert_eq!(walk.offset, Vec2::new(0.3, -0.2));
         // Over the east edge: one step east, taken.
-        assert_eq!(walk.advance(Vec2::new(0.3, 0.0)), Some(start.offset(1, 0)));
-        walk.settle(start.offset(1, 0));
-        assert_eq!(walk.cell, Some(start.offset(1, 0)));
+        let east = start.offset(1, 0);
+        assert_eq!(walk.advance(Vec2::new(0.3, 0.0), cost).unwrap().0, east);
+        walk.settle(east);
+        assert_eq!(walk.cell, Some(east));
         assert!((walk.offset - Vec2::new(-0.4, -0.2)).length() < 1e-5);
 
         // Over the north edge: refused, so held short of it and not tried
         // again while sliding along it, until walking back from it.
-        let here = start.offset(1, 0);
-        let north = here.offset(0, -1);
-        assert_eq!(walk.advance(Vec2::new(0.0, -0.4)), Some(north));
-        walk.settle(here);
+        let north = east.offset(0, -1);
+        assert_eq!(walk.advance(Vec2::new(0.0, -0.4), cost).unwrap().0, north);
+        walk.settle(east);
         assert_eq!(walk.offset.y, -FREE_WALK_EDGE);
-        assert_eq!(walk.advance(Vec2::new(0.2, -0.2)), None);
+        assert_eq!(walk.advance(Vec2::new(0.2, -0.2), cost), None);
         assert!((walk.offset - Vec2::new(-0.2, -0.5)).length() < 1e-5);
-        walk.settle(here);
-        assert_eq!(walk.advance(Vec2::new(0.0, 0.3)), None);
-        assert_eq!(walk.advance(Vec2::new(0.0, -0.4)), Some(north));
+        walk.settle(east);
+        assert_eq!(walk.advance(Vec2::new(0.0, 0.3), cost), None);
+        assert_eq!(walk.advance(Vec2::new(0.0, -0.4), cost).unwrap().0, north);
 
         // Moved some other way: back to that cell's centre.
         walk.settle(WorldCell::new(50, 50));
         assert_eq!(walk.cell, Some(WorldCell::new(50, 50)));
         assert_eq!(walk.offset, Vec2::ZERO);
+
+        // About 70.7 cells walked diagonally cross about 100 cells, and pay
+        // for 70.7 cells, not 100.
+        let (mut steps, mut paid) = (0, 0);
+        for _ in 0..1000 {
+            if let Some((to, quarters)) = walk.advance(Vec2::splat(0.05), cost) {
+                steps += 1;
+                paid += quarters.unwrap();
+                walk.settle(to);
+            }
+        }
+        assert!(steps >= 99, "{steps} cells crossed");
+        let length = 1000.0 * Vec2::splat(0.05).length();
+        assert!((paid as f32 - 8.0 * length).abs() < 8.0, "{paid} paid");
     }
 
     #[test]
