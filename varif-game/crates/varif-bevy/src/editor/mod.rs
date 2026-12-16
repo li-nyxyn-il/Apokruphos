@@ -20,6 +20,7 @@ mod quests_mode;
 mod schedule;
 mod sheet;
 mod sprites;
+mod terrain_mode;
 mod test_pane;
 mod town_paint;
 mod trigger;
@@ -88,6 +89,8 @@ pub enum Mode {
     Factions,
     World,
     Quests,
+    /// Sculpting the generated ground (roadmap step 68).
+    Terrain,
 }
 
 /// A place's key and name, with its sites' keys and names.
@@ -223,6 +226,8 @@ pub struct EditorState {
     pub scrub: u64,
     /// Quests mode: the quests of `data/quests/` being edited.
     pub quests: quests_mode::QuestsMode,
+    /// Terrain mode: sculpting the ground of the world folder.
+    pub terrain: terrain_mode::TerrainMode,
 }
 
 impl EditorState {
@@ -347,6 +352,7 @@ impl EditorState {
             confirm_delete: false,
             world: world_mode::WorldMode::new(world_file, None),
             scrub: schedule::hour_of_day(context.start_hour),
+            terrain: terrain_mode::TerrainMode::default(),
         };
         Ok((state, context))
     }
@@ -651,6 +657,11 @@ fn editor_ui(
     if state.mode == Mode::Quests {
         state.refresh_quest_problems();
     }
+    let places = if state.mode == Mode::Terrain {
+        state.open_terrain()
+    } else {
+        Vec::new()
+    };
 
     let mut actions: Vec<Action> = Vec::new();
     let mut faction_actions: Vec<factions_mode::FactionAction> = Vec::new();
@@ -676,6 +687,9 @@ fn editor_ui(
                 Mode::Factions => factions_mode::panel(ui, state, &mut faction_actions),
                 Mode::World => world_mode::panel(ui, state, &mut world_actions),
                 Mode::Quests => quests_mode::panel(ui, state, &mut quest_actions),
+                Mode::Terrain => {
+                    terrain_mode::panel(ui, &mut state.terrain, &places, &mut state.status)
+                }
             }
         });
     egui::Panel::bottom("status_panel").show(&mut root, |ui| {
@@ -690,6 +704,7 @@ fn editor_ui(
         Mode::Factions => factions_mode::central(ui, state, &mut faction_actions),
         Mode::World => world_mode::central(ui, state, &mut world_actions),
         Mode::Quests => quests_mode::central(ui, state, &context, &mut quest_actions),
+        Mode::Terrain => terrain_mode::central(ui, &mut state.terrain),
     });
 
     if state.mode == Mode::People && state.confirm_delete {
@@ -744,6 +759,29 @@ fn editor_ui(
         }
     }
     Ok(())
+}
+
+impl EditorState {
+    /// Opens Terrain mode's session the first time it is shown, on the
+    /// world folder and the world's seed, looking at the first place. Returns
+    /// the places to jump to.
+    fn open_terrain(&mut self) -> Vec<(String, varif_core::ChunkCoord)> {
+        let names: Vec<String> = self
+            .world
+            .doc
+            .world()
+            .places
+            .iter()
+            .map(|place| place.name.clone())
+            .collect();
+        let places = terrain_mode::place_chunks(&names, &world_map::spots(&self.world));
+        if self.terrain.session.is_none() {
+            let seed = parse_world_file(&self.main_text).map_or(0, |file| file.start.seed);
+            let start = places.first().map(|(_, chunk)| *chunk);
+            self.terrain.open(self.world.dir.as_deref(), seed, start);
+        }
+        places
+    }
 }
 
 fn people_panel(ui: &mut egui::Ui, state: &EditorState, actions: &mut Vec<Action>) {
