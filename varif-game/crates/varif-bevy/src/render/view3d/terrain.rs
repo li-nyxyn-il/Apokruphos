@@ -319,6 +319,18 @@ fn corners(n: &Neighbourhood, x: i32, y: i32) -> [f32; 4] {
     ]
 }
 
+/// The height, in steps, of the drawn ground at `(fx, fy)` inside cell
+/// `(x, y)` (each from 0 at its north-west corner to 1), blended from its
+/// four corners: what a person walking across the cell stands on, rising
+/// and falling smoothly with the ground rather than a whole step at once.
+pub fn surface_height(n: &Neighbourhood, x: i32, y: i32, fx: f32, fy: f32) -> f32 {
+    let [nw, ne, se, sw] = corners(n, x, y);
+    let (fx, fy) = (fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0));
+    let north = nw + (ne - nw) * fx;
+    let south = sw + (se - sw) * fx;
+    north + (south - north) * fy
+}
+
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -629,6 +641,32 @@ mod tests {
             }
         }
         assert!(roads > 0, "the chunk at the road's start has road cells");
+    }
+
+    /// Walking across gentle ground, the height stood on meets at each
+    /// edge it crosses and lands on the corners.
+    #[test]
+    fn the_height_stood_on_is_smooth_across_gentle_ground() {
+        let gen = slice_ground();
+        let coord = gen.roads.lines[0].start().chunk();
+        let n = Neighbourhood::gather(coord, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
+        let mut edges = 0;
+        for y in 0..SIDE {
+            for x in 0..SIDE {
+                let here = corners(&n, x, y);
+                assert!((surface_height(&n, x, y, 0.0, 0.0) - here[0]).abs() < 1e-4);
+                assert!((surface_height(&n, x, y, 1.0, 1.0) - here[2]).abs() < 1e-4);
+                if here[1] == corners(&n, x + 1, y)[0] && here[2] == corners(&n, x + 1, y)[3] {
+                    edges += 1;
+                    let (a, b) = (
+                        surface_height(&n, x, y, 1.0, 0.3),
+                        surface_height(&n, x + 1, y, 0.0, 0.3),
+                    );
+                    assert!((a - b).abs() < 1e-4, "({x}, {y}): {a} and {b}");
+                }
+            }
+        }
+        assert!(edges > 0, "the chunk holds shared edges");
     }
 
     #[test]

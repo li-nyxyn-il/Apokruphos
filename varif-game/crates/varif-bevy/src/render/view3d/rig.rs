@@ -36,7 +36,7 @@ use bevy::prelude::*;
 use varif_core::WorldCell;
 
 use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
-use super::terrain::{CELL_METRES, STEP_HEIGHT};
+use super::terrain::{surface_height, CELL_METRES, STEP_HEIGHT};
 use crate::game::GameWorld;
 use crate::render::camera::{
     perspective_projection_across, CanvasFit, CanvasGuard, CanvasSize, CanvasSubPixel, WorldCamera,
@@ -380,11 +380,20 @@ pub(crate) fn place_camera(
         return;
     };
     let stream = stream.as_deref();
+    // The height of the drawn ground under the party's feet, blended across
+    // the cell, so walking freely glides over gentle ground rather than
+    // jumping a step at each cell (playtest of 16 Dec).
     let height = stream
         .and_then(|stream| {
-            let chunk = stream.streamer.chunk(focus.cell.chunk())?;
+            let n = stream.streamer.neighbourhood(focus.cell.chunk())?;
             let (x, y) = focus.cell.in_chunk();
-            Some(f32::from(chunk.height(x, y)))
+            Some(surface_height(
+                &n,
+                x as i32,
+                y as i32,
+                focus.offset.x + 0.5,
+                focus.offset.y + 0.5,
+            ))
         })
         // Until the focus's chunk is built, keep the last height.
         .or(*last_height);
