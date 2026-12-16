@@ -10,3 +10,6 @@ path = "src/main.rs"
 
 [dependencies]
 varif-core = { path = "../varif-core" }
+varif-gen = { path = "../varif-gen" }
+serde.workspace = true
+ron.workspace = true

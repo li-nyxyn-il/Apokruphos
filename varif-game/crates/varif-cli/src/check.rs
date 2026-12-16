@@ -3,7 +3,7 @@
 //!
 //! The data folder (default `data`) holds the world folder `world/`, and
 //! beside it `factions.ron`, `people/` and `map_layout.ron`, as the game reads
-//! them. Errors are what the loader refuses; warnings are worth a look but do
+//! them, and `gen/npcs.ron` for the NPC generator. Errors are what the loader refuses; warnings are worth a look but do
 //! not stop the game. The exit code is 1 on any error, and with `--strict` on
 //! any warning too.
 
@@ -126,6 +126,27 @@ pub fn check_data(dir: &Path) -> Report {
             }) {
             Ok(()) => {}
             Err(error) => report.errors.push(error),
+        }
+    }
+    // The NPC generator's data (crates/varif-gen), where there is any: it
+    // must read, and name only regions and factions the world has.
+    let gen = dir.join(varif_gen::npc::NPC_DATA_FILE);
+    if gen.exists() {
+        let where_ = varif_gen::npc::NPC_DATA_FILE;
+        match std::fs::read_to_string(&gen)
+            .map_err(|e| e.to_string())
+            .and_then(|text| varif_gen::npc::parse_npc_data(&text))
+        {
+            Err(error) => report.errors.push(format!("{where_}: {error}")),
+            Ok(data) => {
+                let problems = data.problems().into_iter().chain(data.world_problems(
+                    |key| world.regions.iter().any(|r| r.key.key() == key),
+                    |key| world.faction(&varif_core::FactionId::new(key)).is_some(),
+                ));
+                report
+                    .errors
+                    .extend(problems.map(|p| format!("{where_}: {p}")));
+            }
         }
     }
     // The height and biome maps, where the data has them, and the town

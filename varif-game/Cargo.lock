@@ -6518,7 +6518,10 @@ dependencies = [
 name = "varif-cli"
 version = "0.1.0"
 dependencies = [
+ "ron",
+ "serde",
  "varif-core",
+ "varif-gen",
 ]
 
 [[package]]
@@ -6528,6 +6531,15 @@ dependencies = [
  "png",
  "ron",
  "serde",
+]
+
+[[package]]
+name = "varif-gen"
+version = "0.1.0"
+dependencies = [
+ "ron",
+ "serde",
+ "varif-core",
 ]
 
 [[package]]

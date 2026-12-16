@@ -23,6 +23,7 @@ cargo run -- check-data           # check the data in data/: errors and warnings
 cargo run -- check-data --strict  # the same, but warnings fail too
 cargo run -- placeholder-maps     # write the placeholder height and biome maps
 cargo run -- road-shapes          # trace the slice roads' shapes from the map
+cargo run -- gen-npcs --place yhlgrym --count 6   # generate NPCs who live at a place
 ```
 
 The first build of `cargo bevy` or `cargo gui` takes a few minutes while the engine compiles.
@@ -105,9 +106,11 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `crates/varif-bevy` | The Bevy game (`cargo bevy`) and the editor (`cargo bevy -- --edit`) |
 | `crates/varif-cli` | The command-line front end and rules tester (`varif`) |
 | `crates/varif-gui` | The earlier egui window (`varif-gui`, frozen) |
+| `crates/varif-gen` | Authoring generators the game never calls: the NPC generator behind `varif gen-npcs` |
 | `data/world/` | The world data, split into seven files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron` (with shapes and any crossings), `cast.ron`, `dialogue.ron` and `towns.ron` (the town grids, placeholders for now) |
 | `data/world/maps/` | The height map (`height.png`, 16-bit grey, black at sea level) and biome map (`biome.png`, indexed colour) the ground will be generated from, each with a sidecar (`height.ron`, `biome.ron`) giving its scale, offset and, for height, the height of white; and the biome table (`biome_table.ron`), the 12 biomes and their map colours. The maps are placeholders of the slice route for now |
 | `data/people/` | One file per person made or edited in the NPC editor, `<key>.ron` |
+| `data/gen/npcs.ron` | The NPC generator's data: regions, Lines, given names, held-back and reserved names, roles, address titles and dialogue lines, each with a status |
 | `data/factions.ron` | Every faction, its kind, parent, role set, head, hostility, crime kinds, surrender policy and defeat table |
 | `data/ai/` | Built-in enemy combat AI tables: `archetypes.ron` and `difficulty.ron` |
 | `data/mobs/` | Built-in species definitions (`<key>.ron`) for animals, mounts, wraiths and kryptids in fights |
@@ -308,6 +311,16 @@ Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, Grant
   - Haunting (combat spec C8). A spirit that is not eradicated haunts the player: when wraiths beat the party (`Haunt` is now a fate, the mahni's and whyndigo's default for the player and only ever a spirit's), when a rite at a spirit is performed wrongly, and when a kryptid body is slain with an ordinary weapon (the `Kill` fate). Each haunt is a record on the world (`World.haunts`) and takes a flat 10 off the player's maximum resilience, stacking to at most 30. A haunting spirit lies quiet until the player spends two nights in a row at a place at or above the mountain height (`Place.elevation`, in metres), when it attacks at the end of the second night, or until the party meets new wraiths, when it joins that fight. A spirit that comes back and is beaten without a rite goes quiet again and still haunts; one banished in a fight is eradicated and its haunt ends, as does `LiftHaunt`, the placeholder hook for the rites mechanic. A spirit that only withdraws, or a party that runs, starts no haunt.
 - **People are where their schedules say.** An NPC's whereabouts are a repeating cycle of spans. When a span changes, they walk across the town to their new site, or travel the road to the next place.
 
+## Generating NPCs
+
+`cargo run -- gen-npcs --place <key>` makes a batch of NPCs who live at a place and prints them as people files; `--help` lists every option (region, count, seed, tongues, standing, sex, age, blood, Akstada, faction, role, attitude and more). The same seed and options always make the same batch, and a batch of 5 is the first 5 of a batch of 20. `--out data/people` writes one file per NPC where the game reads people; it never overwrites a file.
+
+- Names, Lines and dialogue come from `data/gen/npcs.ron`. Line members are a given name and their Line (Erynalda Plukur), addressed Nivaer or Nivisi, or Hylvaer or Hylvisi when married. Commoners are a given name alone, with their role as title and a trade by-name kept apart from the name.
+- No generated name repeats one already in the batch, the cast, the people files, the reserved canon names or the held-back names. When a pool runs out, the run says so and each repeat is flagged `DUPLICATE NAME` in its file.
+- In a place with sites, each NPC goes to a site that suits their role (an innkeeper to the inn), since the game refuses anyone in such a place without a site.
+- Each file starts with a comment saying how the NPC was made and which statuses (Source, Verify, Placeholder...) went into them.
+- The generator keeps its own random stream and never touches the world's, so making a batch cannot change a save. `check-data` checks the data file against the world.
+
 ## Placeholders to replace
 
 These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
@@ -327,6 +340,7 @@ These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
   - Someone within 2 cells, counting a diagonal as one, is near enough to talk to.
   - The town grids for Sthepenhall and Yhlgrym in `data/world/towns.ron` are placeholders until the real layouts.
 - **Crossings.** A damaged crossing takes walkers only. An NPC with no open way waits where they are. Tolls and extra minutes are stored but not yet charged.
+- **NPC generator data.** The given names in `data/gen/npcs.ron` are starter stock taken from the Line notes until Casimir supplies the real lists; the roles, their site kinds and most dialogue lines are `Placeholder` or `Assumption`.
 - **Height and biome maps.** `data/world/maps/height.png` and `biome.png` are rough shapes of the slice route, Sthepenhall to Atzhaim, at 2x the strategic map, written by `cargo run -- placeholder-maps` (see `crates/varif-cli/src/placeholder.rs`). The Blender sculpt and the painted biome map replace them. They can be repainted in any image editor; running the command again writes the shapes back.
 - **Road shapes.** The slice's three roads are traced from the roads drawn on `umbara_roads_only.png` by `cargo run -- road-shapes` (see `crates/varif-core/src/road_shape.rs`): a pixel darker than 95 is a road, a trace more than 10% off the drawn road is not written, and `check-data` warns when a shape and its `leagues` are more than 25% apart. `road-shapes draft` drafts on the height and biome maps instead, with a minute's extra cost for every 5 m climbed.
 - **Generated ground.** `generate_chunk` blends the height map between pixel centres and adds seeded relief of up to 3 steps on a 64-cell lattice and 1 step on a 16-cell lattice; biome borders wander up to 24 cells (on a 32-cell lattice) and dither up to 4 cells. One step between next-door cells is a ramp, more is a cliff. Until a river and lake layer exists, only ground painted at or below sea level is water. All of these are `ASSUMPTION`s to retune on the real sculpt.
