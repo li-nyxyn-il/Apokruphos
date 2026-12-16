@@ -41,6 +41,26 @@ pub const SURFACE_ID_SHADER_PATH: &str = "varif_bevy/view3d/surface_id.wesl";
 /// The surface ID shader source.
 pub const SURFACE_ID_SHADER_SOURCE: &str = include_str!("surface_id.wesl");
 
+/// How far the ID pass pulls its depth toward the camera, in units of the
+/// depth buffer's last place, and per unit of depth slope. Reverse-Z, so
+/// toward the camera is up. Enough for rounding, far less than any gap
+/// between two surfaces the view draws.
+pub const ID_DEPTH_BIAS: DepthBiasState = DepthBiasState {
+    constant: 8,
+    slope_scale: 1.0,
+    clamp: 0.0,
+};
+
+/// The clip-from-world matrix the main pass draws with, built the way Bevy
+/// builds its view uniform (`bevy_render::view::prepare_view_uniforms`, no
+/// temporal jitter): the projection times the full inverse of the view's
+/// matrix. An affine inverse in its place gives a matrix a few bits off,
+/// and the depths drawn with it miss the main pass's.
+pub fn id_clip_from_world(view: &ExtractedView) -> Mat4 {
+    view.clip_from_world
+        .unwrap_or_else(|| view.clip_from_view * view.world_from_view.to_matrix().inverse())
+}
+
 /// Marker attached to the 3D world camera so only it runs the surface ID and
 /// LUT+outline passes.
 #[derive(Component, ExtractComponent, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -180,7 +200,7 @@ impl SpecializedMeshPipeline for SurfaceIdPipeline {
                 depth_write_enabled: Some(false),
                 depth_compare: Some(CompareFunction::GreaterEqual),
                 stencil: StencilState::default(),
-                bias: DepthBiasState::default(),
+                bias: ID_DEPTH_BIAS,
             }),
             multisample: MultisampleState::default(),
             immediate_size: 0,
@@ -258,9 +278,7 @@ fn prepare_surface_id_draws(
     uniforms.view_offsets.clear();
 
     for (entity, view) in &views {
-        let clip_from_world = view
-            .clip_from_world
-            .unwrap_or_else(|| view.clip_from_view * view.world_from_view.affine().inverse());
+        let clip_from_world = id_clip_from_world(view);
         let offset = uniforms
             .view_uniforms
             .push(&IdViewUniform { clip_from_world });
