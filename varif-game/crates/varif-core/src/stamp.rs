@@ -71,6 +71,10 @@ pub struct Stamp {
     heights: Vec<i16>,
     walkable: Vec<bool>,
     ramp: Vec<bool>,
+    /// The town kit's house lot of each cell, from 1, or 0 for none
+    /// (step 33); all 0 for a grid painted with no lots. The view builds
+    /// its houses on them (step 63).
+    lots: Vec<u32>,
 }
 
 /// What a stamp makes of one world cell.
@@ -125,8 +129,37 @@ impl Stamp {
             gates,
             heights,
             walkable,
+            lots: vec![0; ramp.len()],
             ramp,
         }
+    }
+
+    /// The same stamp with the house lots of `fill`, the town kit's fill of
+    /// its grid.
+    pub fn with_lots(mut self, fill: &crate::town_fill::TownFill) -> Stamp {
+        self.lots = fill
+            .cells
+            .iter()
+            .map(|cell| match cell {
+                crate::town_fill::FillCell::House(n) => *n,
+                _ => 0,
+            })
+            .collect();
+        self
+    }
+
+    /// The town kit's house lot a world cell is part of, if any.
+    pub fn house_lot(&self, cell: WorldCell) -> Option<u32> {
+        let (x, y) = self.local(cell)?;
+        let lot = self.lots[(y as i32 * self.width + x as i32) as usize];
+        (lot > 0).then_some(lot)
+    }
+
+    /// Whether a person can stand on a world cell of the footprint; `None`
+    /// outside it.
+    pub fn walkable_at(&self, cell: WorldCell) -> Option<bool> {
+        let (x, y) = self.local(cell)?;
+        Some(self.walkable[(y as i32 * self.width + x as i32) as usize])
     }
 
     /// The grid cell of a world cell, if it is in the footprint.
@@ -229,8 +262,8 @@ impl Stamps {
                 if crate::town_fill::has_lots(grid) {
                     let cells: Vec<(u32, u32)> =
                         gates.iter().filter_map(|g| grid.site_cell(g)).collect();
-                    let filled = crate::town_fill::fill_town(grid, &cells).grid;
-                    Stamp::new(seed, &filled, gates, maps)
+                    let fill = crate::town_fill::fill_town(grid, &cells);
+                    Stamp::new(seed, &fill.grid, gates, maps).with_lots(&fill)
                 } else {
                     Stamp::new(seed, grid, gates, maps)
                 }

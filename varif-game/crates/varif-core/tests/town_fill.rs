@@ -244,6 +244,12 @@ fn a_stamp_stands_on_its_filled_grid() {
                 panic!("in the footprint");
             };
             assert_eq!(walkable, fill.grid.walkable(x, y), "({x}, {y})");
+            // The view builds its houses on the kit's lots (step 63).
+            let lot = match fill.cell(x, y) {
+                FillCell::House(n) => Some(n),
+                _ => None,
+            };
+            assert_eq!(stamp.house_lot(cell), lot, "({x}, {y})");
         }
     }
 }

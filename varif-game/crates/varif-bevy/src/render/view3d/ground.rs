@@ -447,9 +447,20 @@ pub(crate) fn stream_terrain(
                     continue;
                 };
                 let (palette, colours) = (ground.palette.clone(), ground.colours.clone());
+                let gen = ground.gen.clone();
                 stream.meshing.push((
                     coord,
-                    pool.spawn(async move { mesh_chunk(&neighbourhood, &palette, &colours) }),
+                    pool.spawn(async move {
+                        let mut mesh = mesh_chunk(&neighbourhood, &palette, &colours);
+                        super::town_kit::add_town_blocks(
+                            &gen,
+                            coord,
+                            &neighbourhood,
+                            &palette,
+                            &mut mesh,
+                        );
+                        mesh
+                    }),
                 ));
             }
         }
