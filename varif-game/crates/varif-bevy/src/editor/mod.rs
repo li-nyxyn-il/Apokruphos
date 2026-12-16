@@ -12,6 +12,7 @@ mod dialogue;
 mod faction_doc;
 mod factions;
 mod factions_mode;
+mod ground_preview;
 mod inventory;
 mod location;
 mod logic;
@@ -706,6 +707,13 @@ fn editor_ui(
         Mode::Quests => quests_mode::central(ui, state, &context, &mut quest_actions),
         Mode::Terrain => terrain_mode::central(ui, &mut state.terrain),
     });
+
+    if state.mode == Mode::World {
+        ground_preview::world_window(&egui_ctx, &mut state.world);
+    }
+    if state.mode == Mode::Terrain {
+        terrain_mode::preview_window(&egui_ctx, &mut state.terrain);
+    }
 
     if state.mode == Mode::People && state.confirm_delete {
         if let Some(index) = state.selected {

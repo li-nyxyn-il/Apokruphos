@@ -294,6 +294,27 @@ pub fn scratch_dir() -> ScratchDir {
     ScratchDir(dir)
 }
 
+/// A copy of the whole `data/world` folder, maps and edits included, at
+/// `data/world` in a scratch folder.
+#[cfg(test)]
+pub fn world_copy() -> ScratchDir {
+    fn copy_dir(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                copy_dir(&path, &to.join(entry.file_name()));
+            } else {
+                fs::copy(&path, to.join(entry.file_name())).unwrap();
+            }
+        }
+    }
+    let dir = scratch_dir();
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/world");
+    copy_dir(&data, &dir.join("data").join("world"));
+    dir
+}
+
 /// A copy of the data folder's world, people and factions in a scratch
 /// folder, laid out as the game reads them.
 #[cfg(test)]

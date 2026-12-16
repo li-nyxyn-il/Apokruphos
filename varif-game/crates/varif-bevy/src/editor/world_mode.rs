@@ -99,6 +99,8 @@ pub struct WorldMode {
     pub view: WorldView,
     pub map: MapCanvas,
     pub painter: TownPainter,
+    /// The 3D ground preview window (roadmap step 69).
+    pub preview: super::ground_preview::GroundPreview,
     /// The world as the game would load it, when it loads: the map lays out
     /// the places the layout leaves out from it.
     loaded: Option<World>,
@@ -119,6 +121,7 @@ impl WorldMode {
             view: WorldView::Form,
             map: MapCanvas::default(),
             painter: TownPainter::default(),
+            preview: Default::default(),
             loaded: None,
         }
     }

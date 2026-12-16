@@ -24,6 +24,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bevy_egui::egui;
+
+use super::ground_preview::{CellGrid, GroundPreview};
 use varif_core::{
     bake, clear, clear_preview, edits_file_stem, generate_chunk_stamped, height_base,
     map_cell_centre, parse_world_file, read_world_dir, Brush, Chunk, ChunkCoord, ClearMode, Dab,
@@ -68,6 +70,10 @@ pub struct TerrainMode {
     texture: Option<egui::TextureHandle>,
     /// True when the view's picture must be drawn again.
     stale: bool,
+    /// The 3D preview of the ground at the middle of the view (step 69).
+    pub preview: GroundPreview,
+    /// True when the ground changed since the preview was drawn.
+    preview_stale: bool,
 }
 
 impl Default for TerrainMode {
@@ -87,6 +93,8 @@ impl Default for TerrainMode {
             last_cell: None,
             texture: None,
             stale: true,
+            preview: GroundPreview::default(),
+            preview_stale: true,
         }
     }
 }
@@ -398,6 +406,7 @@ pub fn panel(
     ui.add(egui::Slider::new(&mut mode.radius, 0..=16).text("Radius (cells)"));
     ui.add(egui::Slider::new(&mut mode.hardness, 0..=256).text("Hardness"));
     ui.checkbox(&mut mode.edit_protected, "Edit roads and stamps");
+    ui.toggle_value(&mut mode.preview.open, "3D preview");
     ui.separator();
     ui.label("Show");
     ui.horizontal(|ui| {
@@ -419,10 +428,12 @@ pub fn panel(
         if ui.button("Undo").clicked() {
             session.undo();
             mode.stale = true;
+            mode.preview_stale = true;
         }
         if ui.button("Redo").clicked() {
             session.redo();
             mode.stale = true;
+            mode.preview_stale = true;
         }
         let save = if session.unsaved() { "Save *" } else { "Save" };
         if ui.button(save).clicked() {
@@ -479,6 +490,7 @@ pub fn panel(
         if let (Some(m), Some(offer)) = (chosen, mode.offer.take()) {
             session.apply_clear(offer, m);
             mode.stale = true;
+            mode.preview_stale = true;
             *status =
                 "Cleared on the re-read maps; save to write the files. Undo starts again here."
                     .to_string();
@@ -568,6 +580,7 @@ pub fn central(ui: &mut egui::Ui, mode: &mut TerrainMode) {
                 mode.last_cell = Some(cell);
                 if !touched.is_empty() {
                     mode.stale = true;
+                    mode.preview_stale = true;
                 }
             }
         }
@@ -715,6 +728,36 @@ fn colour(
     }
 }
 
+/// The 3D preview window: the ground at the middle of the view, as
+/// sculpted.
+pub fn preview_window(ctx: &egui::Context, mode: &mut TerrainMode) {
+    if !mode.preview.open {
+        return;
+    }
+    let centre = mode
+        .view
+        .origin()
+        .offset(VIEW_CELLS as i32 / 2, VIEW_CELLS as i32 / 2);
+    let mut open = true;
+    egui::Window::new("Ground preview")
+        .open(&mut open)
+        .default_width(520.0)
+        .show(ctx, |ui| {
+            let Some(Ok(session)) = &mut mode.session else {
+                return;
+            };
+            mode.preview.controls(ui);
+            ui.weak("The middle of the view, as sculpted (saved or not).");
+            let force = std::mem::take(&mut mode.preview_stale);
+            mode.preview.show(ui, centre, force, || {
+                Some(CellGrid::around(centre, |c| session.chunk(c).clone()))
+            });
+        });
+    if !open {
+        mode.preview.open = false;
+    }
+}
+
 /// Each place of the layout, by name, with the chunk at the middle of its
 /// map cell, for "Jump to place".
 pub fn place_chunks(names: &[String], spots: &[Option<(f32, f32)>]) -> Vec<(String, ChunkCoord)> {
@@ -740,25 +783,9 @@ mod tests {
     /// A copy of the game's world folder in a scratch folder, and a
     /// session on it.
     fn session() -> (Session, ScratchDir) {
-        let scratch = crate::editor::logic::scratch_dir();
+        let scratch = crate::editor::logic::world_copy();
         let world = scratch.join("data").join("world");
-        copy_dir(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/world"),
-            &world,
-        );
         (Session::open(&world, 0).unwrap(), scratch)
-    }
-
-    fn copy_dir(from: &Path, to: &Path) {
-        std::fs::create_dir_all(to).unwrap();
-        for entry in std::fs::read_dir(from).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                copy_dir(&path, &to.join(entry.file_name()));
-            } else {
-                std::fs::copy(&path, to.join(entry.file_name())).unwrap();
-            }
-        }
     }
 
     fn sthepenhall() -> ChunkCoord {

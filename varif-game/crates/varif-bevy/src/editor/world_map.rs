@@ -4,6 +4,10 @@
 //! - **Select:** click a place or a road to pick it, drag a place to move
 //!   its spot (one undo step a drag), drag the empty map to pan.
 //! - **Road:** click a place, then another, to draw a road between them.
+//! - **Road shapes** (roadmap step 69): a picked road shows its shape's
+//!   points. Drag a point to bend the road (one undo step a drag),
+//!   double-click the road to add a point there, right-click a point to take
+//!   it out. The ends stay on their places.
 //!
 //! Scroll zooms about the pointer. Positions are map pixels on the full
 //! picture, as `map_layout.ron` gives them. The maths is in plain functions
@@ -43,6 +47,8 @@ pub enum MapTool {
 enum Drag {
     /// Moving the place at this index.
     Place(usize),
+    /// Moving a point of a road's shape: (road, point).
+    Point(usize, usize),
     Pan,
 }
 
@@ -57,6 +63,9 @@ pub struct MapCanvas {
     pub road_from: Option<usize>,
     /// Where the map was drawn last frame, on the screen.
     pub rect: Option<egui::Rect>,
+    /// The picked point of a road's shape, as (road, point), for dragging
+    /// and for the ground preview.
+    pub point: Option<(usize, usize)>,
     drag: Option<Drag>,
     picture: Option<egui::TextureHandle>,
     picture_failed: bool,
@@ -71,6 +80,7 @@ impl Default for MapCanvas {
             tool: MapTool::Select,
             road_from: None,
             rect: None,
+            point: None,
             drag: None,
             picture: None,
             picture_failed: false,
@@ -163,6 +173,52 @@ pub fn distance_to_segment(point: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f
 /// Every place's spot on the map, in map pixels, in the world's order.
 /// With the world loaded, a place the layout leaves out stands where the
 /// game would draw it (beside a neighbour); otherwise it has no spot.
+/// A road shape with point `i` moved to `at`, or `None` when `i` is one of
+/// its ends, which stay on their places.
+pub fn moved_point(shape: &[(i32, i32)], i: usize, at: (i32, i32)) -> Option<Vec<(i32, i32)>> {
+    if i == 0 || i + 1 >= shape.len() {
+        return None;
+    }
+    let mut after = shape.to_vec();
+    after[i] = at;
+    Some(after)
+}
+
+/// A road shape with a point added at `at` after point `segment`. A road
+/// with no shape gets one from `ends` (its two places' spots) and the new
+/// point between them.
+pub fn with_point(
+    shape: &[(i32, i32)],
+    ends: ((i32, i32), (i32, i32)),
+    segment: usize,
+    at: (i32, i32),
+) -> Vec<(i32, i32)> {
+    if shape.len() < 2 {
+        return vec![ends.0, at, ends.1];
+    }
+    let mut after = shape.to_vec();
+    after.insert((segment + 1).min(shape.len() - 1), at);
+    after
+}
+
+/// A road shape with point `i` taken out. Its ends stay.
+pub fn without_point(shape: &[(i32, i32)], i: usize) -> Result<Vec<(i32, i32)>, String> {
+    if i == 0 || i + 1 >= shape.len() {
+        return Err("The ends of a road's shape stay on their places.".to_string());
+    }
+    let mut after = shape.to_vec();
+    after.remove(i);
+    Ok(after)
+}
+
+/// The nearest segment of a line to `point`, with its distance.
+fn nearest_segment(line: &[egui::Pos2], point: egui::Pos2) -> Option<(usize, f32)> {
+    line.windows(2)
+        .enumerate()
+        .map(|(i, w)| (i, distance_to_segment(point, w[0], w[1])))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
 pub fn spots(world: &WorldMode) -> Vec<Option<(f32, f32)>> {
     let places = &world.doc.world().places;
     let layout = MapLayout::new(world.doc.layout().clone());
@@ -208,7 +264,13 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
             }
         }
         ui.separator();
+        ui.toggle_value(&mut world.preview.open, "3D preview");
+        let canvas = &mut world.map;
+        ui.separator();
         ui.weak(match (canvas.tool, canvas.road_from) {
+            (MapTool::Select, _) if world.table == WorldTable::Roads => {
+                "Drag a road's point to bend it; double-click the road to add one; right-click a point to take it out."
+            }
             (MapTool::Select, _) => "Click to pick; drag a place to move it; drag the map to pan.",
             (MapTool::Road, None) => "Click the place the road starts at.",
             (MapTool::Road, Some(_)) => "Click the place it goes to (Esc to stop).",
@@ -227,20 +289,55 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
     let far = egui::pos2(f32::MAX, f32::MAX);
     let hit_spots: Vec<egui::Pos2> = screen.iter().map(|s| s.unwrap_or(far)).collect();
     let place_under = |point: egui::Pos2| nearest(&hit_spots, point, PLACE_RADIUS);
-    let road_under = |point: egui::Pos2, doc: &super::world_doc::WorldDoc| {
+    // Each road's line on the screen: its shape, or straight between its
+    // places when it has none.
+    let lines: Vec<Vec<egui::Pos2>> = {
+        let doc = &world.doc;
         let index_of = |key: &str| doc.world().places.iter().position(|p| p.key == key);
         doc.world()
             .roads
             .iter()
-            .enumerate()
-            .filter_map(|(index, road)| {
-                let a = screen.get(index_of(&road.from)?).copied().flatten()?;
-                let b = screen.get(index_of(&road.to)?).copied().flatten()?;
-                Some((index, distance_to_segment(point, a, b)))
+            .map(|road| {
+                if road.shape.len() >= 2 {
+                    road.shape
+                        .iter()
+                        .map(|&(x, y)| world.map.to_screen(rect, (x as f32, y as f32)))
+                        .collect()
+                } else {
+                    let a = index_of(&road.from).and_then(|i| screen.get(i).copied().flatten());
+                    let b = index_of(&road.to).and_then(|i| screen.get(i).copied().flatten());
+                    a.zip(b).map(|(a, b)| vec![a, b]).unwrap_or_default()
+                }
             })
+            .collect()
+    };
+    let road_under = |point: egui::Pos2| {
+        lines
+            .iter()
+            .enumerate()
+            .filter_map(|(index, line)| Some((index, nearest_segment(line, point)?.1)))
             .filter(|(_, distance)| *distance <= ROAD_RADIUS)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(index, _)| index)
+    };
+    // The picked road's inner shape points, which can be dragged.
+    let picked = (world.table == WorldTable::Roads && world.map.tool == MapTool::Select)
+        .then_some(world.road)
+        .flatten()
+        .filter(|&road| {
+            world
+                .doc
+                .world()
+                .roads
+                .get(road)
+                .is_some_and(|r| r.shape.len() >= 2)
+        });
+    let point_under = |at: egui::Pos2| -> Option<(usize, usize)> {
+        let road = picked?;
+        let line = &lines[road];
+        let mut inner: Vec<egui::Pos2> = vec![far; line.len()];
+        inner[1..line.len() - 1].copy_from_slice(&line[1..line.len() - 1]);
+        nearest(&inner, at, PLACE_RADIUS).map(|i| (road, i))
     };
 
     // ---- The pointer ----
@@ -258,7 +355,15 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
     if response.drag_started() {
         let pressed = ui.input(|input| input.pointer.press_origin());
         let on = pressed.and_then(place_under);
+        let point = pressed.and_then(point_under);
         let drag = match (world.map.tool, on) {
+            _ if point.is_some() => {
+                let (road, i) = point.expect("checked");
+                // The whole drag is one undo step.
+                world.doc.begin_typing();
+                world.map.point = Some((road, i));
+                Drag::Point(road, i)
+            }
             (MapTool::Select, Some(place)) => {
                 // The whole drag is one undo step.
                 world.doc.begin_typing();
@@ -285,6 +390,24 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
                     }
                 }
             }
+            Some(Drag::Point(road, i)) => {
+                if let Some(pointer) = response.interact_pointer_pos() {
+                    let (x, y) = world.map.to_map(rect, pointer);
+                    let at = (
+                        (x.round() as i32).clamp(0, MAP_SIZE.x as i32 - 1),
+                        (y.round() as i32).clamp(0, MAP_SIZE.y as i32 - 1),
+                    );
+                    let mut after = world.doc.world().roads[road].clone();
+                    if let Some(shape) = moved_point(&after.shape, i, at) {
+                        if shape != after.shape {
+                            after.shape = shape;
+                            if let Err(message) = world.doc.set_road(road, after) {
+                                *status = message;
+                            }
+                        }
+                    }
+                }
+            }
             Some(Drag::Pan) => {
                 let zoom = world.map.zoom;
                 world.map.centre -= response.drag_delta() / zoom;
@@ -293,6 +416,10 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
         }
     }
     if response.drag_stopped() {
+        if let Some(Drag::Point(road, i)) = world.map.drag {
+            world.doc.end_typing();
+            *status = bent_status(&world.doc.world().roads[road], i);
+        }
         if let Some(Drag::Place(place)) = world.map.drag {
             world.doc.end_typing();
             let place = &world.doc.world().places[place];
@@ -304,9 +431,68 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
     }
     if response.clicked() {
         if let Some(pointer) = response.interact_pointer_pos() {
-            let road = road_under(pointer, &world.doc);
-            let place = place_under(pointer);
-            click(world, status, place, road, &spots);
+            if let Some(point) = point_under(pointer) {
+                world.map.point = Some(point);
+            } else {
+                let road = road_under(pointer);
+                let place = place_under(pointer);
+                if road != world.road || place.is_some() {
+                    world.map.point = None;
+                }
+                click(world, status, place, road, &spots);
+            }
+        }
+    }
+    // Double-click on the picked road adds a shape point there.
+    if response.double_clicked() && world.map.tool == MapTool::Select {
+        if let (Some(road), Some(pointer)) = (world.road, response.interact_pointer_pos()) {
+            if world.table == WorldTable::Roads {
+                if let Some((segment, distance)) =
+                    lines.get(road).and_then(|l| nearest_segment(l, pointer))
+                {
+                    if distance <= ROAD_RADIUS {
+                        let (x, y) = world.map.to_map(rect, pointer);
+                        let at = (x.round() as i32, y.round() as i32);
+                        let mut after = world.doc.world().roads[road].clone();
+                        let ends = road_ends(&world.doc, &spots, road);
+                        if let Some(ends) = ends.or_else(|| {
+                            (after.shape.len() >= 2)
+                                .then(|| (after.shape[0], after.shape[after.shape.len() - 1]))
+                        }) {
+                            after.shape = with_point(&after.shape, ends, segment, at);
+                            let index = after.shape.iter().position(|&p| p == at);
+                            match world.doc.set_road(road, after) {
+                                Ok(()) => {
+                                    world.map.point = index.map(|i| (road, i));
+                                    *status =
+                                        "Added a point to the road's shape. It is not saved yet."
+                                            .to_string();
+                                }
+                                Err(message) => *status = message,
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Right-click on a shape point takes it out.
+    if response.secondary_clicked() {
+        if let Some((road, i)) = response.interact_pointer_pos().and_then(point_under) {
+            let mut after = world.doc.world().roads[road].clone();
+            match without_point(&after.shape, i) {
+                Ok(shape) => {
+                    after.shape = shape;
+                    *status = match world.doc.set_road(road, after) {
+                        Ok(()) => {
+                            "Took a point out of the road's shape. It is not saved yet.".to_string()
+                        }
+                        Err(message) => message,
+                    };
+                    world.map.point = None;
+                }
+                Err(message) => *status = message,
+            }
         }
     }
 
@@ -334,17 +520,28 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
     let picked_road = (world.table == WorldTable::Roads)
         .then_some(world.road)
         .flatten();
-    for (index, road) in world.doc.world().roads.iter().enumerate() {
-        let ends = index_of(&road.from)
-            .zip(index_of(&road.to))
-            .and_then(|(a, b)| screen[a].zip(screen[b]));
-        if let Some((a, b)) = ends {
-            let (width, colour) = if picked_road == Some(index) {
-                (3.0, PICKED_COLOUR)
-            } else {
-                (1.5, ROAD_COLOUR)
-            };
-            painter.line_segment([a, b], egui::Stroke::new(width, colour));
+    let _ = index_of;
+    for (index, line) in lines.iter().enumerate() {
+        let (width, colour) = if picked_road == Some(index) {
+            (3.0, PICKED_COLOUR)
+        } else {
+            (1.5, ROAD_COLOUR)
+        };
+        painter.add(egui::Shape::line(
+            line.clone(),
+            egui::Stroke::new(width, colour),
+        ));
+    }
+    if let Some(road) = picked {
+        let line = &lines[road];
+        for (i, at) in line.iter().enumerate().take(line.len() - 1).skip(1) {
+            let on = world.map.point == Some((road, i));
+            let side = if on { 7.0 } else { 5.0 };
+            painter.rect_filled(
+                egui::Rect::from_center_size(*at, egui::vec2(side, side)),
+                0.0,
+                if on { DOT_COLOUR } else { PICKED_COLOUR },
+            );
         }
     }
     let picked_place = (world.table == WorldTable::Places)
@@ -375,6 +572,37 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
             );
         }
     }
+}
+
+/// The map spots of a road's two places, when both have one.
+fn road_ends(
+    doc: &super::world_doc::WorldDoc,
+    spots: &[Option<(f32, f32)>],
+    road: usize,
+) -> Option<((i32, i32), (i32, i32))> {
+    let r = &doc.world().roads[road];
+    let spot = |key: &str| {
+        let i = doc.world().places.iter().position(|p| p.key == key)?;
+        spots
+            .get(i)
+            .copied()
+            .flatten()
+            .map(|(x, y)| (x.round() as i32, y.round() as i32))
+    };
+    spot(&r.from).zip(spot(&r.to))
+}
+
+/// The status after bending a road: where the point went, and the drawn
+/// length beside the road's own leagues, which a bend does not change.
+fn bent_status(road: &varif_core::RoadData, i: usize) -> String {
+    let (x, y) = road.shape[i];
+    format!(
+        "Moved point {i} of the {} to {} road to ({x}, {y}). Its drawn length is now {:.1} leagues; the road says {:.1}. Not saved yet.",
+        road.from,
+        road.to,
+        varif_core::shape_distance(&road.shape).leagues(),
+        road.leagues.leagues()
+    )
 }
 
 /// A click on the map: on a place, a road or nothing, with the tool in use.
@@ -571,6 +799,60 @@ mod tests {
             .iter()
             .position(|p| p.key == key)
             .unwrap()
+    }
+
+    #[test]
+    fn shape_points_move_add_and_go_but_the_ends_stay() {
+        let shape = [(0, 0), (5, 0), (10, 0)];
+        assert_eq!(
+            moved_point(&shape, 1, (5, 3)),
+            Some(vec![(0, 0), (5, 3), (10, 0)])
+        );
+        assert_eq!(moved_point(&shape, 0, (1, 1)), None);
+        assert_eq!(moved_point(&shape, 2, (1, 1)), None);
+        assert_eq!(
+            with_point(&shape, ((0, 0), (10, 0)), 1, (8, 2)),
+            vec![(0, 0), (5, 0), (8, 2), (10, 0)]
+        );
+        assert_eq!(
+            with_point(&[], ((0, 0), (10, 0)), 0, (4, 4)),
+            vec![(0, 0), (4, 4), (10, 0)]
+        );
+        assert_eq!(without_point(&shape, 1), Ok(vec![(0, 0), (10, 0)]));
+        assert!(without_point(&shape, 2).is_err());
+    }
+
+    #[test]
+    fn dragging_a_shape_point_bends_the_road_in_one_undo_step() {
+        let (mut state, _dir) = state();
+        let roads = &state.world.doc.world().roads;
+        let road = roads
+            .iter()
+            .position(|r| r.from == "falls" && r.to == "yhlgrym")
+            .unwrap();
+        let p = roads[road].shape[1];
+        state.world.table = WorldTable::Roads;
+        state.world.road = Some(road);
+        state.world.map.zoom = 6.0;
+        state.world.map.look_at((p.0 as f32, p.1 as f32));
+        let mut screen = Screen::new();
+        screen.frame(&mut state, Vec::new());
+        let start = state
+            .world
+            .map
+            .to_screen(state.world.map.rect.unwrap(), (p.0 as f32, p.1 as f32));
+        screen.move_to(&mut state, start);
+        screen.press(&mut state, start, true);
+        for step in 1..=5 {
+            screen.move_to(&mut state, start + egui::vec2(6.0 * step as f32, 0.0));
+        }
+        screen.press(&mut state, start + egui::vec2(30.0, 0.0), false);
+
+        // At zoom 6, 30 screen points are 5 map pixels.
+        assert_eq!(state.world.doc.world().roads[road].shape[1], (p.0 + 5, p.1));
+        assert!(state.status.contains("Moved point 1"), "{}", state.status);
+        assert_eq!(state.world.doc.undo(), Ok(true));
+        assert_eq!(state.world.doc.world().roads[road].shape[1], p);
     }
 
     #[test]
