@@ -77,6 +77,10 @@ pub struct Ground {
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct ViewFocus {
     pub cell: WorldCell,
+    /// Where in the cell, from its centre, in cells (x east, y south): the
+    /// party's place inside its cell when walking freely
+    /// ([`crate::game::level::FreeWalk`]).
+    pub offset: Vec2,
     /// The road the view walks along, when it is on one.
     pub walk: Option<RoadWalk>,
 }
@@ -183,7 +187,11 @@ pub fn starting_focus(world: &VarifWorld, gen: &WorldGen) -> Option<ViewFocus> {
         line,
         along: RoadTrack::of(&gen.roads.lines[line]).nearest(cell) as f32,
     });
-    Some(ViewFocus { cell, walk })
+    Some(ViewFocus {
+        cell,
+        offset: Vec2::ZERO,
+        walk,
+    })
 }
 
 /// The position of `cell`'s centre at `height` steps, from `origin`.
@@ -272,7 +280,7 @@ pub(crate) fn build_ground(
 }
 
 /// Keeps [`ViewFocus`] on the active bubble's party cell when dropped in
-/// (step 66), or falls back to the placeholder road walk in standalone 3D
+/// (step 66), at the party's place inside it ([`crate::game::level::FreeWalk`]), or falls back to the placeholder road walk in standalone 3D
 /// harnesses without [`ActiveBubble`].
 pub(crate) fn walk_the_road(
     keys: Option<Res<ButtonInput<KeyCode>>>,
@@ -280,12 +288,17 @@ pub(crate) fn walk_the_road(
     ground: Option<Res<Ground>>,
     strategy: Option<Res<super::strategy::StrategyView>>,
     bubble: Option<Res<crate::game::level::ActiveBubble>>,
+    free: Option<Res<crate::game::level::FreeWalk>>,
     focus: Option<ResMut<ViewFocus>>,
 ) {
     if let Some(bubble) = bubble.as_deref() {
         if let (Some(cell), Some(mut focus)) = (bubble.party_cell(), focus) {
-            if focus.cell != cell {
+            let offset = free
+                .filter(|free| free.cell == Some(cell))
+                .map_or(Vec2::ZERO, |free| free.offset);
+            if focus.cell != cell || focus.offset != offset {
                 focus.cell = cell;
+                focus.offset = offset;
             }
         }
         return;
@@ -321,6 +334,7 @@ pub(crate) fn walk_the_road(
     let cell = track.cell_at(along as i64);
     let next = ViewFocus {
         cell,
+        offset: Vec2::ZERO,
         walk: Some(RoadWalk {
             line: walk.line,
             along,
