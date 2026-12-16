@@ -1,0 +1,52 @@
+(
+    key: "fuhrik-ptorhan",
+    name: "Fuhrik Ptorhan",
+    title: "Patron of Ptorhan, Prefect of Ulugrozt",
+    at: "ulugrozt",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 45,
+        ),
+        age: 49,
+        blood: Red,
+        heritage: Ptormic,
+        akstada: Fox,
+        health: 100,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Ptormyk,
+            Aphlian,
+            Maphlian,
+        ],
+        background: "Patron",
+        primary: "line-ptorhan",
+        secondary: [
+            "county-ulugrotz",
+        ],
+        level: 5,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "ulugrozt",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

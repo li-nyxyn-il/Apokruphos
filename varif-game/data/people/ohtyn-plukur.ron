@@ -1,0 +1,52 @@
+(
+    key: "ohtyn-plukur",
+    name: "Ohtyn Plukur",
+    title: "Patron of Plukur, Governor of Midias",
+    at: "coplahaim",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 57,
+        blood: Red,
+        heritage: Shentzi,
+        akstada: Fox,
+        health: 90,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Shentz,
+            Maphlian,
+            Aphlian,
+        ],
+        background: "Patron",
+        primary: "line-plukur",
+        secondary: [
+            "province-midias",
+        ],
+        level: 5,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "coplahaim",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

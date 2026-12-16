@@ -1,0 +1,51 @@
+(
+    key: "kretor-krete",
+    name: "Kretor Krete",
+    title: "Heir of Krete, Right Hand of Atzhptorm",
+    at: "voleutz",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 29,
+        blood: Red,
+        heritage: Ptormic,
+        akstada: Chisel,
+        health: 100,
+        fatigue: 105,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Ptormyk,
+            Aphlian,
+        ],
+        background: "Hylvaer",
+        primary: "line-krete",
+        secondary: [
+            "province-atzhptorm",
+        ],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "voleutz",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

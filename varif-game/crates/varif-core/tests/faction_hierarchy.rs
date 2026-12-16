@@ -501,12 +501,12 @@ fn a_pardoned_crime_stops_counting_at_once() {
 fn every_faction_of_the_victim_records_it_and_the_county_of_the_place_too() {
     let mut world = world();
     let hest = person(&world, "hest");
-    join(&mut world, hest, "county-klate", &["line-dane"]);
+    join(&mut world, hest, "county-klate", &["line-jhoryll"]);
     // The crime happens in a place of Rythen.
     world.places[0].county = Some(id("county-rythen"));
     murder(&mut world, hest);
     let recorded: Vec<&str> = world.crimes.iter().map(|c| c.faction.key()).collect();
-    assert_eq!(recorded, ["county-klate", "line-dane", "county-rythen"]);
+    assert_eq!(recorded, ["county-klate", "line-jhoryll", "county-rythen"]);
     // Rythen holds them an outsider; the Line a nivaer.
     assert_eq!(world.crimes[2].victim_role, None);
     assert_eq!(world.crimes[1].victim_role, Some(RoleId::new("nivaer")));

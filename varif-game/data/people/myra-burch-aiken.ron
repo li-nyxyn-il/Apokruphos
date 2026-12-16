@@ -1,0 +1,50 @@
+(
+    key: "myra-burch-aiken",
+    name: "Myra Burch-Aiken",
+    title: "Consort at Dannon",
+    at: "danon",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 60,
+        ),
+        age: 25,
+        blood: Red,
+        heritage: Maphlian,
+        akstada: Lamb,
+        health: 95,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Maphlian,
+        ],
+        background: "Hylvisi",
+        primary: "line-burch",
+        secondary: [
+            "line-aiken",
+        ],
+        level: 2,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "danon",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

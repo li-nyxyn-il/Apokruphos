@@ -1,0 +1,52 @@
+(
+    key: "halior-dhunkyn",
+    name: "Halior Dhunkyn",
+    title: "Outlaw Captain",
+    at: "hylhaim",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 40,
+        ),
+        age: 45,
+        blood: Red,
+        heritage: Shentzi,
+        akstada: Flame,
+        health: 115,
+        fatigue: 115,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Shentz,
+            OldShentz,
+            Vinhili,
+        ],
+        background: "Hylvaer",
+        primary: "line-dhunkyn",
+        secondary: [
+            "drakonyk",
+        ],
+        level: 6,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "hylhaim",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

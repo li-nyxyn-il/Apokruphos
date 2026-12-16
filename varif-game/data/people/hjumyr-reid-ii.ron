@@ -1,0 +1,51 @@
+(
+    key: "hjumyr-reid-ii",
+    name: "Hjumyr Reid II",
+    title: "Heir of Reid, Prefect of Khazlyn",
+    at: "voleutz",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 45,
+        ),
+        age: 30,
+        blood: Red,
+        heritage: Ptormic,
+        akstada: Bastion,
+        health: 110,
+        fatigue: 105,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Ptormyk,
+            Vinhili,
+        ],
+        background: "Hylvaer",
+        primary: "line-reid",
+        secondary: [
+            "county-khazlyn",
+        ],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "voleutz",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

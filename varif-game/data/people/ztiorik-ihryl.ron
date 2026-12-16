@@ -1,0 +1,51 @@
+(
+    key: "ztiorik-ihryl",
+    name: "Ztiorik Ihryl",
+    title: "Heir of Ihryl, Governor of Atzhviys",
+    at: "voleutz",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 28,
+        blood: Red,
+        heritage: Ptormic,
+        akstada: Wall,
+        health: 105,
+        fatigue: 105,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Ptormyk,
+            Aphlian,
+        ],
+        background: "Hylvaer",
+        primary: "line-ihryl",
+        secondary: [
+            "province-atzhviys",
+        ],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "voleutz",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

@@ -1,0 +1,50 @@
+(
+    key: "lyssandra-aulden",
+    name: "Lyssandra Aulden",
+    title: "Hylvisi at Ebynshor",
+    at: "ebynshor",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 60,
+        ),
+        age: 24,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Wall,
+        health: 95,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+        ],
+        background: "Hylvisi",
+        primary: "line-aulden",
+        secondary: [
+            "line-audsen",
+        ],
+        level: 2,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "ebynshor",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

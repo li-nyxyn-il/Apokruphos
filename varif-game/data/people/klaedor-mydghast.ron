@@ -1,0 +1,51 @@
+(
+    key: "klaedor-mydghast",
+    name: "Klaedor Mydghast",
+    title: "Heir of Mydghast, Right Hand of Floyde",
+    at: "klate",
+    site: Some("seat"),
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 31,
+        blood: Red,
+        heritage: Maphlian,
+        akstada: Wall,
+        health: 100,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Maphlian,
+            Aphlian,
+        ],
+        background: "Hylvaer",
+        primary: "line-mydghast",
+        secondary: [
+            "province-floyde",
+        ],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "klate",
+                site: Some("seat"),
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

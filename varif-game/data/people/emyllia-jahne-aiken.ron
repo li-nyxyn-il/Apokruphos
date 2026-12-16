@@ -1,0 +1,50 @@
+(
+    key: "emyllia-jahne-aiken",
+    name: "Emyllia Jahne-Aiken",
+    title: "Consort of Khamperey",
+    at: "danon",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 55,
+        ),
+        age: 49,
+        blood: Red,
+        heritage: Maphlian,
+        akstada: Wall,
+        health: 95,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 110,
+        resilience_max: 110,
+        vitality_bonus: 0,
+        tongues: [
+            Maphlian,
+        ],
+        background: "Hylvisi",
+        primary: "line-jahne",
+        secondary: [
+            "line-aiken",
+        ],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "danon",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

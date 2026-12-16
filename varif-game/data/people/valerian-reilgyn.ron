@@ -1,0 +1,52 @@
+(
+    key: "valerian-reilgyn",
+    name: "Valerian Reilgyn",
+    title: "Crown Viceroy of Shentzlia",
+    at: "drazihaim",
+    site: Some("court"),
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 35,
+        ),
+        age: 41,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Crow,
+        health: 115,
+        fatigue: 110,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+            Shentz,
+            Maphlian,
+        ],
+        background: "Hylvaer",
+        primary: "reilgyn",
+        secondary: [
+            "pynumbra-shentzlia",
+        ],
+        level: 6,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "drazihaim",
+                site: Some("court"),
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)
