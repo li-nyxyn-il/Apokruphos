@@ -50,6 +50,7 @@ pub mod small_life;
 pub mod strategy;
 pub mod stream;
 pub mod surface;
+pub mod tactical;
 pub mod targets;
 pub mod terrain;
 
@@ -92,6 +93,7 @@ impl Plugin for View3dPlugin {
             .init_resource::<WorldGeneration>()
             .init_resource::<SurfaceLighting>()
             .init_resource::<rig::CameraRig>()
+            .init_resource::<tactical::TacticalView>()
             .init_resource::<strategy::StrategyView>()
             .init_resource::<strategy::StrategyTerrainState>()
             .init_resource::<strategy::StrategyOverlayState>()
@@ -121,6 +123,7 @@ impl Plugin for View3dPlugin {
                     (
                         strategy::sync_strategy_active,
                         ground::build_ground,
+                        tactical::steer_tactical,
                         rig::steer_rig,
                         ground::walk_the_road,
                         ground::keep_origin_near,
@@ -136,6 +139,7 @@ impl Plugin for View3dPlugin {
                         strategy::use_strategy_gestures,
                         strategy::sync_parchment_layer,
                         rig::place_camera,
+                        tactical::draw_stand_ins,
                         strategy::place_strategy_camera,
                         strategy::update_strategy_3d_visuals,
                         strategy::update_strategy_parchment_and_hud,
@@ -149,6 +153,15 @@ impl Plugin for View3dPlugin {
                     .in_set(GameSet::Presentation)
                     .after(crate::game::playback::play)
                     .before(shift_canvas),
+            )
+            .add_systems(
+                Update,
+                tactical::pick_on_ground
+                    .in_set(GameSet::Input)
+                    .after(crate::input::read_pointer)
+                    .run_if(resource_exists::<crate::game::GameWorld>)
+                    .run_if(resource_exists::<crate::render::fight::FightScreen>)
+                    .run_if(resource_exists::<crate::render::fight::PlanBook>),
             );
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(

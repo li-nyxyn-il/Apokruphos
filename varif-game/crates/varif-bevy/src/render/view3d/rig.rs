@@ -324,9 +324,14 @@ pub(crate) fn steer_rig(
     world: Option<Res<GameWorld>>,
     strategy: Option<Res<super::strategy::StrategyView>>,
     pointer: Option<Res<super::look::PointerMode>>,
+    tactical: Option<Res<super::tactical::TacticalView>>,
     mut rig: ResMut<CameraRig>,
 ) {
     if strategy.is_some_and(|s| s.active) {
+        return;
+    }
+    // The fight camera has the keys and the wheel.
+    if tactical.is_some_and(|view| view.engaged()) {
         return;
     }
     let fighting = world.is_some_and(|world| world.0.fight.is_some());
@@ -369,6 +374,7 @@ pub(crate) fn place_camera(
     fit: Res<CanvasFit>,
     size: Res<CanvasSize>,
     guard: Res<CanvasGuard>,
+    tactical: Option<Res<super::tactical::TacticalView>>,
     mut last_height: Local<Option<f32>>,
     mut shift: ResMut<CanvasSubPixel>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<WorldCamera>>,
@@ -400,10 +406,20 @@ pub(crate) fn place_camera(
     *last_height = height;
     let feet = cell_position(focus.cell, height.unwrap_or(0.0), *origin)
         + Vec3::new(focus.offset.x, 0.0, focus.offset.y) * CELL_METRES;
-    let pose = pose(&rig, feet, |at| {
+    let mut pose = pose(&rig, feet, |at| {
         stream.and_then(|stream| ground_height(stream, *origin, at))
     });
-    let fov = rig.fov_degrees();
+    let mut fov = rig.fov_degrees();
+    // A fight on the ground eases the camera to the fight view (step 52).
+    if let Some(view) = tactical.as_deref().filter(|view| view.engaged()) {
+        let centre = view.centre.unwrap_or(feet);
+        pose = super::tactical::blend_pose(
+            pose,
+            super::tactical::tactical_pose(view, centre),
+            view.blend,
+        );
+        fov = PERSPECTIVE_FOV_DEGREES;
+    }
     let pixel = pixel_metres(pose.focus, fov, size.0.x);
     let corner = origin.0.origin();
     let origin_metres = DVec3::new(

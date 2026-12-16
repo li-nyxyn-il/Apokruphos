@@ -395,20 +395,45 @@ fn spawn_panel(mut commands: Commands) {
 
 /// Shows the panel while there is a field to show, and the buttons that
 /// fit the moment.
+#[allow(clippy::type_complexity)]
 fn show_panel(
     game: Res<GameWorld>,
     screen: Res<FightScreen>,
-    mut panels: Query<&mut Node, (With<FightPanel>, Without<FightButton>)>,
-    mut buttons: Query<(&FightButton, &mut Node), Without<FightPanel>>,
+    mut panels: Query<
+        (&mut Node, &mut BackgroundColor),
+        (With<FightPanel>, Without<FightButton>, Without<FieldBox>),
+    >,
+    mut fields: Query<&mut Node, (With<FieldBox>, Without<FightPanel>, Without<FightButton>)>,
+    mut buttons: Query<(&FightButton, &mut Node), (Without<FightPanel>, Without<FieldBox>)>,
 ) {
     let display = if screen.board.is_some() {
         Display::Flex
     } else {
         Display::None
     };
-    for mut node in &mut panels {
+    // On the generated ground the 3D view draws the field
+    // ([`crate::render::view3d::tactical`]), so the panel shrinks to a bar
+    // at the bottom and leaves the ground free to click.
+    let on_ground = screen.board.as_ref().is_some_and(|b| b.origin.is_some());
+    let (top, background, field) = if on_ground {
+        (Val::Auto, Color::NONE, Display::None)
+    } else {
+        (Val::Px(0.0), SCREEN, Display::Flex)
+    };
+    for (mut node, mut colour) in &mut panels {
         if node.display != display {
             node.display = display;
+        }
+        if node.top != top {
+            node.top = top;
+        }
+        if colour.0 != background {
+            colour.0 = background;
+        }
+    }
+    for mut node in &mut fields {
+        if node.display != field {
+            node.display = field;
         }
     }
     let moment = Moment::of(&game.0, &screen);
@@ -613,29 +638,97 @@ fn size_field(
     }
 }
 
-/// The colour of a cell while planning: walls and exits, the chosen
-/// fighter's range bands, and the party's planned paths.
+/// How a cell shows while planning: walls and exits, the chosen fighter's
+/// range bands, and the party's planned paths. The 2D field colours it
+/// ([`cell_colour`]); the 3D ground's overlay picks a swatch for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CellLook {
+    Wall,
+    ChosenPath,
+    Path,
+    Engaged,
+    Exit,
+    Near,
+    Far,
+    Ground,
+}
+
+/// How `cell` shows, with the chosen fighter at `chosen` and the planned
+/// `paths` (true for the chosen fighter's own).
+pub fn cell_look(
+    board: &Board,
+    cell: Cell,
+    chosen: Option<Cell>,
+    paths: &BTreeMap<Cell, bool>,
+) -> CellLook {
+    if board.blocked.contains(&cell) {
+        return CellLook::Wall;
+    }
+    match paths.get(&cell) {
+        Some(true) => return CellLook::ChosenPath,
+        Some(false) => return CellLook::Path,
+        None => {}
+    }
+    let band = chosen.map(|from| (from == cell, RangeBand::between(from, cell)));
+    match band {
+        Some((false, RangeBand::Engaged)) => CellLook::Engaged,
+        _ if board.exits.contains(&cell) => CellLook::Exit,
+        Some((_, RangeBand::Near)) => CellLook::Near,
+        Some((_, RangeBand::Far)) => CellLook::Far,
+        _ => CellLook::Ground,
+    }
+}
+
+/// The 2D field's colour for a cell ([`cell_look`]).
 pub fn cell_colour(
     board: &Board,
     cell: Cell,
     chosen: Option<Cell>,
     paths: &BTreeMap<Cell, bool>,
 ) -> Color {
-    if board.blocked.contains(&cell) {
-        return WALL;
+    match cell_look(board, cell, chosen, paths) {
+        CellLook::Wall => WALL,
+        CellLook::ChosenPath => CHOSEN_PATH,
+        CellLook::Path => PATH,
+        CellLook::Engaged => ENGAGED,
+        CellLook::Exit => EXIT,
+        CellLook::Near => NEAR,
+        CellLook::Far => FAR,
+        CellLook::Ground => GROUND,
     }
-    match paths.get(&cell) {
-        Some(true) => return CHOSEN_PATH,
-        Some(false) => return PATH,
-        None => {}
+}
+
+/// The planned paths and the chosen fighter's cell, while planning.
+pub fn planning_marks(
+    world: &VarifWorld,
+    screen: &FightScreen,
+    book: &PlanBook,
+) -> (BTreeMap<Cell, bool>, Option<Cell>) {
+    let mut paths: BTreeMap<Cell, bool> = BTreeMap::new();
+    let fight = world.fight.as_ref().map(|a| &a.fight);
+    let (Some(board), Some(fight), false) = (&screen.board, fight, screen.playing()) else {
+        return (paths, None);
+    };
+    for key in party(fight) {
+        let mine = book.selected == Some(key);
+        for cell in book.path(fight, key) {
+            let entry = paths.entry(cell).or_insert(mine);
+            *entry |= mine;
+        }
     }
-    let band = chosen.map(|from| (from == cell, RangeBand::between(from, cell)));
-    match band {
-        Some((false, RangeBand::Engaged)) => ENGAGED,
-        _ if board.exits.contains(&cell) => EXIT,
-        Some((_, RangeBand::Near)) => NEAR,
-        Some((_, RangeBand::Far)) => FAR,
-        _ => GROUND,
+    let chosen = book
+        .selected
+        .and_then(|key| board.tokens.get(&key))
+        .map(|t| t.cell);
+    (paths, chosen)
+}
+
+/// Where a token stands now, in cells: its cell, or part way along the
+/// current beat's moves.
+pub fn token_at(screen: &FightScreen, token: &Token) -> Vec2 {
+    match screen.queue.front().and_then(|b| b.moves.get(&token.key)) {
+        Some(cells) => position(token.cell, cells, screen.t),
+        None => Vec2::new(token.cell.x as f32, token.cell.y as f32),
     }
 }
 
@@ -651,23 +744,8 @@ fn draw_field(
     let Some(board) = &screen.board else {
         return;
     };
-    let fight = game.0.fight.as_ref().map(|a| &a.fight);
-    let planning = !screen.playing() && fight.is_some();
-    let mut paths: BTreeMap<Cell, bool> = BTreeMap::new();
-    let mut chosen = None;
-    if let (true, Some(fight)) = (planning, fight) {
-        for key in party(fight) {
-            let mine = book.selected == Some(key);
-            for cell in book.path(fight, key) {
-                let entry = paths.entry(cell).or_insert(mine);
-                *entry |= mine;
-            }
-        }
-        chosen = book
-            .selected
-            .and_then(|key| board.tokens.get(&key))
-            .map(|t| t.cell);
-    }
+    let planning = !screen.playing() && game.0.fight.is_some();
+    let (paths, chosen) = planning_marks(&game.0, &screen, &book);
     for (FieldCell(cell), mut colour) in &mut cells {
         let wanted = cell_colour(board, *cell, chosen, &paths);
         if colour.0 != wanted {
@@ -675,16 +753,12 @@ fn draw_field(
         }
     }
     let (w, h) = (board.width.max(1) as f32, board.height.max(1) as f32);
-    let beat = screen.queue.front();
     for (FieldToken(key), mut node, mut colour) in &mut tokens {
         let Some(token) = board.tokens.get(key) else {
             node.display = Display::None;
             continue;
         };
-        let at = match beat.and_then(|b| b.moves.get(key)) {
-            Some(cells) => position(token.cell, cells, screen.t),
-            None => Vec2::new(token.cell.x as f32, token.cell.y as f32),
-        };
+        let at = token_at(&screen, token);
         // The token sits in the middle of its cell, at 80% of it.
         let left = Val::Percent((at.x + 0.1) * 100.0 / w);
         let top = Val::Percent((at.y + 0.1) * 100.0 / h);
@@ -1186,6 +1260,7 @@ mod tests {
                     (f.key, token)
                 })
                 .collect(),
+            origin: fight.grid.origin,
         }
     }
 
