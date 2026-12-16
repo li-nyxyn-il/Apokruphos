@@ -1,6 +1,7 @@
 //! Switching levels (Pixel Vista roadmap step 66, old step 38): dropping in
 //! from the strategy view into the core's active [`Bubble`] around the party,
-//! stepping cell-by-cell on the generated ground, and pulling back out.
+//! walking freely on the generated ground ([`FreeWalk`]), and pulling back
+//! out.
 //!
 //! All world mutations stay in `GameSet::Command` here (D11): the 3D view
 //! only reads [`ActiveBubble`] and [`GameWorld`].
@@ -20,8 +21,8 @@ use crate::render::view3d::ground::built_in_ground;
 use crate::render::view3d::rig::CameraRig;
 use crate::View;
 
-/// Walking speed on the generated ground when stepping cell-by-cell with the
-/// keyboard, in cells per second (3 cells/s = 6 m/s, matching spec §2.3).
+/// Walking speed on the generated ground with the keyboard, in cells per
+/// second (3 cells/s = 6 m/s, matching spec §2.3).
 /// PLACEHOLDER.
 pub const WALK_CELLS_PER_SECOND: f32 = 3.0;
 
@@ -94,22 +95,111 @@ pub fn can_drop_in(world: &VarifWorld, gen: &WorldGen) -> bool {
         .any(|line| line.from == place.key || line.to == place.key)
 }
 
-/// Turns a `(forward, right)` keyboard input and camera heading `yaw_degrees`
-/// (clockwise from north: 0° = north = `(0, -1)`, 90° = east = `(1, 0)`) into
-/// the nearest 4-connected cardinal cell step `(dx, dy)`.
-pub fn cardinal_step(forward: f32, right: f32, yaw_degrees: f32) -> Option<(i32, i32)> {
-    if forward == 0.0 && right == 0.0 {
-        return None;
+/// The way `(forward, right)` keyboard input walks with the camera heading
+/// `yaw_degrees` (clockwise from north), as a unit vector in cells with x
+/// east and y south: any heading, not only the four along the grid. `None`
+/// when no key is held or the keys cancel out.
+pub fn walk_direction(forward: f32, right: f32, yaw_degrees: f32) -> Option<Vec2> {
+    let (sin, cos) = yaw_degrees.to_radians().sin_cos();
+    // Forward is (sin, -cos); right is (cos, sin).
+    let way = Vec2::new(forward * sin + right * cos, -forward * cos + right * sin);
+    way.try_normalize()
+}
+
+/// How far from its cell's centre the party may stand when the step out
+/// is refused, in cells: just short of the edge.
+pub const FREE_WALK_EDGE: f32 = 0.45;
+
+/// How far back from a refused edge the party must walk, in cells from the
+/// centre, before that cell is tried again.
+pub const FREE_WALK_BACK_OFF: f32 = 0.35;
+
+/// Free walking on the ground: where the party stands inside its cell.
+///
+/// The core still keeps the party on whole cells and walks it there by
+/// [`Bubble::step`], so the clock, encounters and saves see what they saw
+/// before. The view keeps the rest: an offset from the cell's centre that
+/// moves smoothly in any direction, and a step sent to the core each time
+/// the offset crosses into a next-door cell. A refused step holds the party
+/// against that edge and lets it slide along it; that cell is not tried
+/// again until the party moves on or walks back from the edge. In a fight the offset snaps back to the
+/// centre, so fights stay on the grid.
+#[derive(Resource, Default, Clone, Debug, PartialEq)]
+pub struct FreeWalk {
+    /// The cell the offset is measured in.
+    pub cell: Option<WorldCell>,
+    /// From the cell's centre, in cells, x east and y south; each in
+    /// `[-0.5, 0.5]`.
+    pub offset: Vec2,
+    /// A step sent and not yet seen: the cell, and the offset there.
+    pending: Option<(WorldCell, Vec2)>,
+    /// The cell the last refused step went to.
+    blocked: Option<WorldCell>,
+}
+
+impl FreeWalk {
+    /// Catches up with the party's cell after the core has had the step:
+    /// taken, refused, or the party moved some other way.
+    pub fn settle(&mut self, party: WorldCell) {
+        let pending = self.pending.take();
+        match (self.cell, pending) {
+            (_, Some((to, offset))) if to == party => {
+                self.cell = Some(to);
+                self.offset = offset;
+                self.blocked = None;
+            }
+            (Some(here), Some((to, _))) if here == party => {
+                if to.x != here.x {
+                    self.offset.x = self.offset.x.clamp(-FREE_WALK_EDGE, FREE_WALK_EDGE);
+                }
+                if to.y != here.y {
+                    self.offset.y = self.offset.y.clamp(-FREE_WALK_EDGE, FREE_WALK_EDGE);
+                }
+                self.blocked = Some(to);
+            }
+            (here, _) if here != Some(party) => {
+                *self = FreeWalk {
+                    cell: Some(party),
+                    ..default()
+                }
+            }
+            _ => {}
+        }
     }
-    let rad = yaw_degrees.to_radians();
-    let (sin, cos) = rad.sin_cos();
-    // Forward is (sin, -cos) in (x east, y south); right is (cos, sin).
-    let wx = forward * sin + right * cos;
-    let wy = -forward * cos + right * sin;
-    if wx.abs() >= wy.abs() {
-        Some((if wx >= 0.0 { 1 } else { -1 }, 0))
-    } else {
-        Some((0, if wy >= 0.0 { 1 } else { -1 }))
+
+    /// Moves by `motion` cells, and gives the next-door cell to step to
+    /// when the party crosses into it. Call [`FreeWalk::settle`] first.
+    pub fn advance(&mut self, motion: Vec2) -> Option<WorldCell> {
+        let here = self.cell?;
+        let next = self.offset + motion;
+        if let Some(blocked) = self.blocked {
+            let way = Vec2::new((blocked.x - here.x) as f32, (blocked.y - here.y) as f32);
+            if next.dot(way) < FREE_WALK_BACK_OFF {
+                self.blocked = None;
+            }
+        }
+        self.offset = next.clamp(Vec2::splat(-0.5), Vec2::splat(0.5));
+        let over = next.abs() - Vec2::splat(0.5);
+        let mut ways = [
+            (over.x, IVec2::new(next.x.signum() as i32, 0)),
+            (over.y, IVec2::new(0, next.y.signum() as i32)),
+        ];
+        if over.y > over.x {
+            ways.swap(0, 1);
+        }
+        let (_, way) = ways
+            .into_iter()
+            .find(|&(over, way)| over > 0.0 && Some(here.offset(way.x, way.y)) != self.blocked)?;
+        let to = here.offset(way.x, way.y);
+        let there = (next - way.as_vec2()).clamp(Vec2::splat(-0.5), Vec2::splat(0.5));
+        self.pending = Some((to, there));
+        Some(to)
+    }
+
+    /// Back to the cell's centre, as a fight wants.
+    pub fn centre(&mut self) {
+        self.offset = Vec2::ZERO;
+        self.pending = None;
     }
 }
 
@@ -119,6 +209,7 @@ pub struct LevelPlugin;
 impl Plugin for LevelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ActiveBubble>()
+            .init_resource::<FreeWalk>()
             .add_message::<LevelAction>()
             .add_systems(
                 Update,
@@ -142,7 +233,8 @@ impl Plugin for LevelPlugin {
 /// Reads level-switching and ground-walking keys in `View::ThreeD`:
 /// - `M`: toggle between strategy view and dropped-in ground (`HudAction::ToggleMap`).
 /// - `Space`: skip playback (`HudAction::Skip`) while playback is busy without a card.
-/// - `WASD` / arrows (while dropped in): step cell-by-cell along the camera heading.
+/// - `WASD` / arrows (while dropped in): walk freely along the camera heading
+///   ([`FreeWalk`]), sending the core a step at each cell crossed.
 #[allow(clippy::too_many_arguments)]
 fn read_level_keys(
     view: Option<Res<View>>,
@@ -153,7 +245,7 @@ fn read_level_keys(
     queue: Option<Res<PlaybackQueue>>,
     bubble: Res<ActiveBubble>,
     rig: Option<Res<CameraRig>>,
-    mut carry: Local<f32>,
+    mut walk: ResMut<FreeWalk>,
     mut hud_actions: MessageWriter<HudAction>,
     mut level_actions: MessageWriter<LevelAction>,
 ) {
@@ -165,8 +257,13 @@ fn read_level_keys(
     };
     let mode_val = mode.as_deref().map(|m| *m.get());
     if matches!(mode_val, Some(Mode::Title | Mode::Editor)) {
-        *carry = 0.0;
         return;
+    }
+    if let Some(party) = bubble.party_cell() {
+        walk.settle(party);
+    }
+    if game.0.fight.is_some() && walk.offset != Vec2::ZERO {
+        walk.centre();
     }
     let busy = queue.as_deref().is_some_and(|q| q.0.busy());
     let card_open = queue.as_deref().is_some_and(|q| q.0.card().is_some());
@@ -177,7 +274,6 @@ fn read_level_keys(
         return;
     }
     if busy || card_open || talking {
-        *carry = 0.0;
         return;
     }
 
@@ -186,10 +282,9 @@ fn read_level_keys(
         return;
     }
 
-    let Some(active) = bubble.0.as_ref() else {
-        *carry = 0.0;
+    if !bubble.is_dropped_in() {
         return;
-    };
+    }
 
     let forward = f32::from(
         i8::from(keys.any_pressed([KeyCode::KeyW, KeyCode::ArrowUp]))
@@ -200,16 +295,13 @@ fn read_level_keys(
             - i8::from(keys.any_pressed([KeyCode::KeyA, KeyCode::ArrowLeft])),
     );
     let yaw = rig.as_deref().map_or(0.0, |r| r.yaw);
-    let Some((dx, dy)) = cardinal_step(forward, right, yaw) else {
-        *carry = 0.0;
+    let Some(way) = walk_direction(forward, right, yaw) else {
         return;
     };
     let sprint = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let rate = WALK_CELLS_PER_SECOND * if sprint { WALK_SPRINT } else { 1.0 };
-    *carry += rate * time.delta_secs();
-    if *carry >= 1.0 {
-        *carry -= 1.0;
-        level_actions.write(LevelAction::Step(active.party.offset(dx, dy)));
+    if let Some(to) = walk.advance(way * rate * time.delta_secs()) {
+        level_actions.write(LevelAction::Step(to));
     }
 }
 
@@ -596,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn can_drop_in_and_cardinal_step_follow_rules() {
+    fn can_drop_in_follows_rules() {
         let mut world = first_leg();
         let gen = built_in_ground(world.game_seed());
         assert!(can_drop_in(&world, &gen), "Sthepenhall has a town grid");
@@ -615,13 +707,47 @@ mod tests {
 
         world.apply(Command::MakeCamp).unwrap();
         assert!(!can_drop_in(&world, &gen), "cannot drop in while camped");
+    }
 
-        assert_eq!(cardinal_step(0.0, 0.0, 0.0), None);
-        assert_eq!(cardinal_step(1.0, 0.0, 0.0), Some((0, -1)));
-        assert_eq!(cardinal_step(1.0, 0.0, 90.0), Some((1, 0)));
-        assert_eq!(cardinal_step(1.0, 0.0, 180.0), Some((0, 1)));
-        assert_eq!(cardinal_step(1.0, 0.0, 270.0), Some((-1, 0)));
-        assert_eq!(cardinal_step(0.0, 1.0, 0.0), Some((1, 0)));
+    /// Walking goes any way the camera faces, and the core hears one step
+    /// per cell crossed: taken, refused (held at the edge, sliding along
+    /// it, not retried), or overtaken by the party moving elsewhere.
+    #[test]
+    fn free_walk_moves_any_way_and_steps_the_core_at_each_cell() {
+        assert_eq!(walk_direction(0.0, 0.0, 0.0), None);
+        let north_east = walk_direction(1.0, 0.0, 45.0).unwrap();
+        assert!((north_east - Vec2::new(1.0, -1.0).normalize()).length() < 1e-5);
+        assert!((walk_direction(1.0, 1.0, 0.0).unwrap().length() - 1.0).abs() < 1e-5);
+
+        let start = WorldCell::new(10, 10);
+        let mut walk = FreeWalk::default();
+        walk.settle(start);
+        // Inside the cell: moves, no step.
+        assert_eq!(walk.advance(Vec2::new(0.3, -0.2)), None);
+        assert_eq!(walk.offset, Vec2::new(0.3, -0.2));
+        // Over the east edge: one step east, taken.
+        assert_eq!(walk.advance(Vec2::new(0.3, 0.0)), Some(start.offset(1, 0)));
+        walk.settle(start.offset(1, 0));
+        assert_eq!(walk.cell, Some(start.offset(1, 0)));
+        assert!((walk.offset - Vec2::new(-0.4, -0.2)).length() < 1e-5);
+
+        // Over the north edge: refused, so held short of it and not tried
+        // again while sliding along it, until walking back from it.
+        let here = start.offset(1, 0);
+        let north = here.offset(0, -1);
+        assert_eq!(walk.advance(Vec2::new(0.0, -0.4)), Some(north));
+        walk.settle(here);
+        assert_eq!(walk.offset.y, -FREE_WALK_EDGE);
+        assert_eq!(walk.advance(Vec2::new(0.2, -0.2)), None);
+        assert!((walk.offset - Vec2::new(-0.2, -0.5)).length() < 1e-5);
+        walk.settle(here);
+        assert_eq!(walk.advance(Vec2::new(0.0, 0.3)), None);
+        assert_eq!(walk.advance(Vec2::new(0.0, -0.4)), Some(north));
+
+        // Moved some other way: back to that cell's centre.
+        walk.settle(WorldCell::new(50, 50));
+        assert_eq!(walk.cell, Some(WorldCell::new(50, 50)));
+        assert_eq!(walk.offset, Vec2::ZERO);
     }
 
     #[test]

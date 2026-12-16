@@ -389,7 +389,8 @@ pub(crate) fn place_camera(
         // Until the focus's chunk is built, keep the last height.
         .or(*last_height);
     *last_height = height;
-    let feet = cell_position(focus.cell, height.unwrap_or(0.0), *origin);
+    let feet = cell_position(focus.cell, height.unwrap_or(0.0), *origin)
+        + Vec3::new(focus.offset.x, 0.0, focus.offset.y) * CELL_METRES;
     let pose = pose(&rig, feet, |at| {
         stream.and_then(|stream| ground_height(stream, *origin, at))
     });
