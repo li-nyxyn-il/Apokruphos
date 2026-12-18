@@ -35,6 +35,15 @@ pub enum PointerGesture {
     Zoom { closer: bool, at: Vec2 },
 }
 
+/// Screen boxes, in logical pixels, that hold UI of their own (the dev
+/// menu): a press inside one is theirs, not the game's. `busy` hands the
+/// whole pointer over, as while a slider there is dragged.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct PointerShields {
+    pub rects: Vec<Rect>,
+    pub busy: bool,
+}
+
 /// Where the pointer is, and whether it is pressed.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pointer {
@@ -115,6 +124,7 @@ pub struct PointerPlugin;
 impl Plugin for PointerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Pointer>()
+            .init_resource::<PointerShields>()
             .add_message::<PointerGesture>()
             .add_systems(Update, read_pointer.in_set(GameSet::Input));
     }
@@ -130,6 +140,7 @@ pub(crate) fn read_pointer(
     mut tracker: Local<GestureTracker>,
     mut pointer: ResMut<Pointer>,
     mut gestures: MessageWriter<PointerGesture>,
+    shields: Option<Res<PointerShields>>,
 ) {
     // A locked pointer (mouse look in the 3D view) points at nothing and
     // presses nothing.
@@ -156,6 +167,23 @@ pub(crate) fn read_pointer(
     });
     if contacts.is_empty() && mouse_down {
         contacts.extend(cursor.map(|at| (MOUSE, at)));
+    }
+
+    // A press on a shielded box, or a cursor over one, is not the game's:
+    // the gesture so far is dropped, so no tap lands behind the box.
+    let shielded = shields.is_some_and(|shields| {
+        shields.busy
+            || contacts
+                .iter()
+                .map(|(_, at)| *at)
+                .chain(cursor)
+                .any(|at| shields.rects.iter().any(|rect| rect.contains(at)))
+    });
+    if shielded {
+        *tracker = GestureTracker::default();
+        pointer.set_if_neq(Pointer::default());
+        wheel.clear();
+        return;
     }
 
     pointer.set_if_neq(Pointer {
@@ -327,6 +355,21 @@ mod plugin_tests {
             .clear();
         app.update();
         assert_eq!(gestures(&app), tap, "a click quicker than a frame");
+
+        // A click on a shielded box (the dev menu) is the box's, not a tap.
+        let mut app = mouse_app();
+        app.world_mut().resource_mut::<PointerShields>().rects =
+            vec![Rect::new(250.0, 150.0, 350.0, 250.0)];
+        let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        buttons.press(MouseButton::Left);
+        buttons.release(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        app.update();
+        assert!(gestures(&app).is_empty(), "a click on the dev menu");
+        assert_eq!(*app.world().resource::<Pointer>(), Pointer::default());
     }
 
     #[test]

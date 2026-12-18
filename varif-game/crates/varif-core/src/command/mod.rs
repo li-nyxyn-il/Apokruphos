@@ -33,12 +33,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
+pub use debug::{DebugCommand, Stat};
 use error::missing_node;
 pub use error::CommandError;
 pub use event::{Event, MemberFatigue};
 
 mod camp;
 mod clock;
+mod debug;
 mod dialogue;
 mod error;
 mod event;
@@ -420,6 +422,10 @@ pub enum Command {
     SetQuestStage { quest: String, stage: String },
     /// Give up a quest whose kind allows it.
     AbandonQuest { quest: String },
+    /// DEBUG: the dev menu bends a rule ([`DebugCommand`]). Taken
+    /// anywhere, in a fight or a conversation too, and logged like any
+    /// other command so the run still replays.
+    Debug(DebugCommand),
 }
 
 impl World {
@@ -445,6 +451,10 @@ impl World {
     }
 
     fn apply_command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
+        let command = match command {
+            Command::Debug(debug) => return self.apply_debug(debug),
+            other => other,
+        };
         if self.fight.is_some()
             && !matches!(
                 command,
@@ -601,6 +611,7 @@ impl World {
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
+            Command::Debug(debug) => self.apply_debug(debug),
         }
     }
 }

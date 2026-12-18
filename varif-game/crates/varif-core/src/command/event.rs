@@ -18,6 +18,10 @@ use super::*;
 ///   the action brings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
+    /// DEBUG: the dev menu changed the world ([`crate::DebugCommand`]).
+    DebugApplied {
+        what: String,
+    },
     Departed {
         from: PlaceId,
         to: PlaceId,

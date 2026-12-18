@@ -5,6 +5,8 @@
 //! editor that `--edit` opens (the `editor` feature, left out of the web
 //! build).
 
+#[cfg(feature = "dev-menu")]
+pub mod dev_menu;
 #[cfg(feature = "editor")]
 pub mod editor;
 pub mod game;
@@ -77,6 +79,8 @@ impl PluginGroup for VarifGamePlugins {
             .add(ChosenView(self.view));
         #[cfg(feature = "probe")]
         let group = group.add(game::probe::ProbePlugin);
+        #[cfg(feature = "dev-menu")]
+        let group = group.add(dev_menu::DevMenuPlugin);
         group
     }
 }

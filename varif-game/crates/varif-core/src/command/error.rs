@@ -5,6 +5,8 @@ use super::*;
 /// Why a command was refused. A refused command changes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandError {
+    /// DEBUG: the dev menu asked for something that cannot be done, and why.
+    DebugRefused(String),
     UnknownPlace(PlaceId),
     AlreadyThere,
     NoRoad {
@@ -211,6 +213,7 @@ pub enum CommandError {
 impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            CommandError::DebugRefused(why) => write!(f, "debug: {why}"),
             CommandError::UnknownPlace(id) => write!(f, "there is no place with id {}", id.0),
             CommandError::AlreadyThere => write!(f, "the party is already there"),
             CommandError::NoRoad { .. } => write!(f, "no road leads there from here"),
