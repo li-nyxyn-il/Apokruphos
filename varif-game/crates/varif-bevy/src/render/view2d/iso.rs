@@ -1,4 +1,4 @@
-//! Cell, world and tilemap coordinates of the 32 × 16 isometric grid
+//! Cell and world coordinates of the 32 × 16 isometric grid
 //! (design, "Projection and 32×16 isometric coordinates").
 //!
 //! - **Cell space** `(tx, ty, h)`: whole cells and height steps, as maps,
@@ -6,7 +6,7 @@
 //! - **World space**: Bevy's 2D world, Y up, one unit to one art pixel.
 //!   A cell's point is the centre of its floor diamond.
 
-use bevy::math::{IVec2, UVec2, Vec2};
+use bevy::math::{IVec2, Vec2};
 
 /// The width of a cell's floor diamond, in pixels.
 pub const TILE_W: f32 = 32.0;
@@ -70,22 +70,6 @@ pub fn cell_at(cursor: Vec2, map: &impl Heights) -> Option<(IVec2, u8)> {
         let cell = IVec2::new(t.x.round() as i32, t.y.round() as i32);
         (map.height_at(cell) == Some(h)).then_some((cell, h))
     })
-}
-
-/// The tile position bevy_ecs_tilemap uses for `cell` on a map of
-/// `map_size` cells, or `None` off the map. The crate's diamond +Y runs
-/// `ne` and ours runs `sw`, so its rows are ours in reverse.
-pub fn tilemap_pos(cell: IVec2, map_size: UVec2) -> Option<UVec2> {
-    let x = u32::try_from(cell.x).ok().filter(|x| *x < map_size.x)?;
-    let y = u32::try_from(cell.y).ok().filter(|y| *y < map_size.y)?;
-    Some(UVec2::new(x, map_size.y - 1 - y))
-}
-
-/// Where to put a tilemap (its `Transform` translation, with
-/// `TilemapAnchor::None`) so that its tile centres fall on
-/// [`cell_to_world`]: its tile (0, 0) is our cell (0, `map_height` − 1).
-pub fn tilemap_origin(map_height: u32) -> Vec2 {
-    cell_to_world(0.0, map_height.saturating_sub(1) as f32, 0.0)
 }
 
 #[cfg(test)]
@@ -234,67 +218,6 @@ mod tests {
                 (back - Vec2::new(tx, ty)).length() < 1e-5,
                 "{tx}, {ty}, {h}"
             );
-        }
-    }
-}
-
-/// The 4 × 4 tilemap axis check (design, "bevy_ecs_tilemap conventions"):
-/// our cells and the tilemap crate's tiles land on the same points.
-#[cfg(test)]
-mod tilemap_axes {
-    use super::*;
-    use bevy_ecs_tilemap::prelude::*;
-
-    const MAP: UVec2 = UVec2::new(4, 4);
-
-    /// Where the tilemap crate puts the centre of tile `pos` on a 4 × 4
-    /// diamond map of 32 × 16 tiles placed at `tilemap_origin`.
-    fn tile_centre(pos: UVec2) -> Vec2 {
-        let tile = TilePos::new(pos.x, pos.y);
-        tilemap_origin(MAP.y)
-            + tile.center_in_world(
-                &TilemapSize::new(MAP.x, MAP.y),
-                &TilemapGridSize::new(TILE_W, TILE_H),
-                &TilemapTileSize::new(TILE_W, TILE_H),
-                &TilemapType::Isometric(IsoCoordSystem::Diamond),
-                &TilemapAnchor::None,
-            )
-    }
-
-    /// The tile the tilemap crate finds under world point `p`.
-    fn tile_under(p: Vec2) -> Option<UVec2> {
-        TilePos::from_world_pos(
-            &(p - tilemap_origin(MAP.y)),
-            &TilemapSize::new(MAP.x, MAP.y),
-            &TilemapGridSize::new(TILE_W, TILE_H),
-            &TilemapTileSize::new(TILE_W, TILE_H),
-            &TilemapType::Isometric(IsoCoordSystem::Diamond),
-            &TilemapAnchor::None,
-        )
-        .map(|tile| UVec2::new(tile.x, tile.y))
-    }
-
-    /// Every cell of the map lands on its tile both ways (cell (3, 0) is
-    /// tile (3, 3)), and cells off the map have no tile.
-    #[test]
-    fn every_cell_of_a_4_by_4_map_lands_on_its_tile() {
-        assert_eq!(tilemap_pos(IVec2::new(3, 0), MAP), Some(UVec2::new(3, 3)));
-        for tx in 0..4 {
-            for ty in 0..4 {
-                let cell = IVec2::new(tx, ty);
-                let pos = tilemap_pos(cell, MAP).unwrap();
-                let centre = cell_to_world(tx as f32, ty as f32, 0.0);
-                assert_eq!(tile_centre(pos), centre, "cell {cell}");
-                assert_eq!(tile_under(centre), Some(pos), "cell {cell}");
-            }
-        }
-        for cell in [
-            IVec2::new(-1, 0),
-            IVec2::new(0, -1),
-            IVec2::new(4, 0),
-            IVec2::new(0, 4),
-        ] {
-            assert_eq!(tilemap_pos(cell, MAP), None, "cell {cell}");
         }
     }
 }

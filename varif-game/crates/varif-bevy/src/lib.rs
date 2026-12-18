@@ -69,16 +69,13 @@ impl PluginGroup for VarifGamePlugins {
             View::TwoD => group.add(render::view2d::View2dPlugin),
             View::ThreeD => group.add(render::view3d::View3dPlugin),
         };
-        let group = group
+        group
             .add(render::hud::HudPlugin)
             .add(render::fps::FpsPlugin)
             .add(render::dialogue::DialoguePlugin)
             .add(render::fight::FightScreenPlugin)
             .add(game::title::TitlePlugin)
-            .add(ChosenView(self.view));
-        #[cfg(feature = "probe")]
-        let group = group.add(game::probe::ProbePlugin);
-        group
+            .add(ChosenView(self.view))
     }
 }
 

@@ -12,7 +12,6 @@ pub mod index;
 pub mod level;
 pub mod mode;
 pub mod playback;
-pub mod probe;
 pub mod save;
 pub mod title;
 pub mod travel;
