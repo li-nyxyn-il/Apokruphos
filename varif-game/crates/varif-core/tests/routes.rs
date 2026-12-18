@@ -130,7 +130,7 @@ fn atzhaim_can_be_reached_by_the_road_or_through_maphlia() {
             "Laad",
             "Hases",
             "Klate",
-            "Corvus",
+            "Korvus",
             "Maphlamar",
             "Heedhaim",
             "Atzhaim"

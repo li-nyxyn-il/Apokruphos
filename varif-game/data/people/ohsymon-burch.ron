@@ -2,7 +2,7 @@
     key: "ohsymon-burch",
     name: "Ohsymon Burch",
     title: "Heir of Burch, Road Captain",
-    at: "corvus",
+    at: "korvus",
     site: None,
     in_party: false,
     recruitable: false,
@@ -38,7 +38,7 @@
         spans: [
             (
                 hours: 24,
-                place: "corvus",
+                place: "korvus",
                 site: None,
                 road_from: None,
                 road_to: None,

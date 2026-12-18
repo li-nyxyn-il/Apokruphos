@@ -30,9 +30,9 @@ pub const AXIAL_TILT_MDEG: i32 = 23_440;
 /// equinox.
 pub const WINTER_SOLSTICE_DAY: u32 = 0;
 
-/// The place smooth latitude is measured from, and its latitude: Danon at
+/// The place smooth latitude is measured from, and its latitude: Dannon at
 /// 33°N, about Texas (Casimir, 16 Dec 2026).
-pub const LATITUDE_REFERENCE: &str = "danon";
+pub const LATITUDE_REFERENCE: &str = "dannon";
 pub const LATITUDE_REFERENCE_MDEG: i32 = 33_000;
 
 /// Metres to one degree of latitude: about 111 km, an Earth-sized world, as

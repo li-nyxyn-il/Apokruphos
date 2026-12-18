@@ -20,7 +20,7 @@ use varif_core::{Distance, World};
 use super::world_mode::{WorldMode, WorldTable};
 use crate::render::strategic::{decode_picture, shrink_nearest, MAP_PICTURE, MAP_SIZE};
 
-/// Map pixels to a league, measured on the map: Maphlamar to Klate by Corvus
+/// Map pixels to a league, measured on the map: Maphlamar to Klate by Korvus
 /// is 80 leagues (`roads.ron`). A drawn road's length starts from this.
 /// ASSUMPTION: the design's figure, until the map scale is final.
 pub const PIXELS_PER_LEAGUE: f32 = 3.2;
