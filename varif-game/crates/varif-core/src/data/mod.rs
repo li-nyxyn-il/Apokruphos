@@ -660,6 +660,7 @@ fn build_world(
         known: PlayerKnowledge::default(),
         crossings,
         crossing_log: Vec::new(),
+        weather_override: None,
     })
 }
 

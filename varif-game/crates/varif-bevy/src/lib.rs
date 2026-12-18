@@ -5,6 +5,8 @@
 //! editor that `--edit` opens (the `editor` feature, left out of the web
 //! build).
 
+#[cfg(feature = "dev-menu")]
+pub mod dev_menu;
 #[cfg(feature = "editor")]
 pub mod editor;
 pub mod game;
@@ -69,13 +71,16 @@ impl PluginGroup for VarifGamePlugins {
             View::TwoD => group.add(render::view2d::View2dPlugin),
             View::ThreeD => group.add(render::view3d::View3dPlugin),
         };
-        group
+        let group = group
             .add(render::hud::HudPlugin)
             .add(render::fps::FpsPlugin)
             .add(render::dialogue::DialoguePlugin)
             .add(render::fight::FightScreenPlugin)
             .add(game::title::TitlePlugin)
-            .add(ChosenView(self.view))
+            .add(ChosenView(self.view));
+        #[cfg(feature = "dev-menu")]
+        let group = group.add(dev_menu::DevMenuPlugin);
+        group
     }
 }
 

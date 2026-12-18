@@ -16,6 +16,7 @@ use crate::{Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, World}
 /// One line of English for `event`, naming people and places from `world`.
 pub fn event_line(world: &World, event: &Event) -> String {
     match event {
+        Event::DebugApplied { what } => format!("[debug] {what}"),
         Event::Departed { from, to, .. } => format!(
             "The party leaves {} for {}.",
             world.place_name(*from),

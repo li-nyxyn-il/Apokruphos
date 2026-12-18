@@ -769,6 +769,10 @@ pub struct World {
     /// NPC trips read it to replan ([`crate::trip`]).
     #[serde(default)]
     pub crossing_log: Vec<CrossingChange>,
+    /// DEBUG: a sky the debug menu pinned in place of the drawn weather
+    /// ([`crate::DebugCommand::SetWeather`]). `None` in play.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weather_override: Option<crate::weather::SkyState>,
 }
 
 impl World {
@@ -917,12 +921,17 @@ impl World {
         let key = region.map_or(crate::weather::DEFAULT_CLIMATE, |r| r.climate());
         let climate = climates.climate(key)?;
         let place = region.map_or("", |r| r.key.key());
-        Some(crate::weather::weather_at(
+        let mut weather = crate::weather::weather_at(
             self.game_seed(),
             climate,
             place,
             crate::weather::absolute_hour(self.world_time()),
-        ))
+        );
+        if let Some(sky) = self.weather_override {
+            weather.sky = sky;
+            weather.visibility = sky.visibility();
+        }
+        Some(weather)
     }
 
     /// True when the sun is up where the party is (spec D3): plain wraiths

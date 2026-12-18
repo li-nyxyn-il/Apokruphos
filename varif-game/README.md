@@ -85,6 +85,18 @@ Tap or click the title screen to begin. The party starts at Sthepenhall's gate.
 - **Make camp**, **Rest** and **Pack up** handle the night on the road.
 - **Clock** switches between turn-based time and real time.
 
+**The dev menu** (for testing by hand): **F1**, the backquote key, or the **DEV** button in the top-right corner (the one to tap on a phone).
+- **State**: the date, clock, weather, place, journey, fight and party at a glance.
+- **Time**: run the clock on (10 minutes to 30 days), jump to the next dawn, noon, dusk or midnight, or set any date and time. With *Simulate* on, a later time is reached by running the clock there, so schedules, wounds, quests and the sky move. Off, or going back, the clock is set outright. Also the clock mode and speed.
+- **Travel**: teleport to any place and site, or onto any town cell; travel mode; camp; reveal the whole map or every crossing.
+- **People**: anyone's stats, heal, wounds, attitude; join or leave the party, kill or revive, talk or attack.
+- **Items**: give or take supplies and goods (any item someone in the world holds can be copied), wear, take off, use.
+- **World**: pin the weather, set and clear flags, faction hostility toward the player, pardon crimes, crossing states.
+- **Quests**: start, abandon, or jump any quest to any stage.
+- **Combat**: force a road encounter, meet or hunt any beast, end a fight at once, auto-resolve, lift haunts.
+
+Its changes go to the world as `Command::Debug` (`varif_core::DebugCommand`) through the replay log, so a run that used it still replays. Build without it with `cargo bevy --no-default-features --features editor`.
+
 ## Play it in a browser
 
 Every push to `main` that touches this folder builds both front ends for the web and publishes them (the `Web build` workflow, `.github/workflows/web.yml`):
