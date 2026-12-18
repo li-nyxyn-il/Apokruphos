@@ -1,0 +1,18 @@
+// The encounter table of the Aphlora lowlands (Fauna 6.3, 8.1).
+// PLACEHOLDER weights, hours and wild_chance, as in the two slice tables
+// (Casimir, 16 Dec 2026: placeholder weights). See yhlvyn_gorge.ron for the
+// format.
+//
+// STAND-INS: elk is this biome's one decided animal (Biomes (Design) 3.10)
+// but has no species file yet, so deer stands in for it. Foxes and wild oxen
+// follow Fauna's rule for thin regions. Marsh birds, eels and frogs are
+// scenery.
+EncounterTable(
+    biome: "aphlora_lowlands",
+    wild_chance: Some(15),
+    entries: [
+        (mob: "deer", weight: 34),
+        (mob: "fox", weight: 22),
+        (mob: "wild_ox", weight: 20),
+    ],
+)

@@ -1,0 +1,17 @@
+// The encounter table of the Koloudian desert (Fauna 6.3, 8.1).
+// PLACEHOLDER weights, hours and wild_chance, as in the two slice tables
+// (Casimir, 16 Dec 2026: placeholder weights). See yhlvyn_gorge.ron for the
+// format.
+//
+// No animals are named here (Biomes (Design) 3.9). STAND-INS by Fauna's rule
+// for thin regions, from Maphlia to the north: coyotes and jackalopes, with
+// a rare lion.
+EncounterTable(
+    biome: "koloudian_desert",
+    wild_chance: Some(15),
+    entries: [
+        (mob: "jackalope", weight: 30),
+        (mob: "coyote", weight: 24),
+        (mob: "lion", weight: 6, hours: Some((17, 8))),
+    ],
+)

@@ -126,16 +126,25 @@ impl EncounterTable {
 }
 
 /// The table files built into the program, by biome key. A new table needs
-/// a line here.
-const TABLE_FILES: &[(&str, &str)] = &[
-    (
-        "shentzlia",
-        include_str!("../../../data/encounters/shentzlia.ron"),
-    ),
-    (
-        "yhlvyn_gorge",
-        include_str!("../../../data/encounters/yhlvyn_gorge.ron"),
-    ),
+/// a line here. Yhlmahn and Kamlor have none yet: Yhlmahn's only animals are
+/// wraiths, which are spirits and never table entries, and canon names no
+/// animals in Kamlor, so both keep the old pick from every species.
+macro_rules! tables {
+    ($($biome:literal),* $(,)?) => {
+        &[$(($biome, include_str!(concat!("../../../data/encounters/", $biome, ".ron")))),*]
+    };
+}
+const TABLE_FILES: &[(&str, &str)] = tables![
+    "aphlora_lowlands",
+    "greenwood",
+    "koloudian_desert",
+    "maphlia_piedmont",
+    "ptormyk_valley",
+    "shentz_ptormia_belt",
+    "shentzlia",
+    "upper_shentz",
+    "vin_vonelhyl",
+    "yhlvyn_gorge",
 ];
 
 /// Reads and checks every built-in table.

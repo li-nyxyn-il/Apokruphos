@@ -1,0 +1,19 @@
+// The encounter table of the Vin and Vonelhyl high country (Fauna 6.3, 8.1).
+// PLACEHOLDER weights, hours and wild_chance, as in the two slice tables
+// (Casimir, 16 Dec 2026: placeholder weights). See yhlvyn_gorge.ron for the
+// format.
+//
+// Roster from Biomes (Design) 3.8: lion, and in winter wolves, deer and
+// jackalopes on the snowy hyls (owls and squirrels are scenery). The
+// whyndigo is a spirit that hunts only those who have eaten unburned human
+// flesh, so it is a story event, not a table entry.
+EncounterTable(
+    biome: "vin_vonelhyl",
+    wild_chance: Some(15),
+    entries: [
+        (mob: "deer", weight: 26),
+        (mob: "jackalope", weight: 24),
+        (mob: "wolf", weight: 18, hours: Some((18, 6))),
+        (mob: "lion", weight: 10, hours: Some((17, 8))),
+    ],
+)
