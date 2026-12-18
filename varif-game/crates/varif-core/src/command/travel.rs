@@ -344,6 +344,16 @@ impl World {
         Ok(events)
     }
 
+    /// The daily chance out of 100 of an encounter where the party stands
+    /// off the road: its biome table's `wild_chance`, or
+    /// [`crate::offroad::OFF_ROAD_ENCOUNTER_CHANCE`].
+    pub fn off_road_chance(&self) -> u32 {
+        self.off_road_biome()
+            .and_then(|biome| crate::encounter::encounter_tables().get(biome))
+            .and_then(|table| table.wild_chance)
+            .unwrap_or(crate::offroad::OFF_ROAD_ENCOUNTER_CHANCE)
+    }
+
     /// Once for each calendar day a travel or wait spends on the road.
     pub(super) fn road_encounter_pause(&mut self, kind: AdvanceKind) -> Option<Event> {
         match kind {
@@ -352,8 +362,9 @@ impl World {
         }
         if let Some(off) = self.off_road {
             // Off the road (C2 step 36): the same one roll a day, at the
-            // off-road chance. ASSUMPTION: it is reported as an encounter
-            // on the road the party left, until Fauna's biome tables.
+            // biome's wild chance. ASSUMPTION: it is reported as an
+            // encounter on the road the party left; what is met comes from
+            // the biome under the party (World::road_mobs).
             if off.last_encounter_roll == Some(self.date) {
                 return None;
             }
@@ -364,7 +375,7 @@ impl World {
                 .road_encounter_roll(
                     u64::from(off.left.from.0),
                     u64::from(off.left.to.0),
-                    crate::offroad::OFF_ROAD_ENCOUNTER_CHANCE,
+                    self.off_road_chance(),
                 )
                 .then_some(Event::RoadEncounter {
                     from: off.left.from,

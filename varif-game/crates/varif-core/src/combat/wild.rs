@@ -293,12 +293,15 @@ impl World {
             DOMAIN_ENCOUNTER,
             &[&fields[..], &[ENCOUNTER_SPECIES]].concat(),
         );
-        let table = self
-            .journey_biome(
+        let biome = if self.off_road.is_some() {
+            self.off_road_biome()
+        } else {
+            self.journey_biome(
                 crate::ids::PlaceId(from as u32),
                 crate::ids::PlaceId(to as u32),
             )
-            .and_then(|biome| crate::encounter::encounter_tables().get(biome));
+        };
+        let table = biome.and_then(|biome| crate::encounter::encounter_tables().get(biome));
         let def = match table {
             Some(table) => crate::mob::mob(table.pick(self.hour as u8, draw)?)?,
             None => {

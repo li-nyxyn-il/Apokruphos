@@ -13,6 +13,9 @@
 // turtles and songbirds are scenery, not encounters).
 EncounterTable(
     biome: "yhlvyn_gorge",
+    // PLACEHOLDER: the daily chance out of 100 of meeting something off the
+    // road here; 15, the old off-road figure, until real numbers.
+    wild_chance: Some(15),
     entries: [
         (mob: "jackalope", weight: 25),
         (mob: "deer", weight: 20),

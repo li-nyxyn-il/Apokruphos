@@ -184,6 +184,7 @@ fn main() {
             Ok(file) => {
                 let gen = varif_core::WorldGen::new(world.game_seed(), &file, maps);
                 world.set_road_biomes(varif_core::encounter::road_biome_profiles(&gen));
+                world.set_field_biomes(varif_core::encounter::FieldBiomes::of(&gen.maps));
             }
             Err(error) => eprintln!("Could not read the roads of {path}: {error}"),
         },

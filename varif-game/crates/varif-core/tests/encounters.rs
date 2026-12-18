@@ -5,7 +5,7 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::encounter::{encounter_tables, road_biome_profiles, PROFILE_STEPS};
+use varif_core::encounter::{encounter_tables, road_biome_profiles, FieldBiomes, PROFILE_STEPS};
 use varif_core::{
     load_world, parse_world_file, BiomeTable, Command, Date, Distance, Event, GameMinutes, Journey,
     WorldGen, WorldMaps,
@@ -119,4 +119,70 @@ fn a_road_encounter_meets_the_species_of_the_biome_walked_through() {
             .any(|m| seen.contains(*m)),
         "{seen:?}"
     );
+}
+
+/// Off the road, what is met comes from the table of the biome under the
+/// party, at that table's wild chance; with no biome map it is by road
+/// weight at the old chance.
+#[test]
+fn off_the_road_an_encounter_meets_the_species_of_the_biome_underfoot() {
+    let mut world = load_world(FIRST_LEG).unwrap();
+    let gen = gen(world.game_seed());
+    let (yhlgrym, atzhaim) = (
+        world.find_place("yhlgrym").unwrap(),
+        world.find_place("atzhaim").unwrap(),
+    );
+    let road = *world.road_between(yhlgrym, atzhaim).unwrap();
+    world.party_at = yhlgrym;
+    world.journey = Some(Journey {
+        from: yhlgrym,
+        to: atzhaim,
+        length: road.length,
+        walked: Distance::from_walk_minutes(road.length.walk_minutes() * 9 / 10),
+        encounter_chance: 100,
+        last_encounter_roll: None,
+    });
+    let bubble = varif_core::Bubble::drop_in(&world, &gen).unwrap();
+    let cell = bubble.party.offset(3, 0);
+    world
+        .apply(Command::StepOffRoad {
+            cell,
+            quarters: 1,
+            terrain: varif_core::Terrain::Open,
+        })
+        .unwrap();
+    assert_eq!(world.off_road_biome(), None, "no biome map set yet");
+    assert_eq!(
+        world.off_road_chance(),
+        varif_core::OFF_ROAD_ENCOUNTER_CHANCE
+    );
+
+    world.set_field_biomes(FieldBiomes::of(&gen.maps));
+    let biome = world.off_road_biome().unwrap().to_string();
+    let table = &encounter_tables()[&biome];
+    assert_eq!(Some(world.off_road_chance()), table.wild_chance);
+
+    let mut met = 0;
+    for day in 1..=60 {
+        let mut trial = world.clone();
+        trial.date = Date::new(192, 1 + day % 8, 1 + day % 28).unwrap();
+        trial.hour = day * 5 % 24;
+        let events = trial
+            .apply(Command::StepOffRoad {
+                cell,
+                quarters: 60 * varif_core::QUARTERS_PER_MINUTE,
+                terrain: varif_core::Terrain::Open,
+            })
+            .unwrap_or_default();
+        for event in events {
+            if let Event::MobsMet { mob, .. } = event {
+                assert!(
+                    table.entries.iter().any(|e| e.mob == mob),
+                    "{mob} in {biome}"
+                );
+                met += 1;
+            }
+        }
+    }
+    assert!(met > 0, "sixty days off the road meet something");
 }

@@ -8,6 +8,9 @@
 // scenery, not encounters.
 EncounterTable(
     biome: "shentzlia",
+    // PLACEHOLDER: the daily chance out of 100 of meeting something off the
+    // road here; 15, the old off-road figure, until real numbers.
+    wild_chance: Some(15),
     entries: [
         (mob: "pronghorn", weight: 22),
         (mob: "jackalope", weight: 20),
