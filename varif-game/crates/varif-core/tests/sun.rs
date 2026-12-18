@@ -132,7 +132,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 /// With the map's positions set, the party's latitude follows the map:
-/// Danon at 33°N, 1° a 111 km north, part way along a road by the distance
+/// Dannon at 33°N, 1° a 111 km north, part way along a road by the distance
 /// walked; without them, the region's own latitude stands.
 #[test]
 fn the_party_s_latitude_follows_the_map() {
@@ -147,8 +147,19 @@ fn the_party_s_latitude_follows_the_map() {
         world.journey = None;
         world.party_latitude()
     };
-    assert_eq!(at(&mut world, "danon"), 33_000);
-    // Yhlgrym is 188 map cells (about 280 km) north of Danon.
+    assert_eq!(at(&mut world, "dannon"), 33_000);
+    // A save from before the spelling changed still finds Dannon.
+    let mut old = world.clone();
+    let dannon = old.find_place("dannon").unwrap();
+    old.places[dannon.index()].key = "danon".into();
+    old.places[dannon.index()].name = "Danon".into();
+    let mut old = varif_core::GameSave::from_ron(&old.to_ron().unwrap())
+        .unwrap()
+        .world;
+    assert_eq!(old.place(dannon).unwrap().name, "Dannon");
+    old.set_map_layout(&layout);
+    assert_eq!(at(&mut old, "dannon"), 33_000);
+    // Yhlgrym is 188 map cells (about 280 km) north of Dannon.
     let yhlgrym = at(&mut world, "yhlgrym");
     assert_eq!(yhlgrym, 33_000 + 188 * 1_488 * 1000 / 111_000);
     let atzhaim = at(&mut world, "atzhaim");

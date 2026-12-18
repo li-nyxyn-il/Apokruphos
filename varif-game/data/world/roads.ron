@@ -6,9 +6,9 @@
 // (the map has five), each pair of towns is given its own road through it.
 //
 // Every distance is measured along the road as drawn on the map, with
-// one measuring stick: Maphlamar to Klate, by Corvus, is 80 leagues. On the
+// one measuring stick: Maphlamar to Klate, by Korvus, is 80 leagues. On the
 // full 2770 x 2316 map image (the pixels map_layout.ron uses), the straight
-// line Klate - Corvus - Maphlamar alone is about 258 pixels, so a league is
+// line Klate - Korvus - Maphlamar alone is about 258 pixels, so a league is
 // at least about 3.2 pixels of the map image, a little more where a road
 // winds. (An earlier figure of 1.74 pixels was probably measured on a
 // smaller screenshot.)
@@ -483,7 +483,7 @@
         to: "pheo",
         leagues: 58,
         encounter_chance: 15,
-        notes: "Aiden rides from Maphlamar to Klate, then on to the Falls, where he meets Emanda: by Corvus, the south road and Sthepenhall. Its leagues are its drawn shape's length (Casimir, 16 Dec 2026: drawn lengths everywhere); it was 54.",
+        notes: "Aiden rides from Maphlamar to Klate, then on to the Falls, where he meets Emanda: by Korvus, the south road and Sthepenhall. Its leagues are its drawn shape's length (Casimir, 16 Dec 2026: drawn lengths everywhere); it was 54.",
         shape: [
             (1117, 1303),
             (1117, 1309),
@@ -536,7 +536,7 @@
     ),
     (
         from: "klate",
-        to: "corvus",
+        to: "korvus",
         leagues: 63,
         encounter_chance: 15,
         notes: "Its leagues are its drawn shape's length (Casimir, 16 Dec 2026: drawn lengths everywhere); it was 60.",
@@ -575,7 +575,7 @@
         ],
     ),
     (
-        from: "corvus",
+        from: "korvus",
         to: "maphlamar",
         leagues: 22,
         encounter_chance: 10,
@@ -627,7 +627,7 @@
             (1852, 1239),
         ],
     ),
-    (from: "seawalt", to: "danon", leagues: 35, encounter_chance: 15),
+    (from: "seawalt", to: "dannon", leagues: 35, encounter_chance: 15),
     (
         from: "seawalt",
         to: "rhait",
@@ -1015,9 +1015,9 @@
     (from: "myvus", to: "vlenen", leagues: 28, encounter_chance: 20),
     (from: "vlenen", to: "iden", leagues: 30, encounter_chance: 20),
     (from: "iden", to: "seawalt", leagues: 31, encounter_chance: 20),
-    (from: "corvus", to: "iden", leagues: 23, encounter_chance: 20),
-    (from: "corvus", to: "vlenen", leagues: 20, encounter_chance: 20),
-    (from: "vlenen", to: "danon", leagues: 58, encounter_chance: 25),
+    (from: "korvus", to: "iden", leagues: 23, encounter_chance: 20),
+    (from: "korvus", to: "vlenen", leagues: 20, encounter_chance: 20),
+    (from: "vlenen", to: "dannon", leagues: 58, encounter_chance: 25),
     (
         from: "heedhaim",
         to: "maphlamar",

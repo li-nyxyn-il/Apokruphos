@@ -2,7 +2,7 @@
     key: "brandor-aiken",
     name: "Brandor Aiken",
     title: "Heir of Aiken, Prefect of Dannon",
-    at: "danon",
+    at: "dannon",
     site: None,
     in_party: false,
     recruitable: false,
@@ -39,7 +39,7 @@
         spans: [
             (
                 hours: 24,
-                place: "danon",
+                place: "dannon",
                 site: None,
                 road_from: None,
                 road_to: None,

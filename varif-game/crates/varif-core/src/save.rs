@@ -26,6 +26,25 @@ use crate::world::World;
 /// The version of the save format this build writes.
 pub const SAVE_FORMAT: u32 = 1;
 
+/// Places whose spelling changed after saves were written: the old key, the
+/// new key and the new name (Casimir's spellings, 6 Dec 2026). A save with an
+/// old key is brought up to date as it loads, so the map, the roads and the
+/// sun still find the place.
+pub const RENAMED_PLACES: &[(&str, &str, &str)] = &[
+    ("danon", "dannon", "Dannon"),
+    ("corvus", "korvus", "Korvus"),
+];
+
+/// Gives the places of `world` their current spellings.
+fn respell_places(world: &mut World) {
+    for place in &mut world.places {
+        if let Some(&(_, key, name)) = RENAMED_PLACES.iter().find(|(old, _, _)| place.key == *old) {
+            place.key = key.to_string();
+            place.name = name.to_string();
+        }
+    }
+}
+
 /// A saved game.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GameSave {
@@ -84,9 +103,14 @@ impl GameSave {
                     ));
                 }
                 save.world.settle_after_reading();
+                respell_places(&mut save.world);
                 Ok(save)
             }
             Err(error) => World::from_ron(text)
+                .map(|mut world| {
+                    respell_places(&mut world);
+                    world
+                })
                 .map(|world| GameSave {
                     format: SAVE_FORMAT,
                     world,

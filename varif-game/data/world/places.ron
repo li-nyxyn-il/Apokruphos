@@ -361,8 +361,8 @@
         county: "county-klate",
     ),
     (
-        key: "corvus",
-        name: "Corvus",
+        key: "korvus",
+        name: "Korvus",
         kind: Town,
         region: "maphlia",
         county: "county-korvus",
@@ -375,8 +375,8 @@
         county: "county-iden",
     ),
     (
-        key: "danon",
-        name: "Danon",
+        key: "dannon",
+        name: "Dannon",
         kind: Town,
         region: "maphlia",
         county: "county-dannon",

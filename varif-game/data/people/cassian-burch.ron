@@ -2,7 +2,7 @@
     key: "cassian-burch",
     name: "Cassian Burch",
     title: "Patron of Burch, Prefect of Korvus",
-    at: "corvus",
+    at: "korvus",
     site: None,
     in_party: false,
     recruitable: false,
@@ -39,7 +39,7 @@
         spans: [
             (
                 hours: 24,
-                place: "corvus",
+                place: "korvus",
                 site: None,
                 road_from: None,
                 road_to: None,
