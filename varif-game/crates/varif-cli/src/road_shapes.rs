@@ -1,4 +1,4 @@
-//! `varif road-shapes [trace|draft] [--dry-run] [--data <folder>] [<from> <to>]...`:
+//! `varif road-shapes [trace|draft] [--dry-run] [--set-leagues] [--data <folder>] [<from> <to>]...`:
 //! gives roads their shape on the strategic map (C2 step 28) and writes it
 //! into `roads.ron`.
 //!
@@ -13,7 +13,9 @@
 //! the falls to Yhlgrym and Yhlgrym to Atzhaim. A road may be named either
 //! way round; its shape always runs from its `from` to its `to`. Each end is
 //! the place's position in `map_layout.ron`. The road's `leagues` is left as
-//! it is: the shape is only where the road runs.
+//! it is (the shape is only where the road runs), unless `--set-leagues` is
+//! given: then each road that gets a shape also gets its drawn length, to the
+//! nearest league (Casimir, 16 Dec 2026: drawn lengths everywhere).
 //!
 //! A trace that spends more than [`MOST_OFF_STROKE`] percent of its way off
 //! the drawn roads is not written: the map most likely does not draw that
@@ -24,7 +26,7 @@ use std::path::Path;
 use varif_core::road_shape::shape_points;
 use varif_core::{
     draft_on_terrain, parse_map_layout, parse_world_file, read_world_dir, save_world_dir,
-    shape_distance, trace_drawn_road, FoundShape, MapCell, StrategicImage, WorldMaps,
+    shape_distance, trace_drawn_road, Distance, FoundShape, MapCell, StrategicImage, WorldMaps,
     SHAPE_LENGTH_SHARE, SLICE_ROADS,
 };
 
@@ -40,6 +42,13 @@ pub const STRATEGIC_IMAGE: &str = "umbara_roads_only.png";
 enum Way {
     Trace,
     Draft,
+}
+
+/// A shape's length to the nearest whole league, for `--set-leagues`.
+fn drawn_leagues(shape: &[(i32, i32)]) -> Distance {
+    let minutes = shape_distance(shape).walk_minutes();
+    let per = Distance::LEAGUE.walk_minutes();
+    Distance::from_walk_minutes((minutes + per / 2) / per * per)
 }
 
 /// What became of one road.
@@ -62,6 +71,7 @@ fn shapes(
     way: Way,
     roads: &[(String, String)],
     dry_run: bool,
+    set_leagues: bool,
 ) -> Result<Vec<Outcome>, String> {
     let world_dir = dir.join("world");
     let text = read_world_dir(&world_dir).map_err(|e| format!("world: {e}"))?;
@@ -131,6 +141,9 @@ fn shapes(
                         ))
                     } else {
                         road.shape = shape_points(&found.points);
+                        if set_leagues {
+                            road.leagues = drawn_leagues(&road.shape);
+                        }
                         Ok(road.shape.clone())
                     }
                 }
@@ -179,6 +192,7 @@ fn line(outcome: &Outcome, leagues: Option<f64>) -> String {
 pub fn run(args: &[String]) -> i32 {
     let mut way = Way::Trace;
     let mut dry_run = false;
+    let mut set_leagues = false;
     let mut dir = "data".to_string();
     let mut keys = Vec::new();
     let mut rest = args.iter();
@@ -187,6 +201,7 @@ pub fn run(args: &[String]) -> i32 {
             "trace" => way = Way::Trace,
             "draft" => way = Way::Draft,
             "--dry-run" => dry_run = true,
+            "--set-leagues" => set_leagues = true,
             "--data" => match rest.next() {
                 Some(d) => dir = d.clone(),
                 None => {
@@ -212,7 +227,7 @@ pub fn run(args: &[String]) -> i32 {
             .collect()
     };
     let dir = Path::new(&dir);
-    let outcomes = match shapes(dir, way, &roads, dry_run) {
+    let outcomes = match shapes(dir, way, &roads, dry_run, set_leagues) {
         Ok(outcomes) => outcomes,
         Err(error) => {
             eprintln!("{error}");
@@ -265,7 +280,7 @@ mod tests {
     /// keeps to the drawn road.
     #[test]
     fn the_committed_slice_shapes_are_what_the_trace_gives() {
-        let outcomes = shapes(&data(), Way::Trace, &slice(), true).unwrap();
+        let outcomes = shapes(&data(), Way::Trace, &slice(), true, false).unwrap();
         let roads = committed_roads();
         for outcome in outcomes {
             assert!(
@@ -292,7 +307,7 @@ mod tests {
 
     #[test]
     fn the_terrain_draft_finds_a_way_for_each_slice_road() {
-        for outcome in shapes(&data(), Way::Draft, &slice(), true).unwrap() {
+        for outcome in shapes(&data(), Way::Draft, &slice(), true, false).unwrap() {
             let shape = outcome.shape.unwrap();
             assert!(shape.len() >= 2);
         }
@@ -303,7 +318,7 @@ mod tests {
     #[test]
     fn a_road_named_backwards_still_runs_from_its_from() {
         let roads = vec![("sthepenhall".to_string(), "falls".to_string())];
-        let outcome = &shapes(&data(), Way::Trace, &roads, true).unwrap()[0];
+        let outcome = &shapes(&data(), Way::Trace, &roads, true, false).unwrap()[0];
         assert_eq!(
             (outcome.from.as_str(), outcome.to.as_str()),
             ("falls", "sthepenhall")
@@ -314,7 +329,19 @@ mod tests {
 
         // A road that is not there is reported.
         let roads = vec![("falls".to_string(), "atzhaim".to_string())];
-        let outcome = &shapes(&data(), Way::Trace, &roads, true).unwrap()[0];
+        let outcome = &shapes(&data(), Way::Trace, &roads, true, false).unwrap()[0];
         assert!(outcome.shape.is_err());
+    }
+
+    /// `--set-leagues` gives a whole number of leagues, within half a league
+    /// of the shape's own length.
+    #[test]
+    fn set_leagues_rounds_the_drawn_length_to_a_whole_league() {
+        for road in committed_roads().iter().filter(|r| !r.shape.is_empty()) {
+            let drawn = drawn_leagues(&road.shape);
+            let exact = shape_distance(&road.shape).walk_minutes();
+            assert!(drawn.whole_leagues().is_some());
+            assert!(drawn.walk_minutes().abs_diff(exact) <= Distance::LEAGUE.walk_minutes() / 2);
+        }
     }
 }

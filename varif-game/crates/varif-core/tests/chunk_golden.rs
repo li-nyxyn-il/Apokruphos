@@ -165,7 +165,7 @@ fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
 
 const PINNED_STAMPS: [u64; 4] = [
     0x19F6_8C25_8A49_99DF,
-    0x8E39_1B73_205D_7291,
+    0x3B74_8C73_B6C1_6EE9,
     0xB9F0_96EE_0E3E_FA79,
     0xFC5E_2F0A_91D0_5C00,
 ];

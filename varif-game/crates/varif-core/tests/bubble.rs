@@ -324,18 +324,19 @@ fn people_on_the_road_stand_where_their_schedule_puts_them() {
 fn dropping_in_and_pulling_out_refuse_what_they_cannot_map() {
     let mut world = first_leg();
     let gen = ground(&world);
-    let (heedhaim, atzhaim) = (place(&world, "heedhaim"), place(&world, "atzhaim"));
+    // Sthepenhall to Ayin-lil is not drawn on the map, so it has no shape.
+    let (sthepenhall, ayin_lil) = (place(&world, "sthepenhall"), place(&world, "ayin-lil"));
     on_the_road(
         &mut world,
-        "heedhaim",
-        "atzhaim",
+        "sthepenhall",
+        "ayin-lil",
         Distance::from_walk_minutes(60),
     );
     assert_eq!(
         Bubble::drop_in(&world, &gen),
         Err(BubbleError::NoRoadShape {
-            from: heedhaim,
-            to: atzhaim
+            from: sthepenhall,
+            to: ayin_lil
         })
     );
 
