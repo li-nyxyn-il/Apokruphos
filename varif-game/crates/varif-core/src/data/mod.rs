@@ -620,6 +620,7 @@ fn build_world(
         carcasses: Vec::new(),
         map_positions: BTreeMap::new(),
         road_biomes: BTreeMap::new(),
+        field_biomes: None,
         next_carcass_id: 0,
         horses: BTreeMap::new(),
         haunts: Vec::new(),

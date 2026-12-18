@@ -42,8 +42,9 @@ use crate::world::World;
 /// The unit of off-road costs: quarter-seconds, 240 to a game minute.
 pub const QUARTERS_PER_MINUTE: u32 = 240;
 
-/// The daily chance out of 100 of an encounter off the road. `ASSUMPTION`
-/// (Casimir, 10 Dec 2026: a placeholder of 15 until Fauna's Mob1 tables).
+/// The daily chance out of 100 of an encounter off the road where the
+/// biome's table gives no `wild_chance` ([`crate::encounter`]). `ASSUMPTION`
+/// (Casimir, 10 Dec 2026: a placeholder of 15).
 pub const OFF_ROAD_ENCOUNTER_CHANCE: u32 = 15;
 
 /// What one step of one cell on `terrain` costs on foot, in quarter-seconds.

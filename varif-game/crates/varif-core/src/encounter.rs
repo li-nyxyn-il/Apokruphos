@@ -11,15 +11,22 @@
 //! or a biome with no table, falls back to the species' own `road_weight`,
 //! so the world without maps plays exactly as before.
 //!
+//! Off the road the same tables are read at the cell the party stands on
+//! ([`FieldBiomes`], [`crate::World::set_field_biomes`]), and a table's
+//! `wild_chance` is the daily chance of an encounter there; a biome with no
+//! table, or no `wild_chance`, keeps
+//! [`crate::offroad::OFF_ROAD_ENCOUNTER_CHANCE`].
+//!
 //! Every draw is from the game seed, the day and the road, never from the
 //! world's running random stream (Fauna 8.4).
 //!
-//! Not here yet: off-road tables and `wild_chance`, height bands, NPC pools
-//! and events as entries, and the editor's table view (Mob0's simulate
-//! button).
+//! Not here yet: height bands, NPC pools and events as entries, and the
+//! editor's table view (Mob0's simulate button).
 
 use crate::bubble::WorldGen;
+use crate::maps::{BiomeMap, WorldMaps};
 use crate::mob::{mob, MobId};
+use crate::space::WorldCell;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -57,6 +64,10 @@ impl EncounterEntry {
 pub struct EncounterTable {
     /// A key of the biome table (`data/world/maps/biome_table.ron`).
     pub biome: String,
+    /// The daily chance out of 100 of an encounter off the road in this
+    /// biome. [`crate::offroad::OFF_ROAD_ENCOUNTER_CHANCE`] when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wild_chance: Option<u32>,
     pub entries: Vec<EncounterEntry>,
 }
 
@@ -65,6 +76,9 @@ impl EncounterTable {
     pub fn problem(&self) -> Option<String> {
         if self.entries.iter().all(|e| e.weight == 0) {
             return Some("every weight is 0".to_string());
+        }
+        if self.wild_chance.is_some_and(|c| c > 100) {
+            return Some("wild_chance is more than 100".to_string());
         }
         for entry in &self.entries {
             let Some(def) = mob(&entry.mob) else {
@@ -174,4 +188,30 @@ pub fn road_biome_profiles(gen: &WorldGen) -> RoadBiomes {
             ((line.from.clone(), line.to.clone()), profile)
         })
         .collect()
+}
+
+/// The biome map and its keys, for finding the biome under a party off the
+/// road. Built from the maps by the front end, like [`RoadBiomes`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldBiomes {
+    map: BiomeMap,
+    keys: Vec<String>,
+}
+
+impl FieldBiomes {
+    /// The biomes of `maps`.
+    pub fn of(maps: &WorldMaps) -> FieldBiomes {
+        FieldBiomes {
+            map: maps.biome.clone(),
+            keys: maps.table.biomes.iter().map(|b| b.key.clone()).collect(),
+        }
+    }
+
+    /// The key of the biome at `cell`, or `None` for sea, unpainted land or
+    /// a cell the map does not cover.
+    pub fn biome_at(&self, cell: WorldCell) -> Option<&str> {
+        let (x, y) = self.map.grid.pixel_of(cell)?;
+        let index = self.map.biome(x, y)?;
+        self.keys.get(index).map(String::as_str)
+    }
 }

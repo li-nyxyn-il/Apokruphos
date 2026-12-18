@@ -626,6 +626,12 @@ pub struct World {
     /// species by their own road weight.
     #[serde(skip)]
     pub road_biomes: crate::encounter::RoadBiomes,
+    /// The biome map, for the encounter tables off the road. The front end
+    /// sets it with [`World::set_field_biomes`]; it is not saved. `None`:
+    /// off the road every encounter is by road weight, at
+    /// [`crate::offroad::OFF_ROAD_ENCOUNTER_CHANCE`].
+    #[serde(skip)]
+    pub field_biomes: Option<std::sync::Arc<crate::encounter::FieldBiomes>>,
     /// The id the next carcass gets.
     #[serde(default)]
     pub next_carcass_id: u32,
@@ -823,6 +829,18 @@ impl World {
     /// Sets each road's biomes along its line, for the encounter tables.
     pub fn set_road_biomes(&mut self, biomes: crate::encounter::RoadBiomes) {
         self.road_biomes = biomes;
+    }
+
+    /// Sets the biome map, for the encounter tables off the road.
+    pub fn set_field_biomes(&mut self, biomes: crate::encounter::FieldBiomes) {
+        self.field_biomes = Some(std::sync::Arc::new(biomes));
+    }
+
+    /// The biome under the party when it is off the road and the biome map
+    /// is set.
+    pub fn off_road_biome(&self) -> Option<&str> {
+        let off = self.off_road.as_ref()?;
+        self.field_biomes.as_ref()?.biome_at(off.cell)
     }
 
     /// The biome the party is walking through on the road from `from` to
