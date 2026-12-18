@@ -944,14 +944,15 @@ mod tests {
         assert_eq!(state.world.table, WorldTable::Places);
         assert_eq!(state.world.place, Some(place_index(&state, "heedhaim")));
 
-        // Half way along the road from Hylhaim to Heedhaim.
-        let middle = dot(&state, "hylhaim").lerp(dot(&state, "heedhaim"), 0.5);
+        // Half way along the road from Sthepenhall to Ayin-lil, which has no
+        // shape, so it is drawn straight.
+        let middle = dot(&state, "sthepenhall").lerp(dot(&state, "ayin-lil"), 0.5);
         screen.click(&mut state, middle);
         assert_eq!(state.world.table, WorldTable::Roads);
         let road = &state.world.doc.world().roads[state.world.road.unwrap()];
         assert_eq!(
             (road.from.as_str(), road.to.as_str()),
-            ("hylhaim", "heedhaim")
+            ("sthepenhall", "ayin-lil")
         );
         assert!(!state.world.doc.is_dirty());
     }

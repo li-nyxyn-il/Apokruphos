@@ -326,7 +326,7 @@ fn a_bad_new_place_is_refused() {
 
 #[test]
 fn a_short_road_is_one_order_of_its_leagues() {
-    // Sima to Hila is 6 leagues, so one order of 6 hours arrives.
+    // Sima to Hila is 9 leagues as drawn, so one order of 9 hours arrives.
     let mut world = first_leg();
     walk(
         &mut world,
@@ -344,7 +344,7 @@ fn a_short_road_is_one_order_of_its_leagues() {
     let events = world
         .apply(Command::Travel {
             to: hila,
-            time: GameMinutes::from_hours(6),
+            time: GameMinutes::from_hours(9),
         })
         .unwrap();
     assert_eq!(world.journey, None);
@@ -352,9 +352,9 @@ fn a_short_road_is_one_order_of_its_leagues() {
     assert!(events.iter().any(|event| matches!(
         event,
         Event::Traveled { distance, left, time, .. }
-            if *distance == Distance::from_leagues(6)
+            if *distance == Distance::from_leagues(9)
                 && left.is_zero()
-                && *time == GameMinutes::from_hours(6)
+                && *time == GameMinutes::from_hours(9)
     )));
 }
 

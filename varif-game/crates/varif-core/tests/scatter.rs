@@ -147,8 +147,10 @@ fn the_same_seed_gives_the_same_props_and_another_seed_others() {
     let roads = RoadNet::of(&file);
     let t = table();
     let stamps = Stamps::of(192, &file, &maps);
+    // Only chunks the placeholder maps cover have props to compare.
     let coords: Vec<ChunkCoord> = sample_chunks(&stamps, &roads)
         .into_iter()
+        .filter(|c| maps.biome_at(c.cell(0, 0)).is_some())
         .take(40)
         .collect();
     let digests = |stamps: &Stamps| -> Vec<u64> {
