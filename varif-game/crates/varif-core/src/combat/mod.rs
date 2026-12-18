@@ -51,6 +51,7 @@ mod order;
 mod planner;
 mod resolve;
 mod scene;
+mod sim;
 mod tactics;
 mod wild;
 mod wound;
@@ -91,6 +92,10 @@ pub use resolve::{
 };
 pub use scene::{
     ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT, SCENE_WIDTH,
+};
+pub use sim::{
+    bench_fight, play_planned_round, sim_fight, simulate, simulate_all, SimTally, SIM_ARCHETYPES,
+    SIM_ROUND_CAP,
 };
 pub use tactics::{
     as_seen, preview, safest_cell, strike_value, trace, walk, way_out, zone, Trace, Trajectory,
