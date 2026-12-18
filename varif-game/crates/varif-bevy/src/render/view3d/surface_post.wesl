@@ -8,8 +8,12 @@
 //   SURFACE captures ignore non-surface pixels.
 // - Where ID != 0: quantises the pixel through the active LightMode's 64^3
 //   OKLab palette LUT, then checks 4-connected neighbours for ID edges and
-//   linear depth edges (> depth_threshold of distance) on the inner side of
-//   the nearer surface. Outlines use 2 ramp steps darker under 200 m, haze
+//   depth edges on the inner side of the nearer surface. A depth edge is a
+//   neighbour farther than the surface through this pixel would put it, by
+//   more than depth_threshold: inverse depth runs straight across the screen
+//   on a plane, so it is continued from the pixel on the other side. Flat
+//   ground seen at a grazing angle is not an edge, however fast its depth
+//   grows from one row to the next. Outlines use 2 ramp steps darker under 200 m, haze
 //   steps between 200 m and 5 km, and none past 5 km. Every non-sky pixel
 //   leaves this pass as an exact palette swatch from `swatch_tex`.
 
@@ -74,13 +78,29 @@ fn lut_lookup(linear_rgb: vec3<f32>) -> u32 {
     return textureLoad(lut_tex, vec2<i32>(i32(lx), i32(ly)), 0).r;
 }
 
+// The inverse distance a neighbour would have on the plane through this
+// pixel and `o`, the pixel on the neighbour's opposite side. With `o` sky or
+// off the screen, the neighbour is expected at this pixel's distance.
+fn expected_inverse(dist_here: f32, o: vec2<i32>, dims: vec2<i32>) -> f32 {
+    let w_here = 1.0 / dist_here;
+    if any(o < vec2<i32>(0)) || any(o >= dims) {
+        return w_here;
+    }
+    if textureLoad(id_tex, o, 0).r == 0u {
+        return w_here;
+    }
+    let w_o = 1.0 / linear_distance(textureLoad(depth_tex, o, 0));
+    return 2.0 * w_here - w_o;
+}
+
 fn is_edge(
     id_here: u32,
     dist_here: f32,
-    neighbour: vec2<i32>,
+    here: vec2<i32>,
+    step: vec2<i32>,
     dims: vec2<i32>,
 ) -> bool {
-    let q = clamp(neighbour, vec2<i32>(0), dims - vec2<i32>(1));
+    let q = clamp(here + step, vec2<i32>(0), dims - vec2<i32>(1));
     let n_id = textureLoad(id_tex, q, 0).r;
     if n_id == 0u {
         // Inner side of a silhouette against sky.
@@ -88,8 +108,11 @@ fn is_edge(
     }
     let n_depth = textureLoad(depth_tex, q, 0);
     let n_dist = linear_distance(n_depth);
-    // Depth edge: neighbour is farther by more than depth_threshold of distance.
-    if (n_dist - dist_here) > dist_here * post.depth_threshold {
+    // Depth edge: the neighbour is farther than the surface through here
+    // would put it, by more than depth_threshold (in inverse distance, so a
+    // flat surface gives the old test: farther by about that share).
+    let expected = expected_inverse(dist_here, here - step, dims);
+    if expected - 1.0 / n_dist > post.depth_threshold / dist_here {
         return true;
     }
     // ID edge: draw 1 px on the nearer surface, or on the higher-ID side when coplanar.
@@ -123,10 +146,10 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let dist_here = linear_distance(depth_here);
 
     if dist_here < post.fade_distance {
-        let outlined = is_edge(id, dist_here, p + vec2<i32>(-1, 0), dims)
-            || is_edge(id, dist_here, p + vec2<i32>(1, 0), dims)
-            || is_edge(id, dist_here, p + vec2<i32>(0, -1), dims)
-            || is_edge(id, dist_here, p + vec2<i32>(0, 1), dims);
+        let outlined = is_edge(id, dist_here, p, vec2<i32>(-1, 0), dims)
+            || is_edge(id, dist_here, p, vec2<i32>(1, 0), dims)
+            || is_edge(id, dist_here, p, vec2<i32>(0, -1), dims)
+            || is_edge(id, dist_here, p, vec2<i32>(0, 1), dims);
         if outlined {
             if dist_here < post.haze_distance {
                 palette_idx = textureLoad(outline_shift_tex, vec2<i32>(i32(palette_idx), 0), 0).r;
