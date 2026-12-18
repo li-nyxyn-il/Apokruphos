@@ -33,6 +33,9 @@
 //! ([`look`]): click the world to look round with the mouse, Esc or C for
 //! the cursor.
 //!
+//! The party stands in the view as a placeholder capsule ([`party_model`]),
+//! seen from the third-person camera, until the humanoid (step 49).
+//!
 //! Step 61 adds small life ([`small_life`]): chimney smoke at meal hours,
 //! leaning with the visual weather's wind, and glints on the water, both
 //! read-only views of the world.
@@ -43,6 +46,7 @@ pub mod far;
 pub mod ground;
 pub mod id_pass;
 pub mod look;
+pub mod party_model;
 pub mod post;
 pub mod rig;
 pub mod sky_light;
@@ -140,6 +144,7 @@ impl Plugin for View3dPlugin {
                         strategy::use_strategy_gestures,
                         strategy::sync_parchment_layer,
                         rig::place_camera,
+                        party_model::place_party_model,
                         tactical::draw_stand_ins,
                         strategy::place_strategy_camera,
                         strategy::update_strategy_3d_visuals,
@@ -508,6 +513,51 @@ pub(crate) mod tests {
             (bubble, world)
         };
         assert_eq!(round_trip(seen), round_trip(untouched));
+    }
+
+    /// The party's stand-in stands on the party's feet in third person,
+    /// in front of the camera, and hides in first person.
+    #[test]
+    fn the_party_stands_in_front_of_the_third_person_camera() {
+        use super::ground::{GroundOrigin, TerrainStream, ViewFocus};
+        use super::party_model::PartyModel;
+        use super::rig::{feet_height, feet_position, CameraRig, RigMode};
+        use crate::game::testing::first_leg;
+        use crate::InsertWorld;
+
+        let mut app = view3d_app(1920, 1080);
+        app.insert_world(first_leg());
+        stream_in(&mut app);
+        app.update();
+        let focus = app.world().resource::<ViewFocus>().clone();
+        let origin = *app.world().resource::<GroundOrigin>();
+        let height = feet_height(app.world().resource::<TerrainStream>(), &focus)
+            .expect("the focus's chunk is built");
+        let feet = feet_position(&focus, height, origin);
+        let model = one::<PartyModel, Transform>(&mut app);
+        assert!(
+            (model.translation - feet).length() < 1e-4,
+            "{:?} at the feet {feet:?}",
+            model.translation
+        );
+        assert_eq!(
+            one::<PartyModel, Visibility>(&mut app),
+            Visibility::Inherited
+        );
+        // The camera looks towards it.
+        let camera = one::<WorldCamera, Transform>(&mut app);
+        let chest = feet + Vec3::Y * 1.2 - camera.translation;
+        let forward = camera.rotation * Vec3::NEG_Z;
+        assert!(
+            forward.dot(chest.normalize()) > 0.9,
+            "{forward:?} {chest:?}"
+        );
+
+        app.world_mut()
+            .resource_mut::<CameraRig>()
+            .set_mode(RigMode::FirstPerson);
+        app.update();
+        assert_eq!(one::<PartyModel, Visibility>(&mut app), Visibility::Hidden);
     }
 
     /// The near terrain streams in around the party when a world is
