@@ -1,0 +1,22 @@
+// The encounter table of the Ptormyk valley (Fauna 6.3, 8.1).
+// PLACEHOLDER weights, hours and wild_chance, as in the two slice tables
+// (Casimir, 16 Dec 2026: placeholder weights). See yhlvyn_gorge.ron for the
+// format.
+//
+// STAND-INS: Ptormia's own animals (elk, the sabre bear and the white
+// mammoth, Biomes (Design) 3.6) have no species file yet, so deer stands in
+// for elk and the bear for the sabre bear until they do. Wild oxen and
+// foxes follow Fauna's rule for thin regions: ordinary animals from the
+// nearest canon region. The red falcon is protected and never hostile, so
+// it is not met as a foe.
+EncounterTable(
+    biome: "ptormyk_valley",
+    wild_chance: Some(15),
+    entries: [
+        (mob: "deer", weight: 28),
+        (mob: "wild_ox", weight: 24),
+        (mob: "fox", weight: 18),
+        (mob: "jackalope", weight: 14),
+        (mob: "bear", weight: 6),
+    ],
+)

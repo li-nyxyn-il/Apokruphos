@@ -1,0 +1,20 @@
+// The encounter table of the Shentz-Ptormia mountain belt (Fauna 6.3, 8.1).
+// PLACEHOLDER weights, hours and wild_chance, as in the two slice tables
+// (Casimir, 16 Dec 2026: placeholder weights). See yhlvyn_gorge.ron for the
+// format.
+//
+// No animals are placed here in canon (Biomes (Design) 3.7). STAND-INS from
+// the Fauna roster's Where column: lion (hills, mountains), wolf (high
+// passes), bear (hills), deer (wooded hyls) and jackalopes (snowy rocky
+// hyls). The peaks' wraiths are spirits, not table entries.
+EncounterTable(
+    biome: "shentz_ptormia_belt",
+    wild_chance: Some(15),
+    entries: [
+        (mob: "deer", weight: 24),
+        (mob: "jackalope", weight: 22),
+        (mob: "wolf", weight: 14, hours: Some((18, 6))),
+        (mob: "bear", weight: 10),
+        (mob: "lion", weight: 8, hours: Some((17, 8))),
+    ],
+)

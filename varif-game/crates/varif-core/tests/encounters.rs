@@ -29,7 +29,9 @@ fn gen(seed: u64) -> WorldGen {
 fn every_table_reads_names_a_biome_and_meetable_species() {
     let biomes = BiomeTable::from_text(TABLE).unwrap();
     let tables = encounter_tables();
-    assert_eq!(tables.len(), 2, "the slice's two biomes");
+    // Every biome but Yhlmahn (wraiths only) and Kamlor (nothing in canon).
+    assert_eq!(tables.len(), 10);
+    assert!(!tables.contains_key("yhlmahn") && !tables.contains_key("kamlor"));
     for table in tables.values() {
         assert!(biomes.find(&table.biome).is_some(), "{}", table.biome);
         // Every hour of the day has something about.

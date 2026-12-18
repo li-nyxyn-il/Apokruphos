@@ -1,0 +1,21 @@
+// The encounter table of the Maphlia piedmont (Fauna 6.3, 8.1).
+// PLACEHOLDER weights, hours and wild_chance, as in the two slice tables
+// (Casimir, 16 Dec 2026: placeholder weights). See yhlvyn_gorge.ron for the
+// format.
+//
+// Roster from the Fauna page, section 4 (canon for Maphlia): bison, oxen,
+// jackalope, lion, coyotes on the hills and deer. Songbirds are scenery,
+// the Dinabred horse is a working animal and the hylvanne's wraiths are
+// spirits, so none of those is in the table.
+EncounterTable(
+    biome: "maphlia_piedmont",
+    wild_chance: Some(15),
+    entries: [
+        (mob: "deer", weight: 20),
+        (mob: "jackalope", weight: 20),
+        (mob: "bison", weight: 18),
+        (mob: "wild_ox", weight: 16),
+        (mob: "coyote", weight: 14, hours: Some((17, 7))),
+        (mob: "lion", weight: 5, hours: Some((17, 8))),
+    ],
+)

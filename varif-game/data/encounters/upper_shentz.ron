@@ -1,0 +1,20 @@
+// The encounter table of the Upper Shentz (Fauna 6.3, 8.1; Mob0 and Mob1).
+// PLACEHOLDER weights, hours and wild_chance, as in the two slice tables
+// (Casimir, 16 Dec 2026: placeholder weights). See yhlvyn_gorge.ron for the
+// format.
+//
+// Roster: Biomes (Design) 3.2 says Fauna does not split the Shentz, so the
+// Shentzlia roster applies; pronghorn and jackalope on the northern sage
+// flats are on the Fauna page (sections 4 and 5).
+EncounterTable(
+    biome: "upper_shentz",
+    wild_chance: Some(15),
+    entries: [
+        (mob: "pronghorn", weight: 24),
+        (mob: "jackalope", weight: 22),
+        (mob: "bison", weight: 16),
+        (mob: "wild_ox", weight: 14),
+        (mob: "coyote", weight: 14, hours: Some((17, 7))),
+        (mob: "mirasyn", weight: 4, hours: Some((6, 19))),
+    ],
+)
