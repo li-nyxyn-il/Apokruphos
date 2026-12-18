@@ -7,9 +7,12 @@
 //!   and SURFACE captures ignore empty pixels.
 //! - Quantises every `ID != 0` pixel through the active [`LightMode`]'s 64³
 //!   OKLab palette LUT ([`PaletteLut`]).
-//! - Draws 1 px ID and linear-depth (> 3% of distance, PLACEHOLDER) outlines
-//!   on the inner side of the nearer surface: 2 ramp steps darker under 200 m,
-//!   haze steps between 200 m and 5 km, and none past 5 km.
+//! - Draws 1 px ID and depth (> 3% of distance, PLACEHOLDER) outlines on the
+//!   inner side of the nearer surface: 2 ramp steps darker under 200 m, haze
+//!   steps between 200 m and 5 km, and none past 5 km. A depth edge is
+//!   measured from the plane through the pixel and its opposite neighbour, so
+//!   flat ground at a grazing angle, whose depth grows fast from row to row,
+//!   is not outlined.
 //!
 //! [`apply_surface_post`] implements the exact same pass on CPU buffers so
 //! outlines, distance tiers, and `palette_check.py --strict-mode` compliance
@@ -47,7 +50,9 @@ pub const SURFACE_POST_SHADER_PATH: &str = "varif_bevy/view3d/surface_post.wesl"
 /// The surface post-process shader source.
 pub const SURFACE_POST_SHADER_SOURCE: &str = include_str!("surface_post.wesl");
 
-/// Linear depth jump fraction that triggers a depth outline (spec §3.4: 3%, PLACEHOLDER).
+/// Depth jump, as a share of distance beyond where the surface through the
+/// pixel would put its neighbour, that triggers a depth outline (spec §3.4:
+/// 3%, PLACEHOLDER).
 pub const DEPTH_EDGE_THRESHOLD: f32 = 0.03;
 
 /// Distance past which outlines switch from 2 ramp steps darker to the first
@@ -351,14 +356,32 @@ pub fn apply_surface_post(
         cy * frame.width as usize + cx
     };
 
-    let is_edge = |id_here: u16, dist_here: f32, nx: i32, ny: i32| -> bool {
-        let idx = at(nx, ny);
+    // The inverse distance a neighbour would have on the plane through
+    // (x, y) and the pixel on its opposite side: inverse depth runs straight
+    // across the screen on a plane. Sky or off-screen there: no slope.
+    let expected_inverse = |dist_here: f32, ox: i32, oy: i32| -> f32 {
+        let w_here = 1.0 / dist_here;
+        if !(0..w).contains(&ox) || !(0..h).contains(&oy) {
+            return w_here;
+        }
+        let o = at(ox, oy);
+        if frame.id[o] == SURFACE_ID_SKY {
+            return w_here;
+        }
+        2.0 * w_here - 1.0 / frame.distance[o]
+    };
+
+    let is_edge = |id_here: u16, dist_here: f32, x: i32, y: i32, dx: i32, dy: i32| -> bool {
+        let idx = at(x + dx, y + dy);
         let n_id = frame.id[idx];
         if n_id == SURFACE_ID_SKY {
             return true;
         }
         let n_dist = frame.distance[idx];
-        if (n_dist - dist_here) > dist_here * DEPTH_EDGE_THRESHOLD {
+        // Farther than the surface through here would put it, by more than
+        // DEPTH_EDGE_THRESHOLD: flat ground at a grazing angle is no edge.
+        let expected = expected_inverse(dist_here, x - dx, y - dy);
+        if expected - 1.0 / n_dist > DEPTH_EDGE_THRESHOLD / dist_here {
             return true;
         }
         if n_id != id_here {
@@ -385,10 +408,10 @@ pub fn apply_surface_post(
             let mut palette_idx = lut.index(frame.rgb[idx]);
             let dist = frame.distance[idx];
             if dist < OUTLINE_FADE_DISTANCE {
-                let outlined = is_edge(id, dist, x - 1, y)
-                    || is_edge(id, dist, x + 1, y)
-                    || is_edge(id, dist, x, y - 1)
-                    || is_edge(id, dist, x, y + 1);
+                let outlined = is_edge(id, dist, x, y, -1, 0)
+                    || is_edge(id, dist, x, y, 1, 0)
+                    || is_edge(id, dist, x, y, 0, -1)
+                    || is_edge(id, dist, x, y, 0, 1);
                 if outlined {
                     palette_idx = if dist < OUTLINE_HAZE_DISTANCE {
                         palette.shift(palette_idx, -2)
@@ -619,6 +642,46 @@ mod tests {
             base_rgb,
             "interior road not outlined"
         );
+    }
+
+    /// Flat ground seen at a grazing angle is not outlined, however fast its
+    /// depth grows from row to row: past about 20 m from a standing eye each
+    /// row is more than 3% farther than the last, and the old test darkened
+    /// the whole road ahead (3 Jhuze, 04:58, on the road to Yhlgrym). A real
+    /// drop behind it still is.
+    #[test]
+    fn flat_ground_at_a_grazing_angle_is_not_an_edge() {
+        let palette = Palette::bundled();
+        let lut = PaletteLut::bake(&palette, LightMode::Day);
+        let road = palette.nearest([0xB9, 0xB0, 0x5E], &[]);
+        let road_rgb = palette.swatches[usize::from(road)].rgb;
+        let base_rgb = palette.swatches[usize::from(lut.index(road_rgb))].rgb;
+        let outline_rgb = palette.swatches[usize::from(palette.shift(lut.index(road_rgb), -2))].rgb;
+
+        // A column of rows up the screen over flat ground: inverse distance
+        // falls by the same amount each row (from 15 m to 150 m, each row
+        // 10% to 60% farther than the one below), then a drop to 400 m.
+        let mut distance: Vec<f32> = (0..9)
+            .map(|k| 1.0 / (1.0 / 15.0 - k as f32 * 0.0067))
+            .collect();
+        assert!(distance.windows(2).all(|p| p[1] > p[0] * 1.1));
+        distance.push(400.0);
+        let height = distance.len() as u32;
+        let frame = SurfaceFrame {
+            width: 1,
+            height,
+            rgb: vec![road_rgb; distance.len()],
+            id: vec![SURFACE_ID_ROAD; distance.len()],
+            distance,
+        };
+        let out = apply_surface_post(&frame, &palette, &lut);
+        let rgb = |i: usize| [out[i][0], out[i][1], out[i][2]];
+        // Row 0 is on the canvas edge, with nothing beyond it to give the
+        // slope (the canvas's guard band hides it).
+        for row in 1..8 {
+            assert_eq!(rgb(row), base_rgb, "row {row} of flat ground outlined");
+        }
+        assert_eq!(rgb(8), outline_rgb, "the edge before the drop is outlined");
     }
 
     /// Done when (Pixel Vista roadmap step 46): a SURFACE capture is 100% in

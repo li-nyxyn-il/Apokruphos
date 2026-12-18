@@ -877,9 +877,13 @@ mod tests {
             .expect("a free cell next to the party");
         let cell = WorldCell::new(corner.x + target.x, corner.y + target.y);
         // The ground streams in on background tasks: wait for the field's
-        // cell and for the camera to finish easing. A deadline, not a count of
-        // updates, so a busy test machine gets the same wall-clock time.
+        // cell, for the camera to finish easing, and for the streaming to
+        // finish. The camera stands on the ground (`rig::ground_height`), so
+        // a chunk arriving between the aim and the tap would move it and the
+        // tap would miss. A deadline, not a count of updates, so a busy test
+        // machine gets the same wall-clock time.
         let mut height = None;
+        let mut last_camera = None;
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         while std::time::Instant::now() < deadline {
             app.update();
@@ -890,7 +894,16 @@ mod tests {
                 let (x, y) = cell.in_chunk();
                 chunk.height(x, y)
             });
-            if height.is_some() && app.world().resource::<TacticalView>().blend == 1.0 {
+            let streaming = stream.streamer.in_flight() > 0;
+            let camera = app
+                .world_mut()
+                .query_filtered::<&Transform, With<crate::render::camera::WorldCamera>>()
+                .single(app.world())
+                .ok()
+                .copied();
+            let settled = !streaming && camera.is_some() && camera == last_camera;
+            last_camera = camera;
+            if height.is_some() && settled && app.world().resource::<TacticalView>().blend == 1.0 {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));

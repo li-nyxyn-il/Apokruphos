@@ -392,7 +392,7 @@ pub fn tile_swatch(look: CellLook) -> Option<&'static str> {
     })
 }
 
-fn swatch(palette: &Palette, name: &str) -> u8 {
+pub(crate) fn swatch(palette: &Palette, name: &str) -> u8 {
     palette
         .swatches
         .iter()
@@ -401,7 +401,7 @@ fn swatch(palette: &Palette, name: &str) -> u8 {
 }
 
 /// Paints every vertex of `mesh` one palette colour for the surface pass.
-fn painted(mut mesh: Mesh, palette: &Palette, colour: u8) -> Mesh {
+pub(crate) fn painted(mut mesh: Mesh, palette: &Palette, colour: u8) -> Mesh {
     let count = mesh.count_vertices();
     let packed = pack_surface_vertex(palette, colour, SURFACE_ID_GROUND, 0);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![packed; count]);

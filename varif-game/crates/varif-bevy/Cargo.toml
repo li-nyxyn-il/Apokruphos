@@ -17,8 +17,6 @@ editor = ["dep:bevy_egui"]
 # clock, teleport, set stats and items, force fights and more. The web build
 # keeps it too (`data-cargo-features` in index.html).
 dev-menu = ["dep:bevy_egui"]
-# Display-check test card on the title screen (roadmap step 14).
-probe = []
 
 [dependencies]
 varif-core = { path = "../varif-core", features = ["bundled"] }
@@ -41,5 +39,3 @@ bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui
 [dev-dependencies]
 # Validates the 3D view's WESL shaders as the GPU would (the version Bevy's wgpu uses).
 naga = { version = "30.0.2", features = ["wgsl-in"] }
-# Checks that `render::view2d::iso` agrees with the tilemap crate's diamond axes.
-bevy_ecs_tilemap.workspace = true

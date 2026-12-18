@@ -73,12 +73,11 @@ impl PluginGroup for VarifGamePlugins {
         };
         let group = group
             .add(render::hud::HudPlugin)
+            .add(render::fps::FpsPlugin)
             .add(render::dialogue::DialoguePlugin)
             .add(render::fight::FightScreenPlugin)
             .add(game::title::TitlePlugin)
             .add(ChosenView(self.view));
-        #[cfg(feature = "probe")]
-        let group = group.add(game::probe::ProbePlugin);
         #[cfg(feature = "dev-menu")]
         let group = group.add(dev_menu::DevMenuPlugin);
         group

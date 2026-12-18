@@ -362,6 +362,29 @@ pub(crate) fn steer_rig(
     rig.set_if_neq(next);
 }
 
+/// The height of the drawn ground under the party's feet at `focus`,
+/// blended across the cell, so walking freely glides over gentle ground
+/// rather than jumping a step at each cell (playtest of 16 Dec). `None`
+/// until the focus's chunk is built.
+pub fn feet_height(stream: &TerrainStream, focus: &ViewFocus) -> Option<f32> {
+    let n = stream.streamer.neighbourhood(focus.cell.chunk())?;
+    let (x, y) = focus.cell.in_chunk();
+    Some(surface_height(
+        &n,
+        x as i32,
+        y as i32,
+        focus.offset.x + 0.5,
+        focus.offset.y + 0.5,
+    ))
+}
+
+/// Where the party's feet are, from the floating origin, standing on
+/// ground `height` at `focus`.
+pub fn feet_position(focus: &ViewFocus, height: f32, origin: GroundOrigin) -> Vec3 {
+    cell_position(focus.cell, height, origin)
+        + Vec3::new(focus.offset.x, 0.0, focus.offset.y) * CELL_METRES
+}
+
 /// Puts the world camera where the rig says, snapped, with its field of
 /// view, and slides the canvas by what snapping left over.
 #[allow(clippy::too_many_arguments)]
@@ -386,26 +409,12 @@ pub(crate) fn place_camera(
         return;
     };
     let stream = stream.as_deref();
-    // The height of the drawn ground under the party's feet, blended across
-    // the cell, so walking freely glides over gentle ground rather than
-    // jumping a step at each cell (playtest of 16 Dec).
+    // Until the focus's chunk is built, keep the last height.
     let height = stream
-        .and_then(|stream| {
-            let n = stream.streamer.neighbourhood(focus.cell.chunk())?;
-            let (x, y) = focus.cell.in_chunk();
-            Some(surface_height(
-                &n,
-                x as i32,
-                y as i32,
-                focus.offset.x + 0.5,
-                focus.offset.y + 0.5,
-            ))
-        })
-        // Until the focus's chunk is built, keep the last height.
+        .and_then(|stream| feet_height(stream, &focus))
         .or(*last_height);
     *last_height = height;
-    let feet = cell_position(focus.cell, height.unwrap_or(0.0), *origin)
-        + Vec3::new(focus.offset.x, 0.0, focus.offset.y) * CELL_METRES;
+    let feet = feet_position(&focus, height.unwrap_or(0.0), *origin);
     let mut pose = pose(&rig, feet, |at| {
         stream.and_then(|stream| ground_height(stream, *origin, at))
     });
