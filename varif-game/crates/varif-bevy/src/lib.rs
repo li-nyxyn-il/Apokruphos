@@ -71,6 +71,7 @@ impl PluginGroup for VarifGamePlugins {
         };
         let group = group
             .add(render::hud::HudPlugin)
+            .add(render::fps::FpsPlugin)
             .add(render::dialogue::DialoguePlugin)
             .add(render::fight::FightScreenPlugin)
             .add(game::title::TitlePlugin)
