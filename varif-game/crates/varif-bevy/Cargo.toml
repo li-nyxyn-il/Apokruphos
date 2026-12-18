@@ -13,8 +13,6 @@ default = ["editor"]
 # The editor (people, factions and the world) that `--edit` opens. The web build leaves it
 # out (`data-cargo-no-default-features` in index.html).
 editor = ["dep:bevy_egui"]
-# Display-check test card on the title screen (roadmap step 14).
-probe = []
 
 [dependencies]
 varif-core = { path = "../varif-core", features = ["bundled"] }
@@ -37,5 +35,3 @@ bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui
 [dev-dependencies]
 # Validates the 3D view's WESL shaders as the GPU would (the version Bevy's wgpu uses).
 naga = { version = "30.0.2", features = ["wgsl-in"] }
-# Checks that `render::view2d::iso` agrees with the tilemap crate's diamond axes.
-bevy_ecs_tilemap.workspace = true
