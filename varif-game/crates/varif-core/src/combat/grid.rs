@@ -129,6 +129,38 @@ pub struct FightGrid {
     pub origin: Option<WorldCell>,
 }
 
+/// The paths from one cell to every other, from [`FightGrid::paths_from`].
+#[derive(Clone, Debug)]
+pub struct PathTree {
+    from: Cell,
+    came_from: Vec<Option<Cell>>,
+}
+
+impl PathTree {
+    /// The same as `grid.path(from, to)`, for the grid the tree was made
+    /// on.
+    pub fn path_to(&self, grid: &FightGrid, to: Cell) -> Option<Vec<Cell>> {
+        if to == self.from {
+            return Some(Vec::new());
+        }
+        if !grid.walkable(to) {
+            return None;
+        }
+        let mut path = vec![to];
+        let mut at = to;
+        loop {
+            let prev = self.came_from[grid.index(at)]?;
+            if prev == self.from {
+                break;
+            }
+            path.push(prev);
+            at = prev;
+        }
+        path.reverse();
+        Some(path)
+    }
+}
+
 /// How a wall between `a` and `b` is keyed: the lower cell first.
 pub fn wall_key(a: Cell, b: Cell) -> (Cell, Cell) {
     if a <= b {
@@ -263,6 +295,7 @@ impl FightGrid {
             return BTreeMap::new();
         }
         let size = self.width as usize * self.height as usize;
+        let walkable = self.walkable_table();
         let mut best: Vec<u32> = vec![u32::MAX; size];
         let mut open = BinaryHeap::new();
         best[self.index(from)] = 0;
@@ -272,7 +305,7 @@ impl FightGrid {
             if best[self.index(cell)] < cost {
                 continue;
             }
-            for (next, step) in self.steps_from(cell) {
+            for (next, step) in self.steps_with(cell, &walkable) {
                 let next_cost = cost + step;
                 let i = self.index(next);
                 if next_cost <= limit && next_cost < best[i] {
@@ -297,10 +330,16 @@ impl FightGrid {
     /// The walkable neighbours of `cell` and what stepping to each costs,
     /// with no step across a wall and no diagonal that cuts a blocked or
     /// walled corner.
-    fn steps_from(&self, cell: Cell) -> impl Iterator<Item = (Cell, u32)> + '_ {
+    /// `walkable` says which cells can be stood on: a search reads it from a
+    /// table it makes once ([`Self::walkable_table`]).
+    fn steps_with<'a>(
+        &'a self,
+        cell: Cell,
+        walkable: impl Fn(Cell) -> bool + 'a,
+    ) -> impl Iterator<Item = (Cell, u32)> + 'a {
         DIRECTIONS.iter().filter_map(move |&(dx, dy)| {
             let next = Cell::new(cell.x + dx, cell.y + dy);
-            if !self.walkable(next) {
+            if !walkable(next) {
                 return None;
             }
             let diagonal = dx != 0 && dy != 0;
@@ -310,7 +349,7 @@ impl FightGrid {
             if diagonal {
                 let across = Cell::new(cell.x + dx, cell.y);
                 let down = Cell::new(cell.x, cell.y + dy);
-                if !self.walkable(across) || !self.walkable(down) {
+                if !walkable(across) || !walkable(down) {
                     return None;
                 }
                 // The same rule for walls as for blocked corners: none of
@@ -327,9 +366,52 @@ impl FightGrid {
         })
     }
 
+    /// Whether each cell is walkable, as a flat table by [`Self::index`],
+    /// and a test that reads it.
+    fn walkable_table(&self) -> impl Fn(Cell) -> bool + '_ {
+        let table: Vec<bool> = (0..self.height as i32)
+            .flat_map(|y| (0..self.width as i32).map(move |x| Cell::new(x, y)))
+            .map(|cell| !self.blocked.contains(&cell))
+            .collect();
+        move |cell| self.in_bounds(cell) && table[self.index(cell)]
+    }
+
     /// The index of an in-bounds cell in a flat table of the grid.
     fn index(&self, cell: Cell) -> usize {
         cell.y as usize * self.width as usize + cell.x as usize
+    }
+
+    /// Every path [`FightGrid::path`] would find from `from`, from one
+    /// search. The same Dijkstra, run to the end instead of stopping at the
+    /// goal: a cell's way back is fixed once it is settled, so each path is
+    /// the one `path` finds. The enemy planner asks for many paths from the
+    /// same few cells.
+    pub fn paths_from(&self, from: Cell) -> PathTree {
+        let size = self.width as usize * self.height as usize;
+        let mut came_from: Vec<Option<Cell>> = vec![None; size];
+        if self.in_bounds(from) {
+            let walkable = self.walkable_table();
+            let mut best: Vec<u32> = vec![u32::MAX; size];
+            let mut open = BinaryHeap::new();
+            best[self.index(from)] = 0;
+            open.push(Reverse((0u32, from.x, from.y)));
+            while let Some(Reverse((cost, x, y))) = open.pop() {
+                let cell = Cell::new(x, y);
+                if best[self.index(cell)] < cost {
+                    continue;
+                }
+                for (next, step) in self.steps_with(cell, &walkable) {
+                    let next_cost = cost + step;
+                    let i = self.index(next);
+                    if next_cost < best[i] {
+                        best[i] = next_cost;
+                        came_from[i] = Some(cell);
+                        open.push(Reverse((next_cost, next.x, next.y)));
+                    }
+                }
+            }
+        }
+        PathTree { from, came_from }
     }
 
     fn search(&self, from: Cell, goal: impl Fn(Cell) -> bool) -> Option<(Cell, Vec<Cell>)> {
@@ -339,6 +421,7 @@ impl FightGrid {
         // Flat tables rather than maps: the same search, much cheaper, and
         // the planner runs it often.
         let size = self.width as usize * self.height as usize;
+        let walkable = self.walkable_table();
         let mut best: Vec<u32> = vec![u32::MAX; size];
         let mut came_from: Vec<Option<Cell>> = vec![None; size];
         let mut open = BinaryHeap::new();
@@ -362,7 +445,7 @@ impl FightGrid {
                 path.reverse();
                 return Some((cell, path));
             }
-            for (next, step) in self.steps_from(cell) {
+            for (next, step) in self.steps_with(cell, &walkable) {
                 let next_cost = cost + step;
                 let i = self.index(next);
                 if next_cost < best[i] {
@@ -389,6 +472,33 @@ mod tests {
         assert_eq!(RangeBand::of_distance(5), RangeBand::Far);
         assert_eq!(RangeBand::of_distance(10), RangeBand::Far);
         assert_eq!(RangeBand::of_distance(11), RangeBand::Out);
+    }
+
+    /// One search from a cell finds the very path `path` finds to every
+    /// other cell, ties included, round blocked cells and walls.
+    #[test]
+    fn a_path_tree_gives_the_same_paths_as_path() {
+        let mut grid = FightGrid::open(9, 7);
+        for y in 1..6 {
+            grid.blocked.insert(Cell::new(4, y));
+        }
+        grid.walls
+            .insert(wall_key(Cell::new(6, 2), Cell::new(6, 3)));
+        grid.walls
+            .insert(wall_key(Cell::new(2, 4), Cell::new(3, 4)));
+        let cells: Vec<Cell> = (-1..8)
+            .flat_map(|y| (-1..10).map(move |x| Cell::new(x, y)))
+            .collect();
+        for &from in &cells {
+            let tree = grid.paths_from(from);
+            for &to in &cells {
+                assert_eq!(
+                    tree.path_to(&grid, to),
+                    grid.path(from, to),
+                    "{from:?} to {to:?}"
+                );
+            }
+        }
     }
 
     /// On an open field a straight path is straight and a diagonal path is
