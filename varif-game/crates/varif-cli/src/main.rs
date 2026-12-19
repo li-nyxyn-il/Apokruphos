@@ -15,11 +15,17 @@
 //! `cargo run -- road-shapes [trace|draft] [--dry-run] [<from> <to>]...`
 //! gives roads their shape on the strategic map, the slice's three by
 //! default, and writes it into `data/world/roads.ron`.
+//!
+//! `cargo run --release -- sim-fights [fights] [first seed]` plays 1,000
+//! fights against each combat archetype and prints win, break and flee
+//! rates; `cargo run --release -- bench-ai [fights]` times the planner in a
+//! fight of 16 AI foes against a party of 6.
 
 mod check;
 mod gen;
 mod placeholder;
 mod road_shapes;
+mod sim;
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -132,6 +138,12 @@ fn main() {
     }
     if args.get(1).map(String::as_str) == Some("road-shapes") {
         process::exit(road_shapes::run(&args[2..]));
+    }
+    if args.get(1).map(String::as_str) == Some("sim-fights") {
+        process::exit(sim::run_sim(&args[2..]));
+    }
+    if args.get(1).map(String::as_str) == Some("bench-ai") {
+        process::exit(sim::run_bench(&args[2..]));
     }
     let path = env::args()
         .nth(1)
