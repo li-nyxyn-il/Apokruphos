@@ -35,7 +35,7 @@
 
 use super::event::Struck;
 use super::fighter::{Combatant, Side};
-use super::grid::{step_cost, Cell, FightGrid, RangeBand, STEP_COST, SUBCELLS};
+use super::grid::{step_cost, Cell, FightGrid, PathTree, RangeBand, STEP_COST, SUBCELLS};
 use super::key::ActorKey;
 use super::order::{Order, Plan, SUB_STEPS};
 use super::planner::{
@@ -288,7 +288,7 @@ fn trace_with(
             Some(Running::Follow(band)) => {
                 credit += speed * STEP_COST;
                 while !band.reaches(here, aim) {
-                    let Some(&next) = grid.path(here, aim).as_ref().and_then(|p| p.first()) else {
+                    let Some(&next) = path(here, aim).as_ref().and_then(|p| p.first()) else {
                         break;
                     };
                     let cost = step_cost(here, next);
@@ -474,8 +474,8 @@ pub struct Intent {
     pub slots: BTreeMap<ActorKey, Cell>,
 }
 
-/// Paths found this planning, by (from, to).
-type PathCache = BTreeMap<(Cell, Cell), Option<Vec<Cell>>>;
+/// One search's worth of paths for each cell they start from.
+type PathCache = BTreeMap<Cell, PathTree>;
 
 /// What one side reads off the fight before anyone plans.
 pub struct Reading<'a> {
@@ -709,12 +709,12 @@ impl<'a> Reading<'a> {
     }
 
     fn path(&self, from: Cell, to: Cell) -> Option<Vec<Cell>> {
-        if let Some(found) = self.paths.borrow().get(&(from, to)) {
-            return found.clone();
-        }
-        let found = self.fight.grid.path(from, to);
-        self.paths.borrow_mut().insert((from, to), found.clone());
-        found
+        let grid = &self.fight.grid;
+        self.paths
+            .borrow_mut()
+            .entry(from)
+            .or_insert_with(|| grid.paths_from(from))
+            .path_to(grid, to)
     }
 
     /// How likely opponent `p` is to go for `me`, out of 100 (AI design
