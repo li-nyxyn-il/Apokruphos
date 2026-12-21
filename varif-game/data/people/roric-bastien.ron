@@ -1,0 +1,48 @@
+(
+    key: "roric-bastien",
+    name: "Roric of Bastien",
+    title: "Chief Magistrate of Bastien",
+    at: "lytzvia",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 49,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Flame,
+        health: 95,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 110,
+        resilience_max: 110,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+        ],
+        background: "Vaer",
+        primary: "county-bastien",
+        secondary: [],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "lytzvia",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

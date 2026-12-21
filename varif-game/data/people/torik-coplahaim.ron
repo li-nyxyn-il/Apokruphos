@@ -1,0 +1,48 @@
+(
+    key: "torik-coplahaim",
+    name: "Torik of Coplahaim",
+    title: "Chief Magistrate of Coplahaim",
+    at: "coplahaim",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 44,
+        blood: Red,
+        heritage: Shentzi,
+        akstada: Wall,
+        health: 95,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 110,
+        resilience_max: 110,
+        vitality_bonus: 0,
+        tongues: [
+            Shentz,
+        ],
+        background: "Vaer",
+        primary: "county-coplahaim",
+        secondary: [],
+        level: 2,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "coplahaim",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

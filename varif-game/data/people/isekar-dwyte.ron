@@ -28,6 +28,7 @@
         primary: "line-dwyte",
         secondary: [
             "county-stonesteps",
+            "province-lorem",
         ],
         level: 4,
         inventory: [],

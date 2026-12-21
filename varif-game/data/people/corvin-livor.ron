@@ -1,0 +1,48 @@
+(
+    key: "corvin-livor",
+    name: "Corvin Livor",
+    title: "Prefect of Livanne",
+    at: "allenia",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 47,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Bastion,
+        health: 105,
+        fatigue: 105,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+        ],
+        background: "Hylvaer",
+        primary: "county-livanne",
+        secondary: [],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "allenia",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

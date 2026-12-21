@@ -1,0 +1,48 @@
+(
+    key: "kaelor-skarn",
+    name: "Kaelor Skarn",
+    title: "Prefect of Alyngrad",
+    at: "lytzvia",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 45,
+        blood: Red,
+        heritage: Vhinhili,
+        akstada: Crow,
+        health: 115,
+        fatigue: 110,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Vinhili,
+        ],
+        background: "Hylvaer",
+        primary: "county-alyngrad",
+        secondary: [],
+        level: 5,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "lytzvia",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

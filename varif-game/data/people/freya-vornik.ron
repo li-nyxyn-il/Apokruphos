@@ -1,0 +1,48 @@
+(
+    key: "freya-vornik",
+    name: "Freya Vornik",
+    title: "Right Hand of Evre",
+    at: "lytzvia",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 32,
+        blood: Red,
+        heritage: Vhinhili,
+        akstada: Bastion,
+        health: 110,
+        fatigue: 110,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Vinhili,
+        ],
+        background: "Hylvisi",
+        primary: "province-evre",
+        secondary: [],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "lytzvia",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

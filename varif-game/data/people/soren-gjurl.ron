@@ -29,6 +29,7 @@
         primary: "line-gjurl",
         secondary: [
             "province-ishyn",
+            "county-aebyni",
         ],
         level: 4,
         inventory: [],

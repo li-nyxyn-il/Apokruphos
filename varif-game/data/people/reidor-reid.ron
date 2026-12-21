@@ -29,6 +29,7 @@
         primary: "line-reid",
         secondary: [
             "county-vingrotz",
+            "province-khazavin",
         ],
         level: 4,
         inventory: [],
