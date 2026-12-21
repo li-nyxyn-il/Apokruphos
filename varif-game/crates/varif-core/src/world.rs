@@ -613,6 +613,10 @@ pub struct World {
     /// Dead animals lying where they fell until they spoil (C5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carcasses: Vec<crate::mob::Carcass>,
+    /// The chunks whose roaming animals the party has killed or driven off,
+    /// and the day it did ([`crate::roam::CLEARED_DAYS`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub cleared: std::collections::BTreeMap<crate::space::ChunkCoord, u64>,
     /// Where each place sits on the strategic map (`map_layout.ron`), by
     /// place key, in map cells. The sun reads it for smooth latitude
     /// (Casimir, 16 Dec 2026: "Read the map file"). The front end sets it

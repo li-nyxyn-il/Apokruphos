@@ -289,11 +289,44 @@ impl Plugin for LevelPlugin {
             )
             .add_systems(
                 Update,
-                ground_new_fights
+                (live_on_the_ground, ground_new_fights)
+                    .chain()
                     .in_set(GameSet::Command)
                     .after(super::clock::pump_clock)
                     .run_if(resource_exists::<GameWorld>),
             );
+    }
+}
+
+/// While the clock runs in real time, the creatures around a party that is
+/// dropped in live through the seconds it moved, and may come at the party
+/// ([`Bubble::pass_time`]). A step pays its own time in [`Bubble::step`].
+fn live_on_the_ground(
+    seconds: Option<ResMut<super::clock::GroundSeconds>>,
+    ground: Option<Res<WorldGround>>,
+    mut bubble: ResMut<ActiveBubble>,
+    mut game: ResMut<GameWorld>,
+    mut events: MessageWriter<CoreEvent>,
+    mut refused: MessageWriter<CommandRefused>,
+) {
+    let Some(mut seconds) = seconds.filter(|s| s.0 > 0) else {
+        return;
+    };
+    let quarters = std::mem::take(&mut seconds.0).saturating_mul(4);
+    let (Some(ground), true) = (ground, bubble.is_dropped_in()) else {
+        return;
+    };
+    let Some(active) = bubble.0.as_mut() else {
+        return;
+    };
+    match active.pass_time(&mut game.0, &ground.gen, quarters) {
+        Ok(began) => {
+            events.write_batch(began.into_iter().map(CoreEvent));
+        }
+        Err(BubbleError::Refused(error)) => {
+            refused.write(CommandRefused(error));
+        }
+        Err(_) => {}
     }
 }
 
@@ -970,6 +1003,58 @@ mod tests {
         assert!(!app.world().resource::<StrategyView>().active);
     }
 
+    /// Wolves near a party that stands still on the road come at it as the
+    /// real-time clock runs, and the fight is on the ground.
+    #[test]
+    fn creatures_come_at_a_standing_party_in_real_time() {
+        let mut world = first_leg();
+        let at = |world: &VarifWorld, key| world.find_place(key).unwrap();
+        let (from, to) = (at(&world, "yhlgrym"), at(&world, "atzhaim"));
+        let road = *world.road_between(from, to).unwrap();
+        world.party_at = from;
+        world.party_site = None;
+        world.party_pos = None;
+        world.time_mode = varif_core::TimeMode::RealTime;
+        world.journey = Some(varif_core::Journey {
+            from,
+            to,
+            length: road.length,
+            walked: varif_core::Distance::from_walk_minutes(60),
+            encounter_chance: 0,
+            last_encounter_roll: None,
+        });
+        let mut app = three_d_app_with(world);
+        send_level(&mut app, LevelAction::DropIn);
+        let mut bubble = app.world_mut().resource_mut::<ActiveBubble>();
+        let active = bubble.0.as_mut().expect("dropped in");
+        let party = active.party;
+        let cell = (4..12)
+            .map(|dx| party.offset(dx, 0))
+            .find(|&c| {
+                active
+                    .cell(c)
+                    .is_some_and(|(_, f)| varif_core::cell_walkable(f))
+            })
+            .unwrap();
+        active.mobs = vec![varif_core::MobInstance {
+            uid: varif_core::MobUid(1),
+            def: varif_core::MobId::new("wolf"),
+            cell,
+            home: active.centre,
+            state: varif_core::MobState::Idle,
+        }];
+        // A game second a real second: a tenth of one each update.
+        for _ in 0..600 {
+            app.update();
+            if app.world().resource::<GameWorld>().0.fight.is_some() {
+                break;
+            }
+        }
+        let fight = &app.world().resource::<GameWorld>().0.fight;
+        let fight = &fight.as_ref().expect("the wolf attacks").fight;
+        assert!(fight.grid.origin.is_some());
+    }
+
     #[test]
     fn can_drop_in_follows_rules() {
         let mut world = first_leg();
@@ -1272,6 +1357,15 @@ mod tests {
             assert_eq!(start, cli_bubble.as_ref().unwrap().party);
             let path = road_path_from(&gen, from, to, start, max_steps);
             for &cell in path.iter().skip(1) {
+                // No roaming creatures: this walk is about the road.
+                app.world_mut()
+                    .resource_mut::<ActiveBubble>()
+                    .0
+                    .as_mut()
+                    .unwrap()
+                    .mobs
+                    .clear();
+                cli_bubble.as_mut().unwrap().mobs.clear();
                 send_level(app, LevelAction::Step(cell));
                 if refused(app).contains(&CommandError::TooTired) {
                     assert_eq!(
