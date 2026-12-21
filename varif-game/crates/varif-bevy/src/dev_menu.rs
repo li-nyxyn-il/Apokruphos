@@ -9,6 +9,8 @@
 //! Built with the `dev-menu` feature, which is on by default and in the web
 //! build. `cargo bevy --no-default-features --features editor` leaves it out.
 
+use std::sync::OnceLock;
+
 use bevy::prelude::*;
 use bevy_egui::{
     egui, input::EguiWantsInput, EguiContexts, EguiGlobalSettings, EguiPlugin,
@@ -118,6 +120,8 @@ pub struct DevMenu {
     rects: Vec<egui::Rect>,
     // Time.
     year: u32,
+    /// Whether `year` has been filled in from the world's clock yet.
+    year_set: bool,
     month: u32,
     day: u32,
     hour: u32,
@@ -153,6 +157,7 @@ impl Default for DevMenu {
             log: Vec::new(),
             rects: Vec::new(),
             year: 0,
+            year_set: false,
             month: 1,
             day: 1,
             hour: 12,
@@ -264,7 +269,9 @@ fn dev_menu_ui(
     let in_title = mode.is_some_and(|m| matches!(m.get(), Mode::Title | Mode::Editor));
 
     let button = egui::Area::new(egui::Id::new("dev_toggle"))
-        .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-6.0, 6.0))
+        // Under the compass (or the strategy map's Parchment button) and the
+        // F3 readout, which share the top right corner.
+        .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-6.0, 84.0))
         .show(&ctx, |ui| {
             let label = if menu.open { "DEV x" } else { "DEV" };
             let button = egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend);
@@ -386,9 +393,11 @@ fn state_tab(ui: &mut egui::Ui, world: &World) {
             j.length
         )
     });
-    let weather = Climates::parse(WEATHER_RON)
-        .ok()
-        .and_then(|c| world.party_weather(&c))
+    static CLIMATES: OnceLock<Option<Climates>> = OnceLock::new();
+    let weather = CLIMATES
+        .get_or_init(|| Climates::parse(WEATHER_RON).ok())
+        .as_ref()
+        .and_then(|c| world.party_weather(c))
         .map_or("-".to_string(), |w| {
             format!(
                 "{:?}, wind {} from {}°, {:?}{}",
@@ -523,7 +532,7 @@ fn time_tab(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World, out: &mut Vec<
         ui.label("Next:");
         for (label, hour) in [("dawn", 6), ("noon", 12), ("dusk", 19), ("midnight", 0)] {
             if ui.button(label).clicked() {
-                let date = if hour > world.hour || (hour == world.hour && world.minute == 0) {
+                let date = if hour > world.hour {
                     world.date
                 } else {
                     world.date.next_day()
@@ -542,8 +551,9 @@ fn time_tab(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World, out: &mut Vec<
     });
     ui.separator();
     ui.strong("Set the clock");
-    if menu.year == 0 && world.date.year != 0 {
+    if !menu.year_set {
         menu.year = world.date.year;
+        menu.year_set = true;
     }
     ui.horizontal(|ui| {
         ui.label("Year");
@@ -948,6 +958,8 @@ fn items_tab(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World, out: &mut Vec
     let Some(sheet) = world.person(id).and_then(|p| p.sheet.as_ref()) else {
         return;
     };
+    // Wear, use and take off act on the player's own gear only.
+    let is_player = Some(id) == world.player_id();
     ui.separator();
     ui.strong("Pack");
     if sheet.inventory.is_empty() {
@@ -973,7 +985,7 @@ fn items_tab(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World, out: &mut Vec
                     );
                 }
             }
-            if item.slot.is_some() && id == world.player_id().unwrap_or(id) {
+            if item.slot.is_some() && is_player {
                 if let Some(slot) = item.slot {
                     if ui.small_button("wear").clicked() {
                         out.push(Command::Equip {
@@ -983,7 +995,7 @@ fn items_tab(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World, out: &mut Vec
                     }
                 }
             }
-            if !item.effects.is_empty() && ui.small_button("use").clicked() {
+            if is_player && !item.effects.is_empty() && ui.small_button("use").clicked() {
                 out.push(Command::Use {
                     item: item.name.clone(),
                 });
@@ -995,7 +1007,7 @@ fn items_tab(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World, out: &mut Vec
         for worn in &sheet.equipped {
             ui.horizontal(|ui| {
                 ui.label(format!("{:?}: {}", worn.slot, worn.item.name));
-                if ui.small_button("take off").clicked() {
+                if is_player && ui.small_button("take off").clicked() {
                     out.push(Command::Unequip { slot: worn.slot });
                 }
             });

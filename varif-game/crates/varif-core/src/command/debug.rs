@@ -8,6 +8,7 @@
 //! world refuses everything else; the few that make no sense there say so.
 
 use super::*;
+use crate::calendar::DAYS_PER_YEAR;
 use crate::combat::Wound;
 use crate::weather::SkyState;
 
@@ -150,6 +151,14 @@ pub enum DebugCommand {
 
 impl World {
     pub(super) fn apply_debug(&mut self, debug: DebugCommand) -> Result<Vec<Event>, CommandError> {
+        // A clock that is no time of day is refused before the note names
+        // it, since the note writes out the date.
+        if let DebugCommand::SetClock {
+            date, hour, minute, ..
+        } = &debug
+        {
+            check_clock(*date, *hour, *minute)?;
+        }
         let note = debug_note(self, &debug);
         let mut events = match debug {
             DebugCommand::AdvanceMinutes { minutes } => {
@@ -228,14 +237,39 @@ impl World {
                 if p.dead {
                     return Err(CommandError::DebugRefused("they are dead".into()));
                 }
-                // Stand them beside the party first, so joining finds them here.
+                if p.in_party {
+                    return Err(CommandError::AlreadyInParty);
+                }
+                // Stand them beside the party first, so joining finds them
+                // here. Their post and schedule are put back afterwards, so
+                // a dismissal sends them home, and a refusal changes nothing.
                 let (at, site) = (self.party_at, self.party_site);
                 let p = &mut self.people[person.index()];
+                let (was_at, was_site) = (p.at, p.site);
+                let schedule = std::mem::take(&mut p.schedule);
                 p.at = at;
                 p.site = site;
-                p.schedule = Schedule::default();
-                self.npc_walks.remove(&person);
-                self.join(person, true)?
+                let walk = self.npc_walks.remove(&person);
+                let joined = self.join(person, true);
+                let p = &mut self.people[person.index()];
+                p.schedule = schedule;
+                match joined {
+                    Ok(events) => {
+                        if let Some(before) = p.before_joining.as_mut() {
+                            before.at = was_at;
+                            before.site = was_site;
+                        }
+                        events
+                    }
+                    Err(error) => {
+                        p.at = was_at;
+                        p.site = was_site;
+                        if let Some(walk) = walk {
+                            self.npc_walks.insert(person, walk);
+                        }
+                        return Err(error);
+                    }
+                }
             }
             DebugCommand::LeaveParty { person } => self.dismiss(person)?,
             DebugCommand::Revive { person } => {
@@ -314,20 +348,8 @@ impl World {
         minute: u32,
         simulate: bool,
     ) -> Result<Vec<Event>, CommandError> {
-        if hour >= HOURS_PER_DAY || minute >= MINUTES_PER_HOUR {
-            return Err(CommandError::DebugRefused(format!(
-                "{hour}:{minute:02} is not a time of day"
-            )));
-        }
-        let minute_of = |date: Date, hour: u32, minute: u32| {
-            u64::from(date.days_since(Date {
-                year: 0,
-                day_of_year: 0,
-            })) * u64::from(HOURS_PER_DAY * MINUTES_PER_HOUR)
-                + u64::from(hour * MINUTES_PER_HOUR + minute)
-        };
-        let now = minute_of(self.date, self.hour, self.minute);
-        let then = minute_of(date, hour, minute);
+        let now = self.absolute_minute();
+        let then = date.minute_of(hour, minute);
         if simulate && then > now {
             let mut events = Vec::new();
             let mut left = then - now;
@@ -446,6 +468,10 @@ impl World {
             hostile: def.hostile,
         });
         if def.hostile {
+            // A fight breaks off a conversation, as a teleport does.
+            self.conversation = None;
+            self.conversation_node = None;
+            self.conversation_hub = None;
             let cause = FightCause::Encounter {
                 mob: def.id.clone(),
             };
@@ -453,6 +479,22 @@ impl World {
         }
         Ok(events)
     }
+}
+
+/// Refuses a clock that is no day of the year or no time of day.
+fn check_clock(date: Date, hour: u32, minute: u32) -> Result<(), CommandError> {
+    if date.day_of_year >= DAYS_PER_YEAR {
+        return Err(CommandError::DebugRefused(format!(
+            "day {} is past the end of the year",
+            date.day_of_year
+        )));
+    }
+    if hour >= HOURS_PER_DAY || minute >= MINUTES_PER_HOUR {
+        return Err(CommandError::DebugRefused(format!(
+            "{hour}:{minute:02} is not a time of day"
+        )));
+    }
+    Ok(())
 }
 
 /// Heals `sheet` fully: wounds closed, health, fatigue and resilience full.
@@ -482,7 +524,11 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
             simulate,
         } => format!(
             "clock set to {date} {hour:02}:{minute:02}{}",
-            if *simulate { " (simulated)" } else { "" }
+            if *simulate && date.minute_of(*hour, *minute) > world.absolute_minute() {
+                " (simulated)"
+            } else {
+                ""
+            }
         ),
         DebugCommand::Teleport { place, .. } => {
             format!("party moved to {}", world.place_name(*place))

@@ -6,7 +6,8 @@
 //! own state when the party has dropped in. Loading replaces the world (a
 //! new [`super::WorldGeneration`]); once its ground is built,
 //! [`super::level`] puts the saved bubble back, so a save reloads to the
-//! same state. On the web build there are no files, so both keys say so.
+//! same state. On the web build there are no files, so both keys only say
+//! that saving is not available there.
 
 use std::path::PathBuf;
 
@@ -79,6 +80,10 @@ pub fn run_save_actions(
     for action in actions.read() {
         let shown = path.0.display();
         let message = match action {
+            // The browser build has no files to write or read.
+            _ if cfg!(target_arch = "wasm32") => {
+                "Saving and loading are not available in the browser build.".to_string()
+            }
             SaveAction::Save => {
                 let none = TerrainEdits::new();
                 let edits = ground.as_deref().map_or(&none, |g| &g.gen.maps.edits);

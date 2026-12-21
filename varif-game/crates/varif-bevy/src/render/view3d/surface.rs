@@ -37,7 +37,9 @@ pub const SURFACE_SHADER_SOURCE: &str = include_str!("surface.wesl");
 
 // --- Surface material and object IDs (spec §1.2, §3.4) ----------------------
 // 0 = sky / no surface. 1..=255 = terrain materials. 256..=65535 = objects
-// (characters, props, buildings, mounts) via `SurfaceObjectId`.
+// via `SurfaceObjectId`: 256..1024 for the party and tokens, and from
+// `SURFACE_ID_BUILDING_BASE` up for town buildings, so no building shares
+// the party's ID.
 
 /// Sky or empty canvas pixel: neither LUT-quantised nor outlined.
 pub const SURFACE_ID_SKY: u16 = 0;
@@ -62,6 +64,8 @@ pub const SURFACE_ID_WATER: u16 = 8;
 pub const SURFACE_ID_SKIRT: u16 = 9;
 /// First ID reserved for discrete 3D objects (props, buildings, characters).
 pub const SURFACE_ID_OBJECT_BASE: u16 = 256;
+/// First ID for town buildings, above the block for the party and tokens.
+pub const SURFACE_ID_BUILDING_BASE: u16 = 1024;
 
 // --- Per-surface flags packed in vertex colour alpha ------------------------
 
