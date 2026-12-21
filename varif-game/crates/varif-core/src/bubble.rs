@@ -393,6 +393,7 @@ impl Bubble {
             mob_quarters: minute * u64::from(QUARTERS_PER_MINUTE),
         };
         bubble.fill_with_mobs(world, gen, &bubble_chunks(centre));
+        bubble.call_wraiths(world, &bubble_chunks(centre));
         Ok(bubble)
     }
 
@@ -815,6 +816,8 @@ impl Bubble {
     /// places the people again when the clock has moved or the bubble has.
     /// Creatures leave with their chunk and come with a new one, and are all
     /// drawn afresh when the clock has jumped ([`CATCH_UP_MINUTES`]).
+    /// Wraiths come with a new chunk and on each new hour, and go when their
+    /// time is over.
     pub(crate) fn follow(&mut self, world: &World, gen: &WorldGen) {
         let centre = self.party.chunk();
         let moved = centre != self.centre;
@@ -833,6 +836,8 @@ impl Bubble {
             self.mobs.retain(|m| chunks.contains_key(&m.cell.chunk()));
         }
         let minute = world.absolute_minute();
+        let hour = u64::from(crate::MINUTES_PER_HOUR);
+        let new_hour = minute / hour != self.minute / hour;
         if minute.abs_diff(self.minute) > CATCH_UP_MINUTES {
             self.mobs.clear();
             fresh = bubble_chunks(centre);
@@ -842,6 +847,10 @@ impl Bubble {
             self.people = people_in(world, gen, &self.chunks, minute);
         }
         self.fill_with_mobs(world, gen, &fresh);
+        if new_hour {
+            fresh = bubble_chunks(centre);
+        }
+        self.call_wraiths(world, &fresh);
     }
 
     /// Pulls out: the party's cell back to the macro level. On a road, the

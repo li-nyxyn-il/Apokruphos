@@ -914,8 +914,8 @@ impl World {
             .and_then(|key| self.region(key))
     }
 
-    /// The weather where the party is (Pixel Vista spec §6; visual only,
-    /// D4): its region's climate from `climates`, at the clock's hour.
+    /// The weather where the party is (Pixel Vista spec §6; visual only but
+    /// for [`World::wraiths_abroad`], D4): its region's climate from `climates`, at the clock's hour.
     /// `None` when `climates` lacks that climate.
     pub fn party_weather(
         &self,
@@ -943,6 +943,15 @@ impl World {
     /// round, at the world clock's whole minute.
     pub fn is_daylight(&self) -> bool {
         crate::sun::is_daylight(self.world_time(), self.party_latitude())
+    }
+
+    /// True while the mountain wraiths may walk where the party is: at night,
+    /// in fog (Fauna 6.8; Casimir, 21 Dec 2026).
+    pub fn wraiths_abroad(&self) -> bool {
+        !self.is_daylight()
+            && self
+                .party_weather(crate::weather::climates())
+                .is_some_and(|w| w.sky == crate::weather::SkyState::Fog)
     }
 
     /// The name of the region a place is in, or `None` when the place has no

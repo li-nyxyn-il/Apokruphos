@@ -1,6 +1,8 @@
 //! Visual weather (Pixel Vista roadmap step 60, spec §6 and D4).
 //!
-//! The weather is read only by the view: no sim system reads it, and it
+//! The weather is read by the view, and by one rule: the mountain wraiths
+//! walk only in fog ([`crate::World::wraiths_abroad`]; Casimir, 21 Dec
+//! 2026, the one exception to D4). No other sim system reads it, and it
 //! never touches [`crate::World`]'s own generator. It is a pure function of
 //! the game's seed, a place key (a region's), the climate it has and the
 //! absolute game hour, drawn on its own domain, [`DOMAIN_WEATHER`].
@@ -20,6 +22,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -375,6 +378,16 @@ pub struct Weather {
     /// The wind's force on the Beaufort scale, 0 to 12.
     pub wind_force: u8,
     pub visibility: Visibility,
+}
+
+/// The climates of `data/world/weather.ron`, built into the program: what
+/// the rules read.
+pub fn climates() -> &'static Climates {
+    static CLIMATES: OnceLock<Climates> = OnceLock::new();
+    CLIMATES.get_or_init(|| {
+        Climates::parse(include_str!("../../../data/world/weather.ron"))
+            .expect("data/world/weather.ron is checked by the tests")
+    })
 }
 
 /// Hours since the start of year 0 at `time`'s hour.

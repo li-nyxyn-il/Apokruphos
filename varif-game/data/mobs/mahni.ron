@@ -4,8 +4,9 @@
 // Wraiths that descend from the hyls in mist, at night and dusk, hungry
 // for hosts (Fauna 6.8). Ordinary weapons pass through them; only rites,
 // wards and spirit-bane items harm them, and their reach drains
-// resilience, not health (Decided, 8 Dec 2026). They are met through
-// MeetMobs only until the height, mist and hour spawn rule is built.
+// resilience, not health (Decided, 8 Dec 2026). They come at
+// night, in fog, on high ground (crates/varif-core/src/roam.rs), and are in
+// no encounter table.
 MobDef(
     id: "mahni",
     name: "Mahni",

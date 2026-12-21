@@ -1,6 +1,7 @@
 // Visual weather (Pixel Vista roadmap step 60, spec §6, D4): for each
-// climate, how the sky moves from one hour to the next, by season. Only the
-// view reads it; no sim system does. A region takes its climate's key in
+// climate, how the sky moves from one hour to the next, by season. The view
+// reads it, and one rule: mountain wraiths walk only in fog, so more fog
+// here means more of them. A region takes its climate's key in
 // `climate` (regions.ron), or "temperate".
 //
 // Each row is a state and where it goes in the next hour, with whole-number
