@@ -55,19 +55,19 @@
     ),
     Raider: (
         focus: Weakest,
-        morale_shift: -10,
-        break_at: 40,
+        morale_shift: 0,
+        break_at: 30,
         break_below_health: 0,
         on_break: Flee,
         defend_below_health: 0,
         heavy_opener: false,
         leash: None,
-        flee_below_health: 30,
+        flee_below_health: 20,
         animal: false,
         pack: false,
         breaks_outnumbered: false,
         stalk: false,
-        weights: (damage: 100, risk: 100, position: 0, ally: 150, morale: 150, aggression: 60),
+        weights: (damage: 100, risk: 70, position: 0, ally: 150, morale: 100, aggression: 80),
     ),
     Guard: (
         focus: Nearest,
@@ -88,7 +88,7 @@
     Beast: (
         focus: Nearest,
         morale_shift: 0,
-        break_at: 30,
+        break_at: 20,
         break_below_health: 50,
         on_break: Flee,
         defend_below_health: 0,
@@ -103,8 +103,8 @@
     ),
     PackHunter: (
         focus: Weakest,
-        morale_shift: 0,
-        break_at: 30,
+        morale_shift: 10,
+        break_at: 20,
         break_below_health: 40,
         on_break: Flee,
         defend_below_health: 0,
@@ -115,7 +115,7 @@
         pack: true,
         breaks_outnumbered: true,
         stalk: true,
-        weights: (damage: 110, risk: 70, position: 0, ally: 150, morale: 100, aggression: 100),
+        weights: (damage: 110, risk: 80, position: 0, ally: 150, morale: 100, aggression: 100),
     ),
     // Animals (C5). A skittish animal only runs; a passive or hunted one
     // runs until it is hurt, then turns on the one who hurt it; a bound
@@ -157,11 +157,11 @@
         on_break: Freeze,
         defend_below_health: 0,
         heavy_opener: false,
-        leash: Some(1),
+        leash: Some(2),
         flee_below_health: 0,
         animal: true,
         steadfast: true,
-        weights: (damage: 100, risk: 30, position: 150, ally: 50, morale: 0, aggression: 0),
+        weights: (damage: 100, risk: 20, position: 150, ally: 50, morale: 0, aggression: 0),
     ),
     // A wraith or a kryptid (combat spec C7; AI design 8.1). Goes for the
     // fighter with the least resilience (focus Weakest reads resilience

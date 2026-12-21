@@ -48,6 +48,9 @@ pub const D_YIELD: u64 = 2;
 /// First draw index of the per-candidate jitter (C3b): the base plus the
 /// candidate's number.
 pub const D_JITTER_BASE: u64 = 16;
+/// First draw index of the tie-break between cells an opponent may step
+/// back to: the base plus the cell's key. Keyed to the opponent.
+pub const D_RETREAT_BASE: u64 = 1 << 20;
 
 /// Morale, from 0 to 100.
 pub const MAX_MORALE: i32 = 100;
