@@ -1,0 +1,48 @@
+(
+    key: "quintus-docks",
+    name: "Quintus of the Docks",
+    title: "Chief Magistrate of Porthelm",
+    at: "porthelm",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 58,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Fox,
+        health: 90,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 120,
+        resilience_max: 120,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+        ],
+        background: "Vaer",
+        primary: "county-porthelm",
+        secondary: [],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "porthelm",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

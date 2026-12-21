@@ -1,0 +1,51 @@
+(
+    key: "demor",
+    name: "Kraiark Demor",
+    title: "Kraiark-Jurist of the Krypt of Demios",
+    at: "voleutz",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 52,
+        blood: Red,
+        heritage: Ptormic,
+        akstada: Wraith,
+        health: 90,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 125,
+        resilience_max: 125,
+        vitality_bonus: 0,
+        tongues: [
+            Ptormyk,
+            Ecumene,
+        ],
+        background: "Kraiark",
+        primary: "ecumenci",
+        secondary: [
+            "county-khazlyn",
+        ],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "voleutz",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

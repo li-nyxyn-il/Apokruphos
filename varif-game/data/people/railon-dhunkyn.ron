@@ -30,6 +30,7 @@
         primary: "line-dhunkyn",
         secondary: [
             "county-heedhaim",
+            "province-hylhaim",
         ],
         level: 4,
         inventory: [],

@@ -29,6 +29,7 @@
         primary: "line-khaz",
         secondary: [
             "county-atzptian",
+            "province-ptian",
         ],
         level: 4,
         inventory: [],

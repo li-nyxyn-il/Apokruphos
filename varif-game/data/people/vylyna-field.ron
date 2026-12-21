@@ -28,7 +28,9 @@
         ],
         background: "Hylvisi",
         primary: "line-field",
-        secondary: [],
+        secondary: [
+            "county-klate",
+        ],
         level: 3,
         inventory: [],
         equipped: [],

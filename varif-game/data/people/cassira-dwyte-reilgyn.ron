@@ -29,6 +29,7 @@
         primary: "reilgyn",
         secondary: [
             "line-dwyte",
+            "province-elohias",
         ],
         level: 3,
         inventory: [],

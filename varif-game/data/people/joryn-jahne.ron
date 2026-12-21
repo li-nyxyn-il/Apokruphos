@@ -27,7 +27,9 @@
         ],
         background: "Hylvaer",
         primary: "line-jahne",
-        secondary: [],
+        secondary: [
+            "county-iden",
+        ],
         level: 3,
         inventory: [],
         equipped: [],

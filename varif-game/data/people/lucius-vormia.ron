@@ -1,0 +1,48 @@
+(
+    key: "lucius-vormia",
+    name: "Lucius of Vormia",
+    title: "Chief Magistrate of Vormia",
+    at: "vormia",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 54,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Lamb,
+        health: 90,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+        ],
+        background: "Vaer",
+        primary: "county-vormia",
+        secondary: [],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "vormia",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

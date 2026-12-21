@@ -28,6 +28,7 @@
         primary: "line-skyf",
         secondary: [
             "line-wren",
+            "pynumbra-kaskaedia",
         ],
         level: 3,
         inventory: [],

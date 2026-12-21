@@ -54,9 +54,15 @@ fn player(world: &World) -> PersonId {
     world.player_id().unwrap()
 }
 
-/// A world where Hest is a citizen of Klate and Syla of Rythen.
+/// A world where Hest is a citizen of Klate and Syla of Rythen, and Klate's
+/// offices stand empty.
 fn world() -> World {
-    let mut world = load(&file()).unwrap();
+    let mut file = file();
+    let klate = file.factions.iter_mut().find(|f| f.key == "county-klate");
+    let klate = klate.unwrap();
+    klate.head = None;
+    klate.holders.clear();
+    let mut world = load(&file).unwrap();
     let hest = person(&world, "hest");
     let syla = person(&world, "syla");
     join(&mut world, hest, "county-klate", &[]);

@@ -27,7 +27,9 @@
         ],
         background: "Hylvaer",
         primary: "line-sale",
-        secondary: [],
+        secondary: [
+            "county-mpahlamar",
+        ],
         level: 3,
         inventory: [],
         equipped: [],

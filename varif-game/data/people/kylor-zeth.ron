@@ -1,0 +1,48 @@
+(
+    key: "kylor-zeth",
+    name: "Kylor Zeth",
+    title: "Prefect of Kylisys",
+    at: "voleutz",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 39,
+        blood: Red,
+        heritage: Ptormic,
+        akstada: Fox,
+        health: 100,
+        fatigue: 105,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Ptormyk,
+        ],
+        background: "Hylvaer",
+        primary: "county-kylisys",
+        secondary: [],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "voleutz",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

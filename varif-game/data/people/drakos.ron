@@ -1,0 +1,51 @@
+(
+    key: "drakos",
+    name: "Kraiark Drakos",
+    title: "Kraiark-Jurist of Law, Chief Magistrate of Drazihaim",
+    at: "drazihaim",
+    site: Some("krypt"),
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 58,
+        blood: Red,
+        heritage: Shentzi,
+        akstada: Dragon,
+        health: 90,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 125,
+        resilience_max: 125,
+        vitality_bonus: 0,
+        tongues: [
+            Shentz,
+            Ecumene,
+        ],
+        background: "Kraiark",
+        primary: "ecumenci",
+        secondary: [
+            "county-drazihaim",
+        ],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "drazihaim",
+                site: Some("krypt"),
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

@@ -27,7 +27,9 @@
         ],
         background: "Nivaer",
         primary: "line-wren",
-        secondary: [],
+        secondary: [
+            "province-lytzvia",
+        ],
         level: 2,
         inventory: [],
         equipped: [],

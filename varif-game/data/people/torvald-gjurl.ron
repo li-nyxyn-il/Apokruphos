@@ -27,7 +27,9 @@
         ],
         background: "Nivaer",
         primary: "line-gjurl",
-        secondary: [],
+        secondary: [
+            "province-ishyn",
+        ],
         level: 2,
         inventory: [],
         equipped: [],
