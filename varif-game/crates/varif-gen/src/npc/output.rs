@@ -69,6 +69,12 @@ pub fn report_text(report: &Report) -> String {
             report.duplicates
         ));
     }
+    if report.left_out > 0 {
+        text.push_str(&format!(
+            "Left out {} NPCs: everyone in the game already has the names that fit them.\n",
+            report.left_out
+        ));
+    }
     if report.stopped_early {
         text.push_str("Stopped early, as asked, when a pool ran out.\n");
     }

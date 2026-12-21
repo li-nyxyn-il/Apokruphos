@@ -4,24 +4,25 @@
 //!
 //! The world is loaded first, so the place is checked, its region is the
 //! default, everyone is put at one of its sites when it has any, and no
-//! generated name or key repeats one already in the cast or the people
-//! files.
+//! generated name or key repeats one already in the cast, the people files
+//! or the `--out` folder.
 
 use std::path::{Path, PathBuf};
 use varif_core::{
     load_world_with_quests, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
-    FactionId, World,
+    Blood, FactionId, World,
 };
 use varif_gen::npc::{
     batch_text, generate, parse_npc_data, report_text, write_batch, Marital, OnExhaust, Params,
-    Sex, Standing, Taken, MAX_COUNT, NPC_DATA_FILE,
+    Registry, Sex, Standing, MAX_COUNT, NPC_DATA_FILE,
 };
 
 const USAGE: &str = "\
 Usage: varif gen-npcs --place <key> [options]
 
 Makes a batch of NPCs who live at a place, and prints them as people files.
-The same seed and options always make the same batch.
+The same seed and options make the same batch, as long as the same people are
+in the game: nobody new takes a name or key that someone already has.
 
   --place <key>        where they live (required)
   --site <key>         one site of the place for everyone; left out, each
@@ -38,7 +39,7 @@ The same seed and options always make the same batch.
   --sex <s>            female, male or any (any)
   --marital <m>        unmarried, married or any, for Line members (any)
   --age <min>-<max>    ages, both included (18-60)
-  --blood <b>          Red, Blue, Black or any (Red)
+  --blood <b>          only Red, until the blood rules exist (Red)
   --akstada <card>     a birth sign, such as Raven or WillowMan, or any (any)
   --faction <key>      a primary faction for everyone
   --role <key>         a role for every commoner, from the data file
@@ -122,28 +123,15 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         std::fs::read_to_string(&gen_path).map_err(|e| format!("{}: {e}", gen_path.display()))?;
     let data = parse_npc_data(&gen_text).map_err(|e| format!("{}: {e}", gen_path.display()))?;
 
-    let place = world
-        .places
-        .iter()
-        .find(|p| p.key == place_key)
-        .ok_or_else(|| format!("no place has the key {place_key}"))?;
+    let mut params = Params::for_place(&world, &place_key, options.region.as_deref()).map_err(
+        |e| match &options.region {
+            None if e.contains("has no region") => format!("{e}; name a region with --region"),
+            _ => e,
+        },
+    )?;
+    let region = params.region.clone();
+    let place = &world.places[world.find_place(&place_key).expect("just found").index()];
     let place_region = place.region.as_ref().map(|r| r.key().to_string());
-    let region = match (&options.region, &place_region) {
-        (Some(region), _) => region.clone(),
-        (None, Some(region)) => region.clone(),
-        (None, None) => {
-            return Err(format!(
-                "{} has no region, so name one with --region",
-                place.name
-            ))
-        }
-    };
-    let mut params = Params::new(region.clone(), place_key.clone());
-    params.sites = place
-        .sites
-        .iter()
-        .map(|s| (s.key.clone(), s.kind))
-        .collect();
     if options.stop {
         params.on_exhaust = OnExhaust::Stop;
     }
@@ -170,11 +158,14 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         }
     }
 
-    let taken = Taken {
-        names: world.people.iter().map(|p| p.name.clone()).collect(),
-        keys: world.people.iter().map(|p| p.key.clone()).collect(),
-    };
-    let batch = generate(&data, &params, &taken).map_err(|e| e.to_string())?;
+    // Everyone in the game, and in the folder being written to, keeps their
+    // name and key.
+    let mut registry = Registry::read(&data_dir.join("people"))?;
+    registry.add_world(&world);
+    if let Some(out) = &options.out {
+        registry.merge(Registry::read(out)?);
+    }
+    let batch = generate(&data, &params, &registry).map_err(|e| e.to_string())?;
     let mut report = report_text(&batch.report);
     if place_region.as_deref().is_some_and(|r| r != region) {
         report.push_str(&format!(
@@ -247,11 +238,12 @@ fn apply(params: &mut Params, flag: &str, value: &str) -> Result<(), String> {
         "--age" => params.age = range(value).ok_or_else(bad)?,
         "--attitude" => params.attitude = range(value).ok_or_else(bad)?,
         "--blood" => {
-            params.blood = if any {
-                None
-            } else {
-                Some(variant(value).ok_or_else(bad)?)
+            // Casimir, 21 Dec 2026 (NPC-06): only Red blood until the blood
+            // rules are designed.
+            if value != "Red" {
+                return Err(format!("{}; only Red until the blood rules exist", bad()));
             }
+            params.blood = Some(Blood::Red);
         }
         "--akstada" => {
             params.akstada = if any {
@@ -307,18 +299,32 @@ mod tests {
         apply(&mut params, "--language", "Ptormyk").unwrap();
         apply(&mut params, "--akstada", "WillowMan").unwrap();
         apply(&mut params, "--age", "20-30").unwrap();
-        apply(&mut params, "--blood", "any").unwrap();
+        apply(&mut params, "--blood", "Red").unwrap();
         assert_eq!(params.language, Some(Tongue::Ptormyk));
         assert_eq!(params.akstada, Some(Akstada::WillowMan));
         assert_eq!(params.age, (20, 30));
-        assert_eq!(params.blood, None);
+        assert_eq!(params.blood, Some(Blood::Red));
+        // Only Red until the blood rules exist (NPC-06, decided 21 Dec 2026).
+        for blood in ["Blue", "Black", "any"] {
+            let error = apply(&mut params, "--blood", blood).unwrap_err();
+            assert!(error.contains("only Red"), "{error}");
+        }
         assert!(apply(&mut params, "--language", "Klingon").is_err());
         assert!(apply(&mut params, "--count", "0").is_err());
         assert!(apply(&mut params, "--sex", "other").is_err());
     }
 
+    /// The text of every file in `dir`, by path.
+    fn files(dir: &Path) -> std::collections::BTreeMap<PathBuf, String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .map(|path| (path.clone(), std::fs::read_to_string(path).unwrap()))
+            .collect()
+    }
+
     #[test]
-    fn a_batch_writes_into_a_folder_and_will_not_overwrite() {
+    fn a_second_batch_with_the_same_seed_adds_new_people_and_overwrites_nobody() {
         let out = std::env::temp_dir().join(format!("varif-gen-npcs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&out);
         let out_arg = out.display().to_string();
@@ -335,13 +341,24 @@ mod tests {
             ]))
         };
         run_it().unwrap();
-        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 3);
+        let first = files(&out);
+        assert_eq!(first.len(), 3);
         // Every one names a site of Yhlgrym, so the game will load them.
-        for entry in std::fs::read_dir(&out).unwrap() {
-            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        for text in first.values() {
             assert!(text.contains("site: Some("), "{text}");
         }
-        assert!(run_it().unwrap_err().contains("already exists"));
+
+        run_it().unwrap();
+        let both = files(&out);
+        assert_eq!(both.len(), 6);
+        for (path, text) in &first {
+            assert_eq!(&both[path], text, "{} changed", path.display());
+        }
+        let names: std::collections::BTreeSet<_> = both
+            .values()
+            .map(|text| ron::from_str::<varif_core::PersonFile>(text).unwrap().name)
+            .collect();
+        assert_eq!(names.len(), 6);
         std::fs::remove_dir_all(&out).unwrap();
     }
 
