@@ -30,6 +30,7 @@
         primary: "line-ihryl",
         secondary: [
             "pynumbra-ptormia",
+            "province-atzhviys",
         ],
         level: 4,
         inventory: [],

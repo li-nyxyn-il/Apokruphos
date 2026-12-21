@@ -29,6 +29,7 @@
         primary: "line-hastings",
         secondary: [
             "province-aelvel",
+            "pynumbra-verdan",
         ],
         level: 3,
         inventory: [],

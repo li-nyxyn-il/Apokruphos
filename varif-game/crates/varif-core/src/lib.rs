@@ -28,6 +28,7 @@ pub mod encounter;
 pub mod faction;
 pub mod fatigue;
 pub mod ids;
+pub mod journal;
 pub mod knowledge;
 pub mod layout;
 pub mod lighting;
@@ -45,6 +46,7 @@ pub mod replay;
 pub mod rng;
 pub mod road_raster;
 pub mod road_shape;
+pub mod roam;
 pub mod sandbox;
 pub mod save;
 pub mod scatter;
@@ -114,6 +116,7 @@ pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
 pub use ids::{PersonId, PlaceId, SiteId};
+pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
 pub use lighting::{
     parse_lighting, KeyLight, LightingError, LightingFile, LightingKey, MoonLook, Rgb, StarLook,
@@ -156,6 +159,10 @@ pub use road_raster::{gate_cell, gate_exit, water_crossings, RoadLine, RoadNet, 
 pub use road_shape::{
     draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,
     SHAPE_LENGTH_SHARE, SLICE_ROADS,
+};
+pub use roam::{
+    spawn_chunk, MobInstance, MobState, MobUid, CATCH_UP_MINUTES, DOMAIN_ROAM, MAX_ROAMING,
+    ROAM_TICK, SPAWN_CLEARANCE,
 };
 pub use sandbox::{sandbox, stand_before, SandboxSetup};
 pub use save::{GameSave, GroundSave, SAVE_FORMAT};

@@ -32,8 +32,8 @@ Nothing in the view reads either yet; that is step A3.
 
 ## Placeholders
 
-- `MOON_CYCLE_DAYS = 40`, and a new moon at the first moment of year 0. Ten
-  cycles fill a year, so every year opens on a new moon.
+- A new moon at the first moment of year 0. The 40-day cycle is settled, and
+  ten cycles fill a year, so every year opens on a new moon.
 - The moon's path has no tilt of its own, so every new moon passes exactly
   over the sun. Nothing draws eclipses.
 - Every brightness, fog density, bloom, exposure and height band in `default.ron`.

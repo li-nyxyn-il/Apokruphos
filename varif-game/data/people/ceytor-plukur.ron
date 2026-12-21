@@ -29,6 +29,7 @@
         primary: "line-plukur",
         secondary: [
             "county-coplahaim",
+            "province-midias",
         ],
         level: 3,
         inventory: [],

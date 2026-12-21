@@ -27,19 +27,10 @@ impl World {
             | SiteKind::Market
             | SiteKind::Landmark => return Err(CommandError::NotAtAnInn),
         };
-        if copper > 0 && self.party_holding(ItemType::Copper) < copper {
+        let (paid, spent) = self.party_pays(copper);
+        if !paid {
             return Err(CommandError::CannotAfford);
         }
-
-        let spent = if copper > 0 {
-            let (spent, effects) = self.party_spends(ItemType::Copper, copper);
-            if !spent {
-                return Err(CommandError::CannotAfford);
-            }
-            effects
-        } else {
-            Vec::new()
-        };
         let on = self.date;
         let fatigue = self.restore_at_inn();
         let mut events = vec![Event::Slept {

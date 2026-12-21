@@ -28,6 +28,7 @@
         primary: "line-burch",
         secondary: [
             "county-korvus",
+            "province-khamperey",
         ],
         level: 3,
         inventory: [],

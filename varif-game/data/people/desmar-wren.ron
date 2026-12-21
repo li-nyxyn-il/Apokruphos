@@ -29,6 +29,7 @@
         primary: "line-wren",
         secondary: [
             "province-lytzvia",
+            "county-lytzvia",
         ],
         level: 3,
         inventory: [],

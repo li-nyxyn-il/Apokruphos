@@ -29,6 +29,7 @@
         primary: "line-wren",
         secondary: [
             "province-ptimitia",
+            "county-ptimitia",
         ],
         level: 3,
         inventory: [],

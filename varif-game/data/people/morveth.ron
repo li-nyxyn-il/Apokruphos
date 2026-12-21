@@ -1,0 +1,51 @@
+(
+    key: "morveth",
+    name: "Hylvannus Morveth",
+    title: "Temple Governor of Atzhaim",
+    at: "atzhaim",
+    site: Some("krypt"),
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 63,
+        blood: Red,
+        heritage: Shentzi,
+        akstada: Acolyte,
+        health: 85,
+        fatigue: 90,
+        road_rest_debt: false,
+        resilience: 130,
+        resilience_max: 130,
+        vitality_bonus: 0,
+        tongues: [
+            Shentz,
+            Ecumene,
+        ],
+        background: "Hylvannus",
+        primary: "ecumenci",
+        secondary: [
+            "county-atzhaim",
+        ],
+        level: 5,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "atzhaim",
+                site: Some("krypt"),
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

@@ -29,6 +29,7 @@
         primary: "line-ihryl",
         secondary: [
             "province-atzhviys",
+            "county-vinhrest",
         ],
         level: 4,
         inventory: [],

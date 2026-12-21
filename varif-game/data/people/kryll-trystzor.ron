@@ -1,0 +1,48 @@
+(
+    key: "kryll-trystzor",
+    name: "Kryll of Trystzor",
+    title: "Chief Magistrate of Trystor",
+    at: "trystzor",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 50,
+        blood: Red,
+        heritage: Ptormic,
+        akstada: Chisel,
+        health: 95,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 110,
+        resilience_max: 110,
+        vitality_bonus: 0,
+        tongues: [
+            Ptormyk,
+        ],
+        background: "Vaer",
+        primary: "county-trystor",
+        secondary: [],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "trystzor",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

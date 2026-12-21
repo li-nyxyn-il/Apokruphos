@@ -13,10 +13,9 @@ use crate::sun::{
     AXIAL_TILT_MDEG,
 };
 
-/// Days from one new moon to the next. PLACEHOLDER: 40, from the lunar
-/// calendar; the manuscript implies a little less. The first moment of year
-/// 0 is a new moon (PLACEHOLDER), and as ten cycles fill a 400-day year, so
-/// is the first of every year.
+/// Days from one new moon to the next: 40, from the lunar calendar. The
+/// first moment of year 0 is a new moon (PLACEHOLDER), and as ten cycles
+/// fill a 400-day year, so is the first of every year.
 pub const MOON_CYCLE_DAYS: u32 = 40;
 
 /// Where the moon stands, seen from the ground, and its phase.

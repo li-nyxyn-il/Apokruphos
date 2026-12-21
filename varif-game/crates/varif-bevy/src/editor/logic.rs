@@ -163,6 +163,11 @@ pub fn split_people_files(
     // Files are added one at a time, so a head in a later file is not there
     // yet: the heads are left out here and checked by the full load.
     let factions = without_heads(factions);
+    // Usually every file is sound, and one load says so. Finding a bad one
+    // takes a load for each file, which is slow with hundreds of people.
+    if load_world_with(main, factions.as_deref(), &files).is_ok() {
+        return (files, Vec::new());
+    }
     let mut good: Vec<(String, String)> = Vec::new();
     let mut broken = Vec::new();
     for file in files {

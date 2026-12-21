@@ -1,0 +1,48 @@
+(
+    key: "emrys-donnan",
+    name: "Emrys of Donnan",
+    title: "Chief Magistrate of Donnan",
+    at: "donnan",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 56,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Raven,
+        health: 90,
+        fatigue: 95,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+        ],
+        background: "Vaer",
+        primary: "county-donnan",
+        secondary: [],
+        level: 3,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "donnan",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

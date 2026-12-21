@@ -6,12 +6,27 @@
 //! not compile until it is described here. Plain `String` building only: the
 //! core stays engine-free.
 
+use crate::character::fewest_coins;
 use crate::combat::{
     ActorKey, CombatEvent, FightCause, Outcome as FightOutcome, ReasonTag, Side, Struck,
     WhiffReason,
 };
 use crate::command::{MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE};
 use crate::{Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, World};
+
+/// A sum of money in the fewest coins, such as "2 gold, 3 silver and
+/// 5 copper". Nothing is "0 copper".
+pub fn coins_text(copper: u32) -> String {
+    let coins: Vec<String> = fewest_coins(copper)
+        .into_iter()
+        .map(|(coin, count)| format!("{count} {}", coin.label().to_lowercase()))
+        .collect();
+    match coins.split_last() {
+        None => "0 copper".to_string(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
 
 /// One line of English for `event`, naming people and places from `world`.
 pub fn event_line(world: &World, event: &Event) -> String {
@@ -148,7 +163,7 @@ pub fn event_line(world: &World, event: &Event) -> String {
             ..
         } => {
             let paid = if *copper > 0 {
-                format!(" Pays {copper} copper.")
+                format!(" Pays {}.", coins_text(*copper))
             } else {
                 String::new()
             };
@@ -431,8 +446,9 @@ pub fn event_line(world: &World, event: &Event) -> String {
             fighters.len()
         ),
         Event::Robbed { person, copper, .. } => format!(
-            "{} is robbed of {copper} copper.",
-            person_name(world, *person)
+            "{} is robbed of {}.",
+            person_name(world, *person),
+            coins_text(*copper)
         ),
         Event::Captured { person, .. } => {
             format!("{} is taken captive.", person_name(world, *person))

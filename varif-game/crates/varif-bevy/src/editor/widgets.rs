@@ -106,14 +106,6 @@ pub fn role_combo(
         });
 }
 
-pub const ITEM_TYPES: [ItemType; 5] = [
-    ItemType::Food,
-    ItemType::Water,
-    ItemType::Wood,
-    ItemType::Copper,
-    ItemType::Goods,
-];
-
 pub const EFFECT_KINDS: [EffectKind; 4] = [
     EffectKind::Equipment,
     EffectKind::Inventory,
@@ -299,7 +291,7 @@ pub fn item_editor(ui: &mut egui::Ui, item: &mut Item, options: ItemEditorOption
                 ui,
                 "item_type",
                 &mut item.item_type,
-                &ITEM_TYPES,
+                &ItemType::ALL,
                 ItemType::label,
             );
             ui.end_row();
