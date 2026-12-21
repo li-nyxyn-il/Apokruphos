@@ -21,3 +21,13 @@ fn the_bench_fight_is_sixteen_ai_foes_against_six() {
     assert_eq!((count(FOES), count(Side::PARTY)), (16, 6));
     assert_eq!(plan_side(&fight, FOES).plans.len(), 16);
 }
+
+/// Fights against someone who holds a post once stalled: a third of them
+/// were still going at the round cap.
+#[test]
+fn fights_against_a_held_post_end() {
+    for archetype in [Archetype::Guard, Archetype::Anchor] {
+        let tally = simulate(archetype, 40, 1);
+        assert!(tally.unfinished <= 2, "{archetype:?}: {tally:?}");
+    }
+}

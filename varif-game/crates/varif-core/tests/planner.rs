@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use varif_core::combat::{
     fnv1a64, plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, DamageKind,
     Fight, FightGrid, Order, Plan, Prediction, RangeBand, ReasonTag, Side, Standing, Struck,
-    Trigger, Weapon, SUB_STEPS,
+    Trigger, Weapon, QUIET_ROUNDS, SHOCK_QUIET, SUB_STEPS,
 };
 use varif_core::{
     load_world, time_on_foot, Command, Event, FactionId, GameMinutes, PersonId, World,
@@ -457,6 +457,34 @@ fn a_broken_fighter_left_alone_rallies() {
     f.ai.observe(&quiet, &quiet, &[]);
     assert!(!f.ai.broken.contains(&B));
     assert_eq!(f.ai.morale_of(f.fighter(B).unwrap()), 75);
+}
+
+/// A fight nobody presses wears down those free to leave it, and a blow
+/// that lands starts the count again.
+#[test]
+fn a_quiet_fight_costs_heart_unless_one_holds_a_post() {
+    let mut f = fight(1, vec![fighter(A, 0, 1, 1), fighter(B, 1, 10, 10)]);
+    with_profile(&mut f, A, Archetype::Brawler, 60);
+    with_profile(&mut f, B, Archetype::Guard, 60);
+    let morale = |f: &Fight, key| f.ai.morale_of(f.fighter(key).unwrap());
+    let still = f.clone();
+    for _ in 0..QUIET_ROUNDS {
+        f.ai.observe(&still, &still, &[]);
+    }
+    assert_eq!((morale(&f, A), morale(&f, B)), (60, 70));
+    f.ai.observe(&still, &still, &[]);
+    f.ai.observe(&still, &still, &[]);
+    assert_eq!((morale(&f, A), morale(&f, B)), (60 + 2 * SHOCK_QUIET, 70));
+    let hit = CombatEvent::AttackResolved {
+        attacker: A,
+        target: B,
+        hit: true,
+        damage: 3,
+        struck: Struck::Health,
+    };
+    f.ai.observe(&still, &still, &[hit]);
+    assert_eq!(f.ai.quiet, 0);
+    assert_eq!(morale(&f, A), 60 + 2 * SHOCK_QUIET);
 }
 
 // ---- in the world --------------------------------------------------------

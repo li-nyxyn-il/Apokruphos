@@ -346,6 +346,24 @@ fn a_hurt_fighter_breaks_off() {
     assert!(cell.distance(Cell::new(2, 2)) > 1);
 }
 
+/// Backing off once cost nothing while closing was paid for, so a fighter
+/// could close and back off for ever without striking.
+#[test]
+fn a_fresh_fighter_that_has_closed_stays_to_strike() {
+    for seed in 1..=20 {
+        let mut frozen = fighter(C, 1, 10, 10);
+        frozen.health = 34;
+        let mut other = fighter(D, 1, 9, 11);
+        other.health = 73;
+        let mut fight = Fight::new(0, seed, field(), [fighter(A, 0, 9, 10), frozen, other]);
+        with_profile(&mut fight, A, Archetype::Brawler, 60);
+        with_profile(&mut fight, C, Archetype::Guard, 60);
+        with_profile(&mut fight, D, Archetype::Guard, 60);
+        let planned = plan_side(&fight, Side(0));
+        assert_ne!(planned.plans[&A].reason, ReasonTag::BreakOff, "seed {seed}");
+    }
+}
+
 #[test]
 fn a_guard_stays_on_its_leash() {
     for seed in 0..15 {
