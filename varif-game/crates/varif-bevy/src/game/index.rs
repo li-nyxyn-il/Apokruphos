@@ -7,6 +7,7 @@
 //! removed. When two entities claim the same id, the lowest entity wins,
 //! so the result does not depend on query order.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use std::collections::BTreeMap;
 use varif_core::{PersonId, PlaceId, SiteId};
@@ -67,21 +68,54 @@ fn place_in(slots: &mut Vec<Option<Entity>>, index: usize, entity: Entity) {
 /// Any place, site or person reference added or changed this frame.
 type AnyRefChanged = Or<(Changed<PlaceRef>, Changed<SiteRef>, Changed<PersonRef>)>;
 
+/// The entities the indexes are built from, and whether any changed.
+#[derive(SystemParam)]
+pub struct RefEntities<'w, 's> {
+    places: Query<'w, 's, (Entity, &'static PlaceRef)>,
+    sites: Query<'w, 's, (Entity, &'static SiteRef)>,
+    people: Query<'w, 's, (Entity, &'static PersonRef)>,
+    changed: Query<'w, 's, (), AnyRefChanged>,
+}
+
+/// The references removed since last frame.
+#[derive(SystemParam)]
+pub struct GoneRefs<'w, 's> {
+    places: RemovedComponents<'w, 's, PlaceRef>,
+    sites: RemovedComponents<'w, 's, SiteRef>,
+    people: RemovedComponents<'w, 's, PersonRef>,
+}
+
+/// The three indexes.
+#[derive(SystemParam)]
+pub struct Indexes<'w> {
+    places: ResMut<'w, PlaceIndex>,
+    sites: ResMut<'w, SiteIndex>,
+    people: ResMut<'w, PersonIndex>,
+}
+
 /// Rebuilds the three indexes when anything they read has changed.
-#[allow(clippy::too_many_arguments)]
 pub fn rebuild_indexes(
     generation: Res<WorldGeneration>,
-    places: Query<(Entity, &PlaceRef)>,
-    sites: Query<(Entity, &SiteRef)>,
-    people: Query<(Entity, &PersonRef)>,
-    changed: Query<(), AnyRefChanged>,
-    mut gone_places: RemovedComponents<PlaceRef>,
-    mut gone_sites: RemovedComponents<SiteRef>,
-    mut gone_people: RemovedComponents<PersonRef>,
-    mut place_index: ResMut<PlaceIndex>,
-    mut site_index: ResMut<SiteIndex>,
-    mut person_index: ResMut<PersonIndex>,
+    refs: RefEntities,
+    gone: GoneRefs,
+    indexes: Indexes,
 ) {
+    let RefEntities {
+        places,
+        sites,
+        people,
+        changed,
+    } = refs;
+    let GoneRefs {
+        places: mut gone_places,
+        sites: mut gone_sites,
+        people: mut gone_people,
+    } = gone;
+    let Indexes {
+        places: mut place_index,
+        sites: mut site_index,
+        people: mut person_index,
+    } = indexes;
     // Read every removal list, so none is left over for the next frame.
     let removed =
         gone_places.read().count() + gone_sites.read().count() + gone_people.read().count();

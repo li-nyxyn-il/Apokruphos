@@ -24,7 +24,6 @@ use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::core_pipeline::tonemapping::tonemapping;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::prelude::*;
-use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::{texture_2d, uniform_buffer};
 use bevy::render::render_resource::{
     BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, CachedRenderPipelineId,
@@ -33,15 +32,14 @@ use bevy::render::render_resource::{
     ShaderStages, ShaderType, Specializer, SpecializerKey, TextureFormat, TextureSampleType,
     UniformBuffer, Variants,
 };
-use bevy::render::renderer::{RenderContext, RenderQueue, ViewQuery};
-use bevy::render::texture::GpuImage;
+use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::view::{ExtractedView, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use std::path::{Path, PathBuf};
 
 use super::id_pass::PixelVistaSurfacePass;
-use super::surface::{SurfaceLighting, SurfacePaletteGpu, SURFACE_ID_SKY};
-use super::targets::PixelVistaTargets;
+use super::params::PassInputs;
+use super::surface::{SurfaceLighting, SURFACE_ID_SKY};
 use crate::render::palette::{LightMode, Palette, PaletteLut};
 
 /// Embedded path for the surface post-process shader.
@@ -211,7 +209,6 @@ fn prepare_surface_post_pipelines(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn surface_post_pass(
     view: ViewQuery<
         (
@@ -222,15 +219,18 @@ fn surface_post_pass(
         ),
         With<PixelVistaSurfacePass>,
     >,
-    targets: Option<Res<PixelVistaTargets>>,
-    palette_gpu: Option<Res<SurfacePaletteGpu>>,
+    pass: PassInputs,
     lighting: Option<Res<SurfaceLighting>>,
-    gpu_images: Res<RenderAssets<GpuImage>>,
     pipeline: Res<SurfacePostPipeline>,
-    pipeline_cache: Res<PipelineCache>,
-    render_queue: Res<RenderQueue>,
     mut ctx: RenderContext,
 ) {
+    let PassInputs {
+        targets,
+        palette_gpu,
+        gpu_images,
+        pipeline_cache,
+        render_queue,
+    } = pass;
     let (extracted_view, view_target, prepass_textures, pipeline_id) = view.into_inner();
 
     let (Some(targets), Some(palette_gpu)) = (targets, palette_gpu) else {

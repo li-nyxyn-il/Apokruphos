@@ -5,6 +5,7 @@
 //! Commands wait while the playback queue plays (design, "The sync
 //! layer"). Skip and Continue are for the queue itself, so they always work.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{Command, GameMinutes, PlaceId, Terrain, World as VarifWorld};
 
@@ -171,24 +172,51 @@ impl Plugin for TravelPlugin {
     }
 }
 
+/// What the HUD's actions read: the world, the picked place, the view, the
+/// bubble and the mode.
+#[derive(SystemParam)]
+pub(crate) struct ActionReads<'w> {
+    game: Res<'w, GameWorld>,
+    selected: Res<'w, SelectedPlace>,
+    view: Option<Res<'w, crate::View>>,
+    bubble: Option<Res<'w, super::level::ActiveBubble>>,
+    mode: Option<Res<'w, State<Mode>>>,
+}
+
+/// What the HUD's actions change: the travel plan, the playback, the note,
+/// the map and the journal.
+#[derive(SystemParam)]
+pub(crate) struct ActionWrites<'w> {
+    plan: ResMut<'w, TravelPlan>,
+    queue: Option<ResMut<'w, PlaybackQueue>>,
+    note: ResMut<'w, HudNote>,
+    map_open: ResMut<'w, MapOpen>,
+    journal: ResMut<'w, JournalOpen>,
+}
+
 /// Turns the HUD's actions into commands. Only Skip and Continue work while
 /// the queue plays, and an open journal can always be closed.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn perform_actions(
     mut actions: MessageReader<HudAction>,
-    game: Res<GameWorld>,
-    selected: Res<SelectedPlace>,
-    view: Option<Res<crate::View>>,
-    bubble: Option<Res<super::level::ActiveBubble>>,
-    mut plan: ResMut<TravelPlan>,
-    mut queue: Option<ResMut<PlaybackQueue>>,
-    mut note: ResMut<HudNote>,
-    mut map_open: ResMut<MapOpen>,
-    mut journal: ResMut<JournalOpen>,
-    mode: Option<Res<State<Mode>>>,
+    reads: ActionReads,
+    writes: ActionWrites,
     mut commands: MessageWriter<GameCommand>,
     mut level_actions: Option<MessageWriter<super::level::LevelAction>>,
 ) {
+    let ActionReads {
+        game,
+        selected,
+        view,
+        bubble,
+        mode,
+    } = reads;
+    let ActionWrites {
+        mut plan,
+        mut queue,
+        mut note,
+        mut map_open,
+        mut journal,
+    } = writes;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
     let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
     for action in actions.read() {

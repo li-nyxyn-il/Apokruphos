@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{Bubble, BubbleError, PlaceId, World as VarifWorld, WorldCell, WorldGen};
 
@@ -346,26 +347,39 @@ fn ground_new_fights(
     }
 }
 
+/// Where the game stands, as [`read_level_keys`] reads it.
+#[derive(SystemParam)]
+struct LevelState<'w> {
+    view: Option<Res<'w, View>>,
+    mode: Option<Res<'w, State<Mode>>>,
+    game: Res<'w, GameWorld>,
+    queue: Option<Res<'w, PlaybackQueue>>,
+    bubble: Res<'w, ActiveBubble>,
+    ground: Option<Res<'w, WorldGround>>,
+}
+
 /// Reads level-switching and ground-walking keys in `View::ThreeD`:
 /// - `M`: toggle between strategy view and dropped-in ground (`HudAction::ToggleMap`).
 /// - `Space`: skip playback (`HudAction::Skip`) while playback is busy without a card.
 /// - `WASD` / arrows (while dropped in): walk freely along the camera heading
 ///   ([`FreeWalk`]), sending the core a step at each cell crossed.
-#[allow(clippy::too_many_arguments)]
 fn read_level_keys(
-    view: Option<Res<View>>,
+    state: LevelState,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     time: Res<Time>,
-    mode: Option<Res<State<Mode>>>,
-    game: Res<GameWorld>,
-    queue: Option<Res<PlaybackQueue>>,
-    bubble: Res<ActiveBubble>,
     rig: Option<Res<CameraRig>>,
-    ground: Option<Res<WorldGround>>,
     mut walk: ResMut<FreeWalk>,
     mut hud_actions: MessageWriter<HudAction>,
     mut level_actions: MessageWriter<LevelAction>,
 ) {
+    let LevelState {
+        view,
+        mode,
+        game,
+        queue,
+        bubble,
+        ground,
+    } = state;
     if view.as_deref() != Some(&View::ThreeD) {
         return;
     }
@@ -470,26 +484,63 @@ fn give_road_biomes(ground: Option<Res<WorldGround>>, mut game: ResMut<GameWorld
     }
 }
 
+/// What [`apply_level_actions`] reads: the view, the mode, which world it
+/// is and its ground, and the travel being played back.
+#[derive(SystemParam)]
+struct LevelReads<'w> {
+    view: Option<Res<'w, View>>,
+    mode: Option<Res<'w, State<Mode>>>,
+    generation: Res<'w, WorldGeneration>,
+    ground: Option<Res<'w, WorldGround>>,
+    queue: Option<Res<'w, PlaybackQueue>>,
+}
+
+/// What [`apply_level_actions`] changes: the world, the bubble, the map,
+/// the HUD's note and a loaded save's ground waiting to go back.
+#[derive(SystemParam)]
+struct LevelWrites<'w> {
+    game: ResMut<'w, GameWorld>,
+    bubble: ResMut<'w, ActiveBubble>,
+    map_open: Option<ResMut<'w, MapOpen>>,
+    note: Option<ResMut<'w, HudNote>>,
+    pending: ResMut<'w, super::save::PendingGround>,
+}
+
+/// What the world said to a level action: its events, or its refusal.
+#[derive(SystemParam)]
+struct LevelOutcome<'w> {
+    events: MessageWriter<'w, CoreEvent>,
+    refused: MessageWriter<'w, CommandRefused>,
+}
+
 /// Applies [`LevelAction`]s to [`ActiveBubble`] and [`GameWorld`], and keeps
 /// [`ActiveBubble`] consistent with world loads, title exits, and camping.
-#[allow(clippy::too_many_arguments)]
 fn apply_level_actions(
-    view: Option<Res<View>>,
-    mode: Option<Res<State<Mode>>>,
-    generation: Res<WorldGeneration>,
-    ground: Option<Res<WorldGround>>,
-    queue: Option<Res<PlaybackQueue>>,
-    mut game: ResMut<GameWorld>,
-    mut bubble: ResMut<ActiveBubble>,
-    mut map_open: Option<ResMut<MapOpen>>,
-    mut note: Option<ResMut<HudNote>>,
+    reads: LevelReads,
+    writes: LevelWrites,
     mut actions: MessageReader<LevelAction>,
-    mut events: MessageWriter<CoreEvent>,
-    mut refused: MessageWriter<CommandRefused>,
+    outcome: LevelOutcome,
     mut seen_generation: Local<Option<u32>>,
     mut auto_dropped_for_mode: Local<bool>,
-    mut pending: ResMut<super::save::PendingGround>,
 ) {
+    let LevelReads {
+        view,
+        mode,
+        generation,
+        ground,
+        queue,
+    } = reads;
+    let LevelWrites {
+        mut game,
+        mut bubble,
+        mut map_open,
+        mut note,
+        mut pending,
+    } = writes;
+    let LevelOutcome {
+        mut events,
+        mut refused,
+    } = outcome;
     let current_gen = generation.0;
     if *seen_generation != Some(current_gen) {
         *seen_generation = Some(current_gen);

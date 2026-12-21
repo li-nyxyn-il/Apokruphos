@@ -7,6 +7,7 @@
 //! playback queue plays, so the world never runs ahead of what is shown, and
 //! while the player reads the journal.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::command::game_seconds;
 use varif_core::pump::{apply_elapsed_frame, is_running};
@@ -46,17 +47,27 @@ impl Plugin for ClockPlugin {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The real time [`pump_clock`] carries between frames: what is left of
+/// the last game second, and the seconds owed to the walked ground.
+#[derive(SystemParam)]
+pub(crate) struct ClockCarries<'w> {
+    carry: ResMut<'w, ClockCarry>,
+    ground: ResMut<'w, GroundSeconds>,
+}
+
 pub(crate) fn pump_clock(
     time: Res<Time>,
     queue: Option<Res<PlaybackQueue>>,
     journal: Option<Res<JournalOpen>>,
     mut game: ResMut<GameWorld>,
     mut log: ResMut<GameLog>,
-    mut carry: ResMut<ClockCarry>,
-    mut ground: ResMut<GroundSeconds>,
+    carries: ClockCarries,
     mut events: MessageWriter<CoreEvent>,
 ) {
+    let ClockCarries {
+        mut carry,
+        mut ground,
+    } = carries;
     if queue.is_some_and(|queue| queue.0.busy()) || journal.is_some_and(|open| open.0) {
         return;
     }
