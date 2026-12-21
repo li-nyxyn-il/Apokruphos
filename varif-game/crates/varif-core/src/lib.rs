@@ -30,8 +30,10 @@ pub mod fatigue;
 pub mod ids;
 pub mod knowledge;
 pub mod layout;
+pub mod lighting;
 pub mod maps;
 pub mod mob;
+pub mod moon;
 pub mod nav;
 pub mod npc;
 pub mod offroad;
@@ -113,6 +115,10 @@ pub use fatigue::{
 };
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
+pub use lighting::{
+    parse_lighting, KeyLight, LightingError, LightingFile, LightingKey, MoonLook, Rgb, StarLook,
+    TimeKey, DEFAULT_LIGHTING, LIGHTING_DIR, LIGHTING_FORMAT,
+};
 pub use maps::{
     Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,
     WorldMaps, STEP_METRES,
@@ -121,6 +127,7 @@ pub use mob::{
     mob, mobs, Carcass, Family, Horse, MobDef, MobId, Offend, Patron, Protection, Spirit,
     Temperament, HORSE,
 };
+pub use moon::{moon_at, Moon, MOON_CYCLE_DAYS};
 pub use nav::{
     astar, mode_grid, Barrier, CrossingEdge, Entrances, Hierarchy, NavGrid, NavPath, BLOCKED,
     NAV_BLOCK,

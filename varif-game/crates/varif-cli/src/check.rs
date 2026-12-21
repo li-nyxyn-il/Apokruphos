@@ -3,16 +3,18 @@
 //!
 //! The data folder (default `data`) holds the world folder `world/`, and
 //! beside it `factions.ron`, `people/` and `map_layout.ron`, as the game reads
-//! them, and `gen/npcs.ron` for the NPC generator. Errors are what the loader refuses; warnings are worth a look but do
+//! them, `gen/npcs.ron` for the NPC generator and `render/lighting/` for the
+//! view's light. Errors are what the loader refuses; warnings are worth a look but do
 //! not stop the game. The exit code is 1 on any error, and with `--strict` on
 //! any warning too.
 
 use std::path::Path;
 use varif_core::{
-    edits_file_stem, height_base, load_world_with_quests, map_layout_warnings, parse_world_file,
-    quest_warnings, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
-    road_shape_warnings, stamp_problems, world_warnings, Climates, ScatterTable, TerrainEdits,
-    WorldMaps, CHECK_SEEDS, EDITS_DIR, MAP_HEIGHT, MAP_WIDTH, SCATTER_TABLE, WEATHER_FILE,
+    edits_file_stem, height_base, load_world_with_quests, map_layout_warnings, parse_lighting,
+    parse_world_file, quest_warnings, read_factions_file, read_people_dir, read_quests_dir,
+    read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Climates, ScatterTable,
+    TerrainEdits, WorldMaps, CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR, LIGHTING_DIR, MAP_HEIGHT,
+    MAP_WIDTH, SCATTER_TABLE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -149,6 +151,13 @@ pub fn check_data(dir: &Path) -> Report {
             }
         }
     }
+    // The view's lighting files, where there are any: each must read, and
+    // name the region its file is called after.
+    report
+        .errors
+        .extend(lighting_problems(&dir.join(LIGHTING_DIR), |key| {
+            world.regions.iter().any(|r| r.key.key() == key)
+        }));
     // The height and biome maps, where the data has them, and the town
     // stamps on the ground they generate (C2 step 31): the gate check rerun
     // on a few seeds.
@@ -195,6 +204,45 @@ pub fn check_data(dir: &Path) -> Report {
         }
     }
     report
+}
+
+/// What is wrong with the lighting files in `dir`; nothing when there is no
+/// such folder.
+fn lighting_problems(dir: &Path, is_region: impl Fn(&str) -> bool) -> Vec<String> {
+    if !dir.is_dir() {
+        return Vec::new();
+    }
+    let mut files: Vec<_> = match std::fs::read_dir(dir) {
+        Ok(entries) => entries.flatten().map(|entry| entry.path()).collect(),
+        Err(error) => return vec![format!("{LIGHTING_DIR}: {error}")],
+    };
+    files.retain(|path| path.extension().is_some_and(|e| e == "ron"));
+    files.sort();
+    let mut problems = Vec::new();
+    let mut has_default = false;
+    for path in files {
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let read = std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| parse_lighting(&text).map_err(|e| e.to_string()));
+        let problem = match read {
+            Err(error) => Some(error),
+            Ok(file) if stem == DEFAULT_LIGHTING => file
+                .region
+                .map(|region| format!("the default is for no one region, but names {region}")),
+            Ok(file) if file.region.as_deref() != Some(&*stem) => {
+                Some(format!("must say region: Some({stem:?}), as its name does"))
+            }
+            Ok(_) if !is_region(&stem) => Some("no region has this key".to_string()),
+            Ok(_) => None,
+        };
+        has_default |= stem == DEFAULT_LIGHTING;
+        problems.extend(problem.map(|p| format!("{LIGHTING_DIR}/{stem}.ron: {p}")));
+    }
+    if !has_default {
+        problems.push(format!("{LIGHTING_DIR}: no {DEFAULT_LIGHTING}.ron"));
+    }
+    problems
 }
 
 /// A warning for each edited chunk whose `base` is not the height map in
@@ -292,6 +340,53 @@ mod tests {
             broken_map.errors[0].contains("height.png"),
             "{:?}",
             broken_map.errors
+        );
+    }
+
+    /// Each lighting file must read, a region's must carry the name of a
+    /// region, and the default must be there; no folder at all is fine.
+    #[test]
+    fn broken_lighting_files_are_errors() {
+        let dir = std::env::temp_dir().join(format!("varif-check-light-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let problems = || lighting_problems(&dir, |key| key == "shentz");
+        assert!(problems().is_empty());
+        copy_dir(&data().join(LIGHTING_DIR), &dir);
+        assert!(problems().is_empty(), "{:?}", problems());
+        let good = std::fs::read_to_string(dir.join("default.ron")).unwrap();
+        let named = |region: &str| {
+            good.replacen(
+                "format: 2,",
+                &format!("format: 2, region: Some({region:?}),"),
+                1,
+            )
+        };
+        std::fs::write(dir.join("shentz.ron"), named("shentz")).unwrap();
+        assert!(problems().is_empty(), "{:?}", problems());
+        // Another region's name, a region there isn't, and a bad colour.
+        std::fs::write(dir.join("shentz.ron"), named("aphlora")).unwrap();
+        std::fs::write(dir.join("nowhere.ron"), named("nowhere")).unwrap();
+        std::fs::write(
+            dir.join("default.ron"),
+            good.replacen("#BE8B54", "#BE8B5", 1),
+        )
+        .unwrap();
+        let found = problems();
+        std::fs::remove_file(dir.join("default.ron")).unwrap();
+        let without_default = problems();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(
+            found[0].contains("default.ron: night.sun_color"),
+            "{found:?}"
+        );
+        assert!(found[1].contains("nowhere.ron: no region"), "{found:?}");
+        assert!(found[2].contains("shentz.ron: must say"), "{found:?}");
+        assert!(
+            without_default
+                .iter()
+                .any(|p| p.ends_with("no default.ron")),
+            "{without_default:?}"
         );
     }
 
