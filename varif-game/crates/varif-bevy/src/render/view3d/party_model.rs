@@ -26,7 +26,7 @@ use super::ground::{Ground, GroundOrigin, TerrainMaterial, TerrainStream, ViewFo
 use super::rig::{feet_height, feet_position, CameraRig, RigMode};
 use super::strategy::StrategyView;
 use super::surface::SurfaceObjectId;
-use super::tactical::{painted, swatch, TacticalView};
+use super::tactical::{painted, TacticalView};
 
 /// The capsule's radius and full height, in metres. PLACEHOLDER until the
 /// humanoid (step 49); the same as a fighter's capsule.
@@ -114,14 +114,10 @@ pub(crate) fn place_party_model(
         let body = meshes.add(painted(
             body.build(),
             palette,
-            swatch(palette, "Cloak Bright"),
+            palette.swatch("Cloak Bright"),
         ));
         let face = Cuboid::from_size(FACE_SIZE).mesh();
-        let face = meshes.add(painted(
-            face.build(),
-            palette,
-            swatch(palette, "Skin Light"),
-        ));
+        let face = meshes.add(painted(face.build(), palette, palette.swatch("Skin Light")));
         commands
             .spawn((
                 Transform::default(),

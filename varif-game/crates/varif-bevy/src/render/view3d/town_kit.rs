@@ -19,7 +19,7 @@
 
 use varif_core::{ChunkCoord, Stamp, WorldCell, WorldGen, CHUNK_SIZE};
 
-use super::surface::{SURFACE_ID_OBJECT_BASE, SURFACE_ID_WALL};
+use super::surface::{SURFACE_ID_BUILDING_BASE, SURFACE_ID_WALL};
 use super::terrain::{Neighbourhood, TerrainMesh, CELL_METRES, STEP_HEIGHT};
 use crate::render::palette::Palette;
 
@@ -65,14 +65,6 @@ pub fn rise(stamp: &Stamp, block: Block) -> f32 {
     }
 }
 
-fn swatch(palette: &Palette, name: &str) -> u8 {
-    palette
-        .swatches
-        .iter()
-        .position(|s| s.name == name)
-        .unwrap_or(0) as u8
-}
-
 /// Adds the town blocks standing in chunk `coord` to its terrain `mesh`,
 /// with `n` the chunks round it.
 pub fn add_town_blocks(
@@ -83,10 +75,10 @@ pub fn add_town_blocks(
     mesh: &mut TerrainMesh,
 ) {
     let (sandstone, roof, ashlar, ashlar_top) = (
-        swatch(palette, "Sandstone"),
-        swatch(palette, "Bronze Dark"),
-        swatch(palette, "Cold Ashlar"),
-        swatch(palette, "Granite Lit"),
+        palette.swatch("Sandstone"),
+        palette.swatch("Bronze Dark"),
+        palette.swatch("Cold Ashlar"),
+        palette.swatch("Granite Lit"),
     );
     let corner = coord.origin();
     let side = CHUNK_SIZE;
@@ -104,7 +96,7 @@ pub fn add_town_blocks(
                 Block::House(lot) => (
                     sandstone,
                     roof,
-                    SURFACE_ID_OBJECT_BASE + (lot % 60_000) as u16,
+                    SURFACE_ID_BUILDING_BASE + (lot % 64_000) as u16,
                 ),
                 Block::Wall => (ashlar, ashlar_top, SURFACE_ID_WALL),
             };

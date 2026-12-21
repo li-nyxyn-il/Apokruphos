@@ -4,8 +4,8 @@
 use varif_core::combat::Severity;
 use varif_core::mob::MobId;
 use varif_core::{
-    load_world, Command, CommandError, Date, DebugCommand, Event, Item, ItemType, Replay, SkyState,
-    Stat, World,
+    load_world, Command, CommandError, Date, DebugCommand, Event, Item, ItemType, PersonId, Replay,
+    SkyState, Stat, World,
 };
 
 mod common;
@@ -51,6 +51,10 @@ fn the_dev_menu_sets_up_play_and_the_run_still_replays() {
         },
     );
     assert_eq!(events.len(), 1, "a raw set reports only itself");
+    assert!(
+        matches!(&events[0], Event::DebugApplied { what } if !what.contains("simulated")),
+        "going back is not simulated"
+    );
     assert_eq!((world.date, world.hour), (start, 23));
 
     // Anywhere on the map, off any road.
@@ -170,6 +174,18 @@ fn the_dev_menu_refuses_what_cannot_be_done() {
                 simulate: false,
             },
         ),
+        (
+            "a day past the end of the year",
+            DebugCommand::SetClock {
+                date: Date {
+                    year: start.year,
+                    day_of_year: 400,
+                },
+                hour: 6,
+                minute: 0,
+                simulate: false,
+            },
+        ),
         ("no fight to end", DebugCommand::AbortFight),
         (
             "an item with no name",
@@ -197,4 +213,36 @@ fn the_dev_menu_refuses_what_cannot_be_done() {
         );
         assert!(world == before, "{case} changes nothing");
     }
+}
+
+#[test]
+fn joining_by_the_dev_menu_keeps_their_post_and_schedule() {
+    let mut world = load_world(FIRST_LEG).unwrap();
+    let index = world
+        .people
+        .iter()
+        .position(|p| !p.is_player() && !p.in_party && !p.dead)
+        .expect("an NPC to take on");
+    let id = PersonId(index as u32);
+    let npc = &world.people[index];
+    let (at, site, schedule) = (npc.at, npc.site, npc.schedule.clone());
+    let join = || Command::Debug(DebugCommand::JoinParty { person: id });
+
+    world.apply(join()).unwrap();
+    let p = world.person(id).unwrap();
+    assert!(p.in_party);
+    assert_eq!(
+        p.schedule, schedule,
+        "their round is kept while they follow"
+    );
+    let before = p.before_joining.as_ref().unwrap();
+    assert_eq!(
+        (before.at, before.site),
+        (at, site),
+        "their own post is set aside"
+    );
+
+    let was = world.clone();
+    assert_eq!(world.apply(join()), Err(CommandError::AlreadyInParty));
+    assert!(world == was, "a refused join changes nothing");
 }

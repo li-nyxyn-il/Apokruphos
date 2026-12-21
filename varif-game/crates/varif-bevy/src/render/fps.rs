@@ -1,7 +1,8 @@
 //! A frame-rate readout for checking the frame budget on real hardware
 //! (Pixel Vista step 57's far vista, min spec GTX 1660). F3 shows or hides
 //! it, in either view. It reads Bevy's frame-time diagnostics and draws a
-//! line of bevy_ui text in the top-right corner of the screen camera.
+//! line of bevy_ui text at the top right of the screen camera, under the
+//! compass.
 
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
@@ -42,8 +43,10 @@ fn spawn_readout(mut commands: Commands) {
     commands.spawn((
         Node {
             position_type: PositionType::Absolute,
-            top: Val::Px(6.0),
-            right: Val::Px(6.0),
+            // Under the compass and the strategy map's Parchment button,
+            // which hold the corner itself.
+            top: Val::Px(52.0),
+            right: Val::Px(8.0),
             padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
             display: Display::None,
             ..default()

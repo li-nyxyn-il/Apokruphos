@@ -339,15 +339,8 @@ pub fn apply_surface_post(
     lut: &PaletteLut,
 ) -> Vec<[u8; 4]> {
     let (w, h) = (frame.width as i32, frame.height as i32);
-    let named = |name: &str| {
-        palette
-            .swatches
-            .iter()
-            .position(|s| s.name == name)
-            .expect("haze colour in palette") as u8
-    };
-    let haze_near = named("Near Mass");
-    let haze_far = named("Mid Ridge");
+    let haze_near = palette.swatch("Near Mass");
+    let haze_far = palette.swatch("Mid Ridge");
     let sky_rgb = palette.swatches[0].rgb;
 
     let at = |x: i32, y: i32| -> usize {
@@ -358,14 +351,15 @@ pub fn apply_surface_post(
 
     // The inverse distance a neighbour would have on the plane through
     // (x, y) and the pixel on its opposite side: inverse depth runs straight
-    // across the screen on a plane. Sky or off-screen there: no slope.
-    let expected_inverse = |dist_here: f32, ox: i32, oy: i32| -> f32 {
+    // across the screen on a plane. Sky, off-screen or another surface
+    // there: no slope.
+    let expected_inverse = |id_here: u16, dist_here: f32, ox: i32, oy: i32| -> f32 {
         let w_here = 1.0 / dist_here;
         if !(0..w).contains(&ox) || !(0..h).contains(&oy) {
             return w_here;
         }
         let o = at(ox, oy);
-        if frame.id[o] == SURFACE_ID_SKY {
+        if frame.id[o] == SURFACE_ID_SKY || frame.id[o] != id_here {
             return w_here;
         }
         2.0 * w_here - 1.0 / frame.distance[o]
@@ -380,7 +374,7 @@ pub fn apply_surface_post(
         let n_dist = frame.distance[idx];
         // Farther than the surface through here would put it, by more than
         // DEPTH_EDGE_THRESHOLD: flat ground at a grazing angle is no edge.
-        let expected = expected_inverse(dist_here, x - dx, y - dy);
+        let expected = expected_inverse(id_here, dist_here, x - dx, y - dy);
         if expected - 1.0 / n_dist > DEPTH_EDGE_THRESHOLD / dist_here {
             return true;
         }

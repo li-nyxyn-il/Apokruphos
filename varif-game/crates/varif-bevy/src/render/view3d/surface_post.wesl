@@ -79,14 +79,16 @@ fn lut_lookup(linear_rgb: vec3<f32>) -> u32 {
 }
 
 // The inverse distance a neighbour would have on the plane through this
-// pixel and `o`, the pixel on the neighbour's opposite side. With `o` sky or
-// off the screen, the neighbour is expected at this pixel's distance.
-fn expected_inverse(dist_here: f32, o: vec2<i32>, dims: vec2<i32>) -> f32 {
+// pixel and `o`, the pixel on the neighbour's opposite side. With `o` sky,
+// off the screen or another surface, the neighbour is expected at this
+// pixel's distance.
+fn expected_inverse(id_here: u32, dist_here: f32, o: vec2<i32>, dims: vec2<i32>) -> f32 {
     let w_here = 1.0 / dist_here;
     if any(o < vec2<i32>(0)) || any(o >= dims) {
         return w_here;
     }
-    if textureLoad(id_tex, o, 0).r == 0u {
+    let id_o = textureLoad(id_tex, o, 0).r;
+    if id_o == 0u || id_o != id_here {
         return w_here;
     }
     let w_o = 1.0 / linear_distance(textureLoad(depth_tex, o, 0));
@@ -111,7 +113,7 @@ fn is_edge(
     // Depth edge: the neighbour is farther than the surface through here
     // would put it, by more than depth_threshold (in inverse distance, so a
     // flat surface gives the old test: farther by about that share).
-    let expected = expected_inverse(dist_here, here - step, dims);
+    let expected = expected_inverse(id_here, dist_here, here - step, dims);
     if expected - 1.0 / n_dist > post.depth_threshold / dist_here {
         return true;
     }

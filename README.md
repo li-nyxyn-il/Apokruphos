@@ -16,7 +16,7 @@ Act 1 is being built first, since it brings in most of the world, characters and
 
 | Folder | What it holds |
 |---|---|
-| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions, the world and quests), a command-line rules tester (`varif-cli`), and a frozen egui window (`varif-gui`). See its [README](varif-game/README.md). |
+| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions, the world and quests), a command-line rules tester (`varif-cli`), authoring generators such as the NPC generator (`varif-gen`), and a frozen egui window (`varif-gui`). See its [README](varif-game/README.md). |
 | [`varif-master/`](varif-master/) | The lore of Varif as an Obsidian vault: the Ecumency, the Phionyx, peoples, regions, cities, eras, and every character grouped by Line. Start at [`Variff Home.md`](varif-master/Variff%20Home.md). |
 | [`varif-art/`](varif-art/) | Visual reference and art pipeline: the style guide and locked v2.3 palette (`style/`), concept art and references (`references/`), mythic item icons (`items/`), the whiteboard script alphabet (`language/`), and Python validation, generation and atlas-packing tools (`tools/`). |
 
@@ -42,9 +42,9 @@ cargo run                 # walk the road at the command line (type `help`)
 
 The first build takes a few minutes while the engine compiles.
 
-Both graphical front ends also run in a browser, phones included:
-- the Bevy game (player-facing target) at <https://li-nyxyn-il.github.io/Apokruphos/>;
-- the frozen egui window at <https://li-nyxyn-il.github.io/Apokruphos/egui/>.
+Both graphical front ends also run in a browser:
+- the Bevy game (player-facing target) at <https://li-nyxyn-il.github.io/Apokruphos/>, in a desktop browser with WebGPU (phones are no longer a target for it);
+- the frozen egui window at <https://li-nyxyn-il.github.io/Apokruphos/egui/>, which still works on phones.
 
 Every push to `main` that touches `varif-game/` rebuilds them. The [game README](varif-game/README.md#playing-the-bevy-game) says how to play.
 
@@ -70,6 +70,9 @@ What is built on `main` (on placeholder art):
 - **Faction hierarchy, crimes and quests:** full 192 zdy Umbara → Pynumbra → Province → County hierarchy, Lines, role sets, and crime ledger in `data/factions.ron`; branching quest state machines and dynamic dialogue topics in `varif-core` and the editor (`data/quests/` is still empty — see [`example-gate-word.ron`](varif-game/docs/quests/example-gate-word.ron)).
 - **Character combat and NPC combat AI (C0–C8):** simultaneous 6-sub-step rounds, predictive reach-zone/habit/morale/pack AI planner, a placeholder fight screen in Bevy, 10 mob species in `data/mobs/`, per-faction defeat tables and lasting wounds, wraiths/kryptids/rites/wards/mounts, and haunting.
 - **C2 walkable roads & generated ground — Phase G (steps 25–28):** unified world frame (744 cells per map pixel, 32×32 chunks), 16-bit height and indexed biome map loaders with the 12-biome table, deterministic 2× slice placeholder maps, and traced road shapes with drawn lengths for the slice roads.
+- **C2 Phases H–J (steps 29–39):** deterministic chunk generation, roads and town stamps on the generated ground, dropping in to walk the road and pulling out, chunk streaming, and the editor's stamp and road tools.
+- **Pixel Vista 3D view (steps 40 onward):** the 3D renderer with its outline passes, sky and light, far vista, strategy map, fights on the ground, stand-in towns and party, ground sculpting in the editor's Terrain mode, and saves (F5 and F9). The 2D view stays until step 62 and goes at step 72.
+- **Fauna and the dev menu:** biome encounter tables (Mob0–Mob1), animals that roam, flee and hunt (Mob3), and a dev menu for testing by hand.
 - **Art pipeline:** locked v2.3 palette (99 colours), Python palette checker/fixer, Grok Imagine prompt runner, and Bevy atlas packer in [`varif-art/tools/`](varif-art/tools/) with CI checks; in-game sprites and tilesets are still placeholders (`varif-game/assets/sprites/` is empty).
 
-Next up: C2 Phases H–J (steps 29–39: deterministic chunk generation, roads and town stamps on generated ground, drop-in/pull-out road walking, chunk streaming, and editor stamp/road tools), Fauna biome encounter tables (Mob0–Mob1), Act I quests and Sthepenhall cast, and replacing the placeholder maps, town layouts and sprites with final art. The plan and findings of each step are in [`varif-game/docs/superpowers/plans/`](varif-game/docs/superpowers/plans/) and design specs in [`varif-game/docs/superpowers/specs/`](varif-game/docs/superpowers/specs/).
+Next up: the rest of the Pixel Vista steps (through step 72, when the 2D view is removed), character creation in Bevy, Act I quests, and replacing the placeholder maps, town layouts and models with final art. The plan and findings of each step are in [`varif-game/docs/superpowers/plans/`](varif-game/docs/superpowers/plans/) and design specs in [`varif-game/docs/superpowers/specs/`](varif-game/docs/superpowers/specs/).
