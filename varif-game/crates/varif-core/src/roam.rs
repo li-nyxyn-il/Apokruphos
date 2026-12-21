@@ -40,7 +40,13 @@
 //! When the party wins, the group is gone for good, and its chunk holds
 //! none for [`CLEARED_DAYS`] ([`World::cleared`]).
 //!
-//! Not here yet: spirits (Mob4), which are never in an encounter table.
+//! **Wraiths** (Fauna 6.8, milestone Mob4). The *mahni* are in no encounter
+//! table. They come only while [`World::wraiths_abroad`] holds, at night and
+//! in fog, and only on ground at or above [`MOUNTAIN_ELEVATION`]: each chunk
+//! may give a group each such hour ([`spawn_wraiths`]). They drift downhill
+//! up to [`DESCENT`] cells from where they came, no camp keeps them off,
+//! and all are gone the moment it is day or the fog lifts. No other spirit
+//! ever comes this way: the kryptids are brought by stories.
 
 use std::collections::{BTreeSet, VecDeque};
 
@@ -49,13 +55,16 @@ use serde::{Deserialize, Serialize};
 use crate::bubble::{Bubble, BubbleError, WorldGen};
 use crate::calendar::Date;
 use crate::chunk::{cell_walkable, cells_join, Chunk, BLOCKED, CLIFF, ROAD, STAMP, WATER};
+use crate::combat::MOUNTAIN_ELEVATION;
 use crate::command::{Command, Event};
 use crate::encounter::{encounter_tables, EncounterTable};
-use crate::mob::{mob, Family, MobDef, MobId, Temperament};
+use crate::maps::STEP_METRES;
+use crate::mob::{mob, Family, MobDef, MobId, Spirit, Temperament};
 use crate::offroad::step_quarters;
 use crate::rng::{derive, roll_chance, roll_range};
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
 use crate::units::Terrain;
+use crate::weather::absolute_hour;
 use crate::world::World;
 
 /// The domain of every draw about roaming creatures.
@@ -71,6 +80,10 @@ const ROAM_DECIDE: u64 = 6;
 const ROAM_STATE: u64 = 7;
 const ROAM_HEADING: u64 = 8;
 const ROAM_GRAZE: u64 = 9;
+const WRAITH_PRESENT: u64 = 10;
+const WRAITH_COUNT: u64 = 11;
+const WRAITH_ANCHOR: u64 = 12;
+const WRAITH_UID: u64 = 13;
 
 /// The most creatures in the bubble at once (Fauna 6.4, `ASSUMPTION`). A
 /// group that would go over it stays away whole.
@@ -133,6 +146,15 @@ const GRAZE_EVERY: u64 = 10;
 /// turns back, and how near it comes before it stops. PLACEHOLDER.
 const HOME_RANGE: i32 = 28;
 const HOME_NEAR: i32 = 12;
+
+/// The species of the mountain wraiths.
+const MAHNI: &str = "mahni";
+/// The chance out of 100 that a chunk of high ground gives a group of
+/// wraiths in an hour they walk. PLACEHOLDER.
+pub const WRAITH_CHANCE: u32 = 5;
+/// How far wraiths come down from the middle of the chunk they appeared in,
+/// in cells. PLACEHOLDER.
+pub const DESCENT: i32 = 48;
 
 /// A roaming creature's key, the same whenever the same day's group of the
 /// same chunk is drawn.
@@ -246,6 +268,13 @@ pub(crate) fn day_number(date: Date) -> u64 {
     }))
 }
 
+/// Whether the party beat the group of `chunk` within [`CLEARED_DAYS`].
+fn is_cleared(world: &World, chunk: ChunkCoord) -> bool {
+    let day = day_number(world.date);
+    let cleared = world.cleared.get(&chunk);
+    cleared.is_some_and(|&on| day < on + CLEARED_DAYS)
+}
+
 /// A chunk's column and row as draw fields.
 fn chunk_fields(coord: ChunkCoord) -> [u64; 2] {
     [i64::from(coord.x) as u64, i64::from(coord.y) as u64]
@@ -320,6 +349,55 @@ pub fn spawn_chunk(
         .collect()
 }
 
+/// The wraiths that `chunk` gives in the absolute game hour `hour`, when
+/// they walk: a group standing at or above [`MOUNTAIN_ELEVATION`], off the
+/// roads. Empty in most hours, and always on low ground or where a town
+/// stands.
+pub fn spawn_wraiths(seed: u64, hour: u64, chunk: &Chunk) -> Vec<MobInstance> {
+    let [x, y] = chunk_fields(chunk.coord);
+    let draw = |field: u64, n: u64| derive(seed, DOMAIN_ROAM, &[field, hour, x, y, n]);
+    let side = CHUNK_SIZE as u32;
+    if !roll_chance(draw(WRAITH_PRESENT, 0), WRAITH_CHANCE)
+        || (0..side).any(|cy| (0..side).any(|cx| chunk.stamped(cx, cy)))
+    {
+        return Vec::new();
+    }
+    let Some(def) = mob(&MobId::new(MAHNI)) else {
+        return Vec::new();
+    };
+    let (fewest, most) = def.group;
+    let count = roll_range(draw(WRAITH_COUNT, 0), u32::from(fewest), u32::from(most)) as usize;
+    let high = |cell: &WorldCell| {
+        let (cx, cy) = cell.in_chunk();
+        i64::from(chunk.height(cx, cy)) * i64::from(STEP_METRES) >= i64::from(MOUNTAIN_ELEVATION)
+    };
+    let cells = (0..ANCHOR_TRIES).find_map(|n| {
+        let at = draw(WRAITH_ANCHOR, n);
+        let anchor = (
+            (at % u64::from(side)) as u32,
+            ((at >> 32) % u64::from(side)) as u32,
+        );
+        stand_together(chunk, anchor, count).filter(|cells| cells.iter().all(high))
+    });
+    cells
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(i, cell)| MobInstance {
+            uid: MobUid(draw(WRAITH_UID, i as u64)),
+            def: def.id.clone(),
+            cell,
+            home: chunk.coord,
+            state: MobState::Idle,
+        })
+        .collect()
+}
+
+/// Whether `id` is a plain wraith, which walks by its own rules.
+fn is_wraith(id: &MobId) -> bool {
+    mob(id).is_some_and(|def| def.spirit == Some(Spirit::Wraith))
+}
+
 /// `count` cells around `anchor` for a group to stand on, spread out over
 /// ground of the chunk that joins up; `None` where there is too little.
 fn stand_together(chunk: &Chunk, anchor: (u32, u32), count: usize) -> Option<Vec<WorldCell>> {
@@ -368,20 +446,14 @@ fn stand_together(chunk: &Chunk, anchor: (u32, u32), count: usize) -> Option<Vec
 
 impl Bubble {
     /// Draws the creatures of `coords`, chunks that have just come into the
-    /// bubble, and adds each group that is clear of the party
-    /// ([`SPAWN_CLEARANCE`]), fits under [`MAX_ROAMING`] and is not here
-    /// already.
+    /// bubble, and adds each group there is room for ([`Bubble::admit`]).
     pub(crate) fn fill_with_mobs(&mut self, world: &World, gen: &WorldGen, coords: &[ChunkCoord]) {
         let day = day_number(world.date);
         for coord in coords {
             let Some(chunk) = self.chunks.get(coord) else {
                 continue;
             };
-            if world
-                .cleared
-                .get(coord)
-                .is_some_and(|&on| day < on + CLEARED_DAYS)
-            {
+            if is_cleared(world, *coord) {
                 continue;
             }
             let middle = CHUNK_SIZE as u32 / 2;
@@ -393,14 +465,43 @@ impl Bubble {
                 continue;
             };
             let group = spawn_chunk(self.seed, day, chunk, table, world.hour as u8);
-            let here = |uid: MobUid| self.mobs.iter().any(|m| m.uid == uid);
-            let clear = group.iter().all(|m| {
-                !within(m.cell, self.party, SPAWN_CLEARANCE)
-                    && !here(m.uid)
-                    && !self.occupied(m.cell, None)
-            });
-            if clear && self.mobs.len() + group.len() <= MAX_ROAMING {
-                self.mobs.extend(group);
+            self.admit(group);
+        }
+    }
+
+    /// Adds a group that is clear of the party ([`SPAWN_CLEARANCE`]), fits
+    /// under [`MAX_ROAMING`] and is not here already.
+    fn admit(&mut self, group: Vec<MobInstance>) {
+        let here = |uid: MobUid| self.mobs.iter().any(|m| m.uid == uid);
+        let clear = group.iter().all(|m| {
+            !within(m.cell, self.party, SPAWN_CLEARANCE)
+                && !here(m.uid)
+                && !self.occupied(m.cell, None)
+        });
+        if clear && self.mobs.len() + group.len() <= MAX_ROAMING {
+            self.mobs.extend(group);
+        }
+    }
+
+    /// Sends every wraith away when they may not walk
+    /// ([`World::wraiths_abroad`]), and otherwise draws those of `coords`,
+    /// chunks new to the bubble or to the hour.
+    pub(crate) fn call_wraiths(&mut self, world: &World, coords: &[ChunkCoord]) {
+        let any = self.mobs.iter().any(|m| is_wraith(&m.def));
+        if (coords.is_empty() && !any) || !world.wraiths_abroad() {
+            if any {
+                self.mobs.retain(|m| !is_wraith(&m.def));
+            }
+            return;
+        }
+        let hour = absolute_hour(world.world_time());
+        for coord in coords {
+            if let Some(chunk) = self
+                .chunks
+                .get(coord)
+                .filter(|_| !is_cleared(world, *coord))
+            {
+                self.admit(spawn_wraiths(self.seed, hour, chunk));
             }
         }
     }
@@ -568,7 +669,11 @@ impl Bubble {
         match def.temperament {
             Temperament::Tame => None,
             Temperament::Bound => Some(MobState::Alert),
-            Temperament::Hunting | Temperament::Territorial if senses.camped => shy(),
+            Temperament::Hunting | Temperament::Territorial
+                if senses.camped && !is_wraith(&def.id) =>
+            {
+                shy()
+            }
             Temperament::Hunting if def.hostile => {
                 let strikes = state == MobState::Attack || within(cell, self.party, STRIKE_RANGE);
                 Some(if strikes {
@@ -612,7 +717,7 @@ impl Bubble {
                 }
                 self.mobs[i].state = state;
                 let attacks = state == MobState::Attack;
-                for _ in 0..if attacks { pace } else { 1 } {
+                for _ in 0..if attacks { pace } else { pace.min(1) } {
                     self.close_in(i, ways);
                 }
                 attacks && ways.from(self.mobs[i].cell) == 1
@@ -622,7 +727,11 @@ impl Bubble {
                 false
             }
             None => {
-                self.mind_itself(i, step);
+                if is_wraith(&self.mobs[i].def) {
+                    self.descend(i, step, pace);
+                } else {
+                    self.mind_itself(i, step);
+                }
                 false
             }
         }
@@ -653,6 +762,38 @@ impl Bubble {
             .min_by_key(|&c| ways.from(c));
         if let Some(to) = to {
             self.mobs[i].cell = to;
+        }
+    }
+
+    /// Wraith `i` drifts downhill by the lowest ground next to it, or along
+    /// its heading where the ground is level, until it is [`DESCENT`] cells
+    /// from where it came.
+    fn descend(&mut self, i: usize, step: u64, pace: u64) {
+        let MobInstance {
+            uid, cell, home, ..
+        } = self.mobs[i];
+        let middle = middle_of(home);
+        let height = |c: WorldCell| self.cell(c).map_or(i16::MAX, |(height, _)| height);
+        let open = |&c: &WorldCell| {
+            height(c) <= height(cell)
+                && away(c, middle) <= DESCENT.max(away(cell, middle) - 1)
+                && self.mob_can_step(uid, cell, c)
+        };
+        let heading = derive(
+            self.seed,
+            DOMAIN_ROAM,
+            &[ROAM_HEADING, uid.0, step / HEADING_STEPS],
+        ) % 4;
+        let level = next_door(cell)[heading as usize];
+        let to = next_door(cell)
+            .into_iter()
+            .filter(open)
+            .min_by_key(|&c| (height(c), c != level))
+            .filter(|&c| height(c) < height(cell) || c == level);
+        let mob = &mut self.mobs[i];
+        mob.state = MobState::Wander;
+        if let Some(to) = to.filter(|_| pace > 0) {
+            mob.cell = to;
         }
     }
 
@@ -730,8 +871,12 @@ fn middle_of(chunk: ChunkCoord) -> WorldCell {
 
 /// How many cells a creature of `def` runs in step `step`: its fighting
 /// pace against a person's walk, 1.5, 2 or 2.5 cells a step, the halves
-/// every other step. PLACEHOLDER.
+/// every other step. A wraith drifts at half a person's pace whatever it
+/// does (Fauna 6.6). PLACEHOLDER.
 fn cells_run(def: &MobDef, step: u64) -> u64 {
+    if def.spirit == Some(Spirit::Wraith) {
+        return step % 2;
+    }
     let halves = u64::from(def.combat_speed) / 4;
     halves * (step + 1) / 2 - halves * step / 2
 }
@@ -985,5 +1130,41 @@ mod tests {
         }
         assert_eq!(bubble.roam(60 * ROAM_TICK, DAY), None);
         assert_eq!(bubble.mobs[0].state, MobState::Alert);
+    }
+
+    /// A wraith comes down a slope at half a person's pace and stops
+    /// [`DESCENT`] cells from where it came; no camp keeps it off.
+    #[test]
+    fn wraiths_drift_downhill_a_limited_way_and_do_not_mind_a_camp() {
+        let mut bubble = meeting("mahni", 1, 40, ChunkCoord::new(2, 1));
+        // Falling to the west, a step every two cells.
+        for chunk in bubble.chunks.values_mut() {
+            let (coord, side) = (chunk.coord, CHUNK_SIZE as usize);
+            let height = (0..side * side)
+                .map(|i| ((coord.x * CHUNK_SIZE + (i % side) as i32) / 2) as i16)
+                .collect();
+            *chunk = Chunk::from_layers(coord, height, vec![0; side * side]);
+        }
+        let start = bubble.mobs[0].cell;
+        let height = |bubble: &Bubble| bubble.cell(bubble.mobs[0].cell).unwrap().0;
+        let mut last = height(&bubble);
+        for _ in 0..4000 {
+            bubble.roam(ROAM_TICK, UNSEEN);
+            assert!(height(&bubble) <= last, "it climbs");
+            last = height(&bubble);
+            assert!(away(bubble.mobs[0].cell, middle_of(EAST)) <= DESCENT);
+        }
+        assert!(bubble.mobs[0].cell.x < start.x - 40);
+
+        let camp = Senses {
+            camped: true,
+            daylight: false,
+            sheltered: false,
+        };
+        let mut bubble = meeting("mahni", 2, 12, EAST);
+        assert_eq!(bubble.roam(12 * ROAM_TICK, camp), None, "it is slow");
+        assert_eq!(squared(bubble.mobs[0].cell, bubble.party), 36);
+        let contact = bubble.roam(60 * ROAM_TICK, camp).expect("it comes");
+        assert_eq!((contact.mob.as_str(), contact.count), ("mahni", 2));
     }
 }

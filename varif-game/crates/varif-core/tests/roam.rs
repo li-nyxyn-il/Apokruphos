@@ -6,12 +6,14 @@ mod common;
 use common::FIRST_LEG;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use varif_core::chunk::{fnv1a, BLOCKED};
+use varif_core::combat::MOUNTAIN_ELEVATION;
 use varif_core::encounter::encounter_tables;
+use varif_core::weather::SkyState;
 use varif_core::{
-    cells_join, load_world, mob, parse_world_file, spawn_chunk, Bubble, BubbleError, ChunkCoord,
-    Command, Distance, Event, GameSave, Journey, MobId, MobInstance, MobState, ScatterTable, World,
-    WorldCell, WorldGen, WorldMaps, CLEARED_DAYS, CLIFF, MAX_ROAMING, ROAD, ROAM_TICK,
-    SPAWN_CLEARANCE, STAMP, WATER,
+    cells_join, load_world, mob, parse_world_file, spawn_chunk, spawn_wraiths, Bubble, BubbleError,
+    ChunkCoord, Command, Distance, Event, GameSave, Journey, MobId, MobInstance, MobState,
+    ScatterTable, World, WorldCell, WorldGen, WorldMaps, CLEARED_DAYS, CLIFF, MAX_ROAMING, ROAD,
+    ROAM_TICK, SPAWN_CLEARANCE, STAMP, WATER,
 };
 
 fn world_and_ground() -> (World, WorldGen) {
@@ -446,4 +448,126 @@ fn waiting_creatures_come_while_the_party_stands() {
     assert_eq!(fights_begun(&events), 1);
     let again = bubble.pass_time(&mut world, &gen, 40 * ROAM_TICK).unwrap();
     assert!(again.is_empty());
+}
+
+/// Whether a cell of the bubble is high enough for wraiths to come from.
+fn is_high(bubble: &Bubble, cell: WorldCell) -> bool {
+    i64::from(bubble.cell(cell).unwrap().0) >= i64::from(MOUNTAIN_ELEVATION)
+}
+
+/// The bubble where the road from Yhlgrym climbs past the height, with
+/// ground on both sides of it.
+fn at_the_height(world: &mut World, gen: &WorldGen) -> Bubble {
+    (540..600)
+        .find_map(|minutes| {
+            on_the_road(world, minutes);
+            let bubble = Bubble::drop_in(world, gen).unwrap();
+            let high = bubble
+                .chunks
+                .keys()
+                .filter(|c| is_high(&bubble, c.cell(16, 16)));
+            (1..=8).contains(&high.count()).then_some(bubble)
+        })
+        .expect("the road climbs past the height")
+}
+
+/// A thousand days, hour by hour, where the road passes the height: a
+/// wraith is only ever there at night and in fog, only appears on high
+/// ground, and no kryptid comes at all.
+#[test]
+fn wraiths_come_only_at_night_in_fog_and_from_high_ground() {
+    let (mut world, gen) = world_and_ground();
+    let mut bubble = at_the_height(&mut world, &gen);
+    let (mut met, mut foggy_days, mut clear_nights) = (BTreeSet::new(), 0, 0);
+    for _ in 0..1000 {
+        for hour in 0..24 {
+            world.hour = hour;
+            // Only wraiths, so the cap on creatures leaves them room.
+            bubble.mobs.clear();
+            bubble.pass_time(&mut world, &gen, 0).unwrap();
+            let fog = world
+                .party_weather(varif_core::weather::climates())
+                .is_some_and(|w| w.sky == SkyState::Fog);
+            foggy_days += u32::from(fog && world.is_daylight());
+            clear_nights += u32::from(!fog && !world.is_daylight());
+            for m in &bubble.mobs {
+                let Some(spirit) = mob(&m.def).unwrap().spirit else {
+                    continue;
+                };
+                assert_eq!(m.def.as_str(), "mahni", "{spirit:?}");
+                assert!(fog && !world.is_daylight(), "{:?} {hour}", world.date);
+                assert!(is_high(&bubble, m.cell), "{m:?}");
+                met.insert(m.uid);
+            }
+        }
+        world.date = world.date.next_day();
+    }
+    assert!(met.len() > 20, "{} wraiths", met.len());
+    assert!(foggy_days > 100 && clear_nights > 100);
+}
+
+/// Low ground gives none in the thickest fog, and a chunk of high ground
+/// gives the same ones for the same seed and hour.
+#[test]
+fn low_ground_gives_no_wraiths() {
+    let (mut world, gen) = world_and_ground();
+    let bubble = at_the_height(&mut world, &gen);
+    let mut given = [0, 0];
+    for chunk in bubble.chunks.values() {
+        let cells = || (0..32).flat_map(|y| (0..32).map(move |x| (x, y)));
+        let low = cells().all(|(x, y)| i64::from(chunk.height(x, y)) < 1000);
+        for hour in 0..2000 {
+            let group = spawn_wraiths(gen.seed, hour, chunk);
+            assert_eq!(spawn_wraiths(gen.seed, hour, chunk), group);
+            assert!(group.iter().all(|m| is_high(&bubble, m.cell)));
+            given[usize::from(low)] += group.len();
+        }
+    }
+    assert!(given[0] > 0);
+    assert_eq!(given[1], 0);
+}
+
+/// Wraiths that are about go at first light, and when the fog lifts, while
+/// the animals stay.
+#[test]
+fn wraiths_withdraw_at_dawn_and_when_the_fog_lifts() {
+    let (mut world, gen) = world_and_ground();
+    let mut bubble = at_the_height(&mut world, &gen);
+    let near = down_the_road(&bubble, &gen)[0];
+    put_beside(&mut bubble, "mahni", 2, near);
+    let wraiths = bubble.mobs.clone();
+    put_beside(&mut bubble, "deer", 1, near.offset(0, 6));
+    bubble.mobs[0].uid = varif_core::MobUid(50);
+    bubble.mobs.extend(wraiths);
+    let kinds = |world: &mut World, hour, sky| {
+        world.hour = hour;
+        world.weather_override = Some(sky);
+        let mut bubble = bubble.clone();
+        bubble.minute = world.absolute_minute();
+        bubble.pass_time(world, &gen, 0).unwrap();
+        let count = |def| bubble.mobs.iter().filter(|m| m.def.as_str() == def).count();
+        (count("mahni"), count("deer"))
+    };
+    assert_eq!(kinds(&mut world, 1, SkyState::Fog), (2, 1));
+    assert_eq!(kinds(&mut world, 12, SkyState::Fog), (0, 1));
+    assert_eq!(kinds(&mut world, 1, SkyState::Overcast), (0, 1));
+}
+
+/// A wraith that reaches the party opens a fight with its group.
+#[test]
+fn wraiths_that_reach_the_party_open_a_fight() {
+    let (mut world, gen) = world_and_ground();
+    world.hour = 1;
+    world.weather_override = Some(SkyState::Fog);
+    let mut bubble = at_the_height(&mut world, &gen);
+    let near = down_the_road(&bubble, &gen)[0];
+    put_beside(&mut bubble, "mahni", 2, near);
+    let events = bubble.pass_time(&mut world, &gen, 40 * ROAM_TICK).unwrap();
+    assert_eq!(fights_begun(&events), 1);
+    let fight = world.fight.as_ref().unwrap();
+    assert!(fight.mobs.values().all(|def| def.as_str() == "mahni"));
+    assert!(bubble
+        .mobs
+        .iter()
+        .all(|m| m.def.as_str() != "mahni" || m.home != bubble.centre));
 }
