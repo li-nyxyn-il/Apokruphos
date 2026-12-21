@@ -9,7 +9,7 @@
     sheet: Some((
         role: Npc(
             follower: false,
-            attitude: 50,
+            attitude: 45,
         ),
         age: 44,
         blood: Red,
@@ -36,11 +36,60 @@
         inventory: [],
         equipped: [],
     )),
-    dialogue: [],
+    dialogue: [
+        (
+            bucket: Friendliness(Low),
+            text: "I have come to see the seat.",
+            reply: "The seat has no business with travelers. The inn is by the gate.",
+        ),
+        (
+            bucket: Friendliness(Average),
+            text: "Who keeps Sthepenhall?",
+            reply: "My husband serves the crown in the north, and I keep his house. Most days, that means I keep his city.",
+        ),
+        (
+            bucket: Friendliness(Average),
+            text: "Where do the Jhoryll stand?",
+            reply: "Every Line in the south is asking who to bend the knee to. I\'d like to know what the Audsen offer before I answer.",
+        ),
+        (
+            bucket: Attitude(High),
+            text: "How do you hold the city together?",
+            reply: "Sit with us on Seldyn. A city that eats together doesn\'t turn on itself. That\'s what my grandmother said, and she held this seat through two sieges.",
+        ),
+    ],
     schedule: (
         spans: [
             (
-                hours: 24,
+                hours: 14,
+                place: "sthepenhall",
+                site: Some("palace"),
+                road_from: None,
+                road_to: None,
+            ),
+            (
+                hours: 3,
+                place: "sthepenhall",
+                site: Some("market"),
+                road_from: None,
+                road_to: None,
+            ),
+            (
+                hours: 69,
+                place: "sthepenhall",
+                site: Some("palace"),
+                road_from: None,
+                road_to: None,
+            ),
+            (
+                hours: 3,
+                place: "sthepenhall",
+                site: Some("market"),
+                road_from: None,
+                road_to: None,
+            ),
+            (
+                hours: 31,
                 place: "sthepenhall",
                 site: Some("palace"),
                 road_from: None,

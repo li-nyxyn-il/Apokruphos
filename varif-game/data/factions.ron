@@ -757,7 +757,7 @@
             role_set: "county",
             roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Sthepenhall.",
-            holders: {"magistrate": ["corin-hall"], "senate-voice": ["brannok-orel"]},
+            holders: {"guard": ["haskel"], "magistrate": ["corin-hall"], "senate-voice": ["brannok-orel"]},
         ),
         (
             key: "county-hylhani",
@@ -1417,7 +1417,8 @@
             kind: Line,
             role_set: "line",
             notes: "A Line of Maphlia, cousins to the Fields. Ghlenn Jhoryll is right hand to the Grymsol Pynumbros.",
-            holders: {"heir": ["fraedon-jhoryll"], "hylvaer": ["tharra-jhoryll"]},
+            roles: [(key: "retainer", name: "Retainer", weight: 100, notes: "Someone in the Line's service and not of its blood, as the toll warden of Sthepenhall is.")],
+            holders: {"heir": ["fraedon-jhoryll"], "hylvaer": ["tharra-jhoryll"], "retainer": ["haskel"]},
         ),
         (
             key: "line-kharvyn",
