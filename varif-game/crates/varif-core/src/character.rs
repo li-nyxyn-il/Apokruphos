@@ -278,7 +278,8 @@ impl Role {
 
 /// Weight of one food, water, wood or copper. Nothing reads this yet.
 pub const SUPPLY_WEIGHT: u32 = 1;
-/// What one food, water, wood or copper is worth, in copper. Nothing reads this yet.
+/// What one food, water or wood is worth, in copper. Nothing reads this yet.
+/// A coin is worth its [`ItemType::coin_value`].
 pub const SUPPLY_VALUE: u32 = 1;
 /// How much use one food, water, wood or copper has left. Nothing reads this yet.
 pub const SUPPLY_DURABILITY: u32 = 1;
@@ -332,35 +333,89 @@ impl Rarity {
     }
 }
 
-/// What a stack is. Food, water, wood and copper are the supplies. Anything
+/// What a stack is. Food, water, wood and the coins are the supplies. Anything
 /// else is goods. Goods may name one equipment slot they fit.
+///
+/// The dainus is a unit of account worth one silver, not a coin, so it has no
+/// type here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ItemType {
     Food,
     Water,
     Wood,
     Copper,
+    Silver,
+    Gold,
+    WhiteGold,
     Goods,
 }
 
 impl ItemType {
+    pub const ALL: [ItemType; 8] = [
+        ItemType::Food,
+        ItemType::Water,
+        ItemType::Wood,
+        ItemType::Copper,
+        ItemType::Silver,
+        ItemType::Gold,
+        ItemType::WhiteGold,
+        ItemType::Goods,
+    ];
+
+    /// The coins, from the least to the most valuable. Each is worth a whole
+    /// number of the one before it.
+    pub const COINS: [ItemType; 4] = [
+        ItemType::Copper,
+        ItemType::Silver,
+        ItemType::Gold,
+        ItemType::WhiteGold,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             ItemType::Food => "Food",
             ItemType::Water => "Water",
             ItemType::Wood => "Wood",
             ItemType::Copper => "Copper",
+            ItemType::Silver => "Silver",
+            ItemType::Gold => "Gold",
+            ItemType::WhiteGold => "White gold",
             ItemType::Goods => "Goods",
         }
     }
 
-    /// True for the four supplies. Goods are not spent by camp or an inn.
-    pub fn is_supply(self) -> bool {
+    /// What one coin of this type is worth, in copper: a quarter of a day's
+    /// wage, a week's, a month's and a year's. `None` for anything but a coin.
+    pub fn coin_value(self) -> Option<u32> {
         match self {
-            ItemType::Food | ItemType::Water | ItemType::Wood | ItemType::Copper => true,
-            ItemType::Goods => false,
+            ItemType::Copper => Some(1),
+            ItemType::Silver => Some(20),
+            ItemType::Gold => Some(200),
+            ItemType::WhiteGold => Some(1_600),
+            ItemType::Food | ItemType::Water | ItemType::Wood | ItemType::Goods => None,
         }
     }
+
+    /// True for the supplies, coins included. They stack by type. Goods are
+    /// not spent by camp or an inn.
+    pub fn is_supply(self) -> bool {
+        self != ItemType::Goods
+    }
+}
+
+/// `copper` as the fewest coins, from the most valuable down. A coin that is
+/// not needed is left out.
+pub(crate) fn fewest_coins(copper: u32) -> Vec<(ItemType, u32)> {
+    let mut left = copper;
+    let mut coins = Vec::new();
+    for coin in ItemType::COINS.into_iter().rev() {
+        let worth = coin.coin_value().expect("every coin has a value");
+        if left >= worth {
+            coins.push((coin, left / worth));
+            left %= worth;
+        }
+    }
+    coins
 }
 
 /// Where one item can be worn. A character has one of each, and each holds
@@ -550,7 +605,8 @@ pub struct Item {
     /// How heavy one of the stack is.
     #[serde(default = "supply_weight")]
     pub weight: u32,
-    /// What one of the stack is worth, in copper.
+    /// What one of the stack is worth, in copper. Paying with coins reads
+    /// [`ItemType::coin_value`] instead.
     #[serde(default = "supply_value")]
     pub value: u32,
     /// How many are carried. Spending takes from this.
@@ -584,13 +640,13 @@ impl Item {
     }
 
     /// A supply stack with the placeholder weight, value and durability,
-    /// at [`Rarity::Basic`].
+    /// at [`Rarity::Basic`]. A coin has its [`ItemType::coin_value`].
     pub fn supply(item_type: ItemType, count: u32) -> Item {
         Item {
             name: item_type.label().to_string(),
             item_type,
             weight: SUPPLY_WEIGHT,
-            value: SUPPLY_VALUE,
+            value: item_type.coin_value().unwrap_or(SUPPLY_VALUE),
             count,
             durability: SUPPLY_DURABILITY,
             rarity: Rarity::Basic,
@@ -1065,13 +1121,26 @@ impl Character {
 
     /// Removes up to `count` of `item_type`. Returns how many were removed.
     /// A stack that reaches zero is dropped. Worn items are not taken.
-    pub fn take(&mut self, item_type: ItemType, mut count: u32) -> u32 {
+    pub fn take(&mut self, item_type: ItemType, count: u32) -> u32 {
         let mut taken = 0;
-        while count > 0 && self.take_one(item_type).is_some() {
-            taken += 1;
-            count -= 1;
+        while let Some(items) = self.take_up_to(item_type, count - taken) {
+            taken += items.count;
         }
         taken
+    }
+
+    /// Removes up to `count` of the first stack of `item_type` from the pack,
+    /// in one step however many that is. The returned item holds how many
+    /// were removed, never zero, and the stack's effects.
+    pub(crate) fn take_up_to(&mut self, item_type: ItemType, count: u32) -> Option<Item> {
+        if count == 0 {
+            return None;
+        }
+        let pos = self
+            .inventory
+            .iter()
+            .position(|item| item.item_type == item_type && item.count > 0)?;
+        Some(self.split_off(pos, count))
     }
 
     /// Removes one of `item_type` from the pack. The returned item has a
@@ -1081,7 +1150,7 @@ impl Character {
             .inventory
             .iter()
             .position(|item| item.item_type == item_type && item.count > 0)?;
-        Some(self.split_off(pos))
+        Some(self.split_off(pos, 1))
     }
 
     /// Removes one item of this name from the pack. Worn items are not taken.
@@ -1090,17 +1159,17 @@ impl Character {
             .inventory
             .iter()
             .position(|item| item.name == name && item.count > 0)?;
-        Some(self.split_off(pos))
+        Some(self.split_off(pos, 1))
     }
 
-    /// Takes one from the stack at `pos`. The caller has found `pos`.
-    fn split_off(&mut self, pos: usize) -> Item {
+    /// Takes up to `count` from the stack at `pos`. The caller has found `pos`.
+    fn split_off(&mut self, pos: usize, count: u32) -> Item {
         let mut taken = self.inventory[pos].clone();
-        taken.count = 1;
-        if self.inventory[pos].count == 1 {
+        taken.count = count.min(taken.count);
+        if self.inventory[pos].count == taken.count {
             self.inventory.remove(pos);
         } else {
-            self.inventory[pos].count -= 1;
+            self.inventory[pos].count -= taken.count;
         }
         taken
     }
@@ -1112,6 +1181,15 @@ impl Character {
             .iter()
             .filter(|item| item.item_type == item_type)
             .fold(0, |sum, item| sum.saturating_add(item.count))
+    }
+
+    /// What every coin in the pack is worth together, in copper. Stops at
+    /// [`u32::MAX`].
+    pub fn purse(&self) -> u32 {
+        ItemType::COINS.into_iter().fold(0, |sum, coin| {
+            let worth = coin.coin_value().unwrap_or(0);
+            sum.saturating_add(self.holding(coin).saturating_mul(worth))
+        })
     }
 
     /// How many goods of this name are carried in the pack. Worn items are

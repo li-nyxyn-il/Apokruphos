@@ -179,7 +179,7 @@ pub const MISSING_FOOD_FATIGUE: u32 = 5;
 pub const MISSING_WATER_HEALTH: u32 = 5;
 /// Resilience a camp without a fire costs each party member who has a sheet.
 pub const MISSING_WOOD_RESILIENCE: u32 = 5;
-/// Copper a night at an inn costs. A residence costs nothing.
+/// What a night at an inn costs, in copper. Any coins pay it. A residence costs nothing.
 pub const INN_COPPER: u32 = 5;
 
 /// Something the player asks the world to do.
@@ -246,7 +246,7 @@ pub enum Command {
     /// penalty, not a refusal. The camp stays pitched.
     Rest,
     /// Sleep eight hours where the party stands, when that is an inn or a
-    /// residence. An inn costs [`INN_COPPER`] copper. A residence does not,
+    /// residence. An inn costs [`INN_COPPER`]. A residence does not,
     /// unless the site is marked as an inn. The date rolls only when those
     /// hours cross midnight.
     Sleep,

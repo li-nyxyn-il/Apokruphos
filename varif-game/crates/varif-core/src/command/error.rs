@@ -107,7 +107,7 @@ pub enum CommandError {
     StillCamped,
     /// The party is inside a town or temple city, and cannot pitch camp there.
     CannotCampInTown,
-    /// An inn night costs copper the party does not have.
+    /// An inn night costs more than the party's coins are worth.
     CannotAfford,
     /// The party has no player.
     NoPlayer,

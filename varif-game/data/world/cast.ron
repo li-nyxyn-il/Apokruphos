@@ -9,7 +9,10 @@
     // Health, fatigue, resilience and level are left out, so they stay
     // at their base. The pack is the party's starting supplies, three
     // sample item effects, and one item for each equipment slot.
-    // Weight, value and durability are 1 until a rule names them.
+    // Weight and durability are 1 until a rule names them. Values are in
+    // copper, from the coin ladder's sample prices. PLACEHOLDER: 20 for a
+    // piece of trail gear, 60 for the coat and the robes. The Hearth Stone
+    // and the Pulse Cord have no price yet and stay at 1.
     // Food, water, wood and copper start at Basic rarity.
     // Food restores 10 health when a camp consumes it, never past 100.
     // The Hearth Stone
@@ -67,17 +70,17 @@
                     slot: Neck,
                     effects: [(kind: Equipment, payload: AddVitality(amount: 5))],
                 ),
-                (name: "Trail Shoes", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Shoes),
-                (name: "Trail Breeches", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Legs),
-                (name: "Trail Coat", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Body),
-                (name: "Trail Bracers", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Arms),
-                (name: "Trail Gloves", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Gloves),
-                (name: "Trail Hood", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Head),
-                (name: "Trail Roll", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Back),
-                (name: "Trail Staff", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: MainHand),
-                (name: "Trail Knife", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: OffHand),
-                (name: "Trail Robes", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Robes),
-                (name: "Trail Torc", type: Goods, weight: 1, value: 1, count: 1, durability: 1, rarity: Basic, slot: Neck),
+                (name: "Trail Shoes", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: Shoes),
+                (name: "Trail Breeches", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: Legs),
+                (name: "Trail Coat", type: Goods, weight: 1, value: 60, count: 1, durability: 1, rarity: Basic, slot: Body),
+                (name: "Trail Bracers", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: Arms),
+                (name: "Trail Gloves", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: Gloves),
+                (name: "Trail Hood", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: Head),
+                (name: "Trail Roll", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: Back),
+                (name: "Trail Staff", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: MainHand),
+                (name: "Trail Knife", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: OffHand),
+                (name: "Trail Robes", type: Goods, weight: 1, value: 60, count: 1, durability: 1, rarity: Basic, slot: Robes),
+                (name: "Trail Torc", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: Neck),
             ],
         ),
     ),
