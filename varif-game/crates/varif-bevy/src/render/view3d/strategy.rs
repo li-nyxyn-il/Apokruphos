@@ -796,14 +796,6 @@ pub fn build_token_mesh(palette: &Palette, colour: u8, radius: f32, height: f32)
     .with_inserted_indices(Indices::U32(indices))
 }
 
-fn named_swatch(palette: &Palette, name: &str) -> u8 {
-    palette
-        .swatches
-        .iter()
-        .position(|s| s.name == name)
-        .unwrap_or(0) as u8
-}
-
 // --- Systems -----------------------------------------------------------------
 
 /// Updates [`StrategyView::active`] from [`ActiveBubble`] (when [`LevelPlugin`]
@@ -984,9 +976,9 @@ pub(crate) fn build_strategy_overlays(
     let tokens = match token_meshes {
         Some(existing) => existing.clone(),
         None => {
-            let normal_idx = named_swatch(&ground.palette, "Sun Stone");
-            let selected_idx = named_swatch(&ground.palette, "Star Gold");
-            let party_idx = named_swatch(&ground.palette, "Cloak Bright");
+            let normal_idx = ground.palette.swatch("Sun Stone");
+            let selected_idx = ground.palette.swatch("Star Gold");
+            let party_idx = ground.palette.swatch("Cloak Bright");
             let created = StrategyTokenMeshes {
                 place_normal: meshes.add(build_token_mesh(
                     &ground.palette,
@@ -1036,7 +1028,7 @@ pub(crate) fn build_strategy_overlays(
         }
         let polylines = road_polylines(world, &spots, Some(&ground.gen.roads));
         let shaped_col = ground.colours.road;
-        let fallback_col = named_swatch(&ground.palette, "Canyon Shade");
+        let fallback_col = ground.palette.swatch("Canyon Shade");
         let ribbon = build_road_ribbon_mesh(
             &polylines,
             STRATEGY_ROAD_WIDTH_PX * strategy.zoom.metres_per_pixel(),
@@ -1993,8 +1985,8 @@ mod tests {
         let ribbon = build_road_ribbon_mesh(
             &polylines,
             STRATEGY_ROAD_WIDTH_PX * StrategyZoom::Regional.metres_per_pixel(),
-            named_swatch(&palette, "Sandstone"),
-            named_swatch(&palette, "Canyon Shade"),
+            palette.swatch("Sandstone"),
+            palette.swatch("Canyon Shade"),
         );
         assert!(!ribbon.positions.is_empty());
         assert_eq!(ribbon.positions.len(), ribbon.normals.len());

@@ -617,7 +617,8 @@ impl World {
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
-            Command::Debug(debug) => self.apply_debug(debug),
+            // Taken off before the checks above, in `apply_command`.
+            Command::Debug(_) => unreachable!("debug commands return early"),
         }
     }
 }

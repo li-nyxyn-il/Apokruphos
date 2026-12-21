@@ -17,7 +17,8 @@
 //!   re-export from Blender), shows each edited cell's leftover in the view,
 //!   and clears or rebases them.
 //!
-//! The 3D preview of sculpted ground comes with step 69. The logic is in
+//! The 3D view beside the panel previews the sculpted ground as it is
+//! edited ([`GroundPreview`]). The logic is in
 //! [`Session`], apart from the drawing, so it can be tested.
 
 use std::collections::BTreeMap;

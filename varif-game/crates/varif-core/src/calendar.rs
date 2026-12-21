@@ -77,6 +77,14 @@ impl Date {
         }
     }
 
+    /// Minutes from minute 0 of year 0 to `hour:minute` on this date, as
+    /// [`crate::World::absolute_minute`] counts them.
+    pub fn minute_of(self, hour: u32, minute: u32) -> u64 {
+        let days = u64::from(self.year) * u64::from(DAYS_PER_YEAR) + u64::from(self.day_of_year);
+        (days * u64::from(HOURS_PER_DAY) + u64::from(hour)) * u64::from(MINUTES_PER_HOUR)
+            + u64::from(minute)
+    }
+
     /// Whole days from `earlier` to `self`. Zero if `earlier` is not earlier.
     pub fn days_since(self, earlier: Date) -> u32 {
         let a = self.year * DAYS_PER_YEAR + self.day_of_year;

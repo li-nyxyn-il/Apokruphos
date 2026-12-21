@@ -392,14 +392,6 @@ pub fn tile_swatch(look: CellLook) -> Option<&'static str> {
     })
 }
 
-pub(crate) fn swatch(palette: &Palette, name: &str) -> u8 {
-    palette
-        .swatches
-        .iter()
-        .position(|s| s.name == name)
-        .unwrap_or(0) as u8
-}
-
 /// Paints every vertex of `mesh` one palette colour for the surface pass.
 pub(crate) fn painted(mut mesh: Mesh, palette: &Palette, colour: u8) -> Mesh {
     let count = mesh.count_vertices();
@@ -499,7 +491,7 @@ pub(crate) fn draw_stand_ins(
                 let mut capsule = |name: &str| {
                     let body =
                         Capsule3d::new(CAPSULE_RADIUS, CAPSULE_HEIGHT - 2.0 * CAPSULE_RADIUS);
-                    meshes.add(painted(body.mesh().build(), palette, swatch(palette, name)))
+                    meshes.add(painted(body.mesh().build(), palette, palette.swatch(name)))
                 };
                 let (party, foe) = (capsule("Cloak Bright"), capsule("Signal Red"));
                 let tiles = LOOKS
@@ -509,7 +501,7 @@ pub(crate) fn draw_stand_ins(
                         let mesh = painted(
                             tile_mesh(GRID_TILE * CELL_METRES),
                             palette,
-                            swatch(palette, name),
+                            palette.swatch(name),
                         );
                         Some((look, meshes.add(mesh)))
                     })

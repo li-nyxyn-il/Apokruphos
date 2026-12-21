@@ -86,7 +86,7 @@ Tap or click the title screen to begin. The party starts at Sthepenhall's gate.
 - **Clock** switches between turn-based time and real time.
 - **Journal**, or **J**, opens the quest journal: open quests, then finished ones, with dated entries, what to do now and which objectives are done. Drag, scroll or use the arrow keys to read on. **J**, **Esc** or **Close** closes it. The real-time clock waits while it is open. The game ships no quests yet, so it says there are none.
 
-**The dev menu** (for testing by hand): **F1**, the backquote key, or the **DEV** button in the top-right corner (the one to tap on a phone).
+**The dev menu** (for testing by hand): **F1**, the backquote key, or the **DEV** button at the top right, under the compass (the one to tap on a phone).
 - **State**: the date, clock, weather, place, journey, fight and party at a glance.
 - **Time**: run the clock on (10 minutes to 30 days), jump to the next dawn, noon, dusk or midnight, or set any date and time. With *Simulate* on, a later time is reached by running the clock there, so schedules, wounds, quests and the sky move. Off, or going back, the clock is set outright. Also the clock mode and speed.
 - **Travel**: teleport to any place and site, or onto any town cell; travel mode; camp; reveal the whole map or every crossing.
@@ -109,7 +109,7 @@ The old Bevy address, `/bevy/`, forwards to the front page. egui saves made befo
 
 The Bevy game draws with WebGPU (from roadmap step 40), so it needs a browser that offers it, such as a recent desktop Chrome or Edge. Other browsers get a notice that points to the egui window. Phones are no longer a target for the Bevy game; the egui window still works on them.
 
-In the browser the data is built in. In the egui window, **Save** and **Load** use the browser's own storage under the name in the save box. A save made on the phone stays on the phone. The Bevy game has no saves yet, and its web build leaves the editor out.
+In the browser the data is built in. In the egui window, **Save** and **Load** use the browser's own storage under the name in the save box. A save made on the phone stays on the phone. The Bevy game saves with **F5** and loads with **F9** (`save.ron`), on the desktop only: in the browser both keys say saving is not available. Its web build also leaves the editor out.
 
 To try a web build on this computer first, install the web target and Trunk once:
 
@@ -152,8 +152,9 @@ Inside `varif-core/src`:
 | File | What it holds |
 |---|---|
 | `world.rs` | `World` and its tables: places, roads, people, the party, active fight, haunts, carcasses, quests, the journal |
-| `command.rs` | `Command`, `Event` and the rules in `World::apply` |
-| `data.rs`, `world_dir.rs` | Loading and saving a world from its data files |
+| `command/` | `Command`, `Event` and the rules in `World::apply`, one file per area (travel, camp, party, items, violence, the dev menu's `DebugCommand` and more) |
+| `data/`, `world_dir.rs` | Loading and saving a world from its data files |
+| `save.rs` | `GameSave`: the whole world, and the walked ground's state, for the Bevy game's saves |
 | `checks.rs` | The data checks that warn without refusing |
 | `authoring.rs` | `AuthoringDoc`, exact-inverse edits, and undo/redo shared by the editor |
 | `calendar.rs` | `Date`, with eight months and five weekdays |
@@ -195,10 +196,13 @@ Inside `varif-bevy/src`:
 
 | Path | What it holds |
 |---|---|
-| `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, and the HUD's actions |
-| `render/` | The pixel canvas and isometric coordinates, the strategic map, the town view, the townspeople, the placeholder fight screen (`fight.rs`), the DX12 sprite shader workaround (`sprite_dx12.rs`), the HUD, the dialogue overlay and the quest journal |
+| `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, the HUD's actions, and saving and loading (`save.rs`, F5 and F9) |
+| `render/view3d/` | The 3D Pixel Vista view: the canvas, ground and far vista, the surface ID and outline passes, the sky light, the camera rig and compass, the party stand-in, the strategy map and the town kit |
+| `render/view2d/` | The 2D view until Pixel Vista step 72: isometric coordinates, the strategic map, the town view, the townspeople and the DX12 sprite shader workaround (`sprite_dx12.rs`) |
+| `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal and the F3 frame-rate readout |
+| `dev_menu.rs` | The dev menu for testing by hand (the `dev-menu` feature) |
 | `input.rs` | One pointer for mouse and touch: tap, drag and pinch |
-| `editor/` | The editor: People, Factions, World and Quests modes |
+| `editor/` | The editor: People, Factions, World, Quests and Terrain modes (Terrain sculpts the ground, with a live 3D preview) |
 
 ## Editing NPCs, factions, world and quests
 

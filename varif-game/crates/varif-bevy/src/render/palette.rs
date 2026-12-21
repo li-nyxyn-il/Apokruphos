@@ -124,6 +124,18 @@ impl Palette {
         Palette::parse(PALETTE_JSON).expect("the built-in palette reads")
     }
 
+    /// The index of the colour called `name`. The names come from the code,
+    /// so one missing from the palette is a typo, and panics rather than
+    /// paint swatch 0.
+    pub fn swatch(&self, name: &str) -> u8 {
+        let index = self
+            .swatches
+            .iter()
+            .position(|s| s.name == name)
+            .unwrap_or_else(|| panic!("no colour called {name:?} in the palette"));
+        index as u8
+    }
+
     /// Reads a palette file in the `palette-v2.x.json` form. Refuses a file
     /// whose count does not match its colours, that is over its cap, that
     /// repeats a colour, or whose ramps are split up, mix modes or do not
