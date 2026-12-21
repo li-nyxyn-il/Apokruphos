@@ -43,6 +43,7 @@ pub mod replay;
 pub mod rng;
 pub mod road_raster;
 pub mod road_shape;
+pub mod roam;
 pub mod sandbox;
 pub mod save;
 pub mod scatter;
@@ -149,6 +150,10 @@ pub use road_raster::{gate_cell, gate_exit, water_crossings, RoadLine, RoadNet, 
 pub use road_shape::{
     draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,
     SHAPE_LENGTH_SHARE, SLICE_ROADS,
+};
+pub use roam::{
+    spawn_chunk, MobInstance, MobState, MobUid, CATCH_UP_MINUTES, DOMAIN_ROAM, MAX_ROAMING,
+    ROAM_TICK, SPAWN_CLEARANCE,
 };
 pub use sandbox::{sandbox, stand_before, SandboxSetup};
 pub use save::{GameSave, GroundSave, SAVE_FORMAT};

@@ -75,7 +75,7 @@ jobs:
 
   # The chunk generator and the fight rules must give the same bytes on the
   # web build as on the desktop (C2 steps 29 and 30, combat spec "Determinism").
-  # This builds varif-core's pinned-chunk (with the terrain edits fixture), chunk, coarse-height, road-cell, town-stamp, scatter, town-fill, bubble, off-road and combat
+  # This builds varif-core's pinned-chunk (with the terrain edits fixture), chunk, coarse-height, road-cell, town-stamp, scatter, town-fill, bubble, off-road, roaming-creature and combat
   # golden-log tests for wasm32 and runs them in wasmtime; the pinned numbers
   # and log hashes are the same ones the native run checks.
   wasm-determinism:
@@ -107,4 +107,4 @@ jobs:
       - name: Run the chunk and combat golden tests on wasm32
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
-        run: cargo test -p varif-core --locked --target wasm32-wasip1 --test chunk_golden --test chunks --test coarse --test road_cells --test stamps --test scatter --test town_fill --test bubble --test offroad --test combat --test planner --test sun --test weather --test edits --test encounters
+        run: cargo test -p varif-core --locked --target wasm32-wasip1 --test chunk_golden --test chunks --test coarse --test road_cells --test stamps --test scatter --test town_fill --test bubble --test offroad --test combat --test planner --test sun --test weather --test edits --test encounters --test roam
