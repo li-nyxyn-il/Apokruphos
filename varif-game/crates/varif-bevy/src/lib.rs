@@ -78,6 +78,7 @@ impl PluginGroup for VarifGamePlugins {
             .add(render::journal::JournalPlugin)
             .add(render::fight::FightScreenPlugin)
             .add(game::title::TitlePlugin)
+            .add(render::creation::CreationPlugin)
             .add(ChosenView(self.view));
         #[cfg(feature = "dev-menu")]
         let group = group.add(dev_menu::DevMenuPlugin);

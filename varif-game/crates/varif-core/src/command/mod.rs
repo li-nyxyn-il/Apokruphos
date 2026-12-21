@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
+pub use creation::PlayerSetup;
 pub use debug::{DebugCommand, Stat};
 use error::missing_node;
 pub use error::CommandError;
@@ -40,6 +41,7 @@ pub use event::{Event, MemberFatigue};
 
 mod camp;
 mod clock;
+mod creation;
 mod debug;
 mod dialogue;
 mod error;
@@ -185,6 +187,11 @@ pub const INN_COPPER: u32 = 5;
 /// Something the player asks the world to do.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Command {
+    /// Character creation: the player's name and the sheet they chose. The
+    /// first thing that can happen in a game; refused once the journey has
+    /// started ([`World::journey_started`]). The pack and the stats stay as
+    /// the data gives them.
+    ConfigurePlayer(PlayerSetup),
     /// Travel along the road to `to` for `time`, in the party's
     /// [`World::travel_mode`], covering what that mode covers in it
     /// ([`crate::TravelMode::distance_in`]), then stop. The order ends early
@@ -449,6 +456,7 @@ impl World {
             self.in_command = false;
         }
         let mut events = result?;
+        self.journey_started = true;
         if outer {
             let more = self.run_quests(&events);
             events.extend(more);
@@ -459,6 +467,8 @@ impl World {
     fn apply_command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
         let command = match command {
             Command::Debug(debug) => return self.apply_debug(debug),
+            // Before the checks below, as any of them means it has started.
+            Command::ConfigurePlayer(setup) => return self.configure_player(setup),
             other => other,
         };
         if self.fight.is_some()
@@ -617,6 +627,7 @@ impl World {
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
+            Command::ConfigurePlayer(setup) => self.configure_player(setup),
             Command::Debug(debug) => self.apply_debug(debug),
         }
     }

@@ -59,7 +59,7 @@ Keep the suite lean. A new step should add as few tests as it can while still ch
 
 ## Playing the Bevy game
 
-Tap or click the title screen to begin. The party starts at Sthepenhall's gate.
+Tap or click the title screen to begin, then choose who your Pylgrym is: name, age, blood, heritage, Akstada, tongues, background and factions. Tap a row to open its list, or tap the name or background and type. **Set out** (or Enter) starts the journey, and **Back** (or Esc) returns to the title. A blank name or a sheet the rules refuse says why and changes nothing. The party starts at Sthepenhall's gate.
 
 **In a town**, the view is the town's walkable grid, with placeholder blocks for now.
 - **Walk.** Tap the ground to walk there.
@@ -196,7 +196,7 @@ Inside `varif-bevy/src`:
 | Path | What it holds |
 |---|---|
 | `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, and the HUD's actions |
-| `render/` | The pixel canvas and isometric coordinates, the strategic map, the town view, the townspeople, the placeholder fight screen (`fight.rs`), the DX12 sprite shader workaround (`sprite_dx12.rs`), the HUD, the dialogue overlay and the quest journal |
+| `render/` | The pixel canvas and isometric coordinates, the strategic map, the town view, the townspeople, the placeholder fight screen (`fight.rs`), the DX12 sprite shader workaround (`sprite_dx12.rs`), the HUD, the dialogue overlay, the quest journal and character creation (`creation.rs`) |
 | `input.rs` | One pointer for mouse and touch: tap, drag and pinch |
 | `editor/` | The editor: People, Factions, World and Quests modes |
 

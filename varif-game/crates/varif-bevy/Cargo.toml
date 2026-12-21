@@ -67,6 +67,8 @@ bevy = { version = "0.20", default-features = false, features = [
     "bevy_input_focus",
     "default_font",
 ] }
+# Asks for typed words on a phone, whose browser shows no keyboard for a canvas.
+web-sys = { version = "0.3", features = ["Window"] }
 
 [dev-dependencies]
 # Validates the 3D view's WESL shaders as the GPU would (the version Bevy's wgpu uses).

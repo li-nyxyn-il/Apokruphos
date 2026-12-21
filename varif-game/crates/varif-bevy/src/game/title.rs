@@ -1,8 +1,10 @@
-//! The title screen: the name of the game and tonight's Akstada.
+//! The title screen: the name of the game and tonight's Akstada. Leaving it
+//! opens character creation ([`crate::render::creation`]).
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::text::TextBounds;
+use varif_core::PlayerSetup;
 
 use super::mode::{wanted_mode, Mode};
 use super::world_res::GameWorld;
@@ -14,15 +16,27 @@ use crate::render::camera::SCREEN_LAYER;
 /// shows about 360 logical pixels.
 const SCREEN_WIDTH: f32 = 340.0;
 
+/// Which screen is up in [`Mode::Title`].
+#[derive(SubStates, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[source(Mode = Mode::Title)]
+pub enum TitleScreen {
+    /// The name of the game.
+    #[default]
+    Front,
+    /// Choosing who the player is ([`crate::render::creation`]).
+    Create,
+}
+
 /// The title screen while in [`Mode::Title`], drawn by the screen camera
 /// of [`crate::render::camera`].
 pub struct TitlePlugin;
 
 impl Plugin for TitlePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<PointerGesture>()
+        app.add_sub_state::<TitleScreen>()
+            .add_message::<PointerGesture>()
             .add_systems(
-                OnEnter(Mode::Title),
+                OnEnter(TitleScreen::Front),
                 show_title.run_if(resource_exists::<GameWorld>),
             )
             .add_systems(
@@ -30,26 +44,38 @@ impl Plugin for TitlePlugin {
                 leave_title
                     .in_set(GameSet::Input)
                     .after(crate::input::read_pointer)
-                    .run_if(in_state(Mode::Title))
                     .run_if(resource_exists::<GameWorld>),
             );
     }
 }
 
-/// A tap, a click, Enter or Space leaves the title for the mode the core
-/// calls for, avoiding a one-frame flash of the wrong view.
+/// A tap, a click, Enter or Space opens character creation. A world whose
+/// journey has started, or with no player to choose, goes straight to the mode
+/// the core calls for.
 fn leave_title(
     game: Res<GameWorld>,
+    screen: Option<Res<State<TitleScreen>>>,
     mut gestures: MessageReader<PointerGesture>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
+    mut next_screen: ResMut<NextState<TitleScreen>>,
     mut next: ResMut<NextState<Mode>>,
 ) {
+    if screen.is_none_or(|screen| *screen.get() != TitleScreen::Front) {
+        // A tap on another screen is not one on this.
+        gestures.clear();
+        return;
+    }
     let tapped = gestures
         .read()
         .any(|gesture| matches!(gesture, PointerGesture::Tap { .. }));
     let pressed = keys.is_some_and(|keys| keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]));
-    if tapped || pressed {
+    if !(tapped || pressed) {
+        return;
+    }
+    if game.0.journey_started || PlayerSetup::of(&game.0).is_none() {
         next.set(wanted_mode(&game.0));
+    } else {
+        next_screen.set(TitleScreen::Create);
     }
 }
 
@@ -65,7 +91,7 @@ fn show_title(mut commands: Commands, game: Res<GameWorld>) {
         TextColor(Color::srgb(0.85, 0.88, 0.95)),
         Transform::from_xyz(0.0, 80.0, 0.0),
         RenderLayers::layer(SCREEN_LAYER),
-        DespawnOnExit(Mode::Title),
+        DespawnOnExit(TitleScreen::Front),
     ));
     commands.spawn((
         Text2d::new(format!("Akstada: {}", majors.join(", "))),
@@ -79,7 +105,7 @@ fn show_title(mut commands: Commands, game: Res<GameWorld>) {
         TextColor(Color::srgb(0.65, 0.7, 0.85)),
         Transform::from_xyz(0.0, 0.0, 0.0),
         RenderLayers::layer(SCREEN_LAYER),
-        DespawnOnExit(Mode::Title),
+        DespawnOnExit(TitleScreen::Front),
     ));
     commands.spawn((
         Text2d::new("Tap to begin"),
@@ -88,7 +114,7 @@ fn show_title(mut commands: Commands, game: Res<GameWorld>) {
         // Under the display check.
         Transform::from_xyz(0.0, -300.0, 0.0),
         RenderLayers::layer(SCREEN_LAYER),
-        DespawnOnExit(Mode::Title),
+        DespawnOnExit(TitleScreen::Front),
     ));
 }
 
@@ -127,20 +153,46 @@ mod tests {
         *app.world().resource::<State<Mode>>().get()
     }
 
-    /// The title waits for the player; a tap leaves it for the mode the
-    /// core calls for.
-    #[test]
-    fn a_tap_leaves_the_title_for_the_mode_the_core_calls_for() {
-        let mut app = title_app();
-        app.update();
-        app.update();
-        assert_eq!(mode(&app), Mode::Title);
+    fn screen(app: &App) -> Option<TitleScreen> {
+        app.world()
+            .get_resource::<State<TitleScreen>>()
+            .map(|screen| *screen.get())
+    }
+
+    fn tap(app: &mut App) {
         app.world_mut().write_message(PointerGesture::Tap {
             at: Vec2::new(10.0, 10.0),
         });
+        for _ in 0..3 {
+            app.update();
+        }
+    }
+
+    /// The title waits for the player; a tap opens character creation, still
+    /// in the title's mode.
+    #[test]
+    fn a_tap_on_the_title_opens_character_creation() {
+        let mut app = title_app();
         app.update();
         app.update();
-        app.update();
+        assert_eq!(screen(&app), Some(TitleScreen::Front));
+        tap(&mut app);
+        assert_eq!(screen(&app), Some(TitleScreen::Create));
+        assert_eq!(mode(&app), Mode::Title);
+        let world = app.world_mut();
+        assert_eq!(world.query::<&Text2d>().iter(world).count(), 0);
+    }
+
+    /// A journey under way has its player already, so the title gives way to
+    /// the mode the core calls for.
+    #[test]
+    fn a_journey_under_way_skips_character_creation() {
+        let mut app = title_app();
+        app.world_mut()
+            .resource_mut::<GameWorld>()
+            .0
+            .journey_started = true;
+        tap(&mut app);
         // The start is Sthepenhall, a place with sites.
         assert_eq!(mode(&app), Mode::Place);
     }
@@ -154,6 +206,6 @@ mod tests {
             .press(KeyCode::Enter);
         app.update();
         app.update();
-        assert_ne!(mode(&app), Mode::Title);
+        assert_eq!(screen(&app), Some(TitleScreen::Create));
     }
 }

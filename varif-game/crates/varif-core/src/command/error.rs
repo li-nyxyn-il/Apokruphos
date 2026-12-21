@@ -1,6 +1,7 @@
 //! Why a command was refused.
 
 use super::*;
+use crate::character::SheetError;
 
 /// Why a command was refused. A refused command changes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,6 +15,12 @@ pub enum CommandError {
         to: PlaceId,
     },
     EmptyJournalEntry,
+    /// The player's character needs a name.
+    EmptyPlayerName,
+    /// The player's character cannot be as chosen, and why.
+    BadSheet(SheetError),
+    /// Who the player is can only be chosen before the journey starts.
+    JourneyStarted,
     EmptyPlaceName,
     PlaceExists(String),
     NoDistance,
@@ -218,6 +225,9 @@ impl fmt::Display for CommandError {
             CommandError::AlreadyThere => write!(f, "the party is already there"),
             CommandError::NoRoad { .. } => write!(f, "no road leads there from here"),
             CommandError::EmptyJournalEntry => write!(f, "a journal entry needs some words"),
+            CommandError::EmptyPlayerName => write!(f, "the character needs a name"),
+            CommandError::BadSheet(error) => write!(f, "{error}"),
+            CommandError::JourneyStarted => write!(f, "the journey has already started"),
             CommandError::EmptyPlaceName => write!(f, "a new place needs a name"),
             CommandError::PlaceExists(name) => {
                 write!(f, "there is already a place called \"{name}\"")

@@ -30,16 +30,16 @@ const PAGE_WIDTH: f32 = 640.0;
 
 /// How fast a held arrow key scrolls, in logical pixels a second.
 /// PLACEHOLDER.
-const KEY_SCROLL: f32 = 600.0;
+pub(super) const KEY_SCROLL: f32 = 600.0;
 
 /// The page behind the text. PLACEHOLDER.
-const PAGE: Color = Color::srgb(0.02, 0.02, 0.06);
+pub(super) const PAGE: Color = Color::srgb(0.02, 0.02, 0.06);
 /// Headings, dates and quest summaries. PLACEHOLDER.
-const DIM: Color = Color::srgb(0.66, 0.6, 0.48);
+pub(super) const DIM: Color = Color::srgb(0.66, 0.6, 0.48);
 
 /// Keys that keep working behind the journal: the readouts, the dev menu,
 /// and saving and loading.
-const FREE_KEYS: [KeyCode; 5] = [
+pub(super) const FREE_KEYS: [KeyCode; 5] = [
     KeyCode::F1,
     KeyCode::F3,
     KeyCode::F5,
@@ -247,7 +247,7 @@ fn spawn_journal(mut commands: Commands) {
 }
 
 /// How far down the page can go, in logical pixels.
-fn furthest(page: &ComputedNode) -> f32 {
+pub(super) fn furthest(page: &ComputedNode) -> f32 {
     ((page.content_size.y - page.size.y) * page.inverse_scale_factor).max(0.0)
 }
 

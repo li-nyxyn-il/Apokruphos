@@ -22,6 +22,12 @@ pub enum Event {
     DebugApplied {
         what: String,
     },
+    /// The player chose who they are, and the Pylgrymage begins.
+    PlayerConfigured {
+        person: PersonId,
+        name: String,
+        on: Date,
+    },
     Departed {
         from: PlaceId,
         to: PlaceId,

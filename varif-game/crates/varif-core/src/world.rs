@@ -537,6 +537,10 @@ fn default_time_scale() -> u32 {
     1
 }
 
+fn yes() -> bool {
+    true
+}
+
 /// One answer the player can give right now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DialogueOption {
@@ -592,6 +596,12 @@ pub struct World {
     /// sets it again if that command stops on a new event.
     #[serde(default)]
     pub clock_paused: bool,
+    /// True once a command has been accepted or the clock has moved. Until
+    /// then the player can choose who they are
+    /// ([`crate::Command::ConfigurePlayer`]). A save from before this was
+    /// kept is of a journey under way.
+    #[serde(default = "yes")]
+    pub journey_started: bool,
     pub rng: Rng,
     /// The seed the world was made from, kept apart from [`World::rng`] so
     /// that keyed draws ([`crate::rng::derive`]) never take a number off the
