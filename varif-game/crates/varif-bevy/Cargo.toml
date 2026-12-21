@@ -27,16 +27,46 @@ varif-gen = { path = "../varif-gen", optional = true }
 serde.workspace = true
 serde_json = "1"
 # Bevy's derive macros only look in this table, so the crate has to be
-# named here. Defaults stay off: the game takes 2D, 3D and UI, and leaves
-# audio (including ALSA on Linux) out. The 3D renderer is on from roadmap
-# step 40, so the Pixel Vista view can be built beside the 2D one.
+# named here. The features each build takes are in the two tables below.
+bevy = { version = "0.20", default-features = false }
+
+# The desktop game takes Bevy's 2D, 3D and UI groups whole, and leaves audio
+# (including ALSA on Linux) out.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui", "png", "default_font"] }
 
-# The web build draws with WebGPU, not WebGL2 (Pixel Vista spec, D1). With
-# `webgpu` on, Bevy asks the browser for WebGPU only, so a browser without
-# it gets the notice in index.html instead of the game.
+# The web build is a download, so it names only the parts of those groups the
+# game uses. Left out: glTF, animation, morph targets, anti-aliasing, gizmos,
+# gamepads, scenes, UI widgets and WebGL2. When the game starts to use one of
+# them, add its feature here too, or the web build will miss it.
+#
+# It draws with WebGPU, not WebGL2 (Pixel Vista spec, D1). With `webgpu` on,
+# Bevy asks the browser for WebGPU only, so a browser without it gets the
+# notice in index.html instead of the game.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui", "png", "default_font", "webgpu"] }
+bevy = { version = "0.20", default-features = false, features = [
+    # App
+    "std",
+    "async_executor",
+    "bevy_asset",
+    "bevy_log",
+    "bevy_state",
+    "bevy_winit",
+    "bevy_window",
+    # Drawing
+    "webgpu",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_sprite_render",
+    "bevy_post_process",
+    "tonemapping_luts",
+    "zstd_rust",
+    "png",
+    # UI
+    "bevy_ui_render",
+    "bevy_input_focus",
+    "default_font",
+] }
 
 [dev-dependencies]
 # Validates the 3D view's WESL shaders as the GPU would (the version Bevy's wgpu uses).

@@ -87,7 +87,11 @@ jobs:
         run: trunk build --release --public-url "${{ steps.pages.outputs.base_path || '/Apokruphos' }}/${{ matrix.under }}"
 
       - name: Report the size
-        run: ls -lh dist
+        run: |
+          ls -l dist
+          for wasm in dist/*.wasm; do
+            echo "$(basename "$wasm"): $(stat -c %s "$wasm") bytes, $(gzip -9c "$wasm" | wc -c) gzipped"
+          done
 
       - uses: actions/upload-artifact@v4
         with:

@@ -33,7 +33,11 @@ fn main() {
 fn embed(dir: &Path, target: &Path) {
     // Cargo scans a watched folder for changes to the files inside it, so the
     // folder alone covers added, removed and edited files.
-    println!("cargo:rerun-if-changed={}", dir.display());
+    // Cargo also calls a watched path that does not exist changed on every
+    // build, and would compile the game again each time. So for a missing
+    // folder, watch the nearest one above it that is there.
+    let watched = dir.ancestors().find(|path| path.exists()).unwrap_or(dir);
+    println!("cargo:rerun-if-changed={}", watched.display());
 
     let mut files: Vec<(String, String)> = Vec::new();
     if let Ok(entries) = fs::read_dir(dir) {
