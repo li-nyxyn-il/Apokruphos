@@ -28,6 +28,7 @@ pub mod encounter;
 pub mod faction;
 pub mod fatigue;
 pub mod ids;
+pub mod journal;
 pub mod knowledge;
 pub mod layout;
 pub mod maps;
@@ -112,6 +113,7 @@ pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
 pub use ids::{PersonId, PlaceId, SiteId};
+pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
 pub use maps::{
     Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,

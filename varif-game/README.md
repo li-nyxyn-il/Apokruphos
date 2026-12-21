@@ -84,6 +84,7 @@ Tap or click the title screen to begin. The party starts at Sthepenhall's gate.
 **The other buttons:**
 - **Make camp**, **Rest** and **Pack up** handle the night on the road.
 - **Clock** switches between turn-based time and real time.
+- **Journal**, or **J**, opens the quest journal: open quests, then finished ones, with dated entries, what to do now and which objectives are done. Drag, scroll or use the arrow keys to read on. **J**, **Esc** or **Close** closes it. The real-time clock waits while it is open. The game ships no quests yet, so it says there are none.
 
 **The dev menu** (for testing by hand): **F1**, the backquote key, or the **DEV** button in the top-right corner (the one to tap on a phone).
 - **State**: the date, clock, weather, place, journey, fight and party at a glance.
@@ -181,6 +182,7 @@ Inside `varif-core/src`:
 | `npc.rs` | Whether an NPC will talk, and what can be said to them |
 | `dialogue.rs` | Dialogue trees: entries, nodes, topics and choices, with their `Condition`s and `Action`s |
 | `quest.rs`, `quest_data.rs` | Branching quest state machines, triggers, dynamic dialogue topics and RON loading |
+| `journal.rs` | What the quest journal shows of each quest the player knows of |
 | `combat/` | Simultaneous 6-sub-step combat resolver, enemy AI planner, reach zones/tactics, fates, wounds, wildlife, spirits/mounts and haunting (C1–C8) |
 | `mob.rs` | Mob species definitions (`MobDef`), carcasses, protections and offences |
 | `region.rs` | Regions, as data |
@@ -194,7 +196,7 @@ Inside `varif-bevy/src`:
 | Path | What it holds |
 |---|---|
 | `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, and the HUD's actions |
-| `render/` | The pixel canvas and isometric coordinates, the strategic map, the town view, the townspeople, the placeholder fight screen (`fight.rs`), the DX12 sprite shader workaround (`sprite_dx12.rs`), the HUD and the dialogue overlay |
+| `render/` | The pixel canvas and isometric coordinates, the strategic map, the town view, the townspeople, the placeholder fight screen (`fight.rs`), the DX12 sprite shader workaround (`sprite_dx12.rs`), the HUD, the dialogue overlay and the quest journal |
 | `input.rs` | One pointer for mouse and touch: tap, drag and pinch |
 | `editor/` | The editor: People, Factions, World and Quests modes |
 

@@ -13,10 +13,10 @@
 //! A left click on the world (not on a HUD panel) goes to look, Esc comes
 //! back to the cursor, and C switches either way. The view goes back to the
 //! cursor by itself whenever there is nothing to look round at with the
-//! mouse: the title screen, the map, a conversation, a fight, an encounter
-//! card, or the window losing focus. On the web the browser lets go of the
-//! pointer on its own Esc, unseen by the game; the view notices the cursor
-//! moving again and follows.
+//! mouse: the title screen, the map, a conversation, a fight, the journal,
+//! an encounter card, or the window losing focus. On the web the browser lets
+//! go of the pointer on its own Esc, unseen by the game; the view notices the
+//! cursor moving again and follows.
 
 use bevy::input::mouse::MouseButton;
 use bevy::prelude::*;
@@ -24,6 +24,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::game::playback::PlaybackQueue;
+use crate::game::travel::JournalOpen;
 use crate::game::{GameWorld, Mode};
 use crate::render::camera::CanvasFit;
 use crate::render::hud::{on_panel, BlocksTaps};
@@ -103,11 +104,13 @@ fn may_look(
     world: Option<&GameWorld>,
     queue: Option<&PlaybackQueue>,
     strategy: Option<&super::strategy::StrategyView>,
+    journal: Option<&JournalOpen>,
 ) -> bool {
     let in_world = mode.is_some_and(|mode| !matches!(mode.get(), Mode::Title | Mode::Editor));
     let busy = world.is_some_and(|world| world.0.conversation.is_some() || world.0.fight.is_some())
         || queue.is_some_and(|queue| queue.0.card().is_some())
-        || strategy.is_some_and(|strategy| strategy.active);
+        || strategy.is_some_and(|strategy| strategy.active)
+        || journal.is_some_and(|journal| journal.0);
     in_world && !busy
 }
 
@@ -121,6 +124,7 @@ fn switch_pointer_mode(
     world: Option<Res<GameWorld>>,
     queue: Option<Res<PlaybackQueue>>,
     strategy: Option<Res<super::strategy::StrategyView>>,
+    journal: Option<Res<JournalOpen>>,
     mut held: Local<(u32, Option<Vec2>)>,
     mut pointer: ResMut<PointerMode>,
 ) {
@@ -161,6 +165,7 @@ fn switch_pointer_mode(
             world.as_deref(),
             queue.as_deref(),
             strategy.as_deref(),
+            journal.as_deref(),
         ),
         lost: !window.focused || let_go || refused,
     };

@@ -4,11 +4,12 @@
 //! Positions are logical window pixels, measured from the top-left, as Bevy
 //! gives the cursor and touches.
 
-use bevy::input::mouse::MouseWheel;
+use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::input::touch::Touches;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
+use crate::game::travel::JournalOpen;
 use crate::game::GameSet;
 
 /// How far a press may move and still be a tap, in logical pixels.
@@ -20,6 +21,10 @@ pub const TAP_TIME: f32 = 0.5;
 
 /// How much two fingers must spread or close to zoom one step.
 pub const PINCH_STEP: f32 = 1.25;
+
+/// How far one notch of the wheel scrolls a page, in logical pixels.
+/// ASSUMPTION.
+pub const WHEEL_LINE: f32 = 40.0;
 
 /// The id the mouse's left button uses as a contact.
 const MOUSE: u64 = u64::MAX;
@@ -33,6 +38,28 @@ pub enum PointerGesture {
     Drag { by: Vec2 },
     /// A zoom step, closer or further out, about a point.
     Zoom { closer: bool, at: Vec2 },
+}
+
+/// What the pointer did on the journal. While the journal is open it has the
+/// whole pointer: these are sent in place of [`PointerGesture`]s, so nothing
+/// behind it is tapped, dragged or zoomed.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub enum JournalGesture {
+    /// A press and release in one spot.
+    Tap { at: Vec2 },
+    /// A drag or the wheel moved the page: `by` logical pixels further down.
+    Scroll { by: f32 },
+}
+
+impl JournalGesture {
+    /// What `gesture` does on the journal. Zooming does nothing there.
+    fn of(gesture: PointerGesture) -> Option<JournalGesture> {
+        match gesture {
+            PointerGesture::Tap { at } => Some(JournalGesture::Tap { at }),
+            PointerGesture::Drag { by } => Some(JournalGesture::Scroll { by: -by.y }),
+            PointerGesture::Zoom { .. } => None,
+        }
+    }
 }
 
 /// Screen boxes, in logical pixels, that hold UI of their own (the dev
@@ -126,6 +153,7 @@ impl Plugin for PointerPlugin {
         app.init_resource::<Pointer>()
             .init_resource::<PointerShields>()
             .add_message::<PointerGesture>()
+            .add_message::<JournalGesture>()
             .add_systems(Update, read_pointer.in_set(GameSet::Input));
     }
 }
@@ -141,6 +169,8 @@ pub(crate) fn read_pointer(
     mut pointer: ResMut<Pointer>,
     mut gestures: MessageWriter<PointerGesture>,
     shields: Option<Res<PointerShields>>,
+    journal: Option<Res<JournalOpen>>,
+    mut journal_gestures: MessageWriter<JournalGesture>,
 ) {
     // A locked pointer (mouse look in the 3D view) points at nothing and
     // presses nothing.
@@ -190,7 +220,22 @@ pub(crate) fn read_pointer(
         at: contacts.first().map(|(_, at)| *at).or(cursor),
         pressed: !contacts.is_empty(),
     });
-    gestures.write_batch(tracker.update(&contacts, time.elapsed_secs()));
+    let made = tracker.update(&contacts, time.elapsed_secs());
+    if journal.is_some_and(|journal| journal.0) {
+        journal_gestures.write_batch(made.into_iter().filter_map(JournalGesture::of));
+        let down: f32 = wheel
+            .read()
+            .map(|scroll| match scroll.unit {
+                MouseScrollUnit::Line => -scroll.y * WHEEL_LINE,
+                MouseScrollUnit::Pixel => -scroll.y,
+            })
+            .sum();
+        if down != 0.0 {
+            journal_gestures.write(JournalGesture::Scroll { by: down });
+        }
+        return;
+    }
+    gestures.write_batch(made);
 
     let scrolled: f32 = wheel.read().map(|scroll| scroll.y).sum();
     if scrolled != 0.0 {

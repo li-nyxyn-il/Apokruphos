@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use varif_core::{Command, GameMinutes, PlaceId, Terrain, World as VarifWorld};
 
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
+use super::mode::Mode;
 use super::playback::PlaybackQueue;
 use super::world_res::GameWorld;
 use super::GameSet;
@@ -40,12 +41,28 @@ pub enum HudAction {
     Continue,
     /// In a town, look at the map instead, or back at the town.
     ToggleMap,
+    /// Open the quest journal, or close it.
+    Journal,
 }
 
 /// True while the player looks at the map from inside a town. The view
 /// closes it when the party leaves the place.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MapOpen(pub bool);
+
+/// True while the quest journal is open ([`crate::render::journal`]). It has
+/// the keys and the pointer, and the real-time clock waits.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JournalOpen(pub bool);
+
+/// Whether the journal may be open: the game is on, nobody is talking or
+/// fighting, and nothing is playing out.
+fn may_read_journal(world: &VarifWorld, mode: Option<&Mode>, busy: bool) -> bool {
+    !busy
+        && world.conversation.is_none()
+        && world.fight.is_none()
+        && !matches!(mode, Some(Mode::Title | Mode::Editor))
+}
 
 /// A line for the HUD: why the last thing asked for did not happen.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -137,6 +154,7 @@ impl Plugin for TravelPlugin {
             .init_resource::<TravelPlan>()
             .init_resource::<HudNote>()
             .init_resource::<MapOpen>()
+            .init_resource::<JournalOpen>()
             .add_message::<HudAction>()
             .add_systems(
                 Update,
@@ -146,7 +164,7 @@ impl Plugin for TravelPlugin {
             )
             .add_systems(
                 Update,
-                note_outcomes
+                (note_outcomes, close_journal)
                     .in_set(GameSet::Sync)
                     .run_if(resource_exists::<GameWorld>),
             );
@@ -154,7 +172,7 @@ impl Plugin for TravelPlugin {
 }
 
 /// Turns the HUD's actions into commands. Only Skip and Continue work while
-/// the queue plays.
+/// the queue plays, and an open journal can always be closed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn perform_actions(
     mut actions: MessageReader<HudAction>,
@@ -166,6 +184,8 @@ pub(crate) fn perform_actions(
     mut queue: Option<ResMut<PlaybackQueue>>,
     mut note: ResMut<HudNote>,
     mut map_open: ResMut<MapOpen>,
+    mut journal: ResMut<JournalOpen>,
+    mode: Option<Res<State<Mode>>>,
     mut commands: MessageWriter<GameCommand>,
     mut level_actions: Option<MessageWriter<super::level::LevelAction>>,
 ) {
@@ -184,6 +204,12 @@ pub(crate) fn perform_actions(
                 if let Some(queue) = queue.as_mut() {
                     queue.0.continue_after_card();
                 }
+                continue;
+            }
+            HudAction::Journal => {
+                let mode = mode.as_deref().map(State::get);
+                let open = !journal.0 && may_read_journal(&game.0, mode, busy);
+                journal.set_if_neq(JournalOpen(open));
                 continue;
             }
             _ if busy => continue,
@@ -225,6 +251,20 @@ pub(crate) fn perform_actions(
             },
         };
         commands.write(GameCommand(command));
+    }
+}
+
+/// Closes the journal when something else takes the screen, such as a fight
+/// forced from the dev menu or a loaded save that is in one.
+fn close_journal(
+    game: Res<GameWorld>,
+    queue: Option<Res<PlaybackQueue>>,
+    mode: Option<Res<State<Mode>>>,
+    mut journal: ResMut<JournalOpen>,
+) {
+    let busy = queue.is_some_and(|queue| queue.0.busy());
+    if journal.0 && !may_read_journal(&game.0, mode.as_deref().map(State::get), busy) {
+        journal.0 = false;
     }
 }
 
