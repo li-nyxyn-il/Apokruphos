@@ -25,6 +25,7 @@ impl World {
                 stopped: false,
             };
         }
+        self.journey_started = true;
         if matches!(kind, AdvanceKind::Spend | AdvanceKind::Pass) {
             self.clock_paused = false;
         }
@@ -206,6 +207,9 @@ impl World {
                 events,
                 stopped: false,
             };
+        }
+        if seconds > 0 {
+            self.journey_started = true;
         }
         let mut left = seconds;
         while left > 0 {

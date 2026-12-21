@@ -6502,6 +6502,7 @@ dependencies = [
  "serde_json",
  "varif-core",
  "varif-gen",
+ "web-sys",
 ]
 
 [[package]]

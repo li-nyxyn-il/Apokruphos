@@ -313,7 +313,7 @@ pub(crate) fn resize_canvas(
 
 /// A canvas image of `size`, sampled nearest so that art pixels stay
 /// square blocks when the canvas is scaled up.
-fn canvas_image(size: UVec2) -> Image {
+pub(super) fn canvas_image(size: UVec2) -> Image {
     let mut image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
     image.sampler = ImageSampler::nearest();
     image

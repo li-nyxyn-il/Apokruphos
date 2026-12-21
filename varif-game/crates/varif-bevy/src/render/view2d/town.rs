@@ -1180,6 +1180,7 @@ pub(crate) mod view {
     use crate::game::travel::{HudAction, TravelPlugin};
     use crate::game::{GameCommand, GamePlugin, InsertWorld};
     use crate::render::camera::{CanvasSize, PixelCanvas, PixelCanvasPlugin, WorldCamera};
+    use crate::render::creation::{CreationPlugin, Press};
     use crate::render::hud::{HudButton, HudPlugin};
     use crate::render::strategic::TIER_4_CANVAS;
     use crate::render::view2d::strategic_view::StrategicViewPlugin;
@@ -1547,6 +1548,7 @@ pub(crate) mod view {
             TownViewPlugin,
             HudPlugin,
             TitlePlugin,
+            CreationPlugin,
         ))
         .init_asset::<Image>()
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
@@ -1563,12 +1565,15 @@ pub(crate) mod view {
         app.update();
         let initial_canvas = app.world().resource::<PixelCanvas>().0.clone();
 
-        // Tap on the title screen: the very next frame must go straight into
-        // Sthepenhall with the town built, the camera on the figure, and no
+        // Set out from character creation: the very next frame must go straight
+        // into Sthepenhall with the town built, the camera on the figure, and no
         // intermediate Strategic Map flash or canvas resize.
         app.world_mut().write_message(PointerGesture::Tap {
             at: Vec2::new(400.0, 300.0),
         });
+        app.update();
+        app.update();
+        app.world_mut().write_message(Press::Begin);
         app.update();
         app.update();
         assert_eq!(*app.world().resource::<State<Mode>>().get(), Mode::Place);

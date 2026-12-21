@@ -32,6 +32,7 @@ pub fn coins_text(copper: u32) -> String {
 pub fn event_line(world: &World, event: &Event) -> String {
     match event {
         Event::DebugApplied { what } => format!("[debug] {what}"),
+        Event::PlayerConfigured { name, .. } => format!("{name} sets out on the Pylgrymage."),
         Event::Departed { from, to, .. } => format!(
             "The party leaves {} for {}.",
             world.place_name(*from),

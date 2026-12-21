@@ -93,6 +93,8 @@ pub(crate) fn build_look(app: &mut App) {
             Update,
             (switch_pointer_mode, apply_pointer_mode, place_game_cursor)
                 .chain()
+                // The click that locks the pointer is read as a press first.
+                .after(crate::input::read_pointer)
                 .before(crate::game::GameSet::Presentation),
         );
 }

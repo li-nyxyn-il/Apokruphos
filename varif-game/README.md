@@ -59,7 +59,7 @@ Keep the suite lean. A new step should add as few tests as it can while still ch
 
 ## Playing the Bevy game
 
-Tap or click the title screen to begin. The party starts at Sthepenhall's gate.
+Tap or click the title screen to begin, then choose who your Pylgrym is: name, age, blood, heritage, Akstada, tongues, background and factions. Tap a row to open its list, or tap the name or background and type. **Set out** (or Enter) starts the journey, and **Back** (or Esc) returns to the title. A blank name or a sheet the rules refuse says why and changes nothing. The party starts at Sthepenhall's gate.
 
 **In a town**, the view is the town's walkable grid, with placeholder blocks for now.
 - **Walk.** Tap the ground to walk there.
@@ -199,7 +199,7 @@ Inside `varif-bevy/src`:
 | `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, the HUD's actions, and saving and loading (`save.rs`, F5 and F9) |
 | `render/view3d/` | The 3D Pixel Vista view: the canvas, ground and far vista, the surface ID and outline passes, the sky light, the camera rig and compass, the party stand-in, the strategy map and the town kit |
 | `render/view2d/` | The 2D view until Pixel Vista step 72: isometric coordinates, the strategic map, the town view, the townspeople and the DX12 sprite shader workaround (`sprite_dx12.rs`) |
-| `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal and the F3 frame-rate readout |
+| `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal, character creation (`creation.rs`) and the F3 frame-rate readout |
 | `dev_menu.rs` | The dev menu for testing by hand (the `dev-menu` feature) |
 | `input.rs` | One pointer for mouse and touch: tap, drag and pinch |
 | `editor/` | The editor: People, Factions, World, Quests and Terrain modes (Terrain sculpts the ground, with a live 3D preview) |
