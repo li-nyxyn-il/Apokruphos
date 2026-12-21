@@ -20,3 +20,13 @@ edition = "2021"
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 bevy_egui = "0.43.1"
+
+# What the published web builds use (`data-cargo-profile` in each index.html).
+# Slower to compile than `release`, for a smaller download. No `strip = true`:
+# it also drops the section that tells wasm-bindgen and wasm-opt which wasm
+# features are on. wasm-opt strips the names in the end anyway.
+[profile.web]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
