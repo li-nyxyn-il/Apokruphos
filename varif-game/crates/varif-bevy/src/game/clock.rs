@@ -4,7 +4,8 @@
 //! [`varif_core::pump::apply_elapsed_frame`], the same function the egui
 //! window uses, and through the [`GameLog`] so the run replays exactly.
 //! Its events join the [`CoreEvent`] stream. The clock waits while the
-//! playback queue plays, so the world never runs ahead of what is shown.
+//! playback queue plays, so the world never runs ahead of what is shown, and
+//! while the player reads the journal.
 
 use bevy::prelude::*;
 use varif_core::command::game_seconds;
@@ -13,6 +14,7 @@ use varif_core::pump::{apply_elapsed_frame, is_running};
 use super::commands::{apply_commands, CoreEvent};
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
+use super::travel::JournalOpen;
 use super::world_res::{GameLog, GameWorld};
 use super::GameSet;
 
@@ -40,12 +42,13 @@ impl Plugin for ClockPlugin {
 pub(crate) fn pump_clock(
     time: Res<Time>,
     queue: Option<Res<PlaybackQueue>>,
+    journal: Option<Res<JournalOpen>>,
     mut game: ResMut<GameWorld>,
     mut log: ResMut<GameLog>,
     mut carry: ResMut<ClockCarry>,
     mut events: MessageWriter<CoreEvent>,
 ) {
-    if queue.is_some_and(|queue| queue.0.busy()) {
+    if queue.is_some_and(|queue| queue.0.busy()) || journal.is_some_and(|open| open.0) {
         return;
     }
     if !is_running(&game.0) {

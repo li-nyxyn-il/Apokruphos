@@ -75,6 +75,7 @@ impl PluginGroup for VarifGamePlugins {
             .add(render::hud::HudPlugin)
             .add(render::fps::FpsPlugin)
             .add(render::dialogue::DialoguePlugin)
+            .add(render::journal::JournalPlugin)
             .add(render::fight::FightScreenPlugin)
             .add(game::title::TitlePlugin)
             .add(ChosenView(self.view));
