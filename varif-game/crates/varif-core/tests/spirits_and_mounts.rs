@@ -476,7 +476,8 @@ fn spirits_are_not_hunted_and_the_horse_is_never_a_foe() {
     let mut world = world();
     assert_eq!(
         world.apply(Command::Hunt {
-            mob: MobId::new("mahni")
+            mob: MobId::new("mahni"),
+            count: None,
         }),
         Err(CommandError::NotHuntable(MobId::new("mahni")))
     );

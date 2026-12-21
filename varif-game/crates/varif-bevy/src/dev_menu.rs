@@ -1007,12 +1007,7 @@ fn items_tab(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World, out: &mut Vec
         egui::ComboBox::from_id_salt("dev_supply")
             .selected_text(menu.supply.label())
             .show_ui(ui, |ui| {
-                for kind in [
-                    ItemType::Food,
-                    ItemType::Water,
-                    ItemType::Wood,
-                    ItemType::Copper,
-                ] {
+                for kind in ItemType::ALL.into_iter().filter(|kind| kind.is_supply()) {
                     ui.selectable_value(&mut menu.supply, kind, kind.label());
                 }
             });
@@ -1307,6 +1302,7 @@ fn combat_tab(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World, out: &mut Ve
             if def.huntable() && ui.button("Hunt").clicked() {
                 out.push(Command::Hunt {
                     mob: def.id.clone(),
+                    count: None,
                 });
             }
         });

@@ -29,6 +29,7 @@
         primary: "line-audsen",
         secondary: [
             "province-hylenias",
+            "county-ametlen",
         ],
         level: 5,
         inventory: [],

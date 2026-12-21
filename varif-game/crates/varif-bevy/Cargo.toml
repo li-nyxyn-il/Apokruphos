@@ -12,7 +12,7 @@ path = "src/main.rs"
 default = ["editor", "dev-menu"]
 # The editor (people, factions and the world) that `--edit` opens. The web build leaves it
 # out (`data-cargo-no-default-features` in index.html).
-editor = ["dep:bevy_egui"]
+editor = ["dep:bevy_egui", "dep:varif-gen"]
 # The dev menu over the game (F1, backquote or the DEV button): set the
 # clock, teleport, set stats and items, force fights and more. The web build
 # keeps it too (`data-cargo-features` in index.html).
@@ -21,6 +21,8 @@ dev-menu = ["dep:bevy_egui"]
 [dependencies]
 varif-core = { path = "../varif-core", features = ["bundled"] }
 bevy_egui = { workspace = true, optional = true }
+# The NPC generator, for the editor's Generate window.
+varif-gen = { path = "../varif-gen", optional = true }
 # Reads the locked palette, varif-art/style/palette-v2.3.json (render::palette).
 serde.workspace = true
 serde_json = "1"

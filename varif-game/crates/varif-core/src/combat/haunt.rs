@@ -346,6 +346,7 @@ impl World {
             fates_due: BTreeSet::new(),
             mobs: BTreeMap::new(),
             haunters: BTreeMap::new(),
+            roamed_from: None,
         });
         self.time_mode = TimeMode::TurnBased;
         let mut events = vec![Event::FightBegan { fight: id, cause }];

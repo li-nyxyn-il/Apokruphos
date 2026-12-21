@@ -4,7 +4,8 @@
 //! [`varif_core::pump::apply_elapsed_frame`], the same function the egui
 //! window uses, and through the [`GameLog`] so the run replays exactly.
 //! Its events join the [`CoreEvent`] stream. The clock waits while the
-//! playback queue plays, so the world never runs ahead of what is shown.
+//! playback queue plays, so the world never runs ahead of what is shown, and
+//! while the player reads the journal.
 
 use bevy::prelude::*;
 use varif_core::command::game_seconds;
@@ -13,6 +14,7 @@ use varif_core::pump::{apply_elapsed_frame, is_running};
 use super::commands::{apply_commands, CoreEvent};
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
+use super::travel::JournalOpen;
 use super::world_res::{GameLog, GameWorld};
 use super::GameSet;
 
@@ -20,32 +22,42 @@ use super::GameSet;
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClockCarry(pub u128);
 
+/// Game seconds the real-time clock has moved that the creatures on the
+/// ground have not lived through yet ([`super::level`] takes them).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GroundSeconds(pub u32);
+
 /// Runs the world clock in real time.
 pub struct ClockPlugin;
 
 impl Plugin for ClockPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ClockCarry>().add_systems(
-            Update,
-            pump_clock
-                .in_set(GameSet::Command)
-                .after(apply_commands)
-                .run_if(resource_exists::<GameWorld>)
-                .run_if(not(in_state(Mode::Title)))
-                .run_if(not(in_state(Mode::Editor))),
-        );
+        app.init_resource::<ClockCarry>()
+            .init_resource::<GroundSeconds>()
+            .add_systems(
+                Update,
+                pump_clock
+                    .in_set(GameSet::Command)
+                    .after(apply_commands)
+                    .run_if(resource_exists::<GameWorld>)
+                    .run_if(not(in_state(Mode::Title)))
+                    .run_if(not(in_state(Mode::Editor))),
+            );
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn pump_clock(
     time: Res<Time>,
     queue: Option<Res<PlaybackQueue>>,
+    journal: Option<Res<JournalOpen>>,
     mut game: ResMut<GameWorld>,
     mut log: ResMut<GameLog>,
     mut carry: ResMut<ClockCarry>,
+    mut ground: ResMut<GroundSeconds>,
     mut events: MessageWriter<CoreEvent>,
 ) {
-    if queue.is_some_and(|queue| queue.0.busy()) {
+    if queue.is_some_and(|queue| queue.0.busy()) || journal.is_some_and(|open| open.0) {
         return;
     }
     if !is_running(&game.0) {
@@ -69,6 +81,7 @@ pub(crate) fn pump_clock(
         return;
     }
     let advance = apply_elapsed_frame(&mut game.0, &mut log.0, &mut carry.0, frame_seconds);
+    ground.0 = ground.0.saturating_add(seconds);
     events.write_batch(advance.events.into_iter().map(CoreEvent));
 }
 

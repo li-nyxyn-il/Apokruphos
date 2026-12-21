@@ -27,7 +27,10 @@
         ],
         background: "Hylvaer",
         primary: "line-skyf",
-        secondary: [],
+        secondary: [
+            "province-hilos",
+            "county-bahour",
+        ],
         level: 3,
         inventory: [],
         equipped: [],

@@ -29,6 +29,8 @@
         primary: "line-gjurl",
         secondary: [
             "province-houlyn",
+            "pynumbra-veryll",
+            "county-allenia",
         ],
         level: 4,
         inventory: [],

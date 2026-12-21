@@ -30,6 +30,7 @@
         primary: "reilgyn",
         secondary: [
             "pynumbra-shentzlia",
+            "province-haimlohk",
         ],
         level: 6,
         inventory: [],

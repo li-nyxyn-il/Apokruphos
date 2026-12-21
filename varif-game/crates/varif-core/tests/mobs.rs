@@ -85,13 +85,15 @@ fn a_hunt_opens_a_fight_against_unaware_animals_that_run_once_they_notice() {
     let mut world = world();
     assert_eq!(
         world.apply(Command::Hunt {
-            mob: MobId::new("dragon")
+            mob: MobId::new("dragon"),
+            count: None,
         }),
         Err(CommandError::UnknownMob(MobId::new("dragon")))
     );
     let events = world
         .apply(Command::Hunt {
             mob: MobId::new("deer"),
+            count: None,
         })
         .unwrap();
     assert!(matches!(
@@ -212,6 +214,7 @@ fn a_beaten_animal_is_killed_for_its_carcass_or_left() {
     world
         .apply(Command::Hunt {
             mob: MobId::new("deer"),
+            count: None,
         })
         .unwrap();
     down_every_animal(&mut world);
@@ -269,6 +272,7 @@ fn a_carcass_spoils_on_the_game_clock() {
     world
         .apply(Command::Hunt {
             mob: MobId::new("jackalope"),
+            count: None,
         })
         .unwrap();
     down_every_animal(&mut world);
@@ -315,6 +319,7 @@ fn killing_a_protected_animal_offends_its_patron() {
     world
         .apply(Command::Hunt {
             mob: MobId::new("red_falcon"),
+            count: None,
         })
         .unwrap();
     down_every_animal(&mut world);

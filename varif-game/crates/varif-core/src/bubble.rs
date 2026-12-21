@@ -18,7 +18,8 @@
 //! cell (`ASSUMPTION`: 3 x 3), generated with everything the core lays on
 //! the ground, and the people standing in it: on a road where
 //! [`World::npc_position_at`] puts them, and in a town on their cell of its
-//! grid ([`World::npc_cell`]).
+//! grid ([`World::npc_cell`]). Wild creatures roam in it too
+//! ([`crate::roam`]).
 //!
 //! Pulling out maps the party's cell back to `walked`, by the point of the
 //! road's line nearest the cell. Nothing else of the world changes either
@@ -40,8 +41,10 @@ use crate::command::{Command, CommandError, Event};
 use crate::data::WorldFile;
 use crate::ids::{PersonId, PlaceId};
 use crate::maps::WorldMaps;
-use crate::offroad::{step_quarters, step_terrain, MacroField};
+use crate::offroad::{step_quarters, step_terrain, MacroField, QUARTERS_PER_MINUTE};
 use crate::road_raster::{RoadLine, RoadNet};
+use crate::roam::{MobInstance, CATCH_UP_MINUTES};
+use crate::save::GroundSave;
 use crate::scatter::{generate_world_chunk, ScatterTable};
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
 use crate::stamp::{generate_chunk_stamped, Stamps};
@@ -283,6 +286,11 @@ pub struct Bubble {
     /// The people standing in the bubble, other than the party, in the
     /// order of the people table.
     pub people: Vec<(PersonId, WorldCell)>,
+    /// The creatures roaming in the bubble ([`crate::roam`]).
+    pub mobs: Vec<MobInstance>,
+    /// The creatures' own clock, in quarter-seconds: it starts at the
+    /// minute dropped in at and runs by [`Bubble::advance_mobs`].
+    pub mob_quarters: u64,
 }
 
 /// Why the party cannot drop in or pull out.
@@ -310,6 +318,8 @@ pub enum BubbleError {
     /// More than one road leaves by this gate along the same cells: say
     /// which with [`Bubble::set_out`].
     WhichRoad,
+    /// The creature to hunt is not in the bubble, or too far off to see.
+    OutOfSight,
     /// The world refused the walk.
     Refused(CommandError),
 }
@@ -345,6 +355,7 @@ impl fmt::Display for BubbleError {
             BubbleError::WhichRoad => {
                 write!(f, "more than one road leaves by this gate: choose one")
             }
+            BubbleError::OutOfSight => write!(f, "there is no such creature in sight"),
             BubbleError::Refused(error) => write!(f, "{error}"),
         }
     }
@@ -370,7 +381,7 @@ impl Bubble {
             .collect();
         let minute = world.absolute_minute();
         let people = people_in(world, gen, &chunks, minute);
-        Ok(Bubble {
+        let mut bubble = Bubble {
             minute,
             seed: gen.seed,
             centre,
@@ -378,31 +389,31 @@ impl Bubble {
             road,
             chunks,
             people,
-        })
+            mobs: Vec::new(),
+            mob_quarters: minute * u64::from(QUARTERS_PER_MINUTE),
+        };
+        bubble.fill_with_mobs(world, gen, &bubble_chunks(centre));
+        Ok(bubble)
     }
 
     /// A bubble as saved (roadmap step 70): its moment, its middle chunk,
-    /// the party and the people where they stood, with its chunks generated
+    /// the party, the people and the creatures where they stood, with its
+    /// chunks generated
     /// again on `gen`. The same ground and state give the same bubble.
-    pub fn restore(
-        gen: &WorldGen,
-        minute: u64,
-        centre: ChunkCoord,
-        party: WorldCell,
-        road: Option<RoadSpot>,
-        people: Vec<(PersonId, WorldCell)>,
-    ) -> Bubble {
+    pub fn restore(gen: &WorldGen, saved: &GroundSave) -> Bubble {
         Bubble {
-            minute,
+            minute: saved.minute,
             seed: gen.seed,
-            centre,
-            party,
-            road,
-            chunks: bubble_chunks(centre)
+            centre: saved.centre,
+            party: saved.party,
+            road: saved.road.clone(),
+            chunks: bubble_chunks(saved.centre)
                 .into_iter()
                 .map(|coord| (coord, gen.chunk(coord)))
                 .collect(),
-            people,
+            people: saved.people.clone(),
+            mobs: saved.mobs.clone(),
+            mob_quarters: saved.mob_quarters,
         }
     }
 
@@ -514,7 +525,7 @@ impl Bubble {
             return Err(BubbleError::CannotStep(to));
         }
         let on_road = to_cell.1 & ROAD != 0;
-        let events = if world.off_road.is_some() {
+        let mut events = if world.off_road.is_some() {
             self.step_across_country(world, gen, to_cell, to, quarters)?
         } else {
             match self.road.clone() {
@@ -522,8 +533,23 @@ impl Bubble {
                 None => self.step_out_of_town(world, gen, to, on_road)?,
             }
         };
+        // The creatures live through the step at its price, on the road too,
+        // where the world's own clock moves only on whole minutes.
+        let passed = quarters
+            .or_else(|| self.step_cost(gen, to))
+            .unwrap_or_default();
         self.party = to;
         self.follow(world, gen);
+        // One surprise a step: when the world stopped the party on the road,
+        // the creatures wait.
+        let stopped = events
+            .iter()
+            .any(|e| matches!(e, Event::RoadEncounter { .. } | Event::FightBegan { .. }));
+        if !stopped {
+            // Refused, the attacker is still there for the next step; the
+            // party's own step stands.
+            events.extend(self.live(world, passed).unwrap_or_default());
+        }
         Ok(events)
     }
 
@@ -787,22 +813,35 @@ impl Bubble {
     /// Keeps the party's chunk in the middle of the bubble, generating the
     /// chunks that come into reach and dropping those that leave it, and
     /// places the people again when the clock has moved or the bubble has.
-    fn follow(&mut self, world: &World, gen: &WorldGen) {
+    /// Creatures leave with their chunk and come with a new one, and are all
+    /// drawn afresh when the clock has jumped ([`CATCH_UP_MINUTES`]).
+    pub(crate) fn follow(&mut self, world: &World, gen: &WorldGen) {
         let centre = self.party.chunk();
         let moved = centre != self.centre;
+        let mut fresh = Vec::new();
         if moved {
             let wanted = bubble_chunks(centre);
             self.chunks.retain(|coord, _| wanted.contains(coord));
             for coord in wanted {
-                self.chunks.entry(coord).or_insert_with(|| gen.chunk(coord));
+                self.chunks.entry(coord).or_insert_with(|| {
+                    fresh.push(coord);
+                    gen.chunk(coord)
+                });
             }
             self.centre = centre;
+            let chunks = &self.chunks;
+            self.mobs.retain(|m| chunks.contains_key(&m.cell.chunk()));
         }
         let minute = world.absolute_minute();
+        if minute.abs_diff(self.minute) > CATCH_UP_MINUTES {
+            self.mobs.clear();
+            fresh = bubble_chunks(centre);
+        }
         if moved || minute != self.minute {
             self.minute = minute;
             self.people = people_in(world, gen, &self.chunks, minute);
         }
+        self.fill_with_mobs(world, gen, &fresh);
     }
 
     /// Pulls out: the party's cell back to the macro level. On a road, the

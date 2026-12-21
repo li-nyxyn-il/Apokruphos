@@ -4,7 +4,7 @@
 //! A save is the whole [`World`] (the macro state, with the game seed), and,
 //! when the party has dropped in, the bubble's own state: the minute it was
 //! made at, its middle chunk, the party's cell, where on the road the party
-//! is, and where the people in it stand. The bubble's chunks are not saved:
+//! is, and where the people and the creatures in it stand. The bubble's chunks are not saved:
 //! they are generated again from the seed and the ground, which gives the
 //! same bytes every time.
 //!
@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::bubble::{Bubble, RoadSpot, WorldGen};
 use crate::edits::TerrainEdits;
 use crate::ids::PersonId;
+use crate::roam::MobInstance;
 use crate::space::{ChunkCoord, WorldCell};
 use crate::world::World;
 
@@ -66,6 +67,12 @@ pub struct GroundSave {
     pub party: WorldCell,
     pub road: Option<RoadSpot>,
     pub people: Vec<(PersonId, WorldCell)>,
+    /// The creatures roaming in it. A save from before they existed has none.
+    #[serde(default)]
+    pub mobs: Vec<MobInstance>,
+    /// The creatures' clock ([`Bubble::mob_quarters`]).
+    #[serde(default)]
+    pub mob_quarters: u64,
 }
 
 impl GameSave {
@@ -81,6 +88,8 @@ impl GameSave {
                 party: b.party,
                 road: b.road.clone(),
                 people: b.people.clone(),
+                mobs: b.mobs.clone(),
+                mob_quarters: b.mob_quarters,
             }),
             edits: Some(edits.digest()),
         }
@@ -143,16 +152,7 @@ impl GameSave {
             ),
             _ => None,
         };
-        let bubble = self.ground.as_ref().map(|g| {
-            Bubble::restore(
-                gen,
-                g.minute,
-                g.centre,
-                g.party,
-                g.road.clone(),
-                g.people.clone(),
-            )
-        });
+        let bubble = self.ground.as_ref().map(|g| Bubble::restore(gen, g));
         Ok((world, bubble, note))
     }
 }

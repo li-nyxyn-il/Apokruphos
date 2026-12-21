@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 pub enum Fate {
     /// Killed where they lie.
     Kill,
-    /// Their copper is taken. PLACEHOLDER: copper only, not goods.
+    /// Their coins are taken. PLACEHOLDER: coins only, not goods.
     Rob,
     /// Taken captive. PLACEHOLDER: nothing holds a captive yet, so this
     /// only raises [`crate::Event::Captured`] for quests and the story.

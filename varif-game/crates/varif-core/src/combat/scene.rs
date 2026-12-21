@@ -7,7 +7,7 @@ use super::{
     DefeatTable, Fate, Fight, FightGrid, Mount, MountState, Outcome, Plan, Side, SidePlans,
     Standing, Wound, DEFAULT_MORALE, MAX_MORALE,
 };
-use crate::character::ItemType;
+use crate::character::{Item, ItemType};
 use crate::command::{AdvanceKind, CommandError, Event};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
@@ -93,6 +93,10 @@ pub struct ActiveFight {
     /// fight ends.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub haunters: BTreeMap<ActorKey, u32>,
+    /// The chunk the animals came from, when they roamed the ground around
+    /// the party ([`crate::roam`]): it is cleared if the party wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roamed_from: Option<crate::space::ChunkCoord>,
 }
 
 impl ActiveFight {
@@ -169,6 +173,7 @@ impl World {
             fates_due: BTreeSet::new(),
             mobs: BTreeMap::new(),
             haunters: BTreeMap::new(),
+            roamed_from: None,
         });
         self.time_mode = TimeMode::TurnBased;
         Ok(vec![Event::FightBegan { fight: id, cause }])
@@ -626,20 +631,20 @@ impl World {
                 }
             }
             Fate::Rob => {
-                let copper = self.people[person.index()]
-                    .sheet
-                    .as_mut()
-                    .map(|sheet| {
-                        let held = sheet.holding(ItemType::Copper);
-                        sheet.take(ItemType::Copper, held)
-                    })
-                    .unwrap_or(0);
-                if copper > 0 {
-                    if let Some(sheet) = by
-                        .and_then(|by| self.people.get_mut(by.index()))
-                        .and_then(|p| p.sheet.as_mut())
-                    {
-                        sheet.carry(crate::character::Item::supply(ItemType::Copper, copper));
+                let mut copper = 0;
+                let mut loot = Vec::new();
+                if let Some(sheet) = self.people[person.index()].sheet.as_mut() {
+                    copper = sheet.purse();
+                    loot = ItemType::COINS
+                        .map(|coin| (coin, sheet.take(coin, u32::MAX)))
+                        .to_vec();
+                }
+                if let Some(sheet) = by
+                    .and_then(|by| self.people.get_mut(by.index()))
+                    .and_then(|p| p.sheet.as_mut())
+                {
+                    for (coin, count) in loot {
+                        sheet.carry(Item::supply(coin, count));
                     }
                 }
                 events.push(Event::Robbed { person, by, copper });
@@ -743,6 +748,10 @@ impl World {
         events.extend(self.write_back_horses(&active));
         events.extend(self.settle_haunters(&active));
         self.time_mode = active.resume_mode;
+        if let (Outcome::Won(Side::PARTY), Some(chunk)) = (&outcome, active.roamed_from) {
+            self.cleared
+                .insert(chunk, crate::roam::day_number(self.date));
+        }
         events.push(Event::FightEnded {
             fight: active.fight.id,
             outcome,

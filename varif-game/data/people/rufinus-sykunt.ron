@@ -1,0 +1,48 @@
+(
+    key: "rufinus-sykunt",
+    name: "Rufinus of Sykunt",
+    title: "Chief Magistrate of Sykunt",
+    at: "ebynshor",
+    site: None,
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 49,
+        blood: Red,
+        heritage: Aphlian,
+        akstada: Lamb,
+        health: 95,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 105,
+        resilience_max: 105,
+        vitality_bonus: 0,
+        tongues: [
+            Aphlian,
+        ],
+        background: "Vaer",
+        primary: "county-sykunt",
+        secondary: [],
+        level: 2,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "ebynshor",
+                site: None,
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

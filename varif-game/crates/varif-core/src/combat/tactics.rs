@@ -23,7 +23,7 @@
 //!   way the resolver would, and scores it in each scenario: expected damage
 //!   (in reach at landing × chance to hit × average damage) minus risk
 //!   (danger at the cells it stands on, heavier when hurt), plus focus,
-//!   finishing, aggression, leash, morale and end-cell terms. The scenario scores are
+//!   finishing, aggression (ground gained, less ground given up), leash, morale and end-cell terms. The scenario scores are
 //!   blended with a share of the worst case.
 //! - **Side intent.** Before anyone plans, the side picks one focus target,
 //!   commits attackers to it until their expected damage passes 130% of
@@ -40,7 +40,7 @@ use super::key::ActorKey;
 use super::order::{Order, Plan, SUB_STEPS};
 use super::planner::{
     ai_draw, health_band, pool_band, ActorPlan, AiProfile, ArchetypeDef, Coordination, Focus, Move,
-    Perception, Prediction, ReasonTag, D_JITTER_BASE,
+    Perception, Prediction, ReasonTag, D_JITTER_BASE, D_RETREAT_BASE,
 };
 use super::resolve::{soaked, strike_chance};
 use super::Fight;
@@ -546,6 +546,12 @@ fn scenarios(fight: &Fight, side: Side, p: &Combatant, zone: &Zone) -> Scenarios
             .min()
             .unwrap_or(0)
     };
+    // Distance counts a diagonal as 1, so many cells tie on it. The
+    // shortest step among them is the one straight back, and a keyed draw
+    // picks between two just as good (left or right of someone in line with
+    // us). The cell's own order must not decide: it prefers the lowest x,
+    // and whoever fought from the left won even fights two to one.
+    let step = |cell: Cell| (cell.x - p.cell.x).pow(2) + (cell.y - p.cell.y).pow(2);
     // A step back: the cell farthest from us it can reach in
     // RETREAT_SUB_STEPS, not a run for the edge.
     let retreat_to = zone
@@ -556,6 +562,8 @@ fn scenarios(fight: &Fight, side: Side, p: &Combatant, zone: &Zone) -> Scenarios
             (
                 far(**cell),
                 std::cmp::Reverse(**at),
+                std::cmp::Reverse(step(**cell)),
+                ai_draw(fight, p.key, D_RETREAT_BASE + cell.key()),
                 std::cmp::Reverse(**cell),
             )
         })
@@ -1019,7 +1027,22 @@ impl<'a> Reading<'a> {
                 score += (2 - band) * 150 * w.ally / 100;
             }
         }
-        if matches!(c.reason, ReasonTag::BreakOff) || c.target.is_none() {
+        if c.reason == ReasonTag::BreakOff {
+            // Ground given up costs what ground gained is worth. If giving
+            // it up were free, a fighter could close and back off for ever
+            // without striking, and be paid for every approach. The worse
+            // hurt it is, the less it minds.
+            let nearest = self
+                .seen
+                .values()
+                .min_by_key(|o| (me.cell.distance(o.cell), o.key));
+            if let Some(o) = nearest {
+                let lost = i64::from(end.distance(o.cell)) - i64::from(me.cell.distance(o.cell));
+                let band = i64::from(health_band(me));
+                score -= lost.max(0) * w.aggression * band / 3;
+            }
+        }
+        if c.target.is_none() {
             let shaken = i64::from((def.break_at + 25 - morale).max(0));
             score += shaken * 20 * w.morale / 100;
         }

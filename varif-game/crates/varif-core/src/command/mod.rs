@@ -179,7 +179,7 @@ pub const MISSING_FOOD_FATIGUE: u32 = 5;
 pub const MISSING_WATER_HEALTH: u32 = 5;
 /// Resilience a camp without a fire costs each party member who has a sheet.
 pub const MISSING_WOOD_RESILIENCE: u32 = 5;
-/// Copper a night at an inn costs. A residence costs nothing.
+/// What a night at an inn costs, in copper. Any coins pay it. A residence costs nothing.
 pub const INN_COPPER: u32 = 5;
 
 /// Something the player asks the world to do.
@@ -246,7 +246,7 @@ pub enum Command {
     /// penalty, not a refusal. The camp stays pitched.
     Rest,
     /// Sleep eight hours where the party stands, when that is an inn or a
-    /// residence. An inn costs [`INN_COPPER`] copper. A residence does not,
+    /// residence. An inn costs [`INN_COPPER`]. A residence does not,
     /// unless the site is marked as an inn. The date rolls only when those
     /// hours cross midnight.
     Sleep,
@@ -403,7 +403,13 @@ pub enum Command {
     /// within Near of them and they have not noticed it yet, so they hold
     /// for the first round. COMBAT: until Fauna's habitats exist, any
     /// huntable species can be hunted anywhere.
-    Hunt { mob: MobId },
+    ///
+    /// `count` is held to the species' group range; drawn when left out.
+    Hunt {
+        mob: MobId,
+        #[serde(default)]
+        count: Option<u8>,
+    },
     /// Animals of this species come upon the party where it is, as a
     /// hostile road encounter does: a fight they opened, played by their
     /// temperament. For quests and story events, and tests. `count` is
@@ -605,7 +611,7 @@ impl World {
             Command::SubmitPlans { plans } => self.submit_plans(plans),
             Command::AutoResolve => self.auto_resolve(),
             Command::ChooseFate { fighter, fate } => self.choose_fate(fighter, fate),
-            Command::Hunt { mob } => self.hunt(&mob),
+            Command::Hunt { mob, count } => self.hunt(&mob, count),
             Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::StartQuest { quest } => self.start_quest(&quest),

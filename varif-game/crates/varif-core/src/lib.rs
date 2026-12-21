@@ -28,10 +28,13 @@ pub mod encounter;
 pub mod faction;
 pub mod fatigue;
 pub mod ids;
+pub mod journal;
 pub mod knowledge;
 pub mod layout;
+pub mod lighting;
 pub mod maps;
 pub mod mob;
+pub mod moon;
 pub mod nav;
 pub mod npc;
 pub mod offroad;
@@ -43,6 +46,7 @@ pub mod replay;
 pub mod rng;
 pub mod road_raster;
 pub mod road_shape;
+pub mod roam;
 pub mod sandbox;
 pub mod save;
 pub mod scatter;
@@ -112,7 +116,12 @@ pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
 pub use ids::{PersonId, PlaceId, SiteId};
+pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
+pub use lighting::{
+    parse_lighting, KeyLight, LightingError, LightingFile, LightingKey, MoonLook, Rgb, StarLook,
+    TimeKey, DEFAULT_LIGHTING, LIGHTING_DIR, LIGHTING_FORMAT,
+};
 pub use maps::{
     Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,
     WorldMaps, STEP_METRES,
@@ -121,6 +130,7 @@ pub use mob::{
     mob, mobs, Carcass, Family, Horse, MobDef, MobId, Offend, Patron, Protection, Spirit,
     Temperament, HORSE,
 };
+pub use moon::{moon_at, Moon, MOON_CYCLE_DAYS};
 pub use nav::{
     astar, mode_grid, Barrier, CrossingEdge, Entrances, Hierarchy, NavGrid, NavPath, BLOCKED,
     NAV_BLOCK,
@@ -149,6 +159,10 @@ pub use road_raster::{gate_cell, gate_exit, water_crossings, RoadLine, RoadNet, 
 pub use road_shape::{
     draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,
     SHAPE_LENGTH_SHARE, SLICE_ROADS,
+};
+pub use roam::{
+    spawn_chunk, MobContact, MobInstance, MobState, MobUid, CATCH_UP_MINUTES, CLEARED_DAYS,
+    DOMAIN_ROAM, HUNT_SIGHT, MAX_ROAMING, NOTICE_DAY, NOTICE_NIGHT, ROAM_TICK, SPAWN_CLEARANCE,
 };
 pub use sandbox::{sandbox, stand_before, SandboxSetup};
 pub use save::{GameSave, GroundSave, SAVE_FORMAT};

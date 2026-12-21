@@ -1,0 +1,48 @@
+(
+    key: "alena-korr",
+    name: "Alena Korr",
+    title: "Prefect of Koratzh",
+    at: "khoratzh",
+    site: Some("court"),
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 47,
+        blood: Red,
+        heritage: Shentzi,
+        akstada: Raven,
+        health: 95,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 115,
+        resilience_max: 115,
+        vitality_bonus: 0,
+        tongues: [
+            Shentz,
+        ],
+        background: "Hylvisi",
+        primary: "county-koratzh",
+        secondary: [],
+        level: 4,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [
+            (
+                hours: 24,
+                place: "khoratzh",
+                site: Some("court"),
+                road_from: None,
+                road_to: None,
+            ),
+        ],
+    ),
+    tree: None,
+    sprites: [],
+)

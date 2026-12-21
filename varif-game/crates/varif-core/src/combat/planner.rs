@@ -48,6 +48,9 @@ pub const D_YIELD: u64 = 2;
 /// First draw index of the per-candidate jitter (C3b): the base plus the
 /// candidate's number.
 pub const D_JITTER_BASE: u64 = 16;
+/// First draw index of the tie-break between cells an opponent may step
+/// back to: the base plus the cell's key. Keyed to the opponent.
+pub const D_RETREAT_BASE: u64 = 1 << 20;
 
 /// Morale, from 0 to 100.
 pub const MAX_MORALE: i32 = 100;
@@ -70,6 +73,14 @@ pub const SHOCK_RITE: i32 = -20;
 /// What every spirit on another side loses when a ward is raised (C7).
 /// PLACEHOLDER.
 pub const SHOCK_WARD: i32 = -5;
+/// Rounds in a row with nobody hurt before fighters start to lose heart.
+/// PLACEHOLDER.
+pub const QUIET_ROUNDS: u32 = 5;
+/// What every fighter that is free to leave loses for each round past
+/// [`QUIET_ROUNDS`] with nobody hurt. A fight that neither side will press
+/// ends with someone walking away from it. One that holds a post (a leash)
+/// loses nothing: standing there is what it came to do. PLACEHOLDER.
+pub const SHOCK_QUIET: i32 = -5;
 /// Situational morale at planning while the side's leader is on its feet.
 pub const LEADER_UP: i32 = 10;
 /// A broken fighter whose way out can be cut within this many sub-steps
@@ -168,6 +179,10 @@ pub enum BreakResponse {
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 fn yes() -> bool {
@@ -459,6 +474,9 @@ pub struct AiMemory {
     /// Rounds in a row each broken fighter has had no opponent within Near.
     #[serde(default)]
     pub calm: BTreeMap<ActorKey, u8>,
+    /// Rounds in a row in which nobody was hurt.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub quiet: u32,
     /// Who dealt each fighter the most damage last round.
     #[serde(default)]
     pub hurt_by: BTreeMap<ActorKey, ActorKey>,
@@ -494,6 +512,7 @@ impl Default for AiMemory {
             morale: BTreeMap::new(),
             broken: BTreeSet::new(),
             calm: BTreeMap::new(),
+            quiet: 0,
             hurt_by: BTreeMap::new(),
             habit: BTreeMap::new(),
             shaken: BTreeSet::new(),
@@ -610,6 +629,18 @@ impl AiMemory {
                     fallen.push(*actor)
                 }
                 _ => {}
+            }
+        }
+        self.quiet = if dealt.is_empty() {
+            self.quiet.saturating_add(1)
+        } else {
+            0
+        };
+        if self.quiet > QUIET_ROUNDS {
+            for f in after.fighters.values().filter(|f| f.is_up()) {
+                if self.def_of(f).leash.is_none() {
+                    *shock.entry(f.key).or_default() += SHOCK_QUIET;
+                }
             }
         }
         // Everyone has noticed the fight by the end of its first round.

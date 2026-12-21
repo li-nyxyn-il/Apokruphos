@@ -22,6 +22,7 @@ pub mod dialogue;
 pub mod fight;
 pub mod fps;
 pub mod hud;
+pub mod journal;
 pub mod palette;
 pub mod strategic;
 pub mod view2d;

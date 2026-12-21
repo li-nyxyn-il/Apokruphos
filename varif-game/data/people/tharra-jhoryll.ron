@@ -28,7 +28,10 @@
         ],
         background: "Hylvisi",
         primary: "line-jhoryll",
-        secondary: [],
+        secondary: [
+            "province-ainaies",
+            "county-sthepenhall",
+        ],
         level: 4,
         inventory: [],
         equipped: [],

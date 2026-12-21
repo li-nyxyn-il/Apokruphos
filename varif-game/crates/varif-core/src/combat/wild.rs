@@ -8,9 +8,10 @@
 //! temperament (AI design 6.1), or, when it is hunted, from the rule that a
 //! hunted animal means to get away (combat spec 8).
 //!
-//! COMBAT: animals exist only for the length of a fight. There are no core
-//! mobs out of a fight yet (Fauna Mob3), so a beast that flees or is left
-//! is gone, and the next one met is a new one.
+//! COMBAT: the fighters exist only for the length of a fight. A group that
+//! roamed the ground around the party ([`crate::roam`]) leaves it for the
+//! fight, so a beast that flees or is left is gone, and the next one met is
+//! a new one.
 
 use super::scene::{formation_cell, open_field, ActiveFight, FightCause, FOES, SCENE_WIDTH};
 use super::{ActorKey, AiProfile, Combatant, Fate, Fight, Side};
@@ -35,7 +36,11 @@ const HUNT_PREY_X: i32 = 6;
 
 impl World {
     /// See [`crate::Command::Hunt`].
-    pub(crate) fn hunt(&mut self, id: &MobId) -> Result<Vec<Event>, CommandError> {
+    pub(crate) fn hunt(
+        &mut self,
+        id: &MobId,
+        count: Option<u8>,
+    ) -> Result<Vec<Event>, CommandError> {
         let def = mob(id).ok_or_else(|| CommandError::UnknownMob(id.clone()))?;
         if !def.huntable() {
             return Err(CommandError::NotHuntable(id.clone()));
@@ -43,7 +48,7 @@ impl World {
         if self.camped {
             return Err(CommandError::StillCamped);
         }
-        self.begin_mob_fight(FightCause::Hunt { mob: id.clone() }, def, None)
+        self.begin_mob_fight(FightCause::Hunt { mob: id.clone() }, def, count)
     }
 
     /// See [`crate::Command::MeetMobs`].
@@ -122,6 +127,7 @@ impl World {
             fates_due: BTreeSet::new(),
             mobs: animals,
             haunters: BTreeMap::new(),
+            roamed_from: None,
         });
         self.time_mode = TimeMode::TurnBased;
         let mut events = vec![Event::FightBegan { fight: id, cause }];

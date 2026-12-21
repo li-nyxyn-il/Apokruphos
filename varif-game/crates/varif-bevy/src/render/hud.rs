@@ -11,7 +11,7 @@ use bevy::window::PrimaryWindow;
 use varif_core::TimeMode;
 
 use crate::game::playback::PlaybackQueue;
-use crate::game::travel::{perform_actions, HudAction, MapOpen};
+use crate::game::travel::{perform_actions, HudAction, JournalOpen, MapOpen};
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
 
@@ -54,9 +54,9 @@ pub struct HudState {
     pub card: bool,
     /// The party stands in a place the town view draws.
     pub in_town: bool,
-    /// A conversation or a fight is open. The core takes nothing else
-    /// meanwhile, so the bar offers nothing; the dialogue overlay or the
-    /// fight screen has the buttons.
+    /// A conversation, a fight or the journal is open. The bar offers
+    /// nothing meanwhile: the dialogue overlay, the fight screen or the
+    /// journal has the buttons.
     pub talking: bool,
 }
 
@@ -69,7 +69,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
     match action {
         HudAction::Travel | HudAction::MakeCamp => idle && !state.camped,
         HudAction::Rest | HudAction::PackUp => idle && state.camped,
-        HudAction::ToggleClock => idle,
+        HudAction::ToggleClock | HudAction::Journal => idle,
         HudAction::Skip => state.busy && !state.card,
         HudAction::Continue => state.card,
         HudAction::ToggleMap => idle && state.in_town,
@@ -89,19 +89,21 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static
             TimeMode::TurnBased => "Clock: turns",
             TimeMode::RealTime => "Clock: real time",
         },
+        HudAction::Journal => "Journal",
         HudAction::Skip => "Skip",
         HudAction::Continue => "Continue",
     }
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 7] = [
+const BAR: [HudAction; 8] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
     HudAction::Rest,
     HudAction::PackUp,
     HudAction::Skip,
+    HudAction::Journal,
     HudAction::ToggleClock,
 ];
 
@@ -161,6 +163,7 @@ fn spawn_hud(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(8.0),
+                right: Val::Px(8.0),
                 bottom: Val::Px(8.0),
                 flex_wrap: FlexWrap::Wrap,
                 column_gap: Val::Px(6.0),
@@ -241,6 +244,7 @@ fn show_buttons(
     queue: Option<Res<PlaybackQueue>>,
     mode: Res<State<Mode>>,
     map_open: Option<Res<MapOpen>>,
+    journal: Option<Res<JournalOpen>>,
     view: Option<Res<crate::View>>,
     bubble: Option<Res<crate::game::level::ActiveBubble>>,
     ground: Option<Res<crate::game::level::WorldGround>>,
@@ -254,6 +258,7 @@ fn show_buttons(
         || mode.is_changed()
         || queue.as_ref().is_some_and(|queue| queue.is_changed())
         || map_open.as_ref().is_some_and(|open| open.is_changed())
+        || journal.as_ref().is_some_and(|open| open.is_changed())
         || bubble.as_ref().is_some_and(|bubble| bubble.is_changed())
         || ground.as_ref().is_some_and(|ground| ground.is_changed())
         || !added.is_empty();
@@ -278,7 +283,9 @@ fn show_buttons(
             *mode.get() == Mode::Place && super::view2d::town::in_a_town(world)
         },
         // A fight takes only its own orders, like a conversation.
-        talking: world.conversation.is_some() || world.fight.is_some(),
+        talking: world.conversation.is_some()
+            || world.fight.is_some()
+            || journal.is_some_and(|open| open.0),
     };
     let map_open = map_open.is_some_and(|open| open.0);
     for (button, mut node, children) in &mut buttons {
@@ -364,6 +371,7 @@ mod tests {
             vec![
                 HudAction::Travel,
                 HudAction::MakeCamp,
+                HudAction::Journal,
                 HudAction::ToggleClock
             ]
         );
@@ -373,7 +381,12 @@ mod tests {
         };
         assert_eq!(
             shown(camped),
-            vec![HudAction::Rest, HudAction::PackUp, HudAction::ToggleClock]
+            vec![
+                HudAction::Rest,
+                HudAction::PackUp,
+                HudAction::Journal,
+                HudAction::ToggleClock
+            ]
         );
         let busy = HudState { busy: true, ..IDLE };
         assert_eq!(shown(busy), vec![HudAction::Skip]);
@@ -462,6 +475,7 @@ mod tests {
                 HudAction::ToggleMap,
                 HudAction::Travel,
                 HudAction::MakeCamp,
+                HudAction::Journal,
                 HudAction::ToggleClock
             ]
         );

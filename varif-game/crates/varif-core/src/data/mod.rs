@@ -618,6 +618,7 @@ fn build_world(
         fight: None,
         next_mob_uid: 0,
         carcasses: Vec::new(),
+        cleared: Default::default(),
         map_positions: BTreeMap::new(),
         road_biomes: BTreeMap::new(),
         field_biomes: None,

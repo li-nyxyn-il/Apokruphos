@@ -12,6 +12,7 @@ mod dialogue;
 mod faction_doc;
 mod factions;
 mod factions_mode;
+mod generate;
 mod ground_preview;
 mod inventory;
 mod location;
@@ -220,6 +221,8 @@ pub struct EditorState {
     pub status: String,
     /// True while the delete confirmation is open.
     pub confirm_delete: bool,
+    /// The Generate window: a batch of new people, previewed before saving.
+    pub generate: generate::GenerateWindow,
     /// World mode: the regions, places and roads being edited.
     pub world: world_mode::WorldMode,
     /// The schedule scrubber, in hours from the start of the day a new game
@@ -351,6 +354,7 @@ impl EditorState {
             has_error: false,
             status,
             confirm_delete: false,
+            generate: generate::GenerateWindow::default(),
             world: world_mode::WorldMode::new(world_file, None),
             scrub: schedule::hour_of_day(context.start_hour),
             terrain: terrain_mode::TerrainMode::default(),
@@ -630,6 +634,7 @@ fn spawn_camera(mut commands: Commands) {
 enum Action {
     Select(usize),
     New,
+    Generate,
     Duplicate,
     AskDelete,
     ConfirmDelete,
@@ -715,6 +720,12 @@ fn editor_ui(
         terrain_mode::preview_window(&egui_ctx, &mut state.terrain);
     }
 
+    let generate_action = if state.mode == Mode::People {
+        generate::window(&egui_ctx, &mut state.generate, &context)
+    } else {
+        None
+    };
+
     if state.mode == Mode::People && state.confirm_delete {
         if let Some(index) = state.selected {
             let key = state.people[index].key.clone();
@@ -746,6 +757,9 @@ fn editor_ui(
         .first()
         .map(|(key, _, sites)| (key.clone(), sites.first().map(|(site, _)| site.clone())))
         .unwrap_or_default();
+    if let Some(action) = generate_action {
+        state.run_generate_action(action);
+    }
     for action in faction_actions {
         state.run_faction_action(action, &mut context);
     }
@@ -759,6 +773,7 @@ fn editor_ui(
         match action {
             Action::Select(index) => state.select(Some(index)),
             Action::New => state.new_person(&first_place, first_site.as_deref()),
+            Action::Generate => state.generate.open = true,
             Action::Duplicate => state.duplicate(),
             Action::AskDelete => state.confirm_delete = true,
             Action::ConfirmDelete => state.delete(),
@@ -797,6 +812,9 @@ fn people_panel(ui: &mut egui::Ui, state: &EditorState, actions: &mut Vec<Action
     ui.horizontal_wrapped(|ui| {
         if ui.button("New").clicked() {
             actions.push(Action::New);
+        }
+        if ui.button("Generate\u{2026}").clicked() {
+            actions.push(Action::Generate);
         }
         let selected = state.selected.is_some();
         if ui

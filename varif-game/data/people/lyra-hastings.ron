@@ -27,7 +27,9 @@
         ],
         background: "Hylvisi",
         primary: "line-hastings",
-        secondary: [],
+        secondary: [
+            "province-aelvel",
+        ],
         level: 4,
         inventory: [],
         equipped: [],

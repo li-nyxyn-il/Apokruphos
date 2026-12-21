@@ -137,6 +137,18 @@ fn encounters(events: &[Event]) -> Vec<String> {
         .collect()
 }
 
+/// One step with no roaming creatures about, so the walk is about the road and
+/// the clock: `tests/roam.rs` holds what the creatures do.
+fn step_alone(
+    bubble: &mut Bubble,
+    world: &mut World,
+    gen: &WorldGen,
+    cell: WorldCell,
+) -> Result<Vec<Event>, BubbleError> {
+    bubble.mobs.clear();
+    bubble.step(world, gen, cell)
+}
+
 #[test]
 fn walking_yhlgrym_to_atzhaim_cell_by_cell_matches_fast_travel() {
     // The C2 test: the same seed and the same legs, one party walking the
@@ -156,7 +168,7 @@ fn walking_yhlgrym_to_atzhaim_cell_by_cell_matches_fast_travel() {
     // Both roads out of Yhlgrym leave by its one gate, so the party says
     // which it takes.
     assert_eq!(
-        bubble.step(&mut walking, &gen, path[1]),
+        step_alone(&mut bubble, &mut walking, &gen, path[1]),
         Err(BubbleError::WhichRoad)
     );
     bubble.set_out(&mut walking, &gen, atzhaim).unwrap();
@@ -182,7 +194,7 @@ fn walking_yhlgrym_to_atzhaim_cell_by_cell_matches_fast_travel() {
         // The same leg on foot, a cell at a time.
         let leg_end = now(&walking) + leg;
         while next < path.len() && now(&walking) < leg_end {
-            match bubble.step(&mut walking, &gen, path[next]) {
+            match step_alone(&mut bubble, &mut walking, &gen, path[next]) {
                 Ok(events) => {
                     walk_met.extend(encounters(&events));
                     next += 1;
@@ -241,7 +253,7 @@ fn a_cell_by_cell_walk_spends_the_road_s_minutes_and_the_bubble_follows() {
     let mut travelled = 0;
     let mut rested = 0;
     for (i, &cell) in path.iter().enumerate().skip(1) {
-        let events = match bubble.step(&mut world, &gen, cell) {
+        let events = match step_alone(&mut bubble, &mut world, &gen, cell) {
             Ok(events) => events,
             Err(BubbleError::Refused(CommandError::TooTired)) => {
                 let before = now(&world);
@@ -249,7 +261,7 @@ fn a_cell_by_cell_walk_spends_the_road_s_minutes_and_the_bubble_follows() {
                     world.apply(command).unwrap();
                 }
                 rested += now(&world) - before;
-                bubble.step(&mut world, &gen, cell).unwrap()
+                step_alone(&mut bubble, &mut world, &gen, cell).unwrap()
             }
             Err(e) => panic!("step {i}: {e}"),
         };
@@ -288,14 +300,14 @@ fn turning_back_to_the_gate_returns_to_the_town_and_spends_the_way_back() {
     bubble.set_out(&mut world, &gen, atzhaim).unwrap();
     let start = now(&world);
     for &cell in &path[1..=400] {
-        bubble.step(&mut world, &gen, cell).unwrap();
+        step_alone(&mut bubble, &mut world, &gen, cell).unwrap();
     }
     let out = now(&world) - start;
     let walked = world.journey.unwrap().walked.walk_minutes();
     assert_eq!(u64::from(walked), out);
     assert!(out >= 5, "400 cells is several walk-minutes");
     for &cell in path[..400].iter().rev() {
-        bubble.step(&mut world, &gen, cell).unwrap();
+        step_alone(&mut bubble, &mut world, &gen, cell).unwrap();
     }
     assert_eq!(world.journey, None);
     assert_eq!(world.party_at, place(&world, "yhlgrym"));
@@ -318,7 +330,7 @@ fn fast_travel_from_a_road_cell_goes_on_from_where_the_walk_stopped() {
     let atzhaim = place(&world, "atzhaim");
     bubble.set_out(&mut world, &gen, atzhaim).unwrap();
     for &cell in &path[1..=3000] {
-        bubble.step(&mut world, &gen, cell).unwrap();
+        step_alone(&mut bubble, &mut world, &gen, cell).unwrap();
     }
     let walked = world.journey.unwrap().walked;
     assert_eq!(bubble.walked(&world, &gen).unwrap(), Some(walked));

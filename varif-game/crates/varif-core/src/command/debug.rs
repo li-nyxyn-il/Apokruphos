@@ -201,14 +201,9 @@ impl World {
                 count,
             } => {
                 let sheet = self.debug_sheet(person)?;
-                let supply = [
-                    ItemType::Food,
-                    ItemType::Water,
-                    ItemType::Wood,
-                    ItemType::Copper,
-                ]
-                .into_iter()
-                .find(|kind| kind.label() == name);
+                let supply = ItemType::ALL
+                    .into_iter()
+                    .find(|kind| kind.is_supply() && kind.label() == name);
                 match supply {
                     Some(kind) => {
                         sheet.take(kind, count);
