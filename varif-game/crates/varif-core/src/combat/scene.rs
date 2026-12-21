@@ -93,6 +93,10 @@ pub struct ActiveFight {
     /// fight ends.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub haunters: BTreeMap<ActorKey, u32>,
+    /// The chunk the animals came from, when they roamed the ground around
+    /// the party ([`crate::roam`]): it is cleared if the party wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roamed_from: Option<crate::space::ChunkCoord>,
 }
 
 impl ActiveFight {
@@ -169,6 +173,7 @@ impl World {
             fates_due: BTreeSet::new(),
             mobs: BTreeMap::new(),
             haunters: BTreeMap::new(),
+            roamed_from: None,
         });
         self.time_mode = TimeMode::TurnBased;
         Ok(vec![Event::FightBegan { fight: id, cause }])
@@ -743,6 +748,10 @@ impl World {
         events.extend(self.write_back_horses(&active));
         events.extend(self.settle_haunters(&active));
         self.time_mode = active.resume_mode;
+        if let (Outcome::Won(Side::PARTY), Some(chunk)) = (&outcome, active.roamed_from) {
+            self.cleared
+                .insert(chunk, crate::roam::day_number(self.date));
+        }
         events.push(Event::FightEnded {
             fight: active.fight.id,
             outcome,

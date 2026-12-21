@@ -8,9 +8,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use varif_core::chunk::{fnv1a, BLOCKED};
 use varif_core::encounter::encounter_tables;
 use varif_core::{
-    cells_join, load_world, mob, parse_world_file, spawn_chunk, Bubble, ChunkCoord, Distance,
-    GameSave, Journey, MobInstance, MobState, ScatterTable, World, WorldCell, WorldGen, WorldMaps,
-    CLIFF, MAX_ROAMING, ROAD, ROAM_TICK, SPAWN_CLEARANCE, STAMP, WATER,
+    cells_join, load_world, mob, parse_world_file, spawn_chunk, Bubble, BubbleError, ChunkCoord,
+    Command, Distance, Event, GameSave, Journey, MobId, MobInstance, MobState, ScatterTable, World,
+    WorldCell, WorldGen, WorldMaps, CLEARED_DAYS, CLIFF, MAX_ROAMING, ROAD, ROAM_TICK,
+    SPAWN_CLEARANCE, STAMP, WATER,
 };
 
 fn world_and_ground() -> (World, WorldGen) {
@@ -156,9 +157,9 @@ fn creatures_wander_the_same_however_the_time_is_cut() {
     let start = whole.clone();
     let mut pieces = whole.clone();
     let ticks = 600;
-    whole.advance_mobs(ticks * ROAM_TICK);
+    whole.advance_mobs(&world, ticks * ROAM_TICK);
     for _ in 0..ticks * ROAM_TICK / 4 {
-        pieces.advance_mobs(4);
+        pieces.advance_mobs(&world, 4);
         all_stand(&pieces);
     }
     assert_eq!(whole, pieces);
@@ -246,7 +247,7 @@ fn creatures_come_and_go_with_the_chunks() {
 fn a_save_keeps_every_creature_in_place() {
     let (mut world, gen) = world_and_ground();
     let mut bubble = bubble_with_mobs(&mut world, &gen);
-    bubble.advance_mobs(1003);
+    bubble.advance_mobs(&world, 1003);
     let text = GameSave::new(&world, Some(&bubble), &gen.maps.edits)
         .to_ron()
         .unwrap();
@@ -256,8 +257,8 @@ fn a_save_keeps_every_creature_in_place() {
     };
     let mut loaded = load(&text);
     assert_eq!(loaded, bubble);
-    loaded.advance_mobs(777);
-    bubble.advance_mobs(777);
+    loaded.advance_mobs(&world, 777);
+    bubble.advance_mobs(&world, 777);
     assert_eq!(loaded, bubble, "and they go on as they would have");
 
     // The same text as an older build wrote it, without the new fields.
@@ -268,4 +269,181 @@ fn a_save_keeps_every_creature_in_place() {
     let old = load(&format!("{}{}", &text[..from], &text[to..]));
     assert!(old.mobs.is_empty());
     assert_eq!((old.party, &old.people), (bubble.party, &bubble.people));
+}
+
+/// Puts `count` of a species next door to the party's next step, all after
+/// it, from a chunk of the bubble.
+fn put_beside(bubble: &mut Bubble, def: &str, count: u64, near: WorldCell) {
+    bubble.mobs.clear();
+    let free: Vec<WorldCell> = (-3..=3)
+        .flat_map(|dy| (-3..=3).map(move |dx| near.offset(dx, dy)))
+        .filter(|&c| {
+            let bad = WATER | CLIFF | BLOCKED | STAMP;
+            c != near && c != bubble.party && bubble.cell(c).is_some_and(|(_, f)| f & bad == 0)
+        })
+        .take(count as usize)
+        .collect();
+    assert_eq!(free.len() as u64, count);
+    for (i, cell) in free.into_iter().enumerate() {
+        bubble.mobs.push(MobInstance {
+            uid: varif_core::MobUid(i as u64),
+            def: MobId::new(def),
+            cell,
+            home: bubble.centre,
+            state: MobState::Idle,
+        });
+    }
+}
+
+fn fights_begun(events: &[Event]) -> usize {
+    events
+        .iter()
+        .filter(|e| matches!(e, Event::FightBegan { .. }))
+        .count()
+}
+
+/// Wolves beside the road come at the party in its next step: one fight,
+/// with the whole pack, which leaves the ground for it. Beaten, their chunk
+/// stays empty for `CLEARED_DAYS` and then holds groups again.
+#[test]
+fn an_attack_opens_one_fight_and_a_beaten_group_stays_gone() {
+    let (mut world, gen) = world_and_ground();
+    on_the_road(&mut world, 60);
+    let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+    let path = down_the_road(&bubble, &gen);
+    put_beside(&mut bubble, "wolf", 3, path[0]);
+    let mut events = Vec::new();
+    for &next in &path {
+        events.extend(bubble.step(&mut world, &gen, next).unwrap());
+        if world.fight.is_some() {
+            break;
+        }
+    }
+    assert_eq!(fights_begun(&events), 1);
+    let fight = world.fight.as_ref().unwrap();
+    assert_eq!(fight.mobs.len(), 3);
+    assert_eq!(fight.roamed_from, Some(bubble.centre));
+    assert!(bubble.mobs.is_empty());
+    assert!(bubble.advance_mobs(&world, 10_000).is_none());
+
+    // The party beats them.
+    let fight = world.fight.as_mut().unwrap();
+    for (key, fighter) in &mut fight.fight.fighters {
+        if fight.mobs.contains_key(key) {
+            fighter.health = 0;
+            fighter.standing = varif_core::combat::Standing::Fled;
+        }
+    }
+    world.apply(Command::AutoResolve).unwrap();
+    assert!(world.fight.is_none());
+    let days = |world: &World| {
+        let start = varif_core::Date {
+            year: 0,
+            day_of_year: 0,
+        };
+        u64::from(world.date.days_since(start))
+    };
+    assert_eq!(
+        world.cleared,
+        BTreeMap::from([(bubble.centre, days(&world))])
+    );
+}
+
+/// A cleared chunk holds nothing until `CLEARED_DAYS` have gone, then what
+/// its day draws.
+#[test]
+fn a_cleared_chunk_refills_after_cleared_days() {
+    let (mut world, gen) = world_and_ground();
+    let bubble = bubble_with_mobs(&mut world, &gen);
+    let home = bubble.mobs[0].home;
+    let start = varif_core::Date {
+        year: 0,
+        day_of_year: 0,
+    };
+    let today = u64::from(world.date.days_since(start));
+    let held = |world: &World| {
+        let bubble = Bubble::drop_in(world, &gen).unwrap();
+        bubble.mobs.iter().any(|m| m.home == home)
+    };
+    for (since, holds) in [(0, false), (CLEARED_DAYS - 1, false), (CLEARED_DAYS, true)] {
+        world.cleared = BTreeMap::from([(home, today - since)]);
+        assert_eq!(held(&world), holds, "{since} days on");
+    }
+    // And the clearing is saved.
+    let text = GameSave::new(&world, None, &gen.maps.edits)
+        .to_ron()
+        .unwrap();
+    assert_eq!(GameSave::from_ron(&text).unwrap().world, world);
+}
+
+/// On the step where the road's own encounter stops the party, roaming
+/// wolves wait: never two fights from one step.
+#[test]
+fn a_road_encounter_and_an_attack_never_share_a_step() {
+    let (mut world, gen) = world_and_ground();
+    let mut both_ready = 0;
+    for minutes in (60..120).step_by(5) {
+        on_the_road(&mut world, minutes);
+        world.fight = None;
+        world.journey.as_mut().unwrap().encounter_chance = 100;
+        let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+        for next in down_the_road(&bubble, &gen) {
+            put_beside(&mut bubble, "wolf", 2, next);
+            let minute = world.absolute_minute();
+            let calm = bubble.clone();
+            // Hold the pack back until the step on which the minute turns.
+            let mut trial = world.clone();
+            bubble.mobs.clear();
+            let events = bubble.step(&mut trial, &gen, next).unwrap();
+            if trial.absolute_minute() == minute {
+                world = trial;
+                continue;
+            }
+            let met = |e: &Event| matches!(e, Event::RoadEncounter { .. });
+            assert!(events.iter().any(met));
+            let mut bubble = calm;
+            let events = bubble.step(&mut world, &gen, next).unwrap();
+            assert!(events.iter().any(met));
+            assert!(fights_begun(&events) <= 1);
+            assert_eq!(bubble.mobs.len(), 2, "the pack has not struck");
+            both_ready += 1;
+            break;
+        }
+    }
+    assert!(both_ready > 0);
+}
+
+/// The party hunts a herd it can see, all of it, and not one it can't.
+#[test]
+fn the_party_hunts_a_creature_in_sight() {
+    let (mut world, gen) = world_and_ground();
+    on_the_road(&mut world, 60);
+    let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+    let near = down_the_road(&bubble, &gen)[1];
+    put_beside(&mut bubble, "deer", 3, near);
+    let uid = bubble.mobs[0].uid;
+    let before = (world.clone(), bubble.clone());
+    assert_eq!(
+        bubble.hunt(&mut world, varif_core::MobUid(99)),
+        Err(BubbleError::OutOfSight)
+    );
+    assert_eq!((world.clone(), bubble.clone()), before);
+    let events = bubble.hunt(&mut world, uid).unwrap();
+    assert_eq!(fights_begun(&events), 1);
+    assert_eq!(world.fight.as_ref().unwrap().mobs.len(), 3);
+    assert!(bubble.mobs.is_empty());
+}
+
+/// Standing still while the clock runs, the party is attacked too.
+#[test]
+fn waiting_creatures_come_while_the_party_stands() {
+    let (mut world, gen) = world_and_ground();
+    on_the_road(&mut world, 60);
+    let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+    let near = down_the_road(&bubble, &gen)[0];
+    put_beside(&mut bubble, "wolf", 2, near);
+    let events = bubble.pass_time(&mut world, &gen, 40 * ROAM_TICK).unwrap();
+    assert_eq!(fights_begun(&events), 1);
+    let again = bubble.pass_time(&mut world, &gen, 40 * ROAM_TICK).unwrap();
+    assert!(again.is_empty());
 }

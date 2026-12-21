@@ -403,7 +403,13 @@ pub enum Command {
     /// within Near of them and they have not noticed it yet, so they hold
     /// for the first round. COMBAT: until Fauna's habitats exist, any
     /// huntable species can be hunted anywhere.
-    Hunt { mob: MobId },
+    ///
+    /// `count` is held to the species' group range; drawn when left out.
+    Hunt {
+        mob: MobId,
+        #[serde(default)]
+        count: Option<u8>,
+    },
     /// Animals of this species come upon the party where it is, as a
     /// hostile road encounter does: a fight they opened, played by their
     /// temperament. For quests and story events, and tests. `count` is
@@ -605,7 +611,7 @@ impl World {
             Command::SubmitPlans { plans } => self.submit_plans(plans),
             Command::AutoResolve => self.auto_resolve(),
             Command::ChooseFate { fighter, fate } => self.choose_fate(fighter, fate),
-            Command::Hunt { mob } => self.hunt(&mob),
+            Command::Hunt { mob, count } => self.hunt(&mob, count),
             Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::StartQuest { quest } => self.start_quest(&quest),

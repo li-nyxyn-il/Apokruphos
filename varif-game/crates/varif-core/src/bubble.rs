@@ -318,6 +318,8 @@ pub enum BubbleError {
     /// More than one road leaves by this gate along the same cells: say
     /// which with [`Bubble::set_out`].
     WhichRoad,
+    /// The creature to hunt is not in the bubble, or too far off to see.
+    OutOfSight,
     /// The world refused the walk.
     Refused(CommandError),
 }
@@ -353,6 +355,7 @@ impl fmt::Display for BubbleError {
             BubbleError::WhichRoad => {
                 write!(f, "more than one road leaves by this gate: choose one")
             }
+            BubbleError::OutOfSight => write!(f, "there is no such creature in sight"),
             BubbleError::Refused(error) => write!(f, "{error}"),
         }
     }
@@ -522,7 +525,7 @@ impl Bubble {
             return Err(BubbleError::CannotStep(to));
         }
         let on_road = to_cell.1 & ROAD != 0;
-        let events = if world.off_road.is_some() {
+        let mut events = if world.off_road.is_some() {
             self.step_across_country(world, gen, to_cell, to, quarters)?
         } else {
             match self.road.clone() {
@@ -537,7 +540,16 @@ impl Bubble {
             .unwrap_or_default();
         self.party = to;
         self.follow(world, gen);
-        self.advance_mobs(passed);
+        // One surprise a step: when the world stopped the party on the road,
+        // the creatures wait.
+        let stopped = events
+            .iter()
+            .any(|e| matches!(e, Event::RoadEncounter { .. } | Event::FightBegan { .. }));
+        if !stopped {
+            // Refused, the attacker is still there for the next step; the
+            // party's own step stands.
+            events.extend(self.live(world, passed).unwrap_or_default());
+        }
         Ok(events)
     }
 
@@ -803,7 +815,7 @@ impl Bubble {
     /// places the people again when the clock has moved or the bubble has.
     /// Creatures leave with their chunk and come with a new one, and are all
     /// drawn afresh when the clock has jumped ([`CATCH_UP_MINUTES`]).
-    fn follow(&mut self, world: &World, gen: &WorldGen) {
+    pub(crate) fn follow(&mut self, world: &World, gen: &WorldGen) {
         let centre = self.party.chunk();
         let moved = centre != self.centre;
         let mut fresh = Vec::new();

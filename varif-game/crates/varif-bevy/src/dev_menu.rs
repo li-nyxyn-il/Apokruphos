@@ -1302,6 +1302,7 @@ fn combat_tab(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World, out: &mut Ve
             if def.huntable() && ui.button("Hunt").clicked() {
                 out.push(Command::Hunt {
                     mob: def.id.clone(),
+                    count: None,
                 });
             }
         });

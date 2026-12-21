@@ -154,8 +154,8 @@ pub use road_shape::{
     SHAPE_LENGTH_SHARE, SLICE_ROADS,
 };
 pub use roam::{
-    spawn_chunk, MobInstance, MobState, MobUid, CATCH_UP_MINUTES, DOMAIN_ROAM, MAX_ROAMING,
-    ROAM_TICK, SPAWN_CLEARANCE,
+    spawn_chunk, MobContact, MobInstance, MobState, MobUid, CATCH_UP_MINUTES, CLEARED_DAYS,
+    DOMAIN_ROAM, HUNT_SIGHT, MAX_ROAMING, NOTICE_DAY, NOTICE_NIGHT, ROAM_TICK, SPAWN_CLEARANCE,
 };
 pub use sandbox::{sandbox, stand_before, SandboxSetup};
 pub use save::{GameSave, GroundSave, SAVE_FORMAT};
