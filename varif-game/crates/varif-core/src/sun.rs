@@ -183,8 +183,28 @@ pub struct Sun {
     pub elevation_mdeg: i32,
 }
 
-/// The sines and cosines that place the sun at a moment and latitude.
-struct Sky {
+/// The year's angle at `time`, from the winter solstice, in thousandths of a
+/// degree: 900 a day, as a 400-day year is 360°, turning smoothly through
+/// the day.
+pub(crate) fn year_angle_mdeg(time: WorldTime) -> i32 {
+    let day = i64::from(
+        (time.date.day_of_year + DAYS_PER_YEAR - WINTER_SOLSTICE_DAY % DAYS_PER_YEAR)
+            % DAYS_PER_YEAR,
+    );
+    let minutes_into_year = day * i64::from(MINUTES_PER_DAY) + i64::from(time.minute);
+    let minutes_a_year = i64::from(DAYS_PER_YEAR) * i64::from(MINUTES_PER_DAY);
+    (minutes_into_year * 360_000 / minutes_a_year) as i32
+}
+
+/// The sun's hour angle at `time`, in thousandths of a degree: 0 at noon,
+/// 15° an hour, 250 a minute.
+pub(crate) fn hour_angle_mdeg(time: WorldTime) -> i32 {
+    ((i64::from(time.minute) - i64::from(MINUTES_PER_DAY / 2)) * 250) as i32
+}
+
+/// The sines and cosines that place a body on the sun's yearly path across
+/// the sky (the sun itself, or the moon) at a latitude.
+pub(crate) struct OnTheDome {
     sin_lat: i64,
     cos_lat: i64,
     sin_dec: i64,
@@ -193,57 +213,59 @@ struct Sky {
     cos_hour: i64,
 }
 
-impl Sky {
-    fn at(time: WorldTime, latitude_mdeg: i32) -> Sky {
-        // The year's angle from the winter solstice: 900 mdeg a day, as a 400-day
-        // year is 360°, with the minute for a smooth turn through the day.
-        let day = i64::from(
-            (time.date.day_of_year + DAYS_PER_YEAR - WINTER_SOLSTICE_DAY % DAYS_PER_YEAR)
-                % DAYS_PER_YEAR,
-        );
-        let minutes_into_year = day * i64::from(MINUTES_PER_DAY) + i64::from(time.minute);
-        let minutes_a_year = i64::from(DAYS_PER_YEAR) * i64::from(MINUTES_PER_DAY);
-        let season = (minutes_into_year * 360_000 / minutes_a_year) as i32;
+impl OnTheDome {
+    /// A body `along_mdeg` round the yearly path from where the sun stands
+    /// at the winter solstice, at an hour angle and a latitude.
+    pub(crate) fn new(along_mdeg: i32, hour_mdeg: i32, latitude_mdeg: i32) -> OnTheDome {
         // The declination: -tilt at the winter solstice, +tilt at the summer
         // solstice.
-        let sin_dec = -(sin_mdeg(AXIAL_TILT_MDEG) * cos_mdeg(season)) >> 30;
+        let sin_dec = -(sin_mdeg(AXIAL_TILT_MDEG) * cos_mdeg(along_mdeg)) >> 30;
         let cos_dec = isqrt(i128::from(ONE) * i128::from(ONE) - i128::from(sin_dec).pow(2)) as i64;
-        // The hour angle: 0 at noon, 15° an hour, 250 mdeg a minute.
-        let hour = (i64::from(time.minute) - i64::from(MINUTES_PER_DAY / 2)) * 250;
-        Sky {
+        OnTheDome {
             sin_lat: sin_mdeg(latitude_mdeg),
             cos_lat: cos_mdeg(latitude_mdeg),
             sin_dec,
             cos_dec,
-            sin_hour: sin_mdeg(hour as i32),
-            cos_hour: cos_mdeg(hour as i32),
+            sin_hour: sin_mdeg(hour_mdeg),
+            cos_hour: cos_mdeg(hour_mdeg),
         }
     }
 
-    /// The sine of the sun's elevation, in Q30.
+    /// The sun at `time`.
+    fn sun(time: WorldTime, latitude_mdeg: i32) -> OnTheDome {
+        OnTheDome::new(year_angle_mdeg(time), hour_angle_mdeg(time), latitude_mdeg)
+    }
+
+    /// The sine of the body's elevation, in Q30.
     fn sin_elevation(&self) -> i64 {
         let q = |a: i64, b: i64| (a * b) >> 30;
         q(self.sin_lat, self.sin_dec) + q(q(self.cos_lat, self.cos_dec), self.cos_hour)
+    }
+
+    /// The body's azimuth and elevation, in thousandths of a degree.
+    pub(crate) fn azimuth_and_elevation(&self) -> (i32, i32) {
+        let q = |a: i64, b: i64| (a * b) >> 30;
+        // North and east parts of the body's direction along the ground.
+        let north = q(self.sin_dec, self.cos_lat) - q(q(self.cos_dec, self.sin_lat), self.cos_hour);
+        let east = -q(self.cos_dec, self.sin_hour);
+        (atan2_mdeg(east, north), asin_mdeg(self.sin_elevation()))
     }
 }
 
 /// Where the sun stands at `time`, at `latitude_mdeg` (north positive).
 pub fn sun_at(time: WorldTime, latitude_mdeg: i32) -> Sun {
-    let sky = Sky::at(time, latitude_mdeg);
-    let q = |a: i64, b: i64| (a * b) >> 30;
-    // North and east parts of the sun's direction along the ground.
-    let north = q(sky.sin_dec, sky.cos_lat) - q(q(sky.cos_dec, sky.sin_lat), sky.cos_hour);
-    let east = -q(sky.cos_dec, sky.sin_hour);
+    let (azimuth_mdeg, elevation_mdeg) =
+        OnTheDome::sun(time, latitude_mdeg).azimuth_and_elevation();
     Sun {
-        azimuth_mdeg: atan2_mdeg(east, north),
-        elevation_mdeg: asin_mdeg(sky.sin_elevation()),
+        azimuth_mdeg,
+        elevation_mdeg,
     }
 }
 
 /// True when the sun's centre is above [`SUNRISE_ELEVATION_MDEG`]: from
 /// sunrise to sunset (spec §4.1). Plain wraiths withdraw from a fight then.
 pub fn is_daylight(time: WorldTime, latitude_mdeg: i32) -> bool {
-    Sky::at(time, latitude_mdeg).sin_elevation() > sin_mdeg(SUNRISE_ELEVATION_MDEG)
+    OnTheDome::sun(time, latitude_mdeg).sin_elevation() > sin_mdeg(SUNRISE_ELEVATION_MDEG)
 }
 
 /// The first minute of `date` that is daylight, from midnight to noon, or
