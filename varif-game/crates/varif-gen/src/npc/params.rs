@@ -1,7 +1,7 @@
 //! What a batch is asked for (design, 2.1).
 
 use super::data::{Marital, Sex, Standing};
-use varif_core::{Akstada, Blood, SiteKind, Tongue};
+use varif_core::{Akstada, Blood, SiteKind, Tongue, World};
 
 /// The most NPCs one batch can hold.
 pub const MAX_COUNT: u32 = 1000;
@@ -88,5 +88,26 @@ impl Params {
             line_chance: 40,
             on_exhaust: OnExhaust::Duplicate,
         }
+    }
+
+    /// The defaults for a batch at a place of `world`: names from `region`,
+    /// or the place's own region, and everyone at one of the place's sites.
+    pub fn for_place(world: &World, place: &str, region: Option<&str>) -> Result<Params, String> {
+        let found = world
+            .places
+            .iter()
+            .find(|p| p.key == place)
+            .ok_or_else(|| format!("no place has the key {place}"))?;
+        let own = found.region.as_ref().map(|r| r.key());
+        let region = region
+            .or(own)
+            .ok_or_else(|| format!("{} has no region, so its people have no names", found.name))?;
+        let mut params = Params::new(region, place);
+        params.sites = found
+            .sites
+            .iter()
+            .map(|s| (s.key.clone(), s.kind))
+            .collect();
+        Ok(params)
     }
 }

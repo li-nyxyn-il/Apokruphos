@@ -2,7 +2,7 @@ use super::*;
 use std::path::{Path, PathBuf};
 use varif_core::{
     load_world_with_quests, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
-    Blood, PersonFile, Tongue,
+    Blood, Heritage, PersonFile, Tongue,
 };
 
 fn data_dir() -> PathBuf {
@@ -15,7 +15,7 @@ fn data() -> NpcData {
 }
 
 fn batch(params: &Params) -> Batch {
-    generate(&data(), params, &Taken::default()).unwrap()
+    generate(&data(), params, &Registry::default()).unwrap()
 }
 
 fn shentzlia(count: u32) -> Params {
@@ -28,6 +28,24 @@ fn shentzlia(count: u32) -> Params {
 #[test]
 fn the_data_file_has_no_problems() {
     assert_eq!(data().problems(), Vec::new());
+}
+
+/// NPC-05, decided 21 Dec 2026: these peoples have no name lists yet, so
+/// nobody is generated from them.
+#[test]
+fn peoples_without_name_lists_are_left_out() {
+    let data = data();
+    let left_out = [
+        Heritage::Vhinhili,
+        Heritage::Yhlgori,
+        Heritage::Yhlmahni,
+        Heritage::Theylix,
+        Heritage::Zechi,
+    ];
+    for heritage in left_out {
+        assert!(data.regions.iter().all(|r| r.heritage != heritage));
+        assert!(data.names.iter().all(|n| n.heritage != heritage));
+    }
 }
 
 #[test]
@@ -67,10 +85,8 @@ fn keys_are_unique_and_avoid_taken_ones() {
     let first = batch(&shentzlia(1));
     let key = first.npcs[0].person.key.clone();
     let name = first.npcs[0].person.name.clone();
-    let taken = Taken {
-        keys: [key.clone()].into(),
-        names: Default::default(),
-    };
+    let mut taken = Registry::default();
+    taken.add(&key, "Somebody Else");
     let again = generate(&data(), &shentzlia(1), &taken).unwrap();
     // The same draws, so the same name, but the key moves aside.
     assert_eq!(again.npcs[0].person.name, name);
@@ -81,10 +97,8 @@ fn keys_are_unique_and_avoid_taken_ones() {
 fn taken_and_reserved_names_are_never_drawn() {
     let first = batch(&shentzlia(1));
     let name = first.npcs[0].person.name.clone();
-    let taken = Taken {
-        names: [name.clone()].into(),
-        keys: Default::default(),
-    };
+    let mut taken = Registry::default();
+    taken.add("someone", &name);
     let again = generate(&data(), &shentzlia(30), &taken).unwrap();
     let data = data();
     for npc in &again.npcs {
@@ -123,7 +137,7 @@ fn a_pool_that_runs_out_is_reported_and_flagged() {
         on_exhaust: OnExhaust::Stop,
         ..params
     };
-    let stopped = generate(&data(), &stop, &Taken::default()).unwrap();
+    let stopped = generate(&data(), &stop, &Registry::default()).unwrap();
     assert!(stopped.report.stopped_early);
     assert!(stopped.report.generated < 6);
 }
@@ -194,7 +208,7 @@ fn tongues_start_with_the_language_and_do_not_repeat() {
 #[test]
 fn bad_parameters_are_refused() {
     let d = data();
-    let t = Taken::default();
+    let t = Registry::default();
     let bad = |p: Params| generate(&d, &p, &t).unwrap_err();
     assert_eq!(
         bad(Params::new("nowhere", "yhlgrym")),
@@ -351,4 +365,72 @@ fn the_data_file_names_only_keys_the_world_has() {
         |key| world.faction(&varif_core::FactionId::new(key)).is_some(),
     );
     assert_eq!(problems, Vec::new());
+}
+
+/// A registry holding everyone in `batch`.
+fn registry_of(batch: &Batch) -> Registry {
+    let mut registry = Registry::default();
+    for npc in &batch.npcs {
+        registry.add(&npc.person.key, &npc.person.name);
+    }
+    registry
+}
+
+#[test]
+fn a_second_batch_with_the_same_seed_shares_no_key_or_name() {
+    let first = batch(&shentzlia(10));
+    let registry = registry_of(&first);
+    let second = generate(&data(), &shentzlia(10), &registry).unwrap();
+    assert_eq!(second.report.generated, 10);
+    for npc in &second.npcs {
+        assert!(!registry.has_key(&npc.person.key), "{}", npc.person.key);
+        assert!(!registry.has_name(&npc.person.name), "{}", npc.person.name);
+    }
+}
+
+/// The first batch uses up every name there is. A second then has nobody to
+/// make, rather than repeating them.
+#[test]
+fn a_used_up_pool_leaves_people_out_rather_than_repeat_a_registered_name() {
+    let params = Params {
+        standing: Some(Standing::Commoner),
+        ..shentzlia(400)
+    };
+    let first = batch(&params);
+    assert!(first.report.duplicates > 0, "the pool should run out");
+    let second = generate(&data(), &params, &registry_of(&first)).unwrap();
+    assert_eq!(second.report.generated, 0);
+    assert_eq!(second.report.left_out, 400);
+    assert!(report_text(&second.report).contains("Left out 400"));
+}
+
+#[test]
+fn a_registered_name_with_a_suffix_blocks_the_plain_name() {
+    let params = Params {
+        standing: Some(Standing::Line),
+        age: (18, 30),
+        ..shentzlia(1)
+    };
+    let plain = batch(&params).npcs[0].person.name.clone();
+    let mut registry = Registry::default();
+    let suffix = &data().suffixes[0].text;
+    registry.add("elder", &format!("{plain} {suffix}"));
+    let again = generate(&data(), &params, &registry).unwrap();
+    assert_ne!(again.npcs[0].person.name, plain);
+}
+
+#[test]
+fn the_registry_reads_a_people_folder() {
+    let registry = Registry::read(&data_dir().join("people")).unwrap();
+    assert!(registry.has_key("donold"));
+    assert!(registry.has_name("Donold Audsen"));
+    let missing = Registry::read(&data_dir().join("nobody-here")).unwrap();
+    assert_eq!(missing, Registry::default());
+
+    let dir = std::env::temp_dir().join(format!("varif-registry-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("bad.ron"), "not a person").unwrap();
+    let error = Registry::read(&dir).unwrap_err();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(error.contains("bad.ron"), "{error}");
 }

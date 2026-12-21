@@ -10,30 +10,23 @@
 //! name, greeting, one draw per topic, then site. Pinning a trait with a
 //! parameter overrides its draw but does not shift the next one.
 //!
-//! **No repeated names** inside a batch, nor any reserved, held-back or
-//! already-taken name, until a pool runs out; then the batch says so.
+//! **No repeated names** inside a batch, nor any reserved or held-back name,
+//! until a pool runs out; then the batch says so. A name or key in the
+//! [`Registry`] is never given out again: when a pool has nothing else, that
+//! NPC is left out.
 
 use super::data::{
     Gate, LineDef, LineKind, LineTemplate, Marital, NpcData, RegionDef, RoleDef, Sex, Standing,
     Status,
 };
 use super::params::{OnExhaust, Params, MAX_COUNT};
+use super::registry::Registry;
 use std::collections::BTreeSet;
 use std::fmt;
 use varif_core::rng::{roll_chance, roll_range, Rng};
 use varif_core::{
     Akstada, Blood, Character, DialogueLine, FactionId, NewCharacter, PersonFile, Role, Tongue,
 };
-
-/// Names and keys already in use outside this batch: the world's cast and
-/// people files. Generated people avoid them.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Taken {
-    /// Full names, such as "Hest" or "Havil Audsen".
-    pub names: BTreeSet<String>,
-    /// Person keys.
-    pub keys: BTreeSet<String>,
-}
 
 /// Why a batch could not be made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +115,8 @@ pub struct Report {
     /// The pools that ran out, by description, in the order they did.
     pub exhausted_pools: Vec<String>,
     pub duplicates: u32,
+    /// NPCs left out because every name that fits them is in the registry.
+    pub left_out: u32,
     pub stopped_early: bool,
     pub warnings: Vec<String>,
 }
@@ -133,9 +128,9 @@ pub struct Batch {
     pub report: Report,
 }
 
-/// Makes a batch. The same data, parameters and taken names always give the
+/// Makes a batch. The same data, parameters and registry always give the
 /// same batch.
-pub fn generate(data: &NpcData, params: &Params, taken: &Taken) -> Result<Batch, GenError> {
+pub fn generate(data: &NpcData, params: &Params, registry: &Registry) -> Result<Batch, GenError> {
     let region = check(data, params)?;
     let lines: Vec<&LineDef> = region.lines.iter().filter_map(|l| data.line(l)).collect();
     let pinned_role = match &params.role {
@@ -240,13 +235,24 @@ pub fn generate(data: &NpcData, params: &Params, taken: &Taken) -> Result<Batch,
         if pool.is_empty() {
             return Err(GenError::EmptyPool(pool_name));
         }
-        let fresh: Vec<_> = pool
+        // Someone in the registry has the name, with or without a suffix.
+        let registered = |name: &str| {
+            registry.has_name(name)
+                || data
+                    .suffixes
+                    .iter()
+                    .any(|s| registry.has_name(&format!("{name} {}", s.text)))
+        };
+        let open: Vec<_> = pool
+            .into_iter()
+            .filter(|n| !registered(&full(&n.name)))
+            .collect();
+        let fresh: Vec<_> = open
             .iter()
+            .copied()
             .filter(|n| {
                 let name = full(&n.name);
-                !used_names.contains(&name)
-                    && !taken.names.contains(&name)
-                    && !data.reserved.contains(&name)
+                !used_names.contains(&name) && !data.reserved.contains(&name)
             })
             .collect();
         let (given, duplicate) = if fresh.is_empty() {
@@ -257,9 +263,13 @@ pub fn generate(data: &NpcData, params: &Params, taken: &Taken) -> Result<Batch,
                 report.stopped_early = true;
                 break;
             }
-            (pool[index_of(name_draw, pool.len())], true)
+            if open.is_empty() {
+                report.left_out += 1;
+                continue;
+            }
+            (open[index_of(name_draw, open.len())], true)
         } else {
-            (*fresh[index_of(name_draw, fresh.len())], false)
+            (fresh[index_of(name_draw, fresh.len())], false)
         };
         statuses.insert(given.status);
         used_names.insert(full(&given.name));
@@ -301,7 +311,7 @@ pub fn generate(data: &NpcData, params: &Params, taken: &Taken) -> Result<Batch,
         let key = unique_key(
             &format!("{}-{}-{}", params.key_prefix, region.key, slug(&name)),
             &used_keys,
-            &taken.keys,
+            registry,
         );
         used_keys.insert(key.clone());
 
@@ -482,8 +492,8 @@ pub fn slug(text: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
-fn unique_key(base: &str, used: &BTreeSet<String>, taken: &BTreeSet<String>) -> String {
-    let free = |key: &String| !used.contains(key) && !taken.contains(key);
+fn unique_key(base: &str, used: &BTreeSet<String>, registry: &Registry) -> String {
+    let free = |key: &String| !used.contains(key) && !registry.has_key(key);
     let first = base.to_string();
     if free(&first) {
         return first;

@@ -340,7 +340,9 @@ Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, Grant
 
 ## Generating NPCs
 
-`cargo run -- gen-npcs --place <key>` makes a batch of NPCs who live at a place and prints them as people files; `--help` lists every option (region, count, seed, tongues, standing, sex, age, blood, Akstada, faction, role, attitude and more). The same seed and options always make the same batch, and a batch of 5 is the first 5 of a batch of 20. `--out data/people` writes one file per NPC where the game reads people; it never overwrites a file.
+`cargo run -- gen-npcs --place <key>` makes a batch of NPCs who live at a place and prints them as people files; `--help` lists every option (region, count, seed, tongues, standing, sex, age, blood, Akstada, faction, role, attitude and more). The same seed and options make the same batch while the same people are in the game, and a batch of 5 is the first 5 of a batch of 20. `--out data/people` writes one file per NPC where the game reads people; it never overwrites a file.
+
+No new person takes the key or full name of someone in the cast, `data/people` or the `--out` folder, so a second batch with the same seed makes different people. When every name that fits someone is taken, that NPC is left out and the report says how many were. The editor's People mode has the same generator behind **Generate…**: choose a place, a number and a seed, preview, untick anyone you don't want, and save.
 
 - Names, Lines and dialogue come from `data/gen/npcs.ron`. Line members are a given name and their Line (Erynalda Plukur), addressed Nivaer or Nivisi, or Hylvaer or Hylvisi when married. Commoners are a given name alone, with their role as title and a trade by-name kept apart from the name.
 - No generated name repeats one already in the batch, the cast, the people files, the reserved canon names or the held-back names. When a pool runs out, the run says so and each repeat is flagged `DUPLICATE NAME` in its file.
