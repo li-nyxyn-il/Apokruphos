@@ -23,7 +23,7 @@
 //!   way the resolver would, and scores it in each scenario: expected damage
 //!   (in reach at landing × chance to hit × average damage) minus risk
 //!   (danger at the cells it stands on, heavier when hurt), plus focus,
-//!   finishing, aggression, leash, morale and end-cell terms. The scenario scores are
+//!   finishing, aggression (ground gained, less ground given up), leash, morale and end-cell terms. The scenario scores are
 //!   blended with a share of the worst case.
 //! - **Side intent.** Before anyone plans, the side picks one focus target,
 //!   commits attackers to it until their expected damage passes 130% of
@@ -1019,7 +1019,22 @@ impl<'a> Reading<'a> {
                 score += (2 - band) * 150 * w.ally / 100;
             }
         }
-        if matches!(c.reason, ReasonTag::BreakOff) || c.target.is_none() {
+        if c.reason == ReasonTag::BreakOff {
+            // Ground given up costs what ground gained is worth. If giving
+            // it up were free, a fighter could close and back off for ever
+            // without striking, and be paid for every approach. The worse
+            // hurt it is, the less it minds.
+            let nearest = self
+                .seen
+                .values()
+                .min_by_key(|o| (me.cell.distance(o.cell), o.key));
+            if let Some(o) = nearest {
+                let lost = i64::from(end.distance(o.cell)) - i64::from(me.cell.distance(o.cell));
+                let band = i64::from(health_band(me));
+                score -= lost.max(0) * w.aggression * band / 3;
+            }
+        }
+        if c.target.is_none() {
             let shaken = i64::from((def.break_at + 25 - morale).max(0));
             score += shaken * 20 * w.morale / 100;
         }
