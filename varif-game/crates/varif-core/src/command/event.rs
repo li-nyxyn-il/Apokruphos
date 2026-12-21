@@ -122,7 +122,7 @@ pub enum Event {
         on: Date,
         /// Fatigue of each party member who has a sheet, after the night.
         fatigue: Vec<MemberFatigue>,
-        /// Copper paid. Zero at a residence. An inn pays [`INN_COPPER`].
+        /// What was paid, in copper. Zero at a residence. An inn pays [`INN_COPPER`].
         copper: u32,
     },
     JournalWritten {
@@ -435,7 +435,8 @@ pub enum Event {
     FatesDue {
         fighters: Vec<ActorKey>,
     },
-    /// A fallen fighter's copper was taken (the Rob fate).
+    /// A fallen fighter's coins were taken (the Rob fate). `copper` is what
+    /// they were all worth together.
     Robbed {
         person: PersonId,
         by: Option<PersonId>,

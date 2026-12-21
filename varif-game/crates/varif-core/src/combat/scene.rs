@@ -7,7 +7,7 @@ use super::{
     DefeatTable, Fate, Fight, FightGrid, Mount, MountState, Outcome, Plan, Side, SidePlans,
     Standing, Wound, DEFAULT_MORALE, MAX_MORALE,
 };
-use crate::character::ItemType;
+use crate::character::{Item, ItemType};
 use crate::command::{AdvanceKind, CommandError, Event};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
@@ -626,20 +626,20 @@ impl World {
                 }
             }
             Fate::Rob => {
-                let copper = self.people[person.index()]
-                    .sheet
-                    .as_mut()
-                    .map(|sheet| {
-                        let held = sheet.holding(ItemType::Copper);
-                        sheet.take(ItemType::Copper, held)
-                    })
-                    .unwrap_or(0);
-                if copper > 0 {
-                    if let Some(sheet) = by
-                        .and_then(|by| self.people.get_mut(by.index()))
-                        .and_then(|p| p.sheet.as_mut())
-                    {
-                        sheet.carry(crate::character::Item::supply(ItemType::Copper, copper));
+                let mut copper = 0;
+                let mut loot = Vec::new();
+                if let Some(sheet) = self.people[person.index()].sheet.as_mut() {
+                    copper = sheet.purse();
+                    loot = ItemType::COINS
+                        .map(|coin| (coin, sheet.take(coin, u32::MAX)))
+                        .to_vec();
+                }
+                if let Some(sheet) = by
+                    .and_then(|by| self.people.get_mut(by.index()))
+                    .and_then(|p| p.sheet.as_mut())
+                {
+                    for (coin, count) in loot {
+                        sheet.carry(Item::supply(coin, count));
                     }
                 }
                 events.push(Event::Robbed { person, by, copper });

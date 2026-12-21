@@ -1,6 +1,7 @@
 //! Supplies, equipment and using items.
 
 use super::*;
+use crate::character::fewest_coins;
 
 impl World {
     /// How many of `item_type` the party carries.
@@ -48,6 +49,73 @@ impl World {
             }
         }
         (left == 0, events)
+    }
+
+    /// What the whole party's coins are worth together, in copper. Stops at
+    /// [`u32::MAX`].
+    pub fn party_purse(&self) -> u32 {
+        self.people
+            .iter()
+            .filter(|person| person.in_party)
+            .filter_map(|person| person.sheet.as_ref())
+            .fold(0, |sum, sheet| sum.saturating_add(sheet.purse()))
+    }
+
+    /// Pays `copper` worth of the party's coins, smallest coins first. False,
+    /// and nothing is taken, when the party's purse is worth less. When a coin
+    /// is worth more than is still owed, whoever paid it gets the change, in
+    /// the fewest coins. Each coin spent is consumed, as in
+    /// [`World::party_spends`].
+    pub(super) fn party_pays(&mut self, copper: u32) -> (bool, Vec<Event>) {
+        if self.party_purse() < copper {
+            return (false, Vec::new());
+        }
+        let mut owed = copper;
+        let mut events = Vec::new();
+        for coin in ItemType::COINS {
+            let worth = coin.coin_value().expect("every coin has a value");
+            for index in 0..self.people.len() {
+                if !self.people[index].in_party {
+                    continue;
+                }
+                while owed > 0 {
+                    let Some(paid) = self.people[index]
+                        .sheet
+                        .as_mut()
+                        .and_then(|sheet| sheet.take_up_to(coin, owed.div_ceil(worth)))
+                    else {
+                        break;
+                    };
+                    // Only the last coin can be worth more than is owed.
+                    let full = owed / worth;
+                    if paid.count > full {
+                        let change = worth - owed % worth;
+                        owed = 0;
+                        self.give_change(index, change);
+                    } else {
+                        owed -= paid.count * worth;
+                    }
+                    if paid.effects.iter().any(|e| e.kind == EffectKind::Consumed) {
+                        for _ in 0..paid.count {
+                            events.extend(self.fire_consumed(index, &paid));
+                        }
+                    }
+                }
+            }
+        }
+        debug_assert_eq!(owed, 0, "the purse was checked");
+        (true, events)
+    }
+
+    /// Puts `copper` worth of coins in the pack of the person at `index`, in
+    /// the fewest coins.
+    fn give_change(&mut self, index: usize, copper: u32) {
+        let Some(sheet) = self.people[index].sheet.as_mut() else {
+            return;
+        };
+        for (coin, count) in fewest_coins(copper) {
+            sheet.carry(Item::supply(coin, count));
+        }
     }
 
     /// Fires the consumed effects of one item on the person at `index`. A
@@ -203,5 +271,131 @@ impl World {
             events.extend(learned);
         }
         Ok(events)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::character::Effect;
+
+    /// The first leg with exactly these coins, by person key.
+    fn with_coins(purses: &[(&str, &[(ItemType, u32)])]) -> World {
+        let mut world = crate::load_world(crate::world_text!(
+            include_str!("../../../../data/world/start.ron"),
+            include_str!("../../../../data/world/regions.ron"),
+            include_str!("../../../../data/world/places.ron"),
+            include_str!("../../../../data/world/roads.ron"),
+            include_str!("../../../../data/world/cast.ron"),
+            include_str!("../../../../data/world/dialogue.ron"),
+            include_str!("../../../../data/world/towns.ron"),
+        ))
+        .unwrap();
+        for person in &mut world.people {
+            let Some(sheet) = person.sheet.as_mut() else {
+                continue;
+            };
+            sheet
+                .inventory
+                .retain(|item| item.item_type.coin_value().is_none());
+            for (_, coins) in purses.iter().filter(|(key, _)| *key == person.key) {
+                for (coin, count) in *coins {
+                    sheet.carry(Item::supply(*coin, *count));
+                }
+            }
+        }
+        world
+    }
+
+    /// Copper, silver, gold and white gold in `key`'s pack.
+    fn coins(world: &World, key: &str) -> [u32; 4] {
+        let person = world.people.iter().find(|p| p.key == key).unwrap();
+        ItemType::COINS.map(|coin| person.sheet.as_ref().unwrap().holding(coin))
+    }
+
+    #[test]
+    fn paying_nothing_takes_nothing() {
+        let mut world = with_coins(&[]);
+        let before = world.clone();
+        assert_eq!(world.party_pays(0), (true, vec![]));
+        assert_eq!(world, before);
+    }
+
+    #[test]
+    fn the_smallest_coins_go_first() {
+        let mut world = with_coins(&[(
+            "pylgrym",
+            &[
+                (ItemType::Copper, 30),
+                (ItemType::Silver, 5),
+                (ItemType::Gold, 1),
+            ],
+        )]);
+        assert!(world.party_pays(70).0);
+        assert_eq!(coins(&world, "pylgrym"), [0, 3, 1, 0]);
+    }
+
+    #[test]
+    fn change_comes_in_the_fewest_coins_to_whoever_broke_the_coin() {
+        let mut world = with_coins(&[
+            ("pylgrym", &[(ItemType::Copper, 3)]),
+            ("donold", &[(ItemType::WhiteGold, 2)]),
+        ]);
+        assert!(world.party_pays(5).0);
+        // 3 copper and a white gold, less 5: 1,598 back.
+        assert_eq!(coins(&world, "pylgrym"), [0, 0, 0, 0]);
+        assert_eq!(coins(&world, "donold"), [18, 9, 7, 1]);
+        assert_eq!(world.party_purse(), 3_198);
+    }
+
+    #[test]
+    fn every_payment_costs_exactly_its_price() {
+        let purse: &[(ItemType, u32)] = &[
+            (ItemType::Copper, 7),
+            (ItemType::Silver, 3),
+            (ItemType::Gold, 2),
+            (ItemType::WhiteGold, 1),
+        ];
+        let whole = with_coins(&[("pylgrym", purse), ("donold", &purse[..2])]);
+        let total = whole.party_purse();
+        for price in 0..=total {
+            let mut world = whole.clone();
+            assert!(world.party_pays(price).0, "{price}");
+            assert_eq!(world.party_purse(), total - price, "{price}");
+        }
+        let mut world = whole.clone();
+        assert_eq!(world.party_pays(total + 1), (false, vec![]));
+        assert_eq!(world, whole);
+    }
+
+    #[test]
+    fn a_price_near_the_top_of_a_u32_is_paid_from_a_larger_purse() {
+        let mut world = with_coins(&[(
+            "pylgrym",
+            &[(ItemType::Copper, 1), (ItemType::WhiteGold, u32::MAX)],
+        )]);
+        assert!(world.party_pays(u32::MAX).0);
+        // After the copper, 4,294,967,294 is owed: 2,684,355 white gold, less
+        // 706 in change.
+        assert_eq!(coins(&world, "pylgrym"), [6, 5, 3, u32::MAX - 2_684_355]);
+    }
+
+    #[test]
+    fn a_spent_coin_fires_its_consumed_effects_once_each() {
+        let mut world = with_coins(&[("pylgrym", &[(ItemType::Copper, 3)])]);
+        let index = world.player_index().unwrap();
+        let sheet = world.people[index].sheet.as_mut().unwrap();
+        let stack = sheet
+            .inventory
+            .iter_mut()
+            .find(|item| item.item_type == ItemType::Copper)
+            .unwrap();
+        stack.effects.push(Effect {
+            kind: EffectKind::Consumed,
+            payload: EffectPayload::AddVitality { amount: 1 },
+        });
+        let (paid, events) = world.party_pays(2);
+        assert!(paid);
+        assert_eq!(events.len(), 2);
     }
 }
