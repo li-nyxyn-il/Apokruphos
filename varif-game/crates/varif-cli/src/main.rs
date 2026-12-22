@@ -39,8 +39,8 @@ use varif_core::pump;
 use varif_core::text::{event_line, person_name, site_name};
 use varif_core::{
     load_world_with_quests, read_factions_file, Command, CrossingState, Distance, EquipSlot, Event,
-    GameMinutes, Itinerary, Knowledge, MapCell, PersonId, PlaceId, TimeMode, TravelMode, World,
-    MAX_TIME_SCALE, MIN_TIME_SCALE,
+    GameMinutes, GameSave, Itinerary, Knowledge, MapCell, PersonId, PlaceId, TimeMode, TravelMode,
+    World, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -122,6 +122,7 @@ Commands:
   crossing <key> <state>
                   set a crossing intact, damaged, destroyed or closed
   save <file>     write the whole world to a file
+  load <file>     go back to a game written with save
   help            show this list
   quit            leave"
     )
@@ -197,6 +198,25 @@ fn main() {
             asking = next;
             continue;
         }
+        // Here and not in `run_line`: what the loop remembers of the old game
+        // goes with it.
+        if let Some(file) = line
+            .strip_prefix("load")
+            .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+        {
+            match file.trim() {
+                "" => println!("Load which file?"),
+                file => match load_save(&mut world, file, &path) {
+                    Ok(()) => {
+                        seen_at = world.party_at;
+                        println!("Loaded {file}.\n");
+                        look(&world);
+                    }
+                    Err(error) => println!("{error}"),
+                },
+            }
+            continue;
+        }
         if !run_line(&mut world, line, &mut host_clock, &mut asking) {
             break;
         }
@@ -257,6 +277,13 @@ fn load_data(path: &str) -> World {
             process::exit(1);
         }
     };
+    add_maps(&mut world, path, &text);
+    world
+}
+
+/// Gives `world` what the maps beside the data at `path` hold, which no save
+/// carries. `text` is the world file at `path`.
+fn add_maps(world: &mut World, path: &str, text: &str) {
     // The sun's latitude follows the map (`map_layout.ron` beside the data),
     // as in the game.
     match varif_core::layout::MapLayout::read(&Path::new(&path).with_file_name("map_layout.ron")) {
@@ -266,7 +293,7 @@ fn load_data(path: &str) -> World {
     // Encounters come from the biome tables along each road's line, read
     // from the maps in the data, as in the game.
     match varif_core::WorldMaps::read(&Path::new(&path).join("maps")) {
-        Ok(maps) => match varif_core::parse_world_file(&text) {
+        Ok(maps) => match varif_core::parse_world_file(text) {
             Ok(file) => {
                 let gen = varif_core::WorldGen::new(world.game_seed(), &file, maps);
                 world.set_road_biomes(varif_core::encounter::road_biome_profiles(&gen));
@@ -276,7 +303,22 @@ fn load_data(path: &str) -> World {
         },
         Err(error) => eprintln!("Could not read the maps in {path}: {error}"),
     }
-    world
+}
+
+/// Puts the game saved in `file` in place of `world`, with the maps of the
+/// data at `path`. It reads what `save` writes, and the 3D game's saves,
+/// whose ground it leaves out. On an error `world` is as it was.
+fn load_save(world: &mut World, file: &str, path: &str) -> Result<(), String> {
+    let saved =
+        fs::read_to_string(file).map_err(|error| format!("Could not read {file}: {error}"))?;
+    let save =
+        GameSave::from_ron(&saved).map_err(|error| format!("Could not load {file}: {error}"))?;
+    let text = varif_core::read_world_text(Path::new(path))
+        .map_err(|error| format!("Could not open {path}: {error}"))?;
+    let mut loaded = save.world;
+    add_maps(&mut loaded, path, &text);
+    *world = loaded;
+    Ok(())
 }
 
 /// Asks what the program is waiting on.
@@ -552,4 +594,58 @@ fn run_line(
         other => println!("Unknown command \"{other}\". Type help for the list."),
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/world");
+
+    /// A file of the test's own, removed when it is done.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(name: &str, text: &str) -> Scratch {
+            let file = env::temp_dir().join(format!("varif-cli-{}-{name}", process::id()));
+            fs::write(&file, text).unwrap();
+            Scratch(file)
+        }
+
+        fn path(&self) -> &str {
+            self.0.to_str().unwrap()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            fs::remove_file(&self.0).ok();
+        }
+    }
+
+    #[test]
+    fn a_saved_game_loads_as_it_was_maps_and_all() {
+        let mut played = load_data(DATA);
+        played.apply(Command::Wait { hours: 5 }).unwrap();
+        let file = Scratch::new("saved.ron", &played.to_ron().unwrap());
+
+        let mut world = load_data(DATA);
+        assert_ne!(world, played);
+        load_save(&mut world, file.path(), DATA).unwrap();
+        assert_eq!(world, played);
+        assert!(!world.road_biomes.is_empty() && world.field_biomes.is_some());
+    }
+
+    #[test]
+    fn a_bad_file_leaves_the_game_as_it_was() {
+        let mut world = load_data(DATA);
+        world.apply(Command::Wait { hours: 5 }).unwrap();
+        let before = world.clone();
+        let broken = Scratch::new("broken.ron", "(date: ");
+        for file in [broken.path(), "/no/such/save.ron"] {
+            let error = load_save(&mut world, file, DATA).unwrap_err();
+            assert!(!error.is_empty());
+            assert_eq!(world, before);
+        }
+    }
 }

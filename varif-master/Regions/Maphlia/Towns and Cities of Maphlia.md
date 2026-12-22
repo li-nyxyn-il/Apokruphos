@@ -14,7 +14,6 @@
 [[Ebyni]]
 [[Sima]]
 [[Hila]]
-[[Idra]]
 [[Bahour-Ilos]]
 
 Jurisdictions (Pynumbra, province, county): [[Umbara]]

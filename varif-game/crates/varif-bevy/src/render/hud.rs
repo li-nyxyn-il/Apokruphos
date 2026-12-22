@@ -9,7 +9,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use varif_core::TimeMode;
+use varif_core::{PlaceId, TimeMode, World as VarifWorld};
 
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::{perform_actions, HudAction, JournalOpen, MapOpen};
@@ -356,18 +356,27 @@ fn show_buttons(buttons_state: ButtonsState, hud_nodes: HudNodes) {
         }
     }
     if let Some((from, to)) = card {
-        let name = |place| world.place(place).map_or("?", |place| place.name.as_str());
-        let words = format!(
-            "Something meets the party on the road from {} to {}.",
-            name(from),
-            name(to)
-        );
+        let words = card_words(world, from, to);
         for mut text in &mut card_text {
             if text.0 != words {
                 text.0 = words.clone();
             }
         }
     }
+}
+
+/// What the encounter card says: the road's two ends, or the town alone when
+/// they are the same place.
+fn card_words(world: &VarifWorld, from: PlaceId, to: PlaceId) -> String {
+    let name = |place| world.place(place).map_or("?", |place| place.name.as_str());
+    if from == to {
+        return format!("Something meets the party in {}.", name(from));
+    }
+    format!(
+        "Something meets the party on the road from {} to {}.",
+        name(from),
+        name(to)
+    )
 }
 
 #[cfg(test)]
@@ -537,6 +546,21 @@ mod tests {
             text.0.contains("Sthepenhall") && text.0.contains("Falls"),
             "{}",
             text.0
+        );
+    }
+
+    /// An encounter forced in a town has the town at both ends of its road.
+    #[test]
+    fn an_encounter_in_a_town_names_the_town_once() {
+        let world = first_leg();
+        let (town, falls) = (world.party_at, world.find_place("falls").unwrap());
+        assert_eq!(
+            card_words(&world, town, town),
+            "Something meets the party in Sthepenhall."
+        );
+        assert_eq!(
+            card_words(&world, town, falls),
+            "Something meets the party on the road from Sthepenhall to Hylvynhani Falls."
         );
     }
 

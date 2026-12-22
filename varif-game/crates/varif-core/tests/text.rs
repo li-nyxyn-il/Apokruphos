@@ -118,3 +118,19 @@ fn camp_lines_name_the_place_and_each_penalty() {
     );
     assert_eq!(camp_note(true, true, true), " Uses food, water, wood.");
 }
+
+/// An encounter forced in a town has the town at both ends.
+#[test]
+fn an_encounter_in_a_town_names_the_town() {
+    let world = first_leg();
+    let at = world.party_at;
+    let met = varif_core::Event::RoadEncounter {
+        from: at,
+        to: at,
+        on: world.date,
+    };
+    assert_eq!(
+        event_line(&world, &met),
+        "  Something meets the party in Sthepenhall."
+    );
+}

@@ -39,6 +39,13 @@ pub fn event_line(world: &World, event: &Event) -> String {
             world.place_name(*to)
         ),
         Event::DayPassed { date } => format!("  {date}"),
+        // One forced in a town has the town at both ends of its road.
+        Event::RoadEncounter { from, to, .. } if from == to => {
+            format!(
+                "  Something meets the party in {}.",
+                world.place_name(*from)
+            )
+        }
         Event::RoadEncounter { .. } => "  Something meets the party on the road.".to_string(),
         Event::MobsMet {
             mob,

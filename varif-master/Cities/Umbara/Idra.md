@@ -13,4 +13,4 @@ tags: [city, umbara]
 
 An Aphlian city: [[Aphlora]].
 
-Related: [[Umbara]] · [[Towns and Cities of Maphlia]]
+Related: [[Umbara]]
