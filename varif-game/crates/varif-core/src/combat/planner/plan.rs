@@ -157,6 +157,8 @@ pub fn plan_side(fight: &Fight, side: Side) -> SidePlans {
     }
     let reading = (memory.difficulty.prediction != Prediction::Off)
         .then(|| super::super::tactics::Reading::new(fight, side));
+    // Spirits someone on this side already means to speak to this round.
+    let mut spoken_to = BTreeSet::new();
     for me in mine {
         let profile = memory.profile(me);
         let def = memory.def(profile.archetype);
@@ -182,6 +184,10 @@ pub fn plan_side(fight: &Fight, side: Side) -> SidePlans {
             }
         } else if broken.contains(&me.key) {
             plan_broken(fight, me, &profile, &def)
+        } else if let Some((target, mut rite)) = plan_rite(fight, me, &profile, &def, &spoken_to) {
+            spoken_to.insert(target);
+            with_condition(fight, me, &def, &mut rite);
+            rite
         } else if let Some(stalk) = stalking(fight, reading.as_ref(), me, &def, &broken) {
             stalk
         } else if let Some(reading) = &reading {
@@ -314,6 +320,57 @@ pub(super) fn stalking(
         plan,
         reason: ReasonTag::Reposition,
     })
+}
+
+/// A rite for `me` to speak, and the spirit it is for. The spirit `me`
+/// holds comes first, whatever the odds are now: the naming is spent if
+/// nobody finishes it. Otherwise the nearest spirit that would answer, at
+/// [`RITE_ODDS_TO_TRY`] or better and not in `spoken_to`. Both halves go in
+/// the plan, so a wrong first half is tried again. `None` for anyone who
+/// does not know the litany.
+pub(super) fn plan_rite(
+    fight: &Fight,
+    me: &Combatant,
+    profile: &AiProfile,
+    def: &ArchetypeDef,
+    spoken_to: &BTreeSet<ActorKey>,
+) -> Option<(ActorKey, ActorPlan)> {
+    let holds = |o: &Combatant| o.bound.is_some_and(|b| b.by == me.key);
+    let target = fight
+        .fighters
+        .values()
+        .filter(|o| o.is_up() && o.side != me.side && o.spirit.is_some())
+        .filter(|o| me.may_strike(o.key) && me.rite_unmoved(o).is_none())
+        .filter(|o| {
+            let odds = me.rite_odds(o).map_or(0, |odds| odds.chance);
+            odds > 0 && (holds(o) || (odds >= RITE_ODDS_TO_TRY && !spoken_to.contains(&o.key)))
+        })
+        // A follow goes wherever the spirit goes, so a leashed fighter
+        // speaks only from where it stands.
+        .filter(|o| {
+            def.leash.is_none_or(|leash| {
+                RITE_REACH.reaches(me.cell, o.cell) && profile.post.distance(o.cell) <= leash
+            })
+        })
+        .min_by_key(|o| (!holds(o), me.cell.distance(o.cell), o.key))?;
+    let rite = Order::Rite { target: target.key };
+    let mut orders = vec![rite; 2];
+    if !RITE_REACH.reaches(me.cell, target.cell) {
+        orders.insert(
+            0,
+            Order::MoveToActor {
+                target: target.key,
+                band: RITE_REACH,
+            },
+        );
+    }
+    Some((
+        target.key,
+        ActorPlan {
+            plan: Plan::of(orders),
+            reason: ReasonTag::Rite,
+        },
+    ))
 }
 
 /// The opponent `me` goes for, if any: by the archetype's focus, inside its

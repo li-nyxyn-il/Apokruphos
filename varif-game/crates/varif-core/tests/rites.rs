@@ -1,12 +1,13 @@
 //! Rites and the litany (Rites and Wards design, step P2): the words, the
 //! odds, the refusal without the litany, and a Kraiark teaching it. Then the
 //! two halves of a rite (step P3): the naming binds a spirit, the reversal
-//! sends it back.
+//! sends it back. Then fighters who choose a rite themselves (step P4).
 
 use std::collections::BTreeMap;
 use varif_core::combat::{
     plan_side, ActorKey, Cell, CombatEvent, Combatant, Fight, FightGrid, HauntSource, Order, Plan,
-    PlanError, RiteHalf, RiteUnmoved, Side, Standing, WhiffReason, BOUND_ROUNDS, FOES, RITE_STEPS,
+    PlanError, ReasonTag, RiteHalf, RiteUnmoved, Side, Standing, WhiffReason, BOUND_ROUNDS, FOES,
+    RITE_ODDS_TO_TRY, RITE_STEPS,
 };
 use varif_core::rites::{litany, RiteLack, RiteLore};
 use varif_core::{
@@ -679,4 +680,149 @@ fn a_bound_spirit_survives_a_save() {
     let free = ron::to_string(&spirit(4, "mahni")).unwrap();
     assert!(!free.contains("bound"));
     assert_eq!(ron::from_str::<Combatant>(&free).unwrap().bound, None);
+}
+
+// ---- choosing a rite ------------------------------------------------------------
+
+/// What `key` on the party's side means to do.
+fn planned(fight: &Fight, key: ActorKey) -> (ReasonTag, Vec<Order>) {
+    let mut plans = plan_side(fight, Side::PARTY).plans;
+    let plan = plans.remove(&key).unwrap();
+    (plan.reason, plan.plan.orders)
+}
+
+fn open_field(fighters: Vec<Combatant>) -> Fight {
+    Fight::new(0, 1, FightGrid::open(12, 9), fighters)
+}
+
+#[test]
+fn a_fighter_chooses_a_rite_only_at_good_odds() {
+    let near = |change: &dyn Fn(&mut Combatant)| {
+        let mut a = kraiark(A, 3);
+        change(&mut a);
+        let fight = open_field(vec![a, spirit(5, "mahni")]);
+        let odds = fight.fighters[&A].rite_odds(&fight.fighters[&S]);
+        (odds.map(|o| o.chance), planned(&fight, A))
+    };
+    assert_eq!(near(&|_| {}).1, (ReasonTag::Rite, vec![rite(), rite()]));
+    // The litany, the name and Yhlgori, and no will behind them: just enough.
+    let (odds, (reason, _)) = near(&|f| {
+        f.rites.kraiark = false;
+        f.resilience = 1;
+        f.fatigue = 1;
+    });
+    assert_eq!((odds, reason), (Some(RITE_ODDS_TO_TRY), ReasonTag::Rite));
+    // One point under.
+    let (odds, (reason, _)) = near(&|f| {
+        f.rites.yhlgori = false;
+        f.resilience = 90;
+        f.fatigue = 90;
+        f.rites.names = vec![mahni()];
+    });
+    assert_eq!(odds, Some(RITE_ODDS_TO_TRY - 1));
+    assert_ne!(reason, ReasonTag::Rite);
+    // Nobody without the litany tries, whatever else they know.
+    let (odds, (_, orders)) = near(&|f| f.rites.litany = false);
+    assert_eq!(odds, None);
+    assert!(!orders.iter().any(|o| matches!(o, Order::Rite { .. })));
+
+    // Out of reach, they close in first.
+    let far = open_field(vec![kraiark(A, 0), spirit(9, "mahni")]);
+    let (reason, orders) = planned(&far, A);
+    assert_eq!(reason, ReasonTag::Rite);
+    assert!(matches!(orders[0], Order::MoveToActor { target: S, .. }));
+    assert_eq!(orders[1..], [rite(), rite()]);
+    // Flesh gets no rite, nor a daemon whose body is whole.
+    for foe in [
+        Combatant::new(S, FOES, Cell::new(5, 4)),
+        spirit(5, "whyndigo"),
+    ] {
+        let fight = open_field(vec![kraiark(A, 3), foe]);
+        assert_ne!(planned(&fight, A).0, ReasonTag::Rite);
+    }
+}
+
+#[test]
+fn a_speaker_finishes_their_own_naming_and_leaves_anothers_alone() {
+    let mut fight = named(&[kraiark(A, 3), kraiark(B, 5), spirit(4, "mahni")]);
+    // Worn down to poor odds, the one who holds it still finishes.
+    let a = fight.fighters.get_mut(&A).unwrap();
+    a.rites.names.clear();
+    a.rites.yhlgori = false;
+    assert!(a.rite_odds(&spirit(4, "mahni")).unwrap().chance < RITE_ODDS_TO_TRY);
+    assert_eq!(planned(&fight, A), (ReasonTag::Rite, vec![rite(), rite()]));
+    assert_ne!(planned(&fight, B).0, ReasonTag::Rite);
+
+    // It comes before a nearer spirit.
+    let other = ActorKey(10);
+    let mut nearer = spirit(3, "mahni");
+    nearer.key = other;
+    nearer.cell = Cell::new(3, 5);
+    fight.fighters.insert(other, nearer);
+    fight.fighters.get_mut(&S).unwrap().cell = Cell::new(5, 4);
+    assert_eq!(planned(&fight, A).1[0], rite());
+    // The second speaker takes the one that is left.
+    assert_eq!(
+        planned(&fight, B).1.last(),
+        Some(&Order::Rite { target: other })
+    );
+
+    // Two speakers and one spirit: one speaks.
+    let fight = open_field(vec![kraiark(A, 3), kraiark(B, 5), spirit(4, "mahni")]);
+    let speakers = plan_side(&fight, Side::PARTY)
+        .reasons()
+        .values()
+        .filter(|r| **r == ReasonTag::Rite)
+        .count();
+    assert_eq!(speakers, 1);
+}
+
+/// Jonnoj beside the player, and a wraith near.
+fn jonnoj_and_a_wraith() -> World {
+    let mut world = shipped_world();
+    let jonnoj = beside_the_party(&mut world, "jonnoj");
+    world
+        .apply(Command::Debug(DebugCommand::JoinParty { person: jonnoj }))
+        .unwrap();
+    meet_a_wraith(&mut world);
+    world
+}
+
+fn rites_in(events: &[Event]) -> usize {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::FightRound { events, .. } => Some(spoken(events).len()),
+            _ => None,
+        })
+        .sum()
+}
+
+#[test]
+fn a_kraiark_in_the_party_banishes_a_wraith_when_the_fight_plays_itself() {
+    let mut world = jonnoj_and_a_wraith();
+    let events = world.apply(Command::AutoResolve).unwrap();
+    assert!(world.fight.is_none());
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, Event::SpiritBanished { mob, .. } if *mob == mahni())));
+
+    // The player does not know the litany, and alone never tries.
+    let mut alone = shipped_world();
+    meet_a_wraith(&mut alone);
+    let events = alone.apply(Command::AutoResolve).unwrap();
+    assert_eq!(rites_in(&events), 0);
+}
+
+/// While the player gives the orders, a companion does only what they are
+/// told: with no plan they hold.
+#[test]
+fn a_companion_speaks_no_rite_the_player_did_not_order() {
+    let mut world = jonnoj_and_a_wraith();
+    let events = world
+        .apply(Command::SubmitPlans {
+            plans: BTreeMap::new(),
+        })
+        .unwrap();
+    assert_eq!(rites_in(&events), 0);
 }

@@ -29,7 +29,7 @@
 use super::fighter::{Combatant, Side, Standing};
 use super::grid::{Cell, RangeBand};
 use super::key::ActorKey;
-use super::order::{Order, Plan, Trigger, SUB_STEPS};
+use super::order::{Order, Plan, Trigger, RITE_REACH, SUB_STEPS};
 use super::{CombatEvent, DefeatTable, Fight, Purpose, OUTSIDE_SUB_STEPS};
 use crate::rng::roll_chance;
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,9 @@ pub const SHOCK_RITE: i32 = -25;
 /// What every spirit on another side loses when a ward is raised (C7).
 /// PLACEHOLDER.
 pub const SHOCK_WARD: i32 = -5;
+/// The odds, out of 100, at which a fighter who knows the litany chooses to
+/// speak it (Rites and Wards design). PLACEHOLDER.
+pub const RITE_ODDS_TO_TRY: u32 = 80;
 /// Rounds in a row with nobody hurt before fighters start to lose heart.
 /// PLACEHOLDER.
 pub const QUIET_ROUNDS: u32 = 5;
@@ -125,6 +128,8 @@ pub enum ReasonTag {
     Search,
     /// Had not noticed the party yet: a hunted animal's first round (C5).
     Unaware,
+    /// Speaking a rite at a spirit, or closing in to.
+    Rite,
 }
 
 /// How a fighter fights (AI design 6.1). PROPOSED names, not canon.
