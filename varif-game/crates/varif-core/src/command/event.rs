@@ -593,6 +593,14 @@ pub enum Event {
         spirit: u32,
         mob: MobId,
     },
+    /// Someone in camp spoke a rite over a spirit that haunts the player.
+    /// [`Event::HauntEnded`] follows a correct one, and a fight a wrong one.
+    RiteSpoken {
+        speaker: PersonId,
+        spirit: u32,
+        mob: MobId,
+        correct: bool,
+    },
     /// A proper rite ended a haunt: the spirit is eradicated, and the
     /// player's maximum resilience comes back (C8).
     HauntEnded {

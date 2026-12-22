@@ -6,12 +6,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::character::{Akstada, Item};
+use crate::character::{Akstada, Item, ItemType};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
 use crate::knowledge::Knowledge;
 use crate::npc::{Bucket, DialogueLine};
 use crate::quest::Outcome;
+use crate::rites::LIFT_HAUNT_SILVER;
 use crate::world::World;
 
 /// A whole conversation an NPC can hold.
@@ -395,6 +396,10 @@ pub enum Action {
     /// The NPC, a merchant, shows the player what they have
     /// ([`crate::World::trade_view`]), or says why they are not trading.
     ShowWares,
+    /// The NPC, a Kraiark who knows the litany, spends an evening lifting
+    /// the player's oldest haunt. It always works, and hearing it teaches
+    /// the player the litany. Offered only while something haunts the player.
+    LiftHaunt,
 }
 
 /// What a merchant is asked to open a trade, offered at every hub after the
@@ -405,6 +410,23 @@ pub(crate) fn trade_choice() -> Choice {
         when: Condition::Always,
         actions: vec![Action::ShowWares],
         next: Some(crate::quest::BACK.to_string()),
+    }
+}
+
+/// What such a Kraiark is asked, for a silver. The conversation ends, as the
+/// evening passes. ASSUMPTION: the player's words are invented.
+pub(crate) fn lift_haunt_choice(spirit: &str) -> Choice {
+    let copper = ItemType::Silver
+        .coin_value()
+        .unwrap_or_default()
+        .saturating_mul(LIFT_HAUNT_SILVER);
+    Choice {
+        text: format!(
+            "Will you lift the {spirit} that haunts me? ({LIFT_HAUNT_SILVER} silver, an evening)"
+        ),
+        when: Condition::Always,
+        actions: vec![Action::Pay { copper }, Action::LiftHaunt],
+        next: None,
     }
 }
 

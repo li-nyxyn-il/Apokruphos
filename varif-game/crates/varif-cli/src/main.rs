@@ -94,6 +94,9 @@ Commands:
   camp            pitch camp; this takes an hour and does not sleep
   rest            sleep eight hours in camp; spends one food, one water
                   and one wood
+  rite            in camp, list who could speak the rite over what haunts you,
+                  with their odds
+  rite <number>   speak that one; a mistake wakes the spirit
   pack            pack up the camp; this takes an hour
   wait <hours>    wait from {MIN_WAIT_HOURS} to {MAX_WAIT_HOURS} hours; on the road an encounter
                   stops the wait and the rest of the order is not spent
@@ -405,7 +408,10 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             "n" | "no" => {
                 run(world, Command::PackUp);
             }
-            _ => println!("Answer y to sleep or n to pack up."),
+            _ if answer.split_whitespace().next() == Some("rite") => {
+                rite(world, answer["rite".len()..].trim())
+            }
+            _ => println!("Answer y to sleep or n to pack up. Or rite, if you are haunted."),
         }
     } else {
         match answer {
@@ -557,6 +563,7 @@ fn run_line(
         "rest" => {
             run(world, Command::Rest);
         }
+        "rite" => rite(world, rest),
         "pack" => {
             run(world, Command::PackUp);
         }

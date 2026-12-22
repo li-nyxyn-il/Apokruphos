@@ -90,6 +90,20 @@ pub fn event_line(world: &World, event: &Event) -> String {
         Event::HauntDormant { mob, .. } => {
             format!("The {} falls quiet, but it still haunts you.", mob.name())
         }
+        Event::RiteSpoken {
+            speaker,
+            mob,
+            correct,
+            ..
+        } => {
+            let who = person_name(world, *speaker);
+            let spirit = mob.name();
+            if *correct {
+                format!("{who} speaks the rite over the {spirit} without a mistake.")
+            } else {
+                format!("{who} makes a mistake in the rite, and the {spirit} wakes.")
+            }
+        }
         Event::HauntEnded { mob, .. } => {
             format!("The {} that haunted you is laid to rest.", mob.name())
         }

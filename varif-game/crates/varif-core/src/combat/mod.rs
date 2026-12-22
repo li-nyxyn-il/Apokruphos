@@ -67,7 +67,7 @@ pub use fighter::{
 };
 pub use grid::{Cell, FightGrid, RangeBand, DIAGONAL_COST, STEP_COST};
 pub use haunt::{
-    Haunt, HauntSource, HauntState, HAUNT_RESILIENCE_PENALTY, MAX_HAUNT_PENALTY,
+    CampRite, Haunt, HauntSource, HauntState, HAUNT_RESILIENCE_PENALTY, MAX_HAUNT_PENALTY,
     MOUNTAIN_ELEVATION, MOUNTAIN_NIGHTS_TO_RETURN,
 };
 pub use key::{fnv1a64, ActorKey, ActorKind};

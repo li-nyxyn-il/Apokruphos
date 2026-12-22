@@ -9,6 +9,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use varif_core::combat::CampRite;
 use varif_core::{PlaceId, TimeMode, World as VarifWorld};
 
 use crate::game::playback::PlaybackQueue;
@@ -55,6 +56,8 @@ pub struct HudState {
     pub camped: bool,
     pub busy: bool,
     pub card: bool,
+    /// Someone in camp could speak a rite over a haunt now.
+    pub can_speak_rite: bool,
     /// The party stands in a place the town view draws.
     pub in_town: bool,
     /// The 3D view walks the ground in first person.
@@ -74,6 +77,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::Travel | HudAction::MakeCamp => idle && !state.camped,
         HudAction::Rest | HudAction::PackUp => idle && state.camped,
         HudAction::ToggleClock | HudAction::Journal | HudAction::Pack => idle,
+        HudAction::SpeakRite => idle && state.camped && state.can_speak_rite,
         HudAction::Skip => state.busy && !state.card,
         HudAction::Continue => state.card,
         HudAction::ToggleMap => idle && state.in_town,
@@ -90,6 +94,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static
         HudAction::MakeCamp => "Make camp",
         HudAction::Rest => "Rest",
         HudAction::PackUp => "Pack up",
+        HudAction::SpeakRite => "Speak the rite",
         HudAction::ToggleClock => match time_mode {
             TimeMode::TurnBased => "Clock: turns",
             TimeMode::RealTime => "Clock: real time",
@@ -104,12 +109,13 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 11] = [
+const BAR: [HudAction; 12] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
     HudAction::Rest,
     HudAction::PackUp,
+    HudAction::SpeakRite,
     HudAction::Skip,
     HudAction::Journal,
     HudAction::Pack,
@@ -333,8 +339,10 @@ fn show_buttons(
             .as_deref()
             .is_some_and(|g| crate::game::level::can_drop_in(world, &g.gen));
     let card = queue.as_ref().and_then(|queue| queue.0.card());
+    let rite = world.camp_rites().into_iter().next();
     let state = HudState {
         camped: world.camped,
+        can_speak_rite: rite.is_some(),
         busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
         card: card.is_some(),
         in_town: if is_3d {
@@ -375,7 +383,12 @@ fn show_buttons(
                 };
                 // The wider button says how wide the view is now. In words:
                 // Bevy's built-in font has no degree sign.
+                // The rite's button says who speaks, over what, and the odds.
                 let words = match (&settings, button.0) {
+                    (_, HudAction::SpeakRite) => match &rite {
+                        Some(rite) => rite_words(world, rite),
+                        None => words.to_string(),
+                    },
                     (Some(settings), HudAction::WidenView) => {
                         format!("{words} ({} deg)", settings.first_person_fov())
                     }
@@ -407,6 +420,12 @@ fn show_buttons(
     }
 }
 
+/// What the button for a rite in camp says.
+fn rite_words(world: &VarifWorld, rite: &CampRite) -> String {
+    let speaker = world.person(rite.speaker).map_or("?", |p| p.name.as_str());
+    format!("{speaker}: cast out the {}. {}", rite.mob.name(), rite.odds)
+}
+
 /// What the encounter card says: the road's two ends, or the town alone when
 /// they are the same place.
 fn card_words(world: &VarifWorld, from: PlaceId, to: PlaceId) -> String {
@@ -432,6 +451,7 @@ mod tests {
 
     const IDLE: HudState = HudState {
         camped: false,
+        can_speak_rite: false,
         busy: false,
         card: false,
         in_town: false,
@@ -473,6 +493,16 @@ mod tests {
                 HudAction::ToggleClock
             ]
         );
+        let haunted = HudState {
+            can_speak_rite: true,
+            ..camped
+        };
+        assert!(shown(haunted).contains(&HudAction::SpeakRite));
+        let packed = HudState {
+            camped: false,
+            ..haunted
+        };
+        assert!(!shown(packed).contains(&HudAction::SpeakRite));
         let busy = HudState { busy: true, ..IDLE };
         assert_eq!(shown(busy), vec![HudAction::Skip]);
         let card = HudState {
@@ -610,6 +640,55 @@ mod tests {
             "{}",
             text.0
         );
+    }
+
+    /// In camp, the rite's button gives the speaker, the spirit and the odds,
+    /// and pressing it speaks the rite.
+    #[test]
+    fn a_haunted_party_in_camp_can_speak_the_rite() {
+        use varif_core::combat::{Haunt, HauntSource, HauntState};
+        let mut app = hud_app();
+        let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
+        let player = world.player_id().unwrap();
+        world.people[player.index()]
+            .sheet
+            .as_mut()
+            .unwrap()
+            .learn_litany();
+        world.camped = true;
+        world.haunts.push(Haunt {
+            spirit: 7,
+            mob: varif_core::MobId::new("mahni"),
+            source: HauntSource::WraithDefeat,
+            state: HauntState::Dormant,
+            mountain_nights: 0,
+            started_on: world.date,
+            rite_night: None,
+        });
+        let odds = world.camp_rites()[0].odds.to_string();
+        app.update();
+        assert!(displayed(&mut app).contains(&HudAction::SpeakRite));
+        let world = app.world_mut();
+        let label = world
+            .query::<(&HudButton, &Children)>()
+            .iter(world)
+            .find(|(button, _)| button.0 == HudAction::SpeakRite)
+            .map(|(_, children)| children[0])
+            .unwrap();
+        let words = world.get::<Text>(label).unwrap().0.clone();
+        assert!(words.contains("The Pylgrym: cast out the Mahni"), "{words}");
+        assert!(words.contains(&odds), "{words}");
+
+        app.world_mut().write_message(HudAction::SpeakRite);
+        app.update();
+        app.update();
+        assert!(!displayed(&mut app).contains(&HudAction::SpeakRite));
+        let note = app
+            .world()
+            .resource::<crate::game::travel::HudNote>()
+            .0
+            .clone();
+        assert!(note.is_some_and(|note| note.contains("the rite")));
     }
 
     /// An encounter forced in a town has the town at both ends of its road.

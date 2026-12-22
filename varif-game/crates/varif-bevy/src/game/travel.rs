@@ -7,7 +7,7 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::{Command, GameMinutes, PersonId, PlaceId, Terrain, World as VarifWorld};
+use varif_core::{Command, Event, GameMinutes, PersonId, PlaceId, Terrain, World as VarifWorld};
 
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
 use super::mode::Mode;
@@ -34,6 +34,9 @@ pub enum HudAction {
     MakeCamp,
     Rest,
     PackUp,
+    /// In camp, the surest speaker says the rite over the oldest haunt that
+    /// has not heard one tonight.
+    SpeakRite,
     /// Switch between turn-based and real time.
     ToggleClock,
     /// Play the queue at once.
@@ -327,6 +330,13 @@ pub(crate) fn perform_actions(
             HudAction::MakeCamp => Command::MakeCamp,
             HudAction::Rest => Command::Rest,
             HudAction::PackUp => Command::PackUp,
+            HudAction::SpeakRite => match game.0.camp_rites().into_iter().next() {
+                Some(rite) => Command::SpeakRite {
+                    speaker: rite.speaker,
+                    spirit: rite.spirit,
+                },
+                None => continue,
+            },
             HudAction::ToggleClock => Command::SetTimeMode {
                 mode: game.0.time_mode.other(),
             },
@@ -362,14 +372,29 @@ fn close_pages(
     }
 }
 
-/// A refusal is shown until something is done.
+/// What the note says of an event, for the few that nothing else on the
+/// screen shows: how a rite over a haunt went.
+fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
+    matches!(
+        event,
+        Event::RiteSpoken { .. } | Event::HauntEnded { .. } | Event::LitanyTaught { .. }
+    )
+    .then(|| varif_core::text::event_line(world, event))
+}
+
+/// A refusal, or how a rite went, is shown until something is done.
 pub(crate) fn note_outcomes(
+    game: Res<GameWorld>,
     mut refused: MessageReader<CommandRefused>,
     mut events: MessageReader<CoreEvent>,
     mut note: ResMut<HudNote>,
 ) {
-    if events.read().count() > 0 {
-        note.set_if_neq(HudNote(None));
+    if !events.is_empty() {
+        let words: Vec<String> = events
+            .read()
+            .filter_map(|event| outcome_words(&game.0, &event.0))
+            .collect();
+        note.set_if_neq(HudNote((!words.is_empty()).then(|| words.join(" "))));
     }
     if let Some(CommandRefused(error)) = refused.read().last() {
         note.0 = Some(format!("Refused: {error}."));
