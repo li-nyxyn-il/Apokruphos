@@ -177,7 +177,7 @@ Inside `varif-core/src`:
 | `knowledge.rs` | What the player knows: known crossings and explored map cells |
 | `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; not yet wired to off-road travel) |
 | `layout.rs` | Where places sit on the strategic map, for the front ends |
-| `character/` | The shared sheet: role, factions, attitude, blood, heritage, akstada, tongues, vitals, wounds, inventory |
+| `character/` | The shared sheet: role, factions, attitude, sex (when known), blood, heritage, akstada, tongues, vitals, wounds, inventory |
 | `faction.rs` | Faction hierarchy (Umbara, Pynumbri, provinces, counties, Lines, orders), roles, heads, hostility, surrender and defeat tables |
 | `crime.rs` | Crime ledger, severity, decay and grievance propagation up the faction tree |
 | `npc.rs` | Whether an NPC will talk, and what can be said to them |

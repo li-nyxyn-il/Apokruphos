@@ -80,6 +80,7 @@ pub fn blank_sheet() -> Character {
             attitude: BASE_ATTITUDE,
         },
         age: 30,
+        sex: None,
         blood: Blood::Red,
         heritage: Heritage::Shentzi,
         akstada: Akstada::Thief,

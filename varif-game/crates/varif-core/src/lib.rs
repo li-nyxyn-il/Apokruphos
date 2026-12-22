@@ -72,9 +72,9 @@ pub use calendar::{
 };
 pub use character::{
     Akstada, Blood, Character, Effect, EffectKind, EffectPayload, EquipSlot, Equipped, Heritage,
-    Item, ItemType, NewCharacter, Rarity, Role, SheetError, Tongue, BASE_ATTITUDE, BASE_FATIGUE,
-    BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE, MAX_ATTITUDE, MIN_AGE, MIN_ATTITUDE,
-    SUPPLY_DURABILITY, SUPPLY_VALUE, SUPPLY_WEIGHT,
+    Item, ItemType, NewCharacter, Rarity, Role, Sex, SheetError, Tongue, BASE_ATTITUDE,
+    BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE, MAX_ATTITUDE, MIN_AGE,
+    MIN_ATTITUDE, SUPPLY_DURABILITY, SUPPLY_VALUE, SUPPLY_WEIGHT,
 };
 pub use checks::{
     map_layout_warnings, parse_map_layout, road_shape_warnings, world_warnings, DataWarning,
