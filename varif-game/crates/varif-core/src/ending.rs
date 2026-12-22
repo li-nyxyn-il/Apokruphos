@@ -98,7 +98,11 @@ impl World {
             });
         }
         if let Some(fallen) = &self.fallen {
-            let names: Vec<&str> = fallen.with.iter().map(|id| person_name(self, *id)).collect();
+            let names: Vec<&str> = fallen
+                .with
+                .iter()
+                .map(|id| person_name(self, *id))
+                .collect();
             lines.push(if names.is_empty() {
                 "Nobody else was there.".to_string()
             } else {

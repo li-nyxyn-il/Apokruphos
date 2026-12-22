@@ -114,6 +114,7 @@ pub use edits::{
     edits_file_stem, height_base, BiomeEdit, ChunkEdits, EditsError, HeightEdit, TerrainEdits,
     EDITS_DIR, EDITS_FORMAT,
 };
+pub use ending::{ClosingPage, Fallen, Slayer};
 pub use faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind, FactionRole,
     Hostility, RoleId, Share, BASE_ROLE_WEIGHT, DEFAULT_CHILD_SHARE, DEFAULT_PARENT_SHARE,
@@ -123,7 +124,6 @@ pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
 pub use ids::{PersonId, PlaceId, SiteId};
-pub use ending::{ClosingPage, Fallen, Slayer};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
 pub use lighting::{
