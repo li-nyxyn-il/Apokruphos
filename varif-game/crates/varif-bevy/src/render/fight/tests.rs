@@ -245,6 +245,7 @@ fn board_of(fight: &Fight) -> Board {
                     health: f.health,
                     max_health: f.max_health,
                     standing: f.standing,
+                    bound: f.bound.is_some(),
                     name: format!("{}", f.key.0),
                 };
                 (f.key, token)
