@@ -18,7 +18,7 @@
 use bevy::asset::AssetEvent;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{
-    CameraProjection, ClearColorConfig, PerspectiveProjection, Projection, RenderTarget,
+    CameraProjection, ClearColorConfig, Hdr, PerspectiveProjection, Projection, RenderTarget,
     ScalingMode,
 };
 use bevy::core_pipeline::prepass::DepthPrepass;
@@ -352,11 +352,12 @@ pub(crate) fn spawn_canvas(
                 Camera3d::default(),
                 camera,
                 Projection::Perspective(perspective_projection(size.0, *guard)),
-                // The surface buffer stays as drawn (spec §1.2): no tone
-                // curve and no dither between the palette colours and the
-                // canvas. DepthPrepass gives the outline pass a readable
-                // depth buffer (step 46).
-                Tonemapping::None,
+                // Lit in HDR; the tone curve and the bloom are
+                // `view3d::lighting`'s. No dither, so flat colours stay
+                // flat. DepthPrepass gives the outline pass a readable depth
+                // buffer (step 46).
+                Hdr,
+                Tonemapping::TonyMcMapface,
                 DebandDither::Disabled,
                 DepthPrepass,
                 shared,

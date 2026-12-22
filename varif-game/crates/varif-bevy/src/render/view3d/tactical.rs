@@ -34,7 +34,9 @@ use varif_core::WorldCell;
 use super::ground::{cell_position, GroundOrigin, TerrainStream};
 use super::params::GroundView;
 use super::rig::{CameraRig, RigPose, PIXELS_PER_LINE};
-use super::surface::{pack_surface_vertex, SURFACE_ID_GROUND};
+use super::surface::{
+    pack_surface_vertex, SurfaceObjectId, SURFACE_ID_GROUND, SURFACE_ID_OBJECT_BASE,
+};
 use super::terrain::{CELL_METRES, STEP_HEIGHT};
 use crate::game::GameWorld;
 use crate::input::PointerGesture;
@@ -547,7 +549,7 @@ pub(crate) fn draw_stand_ins(
                 made
             }
         };
-        for token in board.tokens.values() {
+        for (n, token) in board.tokens.values().enumerate() {
             let mesh = if token.side == Side::PARTY {
                 stand_ins.party.clone()
             } else {
@@ -557,6 +559,8 @@ pub(crate) fn draw_stand_ins(
                 Mesh3d(mesh),
                 MeshMaterial3d(material.0.clone()),
                 Transform::default(),
+                // One each, below the party's own, so each is outlined.
+                SurfaceObjectId(SURFACE_ID_OBJECT_BASE + (n % 254) as u16),
                 FighterShape(token.key),
                 Name::new("Stand-in fighter"),
             ));
