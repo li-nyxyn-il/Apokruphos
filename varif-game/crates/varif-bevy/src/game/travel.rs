@@ -7,7 +7,7 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::{Command, GameMinutes, PlaceId, Terrain, World as VarifWorld};
+use varif_core::{Command, GameMinutes, PersonId, PlaceId, Terrain, World as VarifWorld};
 
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
 use super::mode::Mode;
@@ -44,6 +44,9 @@ pub enum HudAction {
     ToggleMap,
     /// Open the quest journal, or close it.
     Journal,
+    /// Open the party's packs, or close whatever page of the trade screen
+    /// is open.
+    Pack,
     /// Make the first-person view narrower, or wider ([`crate::settings`]).
     NarrowView,
     WidenView,
@@ -59,9 +62,43 @@ pub struct MapOpen(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct JournalOpen(pub bool);
 
-/// Whether the journal may be open: the game is on, nobody is talking or
+/// The page of the trade screen that is open ([`crate::render::trade`]), if
+/// any. Like the journal it has the keys and the pointer, and the real-time
+/// clock waits.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PackOpen(pub Option<PackPage>);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackPage {
+    /// What the party carries, with no merchant.
+    Own,
+    /// A merchant's goods beside the party's. Open only while talking to
+    /// them.
+    Stall(PersonId),
+}
+
+/// Whether a page that holds the input is open: the journal or the packs.
+#[derive(SystemParam)]
+pub(crate) struct OpenPages<'w> {
+    journal: Option<Res<'w, JournalOpen>>,
+    pack: Option<Res<'w, PackOpen>>,
+}
+
+impl OpenPages<'_> {
+    pub fn any(&self) -> bool {
+        self.journal.as_ref().is_some_and(|open| open.0)
+            || self.pack.as_ref().is_some_and(|open| open.0.is_some())
+    }
+
+    pub fn changed(&self) -> bool {
+        self.journal.as_ref().is_some_and(|open| open.is_changed())
+            || self.pack.as_ref().is_some_and(|open| open.is_changed())
+    }
+}
+
+/// Whether the journal or the packs may be open: the game is on, nobody is talking or
 /// fighting, and nothing is playing out.
-fn may_read_journal(world: &VarifWorld, mode: Option<&Mode>, busy: bool) -> bool {
+fn may_read(world: &VarifWorld, mode: Option<&Mode>, busy: bool) -> bool {
     !busy
         && world.conversation.is_none()
         && world.fight.is_none()
@@ -160,6 +197,7 @@ impl Plugin for TravelPlugin {
             .init_resource::<HudNote>()
             .init_resource::<MapOpen>()
             .init_resource::<JournalOpen>()
+            .init_resource::<PackOpen>()
             .add_message::<HudAction>()
             .add_systems(
                 Update,
@@ -169,7 +207,7 @@ impl Plugin for TravelPlugin {
             )
             .add_systems(
                 Update,
-                (note_outcomes, close_journal)
+                (note_outcomes, close_pages)
                     .in_set(GameSet::Sync)
                     .run_if(resource_exists::<GameWorld>),
             );
@@ -188,7 +226,7 @@ pub(crate) struct ActionReads<'w> {
 }
 
 /// What the HUD's actions change: the travel plan, the playback, the note,
-/// the map and the journal.
+/// the map, the journal and the packs.
 #[derive(SystemParam)]
 pub(crate) struct ActionWrites<'w> {
     plan: ResMut<'w, TravelPlan>,
@@ -196,6 +234,7 @@ pub(crate) struct ActionWrites<'w> {
     note: ResMut<'w, HudNote>,
     map_open: ResMut<'w, MapOpen>,
     journal: ResMut<'w, JournalOpen>,
+    pack: ResMut<'w, PackOpen>,
 }
 
 /// Turns the HUD's actions into commands. Only Skip and Continue work while
@@ -220,6 +259,7 @@ pub(crate) fn perform_actions(
         mut note,
         mut map_open,
         mut journal,
+        mut pack,
     } = writes;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
     let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
@@ -240,8 +280,14 @@ pub(crate) fn perform_actions(
             }
             HudAction::Journal => {
                 let mode = mode.as_deref().map(State::get);
-                let open = !journal.0 && may_read_journal(&game.0, mode, busy);
+                let open = !journal.0 && pack.0.is_none() && may_read(&game.0, mode, busy);
                 journal.set_if_neq(JournalOpen(open));
+                continue;
+            }
+            HudAction::Pack => {
+                let mode = mode.as_deref().map(State::get);
+                let open = pack.0.is_none() && !journal.0 && may_read(&game.0, mode, busy);
+                pack.set_if_neq(PackOpen(open.then_some(PackPage::Own)));
                 continue;
             }
             // The settings' own ([`crate::settings`]).
@@ -290,17 +336,30 @@ pub(crate) fn perform_actions(
     }
 }
 
-/// Closes the journal when something else takes the screen, such as a fight
-/// forced from the dev menu or a loaded save that is in one.
-fn close_journal(
+/// Closes the journal and the packs when something else takes the screen,
+/// such as a fight forced from the dev menu or a loaded save that is in one,
+/// and a stall once the talk with its merchant is over.
+fn close_pages(
     game: Res<GameWorld>,
     queue: Option<Res<PlaybackQueue>>,
     mode: Option<Res<State<Mode>>>,
     mut journal: ResMut<JournalOpen>,
+    mut pack: ResMut<PackOpen>,
 ) {
     let busy = queue.is_some_and(|queue| queue.0.busy());
-    if journal.0 && !may_read_journal(&game.0, mode.as_deref().map(State::get), busy) {
+    let free = may_read(&game.0, mode.as_deref().map(State::get), busy);
+    if journal.0 && !free {
         journal.0 = false;
+    }
+    let stays = match pack.0 {
+        None => true,
+        Some(PackPage::Own) => free,
+        Some(PackPage::Stall(person)) => {
+            game.0.conversation == Some(person) && game.0.fight.is_none()
+        }
+    };
+    if !stays {
+        pack.0 = None;
     }
 }
 

@@ -11,6 +11,7 @@ use crate::combat::{
 };
 use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 use crate::crossing::CrossingState;
+use crate::deeds::Deed;
 use crate::dialogue::Action;
 use crate::faction::{Faction, FactionId, FactionKind, RoleId, MAX_HOSTILITY, MIN_HOSTILITY};
 use crate::fatigue::{
@@ -38,6 +39,7 @@ pub use debug::{DebugCommand, Stat};
 use error::missing_node;
 pub use error::CommandError;
 pub use event::{Event, MemberFatigue, MemberResilience};
+pub use items::Packed;
 
 mod camp;
 mod clock;
@@ -470,7 +472,8 @@ impl World {
     /// Every command is checked in full before anything changes, so an `Err`
     /// always leaves the world exactly as it was. After a command is
     /// accepted, quests move on ([`World::run_quests`]) and their events
-    /// follow the command's.
+    /// follow the command's. The deeds in all of that ([`crate::deeds`])
+    /// come last.
     ///
     /// Once the Pylgrym is dead every command but [`Command::Debug`] is
     /// refused ([`crate::ending`]).
@@ -488,6 +491,8 @@ impl World {
         if outer && !self.pylgrym_dead() {
             let more = self.run_quests(&events);
             events.extend(more);
+            let deeds = self.record_deeds(&events);
+            events.extend(deeds);
         }
         Ok(events)
     }
@@ -518,10 +523,17 @@ impl World {
         {
             return Err(CommandError::InFight);
         }
-        if self.conversation.is_some()
-            && !matches!(command, Command::Say { .. } | Command::EndConversation)
-        {
-            return Err(CommandError::InConversation);
+        // A deal is struck while talking to the merchant, and a party can put
+        // something down to make room for what it buys.
+        if let Some(speaker) = self.conversation {
+            let allowed = match &command {
+                Command::Say { .. } | Command::EndConversation | Command::Drop { .. } => true,
+                Command::Trade { person, .. } => *person == speaker,
+                _ => false,
+            };
+            if !allowed {
+                return Err(CommandError::InConversation);
+            }
         }
         if self.off_road.is_some()
             && matches!(

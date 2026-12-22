@@ -13,7 +13,7 @@
 //! A left click on the world (not on a HUD panel) goes to look, Esc comes
 //! back to the cursor, and C switches either way. The view goes back to the
 //! cursor by itself whenever there is nothing to look round at with the
-//! mouse: the title screen, the map, a conversation, a fight, the journal,
+//! mouse: the title screen, the map, a conversation, a fight, the journal, the packs,
 //! an encounter card, or the window losing focus. On the web the browser lets
 //! go of the pointer on its own Esc, unseen by the game; the view notices the
 //! cursor moving again and follows.
@@ -26,7 +26,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use super::params::MouseAndKeys;
 use crate::game::playback::PlaybackQueue;
-use crate::game::travel::JournalOpen;
+use crate::game::travel::OpenPages;
 use crate::game::{GameWorld, Mode};
 use crate::render::camera::CanvasFit;
 use crate::render::hud::{on_panel, BlocksTaps};
@@ -108,14 +108,14 @@ fn may_look(
     world: Option<&GameWorld>,
     queue: Option<&PlaybackQueue>,
     strategy: Option<&super::strategy::StrategyView>,
-    journal: Option<&JournalOpen>,
+    page_open: bool,
 ) -> bool {
     let in_world = mode.is_some_and(|mode| !matches!(mode.get(), Mode::Title | Mode::Editor));
     let busy = world.is_some_and(|GameWorld(world)| {
         world.conversation.is_some() || world.fight.is_some() || world.pylgrym_dead()
     }) || queue.is_some_and(|queue| queue.0.card().is_some())
         || strategy.is_some_and(|strategy| strategy.active)
-        || journal.is_some_and(|journal| journal.0);
+        || page_open;
     in_world && !busy
 }
 
@@ -126,7 +126,7 @@ struct LookGate<'w> {
     world: Option<Res<'w, GameWorld>>,
     queue: Option<Res<'w, PlaybackQueue>>,
     strategy: Option<Res<'w, super::strategy::StrategyView>>,
-    journal: Option<Res<'w, JournalOpen>>,
+    pages: OpenPages<'w>,
 }
 
 impl LookGate<'_> {
@@ -136,7 +136,7 @@ impl LookGate<'_> {
             self.world.as_deref(),
             self.queue.as_deref(),
             self.strategy.as_deref(),
-            self.journal.as_deref(),
+            self.pages.any(),
         )
     }
 }

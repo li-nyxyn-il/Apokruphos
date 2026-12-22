@@ -1,6 +1,7 @@
 //! What happened: the events a command reports.
 
 use super::*;
+use crate::trade::ShutWhy;
 
 /// Something that happened in the world as the result of a command.
 ///
@@ -130,6 +131,19 @@ pub enum Event {
         fatigue: Vec<MemberFatigue>,
         /// What was paid, in copper. Zero at a residence. An inn pays [`INN_COPPER`].
         copper: u32,
+    },
+    /// Party members did something for the first time ([`crate::deeds`]).
+    /// Only those it was new to are listed.
+    DeedDone {
+        people: Vec<PersonId>,
+        deed: Deed,
+        /// How many deeds it counts as.
+        worth: u32,
+    },
+    /// After a night's sleep, a party member's deeds raised their level.
+    LevelTaken {
+        person: PersonId,
+        level: u32,
     },
     /// The night restored resilience to these party members (rites and
     /// wards, P1). Only those who gained are listed, with what they have now;
@@ -319,6 +333,16 @@ pub enum Event {
     /// An NPC taught the player the litany.
     LitanyTaught {
         person: PersonId,
+    },
+    /// A merchant showed the player what they have: a front end opens the
+    /// trade screen ([`crate::World::trade_view`]).
+    WaresShown {
+        person: PersonId,
+    },
+    /// A merchant was asked to trade, and is not trading now.
+    StallShut {
+        person: PersonId,
+        why: ShutWhy,
     },
     /// A conversation ended in a fight. [`Event::FightBegan`] follows once
     /// the conversation has closed.
@@ -580,6 +604,8 @@ pub enum Event {
     /// was riding).
     HorseKilled {
         rider: PersonId,
+        /// The horse's.
+        name: String,
     },
 }
 

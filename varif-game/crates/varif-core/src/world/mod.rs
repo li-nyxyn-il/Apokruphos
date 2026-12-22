@@ -421,10 +421,17 @@ pub struct World {
     /// The id the next carcass gets.
     #[serde(default)]
     pub next_carcass_id: u32,
-    /// Each party member's horse, once they have ridden into a fight (C7).
-    /// PLACEHOLDER until owned horses exist (Mob7).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub horses: BTreeMap<PersonId, crate::mob::Horse>,
+    /// Every animal somebody owns, the dead ones too, in the order they were
+    /// got ([`crate::mob::Animal`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animals: Vec<crate::mob::Animal>,
+    /// False only in a save from before animals had owners, whose party is
+    /// given the horses it was riding, once, as it is read.
+    #[serde(default)]
+    pub(crate) animals_owned: bool,
+    /// Each party member's horse in such a save. Empty from then on.
+    #[serde(default, rename = "horses", skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) old_horses: BTreeMap<PersonId, crate::mob::Condition>,
     /// What each merchant had after their last deal ([`crate::trade`]).
     /// Someone not here has a full stall.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -779,6 +786,37 @@ impl World {
         self.grant_follower_factions();
         for sheet in self.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
             drop_repeated_tongues(&mut sheet.tongues);
+        }
+        self.give_old_party_its_horses();
+    }
+
+    /// Gives the party of a save from before animals had owners the horses
+    /// it had: those that had been in a fight as they were, dead ones too,
+    /// and a fresh one to each other member if it was riding.
+    fn give_old_party_its_horses(&mut self) {
+        let mut had = std::mem::take(&mut self.old_horses);
+        if std::mem::replace(&mut self.animals_owned, true) {
+            return;
+        }
+        let horse = crate::mob::MobId::new(crate::mob::HORSE);
+        let Some(def) = crate::mob::mob(&horse) else {
+            return;
+        };
+        if self.travel_mode == TravelMode::Horse {
+            for id in self.party_members() {
+                had.entry(id)
+                    .or_insert_with(|| crate::mob::Condition::fresh(def));
+            }
+        }
+        for (owner, condition) in had {
+            if owner.index() < self.people.len() {
+                self.animals.push(crate::mob::Animal {
+                    name: crate::mob::animal_name(&self.animals),
+                    mob: horse.clone(),
+                    owner,
+                    condition,
+                });
+            }
         }
     }
 

@@ -22,6 +22,7 @@ pub mod command;
 pub mod crime;
 pub mod crossing;
 pub mod data;
+pub mod deeds;
 pub mod dialogue;
 pub mod edits;
 pub mod encounter;
@@ -91,7 +92,7 @@ pub use chunk::{
 pub use command::{
     game_minutes, game_seconds, real_ms_until_next_game_minute, real_ms_until_next_minute_from,
     AdvanceKind, ClockAdvance, Command, CommandError, DebugCommand, Event, MemberFatigue,
-    MemberResilience, PlayerSetup, Stat, MAKE_CAMP_HOURS, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    MemberResilience, Packed, PlayerSetup, Stat, MAKE_CAMP_HOURS, MAX_TIME_SCALE, MIN_TIME_SCALE,
     PACK_UP_HOURS, REST_HOURS, SECONDS_PER_MINUTE,
 };
 pub use crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
@@ -104,6 +105,7 @@ pub use data::{
     DataError, FactionEntry, FactionsFile, PersonFile, RoadData, ScheduleData, SpanData, StartData,
     TreeProblem, WorldFile,
 };
+pub use deeds::{deeds_to_reach, step_cost, Deed, DeedDone, FoeKind, MAX_LEVEL};
 pub use dialogue::{
     default_tree, Action, Choice, Compare, Condition, DialogueTree, Entry, Frame, Node, Sprite,
     Topic, TopicPlace, DEFAULT_START,
@@ -137,8 +139,8 @@ pub use materials::{
     MATERIALS_FORMAT, MIN_ROUGHNESS,
 };
 pub use mob::{
-    is_spirit, mob, mobs, Carcass, Family, Horse, MobDef, MobId, Offend, Patron, Protection,
-    Spirit, Temperament, HORSE,
+    is_spirit, mob, mobs, Animal, Carcass, Condition as AnimalCondition, Family, MobDef, MobId,
+    Offend, Patron, Protection, Spirit, Temperament, HORSE,
 };
 pub use moon::{moon_at, Moon, MOON_CYCLE_DAYS};
 pub use nav::{

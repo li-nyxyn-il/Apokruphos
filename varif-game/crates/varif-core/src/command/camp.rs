@@ -47,6 +47,7 @@ impl World {
         self.heal_wounds(1, true, &mut events);
         let moved = self.advance(hours_as_minutes(INN_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
+        events.extend(self.take_levels());
         Ok(events)
     }
 
@@ -225,6 +226,7 @@ impl World {
         events.extend(wood_effects);
         let moved = self.advance(hours_as_minutes(REST_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
+        events.extend(self.take_levels());
         Ok(events)
     }
 

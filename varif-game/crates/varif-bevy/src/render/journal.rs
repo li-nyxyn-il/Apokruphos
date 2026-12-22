@@ -4,7 +4,7 @@
 //! or its Close button closes it.
 //!
 //! While it is open it has the keys and the pointer to itself
-//! ([`hold_the_input`], [`JournalGesture`]), so scrolling a page never moves
+//! ([`hold_the_input`], [`PageGesture`]), so scrolling a page never moves
 //! the map behind it. It only reads the world.
 //!
 //! PLACEHOLDER styling: plain text on a dark page.
@@ -16,9 +16,12 @@ use bevy::window::PrimaryWindow;
 use varif_core::JournalQuest;
 
 use super::hud::{BlocksTaps, BUTTON, INK};
-use crate::game::travel::{perform_actions, HudAction, JournalOpen};
+use crate::game::travel::{perform_actions, HudAction, JournalOpen, PackOpen};
 use crate::game::{GameSet, GameWorld, Mode};
-use crate::input::JournalGesture;
+use crate::input::PageGesture;
+
+/// The key that opens and closes the packs ([`super::trade`]).
+pub const PACK_KEY: KeyCode = KeyCode::KeyI;
 
 /// The key that opens and closes the journal.
 pub const JOURNAL_KEY: KeyCode = KeyCode::KeyJ;
@@ -54,7 +57,13 @@ pub struct JournalPanel;
 
 /// The scrolled part of it.
 #[derive(Component)]
+#[require(PageScroll)]
 pub struct JournalPage;
+
+/// The scrolled part of the journal or of the packs, which the wheel, a drag
+/// and the arrow keys move.
+#[derive(Component, Default)]
+pub struct PageScroll;
 
 /// Its Close button.
 #[derive(Component)]
@@ -144,9 +153,10 @@ pub struct JournalPlugin;
 impl Plugin for JournalPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<JournalOpen>()
+            .init_resource::<PackOpen>()
             .init_resource::<HeldKeys>()
             .add_message::<HudAction>()
-            .add_message::<JournalGesture>()
+            .add_message::<PageGesture>()
             .add_systems(
                 OnExit(Mode::Title),
                 spawn_journal.run_if(resource_exists::<GameWorld>),
@@ -266,20 +276,20 @@ struct HeldInput<'w> {
 #[derive(SystemParam)]
 struct JournalOut<'w> {
     actions: MessageWriter<'w, HudAction>,
-    gestures: MessageWriter<'w, JournalGesture>,
+    gestures: MessageWriter<'w, PageGesture>,
 }
 
-/// Reads the journal's keys. While it is open, also takes every other key,
+/// Reads the keys of the journal and the packs. While either is open, also takes every other key,
 /// the wheel and the right button away from the game, before any system of
 /// the game looks at them: the party does not walk and the camera does not
 /// turn behind the page.
 fn hold_the_input(
     time: Res<Time>,
-    open: Res<JournalOpen>,
+    (open, pack): (Res<JournalOpen>, Res<PackOpen>),
     mode: Res<State<Mode>>,
     input: HeldInput,
     mut held_keys: ResMut<HeldKeys>,
-    pages: Query<&ComputedNode, With<JournalPage>>,
+    pages: Query<&ComputedNode, With<PageScroll>>,
     out: JournalOut,
 ) {
     let HeldInput {
@@ -298,7 +308,10 @@ fn hold_the_input(
     if pressed(JOURNAL_KEY) || (open.0 && pressed(KeyCode::Escape)) {
         actions.write(HudAction::Journal);
     }
-    if !open.0 {
+    if pressed(PACK_KEY) || (pack.0.is_some() && pressed(KeyCode::Escape)) {
+        actions.write(HudAction::Pack);
+    }
+    if !open.0 && pack.0.is_none() {
         return;
     }
     if let Some(mut keys) = keys {
@@ -306,13 +319,13 @@ fn hold_the_input(
         let tapped = |key| f32::from(u8::from(keys.just_pressed(key)));
         let page = pages
             .iter()
-            .next()
-            .map_or(0.0, |page| page.size.y * page.inverse_scale_factor);
+            .map(|page| page.size.y * page.inverse_scale_factor)
+            .fold(0.0, f32::max);
         let by =
             (held(KeyCode::ArrowDown) - held(KeyCode::ArrowUp)) * KEY_SCROLL * time.delta_secs()
                 + (tapped(KeyCode::PageDown) - tapped(KeyCode::PageUp)) * page * 0.9;
         if by != 0.0 {
-            gestures.write(JournalGesture::Scroll { by });
+            gestures.write(PageGesture::Scroll { by });
         }
         let taken: Vec<KeyCode> = keys
             .get_pressed()
@@ -348,18 +361,18 @@ fn give_keys_back(keys: Option<ResMut<ButtonInput<KeyCode>>>, mut held_keys: Res
     }
 }
 
-/// Scrolls the page, and closes the journal on a tap on Close.
+/// Scrolls the open page, and closes the journal on a tap on Close.
 fn use_journal_gestures(
-    mut gestures: MessageReader<JournalGesture>,
+    mut gestures: MessageReader<PageGesture>,
     windows: Query<&Window, With<PrimaryWindow>>,
     close: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<JournalClose>>,
-    mut pages: Query<(&ComputedNode, &mut ScrollPosition), With<JournalPage>>,
+    mut pages: Query<(&ComputedNode, &mut ScrollPosition), With<PageScroll>>,
     mut actions: MessageWriter<HudAction>,
 ) {
     let scale = windows.single().map_or(1.0, Window::scale_factor);
     for gesture in gestures.read() {
         match *gesture {
-            JournalGesture::Tap { at } => {
+            PageGesture::Tap { at } => {
                 let on_close = close.iter().any(|(node, transform, visible)| {
                     visible.get() && node.contains_point(*transform, at * scale)
                 });
@@ -367,7 +380,7 @@ fn use_journal_gestures(
                     actions.write(HudAction::Journal);
                 }
             }
-            JournalGesture::Scroll { by } => {
+            PageGesture::Scroll { by } => {
                 for (node, mut scroll) in &mut pages {
                     let to = (scroll.0.y + by).clamp(0.0, furthest(node));
                     if scroll.0.y != to {
@@ -610,6 +623,26 @@ mod tests {
         assert!(is_open(&mut app));
         press(&mut app, KeyCode::Escape);
         assert!(!is_open(&mut app));
+    }
+
+    /// I opens and closes the packs, Esc closes them, and only one of the
+    /// two pages is open at a time.
+    #[test]
+    fn i_opens_the_packs_but_not_over_the_journal() {
+        let mut app = journal_app(View::TwoD, world_with_quests());
+        let packs = |app: &App| app.world().resource::<PackOpen>().0.is_some();
+        press(&mut app, PACK_KEY);
+        assert!(packs(&app));
+        press(&mut app, JOURNAL_KEY);
+        assert!(packs(&app) && !is_open(&mut app));
+        press(&mut app, KeyCode::Escape);
+        assert!(!packs(&app));
+        press(&mut app, PACK_KEY);
+        press(&mut app, PACK_KEY);
+        assert!(!packs(&app));
+        press(&mut app, JOURNAL_KEY);
+        press(&mut app, PACK_KEY);
+        assert!(is_open(&mut app) && !packs(&app));
     }
 
     /// Holding J opens the journal once, although the system repeats a held

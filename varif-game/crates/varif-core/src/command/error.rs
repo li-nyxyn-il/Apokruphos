@@ -3,7 +3,7 @@
 use super::*;
 use crate::character::SheetError;
 use crate::text::coins_text;
-use crate::trade::{trade_book, ShutWhy, STALLS_OPEN, STALLS_SHUT};
+use crate::trade::{trade_book, ShutWhy};
 
 /// Why a command was refused. A refused command changes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -428,14 +428,7 @@ impl fmt::Display for CommandError {
             CommandError::CannotAfford => write!(f, "the party does not have the coins to pay"),
             CommandError::NotAMerchant(id) => write!(f, "person {} is not a merchant", id.0),
             CommandError::WillNotTrade(_) => write!(f, "they will not deal with you"),
-            CommandError::StallShut { why, .. } => match why {
-                ShutWhy::AwayFromStall => write!(f, "they are not at their stall"),
-                ShutWhy::Night => write!(
-                    f,
-                    "the stalls are shut until morning; they open from {STALLS_OPEN}:00 to {STALLS_SHUT}:00"
-                ),
-                ShutWhy::RestDay => write!(f, "it is the day of rest, and nobody trades"),
-            },
+            CommandError::StallShut { why, .. } => write!(f, "{why}"),
             CommandError::EmptyDeal => write!(f, "there is nothing in the deal"),
             CommandError::UnknownGood(key) => write!(f, "there is no good \"{key}\""),
             CommandError::NotDealtIn { good, .. } => {

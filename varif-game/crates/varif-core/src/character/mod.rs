@@ -6,6 +6,7 @@
 //! still leave the sheet empty.
 
 use crate::combat::{Weapon, Wound};
+use crate::deeds::DeedDone;
 use crate::faction::FactionId;
 use crate::knowledge::Knowledge;
 use crate::mob::{is_spirit, MobId};
@@ -401,6 +402,15 @@ pub struct Character {
     pub secondary: Vec<FactionId>,
     #[serde(default = "base_level")]
     pub level: u32,
+    /// What this person has done for the first time, oldest first
+    /// ([`crate::deeds`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deeds: Vec<DeedDone>,
+    /// How many of those deeds have already paid for a level. Someone who
+    /// starts above level 1 starts with none done and none spent, and their
+    /// next level costs what it costs anyone.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub deeds_spent: u32,
     /// The pack. Equipped items are not in this list.
     #[serde(default)]
     pub inventory: Vec<Item>,
@@ -498,6 +508,8 @@ impl Character {
             primary,
             secondary,
             level: base_level(),
+            deeds: Vec::new(),
+            deeds_spent: 0,
             inventory: Vec::new(),
             equipped: Vec::new(),
             wounds: Vec::new(),

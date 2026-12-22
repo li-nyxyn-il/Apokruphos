@@ -12,7 +12,7 @@ use bevy::window::PrimaryWindow;
 use varif_core::{PlaceId, TimeMode, World as VarifWorld};
 
 use crate::game::playback::PlaybackQueue;
-use crate::game::travel::{perform_actions, HudAction, JournalOpen, MapOpen};
+use crate::game::travel::{perform_actions, HudAction, MapOpen, OpenPages};
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
 use crate::render::view3d::rig::{CameraRig, RigMode};
@@ -59,9 +59,8 @@ pub struct HudState {
     pub in_town: bool,
     /// The 3D view walks the ground in first person.
     pub first_person: bool,
-    /// A conversation, a fight or the journal is open. The bar offers
-    /// nothing meanwhile: the dialogue overlay, the fight screen or the
-    /// journal has the buttons.
+    /// A conversation, a fight, the journal or the packs are open. The bar
+    /// offers nothing meanwhile: what is open has the buttons.
     pub talking: bool,
 }
 
@@ -74,7 +73,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
     match action {
         HudAction::Travel | HudAction::MakeCamp => idle && !state.camped,
         HudAction::Rest | HudAction::PackUp => idle && state.camped,
-        HudAction::ToggleClock | HudAction::Journal => idle,
+        HudAction::ToggleClock | HudAction::Journal | HudAction::Pack => idle,
         HudAction::Skip => state.busy && !state.card,
         HudAction::Continue => state.card,
         HudAction::ToggleMap => idle && state.in_town,
@@ -96,6 +95,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static
             TimeMode::RealTime => "Clock: real time",
         },
         HudAction::Journal => "Journal",
+        HudAction::Pack => "Pack",
         HudAction::Skip => "Skip",
         HudAction::Continue => "Continue",
         HudAction::NarrowView => "Narrower view",
@@ -104,7 +104,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 10] = [
+const BAR: [HudAction; 11] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -112,6 +112,7 @@ const BAR: [HudAction; 10] = [
     HudAction::PackUp,
     HudAction::Skip,
     HudAction::Journal,
+    HudAction::Pack,
     HudAction::ToggleClock,
     HudAction::NarrowView,
     HudAction::WidenView,
@@ -256,7 +257,7 @@ struct ButtonsState<'w> {
     queue: Option<Res<'w, PlaybackQueue>>,
     mode: Res<'w, State<Mode>>,
     map_open: Option<Res<'w, MapOpen>>,
-    journal: Option<Res<'w, JournalOpen>>,
+    pages: OpenPages<'w>,
     view: Option<Res<'w, crate::View>>,
     rig: Option<Res<'w, CameraRig>>,
     settings: Option<Res<'w, Settings>>,
@@ -298,7 +299,7 @@ fn show_buttons(
         queue,
         mode,
         map_open,
-        journal,
+        pages,
         view,
         rig,
         settings,
@@ -318,7 +319,7 @@ fn show_buttons(
         || mode.is_changed()
         || queue.as_ref().is_some_and(|queue| queue.is_changed())
         || map_open.as_ref().is_some_and(|open| open.is_changed())
-        || journal.as_ref().is_some_and(|open| open.is_changed())
+        || pages.changed()
         || bubble.as_ref().is_some_and(|bubble| bubble.is_changed())
         || ground.as_ref().is_some_and(|ground| ground.is_changed())
         || strategy.as_ref().is_some_and(|view| view.is_changed())
@@ -345,9 +346,7 @@ fn show_buttons(
         },
         first_person,
         // A fight takes only its own orders, like a conversation.
-        talking: world.conversation.is_some()
-            || world.fight.is_some()
-            || journal.is_some_and(|open| open.0),
+        talking: world.conversation.is_some() || world.fight.is_some() || pages.any(),
     };
     let map_open = map_open.is_some_and(|open| open.0);
     for (button, mut node, children) in &mut buttons {
@@ -458,6 +457,7 @@ mod tests {
                 HudAction::Travel,
                 HudAction::MakeCamp,
                 HudAction::Journal,
+                HudAction::Pack,
                 HudAction::ToggleClock
             ]
         );
@@ -471,6 +471,7 @@ mod tests {
                 HudAction::Rest,
                 HudAction::PackUp,
                 HudAction::Journal,
+                HudAction::Pack,
                 HudAction::ToggleClock
             ]
         );
@@ -579,6 +580,7 @@ mod tests {
                 HudAction::Travel,
                 HudAction::MakeCamp,
                 HudAction::Journal,
+                HudAction::Pack,
                 HudAction::ToggleClock
             ]
         );

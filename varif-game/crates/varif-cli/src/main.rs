@@ -29,6 +29,7 @@ mod road_shapes;
 mod sim;
 
 use commands::*;
+use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::time::Instant;
@@ -37,10 +38,11 @@ use varif_core::combat::{plan_side, Fate, Order, Plan, Side};
 use varif_core::command::{INN_COPPER, MAX_WAIT_HOURS, MIN_WAIT_HOURS};
 use varif_core::pump;
 use varif_core::text::{event_line, person_name, site_name};
+use varif_core::trade::regard_words;
 use varif_core::{
-    load_world_with_quests, read_factions_file, Command, CrossingState, Distance, EquipSlot, Event,
-    GameMinutes, GameSave, Itinerary, Knowledge, MapCell, PersonId, PlaceId, TimeMode, TravelMode,
-    World, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    load_world_with_quests, read_factions_file, trade_book, Command, CrossingState, Distance,
+    EquipSlot, Event, GameMinutes, GameSave, Itinerary, Knowledge, MapCell, PersonId, PlaceId,
+    TimeMode, TravelMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -70,6 +72,11 @@ Commands:
   interact <npc>  talk to a nearby NPC, by key, by name, or by its number
                   from nearby; pick a line by number, or bye to leave.
                   One too hostile to talk to opens a fight instead
+  wares           list what the merchant here buys and sells, and the prices;
+                  this, buy, sell and drop also work while talking
+  buy <n> <thing> buy that many from them, for a quarter of an hour
+  sell <n> <thing>
+                  sell them that many
   attack <npc>    attack a nearby NPC, which opens a fight; a fight also
                   opens with someone too hostile to talk to
   fight           play one round: each of the party goes for the nearest
@@ -208,7 +215,7 @@ fn main() {
         }
 
         if let Some(person) = world.conversation {
-            answer_in_conversation(&mut world, person, &answer);
+            answer_in_conversation(&mut world, person, line);
             continue;
         }
         if world.journey.is_some() && !is_clock_command(&answer) {
@@ -392,9 +399,14 @@ fn prompt(world: &World, asking: &Asking) {
     }
 }
 
-/// Takes an answer while talking to `person`: a line's number, or bye.
-fn answer_in_conversation(world: &mut World, person: PersonId, answer: &str) {
-    match answer {
+/// Takes an answer while talking to `person`: a line's number, a trade
+/// command, or bye.
+fn answer_in_conversation(world: &mut World, person: PersonId, line: &str) {
+    if trade_line(world, line) {
+        return;
+    }
+    let answer = line.to_lowercase();
+    match answer.as_str() {
         "bye" | "leave" | "n" | "no" => {
             run(world, Command::EndConversation);
         }
@@ -596,7 +608,6 @@ fn run_line(
         }
         "equip" => equip(world, rest),
         "unequip" => unequip(world, rest),
-        "drop" => drop_item(world, rest),
         "use" => {
             if rest.is_empty() {
                 println!("Usage: use <item>");
@@ -622,6 +633,7 @@ fn run_line(
             },
             Err(error) => println!("Could not save: {error}"),
         },
+        _ if trade_line(world, line) => {}
         other => println!("Unknown command \"{other}\". Type help for the list."),
     }
     true
@@ -678,5 +690,36 @@ mod tests {
             assert!(!error.is_empty());
             assert_eq!(world, before);
         }
+    }
+
+    /// Goods are bought and sold by any of their names, in a conversation
+    /// too, and a wrong name changes nothing.
+    #[test]
+    fn goods_are_bought_and_sold_by_name() {
+        let mut world = load_data(DATA);
+        world.hour = 10;
+        let syla = world.person_by_key("syla").unwrap();
+        varif_core::sandbox::stand_before(&mut world, syla);
+        let carried = |world: &World| {
+            let pack = world.party_pack();
+            pack.iter()
+                .find(|line| line.name == "Metal Bar")
+                .map_or(0, |line| line.count)
+        };
+        let player = world.player_id().unwrap();
+        let sheet = world.people[player.index()].sheet.as_mut().unwrap();
+        let supply = varif_core::ItemType::Copper;
+        sheet.carry(varif_core::Item::supply(supply, 500));
+
+        assert!(trade_line(&mut world, "buy 2 bar of METAL"));
+        assert_eq!(carried(&world), 2);
+        assert!(run(&mut world, Command::Interact { person: syla }));
+        answer_in_conversation(&mut world, syla, "sell Metal Bar");
+        assert_eq!(carried(&world), 1);
+        assert_eq!(world.conversation, Some(syla));
+        let before = world.clone();
+        answer_in_conversation(&mut world, syla, "buy 2 moonbeams");
+        assert_eq!(world, before);
+        assert!(!trade_line(&mut world, "look"));
     }
 }

@@ -4,7 +4,7 @@
 // The riding horse: horseback is a travel mode (Decided, 1 Dec), and in a
 // fight a mounted rider and horse are one unit (combat spec 9). Horses are
 // owned, never met as foes or hunted. The Dinabred is a large, broad
-// Maphlian breed; until owned horses exist (Mob7) every horse is this one.
+// Maphlian breed; it is the only breed so far, so every horse is this one.
 MobDef(
     id: "horse",
     name: "Horse",
