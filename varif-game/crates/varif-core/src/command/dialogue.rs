@@ -335,6 +335,16 @@ impl World {
                 self.sheet_mut(player)?.learn_litany();
                 Ok(vec![Event::LitanyTaught { person: npc }])
             }
+            Action::ShowWares => {
+                let npc = npc()?;
+                match self.trade_view(npc) {
+                    Ok(_) => Ok(vec![Event::WaresShown { person: npc }]),
+                    Err(CommandError::StallShut { person, why }) => {
+                        Ok(vec![Event::StallShut { person, why }])
+                    }
+                    Err(refused) => Err(refused),
+                }
+            }
             // COMBAT: combat is not built yet, so this only says it began.
             Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc()? }]),
         }

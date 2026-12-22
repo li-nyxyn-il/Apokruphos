@@ -31,6 +31,9 @@ pub(super) fn run(world: &mut World, command: Command) -> bool {
                     continue;
                 }
                 println!("{}", event_line(world, event));
+                if let Event::WaresShown { person } = event {
+                    show_wares(world, *person);
+                }
             }
             true
         }
@@ -374,10 +377,7 @@ pub(super) fn drop_item(world: &mut World, rest: &str) {
         println!("Usage: drop <item>, or drop <n> <item>");
         return;
     }
-    let (count, item) = rest
-        .split_once(' ')
-        .and_then(|(count, item)| Some((count.parse().ok()?, item)))
-        .unwrap_or((1, rest));
+    let (count, item) = counted(rest);
     run(
         world,
         Command::Drop {
@@ -385,6 +385,112 @@ pub(super) fn drop_item(world: &mut World, rest: &str) {
             count,
         },
     );
+}
+
+/// The merchant the party can deal with: who the player is talking to, or
+/// else the first one nearby.
+fn merchant_here(world: &World) -> Option<PersonId> {
+    let trades = |id: &PersonId| {
+        world
+            .person(*id)
+            .is_some_and(|person| trade_book().merchant(&person.key).is_some())
+    };
+    match world.conversation {
+        Some(speaker) => Some(speaker).filter(trades),
+        None => world.nearby_npcs().into_iter().find(trades),
+    }
+}
+
+/// Prints what the merchant sells, and what they say to the party's things.
+fn show_wares(world: &World, person: PersonId) {
+    let view = match world.trade_view(person) {
+        Ok(view) => view,
+        Err(why) => {
+            println!("{} is not trading: {why}.", person_name(world, person));
+            return;
+        }
+    };
+    println!("{} has:", person_name(world, person));
+    for ware in &view.wares {
+        println!(
+            "  {}, {} copper ({}), {} left",
+            ware.label,
+            ware.price,
+            ware.here.in_words(),
+            ware.left
+        );
+    }
+    println!("You have:");
+    for line in &view.pack {
+        println!("  {} ×{}, {}", line.name, line.count, line.offer);
+    }
+    if let Some(words) = regard_words(person_name(world, person), view.regard) {
+        println!("{words}");
+    }
+    println!(
+        "You have {} copper and they have {}. Your packs weigh {} of {}.",
+        view.party_purse,
+        view.merchant_purse,
+        world.party_load(),
+        world.party_load_limit()
+    );
+    println!("Say buy <n> <thing> or sell <n> <thing>.");
+}
+
+/// Handles "wares", "buy [n] <thing>", "sell [n] <thing>" and "drop", which
+/// work in a conversation too. False when `line` is none of them.
+pub(super) fn trade_line(world: &mut World, line: &str) -> bool {
+    let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let rest = rest.trim();
+    match word.to_lowercase().as_str() {
+        "drop" => drop_item(world, rest),
+        "wares" => match merchant_here(world) {
+            Some(person) => show_wares(world, person),
+            None => println!("There is no merchant here."),
+        },
+        "buy" => deal(world, rest, true),
+        "sell" => deal(world, rest, false),
+        _ => return false,
+    }
+    true
+}
+
+/// Buys or sells a number of one thing, named as the merchant or the pack
+/// names it.
+fn deal(world: &mut World, rest: &str, buying: bool) {
+    let (count, wanted) = counted(rest);
+    if wanted.is_empty() {
+        println!("Usage: buy <n> <thing>, or sell <n> <thing>");
+        return;
+    }
+    let Some(person) = merchant_here(world) else {
+        println!("There is no merchant here.");
+        return;
+    };
+    let named = wanted.to_lowercase();
+    let good = trade_book().goods.iter().find(|good| {
+        [&good.key, &good.label, &good.item.name]
+            .iter()
+            .any(|name| name.to_lowercase() == named)
+    });
+    let Some(good) = good else {
+        println!("Nobody deals in \"{wanted}\".");
+        return;
+    };
+    let goods = BTreeMap::from([(good.key.clone(), count)]);
+    let (buy, sell) = if buying {
+        (goods, BTreeMap::new())
+    } else {
+        (BTreeMap::new(), goods)
+    };
+    run(world, Command::Trade { person, buy, sell });
+}
+
+/// Splits "3 Salt" into 3 and "Salt"; without a number it is one.
+fn counted(rest: &str) -> (u32, &str) {
+    rest.split_once(' ')
+        .and_then(|(count, thing)| Some((count.parse().ok()?, thing.trim())))
+        .unwrap_or((1, rest))
 }
 
 pub(super) fn look(world: &World) {

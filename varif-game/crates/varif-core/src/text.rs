@@ -473,6 +473,12 @@ pub fn event_line(world: &World, event: &Event) -> String {
             "The fight is won. {} fallen wait for your choice: fate kill, rob, capture or leave.",
             fighters.len()
         ),
+        Event::WaresShown { person } => {
+            format!("{} shows you what they have.", person_name(world, *person))
+        }
+        Event::StallShut { person, why } => {
+            format!("{} is not trading: {why}.", person_name(world, *person))
+        }
         Event::Traded {
             person,
             bought,

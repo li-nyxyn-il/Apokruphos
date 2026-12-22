@@ -89,7 +89,7 @@ pub use chunk::{
 pub use command::{
     game_minutes, game_seconds, real_ms_until_next_game_minute, real_ms_until_next_minute_from,
     AdvanceKind, ClockAdvance, Command, CommandError, DebugCommand, Event, MemberFatigue,
-    MemberResilience, PlayerSetup, Stat, MAKE_CAMP_HOURS, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    MemberResilience, Packed, PlayerSetup, Stat, MAKE_CAMP_HOURS, MAX_TIME_SCALE, MIN_TIME_SCALE,
     PACK_UP_HOURS, REST_HOURS, SECONDS_PER_MINUTE,
 };
 pub use crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};

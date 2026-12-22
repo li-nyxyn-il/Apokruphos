@@ -10,7 +10,7 @@ use bevy::input::touch::Touches;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
-use crate::game::travel::JournalOpen;
+use crate::game::travel::OpenPages;
 use crate::game::GameSet;
 
 /// How far a press may move and still be a tap, in logical pixels.
@@ -41,23 +41,23 @@ pub enum PointerGesture {
     Zoom { closer: bool, at: Vec2 },
 }
 
-/// What the pointer did on the journal. While the journal is open it has the
+/// What the pointer did on a page: the journal or the packs. An open page has the
 /// whole pointer: these are sent in place of [`PointerGesture`]s, so nothing
 /// behind it is tapped, dragged or zoomed.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
-pub enum JournalGesture {
+pub enum PageGesture {
     /// A press and release in one spot.
     Tap { at: Vec2 },
     /// A drag or the wheel moved the page: `by` logical pixels further down.
     Scroll { by: f32 },
 }
 
-impl JournalGesture {
-    /// What `gesture` does on the journal. Zooming does nothing there.
-    fn of(gesture: PointerGesture) -> Option<JournalGesture> {
+impl PageGesture {
+    /// What `gesture` does on a page. Zooming does nothing there.
+    fn of(gesture: PointerGesture) -> Option<PageGesture> {
         match gesture {
-            PointerGesture::Tap { at } => Some(JournalGesture::Tap { at }),
-            PointerGesture::Drag { by } => Some(JournalGesture::Scroll { by: -by.y }),
+            PointerGesture::Tap { at } => Some(PageGesture::Tap { at }),
+            PointerGesture::Drag { by } => Some(PageGesture::Scroll { by: -by.y }),
             PointerGesture::Zoom { .. } => None,
         }
     }
@@ -154,7 +154,7 @@ impl Plugin for PointerPlugin {
         app.init_resource::<Pointer>()
             .init_resource::<PointerShields>()
             .add_message::<PointerGesture>()
-            .add_message::<JournalGesture>()
+            .add_message::<PageGesture>()
             .add_systems(Update, read_pointer.in_set(GameSet::Input));
     }
 }
@@ -169,11 +169,12 @@ pub(crate) struct RawPointer<'w, 's> {
     wheel: MessageReader<'w, 's, MouseWheel>,
 }
 
-/// Whether the journal is open, and where its gestures go when it is.
+/// Whether a page such as the journal is open, and where its gestures go
+/// when one is.
 #[derive(SystemParam)]
-pub(crate) struct JournalPointer<'w> {
-    open: Option<Res<'w, JournalOpen>>,
-    gestures: MessageWriter<'w, JournalGesture>,
+pub(crate) struct PagePointer<'w> {
+    open: OpenPages<'w>,
+    gestures: MessageWriter<'w, PageGesture>,
 }
 
 pub(crate) fn read_pointer(
@@ -183,7 +184,7 @@ pub(crate) fn read_pointer(
     mut pointer: ResMut<Pointer>,
     mut gestures: MessageWriter<PointerGesture>,
     shields: Option<Res<PointerShields>>,
-    journal_pointer: JournalPointer,
+    page_pointer: PagePointer,
 ) {
     let RawPointer {
         windows,
@@ -191,10 +192,10 @@ pub(crate) fn read_pointer(
         touches,
         mut wheel,
     } = raw;
-    let JournalPointer {
-        open: journal,
-        gestures: mut journal_gestures,
-    } = journal_pointer;
+    let PagePointer {
+        open: pages,
+        gestures: mut page_gestures,
+    } = page_pointer;
     // A locked pointer (mouse look in the 3D view) points at nothing and
     // presses nothing.
     let cursor = windows
@@ -244,8 +245,8 @@ pub(crate) fn read_pointer(
         pressed: !contacts.is_empty(),
     });
     let made = tracker.update(&contacts, time.elapsed_secs());
-    if journal.is_some_and(|journal| journal.0) {
-        journal_gestures.write_batch(made.into_iter().filter_map(JournalGesture::of));
+    if pages.any() {
+        page_gestures.write_batch(made.into_iter().filter_map(PageGesture::of));
         let down: f32 = wheel
             .read()
             .map(|scroll| match scroll.unit {
@@ -254,7 +255,7 @@ pub(crate) fn read_pointer(
             })
             .sum();
         if down != 0.0 {
-            journal_gestures.write(JournalGesture::Scroll { by: down });
+            page_gestures.write(PageGesture::Scroll { by: down });
         }
         return;
     }

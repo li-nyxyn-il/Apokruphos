@@ -351,6 +351,108 @@ fn someone_too_hostile_to_talk_will_not_trade() {
     );
 }
 
+/// The number of the "Show me what you have" choice, if they are offered it.
+fn wares_line(world: &World, id: PersonId) -> Option<usize> {
+    world
+        .dialogue_options(id)
+        .iter()
+        .position(|option| option.text == "Show me what you have.")
+}
+
+/// Every merchant can be asked to trade, and nobody else can.
+#[test]
+fn merchants_and_only_merchants_offer_to_show_their_wares() {
+    let world = world();
+    for (index, person) in world.people.iter().enumerate() {
+        if person.is_player() {
+            continue;
+        }
+        let trades = trade_book().merchant(&person.key).is_some();
+        let offers = wares_line(&world, PersonId(index as u32)).is_some();
+        assert_eq!(offers, trades, "{}", person.key);
+    }
+}
+
+/// Asking opens the trade and keeps the talk open. While it is open a deal
+/// can be struck with them and nobody else, and things can be left behind.
+#[test]
+fn a_deal_is_struck_while_talking_to_the_merchant() {
+    let (mut world, ishvael) = at_stall("ishvael", 30);
+    player(&mut world).carry(item("staff", 1));
+    world.apply(Command::Interact { person: ishvael }).unwrap();
+    let line = wares_line(&world, ishvael).unwrap();
+    let events = world.apply(Command::Say { line }).unwrap();
+    assert!(events.contains(&Event::WaresShown { person: ishvael }));
+    assert_eq!(world.conversation, Some(ishvael));
+
+    world.apply(deal(ishvael, &[("salt", 1)], &[])).unwrap();
+    let staff = Command::Drop {
+        item: "Trail Staff".into(),
+        count: 1,
+    };
+    world.apply(staff).unwrap();
+    assert_eq!(world.conversation, Some(ishvael));
+    assert!(wares_line(&world, ishvael).is_some());
+
+    let syla = person(&world, "syla");
+    assert_eq!(
+        world.apply(deal(syla, &[("salt", 1)], &[])),
+        Err(CommandError::InConversation)
+    );
+}
+
+#[test]
+fn a_merchant_says_why_the_stall_is_shut() {
+    let night = |world: &mut World| world.hour = 21;
+    let seldyn = |world: &mut World| world.date = Date::new(192, 1, 5).unwrap();
+    type Change = fn(&mut World);
+    for (key, change, why, words) in [
+        ("syla", night as Change, ShutWhy::Night, "until morning"),
+        (
+            "merchant-maphlia-landyn",
+            seldyn as Change,
+            ShutWhy::RestDay,
+            "day of rest",
+        ),
+    ] {
+        let (mut world, id) = at_stall(key, 5);
+        change(&mut world);
+        stand_before(&mut world, id);
+        world.apply(Command::Interact { person: id }).unwrap();
+        let line = wares_line(&world, id).unwrap();
+        let events = world.apply(Command::Say { line }).unwrap();
+        let shut = Event::StallShut { person: id, why };
+        assert!(events.contains(&shut), "{key}: {events:?}");
+        assert!(event_line(&world, &shut).contains(words));
+        assert_eq!(world.conversation, Some(id));
+    }
+}
+
+/// Stacks of one thing across the party are one line, and coins are left out.
+#[test]
+fn the_party_s_pack_lists_each_thing_once_with_its_weight() {
+    let mut world = world();
+    let sheet = player(&mut world);
+    sheet.inventory.clear();
+    sheet.carry(Item::supply(ItemType::Copper, 9));
+    sheet.carry(item("metal", 2));
+    let mut token = item("metal", 1);
+    token.story = true;
+    sheet.carry(token);
+    let pack: Vec<_> = world
+        .party_pack()
+        .into_iter()
+        .map(|line| (line.name, line.count, line.load, line.story))
+        .collect();
+    assert_eq!(
+        pack,
+        [
+            ("Metal Bar".to_string(), 2, 20, false),
+            ("Metal Bar".to_string(), 1, 0, true)
+        ]
+    );
+}
+
 /// A tenth a day, the same whether the clock moves a day at a time, all at
 /// once, or with a deal every day, and even for a stall that keeps few.
 #[test]

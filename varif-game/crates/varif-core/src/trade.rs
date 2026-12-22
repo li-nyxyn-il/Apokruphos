@@ -51,6 +51,15 @@ impl PlacePrice {
         }
     }
 
+    /// As a line on a trade screen says it.
+    pub fn in_words(self) -> &'static str {
+        match self {
+            PlacePrice::Cheap => "cheap here",
+            PlacePrice::Usual => "usual price",
+            PlacePrice::Dear => "dear here",
+        }
+    }
+
     /// The price here in hundredths of the base price. PLACEHOLDER.
     pub fn percent(self) -> u32 {
         match self {
@@ -58,6 +67,16 @@ impl PlacePrice {
             PlacePrice::Usual => 100,
             PlacePrice::Dear => 150,
         }
+    }
+}
+
+/// What the regard of `who` ([`regard_percent`]) does to their prices.
+/// `None` when it does nothing.
+pub fn regard_words(who: &str, percent: u32) -> Option<String> {
+    match percent {
+        100 => None,
+        0..100 => Some(format!("{who} likes you: {}% off.", 100 - percent)),
+        _ => Some(format!("{who} does not like you: {}% more.", percent - 100)),
     }
 }
 
@@ -392,12 +411,25 @@ impl Stall {
 }
 
 /// Why a merchant's stall is shut.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ShutWhy {
     /// They are here, but not at the place they trade.
     AwayFromStall,
     Night,
     RestDay,
+}
+
+impl std::fmt::Display for ShutWhy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ShutWhy::AwayFromStall => write!(f, "they are not at their stall"),
+            ShutWhy::Night => write!(
+                f,
+                "the stalls are shut until morning; they open from {STALLS_OPEN}:00 to {STALLS_SHUT}:00"
+            ),
+            ShutWhy::RestDay => write!(f, "it is the day of rest, and nobody trades"),
+        }
+    }
 }
 
 /// One line of what a merchant has for sale.
@@ -426,6 +458,17 @@ pub enum Offer {
     DoesNotDealIn,
     /// It has a part in a story.
     NotForSale,
+}
+
+impl std::fmt::Display for Offer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Offer::Pays { price, .. } => write!(f, "pays {price} each"),
+            Offer::NotWorthACopper => write!(f, "not worth a copper here"),
+            Offer::DoesNotDealIn => write!(f, "does not deal in this"),
+            Offer::NotForSale => write!(f, "not for sale"),
+        }
+    }
 }
 
 /// One line of what the party could sell.

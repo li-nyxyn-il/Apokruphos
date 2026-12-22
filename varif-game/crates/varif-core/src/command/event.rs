@@ -1,6 +1,7 @@
 //! What happened: the events a command reports.
 
 use super::*;
+use crate::trade::ShutWhy;
 
 /// Something that happened in the world as the result of a command.
 ///
@@ -319,6 +320,16 @@ pub enum Event {
     /// An NPC taught the player the litany.
     LitanyTaught {
         person: PersonId,
+    },
+    /// A merchant showed the player what they have: a front end opens the
+    /// trade screen ([`crate::World::trade_view`]).
+    WaresShown {
+        person: PersonId,
+    },
+    /// A merchant was asked to trade, and is not trading now.
+    StallShut {
+        person: PersonId,
+        why: ShutWhy,
     },
     /// A conversation ended in a fight. [`Event::FightBegan`] follows once
     /// the conversation has closed.
