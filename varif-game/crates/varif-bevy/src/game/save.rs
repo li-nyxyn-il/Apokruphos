@@ -21,7 +21,7 @@ use super::travel::HudNote;
 use super::{GameWorld, LoadWorld};
 
 /// Where F5 writes and F9 reads. `save.ron` in the folder the game runs in,
-/// as the egui window and the CLI default to.
+/// as the CLI defaults to.
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct SavePath(pub PathBuf);
 

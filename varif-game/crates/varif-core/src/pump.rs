@@ -9,9 +9,9 @@
 //! keep using [`World::advance`] in minutes, and the scale does not shorten
 //! them.
 //!
-//! Every host uses these functions, so the egui window, the Bevy game and
-//! the rules tester run the clock the same way. The game and the egui
-//! window also put each frame that moves it into their [`Replay`].
+//! Every host uses these functions, so the Bevy game and the rules tester
+//! run the clock the same way. The game also puts each frame that moves it
+//! into its [`Replay`].
 
 use std::time::Duration;
 
