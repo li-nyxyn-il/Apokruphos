@@ -335,12 +335,7 @@ fn an_older_sheet_knows_no_rite() {
         sheet
     );
     let mut taught = sheet;
-    for (tongue, counts) in [
-        (Tongue::Yhlgori, true),
-        // Until the data no longer names it.
-        (Tongue::Ecumene, true),
-        (Tongue::Shentz, false),
-    ] {
+    for (tongue, counts) in [(Tongue::Yhlgori, true), (Tongue::Shentz, false)] {
         taught.tongues = vec![tongue];
         assert_eq!(RiteLore::from_sheet(&taught).yhlgori, counts, "{tongue:?}");
     }
