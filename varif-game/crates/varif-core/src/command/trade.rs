@@ -192,7 +192,7 @@ impl World {
         }
         for (key, count) in &sell {
             let good = book.good(key).expect("the good was checked");
-            if self.party_goods(good) < *count {
+            if self.party_carries(|item| good.is(item)) < *count {
                 return Err(CommandError::NotCarrying(good.label.clone()));
             }
             let (_, price) = open.prices(key).expect("the good was checked");
@@ -216,7 +216,7 @@ impl World {
         // Nothing below can be refused.
         for (key, count) in &sell {
             let good = book.good(key).expect("the good was checked");
-            self.take_party_goods(good, *count);
+            self.take_from_party(*count, |item| good.is(item));
             open.stall.add(key, *count);
         }
         let (_, consumed) = self.party_pays(paid);
@@ -241,32 +241,5 @@ impl World {
         events.extend(consumed);
         events.extend(self.advance(DEAL_MINUTES, AdvanceKind::Spend).events);
         Ok(events)
-    }
-
-    /// How many of `good` the whole party carries and could sell. Worn items
-    /// are not counted.
-    fn party_goods(&self, good: &crate::trade::Good) -> u32 {
-        self.party()
-            .filter_map(|person| person.sheet.as_ref())
-            .flat_map(|sheet| &sheet.inventory)
-            .filter(|item| good.is(item))
-            .fold(0, |sum, item| sum.saturating_add(item.count))
-    }
-
-    /// Takes `count` of `good` out of the party's packs, the player's first.
-    /// The caller has checked that they are there.
-    fn take_party_goods(&mut self, good: &crate::trade::Good, count: u32) {
-        let mut left = count;
-        let mut party: Vec<_> = self.people.iter_mut().filter(|p| p.in_party).collect();
-        party.sort_by_key(|person| !person.is_player());
-        for sheet in party.into_iter().filter_map(|p| p.sheet.as_mut()) {
-            for item in sheet.inventory.iter_mut().filter(|item| good.is(item)) {
-                let taken = item.count.min(left);
-                item.count -= taken;
-                left -= taken;
-            }
-            sheet.inventory.retain(|item| item.count > 0);
-        }
-        debug_assert_eq!(left, 0, "the packs were checked");
     }
 }

@@ -250,6 +250,11 @@ pub enum Event {
         item: String,
         slot: EquipSlot,
     },
+    /// The party left something behind ([`Command::Drop`]).
+    Dropped {
+        item: String,
+        count: u32,
+    },
     /// The player used an item in the pack. The item is still carried.
     Used {
         person: PersonId,

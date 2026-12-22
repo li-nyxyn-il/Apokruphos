@@ -173,6 +173,12 @@ impl World {
         {
             return Err(CommandError::CrossingClosed(closed.key.clone()));
         }
+        // Only setting out is checked, never a journey under way, so losing
+        // a companion or a horse on the road strands nobody.
+        let (load, limit) = (self.party_load(), self.party_load_limit());
+        if load > limit {
+            return Err(CommandError::Overloaded { load, limit });
+        }
         Ok((
             Journey {
                 from: here,

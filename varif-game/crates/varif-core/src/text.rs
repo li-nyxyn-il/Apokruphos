@@ -556,6 +556,8 @@ pub fn event_line(world: &World, event: &Event) -> String {
             "{} takes the {item} off the {slot} and puts it back in the pack.",
             person_name(world, *person)
         ),
+        Event::Dropped { item, count: 1 } => format!("The party leaves the {item} behind."),
+        Event::Dropped { item, count } => format!("The party leaves {item} ×{count} behind."),
         Event::Used { person, item } => {
             format!("{} uses the {item}.", person_name(world, *person))
         }
