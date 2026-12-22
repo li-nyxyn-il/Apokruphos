@@ -2,7 +2,7 @@ use super::*;
 use std::path::{Path, PathBuf};
 use varif_core::{
     load_world_with_quests, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
-    Blood, Heritage, PersonFile, Tongue,
+    Blood, Heritage, PersonFile, Sex, Tongue,
 };
 
 fn data_dir() -> PathBuf {
@@ -157,8 +157,25 @@ fn pinned_traits_hold_and_do_not_shift_other_draws() {
         assert_eq!(sb.blood, Blood::Blue);
         assert_eq!(sa.age, sb.age);
         assert_eq!(sa.akstada, sb.akstada);
-        assert_eq!(a.meta.sex, b.meta.sex);
+        assert_eq!(sa.sex, sb.sex);
     }
+}
+
+/// NPC-06: sex is on the sheet, and agrees with how they are addressed.
+#[test]
+fn everyone_has_a_sex_on_their_sheet_that_fits_their_address() {
+    let mut seen = std::collections::BTreeSet::new();
+    for npc in &batch(&shentzlia(40)).npcs {
+        let sex = npc.person.sheet.as_ref().unwrap().sex.expect("a sex");
+        let expected: &[&str] = match sex {
+            Sex::Female => &["Nivisi", "Hylvisi", "Visi"],
+            Sex::Male => &["Nivaer", "Hylvaer", "Vaer"],
+        };
+        assert!(expected.contains(&npc.meta.address.as_str()));
+        assert!(npc_file_text(npc, &shentzlia(40)).contains(&format!("sex: Some({sex:?})")));
+        seen.insert(sex);
+    }
+    assert_eq!(seen.len(), 2);
 }
 
 #[test]

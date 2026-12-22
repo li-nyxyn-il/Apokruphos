@@ -16,8 +16,8 @@
 //! NPC is left out.
 
 use super::data::{
-    Gate, LineDef, LineKind, LineTemplate, Marital, NameDef, NpcData, RegionDef, RoleDef, Sex,
-    Standing, Status,
+    Gate, LineDef, LineKind, LineTemplate, Marital, NameDef, NpcData, RegionDef, RoleDef, Standing,
+    Status,
 };
 use super::params::{OnExhaust, Params, MAX_COUNT};
 use super::registry::Registry;
@@ -25,7 +25,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use varif_core::rng::{roll_chance, roll_range, Rng};
 use varif_core::{
-    Akstada, Blood, Character, DialogueLine, FactionId, NewCharacter, PersonFile, Role, Tongue,
+    Akstada, Blood, Character, DialogueLine, FactionId, NewCharacter, PersonFile, Role, Sex, Tongue,
 };
 
 /// Why a batch could not be made.
@@ -80,7 +80,6 @@ pub struct NpcMeta {
     pub index: u32,
     /// The seed of their own stream.
     pub seed: u64,
-    pub sex: Sex,
     pub standing: Standing,
     /// Set for Line members only.
     pub marital: Option<Marital>,
@@ -389,7 +388,6 @@ impl<'a> Maker<'a> {
         let meta = NpcMeta {
             index,
             seed,
-            sex,
             standing,
             marital: line.map(|_| marital),
             given: given.name.clone(),
@@ -427,6 +425,7 @@ impl<'a> Maker<'a> {
                 attitude,
             },
             age,
+            sex: Some(sex),
             blood,
             heritage: region.heritage,
             akstada,

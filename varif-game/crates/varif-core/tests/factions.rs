@@ -302,6 +302,7 @@ fn a_followers_attitude_stays_inside_the_scale() {
             attitude: BASE_ATTITUDE,
         },
         age: 30,
+        sex: None,
         blood: varif_core::Blood::Red,
         heritage: varif_core::Heritage::Shentzi,
         akstada: varif_core::Akstada::Bastion,

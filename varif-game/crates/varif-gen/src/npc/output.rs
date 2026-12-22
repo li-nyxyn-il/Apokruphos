@@ -16,8 +16,7 @@ pub fn header(npc: &Npc, params: &Params) -> String {
             params.region, params.seed, m.index, m.seed
         ),
         format!(
-            "// {}, {}{}; addressed as {}.",
-            m.sex.name(),
+            "// {}{}; addressed as {}.",
             m.standing.name(),
             m.marital
                 .map(|mar| format!(", {}", mar.name()))

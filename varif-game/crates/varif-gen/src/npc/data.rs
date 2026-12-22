@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fmt;
-use varif_core::{Bucket, Heritage, SiteKind, Tongue};
+use varif_core::{Bucket, Heritage, Sex, SiteKind, Tongue};
 
 /// Where the generator's data file sits, from the data folder.
 pub const NPC_DATA_FILE: &str = "gen/npcs.ron";
@@ -35,25 +35,6 @@ impl Status {
             Status::Verify => "Verify",
             Status::Proposed => "Proposed",
             Status::Placeholder => "Placeholder",
-        }
-    }
-}
-
-/// A person's sex. The character sheet has no such field (NPC-06), so it
-/// lives only in the generator, where it picks name and address forms.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum Sex {
-    Female,
-    Male,
-}
-
-impl Sex {
-    pub const ALL: [Sex; 2] = [Sex::Female, Sex::Male];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Sex::Female => "female",
-            Sex::Male => "male",
         }
     }
 }

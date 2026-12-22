@@ -2,7 +2,9 @@
 
 use super::{combo, logic::blank_sheet, EditorContext};
 use bevy_egui::egui;
-use varif_core::{Akstada, Blood, Heritage, PersonFile, Role, Tongue, MAX_ATTITUDE, MIN_ATTITUDE};
+use varif_core::{
+    Akstada, Blood, Heritage, PersonFile, Role, Sex, Tongue, MAX_ATTITUDE, MIN_ATTITUDE,
+};
 
 pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, _context: &EditorContext) {
     let mut cast_only = file.sheet.is_none();
@@ -39,6 +41,16 @@ pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, _context: &EditorContext) {
 
             ui.label("Age");
             ui.add(egui::DragValue::new(&mut sheet.age).range(0..=999));
+            ui.end_row();
+
+            ui.label("Sex");
+            combo(
+                ui,
+                "sex",
+                &mut sheet.sex,
+                &[None, Some(Sex::Female), Some(Sex::Male)],
+                |sex| sex.map_or("not set", Sex::name),
+            );
             ui.end_row();
 
             ui.label("Blood");

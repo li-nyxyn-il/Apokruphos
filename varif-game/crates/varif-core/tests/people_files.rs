@@ -6,7 +6,7 @@ use std::path::Path;
 use varif_core::{
     check_person_file, load_world, load_world_with_people, person_file_of, person_file_text,
     read_people_dir, sandbox, Action, Choice, Command, Compare, Condition, DataError, DialogueTree,
-    Entry, Node, PersonFile, PersonId, SandboxSetup,
+    Entry, Node, PersonFile, PersonId, SandboxSetup, Sex,
 };
 
 mod common;
@@ -106,6 +106,27 @@ fn person_file_round_trips() {
             .unwrap_or_else(|e| panic!("{} should load back: {e}", original.key));
         assert_eq!(&again.people[i], original, "{} changed", original.key);
     }
+}
+
+/// Files and saves from before the field load without a sex, and stay
+/// without one when written back.
+#[test]
+fn sex_is_optional_and_kept_when_set() {
+    let sheet_of = |text: String| {
+        let world =
+            load_world_with_people(FIRST_LEG, &[("hest".to_string(), text)]).expect("it loads");
+        let at = index_of(&world, "hest");
+        let again = person_file_text(&person_file_of(&world, PersonId(at as u32)));
+        (world.people[at].sheet.clone().unwrap().sex, again)
+    };
+    let (sex, text) = sheet_of(hest_file("Hest"));
+    assert_eq!(sex, None);
+    assert!(!text.contains("sex"), "{text}");
+
+    let set = hest_file("Hest").replace("age: 34,", "age: 34, sex: Some(Female),");
+    let (sex, text) = sheet_of(set);
+    assert_eq!(sex, Some(Sex::Female));
+    assert_eq!(sheet_of(text).0, Some(Sex::Female));
 }
 
 fn gated_tree() -> DialogueTree {
