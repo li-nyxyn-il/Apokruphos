@@ -585,7 +585,7 @@ pub fn strategy_hud_text(
             "Drag to pan. Scroll or pinch to zoom. Tap a place. P for parchment."
         }
     } else {
-        "W/S to walk. Click to look round, Esc for the cursor. V for view. M for map."
+        "W/S to walk. Click to look round, Esc for the cursor. H to hunt. V for view. M for map."
     };
     lines.push(hint.to_string());
     lines.join("\n")
