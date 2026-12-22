@@ -1,8 +1,8 @@
-// Where each place sits on the map, for the window (varif-gui) to draw.
+// Where each place sits on the map, for the Bevy game to draw.
 // The rules of the world never read this file.
 //
 // Each entry is a place's key and its position on "The_Umbara_City_Names.png"
-// (the same picture as "umbara_roads_only.png", the window's map background,
+// (the same picture as "umbara_roads_only.png", the game's map background,
 // without the names), in pixels from the top-left corner of the full
 // 2770 x 2316 image. Each position is the centre of the place's dot, found
 // on the roads-only map and matched to its name on the City Names map.

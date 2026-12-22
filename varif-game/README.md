@@ -5,7 +5,7 @@
 The Apokruphos game, as a Rust workspace:
 - `varif-core` holds the state and rules of Varif, the world model, as a plain library with no game engine in it.
 - `varif-bevy` is the playable game and authoring editor, built in Bevy 0.20.
-- `varif-cli` is the command-line rules tester, and `varif-gui` is an earlier egui window (now frozen; new gameplay goes to `varif-bevy` only).
+- `varif-cli` is the command-line rules tester.
 
 ## Run it
 
@@ -13,11 +13,10 @@ Install Rust from <https://rustup.rs>, then from this folder:
 
 ```
 cargo test                        # run the core and CLI tests
-cargo test --workspace            # include varif-bevy and varif-gui
+cargo test --workspace            # include varif-bevy
 cargo bevy                        # play: the Bevy game
 cargo bevy -- --edit              # the editor: people, factions, the world and quests
 cargo bevy -- --view 3d           # the game with the 3D view (Pixel Vista; W/S walk a road, Shift runs, Tab changes road; right-drag turns the camera, the wheel zooms, V switches first and third person; F3 shows FPS in either view)
-cargo gui                         # the egui window (frozen)
 cargo run                         # walk the road at the command line (type `help`)
 cargo run -- check-data           # check the data in data/: errors and warnings
 cargo run -- check-data --strict  # the same, but warnings fail too
@@ -26,7 +25,7 @@ cargo run -- road-shapes          # trace the slice roads' shapes from the map
 cargo run -- gen-npcs --place yhlgrym --count 6   # generate NPCs who live at a place
 ```
 
-The first build of `cargo bevy` or `cargo gui` takes a few minutes while the engine compiles.
+The first build of `cargo bevy` takes a few minutes while the engine compiles.
 
 `check-data` loads the data the way the game does.
 - **Errors** are what the game refuses to load. A height or biome map in `data/world/maps` that cannot be read (wrong size or kind, a scale that does not divide 744, a colour no biome has) is an error too.
@@ -100,16 +99,13 @@ Its changes go to the world as `Command::Debug` (`varif_core::DebugCommand`) thr
 
 ## Play it in a browser
 
-Every push to `main` that touches this folder builds both front ends for the web and publishes them (the `Web build` workflow, `.github/workflows/web.yml`):
+Every push to `main` that touches this folder builds the Bevy game for the web and publishes it at <https://li-nyxyn-il.github.io/Apokruphos/> (the `Web build` workflow, `.github/workflows/web.yml`).
 
-- the Bevy game at <https://li-nyxyn-il.github.io/Apokruphos/>;
-- the egui window at <https://li-nyxyn-il.github.io/Apokruphos/egui/>.
+Two old addresses forward to the front page: `/bevy/`, where the game used to be, and `/egui/`, where the retired egui window was. The new game cannot open saves that window kept in the browser.
 
-The old Bevy address, `/bevy/`, forwards to the front page. egui saves made before the move still load at `/egui/`, because the browser keeps them for the whole site.
+The Bevy game draws with WebGPU (from roadmap step 40), so it needs a browser that offers it, such as a recent desktop Chrome or Edge. Other browsers get a notice saying so. Phones are not a target.
 
-The Bevy game draws with WebGPU (from roadmap step 40), so it needs a browser that offers it, such as a recent desktop Chrome or Edge. Other browsers get a notice that points to the egui window. Phones are no longer a target for the Bevy game; the egui window still works on them.
-
-In the browser the data is built in. In the egui window, **Save** and **Load** use the browser's own storage under the name in the save box. A save made on the phone stays on the phone. The Bevy game saves with **F5** and loads with **F9** (`save.ron`), on the desktop only: in the browser both keys say saving is not available. Its web build also leaves the editor out.
+In the browser the data is built in. The game saves with **F5** and loads with **F9** (`save.ron`), on the desktop only: in the browser both keys say saving is not available. Its web build also leaves the editor out.
 
 To try a web build on this computer first, install the web target and Trunk once:
 
@@ -118,7 +114,7 @@ rustup target add wasm32-unknown-unknown
 cargo install --locked trunk
 ```
 
-Then, from `crates/varif-bevy` (the game) or `crates/varif-gui` (the window):
+Then, from `crates/varif-bevy`:
 
 ```
 trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's address from a phone on the same Wi-Fi
@@ -131,7 +127,6 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `crates/varif-core` | The library: types, rules, commands and events |
 | `crates/varif-bevy` | The Bevy game (`cargo bevy`) and the editor (`cargo bevy -- --edit`) |
 | `crates/varif-cli` | The command-line front end and rules tester (`varif`) |
-| `crates/varif-gui` | The earlier egui window (`varif-gui`, frozen) |
 | `crates/varif-gen` | Authoring generators the game never calls: the NPC generator behind `varif gen-npcs` |
 | `data/world/` | The world data, split into seven files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron` (with shapes and any crossings), `cast.ron`, `dialogue.ron` and `towns.ron` (the town grids, placeholders for now) |
 | `data/world/maps/` | The height map (`height.png`, 16-bit grey, black at sea level) and biome map (`biome.png`, indexed colour) the ground will be generated from, each with a sidecar (`height.ron`, `biome.ron`) giving its scale, offset and, for height, the height of white; and the biome table (`biome_table.ron`), the 12 biomes and their map colours. The maps are placeholders of the slice route for now |
@@ -232,7 +227,7 @@ Plain `cargo bevy` is the game.
   - To change someone who is already there, such as Jonnoj, open them, edit, and save.
   - The editor then says the copy in `world/cast.ron` is shadowed, and you can delete it by hand.
 - Two files with the same key is a load error, and so is a file whose name is not its key.
-- The command-line program, the window and the Bevy game all read `data/people/` and `data/quests/`, and the web builds embed them.
+- The command-line program and the Bevy game both read `data/people/` and `data/quests/`, and the web build embeds them.
 
 **Factions.** `data/factions.ron` holds the full faction hierarchy (Umbara, 11 Pynumbri, 28 provinces, 73 counties, 28 Lines, plus orders and other factions), shared `role_sets`, and `crime_kinds`. Each faction has:
 - a `key`: lowercase letters, digits, `-` and `_`. People, quests and dialogue refer to it.
@@ -336,7 +331,7 @@ Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, Grant
   - In the world, a fight opens when someone is too hostile to talk to, when a dialogue choice starts combat, or when the player attacks someone (`attack` in the command-line game). The clock turns turn-based until it ends, and each round spends 6 game seconds.
   - The party plans with `SubmitPlans`; `AutoResolve` plays the fight out. The enemy planner (`plan_side`, from the NPC Combat AI design) plans every other side from the fight as it stands, never from the party's orders, and plays the party too in `AutoResolve`. Each fighter has an archetype: a bandit is a Raider (goes for the weakest, breaks early, runs when hurt), a holder of a `guard` role a Guard (holds its post, never leaves its leash, steady), anyone else a Brawler (presses in, defends when hurt), and animals in `data/mobs/` use Beast or PackHunter. The planner works out where each opponent could stand and strike on each sub-step (its reach zone), plays each opponent three ways (it holds, closes or steps back, weighted by what it did in its last 2 rounds), and scores a short list of plans (strike, close in, wait on guard, intercept, flank, kite, break off, defend) by expected damage dealt against damage risked. The side picks one target to focus, stops sending fighters at it once their expected damage passes 130% of its health as seen, and gives each fighter its own cell beside it. Health is seen only as a band of four. Morale starts at willpower, falls with hits, lost health bands, fallen allies and being outnumbered, rises while the side's leader stands (the player leads the party, the person the fight is with leads the foes), and a fighter at or below its break value may break. A broken fighter runs for an exit; if an opponent could strike it on the way it first backs off to the safest cell and runs the next round. A person who is cornered (the way out is cut within 3 sub-steps, or there is none, or the leader is down and fewer than half the side stand) may yield instead (`Order::Yield`): they leave the fight where they stand and nobody strikes them. Whether a faction's members may yield is its `surrender` setting in the factions file (inherited from the parent; yes when none says). Animals never yield. When a leader falls or half a side is down, everyone left on that side rolls morale. The PackHunter archetype (used by wolves and other pack predators in `data/mobs/`) stalks at Far until its pack is in position, breaks with its pack, and breaks when outnumbered. Left alone for 2 rounds a broken fighter rallies. Each round reports why each planned fighter did what it did, after it is played. The Bevy game has a placeholder fight screen (combat spec C4): the field as a grid, with the chosen fighter's range bands and the party's planned paths drawn on it, and a timeline of the round's 6 sub-steps for each party fighter. Tap one of the party, then a cell to move there or a foe to strike it (closing in first when it is out of reach); Defend, Hold, Flee and Yield add those orders, Undo and Clear take them back, Go commits the round and Auto lets the fight play out. The preview holds every target still, because the enemy's orders are hidden. Each played round is then shown back one sub-step at a time, with Faster and Skip. The window (egui) is frozen and still plays a fight out at once.
   - Fighting back, and harming a bandit, is no crime; the player's first strike at anyone else is an assault.
-  - When a side wins, it decides what happens to everyone on the losing side who went down or yielded (combat spec C6): Kill, Rob (their coins are taken), Capture (nothing holds a captive yet, so this only raises `Captured` for quests and the story) or Leave. When the party wins, the fight waits for the player's `ChooseFate` for each fallen foe (`fate` in the command-line game, the Kill, Rob, Capture and Leave buttons on the Bevy fight screen; the egui window leaves them all). When another side wins, it draws each fate from its faction's defeat table (`defeat` in the factions file, with a row for the player and one for followers, inherited from the parent): the default 70 times in 100, otherwise another allowed fate. Bandits rob by default; a faction with no table anywhere above it allows Rob, Capture and Leave and means Leave. Killing someone is murder and robbing them theft when the player does it, except that killing someone whose side opened the fight is self-defence and harming a bandit is no crime. A party member who yields may be refused: the party always takes a yield, but another side takes it only when the fate it means for the yielder is not Kill, when it is losing, when its fighters are calm (aggression under 50), or on a 25% draw, and hunting animals never take one. A refused fighter stays on their feet.
+  - When a side wins, it decides what happens to everyone on the losing side who went down or yielded (combat spec C6): Kill, Rob (their coins are taken), Capture (nothing holds a captive yet, so this only raises `Captured` for quests and the story) or Leave. When the party wins, the fight waits for the player's `ChooseFate` for each fallen foe (`fate` in the command-line game, the Kill, Rob, Capture and Leave buttons on the Bevy fight screen). When another side wins, it draws each fate from its faction's defeat table (`defeat` in the factions file, with a row for the player and one for followers, inherited from the parent): the default 70 times in 100, otherwise another allowed fate. Bandits rob by default; a faction with no table anywhere above it allows Rob, Capture and Leave and means Leave. Killing someone is murder and robbing them theft when the player does it, except that killing someone whose side opened the fight is self-defence and harming a bandit is no crime. A party member who yields may be refused: the party always takes a yield, but another side takes it only when the fate it means for the yielder is not Kill, when it is losing, when its fighters are calm (aggression under 50), or on a 25% draw, and hunting animals never take one. A refused fighter stays on their feet.
   - Hard hits and going down leave lasting wounds, saved on the sheet. A wound lowers the most health the body can hold until it heals, a day off each midnight and one more for a night at an inn or a residence. Everyone still alive gets up after the fight with their wounds, at 1 health if they went down.
   - Spirits, rites and mounts (combat spec C7). The mahni (wraiths) and the whyndigo (a daemon kryptid) are species in `data/mobs/`, met through `MeetMobs` until their height, mist and hour spawn rule exists. Ordinary weapons pass through a wraith, and a spirit's reach drains resilience instead of health: at 0 resilience a fighter goes down, with no wound, and drained resilience stays drained after the fight. A kryptid's body takes ordinary blows. Anyone can raise a ward (`Order::Ward`, spirits hit less often for this round and the next) or speak a rite at a spirit within Near (`Order::Rite`), which harms it when performed correctly (more often with level and willpower) and does nothing when not. A spirit brought down by a rite or by a blow from someone wearing a spirit-bane item (`SpiritBane` effect) is banished and needs no fate; a kryptid body slain with an ordinary weapon leaves its spirit, for haunting (C8). Wraiths go for whoever has least resilience, fear rites and wards rather than weapons, and leave the fight by daylight. While the party travels on horseback, each member fights mounted: rider and horse are one unit that moves faster and holds its cell as a horse, a hit lands on either, and a horse can be killed (the rider is thrown and the party goes on foot), bolt or be led off (`Order::Dismount`). Each member's horse keeps its health, resilience and wounds between fights. On the Bevy fight screen, tapping a wraith speaks a rite at it, and Ward and Dismount add those orders.
   - Haunting (combat spec C8). A spirit that is not eradicated haunts the player: when wraiths beat the party (`Haunt` is now a fate, the mahni's and whyndigo's default for the player and only ever a spirit's), when a rite at a spirit is performed wrongly, and when a kryptid body is slain with an ordinary weapon (the `Kill` fate). Each haunt is a record on the world (`World.haunts`) and takes a flat 10 off the player's maximum resilience, stacking to at most 30. A haunting spirit lies quiet until the player spends two nights in a row at a place at or above the mountain height (`Place.elevation`, in metres), when it attacks at the end of the second night, or until the party meets new wraiths, when it joins that fight. A spirit that comes back and is beaten without a rite goes quiet again and still haunts; one banished in a fight is eradicated and its haunt ends, as does `LiftHaunt`, the placeholder hook for the rites mechanic. A spirit that only withdraws, or a party that runs, starts no haunt.

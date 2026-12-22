@@ -1,16 +1,12 @@
-# Builds the two web versions of the game, and on every push to main
-# publishes both to GitHub Pages, so the latest builds can be opened from a
-# phone:
+# Builds the web version of the Bevy game, and on every push to main
+# publishes it to GitHub Pages:
 #
-#   the Bevy game    https://li-nyxyn-il.github.io/Apokruphos/
-#   the egui window  https://li-nyxyn-il.github.io/Apokruphos/egui/ (frozen)
+#   https://li-nyxyn-il.github.io/Apokruphos/
 #
-# The old Bevy address, /bevy/, forwards to the front page. The egui
-# window's saves are kept by the browser for the whole site, so they still
-# load at /egui/.
+# Two old addresses forward to the front page: /bevy/, where the game used to
+# be, and /egui/, where the retired egui window was.
 #
-# A pull request only builds them, to show they still compile for the
-# browser.
+# A pull request only builds it, to show it still compiles for the browser.
 #
 # One-time setup: in the repository's Settings > Pages, set Source to
 # "GitHub Actions".
@@ -43,21 +39,11 @@ concurrency:
 
 jobs:
   build:
-    name: trunk build ${{ matrix.crate }}
+    name: trunk build varif-bevy
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Served at the root of the site.
-          - crate: varif-bevy
-            under: ""
-          # Served under /egui/.
-          - crate: varif-gui
-            under: "egui/"
     defaults:
       run:
-        working-directory: varif-game/crates/${{ matrix.crate }}
+        working-directory: varif-game/crates/varif-bevy
     steps:
       - uses: actions/checkout@v4
 
@@ -68,7 +54,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: varif-game
-          key: web-${{ matrix.crate }}
+          key: web-varif-bevy
 
       # Trunk builds the crate for the browser and fetches the matching
       # wasm-bindgen and wasm-opt itself.
@@ -84,7 +70,7 @@ jobs:
         continue-on-error: true
 
       - name: Build
-        run: trunk build --release --public-url "${{ steps.pages.outputs.base_path || '/Apokruphos' }}/${{ matrix.under }}"
+        run: trunk build --release --public-url "${{ steps.pages.outputs.base_path || '/Apokruphos' }}/"
 
       - name: Report the size
         run: |
@@ -95,10 +81,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.crate }}
-          path: varif-game/crates/${{ matrix.crate }}/dist
+          name: varif-bevy
+          path: varif-game/crates/varif-bevy/dist
 
-  # Puts the two builds together into one site bundle for Pages.
+  # Puts the build and the forwarding pages into one site bundle for Pages.
   bundle:
     name: bundle the site
     if: github.event_name != 'pull_request'
@@ -110,16 +96,11 @@ jobs:
           name: varif-bevy
           path: site
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: varif-gui
-          path: site/egui
-
-      # The Bevy game used to live at /bevy/. This page sends old links and
-      # bookmarks there on to the front page.
-      - name: Forward the old Bevy address
+      # Sends old links and bookmarks on to the front page: the game used to
+      # live at /bevy/, and the retired egui window at /egui/.
+      - name: Forward the old addresses
         run: |
-          mkdir -p site/bevy
+          mkdir -p site/bevy site/egui
           cat > site/bevy/index.html <<'HTML'
           <!DOCTYPE html>
           <html lang="en">
@@ -134,6 +115,7 @@ jobs:
           </body>
           </html>
           HTML
+          cp site/bevy/index.html site/egui/index.html
 
       - uses: actions/upload-pages-artifact@v3
         with:
