@@ -43,6 +43,7 @@ pub(crate) struct FrameSetting<'w> {
     looking: Looking<'w>,
     time: Res<'w, Time>,
     lights: Res<'w, LocalLights>,
+    clouds: Res<'w, Clouds>,
 }
 
 /// Builds this frame's [`EffectsFrame`]: the scene placed from the floating
@@ -65,6 +66,7 @@ pub(crate) fn update_effects_frame(
         looking,
         time,
         lights,
+        clouds,
     } = setting;
     let strategy = holders.strategy;
     let palette = palette.get_or_insert_with(Palette::bundled);
@@ -113,6 +115,11 @@ pub(crate) fn update_effects_frame(
     };
     let time_step = light_tick(time.elapsed_secs_f64()) as u32;
     let file = &keys.0;
+    let drawn_by = if in_strategy {
+        LightingState::clear_day(file)
+    } else {
+        *light
+    };
     let wanted = EffectsFrame {
         // The sun disc and haze follow the sun at the whole minute; the
         // surfaces' light steps (and is opposite the sun at night).
@@ -132,11 +139,8 @@ pub(crate) fn update_effects_frame(
         }),
         haze_bands,
         smokes,
-        light: if in_strategy {
-            LightingState::clear_day(file)
-        } else {
-            *light
-        },
+        light: drawn_by,
+        clouds: origin.and_then(|origin| CloudDeck::of(&clouds, origin, &drawn_by)),
         star_colours: [file.stars.colour, file.stars.twinkle_colour].map(linear),
         moon_colours: [file.moon.disc, file.moon.shade].map(linear),
         smoke_lean: smoke_lean(sky.as_ref().and_then(|sky| sky.weather)),

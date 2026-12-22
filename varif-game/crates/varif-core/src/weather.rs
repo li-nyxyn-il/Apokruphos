@@ -414,32 +414,47 @@ fn place_hash(place: &str) -> u64 {
 /// The weather at `place` (a region's key) in `climate` at absolute game
 /// hour `hour`, for the game of `seed`.
 pub fn weather_at(seed: u64, climate: &Climate, place: &str, hour: u64) -> Weather {
+    *weather_since_epoch(seed, climate, place, hour)
+        .last()
+        .expect("an epoch holds at least its first hour")
+}
+
+/// The weather of every hour from the start of `hour`'s epoch to `hour`
+/// itself, as [`weather_at`] gives each: what has blown since the epoch
+/// began, for the view's drifting clouds.
+pub fn weather_since_epoch(seed: u64, climate: &Climate, place: &str, hour: u64) -> Vec<Weather> {
     let place = place_hash(place);
     let epoch = hour / EPOCH_HOURS;
     let start = epoch * EPOCH_HOURS;
     let draw = |step: u64, field: u64| derive(seed, DOMAIN_WEATHER, &[place, epoch, step, field]);
     // Steps 0 to WARMUP_HOURS - 1 warm the chain up on the hours before the
     // epoch; then one step an hour from its start to `hour`.
-    let mut sky = SkyState::Clear;
-    let steps = WARMUP_HOURS + (hour - start);
-    for step in 0..steps {
+    let step_on = |sky: SkyState, step: u64| {
         let at = (start + step).saturating_sub(WARMUP_HOURS);
         let Some(table) = climate.table(season_of_hour(at)) else {
-            continue;
+            return sky;
         };
-        sky = table.next(sky, draw(step, 0));
-    }
+        table.next(sky, draw(step, 0))
+    };
     let swing = roll_range(draw(0, 1), 0, 90) as i32 - 45;
-    let turn = roll_range(draw(steps, 2), 0, 30) as i32 - 15;
-    let wind_from_deg =
-        (i32::from(climate.prevailing_wind_deg) + swing + turn).rem_euclid(360) as u16;
-    let (low, high) = sky.wind_force();
-    Weather {
-        sky,
-        wind_from_deg,
-        wind_force: roll_range(draw(steps, 3), low, high) as u8,
-        visibility: sky.visibility(),
+    let weather = |sky: SkyState, steps: u64| {
+        let turn = roll_range(draw(steps, 2), 0, 30) as i32 - 15;
+        let (low, high) = sky.wind_force();
+        Weather {
+            sky,
+            wind_from_deg: (i32::from(climate.prevailing_wind_deg) + swing + turn).rem_euclid(360)
+                as u16,
+            wind_force: roll_range(draw(steps, 3), low, high) as u8,
+            visibility: sky.visibility(),
+        }
+    };
+    let mut sky = (0..WARMUP_HOURS).fold(SkyState::Clear, step_on);
+    let mut hours = vec![weather(sky, WARMUP_HOURS)];
+    for step in WARMUP_HOURS..WARMUP_HOURS + (hour - start) {
+        sky = step_on(sky, step);
+        hours.push(weather(sky, step + 1));
     }
+    hours
 }
 
 #[cfg(test)]
