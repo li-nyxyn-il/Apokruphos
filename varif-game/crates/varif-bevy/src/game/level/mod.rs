@@ -1,0 +1,717 @@
+//! Switching levels (Pixel Vista roadmap step 66, old step 38): dropping in
+//! from the strategy view into the core's active [`Bubble`] around the party,
+//! walking freely on the generated ground ([`FreeWalk`]), and pulling back
+//! out.
+//!
+//! All world mutations stay in `GameSet::Command` here (D11): the 3D view
+//! only reads [`ActiveBubble`] and [`GameWorld`].
+
+use std::sync::Arc;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use varif_core::{Bubble, BubbleError, PlaceId, World as VarifWorld, WorldCell, WorldGen};
+
+use super::commands::{apply_commands, CommandRefused, CoreEvent};
+use super::mode::Mode;
+use super::playback::PlaybackQueue;
+use super::travel::{perform_actions, HudAction, HudNote, MapOpen};
+use super::world_res::{GameWorld, WorldGeneration};
+use super::GameSet;
+use crate::render::view3d::ground::built_in_ground;
+use crate::render::view3d::rig::CameraRig;
+use crate::View;
+
+/// Walking speed on the generated ground with the keyboard, in cells per
+/// second (3 cells/s = 6 m/s, matching spec §2.3).
+/// PLACEHOLDER.
+pub const WALK_CELLS_PER_SECOND: f32 = 3.0;
+
+/// Sprint multiplier when holding Shift while walking on the ground.
+/// PLACEHOLDER.
+pub const WALK_SPRINT: f32 = 2.0;
+
+/// The generated world (`WorldGen`) for the active [`WorldGeneration`], shared
+/// between [`LevelPlugin`] (for [`Bubble`] drop-in / stepping / pull-out) and
+/// the 3D ground renderer so it is built once per world.
+#[derive(Resource, Clone)]
+pub struct WorldGround {
+    pub gen: Arc<WorldGen>,
+    pub generation: u32,
+}
+
+/// The active 3 × 3 chunk core bubble when the player has dropped in from the
+/// strategy view, or `None` while viewing the strategy map.
+#[derive(Resource, Default, Clone, Debug)]
+pub struct ActiveBubble(pub Option<Bubble>);
+
+impl ActiveBubble {
+    /// True while the player is dropped into the 3D ground.
+    pub fn is_dropped_in(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// The party's current cell in the bubble, if dropped in.
+    pub fn party_cell(&self) -> Option<WorldCell> {
+        self.0.as_ref().map(|b| b.party)
+    }
+}
+
+/// Requests to switch between the strategy level and the dropped-in ground,
+/// or to walk on the ground while dropped in.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LevelAction {
+    /// Drop in from the strategy view at the party's current position.
+    DropIn,
+    /// Pull back out from the active bubble to the strategy view.
+    PullOut,
+    /// Set out from the party's current town along the shaped road to `PlaceId`.
+    SetOut(PlaceId),
+    /// Step the party to an adjacent [`WorldCell`] in the active bubble.
+    Step(WorldCell),
+    /// Step as [`LevelAction::Step`] does, paying this many quarter-seconds
+    /// off the road ([`Bubble::step_paying`]): the free walk's step.
+    StepPaying(WorldCell, u32),
+}
+
+/// True when [`Bubble::drop_in`] can succeed for `world` on `gen` without
+/// blocking on camp, conversation, or combat.
+pub fn can_drop_in(world: &VarifWorld, gen: &WorldGen) -> bool {
+    if world.camped || world.conversation.is_some() || world.fight.is_some() {
+        return false;
+    }
+    if world.off_road.is_some() {
+        return true;
+    }
+    if let Some(journey) = world.journey {
+        let key = |id: PlaceId| world.place(id).map(|p| p.key.as_str()).unwrap_or("");
+        return gen.roads.line(key(journey.from), key(journey.to)).is_some();
+    }
+    let Some(place) = world.place(world.party_at) else {
+        return false;
+    };
+    if place.grid.is_some() {
+        return world.party_cell().is_some();
+    }
+    gen.roads
+        .lines
+        .iter()
+        .any(|line| line.from == place.key || line.to == place.key)
+}
+
+/// The way `(forward, right)` keyboard input walks with the camera heading
+/// `yaw_degrees` (clockwise from north), as a unit vector in cells with x
+/// east and y south: any heading, not only the four along the grid. `None`
+/// when no key is held or the keys cancel out.
+pub fn walk_direction(forward: f32, right: f32, yaw_degrees: f32) -> Option<Vec2> {
+    let (sin, cos) = yaw_degrees.to_radians().sin_cos();
+    // Forward is (sin, -cos); right is (cos, sin).
+    let way = Vec2::new(forward * sin + right * cos, -forward * cos + right * sin);
+    way.try_normalize()
+}
+
+/// How far from its cell's centre the party may stand when the step out
+/// is refused, in cells: just short of the edge.
+pub const FREE_WALK_EDGE: f32 = 0.45;
+
+/// How far back from a refused edge the party must walk, in cells from the
+/// centre, before that cell is tried again.
+pub const FREE_WALK_BACK_OFF: f32 = 0.35;
+
+/// Free walking on the ground: where the party stands inside its cell.
+///
+/// The core still keeps the party on whole cells and walks it there by
+/// [`Bubble::step`], so the clock, encounters and saves see what they saw
+/// before. The view keeps the rest: an offset from the cell's centre that
+/// moves smoothly in any direction, and a step sent to the core each time
+/// the offset crosses into a next-door cell. A refused step holds the party
+/// against that edge and lets it slide along it; that cell is not tried
+/// again until the party moves on or walks back from the edge. In a fight the offset snaps back to the
+/// centre, so fights stay on the grid.
+#[derive(Resource, Default, Clone, Debug, PartialEq)]
+pub struct FreeWalk {
+    /// The cell the offset is measured in.
+    pub cell: Option<WorldCell>,
+    /// From the cell's centre, in cells, x east and y south; each in
+    /// `[-0.5, 0.5]`.
+    pub offset: Vec2,
+    /// How far the party has walked since its last step, in cells.
+    walked: f32,
+    /// Game time walked and not yet paid, in quarter-seconds: what rounding
+    /// each step's cost to whole quarters left over.
+    owed: f32,
+    /// A step sent and not yet seen.
+    pending: Option<Pending>,
+    /// The cell the last refused step went to.
+    blocked: Option<WorldCell>,
+}
+
+/// A step [`FreeWalk`] sent to the core: the cell, the offset there, and
+/// what is still owed once it is paid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pending {
+    to: WorldCell,
+    offset: Vec2,
+    owed: f32,
+}
+
+impl FreeWalk {
+    /// Catches up with the party's cell after the core has had the step:
+    /// taken, refused, or the party moved some other way.
+    pub fn settle(&mut self, party: WorldCell) {
+        let pending = self.pending.take();
+        match (self.cell, pending) {
+            (_, Some(step)) if step.to == party => {
+                self.cell = Some(step.to);
+                self.offset = step.offset;
+                self.owed = step.owed;
+                self.walked = 0.0;
+                self.blocked = None;
+            }
+            (Some(here), Some(step)) if here == party => {
+                if step.to.x != here.x {
+                    self.offset.x = self.offset.x.clamp(-FREE_WALK_EDGE, FREE_WALK_EDGE);
+                }
+                if step.to.y != here.y {
+                    self.offset.y = self.offset.y.clamp(-FREE_WALK_EDGE, FREE_WALK_EDGE);
+                }
+                self.blocked = Some(step.to);
+            }
+            (here, _) if here != Some(party) => {
+                *self = FreeWalk {
+                    cell: Some(party),
+                    ..default()
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Moves by `motion` cells. When the party crosses into a next-door
+    /// cell, gives that cell and what the step pays in quarter-seconds: the
+    /// distance walked since the last step at the pace of the cell entered,
+    /// from `cost`, its price for one whole cell ([`Bubble::step_cost`]).
+    /// So a diagonal pays its straight length, not the two cells it
+    /// crosses. Call [`FreeWalk::settle`] first.
+    pub fn advance(
+        &mut self,
+        motion: Vec2,
+        cost: impl Fn(WorldCell) -> Option<u32>,
+    ) -> Option<(WorldCell, Option<u32>)> {
+        let here = self.cell?;
+        let before = self.offset;
+        let next = before + motion;
+        if let Some(blocked) = self.blocked {
+            let way = Vec2::new((blocked.x - here.x) as f32, (blocked.y - here.y) as f32);
+            if next.dot(way) < FREE_WALK_BACK_OFF {
+                self.blocked = None;
+            }
+        }
+        self.offset = next.clamp(Vec2::splat(-0.5), Vec2::splat(0.5));
+        let over = next.abs() - Vec2::splat(0.5);
+        let mut ways = [
+            (over.x, IVec2::new(next.x.signum() as i32, 0)),
+            (over.y, IVec2::new(0, next.y.signum() as i32)),
+        ];
+        if over.y > over.x {
+            ways.swap(0, 1);
+        }
+        let Some((_, way)) = ways
+            .into_iter()
+            .find(|&(over, way)| over > 0.0 && Some(here.offset(way.x, way.y)) != self.blocked)
+        else {
+            self.walked += (self.offset - before).length();
+            return None;
+        };
+        self.walked += motion.length();
+        let to = here.offset(way.x, way.y);
+        let (quarters, owed) = match cost(to) {
+            Some(whole) => {
+                let due = whole as f32 * self.walked + self.owed;
+                let paid = due.round().max(0.0);
+                (Some(paid as u32), due - paid)
+            }
+            None => (None, 0.0),
+        };
+        self.pending = Some(Pending {
+            to,
+            offset: (next - way.as_vec2()).clamp(Vec2::splat(-0.5), Vec2::splat(0.5)),
+            owed,
+        });
+        Some((to, quarters))
+    }
+
+    /// Back to the cell's centre, as a fight wants.
+    pub fn centre(&mut self) {
+        self.offset = Vec2::ZERO;
+        self.pending = None;
+    }
+}
+
+/// Manages [`WorldGround`], [`ActiveBubble`], and [`LevelAction`]s.
+pub struct LevelPlugin;
+
+impl Plugin for LevelPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<ActiveBubble>()
+            .init_resource::<super::save::SavePath>()
+            .init_resource::<super::save::PendingGround>()
+            .add_message::<super::save::SaveAction>()
+            .init_resource::<FreeWalk>()
+            .add_message::<LevelAction>()
+            .add_systems(
+                Update,
+                super::save::read_save_keys
+                    .in_set(GameSet::Input)
+                    .run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                super::save::run_save_actions
+                    .in_set(GameSet::Command)
+                    .before(super::commands::load_worlds)
+                    .run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                read_level_keys
+                    .in_set(GameSet::Input)
+                    .before(perform_actions)
+                    .run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                (ensure_world_ground, apply_level_actions, give_road_biomes)
+                    .chain()
+                    .in_set(GameSet::Command)
+                    .after(apply_commands)
+                    .before(super::clock::pump_clock)
+                    .run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                (live_on_the_ground, ground_new_fights)
+                    .chain()
+                    .in_set(GameSet::Command)
+                    .after(super::clock::pump_clock)
+                    .run_if(resource_exists::<GameWorld>),
+            );
+    }
+}
+
+/// While the clock runs in real time, the creatures around a party that is
+/// dropped in live through the seconds it moved, and may come at the party
+/// ([`Bubble::pass_time`]). A step pays its own time in [`Bubble::step`].
+fn live_on_the_ground(
+    seconds: Option<ResMut<super::clock::GroundSeconds>>,
+    ground: Option<Res<WorldGround>>,
+    mut bubble: ResMut<ActiveBubble>,
+    mut game: ResMut<GameWorld>,
+    mut events: MessageWriter<CoreEvent>,
+    mut refused: MessageWriter<CommandRefused>,
+) {
+    let Some(mut seconds) = seconds.filter(|s| s.0 > 0) else {
+        return;
+    };
+    let quarters = std::mem::take(&mut seconds.0).saturating_mul(4);
+    let (Some(ground), true) = (ground, bubble.is_dropped_in()) else {
+        return;
+    };
+    let Some(active) = bubble.0.as_mut() else {
+        return;
+    };
+    match active.pass_time(&mut game.0, &ground.gen, quarters) {
+        Ok(began) => {
+            events.write_batch(began.into_iter().map(CoreEvent));
+        }
+        Err(BubbleError::Refused(error)) => {
+            refused.write(CommandRefused(error));
+        }
+        Err(_) => {}
+    }
+}
+
+/// A fight that begins while the party is dropped in moves onto the
+/// generated ground around the party ([`varif_core::World::lay_fight_on_ground`]),
+/// before its first round is planned.
+fn ground_new_fights(
+    mut events: MessageReader<CoreEvent>,
+    bubble: Res<ActiveBubble>,
+    mut game: ResMut<GameWorld>,
+) {
+    let began = events
+        .read()
+        .any(|CoreEvent(event)| matches!(event, varif_core::Event::FightBegan { .. }));
+    if let (true, Some(bubble)) = (began, bubble.0.as_ref()) {
+        game.0.lay_fight_on_ground(bubble);
+    }
+}
+
+/// Where the game stands, as [`read_level_keys`] reads it.
+#[derive(SystemParam)]
+struct LevelState<'w> {
+    view: Option<Res<'w, View>>,
+    mode: Option<Res<'w, State<Mode>>>,
+    game: Res<'w, GameWorld>,
+    queue: Option<Res<'w, PlaybackQueue>>,
+    bubble: Res<'w, ActiveBubble>,
+    ground: Option<Res<'w, WorldGround>>,
+}
+
+/// Reads level-switching and ground-walking keys in `View::ThreeD`:
+/// - `M`: toggle between strategy view and dropped-in ground (`HudAction::ToggleMap`).
+/// - `Space`: skip playback (`HudAction::Skip`) while playback is busy without a card.
+/// - `WASD` / arrows (while dropped in): walk freely along the camera heading
+///   ([`FreeWalk`]), sending the core a step at each cell crossed.
+fn read_level_keys(
+    state: LevelState,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    time: Res<Time>,
+    rig: Option<Res<CameraRig>>,
+    mut walk: ResMut<FreeWalk>,
+    mut hud_actions: MessageWriter<HudAction>,
+    mut level_actions: MessageWriter<LevelAction>,
+) {
+    let LevelState {
+        view,
+        mode,
+        game,
+        queue,
+        bubble,
+        ground,
+    } = state;
+    if view.as_deref() != Some(&View::ThreeD) {
+        return;
+    }
+    let Some(keys) = keys.as_deref() else {
+        return;
+    };
+    let mode_val = mode.as_deref().map(|m| *m.get());
+    if matches!(mode_val, Some(Mode::Title | Mode::Editor)) {
+        return;
+    }
+    if let Some(party) = bubble.party_cell() {
+        walk.settle(party);
+    }
+    if game.0.fight.is_some() && walk.offset != Vec2::ZERO {
+        walk.centre();
+    }
+    let busy = queue.as_deref().is_some_and(|q| q.0.busy());
+    let card_open = queue.as_deref().is_some_and(|q| q.0.card().is_some());
+    let talking = game.0.conversation.is_some() || game.0.fight.is_some();
+
+    if busy && !card_open && keys.just_pressed(KeyCode::Space) {
+        hud_actions.write(HudAction::Skip);
+        return;
+    }
+    if busy || card_open || talking {
+        return;
+    }
+
+    if keys.just_pressed(KeyCode::KeyM) {
+        hud_actions.write(HudAction::ToggleMap);
+        return;
+    }
+
+    if !bubble.is_dropped_in() {
+        return;
+    }
+
+    let forward = f32::from(
+        i8::from(keys.any_pressed([KeyCode::KeyW, KeyCode::ArrowUp]))
+            - i8::from(keys.any_pressed([KeyCode::KeyS, KeyCode::ArrowDown])),
+    );
+    let right = f32::from(
+        i8::from(keys.any_pressed([KeyCode::KeyD, KeyCode::ArrowRight]))
+            - i8::from(keys.any_pressed([KeyCode::KeyA, KeyCode::ArrowLeft])),
+    );
+    let yaw = rig.as_deref().map_or(0.0, |r| r.yaw);
+    let Some(way) = walk_direction(forward, right, yaw) else {
+        return;
+    };
+    let sprint = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let rate = WALK_CELLS_PER_SECOND * if sprint { WALK_SPRINT } else { 1.0 };
+    let active = bubble.0.as_ref();
+    let cost = |cell| {
+        active
+            .zip(ground.as_deref())
+            .and_then(|(active, ground)| active.step_cost(&ground.gen, cell))
+    };
+    match walk.advance(way * rate * time.delta_secs(), cost) {
+        Some((to, Some(quarters))) => {
+            level_actions.write(LevelAction::StepPaying(to, quarters));
+        }
+        Some((to, None)) => {
+            level_actions.write(LevelAction::Step(to));
+        }
+        None => {}
+    }
+}
+
+/// Ensures [`WorldGround`] exists for the active [`WorldGeneration`] whenever
+/// `View::ThreeD` is running or a [`LevelAction`] is queued.
+fn ensure_world_ground(
+    mut commands: Commands,
+    view: Option<Res<View>>,
+    game: Res<GameWorld>,
+    generation: Res<WorldGeneration>,
+    ground: Option<Res<WorldGround>>,
+    actions: MessageReader<LevelAction>,
+) {
+    let needed = view.as_deref() == Some(&View::ThreeD) || !actions.is_empty();
+    if !needed {
+        return;
+    }
+    if ground.is_some_and(|g| g.generation == generation.0) {
+        return;
+    }
+    commands.insert_resource(WorldGround {
+        gen: Arc::new(built_in_ground(game.0.game_seed())),
+        generation: generation.0,
+    });
+}
+
+/// Gives the world each drawn road's biomes and the biome map from the
+/// generated ground, for the encounter tables on and off the road
+/// ([`varif_core::encounter`]), whenever the world has none (a new or
+/// loaded world: they are not saved).
+fn give_road_biomes(ground: Option<Res<WorldGround>>, mut game: ResMut<GameWorld>) {
+    if let (Some(ground), true) = (ground, game.0.road_biomes.is_empty()) {
+        game.0
+            .set_road_biomes(varif_core::encounter::road_biome_profiles(&ground.gen));
+        game.0
+            .set_field_biomes(varif_core::encounter::FieldBiomes::of(&ground.gen.maps));
+    }
+}
+
+/// What [`apply_level_actions`] reads: the view, the mode, which world it
+/// is and its ground, and the travel being played back.
+#[derive(SystemParam)]
+struct LevelReads<'w> {
+    view: Option<Res<'w, View>>,
+    mode: Option<Res<'w, State<Mode>>>,
+    generation: Res<'w, WorldGeneration>,
+    ground: Option<Res<'w, WorldGround>>,
+    queue: Option<Res<'w, PlaybackQueue>>,
+}
+
+/// What [`apply_level_actions`] changes: the world, the bubble, the map,
+/// the HUD's note and a loaded save's ground waiting to go back.
+#[derive(SystemParam)]
+struct LevelWrites<'w> {
+    game: ResMut<'w, GameWorld>,
+    bubble: ResMut<'w, ActiveBubble>,
+    map_open: Option<ResMut<'w, MapOpen>>,
+    note: Option<ResMut<'w, HudNote>>,
+    pending: ResMut<'w, super::save::PendingGround>,
+}
+
+/// What the world said to a level action: its events, or its refusal.
+#[derive(SystemParam)]
+struct LevelOutcome<'w> {
+    events: MessageWriter<'w, CoreEvent>,
+    refused: MessageWriter<'w, CommandRefused>,
+}
+
+/// Applies [`LevelAction`]s to [`ActiveBubble`] and [`GameWorld`], and keeps
+/// [`ActiveBubble`] consistent with world loads, title exits, and camping.
+fn apply_level_actions(
+    reads: LevelReads,
+    writes: LevelWrites,
+    mut actions: MessageReader<LevelAction>,
+    outcome: LevelOutcome,
+    mut seen_generation: Local<Option<u32>>,
+    mut auto_dropped_for_mode: Local<bool>,
+) {
+    let LevelReads {
+        view,
+        mode,
+        generation,
+        ground,
+        queue,
+    } = reads;
+    let LevelWrites {
+        mut game,
+        mut bubble,
+        mut map_open,
+        mut note,
+        mut pending,
+    } = writes;
+    let LevelOutcome {
+        mut events,
+        mut refused,
+    } = outcome;
+    let current_gen = generation.0;
+    if *seen_generation != Some(current_gen) {
+        *seen_generation = Some(current_gen);
+        bubble.0 = None;
+        *auto_dropped_for_mode = false;
+    }
+
+    // A loaded save's bubble (step 70), once the loaded world's ground is
+    // built: the party stands where it stood when it was saved.
+    if let Some(ground) = ground.as_deref().filter(|g| g.generation == current_gen) {
+        if let Some(save) = pending.0.take() {
+            match save.restore(&ground.gen) {
+                Ok((_, restored, edited)) => {
+                    bubble.0 = restored;
+                    *auto_dropped_for_mode = true;
+                    if let Some(open) = map_open.as_mut() {
+                        open.set_if_neq(MapOpen(false));
+                    }
+                    if let (Some(text), Some(note)) = (edited, note.as_mut()) {
+                        note.0 = Some(text);
+                    }
+                }
+                Err(error) => {
+                    if let Some(note) = note.as_mut() {
+                        note.0 = Some(format!("The save's ground could not be restored: {error}."));
+                    }
+                }
+            }
+        }
+    }
+
+    // Pull out automatically if the party camped or entered the title/editor.
+    let mode_val = mode.as_deref().map(|m| *m.get());
+    if game.0.camped || matches!(mode_val, Some(Mode::Title | Mode::Editor)) {
+        if bubble.0.is_some() {
+            bubble.0 = None;
+        }
+        if matches!(mode_val, Some(Mode::Title)) {
+            *auto_dropped_for_mode = false;
+        }
+    }
+
+    // In 3D view, automatically drop into a town with a grid when first leaving
+    // the title screen so the player starts standing in Sthepenhall.
+    if view.as_deref() == Some(&View::ThreeD)
+        && !*auto_dropped_for_mode
+        && mode_val == Some(Mode::Place)
+        && !map_open.as_deref().is_some_and(|m| m.0)
+        && bubble.0.is_none()
+    {
+        if let Some(ground) = ground.as_deref() {
+            if can_drop_in(&game.0, &ground.gen) {
+                if let Ok(dropped) = Bubble::drop_in(&game.0, &ground.gen) {
+                    bubble.0 = Some(dropped);
+                    *auto_dropped_for_mode = true;
+                }
+            }
+        }
+    }
+
+    let busy = queue.as_deref().is_some_and(|q| q.0.busy());
+    let Some(ground) = ground.as_deref() else {
+        actions.clear();
+        return;
+    };
+
+    for action in actions.read() {
+        match *action {
+            LevelAction::DropIn => {
+                if busy || bubble.0.is_some() {
+                    continue;
+                }
+                if game.0.camped || game.0.conversation.is_some() || game.0.fight.is_some() {
+                    if let Some(note) = note.as_mut() {
+                        note.0 = Some("Cannot drop in right now.".to_string());
+                    }
+                    continue;
+                }
+                match Bubble::drop_in(&game.0, &ground.gen) {
+                    Ok(dropped) => {
+                        bubble.0 = Some(dropped);
+                        if let Some(open) = map_open.as_mut() {
+                            open.set_if_neq(MapOpen(false));
+                        }
+                        if let Some(note) = note.as_mut() {
+                            note.set_if_neq(HudNote(None));
+                        }
+                    }
+                    Err(err) => {
+                        if let Some(note) = note.as_mut() {
+                            note.0 = Some(format!("Cannot drop in: {err}."));
+                        }
+                    }
+                }
+            }
+            LevelAction::PullOut => {
+                let Some(active) = bubble.0.take() else {
+                    if let Some(open) = map_open.as_mut() {
+                        open.set_if_neq(MapOpen(true));
+                    }
+                    continue;
+                };
+                match active.pull_out(&mut game.0, &ground.gen) {
+                    Ok(()) => {
+                        if let Some(open) = map_open.as_mut() {
+                            open.set_if_neq(MapOpen(true));
+                        }
+                        if let Some(note) = note.as_mut() {
+                            note.set_if_neq(HudNote(None));
+                        }
+                    }
+                    Err(err) => {
+                        if let Some(open) = map_open.as_mut() {
+                            open.set_if_neq(MapOpen(true));
+                        }
+                        if let Some(note) = note.as_mut() {
+                            note.0 = Some(format!("Pulled out: {err}."));
+                        }
+                    }
+                }
+            }
+            LevelAction::SetOut(toward) => {
+                if busy {
+                    continue;
+                }
+                let Some(active) = bubble.0.as_mut() else {
+                    continue;
+                };
+                match active.set_out(&mut game.0, &ground.gen, toward) {
+                    Ok(ev) => {
+                        events.write_batch(ev.into_iter().map(CoreEvent));
+                    }
+                    Err(BubbleError::Refused(err)) => {
+                        refused.write(CommandRefused(err));
+                    }
+                    Err(err) => {
+                        if let Some(note) = note.as_mut() {
+                            note.0 = Some(format!("{err}."));
+                        }
+                    }
+                }
+            }
+            LevelAction::Step(_) | LevelAction::StepPaying(..) => {
+                if busy {
+                    continue;
+                }
+                let Some(active) = bubble.0.as_mut() else {
+                    continue;
+                };
+                let (to, quarters) = match *action {
+                    LevelAction::StepPaying(to, quarters) => (to, Some(quarters)),
+                    LevelAction::Step(to) => (to, None),
+                    _ => unreachable!(),
+                };
+                match active.step_paying(&mut game.0, &ground.gen, to, quarters) {
+                    Ok(ev) => {
+                        events.write_batch(ev.into_iter().map(CoreEvent));
+                    }
+                    Err(BubbleError::Refused(err)) => {
+                        refused.write(CommandRefused(err));
+                    }
+                    Err(err) => {
+                        if let Some(note) = note.as_mut() {
+                            note.0 = Some(format!("{err}."));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

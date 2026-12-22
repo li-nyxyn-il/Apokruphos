@@ -1,0 +1,198 @@
+//! DEBUG: the dev menu's people tab.
+
+use bevy::prelude::*;
+use bevy_egui::egui;
+use varif_core::combat::Severity;
+use varif_core::{Command, DebugCommand, PersonId, Stat, World};
+
+use super::{debug, DevMenu};
+
+/// The person picker shared by the people and items tabs: party first,
+/// then everyone with a sheet.
+pub(super) fn pick_person(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World) {
+    if menu.person.is_none() {
+        menu.person = world.player_id();
+    }
+    ui.horizontal(|ui| {
+        ui.label("Find");
+        ui.text_edit_singleline(&mut menu.person_filter);
+    });
+    let filter = menu.person_filter.to_lowercase();
+    let mut order: Vec<usize> = (0..world.people.len())
+        .filter(|&i| world.people[i].sheet.is_some())
+        .collect();
+    order.sort_by_key(|&i| (!world.people[i].in_party, i));
+    egui::ScrollArea::vertical()
+        .id_salt("dev_people")
+        .max_height(130.0)
+        .show(ui, |ui| {
+            for i in order {
+                let person = &world.people[i];
+                if !filter.is_empty() && !person.name.to_lowercase().contains(&filter) {
+                    continue;
+                }
+                let id = PersonId(i as u32);
+                let mut tags = Vec::new();
+                if person.is_player() {
+                    tags.push("player");
+                } else if person.in_party {
+                    tags.push("party");
+                }
+                if person.dead {
+                    tags.push("dead");
+                }
+                let tags = if tags.is_empty() {
+                    format!(" - {}", world.place_name(person.at))
+                } else {
+                    format!(" [{}]", tags.join(", "))
+                };
+                if ui
+                    .selectable_label(
+                        menu.person == Some(id),
+                        format!("{} ({}){tags}", person.name, person.title),
+                    )
+                    .clicked()
+                {
+                    menu.person = Some(id);
+                }
+            }
+        });
+}
+
+pub(super) fn people_tab(
+    ui: &mut egui::Ui,
+    menu: &mut DevMenu,
+    world: &World,
+    out: &mut Vec<Command>,
+) {
+    if ui.button("Heal the whole party").clicked() {
+        debug(out, DebugCommand::Heal { person: None });
+    }
+    ui.separator();
+    pick_person(ui, menu, world);
+    let Some(id) = menu.person else {
+        return;
+    };
+    let Some(person) = world.person(id) else {
+        return;
+    };
+    let Some(sheet) = &person.sheet else {
+        return;
+    };
+    ui.separator();
+    ui.strong(&person.name);
+    ui.label(format!(
+        "max health {}, vitality {}, willpower {}, fortitude {}",
+        sheet.max_health(),
+        sheet.vitality(),
+        sheet.willpower(),
+        sheet.fortitude()
+    ));
+    // The typed values follow the sheet until the person changes.
+    let live: Vec<u32> = Stat::ALL.iter().map(|s| s.get(sheet)).collect();
+    if menu.stats_of != Some(id) || menu.stats.len() != live.len() {
+        menu.stats = live.clone();
+        menu.stats_of = Some(id);
+    }
+    egui::Grid::new("dev_stats").num_columns(3).show(ui, |ui| {
+        for (i, stat) in Stat::ALL.iter().enumerate() {
+            ui.label(stat.name());
+            ui.add(egui::DragValue::new(&mut menu.stats[i]));
+            if menu.stats[i] != live[i] {
+                if ui.small_button("Set").clicked() {
+                    debug(
+                        out,
+                        DebugCommand::SetStat {
+                            person: id,
+                            stat: *stat,
+                            value: menu.stats[i],
+                        },
+                    );
+                }
+            } else {
+                ui.label("");
+            }
+            ui.end_row();
+        }
+    });
+    if ui.small_button("Reset typed values").clicked() {
+        menu.stats = live;
+    }
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("Heal").clicked() {
+            debug(out, DebugCommand::Heal { person: Some(id) });
+        }
+        for severity in [Severity::Light, Severity::Serious, Severity::Grave] {
+            if ui.button(format!("+{severity:?} wound")).clicked() {
+                debug(
+                    out,
+                    DebugCommand::AddWound {
+                        person: id,
+                        severity,
+                    },
+                );
+            }
+        }
+    });
+    if !sheet.wounds.is_empty() {
+        ui.label(format!(
+            "Wounds: {}",
+            sheet
+                .wounds
+                .iter()
+                .map(|w| format!("{:?} ({} days)", w.severity, w.days_left))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    if !person.is_player() {
+        ui.separator();
+        if let Some(attitude) = sheet.role.attitude() {
+            let mut value = attitude;
+            ui.horizontal(|ui| {
+                ui.label("Attitude to the player");
+                if ui
+                    .add(egui::Slider::new(
+                        &mut value,
+                        varif_core::MIN_ATTITUDE..=varif_core::MAX_ATTITUDE,
+                    ))
+                    .drag_stopped()
+                {
+                    out.push(Command::SetAttitude {
+                        person: id,
+                        index: value,
+                    });
+                }
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            if person.in_party {
+                if ui.button("Leave the party").clicked() {
+                    debug(out, DebugCommand::LeaveParty { person: id });
+                }
+            } else if !person.dead && ui.button("Join the party").clicked() {
+                debug(out, DebugCommand::JoinParty { person: id });
+            }
+            if person.dead {
+                if ui.button("Revive").clicked() {
+                    debug(out, DebugCommand::Revive { person: id });
+                }
+            } else if ui.button("Kill").clicked() {
+                out.push(Command::Kill {
+                    person: id,
+                    by: None,
+                });
+            }
+            if ui.button("Talk").clicked() {
+                out.push(Command::Interact { person: id });
+            }
+            if ui.button("Attack").clicked() {
+                out.push(Command::BeginFight { person: id });
+            }
+        });
+        ui.label(
+            egui::RichText::new("Talk and Attack need them nearby: Join or Teleport first.")
+                .small(),
+        );
+    }
+}

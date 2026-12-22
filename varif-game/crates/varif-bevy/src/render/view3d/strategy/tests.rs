@@ -1,0 +1,646 @@
+use super::*;
+use crate::game::playback::{Beat, Playback, PlaybackQueue};
+use crate::game::testing::first_leg;
+use crate::game::travel::HudAction;
+use crate::game::{InsertWorld, LoadWorld};
+use crate::render::camera::CanvasSprite;
+use crate::{VarifGamePlugins, View};
+use bevy::time::TimeUpdateStrategy;
+use bevy::window::WindowResolution;
+use std::time::Duration;
+use varif_core::layout::MapLayout;
+use varif_core::{map_cell_centre, Command, GameMinutes, MapCell};
+
+/// Full 3D game headless on a `width × height` window, past the title screen.
+fn strategy_app(width: u32, height: u32) -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        VarifGamePlugins { view: View::ThreeD },
+    ));
+    app.init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_message::<bevy::input::mouse::MouseWheel>()
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .insert_world(first_leg());
+    app.world_mut().spawn((
+        Window {
+            resolution: WindowResolution::new(width, height).with_scale_factor_override(1.0),
+            ..default()
+        },
+        PrimaryWindow,
+    ));
+    app.update();
+    app.world_mut()
+        .resource_mut::<NextState<Mode>>()
+        .set(Mode::Strategic);
+    for _ in 0..4 {
+        app.update();
+    }
+    app
+}
+
+/// Opens the strategy view from Sthepenhall via `HudAction::ToggleMap` and
+/// waits until the background `StrategyTerrain` mesh is ready.
+fn open_strategy(app: &mut App) {
+    app.world_mut().write_message(HudAction::ToggleMap);
+    for _ in 0..500 {
+        app.update();
+        let ready = app
+            .world_mut()
+            .query_filtered::<Entity, With<StrategyTerrain>>()
+            .iter(app.world())
+            .count()
+            > 0;
+        if ready {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    app.update();
+}
+
+/// Logical window position of a map pixel on a 1920 × 1080 window
+/// (640 × 360 canvas at ×3 scale, no bars).
+fn window_at(app: &App, map_point: Vec2) -> Vec2 {
+    let view = app.world().resource::<StrategyView>();
+    let cam = snapped_map_centre(view);
+    let scale = view.zoom.map_scale();
+    let canvas = Vec2::new(320.0, 180.0) + (map_point - cam) / scale;
+    canvas * 3.0
+}
+
+fn count<C: Component>(app: &mut App) -> usize {
+    let world = app.world_mut();
+    world.query_filtered::<(), With<C>>().iter(world).count()
+}
+
+fn hud_string(app: &mut App) -> String {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&Text, With<StrategyHud>>()
+        .single(world)
+        .expect("one strategy hud")
+        .0
+        .clone()
+}
+
+fn moved_layout(key: &str, to: (i32, i32)) -> MapLayout {
+    let mut entries = MapLayout::from_text(crate::render::strategic::MAP_LAYOUT)
+        .unwrap()
+        .entries()
+        .clone();
+    entries.insert(key.to_string(), to);
+    MapLayout::new(entries)
+}
+
+#[test]
+fn three_fixed_zoom_tiers_step_cleanly_and_cover_neck() {
+    assert!(map_dimensions_match());
+    assert_eq!(StrategyZoom::ALL.len(), 3);
+    assert_eq!(StrategyZoom::Close.map_scale(), 0.5);
+    assert_eq!(StrategyZoom::Regional.map_scale(), 1.0);
+    assert_eq!(StrategyZoom::Overview.map_scale(), 3.0);
+    assert_eq!(StrategyZoom::Close.metres_per_pixel(), 744.0);
+    assert_eq!(StrategyZoom::Regional.metres_per_pixel(), 1_488.0);
+    assert_eq!(StrategyZoom::Overview.metres_per_pixel(), 4_464.0);
+
+    assert_eq!(StrategyZoom::Close.closer(), StrategyZoom::Close);
+    assert_eq!(StrategyZoom::Close.further(), StrategyZoom::Regional);
+    assert_eq!(StrategyZoom::Regional.closer(), StrategyZoom::Close);
+    assert_eq!(StrategyZoom::Regional.further(), StrategyZoom::Overview);
+    assert_eq!(StrategyZoom::Overview.closer(), StrategyZoom::Regional);
+    assert_eq!(StrategyZoom::Overview.further(), StrategyZoom::Overview);
+}
+
+#[test]
+fn coordinates_and_snapping_align_world_cells_and_whole_pixels() {
+    let cell = map_cell_centre(MapCell::new(1117, 1303));
+    let back = world_cell_to_map(cell);
+    assert!((back.x - 1117.0).abs() < 1e-4);
+    assert!((back.y - 1303.0).abs() < 1e-4);
+
+    let origin = GroundOrigin(cell.chunk());
+    let from_cell = super::super::ground::cell_position(cell, 0.0, origin);
+    let from_map = map_to_world_pos(Vec2::new(1117.0, 1303.0), 0.0, origin);
+    assert!(
+        from_cell.distance(from_map) < 1e-2,
+        "cell {from_cell:?} vs map {from_map:?}"
+    );
+
+    let mut view = StrategyView {
+        centre: Vec2::new(1000.4, 800.6),
+        zoom: StrategyZoom::Close,
+        ..default()
+    };
+    assert_eq!(snapped_map_centre(&view), Vec2::new(1000.5, 800.5));
+    view.zoom = StrategyZoom::Regional;
+    assert_eq!(snapped_map_centre(&view), Vec2::new(1000.0, 801.0));
+    view.zoom = StrategyZoom::Overview;
+    assert_eq!(snapped_map_centre(&view), Vec2::new(999.0, 801.0));
+
+    assert_eq!(clamp_map(Vec2::new(-10.0, -5.0)), Vec2::ZERO);
+    assert_eq!(
+        clamp_map(Vec2::new(4000.0, 4000.0)),
+        Vec2::new(MAP_WIDTH as f32, MAP_HEIGHT as f32)
+    );
+}
+
+#[test]
+fn road_overlays_use_road_raster_for_shaped_roads_and_layout_fallback_elsewhere() {
+    let world = first_leg();
+    let gen = super::super::ground::tests::slice_ground();
+    let spots = StrategySpots(
+        GameLayout::default()
+            .0
+            .positions(&world)
+            .into_iter()
+            .map(|(x, y)| Vec2::new(x, y))
+            .collect(),
+    );
+    let polylines = road_polylines(&world, &spots, Some(&gen.roads));
+    assert_eq!(polylines.len(), world.roads.len());
+    let shaped_count = polylines
+        .iter()
+        .filter(|(shaped, pts)| *shaped && pts.len() > 2)
+        .count();
+    assert_eq!(
+        shaped_count,
+        gen.roads.lines.len(),
+        "every shaped road in road_raster contributes its traced polyline"
+    );
+    let fallback_count = polylines
+        .iter()
+        .filter(|(shaped, pts)| !*shaped && pts.len() == 2)
+        .count();
+    assert_eq!(shaped_count + fallback_count, world.roads.len());
+
+    let palette = Palette::bundled();
+    let ribbon = build_road_ribbon_mesh(
+        &polylines,
+        STRATEGY_ROAD_WIDTH_PX * StrategyZoom::Regional.metres_per_pixel(),
+        palette.swatch("Sandstone"),
+        palette.swatch("Canyon Shade"),
+    );
+    assert!(!ribbon.positions.is_empty());
+    assert_eq!(ribbon.positions.len(), ribbon.normals.len());
+    assert!(ribbon.surface_ids.iter().all(|&id| id == SURFACE_ID_ROAD));
+    assert!(ribbon.normals.iter().all(|&n| n == [0.0, 1.0, 0.0]));
+}
+
+#[test]
+fn strategy_terrain_mesh_covers_whole_map_in_palette() {
+    let gen = super::super::ground::tests::slice_ground();
+    let palette = Palette::bundled();
+    let colours = TerrainColours::new(&palette, &gen.maps.table);
+    let mesh = mesh_strategy_terrain(&gen, &colours);
+    assert!(!mesh.positions.is_empty());
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut min_z = f32::INFINITY;
+    let mut max_z = f32::NEG_INFINITY;
+    for &[x, _, z] in &mesh.positions {
+        min_x = min_x.min(x);
+        max_x = max_x.max(x);
+        min_z = min_z.min(z);
+        max_z = max_z.max(z);
+    }
+    let expected_w = MAP_WIDTH as f32 * MAP_CELL_METRES;
+    let expected_h = MAP_HEIGHT as f32 * MAP_CELL_METRES;
+    assert!((max_x - min_x - expected_w).abs() < 1.0);
+    assert!((max_z - min_z - expected_h).abs() < 1.0);
+    assert!(mesh.surface_ids.contains(&SURFACE_ID_GROUND));
+    assert!(mesh
+        .surface_ids
+        .iter()
+        .all(|&id| id == SURFACE_ID_GROUND || id == SURFACE_ID_WATER));
+    let (mut min_y, mut max_y) = (f32::INFINITY, f32::NEG_INFINITY);
+    for &[_, y, _] in &mesh.positions {
+        min_y = min_y.min(y);
+        max_y = max_y.max(y);
+    }
+    assert!(max_y > min_y, "strategy terrain carries real relief");
+    assert!(
+        mesh.flags.iter().all(|&f| f == 0),
+        "strategy terrain omits fine ground noise to prevent shimmer"
+    );
+    assert!(mesh
+        .colours
+        .iter()
+        .all(|&c| usize::from(c) < palette.swatches.len()));
+}
+
+#[test]
+fn strategy_camera_is_orthographic_top_down_and_still_frames_write_nothing() {
+    let mut app = strategy_app(1920, 1080);
+    open_strategy(&mut app);
+
+    for zoom in StrategyZoom::ALL {
+        app.world_mut().resource_mut::<StrategyView>().zoom = zoom;
+        for _ in 0..3 {
+            app.update();
+        }
+
+        let snapshot = |app: &mut App| {
+            let world = app.world_mut();
+            let (tf, proj) = world
+                .query_filtered::<(Ref<Transform>, Ref<Projection>), With<WorldCamera>>()
+                .single(world)
+                .expect("one world camera");
+            let (t, p, t_tick, p_tick) =
+                (*tf, (*proj).clone(), tf.last_changed(), proj.last_changed());
+            let sprite = world
+                .query_filtered::<Ref<CanvasSprite>, With<CanvasSprite>>()
+                .single(world)
+                .expect("one canvas sprite");
+            let _ = sprite;
+            let s = world
+                .query_filtered::<Ref<Sprite>, With<CanvasSprite>>()
+                .single(world)
+                .expect("one canvas sprite");
+            (t, p, s.rect, [t_tick, p_tick, s.last_changed()])
+        };
+
+        let before = snapshot(&mut app);
+        let Projection::Orthographic(ortho) = &before.1 else {
+            panic!("{zoom:?}: strategy camera must be orthographic");
+        };
+        assert_eq!(ortho.scale, zoom.metres_per_pixel());
+        assert!(matches!(
+            ortho.scaling_mode,
+            ScalingMode::Fixed {
+                width: 644.0,
+                height: 364.0
+            }
+        ));
+        let forward = before.0.rotation * Vec3::NEG_Z;
+        let up = before.0.rotation * Vec3::Y;
+        assert!(forward.distance(Vec3::NEG_Y) < 1e-5, "{forward:?}");
+        assert!(up.distance(Vec3::NEG_Z) < 1e-5, "{up:?}");
+        assert_eq!(
+            *app.world().resource::<CanvasSubPixel>(),
+            CanvasSubPixel(Vec2::ZERO)
+        );
+
+        for _ in 0..30 {
+            app.update();
+        }
+        let after = snapshot(&mut app);
+        assert_eq!(before.0, after.0, "{zoom:?}: still camera moves nothing");
+        assert_eq!(before.2, after.2, "{zoom:?}: still canvas rect unchanged");
+        assert_eq!(
+            before.3, after.3,
+            "{zoom:?}: still strategy camera performs zero rewrites"
+        );
+    }
+}
+
+/// Done when (Pixel Vista roadmap step 65): You can pan the Neck and pick
+/// a place, as today.
+#[test]
+fn done_when_you_can_pan_the_neck_and_pick_a_place_as_today() {
+    let mut app = strategy_app(1920, 1080);
+    let untouched = app.world().resource::<GameWorld>().0.clone();
+    open_strategy(&mut app);
+
+    let place_count = untouched.places.len();
+    assert_eq!(count::<StrategyPlaceToken>(&mut app), place_count);
+    assert_eq!(count::<StrategyRoadMesh>(&mut app), 1);
+    assert_eq!(count::<StrategyPartyToken>(&mut app), 1);
+    assert_eq!(count::<StrategyTerrain>(&mut app), 1);
+
+    // Starts centred on Sthepenhall (1117, 1303).
+    assert_eq!(
+        app.world().resource::<StrategyView>().centre,
+        Vec2::new(1117.0, 1303.0)
+    );
+
+    // Dragging pans across the Neck with the finger (30 logical px = 10 canvas px at ×3).
+    let before = app.world().resource::<StrategyView>().centre;
+    app.world_mut().write_message(PointerGesture::Drag {
+        by: Vec2::new(30.0, 15.0),
+    });
+    app.update();
+    assert_eq!(
+        app.world().resource::<StrategyView>().centre,
+        before + Vec2::new(-10.0, -5.0)
+    );
+
+    // Zoom out to Overview and back in through Regional to Close about Yhlgrym.
+    let yhlgrym = untouched.find_place("yhlgrym").unwrap();
+    let yhlgrym_spot = app.world().resource::<StrategySpots>().of(yhlgrym);
+    let at = window_at(&app, yhlgrym_spot);
+    app.world_mut()
+        .write_message(PointerGesture::Zoom { closer: false, at });
+    app.update();
+    assert_eq!(
+        app.world().resource::<StrategyView>().zoom,
+        StrategyZoom::Overview
+    );
+    let still = window_at(&app, yhlgrym_spot);
+    assert!(still.distance(at) < 12.0, "{still} drifted from {at}");
+
+    app.world_mut()
+        .write_message(PointerGesture::Zoom { closer: true, at });
+    app.update();
+    assert_eq!(
+        app.world().resource::<StrategyView>().zoom,
+        StrategyZoom::Regional
+    );
+    app.world_mut()
+        .write_message(PointerGesture::Zoom { closer: true, at });
+    app.update();
+    assert_eq!(
+        app.world().resource::<StrategyView>().zoom,
+        StrategyZoom::Close
+    );
+
+    // Tapping near Yhlgrym selects it, highlights its 3D token, and updates the HUD.
+    let tap_at = window_at(&app, yhlgrym_spot) + Vec2::new(10.0, -8.0);
+    app.world_mut()
+        .write_message(PointerGesture::Tap { at: tap_at });
+    app.update();
+    assert_eq!(app.world().resource::<SelectedPlace>().0, Some(yhlgrym));
+    assert!(hud_string(&mut app).contains("Selected: Yhlgrym"));
+
+    let selected_handle = app
+        .world()
+        .resource::<StrategyTokenMeshes>()
+        .place_selected
+        .clone();
+    let yhlgrym_mesh = {
+        let world = app.world_mut();
+        world
+            .query::<(&StrategyPlaceToken, &Mesh3d)>()
+            .iter(world)
+            .find(|(tok, _)| tok.0 == yhlgrym)
+            .map(|(_, mesh)| mesh.0.clone())
+            .unwrap()
+    };
+    assert_eq!(yhlgrym_mesh, selected_handle);
+
+    // Tapping empty map clears selection.
+    app.world_mut().write_message(PointerGesture::Tap {
+        at: Vec2::new(50.0, 50.0),
+    });
+    app.update();
+    assert_eq!(app.world().resource::<SelectedPlace>().0, None);
+
+    // Gestures are ignored while an encounter card is open.
+    let playback = Playback::new(&app.world().resource::<GameWorld>().0);
+    app.insert_resource(PlaybackQueue(playback));
+    let here = untouched.party_at;
+    app.world_mut()
+        .resource_mut::<PlaybackQueue>()
+        .0
+        .push([Beat::Encounter {
+            from: here,
+            to: here,
+        }]);
+    let locked_centre = app.world().resource::<StrategyView>().centre;
+    app.world_mut().write_message(PointerGesture::Drag {
+        by: Vec2::new(90.0, 0.0),
+    });
+    app.update();
+    assert_eq!(app.world().resource::<StrategyView>().centre, locked_centre);
+
+    // Standing rule D11: rendering and strategy view never mutate GameWorld.
+    assert_eq!(app.world().resource::<GameWorld>().0, untouched);
+}
+
+#[test]
+fn painted_parchment_map_toggle_swaps_cameras_and_tiles_preserving_state() {
+    let mut app = strategy_app(1920, 1080);
+    open_strategy(&mut app);
+
+    let yhlgrym = app
+        .world()
+        .resource::<GameWorld>()
+        .0
+        .find_place("yhlgrym")
+        .unwrap();
+    app.world_mut().resource_mut::<SelectedPlace>().0 = Some(yhlgrym);
+    app.world_mut().resource_mut::<StrategyView>().centre = Vec2::new(1226.0, 1161.0);
+    app.update();
+
+    // Initially 3D orthographic world is active, parchment is not spawned yet.
+    assert!(!app.world().resource::<StrategyView>().parchment);
+    assert_eq!(count::<ParchmentCamera>(&mut app), 0);
+    let world_active = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Camera, With<WorldCamera>>()
+            .single(world)
+            .unwrap()
+            .is_active
+    };
+    let parchment_active = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Camera, With<ParchmentCamera>>()
+            .single(world)
+            .unwrap()
+            .is_active
+    };
+    assert!(world_active(&mut app));
+
+    // Press P to toggle painted parchment map on.
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyP);
+    app.update();
+    {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::KeyP);
+        keys.clear();
+    }
+    app.update();
+
+    assert!(app.world().resource::<StrategyView>().parchment);
+    assert_eq!(count::<ParchmentCamera>(&mut app), 1);
+    assert_eq!(count::<ParchmentMapPiece>(&mut app), 9);
+    assert_eq!(count::<ParchmentOverviewPiece>(&mut app), 1);
+    assert!(!world_active(&mut app));
+    assert!(parchment_active(&mut app));
+    assert_eq!(app.world().resource::<SelectedPlace>().0, Some(yhlgrym));
+
+    // At Regional zoom: full pieces shown, overview hidden.
+    let piece_vis = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Visibility, With<ParchmentMapPiece>>()
+            .iter(world)
+            .all(|v| *v != Visibility::Hidden)
+    };
+    let overview_vis = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Visibility, With<ParchmentOverviewPiece>>()
+            .iter(world)
+            .all(|v| *v != Visibility::Hidden)
+    };
+    assert!(piece_vis(&mut app));
+    assert!(!overview_vis(&mut app));
+
+    // Zoom out to Overview: overview shown, pieces hidden, markers scaled ×3.
+    app.world_mut().resource_mut::<StrategyView>().zoom = StrategyZoom::Overview;
+    app.update();
+    assert!(!piece_vis(&mut app));
+    assert!(overview_vis(&mut app));
+    let party_scale = {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Transform, With<ParchmentPartyMarker>>()
+            .single(world)
+            .unwrap()
+            .scale
+    };
+    assert_eq!(party_scale, Vec3::new(3.0, 3.0, 1.0));
+
+    // Press P again: back to 3D orthographic world with state preserved.
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyP);
+    app.update();
+    {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::KeyP);
+        keys.clear();
+    }
+    app.update();
+    assert!(!app.world().resource::<StrategyView>().parchment);
+    assert!(world_active(&mut app));
+    assert!(!parchment_active(&mut app));
+    assert_eq!(
+        app.world().resource::<StrategyView>().zoom,
+        StrategyZoom::Overview
+    );
+    assert_eq!(
+        app.world().resource::<StrategyView>().centre,
+        Vec2::new(1226.0, 1161.0)
+    );
+}
+
+#[test]
+fn explore_and_strategy_modes_round_trip_cleanly() {
+    let mut app = strategy_app(1920, 1080);
+
+    // Starts in Sthepenhall (Mode::Place, MapOpen = false) -> 3D explore perspective.
+    assert!(!app.world().resource::<StrategyView>().active);
+    let is_perspective = |app: &mut App| {
+        let world = app.world_mut();
+        matches!(
+            world
+                .query_filtered::<&Projection, With<WorldCamera>>()
+                .single(world)
+                .unwrap(),
+            Projection::Perspective(_)
+        )
+    };
+    assert!(is_perspective(&mut app));
+
+    // Open strategy map: switches to orthographic and suppresses ground effects/haze.
+    open_strategy(&mut app);
+    assert!(app.world().resource::<StrategyView>().active);
+    assert!(!is_perspective(&mut app));
+    let fx = app
+        .world()
+        .resource::<super::super::effects::EffectsFrame>();
+    assert!(fx.fires.is_empty());
+    assert!(fx.smokes.is_empty());
+    assert!(fx.fog.is_none());
+    assert!(fx.haze_bands.iter().all(|&b| b >= 1e8));
+
+    // Close strategy map via ToggleMap: returns cleanly to perspective explore.
+    app.world_mut().write_message(HudAction::ToggleMap);
+    app.update();
+    app.update();
+    assert!(!app.world().resource::<StrategyView>().active);
+    assert!(is_perspective(&mut app));
+}
+
+#[test]
+fn a_new_layout_and_live_file_move_3d_place_tokens_without_moving_view() {
+    let mut app = strategy_app(1920, 1080);
+    open_strategy(&mut app);
+    let falls = first_leg().find_place("falls").unwrap();
+    let before_centre = app.world().resource::<StrategyView>().centre;
+    let token_pos = |app: &mut App, place: PlaceId| {
+        let world = app.world_mut();
+        world
+            .query::<(&StrategyPlaceToken, &Transform)>()
+            .iter(world)
+            .find(|(tok, _)| tok.0 == place)
+            .map(|(_, tf)| tf.translation)
+            .unwrap()
+    };
+    let before_pos = token_pos(&mut app, falls);
+
+    app.world_mut().resource_mut::<GameLayout>().0 = moved_layout("falls", (1000, 1000));
+    app.update();
+
+    let origin = *app.world().resource::<GroundOrigin>();
+    let expected = map_to_world_pos(Vec2::new(1000.0, 1000.0), STRATEGY_PLACE_Y, origin);
+    assert_ne!(before_pos, expected);
+    assert_eq!(token_pos(&mut app, falls), expected);
+    assert_eq!(app.world().resource::<StrategyView>().centre, before_centre);
+}
+
+#[test]
+fn party_token_follows_road_journey_and_new_world_load() {
+    let mut world = first_leg();
+    let gen = super::super::ground::tests::slice_ground();
+    let spots = StrategySpots(
+        GameLayout::default()
+            .0
+            .positions(&world)
+            .into_iter()
+            .map(|(x, y)| Vec2::new(x, y))
+            .collect(),
+    );
+    let falls = world.find_place("falls").unwrap();
+    let start = party_map_point(&world, &spots, Some(&gen.roads));
+    assert_eq!(start, spots.of(world.party_at));
+
+    world
+        .apply(Command::Travel {
+            to: falls,
+            time: GameMinutes::from_hours(1),
+        })
+        .unwrap();
+    let mid = party_map_point(&world, &spots, Some(&gen.roads));
+    assert_ne!(mid, start);
+    assert_ne!(mid, spots.of(falls));
+
+    // Loading a new world with the party at Yhlgrym recentres the strategy view and moves the party token.
+    let mut app = strategy_app(1920, 1080);
+    open_strategy(&mut app);
+    let mut other = first_leg();
+    let yhlgrym = other.find_place("yhlgrym").unwrap();
+    other.party_at = yhlgrym;
+    other.party_site = None;
+    other.party_pos = None;
+    app.world_mut().write_message(LoadWorld(Box::new(other)));
+    app.update();
+    app.update();
+
+    let expected_map = app.world().resource::<StrategySpots>().of(yhlgrym);
+    assert_eq!(app.world().resource::<StrategyView>().centre, expected_map);
+    let origin = *app.world().resource::<GroundOrigin>();
+    let party_tf = {
+        let w = app.world_mut();
+        *w.query_filtered::<&Transform, With<StrategyPartyToken>>()
+            .single(w)
+            .unwrap()
+    };
+    assert_eq!(
+        party_tf.translation,
+        map_to_world_pos(expected_map, STRATEGY_PARTY_Y, origin)
+    );
+}

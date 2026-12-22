@@ -199,8 +199,8 @@ Inside `varif-bevy/src`:
 | `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, the HUD's actions, and saving and loading (`save.rs`, F5 and F9) |
 | `render/view3d/` | The 3D Pixel Vista view: the canvas, ground and far vista, the surface ID and outline passes, the sky light, the camera rig and compass, the party stand-in, the strategy map and the town kit |
 | `render/view2d/` | The 2D view until Pixel Vista step 72: isometric coordinates, the strategic map, the town view, the townspeople and the DX12 sprite shader workaround (`sprite_dx12.rs`) |
-| `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal, character creation (`creation.rs`) and the F3 frame-rate readout |
-| `dev_menu.rs` | The dev menu for testing by hand (the `dev-menu` feature) |
+| `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal, character creation (`creation/`) and the F3 frame-rate readout |
+| `dev_menu/` | The dev menu for testing by hand (the `dev-menu` feature), one file per tab |
 | `input.rs` | One pointer for mouse and touch: tap, drag and pinch |
 | `editor/` | The editor: People, Factions, World, Quests and Terrain modes (Terrain sculpts the ground, with a live 3D preview) |
 
