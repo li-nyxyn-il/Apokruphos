@@ -19,6 +19,16 @@
 //! so chunks agree with their neighbours and the same seed gives the same
 //! props.
 //!
+//! **Height bands.** A rule can be held to a band of height within its biome
+//! (`from_metres`, `below_metres`): Shentzlia is one painted biome whose
+//! valley floor, conifer band and bare hyls grow different plants (Biomes
+//! page §3.1, ruled 6 Dec 2026).
+//!
+//! **Plants.** The table gives each biome its canon plants (Flora page §6.1).
+//! Trees block and flowers do not. What a prop looks like, and that flowers
+//! show only in spring, is the view's business: the table and the rules are
+//! the same all year.
+//!
 //! **Where nothing goes.** No prop lands on a road cell, on water, or in a
 //! town stamp's footprint or apron ([`Stamps::reserved`]), so none is ever
 //! on a road, stamp or site cell.
@@ -26,7 +36,7 @@
 //! [`generate_chunk_stamped`]: crate::stamp::generate_chunk_stamped
 
 use crate::chunk::{Chunk, BLOCKED, ROAD, WATER};
-use crate::maps::{BiomeTable, MapError};
+use crate::maps::{BiomeTable, MapError, STEP_METRES};
 use crate::rng::{derive, DOMAIN_SCATTER};
 use crate::space::{WorldCell, CHUNK_SIZE};
 use crate::stamp::Stamps;
@@ -58,10 +68,15 @@ pub struct ScatterRule {
     /// The chance, in thousandths, that a tile keeps its candidate, so the
     /// density comes out at `per_thousand`.
     pub keep: u32,
+    /// The lowest ground the prop stands on, in metres above the sea.
+    pub from_metres: i32,
+    /// The prop stands only on ground below this, in metres above the sea.
+    pub below_metres: i32,
 }
 
 impl ScatterRule {
-    fn new(prop: usize, per_thousand: u32) -> ScatterRule {
+    fn new(prop: usize, text: &RuleText) -> ScatterRule {
+        let per_thousand = text.per_thousand;
         let spacing = (1000 / per_thousand).isqrt().max(1);
         let keep = (per_thousand * spacing * spacing).min(1000);
         ScatterRule {
@@ -69,14 +84,33 @@ impl ScatterRule {
             per_thousand,
             spacing: spacing as i32,
             keep,
+            from_metres: text.from_metres,
+            below_metres: text.below_metres,
         }
     }
+
+    /// True when the rule holds on ground `metres` above the sea.
+    pub fn grows_at(&self, metres: i32) -> bool {
+        (self.from_metres..self.below_metres).contains(&metres)
+    }
+}
+
+/// The height band of a rule that names none: all of it.
+fn lowest() -> i32 {
+    i32::MIN
+}
+fn highest() -> i32 {
+    i32::MAX
 }
 
 #[derive(Deserialize)]
 struct RuleText {
     prop: String,
     per_thousand: u32,
+    #[serde(default = "lowest")]
+    from_metres: i32,
+    #[serde(default = "highest")]
+    below_metres: i32,
 }
 
 #[derive(Deserialize)]
@@ -109,7 +143,8 @@ fn bad(message: String) -> MapError {
 impl ScatterTable {
     /// Reads a scatter table against the biome table it names biomes from.
     /// Refuses an unknown biome or prop, a biome listed twice, two props
-    /// with one key, more than 255 props, and a density outside 1 to 1000.
+    /// with one key, more than 255 props, a density outside 1 to 1000, and a
+    /// height band with no height in it.
     pub fn from_text(text: &str, biomes: &BiomeTable) -> Result<ScatterTable, MapError> {
         let parsed: TableText = ron::from_str(text).map_err(|e| bad(e.to_string()))?;
         if parsed.props.len() > usize::from(u8::MAX) {
@@ -144,7 +179,14 @@ impl ScatterTable {
                         rule.prop, entry.biome, rule.per_thousand
                     )));
                 }
-                rules[index].push(ScatterRule::new(prop, rule.per_thousand));
+                let made = ScatterRule::new(prop, rule);
+                if made.from_metres >= made.below_metres {
+                    return Err(bad(format!(
+                        "\"{}\" in \"{}\" has an empty height band: from {} to below {} metres",
+                        rule.prop, entry.biome, made.from_metres, made.below_metres
+                    )));
+                }
+                rules[index].push(made);
             }
         }
         Ok(ScatterTable {
@@ -168,12 +210,22 @@ impl ScatterTable {
         self.props.iter().position(|p| p.key == key)
     }
 
-    /// The prop a biome's rules put on a world cell, if any, before the
-    /// cells where nothing goes are left out (see [`scatter_chunk`]).
-    pub fn prop_at(&self, seed: u64, cell: WorldCell, biome: Option<usize>) -> Option<usize> {
+    /// The prop a biome's rules put on a world cell standing `metres` above
+    /// the sea, if any, before the cells where nothing goes are left out
+    /// (see [`scatter_chunk`]).
+    pub fn prop_at(
+        &self,
+        seed: u64,
+        cell: WorldCell,
+        biome: Option<usize>,
+        metres: i32,
+    ) -> Option<usize> {
         let b = biome?;
         let rules = self.rules.get(b)?;
         rules.iter().enumerate().find_map(|(i, rule)| {
+            if !rule.grows_at(metres) {
+                return None;
+            }
             let s = rule.spacing;
             let (tx, ty) = (cell.x.div_euclid(s), cell.y.div_euclid(s));
             let draw = |what: u64| {
@@ -210,7 +262,8 @@ pub fn scatter_chunk(chunk: &mut Chunk, seed: u64, stamps: &Stamps, table: &Scat
                 continue;
             }
             let cell = chunk.coord.cell(x, y);
-            let Some(prop) = table.prop_at(seed, cell, chunk.biome(x, y)) else {
+            let metres = i32::from(chunk.height(x, y)) * STEP_METRES as i32;
+            let Some(prop) = table.prop_at(seed, cell, chunk.biome(x, y), metres) else {
                 continue;
             };
             if stamps.reserved(cell) {

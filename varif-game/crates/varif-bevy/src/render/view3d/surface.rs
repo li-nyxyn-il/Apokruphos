@@ -40,7 +40,7 @@ pub const SURFACE_SHADER_SOURCE: &str = include_str!("surface.wesl");
 // 0 = sky / no surface. 1..=255 = terrain materials. 256..=65535 = objects
 // via `SurfaceObjectId`: 256..1024 for the party and tokens, and from
 // `SURFACE_ID_BUILDING_BASE` up for town buildings, so no building shares
-// the party's ID.
+// the party's ID. The last 512 are for plants and boulders.
 
 /// Sky or empty canvas pixel.
 pub const SURFACE_ID_SKY: u16 = 0;
@@ -68,6 +68,9 @@ pub const SURFACE_ID_SKIRT: u16 = 9;
 pub const SURFACE_ID_OBJECT_BASE: u16 = 256;
 /// First ID for town buildings, above the block for the party and tokens.
 pub const SURFACE_ID_BUILDING_BASE: u16 = 1024;
+/// First ID for standing props ([`super::plants`]), above the 64,000 for
+/// buildings and up to the last ID there is.
+pub const SURFACE_ID_PROP_BASE: u16 = SURFACE_ID_BUILDING_BASE + 64_000;
 
 // --- Per-surface flags packed in vertex colour alpha ------------------------
 

@@ -34,6 +34,9 @@
 //! The party stands in the view as a placeholder capsule ([`party_model`]),
 //! seen from the third-person camera, until the humanoid (step 49).
 //!
+//! Plants and the other scattered props stand on the near terrain as
+//! placeholder shapes ([`plants`]).
+//!
 //! Step 61 adds small life ([`small_life`]): chimney smoke at meal hours,
 //! leaning with the visual weather's wind, and glints on the water, both
 //! read-only views of the world.
@@ -47,6 +50,7 @@ pub mod lighting;
 pub mod look;
 pub(crate) mod params;
 pub mod party_model;
+pub mod plants;
 pub mod post;
 pub mod rig;
 pub mod sky_light;
@@ -138,6 +142,7 @@ impl Plugin for View3dPlugin {
                         sky_light::update_sky_light,
                         small_life::update_small_life,
                         ground::stream_terrain,
+                        plants::show_the_season,
                         far::stream_far_terrain,
                     )
                         .chain(),

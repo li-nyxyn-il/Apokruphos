@@ -1,0 +1,655 @@
+//! Plants and other scattered props in the 3D view (implementation plan, step
+//! N1): a placeholder shape on every cell the core's scatter
+//! ([`varif_core::scatter`]) puts a prop on.
+//!
+//! - **What grows where** is the core's: `scatter.ron` gives each biome its
+//!   canon plants, and a tree's cell is blocked. This file only draws the
+//!   chunk's props, from the same chunk the simulation walks on.
+//! - **Shapes.** [`look_of`] gives each prop key a [`Look`]: a needle-leaved
+//!   tree is stacked cones on a trunk, a broad-leaved one a faceted crown, and
+//!   low things are blades, mounds and small blooms. Size, turn and place in
+//!   the cell vary by a hash of the world cell, so they never change.
+//! - **Seasons.** Flowers show only in spring, and the merrywood and skhok
+//!   turn from green to blossom (Flora page §2). Each chunk's props are built
+//!   as three meshes ([`PropMeshes`]): always there, there in spring, and there
+//!   the rest of the year. [`show_the_season`] picks by the world's date, so a
+//!   clock that jumps a season lands right with nothing rebuilt. No rule reads
+//!   the bloom.
+//! - **Outlines.** What stands up (trees, bushes, boulders) has an object ID
+//!   from [`SURFACE_ID_PROP_BASE`] and is outlined. Grass, pebbles and flowers
+//!   count as ground, or they would be all outline.
+//!
+//! The meshes are children of the chunk they stand on, so they stream, move
+//! with the floating origin and hide with it.
+//!
+//! PLACEHOLDER: every shape, size and colour here, until the plant models.
+
+use std::f32::consts::TAU;
+
+use bevy::prelude::*;
+use varif_core::{ChunkCoord, ScatterTable, Season, WorldCell, CHUNK_SIZE};
+
+use super::surface::{hash_u32, SURFACE_ID_GROUND, SURFACE_ID_PROP_BASE};
+use super::terrain::{surface_height, Neighbourhood, TerrainMesh, CELL_METRES, STEP_HEIGHT};
+use crate::game::GameWorld;
+use crate::render::palette::Palette;
+
+/// The sides of a trunk, a crown and a boulder.
+const SIDES: usize = 6;
+
+/// How far a standing prop is sunk into the ground, in metres, so that no
+/// gap shows under it on a slope.
+const SUNK: f32 = 0.5;
+
+/// What a prop is drawn as. Sizes are in metres and colours are palette
+/// names.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Look {
+    /// A few upright blades.
+    Blades { height: f32, colour: &'static str },
+    /// Small blooms on stalks, in spring only.
+    Flowers { petal: &'static str },
+    /// A low mound: a bush, or a boulder.
+    Mound {
+        height: f32,
+        radius: f32,
+        colour: &'static str,
+    },
+    /// Two or three pebbles.
+    Pebbles,
+    /// A cut trunk.
+    Stump,
+    /// Stones piled up.
+    Cairn,
+    /// A needle-leaved tree: cones stacked from `bare` metres up.
+    Conifer {
+        height: f32,
+        bare: f32,
+        radius: f32,
+        colour: &'static str,
+    },
+    /// A broad-leaved tree, with its spring blossom if it has one.
+    Broadleaf {
+        height: f32,
+        bare: f32,
+        radius: f32,
+        leaf: &'static str,
+        blossom: Option<&'static str>,
+    },
+}
+
+/// What the prop called `key` in `scatter.ron` is drawn as.
+///
+/// From canon (Flora page §1): the koniphyr towers and has needles, the
+/// laezyryn has needles, the merrywood blossoms yellow and the skhok yellow
+/// or pink, the niaphyr is orange, the zeiphyr royal blue and the koniphyr
+/// flower crimson, in the swatches of Flora §4.2. The rest is PLACEHOLDER.
+pub fn look_of(key: &str) -> Option<Look> {
+    let blades = |height, colour| Look::Blades { height, colour };
+    let mound = |height, radius, colour| Look::Mound {
+        height,
+        radius,
+        colour,
+    };
+    let conifer = |height, bare, radius, colour| Look::Conifer {
+        height,
+        bare,
+        radius,
+        colour,
+    };
+    let broadleaf = |height, bare, radius, leaf, blossom| Look::Broadleaf {
+        height,
+        bare,
+        radius,
+        leaf,
+        blossom,
+    };
+    Some(match key {
+        "tufts" => blades(0.4, "Grass Mid"),
+        "dry_grass" => blades(0.5, "Straw Mid"),
+        "yellow_grass" => blades(0.6, "Ptormyk Grass Sun"),
+        "redweed" => blades(0.6, "Cloak Mid"),
+        "niaphyr" => Look::Flowers {
+            petal: "Sunset Orange",
+        },
+        "zeiphyr" => Look::Flowers {
+            petal: "Zenith Blue",
+        },
+        "koniphyr_flower" => Look::Flowers {
+            petal: "Cloak Bright",
+        },
+        "small_bush" => mound(0.6, 0.5, "Needle Lit"),
+        "dense_bush" => mound(1.5, 1.0, "Needle Mid"),
+        "saltbush" => mound(0.7, 0.6, "River Teal"),
+        "sage" => mound(0.6, 0.6, "Warm Silver"),
+        "bleja" => mound(0.9, 0.7, "Basin Green Mid"),
+        "boulder" => mound(1.3, 1.0, "Granite Mid"),
+        "small_stones" => Look::Pebbles,
+        "stump" => Look::Stump,
+        "cairn" => Look::Cairn,
+        "koniphyr" => conifer(24.0, 6.0, 3.0, "Needle Mid"),
+        "willow_branch_pine" => conifer(12.0, 2.0, 2.6, "Needle Lit"),
+        "southern_pine" => conifer(16.0, 8.0, 2.4, "Needle Lit"),
+        "laezyryn" => conifer(13.0, 1.5, 2.2, "Forest Shade"),
+        "pine" => conifer(14.0, 3.0, 2.2, "Needle Dark"),
+        "bahklia" => broadleaf(5.0, 1.6, 2.4, "Grass Mid", None),
+        "ebynwood" => broadleaf(8.0, 2.5, 2.6, "Forest Shade", None),
+        "oak" => broadleaf(11.0, 3.0, 3.4, "Basin Green Shade", None),
+        "maple" => broadleaf(10.0, 3.0, 2.8, "Basin Green Lit", None),
+        "merrywood" => broadleaf(7.0, 2.4, 2.4, "Basin Green Mid", Some("Star Gold")),
+        "skhok" => broadleaf(5.5, 2.0, 2.0, "Basin Green Lit", Some("Fireweed")),
+        _ => return None,
+    })
+}
+
+/// A chunk's props, by when they show.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PropMeshes {
+    pub always: TerrainMesh,
+    /// Flowers, and trees' crowns in blossom.
+    pub in_bloom: TerrainMesh,
+    /// The same trees' crowns in leaf.
+    pub out_of_bloom: TerrainMesh,
+}
+
+impl PropMeshes {
+    /// Each mesh with something in it, and when it shows.
+    pub fn parts(&self) -> impl Iterator<Item = (Shows, &TerrainMesh)> {
+        [
+            (Shows::Always, &self.always),
+            (Shows::InBloom, &self.in_bloom),
+            (Shows::OutOfBloom, &self.out_of_bloom),
+        ]
+        .into_iter()
+        .filter(|(_, mesh)| !mesh.indices.is_empty())
+    }
+}
+
+/// When one of a chunk's prop meshes shows.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shows {
+    Always,
+    InBloom,
+    OutOfBloom,
+}
+
+impl Shows {
+    /// Whether it shows in `season`: blooms are spring's alone.
+    pub fn in_season(self, season: Season) -> bool {
+        match self {
+            Shows::Always => true,
+            Shows::InBloom => season == Season::Spring,
+            Shows::OutOfBloom => season != Season::Spring,
+        }
+    }
+}
+
+/// Shows the props of the world's season and hides the rest.
+pub(crate) fn show_the_season(
+    world: Option<Res<GameWorld>>,
+    mut props: Query<(&Shows, &mut Visibility)>,
+) {
+    let Some(world) = world else {
+        return;
+    };
+    let season = Season::of_day(world.0.date.day_of_year);
+    for (shows, mut visibility) in &mut props {
+        visibility.set_if_neq(if shows.in_season(season) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+}
+
+/// Builds the props standing in chunk `coord`, with `n` the chunks round it.
+pub fn mesh_props(
+    table: &ScatterTable,
+    coord: ChunkCoord,
+    n: &Neighbourhood,
+    palette: &Palette,
+) -> PropMeshes {
+    let mut out = PropMeshes::default();
+    for y in 0..CHUNK_SIZE {
+        for x in 0..CHUNK_SIZE {
+            let Some(look) = n
+                .centre()
+                .prop(x as u32, y as u32)
+                .and_then(|prop| look_of(&table.props[prop].key))
+            else {
+                continue;
+            };
+            let mut draws = Draws::at(coord.origin().offset(x, y));
+            // What blocks stands in the middle of its cell; the low things
+            // anywhere in it.
+            let low = matches!(
+                look,
+                Look::Blades { .. } | Look::Flowers { .. } | Look::Pebbles
+            );
+            let (fx, fy) = if low {
+                (draws.between(0.25, 0.75), draws.between(0.25, 0.75))
+            } else {
+                (0.5, 0.5)
+            };
+            let foot = Vec3::new(
+                (x as f32 + fx) * CELL_METRES,
+                surface_height(n, x, y, fx, fy) * STEP_HEIGHT,
+                (y as f32 + fy) * CELL_METRES,
+            );
+            let id = if low {
+                SURFACE_ID_GROUND
+            } else {
+                SURFACE_ID_PROP_BASE + draws.below(512) as u16
+            };
+            draw(look, foot, id, &mut draws, palette, &mut out);
+        }
+    }
+    out
+}
+
+/// Adds one prop standing on `foot`.
+fn draw(
+    look: Look,
+    foot: Vec3,
+    id: u16,
+    draws: &mut Draws,
+    palette: &Palette,
+    out: &mut PropMeshes,
+) {
+    let turn = draws.between(0.0, TAU);
+    let size = draws.between(0.8, 1.2);
+    let solid = |colour: &str| Solid {
+        foot,
+        turn,
+        colour: palette.swatch(colour),
+        id,
+    };
+    match look {
+        Look::Blades { height, colour } => {
+            for i in 0..3 {
+                let at = foot + around(turn + TAU * i as f32 / 3.0) * 0.2;
+                blade(
+                    &mut out.always,
+                    at,
+                    turn + i as f32,
+                    height * size,
+                    palette.swatch(colour),
+                );
+            }
+        }
+        Look::Flowers { petal } => {
+            for i in 0..4 {
+                let reach = draws.between(0.15, 0.6);
+                let at = foot + around(turn + TAU * i as f32 / 4.0) * reach;
+                let height = draws.between(0.25, 0.4);
+                blade(
+                    &mut out.in_bloom,
+                    at,
+                    turn + i as f32,
+                    height,
+                    palette.swatch("Grass Mid"),
+                );
+                let head = Solid {
+                    foot: at,
+                    turn,
+                    colour: palette.swatch(petal),
+                    id,
+                };
+                head.stack(
+                    &mut out.in_bloom,
+                    3,
+                    &[(height - 0.05, 0.16), (height + 0.1, 0.0)],
+                );
+            }
+        }
+        Look::Mound {
+            height,
+            radius,
+            colour,
+        } => solid(colour).stack(
+            &mut out.always,
+            SIDES,
+            &[
+                (-SUNK, radius * size * 0.8),
+                (height * size * 0.45, radius * size),
+                (height * size * 0.85, radius * size * 0.6),
+                (height * size, 0.0),
+            ],
+        ),
+        Look::Pebbles => {
+            for i in 0..3 {
+                let radius = draws.between(0.08, 0.2);
+                let pebble = Solid {
+                    foot: foot + around(turn + TAU * i as f32 / 3.0) * 0.35,
+                    ..solid("Granite Lit")
+                };
+                pebble.stack(&mut out.always, 4, &[(-0.1, radius), (radius, 0.0)]);
+            }
+        }
+        Look::Stump => {
+            solid("Antique Bronze").stack(
+                &mut out.always,
+                SIDES,
+                &[(-SUNK, 0.45), (0.5 * size, 0.38)],
+            );
+        }
+        Look::Cairn => {
+            for (bottom, radius) in [(-SUNK, 0.6), (0.4, 0.45), (0.75, 0.3)] {
+                solid("Granite Lit").stack(
+                    &mut out.always,
+                    SIDES,
+                    &[(bottom, radius), (bottom.max(0.0) + 0.38, radius * 0.8)],
+                );
+            }
+        }
+        Look::Conifer {
+            height,
+            bare,
+            radius,
+            colour,
+        } => {
+            let (height, bare) = (height * size, bare * size);
+            trunk(&solid("Antique Bronze"), height, bare, &mut out.always);
+            let crown = height - bare;
+            for (from, to, wide) in [(0.0, 0.5, 1.0), (0.3, 0.75, 0.75), (0.6, 1.0, 0.5)] {
+                solid(colour).stack(
+                    &mut out.always,
+                    SIDES,
+                    &[
+                        (bare + crown * from, radius * size * wide),
+                        (bare + crown * to, 0.0),
+                    ],
+                );
+            }
+        }
+        Look::Broadleaf {
+            height,
+            bare,
+            radius,
+            leaf,
+            blossom,
+        } => {
+            let (height, bare) = (height * size, bare * size);
+            trunk(&solid("Antique Bronze"), height, bare, &mut out.always);
+            let crown = height - bare;
+            let levels = [
+                (bare, radius * size * 0.5),
+                (bare + crown * 0.35, radius * size),
+                (bare + crown * 0.75, radius * size * 0.7),
+                (height, 0.0),
+            ];
+            match blossom {
+                None => solid(leaf).stack(&mut out.always, SIDES, &levels),
+                Some(blossom) => {
+                    solid(leaf).stack(&mut out.out_of_bloom, SIDES, &levels);
+                    solid(blossom).stack(&mut out.in_bloom, SIDES, &levels);
+                }
+            }
+        }
+    }
+}
+
+/// A trunk up into the crown that starts at `bare`, thicker on a taller tree.
+fn trunk(solid: &Solid, height: f32, bare: f32, mesh: &mut TerrainMesh) {
+    let thick = 0.12 + height * 0.022;
+    solid.stack(
+        mesh,
+        SIDES,
+        &[(-SUNK, thick * 1.2), (bare + 0.5, thick * 0.8)],
+    );
+}
+
+/// The way `angle` points along the ground.
+fn around(angle: f32) -> Vec3 {
+    Vec3::new(angle.cos(), 0.0, angle.sin())
+}
+
+/// A solid stood on `foot`, turned by `turn`.
+#[derive(Clone, Copy)]
+struct Solid {
+    foot: Vec3,
+    turn: f32,
+    colour: u8,
+    id: u16,
+}
+
+impl Solid {
+    /// Walls between rings of `sides` corners, each ring a height over the
+    /// foot and a radius, closed at the bottom and at the top.
+    fn stack(&self, mesh: &mut TerrainMesh, sides: usize, rings: &[(f32, f32)]) {
+        let corner = |(height, radius): (f32, f32), i: usize| {
+            self.foot
+                + Vec3::Y * height
+                + around(self.turn + TAU * (i % sides) as f32 / sides as f32) * radius
+        };
+        for pair in rings.windows(2) {
+            let (low, high) = (pair[0], pair[1]);
+            for i in 0..sides {
+                let (a, b) = (corner(low, i), corner(low, i + 1));
+                let (c, d) = (corner(high, i + 1), corner(high, i));
+                let out = around(self.turn + TAU * (i as f32 + 0.5) / sides as f32);
+                let across = b - a;
+                let up = (c + d - a - b) / 2.0;
+                let normal = across.cross(up).normalize_or(out);
+                let normal = if normal.dot(out) < 0.0 {
+                    -normal
+                } else {
+                    normal
+                };
+                self.face(mesh, [a, b, c], normal);
+                if high.1 > 0.0 {
+                    self.face(mesh, [a, c, d], normal);
+                }
+            }
+        }
+        let ends = [(rings[0], Vec3::NEG_Y), (rings[rings.len() - 1], Vec3::Y)];
+        for (ring, normal) in ends {
+            // Nothing sees the bottom of what stands in the ground.
+            if ring.1 <= 0.0 || (ring.0 < 0.0 && normal == Vec3::NEG_Y) {
+                continue;
+            }
+            for i in 1..sides - 1 {
+                self.face(
+                    mesh,
+                    [corner(ring, 0), corner(ring, i), corner(ring, i + 1)],
+                    normal,
+                );
+            }
+        }
+    }
+
+    fn face(&self, mesh: &mut TerrainMesh, corners: [Vec3; 3], normal: Vec3) {
+        mesh.triangle(
+            corners.map(|c| c.to_array()),
+            normal.to_array(),
+            self.colour,
+            self.id,
+            0,
+        );
+    }
+}
+
+/// One upright blade. It is lit as the ground under it is, so grass does not
+/// flicker light and dark as the sun turns.
+fn blade(mesh: &mut TerrainMesh, foot: Vec3, turn: f32, height: f32, colour: u8) {
+    let half = around(turn) * 0.12;
+    let corners = [
+        foot - half - Vec3::Y * 0.1,
+        foot + half - Vec3::Y * 0.1,
+        foot + Vec3::Y * height,
+    ];
+    mesh.triangle(
+        corners.map(|c| c.to_array()),
+        Vec3::Y.to_array(),
+        colour,
+        SURFACE_ID_GROUND,
+        0,
+    );
+}
+
+/// The draws that shape one prop, from its world cell alone. Only looks hang
+/// on them, so they are the view's own and not the core's.
+struct Draws(u32);
+
+impl Draws {
+    fn at(cell: WorldCell) -> Draws {
+        Draws(hash_u32(
+            (cell.x as u32).wrapping_mul(0x9e37_79b1) ^ (cell.y as u32).wrapping_mul(0x85eb_ca77),
+        ))
+    }
+
+    fn below(&mut self, below: u32) -> u32 {
+        self.0 = hash_u32(self.0.wrapping_add(0x9e37_79b9));
+        self.0 % below
+    }
+
+    fn between(&mut self, low: f32, high: f32) -> f32 {
+        low + (high - low) * self.below(1000) as f32 / 999.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::view3d::ground::tests::slice_ground;
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    /// Chunks beside each shaped road, a few hundred cells apart.
+    fn sample_chunks() -> Vec<(ChunkCoord, Neighbourhood)> {
+        let gen = slice_ground();
+        let mut coords = BTreeSet::new();
+        for line in &gen.roads.lines {
+            for cell in line.cells().into_iter().step_by(6000) {
+                coords.insert(cell.chunk());
+            }
+        }
+        coords
+            .into_iter()
+            .map(|c| {
+                let n = Neighbourhood::gather(c, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
+                (c, n)
+            })
+            .collect()
+    }
+
+    /// Every prop of the shipped table has a look, in colours the palette
+    /// has: none is a wall nobody can see.
+    #[test]
+    fn every_prop_has_a_look_and_blooms_only_if_it_flowers() {
+        let gen = slice_ground();
+        let palette = Palette::bundled();
+        for prop in &gen.scatter.as_ref().unwrap().props {
+            let look = look_of(&prop.key).unwrap_or_else(|| panic!("{} has no look", prop.key));
+            let mut out = PropMeshes::default();
+            let mut draws = Draws::at(WorldCell::new(3, 4));
+            draw(look, Vec3::ZERO, 1, &mut draws, &palette, &mut out);
+            assert!(out.parts().next().is_some(), "{} is drawn", prop.key);
+            let flower = matches!(look, Look::Flowers { .. });
+            assert_eq!(flower, out.always.indices.is_empty(), "{}", prop.key);
+            assert!(!(flower && prop.blocks), "{} is in the way", prop.key);
+            if matches!(look, Look::Conifer { .. } | Look::Broadleaf { .. }) {
+                assert!(prop.blocks, "{} blocks", prop.key);
+            }
+        }
+        assert_eq!(look_of("nothing_of_the_kind"), None);
+    }
+
+    /// The meshes hold exactly the chunk's props, near their own cells, and
+    /// the same chunk always gives the same meshes.
+    #[test]
+    fn a_chunk_is_drawn_with_its_own_props_the_same_every_time() {
+        let gen = slice_ground();
+        let table = gen.scatter.as_ref().unwrap();
+        let palette = Palette::bundled();
+        let mut drawn = 0;
+        for (coord, n) in sample_chunks() {
+            let props = mesh_props(table, coord, &n, &palette);
+            assert_eq!(props, mesh_props(table, coord, &n, &palette));
+            let mut cells = BTreeSet::new();
+            for y in 0..CHUNK_SIZE as u32 {
+                for x in 0..CHUNK_SIZE as u32 {
+                    if n.centre().prop(x, y).is_some() {
+                        cells.insert((x as i32, y as i32));
+                    }
+                }
+            }
+            assert_eq!(cells.is_empty(), props.parts().next().is_none());
+            for (_, mesh) in props.parts() {
+                for t in mesh.triangles() {
+                    let mid = (Vec3::from(t[0]) + Vec3::from(t[1]) + Vec3::from(t[2])) / 3.0;
+                    let near = cells.iter().any(|&(x, y)| {
+                        let (cx, cz) = ((x as f32 + 0.5) * 2.0, (y as f32 + 0.5) * 2.0);
+                        (mid.x - cx).hypot(mid.z - cz) < 5.0
+                    });
+                    assert!(near, "a face at {mid} belongs to a prop");
+                }
+                for normal in &mesh.normals {
+                    assert!((Vec3::from(*normal).length() - 1.0).abs() < 1e-3);
+                }
+            }
+            drawn += cells.len();
+        }
+        assert!(drawn > 200, "only {drawn} props");
+    }
+
+    #[test]
+    fn flowers_bloom_in_spring_alone() {
+        for season in Season::ALL {
+            let spring = season == Season::Spring;
+            assert!(Shows::Always.in_season(season));
+            assert_eq!(Shows::InBloom.in_season(season), spring);
+            assert_eq!(Shows::OutOfBloom.in_season(season), !spring);
+        }
+    }
+
+    /// The clock moving into spring by any road, a jump included, brings the
+    /// blooms out, and moving on puts them away.
+    #[test]
+    fn the_blooms_follow_the_worlds_date() {
+        let mut app = App::new();
+        app.add_systems(Update, show_the_season);
+        app.insert_resource(GameWorld(crate::game::testing::first_leg()));
+        let bloom = app
+            .world_mut()
+            .spawn((Shows::InBloom, Visibility::Inherited))
+            .id();
+        for (day, shown) in [
+            (99, false),
+            (100, true),
+            (199, true),
+            (200, false),
+            (150, true),
+        ] {
+            app.world_mut()
+                .resource_mut::<GameWorld>()
+                .0
+                .date
+                .day_of_year = day;
+            app.update();
+            let seen = *app.world().get::<Visibility>(bloom).unwrap();
+            assert_eq!(seen == Visibility::Inherited, shown, "day {day}");
+        }
+    }
+
+    /// Only what stands up is outlined, under IDs no building has.
+    #[test]
+    fn grass_and_flowers_are_ground_and_the_rest_are_objects() {
+        let gen = slice_ground();
+        let table = gen.scatter.as_ref().unwrap();
+        let palette = Palette::bundled();
+        let mut ids = BTreeSet::new();
+        for (coord, n) in sample_chunks() {
+            let props = mesh_props(table, coord, &n, &palette);
+            ids.extend(props.always.surface_ids);
+            for id in props.in_bloom.surface_ids {
+                assert!(id == SURFACE_ID_GROUND || id >= SURFACE_ID_PROP_BASE);
+            }
+        }
+        assert!(ids.contains(&SURFACE_ID_GROUND));
+        assert!(ids.iter().any(|&id| id >= SURFACE_ID_PROP_BASE));
+        assert!(ids
+            .iter()
+            .all(|&id| id == SURFACE_ID_GROUND || id >= SURFACE_ID_PROP_BASE));
+    }
+}
