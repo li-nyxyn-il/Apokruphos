@@ -59,6 +59,7 @@ pub mod sun;
 pub mod text;
 pub mod town;
 pub mod town_fill;
+pub mod trade;
 pub mod trip;
 pub mod units;
 pub mod weather;
@@ -196,6 +197,11 @@ pub use town::{
 pub use town_fill::{
     fill_town, has_lots, town_seed, FillCell, TownFill, HOUSE_LOT, LOT, STREET_SPACING,
     STREET_WIDTH,
+};
+pub use trade::{
+    asking_price, paying_price, regard_percent, trade_book, Good, Merchant, Offer, PackLine,
+    PlacePrice, ShutWhy, Stall, TradeBook, TradeView, Ware, DEAL_MINUTES, REFILL_DAYS, STALLS_OPEN,
+    STALLS_SHUT, TRADE_FILE,
 };
 pub use trip::NpcPosition;
 pub use units::{

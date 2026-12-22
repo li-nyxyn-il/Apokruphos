@@ -1,0 +1,82 @@
+// Goods, prices and merchants (Notion "Merchants and Trade (Design)", plan
+// track Q). Read by varif_core::trade and checked by `check-data`.
+//
+// PLACEHOLDER: every number here that is not on the currency page, which
+// means every weight, every full stock, and the prices of salt, dried
+// peppers, metal, furs and corn. Casimir called the table "good for now"
+// (21 Dec 2026).
+#![enable(implicit_some)]
+(
+    // What can be traded. `item.value` is the base price in copper and
+    // `item.weight` what one weighs. `label` is what a merchant calls it.
+    // An item that is not listed is one no merchant deals in. Something with
+    // a part in a story is marked `story: true` where it is granted, and is
+    // refused even if its name is here.
+    goods: [
+        (key: "ration", label: "Ration", item: (name: "Food", type: Food, weight: 1, value: 1, count: 1, effects: [(kind: Consumed, payload: RestoreHealth(amount: 10))])),
+        (key: "water", label: "Flask of water", item: (name: "Water", type: Water, weight: 1, value: 1, count: 1)),
+        (key: "firewood", label: "Bundle of firewood", item: (name: "Wood", type: Wood, weight: 1, value: 1, count: 1)),
+        (key: "salt", label: "Measure of salt", item: (name: "Salt", type: Goods, weight: 1, value: 2, count: 1)),
+        (key: "peppers", label: "Dried peppers", item: (name: "Dried Peppers", type: Goods, weight: 1, value: 8, count: 1)),
+        (key: "timber", label: "Timber log", item: (name: "Timber Log", type: Goods, weight: 100, value: 200, count: 1)),
+        (key: "metal", label: "Bar of metal", item: (name: "Metal Bar", type: Goods, weight: 10, value: 40, count: 1)),
+        (key: "furs", label: "Furs", item: (name: "Furs", type: Goods, weight: 5, value: 30, count: 1)),
+        (key: "corn", label: "Sack of corn", item: (name: "Corn", type: Goods, weight: 5, value: 4, count: 1)),
+        (key: "shoes", label: "Trail shoes", item: (name: "Trail Shoes", type: Goods, weight: 1, value: 20, count: 1, slot: Shoes)),
+        (key: "breeches", label: "Trail breeches", item: (name: "Trail Breeches", type: Goods, weight: 1, value: 20, count: 1, slot: Legs)),
+        (key: "bracers", label: "Trail bracers", item: (name: "Trail Bracers", type: Goods, weight: 1, value: 20, count: 1, slot: Arms)),
+        (key: "gloves", label: "Trail gloves", item: (name: "Trail Gloves", type: Goods, weight: 1, value: 20, count: 1, slot: Gloves)),
+        (key: "hood", label: "Trail hood", item: (name: "Trail Hood", type: Goods, weight: 1, value: 20, count: 1, slot: Head)),
+        (key: "roll", label: "Trail roll", item: (name: "Trail Roll", type: Goods, weight: 1, value: 20, count: 1, slot: Back)),
+        (key: "staff", label: "Trail staff", item: (name: "Trail Staff", type: Goods, weight: 1, value: 20, count: 1, slot: MainHand)),
+        (key: "knife", label: "Trail knife", item: (name: "Trail Knife", type: Goods, weight: 1, value: 20, count: 1, slot: OffHand)),
+        (key: "torc", label: "Trail torc", item: (name: "Trail Torc", type: Goods, weight: 1, value: 20, count: 1, slot: Neck)),
+        (key: "coat", label: "Trail coat", item: (name: "Trail Coat", type: Goods, weight: 1, value: 60, count: 1, slot: Body)),
+        (key: "robes", label: "Trail robes", item: (name: "Trail Robes", type: Goods, weight: 1, value: 60, count: 1, slot: Robes)),
+        (key: "cloak", label: "Common cloak", item: (name: "Common Cloak", type: Goods, weight: 1, value: 60, count: 1, slot: Back)),
+        (key: "tunic", label: "Common tunic", item: (name: "Common Tunic", type: Goods, weight: 1, value: 60, count: 1, slot: Body)),
+    ],
+
+    // Where goods are cheap or dear. Anything not named, and any place not
+    // here, has the usual price. Atzhaim is left out because it burns.
+    places: [
+        (place: "sthepenhall", cheap: ["peppers"], dear: ["timber", "metal"]),
+        (place: "maphlamar", cheap: ["corn"], dear: ["peppers", "furs"]),
+        (place: "yhlgrym", cheap: ["timber", "metal"], dear: ["salt", "peppers"]),
+        (place: "falls", dear: ["ration", "water", "firewood", "corn"]),
+        (place: "khoratzh", cheap: ["furs"]),
+    ],
+
+    // The weekday no stall opens, by region. Maphlian towns rest on Seldyn
+    // (Casimir, 21 Dec 2026).
+    rest_days: [
+        (region: "maphlia", weekday: "Seldyn"),
+    ],
+
+    // Who trades. `stall` is the key of the site they sell at, in whatever
+    // place they are. `stock` is what they deal in, with how many a full
+    // stall holds; 0 is something they buy and do not usually have. `purse`
+    // is the copper a full purse holds.
+    merchants: [
+        (person: "ishvael", stall: "market", purse: 200, stock: {
+            "salt": 12, "peppers": 8, "ration": 20,
+        }),
+        // PLACEHOLDER: made with gen-npcs, until Casimir names who trades here.
+        (person: "merchant-maphlia-landyn", stall: "market", purse: 200, stock: {
+            "ration": 20, "water": 20, "firewood": 20, "corn": 10, "metal": 2, "timber": 0,
+            "shoes": 2, "breeches": 2, "gloves": 2, "hood": 2, "roll": 2, "cloak": 1, "tunic": 1,
+            "bracers": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0,
+        }),
+        // PLACEHOLDER: made with gen-npcs, until Casimir names who trades here.
+        (person: "merchant-maphlia-vylynel", stall: "market", purse: 200, stock: {
+            "ration": 20, "water": 20, "firewood": 20, "corn": 20, "furs": 2, "peppers": 2, "salt": 6,
+            "shoes": 2, "gloves": 2, "staff": 2, "knife": 2, "cloak": 1, "tunic": 1,
+            "breeches": 0, "bracers": 0, "hood": 0, "roll": 0, "torc": 0, "coat": 0, "robes": 0,
+        }),
+        (person: "syla", stall: "market", purse: 200, stock: {
+            "ration": 20, "water": 20, "firewood": 20, "timber": 2, "metal": 6, "furs": 2, "salt": 4, "peppers": 1,
+            "shoes": 2, "hood": 2, "gloves": 2, "cloak": 2,
+            "breeches": 0, "bracers": 0, "roll": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0, "tunic": 0,
+        }),
+    ],
+)

@@ -308,6 +308,7 @@ fn build_world(
         field_biomes: None,
         next_carcass_id: 0,
         horses: BTreeMap::new(),
+        stalls: BTreeMap::new(),
         haunts: Vec::new(),
         next_spirit_id: 0,
         haunt_penalty: 0,

@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::character::SheetError;
+use crate::text::coins_text;
+use crate::trade::{trade_book, ShutWhy, STALLS_OPEN, STALLS_SHUT};
 
 /// Why a command was refused. A refused command changes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,6 +118,40 @@ pub enum CommandError {
     CannotCampInTown,
     /// An inn night costs more than the party's coins are worth.
     CannotAfford,
+    /// The person is not one who trades.
+    NotAMerchant(PersonId),
+    /// The merchant is too hostile to deal with the party.
+    WillNotTrade(PersonId),
+    /// The merchant is not trading now, and why.
+    StallShut {
+        person: PersonId,
+        why: ShutWhy,
+    },
+    /// A deal with nothing bought and nothing sold.
+    EmptyDeal,
+    /// No good has this key.
+    UnknownGood(String),
+    /// The merchant neither buys nor sells this good.
+    NotDealtIn {
+        person: PersonId,
+        good: String,
+    },
+    /// The stall holds fewer of the good than the deal asks for.
+    NotEnoughStock {
+        good: String,
+        left: u32,
+    },
+    /// One of the good is not worth a copper to the merchant.
+    NotWorthACopper(String),
+    /// The deal costs more than the party's coins are worth.
+    PriceTooHigh {
+        copper: u32,
+    },
+    /// The merchant would owe more than is in their purse.
+    MerchantCannotPay {
+        person: PersonId,
+        copper: u32,
+    },
     /// The party has no player.
     NoPlayer,
     /// The player's pack does not hold this item.
@@ -366,6 +402,36 @@ impl fmt::Display for CommandError {
                 write!(f, "the party cannot camp inside a town or temple city")
             }
             CommandError::CannotAfford => write!(f, "the party cannot pay for the inn"),
+            CommandError::NotAMerchant(id) => write!(f, "person {} is not a merchant", id.0),
+            CommandError::WillNotTrade(_) => write!(f, "they will not deal with you"),
+            CommandError::StallShut { why, .. } => match why {
+                ShutWhy::AwayFromStall => write!(f, "they are not at their stall"),
+                ShutWhy::Night => write!(
+                    f,
+                    "the stalls are shut until morning; they open from {STALLS_OPEN}:00 to {STALLS_SHUT}:00"
+                ),
+                ShutWhy::RestDay => write!(f, "it is the day of rest, and nobody trades"),
+            },
+            CommandError::EmptyDeal => write!(f, "there is nothing in the deal"),
+            CommandError::UnknownGood(key) => write!(f, "there is no good \"{key}\""),
+            CommandError::NotDealtIn { good, .. } => {
+                write!(f, "they do not deal in {}", good_name(good))
+            }
+            CommandError::NotEnoughStock { good, left: 0 } => {
+                write!(f, "there is no {} left", good_name(good))
+            }
+            CommandError::NotEnoughStock { good, left } => {
+                write!(f, "there are only {left} left of {}", good_name(good))
+            }
+            CommandError::NotWorthACopper(good) => {
+                write!(f, "one {} is not worth a copper to them", good_name(good))
+            }
+            CommandError::PriceTooHigh { copper } => {
+                write!(f, "that costs {}, more than the party has", coins_text(*copper))
+            }
+            CommandError::MerchantCannotPay { copper, .. } => {
+                write!(f, "they have only {} to pay with", coins_text(*copper))
+            }
             CommandError::NoPlayer => write!(f, "there is no player"),
             CommandError::NotCarrying(name) => {
                 write!(f, "the pack does not hold \"{name}\"")
@@ -435,6 +501,13 @@ impl fmt::Display for CommandError {
 }
 
 impl std::error::Error for CommandError {}
+
+/// What a merchant calls the good, in the middle of a sentence.
+fn good_name(key: &str) -> String {
+    trade_book()
+        .good(key)
+        .map_or_else(|| key.to_string(), |good| good.label.to_lowercase())
+}
 
 /// The error for a dialogue tree that points at a node it does not have.
 pub(super) fn missing_node(key: &str) -> CommandError {

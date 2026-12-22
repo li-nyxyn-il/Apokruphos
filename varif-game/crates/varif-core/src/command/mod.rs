@@ -52,6 +52,7 @@ mod journal;
 mod party;
 mod schedule;
 mod town;
+mod trade;
 mod travel;
 mod violence;
 
@@ -333,6 +334,18 @@ pub enum Command {
     /// party stands at, or a follower. One friendly enough opens a
     /// conversation; one too hostile to talk to opens a fight instead.
     Interact { person: PersonId },
+    /// Close a deal with a merchant the party is near ([`crate::trade`]):
+    /// buy and sell these goods, by key and count, and settle the
+    /// difference in coins. What the whole party carries can be sold. Takes
+    /// [`crate::DEAL_MINUTES`]. Refused as a whole when any part of it
+    /// cannot be done.
+    Trade {
+        person: PersonId,
+        #[serde(default)]
+        buy: BTreeMap<String, u32>,
+        #[serde(default)]
+        sell: BTreeMap<String, u32>,
+    },
     /// Say one of the lines on offer, by its place in
     /// [`World::dialogue_options`].
     Say { line: usize },
@@ -600,6 +613,7 @@ impl World {
                 self.set_crossing_state(crossing, state)
             }
             Command::Interact { person } => self.interact(person),
+            Command::Trade { person, buy, sell } => self.trade(person, buy, sell),
             Command::Say { line } => self.say(line),
             Command::EndConversation => self.end_conversation(),
             Command::SetSchedule { person, schedule } => self.set_schedule(person, schedule),

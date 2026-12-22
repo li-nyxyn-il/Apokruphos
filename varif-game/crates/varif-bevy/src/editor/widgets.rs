@@ -323,6 +323,10 @@ pub fn item_editor(ui: &mut egui::Ui, item: &mut Item, options: ItemEditorOption
             );
             ui.end_row();
 
+            ui.label("Story item");
+            ui.checkbox(&mut item.story, "merchants refuse it");
+            ui.end_row();
+
             if options.show_slot {
                 ui.label("Slot");
                 egui::ComboBox::from_id_salt("item_slot")

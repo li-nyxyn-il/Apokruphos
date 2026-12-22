@@ -3,18 +3,18 @@
 //!
 //! The data folder (default `data`) holds the world folder `world/`, and
 //! beside it `factions.ron`, `people/` and `map_layout.ron`, as the game reads
-//! them, `gen/npcs.ron` for the NPC generator and `render/lighting/` for the
-//! view's light. Errors are what the loader refuses; warnings are worth a look but do
-//! not stop the game. The exit code is 1 on any error, and with `--strict` on
-//! any warning too.
+//! them, `trade.ron` for the goods and merchants, `gen/npcs.ron` for the NPC
+//! generator and `render/lighting/` for the view's light. Errors are what the
+//! loader refuses; warnings are worth a look but do not stop the game. The exit
+//! code is 1 on any error, and with `--strict` on any warning too.
 
 use std::path::Path;
 use varif_core::{
     edits_file_stem, height_base, load_world_with_quests, map_layout_warnings, parse_lighting,
     parse_world_file, quest_warnings, read_factions_file, read_people_dir, read_quests_dir,
     read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Climates, ScatterTable,
-    TerrainEdits, WorldMaps, CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR, LIGHTING_DIR, MAP_HEIGHT,
-    MAP_WIDTH, SCATTER_TABLE, WEATHER_FILE,
+    TerrainEdits, TradeBook, WorldMaps, CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR, LIGHTING_DIR,
+    MAP_HEIGHT, MAP_WIDTH, SCATTER_TABLE, TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -128,6 +128,21 @@ pub fn check_data(dir: &Path) -> Report {
             }) {
             Ok(()) => {}
             Err(error) => report.errors.push(error),
+        }
+    }
+    // The goods, prices and merchants, where the data has them.
+    let trade = dir.join(TRADE_FILE);
+    if trade.exists() {
+        match std::fs::read_to_string(&trade)
+            .map_err(|e| e.to_string())
+            .and_then(|text| TradeBook::parse(&text))
+        {
+            Err(error) => report.errors.push(format!("{TRADE_FILE}: {error}")),
+            Ok(book) => report.errors.extend(
+                book.problems(&world)
+                    .into_iter()
+                    .map(|problem| format!("{TRADE_FILE}: {problem}")),
+            ),
         }
     }
     // The NPC generator's data (crates/varif-gen), where there is any: it
@@ -340,6 +355,29 @@ mod tests {
             broken_map.errors[0].contains("height.png"),
             "{:?}",
             broken_map.errors
+        );
+    }
+
+    /// A merchant who is nobody, and a good nobody lists, are errors.
+    #[test]
+    fn a_broken_trade_file_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("varif-check-trade-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        copy_dir(&data(), &dir);
+        let file = dir.join(TRADE_FILE);
+        let good = std::fs::read_to_string(&file).unwrap();
+        let broken = good
+            .replacen("person: \"syla\"", "person: \"nobody\"", 1)
+            .replacen("cheap: [\"furs\"]", "cheap: [\"fur\"]", 1);
+        std::fs::write(&file, broken).unwrap();
+        let report = check_data(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(report.errors.len(), 2, "{:?}", report.errors);
+        assert!(report.errors[0].contains("\"fur\""), "{:?}", report.errors);
+        assert!(
+            report.errors[1].contains("\"nobody\""),
+            "{:?}",
+            report.errors
         );
     }
 

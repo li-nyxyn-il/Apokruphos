@@ -446,6 +446,42 @@ pub fn event_line(world: &World, event: &Event) -> String {
             "The fight is won. {} fallen wait for your choice: fate kill, rob, capture or leave.",
             fighters.len()
         ),
+        Event::Traded {
+            person,
+            bought,
+            sold,
+            paid,
+            earned,
+        } => {
+            let goods = |side: &[(String, u32)]| -> String {
+                let lines: Vec<String> = side
+                    .iter()
+                    .map(|(key, count)| {
+                        let label = crate::trade_book()
+                            .good(key)
+                            .map_or(key.as_str(), |good| good.label.as_str());
+                        format!("{} ×{count}", label.to_lowercase())
+                    })
+                    .collect();
+                lines.join(", ")
+            };
+            let who = person_name(world, *person);
+            let deal = match (bought.is_empty(), sold.is_empty()) {
+                (false, true) => format!("You buy from {who}: {}.", goods(bought)),
+                (true, _) => format!("You sell to {who}: {}.", goods(sold)),
+                (false, false) => format!(
+                    "You trade with {who}: {} for {}.",
+                    goods(sold),
+                    goods(bought)
+                ),
+            };
+            let coins = match (paid, earned) {
+                (0, 0) => "No coins change hands.".to_string(),
+                (0, earned) => format!("You are paid {}.", coins_text(*earned)),
+                (paid, _) => format!("You pay {}.", coins_text(*paid)),
+            };
+            format!("{deal} {coins}")
+        }
         Event::Robbed { person, copper, .. } => format!(
             "{} is robbed of {}.",
             person_name(world, *person),
