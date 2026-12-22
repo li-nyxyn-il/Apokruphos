@@ -273,6 +273,19 @@ impl World {
                     count: *count,
                 }])
             }
+            Action::Pay { copper } => {
+                let person = npc()?;
+                let (paid, spent) = self.party_pays(*copper);
+                if !paid {
+                    return Err(CommandError::CannotAfford);
+                }
+                let mut events = vec![Event::CoinsPaid {
+                    person,
+                    copper: *copper,
+                }];
+                events.extend(spent);
+                Ok(events)
+            }
             Action::GrantItem(item) => {
                 let player = self.player_index()?;
                 let event = Event::ItemGranted {

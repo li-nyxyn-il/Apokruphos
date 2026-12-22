@@ -12,6 +12,7 @@ pub mod editor;
 pub mod game;
 pub mod input;
 pub mod render;
+pub mod settings;
 
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
@@ -65,6 +66,7 @@ impl PluginGroup for VarifGamePlugins {
             .add(game::travel::TravelPlugin)
             .add(game::level::LevelPlugin)
             .add(game::clock::ClockPlugin)
+            .add(settings::SettingsPlugin)
             .add(input::PointerPlugin)
             .add(render::camera::PixelCanvasPlugin);
         let group = match self.view {

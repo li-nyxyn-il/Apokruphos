@@ -5806,6 +5806,7 @@ dependencies = [
  "bevy",
  "bevy_egui",
  "naga",
+ "ron",
  "serde",
  "serde_json",
  "varif-core",

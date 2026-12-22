@@ -44,6 +44,9 @@ pub enum HudAction {
     ToggleMap,
     /// Open the quest journal, or close it.
     Journal,
+    /// Make the first-person view narrower, or wider ([`crate::settings`]).
+    NarrowView,
+    WidenView,
 }
 
 /// True while the player looks at the map from inside a town. The view
@@ -240,6 +243,8 @@ pub(crate) fn perform_actions(
                 journal.set_if_neq(JournalOpen(open));
                 continue;
             }
+            // The settings' own ([`crate::settings`]).
+            HudAction::NarrowView | HudAction::WidenView => continue,
             _ if busy => continue,
             // The 3D view turns between the camp and the map by itself.
             HudAction::ToggleMap if is_3d && game.0.camped => continue,

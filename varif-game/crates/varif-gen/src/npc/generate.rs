@@ -7,7 +7,7 @@
 //!
 //! **Fixed draw order, every draw always made.** Sex, standing, age, blood,
 //! Akstada, attitude, marital, role, Line, suffix chance, suffix pick,
-//! name, greeting, one draw per topic, then site. Pinning a trait with a
+//! name, greeting, one draw per topic, site, then farewell. Pinning a trait with a
 //! parameter overrides its draw but does not shift the next one.
 //!
 //! **No repeated names** inside a batch, nor any reserved or held-back name,
@@ -235,6 +235,7 @@ struct Draws<'a> {
     greeting_draw: u64,
     topic_draws: Vec<u64>,
     site_draw: u64,
+    farewell_draw: u64,
 }
 
 impl<'a> Maker<'a> {
@@ -272,6 +273,7 @@ impl<'a> Maker<'a> {
         let greeting_draw = d();
         let topic_draws: Vec<u64> = (0..params.topics).map(|_| d()).collect();
         let site_draw = d();
+        let farewell_draw = d();
         Draws {
             sex,
             standing,
@@ -288,6 +290,7 @@ impl<'a> Maker<'a> {
             greeting_draw,
             topic_draws,
             site_draw,
+            farewell_draw,
         }
     }
 
@@ -317,6 +320,7 @@ impl<'a> Maker<'a> {
             greeting_draw,
             topic_draws,
             site_draw,
+            farewell_draw,
         } = draws;
 
         let mut statuses = BTreeSet::from([region.status]);
@@ -416,7 +420,12 @@ impl<'a> Maker<'a> {
                 .replace("{line}", line.map(|l| l.name.as_str()).unwrap_or(""))
                 .replace("{title}", &title)
         };
-        let dialogue = self.dialogue(&who, &fill, greeting_draw, topic_draws, &mut statuses);
+        let line_draws = LineDraws {
+            greeting: greeting_draw,
+            topics: topic_draws,
+            farewell: farewell_draw,
+        };
+        let dialogue = self.dialogue(&who, &fill, line_draws, &mut statuses);
         let site = self.site(line, role, site_draw);
 
         let sheet = Character::new(NewCharacter {
@@ -530,39 +539,38 @@ impl<'a> Maker<'a> {
         Ok(NamePick::Given(open[index_of(name_draw, open.len())], true))
     }
 
-    /// A greeting and up to one topic per draw, from the lines that suit
-    /// `who`, filled in. Each line's status goes in `statuses`.
+    /// A greeting, up to one topic per draw and a farewell, from the lines
+    /// that suit `who`, filled in. Each line's status goes in `statuses`.
     fn dialogue(
         &self,
         who: &Who,
         fill: &impl Fn(&str) -> String,
-        greeting_draw: u64,
-        topic_draws: Vec<u64>,
+        draws: LineDraws,
         statuses: &mut BTreeSet<Status>,
     ) -> Vec<DialogueLine> {
         let mut dialogue = Vec::new();
-        let greetings: Vec<_> = suited(&self.data.dialogue, LineKind::Greeting, who);
-        if !greetings.is_empty() {
-            let line = greetings[index_of(greeting_draw, greetings.len())];
+        let mut give = |line: &LineTemplate| {
             statuses.insert(line.status);
             dialogue.push(DialogueLine {
                 bucket: line.bucket,
                 text: fill(&line.text),
                 reply: fill(&line.reply),
             });
+        };
+        let greetings = suited(&self.data.dialogue, LineKind::Greeting, who);
+        if !greetings.is_empty() {
+            give(greetings[index_of(draws.greeting, greetings.len())]);
         }
-        let mut topics: Vec<_> = suited(&self.data.dialogue, LineKind::Topic, who);
-        for draw in topic_draws {
+        let mut topics = suited(&self.data.dialogue, LineKind::Topic, who);
+        for draw in draws.topics {
             if topics.is_empty() {
                 break;
             }
-            let line = topics.remove(index_of(draw, topics.len()));
-            statuses.insert(line.status);
-            dialogue.push(DialogueLine {
-                bucket: line.bucket,
-                text: fill(&line.text),
-                reply: fill(&line.reply),
-            });
+            give(topics.remove(index_of(draw, topics.len())));
+        }
+        let farewells = suited(&self.data.dialogue, LineKind::Farewell, who);
+        if !farewells.is_empty() {
+            give(farewells[index_of(draws.farewell, farewells.len())]);
         }
         dialogue
     }
@@ -589,6 +597,13 @@ impl<'a> Maker<'a> {
             (!from.is_empty()).then(|| from[index_of(site_draw, from.len())].0.clone())
         })
     }
+}
+
+/// The draws that pick someone's dialogue lines.
+struct LineDraws {
+    greeting: u64,
+    topics: Vec<u64>,
+    farewell: u64,
 }
 
 /// What [`Maker::pick_name`] came to.

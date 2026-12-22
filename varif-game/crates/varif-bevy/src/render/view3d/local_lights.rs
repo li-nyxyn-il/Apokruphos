@@ -29,13 +29,14 @@ use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
 use super::lighting::{linear, LightingDebug};
 use super::params::{GroundView, ViewHolders};
 use super::party_model::{facing_rotation, PartyModel};
-use super::rig::{feet_height, feet_position, CameraRig, RigMode};
+use super::rig::{feet_height, feet_position, RigMode};
 use super::sky_light::SkyLight;
 use super::surface::{
     surface_material, PixelBase, PixelBaseUniform, SurfaceLighting, SurfaceMaterial,
     SurfaceObjectId, SurfacePaletteGpu,
 };
 use super::tactical::{painted, FighterShape};
+use super::talk::Looking;
 use super::terrain::CELL_METRES;
 use super::town_kit::block_at;
 use crate::game::GameWorld;
@@ -389,7 +390,7 @@ pub(crate) struct LanternBearer<'w, 's> {
     model: Query<'w, 's, &'static Transform, (With<PartyModel>, Without<FighterShape>)>,
     fighters: Query<'w, 's, (&'static FighterShape, &'static Transform)>,
     screen: Option<Res<'w, FightScreen>>,
-    rig: Res<'w, CameraRig>,
+    looking: Looking<'w>,
 }
 
 impl LanternBearer<'_, '_> {
@@ -402,14 +403,15 @@ impl LanternBearer<'_, '_> {
         origin: GroundOrigin,
     ) -> Option<LocalLight> {
         let bearer = if fighting { self.fighter() } else { None };
-        let first_person = self.rig.mode == RigMode::FirstPerson;
+        let (rig, _) = self.looking.look();
+        let first_person = rig.mode == RigMode::FirstPerson;
         let (base, turned) = match bearer {
             Some(base) => (base, Quat::IDENTITY),
             None => {
                 let height =
                     feet_height(stream, focus).or_else(|| cell_height(stream, focus.cell))?;
                 let turned = if first_person {
-                    facing_rotation(self.rig.yaw.to_radians())
+                    facing_rotation(rig.yaw.to_radians())
                 } else {
                     self.model
                         .iter()

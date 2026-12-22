@@ -40,7 +40,7 @@ pub(crate) struct FrameSetting<'w> {
     light: Res<'w, LightingState>,
     keys: Res<'w, LightingKeys>,
     sky: Option<Res<'w, SkyLight>>,
-    rig: Res<'w, CameraRig>,
+    looking: Looking<'w>,
     time: Res<'w, Time>,
     lights: Res<'w, LocalLights>,
 }
@@ -62,7 +62,7 @@ pub(crate) fn update_effects_frame(
         light,
         keys,
         sky,
-        rig,
+        looking,
         time,
         lights,
     } = setting;
@@ -122,7 +122,7 @@ pub(crate) fn update_effects_frame(
             .normalize_or(Vec3::Y),
         fog,
         fires: lights.flames().take(MAX_FIRES).collect(),
-        dome_cell: rig.fov_degrees().to_radians() / crate::render::view3d::CANVAS_3D.x as f32,
+        dome_cell: looking.look().1.to_radians() / crate::render::view3d::CANVAS_3D.x as f32,
         time_step,
         sun_pos: rows.sun_pos(palette),
         rows,
