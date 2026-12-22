@@ -56,7 +56,6 @@
         county: "county-atzhaim",
         temple: (
             krypt_of: "Phionyx",
-            rite: "Rites of Consummation",
             nedia: ["Fertility", "Lineology", "Climatology"],
             ruined: true,
         ),
