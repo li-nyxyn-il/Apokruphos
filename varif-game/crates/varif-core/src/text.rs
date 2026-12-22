@@ -150,6 +150,14 @@ pub fn event_line(world: &World, event: &Event) -> String {
             camp_note(*spent_food, *spent_water, *spent_wood),
             fatigue_note(world, fatigue)
         ),
+        Event::ResilienceRestored { resilience } => {
+            let parts = resilience
+                .iter()
+                .map(|entry| format!("{} {}", person_name(world, entry.person), entry.resilience))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("The night's rest restores resilience: {parts}.")
+        }
         Event::PackedUp { at, on_road, .. } => {
             format!(
                 "The party packs up the camp {}. An hour passes.",

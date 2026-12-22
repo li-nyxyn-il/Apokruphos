@@ -740,8 +740,8 @@ impl World {
             sheet.fatigue = fighter.fatigue;
             // Resilience a spirit drained stays drained (combat spec 9:
             // lost resilience is saved state). One drained to nothing gets
-            // up with 1, as a Downed fighter does with health. PLACEHOLDER:
-            // nothing restores it yet.
+            // up with 1, as a Downed fighter does with health. A night's rest
+            // restores it.
             sheet.resilience = fighter.resilience.max(1).min(sheet.resilience);
         }
         let mut events = Vec::new();

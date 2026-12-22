@@ -65,6 +65,7 @@ fn a_session_on_the_first_leg_reads_as_pinned() {
         "The party travels 1 league in 1 hour. It stops with 44 leagues left to Hylvynhani Falls. Fatigue: The Pylgrym 100, Donold Audsen 100.",
         "The party makes camp beside the road. An hour passes.",
         "The party sleeps eight hours in camp beside the road. Uses food, water, wood. Fatigue: The Pylgrym 100, Donold Audsen 100.",
+        "The night's rest restores resilience: The Pylgrym 105.",
         "The Pylgrym's Food, consumed, restores 10 health.",
         "The party packs up the camp beside the road. An hour passes.",
     ];

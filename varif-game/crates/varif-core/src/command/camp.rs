@@ -33,6 +33,7 @@ impl World {
         }
         let on = self.date;
         let fatigue = self.restore_at_inn();
+        let resilience = self.restore_resilience(BED_RESILIENCE);
         let mut events = vec![Event::Slept {
             at,
             site,
@@ -40,6 +41,7 @@ impl World {
             fatigue,
             copper,
         }];
+        events.extend(resilience);
         events.extend(spent);
         // A night in a bed heals wounds a day faster (combat spec 7).
         self.heal_wounds(1, true, &mut events);
@@ -128,6 +130,31 @@ impl World {
         fatigue
     }
 
+    /// Gives back up to `amount` resilience to every party member who has a
+    /// sheet, never past the most they can have (a haunt lowers the
+    /// player's). `None` when nobody gained any.
+    fn restore_resilience(&mut self, amount: u32) -> Option<Event> {
+        let mut resilience = Vec::new();
+        for (index, person) in self.people.iter_mut().enumerate() {
+            if !person.in_party {
+                continue;
+            }
+            let Some(sheet) = person.sheet.as_mut() else {
+                continue;
+            };
+            let most = sheet.max_resilience();
+            if sheet.resilience >= most {
+                continue;
+            }
+            sheet.resilience = sheet.resilience.saturating_add(amount).min(most);
+            resilience.push(MemberResilience {
+                person: PersonId(index as u32),
+                resilience: sheet.resilience,
+            });
+        }
+        (!resilience.is_empty()).then_some(Event::ResilienceRestored { resilience })
+    }
+
     pub(super) fn make_camp(&mut self) -> Result<Vec<Event>, CommandError> {
         if self.camped {
             return Err(CommandError::AlreadyCamped);
@@ -160,8 +187,8 @@ impl World {
     }
 
     /// Sleep in the pitched camp for [`REST_HOURS`]. This is the night:
-    /// supplies are spent, consumed effects fire, and fatigue is restored as
-    /// on a camped road. The camp stays pitched. The clock moves eight hours,
+    /// supplies are spent, consumed effects fire, fatigue is restored as on a
+    /// camped road, and a fire restores resilience. The camp stays pitched. The clock moves eight hours,
     /// and the date rolls only when those hours cross midnight.
     pub(super) fn rest(&mut self) -> Result<Vec<Event>, CommandError> {
         if !self.camped {
@@ -176,6 +203,12 @@ impl World {
         self.restore_on_road();
         self.penalize_missing_supplies(spent_food, spent_water, spent_wood);
         let fatigue = self.member_fatigue();
+        // The fire is what restores resilience: without wood there is none.
+        let resilience = if spent_wood {
+            self.restore_resilience(CAMP_FIRE_RESILIENCE)
+        } else {
+            None
+        };
 
         let mut events = vec![Event::Rested {
             at,
@@ -186,6 +219,7 @@ impl World {
             spent_water,
             spent_wood,
         }];
+        events.extend(resilience);
         events.extend(food_effects);
         events.extend(water_effects);
         events.extend(wood_effects);
