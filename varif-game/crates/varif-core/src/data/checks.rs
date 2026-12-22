@@ -191,6 +191,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::SetAttitude(_)
         | Action::Recruit
         | Action::Dismiss
+        | Action::TeachLitany
         | Action::SetRecruitable(_)
         | Action::StartCombat => Ok(()),
     }

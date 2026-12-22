@@ -378,6 +378,20 @@ pub enum Action {
     },
     /// The player leaves the faction.
     LeaveFaction(FactionId),
+    /// The NPC teaches the player the litany, and the names it speaks
+    /// ([`crate::rites`]). Offered only by an NPC who knows it.
+    TeachLitany,
+}
+
+/// What a Kraiark who would teach the litany is asked, offered at every hub
+/// after the topics. ASSUMPTION: the player's words are invented.
+pub(crate) fn litany_choice() -> Choice {
+    Choice {
+        text: "Will you teach me the litany?".to_string(),
+        when: Condition::Always,
+        actions: vec![Action::TeachLitany],
+        next: Some(crate::quest::BACK.to_string()),
+    }
 }
 
 /// A picture an NPC can be shown with.

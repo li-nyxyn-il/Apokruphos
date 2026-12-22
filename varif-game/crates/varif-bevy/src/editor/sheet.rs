@@ -3,7 +3,7 @@
 use super::{combo, logic::blank_sheet, EditorContext};
 use bevy_egui::egui;
 use varif_core::{
-    Akstada, Blood, Heritage, PersonFile, Role, Sex, Tongue, MAX_ATTITUDE, MIN_ATTITUDE,
+    mobs, Akstada, Blood, Heritage, PersonFile, Role, Sex, Tongue, MAX_ATTITUDE, MIN_ATTITUDE,
 };
 
 pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, _context: &EditorContext) {
@@ -86,6 +86,23 @@ pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, _context: &EditorContext) {
                             sheet.tongues.push(tongue);
                         } else {
                             sheet.tongues.retain(|known| *known != tongue);
+                        }
+                    }
+                }
+            });
+            ui.end_row();
+
+            ui.label("Rites");
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut sheet.litany, "Knows the litany");
+                for (id, def) in mobs().iter().filter(|(_, def)| def.spirit.is_some()) {
+                    let mut known = sheet.spirit_names.contains(id);
+                    let label = format!("Name of {}", def.name);
+                    if ui.checkbox(&mut known, label).changed() {
+                        if known {
+                            sheet.learn_spirit_name(id.clone());
+                        } else {
+                            sheet.spirit_names.retain(|name| name != id);
                         }
                     }
                 }

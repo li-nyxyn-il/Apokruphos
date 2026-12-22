@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy_egui::egui;
 use varif_core::combat::Severity;
-use varif_core::{Command, DebugCommand, PersonId, Stat, World};
+use varif_core::{mobs, Command, DebugCommand, PersonId, Stat, World};
 
 use super::{debug, DevMenu};
 
@@ -145,6 +145,26 @@ pub(super) fn people_tab(
                 .join(", ")
         ));
     }
+    ui.horizontal_wrapped(|ui| {
+        let mut on = sheet.litany;
+        if ui.checkbox(&mut on, "Knows the litany").changed() {
+            debug(out, DebugCommand::SetLitany { person: id, on });
+        }
+        for (mob, def) in mobs().iter().filter(|(_, def)| def.spirit.is_some()) {
+            let mut on = sheet.spirit_names.contains(mob);
+            let label = format!("Name of {}", def.name);
+            if ui.checkbox(&mut on, label).changed() {
+                debug(
+                    out,
+                    DebugCommand::SetSpiritName {
+                        person: id,
+                        mob: mob.clone(),
+                        on,
+                    },
+                );
+            }
+        }
+    });
     if !person.is_player() {
         ui.separator();
         if let Some(attitude) = sheet.role.attitude() {

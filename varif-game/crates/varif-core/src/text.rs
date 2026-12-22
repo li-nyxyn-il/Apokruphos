@@ -259,6 +259,11 @@ pub fn event_line(world: &World, event: &Event) -> String {
             count,
         } => format!("You give {} {count} {item}.", person_name(world, *person)),
         Event::ItemGranted { item, count } => format!("You receive {count} {item}."),
+        Event::LitanyTaught { person } => format!(
+            "{} teaches you the litany: “{}”",
+            person_name(world, *person),
+            crate::rites::litany().litany
+        ),
         Event::CombatStarted { person } => format!("{} attacks.", person_name(world, *person)),
         Event::FightBegan { cause, .. } => match cause {
             FightCause::TooHostileToTalk { person }

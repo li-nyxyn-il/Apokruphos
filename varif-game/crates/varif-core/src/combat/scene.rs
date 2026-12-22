@@ -132,13 +132,9 @@ impl World {
         for (sides, x, back) in [(&party[..], 2, -1), (foes, SCENE_WIDTH as i32 - 3, 1)] {
             let side = if x == 2 { Side::PARTY } else { FOES };
             for (i, &id) in sides.iter().enumerate() {
-                let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
-                let key = ActorKey::person(&person.key);
                 let cell = formation_cell(i, x, back);
-                let mut fighter = match &person.sheet {
-                    Some(sheet) => Combatant::from_sheet(key, side, cell, sheet),
-                    None => Combatant::new(key, side, cell),
-                };
+                let mut fighter = self.fighter_for(id, side, cell)?;
+                let key = fighter.key;
                 if side == Side::PARTY {
                     fighter.mount = self.mount_for(id);
                 }
@@ -177,6 +173,29 @@ impl World {
         });
         self.time_mode = TimeMode::TurnBased;
         Ok(vec![Event::FightBegan { fight: id, cause }])
+    }
+
+    /// The person as a fighter: their sheet, or a plain fighter without one,
+    /// and the office of Kraiark, which no sheet says.
+    pub(crate) fn fighter_for(
+        &self,
+        id: PersonId,
+        side: Side,
+        cell: Cell,
+    ) -> Result<Combatant, CommandError> {
+        let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
+        let key = ActorKey::person(&person.key);
+        let mut fighter = match &person.sheet {
+            Some(sheet) => Combatant::from_sheet(key, side, cell, sheet),
+            None => Combatant::new(key, side, cell),
+        };
+        fighter.rites.kraiark = self.is_kraiark(id);
+        Ok(fighter)
+    }
+
+    /// Whether the person holds the Ecumenci's office of Kraiark.
+    pub fn is_kraiark(&self, id: PersonId) -> bool {
+        self.has_role(id, &FactionId::ECUMENCI, &RoleId::new(RoleId::KRAIARK))
     }
 
     /// The horse `id` rides into a fight on (C7): while the party travels

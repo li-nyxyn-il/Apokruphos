@@ -102,10 +102,22 @@ fn the_rite_button_speaks_a_rite_at_the_next_spirit_tapped() {
     book.tap(&fight, Cell::new(9, 4));
     assert!(matches!(book.orders[&A].last(), Some(Order::Attack { .. })));
     book.clear();
+    // Without the litany there is no rite: the screen says so and adds
+    // nothing.
+    book.rite = true;
+    book.tap(&fight, Cell::new(9, 4));
+    assert!(book.orders.get(&A).is_none_or(|o| o.is_empty()));
+    assert!(book.note.as_deref().unwrap().contains("litany"));
+    fight.fighters.get_mut(&A).unwrap().rites.litany = true;
     book.rite = true;
     book.tap(&fight, Cell::new(9, 4));
     assert_eq!(book.orders[&A].last(), Some(&Order::Rite { target: F }));
     assert!(!book.rite, "the rite is for one tap");
+    // Willpower 100 on top of the litany's 40, and what would add more.
+    assert_eq!(
+        book.note.as_deref(),
+        Some("50% to speak the rite. Missing: the spirit's name, Ecumene.")
+    );
 }
 
 /// A plan that runs out of round says so, and a plan never outgrows

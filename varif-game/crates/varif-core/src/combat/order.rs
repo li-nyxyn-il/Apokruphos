@@ -58,7 +58,8 @@ pub enum Order {
     /// mechanic is separate and undesigned (combat spec 9.1).
     Ward,
     /// Speak a rite against a spirit within [`RITE_REACH`] (C7): it lands
-    /// on the last sub-step like a strike. Performed correctly, it harms
+    /// on the last sub-step like a strike. The speaker must know the litany
+    /// ([`crate::rites`]), or the plan is refused. Performed correctly, it harms
     /// the spirit and a spirit it brings down is banished; performed
     /// wrongly, it does nothing and is reported, for haunting (C8) to start
     /// a haunt from. On anything but a spirit it does nothing.
@@ -173,6 +174,8 @@ pub enum PlanError {
     NoExit(ActorKey),
     /// A dismount order for a fighter who is not on a horse.
     NotMounted(ActorKey),
+    /// A rite from a fighter who does not know the litany.
+    NoLitany(ActorKey),
 }
 
 impl fmt::Display for PlanError {
@@ -197,6 +200,12 @@ impl fmt::Display for PlanError {
             ),
             PlanError::NoExit(a) => write!(f, "{a:?} is told to flee, but the scene has no exit"),
             PlanError::NotMounted(a) => write!(f, "{a:?} is told to dismount, but rides nothing"),
+            PlanError::NoLitany(a) => {
+                write!(
+                    f,
+                    "{a:?} is told to speak a rite, but does not know the litany"
+                )
+            }
         }
     }
 }

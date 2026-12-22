@@ -454,6 +454,9 @@ pub struct RoleId(pub String);
 impl RoleId {
     /// The key of the head role a faction gets when its roles name none.
     pub const HEAD: &'static str = "head";
+    /// The Ecumenci's office of Kraiark, which steadies a rite
+    /// ([`crate::rites`]).
+    pub const KRAIARK: &'static str = "kraiark";
 
     pub fn new(key: impl Into<String>) -> RoleId {
         RoleId(key.into())

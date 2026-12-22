@@ -8,6 +8,8 @@
 use crate::combat::{Weapon, Wound};
 use crate::faction::FactionId;
 use crate::knowledge::Knowledge;
+use crate::mob::{is_spirit, MobId};
+use crate::rites::litany;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -396,6 +398,12 @@ pub struct Character {
     /// Each lowers [`Character::max_health`] until it heals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wounds: Vec<Wound>,
+    /// Knows the litany, so can speak a rite ([`crate::rites`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub litany: bool,
+    /// The spirits whose names the character knows, with no repeats.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spirit_names: Vec<MobId>,
 }
 
 fn base_health() -> u32 {
@@ -479,6 +487,8 @@ impl Character {
             inventory: Vec::new(),
             equipped: Vec::new(),
             wounds: Vec::new(),
+            litany: false,
+            spirit_names: Vec::new(),
         };
         sheet.adopt_player_faction();
         sheet.check()?;
@@ -502,6 +512,14 @@ impl Character {
         }
         if self.background.trim().is_empty() {
             return Err(SheetError::BlankBackground);
+        }
+        for (index, name) in self.spirit_names.iter().enumerate() {
+            if !is_spirit(name) {
+                return Err(SheetError::NotASpirit(name.clone()));
+            }
+            if self.spirit_names[..index].contains(name) {
+                return Err(SheetError::DuplicateSpiritName(name.clone()));
+            }
         }
         let mut seen_items: Vec<&Item> = Vec::new();
         for item in &self.inventory {
@@ -680,6 +698,30 @@ impl Character {
             .map(|tongue| tongue.name())
             .collect::<Vec<_>>()
             .join(", ")
+    }
+
+    /// The spirits known by name as a single line, in the order learned.
+    pub fn spirit_name_list(&self) -> String {
+        self.spirit_names
+            .iter()
+            .map(MobId::name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// Learns the litany, and with it the names it speaks.
+    pub fn learn_litany(&mut self) {
+        self.litany = true;
+        for name in &litany().names {
+            self.learn_spirit_name(name.clone());
+        }
+    }
+
+    /// Learns a spirit's name, once.
+    pub fn learn_spirit_name(&mut self, name: MobId) {
+        if !self.spirit_names.contains(&name) {
+            self.spirit_names.push(name);
+        }
     }
 
     /// Adds `item` to the inventory. A stack of the same supply, or goods of

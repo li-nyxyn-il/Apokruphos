@@ -9,7 +9,7 @@ use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::{Action, Faction, FactionId, RoleId};
 
-const NAMES: [&str; 27] = [
+const NAMES: [&str; 28] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -37,6 +37,7 @@ const NAMES: [&str; 27] = [
     "Detach a topic",
     "Player joins a faction",
     "Player leaves a faction",
+    "Teach the player the litany",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -69,6 +70,7 @@ fn variant_index(action: &Action) -> usize {
         Action::RemoveTopic { .. } => 24,
         Action::JoinFaction { .. } => 25,
         Action::LeaveFaction(_) => 26,
+        Action::TeachLitany => 27,
     }
 }
 
@@ -134,6 +136,7 @@ pub fn default_of(index: usize) -> Action {
             role: None,
         },
         26 => Action::LeaveFaction(FactionId::ECUMENCI),
+        27 => Action::TeachLitany,
         _ => Action::StartCombat,
     }
 }
@@ -265,7 +268,11 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
             }
         }
         Action::LeaveFaction(faction) => faction_combo(ui, "leave", faction, factions),
-        Action::GrantItem(_) | Action::Recruit | Action::Dismiss | Action::StartCombat => {}
+        Action::GrantItem(_)
+        | Action::Recruit
+        | Action::Dismiss
+        | Action::TeachLitany
+        | Action::StartCombat => {}
     }
 }
 

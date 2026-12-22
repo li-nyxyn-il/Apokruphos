@@ -138,6 +138,15 @@ pub enum DebugCommand {
     SetFlag { flag: String, on: bool },
     /// Mark every open crime pardoned.
     PardonAllCrimes,
+    /// Make a person know the litany and the names it speaks, or forget the
+    /// litany alone.
+    SetLitany { person: PersonId, on: bool },
+    /// Make a person know a spirit's name, or forget it.
+    SetSpiritName {
+        person: PersonId,
+        mob: MobId,
+        on: bool,
+    },
     /// Pin the sky to a state, or with `None` give it back to the weather.
     SetWeather { sky: Option<SkyState> },
     /// Something meets the party now, as a road encounter does: `mob`, or
@@ -292,6 +301,27 @@ impl World {
                     self.flags.insert(flag);
                 } else {
                     self.flags.remove(&flag);
+                }
+                Vec::new()
+            }
+            DebugCommand::SetLitany { person, on } => {
+                let sheet = self.debug_sheet(person)?;
+                if on {
+                    sheet.learn_litany();
+                } else {
+                    sheet.litany = false;
+                }
+                Vec::new()
+            }
+            DebugCommand::SetSpiritName { person, mob, on } => {
+                if !crate::mob::is_spirit(&mob) {
+                    return Err(CommandError::DebugRefused("that is not a spirit".into()));
+                }
+                let sheet = self.debug_sheet(person)?;
+                if on {
+                    sheet.learn_spirit_name(mob);
+                } else {
+                    sheet.spirit_names.retain(|known| *known != mob);
                 }
                 Vec::new()
             }
@@ -557,6 +587,18 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::Revive { person } => format!("{} revived", who(person)),
         DebugCommand::SetFlag { flag, on: true } => format!("flag {flag} set"),
         DebugCommand::SetFlag { flag, on: false } => format!("flag {flag} cleared"),
+        DebugCommand::SetLitany { person, on: true } => {
+            format!("{} knows the litany", who(person))
+        }
+        DebugCommand::SetLitany { person, on: false } => {
+            format!("{} forgets the litany", who(person))
+        }
+        DebugCommand::SetSpiritName { person, mob, on } => format!(
+            "{} {} the name of {}",
+            who(person),
+            if *on { "knows" } else { "forgets" },
+            mob.name()
+        ),
         DebugCommand::PardonAllCrimes => "every open crime pardoned".into(),
         DebugCommand::SetWeather { sky: Some(sky) } => format!("sky pinned to {sky:?}"),
         DebugCommand::SetWeather { sky: None } => "sky given back to the weather".into(),

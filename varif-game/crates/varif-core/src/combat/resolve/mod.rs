@@ -28,10 +28,6 @@ pub const WARD_ROUNDS: u8 = 2;
 /// What a ward takes off a spirit's chance to strike the warded fighter.
 /// PLACEHOLDER.
 pub const WARD_BONUS: u32 = 20;
-/// The chance out of 100 that a rite is performed correctly, before level
-/// and willpower (C7). PLACEHOLDER: the rites mechanic is separate and
-/// undesigned (combat spec 9.1).
-pub const RITE_BASE: u32 = 40;
 /// What a correct rite takes off a spirit's health, least and most.
 /// PLACEHOLDERS.
 pub const RITE_DAMAGE: (u32, u32) = (15, 30);
@@ -77,17 +73,6 @@ pub fn strike_chance(attacker: &Combatant, defender: &Combatant, defending: bool
     } else {
         chance
     }
-}
-
-/// The chance out of 100 that `performer` performs a rite correctly, from
-/// 5 to 95: [`RITE_BASE`], plus its level bonus, plus a fifth of its
-/// willpower (combat spec 5: willpower resists spirit effects).
-/// PLACEHOLDER.
-pub fn rite_chance(performer: &Combatant) -> u32 {
-    let chance = i64::from(RITE_BASE)
-        + i64::from(level_bonus(performer.level))
-        + i64::from(performer.willpower() / 5);
-    chance.clamp(MIN_HIT, MAX_HIT) as u32
 }
 
 /// What one hit of `raw` takes off the pool it `struck` on `defender`,
@@ -194,6 +179,9 @@ impl Fight {
                     }
                     Order::Flee if self.grid.exits.is_empty() => {
                         return Err(PlanError::NoExit(actor));
+                    }
+                    Order::Rite { .. } if !fighter.rites.litany => {
+                        return Err(PlanError::NoLitany(actor));
                     }
                     Order::Dismount if fighter.ridden().is_none() => {
                         return Err(PlanError::NotMounted(actor));
@@ -349,7 +337,8 @@ impl Fight {
                 } else {
                     let correct = crate::rng::roll_chance(
                         self.draw(n, attacker, Purpose::Rite, 0),
-                        rite_chance(a),
+                        // The plans were checked: a speaker knows the litany.
+                        a.rite_odds(t).map_or(0, |odds| odds.chance),
                     );
                     let damage = if correct && t.spirit.is_some() {
                         crate::rng::roll_range(

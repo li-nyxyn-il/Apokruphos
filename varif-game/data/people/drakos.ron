@@ -33,6 +33,10 @@
         level: 4,
         inventory: [],
         equipped: [],
+        litany: true,
+        spirit_names: [
+            "mahni",
+        ],
     )),
     dialogue: [],
     schedule: (

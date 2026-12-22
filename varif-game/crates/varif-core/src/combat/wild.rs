@@ -158,15 +158,9 @@ impl World {
         let mut fighters = Vec::new();
         let mut profiles = BTreeMap::new();
         for (i, &person_id) in self.party_members().iter().enumerate() {
-            let person = self
-                .person(person_id)
-                .ok_or(CommandError::UnknownPerson(person_id))?;
-            let key = ActorKey::person(&person.key);
             let cell = formation_cell(i, party_x, -1);
-            let mut fighter = match &person.sheet {
-                Some(sheet) => Combatant::from_sheet(key, Side::PARTY, cell, sheet),
-                None => Combatant::new(key, Side::PARTY, cell),
-            };
+            let mut fighter = self.fighter_for(person_id, Side::PARTY, cell)?;
+            let key = fighter.key;
             fighter.mount = self.mount_for(person_id);
             let mut profile = self.ai_profile(person_id, cell);
             profile.leader = i == 0;

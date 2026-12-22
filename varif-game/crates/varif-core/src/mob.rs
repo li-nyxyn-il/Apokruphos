@@ -399,6 +399,11 @@ pub fn mob(id: &MobId) -> Option<&'static MobDef> {
     mobs().get(id)
 }
 
+/// Whether the species is a wraith or a kryptid.
+pub fn is_spirit(id: &MobId) -> bool {
+    mob(id).is_some_and(|def| def.spirit.is_some())
+}
+
 /// A dead animal left where it fell (Fauna 6.10): harvesting it is a
 /// choice with a deadline. COMBAT: harvest itself is Mob7; for now a
 /// carcass only lies there until it spoils.
