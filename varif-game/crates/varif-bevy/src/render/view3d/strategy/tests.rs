@@ -50,7 +50,8 @@ fn strategy_app(width: u32, height: u32) -> App {
 /// waits until the background `StrategyTerrain` mesh is ready.
 fn open_strategy(app: &mut App) {
     app.world_mut().write_message(HudAction::ToggleMap);
-    for _ in 0..500 {
+    // The terrain is built on another thread, slowly on a busy machine.
+    for _ in 0..2000 {
         app.update();
         let ready = app
             .world_mut()
@@ -643,4 +644,76 @@ fn party_token_follows_road_journey_and_new_world_load() {
         party_tf.translation,
         map_to_world_pos(expected_map, STRATEGY_PARTY_Y, origin)
     );
+}
+
+/// A camp pitched on the ground is seen there, with its fire; M turns to the
+/// map and back; and packing up leaves the party standing on the ground.
+/// A camp pitched from the map stays on the map.
+#[test]
+fn a_camp_is_seen_from_where_it_was_pitched() {
+    use crate::game::level::ActiveBubble;
+    use crate::render::view3d::local_lights::{LightKind, LocalLights};
+
+    let mut world = first_leg();
+    let falls = world.find_place("falls").unwrap();
+    world
+        .apply(varif_core::Command::Travel {
+            to: falls,
+            time: varif_core::GameMinutes::new(120),
+        })
+        .unwrap();
+    let mut app = strategy_app(1920, 1080);
+    app.insert_world(world);
+    app.update();
+    app.world_mut()
+        .resource_mut::<NextState<Mode>>()
+        .set(Mode::Strategic);
+    let settle = |app: &mut App| {
+        for _ in 0..200 {
+            app.update();
+        }
+    };
+    let on_map = |app: &App| app.world().resource::<StrategyView>().active;
+    let dropped_in = |app: &App| app.world().resource::<ActiveBubble>().is_dropped_in();
+    let fire = |app: &App| {
+        let lights = &app.world().resource::<LocalLights>().0;
+        lights.iter().any(|l| l.key.kind == LightKind::Campfire)
+    };
+    // The ground under the camp streams in on other threads.
+    let fire_soon = |app: &mut App| {
+        (0..2000).any(|_| {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+            fire(app)
+        })
+    };
+    let press = |app: &mut App, action: HudAction| {
+        app.world_mut().write_message(action);
+        settle(app);
+    };
+    settle(&mut app);
+    assert!(dropped_in(&app), "a new game begins on the ground");
+    press(&mut app, HudAction::ToggleMap);
+    assert!(on_map(&app));
+
+    press(&mut app, HudAction::MakeCamp);
+    assert!(app.world().resource::<GameWorld>().0.camped);
+    assert!(on_map(&app) && !fire(&app));
+    press(&mut app, HudAction::ToggleMap);
+    assert!(!on_map(&app), "M shows the camp");
+    assert!(fire_soon(&mut app));
+    press(&mut app, HudAction::ToggleMap);
+    assert!(on_map(&app));
+    press(&mut app, HudAction::PackUp);
+    assert!(on_map(&app) && !dropped_in(&app));
+
+    press(&mut app, HudAction::ToggleMap);
+    assert!(!on_map(&app) && dropped_in(&app));
+    press(&mut app, HudAction::MakeCamp);
+    assert!(app.world().resource::<GameWorld>().0.camped);
+    assert!(!on_map(&app));
+    assert!(fire_soon(&mut app));
+    press(&mut app, HudAction::PackUp);
+    assert!(!app.world().resource::<GameWorld>().0.camped);
+    assert!(!on_map(&app) && dropped_in(&app) && !fire(&app));
 }

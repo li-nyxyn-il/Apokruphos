@@ -18,16 +18,15 @@ pub(crate) fn place_effects_scene(
     }
     *placed_for = Some(ground.generation);
     commands.insert_resource(EffectsScene {
-        torches: town_torches(&ground.gen, focus.cell),
         chimneys: world.map_or_else(Vec::new, |world| {
             town_chimneys(&world.0, &ground.gen, focus.cell)
         }),
-        ..placeholder_scene(focus.cell)
+        fog: Some(placeholder_fog(focus.cell)),
     });
 }
 
 /// The height of `cell`'s ground, in metres, if its chunk is loaded.
-pub(super) fn cell_height(stream: &TerrainStream, cell: WorldCell) -> Option<f32> {
+pub(crate) fn cell_height(stream: &TerrainStream, cell: WorldCell) -> Option<f32> {
     let chunk = stream.streamer.chunk(cell.chunk())?;
     let (x, y) = cell.in_chunk();
     Some(f32::from(chunk.height(x, y)) * STEP_HEIGHT)
@@ -43,6 +42,7 @@ pub(crate) struct FrameSetting<'w> {
     sky: Option<Res<'w, SkyLight>>,
     rig: Res<'w, CameraRig>,
     time: Res<'w, Time>,
+    lights: Res<'w, LocalLights>,
 }
 
 /// Builds this frame's [`EffectsFrame`]: the scene placed from the floating
@@ -64,6 +64,7 @@ pub(crate) fn update_effects_frame(
         sky,
         rig,
         time,
+        lights,
     } = setting;
     let strategy = holders.strategy;
     let palette = palette.get_or_insert_with(Palette::bundled);
@@ -80,18 +81,10 @@ pub(crate) fn update_effects_frame(
         p.y = height;
         Some(p)
     };
-    let mut fires = Vec::new();
     let mut smokes = Vec::new();
     let mut fog = None;
-    let torches_lit = sky.as_ref().is_some_and(|sky| sky.torches_lit);
     if !in_strategy {
         if let Some(scene) = &scene {
-            let lit: &[FireSpot] = if torches_lit { &scene.torches } else { &[] };
-            for fire in scene.fires.iter().chain(lit).take(MAX_FIRES) {
-                if let Some(base) = at(fire.cell) {
-                    fires.push((base + Vec3::Y * fire.lift, fire.radius, fire.height));
-                }
-            }
             if let Some(minute) = sky.as_ref().map(|sky| sky.time.minute) {
                 for chimney in scene.chimneys.iter().filter(|c| c.smoking(minute)) {
                     if let Some(base) = at(chimney.cell) {
@@ -118,7 +111,7 @@ pub(crate) fn update_effects_frame(
     } else {
         sky.as_ref().map_or(HAZE_BANDS, |sky| sky.haze_bands)
     };
-    let time_step = (time.elapsed_secs() * FIRE_STEPS_PER_SECOND) as u32;
+    let time_step = light_tick(time.elapsed_secs_f64()) as u32;
     let file = &keys.0;
     let wanted = EffectsFrame {
         // The sun disc and haze follow the sun at the whole minute; the
@@ -128,7 +121,7 @@ pub(crate) fn update_effects_frame(
             .map_or(lighting.sun_dir, |sky| sky.sun_dir)
             .normalize_or(Vec3::Y),
         fog,
-        fires,
+        fires: lights.flames().take(MAX_FIRES).collect(),
         dome_cell: rig.fov_degrees().to_radians() / crate::render::view3d::CANVAS_3D.x as f32,
         time_step,
         sun_pos: rows.sun_pos(palette),

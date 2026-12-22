@@ -315,25 +315,6 @@ fn the_moon_shows_its_phase() {
     assert_eq!(lit(moon), (0, 0, 0));
 }
 
-/// Torches stand at the town sites nearest the start, never more than
-/// the fire slots left, and only within reach.
-#[test]
-fn torches_stand_at_the_nearest_town_sites() {
-    let gen = super::super::ground::tests::slice_ground();
-    let stamp = &gen.stamps.stamps[0];
-    let (x, y) = *stamp.sites.values().next().unwrap();
-    let start = WorldCell::new(stamp.origin.x + x as i32, stamp.origin.y + y as i32);
-    let torches = town_torches(&gen, start);
-    assert!(!torches.is_empty() && torches.len() <= MAX_TORCHES);
-    assert_eq!(torches[0].cell, start);
-    assert!(torches.iter().all(|t| t.lift > 0.0));
-    let far = WorldCell::new(start.x + 10 * TORCH_REACH, start.y);
-    assert!(town_torches(&gen, far).iter().all(|t| {
-        let (dx, dy) = (t.cell.x - far.x, t.cell.y - far.y);
-        dx * dx + dy * dy <= TORCH_REACH * TORCH_REACH
-    }));
-}
-
 /// Step 61: a chimney 30 m ahead, its top 1 m up, smoking.
 fn chimney_scene(palette: &Palette, lean: Vec3) -> (EffectsCpu, CompositeInput) {
     scene_with(palette, 0.0, false, |frame| {

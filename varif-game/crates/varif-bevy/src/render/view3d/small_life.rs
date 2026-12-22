@@ -18,7 +18,6 @@
 use bevy::prelude::*;
 use varif_core::{SiteKind, Weather, World, WorldCell, WorldGen, MINUTES_PER_HOUR};
 
-use super::effects::TORCH_REACH;
 use super::sky_light::{clouded, SkyLight};
 use super::surface::WaterGlints;
 use crate::render::palette::LightMode;
@@ -57,6 +56,10 @@ pub const HEARTH_KINDS: [SiteKind; 3] = [SiteKind::Inn, SiteKind::Residence, Sit
 
 /// How high above the ground a chimney's top stands, in metres. PLACEHOLDER.
 pub const CHIMNEY_LIFT: f32 = 4.0;
+
+/// How far from the view's start a chimney smokes, at most, in cells (600 m).
+/// PLACEHOLDER.
+pub const CHIMNEY_REACH: i32 = 300;
 
 /// The most chimneys that smoke at once.
 pub const MAX_SMOKES: usize = 3;
@@ -102,7 +105,7 @@ impl Chimney {
 
 /// The chimneys near `start`: one over each hearth site
 /// ([`HEARTH_KINDS`]) of the town stamps, the [`MAX_SMOKES`] nearest within
-/// [`TORCH_REACH`]. PLACEHOLDER until the town kit (step 63).
+/// [`CHIMNEY_REACH`]. PLACEHOLDER until the town kit (step 63).
 pub fn town_chimneys(world: &World, gen: &WorldGen, start: WorldCell) -> Vec<Chimney> {
     let mut hearths: Vec<(i64, WorldCell)> = gen
         .stamps
@@ -123,7 +126,7 @@ pub fn town_chimneys(world: &World, gen: &WorldGen, start: WorldCell) -> Vec<Chi
             let (dx, dy) = (i64::from(cell.x - start.x), i64::from(cell.y - start.y));
             (dx * dx + dy * dy, cell)
         })
-        .filter(|&(d2, _)| d2 <= i64::from(TORCH_REACH).pow(2))
+        .filter(|&(d2, _)| d2 <= i64::from(CHIMNEY_REACH).pow(2))
         .collect();
     hearths.sort_by_key(|&(d2, cell)| (d2, cell.x, cell.y));
     hearths
@@ -272,10 +275,10 @@ mod tests {
         for key in ["gate", "market", "forum", "dock"] {
             assert!(!cells.contains(&site(key)), "no chimney at the {key}");
         }
-        let far = WorldCell::new(stamp.origin.x + 10 * TORCH_REACH, stamp.origin.y);
+        let far = WorldCell::new(stamp.origin.x + 10 * CHIMNEY_REACH, stamp.origin.y);
         assert!(town_chimneys(&world, &gen, far).iter().all(|c| {
             let (dx, dy) = (c.cell.x - far.x, c.cell.y - far.y);
-            dx * dx + dy * dy <= TORCH_REACH * TORCH_REACH
+            dx * dx + dy * dy <= CHIMNEY_REACH * CHIMNEY_REACH
         }));
     }
 

@@ -48,6 +48,7 @@ pub mod far;
 pub mod ground;
 pub mod id_pass;
 pub mod lighting;
+pub mod local_lights;
 pub mod look;
 pub mod mob_model;
 pub(crate) mod params;
@@ -65,6 +66,7 @@ pub mod targets;
 pub mod terrain;
 pub mod town_kit;
 
+use bevy::light::PointLightShadowMap;
 use bevy::pbr::MaterialPlugin;
 use bevy::prelude::*;
 use bevy::render::extract_component::ExtractComponentPlugin;
@@ -106,6 +108,10 @@ impl Plugin for View3dPlugin {
             .init_resource::<lighting::LightingState>()
             .init_resource::<lighting::ToneCurve>()
             .init_resource::<lighting::LightingDebug>()
+            .init_resource::<local_lights::LocalLights>()
+            .insert_resource(PointLightShadowMap {
+                size: local_lights::LOCAL_SHADOW_SIZE,
+            })
             .init_resource::<rig::CameraRig>()
             .init_resource::<tactical::TacticalView>()
             .init_resource::<strategy::StrategyView>()
@@ -114,6 +120,7 @@ impl Plugin for View3dPlugin {
             .init_resource::<GameLayout>()
             .init_resource::<SelectedPlace>()
             .add_message::<PointerGesture>()
+            .add_message::<crate::game::travel::HudAction>()
             .add_plugins((
                 MaterialPlugin::<SurfaceMaterial>::default(),
                 ExtractResourcePlugin::<PixelVistaTargets>::default(),
@@ -141,7 +148,7 @@ impl Plugin for View3dPlugin {
                         ground::build_ground,
                         tactical::steer_tactical,
                         rig::steer_rig,
-                        ground::walk_the_road,
+                        (ground::walk_the_road, ground::stand_at_camp).chain(),
                         ground::keep_origin_near,
                         sky_light::update_sky_light,
                         lighting::update_lighting_state,
@@ -163,6 +170,11 @@ impl Plugin for View3dPlugin {
                         strategy::update_strategy_3d_visuals,
                         strategy::update_strategy_parchment_and_hud,
                         lighting::light_the_scene,
+                        (
+                            local_lights::choose_local_lights,
+                            local_lights::light_local_lights,
+                        )
+                            .chain(),
                         surface::sync_surface_uniform,
                         effects::place_effects_scene,
                         effects::update_effects_frame,
@@ -405,7 +417,7 @@ pub(crate) mod tests {
 
     /// Runs `app` until every chunk of the 7 × 7 around the focus is drawn
     /// and every far level is up, and returns the drawn chunks.
-    fn stream_in(app: &mut App) -> Vec<varif_core::ChunkCoord> {
+    pub(crate) fn stream_in(app: &mut App) -> Vec<varif_core::ChunkCoord> {
         use super::ground::{TerrainChunk, ViewFocus};
         use super::stream::{ring, VIEW_RADIUS};
         let mut drawn = Vec::new();

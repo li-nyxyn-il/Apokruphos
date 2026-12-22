@@ -241,6 +241,8 @@ pub(crate) fn perform_actions(
                 continue;
             }
             _ if busy => continue,
+            // The 3D view turns between the camp and the map by itself.
+            HudAction::ToggleMap if is_3d && game.0.camped => continue,
             HudAction::ToggleMap => {
                 if is_3d {
                     if let Some(level) = level_actions.as_mut() {
