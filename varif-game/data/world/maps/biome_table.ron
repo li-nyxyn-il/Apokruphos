@@ -11,6 +11,13 @@
 // `mountain: true` lays the full macro relief over a biome wherever it is
 // painted (Pixel Vista spec D2, roadmap step 56). PLACEHOLDER: the mountain
 // belt and the high country, pending Casimir's say.
+//
+// "overlays" are what overlay.png can lay over the biomes: farmland and marsh
+// are not biomes (Casimir, 21 Dec 2026). The file is optional. It is an indexed
+// PNG of biome.png's size, in the same place, painted in these colours, and in
+// "unpainted" wherever there is no overlay. An overlay's colour is also the
+// colour its ground is drawn in, so it must be a palette colour. PLACEHOLDER:
+// both colours (palette v2.3's Straw Mid and Grass Shade).
 (
     unpainted: "#07080E",
     biomes: [
@@ -26,5 +33,9 @@
         (key: "aphlora_lowlands", name: "Aphlora lowlands", colour: "#6D7A65"),
         (key: "yhlmahn", name: "Yhlmahn", colour: "#623B3E"),
         (key: "kamlor", name: "Kamlor / far west", colour: "#555862"),
+    ],
+    overlays: [
+        (key: "farmland", name: "Farmland", colour: "#8C6F45"),
+        (key: "marsh", name: "Marsh", colour: "#3A3F31"),
     ],
 )

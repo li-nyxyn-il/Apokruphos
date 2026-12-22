@@ -81,8 +81,8 @@ pub use checks::{
 };
 pub use chunk::{
     biome_of, cell_walkable, cells_join, generate_chunk, generate_chunk_with_roads, ground_height,
-    ground_height_coarse, ground_joins, is_water, Chunk, BRIDGE, CLIFF, RAMP, ROAD, STAIRS, STAMP,
-    SUB_STEPS, WATER,
+    ground_height_coarse, ground_joins, is_water, overlay_of, Chunk, BRIDGE, CLIFF, RAMP, ROAD,
+    STAIRS, STAMP, SUB_STEPS, WATER,
 };
 pub use command::{
     game_minutes, game_seconds, real_ms_until_next_game_minute, real_ms_until_next_minute_from,
@@ -125,7 +125,7 @@ pub use lighting::{
 };
 pub use maps::{
     Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,
-    WorldMaps, STEP_METRES,
+    Overlay, OverlayMap, WorldMaps, OVERLAY_PNG, STEP_METRES,
 };
 pub use mob::{
     mob, mobs, Carcass, Family, Horse, MobDef, MobId, Offend, Patron, Protection, Spirit,
@@ -169,7 +169,8 @@ pub use roam::{
 pub use sandbox::{sandbox, stand_before, SandboxSetup};
 pub use save::{GameSave, GroundSave, SAVE_FORMAT};
 pub use scatter::{
-    generate_world_chunk, scatter_chunk, Prop, ScatterRule, ScatterTable, SCATTER_TABLE,
+    generate_world_chunk, scatter_chunk, OverlayRules, Prop, ScatterRule, ScatterTable,
+    SCATTER_TABLE,
 };
 pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sculpt::{bake, clear, clear_preview, Brush, ClearMode, Dab, Leftover, Patch, Sculptor};

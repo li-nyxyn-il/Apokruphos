@@ -11,6 +11,11 @@
 //! - **Biome table:** the 12 biomes of Biomes (Design), signed off by Casimir
 //!   on 7 Dec 2026, with their map colours, and the colour of sea or unpainted
 //!   land.
+//! - **Overlay map:** optional, `overlay.png`. Farmland and marsh lie over the
+//!   biomes and are not biomes (Casimir, 21 Dec 2026). It is an indexed-colour
+//!   PNG of the biome map's size and place, one colour per overlay of the biome
+//!   table. An overlay changes what is scattered and the ground's colour, and
+//!   nothing else. With no file there are no overlays.
 //!
 //! Either map may cover only a rectangle of the world: its sidecar then gives
 //! its scale and its offset, in its own pixels from the top-left of the
@@ -43,6 +48,8 @@ pub const HEIGHT_SIDECAR: &str = "height.ron";
 pub const BIOME_PNG: &str = "biome.png";
 pub const BIOME_SIDECAR: &str = "biome.ron";
 pub const BIOME_TABLE: &str = "biome_table.ron";
+/// The overlay map, which a maps folder may leave out.
+pub const OVERLAY_PNG: &str = "overlay.png";
 
 /// What is wrong with a map, its sidecar or the biome table.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +62,7 @@ pub enum MapError {
     Parse { file: String, message: String },
     /// The height map is not 16-bit greyscale.
     NotGrey16 { file: String, found: String },
-    /// The biome map is not an indexed-colour PNG.
+    /// The biome or overlay map is not an indexed-colour PNG.
     NotIndexed { file: String, found: String },
     /// A map with no scale in its sidecar is not the whole strategic map at a
     /// whole multiple of 2770 x 2316.
@@ -75,7 +82,8 @@ pub enum MapError {
         height: u32,
         scale: u32,
     },
-    /// A pixel of the biome map has a colour the biome table does not have.
+    /// A pixel of the biome or overlay map has a colour the biome table does
+    /// not have for it.
     UnknownColour {
         file: String,
         colour: String,
@@ -84,10 +92,17 @@ pub enum MapError {
     },
     /// The height sidecar's numbers make no sense.
     BadHeightSidecar { file: String, message: String },
-    /// The biome table has a bad colour, or two biomes share a key or colour.
+    /// The biome table has a bad colour, or two biomes or two overlays share
+    /// a key or colour.
     BadTable { message: String },
     /// The height and biome maps are not on the same grid.
     GridsDiffer { height: MapGrid, biome: MapGrid },
+    /// The overlay map is not the size of the biome map.
+    OverlaySize {
+        width: u32,
+        height: u32,
+        biome: MapGrid,
+    },
 }
 
 impl fmt::Display for MapError {
@@ -102,7 +117,7 @@ impl fmt::Display for MapError {
             ),
             MapError::NotIndexed { file, found } => write!(
                 f,
-                "{file}: the biome map must be an indexed-colour PNG, but it is {found}"
+                "{file}: the map must be an indexed-colour PNG, but it is {found}"
             ),
             MapError::WrongSize {
                 file,
@@ -132,13 +147,23 @@ impl fmt::Display for MapError {
             ),
             MapError::UnknownColour { file, colour, x, y } => write!(
                 f,
-                "{file}: the pixel at ({x}, {y}) is {colour}, which is no biome in the biome table"
+                "{file}: the pixel at ({x}, {y}) is {colour}, which is no {} in the biome table",
+                if file == OVERLAY_PNG { "overlay" } else { "biome" }
             ),
             MapError::BadHeightSidecar { file, message } => write!(f, "{file}: {message}"),
             MapError::BadTable { message } => write!(f, "{BIOME_TABLE}: {message}"),
             MapError::GridsDiffer { height, biome } => write!(
                 f,
                 "the height and biome maps must be on the same grid, but the height map is {height} and the biome map is {biome}"
+            ),
+            MapError::OverlaySize {
+                width,
+                height,
+                biome,
+            } => write!(
+                f,
+                "{OVERLAY_PNG}: the overlay map must be the size of the biome map, {} x {}, but it is {width} x {height}",
+                biome.width, biome.height
             ),
         }
     }
@@ -303,24 +328,40 @@ pub struct Biome {
     pub mountain: bool,
 }
 
+/// One overlay, such as farmland, and its colour on the overlay map, which is
+/// also the colour its ground is drawn in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Overlay {
+    pub key: String,
+    pub name: String,
+    /// `#RRGGBB`.
+    pub colour: String,
+}
+
 /// The biome table, `biome_table.ron`: the colour of sea or unpainted land,
-/// and each biome with its colour.
+/// and each biome and overlay with its colour.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BiomeTable {
     /// `#RRGGBB` for sea and unpainted land, which is no biome.
     pub unpainted: String,
     pub biomes: Vec<Biome>,
+    /// What the overlay map can lay over the biomes. Its `unpainted` pixels
+    /// have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlays: Vec<Overlay>,
 }
 
 impl BiomeTable {
     /// Reads the text of a biome table, and checks that every colour is
-    /// `#RRGGBB` and that no two biomes share a key or a colour.
+    /// `#RRGGBB`, and that no two biomes, and no two overlays, share a key
+    /// or a colour.
     pub fn from_text(text: &str) -> Result<BiomeTable, MapError> {
         let table: BiomeTable = ron::from_str(text).map_err(|e| MapError::Parse {
             file: BIOME_TABLE.to_string(),
             message: e.to_string(),
         })?;
         table.colours()?;
+        table.overlay_colours()?;
         let mut keys = std::collections::BTreeSet::new();
         for biome in &table.biomes {
             if !keys.insert(biome.key.as_str()) {
@@ -329,19 +370,42 @@ impl BiomeTable {
                 });
             }
         }
+        keys.clear();
+        for overlay in &table.overlays {
+            if !keys.insert(overlay.key.as_str()) {
+                return Err(MapError::BadTable {
+                    message: format!("two overlays have the key \"{}\"", overlay.key),
+                });
+            }
+        }
         Ok(table)
     }
 
     /// The table's colours: unpainted first, then each biome in order.
     fn colours(&self) -> Result<Vec<[u8; 3]>, MapError> {
+        let biomes = self.biomes.iter().map(|b| (&b.key, &b.colour));
+        self.distinct_colours("biome", biomes)
+    }
+
+    /// The overlay map's colours: unpainted first, then each overlay in
+    /// order.
+    fn overlay_colours(&self) -> Result<Vec<[u8; 3]>, MapError> {
+        let overlays = self.overlays.iter().map(|o| (&o.key, &o.colour));
+        self.distinct_colours("overlay", overlays)
+    }
+
+    fn distinct_colours<'a>(
+        &self,
+        kind: &str,
+        entries: impl Iterator<Item = (&'a String, &'a String)>,
+    ) -> Result<Vec<[u8; 3]>, MapError> {
         let mut colours = vec![parse_colour(&self.unpainted)?];
-        for biome in &self.biomes {
-            let colour = parse_colour(&biome.colour)?;
+        for (key, text) in entries {
+            let colour = parse_colour(text)?;
             if colours.contains(&colour) {
                 return Err(MapError::BadTable {
                     message: format!(
-                        "the biome \"{}\" has the colour {}, which is already taken",
-                        biome.key, biome.colour
+                        "the {kind} \"{key}\" has the colour {text}, which is already taken"
                     ),
                 });
             }
@@ -353,6 +417,11 @@ impl BiomeTable {
     /// The biome with this key, and its place in the table.
     pub fn find(&self, key: &str) -> Option<usize> {
         self.biomes.iter().position(|b| b.key == key)
+    }
+
+    /// The place in the table of the overlay with this key.
+    pub fn find_overlay(&self, key: &str) -> Option<usize> {
+        self.overlays.iter().position(|o| o.key == key)
     }
 }
 
@@ -516,15 +585,6 @@ impl BiomeMap {
             message: e.to_string(),
         })?;
         let image = decode(BIOME_PNG, png_bytes)?;
-        let palette = match (&image.palette, image.colour) {
-            (Some(palette), png::ColorType::Indexed) => palette.clone(),
-            _ => {
-                return Err(MapError::NotIndexed {
-                    file: BIOME_PNG.to_string(),
-                    found: image.describe(),
-                })
-            }
-        };
         let grid = MapGrid::new(
             BIOME_PNG,
             sidecar.scale,
@@ -532,46 +592,7 @@ impl BiomeMap {
             image.width,
             image.height,
         )?;
-        let colours = table.colours()?;
-        // Each palette entry's biome cell value, or None for a colour the
-        // table does not have. A stray colour is an error only where used.
-        let lookup: Vec<Option<u8>> = palette
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|rgb| {
-                colours
-                    .iter()
-                    .position(|c| c[..] == rgb[..])
-                    .map(|i| i as u8)
-            })
-            .collect();
-        let bits = match image.depth {
-            png::BitDepth::One => 1,
-            png::BitDepth::Two => 2,
-            png::BitDepth::Four => 4,
-            _ => 8,
-        };
-        let mut cells = Vec::with_capacity(grid.width as usize * grid.height as usize);
-        for (y, row) in image.rows().enumerate() {
-            for x in 0..grid.width {
-                let index = palette_index(row, x, bits);
-                match lookup.get(index as usize).copied().flatten() {
-                    Some(cell) => cells.push(cell),
-                    None => {
-                        let rgb = palette
-                            .get(index as usize * 3..index as usize * 3 + 3)
-                            .map_or([0, 0, 0], |c| [c[0], c[1], c[2]]);
-                        return Err(MapError::UnknownColour {
-                            file: BIOME_PNG.to_string(),
-                            colour: colour_text(rgb),
-                            x,
-                            y: y as u32,
-                        });
-                    }
-                }
-            }
-        }
+        let cells = indexed_cells(BIOME_PNG, &image, &table.colours()?)?;
         Ok(BiomeMap { grid, cells })
     }
 
@@ -598,12 +619,53 @@ impl BiomeMap {
     }
 }
 
+/// The overlay map: for each pixel of the biome map's grid, an overlay in the
+/// table or none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OverlayMap {
+    pub grid: MapGrid,
+    /// 0 for none, otherwise one more than the overlay's place in the table.
+    cells: Vec<u8>,
+}
+
+impl OverlayMap {
+    /// Reads an overlay map from the bytes of its PNG, finding each pixel's
+    /// overlay by its colour in `table`. It has no sidecar: it lies on
+    /// `biome`, the biome map's grid, and must be of its size.
+    pub fn from_png(
+        png_bytes: &[u8],
+        biome: MapGrid,
+        table: &BiomeTable,
+    ) -> Result<OverlayMap, MapError> {
+        let image = decode(OVERLAY_PNG, png_bytes)?;
+        if (image.width, image.height) != (biome.width, biome.height) {
+            return Err(MapError::OverlaySize {
+                width: image.width,
+                height: image.height,
+                biome,
+            });
+        }
+        let cells = indexed_cells(OVERLAY_PNG, &image, &table.overlay_colours()?)?;
+        Ok(OverlayMap { grid: biome, cells })
+    }
+
+    /// The overlay of a pixel, by its place in the table, if it has one.
+    pub fn overlay(&self, x: u32, y: u32) -> Option<usize> {
+        self.cells[self.grid.index(x, y)]
+            .checked_sub(1)
+            .map(usize::from)
+    }
+}
+
 /// The height map, the biome map and the biome table, on one grid.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorldMaps {
     pub height: HeightMap,
     pub biome: BiomeMap,
     pub table: BiomeTable,
+    /// Farmland and marsh, where the maps folder has an overlay map
+    /// ([`WorldMaps::with_overlay`]).
+    pub overlay: Option<OverlayMap>,
     /// Hand-made corrections to the generated ground (roadmap step 67),
     /// read against `table`. Empty unless [`WorldMaps::with_edits`] adds
     /// some, and empty edits change nothing.
@@ -633,8 +695,17 @@ impl WorldMaps {
             height,
             biome,
             table,
+            overlay: None,
             edits: TerrainEdits::new(),
         })
+    }
+
+    /// These maps with the overlay map in the bytes of `png`, or with none.
+    pub fn with_overlay(mut self, png: Option<&[u8]>) -> Result<WorldMaps, MapError> {
+        self.overlay = png
+            .map(|bytes| OverlayMap::from_png(bytes, self.biome.grid, &self.table))
+            .transpose()?;
+        Ok(self)
     }
 
     /// These maps with `edits` on the ground they generate. The edits must
@@ -644,7 +715,8 @@ impl WorldMaps {
         self
     }
 
-    /// Reads the five files of a maps folder, such as `data/world/maps`.
+    /// Reads the five files of a maps folder, such as `data/world/maps`, and
+    /// its overlay map if it has one.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read(dir: &std::path::Path) -> Result<WorldMaps, MapError> {
         let bytes = |name: &str| {
@@ -667,6 +739,13 @@ impl WorldMaps {
             &bytes(BIOME_PNG)?,
             &text(BIOME_SIDECAR)?,
             &text(BIOME_TABLE)?,
+        )?
+        .with_overlay(
+            match dir.join(OVERLAY_PNG).exists() {
+                true => Some(bytes(OVERLAY_PNG)?),
+                false => None,
+            }
+            .as_deref(),
         )
     }
 
@@ -751,6 +830,54 @@ fn decode(file: &str, bytes: &[u8]) -> Result<Image, MapError> {
         line_size: frame.line_size,
         data,
     })
+}
+
+/// Each pixel of an indexed-colour `image` as the place of its colour in
+/// `colours`. A pixel's raw palette index means nothing, since an image
+/// editor may reorder the palette. A stray colour is an error only where used.
+fn indexed_cells(file: &str, image: &Image, colours: &[[u8; 3]]) -> Result<Vec<u8>, MapError> {
+    let palette = match (&image.palette, image.colour) {
+        (Some(palette), png::ColorType::Indexed) => palette,
+        _ => {
+            return Err(MapError::NotIndexed {
+                file: file.to_string(),
+                found: image.describe(),
+            })
+        }
+    };
+    let lookup: Vec<Option<u8>> = palette
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|rgb| colours.iter().position(|c| c == rgb).map(|i| i as u8))
+        .collect();
+    let bits = match image.depth {
+        png::BitDepth::One => 1,
+        png::BitDepth::Two => 2,
+        png::BitDepth::Four => 4,
+        _ => 8,
+    };
+    let mut cells = Vec::with_capacity(image.width as usize * image.height as usize);
+    for (y, row) in image.rows().enumerate() {
+        for x in 0..image.width {
+            let index = palette_index(row, x, bits) as usize;
+            match lookup.get(index).copied().flatten() {
+                Some(cell) => cells.push(cell),
+                None => {
+                    let rgb = palette
+                        .get(index * 3..index * 3 + 3)
+                        .map_or([0, 0, 0], |c| [c[0], c[1], c[2]]);
+                    return Err(MapError::UnknownColour {
+                        file: file.to_string(),
+                        colour: colour_text(rgb),
+                        x,
+                        y: y as u32,
+                    });
+                }
+            }
+        }
+    }
+    Ok(cells)
 }
 
 /// The palette index of pixel `x` in a row packed at `bits` bits a pixel,

@@ -14,7 +14,7 @@
 // Ptormyk valley, and pine in the Vin. A biome with no canon plants (the
 // mountain belt, the desert, Aphlora, Yhlmahn, Kamlor) is not listed and gets
 // nothing. Trees block and flowers do not. Crops, orchards and marshes belong
-// to the farmland and marsh overlays, not here. "koniphyr_flower" is the
+// to the farmland and marsh overlays, at the end. "koniphyr_flower" is the
 // crimson field flower the manuscript spells konyphyr: one word with the tree
 // (Casimir, 16 Dec 2026), two plants on the Flora page.
 //
@@ -25,7 +25,16 @@
 // New rules go at the end of a biome's list: a rule's place in the list is
 // part of its draw, so an earlier one would move every prop after it.
 //
-// ASSUMPTION: every density and band height below is a PLACEHOLDER, to retune
+// "overlays" is what grows where overlay.png lays farmland or marsh, in place
+// of the biome's own list. An entry holds in the biomes it names, and one that
+// names none in all the rest. field_cells cuts the ground into square fields of
+// that side, each growing one rule of the list: a new rule there changes what
+// the fields grow. The crops are Flora 6.1's: corn, cotton, orchards and
+// vineyards in Maphlia, orchards and vineyards in the Ptormyk valley. Farmland
+// anywhere else is bare ploughed ground, for want of a canon crop. Marsh has no
+// canon plant either, and gets the plain grasses and bushes.
+//
+// ASSUMPTION: every density, band height and field size below is a PLACEHOLDER, to retune
 // on the real maps.
 (
     props: [
@@ -59,6 +68,11 @@
         (key: "redweed", name: "Redweed", blocks: false),
         (key: "yellow_grass", name: "Yellow grass", blocks: false),
         (key: "bleja", name: "Bleja", blocks: false),
+        // Crops.
+        (key: "corn", name: "Corn", blocks: false),
+        (key: "cotton", name: "Cotton", blocks: false),
+        (key: "vine", name: "Grape vine", blocks: false),
+        (key: "orchard_tree", name: "Orchard tree", blocks: true),
     ],
     biomes: [
         (
@@ -139,6 +153,36 @@
             biome: "vin_vonelhyl",
             scatter: [
                 (prop: "pine", per_thousand: 12),
+            ],
+        ),
+    ],
+    overlays: [
+        (
+            overlay: "farmland",
+            biomes: ["maphlia_piedmont"],
+            field_cells: 40,
+            scatter: [
+                (prop: "corn", per_thousand: 1000),
+                (prop: "cotton", per_thousand: 1000),
+                (prop: "vine", per_thousand: 250),
+                (prop: "orchard_tree", per_thousand: 40),
+            ],
+        ),
+        (
+            overlay: "farmland",
+            biomes: ["ptormyk_valley"],
+            field_cells: 40,
+            scatter: [
+                (prop: "vine", per_thousand: 250),
+                (prop: "orchard_tree", per_thousand: 40),
+            ],
+        ),
+        (
+            overlay: "marsh",
+            scatter: [
+                (prop: "tufts", per_thousand: 250),
+                (prop: "dry_grass", per_thousand: 100),
+                (prop: "small_bush", per_thousand: 8),
             ],
         ),
     ],

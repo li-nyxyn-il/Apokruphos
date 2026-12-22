@@ -52,7 +52,8 @@ use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use varif_core::{
-    biome_of, ground_height_coarse, WorldCell, WorldGen, CHUNK_SIZE, STEP_METRES, SUB_STEPS,
+    biome_of, ground_height_coarse, overlay_of, WorldCell, WorldGen, CHUNK_SIZE, STEP_METRES,
+    SUB_STEPS,
 };
 
 use super::ground::{to_bevy_mesh, GroundOrigin};
@@ -534,9 +535,10 @@ pub fn mesh_level(
                 if ground_height_coarse(gen.seed, &gen.maps, middle, frame.level) <= 0 {
                     (colours.water, SURFACE_ID_WATER)
                 } else {
-                    let colour = biome_of(gen.seed, middle, &gen.maps)
-                        .and_then(|biome| colours.biomes.get(biome).copied())
-                        .unwrap_or(colours.unpainted);
+                    let colour = colours.ground(
+                        biome_of(gen.seed, middle, &gen.maps),
+                        overlay_of(gen.seed, middle, &gen.maps),
+                    );
                     (colour, SURFACE_ID_GROUND)
                 };
             let dark = corners_of(i, j)
