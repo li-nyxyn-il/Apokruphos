@@ -2,9 +2,9 @@
 //! conversations run through the commands.
 
 use varif_core::{
-    default_tree, load_world, time_on_foot, Action, Band, Bucket, Choice, Command, CommandError,
-    Compare, Condition, DialogueLine, DialogueTree, Entry, Event, FactionId, GameMinutes, Item,
-    ItemType, Node, PersonId, Rarity, World, DEFAULT_START,
+    default_tree, load_world, time_on_foot, Action, Akstada, Band, Bucket, Choice, Command,
+    CommandError, Compare, Condition, DialogueLine, DialogueTree, Entry, Event, FactionId,
+    GameMinutes, Item, ItemType, Node, PersonId, Rarity, World, DEFAULT_START,
 };
 
 mod common;
@@ -435,6 +435,57 @@ fn give_and_take_items_move_stacks() {
     world.apply(Command::Say { line: 0 }).unwrap();
     assert_eq!(count_of(&world, player, "Food"), before - 2);
     assert_eq!(count_of(&world, hest, "Food"), 2);
+}
+
+/// Paying takes any coins in the party's packs and gives change, and a
+/// choice whose whole price the party cannot meet is not offered.
+#[test]
+fn paying_takes_coins_and_hides_what_the_party_cannot_afford() {
+    let pay = |copper| Action::Pay { copper };
+    let (mut world, hest) = with_tree(one_choice(vec![pay(2)], None));
+    let player = player_id(&world);
+    for person in &mut world.people {
+        if let Some(sheet) = person.sheet.as_mut() {
+            sheet
+                .inventory
+                .retain(|item| !ItemType::COINS.contains(&item.item_type));
+        }
+    }
+    let can_pay = |world: &World, copper| Condition::CanPay { copper }.holds(world, hest);
+    world.apply(Command::Interact { person: hest }).unwrap();
+    assert!(world.dialogue_options(hest).is_empty());
+    assert!(can_pay(&world, 0) && !can_pay(&world, 1));
+
+    // One silver, worth 20 copper.
+    world.people[player.index()]
+        .sheet
+        .as_mut()
+        .unwrap()
+        .carry(Item::supply(ItemType::Silver, 1));
+    assert!(can_pay(&world, 20) && !can_pay(&world, 21));
+    let events = world.apply(Command::Say { line: 0 }).unwrap();
+    assert!(events.contains(&Event::CoinsPaid {
+        person: hest,
+        copper: 2
+    }));
+    assert_eq!(world.party_purse(), 18);
+
+    // Two payments in one answer are judged together.
+    for (second, offered) in [(8, 1), (9, 0)] {
+        world.people[hest.index()].tree = Some(one_choice(vec![pay(10), pay(second)], None));
+        assert_eq!(world.dialogue_options(hest).len(), offered);
+    }
+}
+
+#[test]
+fn only_tonights_four_akstada_are_up() {
+    let (world, hest) = with_tree(one_choice(vec![], None));
+    let up: Vec<Akstada> = Akstada::ALL
+        .into_iter()
+        .filter(|sign| Condition::AkstadaUp(*sign).holds(&world, hest))
+        .collect();
+    assert_eq!(up.len(), 4);
+    assert!(up.iter().all(|sign| world.sky.majors().contains(sign)));
 }
 
 #[test]

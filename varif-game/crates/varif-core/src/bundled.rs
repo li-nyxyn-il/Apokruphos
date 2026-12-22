@@ -14,6 +14,9 @@ pub const QUESTS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/quests.r
 /// stem, text), sorted by stem. Empty while the world has no terrain edits.
 pub const EDITS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/edits.rs"));
 
+/// The overlay map, `data/world/maps/overlay.png`, if the data has one.
+pub const OVERLAY: Option<&[u8]> = include!(concat!(env!("OUT_DIR"), "/overlay.rs"));
+
 /// [`EDITS`] as owned pairs, the form [`crate::TerrainEdits::from_files`]
 /// takes.
 pub fn edits() -> Vec<(String, String)> {

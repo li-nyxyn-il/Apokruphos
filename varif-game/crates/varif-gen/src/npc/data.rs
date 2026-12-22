@@ -214,11 +214,14 @@ pub struct SuffixDef {
     pub min_age: u32,
 }
 
-/// Whether a dialogue line opens a conversation or is a topic in it.
+/// Whether a dialogue line opens a conversation, is a topic in it or ends it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LineKind {
     Greeting,
     Topic,
+    /// What they say as the player leaves, in `reply`. Its bucket is
+    /// [`Bucket::Farewell`].
+    Farewell,
 }
 
 /// A dialogue line a generated NPC can be given.
@@ -292,8 +295,9 @@ impl NpcData {
     }
 
     /// Everything wrong inside the file on its own: repeated keys, a region
-    /// naming a Line the file lacks, a heritage with no names, a suffix
-    /// chance over 100. The world's keys are checked by [`NpcData::world_problems`].
+    /// naming a Line the file lacks, a heritage with no names, a farewell
+    /// nobody would say or none that suits everyone, a suffix chance over
+    /// 100. The world's keys are checked by [`NpcData::world_problems`].
     pub fn problems(&self) -> Vec<DataProblem> {
         let mut problems = Vec::new();
         let mut say = |text: String| problems.push(DataProblem(text));
@@ -339,6 +343,25 @@ impl NpcData {
         }
         if self.roles.is_empty() {
             say("there are no roles".to_string());
+        }
+        for line in &self.dialogue {
+            let farewell = line.kind == LineKind::Farewell;
+            if farewell != (line.bucket == Bucket::Farewell) {
+                say(format!(
+                    "the line {:?} needs both the Farewell kind and the Farewell bucket, or neither",
+                    line.text
+                ));
+            }
+            if farewell && line.reply.trim().is_empty() {
+                say(format!("the farewell {:?} has no reply", line.text));
+            }
+        }
+        if !self
+            .dialogue
+            .iter()
+            .any(|l| l.kind == LineKind::Farewell && l.when == Gate::default())
+        {
+            say("no farewell suits everyone".to_string());
         }
         if self.suffix_chance > 100 {
             say(format!("suffix_chance is {}, over 100", self.suffix_chance));

@@ -116,7 +116,7 @@ pub enum CommandError {
     StillCamped,
     /// The party is inside a town or temple city, and cannot pitch camp there.
     CannotCampInTown,
-    /// An inn night costs more than the party's coins are worth.
+    /// An inn night, or what an NPC asks, costs more than the party's coins are worth.
     CannotAfford,
     /// The person is not one who trades.
     NotAMerchant(PersonId),
@@ -401,7 +401,7 @@ impl fmt::Display for CommandError {
             CommandError::CannotCampInTown => {
                 write!(f, "the party cannot camp inside a town or temple city")
             }
-            CommandError::CannotAfford => write!(f, "the party cannot pay for the inn"),
+            CommandError::CannotAfford => write!(f, "the party does not have the coins to pay"),
             CommandError::NotAMerchant(id) => write!(f, "person {} is not a merchant", id.0),
             CommandError::WillNotTrade(_) => write!(f, "they will not deal with you"),
             CommandError::StallShut { why, .. } => match why {

@@ -18,7 +18,8 @@
 //! with Bevy's own lights in HDR ([`lighting`]).
 //!
 //! Step 47 gives it its camera rig ([`rig`]): third person orbiting at a
-//! locked 60°, first person at 75°, collision with the ground, and
+//! locked 60°, first person at the player's own width
+//! ([`crate::settings`]), collision with the ground, and
 //! translation snapped to the pixel lattice with the rest made up by
 //! sliding the canvas inside its guard.
 //!
@@ -37,6 +38,8 @@
 //!
 //! Plants and the other scattered props stand on the near terrain as
 //! placeholder shapes ([`plants`]).
+//!
+//! In first person the view turns to whoever is speaking ([`talk`]).
 //!
 //! Step 61 adds small life ([`small_life`]): chimney smoke at meal hours,
 //! leaning with the visual weather's wind, and glints on the water, both
@@ -61,6 +64,7 @@ pub mod strategy;
 pub mod stream;
 pub mod surface;
 pub mod tactical;
+pub mod talk;
 pub mod targets;
 pub mod terrain;
 pub mod town_kit;
@@ -107,6 +111,8 @@ impl Plugin for View3dPlugin {
             .init_resource::<lighting::ToneCurve>()
             .init_resource::<lighting::LightingDebug>()
             .init_resource::<rig::CameraRig>()
+            .init_resource::<talk::TalkFrame>()
+            .init_resource::<crate::settings::Settings>()
             .init_resource::<tactical::TacticalView>()
             .init_resource::<strategy::StrategyView>()
             .init_resource::<strategy::StrategyTerrainState>()
@@ -156,7 +162,7 @@ impl Plugin for View3dPlugin {
                         strategy::spawn_strategy_hud,
                         strategy::use_strategy_gestures,
                         strategy::sync_parchment_layer,
-                        rig::place_camera,
+                        (talk::frame_talk, rig::place_camera).chain(),
                         (party_model::place_party_model, mob_model::draw_mobs).chain(),
                         tactical::draw_stand_ins,
                         strategy::place_strategy_camera,
@@ -495,7 +501,7 @@ pub(crate) mod tests {
             };
             let per_pixel = (projection.fov / 2.0).tan() / 182.0;
             let across = (per_pixel * 320.0).atan().to_degrees() * 2.0;
-            let wanted = app.world().resource::<CameraRig>().fov_degrees();
+            let wanted = app.world().resource::<CameraRig>().fov_degrees(75.0);
             assert!((across - wanted).abs() < 1e-3, "{mode:?}: {across}°");
         }
     }
@@ -587,6 +593,131 @@ pub(crate) mod tests {
             .set_mode(RigMode::FirstPerson);
         app.update();
         assert_eq!(one::<PartyModel, Visibility>(&mut app), Visibility::Hidden);
+    }
+
+    /// Talking in first person turns the view to the speaker and narrows it,
+    /// whatever the mouse and V do meanwhile, and leaving puts the camera
+    /// back exactly where it was. In third person a talk changes nothing.
+    #[test]
+    fn a_talk_in_first_person_frames_the_speaker_and_then_lets_go() {
+        use super::rig::{CameraRig, RigMode};
+        use super::talk::{EASE_SECONDS, TALK_NARROWING};
+        use crate::game::level::ActiveBubble;
+        use crate::game::testing::first_leg;
+        use crate::game::GameWorld;
+        use crate::settings::Settings;
+        use crate::InsertWorld;
+        use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+        use varif_core::Bubble;
+
+        let world = first_leg();
+        let bren = world.person_by_key("bren").unwrap();
+        let gen = super::ground::tests::slice_ground();
+        let mut bubble = Bubble::drop_in(&world, &gen).expect("drops in");
+        // Two cells east of the party.
+        bubble.people = vec![(bren, bubble.party.offset(2, 0))];
+        let mut app = view3d_app(1920, 1080);
+        app.insert_world(world);
+        app.insert_resource(ActiveBubble(Some(bubble)));
+        stream_in(&mut app);
+        let frame = Duration::from_millis(50);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(frame))
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<AccumulatedMouseMotion>();
+        let settle = |app: &mut App| {
+            for _ in 0..(EASE_SECONDS / frame.as_secs_f32()) as u32 + 3 {
+                app.update();
+            }
+        };
+        let talk = |app: &mut App, who| {
+            app.world_mut().resource_mut::<GameWorld>().0.conversation = who;
+        };
+        let across = |projection: &Projection| {
+            let Projection::Perspective(projection) = projection else {
+                panic!("perspective");
+            };
+            let per_pixel = (projection.fov / 2.0).tan() / 182.0;
+            (per_pixel * 320.0).atan().to_degrees() * 2.0
+        };
+        // The camera's place and turn, its width, and the canvas's slide.
+        let seen = |app: &mut App| {
+            let (transform, projection, slide, _) = camera_state(app);
+            (transform, across(&projection), slide)
+        };
+        app.world_mut()
+            .resource_mut::<Settings>()
+            .set_first_person_fov(85);
+
+        settle(&mut app);
+        let third = seen(&mut app);
+        assert!((third.1 - 60.0).abs() < 1e-3);
+        talk(&mut app, Some(bren));
+        settle(&mut app);
+        assert_eq!(seen(&mut app), third, "third person never changes");
+        // The view a talk began in is the one it ends in.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyV);
+        app.update();
+        assert_eq!(seen(&mut app), third);
+        talk(&mut app, None);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        settle(&mut app);
+
+        let rig = {
+            let mut rig = app.world_mut().resource_mut::<CameraRig>();
+            rig.set_mode(RigMode::FirstPerson);
+            rig.yaw = 200.0;
+            *rig
+        };
+        settle(&mut app);
+        let before = seen(&mut app);
+        assert!((before.1 - 85.0).abs() < 1e-3);
+
+        talk(&mut app, Some(bren));
+        app.update();
+        let first = seen(&mut app);
+        assert!(first.0 != before.0 && first.1 > 75.1, "it eases");
+        settle(&mut app);
+        let framed = seen(&mut app);
+        let ahead = framed.0.rotation * Vec3::NEG_Z;
+        assert!(ahead.x > 0.9 && ahead.z.abs() < 1e-3, "looks east: {ahead}");
+        assert!((framed.1 - (85.0 - TALK_NARROWING)).abs() < 1e-3);
+        // Mouse look, the wheel and V are left alone while it holds.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyV);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
+        app.insert_resource(AccumulatedMouseMotion {
+            delta: Vec2::new(300.0, 40.0),
+        });
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::NEG_Y;
+        app.update();
+        assert_eq!(seen(&mut app), framed);
+        assert_eq!(*app.world().resource::<CameraRig>(), rig);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset_all();
+        app.insert_resource(AccumulatedMouseMotion::default())
+            .insert_resource(AccumulatedMouseScroll::default());
+
+        talk(&mut app, None);
+        settle(&mut app);
+        let after = seen(&mut app);
+        assert_eq!(after, before);
     }
 
     /// Every creature in the bubble has one model, where it stands, with an

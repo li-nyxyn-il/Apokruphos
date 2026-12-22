@@ -66,9 +66,10 @@ pub fn mesh_strategy_terrain(gen: &WorldGen, colours: &TerrainColours) -> Terrai
             {
                 (colours.water, SURFACE_ID_WATER)
             } else {
-                let colour = biome_of(gen.seed, mid_cell, &gen.maps)
-                    .and_then(|biome| colours.biomes.get(biome).copied())
-                    .unwrap_or(colours.unpainted);
+                let colour = colours.ground(
+                    biome_of(gen.seed, mid_cell, &gen.maps),
+                    overlay_of(gen.seed, mid_cell, &gen.maps),
+                );
                 (colour, SURFACE_ID_GROUND)
             };
             let base = mesh.positions.len() as u32;

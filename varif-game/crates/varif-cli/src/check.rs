@@ -381,6 +381,27 @@ mod tests {
         );
     }
 
+    /// The overlay map is optional; a colour it uses that is no overlay's is
+    /// an error. The biome map stands in for one: its size is right and its
+    /// colours are not.
+    #[test]
+    fn an_overlay_map_with_an_unknown_colour_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("varif-check-overlay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        copy_dir(&data(), &dir);
+        let maps = dir.join("world/maps");
+        std::fs::copy(maps.join("biome.png"), maps.join("overlay.png")).unwrap();
+        let report = check_data(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+        assert!(
+            report.errors[0].contains("overlay.png")
+                && report.errors[0].contains("no overlay in the biome table"),
+            "{:?}",
+            report.errors
+        );
+    }
+
     /// Each lighting file must read, a region's must carry the name of a
     /// region, and the default must be there; no folder at all is fine.
     #[test]

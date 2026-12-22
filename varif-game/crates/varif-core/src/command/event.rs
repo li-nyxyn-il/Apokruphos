@@ -301,6 +301,11 @@ pub enum Event {
         item: String,
         count: u32,
     },
+    /// The party paid an NPC, in any mix of coins.
+    CoinsPaid {
+        person: PersonId,
+        copper: u32,
+    },
     /// Items were made from nothing and given to the player.
     ItemGranted {
         item: String,

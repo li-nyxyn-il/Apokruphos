@@ -1,0 +1,289 @@
+// Mother Wenna's Reading. The hook is approved (Casimir, 21 Dec 2026): the
+// first Akstada reading in the game, for two copper, in which she reads the
+// night's four signs differently from a Maphlian priest. The signs offered
+// are the four in the sky, which change at noon.
+//
+// INVENTED, to change freely: every line below, the endings, and all 21
+// pairs of readings. The notes give no meanings for the Akstada, so none of
+// these is canon. PLACEHOLDER: attitude moves by 5.
+(
+    key: "sthepenhall-first-augury",
+    name: "Mother Wenna's Reading",
+    kind: Side,
+    summary: "The bird-augur at Sthepenhall's gate reads the four signs of the night, for two coppers.",
+    notes: "Nothing here says which reading is true, hers or the priests'.",
+    start: AtStart,
+    hidden: true,
+    first: "offer",
+    stages: [
+        (
+            key: "offer",
+            topics: [(person: "mother-wenna", topic: "reading")],
+            exits: [(trigger: Signal("paid"), to: "paid")],
+        ),
+        (
+            key: "paid",
+            reveal: true,
+            journal: "I paid Mother Wenna two coppers. She will read tonight's four signs for me, her way and the priests' way.",
+            objective: "Hear the signs, and tell Mother Wenna whose reading you keep.",
+            topics: [(person: "mother-wenna", topic: "signs")],
+            exits: [
+                (trigger: Signal("hers"), to: "hers"),
+                (trigger: Signal("priests"), to: "priests"),
+            ],
+        ),
+        (key: "hers", journal: "I took the old woman's reading. It was the less comfortable one.", ending: Some(Succeeded)),
+        (key: "priests", journal: "I kept to the priests' reading. Mother Wenna kept the coppers.", ending: Some(Other("kept the priests' reading"))),
+    ],
+    dialogue: [
+        (
+            person: "mother-wenna",
+            topics: [
+                (key: "reading", choice: (text: "What does a reading cost?", next: Some("price"))),
+                (key: "signs", choice: (text: "I would have my reading now.", next: Some("signs"))),
+            ],
+            nodes: [
+                (
+                    key: "price",
+                    line: "Two coppers for the four that are up. I'll give you the priest's answers free, so you can hear the difference.",
+                    choices: [
+                        (
+                            text: "Here are two coppers.",
+                            actions: [Pay(copper: 2), Signal(quest: "sthepenhall-first-augury", name: "paid")],
+                            next: Some("signs"),
+                        ),
+                        (text: "I cannot spare it.", when: Not(CanPay(copper: 2)), next: Some("<back>")),
+                        (text: "Another time.", when: CanPay(copper: 2), next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "signs",
+                    line: "Four are up, whether you can see them or not. Which has been looking at you?",
+                    choices: [
+                        (text: "What do you make of the Thief?", when: AkstadaUp(Thief), next: Some("thief")),
+                        (text: "What do you make of the Forgotten?", when: AkstadaUp(Forgotten), next: Some("forgotten")),
+                        (text: "What do you make of the Harbinger?", when: AkstadaUp(Harbinger), next: Some("harbinger")),
+                        (text: "What do you make of the Raven?", when: AkstadaUp(Raven), next: Some("raven")),
+                        (text: "What do you make of the Crow?", when: AkstadaUp(Crow), next: Some("crow")),
+                        (text: "What do you make of the Blood Sage?", when: AkstadaUp(BloodSage), next: Some("bloodsage")),
+                        (text: "What do you make of the Chisel?", when: AkstadaUp(Chisel), next: Some("chisel")),
+                        (text: "What do you make of the Dragon?", when: AkstadaUp(Dragon), next: Some("dragon")),
+                        (text: "What do you make of the Lamb?", when: AkstadaUp(Lamb), next: Some("lamb")),
+                        (text: "What do you make of the Wretched?", when: AkstadaUp(Wretched), next: Some("wretched")),
+                        (text: "What do you make of the Vagybonde?", when: AkstadaUp(Vagybonde), next: Some("vagybonde")),
+                        (text: "What do you make of the Pylgrym?", when: AkstadaUp(Pylgrym), next: Some("pylgrym")),
+                        (text: "What do you make of the Wraith?", when: AkstadaUp(Wraith), next: Some("wraith")),
+                        (text: "What do you make of the Willow Man?", when: AkstadaUp(WillowMan), next: Some("willowman")),
+                        (text: "What do you make of the Wall?", when: AkstadaUp(Wall), next: Some("wall")),
+                        (text: "What do you make of the Flame?", when: AkstadaUp(Flame), next: Some("flame")),
+                        (text: "What do you make of the Sprait?", when: AkstadaUp(Sprait), next: Some("sprait")),
+                        (text: "What do you make of the Bastion?", when: AkstadaUp(Bastion), next: Some("bastion")),
+                        (text: "What do you make of the Acolyte?", when: AkstadaUp(Acolyte), next: Some("acolyte")),
+                        (text: "What do you make of the Fox?", when: AkstadaUp(Fox), next: Some("fox")),
+                        (text: "What do you make of the Hare?", when: AkstadaUp(Hare), next: Some("hare")),
+                        (text: "Let me think a while longer.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "thief",
+                    line: "The Thief. A Maph priest tells you: Bar your door, and count your spoons after. And I tell you: He only takes what you've stopped looking at. So go and look at it.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "forgotten",
+                    line: "The Forgotten. A Maph priest tells you: Someone has died without a prayer. Pay for one. And I tell you: Someone alive is waiting on a word from you, and has begun to give up.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "harbinger",
+                    line: "The Harbinger. A Maph priest tells you: News is coming, and you should kneel for it. And I tell you: The news has been. You heard it and called it something else.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "raven",
+                    line: "The Raven. A Maph priest tells you: A death in the house. And I tell you: That's my own sign, and I'll not hear it slandered. A raven means there's enough here to live on, for one who isn't proud.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "crow",
+                    line: "The Crow. A Maph priest tells you: A liar is near you. And I tell you: Crows don't lie. They repeat. Mind what you say in front of people this month.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "bloodsage",
+                    line: "The Blood Sage. A Maph priest tells you: The priest makes a sign and changes the subject. And I tell you: I don't read that one for two coppers. I'll say only that it's looking at you as much as you at it.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "chisel",
+                    line: "The Chisel. A Maph priest tells you: You are being shaped by a better hand. Hold still. And I tell you: A chisel only takes away. Ask what you'd miss.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "dragon",
+                    line: "The Dragon. A Maph priest tells you: A great enemy. Give to the temple and stand behind it. And I tell you: A great hunger, and it may be yours. Eat before you bargain.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "lamb",
+                    line: "The Lamb. A Maph priest tells you: Give something up, and be glad to. And I tell you: Somebody means to give you up. See who's being kind to you.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "wretched",
+                    line: "The Wretched. A Maph priest tells you: A warning against the company you keep. And I tell you: Keep it. You'll need someone who knows how to be cold.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "vagybonde",
+                    line: "The Vagybonde. A Maph priest tells you: You will wander and come to nothing. And I tell you: You'll walk a stretch alone, and it's the part you'll tell stories of.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "pylgrym",
+                    line: "The Pylgrym. A Maph priest tells you: The Path is open and the Beyonds approve. And I tell you: The road's open. I've never seen it closed. Who approves is another matter.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "wraith",
+                    line: "The Wraith. A Maph priest tells you: Something unburied. Send for a Kraiark. And I tell you: Something unsaid, and it's followed you here. You know what it is.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "willowman",
+                    line: "The Willow Man. A Maph priest tells you: A bad harvest. Store grain. And I tell you: He bends and doesn't break. Someone will push you soon, and you should let them think it worked.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "wall",
+                    line: "The Wall. A Maph priest tells you: You are safe. Stay where you are. And I tell you: A wall has two sides. Find out which one you're on before dark.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "flame",
+                    line: "The Flame. A Maph priest tells you: The Beyonds are near. Rejoice. And I tell you: Something's burning, that's all a flame ever means. You may be warm or you may be fuel.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "sprait",
+                    line: "The Sprait. A Maph priest tells you: A blessing on you and your house. And I tell you: You've had help lately and not noticed. Leave some bread out.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "bastion",
+                    line: "The Bastion. A Maph priest tells you: Trust in your betters. They will hold. And I tell you: It'll hold. But a bastion's for people who expect a siege, so I'd ask them what they know.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "acolyte",
+                    line: "The Acolyte. A Maph priest tells you: Obey, and you will be taught. And I tell you: You'll be taught, right enough. Watch what the teacher leaves out.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "fox",
+                    line: "The Fox. A Maph priest tells you: You are being cheated. And I tell you: You're about to be clever. It's not the same as being right.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "hare",
+                    line: "The Hare. A Maph priest tells you: Cowardice. Pray for a stouter heart. And I tell you: Run when it's time to run. The hare's a mother, and has more children than the Dragon.",
+                    choices: [
+                        (text: "And the others?", next: Some("signs")),
+                        (text: "I will take your reading.", actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-first-augury", name: "hers")], next: Some("hers")),
+                        (text: "I will keep to the priest's.", actions: [Signal(quest: "sthepenhall-first-augury", name: "priests")], next: Some("priests")),
+                    ],
+                ),
+                (
+                    key: "hers",
+                    line: "Then it's yours. Don't come back and tell me it was wrong. They're never wrong, only early.",
+                    choices: [(text: "Thank you, Mother.", next: Some("<back>"))],
+                ),
+                (
+                    key: "priests",
+                    line: "Most do. It's a warmer coat, and it's the same cold.",
+                    choices: [(text: "Thank you, Mother.", next: Some("<back>"))],
+                ),
+            ],
+        ),
+    ],
+)

@@ -57,6 +57,7 @@ const SCATTER: &str = include_str!("../../../../../data/world/maps/scatter.ron")
 /// terrain edits of `data/world/edits/heights` (step 67).
 pub fn built_in_ground(seed: u64) -> WorldGen {
     let maps = WorldMaps::from_parts(HEIGHT_PNG, HEIGHT_RON, BIOME_PNG, BIOME_RON, BIOME_TABLE)
+        .and_then(|maps| maps.with_overlay(varif_core::bundled::OVERLAY))
         .expect("the built-in maps read");
     let edits = TerrainEdits::from_files(&varif_core::bundled::edits(), &maps.table)
         .expect("the built-in terrain edits read");

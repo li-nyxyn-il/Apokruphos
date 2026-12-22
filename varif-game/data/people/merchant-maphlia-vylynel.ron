@@ -54,6 +54,11 @@
             text: "What are you selling?",
             reply: "Whatever the road has not taken from me.",
         ),
+        (
+            bucket: Farewell,
+            text: "Farewell.",
+            reply: "Go well. Keep to the road.",
+        ),
     ],
     schedule: (
         spans: [

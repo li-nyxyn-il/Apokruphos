@@ -196,7 +196,7 @@ fn shentzlia_grows_different_plants_as_the_ground_rises() {
         let mut found = BTreeMap::new();
         for y in 0..200 {
             for x in 0..200 {
-                if let Some(p) = t.prop_at(9, WorldCell::new(x, y), shentzlia, metres) {
+                if let Some(p) = t.prop_at(9, WorldCell::new(x, y), shentzlia, None, metres) {
                     *found.entry(t.props[p].key.as_str()).or_insert(0) += 1;
                 }
             }
@@ -330,7 +330,7 @@ fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
             if biome == Some(gorge) {
                 gorge_cells += 1;
             }
-            if let Some(p) = t.prop_at(3, cell, biome, 0) {
+            if let Some(p) = t.prop_at(3, cell, biome, None, 0) {
                 if biome == Some(gorge) {
                     by_prop.entry(p).or_default().push(cell);
                 }
@@ -385,7 +385,13 @@ fn chunks_agree_on_props_along_their_borders() {
                 let flags = chunk.flags(x, y);
                 let free = flags & (ROAD | WATER) == 0 && !stamps.reserved(cell);
                 let want = if free {
-                    t.prop_at(1, cell, chunk.biome(x, y), i32::from(chunk.height(x, y)))
+                    t.prop_at(
+                        1,
+                        cell,
+                        chunk.biome(x, y),
+                        None,
+                        i32::from(chunk.height(x, y)),
+                    )
                 } else {
                     None
                 };

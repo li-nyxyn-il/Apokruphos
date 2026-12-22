@@ -54,6 +54,11 @@
             text: "What do you do here?",
             reply: "What my mother did before me.",
         ),
+        (
+            bucket: Farewell,
+            text: "Farewell.",
+            reply: "Go well. Keep to the road.",
+        ),
     ],
     schedule: (
         spans: [
