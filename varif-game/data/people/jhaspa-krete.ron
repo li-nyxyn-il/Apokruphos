@@ -23,7 +23,6 @@
         vitality_bonus: 0,
         tongues: [
             Ptormyk,
-            Ecumene,
             Yhlgori,
         ],
         background: "Nivisi",

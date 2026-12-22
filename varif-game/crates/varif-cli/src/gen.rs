@@ -32,8 +32,8 @@ in the game: nobody new takes a name or key that someone already has.
   --count <n>          how many, 1 to 1000 (10)
   --seed <n>           the seed (192)
   --language <tongue>  their first tongue: Aphlian, Maphlian, Shentz,
-                       OldShentz, Ptormyk, Vinhili, Yhlgori, Ecumene,
-                       Koloudian or Kamloran (the region's)
+                       OldShentz, Ptormyk, Vinhili, Yhlgori, Koloudian or
+                       Kamloran (the region's)
   --also <tongue>      a further tongue; repeat for more
   --standing <s>       line, commoner or any (any)
   --sex <s>            female, male or any (any)

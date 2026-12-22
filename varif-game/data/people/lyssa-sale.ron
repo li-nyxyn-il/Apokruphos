@@ -23,7 +23,7 @@
         vitality_bonus: 0,
         tongues: [
             Maphlian,
-            Ecumene,
+            Yhlgori,
         ],
         background: "Nivisi",
         primary: "line-sale",
