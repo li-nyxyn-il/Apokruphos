@@ -66,8 +66,9 @@ impl World {
     /// is now), their factions, whether they were recruitable, and their
     /// stored post. Their schedule was kept while they followed. They stay
     /// where they were dismissed until its span next changes. Someone who
-    /// followed from the start has nothing set aside, so they only stop
-    /// following.
+    /// followed from the start has nothing set aside, so they stop following
+    /// and let go of the player's faction, which following gave them
+    /// (Casimir, 21 Dec 2026: Donold goes back to the Audsens).
     pub(super) fn dismiss(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
         let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
         if person.is_player() {
@@ -93,11 +94,14 @@ impl World {
                 .and_then(|before| before.role)
                 .is_some_and(|role| role.is_follower());
             sheet.role = Role::Npc { follower, attitude };
-            if let Some(before) = &before {
-                if let Some(primary) = &before.primary {
-                    sheet.primary = primary.clone();
+            match &before {
+                Some(before) => {
+                    if let Some(primary) = &before.primary {
+                        sheet.primary = primary.clone();
+                    }
+                    sheet.secondary = before.secondary.clone();
                 }
-                sheet.secondary = before.secondary.clone();
+                None => sheet.secondary.retain(|f| *f != FactionId::PLAYER),
             }
         }
         match before {

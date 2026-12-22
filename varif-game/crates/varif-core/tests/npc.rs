@@ -1,8 +1,8 @@
 //! NPC behaviour: who is nearby, how friendly they are, and what can be said.
 
 use varif_core::{
-    friendliness, load_world, time_on_foot, Band, Bucket, Command, CommandError, DataError, Event,
-    FactionId, GameMinutes, PersonId, Standing, World,
+    default_tree, friendliness, load_world, time_on_foot, Band, Bucket, Command, CommandError,
+    DataError, DialogueLine, Event, FactionId, GameMinutes, PersonId, Standing, World,
 };
 
 mod common;
@@ -227,17 +227,99 @@ fn interacting_opens_a_conversation_with_the_lines_on_offer() {
     );
     assert_eq!(world, before, "a refused command must change nothing");
 
-    assert_eq!(
-        world.apply(Command::EndConversation).unwrap(),
-        [Event::ConversationEnded { person: jonnoj }]
-    );
-    assert_eq!(world.conversation, None);
+    // The general farewell of the data, as he has none of his own.
+    assert_eq!(parting(&mut world, jonnoj), "Farewell, pylgrym.");
     world
         .apply(Command::Travel {
             to: falls,
             time: GameMinutes::from_hours(8),
         })
         .unwrap();
+}
+
+fn farewell(reply: &str) -> DialogueLine {
+    DialogueLine {
+        bucket: Bucket::Farewell,
+        text: "Farewell.".to_string(),
+        reply: reply.to_string(),
+    }
+}
+
+/// The party talking to Jonnoj, who has flat lines only, with these
+/// farewells of the world's and of his own.
+fn talking_to_jonnoj(general: &[&str], own: &[&str]) -> (World, PersonId) {
+    let mut world = first_leg();
+    let jonnoj = person(&world, "jonnoj");
+    world.dialogue.retain(|l| l.bucket != Bucket::Farewell);
+    world.dialogue.extend(general.iter().map(|r| farewell(r)));
+    let his = &mut world.people[jonnoj.index()].dialogue;
+    his.extend(own.iter().map(|r| farewell(r)));
+    at_yhlgrym(&mut world);
+    stand_with(&mut world, "jonnoj");
+    world.apply(Command::Interact { person: jonnoj }).unwrap();
+    (world, jonnoj)
+}
+
+/// What Jonnoj says as the player leaves.
+fn parting(world: &mut World, jonnoj: PersonId) -> String {
+    let events = world.apply(Command::EndConversation).unwrap();
+    assert_eq!(world.conversation, None);
+    match &events[..] {
+        [Event::Said {
+            person,
+            text,
+            reply,
+        }, Event::ConversationEnded { person: left }] => {
+            assert_eq!((*person, *left), (jonnoj, jonnoj));
+            assert_eq!(text, "Farewell.");
+            reply.clone()
+        }
+        other => panic!("no farewell in {other:?}"),
+    }
+}
+
+#[test]
+fn leaving_draws_a_farewell_which_is_never_offered_as_a_line() {
+    let (mut world, jonnoj) = talking_to_jonnoj(&["Go well."], &[]);
+    assert!(!texts(&world, jonnoj).contains(&"Farewell.".to_string()));
+    assert_eq!(parting(&mut world, jonnoj), "Go well.");
+}
+
+#[test]
+fn a_farewell_of_their_own_comes_before_the_general_ones() {
+    let (mut world, jonnoj) = talking_to_jonnoj(&["Go well."], &["The Krypt keeps you."]);
+    assert_eq!(parting(&mut world, jonnoj), "The Krypt keeps you.");
+}
+
+#[test]
+fn several_farewells_take_turns_by_the_day() {
+    let (mut world, jonnoj) = talking_to_jonnoj(&[], &["One.", "Two."]);
+    let today = parting(&mut world, jonnoj);
+    world.apply(Command::Interact { person: jonnoj }).unwrap();
+    assert_eq!(parting(&mut world, jonnoj), today, "the same all day");
+    world.date = world.date.plus_days(1);
+    world.apply(Command::Interact { person: jonnoj }).unwrap();
+    assert_ne!(parting(&mut world, jonnoj), today);
+}
+
+#[test]
+fn someone_with_no_farewell_just_ends_the_talk() {
+    // A farewell with no words from them is no farewell.
+    let (mut world, jonnoj) = talking_to_jonnoj(&[], &[" "]);
+    assert_eq!(
+        world.apply(Command::EndConversation).unwrap(),
+        [Event::ConversationEnded { person: jonnoj }]
+    );
+}
+
+#[test]
+fn someone_with_a_tree_of_their_own_says_no_farewell() {
+    let (mut world, jonnoj) = talking_to_jonnoj(&["Go well."], &["The Krypt keeps you."]);
+    world.people[jonnoj.index()].tree = Some(default_tree(&world.dialogue));
+    assert_eq!(
+        world.apply(Command::EndConversation).unwrap(),
+        [Event::ConversationEnded { person: jonnoj }]
+    );
 }
 
 #[test]
