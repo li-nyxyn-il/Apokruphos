@@ -39,8 +39,8 @@ use varif_core::{
 use super::plants::{mesh_props, PropMeshes};
 use super::stream::{Job, Streamer};
 use super::surface::{
-    pack_surface_vertex, surface_material, PixelBase, PixelBaseUniform, SurfaceLighting,
-    SurfaceMaterial, SurfacePaletteGpu,
+    pack_surface_vertex, surface_material, PixelBase, PixelBaseUniform, SurfaceFinishes,
+    SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu,
 };
 use super::terrain::{mesh_chunk, TerrainColours, TerrainMesh, CELL_METRES, STEP_HEIGHT};
 use crate::game::{GameWorld, WorldGeneration};
@@ -238,6 +238,7 @@ pub(crate) struct SurfaceArt<'w> {
     material: Option<Res<'w, TerrainMaterial>>,
     palette_gpu: Option<Res<'w, SurfacePaletteGpu>>,
     lighting: Res<'w, SurfaceLighting>,
+    finishes: Res<'w, SurfaceFinishes>,
 }
 
 /// Builds the ground for the loaded world, and starts the view on the
@@ -260,6 +261,7 @@ pub(crate) fn build_ground(
         material,
         palette_gpu,
         lighting,
+        finishes,
     } = art;
     let Some(world) = world else {
         return;
@@ -294,7 +296,7 @@ pub(crate) fn build_ground(
     if material.is_none() {
         let origin = initial_origin.unwrap_or(ChunkCoord::new(0, 0));
         let handle = materials.add(surface_material(PixelBase {
-            uniform: PixelBaseUniform::from_lighting(&lighting, origin),
+            uniform: PixelBaseUniform::from_lighting(&lighting, origin, &finishes),
             ramp_texture: palette_gpu.ramps.clone(),
         }));
         commands.insert_resource(TerrainMaterial(handle));

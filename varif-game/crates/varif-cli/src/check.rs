@@ -4,17 +4,18 @@
 //! The data folder (default `data`) holds the world folder `world/`, and
 //! beside it `factions.ron`, `people/` and `map_layout.ron`, as the game reads
 //! them, `trade.ron` for the goods and merchants, `gen/npcs.ron` for the NPC
-//! generator and `render/lighting/` for the view's light. Errors are what the
+//! generator and `render/` for the view's light and
+//! materials. Errors are what the
 //! loader refuses; warnings are worth a look but do not stop the game. The exit
 //! code is 1 on any error, and with `--strict` on any warning too.
 
 use std::path::Path;
 use varif_core::{
     edits_file_stem, height_base, load_world_with_quests, map_layout_warnings, parse_lighting,
-    parse_world_file, quest_warnings, read_factions_file, read_people_dir, read_quests_dir,
-    read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Climates, ScatterTable,
-    TerrainEdits, TradeBook, WorldMaps, CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR, LIGHTING_DIR,
-    MAP_HEIGHT, MAP_WIDTH, SCATTER_TABLE, TRADE_FILE, WEATHER_FILE,
+    parse_materials, parse_world_file, quest_warnings, read_factions_file, read_people_dir,
+    read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Climates,
+    ScatterTable, TerrainEdits, TradeBook, WorldMaps, CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR,
+    LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, SCATTER_TABLE, TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -173,6 +174,9 @@ pub fn check_data(dir: &Path) -> Report {
         .extend(lighting_problems(&dir.join(LIGHTING_DIR), |key| {
             world.regions.iter().any(|r| r.key.key() == key)
         }));
+    report
+        .errors
+        .extend(materials_problem(&dir.join(MATERIALS_FILE)));
     // The height and biome maps, where the data has them, and the town
     // stamps on the ground they generate (C2 step 31): the gate check rerun
     // on a few seeds.
@@ -258,6 +262,19 @@ fn lighting_problems(dir: &Path, is_region: impl Fn(&str) -> bool) -> Vec<String
         problems.push(format!("{LIGHTING_DIR}: no {DEFAULT_LIGHTING}.ron"));
     }
     problems
+}
+
+/// What is wrong with the view's materials file at `path`; nothing when there
+/// is no such file.
+fn materials_problem(path: &Path) -> Option<String> {
+    if !path.exists() {
+        return None;
+    }
+    let read = std::fs::read_to_string(path).map_err(|e| e.to_string());
+    let error = read
+        .and_then(|text| parse_materials(&text).map_err(|e| e.to_string()))
+        .err()?;
+    Some(format!("{MATERIALS_FILE}: {error}"))
 }
 
 /// A warning for each edited chunk whose `base` is not the height map in
@@ -399,6 +416,27 @@ mod tests {
                 && report.errors[0].contains("no overlay in the biome table"),
             "{:?}",
             report.errors
+        );
+    }
+
+    #[test]
+    fn a_broken_materials_file_is_an_error() {
+        let path = std::env::temp_dir().join(format!("varif-materials-{}.ron", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(materials_problem(&path), None);
+        let good = std::fs::read_to_string(data().join(MATERIALS_FILE)).unwrap();
+        std::fs::write(&path, &good).unwrap();
+        assert_eq!(materials_problem(&path), None);
+        std::fs::write(
+            &path,
+            good.replacen("roughness: 0.4,", "roughness: 0.1,", 1),
+        )
+        .unwrap();
+        let found = materials_problem(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            found.as_deref(),
+            Some("render/materials.ron: water.roughness must be from 0.35 to 1")
         );
     }
 

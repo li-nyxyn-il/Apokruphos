@@ -108,6 +108,7 @@ impl Plugin for View3dPlugin {
             .insert_resource(WorldCameraKind::Perspective)
             .init_resource::<WorldGeneration>()
             .init_resource::<SurfaceLighting>()
+            .init_resource::<surface::SurfaceFinishes>()
             .init_resource::<lighting::LightingKeys>()
             .init_resource::<lighting::LightingState>()
             .init_resource::<lighting::ToneCurve>()

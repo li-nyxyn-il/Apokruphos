@@ -333,6 +333,12 @@ pub const BLOOM_THRESHOLD: f32 = 1.2;
 /// How far below the threshold bloom begins, as a share of it.
 pub const BLOOM_SOFTNESS: f32 = 0.2;
 
+/// Where along its mips, 0 to 1, bloom begins to leave the wider halos out:
+/// it has none left at twice this. Set by eye and by measure, so that the
+/// campfire's halo is down to a tenth 2 m out, a third of its light's reach,
+/// from the 7 m view (spec A3). PLACEHOLDER.
+pub const BLOOM_TIGHTNESS: f32 = 0.45;
+
 /// The one directional light: the sun, or the moon.
 #[derive(Component)]
 pub struct KeyLight;
@@ -374,6 +380,7 @@ fn bloom(intensity: f32) -> Bloom {
             threshold_softness: BLOOM_SOFTNESS,
         },
         composite_mode: BloomCompositeMode::Additive,
+        high_pass_frequency: BLOOM_TIGHTNESS,
         ..Bloom::NATURAL
     }
 }
@@ -821,6 +828,11 @@ mod tests {
         app.update();
         assert_eq!(camera::<Tonemapping>(&mut app), Tonemapping::TonyMcMapface);
         assert!(camera::<Bloom>(&mut app).intensity > 0.0);
+        // The halos stay tight (spec A3), rather than veil the whole view.
+        assert_eq!(
+            camera::<Bloom>(&mut app).high_pass_frequency,
+            BLOOM_TIGHTNESS
+        );
 
         app.insert_resource(LightingDebug::Albedo);
         app.update();
