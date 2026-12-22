@@ -10,7 +10,8 @@ use varif_core::combat::{
     Struck, Weapon, WhiffReason, FOES, MOUNTED_PACE_BONUS, WARD_ROUNDS,
 };
 use varif_core::{
-    load_world, mob, Command, CommandError, Event, Horse, MobId, Spirit, TravelMode, World, HORSE,
+    load_world, mob, Animal, AnimalCondition, Command, CommandError, Event, MobId, PersonId,
+    Spirit, TravelMode, World, HORSE,
 };
 
 mod common;
@@ -51,7 +52,7 @@ fn with_litany(mut f: Combatant) -> Combatant {
 fn mounted(key: ActorKey, side: u8, x: i32) -> Combatant {
     let def = mob(&MobId::new(HORSE)).unwrap();
     let mut f = person(key, side, x);
-    f.mount = Some(Mount::new(def, &Horse::fresh(def)));
+    f.mount = Some(Mount::new(def, &AnimalCondition::fresh(def)));
     f
 }
 
@@ -630,74 +631,187 @@ fn slaying_a_kryptid_body_leaves_no_carcass() {
     assert!(world.carcasses.is_empty());
 }
 
-#[test]
-fn a_party_on_horseback_fights_mounted_and_a_killed_horse_stays_dead() {
-    let mut world = world();
+/// Gives `owner` a fresh horse called `name`.
+fn give_horse(world: &mut World, owner: PersonId, name: &str) {
+    let id = MobId::new(HORSE);
+    let condition = AnimalCondition::fresh(mob(&id).unwrap());
+    world.animals.push(Animal {
+        name: name.to_string(),
+        mob: id,
+        owner,
+        condition,
+    });
+}
+
+/// The player's party on horseback, met by two wolves, and the player's key
+/// in the fight.
+fn ride_into_wolves(world: &mut World) -> ActorKey {
     world
         .apply(Command::SetTravelMode {
             mode: TravelMode::Horse,
         })
         .unwrap();
     let player = world.player_id().unwrap();
-    meet(&mut world, "wolf", 2);
-    let active = world.fight.as_mut().unwrap();
-    let rider = *active
-        .people
-        .iter()
-        .find(|(_, id)| **id == player)
-        .unwrap()
-        .0;
-    let me = active.fight.fighters.get_mut(&rider).unwrap();
-    assert!(me.ridden().is_some(), "the player rides into the fight");
-    assert!(world.horses.contains_key(&player));
+    meet(world, "wolf", 2);
+    let people = &world.fight.as_ref().unwrap().people;
+    *people.iter().find(|(_, id)| **id == player).unwrap().0
+}
 
-    // The horse is killed and the wolves are beaten.
+/// Fells the wolves and leaves them, with the player's horse changed by
+/// `hurt` first.
+fn beat_the_wolves(world: &mut World, rider: ActorKey, hurt: fn(&mut Mount)) -> Vec<Event> {
     let active = world.fight.as_mut().unwrap();
-    active
-        .fight
-        .fighters
-        .get_mut(&rider)
-        .unwrap()
-        .mount
-        .as_mut()
-        .unwrap()
-        .state = MountState::Killed;
+    let me = active.fight.fighters.get_mut(&rider).unwrap();
+    hurt(me.mount.as_mut().unwrap());
     let wolves: Vec<ActorKey> = active.mobs.keys().copied().collect();
     for key in &wolves {
         let f = active.fight.fighters.get_mut(key).unwrap();
         f.health = 0;
         f.standing = Standing::Downed;
     }
-    world
-        .apply(Command::SubmitPlans {
-            plans: BTreeMap::new(),
-        })
-        .unwrap();
-    let mut events = Vec::new();
-    for key in wolves {
-        events.extend(
-            world
-                .apply(Command::ChooseFate {
-                    fighter: key,
-                    fate: varif_core::combat::Fate::Leave,
-                })
-                .unwrap(),
-        );
+    let plans = BTreeMap::new();
+    let mut events = world.apply(Command::SubmitPlans { plans }).unwrap();
+    for fighter in wolves {
+        let fate = varif_core::combat::Fate::Leave;
+        events.extend(world.apply(Command::ChooseFate { fighter, fate }).unwrap());
     }
-    assert!(events.contains(&Event::HorseKilled { rider: player }));
+    assert!(world.fight.is_none());
+    events
+}
+
+fn on_horseback(world: &World, key: ActorKey) -> bool {
+    let fight = &world.fight.as_ref().unwrap().fight;
+    fight.fighter(key).unwrap().ridden().is_some()
+}
+
+/// Riding gives nobody a horse: until stables sell them the party may still
+/// travel on horseback, but someone who owns none fights on foot.
+#[test]
+fn a_party_with_no_horses_rides_but_fights_on_foot() {
+    let mut world = world();
+    let rider = ride_into_wolves(&mut world);
+    assert_eq!(world.travel_mode, TravelMode::Horse);
+    assert!(!on_horseback(&world, rider));
+    assert!(world.animals.is_empty());
+}
+
+/// A wounded horse is the same horse after the fight, and mends with days.
+#[test]
+fn a_wounded_horse_is_the_same_after_the_fight_and_heals() {
+    let mut world = world();
+    let player = world.player_id().unwrap();
+    give_horse(&mut world, player, "Ash");
+    give_horse(&mut world, player, "Bramble");
+    let rider = ride_into_wolves(&mut world);
+    assert!(on_horseback(&world, rider));
+    beat_the_wolves(&mut world, rider, |mount| {
+        mount.health = 30;
+        mount.wounds.push(varif_core::combat::Severity::Light);
+    });
+    let [ash, bramble] = &world.animals[..] else {
+        panic!("{:?}", world.animals)
+    };
+    assert_eq!((ash.name.as_str(), ash.condition.health), ("Ash", 30));
+    assert_eq!(ash.condition.wounds.len(), 1);
+    assert_eq!(bramble.condition.health, 120, "nobody rode Bramble");
+
+    let rider = ride_into_wolves(&mut world);
+    let fight = &world.fight.as_ref().unwrap().fight;
+    let mount = fight.fighter(rider).unwrap().mount.as_ref().unwrap();
+    assert_eq!(mount.health, 30);
+    beat_the_wolves(&mut world, rider, |_| {});
+    for _ in 0..2 {
+        world.apply(Command::Wait { hours: 24 }).unwrap();
+    }
+    let after = world.animals[0].condition.health;
+    assert_eq!(after, 30 + 2 * 12);
+    for _ in 0..40 {
+        world.apply(Command::Wait { hours: 24 }).unwrap();
+    }
+    let ash = &world.animals[0].condition;
+    assert_eq!((ash.health, ash.wounds.len()), (120, 0));
+}
+
+#[test]
+fn a_killed_horse_stays_dead_and_its_owner_goes_on_foot() {
+    let mut world = world();
+    let player = world.player_id().unwrap();
+    give_horse(&mut world, player, "Ash");
+    let rider = ride_into_wolves(&mut world);
+    let events = beat_the_wolves(&mut world, rider, |mount| {
+        mount.state = MountState::Killed;
+    });
+    assert!(events.contains(&Event::HorseKilled {
+        rider: player,
+        name: "Ash".into()
+    }));
     assert!(events.contains(&Event::TravelModeChanged {
         mode: TravelMode::OnFoot
     }));
-    assert!(world.horses[&player].dead);
     assert_eq!(world.travel_mode, TravelMode::OnFoot);
+    world.apply(Command::Wait { hours: 24 }).unwrap();
+    assert!(world.animals[0].condition.dead);
+    assert_eq!(world.animals[0].condition.health, 0);
 
-    // Back on horseback, the rider with a dead horse fights on foot.
-    world
-        .apply(Command::SetTravelMode {
-            mode: TravelMode::Horse,
-        })
-        .unwrap();
-    meet(&mut world, "wolf", 2);
-    let active = world.fight.as_ref().unwrap();
-    assert!(active.fight.fighter(rider).unwrap().mount.is_none());
+    let rider = ride_into_wolves(&mut world);
+    assert!(!on_horseback(&world, rider));
+}
+
+/// `world` as a save from before animals had owners, with `horses` as such
+/// a save held them.
+fn old_save(world: &World, horses: &str) -> World {
+    let text = world.to_ron().unwrap();
+    let owned = "    animals_owned: true,\n";
+    assert!(text.contains(owned));
+    World::from_ron(&text.replace(owned, horses)).unwrap()
+}
+
+/// A party saved riding is given its horses once: those that had fought as
+/// they were, a dead one still dead, and a fresh one to everybody else.
+#[test]
+fn an_old_save_is_given_its_horses_once() {
+    let mut world = world();
+    let friend = PersonId(
+        world
+            .people
+            .iter()
+            .position(|p| !p.is_player() && p.sheet.is_some())
+            .unwrap() as u32,
+    );
+    world.people[friend.index()].in_party = true;
+    let player = world.player_id().unwrap();
+    let on_foot = old_save(&world, "");
+    assert!(on_foot.animals.is_empty());
+
+    world.travel_mode = TravelMode::Horse;
+    let fought = format!(
+        "    horses: {{ ({}): (health: 40, fatigue: 90, resilience: 80) }},\n",
+        player.0
+    );
+    let loaded = old_save(&world, &fought);
+    assert_eq!(loaded.travel_mode, TravelMode::Horse);
+    let health = |world: &World, owner| -> Vec<u32> {
+        world
+            .animals
+            .iter()
+            .filter(|a| a.owner == owner)
+            .map(|a| a.condition.health)
+            .collect()
+    };
+    assert_eq!(health(&loaded, player), [40]);
+    assert_eq!(health(&loaded, friend), [120]);
+    assert_ne!(loaded.animals[0].name, loaded.animals[1].name);
+
+    // Once: the same party with its horses gone is given no more.
+    let mut again = loaded.clone();
+    assert_eq!(World::from_ron(&again.to_ron().unwrap()).unwrap(), loaded);
+    again.animals.clear();
+    let again = World::from_ron(&again.to_ron().unwrap()).unwrap();
+    assert!(again.animals.is_empty());
+
+    let dead = fought.replace("resilience: 80", "resilience: 80, dead: true");
+    let loaded = old_save(&world, &dead);
+    let own = |a: &&Animal| a.owner == player;
+    assert!(loaded.animals.iter().find(own).unwrap().condition.dead);
+    assert_eq!(loaded.animals.iter().filter(own).count(), 1);
 }

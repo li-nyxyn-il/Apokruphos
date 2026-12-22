@@ -135,8 +135,8 @@ pub use materials::{
     MATERIALS_FORMAT, MIN_ROUGHNESS,
 };
 pub use mob::{
-    is_spirit, mob, mobs, Carcass, Family, Horse, MobDef, MobId, Offend, Patron, Protection,
-    Spirit, Temperament, HORSE,
+    is_spirit, mob, mobs, Animal, Carcass, Condition as AnimalCondition, Family, MobDef, MobId,
+    Offend, Patron, Protection, Spirit, Temperament, HORSE,
 };
 pub use moon::{moon_at, Moon, MOON_CYCLE_DAYS};
 pub use nav::{

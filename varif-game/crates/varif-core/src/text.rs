@@ -92,8 +92,11 @@ pub fn event_line(world: &World, event: &Event) -> String {
         Event::HauntEnded { mob, .. } => {
             format!("The {} that haunted you is laid to rest.", mob.name())
         }
-        Event::HorseKilled { rider } => {
-            format!("{}'s horse is killed.", person_name(world, *rider))
+        Event::HorseKilled { rider, name } => {
+            format!(
+                "{name}, the horse of {}, is killed.",
+                person_name(world, *rider)
+            )
         }
         Event::Traveled {
             to,

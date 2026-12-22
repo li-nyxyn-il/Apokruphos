@@ -367,8 +367,7 @@ const MOB_FILES: &[(&str, &str)] = &[
     ("wolf", include_str!("../../../data/mobs/wolf.ron")),
 ];
 
-/// The species a mount's numbers come from (C7). PLACEHOLDER: every horse
-/// is the one breed until owned horses exist (Mob7).
+/// The species people ride (C7). PLACEHOLDER: the one breed there is.
 pub const HORSE: &str = "horse";
 
 /// Reads every built-in species file: each must parse, pass its checks
@@ -417,17 +416,12 @@ pub struct Carcass {
     pub spoils_at: u64,
 }
 
-/// A party member's horse (C7): what it has left between fights. Decided
+/// What an animal somebody owns has left between fights (C7). Decided
 /// (Casimir, 8 Dec 2026): horses can be wounded or killed in fights, and
-/// injuries heal over days, so a horse keeps its health, its resilience
+/// injuries heal over days, so an animal keeps its health, its resilience
 /// and its wounds like a sheet does.
-///
-/// PLACEHOLDER until owned horses exist (Mob7): a party member who goes
-/// into a fight while the party travels on horseback and has no horse yet
-/// is given one of the [`HORSE`] breed. A horse that was killed stays
-/// dead, and its rider fights on foot from then on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Horse {
+pub struct Condition {
     pub health: u32,
     pub fatigue: u32,
     pub resilience: u32,
@@ -437,17 +431,71 @@ pub struct Horse {
     pub dead: bool,
 }
 
-impl Horse {
-    /// A fresh horse of `def`: full health, fatigue and resilience at the
+/// An animal somebody owns, such as the horse they ride
+/// ([`crate::World::animals`]). It is one animal with a name: the horse
+/// ridden into a fight is the same one after it, and a dead one stays dead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Animal {
+    pub name: String,
+    pub mob: MobId,
+    pub owner: crate::ids::PersonId,
+    pub condition: Condition,
+}
+
+/// Names for animals that come without one, in the order they are given.
+/// PLACEHOLDER: invented.
+const ANIMAL_NAMES: [&str; 12] = [
+    "Ash", "Bramble", "Cinder", "Thistle", "Flint", "Sorrel", "Wick", "Rowan", "Smoke", "Barley",
+    "Heron", "Moss",
+];
+
+/// A name none of `animals` has.
+pub(crate) fn animal_name(animals: &[Animal]) -> String {
+    let free = |name: &String| animals.iter().all(|animal| animal.name != *name);
+    let named = |round: usize| {
+        ANIMAL_NAMES.iter().map(move |name| match round {
+            0 => name.to_string(),
+            _ => format!("{name} {}", round + 1),
+        })
+    };
+    (0..)
+        .flat_map(named)
+        .find(free)
+        .expect("the rounds never end")
+}
+
+/// The share of its health an animal gets back each midnight, one part in
+/// this many. PLACEHOLDER.
+const HEALTH_DAYS: u32 = 10;
+
+impl Condition {
+    /// A fresh animal of `def`: full health, fatigue and resilience at the
     /// base a person starts with. PLACEHOLDER.
-    pub fn fresh(def: &MobDef) -> Horse {
-        Horse {
+    pub fn fresh(def: &MobDef) -> Condition {
+        Condition {
             health: def.health,
             fatigue: crate::BASE_FATIGUE,
             resilience: crate::BASE_RESILIENCE,
             wounds: Vec::new(),
             dead: false,
         }
+    }
+
+    /// `days` of rest: its wounds close, health comes back by a tenth a
+    /// day, and it is no longer tired or afraid. Nothing brings back a dead
+    /// one.
+    pub(crate) fn rest(&mut self, def: &MobDef, days: u32) {
+        if self.dead || days == 0 {
+            return;
+        }
+        self.wounds.retain_mut(|wound| {
+            wound.days_left = wound.days_left.saturating_sub(days);
+            wound.days_left > 0
+        });
+        let back = def.health.div_ceil(HEALTH_DAYS).saturating_mul(days);
+        self.health = self.health.saturating_add(back).min(self.max_health(def));
+        self.fatigue = self.fatigue.max(crate::BASE_FATIGUE);
+        self.resilience = self.resilience.max(crate::BASE_RESILIENCE);
     }
 
     /// The most health it can hold: its species' health less what open
