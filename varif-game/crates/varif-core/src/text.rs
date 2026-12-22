@@ -13,6 +13,7 @@ use crate::combat::{
 };
 use crate::command::{MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE};
 use crate::deeds::{Deed, FoeKind};
+use crate::tongues::level_name;
 use crate::{Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, World};
 
 /// A sum of money in the fewest coins, such as "2 gold, 3 silver and
@@ -177,6 +178,35 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 deed_text(world, deed),
                 names.join(", ")
             )
+        }
+        Event::Studied {
+            person,
+            tongue,
+            teacher,
+            hours,
+        } => {
+            let person = person_name(world, *person);
+            let teacher = teacher.map_or("the nedia", |id| person_name(world, id));
+            format!(
+                "{person} studies {} with {teacher} for {hours} hours.",
+                tongue.name()
+            )
+        }
+        Event::TongueLearned {
+            person,
+            tongue,
+            learned,
+            risen_to,
+        } => {
+            let person = person_name(world, *person);
+            let tongue = tongue.name();
+            match risen_to {
+                Some(level) => format!(
+                    "  {person} reaches level {level} in {tongue}: {}.",
+                    level_name(*level)
+                ),
+                None => format!("  {person} picks up some {tongue}, {learned} in 100."),
+            }
         }
         Event::LevelTaken { person, level } => {
             format!("{} wakes at level {level}.", person_name(world, *person))
@@ -668,6 +698,9 @@ pub fn deed_text(world: &World, deed: &Deed) -> String {
                 FoeKind::Person(_) => "brawler".to_string(),
             };
             format!("came through a first fight with a {foe}")
+        }
+        Deed::Tongue { tongue, level } => {
+            format!("studied {} up to {}", tongue.name(), level_name(*level))
         }
         Deed::Spirit(mob) => format!(
             "banished a {} for the first time",

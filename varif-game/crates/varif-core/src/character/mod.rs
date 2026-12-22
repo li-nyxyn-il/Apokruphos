@@ -5,12 +5,14 @@
 //! is the [`crate::Person`] they belong to. A person named only as cast can
 //! still leave the sheet empty.
 
+use crate::calendar::Date;
 use crate::combat::{Weapon, Wound};
 use crate::deeds::DeedDone;
 use crate::faction::FactionId;
 use crate::knowledge::Knowledge;
 use crate::mob::{is_spirit, MobId};
 use crate::rites::litany;
+use crate::tongues::{level_name, Learning};
 use crate::world::World;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -216,7 +218,7 @@ impl Akstada {
 /// Ecumene is not here: it is a successor to Yhlgori that forms after the
 /// game's events (Casimir, 22 Dec 2026). A save or replay from before that
 /// ruling still names it, and reads it as Yhlgori.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, PartialOrd, Ord)]
 pub enum Tongue {
     Aphlian,
     Maphlian,
@@ -388,8 +390,16 @@ pub struct Character {
     /// vitality is computed, not stored here.
     #[serde(default)]
     pub vitality_bonus: u32,
-    /// Tongues the character can speak, with no repeats.
+    /// Tongues the character speaks fluently, at level 6, with no repeats.
+    /// [`Character::tongue_level`] says how well any tongue is held.
     pub tongues: Vec<Tongue>,
+    /// Tongues they have learned some of, none of them in
+    /// [`Character::tongues`] ([`crate::tongues`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub learning: Vec<Learning>,
+    /// The last day they had a lesson in a tongue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studied_on: Option<Date>,
     /// The life before the road. There is no closed list of backgrounds yet,
     /// so this is plain text.
     pub background: String,
@@ -504,6 +514,8 @@ impl Character {
             resilience_max: base_resilience(),
             vitality_bonus: 0,
             tongues,
+            learning: Vec::new(),
+            studied_on: None,
             background,
             primary,
             secondary,
@@ -535,6 +547,15 @@ impl Character {
                 return Err(SheetError::DuplicateTongue(*tongue));
             }
             seen_tongues.push(*tongue);
+        }
+        for entry in &self.learning {
+            if seen_tongues.contains(&entry.tongue) {
+                return Err(SheetError::DuplicateTongue(entry.tongue));
+            }
+            if !(1..100).contains(&entry.learned) {
+                return Err(SheetError::LearnedOutOfRange(entry.tongue, entry.learned));
+            }
+            seen_tongues.push(entry.tongue);
         }
         if self.background.trim().is_empty() {
             return Err(SheetError::BlankBackground);
@@ -717,7 +738,20 @@ impl Character {
             .join(", ")
     }
 
-    /// The tongues as a single line, in the order they are known.
+    /// Every tongue held only in part, by study or through a linked one, with
+    /// its level, as a single line. Those at level 0 are left out.
+    pub fn partial_tongue_list(&self) -> String {
+        Tongue::ALL
+            .into_iter()
+            .filter(|tongue| !self.tongues.contains(tongue))
+            .map(|tongue| (tongue, self.tongue_level(tongue)))
+            .filter(|(_, level)| *level > 0)
+            .map(|(tongue, level)| format!("{} ({})", tongue.name(), level_name(level)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The fluent tongues as a single line, in the order they are known.
     pub fn tongue_list(&self) -> String {
         self.tongues
             .iter()

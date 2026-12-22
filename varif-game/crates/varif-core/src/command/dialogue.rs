@@ -65,6 +65,7 @@ impl World {
             standing,
             opening: node.line,
         }];
+        events.extend(self.hear_tongue(id));
         events.extend(more);
         Ok(events)
     }

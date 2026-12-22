@@ -7,7 +7,7 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::{Command, GameMinutes, PersonId, PlaceId, Terrain, World as VarifWorld};
+use varif_core::{Command, GameMinutes, PersonId, PlaceId, Terrain, Tongue, World as VarifWorld};
 
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
 use super::mode::Mode;
@@ -34,6 +34,8 @@ pub enum HudAction {
     MakeCamp,
     Rest,
     PackUp,
+    /// Study a tongue with whoever teaches it here.
+    Study(Tongue),
     /// Switch between turn-based and real time.
     ToggleClock,
     /// Play the queue at once.
@@ -327,6 +329,7 @@ pub(crate) fn perform_actions(
             HudAction::MakeCamp => Command::MakeCamp,
             HudAction::Rest => Command::Rest,
             HudAction::PackUp => Command::PackUp,
+            HudAction::Study(tongue) => Command::Study { tongue: *tongue },
             HudAction::ToggleClock => Command::SetTimeMode {
                 mode: game.0.time_mode.other(),
             },

@@ -8,10 +8,11 @@
 //!
 //! Deeds are kept on the sheet ([`Character::deeds`]), so a companion's are
 //! their own. They are read from the events of each command, except the kind
-//! of foe, which the fight itself knows when it ends.
+//! of foe, which the fight itself knows when it ends, and a tongue, which only
+//! the one who studied it gets ([`crate::tongues`]).
 
 use crate::calendar::Date;
-use crate::character::{Character, BASE_LEVEL};
+use crate::character::{Character, Tongue, BASE_LEVEL};
 use crate::combat::Archetype;
 use crate::command::Event;
 use crate::ids::PersonId;
@@ -46,6 +47,8 @@ pub enum Deed {
     Foe(FoeKind),
     /// Banished this kind of spirit, or ended its haunt.
     Spirit(MobId),
+    /// Studied a tongue up to this level ([`crate::tongues::DEED_LEVELS`]).
+    Tongue { tongue: Tongue, level: u32 },
 }
 
 /// What counts as one kind of foe. PLACEHOLDER reading: an animal or a

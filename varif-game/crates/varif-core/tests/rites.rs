@@ -58,7 +58,7 @@ fn every_row_of_the_odds_counts_and_the_chance_stays_from_5_to_95() {
     let lore = |name: bool, yhlgori: bool, kraiark: bool| RiteLore {
         litany: true,
         names: if name { vec![mahni()] } else { vec![] },
-        yhlgori,
+        yhlgori: if yhlgori { 6 } else { 0 },
         kraiark,
     };
     let id = mahni();
@@ -279,7 +279,7 @@ fn the_fight_knows_what_each_speaker_brings() {
         RiteLore {
             litany: true,
             names: vec![mahni()],
-            yhlgori: true,
+            yhlgori: 6,
             kraiark: true
         }
     );
@@ -336,7 +336,7 @@ fn an_older_sheet_knows_no_rite() {
         sheet
     );
     let mut taught = sheet;
-    for (tongue, counts) in [(Tongue::Yhlgori, true), (Tongue::Shentz, false)] {
+    for (tongue, counts) in [(Tongue::Yhlgori, 6), (Tongue::Shentz, 0)] {
         taught.tongues = vec![tongue];
         assert_eq!(RiteLore::from_sheet(&taught).yhlgori, counts, "{tongue:?}");
     }
@@ -360,7 +360,7 @@ fn kraiark(key: ActorKey, x: i32) -> Combatant {
     f.rites = RiteLore {
         litany: true,
         names: vec![mahni(), MobId::new("whyndigo")],
-        yhlgori: true,
+        yhlgori: 6,
         kraiark: true,
     };
     f
@@ -714,7 +714,7 @@ fn a_fighter_chooses_a_rite_only_at_good_odds() {
     assert_eq!((odds, reason), (Some(RITE_ODDS_TO_TRY), ReasonTag::Rite));
     // One point under.
     let (odds, (reason, _)) = near(&|f| {
-        f.rites.yhlgori = false;
+        f.rites.yhlgori = 0;
         f.resilience = 90;
         f.fatigue = 90;
         f.rites.names = vec![mahni()];
@@ -748,7 +748,7 @@ fn a_speaker_finishes_their_own_naming_and_leaves_anothers_alone() {
     // Worn down to poor odds, the one who holds it still finishes.
     let a = fight.fighters.get_mut(&A).unwrap();
     a.rites.names.clear();
-    a.rites.yhlgori = false;
+    a.rites.yhlgori = 0;
     assert!(a.rite_odds(&spirit(4, "mahni")).unwrap().chance < RITE_ODDS_TO_TRY);
     assert_eq!(planned(&fight, A), (ReasonTag::Rite, vec![rite(), rite()]));
     assert_ne!(planned(&fight, B).0, ReasonTag::Rite);

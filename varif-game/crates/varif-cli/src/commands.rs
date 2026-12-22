@@ -195,6 +195,32 @@ pub(super) fn wait(world: &mut World, rest: &str) {
     }
 }
 
+/// `study` lists what can be studied here, and `study <tongue>` studies it.
+pub(super) fn study(world: &mut World, rest: &str) {
+    if rest.is_empty() {
+        let lessons = world.lessons();
+        if lessons.is_empty() {
+            println!("There is nothing to study here today.");
+        }
+        for lesson in lessons {
+            let teacher = match lesson.teacher {
+                Teacher::Companion(id) => person_name(world, id),
+                Teacher::Nedia => "the nedia",
+            };
+            println!("  {} with {teacher}", lesson.tongue.name());
+        }
+        return;
+    }
+    let Some(tongue) = Tongue::ALL
+        .into_iter()
+        .find(|tongue| tongue.name().eq_ignore_ascii_case(rest))
+    else {
+        println!("There is no tongue called \"{rest}\".");
+        return;
+    };
+    run(world, Command::Study { tongue });
+}
+
 pub(super) fn set_mode(world: &mut World, rest: &str) {
     let mode = match rest {
         "real" | "realtime" | "real-time" => TimeMode::RealTime,
@@ -282,6 +308,10 @@ pub(super) fn sheet(world: &World) {
     );
     println!("  Akstada: {}", sheet.akstada.name());
     println!("  Tongues: {}", sheet.tongue_list());
+    let partial = sheet.partial_tongue_list();
+    if !partial.is_empty() {
+        println!("  Some of: {partial}");
+    }
     if sheet.litany {
         println!("  Knows the litany");
     }
@@ -529,6 +559,10 @@ pub(super) fn look(world: &World) {
         }
         if !temple.nedia.is_empty() {
             println!("  Nedia of {}", temple.nedia.join(", "));
+        }
+        if !temple.tongues.is_empty() && !temple.ruined {
+            let tongues: Vec<&str> = temple.tongues.iter().map(|t| t.name()).collect();
+            println!("  The nedia teaches {}", tongues.join(", "));
         }
     }
     if let Some(site) = world.party_site {

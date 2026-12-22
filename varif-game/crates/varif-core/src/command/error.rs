@@ -120,6 +120,14 @@ pub enum CommandError {
     AlreadyCamped,
     /// No camp is pitched.
     NotCamped,
+    /// Nobody here can teach the tongue: no fluent companion in camp, and no
+    /// nedia that has it.
+    NobodyTeaches(Tongue),
+    /// The player speaks it fluently already, and no study goes further.
+    NothingToLearn(Tongue),
+    /// The player has had a lesson today.
+    AlreadyStudied,
+    TooTiredToStudy,
     /// The party must pack up first: before it travels, or sleeps at an inn.
     StillCamped,
     /// The party is inside a town or temple city, and cannot pitch camp there.
@@ -415,6 +423,14 @@ impl fmt::Display for CommandError {
             }
             CommandError::AlreadyCamped => write!(f, "the party is already camped"),
             CommandError::NotCamped => write!(f, "the party is not camped"),
+            CommandError::NobodyTeaches(tongue) => {
+                write!(f, "nobody here can teach {}", tongue.name())
+            }
+            CommandError::NothingToLearn(tongue) => {
+                write!(f, "study can teach no more {}", tongue.name())
+            }
+            CommandError::AlreadyStudied => write!(f, "one lesson a day is enough"),
+            CommandError::TooTiredToStudy => write!(f, "too tired to study tonight"),
             CommandError::StillCamped => write!(f, "the party must pack up first"),
             CommandError::CannotCampInTown => {
                 write!(f, "the party cannot camp inside a town or temple city")

@@ -3,7 +3,8 @@
 use super::{combo, logic::blank_sheet, EditorContext};
 use bevy_egui::egui;
 use varif_core::{
-    mobs, Akstada, Blood, Heritage, PersonFile, Role, Sex, Tongue, MAX_ATTITUDE, MIN_ATTITUDE,
+    mobs, Akstada, Blood, Heritage, PersonFile, Role, Sex, Tongue, FLUENT, MAX_ATTITUDE,
+    MIN_ATTITUDE,
 };
 
 pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, _context: &EditorContext) {
@@ -80,13 +81,13 @@ pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, _context: &EditorContext) {
             ui.label("Tongues");
             ui.horizontal_wrapped(|ui| {
                 for tongue in Tongue::ALL {
-                    let mut spoken = sheet.tongues.contains(&tongue);
-                    if ui.checkbox(&mut spoken, tongue.name()).changed() {
-                        if spoken {
-                            sheet.tongues.push(tongue);
-                        } else {
-                            sheet.tongues.retain(|known| *known != tongue);
-                        }
+                    // A linked tongue can hold it above what is set here.
+                    let level = sheet.studied_level(tongue);
+                    let mut wanted = level;
+                    ui.label(tongue.name());
+                    ui.add(egui::DragValue::new(&mut wanted).range(0..=FLUENT));
+                    if wanted != level {
+                        sheet.set_tongue_level(tongue, wanted);
                     }
                 }
             });

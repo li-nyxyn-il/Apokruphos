@@ -10,6 +10,7 @@
 use super::*;
 use crate::calendar::DAYS_PER_YEAR;
 use crate::combat::Wound;
+use crate::tongues::FLUENT;
 use crate::weather::SkyState;
 
 /// A stat on a character sheet that [`DebugCommand::SetStat`] can set.
@@ -141,6 +142,13 @@ pub enum DebugCommand {
     /// Make a person know the litany and the names it speaks, or forget the
     /// litany alone.
     SetLitany { person: PersonId, on: bool },
+    /// Set how far a person has studied a tongue, from 0 to 6. What a linked
+    /// tongue gives comes on top. Their last fluent tongue stays.
+    SetTongue {
+        person: PersonId,
+        tongue: Tongue,
+        level: u32,
+    },
     /// Make a person know a spirit's name, or forget it.
     SetSpiritName {
         person: PersonId,
@@ -311,6 +319,25 @@ impl World {
                 } else {
                     sheet.litany = false;
                 }
+                Vec::new()
+            }
+            DebugCommand::SetTongue {
+                person,
+                tongue,
+                level,
+            } => {
+                if level > FLUENT {
+                    return Err(CommandError::DebugRefused(
+                        "nothing gives a tongue at level 7 yet".into(),
+                    ));
+                }
+                let sheet = self.debug_sheet(person)?;
+                if level < FLUENT && sheet.tongues == [tongue] {
+                    return Err(CommandError::DebugRefused(
+                        "that is the only tongue they speak".into(),
+                    ));
+                }
+                sheet.set_tongue_level(tongue, level);
                 Vec::new()
             }
             DebugCommand::SetSpiritName { person, mob, on } => {
@@ -593,6 +620,11 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::SetLitany { person, on: false } => {
             format!("{} forgets the litany", who(person))
         }
+        DebugCommand::SetTongue {
+            person,
+            tongue,
+            level,
+        } => format!("{} set to {level} in {}", who(person), tongue.name()),
         DebugCommand::SetSpiritName { person, mob, on } => format!(
             "{} {} the name of {}",
             who(person),

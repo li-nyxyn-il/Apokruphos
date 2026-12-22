@@ -1,7 +1,7 @@
 //! The state of the world: tables of places, roads and people, plus the party.
 
 use crate::calendar::{Date, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR};
-use crate::character::{drop_repeated_tongues, Character, Role};
+use crate::character::{drop_repeated_tongues, Character, Role, Tongue};
 use crate::crime::CrimeRecord;
 use crate::crossing::{Crossing, CrossingChange};
 use crate::dialogue::{
@@ -50,6 +50,9 @@ pub struct Temple {
     /// What the nedia teaches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nedia: Vec<String>,
+    /// The tongues the nedia teaches ([`crate::tongues`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tongues: Vec<Tongue>,
     /// True while the temple lies in ruins.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ruined: bool,

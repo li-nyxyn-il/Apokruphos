@@ -60,6 +60,7 @@ pub mod space;
 pub mod stamp;
 pub mod sun;
 pub mod text;
+pub mod tongues;
 pub mod town;
 pub mod town_fill;
 pub mod trade;
@@ -198,6 +199,7 @@ pub use sun::{
     in_dawn_window, is_daylight, sun_at, sunrise, Sun, WorldTime, DAWN_WINDOW_MINUTES,
     DEFAULT_LATITUDE_MDEG, SUNRISE_ELEVATION_MDEG,
 };
+pub use tongues::{level_name, Learning, Lesson, Teacher, FLUENT};
 pub use town::{
     row_heights, walk_minutes, write_height_row, CellPos, StampMode, TownGrid, TownWalk,
     INTERACTION_RANGE, MAX_TOWN_HEIGHT, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
