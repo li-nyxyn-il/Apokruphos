@@ -109,7 +109,7 @@ impl World {
 
     /// Puts `copper` worth of coins in the pack of the person at `index`, in
     /// the fewest coins.
-    fn give_change(&mut self, index: usize, copper: u32) {
+    pub(super) fn give_change(&mut self, index: usize, copper: u32) {
         let Some(sheet) = self.people[index].sheet.as_mut() else {
             return;
         };

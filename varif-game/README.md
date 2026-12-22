@@ -133,6 +133,7 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `data/people/` | One file per person made or edited in the NPC editor, `<key>.ron` |
 | `data/gen/npcs.ron` | The NPC generator's data: regions, Lines, given names, held-back and reserved names, roles, address titles and dialogue lines, each with a status |
 | `data/factions.ron` | Every faction, its kind, parent, role set, head, hostility, crime kinds, surrender policy and defeat table |
+| `data/trade.ron` | What can be traded and its prices, where goods are cheap or dear, the days of rest, and each merchant's stall. Built in, and not kept in a save |
 | `data/ai/` | Built-in enemy combat AI tables: `archetypes.ron` and `difficulty.ron` |
 | `data/mobs/` | Built-in species definitions (`<key>.ron`) for animals, mounts, wraiths and kryptids in fights |
 | `data/map_layout.ron` | Where each place is drawn on the strategic map, in pixels of the Umbara map |
@@ -171,6 +172,7 @@ Inside `varif-core/src`:
 | `crossing.rs` | Bridges, fords, ferries and the other crossings, with their state |
 | `knowledge.rs` | What the player knows: known crossings and explored map cells |
 | `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; not yet wired to off-road travel) |
+| `trade.rs` | Goods, prices, merchants and how their stalls refill; `command/trade.rs` closes a deal |
 | `layout.rs` | Where places sit on the strategic map, for the front ends |
 | `character/` | The shared sheet: role, factions, attitude, sex (when known), blood, heritage, akstada, tongues, vitals, wounds, inventory |
 | `faction.rs` | Faction hierarchy (Umbara, Pynumbri, provinces, counties, Lines, orders), roles, heads, hostility, surrender and defeat tables |

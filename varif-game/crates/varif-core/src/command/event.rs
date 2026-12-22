@@ -452,6 +452,16 @@ pub enum Event {
     FatesDue {
         fighters: Vec<ActorKey>,
     },
+    /// The party closed a deal with a merchant ([`Command::Trade`]). Goods
+    /// are by key ([`crate::trade::Good`]). At most one of `paid` and
+    /// `earned` is not zero: the difference that changed hands, in copper.
+    Traded {
+        person: PersonId,
+        bought: Vec<(String, u32)>,
+        sold: Vec<(String, u32)>,
+        paid: u32,
+        earned: u32,
+    },
     /// A fallen fighter's coins were taken (the Rob fate). `copper` is what
     /// they were all worth together.
     Robbed {

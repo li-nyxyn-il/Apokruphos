@@ -417,6 +417,10 @@ pub struct World {
     /// PLACEHOLDER until owned horses exist (Mob7).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub horses: BTreeMap<PersonId, crate::mob::Horse>,
+    /// What each merchant had after their last deal ([`crate::trade`]).
+    /// Someone not here has a full stall.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stalls: BTreeMap<PersonId, crate::trade::Stall>,
     /// The spirits haunting the player, one record each (combat spec 9.1,
     /// C8). See [`crate::combat::Haunt`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

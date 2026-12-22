@@ -330,6 +330,10 @@ pub struct Item {
     /// Effects stored on the item. Empty when it has none.
     #[serde(default)]
     pub effects: Vec<Effect>,
+    /// It has a part in a story, such as a letter to carry, so no merchant
+    /// takes it ([`crate::trade`]). Written only when set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub story: bool,
 }
 
 impl Item {
@@ -358,6 +362,7 @@ impl Item {
             rarity: Rarity::Basic,
             slot: None,
             effects: Vec::new(),
+            story: false,
         }
     }
 
@@ -374,11 +379,12 @@ impl Item {
             rarity: Rarity::Basic,
             slot: None,
             effects: Vec::new(),
+            story: false,
         }
     }
 
     /// Supplies stack by type. Goods stack by name.
-    pub(super) fn stacks_with(&self, other: &Item) -> bool {
+    pub(crate) fn stacks_with(&self, other: &Item) -> bool {
         match self.item_type {
             ItemType::Goods => other.item_type == ItemType::Goods && other.name == self.name,
             kind => other.item_type == kind,

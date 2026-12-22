@@ -177,6 +177,7 @@ fn goods(name: &str, count: u32) -> Item {
         rarity: Rarity::Basic,
         slot: None,
         effects: vec![],
+        story: false,
     }
 }
 
