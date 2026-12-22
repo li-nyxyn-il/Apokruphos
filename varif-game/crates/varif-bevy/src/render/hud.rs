@@ -15,6 +15,8 @@ use crate::game::playback::PlaybackQueue;
 use crate::game::travel::{perform_actions, HudAction, JournalOpen, MapOpen};
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
+use crate::render::view3d::rig::{CameraRig, RigMode};
+use crate::settings::Settings;
 
 /// A HUD box that a tap on the map should not go through.
 #[derive(Component)]
@@ -55,6 +57,8 @@ pub struct HudState {
     pub card: bool,
     /// The party stands in a place the town view draws.
     pub in_town: bool,
+    /// The 3D view walks the ground in first person.
+    pub first_person: bool,
     /// A conversation, a fight or the journal is open. The bar offers
     /// nothing meanwhile: the dialogue overlay, the fight screen or the
     /// journal has the buttons.
@@ -74,6 +78,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::Skip => state.busy && !state.card,
         HudAction::Continue => state.card,
         HudAction::ToggleMap => idle && state.in_town,
+        HudAction::NarrowView | HudAction::WidenView => idle && state.first_person,
     }
 }
 
@@ -93,11 +98,13 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static
         HudAction::Journal => "Journal",
         HudAction::Skip => "Skip",
         HudAction::Continue => "Continue",
+        HudAction::NarrowView => "Narrower view",
+        HudAction::WidenView => "Wider view",
     }
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 8] = [
+const BAR: [HudAction; 10] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -106,6 +113,8 @@ const BAR: [HudAction; 8] = [
     HudAction::Skip,
     HudAction::Journal,
     HudAction::ToggleClock,
+    HudAction::NarrowView,
+    HudAction::WidenView,
 ];
 
 pub(crate) const PANEL: Color = Color::srgba(0.02, 0.02, 0.06, 0.8);
@@ -247,6 +256,8 @@ struct ButtonsState<'w> {
     map_open: Option<Res<'w, MapOpen>>,
     journal: Option<Res<'w, JournalOpen>>,
     view: Option<Res<'w, crate::View>>,
+    rig: Option<Res<'w, CameraRig>>,
+    settings: Option<Res<'w, Settings>>,
     bubble: Option<Res<'w, crate::game::level::ActiveBubble>>,
     ground: Option<Res<'w, crate::game::level::WorldGround>>,
 }
@@ -267,7 +278,11 @@ struct HudNodes<'w, 's> {
 }
 
 /// Shows the buttons that apply now, the clock's mode and the card.
-fn show_buttons(buttons_state: ButtonsState, hud_nodes: HudNodes) {
+fn show_buttons(
+    buttons_state: ButtonsState,
+    hud_nodes: HudNodes,
+    mut was_first_person: Local<bool>,
+) {
     let HudNodes {
         added,
         mut buttons,
@@ -282,10 +297,18 @@ fn show_buttons(buttons_state: ButtonsState, hud_nodes: HudNodes) {
         map_open,
         journal,
         view,
+        rig,
+        settings,
         bubble,
         ground,
     } = buttons_state;
-    let changed = game.is_changed()
+    let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
+    let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
+    let first_person =
+        is_3d && dropped_in && rig.is_some_and(|rig| rig.mode == RigMode::FirstPerson);
+    let changed = first_person != *was_first_person
+        || settings.as_ref().is_some_and(|set| set.is_changed())
+        || game.is_changed()
         || mode.is_changed()
         || queue.as_ref().is_some_and(|queue| queue.is_changed())
         || map_open.as_ref().is_some_and(|open| open.is_changed())
@@ -296,9 +319,8 @@ fn show_buttons(buttons_state: ButtonsState, hud_nodes: HudNodes) {
     if !changed {
         return;
     }
+    *was_first_person = first_person;
     let world = &game.0;
-    let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
-    let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
     let can_switch_3d = dropped_in
         || ground
             .as_deref()
@@ -313,6 +335,7 @@ fn show_buttons(buttons_state: ButtonsState, hud_nodes: HudNodes) {
         } else {
             *mode.get() == Mode::Place && super::view2d::town::in_a_town(world)
         },
+        first_person,
         // A fight takes only its own orders, like a conversation.
         talking: world.conversation.is_some()
             || world.fight.is_some()
@@ -339,8 +362,16 @@ fn show_buttons(buttons_state: ButtonsState, hud_nodes: HudNodes) {
                 } else {
                     label(button.0, world.time_mode, map_open)
                 };
+                // The wider button says how wide the view is now. In words:
+                // Bevy's built-in font has no degree sign.
+                let words = match (&settings, button.0) {
+                    (Some(settings), HudAction::WidenView) => {
+                        format!("{words} ({} deg)", settings.first_person_fov())
+                    }
+                    _ => words.to_string(),
+                };
                 if text.0 != words {
-                    text.0 = words.to_string();
+                    text.0 = words;
                 }
             }
         }
@@ -393,6 +424,7 @@ mod tests {
         busy: false,
         card: false,
         in_town: false,
+        first_person: false,
         talking: false,
     };
 
@@ -449,9 +481,26 @@ mod tests {
             HudState { busy: true, ..town }
         ));
         assert_eq!(BAR[0], HudAction::ToggleMap);
+        // The first-person view's width is set only while it shows.
+        let first_person = HudState {
+            first_person: true,
+            ..IDLE
+        };
+        for action in [HudAction::NarrowView, HudAction::WidenView] {
+            assert!(shows(action, first_person));
+            assert!(!shows(action, IDLE));
+            assert!(!shows(
+                action,
+                HudState {
+                    busy: true,
+                    ..first_person
+                }
+            ));
+        }
         // While talking the bar offers nothing.
         let talking = HudState {
             talking: true,
+            first_person: true,
             ..town
         };
         assert!(BAR.into_iter().all(|action| !shows(action, talking)));

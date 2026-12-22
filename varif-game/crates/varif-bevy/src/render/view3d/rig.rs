@@ -8,8 +8,8 @@
 //!   across (D18). Collision pulls the camera in where the ground would come
 //!   between it and the party.
 //! - **First person.** The eye is 1.65 m above the ground, with free look
-//!   and a 75° field of view across (PLACEHOLDER, spec §12 question 5). The
-//!   view-model layer for arms and the held item comes with the humanoid
+//!   and a field of view the player sets ([`crate::settings`]). In a talk
+//!   the view turns to the speaker ([`super::talk`]). The view-model layer for arms and the held item comes with the humanoid
 //!   (step 49).
 //! - **Switching.** V switches, as does the wheel: zooming in past 2.5 m
 //!   goes to first person, and zooming out of first person comes back at
@@ -42,10 +42,6 @@ use crate::game::GameWorld;
 use crate::render::camera::{
     perspective_projection_across, CanvasSubPixel, WorldCamera, PERSPECTIVE_FOV_DEGREES,
 };
-
-/// The first-person field of view across the shown canvas, in degrees
-/// (spec §5.1: PLACEHOLDER, may become a 70° to 90° setting).
-pub const FIRST_PERSON_FOV_DEGREES: f32 = 75.0;
 
 /// The third-person pitch range, in degrees looking down (spec §5.1).
 pub const THIRD_PERSON_PITCH: (f32, f32) = (-35.0, 70.0);
@@ -130,11 +126,12 @@ impl Default for CameraRig {
 }
 
 impl CameraRig {
-    /// The field of view across the shown canvas, in degrees.
-    pub fn fov_degrees(&self) -> f32 {
+    /// The field of view across the shown canvas, in degrees, when
+    /// `first_person` is the player's setting for first person.
+    pub fn fov_degrees(&self, first_person: f32) -> f32 {
         match self.mode {
             RigMode::ThirdPerson => PERSPECTIVE_FOV_DEGREES,
-            RigMode::FirstPerson => FIRST_PERSON_FOV_DEGREES,
+            RigMode::FirstPerson => first_person,
         }
     }
 
@@ -154,15 +151,16 @@ impl CameraRig {
     }
 
     /// Zooms in by `lines` wheel lines (out when negative). Zooming in past
-    /// the nearest orbit goes to first person, unless `fighting`; zooming
+    /// the nearest orbit goes to first person, unless `held` in third by a
+    /// fight or a talk; zooming
     /// out of first person comes back at the nearest orbit.
-    pub fn zoom(&mut self, lines: f32, fighting: bool) {
+    pub fn zoom(&mut self, lines: f32, held: bool) {
         if lines == 0.0 {
             return;
         }
         match self.mode {
             RigMode::ThirdPerson => {
-                if lines > 0.0 && self.distance <= ORBIT_NEAREST && !fighting {
+                if lines > 0.0 && self.distance <= ORBIT_NEAREST && !held {
                     self.set_mode(RigMode::FirstPerson);
                 } else {
                     self.distance = (self.distance - lines * ZOOM_PER_LINE)
@@ -336,12 +334,19 @@ pub(crate) fn steer_rig(
     if tactical.is_some_and(|view| view.engaged()) {
         return;
     }
-    let fighting = world.is_some_and(|world| world.0.fight.is_some());
+    let fighting = world.as_ref().is_some_and(|world| world.0.fight.is_some());
+    let talking = world.is_some_and(|world| world.0.conversation.is_some());
     let mut next = *rig;
     if fighting && next.mode == RigMode::FirstPerson {
         next.set_mode(RigMode::ThirdPerson);
     }
-    if keys.is_some_and(|keys| keys.just_pressed(KeyCode::KeyV)) && !fighting {
+    // A talk in first person has the view ([`super::talk`]), and no talk
+    // changes from one mode to the other.
+    if talking && next.mode == RigMode::FirstPerson {
+        return;
+    }
+    let held = fighting || talking;
+    if keys.is_some_and(|keys| keys.just_pressed(KeyCode::KeyV)) && !held {
         next.set_mode(match next.mode {
             RigMode::ThirdPerson => RigMode::FirstPerson,
             RigMode::FirstPerson => RigMode::ThirdPerson,
@@ -359,7 +364,7 @@ pub(crate) fn steer_rig(
             MouseScrollUnit::Line => scroll.delta.y,
             MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_LINE,
         };
-        next.zoom(lines, fighting);
+        next.zoom(lines, held);
     }
     rig.set_if_neq(next);
 }
@@ -390,7 +395,7 @@ pub fn feet_position(focus: &ViewFocus, height: f32, origin: GroundOrigin) -> Ve
 /// Puts the world camera where the rig says, snapped, with its field of
 /// view, and slides the canvas by what snapping left over.
 pub(crate) fn place_camera(
-    rig: Res<CameraRig>,
+    looking: super::talk::Looking,
     holders: ViewHolders,
     ground: GroundView,
     canvas: CanvasLayout,
@@ -419,10 +424,10 @@ pub(crate) fn place_camera(
         .or(*last_height);
     *last_height = height;
     let feet = feet_position(&focus, height.unwrap_or(0.0), *origin);
+    let (rig, mut fov) = looking.look();
     let mut pose = pose(&rig, feet, |at| {
         stream.and_then(|stream| ground_height(stream, *origin, at))
     });
-    let mut fov = rig.fov_degrees();
     // A fight on the ground eases the camera to the fight view (step 52).
     if let Some(view) = tactical.as_deref().filter(|view| view.engaged()) {
         let centre = view.centre.unwrap_or(feet);
@@ -540,7 +545,7 @@ mod tests {
         // One more line in, at the nearest orbit: first person.
         rig.zoom(1.0, false);
         assert_eq!(rig.mode, RigMode::FirstPerson);
-        assert_eq!(rig.fov_degrees(), 75.0);
+        assert_eq!(rig.fov_degrees(80.0), 80.0);
         rig.turn(Vec2::new(0.0, 10_000.0));
         assert_eq!(rig.pitch, 80.0);
         // Back out comes to the nearest orbit, pitch clamped to the orbit.
@@ -550,7 +555,7 @@ mod tests {
             (RigMode::ThirdPerson, ORBIT_NEAREST)
         );
         assert_eq!(rig.pitch, 70.0);
-        assert_eq!(rig.fov_degrees(), 60.0);
+        assert_eq!(rig.fov_degrees(80.0), 60.0);
         // Not in a fight.
         rig.zoom(10.0, true);
         assert_eq!(rig.mode, RigMode::ThirdPerson);
