@@ -13,6 +13,7 @@
 //!
 //! Each of the three numbers falls in a [`Band`], and each band opens a
 //! [`Bucket`] of dialogue lines. A follower also gets [`Bucket::Follower`].
+//! [`Bucket::Farewell`] holds what they say as the player leaves.
 //!
 //! COMBAT: combat behaviour belongs here once the combat system exists.
 
@@ -69,6 +70,10 @@ pub enum Bucket {
     Attitude(Band),
     /// Lines only a follower has.
     Follower,
+    /// What the NPC says as the player leaves a talk built from flat lines
+    /// ([`crate::World::farewell_of`]). It is never among
+    /// [`Standing::buckets`], so its lines are never offered as choices.
+    Farewell,
 }
 
 impl Bucket {
@@ -78,6 +83,7 @@ impl Bucket {
             Bucket::Hostility(band) => format!("{} hostility index", band.name()),
             Bucket::Attitude(band) => format!("{} attitude", band.name()),
             Bucket::Follower => "follower".to_string(),
+            Bucket::Farewell => "farewell".to_string(),
         }
     }
 }

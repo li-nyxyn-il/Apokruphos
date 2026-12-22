@@ -236,6 +236,34 @@ fn create_tree_from_the_default_converts_the_flat_lines() {
     assert_eq!(empty.tree, Some(new_tree()));
 }
 
+/// A tree says no farewell, so the lines stay in the file rather than being
+/// lost, ready for the day the tree is removed.
+#[test]
+fn create_tree_from_the_default_keeps_the_farewells_in_the_file() {
+    let mut hest = people_from(TEST_MAIN, None, &[])
+        .unwrap()
+        .into_iter()
+        .find(|p| p.key == "hest")
+        .unwrap();
+    let line = |bucket, text: &str| DialogueLine {
+        bucket,
+        text: text.to_string(),
+        reply: "Aye".to_string(),
+    };
+    let farewell = line(varif_core::Bucket::Farewell, "Farewell.");
+    hest.dialogue = vec![line(varif_core::Bucket::Follower, "Own"), farewell.clone()];
+    tree_from_default(&mut hest, &[]);
+    assert_eq!(hest.dialogue, std::slice::from_ref(&farewell));
+    let start = hest.tree.as_ref().unwrap().node("start").unwrap();
+    assert_eq!(start.choices.len(), 1);
+
+    // With farewells alone there is nothing to make a tree of.
+    hest.tree = None;
+    tree_from_default(&mut hest, &[]);
+    assert_eq!(hest.tree, Some(new_tree()));
+    assert_eq!(hest.dialogue, [farewell]);
+}
+
 #[test]
 fn a_tree_built_with_the_ops_checks_and_plays_on_hest() {
     let mut hest = people_from(TEST_MAIN, None, &[])

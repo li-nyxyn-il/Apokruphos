@@ -13,8 +13,8 @@ use super::{
 use bevy_egui::egui;
 use std::fmt;
 use varif_core::{
-    default_tree, unreachable_nodes, Action, Choice, Condition, DialogueLine, DialogueTree, Entry,
-    Node, PersonFile,
+    default_tree, unreachable_nodes, Action, Bucket, Choice, Condition, DialogueLine, DialogueTree,
+    Entry, Node, PersonFile,
 };
 
 /// The key of the first node of a new tree.
@@ -41,15 +41,21 @@ pub fn new_tree() -> DialogueTree {
 
 /// Gives `file` the default tree of the general lines and its own, as the
 /// game would use for them, and clears its own flat lines, which are now in
-/// the tree. A file with no lines at all gets [`new_tree`].
+/// the tree. Farewells aren't part of a tree, so those stay. A file with no
+/// lines for a tree gets [`new_tree`].
 pub fn tree_from_default(file: &mut PersonFile, general: &[DialogueLine]) {
-    let lines: Vec<DialogueLine> = general.iter().chain(&file.dialogue).cloned().collect();
+    let lines: Vec<DialogueLine> = general
+        .iter()
+        .chain(&file.dialogue)
+        .filter(|line| line.bucket != Bucket::Farewell)
+        .cloned()
+        .collect();
     file.tree = Some(if lines.is_empty() {
         new_tree()
     } else {
         default_tree(&lines)
     });
-    file.dialogue.clear();
+    file.dialogue.retain(|line| line.bucket == Bucket::Farewell);
 }
 
 /// `base` if no node has it, otherwise `base-2`, `base-3` and so on.

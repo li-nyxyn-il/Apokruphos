@@ -299,6 +299,7 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
   - A node has the NPC's line and the player's choices.
 - A choice has a condition, a list of actions, and a next node, or none to end the conversation.
 - A node nothing leads to is a warning.
+- Someone without a tree talks through flat lines (`dialogue` in their file, and `data/world/dialogue.ron` for everyone). A line with the `Farewell` bucket is not offered: it is what they say as the player leaves. Their own come before the general ones, and several take turns by the day.
 
 Conditions: Always, All, Any, Not, Attitude, Hostility, Friendliness, Bucket, FactionHostility, IsFactionHead, HasRole, IsWithin, FactionActive, OpenCrimes, IsFollower, InParty, Recruitable, Dismissed, PlayerHas, NpcHas, Flag, HourBetween, PartyAtSite, Knows (the player knows a crossing or has explored an area), QuestAt, QuestRunning, QuestEnded, QuestVisited, ObjectiveDone, HasTopic, PlayerInFaction, PersonDead and About.
 

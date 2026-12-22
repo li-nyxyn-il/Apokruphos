@@ -358,6 +358,8 @@ impl World {
         Ok(())
     }
 
+    /// The player leaves. Someone talking through flat lines says their
+    /// farewell first, if they have one ([`World::farewell_of`]).
     pub(super) fn end_conversation(&mut self) -> Result<Vec<Event>, CommandError> {
         let person = self
             .conversation
@@ -365,6 +367,16 @@ impl World {
             .ok_or(CommandError::NotInConversation)?;
         self.conversation_node = None;
         self.conversation_hub = None;
-        Ok(vec![Event::ConversationEnded { person }])
+        let mut events: Vec<Event> = self
+            .farewell_of(person)
+            .map(|line| Event::Said {
+                person,
+                text: line.text.clone(),
+                reply: line.reply.clone(),
+            })
+            .into_iter()
+            .collect();
+        events.push(Event::ConversationEnded { person });
+        Ok(events)
     }
 }
