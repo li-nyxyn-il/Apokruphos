@@ -75,7 +75,10 @@ fn a_night_by_the_fire_restores_five_up_to_the_most() {
         resilience: members.clone(),
     };
     let line = event_line(&world, &event);
-    assert!(line.contains("45") && line.contains("Donold 100"), "{line}");
+    assert!(
+        line.contains("The Pylgrym 45") && line.contains("Audsen 100"),
+        "{line}"
+    );
 
     // Only those who gained are named, and a night that restores nothing
     // says nothing. The Hearth Stone lets the Pylgrym's go to 110.
