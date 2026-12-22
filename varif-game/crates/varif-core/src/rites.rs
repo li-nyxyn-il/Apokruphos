@@ -49,7 +49,7 @@ pub fn litany() -> &'static Litany {
 pub struct RiteLore {
     pub litany: bool,
     pub names: Vec<MobId>,
-    /// Speaks Yhlgori, the tongue of the litany.
+    /// Speaks Yhlgori.
     pub yhlgori: bool,
     /// Holds the role of Kraiark. A sheet does not say, so the world sets it.
     pub kraiark: bool,
