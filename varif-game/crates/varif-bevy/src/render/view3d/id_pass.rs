@@ -10,6 +10,7 @@ use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::camera::visibility::ViewVisibility;
 use bevy::core_pipeline::core_3d::CORE_3D_DEPTH_FORMAT;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
+use bevy::ecs::system::SystemParam;
 use bevy::mesh::{MeshVertexBufferLayoutRef, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::extract_component::ExtractComponent;
@@ -232,20 +233,23 @@ fn init_surface_id_pipeline(mut commands: Commands, asset_server: Res<AssetServe
     });
 }
 
-#[allow(clippy::type_complexity)]
+/// The meshes the ID pass draws, as the main world has them: anything with
+/// the surface material or an object ID.
+type SurfaceIdMeshes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Mesh3d,
+        &'static GlobalTransform,
+        &'static ViewVisibility,
+        Option<&'static SurfaceObjectId>,
+    ),
+    Or<(With<MeshMaterial3d<SurfaceMaterial>>, With<SurfaceObjectId>)>,
+>;
+
 fn extract_surface_id_meshes(
     mut extracted: ResMut<ExtractedSurfaceIdMeshes>,
-    query: Extract<
-        Query<
-            (
-                &Mesh3d,
-                &GlobalTransform,
-                &ViewVisibility,
-                Option<&SurfaceObjectId>,
-            ),
-            Or<(With<MeshMaterial3d<SurfaceMaterial>>, With<SurfaceObjectId>)>,
-        >,
-    >,
+    query: Extract<SurfaceIdMeshes>,
 ) {
     extracted.meshes.clear();
     for (mesh, transform, visibility, object_id) in &query {
@@ -260,18 +264,44 @@ fn extract_surface_id_meshes(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The ID pass's pipeline and the cache it is compiled in.
+#[derive(SystemParam)]
+struct IdPipeline<'w> {
+    pipeline: Res<'w, SurfaceIdPipeline>,
+    pipeline_cache: Res<'w, PipelineCache>,
+}
+
+/// The GPU device and queue, to write the uniform buffers with.
+#[derive(SystemParam)]
+struct GpuWriter<'w> {
+    render_device: Res<'w, RenderDevice>,
+    render_queue: Res<'w, RenderQueue>,
+}
+
+/// The uploaded meshes and where their buffers are.
+#[derive(SystemParam)]
+struct MeshBuffers<'w> {
+    meshes: Res<'w, RenderAssets<RenderMesh>>,
+    mesh_allocator: Res<'w, MeshAllocator>,
+}
+
 fn prepare_surface_id_draws(
-    render_device: Res<RenderDevice>,
-    render_queue: Res<RenderQueue>,
+    gpu: GpuWriter,
     extracted: Res<ExtractedSurfaceIdMeshes>,
     meshes: Res<RenderAssets<RenderMesh>>,
-    pipeline: Res<SurfaceIdPipeline>,
-    pipeline_cache: Res<PipelineCache>,
+    id: IdPipeline,
     mut pipelines: ResMut<SpecializedMeshPipelines<SurfaceIdPipeline>>,
     mut uniforms: ResMut<SurfaceIdUniforms>,
     views: Query<(Entity, &ExtractedView), With<PixelVistaSurfacePass>>,
 ) {
+    let GpuWriter {
+        render_device,
+        render_queue,
+    } = gpu;
+    let IdPipeline {
+        pipeline,
+        pipeline_cache,
+    } = id;
     uniforms.view_uniforms.clear();
     uniforms.instance_uniforms.clear();
     uniforms.draws.clear();
@@ -321,18 +351,23 @@ fn prepare_surface_id_draws(
         .write_buffer(&render_device, &render_queue);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn surface_id_pass(
     view: ViewQuery<&ViewDepthStencilTexture, With<PixelVistaSurfacePass>>,
     targets: Option<Res<PixelVistaTargets>>,
     gpu_images: Res<RenderAssets<GpuImage>>,
-    meshes: Res<RenderAssets<RenderMesh>>,
-    mesh_allocator: Res<MeshAllocator>,
-    pipeline: Res<SurfaceIdPipeline>,
-    pipeline_cache: Res<PipelineCache>,
+    buffers: MeshBuffers,
+    id: IdPipeline,
     uniforms: Res<SurfaceIdUniforms>,
     mut ctx: RenderContext,
 ) {
+    let MeshBuffers {
+        meshes,
+        mesh_allocator,
+    } = buffers;
+    let IdPipeline {
+        pipeline,
+        pipeline_cache,
+    } = id;
     let view_entity = view.entity();
     let depth = view.into_inner();
 

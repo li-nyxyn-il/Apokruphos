@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
+use bevy::ecs::system::SystemParam;
 use bevy::mesh::Indices;
 use bevy::prelude::*;
 use bevy::render::render_resource::PrimitiveTopology;
@@ -217,22 +218,46 @@ pub fn chunk_position(coord: ChunkCoord, origin: GroundOrigin) -> Vec3 {
 /// The entities that draw terrain: near chunks and far levels.
 type DrawnTerrain = Or<(With<TerrainChunk>, With<super::far::FarLevel>)>;
 
+/// The world [`build_ground`] builds the ground of: the game, which world
+/// it is, and the ground the level code generated for it, if any.
+#[derive(SystemParam)]
+pub(crate) struct GroundSource<'w> {
+    world: Option<Res<'w, GameWorld>>,
+    generation: Res<'w, WorldGeneration>,
+    shared_ground: Option<Res<'w, crate::game::level::WorldGround>>,
+}
+
+/// What the ground is painted with: the surface materials, the terrain's
+/// own, the palette on the GPU and the light.
+#[derive(SystemParam)]
+pub(crate) struct SurfaceArt<'w> {
+    materials: ResMut<'w, Assets<SurfaceMaterial>>,
+    material: Option<Res<'w, TerrainMaterial>>,
+    palette_gpu: Option<Res<'w, SurfacePaletteGpu>>,
+    lighting: Res<'w, SurfaceLighting>,
+}
+
 /// Builds the ground for the loaded world, and starts the view on the
 /// party, when there is no ground yet or a new world was loaded.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_ground(
     mut commands: Commands,
-    world: Option<Res<GameWorld>>,
-    generation: Res<WorldGeneration>,
-    shared_ground: Option<Res<crate::game::level::WorldGround>>,
+    source: GroundSource,
     ground: Option<Res<Ground>>,
     stream: Option<ResMut<TerrainStream>>,
     chunks: Query<Entity, DrawnTerrain>,
-    mut materials: ResMut<Assets<SurfaceMaterial>>,
-    material: Option<Res<TerrainMaterial>>,
-    palette_gpu: Option<Res<SurfacePaletteGpu>>,
-    lighting: Res<SurfaceLighting>,
+    art: SurfaceArt,
 ) {
+    let GroundSource {
+        world,
+        generation,
+        shared_ground,
+    } = source;
+    let SurfaceArt {
+        mut materials,
+        material,
+        palette_gpu,
+        lighting,
+    } = art;
     let Some(world) = world else {
         return;
     };

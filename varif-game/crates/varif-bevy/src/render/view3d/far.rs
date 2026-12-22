@@ -54,7 +54,8 @@ use varif_core::{
     biome_of, ground_height_coarse, WorldCell, WorldGen, CHUNK_SIZE, STEP_METRES, SUB_STEPS,
 };
 
-use super::ground::{to_bevy_mesh, Ground, GroundOrigin, TerrainMaterial, ViewFocus};
+use super::ground::{to_bevy_mesh, GroundOrigin};
+use super::params::GroundView;
 use super::stream::VIEW_RADIUS;
 use super::surface::{
     SurfaceLighting, PLACEHOLDER_SUN_DIR, SURFACE_FLAG_FAR_SHADOW, SURFACE_FLAG_SHADE_STEP,
@@ -701,17 +702,20 @@ fn swaps(
 /// frame, and swaps each in when it is ready: at once when it has the
 /// drawn levels' drop origin, and all together once every level is ready
 /// when the drop origin has moved.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn stream_far_terrain(
     mut commands: Commands,
-    ground: Option<Res<Ground>>,
-    focus: Option<Res<ViewFocus>>,
-    origin: Option<Res<GroundOrigin>>,
+    view: GroundView,
     far: Option<ResMut<FarTerrain>>,
-    material: Option<Res<TerrainMaterial>>,
     lighting: Option<Res<SurfaceLighting>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
+    let GroundView {
+        ground,
+        material,
+        origin,
+        focus,
+        ..
+    } = view;
     let (Some(ground), Some(focus), Some(origin), Some(mut far), Some(material)) =
         (ground, focus, origin, far, material)
     else {

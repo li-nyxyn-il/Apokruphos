@@ -29,9 +29,9 @@ use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::core_pipeline::tonemapping::tonemapping;
 use bevy::core_pipeline::FullscreenShader;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::extract_resource::ExtractResource;
-use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::{texture_2d, uniform_buffer};
 use bevy::render::render_resource::{
     BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, CachedRenderPipelineId,
@@ -40,21 +40,21 @@ use bevy::render::render_resource::{
     ShaderStages, ShaderType, Specializer, SpecializerKey, StoreOp, TextureFormat,
     TextureSampleType, UniformBuffer, Variants,
 };
-use bevy::render::renderer::{RenderContext, RenderQueue, ViewQuery};
-use bevy::render::texture::GpuImage;
+use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::view::{ExtractedView, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use std::path::{Path, PathBuf};
 use varif_core::WorldCell;
 
-use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
+use super::ground::{cell_position, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
+use super::params::{GroundView, PassInputs, ViewHolders};
 use super::post::SurfacePostSet;
 use super::rig::CameraRig;
 use super::sky_light::{SkyLight, Star, MAX_STARS};
 use super::small_life::{smoke_lean, town_chimneys, Chimney, CHIMNEY_LIFT, MAX_SMOKES};
-use super::surface::{SurfaceLighting, SurfacePaletteGpu};
-use super::targets::{PixelVistaTargets, EFFECTS_FORMAT};
+use super::surface::SurfaceLighting;
+use super::targets::EFFECTS_FORMAT;
 use super::terrain::STEP_HEIGHT;
 use crate::render::palette::{oklab, LightMode, Palette};
 
@@ -444,22 +444,35 @@ fn cell_height(stream: &TerrainStream, cell: WorldCell) -> Option<f32> {
     Some(f32::from(chunk.height(x, y)) * STEP_HEIGHT)
 }
 
+/// What [`update_effects_frame`] sees the scene by: the light, the sky,
+/// the camera and the clock.
+#[derive(SystemParam)]
+pub(crate) struct FrameSetting<'w> {
+    lighting: Res<'w, SurfaceLighting>,
+    sky: Option<Res<'w, SkyLight>>,
+    rig: Res<'w, CameraRig>,
+    time: Res<'w, Time>,
+}
+
 /// Builds this frame's [`EffectsFrame`]: the scene placed from the floating
 /// origin on the loaded ground, the sun, and the fire's flicker step.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn update_effects_frame(
     mut commands: Commands,
     scene: Option<Res<EffectsScene>>,
-    origin: Option<Res<GroundOrigin>>,
-    stream: Option<Res<TerrainStream>>,
-    lighting: Res<SurfaceLighting>,
-    sky: Option<Res<SkyLight>>,
-    rig: Res<CameraRig>,
-    strategy: Option<Res<super::strategy::StrategyView>>,
-    time: Res<Time>,
+    ground: GroundView,
+    setting: FrameSetting,
+    holders: ViewHolders,
     frame: Option<ResMut<EffectsFrame>>,
     mut palette: Local<Option<Palette>>,
 ) {
+    let GroundView { origin, stream, .. } = ground;
+    let FrameSetting {
+        lighting,
+        sky,
+        rig,
+        time,
+    } = setting;
+    let strategy = holders.strategy;
     let palette = palette.get_or_insert_with(Palette::bundled);
     let in_strategy = strategy.is_some_and(|s| s.active);
     let (scene, origin) = match (scene, origin) {
@@ -696,18 +709,20 @@ fn prepare_composite_pipelines(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn effects_pass(
     view: ViewQuery<(&ExtractedView, &ViewPrepassTextures), With<PixelVistaSurfacePass>>,
-    targets: Option<Res<PixelVistaTargets>>,
-    palette_gpu: Option<Res<SurfacePaletteGpu>>,
+    pass: PassInputs,
     frame: Option<Res<EffectsFrame>>,
-    gpu_images: Res<RenderAssets<GpuImage>>,
     pipelines: Option<Res<EffectsPipelines>>,
-    pipeline_cache: Res<PipelineCache>,
-    render_queue: Res<RenderQueue>,
     mut ctx: RenderContext,
 ) {
+    let PassInputs {
+        targets,
+        palette_gpu,
+        gpu_images,
+        pipeline_cache,
+        render_queue,
+    } = pass;
     let (extracted_view, prepass) = view.into_inner();
     let (Some(targets), Some(palette_gpu), Some(frame), Some(pipelines)) =
         (targets, palette_gpu, frame, pipelines)
@@ -763,7 +778,6 @@ fn effects_pass(
     pass.draw(0..3, 0..1);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn composite_pass(
     view: ViewQuery<
         (
@@ -774,15 +788,18 @@ fn composite_pass(
         ),
         With<PixelVistaSurfacePass>,
     >,
-    targets: Option<Res<PixelVistaTargets>>,
-    palette_gpu: Option<Res<SurfacePaletteGpu>>,
+    pass: PassInputs,
     frame: Option<Res<EffectsFrame>>,
-    gpu_images: Res<RenderAssets<GpuImage>>,
     pipelines: Option<Res<EffectsPipelines>>,
-    pipeline_cache: Res<PipelineCache>,
-    render_queue: Res<RenderQueue>,
     mut ctx: RenderContext,
 ) {
+    let PassInputs {
+        targets,
+        palette_gpu,
+        gpu_images,
+        pipeline_cache,
+        render_queue,
+    } = pass;
     let (extracted_view, view_target, prepass, pipeline_id) = view.into_inner();
     let (Some(targets), Some(palette_gpu), Some(frame), Some(pipelines)) =
         (targets, palette_gpu, frame, pipelines)

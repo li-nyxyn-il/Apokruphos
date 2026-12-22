@@ -18,11 +18,13 @@
 //! go of the pointer on its own Esc, unseen by the game; the view notices the
 //! cursor moving again and follows.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::MouseButton;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
+use super::params::MouseAndKeys;
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::JournalOpen;
 use crate::game::{GameWorld, Mode};
@@ -116,20 +118,37 @@ fn may_look(
     in_world && !busy
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What decides whether the mouse may look round: see [`may_look`].
+#[derive(SystemParam)]
+struct LookGate<'w> {
+    mode: Option<Res<'w, State<Mode>>>,
+    world: Option<Res<'w, GameWorld>>,
+    queue: Option<Res<'w, PlaybackQueue>>,
+    strategy: Option<Res<'w, super::strategy::StrategyView>>,
+    journal: Option<Res<'w, JournalOpen>>,
+}
+
+impl LookGate<'_> {
+    fn may_look(&self) -> bool {
+        may_look(
+            self.mode.as_deref(),
+            self.world.as_deref(),
+            self.queue.as_deref(),
+            self.strategy.as_deref(),
+            self.journal.as_deref(),
+        )
+    }
+}
+
 fn switch_pointer_mode(
-    keys: Option<Res<ButtonInput<KeyCode>>>,
-    buttons: Option<Res<ButtonInput<MouseButton>>>,
+    input: MouseAndKeys,
     windows: Query<(&Window, &CursorOptions), With<PrimaryWindow>>,
     panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
-    game_mode: Option<Res<State<Mode>>>,
-    world: Option<Res<GameWorld>>,
-    queue: Option<Res<PlaybackQueue>>,
-    strategy: Option<Res<super::strategy::StrategyView>>,
-    journal: Option<Res<JournalOpen>>,
+    gate: LookGate,
     mut held: Local<(u32, Option<Vec2>)>,
     mut pointer: ResMut<PointerMode>,
 ) {
+    let MouseAndKeys { keys, buttons, .. } = input;
     let Ok((window, options)) = windows.single() else {
         return;
     };
@@ -162,13 +181,7 @@ fn switch_pointer_mode(
         click_on_world: click && !on_hud,
         escape: pressed(KeyCode::Escape),
         switch: pressed(SWITCH_KEY),
-        may_look: may_look(
-            game_mode.as_deref(),
-            world.as_deref(),
-            queue.as_deref(),
-            strategy.as_deref(),
-            journal.as_deref(),
-        ),
+        may_look: gate.may_look(),
         lost: !window.focused || let_go || refused,
     };
     pointer.set_if_neq(next_mode(*pointer, input));

@@ -29,6 +29,7 @@
 
 use std::collections::BTreeMap;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::combat::{ActorKey, Cell, Fate, Order, RangeBand, Side, Standing};
@@ -393,18 +394,34 @@ fn spawn_panel(mut commands: Commands) {
         });
 }
 
+/// The fight panel's own node and colour.
+type PanelNodes<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Node, &'static mut BackgroundColor),
+    (With<FightPanel>, Without<FightButton>, Without<FieldBox>),
+>;
+
+/// The field's box, apart from the panel and its buttons.
+type FieldNodes<'w, 's> =
+    Query<'w, 's, &'static mut Node, (With<FieldBox>, Without<FightPanel>, Without<FightButton>)>;
+
+/// The panel's buttons, apart from the panel and the field.
+type ButtonNodes<'w, 's> = Query<
+    'w,
+    's,
+    (&'static FightButton, &'static mut Node),
+    (Without<FightPanel>, Without<FieldBox>),
+>;
+
 /// Shows the panel while there is a field to show, and the buttons that
 /// fit the moment.
-#[allow(clippy::type_complexity)]
 fn show_panel(
     game: Res<GameWorld>,
     screen: Res<FightScreen>,
-    mut panels: Query<
-        (&mut Node, &mut BackgroundColor),
-        (With<FightPanel>, Without<FightButton>, Without<FieldBox>),
-    >,
-    mut fields: Query<&mut Node, (With<FieldBox>, Without<FightPanel>, Without<FightButton>)>,
-    mut buttons: Query<(&FightButton, &mut Node), (Without<FightPanel>, Without<FieldBox>)>,
+    mut panels: PanelNodes,
+    mut fields: FieldNodes,
+    mut buttons: ButtonNodes,
 ) {
     let display = if screen.board.is_some() {
         Display::Flex
@@ -732,13 +749,24 @@ pub fn token_at(screen: &FightScreen, token: &Token) -> Vec2 {
     }
 }
 
-#[allow(clippy::type_complexity)]
+/// The fighters' tokens on the field, apart from its cells.
+type TokenNodes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static FieldToken,
+        &'static mut Node,
+        &'static mut BackgroundColor,
+    ),
+    Without<FieldCell>,
+>;
+
 fn draw_field(
     game: Res<GameWorld>,
     screen: Res<FightScreen>,
     book: Res<PlanBook>,
     mut cells: Query<(&FieldCell, &mut BackgroundColor), Without<FieldToken>>,
-    mut tokens: Query<(&FieldToken, &mut Node, &mut BackgroundColor), Without<FieldCell>>,
+    mut tokens: TokenNodes,
     mut bars: Query<(&HealthBar, &mut Node), Without<FieldToken>>,
 ) {
     let Some(board) = &screen.board else {
@@ -799,13 +827,24 @@ fn draw_field(
     }
 }
 
-#[allow(clippy::type_complexity)]
+/// The timelines' slots, with the text inside each, apart from the rows.
+type SlotNodes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static TimelineSlot,
+        &'static mut BackgroundColor,
+        &'static Children,
+    ),
+    Without<TimelineRow>,
+>;
+
 fn draw_timelines(
     game: Res<GameWorld>,
     screen: Res<FightScreen>,
     book: Res<PlanBook>,
     mut rows: Query<(&TimelineRow, &mut BackgroundColor), Without<TimelineSlot>>,
-    mut slots: Query<(&TimelineSlot, &mut BackgroundColor, &Children), Without<TimelineRow>>,
+    mut slots: SlotNodes,
     mut texts: Query<&mut Text>,
 ) {
     let Some(fight) = game.0.fight.as_ref().map(|a| &a.fight) else {
@@ -905,23 +944,38 @@ pub fn cell_at(centre: Vec2, size: Vec2, width: u32, height: u32, point: Vec2) -
     Some(Cell::new(x, y))
 }
 
+/// Where a tap can land on the fight screen: the window, the panel's
+/// buttons and the field.
+#[derive(SystemParam)]
+struct FightHitBoxes<'w, 's> {
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    buttons: Query<
+        'w,
+        's,
+        (
+            &'static FightButton,
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+            &'static InheritedVisibility,
+        ),
+    >,
+    fields: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<FieldBox>>,
+}
+
 /// A tap presses a button, or plans on the field.
-#[allow(clippy::too_many_arguments)]
 fn press_fight(
     mut gestures: MessageReader<PointerGesture>,
     game: Res<GameWorld>,
     mut screen: ResMut<FightScreen>,
     mut book: ResMut<PlanBook>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    buttons: Query<(
-        &FightButton,
-        &ComputedNode,
-        &UiGlobalTransform,
-        &InheritedVisibility,
-    )>,
-    fields: Query<(&ComputedNode, &UiGlobalTransform), With<FieldBox>>,
+    hit_boxes: FightHitBoxes,
     mut commands: MessageWriter<GameCommand>,
 ) {
+    let FightHitBoxes {
+        windows,
+        buttons,
+        fields,
+    } = hit_boxes;
     let Ok(window) = windows.single() else {
         gestures.clear();
         return;

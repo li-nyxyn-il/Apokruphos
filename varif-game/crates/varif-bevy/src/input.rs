@@ -4,6 +4,7 @@
 //! Positions are logical window pixels, measured from the top-left, as Bevy
 //! gives the cursor and touches.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::input::touch::Touches;
 use bevy::prelude::*;
@@ -158,20 +159,42 @@ impl Plugin for PointerPlugin {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The raw pointer this frame: the window's cursor, the mouse buttons,
+/// the touches and the wheel.
+#[derive(SystemParam)]
+pub(crate) struct RawPointer<'w, 's> {
+    windows: Query<'w, 's, (&'static Window, Option<&'static CursorOptions>), With<PrimaryWindow>>,
+    buttons: Option<Res<'w, ButtonInput<MouseButton>>>,
+    touches: Option<Res<'w, Touches>>,
+    wheel: MessageReader<'w, 's, MouseWheel>,
+}
+
+/// Whether the journal is open, and where its gestures go when it is.
+#[derive(SystemParam)]
+pub(crate) struct JournalPointer<'w> {
+    open: Option<Res<'w, JournalOpen>>,
+    gestures: MessageWriter<'w, JournalGesture>,
+}
+
 pub(crate) fn read_pointer(
-    windows: Query<(&Window, Option<&CursorOptions>), With<PrimaryWindow>>,
-    buttons: Option<Res<ButtonInput<MouseButton>>>,
-    touches: Option<Res<Touches>>,
-    mut wheel: MessageReader<MouseWheel>,
+    raw: RawPointer,
     time: Res<Time>,
     mut tracker: Local<GestureTracker>,
     mut pointer: ResMut<Pointer>,
     mut gestures: MessageWriter<PointerGesture>,
     shields: Option<Res<PointerShields>>,
-    journal: Option<Res<JournalOpen>>,
-    mut journal_gestures: MessageWriter<JournalGesture>,
+    journal_pointer: JournalPointer,
 ) {
+    let RawPointer {
+        windows,
+        buttons,
+        touches,
+        mut wheel,
+    } = raw;
+    let JournalPointer {
+        open: journal,
+        gestures: mut journal_gestures,
+    } = journal_pointer;
     // A locked pointer (mouse look in the 3D view) points at nothing and
     // presses nothing.
     let cursor = windows

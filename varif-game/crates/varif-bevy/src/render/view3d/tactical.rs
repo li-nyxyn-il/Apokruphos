@@ -23,6 +23,7 @@
 //! Everything here only reads the world, except the plan book's taps.
 
 use bevy::asset::RenderAssetUsages;
+use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -30,7 +31,8 @@ use bevy::window::PrimaryWindow;
 use varif_core::combat::{Cell, Side, Standing};
 use varif_core::WorldCell;
 
-use super::ground::{cell_position, Ground, GroundOrigin, TerrainMaterial, TerrainStream};
+use super::ground::{cell_position, GroundOrigin, TerrainStream};
+use super::params::GroundView;
 use super::rig::{CameraRig, RigPose, PIXELS_PER_LINE};
 use super::surface::{pack_surface_vertex, SURFACE_ID_GROUND};
 use super::terrain::{CELL_METRES, STEP_HEIGHT};
@@ -226,7 +228,6 @@ fn chunk_height(stream: &TerrainStream, cell: WorldCell) -> Option<i16> {
 
 /// Eases the camera to and from the fight view and reads its keys: Q and
 /// E turn a quarter, the wheel steps the distance, G shows the grid.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn steer_tactical(
     time: Res<Time>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
@@ -298,21 +299,23 @@ pub(crate) fn steer_tactical(
 }
 
 /// A tap on the ground while planning plans on the cell under it.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn pick_on_ground(
     mut gestures: MessageReader<PointerGesture>,
-    game: Res<GameWorld>,
-    screen: Res<FightScreen>,
-    mut book: ResMut<PlanBook>,
-    view: Res<TacticalView>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
+    plan: FightPlan,
+    taps: TapScreen,
     cameras: Query<&Transform, With<WorldCamera>>,
     canvas: (Res<CanvasFit>, Res<CanvasSize>, Res<CanvasSubPixel>),
-    ground: (Option<Res<GroundOrigin>>, Option<Res<TerrainStream>>),
+    ground: GroundView,
 ) {
+    let FightPlan {
+        game,
+        screen,
+        mut book,
+        view,
+    } = plan;
+    let TapScreen { windows, panels } = taps;
     let (fit, size, slide) = canvas;
-    let (Some(origin), Some(stream)) = (ground.0.as_deref(), ground.1.as_deref()) else {
+    let (Some(origin), Some(stream)) = (ground.origin.as_deref(), ground.stream.as_deref()) else {
         gestures.clear();
         return;
     };
@@ -351,6 +354,32 @@ pub(crate) fn pick_on_ground(
             book.tap(fight, cell);
         }
     }
+}
+
+/// The fight [`pick_on_ground`] plans: the world, the fight screen, the
+/// plans so far and the fight camera.
+#[derive(SystemParam)]
+pub(crate) struct FightPlan<'w> {
+    game: Res<'w, GameWorld>,
+    screen: Res<'w, FightScreen>,
+    book: ResMut<'w, PlanBook>,
+    view: Res<'w, TacticalView>,
+}
+
+/// The window and the panels that keep a tap off the ground.
+#[derive(SystemParam)]
+pub(crate) struct TapScreen<'w, 's> {
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    panels: Query<
+        'w,
+        's,
+        (
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+            &'static InheritedVisibility,
+        ),
+        With<BlocksTaps>,
+    >,
 }
 
 /// A capsule fighter on the ground.
@@ -425,49 +454,56 @@ const LOOKS: [CellLook; 7] = [
     CellLook::Ground,
 ];
 
-/// The 3D ground [`draw_stand_ins`] stands on.
-type GroundParts<'w> = (
-    Option<Res<'w, Ground>>,
-    Option<Res<'w, GroundOrigin>>,
-    Option<Res<'w, TerrainStream>>,
-    Option<Res<'w, TerrainMaterial>>,
-);
-
-/// The fight [`draw_stand_ins`] draws.
+/// The fight [`draw_stand_ins`] draws, and the fight camera.
 type FightParts<'w> = (
     Option<Res<'w, GameWorld>>,
     Option<Res<'w, FightScreen>>,
     Option<Res<'w, PlanBook>>,
+    Res<'w, TacticalView>,
 );
+
+/// The capsules and grid tiles [`draw_stand_ins`] has spawned.
+#[derive(SystemParam)]
+pub(crate) struct StandInEntities<'w, 's> {
+    shapes:
+        Query<'w, 's, (Entity, &'static FighterShape, &'static mut Transform), Without<GridTile>>,
+    tiles: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static GridTile,
+            &'static mut Transform,
+            &'static mut Mesh3d,
+            &'static mut Visibility,
+        ),
+    >,
+}
 
 /// Spawns, moves and removes the capsule fighters and the grid tiles to
 /// match the fight on the ground.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_stand_ins(
     mut commands: Commands,
     fight: FightParts,
-    view: Res<TacticalView>,
-    ground: GroundParts,
+    ground: GroundView,
     stand_ins: Option<Res<StandInMeshes>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut shapes: Query<(Entity, &FighterShape, &mut Transform), Without<GridTile>>,
-    mut tiles: Query<(
-        Entity,
-        &GridTile,
-        &mut Transform,
-        &mut Mesh3d,
-        &mut Visibility,
-    )>,
+    entities: StandInEntities,
     mut built: Local<Option<(u32, Option<WorldCell>)>>,
 ) {
+    let StandInEntities {
+        mut shapes,
+        mut tiles,
+    } = entities;
     let (Some(game), Some(screen), Some(book)) = (fight.0, fight.1, fight.2) else {
         return;
     };
+    let view = fight.3;
     let (Some(ground_res), Some(origin), Some(stream), Some(material)) = (
-        ground.0.as_deref(),
-        ground.1.as_deref(),
-        ground.2.as_deref(),
-        ground.3.as_deref(),
+        ground.ground.as_deref(),
+        ground.origin.as_deref(),
+        ground.stream.as_deref(),
+        ground.material.as_deref(),
     ) else {
         return;
     };

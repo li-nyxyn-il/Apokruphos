@@ -11,6 +11,7 @@
 
 use std::path::PathBuf;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{GameSave, TerrainEdits};
 
@@ -64,19 +65,30 @@ pub fn read_save_keys(
     }
 }
 
+/// What a save writes: the world, the bubble the party walks, and the
+/// ground with its sculpted edits.
+#[derive(SystemParam)]
+pub struct SaveSource<'w> {
+    game: Res<'w, GameWorld>,
+    bubble: Res<'w, ActiveBubble>,
+    ground: Option<Res<'w, WorldGround>>,
+}
+
 /// Writes or reads the save. A load sends the world as a [`LoadWorld`] and
 /// leaves its bubble in [`PendingGround`].
-#[allow(clippy::too_many_arguments)]
 pub fn run_save_actions(
     path: Res<SavePath>,
-    game: Res<GameWorld>,
-    bubble: Res<ActiveBubble>,
-    ground: Option<Res<WorldGround>>,
+    source: SaveSource,
     mut pending: ResMut<PendingGround>,
     mut note: Option<ResMut<HudNote>>,
     mut actions: MessageReader<SaveAction>,
     mut loads: MessageWriter<LoadWorld>,
 ) {
+    let SaveSource {
+        game,
+        bubble,
+        ground,
+    } = source;
     for action in actions.read() {
         let shown = path.0.display();
         let message = match action {

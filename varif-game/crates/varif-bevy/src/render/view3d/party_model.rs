@@ -22,11 +22,10 @@
 use bevy::prelude::*;
 use varif_core::WorldCell;
 
-use super::ground::{Ground, GroundOrigin, TerrainMaterial, TerrainStream, ViewFocus};
+use super::params::{GroundView, ViewHolders};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode};
-use super::strategy::StrategyView;
 use super::surface::SurfaceObjectId;
-use super::tactical::{painted, TacticalView};
+use super::tactical::painted;
 
 /// The capsule's radius and full height, in metres. PLACEHOLDER until the
 /// humanoid (step 49); the same as a fighter's capsule.
@@ -90,21 +89,23 @@ pub fn shown(rig: &CameraRig, strategy: bool, fighting: bool) -> bool {
 
 /// Spawns the party's stand-in once the ground is ready, and keeps it on
 /// the party's feet, facing the way it walks.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn place_party_model(
     mut commands: Commands,
-    ground: Option<Res<Ground>>,
-    material: Option<Res<TerrainMaterial>>,
-    focus: Option<Res<ViewFocus>>,
-    origin: Option<Res<GroundOrigin>>,
-    stream: Option<Res<TerrainStream>>,
+    view: GroundView,
+    holders: ViewHolders,
     rig: Res<CameraRig>,
-    strategy: Option<Res<StrategyView>>,
-    tactical: Option<Res<TacticalView>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut models: Query<(&mut Transform, &mut Visibility), With<PartyModel>>,
     mut facing: Local<Facing>,
 ) {
+    let GroundView {
+        ground,
+        material,
+        origin,
+        stream,
+        focus,
+    } = view;
+    let ViewHolders { strategy, tactical } = holders;
     let (Some(ground), Some(material)) = (ground, material) else {
         return;
     };

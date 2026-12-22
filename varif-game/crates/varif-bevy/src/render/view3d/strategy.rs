@@ -801,7 +801,6 @@ pub fn build_token_mesh(palette: &Palette, colour: u8, radius: f32, height: f32)
 /// Updates [`StrategyView::active`] from [`ActiveBubble`] (when [`LevelPlugin`]
 /// is present) or `Mode`, `MapOpen`, `PlaybackQueue` and `M` in standalone
 /// harnesses.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sync_strategy_active(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mode: Option<Res<State<Mode>>>,

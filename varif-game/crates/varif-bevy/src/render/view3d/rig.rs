@@ -30,17 +30,17 @@
 //! focus, the loaded ground and the rig's angles, so a camera with no input
 //! is drawn from exactly the same place every frame (the step's check).
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::input::mouse::MouseScrollUnit;
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use varif_core::WorldCell;
 
 use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
+use super::params::{CanvasLayout, GroundView, MouseAndKeys, ViewHolders};
 use super::terrain::{surface_height, CELL_METRES, STEP_HEIGHT};
 use crate::game::GameWorld;
 use crate::render::camera::{
-    perspective_projection_across, CanvasFit, CanvasGuard, CanvasSize, CanvasSubPixel, WorldCamera,
-    PERSPECTIVE_FOV_DEGREES,
+    perspective_projection_across, CanvasSubPixel, WorldCamera, PERSPECTIVE_FOV_DEGREES,
 };
 
 /// The first-person field of view across the shown canvas, in degrees
@@ -315,18 +315,20 @@ pub fn ground_height(stream: &TerrainStream, origin: GroundOrigin, at: Vec3) -> 
 }
 
 /// Turns, zooms and switches the rig from the mouse and V.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn steer_rig(
-    keys: Option<Res<ButtonInput<KeyCode>>>,
-    buttons: Option<Res<ButtonInput<MouseButton>>>,
-    motion: Option<Res<AccumulatedMouseMotion>>,
-    scroll: Option<Res<AccumulatedMouseScroll>>,
+    input: MouseAndKeys,
+    holders: ViewHolders,
     world: Option<Res<GameWorld>>,
-    strategy: Option<Res<super::strategy::StrategyView>>,
     pointer: Option<Res<super::look::PointerMode>>,
-    tactical: Option<Res<super::tactical::TacticalView>>,
     mut rig: ResMut<CameraRig>,
 ) {
+    let MouseAndKeys {
+        keys,
+        buttons,
+        motion,
+        scroll,
+    } = input;
+    let ViewHolders { strategy, tactical } = holders;
     if strategy.is_some_and(|s| s.active) {
         return;
     }
@@ -387,21 +389,23 @@ pub fn feet_position(focus: &ViewFocus, height: f32, origin: GroundOrigin) -> Ve
 
 /// Puts the world camera where the rig says, snapped, with its field of
 /// view, and slides the canvas by what snapping left over.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn place_camera(
     rig: Res<CameraRig>,
-    strategy: Option<Res<super::strategy::StrategyView>>,
-    focus: Option<Res<ViewFocus>>,
-    origin: Option<Res<GroundOrigin>>,
-    stream: Option<Res<TerrainStream>>,
-    fit: Res<CanvasFit>,
-    size: Res<CanvasSize>,
-    guard: Res<CanvasGuard>,
-    tactical: Option<Res<super::tactical::TacticalView>>,
+    holders: ViewHolders,
+    ground: GroundView,
+    canvas: CanvasLayout,
     mut last_height: Local<Option<f32>>,
     mut shift: ResMut<CanvasSubPixel>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<WorldCamera>>,
 ) {
+    let ViewHolders { strategy, tactical } = holders;
+    let GroundView {
+        focus,
+        origin,
+        stream,
+        ..
+    } = ground;
+    let CanvasLayout { fit, size, guard } = canvas;
     if strategy.is_some_and(|s| s.active) {
         return;
     }

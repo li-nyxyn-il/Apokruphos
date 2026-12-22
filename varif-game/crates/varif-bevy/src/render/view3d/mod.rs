@@ -46,6 +46,7 @@ pub mod far;
 pub mod ground;
 pub mod id_pass;
 pub mod look;
+pub(crate) mod params;
 pub mod party_model;
 pub mod post;
 pub mod rig;

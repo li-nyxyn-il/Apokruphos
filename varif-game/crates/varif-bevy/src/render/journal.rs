@@ -9,6 +9,7 @@
 //!
 //! PLACEHOLDER styling: plain text on a dark page.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -251,23 +252,44 @@ pub(super) fn furthest(page: &ComputedNode) -> f32 {
     ((page.content_size.y - page.size.y) * page.inverse_scale_factor).max(0.0)
 }
 
+/// The keys, the mouse buttons and the wheel, which [`hold_the_input`]
+/// takes from the game while the journal is open.
+#[derive(SystemParam)]
+struct HeldInput<'w> {
+    keys: Option<ResMut<'w, ButtonInput<KeyCode>>>,
+    buttons: Option<ResMut<'w, ButtonInput<MouseButton>>>,
+    wheel: Option<ResMut<'w, AccumulatedMouseScroll>>,
+}
+
+/// What the journal sends on: HUD actions and page gestures.
+#[derive(SystemParam)]
+struct JournalOut<'w> {
+    actions: MessageWriter<'w, HudAction>,
+    gestures: MessageWriter<'w, JournalGesture>,
+}
+
 /// Reads the journal's keys. While it is open, also takes every other key,
 /// the wheel and the right button away from the game, before any system of
 /// the game looks at them: the party does not walk and the camera does not
 /// turn behind the page.
-#[allow(clippy::too_many_arguments)]
 fn hold_the_input(
     time: Res<Time>,
     open: Res<JournalOpen>,
     mode: Res<State<Mode>>,
-    keys: Option<ResMut<ButtonInput<KeyCode>>>,
-    buttons: Option<ResMut<ButtonInput<MouseButton>>>,
-    wheel: Option<ResMut<AccumulatedMouseScroll>>,
+    input: HeldInput,
     mut held_keys: ResMut<HeldKeys>,
     pages: Query<&ComputedNode, With<JournalPage>>,
-    mut actions: MessageWriter<HudAction>,
-    mut gestures: MessageWriter<JournalGesture>,
+    out: JournalOut,
 ) {
+    let HeldInput {
+        keys,
+        buttons,
+        wheel,
+    } = input;
+    let JournalOut {
+        mut actions,
+        mut gestures,
+    } = out;
     if matches!(mode.get(), Mode::Title | Mode::Editor) {
         return;
     }
