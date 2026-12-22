@@ -22,6 +22,7 @@ pub mod command;
 pub mod crime;
 pub mod crossing;
 pub mod data;
+pub mod deeds;
 pub mod dialogue;
 pub mod edits;
 pub mod encounter;
@@ -102,6 +103,7 @@ pub use data::{
     DataError, FactionEntry, FactionsFile, PersonFile, RoadData, ScheduleData, SpanData, StartData,
     TreeProblem, WorldFile,
 };
+pub use deeds::{deeds_to_reach, step_cost, Deed, DeedDone, FoeKind, MAX_LEVEL};
 pub use dialogue::{
     default_tree, Action, Choice, Compare, Condition, DialogueTree, Entry, Frame, Node, Sprite,
     Topic, TopicPlace, DEFAULT_START,

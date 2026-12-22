@@ -78,6 +78,8 @@ impl World {
         if !self.in_command {
             let more = self.run_quests(&events);
             events.extend(more);
+            let deeds = self.record_deeds(&events);
+            events.extend(deeds);
         }
         ClockAdvance {
             minutes: moved,
@@ -229,6 +231,8 @@ impl World {
         if !self.in_command && (minutes > 0 || !events.is_empty()) {
             let more = self.run_quests(&events);
             events.extend(more);
+            let deeds = self.record_deeds(&events);
+            events.extend(deeds);
         }
         ClockAdvance {
             minutes,

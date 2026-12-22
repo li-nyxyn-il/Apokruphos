@@ -102,7 +102,7 @@ fn the_party_walks_from_sthepenhall_to_atzhaim() {
         .find_site("south gate")
         .unwrap();
     assert_eq!(
-        events[events.len() - 2..],
+        events[events.len() - 3..],
         [
             Event::Arrived {
                 at: atzhaim,
@@ -112,6 +112,11 @@ fn the_party_walks_from_sthepenhall_to_atzhaim() {
                 at: atzhaim,
                 gate: south_gate,
                 on: world.date
+            },
+            Event::DeedDone {
+                people: vec![varif_core::PersonId(0), varif_core::PersonId(1)],
+                deed: varif_core::Deed::TempleCity("atzhaim".into()),
+                worth: 1
             },
         ]
     );

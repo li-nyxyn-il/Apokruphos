@@ -9,6 +9,7 @@ use super::{
 };
 use crate::character::{Item, ItemType};
 use crate::command::{AdvanceKind, CommandError, Event};
+use crate::deeds::{Deed, FoeKind};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
 use crate::mob::{mob, Horse, MobId, HORSE};
@@ -771,11 +772,36 @@ impl World {
             self.cleared
                 .insert(chunk, crate::roam::day_number(self.date));
         }
+        let won = outcome == Outcome::Won(Side::PARTY);
         events.push(Event::FightEnded {
             fight: active.fight.id,
             outcome,
         });
+        events.extend(self.foes_faced(&active, won));
         events
+    }
+
+    /// The kinds of foe the party came through a fight with, each a deed the
+    /// first time ([`crate::deeds`]): for everyone in it when the party won,
+    /// and otherwise for those who got away.
+    fn foes_faced(&mut self, active: &ActiveFight, won: bool) -> Vec<Event> {
+        let mut through = Vec::new();
+        let mut kinds = BTreeSet::new();
+        for (key, fighter) in &active.fight.fighters {
+            if fighter.side == Side::PARTY {
+                if won || fighter.standing == Standing::Fled {
+                    through.extend(active.person_of(*key));
+                }
+            } else if let Some(mob) = active.mob_of(*key) {
+                kinds.insert(FoeKind::Mob(mob.clone()));
+            } else if let Some(profile) = active.fight.ai.profiles.get(key) {
+                kinds.insert(FoeKind::Person(profile.archetype));
+            }
+        }
+        kinds
+            .into_iter()
+            .filter_map(|kind| self.do_deed(&through, Deed::Foe(kind), 1))
+            .collect()
     }
 
     /// Writes each party horse back from the fight (C7): its health,

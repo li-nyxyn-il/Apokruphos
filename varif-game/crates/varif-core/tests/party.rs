@@ -107,10 +107,18 @@ fn entering_yhlgrym_asks_about_jonnoj_each_time() {
     let events = walk(&mut world, &["falls"]);
     assert!(offers(&events).is_empty());
 
-    // Coming back into Yhlgrym, the offer comes after the gate.
+    // Coming back into Yhlgrym, the offer comes after the gate, and only
+    // the deed of reaching the city after it.
     let events = walk(&mut world, &["yhlgrym"]);
     assert_eq!(offers(&events), [jonnoj]);
-    assert!(matches!(events.last(), Some(Event::RecruitOffered { .. })));
+    assert!(matches!(
+        events[events.len() - 3..],
+        [
+            Event::EnteredBy { .. },
+            Event::RecruitOffered { .. },
+            Event::DeedDone { .. }
+        ]
+    ));
 
     // Answering no needs no command: he stays, and is asked again next time.
     let events = walk(&mut world, &["falls", "yhlgrym"]);

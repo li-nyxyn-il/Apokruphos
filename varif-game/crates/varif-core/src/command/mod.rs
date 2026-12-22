@@ -11,6 +11,7 @@ use crate::combat::{
 };
 use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 use crate::crossing::CrossingState;
+use crate::deeds::Deed;
 use crate::dialogue::Action;
 use crate::faction::{Faction, FactionId, FactionKind, RoleId, MAX_HOSTILITY, MIN_HOSTILITY};
 use crate::fatigue::{
@@ -470,7 +471,8 @@ impl World {
     /// Every command is checked in full before anything changes, so an `Err`
     /// always leaves the world exactly as it was. After a command is
     /// accepted, quests move on ([`World::run_quests`]) and their events
-    /// follow the command's.
+    /// follow the command's. The deeds in all of that ([`crate::deeds`])
+    /// come last.
     pub fn apply(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
         let outer = !self.in_command;
         self.in_command = true;
@@ -483,6 +485,8 @@ impl World {
         if outer {
             let more = self.run_quests(&events);
             events.extend(more);
+            let deeds = self.record_deeds(&events);
+            events.extend(deeds);
         }
         Ok(events)
     }

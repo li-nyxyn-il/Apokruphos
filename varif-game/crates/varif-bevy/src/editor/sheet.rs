@@ -134,7 +134,7 @@ pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, _context: &EditorContext) {
             ui.end_row();
 
             ui.label("Level");
-            ui.add(egui::DragValue::new(&mut sheet.level).range(1..=u32::MAX));
+            ui.add(egui::DragValue::new(&mut sheet.level).range(1..=varif_core::MAX_LEVEL));
             ui.end_row();
         });
 }

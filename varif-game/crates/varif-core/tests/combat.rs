@@ -530,8 +530,14 @@ fn defending_lowers_the_chance_to_be_hit() {
         ..a.clone()
     };
     assert_eq!(to_hit(&tired, &b, false), 54);
-    let veteran = Combatant { level: 50, ..a };
-    assert_eq!(to_hit(&veteran, &b, false), 95);
+    // The best person there can be, and one past the ceiling.
+    let master = Combatant { level: 30, ..a };
+    assert_eq!(to_hit(&master, &b, false), 82);
+    let beyond = Combatant {
+        level: 90,
+        ..master
+    };
+    assert_eq!(to_hit(&beyond, &b, false), 95);
 }
 
 #[test]
