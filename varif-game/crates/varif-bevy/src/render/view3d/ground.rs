@@ -36,6 +36,7 @@ use varif_core::{
     World as VarifWorld, WorldCell, WorldGen, WorldMaps, CHUNK_SIZE,
 };
 
+use super::plants::{mesh_props, PropMeshes};
 use super::stream::{Job, Streamer};
 use super::surface::{
     pack_surface_vertex, surface_material, PixelBase, PixelBaseUniform, SurfaceLighting,
@@ -120,7 +121,7 @@ pub struct TerrainChunk(pub ChunkCoord);
 pub struct TerrainStream {
     pub streamer: Streamer,
     generating: Vec<Task<Chunk>>,
-    meshing: Vec<(ChunkCoord, Task<TerrainMesh>)>,
+    meshing: Vec<(ChunkCoord, Task<(TerrainMesh, PropMeshes)>)>,
     entities: BTreeMap<ChunkCoord, Entity>,
 }
 
@@ -435,7 +436,7 @@ pub(crate) fn stream_terrain(
     let mut i = 0;
     while i < stream.meshing.len() {
         let coord = stream.meshing[i].0;
-        if let Some(mesh) = check_ready(&mut stream.meshing[i].1) {
+        if let Some((mesh, props)) = check_ready(&mut stream.meshing[i].1) {
             drop(stream.meshing.swap_remove(i));
             if stream.streamer.meshed(coord) {
                 let entity = commands
@@ -445,6 +446,16 @@ pub(crate) fn stream_terrain(
                         Transform::from_translation(chunk_position(coord, *origin)),
                         TerrainChunk(coord),
                     ))
+                    .with_children(|chunk| {
+                        for (shows, mesh) in props.parts() {
+                            chunk.spawn((
+                                Mesh3d(meshes.add(to_bevy_mesh(mesh, &ground.palette))),
+                                MeshMaterial3d(material.0.clone()),
+                                Transform::default(),
+                                shows,
+                            ));
+                        }
+                    })
                     .id();
                 stream.entities.insert(coord, entity);
             }
@@ -485,7 +496,13 @@ pub(crate) fn stream_terrain(
                             &palette,
                             &mut mesh,
                         );
-                        mesh
+                        let props = gen
+                            .scatter
+                            .as_ref()
+                            .map_or_else(PropMeshes::default, |table| {
+                                mesh_props(table, coord, &neighbourhood, &palette)
+                            });
+                        (mesh, props)
                     }),
                 ));
             }

@@ -99,6 +99,10 @@ fn the_table_reads_and_refuses_what_it_should() {
             r#"(props: [(key: "a", name: "A", blocks: true), (key: "a", name: "B", blocks: false)], biomes: [])"#,
             "two props",
         ),
+        (
+            r#"(props: [(key: "a", name: "A", blocks: true)], biomes: [(biome: "shentzlia", scatter: [(prop: "a", per_thousand: 3, from_metres: 900, below_metres: 900)])])"#,
+            "empty height band",
+        ),
     ];
     for (text, names) in refused {
         let error = ScatterTable::from_text(text, &biomes)
@@ -106,6 +110,109 @@ fn the_table_reads_and_refuses_what_it_should() {
             .to_string();
         assert!(error.contains(names), "{names}: {error}");
     }
+}
+
+const TREES: [&str; 11] = [
+    "koniphyr",
+    "willow_branch_pine",
+    "bahklia",
+    "merrywood",
+    "skhok",
+    "ebynwood",
+    "oak",
+    "maple",
+    "southern_pine",
+    "laezyryn",
+    "pine",
+];
+
+/// Each biome grows its canon plants (Flora 6.1, with the rulings of 21 Dec
+/// 2026) and a biome with none grows nothing. Trees block, flowers do not.
+#[test]
+fn each_biome_grows_its_canon_plants() {
+    let biomes = BiomeTable::from_text(TABLE).unwrap();
+    let t = table();
+    let grown = |biome: &str| -> Vec<&str> {
+        t.rules[biomes.find(biome).unwrap()]
+            .iter()
+            .map(|r| t.props[r.prop].key.as_str())
+            .collect()
+    };
+    let canon: [(&str, &[&str]); 7] = [
+        (
+            "shentzlia",
+            &["saltbush", "bahklia", "koniphyr", "willow_branch_pine"],
+        ),
+        ("upper_shentz", &["sage", "redweed"]),
+        ("yhlvyn_gorge", &["merrywood", "skhok", "koniphyr_flower"]),
+        (
+            "maphlia_piedmont",
+            &["ebynwood", "merrywood", "niaphyr", "zeiphyr"],
+        ),
+        ("greenwood", &["merrywood", "oak", "maple", "southern_pine"]),
+        (
+            "ptormyk_valley",
+            &["yellow_grass", "laezyryn", "pine", "bleja"],
+        ),
+        ("vin_vonelhyl", &["pine"]),
+    ];
+    for (biome, plants) in canon {
+        let grown = grown(biome);
+        for plant in plants {
+            assert!(grown.contains(plant), "{plant} in {biome}");
+        }
+        for tree in TREES {
+            assert_eq!(
+                grown.contains(&tree),
+                plants.contains(&tree),
+                "{tree} in {biome}"
+            );
+        }
+    }
+    for bare in [
+        "shentz_ptormia_belt",
+        "koloudian_desert",
+        "aphlora_lowlands",
+        "yhlmahn",
+        "kamlor",
+    ] {
+        assert_eq!(grown(bare), Vec::<&str>::new(), "{bare}");
+    }
+    for tree in TREES {
+        assert!(t.props[t.find(tree).unwrap()].blocks, "{tree} blocks");
+    }
+    for flower in ["niaphyr", "zeiphyr", "koniphyr_flower"] {
+        assert!(!t.props[t.find(flower).unwrap()].blocks, "{flower}");
+    }
+}
+
+/// Shentzlia is one biome in three height bands: bahklia on the valley
+/// floor, conifers above it, and neither tree nor grass on the bare hyls.
+#[test]
+fn shentzlia_grows_different_plants_as_the_ground_rises() {
+    let shentzlia = BiomeTable::from_text(TABLE).unwrap().find("shentzlia");
+    let t = table();
+    let found = |metres: i32| -> BTreeMap<&str, u32> {
+        let mut found = BTreeMap::new();
+        for y in 0..200 {
+            for x in 0..200 {
+                if let Some(p) = t.prop_at(9, WorldCell::new(x, y), shentzlia, metres) {
+                    *found.entry(t.props[p].key.as_str()).or_insert(0) += 1;
+                }
+            }
+        }
+        found
+    };
+    let (floor, conifers, hyl) = (found(1000), found(1400), found(1700));
+    assert!(floor.contains_key("bahklia") && floor.contains_key("saltbush"));
+    assert!(!floor.contains_key("willow_branch_pine"));
+    assert!(!conifers.contains_key("bahklia") && !conifers.contains_key("saltbush"));
+    assert!(conifers["koniphyr"] > 4 * floor["koniphyr"]);
+    assert!(conifers.contains_key("willow_branch_pine"));
+    for plant in TREES.iter().chain(&["tufts", "dry_grass", "saltbush"]) {
+        assert!(!hyl.contains_key(plant), "{plant} on the bare hyls");
+    }
+    assert!(hyl.contains_key("small_bush") && hyl.contains_key("boulder"));
 }
 
 #[test]
@@ -223,7 +330,7 @@ fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
             if biome == Some(gorge) {
                 gorge_cells += 1;
             }
-            if let Some(p) = t.prop_at(3, cell, biome) {
+            if let Some(p) = t.prop_at(3, cell, biome, 0) {
                 if biome == Some(gorge) {
                     by_prop.entry(p).or_default().push(cell);
                 }
@@ -278,7 +385,7 @@ fn chunks_agree_on_props_along_their_borders() {
                 let flags = chunk.flags(x, y);
                 let free = flags & (ROAD | WATER) == 0 && !stamps.reserved(cell);
                 let want = if free {
-                    t.prop_at(1, cell, chunk.biome(x, y))
+                    t.prop_at(1, cell, chunk.biome(x, y), i32::from(chunk.height(x, y)))
                 } else {
                     None
                 };

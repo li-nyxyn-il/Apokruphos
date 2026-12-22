@@ -5,9 +5,9 @@
 mod common;
 use common::FIRST_LEG;
 use varif_core::{
-    load_world, parse_world_file, Bubble, BubbleError, Command, Distance, GameMinutes, GameSave,
-    Journey, PersonId, PlaceId, RoadLeg, ScatterTable, Schedule, Span, Whereabouts, World,
-    WorldCell, WorldGen, WorldMaps, BUBBLE_SIDE, ROAD,
+    chunk::BLOCKED, load_world, parse_world_file, Bubble, BubbleError, Command, Distance,
+    GameMinutes, GameSave, Journey, PersonId, PlaceId, RoadLeg, ScatterTable, Schedule, Span,
+    Whereabouts, World, WorldCell, WorldGen, WorldMaps, BUBBLE_SIDE, ROAD,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
@@ -186,6 +186,73 @@ fn dropping_in_twice_at_the_same_moment_gives_the_same_scene() {
     let first = Bubble::drop_in(&world, &gen).unwrap();
     let again = Bubble::drop_in(&world, &ground_with_props(&world)).unwrap();
     assert_eq!(first, again);
+}
+
+/// Travel across country and saves from before a plant grew know nothing of
+/// props, so the party can turn up inside a tree. It can walk out, and not
+/// back in.
+#[test]
+fn a_party_standing_in_a_tree_can_step_out_of_it() {
+    let mut world = first_leg();
+    let gen = ground_with_props(&world);
+    let half = |world: &mut World| {
+        on_the_road(
+            world,
+            "yhlgrym",
+            "atzhaim",
+            Distance::from_walk_minutes(2000),
+        );
+    };
+    half(&mut world);
+    let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+    // Off the road by one step, then moved into the nearest tree with a
+    // level way out.
+    let steps = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    let off = steps
+        .iter()
+        .map(|&(dx, dy)| bubble.party.offset(dx, dy))
+        .find(|&c| {
+            bubble
+                .cell(c)
+                .is_some_and(|(_, f)| f & (ROAD | BLOCKED) == 0)
+                && bubble.clone().step(&mut world.clone(), &gen, c).is_ok()
+        });
+    let off = off.expect("open ground beside the road");
+    bubble.step(&mut world, &gen, off).unwrap();
+    bubble.mobs.clear();
+    let (tree, out) = bubble
+        .chunks
+        .values()
+        .flat_map(|chunk| {
+            (0..32 * 32).filter_map(|i| {
+                let (x, y) = (i % 32, i / 32);
+                (chunk.prop(x, y).is_some() && chunk.blocked(x, y)).then(|| chunk.coord.cell(x, y))
+            })
+        })
+        .find_map(|tree| {
+            let (height, _) = bubble.cell(tree)?;
+            steps
+                .iter()
+                .map(|&(dx, dy)| tree.offset(dx, dy))
+                .find(|&c| {
+                    bubble.cell(c).is_some_and(|(h, f)| {
+                        h.abs_diff(height) <= 1
+                            && f & ROAD == 0
+                            && varif_core::chunk::cell_walkable(f)
+                    })
+                })
+                .map(|out| (tree, out))
+        })
+        .expect("a tree stands near the road");
+    world.off_road.as_mut().unwrap().cell = tree;
+    bubble.party = tree;
+    bubble.step(&mut world, &gen, out).unwrap();
+    assert_eq!(bubble.party, out);
+    bubble.mobs.clear();
+    assert_eq!(
+        bubble.step(&mut world, &gen, tree),
+        Err(BubbleError::CannotStep(tree))
+    );
 }
 
 #[test]

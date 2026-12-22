@@ -9,9 +9,24 @@
 // waymarker (set by the road, not scattered), cart ruts and shallow puddles
 // (road and water decals) are left out.
 //
-// ASSUMPTION: every density below is a PLACEHOLDER for the slice's three
-// placeholder biomes and Upper Shentz, to retune on the real biome map and
-// the tile kits. Biomes not listed get no scatter yet.
+// The plants are the canon ones of Flora (Design) 6.1 with Casimir's rulings
+// of 21 Dec 2026: the koniphyr is needle-leaved, laezyryn and pine grow in the
+// Ptormyk valley, and pine in the Vin. A biome with no canon plants (the
+// mountain belt, the desert, Aphlora, Yhlmahn, Kamlor) is not listed and gets
+// nothing. Trees block and flowers do not. Crops, orchards and marshes belong
+// to the farmland and marsh overlays, not here. "koniphyr_flower" is the
+// crimson field flower the manuscript spells konyphyr: one word with the tree
+// (Casimir, 16 Dec 2026), two plants on the Flora page.
+//
+// from_metres and below_metres hold a rule to a band of height: Shentzlia is
+// one biome in three bands (Casimir, 6 Dec 2026), the valley floor, the
+// conifers from 1,250 m and the bare hyls from 1,600 m.
+//
+// New rules go at the end of a biome's list: a rule's place in the list is
+// part of its draw, so an earlier one would move every prop after it.
+//
+// ASSUMPTION: every density and band height below is a PLACEHOLDER, to retune
+// on the real maps.
 (
     props: [
         (key: "tufts", name: "Tufts", blocks: false),
@@ -22,6 +37,28 @@
         (key: "cairn", name: "Cairn", blocks: true),
         (key: "boulder", name: "Boulder", blocks: true),
         (key: "dense_bush", name: "Dense bush", blocks: true),
+        // Trees.
+        (key: "koniphyr", name: "Koniphyr", blocks: true),
+        (key: "willow_branch_pine", name: "Willow branch pine", blocks: true),
+        (key: "bahklia", name: "Bahklia", blocks: true),
+        (key: "merrywood", name: "Merrywood", blocks: true),
+        (key: "skhok", name: "Skhok", blocks: true),
+        (key: "ebynwood", name: "Ebynwood", blocks: true),
+        (key: "oak", name: "Oak", blocks: true),
+        (key: "maple", name: "Maple", blocks: true),
+        (key: "southern_pine", name: "Southern pine", blocks: true),
+        (key: "laezyryn", name: "Laezyryn", blocks: true),
+        (key: "pine", name: "Pine", blocks: true),
+        // Flowers, seen in spring only.
+        (key: "niaphyr", name: "Niaphyr", blocks: false),
+        (key: "zeiphyr", name: "Zeiphyr", blocks: false),
+        (key: "koniphyr_flower", name: "Koniphyr flower", blocks: false),
+        // Low plants.
+        (key: "saltbush", name: "Saltbush", blocks: false),
+        (key: "sage", name: "Sage", blocks: false),
+        (key: "redweed", name: "Redweed", blocks: false),
+        (key: "yellow_grass", name: "Yellow grass", blocks: false),
+        (key: "bleja", name: "Bleja", blocks: false),
     ],
     biomes: [
         (
@@ -29,11 +66,16 @@
             scatter: [
                 (prop: "boulder", per_thousand: 2),
                 (prop: "dense_bush", per_thousand: 3),
-                (prop: "stump", per_thousand: 1),
+                (prop: "stump", per_thousand: 1, below_metres: 1600),
                 (prop: "small_bush", per_thousand: 10),
                 (prop: "small_stones", per_thousand: 10),
-                (prop: "dry_grass", per_thousand: 30),
-                (prop: "tufts", per_thousand: 60),
+                (prop: "dry_grass", per_thousand: 30, below_metres: 1600),
+                (prop: "tufts", per_thousand: 60, below_metres: 1600),
+                (prop: "saltbush", per_thousand: 25, below_metres: 1250),
+                (prop: "bahklia", per_thousand: 4, below_metres: 1250),
+                (prop: "koniphyr", per_thousand: 2, below_metres: 1250),
+                (prop: "koniphyr", per_thousand: 20, from_metres: 1250, below_metres: 1600),
+                (prop: "willow_branch_pine", per_thousand: 8, from_metres: 1250, below_metres: 1600),
             ],
         ),
         (
@@ -44,6 +86,8 @@
                 (prop: "small_bush", per_thousand: 15),
                 (prop: "small_stones", per_thousand: 30),
                 (prop: "tufts", per_thousand: 40),
+                (prop: "sage", per_thousand: 60),
+                (prop: "redweed", per_thousand: 12),
             ],
         ),
         (
@@ -52,6 +96,10 @@
                 (prop: "boulder", per_thousand: 8),
                 (prop: "small_stones", per_thousand: 50),
                 (prop: "tufts", per_thousand: 10),
+                (prop: "merrywood", per_thousand: 5),
+                (prop: "skhok", per_thousand: 5),
+                (prop: "small_bush", per_thousand: 10),
+                (prop: "koniphyr_flower", per_thousand: 80),
             ],
         ),
         (
@@ -63,6 +111,34 @@
                 (prop: "small_bush", per_thousand: 12),
                 (prop: "dry_grass", per_thousand: 30),
                 (prop: "tufts", per_thousand: 50),
+                (prop: "ebynwood", per_thousand: 4),
+                (prop: "merrywood", per_thousand: 2),
+                (prop: "niaphyr", per_thousand: 25),
+                (prop: "zeiphyr", per_thousand: 20),
+            ],
+        ),
+        (
+            biome: "greenwood",
+            scatter: [
+                (prop: "merrywood", per_thousand: 8),
+                (prop: "oak", per_thousand: 10),
+                (prop: "maple", per_thousand: 8),
+                (prop: "southern_pine", per_thousand: 8),
+            ],
+        ),
+        (
+            biome: "ptormyk_valley",
+            scatter: [
+                (prop: "yellow_grass", per_thousand: 90),
+                (prop: "laezyryn", per_thousand: 5),
+                (prop: "pine", per_thousand: 3),
+                (prop: "bleja", per_thousand: 6),
+            ],
+        ),
+        (
+            biome: "vin_vonelhyl",
+            scatter: [
+                (prop: "pine", per_thousand: 12),
             ],
         ),
     ],
