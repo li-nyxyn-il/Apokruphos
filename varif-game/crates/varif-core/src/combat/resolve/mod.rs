@@ -10,6 +10,9 @@ use super::wound::{Severity, DOWNED_SEVERITY};
 use super::{Fight, Purpose, OUTSIDE_SUB_STEPS};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod runners;
+use runners::*;
+
 /// The chance to hit before modifiers, out of 100. PLACEHOLDER.
 pub const BASE_HIT: u32 = 60;
 /// What a Defend takes off a strike's chance to hit. PLACEHOLDER.
@@ -99,34 +102,6 @@ pub fn soaked(raw: u32, defender: &Combatant, struck: Struck) -> u32 {
         Struck::MountResilience => mount.map_or(0, |m| m.willpower() / 20),
     };
     raw.saturating_sub(soak).max(1)
-}
-
-#[derive(Clone, Debug)]
-enum Active {
-    /// A move to a fixed cell, or to the nearest exit when `flee` is set.
-    /// `route` is what is left of the path planned when it started.
-    Route { route: VecDeque<Cell>, flee: bool },
-    /// Following a fighter until within `band`.
-    Follow { target: ActorKey, band: RangeBand },
-    /// A fixed-length order with `left` sub-steps to run, this one included.
-    Fixed { order: Order, left: u8 },
-}
-
-#[derive(Clone, Debug)]
-struct Runner {
-    queue: VecDeque<Order>,
-    active: Option<Active>,
-    condition: Option<Condition>,
-    /// Speed for the round, read at its start.
-    speed: u32,
-    credit: u32,
-    /// The start cell, then every cell entered this round, in order.
-    path: Vec<Cell>,
-    moved_last: bool,
-    /// Reached an exit this sub-step.
-    arrived_at_exit: bool,
-    /// Gives up at the end of this sub-step.
-    yielding: bool,
 }
 
 impl Fight {
@@ -936,112 +911,6 @@ impl Fight {
             if let Some(fighter) = self.fighters.get_mut(&key) {
                 fighter.cell = end;
             }
-        }
-    }
-}
-
-/// True when `trigger` holds for `actor` at the end of the last sub-step.
-fn fires(
-    trigger: Trigger,
-    actor: ActorKey,
-    prev: &BTreeMap<ActorKey, Combatant>,
-    last_attacked: &BTreeSet<ActorKey>,
-    last_downed: &BTreeSet<ActorKey>,
-) -> bool {
-    let Some(me) = prev.get(&actor) else {
-        return false;
-    };
-    match trigger {
-        Trigger::Attacked => last_attacked.contains(&actor),
-        Trigger::EnemyEngaged => prev.values().any(|other| {
-            other.key != actor
-                && other.is_up()
-                && other.side != me.side
-                && RangeBand::Engaged.reaches(me.cell, other.cell)
-        }),
-        Trigger::TargetInBand { target, band } => prev
-            .get(&target)
-            .is_some_and(|t| t.is_up() && band.reaches(me.cell, t.cell)),
-        Trigger::HealthBelow { percent } => {
-            u64::from(me.health) * 100 < u64::from(percent) * u64::from(me.max_health)
-        }
-        Trigger::AllyDowned => last_downed
-            .iter()
-            .any(|downed| *downed != actor && prev.get(downed).is_some_and(|d| d.side == me.side)),
-    }
-}
-
-/// What a sub-step's strikes and rites did, before it lands (stage 6).
-struct Blows {
-    harm: BTreeMap<(ActorKey, Struck), u32>,
-    /// Spirits taking harm from a rite or a spirit-bane blow this sub-step:
-    /// brought down now, they are banished.
-    spirit_blows: BTreeSet<ActorKey>,
-    wounds: Vec<(ActorKey, Severity, bool)>,
-    attacked: BTreeSet<ActorKey>,
-}
-
-/// Stage 1: conditions that fire replace the rest of their fighter's plan.
-fn fire_conditions(
-    runners: &mut BTreeMap<ActorKey, Runner>,
-    prev: &BTreeMap<ActorKey, Combatant>,
-    last_attacked: &BTreeSet<ActorKey>,
-    last_downed: &BTreeSet<ActorKey>,
-    events: &mut Vec<CombatEvent>,
-) {
-    // 1. Conditions.
-    for (&key, runner) in runners.iter_mut() {
-        let Some(condition) = runner.condition else {
-            continue;
-        };
-        if fires(condition.trigger, key, prev, last_attacked, last_downed) {
-            runner.condition = None;
-            runner.queue = VecDeque::from([condition.then]);
-            runner.active = None;
-            runner.credit = 0;
-            events.push(CombatEvent::ConditionFired {
-                actor: key,
-                trigger: condition.trigger,
-            });
-        }
-    }
-}
-
-/// Counts every fixed order down one sub-step, and returns the wards and
-/// dismounts that finish now.
-fn tick_windups(runners: &mut BTreeMap<ActorKey, Runner>) -> Vec<(ActorKey, Order)> {
-    // Wards and dismounts that finish this sub-step.
-    let finishing: Vec<(ActorKey, Order)> = runners
-        .iter()
-        .filter_map(|(&key, r)| match r.active {
-            Some(Active::Fixed {
-                order: order @ (Order::Ward | Order::Dismount),
-                left: 1,
-            }) => Some((key, order)),
-            _ => None,
-        })
-        .collect();
-    for runner in runners.values_mut() {
-        if let Some(Active::Fixed { left, .. }) = &mut runner.active {
-            *left -= 1;
-            if *left == 0 {
-                runner.active = None;
-            }
-        }
-    }
-    finishing
-}
-
-/// A thrown rider drops the rest of its orders and plans on foot next
-/// round.
-fn throw_riders(runners: &mut BTreeMap<ActorKey, Runner>, thrown: BTreeSet<ActorKey>) {
-    // A thrown rider drops the rest of its orders, like a Downed
-    // fighter, and plans on foot next round (AI design 8.5).
-    for key in thrown {
-        if let Some(runner) = runners.get_mut(&key) {
-            runner.queue.clear();
-            runner.active = None;
-            runner.condition = None;
         }
     }
 }
