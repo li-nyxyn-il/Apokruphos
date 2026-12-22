@@ -4,7 +4,7 @@
 //! [`varif_core::pump::apply_elapsed_frame`], and through the [`GameLog`] so the run replays exactly.
 //! Its events join the [`CoreEvent`] stream. The clock waits while the
 //! playback queue plays, so the world never runs ahead of what is shown, and
-//! while the player reads the journal.
+//! while the player reads the journal or trades.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -14,7 +14,7 @@ use varif_core::pump::{apply_elapsed_frame, is_running};
 use super::commands::{apply_commands, CoreEvent};
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
-use super::travel::JournalOpen;
+use super::travel::OpenPages;
 use super::world_res::{GameLog, GameWorld};
 use super::GameSet;
 
@@ -57,7 +57,7 @@ pub(crate) struct ClockCarries<'w> {
 pub(crate) fn pump_clock(
     time: Res<Time>,
     queue: Option<Res<PlaybackQueue>>,
-    journal: Option<Res<JournalOpen>>,
+    pages: OpenPages,
     mut game: ResMut<GameWorld>,
     mut log: ResMut<GameLog>,
     carries: ClockCarries,
@@ -67,7 +67,7 @@ pub(crate) fn pump_clock(
         mut carry,
         mut ground,
     } = carries;
-    if queue.is_some_and(|queue| queue.0.busy()) || journal.is_some_and(|open| open.0) {
+    if queue.is_some_and(|queue| queue.0.busy()) || pages.any() {
         return;
     }
     if !is_running(&game.0) {

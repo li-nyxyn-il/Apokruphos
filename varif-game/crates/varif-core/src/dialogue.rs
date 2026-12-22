@@ -392,6 +392,20 @@ pub enum Action {
     /// The NPC teaches the player the litany, and the names it speaks
     /// ([`crate::rites`]). Offered only by an NPC who knows it.
     TeachLitany,
+    /// The NPC, a merchant, shows the player what they have
+    /// ([`crate::World::trade_view`]), or says why they are not trading.
+    ShowWares,
+}
+
+/// What a merchant is asked to open a trade, offered at every hub after the
+/// topics.
+pub(crate) fn trade_choice() -> Choice {
+    Choice {
+        text: "Show me what you have.".to_string(),
+        when: Condition::Always,
+        actions: vec![Action::ShowWares],
+        next: Some(crate::quest::BACK.to_string()),
+    }
 }
 
 /// What a Kraiark who would teach the litany is asked, offered at every hub

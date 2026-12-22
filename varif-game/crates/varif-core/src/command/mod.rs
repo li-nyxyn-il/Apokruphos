@@ -38,6 +38,7 @@ pub use debug::{DebugCommand, Stat};
 use error::missing_node;
 pub use error::CommandError;
 pub use event::{Event, MemberFatigue, MemberResilience};
+pub use items::Packed;
 
 mod camp;
 mod clock;
@@ -502,10 +503,17 @@ impl World {
         {
             return Err(CommandError::InFight);
         }
-        if self.conversation.is_some()
-            && !matches!(command, Command::Say { .. } | Command::EndConversation)
-        {
-            return Err(CommandError::InConversation);
+        // A deal is struck while talking to the merchant, and a party can put
+        // something down to make room for what it buys.
+        if let Some(speaker) = self.conversation {
+            let allowed = match &command {
+                Command::Say { .. } | Command::EndConversation | Command::Drop { .. } => true,
+                Command::Trade { person, .. } => *person == speaker,
+                _ => false,
+            };
+            if !allowed {
+                return Err(CommandError::InConversation);
+            }
         }
         if self.off_road.is_some()
             && matches!(

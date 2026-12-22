@@ -1,8 +1,9 @@
 //! People: the person record, and the world's questions about the party, where people are and what they say.
 
 use super::*;
-use crate::dialogue::litany_choice;
+use crate::dialogue::{litany_choice, trade_choice};
 use crate::rites::TEACH_LITANY_ATTITUDE;
+use crate::trade::trade_book;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
@@ -425,6 +426,13 @@ impl World {
                         topic: Some(topic_id),
                     });
                 }
+            }
+            let trades = |person: &Person| trade_book().merchant(&person.key).is_some();
+            if self.person(id).is_some_and(trades) {
+                out.push(Offered {
+                    choice: trade_choice(),
+                    topic: None,
+                });
             }
             if self.would_teach_litany(id) {
                 out.push(Offered {

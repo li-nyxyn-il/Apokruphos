@@ -3,6 +3,17 @@
 use super::*;
 use crate::character::fewest_coins;
 
+/// One line of what the party's packs hold ([`World::party_pack`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Packed {
+    pub name: String,
+    pub count: u32,
+    /// What all of them weigh together.
+    pub load: u32,
+    /// They have a part in a story, and can be neither sold nor dropped.
+    pub story: bool,
+}
+
 impl World {
     /// How many of `item_type` the party carries.
     pub(super) fn party_holding(&self, item_type: ItemType) -> u32 {
@@ -101,6 +112,34 @@ impl World {
         }
         self.take_from_party(count, spare);
         Ok(vec![Event::Dropped { item: name, count }])
+    }
+
+    /// Everything in the party's packs but coins, each kind on one line.
+    pub fn party_pack(&self) -> Vec<Packed> {
+        let mut pack: Vec<Packed> = Vec::new();
+        let carried = self
+            .party()
+            .filter_map(|person| person.sheet.as_ref())
+            .flat_map(|sheet| &sheet.inventory)
+            .filter(|item| item.item_type.coin_value().is_none());
+        for item in carried {
+            match pack
+                .iter_mut()
+                .find(|line| line.name == item.name && line.story == item.story)
+            {
+                Some(line) => {
+                    line.count = line.count.saturating_add(item.count);
+                    line.load = line.load.saturating_add(item.load());
+                }
+                None => pack.push(Packed {
+                    name: item.name.clone(),
+                    count: item.count,
+                    load: item.load(),
+                    story: item.story,
+                }),
+            }
+        }
+        pack
     }
 
     /// What everything in the party's packs weighs. What they wear is not
