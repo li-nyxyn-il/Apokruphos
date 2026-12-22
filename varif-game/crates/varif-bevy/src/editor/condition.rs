@@ -4,7 +4,7 @@
 use super::widgets::{enum_combo, faction_combo, knowledge_editor, new_knowledge, role_combo};
 use bevy_egui::egui;
 use std::hash::Hash;
-use varif_core::{Band, Bucket, Compare, Condition, Faction, FactionId, RoleId};
+use varif_core::{Akstada, Band, Bucket, Compare, Condition, Faction, FactionId, RoleId};
 
 /// What the condition editor needs to know beyond the condition itself.
 pub struct ConditionContext {
@@ -14,7 +14,7 @@ pub struct ConditionContext {
     pub factions: Vec<Faction>,
 }
 
-const NAMES: [&str; 33] = [
+const NAMES: [&str; 35] = [
     "Always",
     "All of",
     "Any of",
@@ -48,6 +48,8 @@ const NAMES: [&str; 33] = [
     "Player belongs within a faction",
     "Person is dead",
     "About another person",
+    "Party can pay",
+    "Akstada is up tonight",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -86,6 +88,8 @@ fn variant_index(condition: &Condition) -> usize {
         Condition::PlayerInFaction(_) => 30,
         Condition::PersonDead(_) => 31,
         Condition::About { .. } => 32,
+        Condition::CanPay { .. } => 33,
+        Condition::AkstadaUp(_) => 34,
     }
 }
 
@@ -155,6 +159,8 @@ fn default_of(index: usize) -> Condition {
             person: String::new(),
             cond: Box::new(Condition::Always),
         },
+        33 => Condition::CanPay { copper: 1 },
+        34 => Condition::AkstadaUp(Akstada::ALL[0]),
         _ => Condition::IsFactionHead(FactionId::ECUMENCI),
     }
 }
@@ -446,6 +452,13 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
             ui.add(egui::DragValue::new(count).range(0..=u32::MAX));
             ui.label("of");
             name_field(ui, item, "item name");
+        }
+        Condition::CanPay { copper } => {
+            ui.add(egui::DragValue::new(copper).range(0..=u32::MAX));
+            ui.label("copper");
+        }
+        Condition::AkstadaUp(akstada) => {
+            enum_combo(ui, "akstada", akstada, &Akstada::ALL, Akstada::name)
         }
         Condition::Flag(flag) => name_field(ui, flag, "flag"),
         Condition::Knows(knowledge) => knowledge_editor(ui, knowledge),

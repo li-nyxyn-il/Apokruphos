@@ -192,6 +192,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::Recruit
         | Action::Dismiss
         | Action::SetRecruitable(_)
+        | Action::Pay { .. }
         | Action::StartCombat => Ok(()),
     }
 }
@@ -282,7 +283,9 @@ pub(crate) fn check_condition(
         | Condition::Recruitable
         | Condition::Dismissed
         | Condition::PlayerHas { .. }
-        | Condition::NpcHas { .. } => Ok(()),
+        | Condition::NpcHas { .. }
+        | Condition::CanPay { .. }
+        | Condition::AkstadaUp(_) => Ok(()),
     }
 }
 

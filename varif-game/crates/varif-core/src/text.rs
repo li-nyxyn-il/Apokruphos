@@ -258,6 +258,13 @@ pub fn event_line(world: &World, event: &Event) -> String {
             item,
             count,
         } => format!("You give {} {count} {item}.", person_name(world, *person)),
+        Event::CoinsPaid { person, copper } => {
+            format!(
+                "You pay {} {}.",
+                person_name(world, *person),
+                coins_text(*copper)
+            )
+        }
         Event::ItemGranted { item, count } => format!("You receive {count} {item}."),
         Event::CombatStarted { person } => format!("{} attacks.", person_name(world, *person)),
         Event::FightBegan { cause, .. } => match cause {
