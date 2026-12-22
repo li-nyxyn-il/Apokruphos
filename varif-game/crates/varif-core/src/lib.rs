@@ -2,8 +2,8 @@
 //!
 //! This crate holds the whole state of the Neck in one [`World`] value. Nothing
 //! here knows about rendering, input or any game engine. A front end (the
-//! Bevy game `varif-bevy`, the command-line rules tester `varif-cli`, and
-//! the frozen egui window `varif-gui`) does three things:
+//! Bevy game `varif-bevy` or the command-line rules tester `varif-cli`) does
+//! three things:
 //!
 //! 1. loads a world from a data file with [`load_world`],
 //! 2. sends it [`Command`]s through [`World::apply`],
@@ -72,9 +72,9 @@ pub use calendar::{
 };
 pub use character::{
     Akstada, Blood, Character, Effect, EffectKind, EffectPayload, EquipSlot, Equipped, Heritage,
-    Item, ItemType, NewCharacter, Rarity, Role, SheetError, Tongue, BASE_ATTITUDE, BASE_FATIGUE,
-    BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE, MAX_ATTITUDE, MIN_AGE, MIN_ATTITUDE,
-    SUPPLY_DURABILITY, SUPPLY_VALUE, SUPPLY_WEIGHT,
+    Item, ItemType, NewCharacter, Rarity, Role, Sex, SheetError, Tongue, BASE_ATTITUDE,
+    BASE_FATIGUE, BASE_HEALTH, BASE_LEVEL, BASE_RESILIENCE, MAX_AGE, MAX_ATTITUDE, MIN_AGE,
+    MIN_ATTITUDE, SUPPLY_DURABILITY, SUPPLY_VALUE, SUPPLY_WEIGHT,
 };
 pub use checks::{
     map_layout_warnings, parse_map_layout, road_shape_warnings, world_warnings, DataWarning,

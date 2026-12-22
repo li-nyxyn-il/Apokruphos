@@ -130,6 +130,7 @@ pub(crate) fn update_effects_frame(
         stars: sky.as_ref().map_or_else(Vec::new, |sky| sky.stars.clone()),
         haze_bands,
         smokes,
+        air: LightLook::of(lighting.mode).air,
         smoke_lean: smoke_lean(sky.as_ref().and_then(|sky| sky.weather)),
     };
     match frame {

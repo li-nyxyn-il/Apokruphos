@@ -7,15 +7,15 @@
 //   (step 61), each a world-space volume marched
 //   along the pixel's ray and cut off at the surface depth, so they are
 //   depth-tested against the ground.
-// - `composite_fragment` runs after the surface LUT + outline pass: the sky
+// - `composite_fragment` runs after the outline pass: the sky
 //   dome where ID == 0 (ramp gradient, 2x2 ordered dither anchored to the dome,
 //   sun disc and glow), distance haze in 4 undithered bands on surfaces, the
-//   EFFECTS target over that, and bloom from the HDR part of EFFECTS only.
+//   EFFECTS target over that. The result stays HDR: Bevy's bloom and tone
+//   curve run after it.
 //
 // Every colour an effect adds is looked up in the palette ramp table (D19):
 // a ramp row and a 0..1 position, blended between adjacent steps. No effect
-// takes a free RGB colour. HDR values are brought back to range by scaling by
-// their largest channel, never by clamping channels apart, so hues hold.
+// takes a free RGB colour.
 // `effects.rs` mirrors this file on the CPU for the headless tests.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
@@ -40,7 +40,8 @@ struct EffectsUniform {
     haze_row: u32,
     gold_row: u32,
     torch_row: u32,
-    bloom_strength: f32,
+    // How bright the haze, the fog and the smoke are: 1 by day.
+    air: f32,
     // The region's sun colour (step 59): its ramp row and place along it.
     sun_row: u32,
     sun_pos: f32,
@@ -97,15 +98,6 @@ fn hash_u32(v_in: u32) -> u32 {
     v = v * 0x846ca68bu;
     v = v ^ (v >> 16u);
     return v;
-}
-
-fn max3(c: vec3<f32>) -> f32 {
-    return max(c.r, max(c.g, c.b));
-}
-
-// Brings an HDR colour back to range by its largest channel, keeping its hue.
-fn fit_range(c: vec3<f32>) -> vec3<f32> {
-    return c / max(1.0, max3(c));
 }
 
 fn posterise(a: f32) -> f32 {
@@ -209,7 +201,7 @@ fn fog_over(ray: Ray) -> vec4<f32> {
         depth = depth + fx.fog_min.w * (1.0 - up) * dt;
     }
     let alpha = posterise(1.0 - exp(-depth));
-    let colour = mix(ramp_colour(fx.haze_row, FOG_COLOUR_POS), sun_colour(), FOG_SUN_TINT);
+    let colour = mix(ramp_colour(fx.haze_row, FOG_COLOUR_POS), sun_colour(), FOG_SUN_TINT) * fx.air;
     return vec4<f32>(colour * alpha, alpha);
 }
 
@@ -305,7 +297,7 @@ fn smoke_over(ray: Ray, k: u32) -> vec4<f32> {
     if alpha <= 0.0 {
         return vec4<f32>(0.0);
     }
-    let colour = mix(ramp_colour(fx.haze_row, SMOKE_COLOUR_POS), sun_colour(), FOG_SUN_TINT);
+    let colour = mix(ramp_colour(fx.haze_row, SMOKE_COLOUR_POS), sun_colour(), FOG_SUN_TINT) * fx.air;
     return vec4<f32>(colour * alpha, alpha);
 }
 
@@ -394,17 +386,8 @@ fn haze(surface: vec3<f32>, distance: f32, dir: vec3<f32>) -> vec3<f32> {
     }
     let amount = fx.haze_amounts[band - 1u];
     let toward_sun = pow(max(dot(dir, fx.sun_dir.xyz), 0.0), 4.0) * HAZE_SUN_TINT;
-    let tint = mix(ramp_colour(fx.haze_row, f32(band) / 4.0), sun_colour(), toward_sun);
+    let tint = mix(ramp_colour(fx.haze_row, f32(band) / 4.0), sun_colour(), toward_sun) * fx.air;
     return mix(surface, tint, amount);
-}
-
-// What of an EFFECTS texel blooms: its HDR part, scaled so the hue holds.
-fn bright(c: vec4<f32>) -> vec3<f32> {
-    let top = max3(c.rgb);
-    if top <= 1.0 {
-        return vec3<f32>(0.0);
-    }
-    return c.rgb * ((top - 1.0) / top);
 }
 
 @fragment
@@ -420,21 +403,5 @@ fn composite_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         base = haze(textureLoad(surface_tex, p, 0).rgb, ray.surface, ray.dir);
     }
     let fx_here = textureLoad(effects_tex, p, 0);
-    var out = base * (1.0 - fx_here.a) + fit_range(fx_here.rgb);
-    var taps = array<vec3<f32>, 12>(
-        vec3<f32>(1.0, 0.0, 0.16), vec3<f32>(-1.0, 0.0, 0.16),
-        vec3<f32>(0.0, 1.0, 0.16), vec3<f32>(0.0, -1.0, 0.16),
-        vec3<f32>(2.0, 2.0, 0.08), vec3<f32>(-2.0, 2.0, 0.08),
-        vec3<f32>(2.0, -2.0, 0.08), vec3<f32>(-2.0, -2.0, 0.08),
-        vec3<f32>(4.0, 0.0, 0.04), vec3<f32>(-4.0, 0.0, 0.04),
-        vec3<f32>(0.0, 4.0, 0.04), vec3<f32>(0.0, -4.0, 0.04),
-    );
-    var bloom = bright(fx_here) * 0.2;
-    for (var i = 0u; i < 12u; i = i + 1u) {
-        let tap = taps[i];
-        let q = clamp(p + vec2<i32>(tap.xy), vec2<i32>(0), dims - vec2<i32>(1));
-        bloom = bloom + bright(textureLoad(effects_tex, q, 0)) * tap.z;
-    }
-    out = fit_range(out + bloom * fx.bloom_strength);
-    return vec4<f32>(out, 1.0);
+    return vec4<f32>(base * (1.0 - fx_here.a) + fx_here.rgb, 1.0);
 }

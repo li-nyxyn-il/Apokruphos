@@ -13,7 +13,7 @@
 //! - **Glints** light single water texels to the top of the "Water" ramp,
 //!   at a 12 fps step, most on the sun's glitter path. How many depends on
 //!   the light and the wind ([`glint_chance`]); the surface pass draws them
-//!   ([`super::surface::shade_water`]).
+//!   ([`super::surface::water_albedo`]).
 
 use bevy::prelude::*;
 use varif_core::{SiteKind, Weather, World, WorldCell, WorldGen, MINUTES_PER_HOUR};

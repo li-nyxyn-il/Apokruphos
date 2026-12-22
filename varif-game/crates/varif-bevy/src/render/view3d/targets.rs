@@ -2,10 +2,10 @@
 //!
 //! - SURFACE is the pixel canvas itself
 //!   ([`PixelCanvas`](crate::render::camera::PixelCanvas), `Rgba8UnormSrgb`):
-//!   terrain, props, buildings and characters, quantised to the palette
-//!   from step 46.
+//!   terrain, props, buildings and characters, lit in HDR and brought down
+//!   to it by the tone curve.
 //! - ID ([`ID_FORMAT`]): an object and material id per pixel, 0 for sky or
-//!   no surface. The outlines and the surface LUT read it (step 46).
+//!   no surface. The outlines read it (step 46).
 //! - EFFECTS ([`EFFECTS_FORMAT`]): sky, glow, fire, fog and particles,
 //!   premultiplied and HDR, composited over the surface (step 48).
 //!

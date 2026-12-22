@@ -1,8 +1,7 @@
 //! The 3D view (Pixel Vista spec, roadmap steps 43 onward).
 //!
 //! Step 43 gives it its canvas (spec §1.2 and §1.3): a perspective world
-//! camera drawing a 640 × 360 canvas with a 2 px guard band, MSAA and
-//! tonemapping off, shown at a whole-number scale by the shared
+//! camera drawing a 640 × 360 canvas with a 2 px guard band and no MSAA, shown at a whole-number scale by the shared
 //! [`CanvasFit`](crate::render::camera::CanvasFit). Beside the canvas,
 //! which is the SURFACE target, it makes the ID and EFFECTS targets
 //! ([`targets`]) that later steps draw into.
@@ -14,9 +13,9 @@
 //! out to about 16 km, from the core's coarse ground height.
 //!
 //! Step 46 gives surfaces their look ([`surface`], [`id_pass`], [`post`]):
-//! index-space banded lighting on a custom surface material, world-anchored
-//! texels, an `R16Uint` surface ID pass, and the OKLab surface LUT + ID/depth
-//! outline post-process pass.
+//! world-anchored palette texels, an `R16Uint` surface ID pass, and outlines
+//! on characters and props. The Lighting System Spec's step A2 lights them
+//! with Bevy's own lights in HDR ([`lighting`]).
 //!
 //! Step 47 gives it its camera rig ([`rig`]): third person orbiting at a
 //! locked 60°, first person at 75°, collision with the ground, and
@@ -25,9 +24,8 @@
 //!
 //! Step 48 adds effects and the composite ([`effects`]): the sky dome,
 //! distance haze, a fog bank and a fire drawn into the EFFECTS target, and
-//! a composite after the surface LUT that lays them over the in-palette
-//! surfaces with bloom from the effects only, every colour bound to a
-//! palette ramp (D19).
+//! a composite after the outlines that lays them over the surfaces, every
+//! colour bound to a palette ramp (D19).
 //!
 //! The playtest of 16 Dec adds mouse look and the game's own cursor
 //! ([`look`]): click the world to look round with the mouse, Esc or C for
@@ -45,6 +43,7 @@ pub mod effects;
 pub mod far;
 pub mod ground;
 pub mod id_pass;
+pub mod lighting;
 pub mod look;
 pub(crate) mod params;
 pub mod party_model;
@@ -85,8 +84,7 @@ pub const CANVAS_3D: UVec2 = UVec2::new(640, 360);
 pub const GUARD_3D: u32 = 2;
 
 /// Draws the world in 3D: the canvas, its targets, near and far terrain,
-/// index-space banded surface lighting, ID pass, OKLab LUT + outline pass,
-/// effects composite, small life, and orthographic strategy view.
+/// Bevy-lit palette surfaces, ID pass, outline pass, effects composite, small life, and orthographic strategy view.
 pub struct View3dPlugin;
 
 impl Plugin for View3dPlugin {
@@ -98,6 +96,8 @@ impl Plugin for View3dPlugin {
             .insert_resource(WorldCameraKind::Perspective)
             .init_resource::<WorldGeneration>()
             .init_resource::<SurfaceLighting>()
+            .init_resource::<lighting::ToneCurve>()
+            .init_resource::<lighting::LightingDebug>()
             .init_resource::<rig::CameraRig>()
             .init_resource::<tactical::TacticalView>()
             .init_resource::<strategy::StrategyView>()
@@ -111,6 +111,7 @@ impl Plugin for View3dPlugin {
                 ExtractResourcePlugin::<PixelVistaTargets>::default(),
                 ExtractResourcePlugin::<SurfacePaletteGpu>::default(),
                 ExtractResourcePlugin::<SurfaceLighting>::default(),
+                ExtractResourcePlugin::<lighting::LightingDebug>::default(),
                 ExtractResourcePlugin::<effects::EffectsFrame>::default(),
                 ExtractComponentPlugin::<PixelVistaSurfacePass>::default(),
             ))
@@ -120,6 +121,7 @@ impl Plugin for View3dPlugin {
                     targets::spawn_targets,
                     surface::init_palette_gpu,
                     attach_surface_pass,
+                    lighting::spawn_lights,
                 )
                     .after(spawn_canvas),
             )
@@ -150,6 +152,7 @@ impl Plugin for View3dPlugin {
                         strategy::place_strategy_camera,
                         strategy::update_strategy_3d_visuals,
                         strategy::update_strategy_parchment_and_hud,
+                        lighting::light_the_scene,
                         surface::sync_surface_uniform,
                         effects::place_effects_scene,
                         effects::update_effects_frame,
@@ -186,7 +189,7 @@ impl Plugin for View3dPlugin {
     }
 }
 
-/// Marks the 3D world camera so the surface ID and LUT+outline passes run on it.
+/// Marks the 3D world camera so the surface ID and outline passes run on it.
 fn attach_surface_pass(mut commands: Commands, cameras: Query<Entity, With<WorldCamera>>) {
     for entity in &cameras {
         commands.entity(entity).insert(PixelVistaSurfacePass);
@@ -201,7 +204,7 @@ pub(crate) mod tests {
         fit_canvas, CanvasFit, CanvasSprite, PixelCanvas, PixelCanvasPlugin, WorldCamera,
         PERSPECTIVE_FOV_DEGREES,
     };
-    use bevy::camera::{Projection, RenderTarget};
+    use bevy::camera::{Hdr, Projection, RenderTarget};
     use bevy::core_pipeline::prepass::DepthPrepass;
     use bevy::image::{ImageFilterMode, ImageSampler};
     use bevy::render::render_resource::TextureFormat;
@@ -230,6 +233,17 @@ pub(crate) mod tests {
         ));
         app.update();
         app
+    }
+
+    /// Checks a whole shader module as naga does for the GPU.
+    pub(crate) fn validate_wgsl(wgsl: &str) {
+        let module = naga::front::wgsl::parse_str(wgsl).expect("the WGSL parses");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::default(),
+        )
+        .validate(&module)
+        .expect("the shader module validates");
     }
 
     /// Component `T` of the one entity marked `C`.
@@ -285,10 +299,10 @@ pub(crate) mod tests {
         assert_eq!(EFFECTS_FORMAT, TextureFormat::Rgba16Float);
     }
 
-    /// The world camera is 3D, with MSAA, tonemapping and dither off,
-    /// drawing into the canvas at 60° across the shown canvas.
+    /// The world camera is 3D and HDR, with a tone curve and no MSAA or
+    /// dither, drawing into the canvas at 60° across the shown canvas.
     #[test]
-    fn the_world_camera_is_3d_with_msaa_tonemapping_and_dither_off() {
+    fn the_world_camera_is_3d_and_hdr_with_msaa_and_dither_off() {
         let mut app = view3d_app(1920, 1080);
         let canvas = app.world().resource::<PixelCanvas>().0.clone();
         let world = app.world_mut();
@@ -303,7 +317,11 @@ pub(crate) mod tests {
             "no flat world camera"
         );
         assert_eq!(one::<WorldCamera, Msaa>(&mut app), Msaa::Off);
-        assert_eq!(one::<WorldCamera, Tonemapping>(&mut app), Tonemapping::None);
+        let _hdr = one::<WorldCamera, Hdr>(&mut app);
+        assert_eq!(
+            one::<WorldCamera, Tonemapping>(&mut app),
+            Tonemapping::TonyMcMapface
+        );
         assert_eq!(
             one::<WorldCamera, DebandDither>(&mut app),
             DebandDither::Disabled

@@ -35,13 +35,7 @@ fn effects_shader_compiles_with_both_entry_points() {
     compile("fn effects_fragment");
     let wgsl = compile("fn composite_fragment");
     // Validate the whole module as naga does for the GPU.
-    let module = naga::front::wgsl::parse_str(&wgsl).expect("the WGSL parses");
-    naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::default(),
-    )
-    .validate(&module)
-    .expect("the shader module validates");
+    super::super::tests::validate_wgsl(&wgsl);
 }
 
 const W: u32 = 160;
@@ -96,6 +90,7 @@ fn scene_with(
         stars: Vec::new(),
         haze_bands: HAZE_BANDS,
         smokes: Vec::new(),
+        air: 1.0,
         smoke_lean: Vec3::ZERO,
     };
     edit(&mut frame);
@@ -510,6 +505,28 @@ fn only_the_fire_blooms_and_the_fog_is_depth_tested() {
     let quiet = EffectsCpu::new(&palette, frame_fx);
     let output = quiet.composite(&input);
     assert!(output.iter().all(|p| p.sources & source::FIRE == 0));
+}
+
+/// Unlit air is dark: with the air dimmed for the night, the fog bank is no
+/// brighter than that share of its daylight colour.
+#[test]
+fn the_fog_dims_with_the_air() {
+    let palette = Palette::bundled();
+    let brightest = |air: f32| {
+        let (fx, input) = scene_with(&palette, 0.0, false, |frame| {
+            frame.fires.clear();
+            frame.air = air;
+        });
+        (0..W * H)
+            .map(|i| {
+                let ray = fx.pixel_ray(i % W, i / W, W, H, input.depth[i as usize]);
+                fx.effects_pixel(&ray).0.truncate().max_element()
+            })
+            .fold(0.0, f32::max)
+    };
+    let day = brightest(1.0);
+    assert!(day > 0.1, "{day}");
+    assert!((brightest(0.03) - day * 0.03).abs() < 1e-6);
 }
 
 #[test]

@@ -36,6 +36,24 @@ pub const MAX_ATTITUDE: u32 = 100;
 /// Attitude a new NPC starts at: neither set against the player nor devoted.
 pub const BASE_ATTITUDE: u32 = 50;
 
+/// A person's sex.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Sex {
+    Female,
+    Male,
+}
+
+impl Sex {
+    pub const ALL: [Sex; 2] = [Sex::Female, Sex::Male];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Sex::Female => "female",
+            Sex::Male => "male",
+        }
+    }
+}
+
 /// The colour of a person's blood. The Neck sorts people by it, and it is
 /// the world's notion of race.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -312,6 +330,10 @@ pub struct Character {
     /// Player, or an NPC who may also be a follower.
     pub role: Role,
     pub age: u32,
+    /// Not set for people written before the field existed, and nothing
+    /// guesses it for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sex: Option<Sex>,
     pub blood: Blood,
     pub heritage: Heritage,
     pub akstada: Akstada,
@@ -409,6 +431,7 @@ fn floor_sqrt_product(x: u32, y: u32) -> u32 {
 pub struct NewCharacter {
     pub role: Role,
     pub age: u32,
+    pub sex: Option<Sex>,
     pub blood: Blood,
     pub heritage: Heritage,
     pub akstada: Akstada,
@@ -425,6 +448,7 @@ impl Character {
         let NewCharacter {
             role,
             age,
+            sex,
             blood,
             heritage,
             akstada,
@@ -436,6 +460,7 @@ impl Character {
         let mut sheet = Character {
             role,
             age,
+            sex,
             blood,
             heritage,
             akstada,

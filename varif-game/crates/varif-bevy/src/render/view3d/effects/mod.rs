@@ -8,17 +8,16 @@
 //!   PLACEHOLDER ([`EffectsScene`]): a campfire and a fog bank set down near
 //!   where the view starts, until camps, inns and weather put them there
 //!   (steps 60 and 71).
-//! - **Composite.** After the surface LUT + outline pass: the sky dome where
+//! - **Composite.** After the outline pass: the sky dome where
 //!   ID is 0 (the mode's sky ramp in bands, 2 × 2 ordered dither anchored to
 //!   the dome (D13), the sun disc and glow), 4 undithered distance-haze
-//!   bands on surfaces, the EFFECTS target over that, and bloom from the HDR
-//!   part of EFFECTS only, never from surfaces.
+//!   bands on surfaces, and the EFFECTS target over that. The result stays
+//!   HDR: Bevy's bloom and tone curve run after it ([`super::lighting`]).
 //! - **Ramp-bound colours (D19).** Every colour an effect adds is a ramp and
 //!   a position, blended between two adjacent steps of the ramp table: the
 //!   mode's sky ramp, "Atmospheric haze / distance" for haze and fog, "Gold /
 //!   bronze" for the sun (PLACEHOLDER for the region's sun colour, step 59)
-//!   and "Torchlight" for fire. HDR colours come back into range by their
-//!   largest channel, so no blend ever makes a hue its endpoints lack.
+//!   and "Torchlight" for fire.
 //!
 //! [`EffectsCpu`] runs both passes on the CPU, line for line with
 //! `effects.wesl`, so the effect hue check ([`hue_check`]) and the
@@ -27,9 +26,9 @@
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
-use bevy::core_pipeline::tonemapping::tonemapping;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::ecs::system::SystemParam;
+use bevy::post_process::bloom::bloom;
 use bevy::prelude::*;
 use bevy::render::extract_resource::ExtractResource;
 use bevy::render::render_resource::binding_types::{texture_2d, uniform_buffer};
@@ -48,6 +47,7 @@ use varif_core::WorldCell;
 
 use super::ground::{cell_position, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
+use super::lighting::{LightLook, LightingDebug};
 use super::params::{GroundView, PassInputs, ViewHolders};
 use super::post::SurfacePostSet;
 use super::rig::CameraRig;
@@ -104,8 +104,6 @@ pub const FIRE_STEPS_PER_SECOND: f32 = 12.0;
 pub const HAZE_BANDS: [f32; 4] = [8_000.0, 25_000.0, 80_000.0, 200_000.0];
 /// How much each haze band veils a surface. PLACEHOLDER.
 pub const HAZE_AMOUNTS: [f32; 4] = [0.2, 0.4, 0.6, 0.8];
-/// How strongly the HDR part of EFFECTS blooms. PLACEHOLDER.
-pub const BLOOM_STRENGTH: f32 = 1.0;
 /// The most fires drawn at once.
 pub const MAX_FIRES: usize = 4;
 
@@ -333,6 +331,9 @@ pub struct EffectsFrame {
     pub haze_bands: [f32; 4],
     /// The tops of the chimneys smoking now (step 61).
     pub smokes: Vec<Vec3>,
+    /// How bright the haze, the fog and the smoke are
+    /// ([`super::lighting::LightLook::air`]).
+    pub air: f32,
     /// How far the smoke drifts across for each metre up (step 61).
     pub smoke_lean: Vec3,
 }
@@ -356,7 +357,8 @@ pub struct EffectsUniform {
     pub haze_row: u32,
     pub gold_row: u32,
     pub torch_row: u32,
-    pub bloom_strength: f32,
+    /// How bright the haze, the fog and the smoke are.
+    pub air: f32,
     pub sun_row: u32,
     pub sun_pos: f32,
     pub star_count: u32,
@@ -406,7 +408,7 @@ impl EffectsUniform {
             haze_row: frame.rows.haze,
             gold_row: frame.rows.gold,
             torch_row: frame.rows.torch,
-            bloom_strength: BLOOM_STRENGTH,
+            air: frame.air,
             sun_row: frame.rows.sun,
             sun_pos: frame.sun_pos,
             star_count: frame.stars.len().min(MAX_STARS) as u32,
