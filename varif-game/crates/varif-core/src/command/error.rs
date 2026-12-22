@@ -243,6 +243,8 @@ pub enum CommandError {
     Dead(PersonId),
     /// An action about the NPC being talked to ran with no NPC (in a quest).
     NoSpeaker,
+    /// The NPC cannot teach a litany they do not know.
+    DoesNotKnowLitany(PersonId),
     /// No person has this key.
     UnknownPersonKey(String),
     /// The person has no topic with this id.
@@ -495,6 +497,9 @@ impl fmt::Display for CommandError {
             }
             CommandError::Dead(id) => write!(f, "person {} is dead", id.0),
             CommandError::NoSpeaker => write!(f, "this action needs someone to talk to"),
+            CommandError::DoesNotKnowLitany(id) => {
+                write!(f, "person {} does not know the litany", id.0)
+            }
             CommandError::UnknownPersonKey(key) => write!(f, "there is no person \"{key}\""),
             CommandError::UnknownTopic(id) => write!(f, "there is no topic \"{id}\""),
             CommandError::ActionFailed(why) => {

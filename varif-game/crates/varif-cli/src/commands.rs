@@ -279,6 +279,12 @@ pub(super) fn sheet(world: &World) {
     );
     println!("  Akstada: {}", sheet.akstada.name());
     println!("  Tongues: {}", sheet.tongue_list());
+    if sheet.litany {
+        println!("  Knows the litany");
+    }
+    if !sheet.spirit_names.is_empty() {
+        println!("  Spirits known by name: {}", sheet.spirit_name_list());
+    }
     println!("  Background: {}", sheet.background);
     println!("  Level {}", sheet.level);
     println!(

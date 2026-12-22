@@ -176,6 +176,7 @@ fn a_rite_performed_wrongly_haunts_the_player_once_per_spirit() {
         .find(|(_, id)| **id == player)
         .unwrap()
         .0;
+    active.fight.fighters.get_mut(&me).unwrap().rites.litany = true;
     let spirit = *active.mobs.keys().next().unwrap();
     // Put the spirit in reach and make it hard to banish, so that rites can
     // be tried round after round.

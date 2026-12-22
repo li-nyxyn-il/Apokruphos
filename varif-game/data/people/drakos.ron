@@ -23,7 +23,7 @@
         vitality_bonus: 0,
         tongues: [
             Shentz,
-            Ecumene,
+            Yhlgori,
         ],
         background: "Kraiark",
         primary: "ecumenci",
@@ -33,6 +33,10 @@
         level: 4,
         inventory: [],
         equipped: [],
+        litany: true,
+        spirit_names: [
+            "mahni",
+        ],
     )),
     dialogue: [],
     schedule: (

@@ -4,7 +4,8 @@ use super::grid::{Cell, RangeBand};
 use super::key::ActorKey;
 use super::wound::Severity;
 use crate::character::{Character, EffectKind, EffectPayload, EquipSlot};
-use crate::mob::Spirit;
+use crate::mob::{MobId, Spirit};
+use crate::rites::{RiteLore, RiteOdds};
 use serde::{Deserialize, Serialize};
 
 /// What a weapon does to flesh. Nothing reads it yet beyond the log;
@@ -208,6 +209,12 @@ pub struct Combatant {
     /// The horse under this fighter, and what became of it (C7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mount: Option<Mount>,
+    /// The species, for a mob: a rite is surer for one who knows its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mob: Option<MobId>,
+    /// What the fighter brings to a rite.
+    #[serde(default, skip_serializing_if = "RiteLore::is_empty")]
+    pub rites: RiteLore,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -239,6 +246,8 @@ impl Combatant {
             ward: 0,
             banished: false,
             mount: None,
+            mob: None,
+            rites: RiteLore::default(),
         }
     }
 
@@ -300,6 +309,8 @@ impl Combatant {
             ward: 0,
             banished: false,
             mount: None,
+            mob: None,
+            rites: RiteLore::from_sheet(sheet),
         }
     }
 
@@ -362,6 +373,12 @@ impl Combatant {
         self.spirit.is_some()
     }
 
+    /// The odds of this fighter speaking a rite correctly over `spirit`.
+    /// `None` for one who does not know the litany.
+    pub fn rite_odds(&self, spirit: &Combatant) -> Option<RiteOdds> {
+        self.rites.odds(self.willpower(), spirit.mob.as_ref())
+    }
+
     /// Whether this fighter's strikes can do `target` any harm: a weapon
     /// passes through a wraith unless it is spirit-bane or the striker is
     /// a spirit itself.
@@ -388,6 +405,7 @@ impl Combatant {
         fighter.size = def.size;
         fighter.pace = Some(def.combat_speed);
         fighter.spirit = def.spirit;
+        fighter.mob = Some(def.id.clone());
         fighter
     }
 }

@@ -5,10 +5,9 @@
 
 use std::collections::BTreeMap;
 use varif_core::combat::{
-    plan_side, rite_chance, strike_chance, to_hit, ActorKey, Cell, CombatEvent, Combatant,
-    DamageKind, Fight, FightGrid, Mount, MountState, Order, Plan, PlanError, RangeBand, ReasonTag,
-    Side, Standing, Struck, Weapon, WhiffReason, FOES, MOUNTED_PACE_BONUS, RITE_DAMAGE,
-    WARD_ROUNDS,
+    plan_side, strike_chance, to_hit, ActorKey, Cell, CombatEvent, Combatant, DamageKind, Fight,
+    FightGrid, Mount, MountState, Order, Plan, PlanError, RangeBand, ReasonTag, Side, Standing,
+    Struck, Weapon, WhiffReason, FOES, MOUNTED_PACE_BONUS, RITE_DAMAGE, WARD_ROUNDS,
 };
 use varif_core::{
     load_world, mob, Command, CommandError, Event, Horse, MobId, Spirit, TravelMode, World, HORSE,
@@ -37,6 +36,16 @@ fn person(key: ActorKey, side: u8, x: i32) -> Combatant {
 fn spirit(key: ActorKey, side: u8, x: i32, id: &str) -> Combatant {
     let def = mob(&MobId::new(id)).unwrap();
     Combatant::from_mob(key, Side(side), Cell::new(x, 4), def)
+}
+
+/// A person who knows the litany and nothing else about rites.
+fn speaker(key: ActorKey, side: u8, x: i32) -> Combatant {
+    with_litany(person(key, side, x))
+}
+
+fn with_litany(mut f: Combatant) -> Combatant {
+    f.rites.litany = true;
+    f
 }
 
 fn mounted(key: ActorKey, side: u8, x: i32) -> Combatant {
@@ -212,12 +221,12 @@ fn a_kryptid_body_takes_ordinary_blows_and_is_not_banished_by_them() {
 // ---- rites and wards -----------------------------------------------------------
 
 /// A rite harms a spirit only when performed correctly, does nothing to
-/// flesh, does not carry past Near, and is surer with willpower and level.
+/// flesh, does not carry past Near, and is surer with willpower.
 #[test]
 fn a_rite_harms_a_spirit_only_when_performed_correctly() {
     let (mut right, mut wrong) = (0, 0);
     for seed in 0..40 {
-        let mut f = fight(seed, vec![person(A, 0, 2), spirit(B, 1, 4, "mahni")]);
+        let mut f = fight(seed, vec![speaker(A, 0, 2), spirit(B, 1, 4, "mahni")]);
         let events = f
             .resolve_round(&plans(&[
                 (A, Plan::of([Order::Rite { target: B }])),
@@ -255,7 +264,7 @@ fn a_rite_harms_a_spirit_only_when_performed_correctly() {
     assert!(right > 0 && wrong > 0, "{right} right and {wrong} wrong");
 
     // A rite does nothing to flesh.
-    let mut f = fight(2, vec![person(A, 0, 2), person(B, 1, 4)]);
+    let mut f = fight(2, vec![speaker(A, 0, 2), person(B, 1, 4)]);
     let events = f
         .resolve_round(&plans(&[(A, Plan::of([Order::Rite { target: B }]))]))
         .unwrap();
@@ -268,7 +277,7 @@ fn a_rite_harms_a_spirit_only_when_performed_correctly() {
         }
     )));
     // It does not carry past Near.
-    let mut far = fight(2, vec![person(A, 0, 0), spirit(B, 1, 9, "mahni")]);
+    let mut far = fight(2, vec![speaker(A, 0, 0), spirit(B, 1, 9, "mahni")]);
     let events = far
         .resolve_round(&plans(&[
             (A, Plan::of([Order::Rite { target: B }])),
@@ -280,13 +289,13 @@ fn a_rite_harms_a_spirit_only_when_performed_correctly() {
         target: B,
         reason: WhiffReason::OutOfReach
     }));
-    // Willpower and level make it surer.
-    let mut weak = person(A, 0, 0);
+    // Willpower makes it surer.
+    let ghost = spirit(B, 1, 4, "mahni");
+    let mut weak = speaker(A, 0, 0);
     weak.fatigue = 20;
     weak.resilience = 20;
-    let mut strong = person(A, 0, 0);
-    strong.level = 5;
-    assert!(rite_chance(&strong) > rite_chance(&weak));
+    let chance = |f: &Combatant| f.rite_odds(&ghost).unwrap().chance;
+    assert_eq!((chance(&speaker(A, 0, 0)), chance(&weak)), (50, 42));
 }
 
 #[test]
@@ -435,7 +444,7 @@ fn the_same_seed_gives_the_same_spirit_and_mount_fight() {
     let run = || {
         let mut f = fight(
             11,
-            vec![mounted(A, 0, 3), spirit(B, 1, 5, "mahni"), {
+            vec![with_litany(mounted(A, 0, 3)), spirit(B, 1, 5, "mahni"), {
                 let mut c = person(ActorKey(3), 0, 2);
                 c.spirit_bane = true;
                 c

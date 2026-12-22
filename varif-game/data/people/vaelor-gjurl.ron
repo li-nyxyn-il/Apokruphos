@@ -24,7 +24,6 @@
         tongues: [
             Aphlian,
             Yhlgori,
-            Ecumene,
         ],
         background: "Patron",
         primary: "line-gjurl",

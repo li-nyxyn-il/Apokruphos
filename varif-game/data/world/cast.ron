@@ -122,9 +122,11 @@
             blood: Red,
             heritage: Shentzi,
             akstada: Acolyte,
-            tongues: [Shentz, Ecumene],
+            tongues: [Shentz, Yhlgori],
             background: "Kraiark of the Krypt of Grymsiere",
             primary: Ecumenci,
+            litany: true,
+            spirit_names: ["mahni"],
         ),
         // Lines only Jonnoj has, on top of the general dialogue below.
         dialogue: [

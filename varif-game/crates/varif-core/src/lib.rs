@@ -43,6 +43,7 @@ pub mod quest;
 pub mod quest_data;
 pub mod region;
 pub mod replay;
+pub mod rites;
 pub mod rng;
 pub mod road_raster;
 pub mod road_shape;
@@ -129,8 +130,8 @@ pub use maps::{
     Overlay, OverlayMap, WorldMaps, OVERLAY_PNG, STEP_METRES,
 };
 pub use mob::{
-    mob, mobs, Carcass, Family, Horse, MobDef, MobId, Offend, Patron, Protection, Spirit,
-    Temperament, HORSE,
+    is_spirit, mob, mobs, Carcass, Family, Horse, MobDef, MobId, Offend, Patron, Protection,
+    Spirit, Temperament, HORSE,
 };
 pub use moon::{moon_at, Moon, MOON_CYCLE_DAYS};
 pub use nav::{

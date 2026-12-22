@@ -259,11 +259,11 @@ fn line_members_carry_the_line_and_commoners_a_role() {
 fn tongues_start_with_the_language_and_do_not_repeat() {
     let batch = batch(&Params {
         language: Some(Tongue::Ptormyk),
-        also: vec![Tongue::Ecumene, Tongue::Ptormyk],
+        also: vec![Tongue::Yhlgori, Tongue::Ptormyk],
         ..shentzlia(3)
     });
     let sheet = batch.npcs[0].person.sheet.as_ref().unwrap();
-    assert_eq!(sheet.tongues, vec![Tongue::Ptormyk, Tongue::Ecumene]);
+    assert_eq!(sheet.tongues, vec![Tongue::Ptormyk, Tongue::Yhlgori]);
     assert_eq!(batch.report.warnings.len(), 1);
     // The Ptormyk greeting is one the gate lets through.
     assert!(batch.npcs.iter().all(|n| !n.person.dialogue.is_empty()));
