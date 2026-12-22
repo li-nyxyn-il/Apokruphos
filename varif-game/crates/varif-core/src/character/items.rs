@@ -398,6 +398,9 @@ pub enum SheetError {
     AgeOutOfRange(u32),
     NoTongue,
     DuplicateTongue(Tongue),
+    /// A spirit's name listed for something that is no spirit.
+    NotASpirit(MobId),
+    DuplicateSpiritName(MobId),
     BlankBackground,
     BlankItem,
     EmptyStack(String),
@@ -425,6 +428,10 @@ impl fmt::Display for SheetError {
             SheetError::NoTongue => write!(f, "no tongue is known"),
             SheetError::DuplicateTongue(tongue) => {
                 write!(f, "the tongue {} is listed twice", tongue.name())
+            }
+            SheetError::NotASpirit(name) => write!(f, "\"{name}\" is not a spirit"),
+            SheetError::DuplicateSpiritName(name) => {
+                write!(f, "the spirit's name {} is listed twice", name.name())
             }
             SheetError::BlankBackground => write!(f, "the background is blank"),
             SheetError::BlankItem => write!(f, "an item has no name"),

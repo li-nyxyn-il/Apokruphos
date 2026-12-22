@@ -10,6 +10,7 @@ use varif_core::combat::{
     preview, ActorKey, Cell, CombatEvent, Fight, Order, Plan, RangeBand, Side, Standing, Struck,
     RITE_REACH, SUB_STEPS,
 };
+use varif_core::rites::NO_LITANY;
 use varif_core::text;
 use varif_core::World as VarifWorld;
 
@@ -146,8 +147,13 @@ impl PlanBook {
                     self.note = Some("A rite only answers a spirit.".into());
                     return;
                 }
-                let rite = std::mem::take(&mut self.rite);
-                let (act, reach) = if me.can_harm(foe) && !rite {
+                let rite = std::mem::take(&mut self.rite) || !me.can_harm(foe);
+                let odds = me.rite_odds(foe);
+                if rite && odds.is_none() {
+                    self.note = Some(NO_LITANY.into());
+                    return;
+                }
+                let (act, reach) = if !rite {
                     let strike = Order::Attack {
                         target: foe.key,
                         heavy: false,
@@ -164,6 +170,9 @@ impl PlanBook {
                         band: reach.min(RangeBand::Far),
                     };
                     self.push(fight, &[close, act]);
+                }
+                if rite && self.note.is_none() {
+                    self.note = odds.map(|odds| odds.to_string());
                 }
             }
             None if fight.grid.walkable(cell) && self.selected.is_some() => {

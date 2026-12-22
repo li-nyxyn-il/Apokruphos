@@ -311,6 +311,10 @@ pub enum Event {
         item: String,
         count: u32,
     },
+    /// An NPC taught the player the litany.
+    LitanyTaught {
+        person: PersonId,
+    },
     /// A conversation ended in a fight. [`Event::FightBegan`] follows once
     /// the conversation has closed.
     CombatStarted {

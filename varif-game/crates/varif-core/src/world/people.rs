@@ -1,6 +1,8 @@
 //! People: the person record, and the world's questions about the party, where people are and what they say.
 
 use super::*;
+use crate::dialogue::litany_choice;
+use crate::rites::TEACH_LITANY_ATTITUDE;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
@@ -424,8 +426,43 @@ impl World {
                     });
                 }
             }
+            if self.would_teach_litany(id) {
+                out.push(Offered {
+                    choice: litany_choice(),
+                    topic: None,
+                });
+            }
         }
         out
+    }
+
+    /// Whether the person knows the litany.
+    pub fn knows_litany(&self, id: PersonId) -> bool {
+        self.person(id)
+            .and_then(|p| p.sheet.as_ref())
+            .is_some_and(|sheet| sheet.litany)
+    }
+
+    /// Whether the person would teach the player the litany now: a Kraiark
+    /// who knows it, and who follows the player or thinks well enough of
+    /// them, while the player does not know it.
+    fn would_teach_litany(&self, id: PersonId) -> bool {
+        let willing = self
+            .person(id)
+            .and_then(|p| p.sheet.as_ref())
+            .is_some_and(|sheet| {
+                sheet.role.is_follower()
+                    || sheet
+                        .role
+                        .attitude()
+                        .is_some_and(|index| index >= TEACH_LITANY_ATTITUDE)
+            });
+        willing
+            && self.knows_litany(id)
+            && self.is_kraiark(id)
+            && self
+                .player_id()
+                .is_some_and(|player| !self.knows_litany(player))
     }
 
     /// The node with this key in the person's conversation: a node of their
@@ -482,8 +519,8 @@ impl World {
     }
 
     /// Whether the `GiveItem` and `TakeItem` actions together find enough of
-    /// each item in the pack it comes from, and the party's coins cover the
-    /// `Pay` actions.
+    /// each item in the pack it comes from, the party's coins cover the
+    /// `Pay` actions, and an NPC who is to teach the litany knows it.
     pub(super) fn can_pay(&self, npc: PersonId, actions: &[Action]) -> bool {
         let player = self.player().and_then(|p| p.sheet.as_ref());
         let npc = self.person(npc).and_then(|p| p.sheet.as_ref());
@@ -496,6 +533,9 @@ impl World {
                     .fold(0u32, |sum, item| sum.saturating_add(item.count))
             })
         };
+        if actions.contains(&Action::TeachLitany) && !npc.is_some_and(|sheet| sheet.litany) {
+            return false;
+        }
         // Total what the whole choice asks of each pack, so two small gifts
         // of one item are not each judged on their own.
         let mut from_npc: Vec<(&str, u32)> = Vec::new();

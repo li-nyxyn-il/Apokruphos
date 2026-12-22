@@ -1,0 +1,11 @@
+// The words of the rite (Rites and Wards design, track P). Built into the
+// program, so a change here needs a rebuild.
+(
+    // Hesseh's litany, word for word from "A Pylgrym's Plight".
+    litany: "ghyly vozt tyhl mah! ham lhyt tzov ylyhg! ni vi’iv in! mahni nogirav di’id varigon inham!",
+    // PLACEHOLDER: Hesseh's phrases in reverse order, until Casimir writes
+    // the reversed litany.
+    reversal: "mahni nogirav di’id varigon inham! ni vi’iv in! ham lhyt tzov ylyhg! ghyly vozt tyhl mah!",
+    // The spirits the litany names, whose names are learned with it.
+    names: ["mahni"],
+)

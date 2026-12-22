@@ -87,9 +87,8 @@ pub use planner::{
     SHOCK_TOOK_DAMAGE, SHOCK_WARD,
 };
 pub use resolve::{
-    defend_bonus, fatigue_penalty, level_bonus, rite_chance, soaked, strike_chance, to_hit,
-    BASE_HIT, DEFEND_BONUS, HEAVY_FATIGUE_COST, MOUNT_HIT_PCT, RITE_BASE, RITE_DAMAGE, WARD_BONUS,
-    WARD_ROUNDS,
+    defend_bonus, fatigue_penalty, level_bonus, soaked, strike_chance, to_hit, BASE_HIT,
+    DEFEND_BONUS, HEAVY_FATIGUE_COST, MOUNT_HIT_PCT, RITE_DAMAGE, WARD_BONUS, WARD_ROUNDS,
 };
 pub use scene::{
     ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT, SCENE_WIDTH,

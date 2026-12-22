@@ -326,6 +326,15 @@ impl World {
                 };
                 self.learn(knowledge, source)
             }
+            Action::TeachLitany => {
+                let npc = npc()?;
+                if !self.knows_litany(npc) {
+                    return Err(CommandError::DoesNotKnowLitany(npc));
+                }
+                let player = self.player_index()?;
+                self.sheet_mut(player)?.learn_litany();
+                Ok(vec![Event::LitanyTaught { person: npc }])
+            }
             // COMBAT: combat is not built yet, so this only says it began.
             Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc()? }]),
         }
