@@ -3,14 +3,16 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use varif_core::{
-    load_world_with_quests, quest_warnings, read_quests_dir, stand_before, Action, Command,
-    Outcome, PersonId, QuestDef, Trigger, World,
+    load_world_with_quests, quest_warnings, read_quests_dir, stand_before, Action, Akstada,
+    Command, Condition, ItemType, Outcome, PersonId, QuestDef, Trigger, World,
 };
 
 mod common;
 
 const MANIFESTS: &str = "sthepenhall-barge-manifests";
 const SALT: &str = "sthepenhall-salt-suspicion";
+const SEAL: &str = "sthepenhall-tharra-seal";
+const AUGURY: &str = "sthepenhall-first-augury";
 /// The most one answer may move anyone's attitude (PLACEHOLDER).
 const MOST_ATTITUDE: i32 = 5;
 
@@ -371,4 +373,134 @@ fn ishvael_hears_who_spoke_against_the_salt() {
         outcome(&world, SALT),
         Some(Outcome::Other("fed the suspicion".into()))
     );
+}
+
+/// Only winning Tharra sets the flag the rest of Act 1 can ask about, and
+/// only terms promised in Donold's name set the other.
+#[test]
+fn winning_tharra_puts_the_jhoryll_behind_donold() {
+    for (answer, ending, change, backs, promised) in [
+        (
+            "Both things. The toll is yours, and your young men stay home.",
+            "promised",
+            5,
+            true,
+            true,
+        ),
+        (
+            "An Audsen left this table before the meat. Donold will sit until the end.",
+            "seated",
+            5,
+            true,
+            false,
+        ),
+        (
+            "Nothing. He will not buy his friends.",
+            "refused",
+            -5,
+            false,
+            false,
+        ),
+    ] {
+        let mut world = world();
+        let before = attitude(&world, "tharra-jhoryll");
+        meet(&mut world, "tharra-jhoryll");
+        say(
+            &mut world,
+            &[
+                "What would bring the Jhoryll to Donold Audsen?",
+                "I walk with him. I can carry a word.",
+                "I will bring you an answer.",
+                "About Donold, and your seal.",
+            ],
+        );
+        assert!(known(&world, SEAL));
+        // The third way in is only there for someone who has seen the book.
+        if ending == "seated" {
+            assert!(!offered(&world).contains(&answer.to_string()));
+            meet(&mut world, "pell");
+            say(
+                &mut world,
+                &[
+                    "Has an Audsen ever eaten in this hall?",
+                    "Who underlined it?",
+                ],
+            );
+            meet(&mut world, "tharra-jhoryll");
+            say(&mut world, &["About Donold, and your seal."]);
+        }
+        say(&mut world, &[answer]);
+        assert_eq!(stage(&world, SEAL), ending);
+        assert_eq!(
+            attitude(&world, "tharra-jhoryll"),
+            before.saturating_add_signed(change)
+        );
+        assert_eq!(world.flags.contains("jhoryll-backs-donold"), backs);
+        assert_eq!(world.flags.contains("jhoryll-promised-terms"), promised);
+    }
+}
+
+/// Two copper buys the four signs in tonight's sky, all of them and no more.
+#[test]
+fn mother_wenna_reads_tonights_four_signs_for_two_copper() {
+    let mut world = world();
+    let purse = world.party_purse();
+    meet(&mut world, "mother-wenna");
+    say(
+        &mut world,
+        &["What does a reading cost?", "Here are two coppers."],
+    );
+    assert_eq!(world.party_purse(), purse - 2);
+    assert!(known(&world, AUGURY));
+    let signs: Vec<String> = offered(&world)
+        .into_iter()
+        .filter(|text| text.starts_with("What do you make of"))
+        .collect();
+    assert_eq!(signs.len(), 4);
+    for sign in &signs {
+        say(&mut world, &[sign, "And the others?"]);
+    }
+    say(&mut world, &[&signs[0], "I will take your reading."]);
+    assert_eq!(outcome(&world, AUGURY), Some(Outcome::Succeeded));
+    assert_eq!(world.party_purse(), purse - 2);
+}
+
+/// She can read any sign that comes up.
+#[test]
+fn mother_wenna_has_a_reading_for_every_sign() {
+    let world = world();
+    let quest = world.quest(AUGURY).unwrap();
+    let node = |key: &str| {
+        let mut nodes = quest.dialogue.iter().flat_map(|d| &d.nodes);
+        nodes.find(|n| n.key == key).unwrap()
+    };
+    for sign in Akstada::ALL {
+        let up = Condition::AkstadaUp(sign);
+        let asked: Vec<_> = node("signs")
+            .choices
+            .iter()
+            .filter(|c| c.when == up)
+            .collect();
+        assert_eq!(asked.len(), 1, "{sign:?}");
+        assert!(!node(asked[0].next.as_ref().unwrap()).line.is_empty());
+    }
+}
+
+/// With no coins there is no reading, and the way in stays open.
+#[test]
+fn mother_wenna_turns_away_an_empty_purse() {
+    let mut world = world();
+    for person in &mut world.people {
+        if let Some(sheet) = person.sheet.as_mut() {
+            sheet
+                .inventory
+                .retain(|item| !ItemType::COINS.contains(&item.item_type));
+        }
+    }
+    meet(&mut world, "mother-wenna");
+    say(&mut world, &["What does a reading cost?"]);
+    assert_eq!(offered(&world), ["I cannot spare it."]);
+    say(&mut world, &["I cannot spare it."]);
+    assert!(offered(&world).contains(&"What does a reading cost?".to_string()));
+    assert!(!known(&world, AUGURY));
 }

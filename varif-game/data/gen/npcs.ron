@@ -158,7 +158,8 @@
     suffix_chance: 10,
 
     // Lines a generated NPC can have. A Greeting is their first line; up to
-    // the command's `topics` Topic lines follow. `when` limits a line to
+    // the command's `topics` Topic lines follow, then one Farewell, whose reply
+    // they give as the player leaves. `when` limits a line to
     // NPCs it matches: every field given must match, and any value in a
     // list may. In `text` and `reply`, {given}, {name}, {address}, {line}
     // and {title} are filled in.
@@ -172,5 +173,9 @@
         (kind: Topic, bucket: Attitude(High), when: (role: ["merchant"]), text: "What are you selling?", reply: "Whatever the road has not taken from me.", status: Placeholder),
         (kind: Topic, bucket: Friendliness(Average), when: (role: ["gatewarden"]), text: "Is the gate open?", reply: "From first light to the last bell.", status: Placeholder),
         (kind: Topic, bucket: Friendliness(Average), when: (role: ["innkeeper"]), text: "Is there a bed for the night?", reply: "For copper, there is always a bed.", status: Placeholder),
+        // One farewell must suit everyone, so it has no `when`.
+        (kind: Farewell, bucket: Farewell, text: "Farewell.", reply: "Variztorg, pylgrym.", status: Placeholder, source: "Variztorg (a formal departure) is in the Dictionary; the sentence is filler"),
+        (kind: Farewell, bucket: Farewell, when: (standing: Some(Line)), text: "Farewell.", reply: "The Line of {line} wishes you a safe road.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (standing: Some(Commoner)), text: "Farewell.", reply: "Go well. Keep to the road.", status: Placeholder),
     ],
 )

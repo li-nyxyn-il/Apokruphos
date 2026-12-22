@@ -2,7 +2,7 @@ use super::*;
 use std::path::{Path, PathBuf};
 use varif_core::{
     load_world_with_quests, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
-    Blood, Heritage, PersonFile, Sex, Tongue,
+    Blood, Bucket, Heritage, PersonFile, Sex, Tongue,
 };
 
 fn data_dir() -> PathBuf {
@@ -176,6 +176,53 @@ fn everyone_has_a_sex_on_their_sheet_that_fits_their_address() {
         seen.insert(sex);
     }
     assert_eq!(seen.len(), 2);
+}
+
+/// NPC-08: everyone has words of their own for when the player leaves, even
+/// with no topics asked for.
+#[test]
+fn everyone_has_one_farewell() {
+    for region in ["aphlora", "maphlia", "shentzlia", "ptormia"] {
+        let batch = batch(&Params {
+            count: 30,
+            topics: 0,
+            ..Params::new(region, "yhlgrym")
+        });
+        for npc in &batch.npcs {
+            let farewells: Vec<_> = npc
+                .person
+                .dialogue
+                .iter()
+                .filter(|l| l.bucket == Bucket::Farewell)
+                .collect();
+            assert_eq!(farewells.len(), 1, "{}", npc.person.key);
+            let reply = &farewells[0].reply;
+            assert!(!reply.trim().is_empty() && !reply.contains('{'), "{reply}");
+        }
+    }
+}
+
+#[test]
+fn a_data_file_that_could_leave_someone_without_a_farewell_is_a_problem() {
+    let plain = |l: &LineTemplate| l.kind == LineKind::Farewell && l.when == Gate::default();
+    let mut gone = data();
+    gone.dialogue.retain(|l| !plain(l));
+    assert_eq!(gone.problems().len(), 1);
+
+    let mut blank = data();
+    let line = blank.dialogue.iter_mut().find(|l| plain(l)).unwrap();
+    line.reply = " ".to_string();
+    assert!(!blank.problems().is_empty());
+
+    let mut wrong = data();
+    let line = wrong.dialogue.iter_mut().find(|l| plain(l)).unwrap();
+    line.bucket = Bucket::Follower;
+    assert!(!wrong.problems().is_empty());
+
+    let mut topic = data();
+    let line = topic.dialogue.iter_mut().find(|l| plain(l)).unwrap();
+    line.kind = LineKind::Topic;
+    assert!(!topic.problems().is_empty());
 }
 
 #[test]

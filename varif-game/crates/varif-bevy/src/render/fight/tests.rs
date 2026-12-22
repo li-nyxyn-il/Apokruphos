@@ -116,7 +116,7 @@ fn the_rite_button_speaks_a_rite_at_the_next_spirit_tapped() {
     // Willpower 100 on top of the litany's 40, and what would add more.
     assert_eq!(
         book.note.as_deref(),
-        Some("50% to speak the rite. Missing: the spirit's name, Ecumene.")
+        Some("50% to speak the rite. Missing: the spirit's name, Yhlgori.")
     );
 }
 

@@ -12,8 +12,8 @@ use std::sync::OnceLock;
 pub const RITE_LITANY: u32 = 40;
 /// Added for knowing the spirit's name.
 pub const RITE_NAME: u32 = 20;
-/// Added for speaking Ecumene, the tongue of the litany.
-pub const RITE_ECUMENE: u32 = 20;
+/// Added for speaking Yhlgori, the tongue of the litany.
+pub const RITE_YHLGORI: u32 = 20;
 /// Willpower is divided by this and added.
 pub const RITE_WILLPOWER_PER_POINT: u32 = 10;
 /// Added for holding the office of Kraiark.
@@ -49,7 +49,10 @@ pub fn litany() -> &'static Litany {
 pub struct RiteLore {
     pub litany: bool,
     pub names: Vec<MobId>,
-    pub ecumene: bool,
+    /// Speaks Yhlgori. ASSUMPTION: Ecumene on a sheet counts as Yhlgori until
+    /// it is taken out of the data (track R): it is a later tongue, formed
+    /// after the events of the game (Casimir, 22 Dec 2026).
+    pub yhlgori: bool,
     /// Holds the role of Kraiark. A sheet does not say, so the world sets it.
     pub kraiark: bool,
 }
@@ -60,7 +63,10 @@ impl RiteLore {
         RiteLore {
             litany: sheet.litany,
             names: sheet.spirit_names.clone(),
-            ecumene: sheet.tongues.contains(&Tongue::Ecumene),
+            yhlgori: sheet
+                .tongues
+                .iter()
+                .any(|t| matches!(t, Tongue::Yhlgori | Tongue::Ecumene)),
             kraiark: false,
         }
     }
@@ -82,10 +88,10 @@ impl RiteLore {
         } else {
             missing.push(RiteLack::Name);
         }
-        if self.ecumene {
-            chance = chance.saturating_add(RITE_ECUMENE);
+        if self.yhlgori {
+            chance = chance.saturating_add(RITE_YHLGORI);
         } else {
-            missing.push(RiteLack::Ecumene);
+            missing.push(RiteLack::Yhlgori);
         }
         if self.kraiark {
             chance = chance.saturating_add(RITE_OFFICE);
@@ -101,7 +107,7 @@ impl RiteLore {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RiteLack {
     Name,
-    Ecumene,
+    Yhlgori,
 }
 
 /// The chance out of 100 of a correct rite, and what it lacks.
@@ -115,7 +121,7 @@ pub struct RiteOdds {
 pub const NO_LITANY: &str = "This speaker does not know the litany. A Kraiark could teach it.";
 
 impl std::fmt::Display for RiteOdds {
-    /// "80% to speak the rite. Missing: Ecumene."
+    /// "80% to speak the rite. Missing: Yhlgori."
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}% to speak the rite.", self.chance)?;
         if self.missing.is_empty() {
@@ -126,7 +132,7 @@ impl std::fmt::Display for RiteOdds {
             .iter()
             .map(|lack| match lack {
                 RiteLack::Name => "the spirit's name",
-                RiteLack::Ecumene => "Ecumene",
+                RiteLack::Yhlgori => "Yhlgori",
             })
             .collect();
         write!(f, " Missing: {}.", missing.join(", "))

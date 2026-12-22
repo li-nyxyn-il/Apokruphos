@@ -377,8 +377,8 @@ impl World {
     }
 
     /// The choices of the person's dialogue tree on offer now: those at the
-    /// current node whose condition holds and whose item gifts and takings
-    /// can be paid. Outside a conversation with them, the choices at the node
+    /// current node whose condition holds and whose coins and item gifts
+    /// and takings can be paid. Outside a conversation with them, the choices at the node
     /// a conversation would open at now, or none if no entry holds.
     pub(crate) fn offered_choices(&self, id: PersonId) -> Vec<Choice> {
         self.offered(id).into_iter().map(|o| o.choice).collect()
@@ -519,8 +519,8 @@ impl World {
     }
 
     /// Whether the `GiveItem` and `TakeItem` actions together find enough of
-    /// each item in the pack it comes from, and an NPC who is to teach the
-    /// litany knows it.
+    /// each item in the pack it comes from, the party's coins cover the
+    /// `Pay` actions, and an NPC who is to teach the litany knows it.
     pub(super) fn can_pay(&self, npc: PersonId, actions: &[Action]) -> bool {
         let player = self.player().and_then(|p| p.sheet.as_ref());
         let npc = self.person(npc).and_then(|p| p.sheet.as_ref());
@@ -540,10 +540,15 @@ impl World {
         // of one item are not each judged on their own.
         let mut from_npc: Vec<(&str, u32)> = Vec::new();
         let mut from_player: Vec<(&str, u32)> = Vec::new();
+        let mut copper = 0u32;
         for action in actions {
             let (needs, item, count) = match action {
                 Action::GiveItem { item, count } => (&mut from_npc, item, *count),
                 Action::TakeItem { item, count } => (&mut from_player, item, *count),
+                Action::Pay { copper: more } => {
+                    copper = copper.saturating_add(*more);
+                    continue;
+                }
                 _ => continue,
             };
             match needs.iter_mut().find(|(name, _)| name == item) {
@@ -551,9 +556,10 @@ impl World {
                 None => needs.push((item, count)),
             }
         }
-        from_npc
-            .iter()
-            .all(|(name, total)| held(npc, name) >= *total)
+        self.party_purse() >= copper
+            && from_npc
+                .iter()
+                .all(|(name, total)| held(npc, name) >= *total)
             && from_player
                 .iter()
                 .all(|(name, total)| held(player, name) >= *total)

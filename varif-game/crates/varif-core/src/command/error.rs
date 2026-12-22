@@ -114,7 +114,7 @@ pub enum CommandError {
     StillCamped,
     /// The party is inside a town or temple city, and cannot pitch camp there.
     CannotCampInTown,
-    /// An inn night costs more than the party's coins are worth.
+    /// An inn night, or what an NPC asks, costs more than the party's coins are worth.
     CannotAfford,
     /// The party has no player.
     NoPlayer,
@@ -367,7 +367,7 @@ impl fmt::Display for CommandError {
             CommandError::CannotCampInTown => {
                 write!(f, "the party cannot camp inside a town or temple city")
             }
-            CommandError::CannotAfford => write!(f, "the party cannot pay for the inn"),
+            CommandError::CannotAfford => write!(f, "the party does not have the coins to pay"),
             CommandError::NoPlayer => write!(f, "there is no player"),
             CommandError::NotCarrying(name) => {
                 write!(f, "the pack does not hold \"{name}\"")

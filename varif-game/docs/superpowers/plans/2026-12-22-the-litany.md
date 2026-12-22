@@ -24,8 +24,9 @@ are shown, and a Kraiark who knows the litany can teach it to the player.
 
 ## Numbers (PLACEHOLDER)
 
-The odds in `rites.rs`: 40 for the litany, 20 for the name, 20 for Ecumene,
-willpower / 10, 10 for the office, held from 5 to 95. `RITE_DAMAGE` stays until
+The odds in `rites.rs`: 40 for the litany, 20 for the name, 20 for Yhlgori,
+willpower / 10, 10 for the office, held from 5 to 95. Ecumene on a
+sheet counts as Yhlgori until track R takes it out of the data. `RITE_DAMAGE` stays until
 P3 replaces it with the two halves.
 
 ## Tests

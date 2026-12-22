@@ -49,17 +49,17 @@ fn the_litany_is_hessehs_and_the_reversal_is_its_phrases_turned_round() {
 
 #[test]
 fn every_row_of_the_odds_counts_and_the_chance_stays_from_5_to_95() {
-    let lore = |name: bool, ecumene: bool, kraiark: bool| RiteLore {
+    let lore = |name: bool, yhlgori: bool, kraiark: bool| RiteLore {
         litany: true,
         names: if name { vec![mahni()] } else { vec![] },
-        ecumene,
+        yhlgori,
         kraiark,
     };
     let id = mahni();
     for (case, lore, willpower, chance) in [
         ("the litany alone", lore(false, false, false), 0, 40),
         ("the name", lore(true, false, false), 0, 60),
-        ("Ecumene", lore(false, true, false), 0, 60),
+        ("Yhlgori", lore(false, true, false), 0, 60),
         ("willpower", lore(false, false, false), 79, 47),
         ("the office", lore(false, false, true), 0, 50),
         ("a capable player", lore(true, true, false), 100, 90),
@@ -69,10 +69,10 @@ fn every_row_of_the_odds_counts_and_the_chance_stays_from_5_to_95() {
         assert_eq!(odds.chance, chance, "{case}");
     }
     let odds = lore(false, false, false).odds(100, Some(&id)).unwrap();
-    assert_eq!(odds.missing, [RiteLack::Name, RiteLack::Ecumene]);
+    assert_eq!(odds.missing, [RiteLack::Name, RiteLack::Yhlgori]);
     assert_eq!(
         odds.to_string(),
-        "50% to speak the rite. Missing: the spirit's name, Ecumene."
+        "50% to speak the rite. Missing: the spirit's name, Yhlgori."
     );
     let whole = lore(true, true, false).odds(0, Some(&id)).unwrap();
     assert_eq!(whole.to_string(), "80% to speak the rite.");
@@ -273,7 +273,7 @@ fn the_fight_knows_what_each_speaker_brings() {
         RiteLore {
             litany: true,
             names: vec![mahni()],
-            ecumene: true,
+            yhlgori: true,
             kraiark: true
         }
     );
@@ -330,7 +330,15 @@ fn an_older_sheet_knows_no_rite() {
         sheet
     );
     let mut taught = sheet;
-    taught.tongues = vec![Tongue::Ecumene];
+    for (tongue, counts) in [
+        (Tongue::Yhlgori, true),
+        // Until the data no longer names it.
+        (Tongue::Ecumene, true),
+        (Tongue::Shentz, false),
+    ] {
+        taught.tongues = vec![tongue];
+        assert_eq!(RiteLore::from_sheet(&taught).yhlgori, counts, "{tongue:?}");
+    }
     taught.learn_litany();
     let text = ron::to_string(&taught).unwrap();
     assert_eq!(
