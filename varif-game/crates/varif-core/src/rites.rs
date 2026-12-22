@@ -49,9 +49,7 @@ pub fn litany() -> &'static Litany {
 pub struct RiteLore {
     pub litany: bool,
     pub names: Vec<MobId>,
-    /// Speaks Yhlgori. ASSUMPTION: Ecumene on a sheet counts as Yhlgori until
-    /// it is taken out of the data (track R): it is a later tongue, formed
-    /// after the events of the game (Casimir, 22 Dec 2026).
+    /// Speaks Yhlgori.
     pub yhlgori: bool,
     /// Holds the role of Kraiark. A sheet does not say, so the world sets it.
     pub kraiark: bool,
@@ -63,10 +61,7 @@ impl RiteLore {
         RiteLore {
             litany: sheet.litany,
             names: sheet.spirit_names.clone(),
-            yhlgori: sheet
-                .tongues
-                .iter()
-                .any(|t| matches!(t, Tongue::Yhlgori | Tongue::Ecumene)),
+            yhlgori: sheet.tongues.contains(&Tongue::Yhlgori),
             kraiark: false,
         }
     }
