@@ -116,7 +116,7 @@ pub const MOUNTED_PACE_BONUS: u32 = 4;
 
 impl Mount {
     /// A ridden horse from its species and what the horse has left.
-    pub fn new(def: &crate::mob::MobDef, horse: &crate::mob::Horse) -> Mount {
+    pub fn new(def: &crate::mob::MobDef, horse: &crate::mob::Condition) -> Mount {
         Mount {
             health: horse.health,
             max_health: horse.max_health(def),

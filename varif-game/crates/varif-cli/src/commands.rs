@@ -336,6 +336,15 @@ pub(super) fn sheet(world: &World) {
         world.party_load(),
         world.party_load_limit()
     );
+    for animal in &world.animals {
+        let owner = person_name(world, animal.owner);
+        let state = match animal.condition.dead {
+            true => "dead".to_string(),
+            false => format!("health {}", animal.condition.health),
+        };
+        let kind = animal.mob.name().to_lowercase();
+        println!("  {}, a {kind} of {owner}: {state}", animal.name);
+    }
     if sheet.equipped.is_empty() {
         println!("  Wearing nothing.");
     } else {

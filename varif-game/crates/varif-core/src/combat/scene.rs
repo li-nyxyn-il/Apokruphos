@@ -12,7 +12,7 @@ use crate::command::{AdvanceKind, CommandError, Event};
 use crate::deeds::{Deed, FoeKind};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
-use crate::mob::{mob, Horse, MobId, HORSE};
+use crate::mob::{mob, MobId, HORSE};
 use crate::units::TravelMode;
 use crate::world::{TimeMode, World};
 use serde::{Deserialize, Serialize};
@@ -199,17 +199,24 @@ impl World {
         self.has_role(id, &FactionId::ECUMENCI, &RoleId::new(RoleId::KRAIARK))
     }
 
-    /// The horse `id` rides into a fight on (C7): while the party travels
-    /// on horseback, their horse, or a new one if they have none yet
-    /// (PLACEHOLDER until owned horses exist, Mob7). A rider whose horse
-    /// was killed fights on foot.
-    pub(crate) fn mount_for(&mut self, id: PersonId) -> Option<Mount> {
+    /// The horse `id` rides into a fight on (C7): their own, while the party
+    /// travels on horseback. Someone without a living horse fights on foot.
+    /// PLACEHOLDER until stables sell horses (trade plan, Q6): the party can
+    /// still travel on horseback without owning any.
+    pub(crate) fn mount_for(&self, id: PersonId) -> Option<Mount> {
         if self.travel_mode != TravelMode::Horse {
             return None;
         }
-        let def = mob(&MobId::new(HORSE))?;
-        let horse = self.horses.entry(id).or_insert_with(|| Horse::fresh(def));
-        (!horse.dead).then(|| Mount::new(def, horse))
+        let horse = &self.animals[self.horse_of(id)?];
+        Some(Mount::new(mob(&horse.mob)?, &horse.condition))
+    }
+
+    /// Where in [`World::animals`] the horse `id` rides is: the first living
+    /// one they own.
+    fn horse_of(&self, id: PersonId) -> Option<usize> {
+        self.animals.iter().position(|animal| {
+            animal.owner == id && animal.mob.as_str() == HORSE && !animal.condition.dead
+        })
     }
 
     /// The party as it goes into a fight: the player first, then the living
@@ -815,9 +822,11 @@ impl World {
             let Some(mount) = active.fight.fighter(*key).and_then(|f| f.mount.as_ref()) else {
                 continue;
             };
-            let Some(horse) = self.horses.get_mut(id) else {
+            let Some(horse) = self.horse_of(*id) else {
                 continue;
             };
+            let animal = &mut self.animals[horse];
+            let horse = &mut animal.condition;
             let resilience = horse.resilience;
             for severity in &mount.wounds {
                 horse.wounds.push(Wound::new(*severity, resilience));
@@ -828,7 +837,10 @@ impl World {
                 horse.dead = true;
                 horse.health = 0;
                 any_killed = true;
-                events.push(Event::HorseKilled { rider: *id });
+                events.push(Event::HorseKilled {
+                    rider: *id,
+                    name: animal.name.clone(),
+                });
             } else {
                 horse.health = mount.health.max(1).min(mount.max_health);
             }
@@ -930,12 +942,15 @@ impl World {
                 false
             });
         }
-        // Horses heal the same way (C7). Only the party has horses.
-        for horse in self.horses.values_mut().filter(|h| !h.dead) {
-            horse.wounds.retain_mut(|wound| {
-                wound.days_left = wound.days_left.saturating_sub(days);
-                wound.days_left > 0
-            });
+        // Animals heal the same way (C7), and rest while they do.
+        for animal in &mut self.animals {
+            let owner = self.people.get(animal.owner.index());
+            if party_only && !owner.is_some_and(|p| p.in_party) {
+                continue;
+            }
+            if let Some(def) = mob(&animal.mob) {
+                animal.condition.rest(def, days);
+            }
         }
     }
 }

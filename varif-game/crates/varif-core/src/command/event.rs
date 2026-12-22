@@ -604,6 +604,8 @@ pub enum Event {
     /// was riding).
     HorseKilled {
         rider: PersonId,
+        /// The horse's.
+        name: String,
     },
 }
 
