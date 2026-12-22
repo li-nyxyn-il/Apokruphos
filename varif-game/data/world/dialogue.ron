@@ -5,7 +5,8 @@
 // Lines any NPC can be offered. Each needs one bucket open: friendliness,
 // the hostility index of the NPC's faction toward the player, or their
 // attitude, each low (0-30), average (31-70) or high (71-100), or the
-// follower bucket. An NPC below 10 friendliness will not talk at all.
+// follower bucket. A Farewell line is never offered: the NPC gives its reply
+// as the player leaves, unless they have a farewell of their own. An NPC below 10 friendliness will not talk at all.
 // ASSUMPTION: every line here is a template to be rewritten.
 [
     (bucket: Friendliness(Low), text: "I mean you no harm.", reply: "Say what you want and go."),
@@ -18,4 +19,5 @@
     (bucket: Attitude(Average), text: "Do you know the road ahead?", reply: "Well enough to walk it."),
     (bucket: Attitude(High), text: "Will you tell me about yourself?", reply: "For you, gladly."),
     (bucket: Follower, text: "How are you holding up?", reply: "I will keep pace. Lead on."),
+    (bucket: Farewell, text: "Farewell.", reply: "Farewell, pylgrym."),
 ]

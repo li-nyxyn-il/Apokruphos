@@ -16,7 +16,7 @@ Act 1 is being built first, since it brings in most of the world, characters and
 
 | Folder | What it holds |
 |---|---|
-| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions, the world and quests), a command-line rules tester (`varif-cli`), authoring generators such as the NPC generator (`varif-gen`), and a frozen egui window (`varif-gui`). See its [README](varif-game/README.md). |
+| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions, the world and quests), a command-line rules tester (`varif-cli`), and authoring generators such as the NPC generator (`varif-gen`). See its [README](varif-game/README.md). |
 | [`varif-master/`](varif-master/) | The lore of Varif as an Obsidian vault: the Ecumency, the Phionyx, peoples, regions, cities, eras, and every character grouped by Line. Start at [`Variff Home.md`](varif-master/Variff%20Home.md). |
 | [`varif-art/`](varif-art/) | Visual reference and art pipeline: the style guide and locked v2.3 palette (`style/`), concept art and references (`references/`), mythic item icons (`items/`), the whiteboard script alphabet (`language/`), and Python validation, generation and atlas-packing tools (`tools/`). |
 
@@ -36,17 +36,14 @@ cd varif-game
 cargo test                # run the core and CLI tests
 cargo bevy                # play: the Bevy game
 cargo bevy -- --edit      # the editor: people, factions, the world and quests
-cargo gui                 # the egui window (frozen; no new features)
 cargo run                 # walk the road at the command line (type `help`)
 ```
 
 The first build takes a few minutes while the engine compiles.
 
-Both graphical front ends also run in a browser:
-- the Bevy game (player-facing target) at <https://li-nyxyn-il.github.io/Apokruphos/>, in a desktop browser with WebGPU (phones are no longer a target for it);
-- the frozen egui window at <https://li-nyxyn-il.github.io/Apokruphos/egui/>, which still works on phones.
+The Bevy game also runs in a browser at <https://li-nyxyn-il.github.io/Apokruphos/>. It needs a desktop browser with WebGPU; phones are not a target.
 
-Every push to `main` that touches `varif-game/` rebuilds them. The [game README](varif-game/README.md#playing-the-bevy-game) says how to play.
+Every push to `main` that touches `varif-game/` rebuilds it. The [game README](varif-game/README.md#playing-the-bevy-game) says how to play.
 
 ## Design principles of the world model
 
@@ -65,7 +62,7 @@ Open the repository root as a vault in [Obsidian](https://obsidian.md). The note
 
 Active work in progress. This section was last brought up to date on 21 Dec 2026, with `main` at PR #196.
 
-The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-gui` (egui) is frozen and `varif-cli` remains the rules tester. All rules stay in the engine-free `varif-core`; Bevy only renders the world and sends commands. Everything runs on placeholder art: stand-in blocks for towns, capsules for people and placeholder maps.
+The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains the rules tester. All rules stay in the engine-free `varif-core`; Bevy only renders the world and sends commands. Everything runs on placeholder art: stand-in blocks for towns, capsules for people and placeholder maps.
 
 ### Where it stands
 
@@ -94,7 +91,6 @@ The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-gui` (egui) i
 - **Lighting:** real lights over the pixel base, sun and moon shadows, lanterns and campfires, then drawn weather, a capture tool and a first-person view setting.
 - **Creatures on screen:** drawing the roaming animals, once the new lighting lands.
 - **Act I content:** Sthepenhall's first four quests (no quests ship yet), and small rulings such as Donold's faction, farewells, loading a save in the CLI and sex on the character sheet.
-- **Retiring egui:** delete `varif-gui` and its `/egui/` web build, now that character creation is in the 3D game.
 - **Code health:** the structural cleanups from the 18 Dec code review.
 - **Design drafts first:** rites and wards, trade, levelling, and death and capture are drafted for Casimir before they are built.
 - **Waiting on art:** the CC0 humanoid, NPC kit and horse, the Blender height sculpt, the real biome map and true-scale town layouts.

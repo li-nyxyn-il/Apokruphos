@@ -234,20 +234,59 @@ fn a_follower_from_the_start_stops_following_and_stays_put() {
     let mut world = first_leg();
     let donold = person(&world, "donold");
     ready(&mut world, donold);
-    let before = world.person(donold).unwrap().clone();
     travel(&mut world, "falls");
     let falls = world.party_at;
 
     talk(&mut world, donold);
     let after = world.person(donold).unwrap();
     assert!(!after.in_party && after.dismissed && !after.is_follower());
-    assert_eq!(
-        after.sheet.as_ref().unwrap().secondary,
-        before.sheet.as_ref().unwrap().secondary,
-        "nothing was set aside, so the factions stay as they are"
-    );
     world.apply(Command::Wait { hours: 24 }).unwrap();
     assert_eq!(world.current_site(donold).map(|(at, _)| at), Some(falls));
+}
+
+/// The factions of `who`: the primary, then the secondaries.
+fn factions(world: &World, who: PersonId) -> (FactionId, Vec<FactionId>) {
+    let sheet = world.person(who).unwrap().sheet.as_ref().unwrap();
+    (sheet.primary.clone(), sheet.secondary.clone())
+}
+
+/// Donold goes back to the Audsens (Casimir, 21 Dec 2026), however often he
+/// is asked back and sent off again, and loading a save doesn't undo it.
+#[test]
+fn a_follower_from_the_start_lets_go_of_the_players_faction() {
+    let mut world = first_leg();
+    let donold = person(&world, "donold");
+    ready(&mut world, donold);
+    let audsen_only = (FactionId::AUDSEN, vec![]);
+    let with_player = (FactionId::AUDSEN, vec![FactionId::PLAYER]);
+    assert_eq!(factions(&world, donold), with_player);
+
+    for _ in 0..2 {
+        talk(&mut world, donold);
+        assert_eq!(factions(&world, donold), audsen_only, "dismissed");
+        world = World::from_ron(&world.to_ron().unwrap()).unwrap();
+        assert_eq!(factions(&world, donold), audsen_only, "loaded");
+
+        talk(&mut world, donold);
+        assert!(follower(&world, donold));
+        assert_eq!(factions(&world, donold), with_player, "asked back");
+    }
+}
+
+/// Only the player's faction is let go; any other they hold is their own.
+#[test]
+fn a_follower_from_the_start_keeps_their_other_factions() {
+    let mut world = first_leg();
+    let donold = person(&world, "donold");
+    ready(&mut world, donold);
+    let sheet = world.people[donold.index()].sheet.as_mut().unwrap();
+    sheet.secondary.push(FactionId::ECUMENCI);
+
+    talk(&mut world, donold);
+    assert_eq!(
+        factions(&world, donold),
+        (FactionId::AUDSEN, vec![FactionId::ECUMENCI])
+    );
 }
 
 #[test]

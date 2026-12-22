@@ -14,7 +14,7 @@ use crate::faction::{
 use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::PlayerKnowledge;
-use crate::npc::{DialogueLine, Standing};
+use crate::npc::{Bucket, DialogueLine, Standing};
 use crate::quest::{QuestDef, QuestState, BACK};
 use crate::region::{legacy_regions, Region, RegionId};
 use crate::rng::Rng;

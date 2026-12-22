@@ -1,3 +1,2 @@
 [alias]
-gui = "run -p varif-gui"
 bevy = "run -p varif-bevy"

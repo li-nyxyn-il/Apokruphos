@@ -39,10 +39,15 @@ pub const DEFAULT_START: &str = "start";
 /// It has one entry, always open, into the node [`DEFAULT_START`], whose NPC
 /// line is blank. That node offers each line while its bucket is open. A
 /// line with a reply leads to a node `reply-<n>` saying it, which offers the
-/// same lines again; a line without one leads back to the start. Every node
-/// is a hub, so a topic is not lost by asking something else first. Nothing
-/// ends the conversation but leaving it.
+/// same lines again; a line without one leads back to the start. Nothing
+/// ends the conversation but leaving it, which is when a farewell is said
+/// ([`World::farewell_of`]), so farewells are no part of the tree.
+
 pub fn default_tree(lines: &[DialogueLine]) -> DialogueTree {
+    let lines: Vec<&DialogueLine> = lines
+        .iter()
+        .filter(|line| line.bucket != Bucket::Farewell)
+        .collect();
     let reply_key = |index: usize| format!("reply-{}", index + 1);
     let choices: Vec<Choice> = lines
         .iter()

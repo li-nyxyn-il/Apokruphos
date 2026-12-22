@@ -1,8 +1,7 @@
 //! The real-time clock (design, "The hour clock and NPC schedules").
 //!
 //! In real-time mode each frame's seconds go to the world clock through
-//! [`varif_core::pump::apply_elapsed_frame`], the same function the egui
-//! window uses, and through the [`GameLog`] so the run replays exactly.
+//! [`varif_core::pump::apply_elapsed_frame`], and through the [`GameLog`] so the run replays exactly.
 //! Its events join the [`CoreEvent`] stream. The clock waits while the
 //! playback queue plays, so the world never runs ahead of what is shown, and
 //! while the player reads the journal.

@@ -12,8 +12,8 @@
 //! §10.4). A save records only their fingerprint ([`TerrainEdits::digest`]),
 //! so a load can say when the ground has been edited since.
 //!
-//! A save written before this format (a bare world, as `varif-cli save` and
-//! the egui window write) still loads, with no bubble.
+//! A save written before this format (a bare world, as `varif-cli save`
+//! writes) still loads, with no bubble.
 
 use serde::{Deserialize, Serialize};
 

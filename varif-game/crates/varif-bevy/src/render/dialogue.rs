@@ -6,16 +6,30 @@
 //!
 //! The overlay only reads the core. A choice sends `Say`, and Leave sends
 //! `EndConversation`. The core decides when the talk is over, and the panel
-//! hides when it is.
+//! hides when it is, after showing any farewell for a moment.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use varif_core::{Command, World as VarifWorld};
+use varif_core::{Command, Event, World as VarifWorld};
 
 use super::hud::{BlocksTaps, BUTTON, INK, PANEL};
-use crate::game::{GameCommand, GameSet, GameWorld, Mode};
+use crate::game::{CoreEvent, GameCommand, GameSet, GameWorld, Mode, WorldGeneration};
 use crate::input::PointerGesture;
+
+/// Real seconds a farewell stays up once the talk is over. PLACEHOLDER.
+pub const FAREWELL_SECONDS: f32 = 3.0;
+
+/// The farewell on show after a talk, if any.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+struct Parting(Option<Farewell>);
+
+#[derive(Clone, Debug, PartialEq)]
+struct Farewell {
+    name: String,
+    line: String,
+    seconds_left: f32,
+}
 
 /// The overlay's panel.
 #[derive(Component)]
@@ -71,6 +85,7 @@ pub struct DialoguePlugin;
 impl Plugin for DialoguePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<PointerGesture>()
+            .init_resource::<Parting>()
             .add_systems(
                 OnExit(Mode::Title),
                 spawn_panel.run_if(resource_exists::<GameWorld>),
@@ -84,7 +99,8 @@ impl Plugin for DialoguePlugin {
             )
             .add_systems(
                 Update,
-                show_talk
+                (keep_farewell, show_talk)
+                    .chain()
                     .in_set(GameSet::Presentation)
                     .run_if(resource_exists::<GameWorld>),
             );
@@ -159,14 +175,53 @@ struct TalkNodes<'w, 's> {
     speakers: Query<'w, 's, &'static mut Text, (With<SpeakerText>, Without<LineText>)>,
     lines: Query<'w, 's, &'static mut Text, (With<LineText>, Without<SpeakerText>)>,
     lists: Query<'w, 's, (Entity, Option<&'static Children>), With<ChoiceList>>,
+    buttons: Query<'w, 's, (&'static TalkButton, &'static mut Node), Without<DialoguePanel>>,
+}
+
+/// Takes up the farewell someone says as the player leaves them, and lets
+/// go of it after [`FAREWELL_SECONDS`], or at once when a new talk or a
+/// fight begins or another world is loaded.
+fn keep_farewell(
+    time: Res<Time>,
+    game: Res<GameWorld>,
+    generation: Res<WorldGeneration>,
+    mut events: MessageReader<CoreEvent>,
+    mut parting: ResMut<Parting>,
+) {
+    let mut next = parting.0.clone();
+    if let Some(farewell) = &mut next {
+        farewell.seconds_left -= time.delta_secs();
+    }
+    let mut said = None;
+    for CoreEvent(event) in events.read() {
+        match event {
+            Event::Said { person, reply, .. } if !reply.trim().is_empty() => {
+                said = Some((*person, reply.clone()));
+            }
+            Event::ConversationEnded { person } => {
+                if let Some((_, line)) = said.take().filter(|(speaker, _)| speaker == person) {
+                    next = game.0.person(*person).map(|speaker| Farewell {
+                        name: speaker.name.clone(),
+                        line,
+                        seconds_left: FAREWELL_SECONDS,
+                    });
+                }
+            }
+            _ => said = None,
+        }
+    }
+    let over = game.0.conversation.is_some() || game.0.fight.is_some() || generation.is_changed();
+    let next = next.filter(|farewell| farewell.seconds_left > 0.0 && !over);
+    parting.set_if_neq(Parting(next));
 }
 
 /// Shows the overlay while someone talks, with what they say and the
-/// choices on offer, and hides it once the talk is over.
+/// choices on offer, then their farewell, and hides it once that is over.
 fn show_talk(
     mut commands: Commands,
     game: Res<GameWorld>,
     added: Query<(), Added<DialoguePanel>>,
+    parting: Res<Parting>,
     mut shown: Local<Option<(String, String, Vec<String>)>>,
     talk_nodes: TalkNodes,
 ) {
@@ -175,11 +230,25 @@ fn show_talk(
         mut speakers,
         mut lines,
         lists,
+        mut buttons,
     } = talk_nodes;
-    if !game.is_changed() && added.is_empty() {
+    if !game.is_changed() && !parting.is_changed() && added.is_empty() {
         return;
     }
-    let view = talk_view(&game.0);
+    let farewell = parting.0.as_ref();
+    let view = talk_view(&game.0)
+        .or_else(|| farewell.map(|f| (f.name.clone(), f.line.clone(), Vec::new())));
+    // There is nobody left to leave once the farewell is said.
+    let leave = if game.0.conversation.is_some() {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for (button, mut node) in &mut buttons {
+        if *button == TalkButton::Leave && node.display != leave {
+            node.display = leave;
+        }
+    }
     let display = if view.is_some() {
         Display::Flex
     } else {
@@ -257,6 +326,8 @@ mod tests {
         into_yhlgrym, person, put_party, short_of_bren, tap,
     };
     use crate::render::view2d::town::view::{core, run, town_app_with};
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
     use varif_core::{Event, PersonId};
 
     /// Yhlgrym with the HUD and the overlay, the party beside Bren.
@@ -345,12 +416,17 @@ mod tests {
     /// With no one talking there is no overlay. Talking to Bren shows his
     /// name, his line and what to say; while talking the HUD bar offers
     /// nothing and a tap on the town walks nowhere; leaving ends the talk
-    /// and hides the overlay.
+    /// and, with no farewell to show, hides the overlay.
     #[test]
     fn talking_to_bren_shows_his_name_his_line_and_what_to_say() {
         let (mut app, bren) = beside_bren();
         assert!(!panel_shown(&mut app));
         assert_eq!(talk_view(core(&app)), None);
+        app.world_mut()
+            .resource_mut::<GameWorld>()
+            .0
+            .dialogue
+            .retain(|line| line.bucket != varif_core::Bucket::Farewell);
 
         talk_to(&mut app, bren);
         assert!(panel_shown(&mut app));
@@ -381,6 +457,65 @@ mod tests {
         press(&mut app, TalkButton::Leave);
         assert_eq!(core(&app).conversation, None);
         assert!(!panel_shown(&mut app));
+    }
+
+    fn node_shown<C: Component + PartialEq>(app: &mut App, wanted: C) -> bool {
+        let world = app.world_mut();
+        world
+            .query::<(&C, &Node)>()
+            .iter(world)
+            .any(|(found, node)| *found == wanted && node.display != Display::None)
+    }
+
+    fn give_bren_a_farewell(app: &mut App, bren: PersonId) {
+        let mut game = app.world_mut().resource_mut::<GameWorld>();
+        let bren = &mut game.0.people[bren.index()];
+        bren.tree = None;
+        bren.dialogue.push(varif_core::DialogueLine {
+            bucket: varif_core::Bucket::Farewell,
+            text: "Farewell.".to_string(),
+            reply: "Mind the ice.".to_string(),
+        });
+    }
+
+    /// The talk is over in the core at once; the farewell stays up a moment
+    /// with nothing to press, then the overlay goes.
+    #[test]
+    fn a_farewell_stays_up_a_moment_after_leaving() {
+        let (mut app, bren) = beside_bren();
+        give_bren_a_farewell(&mut app, bren);
+        talk_to(&mut app, bren);
+        assert!(node_shown(&mut app, TalkButton::Leave));
+
+        press(&mut app, TalkButton::Leave);
+        assert_eq!(core(&app).conversation, None);
+        assert!(panel_shown(&mut app));
+        assert_eq!(text_of::<SpeakerText>(&mut app), "Bren");
+        assert_eq!(text_of::<LineText>(&mut app), "Mind the ice.");
+        assert!(choices(&mut app).is_empty());
+        assert!(!node_shown(&mut app, TalkButton::Leave));
+
+        // Bevy's clock moves at most a quarter second a frame.
+        let step = Duration::from_millis(250);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+        let frames = (FAREWELL_SECONDS / step.as_secs_f32()).ceil() as usize;
+        run(&mut app, frames / 2);
+        assert!(panel_shown(&mut app), "still up half way");
+        run(&mut app, frames / 2 + 2);
+        assert!(!panel_shown(&mut app));
+    }
+
+    /// Talking again at once shows the talk, not the last farewell.
+    #[test]
+    fn a_new_talk_takes_the_place_of_a_farewell() {
+        let (mut app, bren) = beside_bren();
+        give_bren_a_farewell(&mut app, bren);
+        talk_to(&mut app, bren);
+        press(&mut app, TalkButton::Leave);
+        talk_to(&mut app, bren);
+        assert_ne!(text_of::<LineText>(&mut app), "Mind the ice.");
+        assert!(!choices(&mut app).is_empty());
+        assert!(node_shown(&mut app, TalkButton::Leave));
     }
 
     #[test]
