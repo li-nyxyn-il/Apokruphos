@@ -268,8 +268,12 @@ pub(super) fn sheet(world: &World) {
         println!("  Attitude: {attitude}");
     }
     println!(
-        "  {} years, {} blood, {}",
+        "  {} years, {}{} blood, {}",
         sheet.age,
+        sheet
+            .sex
+            .map(|sex| format!("{}, ", sex.name()))
+            .unwrap_or_default(),
         sheet.blood.name(),
         sheet.heritage.name()
     );

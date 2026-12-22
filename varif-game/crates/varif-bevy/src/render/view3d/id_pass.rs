@@ -63,7 +63,7 @@ pub fn id_clip_from_world(view: &ExtractedView) -> Mat4 {
 }
 
 /// Marker attached to the 3D world camera so only it runs the surface ID and
-/// LUT+outline passes.
+/// outline passes.
 #[derive(Component, ExtractComponent, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[extract_app(RenderApp)]
 pub struct PixelVistaSurfacePass;

@@ -1,0 +1,163 @@
+// River Market Manifests. The hook is approved (Casimir, 21 Dec 2026): men
+// sold downriver are listed by count, one barge breaks the toll's own rule,
+// and the player chooses between Haskel's goodwill and acting on it.
+//
+// INVENTED, to change freely: every line below, the rule of the seal, the
+// number eleven, the five days and the endings. PLACEHOLDER: attitude moves
+// by 5.
+(
+    key: "sthepenhall-barge-manifests",
+    name: "River Market Manifests",
+    kind: Side,
+    summary: "A barge at Sthepenhall carries people the toll's own rule should have stopped.",
+    notes: "Haskel's goodwill against eleven people. Nobody is named, because the manifest names nobody.",
+    start: AtStart,
+    hidden: true,
+    first: "offer",
+    stages: [
+        (
+            key: "offer",
+            topics: [(person: "haskel", topic: "manifests")],
+            exits: [(trigger: Signal("noticed"), to: "noticed")],
+        ),
+        (
+            key: "noticed",
+            reveal: true,
+            journal: "One of the barges at Sthepenhall carries eleven people, listed by count. The toll's rule asks for a seller's seal beside them, and there is none.",
+            objective: "Decide what to do about the barge before it goes downriver.",
+            topics: [
+                (person: "haskel", topic: "no-seal"),
+                (person: "tharra-jhoryll", topic: "report"),
+            ],
+            objectives: [
+                (key: "dock", text: "See the barge at the dock.", trigger: EnteredSite(place: "sthepenhall", site: "dock"), optional: true),
+            ],
+            exits: [
+                (trigger: Signal("held"), to: "held"),
+                (trigger: Signal("reported"), to: "reported"),
+                (trigger: Signal("silent"), to: "silent"),
+                (trigger: StageAge(days: 5, hours: 0), to: "gone"),
+            ],
+        ),
+        (
+            key: "reported",
+            journal: "I told Hylvisi Tharra. The palace sent its own guard down to the dock, and eleven people walked off the barge.",
+            objective: "Haskel will have heard by now.",
+            topics: [(person: "haskel", topic: "went-over")],
+            exits: [
+                (trigger: Signal("faced"), to: "freed"),
+                (trigger: StageAge(days: 10, hours: 0), to: "freed"),
+            ],
+        ),
+        (key: "held", journal: "Haskel held the barge by his own rule. Eleven people walked off it. He did it, and he did not thank me.", ending: Some(Succeeded)),
+        (key: "freed", journal: "The eleven are ashore. The toll at Sthepenhall is Haskel's still, and he knows who went over his head.", ending: Some(Succeeded)),
+        (key: "silent", journal: "I said nothing more about the page. The barge went down the Yhl'vyn with eleven aboard.", ending: Some(Other("kept Haskel's goodwill"))),
+        (key: "gone", journal: "The barge left while I was making up my mind.", ending: Some(Failed)),
+    ],
+    dialogue: [
+        (
+            person: "haskel",
+            topics: [
+                (key: "manifests", choice: (text: "May I see a manifest?", next: Some("page"))),
+                (key: "no-seal", choice: (text: "About the page with no seal.", next: Some("choose"))),
+                (
+                    key: "went-over",
+                    at: Opening,
+                    once: true,
+                    choice: (
+                        text: "",
+                        actions: [ChangeAttitude(-5), Signal(quest: "sthepenhall-barge-manifests", name: "faced")],
+                        next: Some("went-over"),
+                    ),
+                ),
+            ],
+            nodes: [
+                (
+                    key: "page",
+                    line: "Read it, if you can read. Timber, forty lengths. Ore, nine baskets. Men, eleven.",
+                    choices: [
+                        (text: "Eleven men, and no names?", next: Some("rule")),
+                        (text: "It looks to be in order.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "rule",
+                    line: "I count. I don't christen. The toll passes no one downriver without the seller's seal beside the number. That's the rule, and it's an old one.",
+                    choices: [
+                        (
+                            text: "There is no seal on this page.",
+                            actions: [Signal(quest: "sthepenhall-barge-manifests", name: "noticed")],
+                            next: Some("missed"),
+                        ),
+                        (text: "A good rule.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "missed",
+                    line: "Then it was missed, and the toll is paid, and the barge goes within the week. Give me back my page.",
+                    choices: [(text: "Here.", next: Some("<back>"))],
+                ),
+                (
+                    key: "choose",
+                    line: "You again. Say what you want done, and say it quietly.",
+                    choices: [
+                        (
+                            text: "Hold the barge. It is your own rule.",
+                            actions: [ChangeAttitude(-5), Signal(quest: "sthepenhall-barge-manifests", name: "held")],
+                            next: Some("held"),
+                        ),
+                        (
+                            text: "Nothing. I misread it.",
+                            actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-barge-manifests", name: "silent")],
+                            next: Some("silent"),
+                        ),
+                        (text: "I have not decided.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "held",
+                    line: "My own rule. Yes. I'll walk down there and be a fool in front of every bargeman on the Yhl'vyn, because you can read.",
+                    choices: [(text: "Thank you.", next: Some("<back>"))],
+                ),
+                (
+                    key: "silent",
+                    line: "So did I. Easy to do, in this light.",
+                    choices: [(text: "Good day, Haskel.", next: Some("<back>"))],
+                ),
+                (
+                    key: "went-over",
+                    line: "The palace guard, on my dock. You could have said it to me first.",
+                    choices: [
+                        (text: "You would have let it go.", next: None),
+                        (text: "I am sorry it fell on you.", next: None),
+                    ],
+                ),
+            ],
+        ),
+        (
+            person: "tharra-jhoryll",
+            topics: [
+                (key: "report", choice: (text: "A barge at your market carries people with no seal beside them.", next: Some("report"))),
+            ],
+            nodes: [
+                (
+                    key: "report",
+                    line: "Taken, then, and not sold. That page is written under my seal. Be certain before you say it to me twice.",
+                    choices: [
+                        (
+                            text: "I am certain.",
+                            actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-barge-manifests", name: "reported")],
+                            next: Some("sent"),
+                        ),
+                        (text: "Let me look again.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "sent",
+                    line: "Then they'll be ashore by dark. Haskel is a careful man. I'll ask him how a careful man missed it.",
+                    choices: [(text: "Hylvisi.", next: Some("<back>"))],
+                ),
+            ],
+        ),
+    ],
+)

@@ -1,7 +1,7 @@
 //! What a batch is asked for (design, 2.1).
 
-use super::data::{Marital, Sex, Standing};
-use varif_core::{Akstada, Blood, SiteKind, Tongue, World};
+use super::data::{Marital, Standing};
+use varif_core::{Akstada, Blood, Sex, SiteKind, Tongue, World};
 
 /// The most NPCs one batch can hold.
 pub const MAX_COUNT: u32 = 1000;

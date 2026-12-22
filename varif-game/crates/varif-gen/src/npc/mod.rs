@@ -19,7 +19,7 @@ pub mod registry;
 
 pub use data::{
     parse_npc_data, Address, DataProblem, Forms, Gate, LineDef, LineKind, LineTemplate, Marital,
-    NameDef, NameSex, NpcData, RegionDef, RoleDef, Sex, Standing, Status, SuffixDef, NPC_DATA_FILE,
+    NameDef, NameSex, NpcData, RegionDef, RoleDef, Standing, Status, SuffixDef, NPC_DATA_FILE,
 };
 pub use generate::{generate, slug, Batch, GenError, Npc, NpcMeta, Report};
 pub use output::{batch_text, header, npc_file_text, report_text, write_batch};

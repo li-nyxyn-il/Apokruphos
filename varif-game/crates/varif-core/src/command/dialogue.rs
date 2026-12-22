@@ -1,6 +1,7 @@
 //! Conversations: attitudes, choices, and the actions dialogue runs.
 
 use super::*;
+use crate::dialogue::DEFAULT_START;
 
 impl World {
     pub(super) fn set_attitude(
@@ -80,7 +81,14 @@ impl World {
         let choice = offered.choice;
         let current = self.current_node_key().to_string();
         let hub = if self.is_hub(person, &current) {
-            Some(current)
+            // Flat lines come back to the start, whose line is blank, so
+            // that they do not repeat their last answer.
+            let flat = self.person(person).is_some_and(|p| p.tree.is_none());
+            Some(if flat {
+                DEFAULT_START.to_string()
+            } else {
+                current
+            })
         } else {
             self.conversation_hub.clone()
         };

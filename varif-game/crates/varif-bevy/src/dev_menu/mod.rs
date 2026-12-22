@@ -4,7 +4,8 @@
 //! **DEV** button in the top-right corner (for the phone). Everything it
 //! changes goes to the world as a [`Command`], most of them
 //! [`Command::Debug`] ([`DebugCommand`]), through the one command stage, so
-//! a run that used the menu still replays exactly.
+//! a run that used the menu still replays exactly. The 3D view's lighting
+//! switches change only what is drawn, so they send none.
 //!
 //! Built with the `dev-menu` feature, which is on by default and in the web
 //! build. `cargo bevy --no-default-features --features editor` leaves it out.
@@ -23,6 +24,7 @@ use crate::render::camera::ScreenCamera;
 
 mod combat;
 mod items;
+mod lighting;
 mod people;
 mod quests;
 mod state;
@@ -31,8 +33,15 @@ mod travel;
 mod world;
 
 use {
-    combat::combat_tab, items::items_tab, people::people_tab, quests::quests_tab, state::state_tab,
-    time::time_tab, travel::travel_tab, world::world_tab,
+    combat::combat_tab,
+    items::items_tab,
+    lighting::{lighting_switches, LightingSwitches},
+    people::people_tab,
+    quests::quests_tab,
+    state::state_tab,
+    time::time_tab,
+    travel::travel_tab,
+    world::world_tab,
 };
 
 /// How many lines the menu's log keeps.
@@ -263,6 +272,7 @@ fn dev_menu_ui(
     mut menu: ResMut<DevMenu>,
     game: Option<Res<GameWorld>>,
     mode: Option<Res<State<Mode>>>,
+    mut lighting: LightingSwitches,
     mut out: MessageWriter<GameCommand>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -301,7 +311,7 @@ fn dev_menu_ui(
                 }
                 Some(game) => {
                     let body = (screen.height() - 340.0).max(160.0);
-                    menu_body(ui, menu, &game.0, body, &mut commands);
+                    menu_body(ui, menu, &game.0, &mut lighting, body, &mut commands);
                 }
             });
         if let Some(window) = window {
@@ -317,6 +327,7 @@ fn menu_body(
     ui: &mut egui::Ui,
     menu: &mut DevMenu,
     world: &World,
+    lighting: &mut LightingSwitches,
     body: f32,
     out: &mut Vec<Command>,
 ) {
@@ -335,7 +346,10 @@ fn menu_body(
             Tab::Travel => travel_tab(ui, menu, world, out),
             Tab::People => people_tab(ui, menu, world, out),
             Tab::Items => items_tab(ui, menu, world, out),
-            Tab::World => world_tab(ui, menu, world, out),
+            Tab::World => {
+                lighting_switches(ui, lighting);
+                world_tab(ui, menu, world, out);
+            }
             Tab::Quests => quests_tab(ui, world, out),
             Tab::Combat => combat_tab(ui, menu, world, out),
         });

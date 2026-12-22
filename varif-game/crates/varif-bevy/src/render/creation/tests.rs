@@ -206,10 +206,14 @@ fn a_made_character_sets_out() {
         let again = app.world().resource::<GameLog>().0.replay().unwrap();
         assert!(again.people == game.people);
 
-        // Nothing of the screen is left behind.
+        // Nothing of the screen is left behind. The 3D view has a sun or
+        // moon of its own, which is not the screen's.
         let world = app.world_mut();
         let left = world
-            .query_filtered::<(), Or<(With<CreationPanel>, With<DirectionalLight>)>>()
+            .query_filtered::<(), (
+                Or<(With<CreationPanel>, With<DirectionalLight>)>,
+                Without<crate::render::view3d::lighting::KeyLight>,
+            )>()
             .iter(world)
             .count();
         assert_eq!(left, 0);

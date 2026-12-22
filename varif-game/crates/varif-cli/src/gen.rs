@@ -10,11 +10,11 @@
 use std::path::{Path, PathBuf};
 use varif_core::{
     load_world_with_quests, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
-    Blood, FactionId, World,
+    Blood, FactionId, Sex, World,
 };
 use varif_gen::npc::{
     batch_text, generate, parse_npc_data, report_text, write_batch, Marital, OnExhaust, Params,
-    Registry, Sex, Standing, MAX_COUNT, NPC_DATA_FILE,
+    Registry, Standing, MAX_COUNT, NPC_DATA_FILE,
 };
 
 const USAGE: &str = "\

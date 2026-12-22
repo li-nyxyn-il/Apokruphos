@@ -27,7 +27,7 @@ pub(crate) fn build_effects_passes(app: &mut App) {
                 .chain()
                 .in_set(Core3dSystems::PostProcess)
                 .after(SurfacePostSet)
-                .before(tonemapping),
+                .before(bloom),
         );
 }
 
@@ -243,9 +243,14 @@ pub(super) fn composite_pass(
     >,
     pass: PassInputs,
     frame: Option<Res<EffectsFrame>>,
+    debug: Option<Res<LightingDebug>>,
     pipelines: Option<Res<EffectsPipelines>>,
     mut ctx: RenderContext,
 ) {
+    // The albedo view is the surfaces alone.
+    if debug.is_some_and(|d| *d == LightingDebug::Albedo) {
+        return;
+    }
     let PassInputs {
         targets,
         palette_gpu,
