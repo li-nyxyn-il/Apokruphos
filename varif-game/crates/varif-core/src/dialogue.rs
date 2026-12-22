@@ -39,7 +39,8 @@ pub const DEFAULT_START: &str = "start";
 /// It has one entry, always open, into the node [`DEFAULT_START`], whose NPC
 /// line is blank. That node offers each line while its bucket is open. A
 /// line with a reply leads to a node `reply-<n>` saying it, which offers the
-/// same lines again; a line without one leads back to the start. Nothing
+/// same lines again; a line without one leads back to the start. Every node
+/// is a hub, so a topic is not lost by asking something else first. Nothing
 /// ends the conversation but leaving it.
 pub fn default_tree(lines: &[DialogueLine]) -> DialogueTree {
     let reply_key = |index: usize| format!("reply-{}", index + 1);
@@ -62,7 +63,7 @@ pub fn default_tree(lines: &[DialogueLine]) -> DialogueTree {
         line,
         sprite: None,
         choices: choices.clone(),
-        hub: false,
+        hub: true,
     };
     let mut nodes = vec![node(DEFAULT_START.to_string(), String::new())];
     nodes.extend(

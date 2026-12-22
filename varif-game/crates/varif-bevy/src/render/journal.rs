@@ -446,8 +446,7 @@ mod tests {
     use std::time::Duration;
     use varif_core::{load_quests, Command, TimeMode, World as VarifWorld};
 
-    /// Two open quests and one that ends when a flag is set. The game ships
-    /// no quests yet.
+    /// Two open quests and one that ends when a flag is set.
     const QUESTS: [(&str, &str); 2] = [
         (
             "bell",
