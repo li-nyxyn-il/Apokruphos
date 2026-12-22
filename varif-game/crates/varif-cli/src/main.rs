@@ -127,27 +127,99 @@ Commands:
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.get(1).map(String::as_str) == Some("check-data") {
-        process::exit(check::run(&args[2..]));
-    }
-    if args.get(1).map(String::as_str) == Some("gen-npcs") {
-        process::exit(gen::run(&args[2..]));
-    }
-    if args.get(1).map(String::as_str) == Some("placeholder-maps") {
-        process::exit(placeholder::run(&args[2..]));
-    }
-    if args.get(1).map(String::as_str) == Some("road-shapes") {
-        process::exit(road_shapes::run(&args[2..]));
-    }
-    if args.get(1).map(String::as_str) == Some("sim-fights") {
-        process::exit(sim::run_sim(&args[2..]));
-    }
-    if args.get(1).map(String::as_str) == Some("bench-ai") {
-        process::exit(sim::run_bench(&args[2..]));
+    if let Some(code) = run_tool(&args) {
+        process::exit(code);
     }
     let path = env::args()
         .nth(1)
         .unwrap_or_else(|| DEFAULT_DATA.to_string());
+    let mut world = load_data(&path);
+
+    println!("{}\n", help());
+    look(&world);
+
+    let stdin = io::stdin();
+    let mut asking = Asking::Nothing;
+    // The stops still to come after the leg the party is walking now.
+    let mut heading: Vec<PlaceId> = Vec::new();
+    // Where the party was when the loop last looked, to notice an arrival.
+    let mut seen_at = world.party_at;
+    let mut host_clock = HostClock {
+        last: Instant::now(),
+        carry_ms: 0,
+    };
+    loop {
+        pass_elapsed(&mut world, &mut host_clock);
+        // Just arrived somewhere: first ask about anyone who could join.
+        if world.journey.is_none() && world.party_at != seen_at {
+            seen_at = world.party_at;
+            let offers = world.recruit_offers();
+            if !offers.is_empty() && matches!(asking, Asking::Nothing) {
+                asking = Asking::Recruit(offers);
+            }
+        }
+
+        // Arrived at a stop on the way somewhere further: ask about the next leg.
+        if world.journey.is_none() && !heading.is_empty() && matches!(asking, Asking::Nothing) {
+            asking = Asking::NextStop {
+                stops: std::mem::take(&mut heading),
+                first_leg: false,
+                hours: 0,
+            };
+        }
+
+        prompt(&world, &asking);
+        io::stdout().flush().ok();
+
+        let mut line = String::new();
+        match stdin.lock().read_line(&mut line) {
+            Ok(0) | Err(_) => break, // end of input
+            Ok(_) => {}
+        }
+        let line = line.trim();
+        let answer = line.to_lowercase();
+        if answer == "quit" || answer == "exit" {
+            break;
+        }
+
+        if let Some(person) = world.conversation {
+            answer_in_conversation(&mut world, person, &answer);
+            continue;
+        }
+        if world.journey.is_some() && !is_clock_command(&answer) {
+            answer_on_the_road(&mut world, &answer);
+            continue;
+        }
+        let question = std::mem::replace(&mut asking, Asking::Nothing);
+        if let Some(next) = answer_question(&mut world, question, &answer, &mut heading) {
+            asking = next;
+            continue;
+        }
+        if !run_line(&mut world, line, &mut host_clock, &mut asking) {
+            break;
+        }
+    }
+}
+
+/// Runs a tool named by the first argument, such as `check-data`, and gives
+/// its exit code; `None` when the arguments name no tool.
+fn run_tool(args: &[String]) -> Option<i32> {
+    let rest = args.get(2..).unwrap_or_default();
+    Some(match args.get(1).map(String::as_str)? {
+        "check-data" => check::run(rest),
+        "gen-npcs" => gen::run(rest),
+        "placeholder-maps" => placeholder::run(rest),
+        "road-shapes" => road_shapes::run(rest),
+        "sim-fights" => sim::run_sim(rest),
+        "bench-ai" => sim::run_bench(rest),
+        _ => return None,
+    })
+}
+
+/// Loads the world at `path`, with the people, factions, quests, map layout
+/// and maps beside it, as the game does. Ends the program if any of the
+/// world itself cannot be read.
+fn load_data(path: &str) -> World {
     let text = match varif_core::read_world_text(Path::new(&path)) {
         Ok(text) => text,
         Err(error) => {
@@ -202,307 +274,282 @@ fn main() {
         },
         Err(error) => eprintln!("Could not read the maps in {path}: {error}"),
     }
+    world
+}
 
-    println!("{}\n", help());
-    look(&world);
-
-    let stdin = io::stdin();
-    let mut asking = Asking::Nothing;
-    // The stops still to come after the leg the party is walking now.
-    let mut heading: Vec<PlaceId> = Vec::new();
-    // Where the party was when the loop last looked, to notice an arrival.
-    let mut seen_at = world.party_at;
-    let mut host_clock = HostClock {
-        last: Instant::now(),
-        carry_ms: 0,
-    };
-    loop {
-        pass_elapsed(&mut world, &mut host_clock);
-        // Just arrived somewhere: first ask about anyone who could join.
-        if world.journey.is_none() && world.party_at != seen_at {
-            seen_at = world.party_at;
-            let offers = world.recruit_offers();
-            if !offers.is_empty() && matches!(asking, Asking::Nothing) {
-                asking = Asking::Recruit(offers);
-            }
-        }
-
-        // Arrived at a stop on the way somewhere further: ask about the next leg.
-        if world.journey.is_none() && !heading.is_empty() && matches!(asking, Asking::Nothing) {
-            asking = Asking::NextStop {
-                stops: std::mem::take(&mut heading),
-                first_leg: false,
-                hours: 0,
-            };
-        }
-
-        match &asking {
-            _ if world.conversation.is_some() => {
-                let options = world.dialogue_options(world.conversation.unwrap()).len();
-                if options == 0 {
-                    print!("Nothing to say. (bye to leave) ");
-                } else {
-                    print!("Say which? (1-{options}, or bye) ");
-                }
-            }
-            // On the road the order is a number of hours, or camp. Once camped,
-            // the question is whether to sleep.
-            _ if world.journey.is_some() && world.camped => print!("Sleep in camp? (y/n) "),
-            _ if world.journey.is_some() => {
-                let left = world.journey.unwrap().left();
-                print!("On the road, {left} left. Hours to travel, camp, or wait? ")
-            }
-            Asking::WhichWay { routes, .. } => {
-                print!("Which way? (1-{}, or n to stay) ", routes.len())
-            }
-            Asking::Recruit(offers) => {
-                let name = world.person(offers[0]).map_or("them", |p| p.name.as_str());
-                print!("Recruit {name} into the party? (y/n) ");
-            }
-            Asking::NextStop {
-                stops,
-                first_leg,
-                hours,
-            } => {
-                let name = world.place_name(stops[0]);
-                if *first_leg {
-                    print!("Travel to {name} first, for {hours} hours? (y/n) ");
-                } else {
-                    print!("Continue on to {name}? Enter hours, or n to stay. ");
-                }
-            }
-            Asking::Nothing => print!("\n> "),
-        }
-        io::stdout().flush().ok();
-
-        let mut line = String::new();
-        match stdin.lock().read_line(&mut line) {
-            Ok(0) | Err(_) => break, // end of input
-            Ok(_) => {}
-        }
-        let line = line.trim();
-        let answer = line.to_lowercase();
-        if answer == "quit" || answer == "exit" {
-            break;
-        }
-
-        if let Some(person) = world.conversation {
-            match answer.as_str() {
-                "bye" | "leave" | "n" | "no" => {
-                    run(&mut world, Command::EndConversation);
-                }
-                _ => match answer.parse::<usize>() {
-                    Ok(n) if n >= 1 && n <= world.dialogue_options(person).len() => {
-                        // The reply was just printed, so only the choices follow.
-                        if run(&mut world, Command::Say { line: n - 1 }) {
-                            show_choices(&world, person);
-                        }
-                    }
-                    _ => println!("Answer with the number of a line, or bye to leave."),
-                },
-            }
-            continue;
-        }
-
-        if world.journey.is_some() && !is_clock_command(&answer) {
-            if world.camped {
-                match answer.as_str() {
-                    "y" | "yes" => {
-                        run(&mut world, Command::Rest);
-                    }
-                    "n" | "no" => {
-                        run(&mut world, Command::PackUp);
-                    }
-                    _ => println!("Answer y to sleep or n to pack up."),
-                }
+/// Asks what the program is waiting on.
+fn prompt(world: &World, asking: &Asking) {
+    match asking {
+        _ if world.conversation.is_some() => {
+            let options = world.dialogue_options(world.conversation.unwrap()).len();
+            if options == 0 {
+                print!("Nothing to say. (bye to leave) ");
             } else {
-                match answer.as_str() {
-                    "camp" | "c" => {
-                        run(&mut world, Command::MakeCamp);
-                    }
-                    _ => match answer.parse::<u32>() {
-                        Ok(hours) if hours >= 1 => {
-                            let to = world.journey.unwrap().to;
-                            run(
-                                &mut world,
-                                Command::Travel {
-                                    to,
-                                    time: GameMinutes::from_hours(hours),
-                                },
-                            );
-                        }
-                        _ => println!("Enter the hours to travel, or camp."),
-                    },
-                }
-            }
-            continue;
-        }
-
-        match std::mem::replace(&mut asking, Asking::Nothing) {
-            Asking::Nothing => {}
-            Asking::Recruit(mut offers) => {
-                match answer.as_str() {
-                    "y" | "yes" => {
-                        run(
-                            &mut world,
-                            Command::Recruit {
-                                person: offers.remove(0),
-                            },
-                        );
-                    }
-                    "n" | "no" => {
-                        let person = offers.remove(0);
-                        let name = world.person(person).map_or("They", |p| p.name.as_str());
-                        println!("{name} stays behind.");
-                    }
-                    _ => println!("Answer y or n."),
-                }
-                if !offers.is_empty() {
-                    asking = Asking::Recruit(offers);
-                }
-                continue;
-            }
-            Asking::WhichWay { routes, hours } => {
-                match answer.parse::<usize>() {
-                    Ok(n) if (1..=routes.len()).contains(&n) => {
-                        let stops = routes[n - 1].stops.clone();
-                        println!(
-                            "The party takes the way through {}.",
-                            through(&world, &stops)
-                        );
-                        heading = set_out(&mut world, stops, hours);
-                    }
-                    _ if answer == "n" || answer == "no" => stay(&world),
-                    _ => {
-                        println!("Answer with the number of a way, or n to stay.");
-                        asking = Asking::WhichWay { routes, hours };
-                    }
-                }
-                continue;
-            }
-            Asking::NextStop {
-                stops,
-                first_leg,
-                hours,
-            } => {
-                if first_leg {
-                    match answer.as_str() {
-                        "y" | "yes" => heading = set_out(&mut world, stops, hours),
-                        "n" | "no" => stay(&world),
-                        _ => {
-                            println!("Answer y or n.");
-                            asking = Asking::NextStop {
-                                stops,
-                                first_leg,
-                                hours,
-                            };
-                        }
-                    }
-                } else {
-                    match answer.as_str() {
-                        "n" | "no" => stay(&world),
-                        _ => match answer.parse::<u32>() {
-                            Ok(hours) if hours >= 1 => {
-                                heading = set_out(&mut world, stops, hours);
-                            }
-                            _ => {
-                                println!("Enter the hours to travel, or n to stay.");
-                                asking = Asking::NextStop {
-                                    stops,
-                                    first_leg,
-                                    hours: 0,
-                                };
-                            }
-                        },
-                    }
-                }
-                continue;
+                print!("Say which? (1-{options}, or bye) ");
             }
         }
+        // On the road the order is a number of hours, or camp. Once camped,
+        // the question is whether to sleep.
+        _ if world.journey.is_some() && world.camped => print!("Sleep in camp? (y/n) "),
+        _ if world.journey.is_some() => {
+            let left = world.journey.unwrap().left();
+            print!("On the road, {left} left. Hours to travel, camp, or wait? ")
+        }
+        Asking::WhichWay { routes, .. } => {
+            print!("Which way? (1-{}, or n to stay) ", routes.len())
+        }
+        Asking::Recruit(offers) => {
+            let name = world.person(offers[0]).map_or("them", |p| p.name.as_str());
+            print!("Recruit {name} into the party? (y/n) ");
+        }
+        Asking::NextStop {
+            stops,
+            first_leg,
+            hours,
+        } => {
+            let name = world.place_name(stops[0]);
+            if *first_leg {
+                print!("Travel to {name} first, for {hours} hours? (y/n) ");
+            } else {
+                print!("Continue on to {name}? Enter hours, or n to stay. ");
+            }
+        }
+        Asking::Nothing => print!("\n> "),
+    }
+}
 
-        // Split "go Atzhaim" into the word "go" and the rest, "Atzhaim".
-        let (word, rest) = match line.split_once(' ') {
-            Some((word, rest)) => (word, rest.trim()),
-            None => (line, ""),
-        };
+/// Takes an answer while talking to `person`: a line's number, or bye.
+fn answer_in_conversation(world: &mut World, person: PersonId, answer: &str) {
+    match answer {
+        "bye" | "leave" | "n" | "no" => {
+            run(world, Command::EndConversation);
+        }
+        _ => match answer.parse::<usize>() {
+            Ok(n) if n >= 1 && n <= world.dialogue_options(person).len() => {
+                // The reply was just printed, so only the choices follow.
+                if run(world, Command::Say { line: n - 1 }) {
+                    show_choices(world, person);
+                }
+            }
+            _ => println!("Answer with the number of a line, or bye to leave."),
+        },
+    }
+}
 
-        match word {
-            "" => {}
-            "quit" | "exit" => break,
-            "help" => println!("{}", help()),
-            "look" => look(&world),
-            "nearby" => nearby(&world),
-            "interact" | "talk" => interact(&mut world, rest),
-            "attack" => attack(&mut world, rest),
-            "fight" => fight_round(&mut world, false),
-            "flee" => fight_round(&mut world, true),
-            "autofight" => {
-                run(&mut world, Command::AutoResolve);
+/// Takes an answer on the road: hours to travel or camp, or, once camped,
+/// whether to sleep.
+fn answer_on_the_road(world: &mut World, answer: &str) {
+    if world.camped {
+        match answer {
+            "y" | "yes" => {
+                run(world, Command::Rest);
             }
-            "fate" => fate(&mut world, rest),
-            "sheet" => sheet(&world),
-            "journal" => journal(&world),
-            "sky" => sky(&world),
-            "map" => map(&world),
-            "walk" => walk(&mut world, rest),
-            "addplace" => add_place(&mut world, rest),
-            "camp" => {
-                run(&mut world, Command::MakeCamp);
+            "n" | "no" => {
+                run(world, Command::PackUp);
             }
-            "rest" => {
-                run(&mut world, Command::Rest);
+            _ => println!("Answer y to sleep or n to pack up."),
+        }
+    } else {
+        match answer {
+            "camp" | "c" => {
+                run(world, Command::MakeCamp);
             }
-            "pack" => {
-                run(&mut world, Command::PackUp);
-            }
-            "wait" => wait(&mut world, rest),
-            "step" => {
-                run(&mut world, Command::Step);
-            }
-            "mode" | "time" => set_mode(&mut world, rest),
-            "travel" => set_travel_mode(&mut world, rest),
-            "scale" => set_scale(&mut world, &mut host_clock, rest),
-            "sleep" => {
-                run(&mut world, Command::Sleep);
-            }
-            "write" => {
-                run(
-                    &mut world,
-                    Command::WriteJournal {
-                        text: rest.to_string(),
-                    },
-                );
-            }
-            "equip" => equip(&mut world, rest),
-            "unequip" => unequip(&mut world, rest),
-            "use" => {
-                if rest.is_empty() {
-                    println!("Usage: use <item>");
-                } else {
+            _ => match answer.parse::<u32>() {
+                Ok(hours) if hours >= 1 => {
+                    let to = world.journey.unwrap().to;
                     run(
-                        &mut world,
-                        Command::Use {
-                            item: rest.to_string(),
+                        world,
+                        Command::Travel {
+                            to,
+                            time: GameMinutes::from_hours(hours),
                         },
                     );
                 }
-            }
-            "reveal" => reveal(&mut world, rest),
-            "known" => known(&world),
-            "crossings" => crossings(&world),
-            "crossing" => set_crossing(&mut world, rest),
-            "go" => asking = go(&mut world, rest),
-            "save" if rest.is_empty() => println!("Save to which file?"),
-            "save" => match world.to_ron() {
-                Ok(saved) => match fs::write(rest, saved) {
-                    Ok(()) => println!("Saved to {rest}."),
-                    Err(error) => println!("Could not write {rest}: {error}"),
-                },
-                Err(error) => println!("Could not save: {error}"),
+                _ => println!("Enter the hours to travel, or camp."),
             },
-            other => println!("Unknown command \"{other}\". Type help for the list."),
         }
     }
+}
+
+/// Takes the answer to `question`, and gives the question still waiting
+/// after it (which may be the same one, asked again). `None` when nothing
+/// was asked, so the line is a command.
+fn answer_question(
+    world: &mut World,
+    question: Asking,
+    answer: &str,
+    heading: &mut Vec<PlaceId>,
+) -> Option<Asking> {
+    let mut asking = Asking::Nothing;
+    match question {
+        Asking::Nothing => return None,
+        Asking::Recruit(mut offers) => {
+            match answer {
+                "y" | "yes" => {
+                    run(
+                        world,
+                        Command::Recruit {
+                            person: offers.remove(0),
+                        },
+                    );
+                }
+                "n" | "no" => {
+                    let person = offers.remove(0);
+                    let name = world.person(person).map_or("They", |p| p.name.as_str());
+                    println!("{name} stays behind.");
+                }
+                _ => println!("Answer y or n."),
+            }
+            if !offers.is_empty() {
+                asking = Asking::Recruit(offers);
+            }
+        }
+        Asking::WhichWay { routes, hours } => match answer.parse::<usize>() {
+            Ok(n) if (1..=routes.len()).contains(&n) => {
+                let stops = routes[n - 1].stops.clone();
+                println!(
+                    "The party takes the way through {}.",
+                    through(world, &stops)
+                );
+                *heading = set_out(world, stops, hours);
+            }
+            _ if answer == "n" || answer == "no" => stay(world),
+            _ => {
+                println!("Answer with the number of a way, or n to stay.");
+                asking = Asking::WhichWay { routes, hours };
+            }
+        },
+        Asking::NextStop {
+            stops,
+            first_leg,
+            hours,
+        } => {
+            if first_leg {
+                match answer {
+                    "y" | "yes" => *heading = set_out(world, stops, hours),
+                    "n" | "no" => stay(world),
+                    _ => {
+                        println!("Answer y or n.");
+                        asking = Asking::NextStop {
+                            stops,
+                            first_leg,
+                            hours,
+                        };
+                    }
+                }
+            } else {
+                match answer {
+                    "n" | "no" => stay(world),
+                    _ => match answer.parse::<u32>() {
+                        Ok(hours) if hours >= 1 => {
+                            *heading = set_out(world, stops, hours);
+                        }
+                        _ => {
+                            println!("Enter the hours to travel, or n to stay.");
+                            asking = Asking::NextStop {
+                                stops,
+                                first_leg,
+                                hours: 0,
+                            };
+                        }
+                    },
+                }
+            }
+        }
+    }
+    Some(asking)
+}
+
+/// Runs one command line. False when the player quits.
+fn run_line(
+    world: &mut World,
+    line: &str,
+    host_clock: &mut HostClock,
+    asking: &mut Asking,
+) -> bool {
+    // Split "go Atzhaim" into the word "go" and the rest, "Atzhaim".
+    let (word, rest) = match line.split_once(' ') {
+        Some((word, rest)) => (word, rest.trim()),
+        None => (line, ""),
+    };
+
+    match word {
+        "" => {}
+        "quit" | "exit" => return false,
+        "help" => println!("{}", help()),
+        "look" => look(world),
+        "nearby" => nearby(world),
+        "interact" | "talk" => interact(world, rest),
+        "attack" => attack(world, rest),
+        "fight" => fight_round(world, false),
+        "flee" => fight_round(world, true),
+        "autofight" => {
+            run(world, Command::AutoResolve);
+        }
+        "fate" => fate(world, rest),
+        "sheet" => sheet(world),
+        "journal" => journal(world),
+        "sky" => sky(world),
+        "map" => map(world),
+        "walk" => walk(world, rest),
+        "addplace" => add_place(world, rest),
+        "camp" => {
+            run(world, Command::MakeCamp);
+        }
+        "rest" => {
+            run(world, Command::Rest);
+        }
+        "pack" => {
+            run(world, Command::PackUp);
+        }
+        "wait" => wait(world, rest),
+        "step" => {
+            run(world, Command::Step);
+        }
+        "mode" | "time" => set_mode(world, rest),
+        "travel" => set_travel_mode(world, rest),
+        "scale" => set_scale(world, host_clock, rest),
+        "sleep" => {
+            run(world, Command::Sleep);
+        }
+        "write" => {
+            run(
+                world,
+                Command::WriteJournal {
+                    text: rest.to_string(),
+                },
+            );
+        }
+        "equip" => equip(world, rest),
+        "unequip" => unequip(world, rest),
+        "use" => {
+            if rest.is_empty() {
+                println!("Usage: use <item>");
+            } else {
+                run(
+                    world,
+                    Command::Use {
+                        item: rest.to_string(),
+                    },
+                );
+            }
+        }
+        "reveal" => reveal(world, rest),
+        "known" => known(world),
+        "crossings" => crossings(world),
+        "crossing" => set_crossing(world, rest),
+        "go" => *asking = go(world, rest),
+        "save" if rest.is_empty() => println!("Save to which file?"),
+        "save" => match world.to_ron() {
+            Ok(saved) => match fs::write(rest, saved) {
+                Ok(()) => println!("Saved to {rest}."),
+                Err(error) => println!("Could not write {rest}: {error}"),
+            },
+            Err(error) => println!("Could not save: {error}"),
+        },
+        other => println!("Unknown command \"{other}\". Type help for the list."),
+    }
+    true
 }
 
 /// A question the program is waiting for the player to answer.

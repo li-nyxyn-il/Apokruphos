@@ -235,116 +235,12 @@ fn build_world(
     from_files: &BTreeSet<String>,
 ) -> Result<World, DataError> {
     let faction_ids = table.ids();
-    // A BTreeMap keeps its keys in order, so nothing here depends on the
-    // arbitrary ordering a HashMap would have.
-    let mut place_ids: BTreeMap<String, PlaceId> = BTreeMap::new();
-    for (index, place) in data.places.iter().enumerate() {
-        let id = PlaceId(index as u32);
-        if !good_place_key(&place.key) {
-            return Err(DataError::BadPlaceKey(place.key.clone()));
-        }
-        if place_ids.insert(place.key.clone(), id).is_some() {
-            return Err(DataError::DuplicatePlace(place.key.clone()));
-        }
-    }
-
-    // Region keys follow the same rule as faction keys.
-    let mut region_keys: BTreeSet<&str> = BTreeSet::new();
-    for region in &data.regions {
-        let key = region.key.key();
-        if !good_faction_key(key) {
-            return Err(DataError::BadRegionKey(key.to_string()));
-        }
-        if !region_keys.insert(key) {
-            return Err(DataError::DuplicateRegion(key.to_string()));
-        }
-        if region.name.trim().is_empty() {
-            return Err(DataError::BlankRegionName(key.to_string()));
-        }
-    }
-    for place in &data.places {
-        if let Some(region) = &place.region {
-            if !region_keys.contains(region.key()) {
-                return Err(DataError::UnknownRegion {
-                    place: place.key.clone(),
-                    region: region.key().to_string(),
-                });
-            }
-        }
-        if let Some(county) = place.county.as_ref().filter(|_| !table.legacy) {
-            match table.factions.iter().find(|f| &f.id == county) {
-                None => {
-                    return Err(DataError::UnknownFaction {
-                        owner: format!("the place {} county", place.key),
-                        key: county.key().to_string(),
-                    })
-                }
-                Some(f) if f.kind != FactionKind::County => {
-                    return Err(faction_problem(
-                        county.key(),
-                        format!(
-                            "is the county of the place \"{}\" but is not a County",
-                            place.key
-                        ),
-                    ))
-                }
-                Some(_) => {}
-            }
-        }
-    }
-    let lookup = |key: &str, used_by: &str| -> Result<PlaceId, DataError> {
-        place_ids
-            .get(key)
-            .copied()
-            .ok_or_else(|| DataError::UnknownPlace {
-                key: key.to_string(),
-                used_by: used_by.to_string(),
-            })
-    };
-
-    for place in &data.places {
-        if place.sites.is_empty() {
-            continue;
-        }
-        if !place.sites.iter().any(|s| s.kind == SiteKind::Gate) {
-            return Err(DataError::NoGate(place.key.clone()));
-        }
-        for (i, site) in place.sites.iter().enumerate() {
-            if !good_place_key(&site.key) {
-                return Err(DataError::BadSiteKey {
-                    place: place.key.clone(),
-                    site: site.key.clone(),
-                });
-            }
-            if place.sites[..i].iter().any(|s| s.key == site.key) {
-                return Err(DataError::DuplicateSite {
-                    place: place.key.clone(),
-                    site: site.key.clone(),
-                });
-            }
-            for faced in &site.faces {
-                lookup(faced, &format!("the {} of {}", site.name, place.name))?;
-            }
-        }
-    }
-
+    let place_ids = check_places(&data, &table)?;
+    let lookup = |key: &str, used_by: &str| find_place(&place_ids, key, used_by);
+    check_sites(&data.places, &lookup)?;
     // Each town grid belongs to one place with sites, and is checked
     // against it. It is put on its place once the world is built.
-    let mut grids: Vec<(usize, TownGrid)> = Vec::new();
-    for grid in &data.towns {
-        let Some(&id) = place_ids.get(&grid.place) else {
-            return Err(DataError::TownForUnknownPlace(grid.place.clone()));
-        };
-        if grids.iter().any(|(index, _)| *index == id.index()) {
-            return Err(DataError::DuplicateTown(grid.place.clone()));
-        }
-        let place = &data.places[id.index()];
-        if place.sites.is_empty() {
-            return Err(DataError::TownWithoutSites(grid.place.clone()));
-        }
-        let filled = check_town(grid, place)?;
-        grids.push((id.index(), filled));
-    }
+    let grids = check_towns(&data, &place_ids)?;
 
     let start = &data.start;
     let date = Date::new(start.year, start.month, start.day).ok_or(DataError::BadStartDate {
@@ -358,237 +254,24 @@ fn build_world(
     let party_at = lookup(&start.party_at, "the start")?;
     let party_site = data.places[party_at.index()].gate_for(None);
 
-    let mut roads: Vec<Road> = Vec::new();
-    let mut crossings: Vec<Crossing> = Vec::new();
-    for road in &data.roads {
-        let a = lookup(&road.from, "a road")?;
-        let b = lookup(&road.to, "a road")?;
-        if a == b {
-            return Err(DataError::RoadToItself(road.from.clone()));
-        }
-        if road.leagues.is_zero() {
-            return Err(DataError::NoLeagues {
-                from: road.from.clone(),
-                to: road.to.clone(),
-            });
-        }
-        if road.encounter_chance > 100 {
-            return Err(DataError::BadEncounterChance {
-                from: road.from.clone(),
-                to: road.to.clone(),
-                chance: road.encounter_chance,
-            });
-        }
-        if roads.iter().any(|r| r.joins(a, b)) {
-            return Err(DataError::DuplicateRoad {
-                from: road.from.clone(),
-                to: road.to.clone(),
-            });
-        }
-        check_road_shape(road)?;
-        roads.push(Road {
-            a,
-            b,
-            length: road.leagues,
-            encounter_chance: road.encounter_chance,
-        });
-        for crossing in &road.crossings {
-            let built = build_crossing(crossing, road, (a, b), &crossings, &faction_ids)?;
-            crossings.push(built);
-        }
-    }
+    let (roads, crossings) = build_roads(&data.roads, &lookup, &faction_ids)?;
 
-    let blank = |lines: &[DialogueLine]| lines.iter().any(|l| l.text.trim().is_empty());
-    if blank(&data.dialogue) {
+    if has_blank_line(&data.dialogue) {
         return Err(DataError::BlankDialogue {
             owner: "the general dialogue".to_string(),
         });
     }
 
-    let mut seen_player = false;
-    let mut build = |mut person: PersonFile| -> Result<Person, DataError> {
-        // People in the party start wherever the party starts.
-        let at = if person.in_party {
-            party_at
-        } else {
-            lookup(&person.at, &person.name)?
-        };
-        if let Some(sheet) = &mut person.sheet {
-            sheet.adopt_player_faction();
-            sheet.check().map_err(|error| DataError::BadSheet {
-                person: person.name.clone(),
-                error,
-            })?;
-            for faction in std::iter::once(&sheet.primary).chain(&sheet.secondary) {
-                if !faction_ids.contains(faction) {
-                    return Err(DataError::UnknownFaction {
-                        owner: person.key.clone(),
-                        key: faction.key().to_string(),
-                    });
-                }
-            }
-            if sheet.role.is_player() {
-                if seen_player {
-                    return Err(DataError::TwoPlayers);
-                }
-                seen_player = true;
-            }
-        }
-        if blank(&person.dialogue) {
-            return Err(DataError::BlankDialogue {
-                owner: format!("{}'s dialogue", person.name),
-            });
-        }
-        let schedule = load_schedule(
-            &person.name,
-            &person.schedule,
-            &data.places,
-            &roads,
-            &lookup,
-        )?;
-        let place = &data.places[at.index()];
-        let site = match person.site.as_deref() {
-            Some(key) => Some(place.find_site(key).ok_or_else(|| DataError::UnknownSite {
-                person: person.name.clone(),
-                place: place.name.clone(),
-                site: key.to_string(),
-            })?),
-            None if !person.in_party && !place.sites.is_empty() => {
-                return Err(DataError::MissingSite {
-                    person: person.name.clone(),
-                    place: place.name.clone(),
-                });
-            }
-            None => None,
-        };
-        for (i, sprite) in person.sprites.iter().enumerate() {
-            if person.sprites[..i].iter().any(|s| s.name == sprite.name) {
-                return Err(DataError::DuplicateSprite {
-                    person: person.key.clone(),
-                    sprite: sprite.name.clone(),
-                });
-            }
-        }
-        let sites: Vec<String> = place.sites.iter().map(|s| s.key.clone()).collect();
-        let own_nodes = person.tree.as_ref().map_or(&[][..], |t| &t.nodes[..]);
-        check_topics(&person.topics, own_nodes, &sites, &faction_ids).map_err(|problem| {
-            DataError::BadTree {
-                person: person.key.clone(),
-                problem,
-            }
-        })?;
-        if let Some(tree) = &person.tree {
-            check_tree(tree, &person.sprites, &sites, &faction_ids).map_err(
-                |problem| match problem {
-                    TreeProblem::UnknownFaction(key) => DataError::UnknownFaction {
-                        owner: format!("{}'s dialogue", person.name),
-                        key,
-                    },
-                    problem => DataError::BadTree {
-                        person: person.key.clone(),
-                        problem,
-                    },
-                },
-            )?;
-        }
-        Ok(Person {
-            key: person.key,
-            name: person.name,
-            title: person.title,
-            at,
-            in_party: person.in_party,
-            recruitable: person.recruitable,
-            sheet: person.sheet,
-            dialogue: person.dialogue,
-            site,
-            schedule,
-            tree: person.tree,
-            sprites: person.sprites,
-            dismissed: false,
-            before_joining: None,
-            stay: None,
-            homeward: None,
-            travel_mode: person.travel_mode,
-            dead: false,
-            topics: person.topics,
-        })
+    let check = PersonCheck {
+        party_at,
+        places: &data.places,
+        roads: &roads,
+        lookup: &lookup,
+        faction_ids: &faction_ids,
+        seen_player: false,
     };
-
-    let mut people: Vec<Person> = Vec::new();
-    for person in data.people {
-        if people.iter().any(|p| p.key == person.key) {
-            return Err(DataError::DuplicatePerson(person.key));
-        }
-        let key = person.key.clone();
-        let built = build(person).map_err(|error| {
-            if from_files.contains(&key) {
-                DataError::PeopleFile {
-                    file: key,
-                    error: Box::new(error),
-                }
-            } else {
-                error
-            }
-        });
-        people.push(built?);
-    }
-
-    let mut heads = BTreeMap::new();
-    let mut role_holders: BTreeMap<FactionId, BTreeMap<RoleId, Vec<PersonId>>> = BTreeMap::new();
-    for (faction, role, key) in &table.holders {
-        let is_head = table
-            .factions
-            .iter()
-            .find(|f| &f.id == faction)
-            .is_some_and(|f| &f.head_role() == role);
-        let Some(index) = people.iter().position(|p| &p.key == key) else {
-            return Err(if is_head {
-                DataError::UnknownHead {
-                    faction: faction.key().to_string(),
-                    person: key.clone(),
-                }
-            } else {
-                faction_problem(
-                    faction.key(),
-                    format!(
-                        "the holder of \"{}\" is \"{key}\", who is not in the world",
-                        role.key()
-                    ),
-                )
-            });
-        };
-        if !people[index]
-            .sheet
-            .as_ref()
-            .is_some_and(|sheet| sheet.belongs_to(faction))
-        {
-            return Err(if is_head {
-                DataError::HeadNotMember {
-                    faction: faction.key().to_string(),
-                    person: key.clone(),
-                }
-            } else {
-                faction_problem(
-                    faction.key(),
-                    format!(
-                        "the holder of \"{}\" is \"{key}\", who is not a member",
-                        role.key()
-                    ),
-                )
-            });
-        }
-        let id = PersonId(index as u32);
-        if is_head {
-            heads.insert(faction.clone(), id);
-        } else {
-            role_holders
-                .entry(faction.clone())
-                .or_default()
-                .entry(role.clone())
-                .or_default()
-                .push(id);
-        }
-    }
+    let people = build_people(data.people, from_files, check)?;
+    let (heads, role_holders) = faction_holders(&table, &people)?;
 
     let mut places = data.places;
     if table.legacy {
@@ -664,6 +347,416 @@ fn build_world(
         crossing_log: Vec::new(),
         weather_override: None,
     })
+}
+
+/// Checks the place keys, the regions and each place's county, and gives
+/// each place key its id.
+fn check_places(
+    data: &WorldFile,
+    table: &FactionTable,
+) -> Result<BTreeMap<String, PlaceId>, DataError> {
+    // A BTreeMap keeps its keys in order, so nothing here depends on the
+    // arbitrary ordering a HashMap would have.
+    let mut place_ids: BTreeMap<String, PlaceId> = BTreeMap::new();
+    for (index, place) in data.places.iter().enumerate() {
+        let id = PlaceId(index as u32);
+        if !good_place_key(&place.key) {
+            return Err(DataError::BadPlaceKey(place.key.clone()));
+        }
+        if place_ids.insert(place.key.clone(), id).is_some() {
+            return Err(DataError::DuplicatePlace(place.key.clone()));
+        }
+    }
+
+    // Region keys follow the same rule as faction keys.
+    let mut region_keys: BTreeSet<&str> = BTreeSet::new();
+    for region in &data.regions {
+        let key = region.key.key();
+        if !good_faction_key(key) {
+            return Err(DataError::BadRegionKey(key.to_string()));
+        }
+        if !region_keys.insert(key) {
+            return Err(DataError::DuplicateRegion(key.to_string()));
+        }
+        if region.name.trim().is_empty() {
+            return Err(DataError::BlankRegionName(key.to_string()));
+        }
+    }
+    for place in &data.places {
+        if let Some(region) = &place.region {
+            if !region_keys.contains(region.key()) {
+                return Err(DataError::UnknownRegion {
+                    place: place.key.clone(),
+                    region: region.key().to_string(),
+                });
+            }
+        }
+        if let Some(county) = place.county.as_ref().filter(|_| !table.legacy) {
+            match table.factions.iter().find(|f| &f.id == county) {
+                None => {
+                    return Err(DataError::UnknownFaction {
+                        owner: format!("the place {} county", place.key),
+                        key: county.key().to_string(),
+                    })
+                }
+                Some(f) if f.kind != FactionKind::County => {
+                    return Err(faction_problem(
+                        county.key(),
+                        format!(
+                            "is the county of the place \"{}\" but is not a County",
+                            place.key
+                        ),
+                    ))
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    Ok(place_ids)
+}
+
+/// The id of the place `key`, or an error naming `used_by`.
+fn find_place(
+    place_ids: &BTreeMap<String, PlaceId>,
+    key: &str,
+    used_by: &str,
+) -> Result<PlaceId, DataError> {
+    place_ids
+        .get(key)
+        .copied()
+        .ok_or_else(|| DataError::UnknownPlace {
+            key: key.to_string(),
+            used_by: used_by.to_string(),
+        })
+}
+
+/// Checks the sites of each place that has them: a gate, good and unique
+/// keys, and the places each site faces.
+fn check_sites(
+    places: &[Place],
+    lookup: &impl Fn(&str, &str) -> Result<PlaceId, DataError>,
+) -> Result<(), DataError> {
+    for place in places {
+        if place.sites.is_empty() {
+            continue;
+        }
+        if !place.sites.iter().any(|s| s.kind == SiteKind::Gate) {
+            return Err(DataError::NoGate(place.key.clone()));
+        }
+        for (i, site) in place.sites.iter().enumerate() {
+            if !good_place_key(&site.key) {
+                return Err(DataError::BadSiteKey {
+                    place: place.key.clone(),
+                    site: site.key.clone(),
+                });
+            }
+            if place.sites[..i].iter().any(|s| s.key == site.key) {
+                return Err(DataError::DuplicateSite {
+                    place: place.key.clone(),
+                    site: site.key.clone(),
+                });
+            }
+            for faced in &site.faces {
+                lookup(faced, &format!("the {} of {}", site.name, place.name))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Checks each town grid against its place and fills it in, with the index
+/// of the place it belongs to.
+fn check_towns(
+    data: &WorldFile,
+    place_ids: &BTreeMap<String, PlaceId>,
+) -> Result<Vec<(usize, TownGrid)>, DataError> {
+    let mut grids: Vec<(usize, TownGrid)> = Vec::new();
+    for grid in &data.towns {
+        let Some(&id) = place_ids.get(&grid.place) else {
+            return Err(DataError::TownForUnknownPlace(grid.place.clone()));
+        };
+        if grids.iter().any(|(index, _)| *index == id.index()) {
+            return Err(DataError::DuplicateTown(grid.place.clone()));
+        }
+        let place = &data.places[id.index()];
+        if place.sites.is_empty() {
+            return Err(DataError::TownWithoutSites(grid.place.clone()));
+        }
+        let filled = check_town(grid, place)?;
+        grids.push((id.index(), filled));
+    }
+    Ok(grids)
+}
+
+/// Checks the roads and their crossings and builds them.
+fn build_roads(
+    roads_data: &[RoadData],
+    lookup: &impl Fn(&str, &str) -> Result<PlaceId, DataError>,
+    faction_ids: &[FactionId],
+) -> Result<(Vec<Road>, Vec<Crossing>), DataError> {
+    let mut roads: Vec<Road> = Vec::new();
+    let mut crossings: Vec<Crossing> = Vec::new();
+    for road in roads_data {
+        let a = lookup(&road.from, "a road")?;
+        let b = lookup(&road.to, "a road")?;
+        if a == b {
+            return Err(DataError::RoadToItself(road.from.clone()));
+        }
+        if road.leagues.is_zero() {
+            return Err(DataError::NoLeagues {
+                from: road.from.clone(),
+                to: road.to.clone(),
+            });
+        }
+        if road.encounter_chance > 100 {
+            return Err(DataError::BadEncounterChance {
+                from: road.from.clone(),
+                to: road.to.clone(),
+                chance: road.encounter_chance,
+            });
+        }
+        if roads.iter().any(|r| r.joins(a, b)) {
+            return Err(DataError::DuplicateRoad {
+                from: road.from.clone(),
+                to: road.to.clone(),
+            });
+        }
+        check_road_shape(road)?;
+        roads.push(Road {
+            a,
+            b,
+            length: road.leagues,
+            encounter_chance: road.encounter_chance,
+        });
+        for crossing in &road.crossings {
+            let built = build_crossing(crossing, road, (a, b), &crossings, faction_ids)?;
+            crossings.push(built);
+        }
+    }
+    Ok((roads, crossings))
+}
+
+/// Whether any of `lines` is blank.
+fn has_blank_line(lines: &[DialogueLine]) -> bool {
+    lines.iter().any(|l| l.text.trim().is_empty())
+}
+
+/// What a person is checked against as they are built: where the party
+/// starts, the places, roads and factions, and whether a player was seen.
+struct PersonCheck<'a, L> {
+    party_at: PlaceId,
+    places: &'a [Place],
+    roads: &'a [Road],
+    lookup: &'a L,
+    faction_ids: &'a [FactionId],
+    seen_player: bool,
+}
+
+impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
+    /// Checks one person's file and builds them.
+    fn build(&mut self, mut person: PersonFile) -> Result<Person, DataError> {
+        // People in the party start wherever the party starts.
+        let at = if person.in_party {
+            self.party_at
+        } else {
+            (self.lookup)(&person.at, &person.name)?
+        };
+        if let Some(sheet) = &mut person.sheet {
+            sheet.adopt_player_faction();
+            sheet.check().map_err(|error| DataError::BadSheet {
+                person: person.name.clone(),
+                error,
+            })?;
+            for faction in std::iter::once(&sheet.primary).chain(&sheet.secondary) {
+                if !self.faction_ids.contains(faction) {
+                    return Err(DataError::UnknownFaction {
+                        owner: person.key.clone(),
+                        key: faction.key().to_string(),
+                    });
+                }
+            }
+            if sheet.role.is_player() {
+                if self.seen_player {
+                    return Err(DataError::TwoPlayers);
+                }
+                self.seen_player = true;
+            }
+        }
+        if has_blank_line(&person.dialogue) {
+            return Err(DataError::BlankDialogue {
+                owner: format!("{}'s dialogue", person.name),
+            });
+        }
+        let schedule = load_schedule(
+            &person.name,
+            &person.schedule,
+            self.places,
+            self.roads,
+            self.lookup,
+        )?;
+        let place = &self.places[at.index()];
+        let site = match person.site.as_deref() {
+            Some(key) => Some(place.find_site(key).ok_or_else(|| DataError::UnknownSite {
+                person: person.name.clone(),
+                place: place.name.clone(),
+                site: key.to_string(),
+            })?),
+            None if !person.in_party && !place.sites.is_empty() => {
+                return Err(DataError::MissingSite {
+                    person: person.name.clone(),
+                    place: place.name.clone(),
+                });
+            }
+            None => None,
+        };
+        for (i, sprite) in person.sprites.iter().enumerate() {
+            if person.sprites[..i].iter().any(|s| s.name == sprite.name) {
+                return Err(DataError::DuplicateSprite {
+                    person: person.key.clone(),
+                    sprite: sprite.name.clone(),
+                });
+            }
+        }
+        let sites: Vec<String> = place.sites.iter().map(|s| s.key.clone()).collect();
+        let own_nodes = person.tree.as_ref().map_or(&[][..], |t| &t.nodes[..]);
+        check_topics(&person.topics, own_nodes, &sites, self.faction_ids).map_err(|problem| {
+            DataError::BadTree {
+                person: person.key.clone(),
+                problem,
+            }
+        })?;
+        if let Some(tree) = &person.tree {
+            check_tree(tree, &person.sprites, &sites, self.faction_ids).map_err(|problem| {
+                match problem {
+                    TreeProblem::UnknownFaction(key) => DataError::UnknownFaction {
+                        owner: format!("{}'s dialogue", person.name),
+                        key,
+                    },
+                    problem => DataError::BadTree {
+                        person: person.key.clone(),
+                        problem,
+                    },
+                }
+            })?;
+        }
+        Ok(Person {
+            key: person.key,
+            name: person.name,
+            title: person.title,
+            at,
+            in_party: person.in_party,
+            recruitable: person.recruitable,
+            sheet: person.sheet,
+            dialogue: person.dialogue,
+            site,
+            schedule,
+            tree: person.tree,
+            sprites: person.sprites,
+            dismissed: false,
+            before_joining: None,
+            stay: None,
+            homeward: None,
+            travel_mode: person.travel_mode,
+            dead: false,
+            topics: person.topics,
+        })
+    }
+}
+
+/// Builds every person, refusing a key twice. A problem with someone from a
+/// people file names that file.
+fn build_people<L: Fn(&str, &str) -> Result<PlaceId, DataError>>(
+    files: Vec<PersonFile>,
+    from_files: &BTreeSet<String>,
+    mut check: PersonCheck<'_, L>,
+) -> Result<Vec<Person>, DataError> {
+    let mut people: Vec<Person> = Vec::new();
+    for person in files {
+        if people.iter().any(|p| p.key == person.key) {
+            return Err(DataError::DuplicatePerson(person.key));
+        }
+        let key = person.key.clone();
+        let built = check.build(person).map_err(|error| {
+            if from_files.contains(&key) {
+                DataError::PeopleFile {
+                    file: key,
+                    error: Box::new(error),
+                }
+            } else {
+                error
+            }
+        });
+        people.push(built?);
+    }
+    Ok(people)
+}
+
+/// The role holders of each faction, by role.
+type RoleHolders = BTreeMap<FactionId, BTreeMap<RoleId, Vec<PersonId>>>;
+
+/// Each faction's head and role holders, checked to be people in the world
+/// and members of the faction.
+fn faction_holders(
+    table: &FactionTable,
+    people: &[Person],
+) -> Result<(BTreeMap<FactionId, PersonId>, RoleHolders), DataError> {
+    let mut heads = BTreeMap::new();
+    let mut role_holders: BTreeMap<FactionId, BTreeMap<RoleId, Vec<PersonId>>> = BTreeMap::new();
+    for (faction, role, key) in &table.holders {
+        let is_head = table
+            .factions
+            .iter()
+            .find(|f| &f.id == faction)
+            .is_some_and(|f| &f.head_role() == role);
+        let Some(index) = people.iter().position(|p| &p.key == key) else {
+            return Err(if is_head {
+                DataError::UnknownHead {
+                    faction: faction.key().to_string(),
+                    person: key.clone(),
+                }
+            } else {
+                faction_problem(
+                    faction.key(),
+                    format!(
+                        "the holder of \"{}\" is \"{key}\", who is not in the world",
+                        role.key()
+                    ),
+                )
+            });
+        };
+        if !people[index]
+            .sheet
+            .as_ref()
+            .is_some_and(|sheet| sheet.belongs_to(faction))
+        {
+            return Err(if is_head {
+                DataError::HeadNotMember {
+                    faction: faction.key().to_string(),
+                    person: key.clone(),
+                }
+            } else {
+                faction_problem(
+                    faction.key(),
+                    format!(
+                        "the holder of \"{}\" is \"{key}\", who is not a member",
+                        role.key()
+                    ),
+                )
+            });
+        }
+        let id = PersonId(index as u32);
+        if is_head {
+            heads.insert(faction.clone(), id);
+        } else {
+            role_holders
+                .entry(faction.clone())
+                .or_default()
+                .entry(role.clone())
+                .or_default()
+                .push(id);
+        }
+    }
+    Ok((heads, role_holders))
 }
 
 /// Checks one crossing on `road`, whose ends are `ends`, against the

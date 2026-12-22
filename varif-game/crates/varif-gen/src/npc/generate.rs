@@ -16,8 +16,8 @@
 //! NPC is left out.
 
 use super::data::{
-    Gate, LineDef, LineKind, LineTemplate, Marital, NpcData, RegionDef, RoleDef, Sex, Standing,
-    Status,
+    Gate, LineDef, LineKind, LineTemplate, Marital, NameDef, NpcData, RegionDef, RoleDef, Sex,
+    Standing, Status,
 };
 use super::params::{OnExhaust, Params, MAX_COUNT};
 use super::registry::Registry;
@@ -161,12 +161,87 @@ pub fn generate(data: &NpcData, params: &Params, registry: &Registry) -> Result<
         ));
     }
 
-    let mut used_names: BTreeSet<String> = BTreeSet::new();
-    let mut used_keys: BTreeSet<String> = BTreeSet::new();
+    let maker = Maker {
+        data,
+        params,
+        registry,
+        region,
+        lines,
+        pinned_role,
+        tongues: &tongues,
+    };
+    let mut used = Used::default();
     let mut master = Rng::new(params.seed);
     let mut npcs = Vec::new();
     for index in 0..params.count {
         let seed = master.next_u64();
+        let draws = maker.roll(seed);
+        match maker.make(index, seed, draws, &mut used, &mut report)? {
+            Made::Npc(npc) => npcs.push(*npc),
+            Made::LeftOut => continue,
+            Made::Stop => break,
+        }
+    }
+    report.generated = npcs.len() as u32;
+    Ok(Batch {
+        params: params.clone(),
+        npcs,
+        report,
+    })
+}
+
+/// What one batch is made from: the data, the parameters, the registry,
+/// and what was worked out from them before the first NPC.
+struct Maker<'a> {
+    data: &'a NpcData,
+    params: &'a Params,
+    registry: &'a Registry,
+    region: &'a RegionDef,
+    lines: Vec<&'a LineDef>,
+    pinned_role: Option<&'a RoleDef>,
+    tongues: &'a [Tongue],
+}
+
+/// The names and keys given out so far in the batch.
+#[derive(Default)]
+struct Used {
+    names: BTreeSet<String>,
+    keys: BTreeSet<String>,
+}
+
+/// What came of one NPC's turn.
+enum Made {
+    Npc(Box<Npc>),
+    /// Their name pool had nothing left to give, so they are left out.
+    LeftOut,
+    /// A pool ran out with [`OnExhaust::Stop`]: the batch ends here.
+    Stop,
+}
+
+/// One NPC's draws, every one made in the fixed order (see the module
+/// docs), with the traits a parameter pins already put in.
+struct Draws<'a> {
+    sex: Sex,
+    standing: Standing,
+    age: u32,
+    blood: Blood,
+    akstada: Akstada,
+    attitude: u32,
+    marital: Marital,
+    role: &'a RoleDef,
+    line: Option<&'a LineDef>,
+    suffix_roll: bool,
+    suffix_draw: u64,
+    name_draw: u64,
+    greeting_draw: u64,
+    topic_draws: Vec<u64>,
+    site_draw: u64,
+}
+
+impl<'a> Maker<'a> {
+    /// Makes every draw for the NPC whose stream starts at `seed`.
+    fn roll(&self, seed: u64) -> Draws<'a> {
+        let (data, params) = (self.data, self.params);
         let mut rng = Rng::new(seed);
         let mut d = || rng.next_u64();
 
@@ -174,7 +249,7 @@ pub fn generate(data: &NpcData, params: &Params, registry: &Registry) -> Result<
         let line_roll = roll_chance(d(), params.line_chance);
         let standing = match params.standing {
             Some(standing) => standing,
-            None if line_roll && !lines.is_empty() => Standing::Line,
+            None if line_roll && !self.lines.is_empty() => Standing::Line,
             None => Standing::Commoner,
         };
         let age = roll_range(d(), params.age.0, params.age.1);
@@ -183,13 +258,13 @@ pub fn generate(data: &NpcData, params: &Params, registry: &Registry) -> Result<
         let attitude = roll_range(d(), params.attitude.0, params.attitude.1);
         let marital = pick_or(params.marital, d(), &Marital::ALL);
         let role_draw = d();
-        let role = match pinned_role {
+        let role = match self.pinned_role {
             Some(role) => role,
             None => &data.roles[index_of(role_draw, data.roles.len())],
         };
         let line_draw = d();
         let line = match standing {
-            Standing::Line => Some(lines[index_of(line_draw, lines.len())]),
+            Standing::Line => Some(self.lines[index_of(line_draw, self.lines.len())]),
             Standing::Commoner => None,
         };
         let suffix_roll = roll_chance(d(), data.suffix_chance);
@@ -198,6 +273,52 @@ pub fn generate(data: &NpcData, params: &Params, registry: &Registry) -> Result<
         let greeting_draw = d();
         let topic_draws: Vec<u64> = (0..params.topics).map(|_| d()).collect();
         let site_draw = d();
+        Draws {
+            sex,
+            standing,
+            age,
+            blood,
+            akstada,
+            attitude,
+            marital,
+            role,
+            line,
+            suffix_roll,
+            suffix_draw,
+            name_draw,
+            greeting_draw,
+            topic_draws,
+            site_draw,
+        }
+    }
+
+    /// Makes NPC `index` from its draws.
+    fn make(
+        &self,
+        index: u32,
+        seed: u64,
+        draws: Draws<'a>,
+        used: &mut Used,
+        report: &mut Report,
+    ) -> Result<Made, GenError> {
+        let (data, params, region) = (self.data, self.params, self.region);
+        let Draws {
+            sex,
+            standing,
+            age,
+            blood,
+            akstada,
+            attitude,
+            marital,
+            role,
+            line,
+            suffix_roll,
+            suffix_draw,
+            name_draw,
+            greeting_draw,
+            topic_draws,
+            site_draw,
+        } = draws;
 
         let mut statuses = BTreeSet::from([region.status]);
 
@@ -215,7 +336,142 @@ pub fn generate(data: &NpcData, params: &Params, registry: &Registry) -> Result<
             Some(line) => format!("{given} {}", line.name),
             None => given.to_string(),
         };
-        let pool: Vec<_> = data
+        let (given, duplicate) =
+            match self.pick_name(sex, standing, line, name_draw, &used.names, report)? {
+                NamePick::Given(given, duplicate) => (given, duplicate),
+                NamePick::LeftOut => return Ok(Made::LeftOut),
+                NamePick::Stop => return Ok(Made::Stop),
+            };
+        statuses.insert(given.status);
+        used.names.insert(full(&given.name));
+        if duplicate {
+            report.duplicates += 1;
+        }
+        let mut name = full(&given.name);
+        if let Some(suffix) = &suffix {
+            name = format!("{name} {suffix}");
+        }
+
+        // Address, title, background and faction.
+        let address = match (line, marital) {
+            (Some(_), Marital::Unmarried) => data.address.unmarried.of(sex),
+            (Some(_), Marital::Married) => data.address.married.of(sex),
+            (None, _) => data.address.commoner.of(sex),
+        }
+        .to_string();
+        let (title, background, faction) = match line {
+            Some(line) => {
+                statuses.insert(line.extant);
+                (
+                    address.clone(),
+                    format!("{address} of the Line of {}", line.name),
+                    line.faction.clone(),
+                )
+            }
+            None => {
+                statuses.insert(role.status);
+                (
+                    role.title.clone(),
+                    role.background.clone(),
+                    role.faction.clone(),
+                )
+            }
+        };
+        let faction = params.faction.clone().unwrap_or(faction);
+
+        let key = unique_key(
+            &format!("{}-{}-{}", params.key_prefix, region.key, slug(&name)),
+            &used.keys,
+            self.registry,
+        );
+        used.keys.insert(key.clone());
+
+        let meta = NpcMeta {
+            index,
+            seed,
+            sex,
+            standing,
+            marital: line.map(|_| marital),
+            given: given.name.clone(),
+            line: line.map(|l| l.faction.clone()),
+            suffix,
+            address: address.clone(),
+            role: line.is_none().then(|| role.key.clone()),
+            byname: line.is_none().then(|| role.byname.clone()).flatten(),
+            name_duplicate: duplicate,
+            statuses: BTreeSet::new(),
+        };
+
+        // Dialogue.
+        let who = Who {
+            region,
+            tongues: self.tongues,
+            standing,
+            sex,
+            age,
+            role: line.is_none().then_some(role),
+        };
+        let fill = |text: &str| {
+            text.replace("{given}", &given.name)
+                .replace("{name}", &name)
+                .replace("{address}", &address)
+                .replace("{line}", line.map(|l| l.name.as_str()).unwrap_or(""))
+                .replace("{title}", &title)
+        };
+        let dialogue = self.dialogue(&who, &fill, greeting_draw, topic_draws, &mut statuses);
+        let site = self.site(line, role, site_draw);
+
+        let sheet = Character::new(NewCharacter {
+            role: Role::Npc {
+                follower: false,
+                attitude,
+            },
+            age,
+            blood,
+            heritage: region.heritage,
+            akstada,
+            tongues: self.tongues.to_vec(),
+            background,
+            primary: FactionId::new(faction),
+            secondary: Vec::new(),
+        })
+        .map_err(|e| GenError::Sheet(e.to_string()))?;
+
+        let person = PersonFile {
+            key,
+            name,
+            title,
+            at: params.place.clone(),
+            site,
+            sheet: Some(sheet),
+            dialogue,
+            ..PersonFile::default()
+        };
+        Ok(Made::Npc(Box::new(Npc {
+            person,
+            meta: NpcMeta { statuses, ..meta },
+        })))
+    }
+
+    /// Picks a given name from the region's pool for this sex, standing and
+    /// Line: a fresh one if any is left, else, when the batch goes on past a
+    /// spent pool, one already used in the batch (but never one in the
+    /// registry). A spent pool goes in `report`.
+    fn pick_name(
+        &self,
+        sex: Sex,
+        standing: Standing,
+        line: Option<&LineDef>,
+        name_draw: u64,
+        used_names: &BTreeSet<String>,
+        report: &mut Report,
+    ) -> Result<NamePick<'a>, GenError> {
+        let (data, region, registry) = (self.data, self.region, self.registry);
+        let full = |given: &str| match line {
+            Some(line) => format!("{given} {}", line.name),
+            None => given.to_string(),
+        };
+        let pool: Vec<&'a NameDef> = data
             .names
             .iter()
             .filter(|n| {
@@ -255,100 +511,38 @@ pub fn generate(data: &NpcData, params: &Params, registry: &Registry) -> Result<
                 !used_names.contains(&name) && !data.reserved.contains(&name)
             })
             .collect();
-        let (given, duplicate) = if fresh.is_empty() {
-            if !report.exhausted_pools.contains(&pool_name) {
-                report.exhausted_pools.push(pool_name);
-            }
-            if params.on_exhaust == OnExhaust::Stop {
-                report.stopped_early = true;
-                break;
-            }
-            if open.is_empty() {
-                report.left_out += 1;
-                continue;
-            }
-            (open[index_of(name_draw, open.len())], true)
-        } else {
-            (fresh[index_of(name_draw, fresh.len())], false)
-        };
-        statuses.insert(given.status);
-        used_names.insert(full(&given.name));
-        if duplicate {
-            report.duplicates += 1;
+        if !fresh.is_empty() {
+            return Ok(NamePick::Given(
+                fresh[index_of(name_draw, fresh.len())],
+                false,
+            ));
         }
-        let mut name = full(&given.name);
-        if let Some(suffix) = &suffix {
-            name = format!("{name} {suffix}");
+        if !report.exhausted_pools.contains(&pool_name) {
+            report.exhausted_pools.push(pool_name);
         }
-
-        // Address, title, background and faction.
-        let address = match (line, marital) {
-            (Some(_), Marital::Unmarried) => data.address.unmarried.of(sex),
-            (Some(_), Marital::Married) => data.address.married.of(sex),
-            (None, _) => data.address.commoner.of(sex),
+        if self.params.on_exhaust == OnExhaust::Stop {
+            report.stopped_early = true;
+            return Ok(NamePick::Stop);
         }
-        .to_string();
-        let (title, background, faction) = match line {
-            Some(line) => {
-                statuses.insert(line.extant);
-                (
-                    address.clone(),
-                    format!("{address} of the Line of {}", line.name),
-                    line.faction.clone(),
-                )
-            }
-            None => {
-                statuses.insert(role.status);
-                (
-                    role.title.clone(),
-                    role.background.clone(),
-                    role.faction.clone(),
-                )
-            }
-        };
-        let faction = params.faction.clone().unwrap_or(faction);
+        if open.is_empty() {
+            report.left_out += 1;
+            return Ok(NamePick::LeftOut);
+        }
+        Ok(NamePick::Given(open[index_of(name_draw, open.len())], true))
+    }
 
-        let key = unique_key(
-            &format!("{}-{}-{}", params.key_prefix, region.key, slug(&name)),
-            &used_keys,
-            registry,
-        );
-        used_keys.insert(key.clone());
-
-        let meta = NpcMeta {
-            index,
-            seed,
-            sex,
-            standing,
-            marital: line.map(|_| marital),
-            given: given.name.clone(),
-            line: line.map(|l| l.faction.clone()),
-            suffix,
-            address: address.clone(),
-            role: line.is_none().then(|| role.key.clone()),
-            byname: line.is_none().then(|| role.byname.clone()).flatten(),
-            name_duplicate: duplicate,
-            statuses: BTreeSet::new(),
-        };
-
-        // Dialogue.
-        let who = Who {
-            region,
-            tongues: &tongues,
-            standing,
-            sex,
-            age,
-            role: line.is_none().then_some(role),
-        };
-        let fill = |text: &str| {
-            text.replace("{given}", &given.name)
-                .replace("{name}", &name)
-                .replace("{address}", &address)
-                .replace("{line}", line.map(|l| l.name.as_str()).unwrap_or(""))
-                .replace("{title}", &title)
-        };
+    /// A greeting and up to one topic per draw, from the lines that suit
+    /// `who`, filled in. Each line's status goes in `statuses`.
+    fn dialogue(
+        &self,
+        who: &Who,
+        fill: &impl Fn(&str) -> String,
+        greeting_draw: u64,
+        topic_draws: Vec<u64>,
+        statuses: &mut BTreeSet<Status>,
+    ) -> Vec<DialogueLine> {
         let mut dialogue = Vec::new();
-        let greetings: Vec<_> = suited(&data.dialogue, LineKind::Greeting, &who);
+        let greetings: Vec<_> = suited(&self.data.dialogue, LineKind::Greeting, who);
         if !greetings.is_empty() {
             let line = greetings[index_of(greeting_draw, greetings.len())];
             statuses.insert(line.status);
@@ -358,7 +552,7 @@ pub fn generate(data: &NpcData, params: &Params, registry: &Registry) -> Result<
                 reply: fill(&line.reply),
             });
         }
-        let mut topics: Vec<_> = suited(&data.dialogue, LineKind::Topic, &who);
+        let mut topics: Vec<_> = suited(&self.data.dialogue, LineKind::Topic, who);
         for draw in topic_draws {
             if topics.is_empty() {
                 break;
@@ -371,12 +565,16 @@ pub fn generate(data: &NpcData, params: &Params, registry: &Registry) -> Result<
                 reply: fill(&line.reply),
             });
         }
+        dialogue
+    }
 
-        // The site: the one asked for, else one of the place's that suits
-        // their role, else any of the place's.
-        let site = params.site.clone().or_else(|| {
+    /// The site: the one asked for, else one of the place's that suits
+    /// their role, else any of the place's.
+    fn site(&self, line: Option<&LineDef>, role: &RoleDef, site_draw: u64) -> Option<String> {
+        let params = self.params;
+        params.site.clone().or_else(|| {
             let kinds = match line {
-                Some(_) => &data.line_sites,
+                Some(_) => &self.data.line_sites,
                 None => &role.sites,
             };
             let suits: Vec<_> = params
@@ -390,45 +588,16 @@ pub fn generate(data: &NpcData, params: &Params, registry: &Registry) -> Result<
                 suits
             };
             (!from.is_empty()).then(|| from[index_of(site_draw, from.len())].0.clone())
-        });
-
-        let sheet = Character::new(NewCharacter {
-            role: Role::Npc {
-                follower: false,
-                attitude,
-            },
-            age,
-            blood,
-            heritage: region.heritage,
-            akstada,
-            tongues: tongues.clone(),
-            background,
-            primary: FactionId::new(faction),
-            secondary: Vec::new(),
         })
-        .map_err(|e| GenError::Sheet(e.to_string()))?;
-
-        let person = PersonFile {
-            key,
-            name,
-            title,
-            at: params.place.clone(),
-            site,
-            sheet: Some(sheet),
-            dialogue,
-            ..PersonFile::default()
-        };
-        npcs.push(Npc {
-            person,
-            meta: NpcMeta { statuses, ..meta },
-        });
     }
-    report.generated = npcs.len() as u32;
-    Ok(Batch {
-        params: params.clone(),
-        npcs,
-        report,
-    })
+}
+
+/// What [`Maker::pick_name`] came to.
+enum NamePick<'a> {
+    /// The name, and whether the batch already gave it out.
+    Given(&'a NameDef, bool),
+    LeftOut,
+    Stop,
 }
 
 fn check<'a>(data: &'a NpcData, params: &Params) -> Result<&'a RegionDef, GenError> {
