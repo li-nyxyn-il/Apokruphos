@@ -37,8 +37,8 @@ use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use bevy::window::PrimaryWindow;
 use varif_core::{
-    biome_of, ground_height_coarse, PlaceId, RoadLine, RoadNet, World as VarifWorld, WorldCell,
-    WorldGen, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH, STEP_METRES, SUB_STEPS,
+    biome_of, ground_height_coarse, overlay_of, PlaceId, RoadLine, RoadNet, World as VarifWorld,
+    WorldCell, WorldGen, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH, STEP_METRES, SUB_STEPS,
 };
 
 use super::far::FarLevel;

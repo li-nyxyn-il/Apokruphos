@@ -26,6 +26,24 @@ fn main() {
         let dir = Path::new(&manifest).join("../../data").join(folder);
         embed(&dir, &Path::new(&out).join(target));
     }
+    let maps = Path::new(&manifest).join("../../data/world/maps");
+    embed_overlay(&maps, &Path::new(&out).join("overlay.rs"));
+}
+
+/// Writes `target` as the bytes of the maps folder's `overlay.png`, or as
+/// `None` where it has none. Watching the folder covers the file's coming and
+/// going.
+fn embed_overlay(maps: &Path, target: &Path) {
+    println!("cargo:rerun-if-changed={}", maps.display());
+    let source = match maps.join("overlay.png").canonicalize() {
+        Ok(path) => {
+            let text = path.display().to_string();
+            let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+            format!("Some(include_bytes!({text:?}))")
+        }
+        Err(_) => "None".to_string(),
+    };
+    fs::write(target, source).expect("write the embedded overlay");
 }
 
 /// Writes `target` as a slice of (file stem, include_str!) pairs for every

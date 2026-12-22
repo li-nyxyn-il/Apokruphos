@@ -49,6 +49,8 @@ pub enum Look {
     Blades { height: f32, colour: &'static str },
     /// Small blooms on stalks, in spring only.
     Flowers { petal: &'static str },
+    /// Stalks with a white boll at the top, all year.
+    Cotton,
     /// A low mound: a bush, or a boulder.
     Mound {
         height: f32,
@@ -135,6 +137,10 @@ pub fn look_of(key: &str) -> Option<Look> {
         "bahklia" => broadleaf(5.0, 1.6, 2.4, "Grass Mid", None),
         "ebynwood" => broadleaf(8.0, 2.5, 2.6, "Forest Shade", None),
         "oak" => broadleaf(11.0, 3.0, 3.4, "Basin Green Shade", None),
+        "corn" => blades(2.2, "Basin Green Lit"),
+        "cotton" => Look::Cotton,
+        "vine" => mound(1.4, 0.5, "Basin Green Shade"),
+        "orchard_tree" => broadleaf(4.0, 1.4, 1.6, "Basin Green Mid", None),
         "maple" => broadleaf(10.0, 3.0, 2.8, "Basin Green Lit", None),
         "merrywood" => broadleaf(7.0, 2.4, 2.4, "Basin Green Mid", Some("Star Gold")),
         "skhok" => broadleaf(5.5, 2.0, 2.0, "Basin Green Lit", Some("Fireweed")),
@@ -224,7 +230,7 @@ pub fn mesh_props(
             // anywhere in it.
             let low = matches!(
                 look,
-                Look::Blades { .. } | Look::Flowers { .. } | Look::Pebbles
+                Look::Blades { .. } | Look::Flowers { .. } | Look::Cotton | Look::Pebbles
             );
             let (fx, fy) = if low {
                 (draws.between(0.25, 0.75), draws.between(0.25, 0.75))
@@ -299,6 +305,24 @@ fn draw(
                     &mut out.in_bloom,
                     3,
                     &[(height - 0.05, 0.16), (height + 0.1, 0.0)],
+                );
+            }
+        }
+        Look::Cotton => {
+            for i in 0..4 {
+                let at = foot + around(turn + TAU * i as f32 / 4.0) * draws.between(0.2, 0.6);
+                let height = draws.between(0.6, 0.9);
+                let leaf = palette.swatch("Grass Mid");
+                blade(&mut out.always, at, turn + i as f32, height, leaf);
+                let boll = Solid {
+                    foot: at,
+                    ..solid("Ivory")
+                };
+                // Few faces: a field has a plant on every cell.
+                boll.stack(
+                    &mut out.always,
+                    3,
+                    &[(height - 0.08, 0.16), (height + 0.12, 0.0)],
                 );
             }
         }

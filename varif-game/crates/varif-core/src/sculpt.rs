@@ -414,6 +414,7 @@ pub fn clear_preview(
         height: fresh.height.clone(),
         biome: fresh.biome.clone(),
         table: fresh.table.clone(),
+        overlay: None,
         edits: TerrainEdits::new(),
     };
     let mut out = Vec::new();

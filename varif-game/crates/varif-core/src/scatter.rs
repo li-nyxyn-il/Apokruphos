@@ -29,6 +29,13 @@
 //! show only in spring, is the view's business: the table and the rules are
 //! the same all year.
 //!
+//! **Overlays.** Where farmland or marsh lies over a biome
+//! ([`crate::maps::OverlayMap`]), the overlay's rules hold in place of the
+//! biome's. They may differ by the biome underneath, as the crops of Maphlia
+//! and the Ptormyk valley do. With `field_cells`, the ground is cut into square
+//! fields of that side and each grows one of the rules, by a seeded draw, so a
+//! field of corn is all corn.
+//!
 //! **Where nothing goes.** No prop lands on a road cell, on water, or in a
 //! town stamp's footprint or apron ([`Stamps::reserved`]), so none is ever
 //! on a road, stamp or site cell.
@@ -120,9 +127,37 @@ struct BiomeText {
 }
 
 #[derive(Deserialize)]
+struct OverlayText {
+    overlay: String,
+    /// The biomes these rules hold in. Empty is every biome no other entry
+    /// of the overlay names.
+    #[serde(default)]
+    biomes: Vec<String>,
+    #[serde(default)]
+    field_cells: i32,
+    scatter: Vec<RuleText>,
+}
+
+#[derive(Deserialize)]
 struct TableText {
     props: Vec<Prop>,
     biomes: Vec<BiomeText>,
+    #[serde(default)]
+    overlays: Vec<OverlayText>,
+}
+
+/// What an overlay grows, over one biome or over every other.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OverlayRules {
+    /// The overlay, by its place in [`BiomeTable::overlays`].
+    pub overlay: usize,
+    /// The biome underneath, or `None` for every biome with no rules of its
+    /// own for this overlay.
+    pub biome: Option<usize>,
+    /// The side of the fields, in cells, that each grow one of the rules. 0
+    /// for no fields: every rule holds everywhere.
+    pub field_cells: i32,
+    pub rules: Vec<ScatterRule>,
 }
 
 /// The biome rule table: the props, and each biome's rules, by the biome's
@@ -131,6 +166,8 @@ struct TableText {
 pub struct ScatterTable {
     pub props: Vec<Prop>,
     pub rules: Vec<Vec<ScatterRule>>,
+    /// The overlays' rules, which hold in place of the biome's.
+    pub overlays: Vec<OverlayRules>,
 }
 
 fn bad(message: String) -> MapError {
@@ -144,7 +181,8 @@ impl ScatterTable {
     /// Reads a scatter table against the biome table it names biomes from.
     /// Refuses an unknown biome or prop, a biome listed twice, two props
     /// with one key, more than 255 props, a density outside 1 to 1000, and a
-    /// height band with no height in it.
+    /// height band with no height in it. The overlays' rules are refused for
+    /// the same, and for a negative field.
     pub fn from_text(text: &str, biomes: &BiomeTable) -> Result<ScatterTable, MapError> {
         let parsed: TableText = ron::from_str(text).map_err(|e| bad(e.to_string()))?;
         if parsed.props.len() > usize::from(u8::MAX) {
@@ -167,31 +205,52 @@ impl ScatterTable {
                     entry.biome
                 )));
             }
-            for rule in &entry.scatter {
-                let prop = parsed
-                    .props
+            rules[index] = read_rules(&entry.scatter, &parsed.props, &entry.biome)?;
+        }
+        let mut overlays: Vec<OverlayRules> = Vec::new();
+        for entry in &parsed.overlays {
+            let overlay = biomes
+                .find_overlay(&entry.overlay)
+                .ok_or_else(|| bad(format!("no overlay has the key \"{}\"", entry.overlay)))?;
+            if entry.field_cells < 0 {
+                return Err(bad(format!(
+                    "\"{}\" has fields of {} cells; give 0 or more",
+                    entry.overlay, entry.field_cells
+                )));
+            }
+            let mut under = Vec::new();
+            for key in &entry.biomes {
+                let biome = biomes
+                    .find(key)
+                    .ok_or_else(|| bad(format!("no biome has the key \"{key}\"")))?;
+                under.push(Some(biome));
+            }
+            if under.is_empty() {
+                under.push(None);
+            }
+            let rules = read_rules(&entry.scatter, &parsed.props, &entry.overlay)?;
+            for biome in under {
+                if overlays
                     .iter()
-                    .position(|p| p.key == rule.prop)
-                    .ok_or_else(|| bad(format!("no prop has the key \"{}\"", rule.prop)))?;
-                if !(1..=1000).contains(&rule.per_thousand) {
+                    .any(|o| (o.overlay, o.biome) == (overlay, biome))
+                {
                     return Err(bad(format!(
-                        "\"{}\" in \"{}\" has {} per thousand cells; give 1 to 1000",
-                        rule.prop, entry.biome, rule.per_thousand
+                        "the overlay \"{}\" is listed twice for one biome",
+                        entry.overlay
                     )));
                 }
-                let made = ScatterRule::new(prop, rule);
-                if made.from_metres >= made.below_metres {
-                    return Err(bad(format!(
-                        "\"{}\" in \"{}\" has an empty height band: from {} to below {} metres",
-                        rule.prop, entry.biome, made.from_metres, made.below_metres
-                    )));
-                }
-                rules[index].push(made);
+                overlays.push(OverlayRules {
+                    overlay,
+                    biome,
+                    field_cells: entry.field_cells,
+                    rules: rules.clone(),
+                });
             }
         }
         Ok(ScatterTable {
             props: parsed.props,
             rules,
+            overlays,
         })
     }
 
@@ -210,20 +269,53 @@ impl ScatterTable {
         self.props.iter().position(|p| p.key == key)
     }
 
-    /// The prop a biome's rules put on a world cell standing `metres` above
-    /// the sea, if any, before the cells where nothing goes are left out
-    /// (see [`scatter_chunk`]).
+    /// What `overlay` grows over `biome`: the rules for that biome, or else
+    /// those for every other.
+    pub fn overlay_rules(&self, overlay: usize, biome: Option<usize>) -> Option<&OverlayRules> {
+        let of = |under: Option<usize>| {
+            self.overlays
+                .iter()
+                .find(|o| o.overlay == overlay && o.biome == under)
+        };
+        biome.and_then(|b| of(Some(b))).or_else(|| of(None))
+    }
+
+    /// The prop the rules put on a world cell standing `metres` above the
+    /// sea, if any, before the cells where nothing goes are left out (see
+    /// [`scatter_chunk`]). The rules are the overlay's where one lies on the
+    /// cell, and the biome's elsewhere.
     pub fn prop_at(
         &self,
         seed: u64,
         cell: WorldCell,
         biome: Option<usize>,
+        overlay: Option<usize>,
         metres: i32,
     ) -> Option<usize> {
-        let b = biome?;
-        let rules = self.rules.get(b)?;
+        // `group` keeps each list's draws apart. Biomes are below 256.
+        let (group, rules, field) = match overlay {
+            None => {
+                let b = biome?;
+                (b as u64, self.rules.get(b)?, None)
+            }
+            Some(overlay) => {
+                let of = self.overlay_rules(overlay, biome)?;
+                let group = (overlay as u64 + 1) * 256 + of.biome.map_or(255, |b| b as u64);
+                let field = (of.field_cells > 0 && !of.rules.is_empty()).then(|| {
+                    let side = of.field_cells;
+                    let (fx, fy) = (cell.x.div_euclid(side), cell.y.div_euclid(side));
+                    let draw = derive(
+                        seed,
+                        DOMAIN_SCATTER,
+                        &[group, FIELD_DRAW, 0, key(fx), key(fy)],
+                    );
+                    (draw % of.rules.len() as u64) as usize
+                });
+                (group, &of.rules, field)
+            }
+        };
         rules.iter().enumerate().find_map(|(i, rule)| {
-            if !rule.grows_at(metres) {
+            if !rule.grows_at(metres) || field.is_some_and(|only| only != i) {
                 return None;
             }
             let s = rule.spacing;
@@ -232,7 +324,7 @@ impl ScatterTable {
                 derive(
                     seed,
                     DOMAIN_SCATTER,
-                    &[b as u64, i as u64, what, key(tx), key(ty)],
+                    &[group, i as u64, what, key(tx), key(ty)],
                 )
             };
             // Candidates keep to the first two thirds of a tile each way.
@@ -244,6 +336,39 @@ impl ScatterTable {
             (spot == (cell.x, cell.y) && draw(2) % 1000 < u64::from(rule.keep)).then_some(rule.prop)
         })
     }
+}
+
+/// In place of a rule's number, for the draw of what a field grows.
+const FIELD_DRAW: u64 = u64::MAX;
+
+/// Reads the rules of the biome or overlay `owner`.
+fn read_rules(
+    texts: &[RuleText],
+    props: &[Prop],
+    owner: &str,
+) -> Result<Vec<ScatterRule>, MapError> {
+    let mut rules = Vec::new();
+    for rule in texts {
+        let prop = props
+            .iter()
+            .position(|p| p.key == rule.prop)
+            .ok_or_else(|| bad(format!("no prop has the key \"{}\"", rule.prop)))?;
+        if !(1..=1000).contains(&rule.per_thousand) {
+            return Err(bad(format!(
+                "\"{}\" in \"{owner}\" has {} per thousand cells; give 1 to 1000",
+                rule.prop, rule.per_thousand
+            )));
+        }
+        let made = ScatterRule::new(prop, rule);
+        if made.from_metres >= made.below_metres {
+            return Err(bad(format!(
+                "\"{}\" in \"{owner}\" has an empty height band: from {} to below {} metres",
+                rule.prop, made.from_metres, made.below_metres
+            )));
+        }
+        rules.push(made);
+    }
+    Ok(rules)
 }
 
 fn key(v: i32) -> u64 {
@@ -263,7 +388,9 @@ pub fn scatter_chunk(chunk: &mut Chunk, seed: u64, stamps: &Stamps, table: &Scat
             }
             let cell = chunk.coord.cell(x, y);
             let metres = i32::from(chunk.height(x, y)) * STEP_METRES as i32;
-            let Some(prop) = table.prop_at(seed, cell, chunk.biome(x, y), metres) else {
+            let Some(prop) =
+                table.prop_at(seed, cell, chunk.biome(x, y), chunk.overlay(x, y), metres)
+            else {
                 continue;
             };
             if stamps.reserved(cell) {

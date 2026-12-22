@@ -174,6 +174,11 @@ pub struct Chunk {
     /// The biome of each cell: 0 for none (sea, unpainted land or off the
     /// maps), otherwise its place in the biome table plus one.
     biome: Vec<u8>,
+    /// The overlay of each cell, farmland or marsh: 0 for none, otherwise
+    /// its place in the biome table's overlays plus one. Not part of
+    /// [`Chunk::to_bytes`]: it changes no ground, and what it grows shows in
+    /// the props.
+    overlay: Vec<u8>,
     /// [`RAMP`] and [`CLIFF`] for each cell.
     flags: Vec<u8>,
     /// The prop scattered on each cell (step 32, [`crate::scatter`]): 0 for
@@ -198,6 +203,14 @@ impl Chunk {
     /// `None` for sea, unpainted land or a cell off the maps.
     pub fn biome(&self, x: u32, y: u32) -> Option<usize> {
         self.biome[Self::index(x, y)]
+            .checked_sub(1)
+            .map(usize::from)
+    }
+
+    /// The overlay lying on cell `(x, y)`, by its place in the biome table's
+    /// overlays.
+    pub fn overlay(&self, x: u32, y: u32) -> Option<usize> {
+        self.overlay[Self::index(x, y)]
             .checked_sub(1)
             .map(usize::from)
     }
@@ -298,6 +311,7 @@ impl Chunk {
             coord,
             height,
             biome: vec![0; CELLS],
+            overlay: vec![0; CELLS],
             flags,
             props: vec![0; CELLS],
         }
@@ -410,6 +424,7 @@ pub(crate) fn generate_chunk_with_heights(
     let at = |x: usize, y: usize| heights[y * apron + x];
     let mut height = Vec::with_capacity(CELLS);
     let mut biome = Vec::with_capacity(CELLS);
+    let mut overlay = Vec::with_capacity(CELLS);
     let mut flags = Vec::with_capacity(CELLS);
     for y in 1..=SIDE {
         for x in 1..=SIDE {
@@ -428,6 +443,7 @@ pub(crate) fn generate_chunk_with_heights(
                 flag |= WATER;
             }
             biome.push(ground_biome(seed, cell, maps));
+            overlay.push(ground_overlay(seed, cell, maps));
             flags.push(flag);
         }
     }
@@ -435,6 +451,7 @@ pub(crate) fn generate_chunk_with_heights(
         coord,
         height,
         biome,
+        overlay,
         flags,
         props: vec![0; CELLS],
     }
@@ -552,6 +569,29 @@ fn ground_biome(seed: u64, cell: WorldCell, maps: &WorldMaps) -> u8 {
     if let Some(painted) = maps.edits.biome(cell) {
         return painted as u8 + 1;
     }
+    match border_sample(seed, cell, maps.biome.grid) {
+        Some((x, y)) => maps.biome.biome(x, y).map_or(0, |b| b as u8 + 1),
+        None => 0,
+    }
+}
+
+/// The overlay of one world cell: 0 for none, otherwise its place in the
+/// biome table's overlays plus one. Its borders wander as the biomes' do, so
+/// an overlay painted to a biome's edge keeps to it.
+fn ground_overlay(seed: u64, cell: WorldCell, maps: &WorldMaps) -> u8 {
+    let Some(map) = &maps.overlay else {
+        return 0;
+    };
+    match border_sample(seed, cell, map.grid) {
+        Some((x, y)) => map.overlay(x, y).map_or(0, |o| o as u8 + 1),
+        None => 0,
+    }
+}
+
+/// The map pixel a cell takes its biome from: the pixel at a point moved a
+/// little from the cell, so that borders wander and dither. `None` off the
+/// map.
+fn border_sample(seed: u64, cell: WorldCell, grid: MapGrid) -> Option<(u32, u32)> {
     let warp = |tag| value_noise(seed, tag, 0, BIOME_WARP, cell);
     let dither = |axis: u64| {
         let span = 2 * BIOME_DITHER as u64 + 1;
@@ -562,10 +602,7 @@ fn ground_biome(seed: u64, cell: WorldCell, maps: &WorldMaps) -> u8 {
         );
         (h % span) as i64 - BIOME_DITHER
     };
-    let grid = maps.biome.grid;
-    if grid.pixel_of(cell).is_none() {
-        return 0;
-    }
+    grid.pixel_of(cell)?;
     // The moved sample stays on the maps, so the maps' own edge does not
     // dither into "no biome".
     let per = i64::from(grid.cells_per_pixel());
@@ -581,16 +618,21 @@ fn ground_biome(seed: u64, cell: WorldCell, maps: &WorldMaps) -> u8 {
         (i64::from(cell.x) + dx).clamp(x_lo, x_hi) as i32,
         (i64::from(cell.y) + dy).clamp(y_lo, y_hi) as i32,
     );
-    match grid.pixel_of(sample) {
-        Some((x, y)) => maps.biome.biome(x, y).map_or(0, |b| b as u8 + 1),
-        None => 0,
-    }
+    grid.pixel_of(sample)
 }
 
 /// The generated biome of one world cell, by its place in the biome table,
 /// or `None` for sea, unpainted land or a cell off the maps.
 pub fn biome_of(seed: u64, cell: WorldCell, maps: &WorldMaps) -> Option<usize> {
     ground_biome(seed, cell, maps)
+        .checked_sub(1)
+        .map(usize::from)
+}
+
+/// The overlay lying on one world cell, farmland or marsh, by its place in the
+/// biome table's overlays.
+pub fn overlay_of(seed: u64, cell: WorldCell, maps: &WorldMaps) -> Option<usize> {
+    ground_overlay(seed, cell, maps)
         .checked_sub(1)
         .map(usize::from)
 }

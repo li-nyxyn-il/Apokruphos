@@ -102,6 +102,9 @@ impl Neighbourhood {
 pub struct TerrainColours {
     /// Each biome's map colour, by its place in the biome table.
     pub biomes: Vec<u8>,
+    /// Each overlay's map colour, by its place in the biome table: farmland and
+    /// marsh, drawn in place of the biome's.
+    pub overlays: Vec<u8>,
     /// Land with no biome.
     pub unpainted: u8,
     /// The faces of ledges a person cannot climb.
@@ -135,13 +138,10 @@ impl TerrainColours {
             crate::render::palette::SwatchMode::Day,
             crate::render::palette::SwatchMode::Night,
         ];
-        let biomes = table
-            .biomes
-            .iter()
-            .map(|biome| palette.nearest(hex_rgb(&biome.colour), all))
-            .collect();
+        let swatch = |colour: &String| palette.nearest(hex_rgb(colour), all);
         TerrainColours {
-            biomes,
+            biomes: table.biomes.iter().map(|b| swatch(&b.colour)).collect(),
+            overlays: table.overlays.iter().map(|o| swatch(&o.colour)).collect(),
             unpainted: named("Granite Mid"),
             rock: named("Granite Mid"),
             road: named("Sandstone"),
@@ -151,6 +151,16 @@ impl TerrainColours {
             wall: named("Cliff Teal"),
             water: named("River Teal"),
         }
+    }
+
+    /// The swatch of open ground: its overlay's, farmland or marsh, where one
+    /// lies on it, or else its biome's.
+    pub fn ground(&self, biome: Option<usize>, overlay: Option<usize>) -> u8 {
+        overlay
+            .and_then(|overlay| self.overlays.get(overlay))
+            .or_else(|| biome.and_then(|biome| self.biomes.get(biome)))
+            .copied()
+            .unwrap_or(self.unpainted)
     }
 
     /// The unshaded swatch, surface material ID, and flags of a cell's top.
@@ -173,10 +183,7 @@ impl TerrainColours {
         } else if flags & WATER != 0 {
             (self.water, SURFACE_ID_WATER, 0)
         } else {
-            let colour = chunk
-                .biome(x, y)
-                .and_then(|biome| self.biomes.get(biome).copied())
-                .unwrap_or(self.unpainted);
+            let colour = self.ground(chunk.biome(x, y), chunk.overlay(x, y));
             (colour, SURFACE_ID_GROUND, SURFACE_FLAG_GROUND_NOISE)
         }
     }
@@ -680,5 +687,27 @@ mod tests {
                 hex_rgb(&biome.colour)
             );
         }
+        for (overlay, &index) in gen.maps.table.overlays.iter().zip(&colours.overlays) {
+            assert_eq!(
+                palette.swatches[usize::from(index)].rgb,
+                hex_rgb(&overlay.colour)
+            );
+        }
+    }
+
+    #[test]
+    fn an_overlay_colours_the_ground_in_place_of_its_biome() {
+        let table = slice_ground().maps.table;
+        let colours = TerrainColours::new(&Palette::bundled(), &table);
+        let farmland = table.find_overlay("farmland");
+        let maphlia = table.find("maphlia_piedmont");
+        let farmed = colours.overlays[farmland.unwrap()];
+        assert_eq!(colours.ground(maphlia, farmland), farmed);
+        assert_eq!(colours.ground(None, farmland), farmed);
+        assert_eq!(
+            colours.ground(maphlia, None),
+            colours.biomes[maphlia.unwrap()]
+        );
+        assert_eq!(colours.ground(None, None), colours.unpainted);
     }
 }
