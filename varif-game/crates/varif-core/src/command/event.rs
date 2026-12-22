@@ -339,6 +339,24 @@ pub enum Event {
     WaresShown {
         person: PersonId,
     },
+    /// The party took places in a caravan to `to`, for `paid` copper or as
+    /// its guards.
+    CaravanJoined {
+        to: PlaceId,
+        paid: u32,
+        guard: bool,
+    },
+    /// The party's ride with the caravan to `to` is over.
+    CaravanLeft {
+        to: PlaceId,
+        why: crate::caravan::RideOver,
+    },
+    /// The guards of the caravan the party pays to ride with drove off what
+    /// attacked it. Follows [`Event::MobsMet`] in place of a fight.
+    CaravanDefended {
+        mob: MobId,
+        count: u8,
+    },
     /// A merchant was asked to trade, and is not trading now.
     StallShut {
         person: PersonId,

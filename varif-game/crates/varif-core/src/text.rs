@@ -497,6 +497,33 @@ pub fn event_line(world: &World, event: &Event) -> String {
             "The fight is won. {} fallen wait for your choice: fate kill, rob, capture or leave.",
             fighters.len()
         ),
+        Event::CaravanJoined { to, paid, guard } => {
+            let place = world.place_name(*to);
+            match guard {
+                true => format!("The party will guard the caravan to {place}. It is ready to go."),
+                false => format!(
+                    "The party pays {} to ride with the caravan to {place}. It is ready to go.",
+                    coins_text(*paid)
+                ),
+            }
+        }
+        Event::CaravanLeft { to, why } => {
+            let place = world.place_name(*to);
+            match why {
+                crate::RideOver::Arrived => format!("The caravan ends its road at {place}."),
+                crate::RideOver::Left => format!("The party leaves the caravan to {place}."),
+                crate::RideOver::WentOn => {
+                    format!("The caravan to {place} has gone on without the party.")
+                }
+            }
+        }
+        Event::CaravanDefended { mob, count } => format!(
+            "  The caravan's guards drive off {}.",
+            match count {
+                1 => format!("the {}", mob.name()),
+                _ => format!("{count} {}", mob.name()),
+            }
+        ),
         Event::WaresShown { person } => {
             format!("{} shows you what they have.", person_name(world, *person))
         }

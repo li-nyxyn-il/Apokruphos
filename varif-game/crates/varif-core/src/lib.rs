@@ -14,6 +14,7 @@ pub mod bubble;
 #[cfg(feature = "bundled")]
 pub mod bundled;
 pub mod calendar;
+pub mod caravan;
 pub mod character;
 pub mod checks;
 pub mod chunk;
@@ -73,6 +74,10 @@ pub use authoring::{AuthoringDoc, EditError, EditOp, History, ListOp};
 pub use bubble::{Bubble, BubbleError, RoadSpot, RoadTrack, WorldGen, BUBBLE_SIDE, TRACK_WINDOW};
 pub use calendar::{
     Date, DAYS_PER_WEEK, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR,
+};
+pub use caravan::{
+    fare, CaravanLine, CaravanOffer, Ride, RideOver, CARAVAN_DAYS, CARAVAN_WAITS_MINUTES,
+    FARE_LOAD, LEAGUES_PER_COPPER,
 };
 pub use character::{
     Akstada, Blood, Character, Effect, EffectKind, EffectPayload, EquipSlot, Equipped, Heritage,

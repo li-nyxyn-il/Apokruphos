@@ -476,6 +476,10 @@ pub struct World {
     /// with [`crate::Command::SetTravelMode`].
     #[serde(default)]
     pub travel_mode: TravelMode,
+    /// The party's places in a caravan, while it has them
+    /// ([`crate::caravan`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ride: Option<crate::caravan::Ride>,
     /// What the party is doing while a command moves the clock, for fatigue.
     /// Idle between commands, so it is not saved.
     #[serde(skip)]

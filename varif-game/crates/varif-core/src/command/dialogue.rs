@@ -345,6 +345,7 @@ impl World {
                     Err(refused) => Err(refused),
                 }
             }
+            Action::JoinCaravan { to, guard } => self.join_caravan(to, *guard),
             // COMBAT: combat is not built yet, so this only says it began.
             Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc()? }]),
         }

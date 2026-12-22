@@ -519,6 +519,9 @@ impl Bubble {
         }
         // Every step is refused off foot, also those that cover no whole
         // walk-minute and so send the world nothing.
+        if world.ride.is_some() {
+            return Err(BubbleError::Refused(CommandError::InCaravan));
+        }
         if world.travel_mode != TravelMode::OnFoot {
             return Err(BubbleError::Refused(CommandError::NotOnFoot));
         }

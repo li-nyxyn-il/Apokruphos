@@ -154,7 +154,14 @@ impl World {
     /// The most the party can carry and still set off, travelling as it does
     /// now ([`TravelMode::load_limit`]).
     pub fn party_load_limit(&self) -> u32 {
-        self.travel_mode.load_limit(self.party().count() as u32)
+        let people = self.party().count() as u32;
+        match self.ride {
+            // The wagons are not the party's: a fare buys room in one.
+            Some(ride) => TravelMode::OnFoot
+                .load_limit(people)
+                .saturating_add(ride.fares.saturating_mul(crate::caravan::FARE_LOAD)),
+            None => self.travel_mode.load_limit(people),
+        }
     }
 
     /// What the whole party's coins are worth together, in copper. Stops at

@@ -395,6 +395,13 @@ pub enum Action {
     /// The NPC, a merchant, shows the player what they have
     /// ([`crate::World::trade_view`]), or says why they are not trading.
     ShowWares,
+    /// The party takes places in the caravan that leaves today from where
+    /// it is for the place with this key, for the fare or as its guards
+    /// ([`crate::caravan`]).
+    JoinCaravan {
+        to: String,
+        guard: bool,
+    },
 }
 
 /// What a merchant is asked to open a trade, offered at every hub after the
