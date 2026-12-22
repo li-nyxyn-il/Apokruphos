@@ -13,6 +13,7 @@ use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
 use crate::interpret::Understanding;
 use crate::knowledge::Knowledge;
+use crate::mythos::Tone;
 use crate::npc::{Bucket, DialogueLine};
 use crate::quest::Outcome;
 use crate::rites::LIFT_HAUNT_SILVER;
@@ -258,6 +259,13 @@ pub enum Condition {
     Interpreted {
         by: Option<String>,
     },
+    /// The Mythos Level the player is known at where the party is, from 0 to
+    /// 5 ([`World::mythos_at`]).
+    Mythos(Compare),
+    /// The player is known here more for tales of this kind.
+    KnownFor(Tone),
+    /// The tale with this key has reached the place the party is at.
+    HeardTale(String),
     /// A flag is set in the world.
     Flag(String),
     /// The world clock is in the hours, ends included. Wraps past midnight
@@ -435,6 +443,18 @@ pub enum Action {
     },
     /// Leaves an open wound on the player.
     WoundPlayer(crate::combat::Severity),
+    /// Starts a tale of something the player did ([`crate::mythos`]), at a
+    /// place by key, or where the party is. Told once, by its key.
+    StartTale {
+        key: String,
+        /// What the player did, to follow "You".
+        text: String,
+        #[serde(default)]
+        at: Option<String>,
+        tone: Tone,
+        /// From 1 to 3.
+        size: u32,
+    },
 }
 
 /// What a merchant is asked to open a trade, offered at every hub after the
@@ -610,6 +630,12 @@ impl Condition {
                 by.as_ref()
                     .is_none_or(|key| world.person_by_key(key) == Some(interpreter))
             }),
+            Condition::Mythos(cmp) => cmp.holds(world.mythos_at(world.party_at).level),
+            Condition::KnownFor(tone) => world.mythos_at(world.party_at).tone == Some(*tone),
+            Condition::HeardTale(key) => {
+                let heard = world.tales_at(world.party_at);
+                heard.iter().any(|tale| &tale.key == key)
+            }
             Condition::Flag(flag) => world.flags.contains(flag),
             Condition::HourBetween { from, to } => {
                 if from <= to {
