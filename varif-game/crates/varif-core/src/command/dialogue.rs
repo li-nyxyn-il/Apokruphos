@@ -4,6 +4,7 @@ use super::*;
 use crate::calendar::MINUTES_PER_DAY;
 use crate::combat::Wound;
 use crate::dialogue::DEFAULT_START;
+use crate::interpret::POINTING;
 use crate::rites::LIFT_HAUNT_HOURS;
 
 impl World {
@@ -50,6 +51,9 @@ impl World {
             events.extend(self.begin_fight(FightCause::TooHostileToTalk { person: id }, &[id])?);
             return Ok(events);
         }
+        // A talk teaches a little first, which can be what makes it one.
+        self.opening_of(id).ok_or(CommandError::NothingToSay)?;
+        let heard = self.hear_tongue(id);
         let (key, topic) = self.opening_of(id).ok_or(CommandError::NothingToSay)?;
         let node = self.node_of(id, &key).ok_or_else(|| missing_node(&key))?;
         // An opening topic's actions run as the conversation opens.
@@ -68,7 +72,7 @@ impl World {
             standing,
             opening: node.line,
         }];
-        events.extend(self.hear_tongue(id));
+        events.extend(heard);
         events.extend(more);
         Ok(events)
     }
@@ -87,7 +91,7 @@ impl World {
         let hub = if self.is_hub(person, &current) {
             // Flat lines come back to the start, whose line is blank, so
             // that they do not repeat their last answer.
-            let flat = self.person(person).is_some_and(|p| p.tree.is_none());
+            let flat = current != POINTING && self.person(person).is_some_and(|p| p.tree.is_none());
             Some(if flat {
                 DEFAULT_START.to_string()
             } else {

@@ -14,7 +14,7 @@ pub struct ConditionContext {
     pub factions: Vec<Faction>,
 }
 
-const NAMES: [&str; 35] = [
+const NAMES: [&str; 37] = [
     "Always",
     "All of",
     "Any of",
@@ -50,6 +50,8 @@ const NAMES: [&str; 35] = [
     "About another person",
     "Party can pay",
     "Akstada is up tonight",
+    "Level of their shared tongue",
+    "Someone interprets",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -90,6 +92,8 @@ fn variant_index(condition: &Condition) -> usize {
         Condition::About { .. } => 32,
         Condition::CanPay { .. } => 33,
         Condition::AkstadaUp(_) => 34,
+        Condition::Tongue(_) => 35,
+        Condition::Interpreted { .. } => 36,
     }
 }
 
@@ -161,6 +165,8 @@ fn default_of(index: usize) -> Condition {
         },
         33 => Condition::CanPay { copper: 1 },
         34 => Condition::AkstadaUp(Akstada::ALL[0]),
+        35 => Condition::Tongue(Compare::AtLeast(5)),
+        36 => Condition::Interpreted { by: None },
         _ => Condition::IsFactionHead(FactionId::ECUMENCI),
     }
 }
@@ -508,6 +514,16 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
         Condition::HasTopic(topic) => name_field(ui, topic, "quest/topic or own topic"),
         Condition::PlayerInFaction(faction) => {
             faction_combo(ui, "player_in", faction, &context.factions)
+        }
+        Condition::Tongue(cmp) => compare_editor(ui, "compare", cmp),
+        Condition::Interpreted { by } => {
+            let mut named = by.is_some();
+            if ui.checkbox(&mut named, "by one person").changed() {
+                *by = named.then(String::new);
+            }
+            if let Some(person) = by {
+                name_field(ui, person, "person key");
+            }
         }
         Condition::PersonDead(person) => name_field(ui, person, "person key"),
         Condition::About { person, .. } => name_field(ui, person, "person key"),

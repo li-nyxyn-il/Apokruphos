@@ -24,6 +24,12 @@
         tongues: [
             Aphlian,
         ],
+        learning: [
+            (
+                tongue: Maphlian,
+                learned: 60,
+            ),
+        ],
         background: "Nivaer",
         primary: Audsen,
         secondary: [

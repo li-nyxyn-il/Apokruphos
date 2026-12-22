@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use varif_core::{
     load_world_with_quests, quest_warnings, read_quests_dir, stand_before, Action, Akstada,
-    Command, CommandError, Condition, ItemType, Outcome, PersonId, QuestDef, Trigger, World,
+    Command, CommandError, Condition, DebugCommand, ItemType, Outcome, PersonId, QuestDef, Tongue,
+    Trigger, World, TALK_LEVEL,
 };
 
 mod common;
@@ -55,7 +56,7 @@ fn known(world: &World, quest: &str) -> bool {
 /// way somewhere.
 fn meet(world: &mut World, key: &str) {
     let id = person(world, key);
-    for _ in 0..24 {
+    for _ in 0..24 * 10 {
         stand_before(world, id);
         // Someone in the party is already here, whoever else is talking.
         if world.conversation.is_some() {
@@ -121,12 +122,29 @@ fn play_every_way(start: &World, key: &str) -> BTreeMap<String, World> {
 /// a world for each ending reached, by the ending's stage. Panics if some
 /// point on the way can no longer reach an ending by talk.
 fn play_from(start: &World, key: &str) -> BTreeMap<String, World> {
+    explore(start, key).0
+}
+
+/// A world for each point the quest can be at before it ends, by talk alone.
+fn every_point(start: &World, key: &str) -> Vec<World> {
+    explore(start, key).1
+}
+
+/// What [`play_from`] and [`every_point`] find.
+fn explore(start: &World, key: &str) -> (BTreeMap<String, World>, Vec<World>) {
     let quest = start.quest(key).unwrap().clone();
     let answers = answers_of(&quest);
     // Where a world stands, as far as this quest is concerned.
     let spot = |world: &World| {
         let state = world.quest_state(key).unwrap();
+        // Someone who joined and then left has still met the objective.
+        let beside = |someone: &str| {
+            let id = person(world, someone);
+            world.people[id.index()].in_party
+        };
+        let with: Vec<bool> = quest.dialogue.iter().map(|d| beside(&d.person)).collect();
         (
+            with,
             state.stage.clone(),
             state.objectives.clone(),
             world.conversation,
@@ -139,12 +157,14 @@ fn play_from(start: &World, key: &str) -> BTreeMap<String, World> {
     let mut ways: Vec<(usize, usize)> = Vec::new();
     let mut over: BTreeSet<usize> = BTreeSet::new();
     let mut endings = BTreeMap::new();
+    let mut points = Vec::new();
     while let Some((at, world)) = worlds.pop_front() {
         if outcome(&world, key).is_some() {
             over.insert(at);
             endings.entry(stage(&world, key)).or_insert(world);
             continue;
         }
+        points.push(world.clone());
         let mut next = Vec::new();
         // Someone can always be left mid-talk for someone else.
         for someone in &quest.dialogue {
@@ -187,7 +207,7 @@ fn play_from(start: &World, key: &str) -> BTreeMap<String, World> {
     for (at, spot) in seen.iter().enumerate() {
         assert!(alive.contains(&at), "{key} is stuck at {spot:?}");
     }
-    endings
+    (endings, points)
 }
 
 /// The quest's endings that only time leads to.
@@ -238,6 +258,61 @@ fn every_quest_can_be_talked_to_every_ending_and_is_never_stuck() {
         assert!(!known(&world, &quest.key), "{} shows too early", quest.key);
         let reached: BTreeSet<String> = play_every_way(&world, &quest.key).into_keys().collect();
         assert_eq!(reached, endings_by_talk(quest), "{}", quest.key);
+    }
+}
+
+/// A Pylgrym who shares no tongue with Sthepenhall plays every quest through
+/// an interpreter. Whatever point the interpreter is lost at, the player can
+/// learn enough by greeting people (see `tests/interpret.rs`), and every
+/// quest can then be talked to an end.
+#[test]
+fn losing_an_interpreter_never_leaves_a_quest_with_no_way_out() {
+    let speaks = |world: &mut World, key: &str, tongues: &[Tongue]| {
+        let id = person(world, key);
+        let sheet = world.people[id.index()].sheet.as_mut().unwrap();
+        sheet.learning.clear();
+        sheet.tongues = tongues.to_vec();
+    };
+    let mut start = world();
+    speaks(&mut start, "pylgrym", &[Tongue::Koloudian]);
+    let all = [Tongue::Koloudian, Tongue::Shentz, Tongue::Maphlian];
+    speaks(&mut start, "donold", &all);
+    for quest in &start.quests {
+        let reached: BTreeSet<String> = play_every_way(&start, &quest.key).into_keys().collect();
+        assert_eq!(reached, endings_by_talk(quest), "{}", quest.key);
+
+        let mut tried = BTreeSet::new();
+        for mut world in every_point(&start, &quest.key) {
+            if world.conversation.is_some() {
+                world.apply(Command::EndConversation).unwrap();
+            }
+            // Points that differed only in the talk are one point now.
+            let state = world.quest_state(&quest.key).unwrap();
+            let party: Vec<bool> = world.people.iter().map(|p| p.in_party).collect();
+            let at = (&state.stage, &state.objectives, party, world.party_purse());
+            if !tried.insert(format!("{at:?}")) {
+                continue;
+            }
+            let leave = DebugCommand::LeaveParty {
+                person: person(&world, "donold"),
+            };
+            world.apply(Command::Debug(leave)).unwrap();
+            let before = stage(&world, &quest.key);
+            for someone in &quest.dialogue {
+                let id = person(&world, &someone.person);
+                assert!(!world.understanding(id).can_talk());
+                meet(&mut world, &someone.person);
+                world.apply(Command::Say { line: 0 }).unwrap();
+                world.apply(Command::EndConversation).unwrap();
+            }
+            assert_eq!(stage(&world, &quest.key), before, "a greeting is no talk");
+            let player = world.player_id().unwrap();
+            let sheet = world.people[player.index()].sheet.as_mut().unwrap();
+            sheet.set_tongue_level(Tongue::Shentz, TALK_LEVEL);
+            sheet.set_tongue_level(Tongue::Maphlian, TALK_LEVEL);
+            // Panics if the quest is stuck.
+            play_every_way(&world, &quest.key);
+        }
     }
 }
 

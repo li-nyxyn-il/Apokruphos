@@ -681,7 +681,9 @@ impl<'a> Refs<'a> {
                     }
                 }
             },
-            Condition::PersonDead(person) => self.person(person),
+            Condition::PersonDead(person) | Condition::Interpreted { by: Some(person) } => {
+                self.person(person)
+            }
             Condition::About { person, cond } => {
                 self.person(person);
                 self.condition(cond);

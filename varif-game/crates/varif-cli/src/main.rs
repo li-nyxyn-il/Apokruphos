@@ -37,7 +37,7 @@ use std::{env, fs, process};
 use varif_core::combat::{plan_side, Fate, Order, Plan, Side};
 use varif_core::command::{INN_COPPER, MAX_WAIT_HOURS, MIN_WAIT_HOURS};
 use varif_core::pump;
-use varif_core::text::{event_line, person_name, site_name};
+use varif_core::text::{event_line, person_name, site_name, tongue_note};
 use varif_core::trade::regard_words;
 use varif_core::{
     load_world_with_quests, read_factions_file, trade_book, Command, CrossingState, Distance,
