@@ -151,7 +151,7 @@ Inside `varif-core/src`:
 
 | File | What it holds |
 |---|---|
-| `world.rs` | `World` and its tables: places, roads, people, the party, active fight, haunts, carcasses, quests, the journal |
+| `world/` | `World` and its tables: places, roads, people, the party, active fight, haunts, carcasses, quests, the journal |
 | `command/` | `Command`, `Event` and the rules in `World::apply`, one file per area (travel, camp, party, items, violence, the dev menu's `DebugCommand` and more) |
 | `data/`, `world_dir.rs` | Loading and saving a world from its data files |
 | `save.rs` | `GameSave`: the whole world, and the walked ground's state, for the Bevy game's saves |
@@ -177,12 +177,12 @@ Inside `varif-core/src`:
 | `knowledge.rs` | What the player knows: known crossings and explored map cells |
 | `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; not yet wired to off-road travel) |
 | `layout.rs` | Where places sit on the strategic map, for the front ends |
-| `character.rs` | The shared sheet: role, factions, attitude, blood, heritage, akstada, tongues, vitals, wounds, inventory |
+| `character/` | The shared sheet: role, factions, attitude, blood, heritage, akstada, tongues, vitals, wounds, inventory |
 | `faction.rs` | Faction hierarchy (Umbara, Pynumbri, provinces, counties, Lines, orders), roles, heads, hostility, surrender and defeat tables |
 | `crime.rs` | Crime ledger, severity, decay and grievance propagation up the faction tree |
 | `npc.rs` | Whether an NPC will talk, and what can be said to them |
 | `dialogue.rs` | Dialogue trees: entries, nodes, topics and choices, with their `Condition`s and `Action`s |
-| `quest.rs`, `quest_data.rs` | Branching quest state machines, triggers, dynamic dialogue topics and RON loading |
+| `quest/`, `quest_data.rs` | Branching quest state machines, triggers, dynamic dialogue topics and RON loading |
 | `journal.rs` | What the quest journal shows of each quest the player knows of |
 | `combat/` | Simultaneous 6-sub-step combat resolver, enemy AI planner, reach zones/tactics, fates, wounds, wildlife, spirits/mounts and haunting (C1–C8) |
 | `mob.rs` | Mob species definitions (`MobDef`), carcasses, protections and offences |
