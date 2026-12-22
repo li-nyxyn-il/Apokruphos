@@ -72,6 +72,22 @@ pub enum LevelAction {
     /// Step as [`LevelAction::Step`] does, paying this many quarter-seconds
     /// off the road ([`Bubble::step_paying`]): the free walk's step.
     StepPaying(WorldCell, u32),
+    /// Hunt the nearest animal the party can see ([`Bubble::hunt`]).
+    Hunt,
+}
+
+/// The creature nearest the party that may be hunted, however far off:
+/// [`Bubble::hunt`] refuses one out of sight.
+fn nearest_game(bubble: &Bubble) -> Option<varif_core::MobUid> {
+    let far = |cell: WorldCell| {
+        let (x, y) = (cell.x - bubble.party.x, cell.y - bubble.party.y);
+        i64::from(x).pow(2) + i64::from(y).pow(2)
+    };
+    let game = bubble
+        .mobs
+        .iter()
+        .filter(|m| varif_core::mob(&m.def).is_some_and(|def| def.huntable()));
+    game.min_by_key(|m| (far(m.cell), m.uid)).map(|m| m.uid)
 }
 
 /// True when [`Bubble::drop_in`] can succeed for `world` on `gen` without
@@ -360,6 +376,7 @@ struct LevelState<'w> {
 
 /// Reads level-switching and ground-walking keys in `View::ThreeD`:
 /// - `M`: toggle between strategy view and dropped-in ground (`HudAction::ToggleMap`).
+/// - `H` (while dropped in): hunt the nearest animal in sight ([`LevelAction::Hunt`]).
 /// - `Space`: skip playback (`HudAction::Skip`) while playback is busy without a card.
 /// - `WASD` / arrows (while dropped in): walk freely along the camera heading
 ///   ([`FreeWalk`]), sending the core a step at each cell crossed.
@@ -414,6 +431,11 @@ fn read_level_keys(
     }
 
     if !bubble.is_dropped_in() {
+        return;
+    }
+
+    if keys.just_pressed(KeyCode::KeyH) {
+        level_actions.write(LevelAction::Hunt);
         return;
     }
 
@@ -679,6 +701,35 @@ fn apply_level_actions(
                     Err(err) => {
                         if let Some(note) = note.as_mut() {
                             note.0 = Some(format!("{err}."));
+                        }
+                    }
+                }
+            }
+            LevelAction::Hunt => {
+                if busy {
+                    continue;
+                }
+                let Some(active) = bubble.0.as_mut() else {
+                    continue;
+                };
+                let hunted = match nearest_game(active) {
+                    Some(prey) => active.hunt(&mut game.0, prey),
+                    None => Err(BubbleError::OutOfSight),
+                };
+                match hunted {
+                    Ok(ev) => {
+                        events.write_batch(ev.into_iter().map(CoreEvent));
+                    }
+                    Err(BubbleError::Refused(err)) => {
+                        refused.write(CommandRefused(err));
+                    }
+                    Err(err) => {
+                        if let Some(note) = note.as_mut() {
+                            note.0 = Some(if err == BubbleError::OutOfSight {
+                                "There is nothing to hunt in sight.".to_string()
+                            } else {
+                                format!("{err}.")
+                            });
                         }
                     }
                 }

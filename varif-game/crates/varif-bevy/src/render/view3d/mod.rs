@@ -31,6 +31,7 @@
 //! ([`look`]): click the world to look round with the mouse, Esc or C for
 //! the cursor.
 //!
+//! The creatures around the party stand in it as capsules ([`mob_model`]).
 //! The party stands in the view as a placeholder capsule ([`party_model`]),
 //! seen from the third-person camera, until the humanoid (step 49).
 //!
@@ -45,6 +46,7 @@ pub mod ground;
 pub mod id_pass;
 pub mod lighting;
 pub mod look;
+pub mod mob_model;
 pub(crate) mod params;
 pub mod party_model;
 pub mod post;
@@ -147,7 +149,7 @@ impl Plugin for View3dPlugin {
                         strategy::use_strategy_gestures,
                         strategy::sync_parchment_layer,
                         rig::place_camera,
-                        party_model::place_party_model,
+                        (party_model::place_party_model, mob_model::draw_mobs).chain(),
                         tactical::draw_stand_ins,
                         strategy::place_strategy_camera,
                         strategy::update_strategy_3d_visuals,
@@ -577,6 +579,97 @@ pub(crate) mod tests {
             .set_mode(RigMode::FirstPerson);
         app.update();
         assert_eq!(one::<PartyModel, Visibility>(&mut app), Visibility::Hidden);
+    }
+
+    /// Every creature in the bubble has one model, where it stands, with an
+    /// outline of its own; the models go with the creatures, on the map and
+    /// in a fight, and the view changes nothing in the world.
+    #[test]
+    fn each_creature_in_the_bubble_has_one_model() {
+        use super::ground::{cell_position, GroundOrigin};
+        use super::mob_model::MobModel;
+        use super::strategy::StrategyView;
+        use super::surface::{SurfaceObjectId, SURFACE_ID_OBJECT_BASE};
+        use crate::game::level::ActiveBubble;
+        use crate::game::testing::first_leg;
+        use crate::game::GameWorld;
+        use crate::InsertWorld;
+        use std::collections::BTreeSet;
+        use varif_core::{Bubble, Command, MobId, MobInstance, MobState, MobUid};
+
+        let world = first_leg();
+        let gen = super::ground::tests::slice_ground();
+        let mut bubble = Bubble::drop_in(&world, &gen).expect("drops in");
+        let creature = |n: u64, def: &str| MobInstance {
+            uid: MobUid(n),
+            def: MobId::new(def),
+            cell: bubble.party.offset(3 * n as i32, 2),
+            home: bubble.centre,
+            state: MobState::Idle,
+        };
+        let mobs = vec![
+            creature(1, "deer"),
+            creature(2, "deer"),
+            creature(3, "mahni"),
+        ];
+        bubble.mobs = mobs.clone();
+        let mut app = view3d_app(1920, 1080);
+        app.insert_world(world.clone());
+        app.insert_resource(ActiveBubble(Some(bubble)));
+        stream_in(&mut app);
+        app.update();
+        let models = |app: &mut App| -> Vec<(MobUid, u16, Vec3)> {
+            let world = app.world_mut();
+            let mut found: Vec<_> = world
+                .query::<(&MobModel, &SurfaceObjectId, &Transform)>()
+                .iter(world)
+                .map(|(model, id, at)| (model.0, id.0, at.translation))
+                .collect();
+            found.sort_by_key(|m| m.0);
+            found
+        };
+        let drawn = models(&mut app);
+        let uids = |drawn: &[(MobUid, u16, Vec3)]| drawn.iter().map(|m| m.0 .0).collect::<Vec<_>>();
+        assert_eq!(uids(&drawn), [1, 2, 3]);
+        let ids: BTreeSet<u16> = drawn.iter().map(|m| m.1).collect();
+        assert_eq!(ids.len(), 3);
+        assert!(ids.iter().all(|&id| id >= SURFACE_ID_OBJECT_BASE));
+        let origin = *app.world().resource::<GroundOrigin>();
+        for (model, creature) in drawn.iter().zip(&mobs) {
+            let wanted = cell_position(creature.cell, 0.0, origin);
+            assert!((model.2 - wanted).with_y(0.0).length() < 1e-3, "{model:?}");
+        }
+        assert_eq!(app.world().resource::<GameWorld>().0, world);
+
+        // One leaves the bubble.
+        let mut bubble = app.world_mut().resource_mut::<ActiveBubble>();
+        bubble.0.as_mut().unwrap().mobs.remove(1);
+        app.update();
+        assert_eq!(uids(&models(&mut app)), [1, 3]);
+
+        // None on the map, all back on the ground.
+        let held = app.world_mut().resource_mut::<ActiveBubble>().0.take();
+        app.world_mut().resource_mut::<StrategyView>().manual_open = true;
+        app.update();
+        assert!(app.world().resource::<StrategyView>().active, "on the map");
+        assert!(models(&mut app).is_empty());
+        app.world_mut().resource_mut::<ActiveBubble>().0 = held;
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(uids(&models(&mut app)), [1, 3]);
+
+        // None in a fight.
+        app.world_mut()
+            .resource_mut::<GameWorld>()
+            .0
+            .apply(Command::MeetMobs {
+                mob: MobId::new("wolf"),
+                count: 2,
+            })
+            .unwrap();
+        app.update();
+        assert!(models(&mut app).is_empty());
     }
 
     /// The near terrain streams in around the party when a world is

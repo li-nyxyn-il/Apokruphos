@@ -337,10 +337,9 @@ fn a_save_reloads_to_the_same_world_and_bubble() {
     assert!(!app.world().resource::<StrategyView>().active);
 }
 
-/// Wolves near a party that stands still on the road come at it as the
-/// real-time clock runs, and the fight is on the ground.
-#[test]
-fn creatures_come_at_a_standing_party_in_real_time() {
+/// A party dropped in on the road from Yhlgrym to Atzhaim, with one creature
+/// of a species a few cells east of it and no other.
+fn roadside_with(def: &str, time_mode: varif_core::TimeMode) -> App {
     let mut world = first_leg();
     let at = |world: &VarifWorld, key| world.find_place(key).unwrap();
     let (from, to) = (at(&world, "yhlgrym"), at(&world, "atzhaim"));
@@ -348,7 +347,7 @@ fn creatures_come_at_a_standing_party_in_real_time() {
     world.party_at = from;
     world.party_site = None;
     world.party_pos = None;
-    world.time_mode = varif_core::TimeMode::RealTime;
+    world.time_mode = time_mode;
     world.journey = Some(varif_core::Journey {
         from,
         to,
@@ -372,11 +371,19 @@ fn creatures_come_at_a_standing_party_in_real_time() {
         .unwrap();
     active.mobs = vec![varif_core::MobInstance {
         uid: varif_core::MobUid(1),
-        def: varif_core::MobId::new("wolf"),
+        def: varif_core::MobId::new(def),
         cell,
         home: active.centre,
         state: varif_core::MobState::Idle,
     }];
+    app
+}
+
+/// Wolves near a party that stands still on the road come at it as the
+/// real-time clock runs, and the fight is on the ground.
+#[test]
+fn creatures_come_at_a_standing_party_in_real_time() {
+    let mut app = roadside_with("wolf", varif_core::TimeMode::RealTime);
     // A game second a real second: a tenth of one each update.
     for _ in 0..600 {
         app.update();
@@ -387,6 +394,35 @@ fn creatures_come_at_a_standing_party_in_real_time() {
     let fight = &app.world().resource::<GameWorld>().0.fight;
     let fight = &fight.as_ref().expect("the wolf attacks").fight;
     assert!(fight.grid.origin.is_some());
+}
+
+/// H hunts the animal in sight, on the ground it stood on. A wraith is no
+/// game, and the HUD says there is nothing to hunt.
+#[test]
+fn h_hunts_the_nearest_animal_in_sight() {
+    let press_h = |app: &mut App| {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::KeyH);
+        app.update();
+        app.update();
+    };
+    let mut app = roadside_with("deer", varif_core::TimeMode::TurnBased);
+    press_h(&mut app);
+    let fight = app.world().resource::<GameWorld>().0.fight.clone();
+    let fight = fight.expect("the hunt is on");
+    assert!(matches!(
+        fight.cause,
+        varif_core::combat::FightCause::Hunt { .. }
+    ));
+    assert!(fight.fight.grid.origin.is_some());
+    let bubble = &app.world().resource::<ActiveBubble>().0;
+    assert!(bubble.as_ref().unwrap().mobs.is_empty());
+
+    let mut app = roadside_with("mahni", varif_core::TimeMode::TurnBased);
+    press_h(&mut app);
+    assert!(app.world().resource::<GameWorld>().0.fight.is_none());
+    let note = app.world().resource::<HudNote>().0.clone();
+    assert_eq!(note.as_deref(), Some("There is nothing to hunt in sight."));
 }
 
 #[test]
