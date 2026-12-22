@@ -25,6 +25,8 @@ struct PixelBaseUniform {
     glint: vec4<u32>,
     // xyz = the camera's position in the view's floating-origin metres.
     eye: vec4<f32>,
+    // Each kind of surface's roughness, metallic and reflectance.
+    finishes: array<vec4<f32>, 11>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
@@ -48,6 +50,33 @@ const GRAZING_SIN: f32 = 0.2;
 const GLINT_REACH: f32 = 150.0;
 const GLITTER_COS: f32 = 0.9;
 const GLITTER_BOOST: u32 = 8u;
+
+// The rows of `finishes`, mirrored in surface.rs. The terrain's surface ids,
+// 1 to 8, are the first rows; its skirt, 9, is cliff.
+const SKIRT_ID: u32 = 9u;
+const CLIFF_ROW: u32 = 1u;
+const OBJECT_BASE: u32 = 256u;
+const OBJECT_ROW: u32 = 8u;
+const BUILDING_BASE: u32 = 1024u;
+const BUILDING_ROW: u32 = 9u;
+const PROP_BASE: u32 = 65024u;
+const PROP_ROW: u32 = 10u;
+
+fn finish_row(surface_id: u32) -> u32 {
+    if surface_id >= PROP_BASE {
+        return PROP_ROW;
+    }
+    if surface_id >= BUILDING_BASE {
+        return BUILDING_ROW;
+    }
+    if surface_id >= OBJECT_BASE {
+        return OBJECT_ROW;
+    }
+    if surface_id == SKIRT_ID {
+        return CLIFF_ROW;
+    }
+    return clamp(surface_id, 1u, WATER_ID) - 1u;
+}
 
 fn hash_u32(v_in: u32) -> u32 {
     var v = v_in;
@@ -169,6 +198,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // palette numbers, so the palette colour replaces it afterwards.
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     pbr_input.material.base_color = albedo;
+@if(VERTEX_COLORS)
+    let surface_id = u32(round(in.color.z));
+@else
+    let surface_id = 0u;
+    let finish = surface.finishes[finish_row(surface_id)];
+    pbr_input.material.perceptual_roughness = finish.x;
+    pbr_input.material.metallic = finish.y;
+    pbr_input.material.reflectance = vec3<f32>(finish.z);
     if (surf_flags & FLAG_FAR_SHADOW) != 0u {
         pbr_input.directional_shadow_factor = 0.0;
     }

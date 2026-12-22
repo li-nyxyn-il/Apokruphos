@@ -34,6 +34,7 @@ pub mod knowledge;
 pub mod layout;
 pub mod lighting;
 pub mod maps;
+pub mod materials;
 pub mod mob;
 pub mod moon;
 pub mod nav;
@@ -130,6 +131,10 @@ pub use lighting::{
 pub use maps::{
     Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,
     Overlay, OverlayMap, WorldMaps, OVERLAY_PNG, STEP_METRES,
+};
+pub use materials::{
+    parse_materials, Finish, Materials, MaterialsError, SurfaceKind, MATERIALS_FILE,
+    MATERIALS_FORMAT, MIN_ROUGHNESS,
 };
 pub use mob::{
     is_spirit, mob, mobs, Carcass, Family, Horse, MobDef, MobId, Offend, Patron, Protection,

@@ -113,11 +113,33 @@ fn the_rite_button_speaks_a_rite_at_the_next_spirit_tapped() {
     book.tap(&fight, Cell::new(9, 4));
     assert_eq!(book.orders[&A].last(), Some(&Order::Rite { target: F }));
     assert!(!book.rite, "the rite is for one tap");
-    // Willpower 100 on top of the litany's 40, and what would add more.
+    // Willpower 100 on top of the litany's 40, what would add more, and
+    // that a daemon would not answer this speaker.
+    let odds = "50% to speak the rite. Missing: the spirit's name, Yhlgori.";
     assert_eq!(
-        book.note.as_deref(),
-        Some("50% to speak the rite. Missing: the spirit's name, Yhlgori.")
+        book.note,
+        Some(format!("{odds} A daemon answers only to a Kraiark."))
     );
+    // A wraith does: first the naming, then the reversal.
+    use varif_core::combat::Binding;
+    for (bound, says) in [
+        (None, "The naming: it holds the spirit for the reversal."),
+        (
+            Some(Binding { by: A, rounds: 1 }),
+            "The reversal: it sends the spirit back.",
+        ),
+        (
+            Some(Binding { by: B, rounds: 1 }),
+            "Another speaker holds it, and only they can finish.",
+        ),
+    ] {
+        let foe = fight.fighters.get_mut(&F).unwrap();
+        foe.spirit = Some(varif_core::mob::Spirit::Wraith);
+        foe.bound = bound;
+        book.clear();
+        book.tap(&fight, Cell::new(9, 4));
+        assert_eq!(book.note, Some(format!("{odds} {says}")));
+    }
 }
 
 /// A plan that runs out of round says so, and a plan never outgrows
@@ -223,6 +245,7 @@ fn board_of(fight: &Fight) -> Board {
                     health: f.health,
                     max_health: f.max_health,
                     standing: f.standing,
+                    bound: f.bound.is_some(),
                     name: format!("{}", f.key.0),
                 };
                 (f.key, token)

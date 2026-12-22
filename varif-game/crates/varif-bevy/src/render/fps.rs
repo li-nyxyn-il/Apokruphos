@@ -2,12 +2,22 @@
 //! (Pixel Vista step 57's far vista, min spec GTX 1660). F3 shows or hides
 //! it, in either view. It reads Bevy's frame-time diagnostics and draws a
 //! line of bevy_ui text at the top right of the screen camera, under the
-//! compass.
+//! compass. In the 3D view it also shows how the scene is lit, since the
+//! lights are part of that budget (Lighting System Spec B11).
 
+use bevy::camera::Exposure;
+use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
+use bevy::ecs::system::SystemParam;
+use bevy::light::DirectionalLightShadowMap;
+use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 
+use crate::render::camera::WorldCamera;
 use crate::render::hud::{INK, PANEL};
+use crate::render::view3d::lighting::{KeyLight, SHADOW_CASCADES, SHADOW_REACH};
+use crate::render::view3d::local_lights::{shadow_caster, LocalLights, MAX_LOCAL_LIGHTS};
+use crate::render::view3d::sky_light::SkyLight;
 
 /// The key that shows or hides the readout.
 pub const FPS_KEY: KeyCode = KeyCode::F3;
@@ -39,13 +49,95 @@ pub fn readout(fps: f64, average_ms: f64, worst_ms: f64) -> String {
     format!("{fps:.0} fps  {average_ms:.1} ms  worst {worst_ms:.1} ms")
 }
 
+/// How the 3D view is lit this frame, read off the lights and the camera
+/// themselves.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LitScene {
+    /// The sun's height, in degrees.
+    pub sun_height: f32,
+    /// The sun's or the moon's light, in lux.
+    pub illuminance: f32,
+    pub ambient: f32,
+    pub ev100: f32,
+    pub bloom: f32,
+    pub curve: String,
+    /// The side of the sun's or the moon's shadow maps, while it casts any.
+    pub sun_shadows: Option<usize>,
+    /// How many local lights burn.
+    pub local: usize,
+    /// The one of them that casts shadows.
+    pub caster: Option<String>,
+}
+
+/// The readout's lines about the light, short enough to stand beside the HUD
+/// in a small window.
+pub fn lighting_readout(lit: &LitScene) -> String {
+    let shadows = lit.sun_shadows.map_or("off".to_string(), |side| {
+        format!("{SHADOW_CASCADES} of {side} px to {SHADOW_REACH:.0} m")
+    });
+    format!(
+        "sun {:.1} deg  light {:.0} lux  ambient {:.0}\n\
+         EV {:.1}  bloom {:.2}  {}\n\
+         shadows {shadows}\n\
+         local lights {} of {MAX_LOCAL_LIGHTS}, shadow {}",
+        lit.sun_height,
+        lit.illuminance,
+        lit.ambient,
+        lit.ev100,
+        lit.bloom,
+        lit.curve,
+        lit.local,
+        lit.caster.as_deref().unwrap_or("off"),
+    )
+}
+
+/// Where [`LitScene`] is read from; the 2D view has none of it.
+#[derive(SystemParam)]
+struct SceneLights<'w, 's> {
+    key: Query<'w, 's, &'static DirectionalLight, With<KeyLight>>,
+    camera: Query<
+        'w,
+        's,
+        (
+            &'static AmbientLight,
+            &'static Exposure,
+            &'static Bloom,
+            &'static Tonemapping,
+        ),
+        With<WorldCamera>,
+    >,
+    sky: Option<Res<'w, SkyLight>>,
+    local: Option<Res<'w, LocalLights>>,
+    shadow_map: Option<Res<'w, DirectionalLightShadowMap>>,
+}
+
+impl SceneLights<'_, '_> {
+    fn read(&self) -> Option<LitScene> {
+        let key = self.key.single().ok()?;
+        let (ambient, exposure, bloom, curve) = self.camera.single().ok()?;
+        let local = self.local.as_ref()?;
+        let shadow_map = self.shadow_map.as_ref().filter(|_| key.shadow_maps_enabled);
+        Some(LitScene {
+            sun_height: self.sky.as_ref()?.sun.elevation_mdeg as f32 / 1000.0,
+            illuminance: key.illuminance,
+            ambient: ambient.brightness,
+            ev100: exposure.ev100,
+            bloom: bloom.intensity,
+            curve: format!("{curve:?}"),
+            sun_shadows: shadow_map.map(|map| map.size),
+            local: local.0.len(),
+            caster: shadow_caster(&local.0).map(|key| format!("{:?}", key.kind).to_lowercase()),
+        })
+    }
+}
+
 fn spawn_readout(mut commands: Commands) {
     commands.spawn((
         Node {
             position_type: PositionType::Absolute,
-            // Under the compass and the strategy map's Parchment button,
-            // which hold the corner itself.
-            top: Val::Px(52.0),
+            // Under the compass, the strategy map's Parchment button and the
+            // DEV button, which hold the corner itself.
+            top: Val::Px(112.0),
             right: Val::Px(8.0),
             padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
             display: Display::None,
@@ -84,6 +176,7 @@ fn toggle_readout(
 
 fn update_readout(
     diagnostics: Option<Res<DiagnosticsStore>>,
+    lights: SceneLights,
     mut texts: Query<(&mut Text, &ChildOf), With<FpsText>>,
     nodes: Query<&Node>,
 ) {
@@ -105,6 +198,9 @@ fn update_readout(
             .is_ok_and(|node| node.display != Display::None);
         if shown {
             text.0 = readout(fps, average, worst);
+            if let Some(lit) = lights.read() {
+                text.0 = format!("{}\n{}", text.0, lighting_readout(&lit));
+            }
         }
     }
 }
@@ -119,6 +215,34 @@ mod tests {
             readout(59.6, 16.78, 22.04),
             "60 fps  16.8 ms  worst 22.0 ms"
         );
+    }
+
+    #[test]
+    fn the_light_is_told_in_short_lines() {
+        let night = LitScene {
+            sun_height: -23.44,
+            illuminance: 0.0,
+            ambient: 600.0,
+            ev100: 6.5,
+            bloom: 0.15,
+            curve: "TonyMcMapface".to_string(),
+            sun_shadows: None,
+            local: 3,
+            caster: Some("campfire".to_string()),
+        };
+        assert_eq!(
+            lighting_readout(&night),
+            "sun -23.4 deg  light 0 lux  ambient 600\n\
+             EV 6.5  bloom 0.15  TonyMcMapface\n\
+             shadows off\nlocal lights 3 of 64, shadow campfire"
+        );
+        let day = LitScene {
+            sun_shadows: Some(2048),
+            caster: None,
+            ..night
+        };
+        assert!(lighting_readout(&day)
+            .ends_with("shadows 3 of 2048 px to 1000 m\nlocal lights 3 of 64, shadow off"));
     }
 
     /// F3 shows the readout and F3 again hides it; it starts hidden.

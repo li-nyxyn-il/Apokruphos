@@ -5,13 +5,17 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_egui::egui;
 
+use varif_core::{SurfaceKind, MIN_ROUGHNESS};
+
 use crate::render::view3d::lighting::{LightingDebug, ToneCurve};
+use crate::render::view3d::surface::SurfaceFinishes;
 
 /// The 3D view's lighting switches; `None` in the 2D view.
 #[derive(SystemParam)]
 pub(super) struct LightingSwitches<'w> {
     curve: Option<ResMut<'w, ToneCurve>>,
     debug: Option<ResMut<'w, LightingDebug>>,
+    finishes: Option<ResMut<'w, SurfaceFinishes>>,
 }
 
 pub(super) fn lighting_switches(ui: &mut egui::Ui, switches: &mut LightingSwitches) {
@@ -34,5 +38,40 @@ pub(super) fn lighting_switches(ui: &mut egui::Ui, switches: &mut LightingSwitch
             }
         }
     });
+    if let Some(finishes) = &mut switches.finishes {
+        finish_sliders(ui, finishes);
+    }
     ui.separator();
+}
+
+/// Tries out other finishes for the surfaces. Nothing is saved: the numbers
+/// to keep go in `data/render/materials.ron`.
+fn finish_sliders(ui: &mut egui::Ui, finishes: &mut ResMut<SurfaceFinishes>) {
+    ui.collapsing("Surfaces (not saved)", |ui| {
+        if ui.button("As in the file").clicked() {
+            finishes.set_if_neq(SurfaceFinishes::default());
+        }
+        egui::Grid::new("surface_finishes").show(ui, |ui| {
+            for title in ["", "roughness", "metallic", "reflectance"] {
+                ui.label(title);
+            }
+            ui.end_row();
+            for kind in SurfaceKind::ALL {
+                let was = finishes.0.finish(kind);
+                let mut finish = was;
+                ui.label(kind.name());
+                for (value, least) in [
+                    (&mut finish.roughness, MIN_ROUGHNESS),
+                    (&mut finish.metallic, 0.0),
+                    (&mut finish.reflectance, 0.0),
+                ] {
+                    ui.add(egui::DragValue::new(value).range(least..=1.0).speed(0.01));
+                }
+                ui.end_row();
+                if finish != was {
+                    finishes.0.set(kind, finish);
+                }
+            }
+        });
+    });
 }

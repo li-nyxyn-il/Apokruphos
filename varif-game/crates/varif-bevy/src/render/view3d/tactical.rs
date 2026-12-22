@@ -34,9 +34,7 @@ use varif_core::WorldCell;
 use super::ground::{cell_position, GroundOrigin, TerrainStream};
 use super::params::GroundView;
 use super::rig::{CameraRig, RigPose, PIXELS_PER_LINE};
-use super::surface::{
-    pack_surface_vertex, SurfaceObjectId, SURFACE_ID_GROUND, SURFACE_ID_OBJECT_BASE,
-};
+use super::surface::{pack_surface_vertex, SurfaceObjectId, SURFACE_ID_OBJECT_BASE};
 use super::terrain::{CELL_METRES, STEP_HEIGHT};
 use crate::game::GameWorld;
 use crate::input::PointerGesture;
@@ -426,7 +424,7 @@ pub fn tile_swatch(look: CellLook) -> Option<&'static str> {
 /// Paints every vertex of `mesh` one palette colour for the surface pass.
 pub(crate) fn painted(mut mesh: Mesh, palette: &Palette, colour: u8) -> Mesh {
     let count = mesh.count_vertices();
-    let packed = pack_surface_vertex(palette, colour, SURFACE_ID_GROUND, 0);
+    let packed = pack_surface_vertex(palette, colour, SURFACE_ID_OBJECT_BASE, 0);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![packed; count]);
     mesh
 }

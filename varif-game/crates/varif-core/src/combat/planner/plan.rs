@@ -160,7 +160,11 @@ pub fn plan_side(fight: &Fight, side: Side) -> SidePlans {
     for me in mine {
         let profile = memory.profile(me);
         let def = memory.def(profile.archetype);
-        let planned = if memory.daylight && me.is_immaterial() {
+        let planned = if me.bound.is_some() {
+            // Held by the naming: it can neither leave nor turn from the
+            // speaker, whatever its nerve.
+            plan_fighting(fight, me, &profile, &def)
+        } else if memory.daylight && me.is_immaterial() {
             // Wraiths withdraw at dawn (Fauna 6.8): out of the fight. A
             // kryptid fights on (AI design 8.3).
             ActorPlan {
@@ -324,6 +328,7 @@ pub(super) fn pick_target<'a>(
         .fighters
         .values()
         .filter(|o| o.is_up() && o.side != me.side && me.can_harm(o))
+        .filter(|o| me.may_strike(o.key))
         .filter(|o| {
             def.leash
                 .is_none_or(|leash| profile.post.distance(o.cell) <= leash)

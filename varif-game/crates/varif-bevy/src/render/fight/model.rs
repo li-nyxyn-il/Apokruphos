@@ -172,7 +172,16 @@ impl PlanBook {
                     self.push(fight, &[close, act]);
                 }
                 if rite && self.note.is_none() {
-                    self.note = odds.map(|odds| odds.to_string());
+                    self.note = odds.map(|odds| {
+                        // Say when even the right words would do nothing.
+                        let held = foe.bound.is_some_and(|b| b.by == me.key);
+                        let more = match me.rite_unmoved(foe) {
+                            Some(why) => why.line(),
+                            None if held => "The reversal: it sends the spirit back.",
+                            None => "The naming: it holds the spirit for the reversal.",
+                        };
+                        format!("{odds} {more}")
+                    });
                 }
             }
             None if fight.grid.walkable(cell) && self.selected.is_some() => {
@@ -250,6 +259,8 @@ pub struct Token {
     pub health: u32,
     pub max_health: u32,
     pub standing: Standing,
+    /// Held by the naming, the first half of a rite.
+    pub bound: bool,
     pub name: String,
 }
 
@@ -291,6 +302,7 @@ impl Board {
                     health: f.health,
                     max_health: f.max_health,
                     standing: f.standing,
+                    bound: f.bound.is_some(),
                     name,
                 };
                 (f.key, token)
@@ -355,10 +367,17 @@ pub fn beats(start: &Board, round: u32, events: &[CombatEvent]) -> Vec<Beat> {
                 damage,
                 struck: Struck::Health,
                 ..
-            }
-            | CombatEvent::RiteResolved { target, damage, .. } => {
+            } => {
                 if let Some(token) = board.tokens.get_mut(target) {
                     token.health = token.health.saturating_sub(*damage);
+                }
+            }
+            CombatEvent::Bound { actor, .. } => set_bound(&mut board, *actor, true),
+            CombatEvent::Unbound { actor } => set_bound(&mut board, *actor, false),
+            CombatEvent::Banished { actor } => {
+                if let Some(token) = board.tokens.get_mut(actor) {
+                    token.health = 0;
+                    token.bound = false;
                 }
             }
             CombatEvent::Downed { actor } => set_standing(&mut board, *actor, Standing::Downed),
@@ -375,6 +394,12 @@ pub fn beats(start: &Board, round: u32, events: &[CombatEvent]) -> Vec<Beat> {
         beat.after = board.clone();
     }
     out
+}
+
+fn set_bound(board: &mut Board, actor: ActorKey, bound: bool) {
+    if let Some(token) = board.tokens.get_mut(&actor) {
+        token.bound = bound;
+    }
 }
 
 fn set_standing(board: &mut Board, actor: ActorKey, standing: Standing) {
