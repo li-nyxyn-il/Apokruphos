@@ -35,9 +35,14 @@ pub const BOUND_ROUNDS: u8 = 2;
 /// (combat spec 9). PLACEHOLDER: 50% each.
 pub const MOUNT_HIT_PCT: u32 = 50;
 
-/// Accuracy and defence from level. PLACEHOLDER: +2 a level above 1.
+/// The last level that adds 2 to [`level_bonus`]. PLACEHOLDER.
+const STEEP_LEVELS: u32 = 6;
+
+/// Accuracy and defence from level. PLACEHOLDER: +2 a level above 1 up to
+/// level 6, then +1 every second level, so level 30 has 22.
 pub fn level_bonus(level: u32) -> u32 {
-    level.saturating_sub(1).saturating_mul(2)
+    let steep = level.min(STEEP_LEVELS).saturating_sub(1) * 2;
+    steep + level.saturating_sub(STEEP_LEVELS) / 2
 }
 
 /// Lost accuracy from fighting tired. PLACEHOLDER: 1 for each 5 fatigue

@@ -132,6 +132,19 @@ pub enum Event {
         /// What was paid, in copper. Zero at a residence. An inn pays [`INN_COPPER`].
         copper: u32,
     },
+    /// Party members did something for the first time ([`crate::deeds`]).
+    /// Only those it was new to are listed.
+    DeedDone {
+        people: Vec<PersonId>,
+        deed: Deed,
+        /// How many deeds it counts as.
+        worth: u32,
+    },
+    /// After a night's sleep, a party member's deeds raised their level.
+    LevelTaken {
+        person: PersonId,
+        level: u32,
+    },
     /// The night restored resilience to these party members (rites and
     /// wards, P1). Only those who gained are listed, with what they have now;
     /// the event is left out when nobody did.

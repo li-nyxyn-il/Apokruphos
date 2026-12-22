@@ -8,10 +8,11 @@
 
 use crate::character::fewest_coins;
 use crate::combat::{
-    ActorKey, CombatEvent, FightCause, Outcome as FightOutcome, ReasonTag, RiteHalf, Side, Struck,
-    WhiffReason,
+    ActorKey, Archetype, CombatEvent, FightCause, Outcome as FightOutcome, ReasonTag, RiteHalf,
+    Side, Struck, WhiffReason,
 };
 use crate::command::{MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE};
+use crate::deeds::{Deed, FoeKind};
 use crate::{Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, World};
 
 /// A sum of money in the fewest coins, such as "2 gold, 3 silver and
@@ -157,6 +158,26 @@ pub fn event_line(world: &World, event: &Event) -> String {
             camp_note(*spent_food, *spent_water, *spent_wood),
             fatigue_note(world, fatigue)
         ),
+        Event::DeedDone {
+            people,
+            deed,
+            worth,
+        } => {
+            let names: Vec<&str> = people.iter().map(|id| person_name(world, *id)).collect();
+            let worth = if *worth == 1 {
+                String::new()
+            } else {
+                format!(", counting as {worth}")
+            };
+            format!(
+                "  A deed{worth}: {} ({}).",
+                deed_text(world, deed),
+                names.join(", ")
+            )
+        }
+        Event::LevelTaken { person, level } => {
+            format!("{} wakes at level {level}.", person_name(world, *person))
+        }
         Event::ResilienceRestored { resilience } => {
             let parts = resilience
                 .iter()
@@ -622,6 +643,34 @@ pub fn reveal_source(world: &World, source: &RevealSource) -> String {
 /// The quest's name, or its key when the world has no such quest.
 pub fn quest_name<'a>(world: &'a World, key: &'a str) -> &'a str {
     world.quest(key).map_or(key, |q| q.name.as_str())
+}
+
+/// A deed as the journal has it, to follow "A deed: ".
+pub fn deed_text(world: &World, deed: &Deed) -> String {
+    match deed {
+        Deed::Quest(key) => {
+            let name = world.quest(key).map_or(key.as_str(), |q| q.name.as_str());
+            format!("saw \"{name}\" to its end")
+        }
+        Deed::TempleCity(key) => {
+            let place = world.places.iter().find(|place| place.key == *key);
+            let name = place.map_or(key.as_str(), |place| place.name.as_str());
+            format!("reached the temple city of {name}")
+        }
+        Deed::Foe(kind) => {
+            let foe = match kind {
+                FoeKind::Mob(mob) => mob.name().to_lowercase(),
+                FoeKind::Person(Archetype::Raider) => "bandit".to_string(),
+                FoeKind::Person(Archetype::Guard) => "guard".to_string(),
+                FoeKind::Person(_) => "brawler".to_string(),
+            };
+            format!("came through a first fight with a {foe}")
+        }
+        Deed::Spirit(mob) => format!(
+            "banished a {} for the first time",
+            mob.name().to_lowercase()
+        ),
+    }
 }
 
 /// A person's name, or "someone" when the world has no such person.

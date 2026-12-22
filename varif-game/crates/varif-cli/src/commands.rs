@@ -289,7 +289,17 @@ pub(super) fn sheet(world: &World) {
         println!("  Spirits known by name: {}", sheet.spirit_name_list());
     }
     println!("  Background: {}", sheet.background);
-    println!("  Level {}", sheet.level);
+    match varif_core::step_cost(sheet.level) {
+        Some(cost) => println!(
+            "  Level {}    Deeds {} of {cost} toward the next",
+            sheet.level,
+            sheet.deeds_in_hand()
+        ),
+        None => println!("  Level {}", sheet.level),
+    }
+    if sheet.level_due() {
+        println!("  A night's sleep will bring the next level.");
+    }
     println!(
         "  Health {}    Fatigue {}    Resilience {} (max {})",
         sheet.health,
