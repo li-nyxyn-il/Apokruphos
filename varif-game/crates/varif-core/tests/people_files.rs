@@ -294,3 +294,19 @@ fn sandbox_leaves_the_players_own_hostility_alone() {
         100
     );
 }
+
+/// The Ecumene tongue forms after the game's events (Casimir, 22 Dec 2026),
+/// so nobody speaks it. The church that will make it, the Ecumenci, keeps
+/// its name. Loading refuses a sheet that lists a tongue twice.
+#[test]
+fn nobody_in_the_data_speaks_ecumene() {
+    let files = common::people();
+    let factions = include_str!("../../../data/factions.ron");
+    varif_core::load_world_with(FIRST_LEG, Some(factions), &files).unwrap();
+    let texts = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()));
+    for (name, text) in texts.chain([("the world", FIRST_LEG)]) {
+        assert!(!text.contains("Ecumene"), "{name}");
+    }
+}

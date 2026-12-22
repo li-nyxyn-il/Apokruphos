@@ -6,6 +6,7 @@
 //! commands land between passive minutes, which is why the advances are
 //! logged too and not only the commands.
 
+use crate::character::drop_repeated_tongues;
 use crate::command::{AdvanceKind, ClockAdvance, Command, CommandError, Event};
 use crate::pump::is_running;
 use crate::world::World;
@@ -131,6 +132,11 @@ impl Replay {
     pub fn from_ron(text: &str) -> Result<Replay, String> {
         let mut replay: Replay = ron::from_str(text).map_err(|e| e.to_string())?;
         replay.start.settle_after_reading();
+        for entry in &mut replay.entries {
+            if let ReplayEntry::Command(Command::ConfigurePlayer(setup)) = entry {
+                drop_repeated_tongues(&mut setup.tongues);
+            }
+        }
         Ok(replay)
     }
 }

@@ -24,7 +24,6 @@
         tongues: [
             Maphlian,
             Yhlgori,
-            Ecumene,
         ],
         background: "Patron",
         primary: "line-mydghast",
