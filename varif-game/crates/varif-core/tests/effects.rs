@@ -328,7 +328,8 @@ fn an_item_can_carry_two_effects_and_use_does_not_consume() {
     )));
     assert_eq!(holding(&world, "Food"), 0);
     assert_eq!(player_sheet(&world).health, 24);
-    assert_eq!(player_sheet(&world).resilience, BASE_RESILIENCE);
+    // The food raises the maximum alone; the night by the fire restores 5.
+    assert_eq!(player_sheet(&world).resilience, BASE_RESILIENCE + 5);
     assert_eq!(player_sheet(&world).max_resilience(), BASE_RESILIENCE + 6);
 }
 

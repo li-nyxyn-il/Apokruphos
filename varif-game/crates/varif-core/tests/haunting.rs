@@ -272,6 +272,31 @@ fn haunts_stack_up_to_the_cap_and_a_proper_rite_lifts_them() {
 
 // ---- coming back ------------------------------------------------------------------
 
+/// Rest restores resilience only up to what the haunt leaves, and the rest
+/// comes back once the haunt is lifted.
+#[test]
+fn rest_stops_at_the_maximum_a_haunt_leaves() {
+    let mut world = world();
+    haunted_by_a_defeat(&mut world);
+    let player = world.player_id().unwrap().index();
+    let set = |world: &mut World, value| {
+        world.people[player].sheet.as_mut().unwrap().resilience = value;
+    };
+    let now = |world: &World| world.people[player].sheet.as_ref().unwrap().resilience;
+    let here = world.party_at;
+    let inn = world.place(here).unwrap().find_site("inn").unwrap();
+    world.apply(Command::Walk { to: inn }).unwrap();
+    let most = max_resilience(&world);
+    set(&mut world, most - 5);
+    world.apply(Command::Sleep).unwrap();
+    assert_eq!(now(&world), most);
+
+    let spirit = world.haunts[0].spirit;
+    world.apply(Command::LiftHaunt { spirit }).unwrap();
+    world.apply(Command::Sleep).unwrap();
+    assert_eq!(now(&world), most + HAUNT_RESILIENCE_PENALTY);
+}
+
 #[test]
 fn two_mountain_nights_in_a_row_bring_the_spirit_back_and_low_ground_resets_the_count() {
     let mut world = world();
