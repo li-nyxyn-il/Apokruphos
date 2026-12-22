@@ -25,7 +25,7 @@ fn ysolde(world: &World) -> PlayerSetup {
         blood: Blood::Blue,
         heritage: Heritage::Vhinhili,
         akstada: Akstada::Raven,
-        tongues: vec![Tongue::Vinhili, Tongue::Ecumene],
+        tongues: vec![Tongue::Vinhili, Tongue::Yhlgori],
         background: " Kept bees above the Vin. ".into(),
         primary: FactionId::PLAYER,
         secondary: vec![audsen.id.clone()],
@@ -209,4 +209,58 @@ fn an_old_save_counts_as_started() {
     let old = text.replace("journey_started:false,", "");
     assert_ne!(old, text);
     assert!(World::from_ron(&old).unwrap().journey_started);
+}
+
+/// Ecumene was a tongue until 22 Dec 2026. A save that names it reads it as
+/// Yhlgori, and someone listed with both has Yhlgori once.
+#[test]
+fn an_old_save_reads_ecumene_as_yhlgori_once() {
+    let mut world = first_leg();
+    let id = world.player_id().unwrap();
+    let sheet = |world: &World| world.people[id.index()].sheet.clone().unwrap();
+    for (now, before) in [
+        // Both listed, in each order.
+        (
+            vec![Tongue::Yhlgori, Tongue::Koloudian],
+            "Yhlgori,Ecumene,Koloudian",
+        ),
+        (
+            vec![Tongue::Yhlgori, Tongue::Koloudian],
+            "Ecumene,Yhlgori,Koloudian",
+        ),
+        // Ecumene alone.
+        (
+            vec![Tongue::Yhlgori, Tongue::Koloudian],
+            "Ecumene,Koloudian",
+        ),
+    ] {
+        world.people[id.index()].sheet.as_mut().unwrap().tongues = now.clone();
+        let text = ron::to_string(&world).unwrap();
+        let old = text.replace(
+            "tongues:[Yhlgori,Koloudian]",
+            &format!("tongues:[{before}]"),
+        );
+        assert_ne!(old, text);
+        let read = World::from_ron(&old).unwrap();
+        assert_eq!(sheet(&read).tongues, now, "{before}");
+        sheet(&read).check().unwrap();
+        assert!(!ron::to_string(&read).unwrap().contains("Ecumene"));
+    }
+}
+
+/// A replay whose player chose both tongues still plays.
+#[test]
+fn an_old_replay_that_chose_ecumene_still_plays() {
+    let mut world = first_leg();
+    let mut replay = Replay::new(&world);
+    let mut setup = ysolde(&world);
+    setup.tongues = vec![Tongue::Yhlgori, Tongue::Koloudian];
+    replay
+        .apply(&mut world, Command::ConfigurePlayer(setup))
+        .unwrap();
+    let text = ron::to_string(&replay).unwrap();
+    let old = text.replace("[Yhlgori,Koloudian]", "[Yhlgori,Ecumene,Koloudian]");
+    assert_ne!(old, text);
+    let again = Replay::from_ron(&old).unwrap().replay().unwrap();
+    assert!(again.people == world.people);
 }

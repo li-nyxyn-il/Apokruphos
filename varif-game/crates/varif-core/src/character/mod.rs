@@ -209,6 +209,10 @@ impl Akstada {
 ///
 /// Vinhili is the mountain dialects; the people who speak them are the
 /// Vhinhili. Old Shentz and Shentz are the two ages of the valley's tongue.
+///
+/// Ecumene is not here: it is a successor to Yhlgori that forms after the
+/// game's events (Casimir, 22 Dec 2026). A save or replay from before that
+/// ruling still names it, and reads it as Yhlgori.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tongue {
     Aphlian,
@@ -217,14 +221,14 @@ pub enum Tongue {
     OldShentz,
     Ptormyk,
     Vinhili,
+    #[serde(alias = "Ecumene")]
     Yhlgori,
-    Ecumene,
     Koloudian,
     Kamloran,
 }
 
 impl Tongue {
-    pub const ALL: [Tongue; 10] = [
+    pub const ALL: [Tongue; 9] = [
         Tongue::Aphlian,
         Tongue::Maphlian,
         Tongue::Shentz,
@@ -232,7 +236,6 @@ impl Tongue {
         Tongue::Ptormyk,
         Tongue::Vinhili,
         Tongue::Yhlgori,
-        Tongue::Ecumene,
         Tongue::Koloudian,
         Tongue::Kamloran,
     ];
@@ -246,11 +249,21 @@ impl Tongue {
             Tongue::Ptormyk => "Ptormyk",
             Tongue::Vinhili => "Vinhili",
             Tongue::Yhlgori => "Yhlgori",
-            Tongue::Ecumene => "Ecumene",
             Tongue::Koloudian => "Koloudian",
             Tongue::Kamloran => "Kamloran",
         }
     }
+}
+
+/// Drops every repeat of a tongue, keeping the first. A save or replay that
+/// listed both Yhlgori and Ecumene reads as Yhlgori twice; this makes it once.
+pub(crate) fn drop_repeated_tongues(tongues: &mut Vec<Tongue>) {
+    let mut seen = Vec::new();
+    tongues.retain(|tongue| {
+        let new = !seen.contains(tongue);
+        seen.push(*tongue);
+        new
+    });
 }
 
 /// Whether the character is the player or an NPC. A follower is an NPC.

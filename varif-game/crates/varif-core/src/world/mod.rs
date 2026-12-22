@@ -1,7 +1,7 @@
 //! The state of the world: tables of places, roads and people, plus the party.
 
 use crate::calendar::{Date, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR};
-use crate::character::{Character, Role};
+use crate::character::{drop_repeated_tongues, Character, Role};
 use crate::crime::CrimeRecord;
 use crate::crossing::{Crossing, CrossingChange};
 use crate::dialogue::{
@@ -765,6 +765,9 @@ impl World {
             self.game_seed = Some(self.rng.clone().next_u64());
         }
         self.grant_follower_factions();
+        for sheet in self.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
+            drop_repeated_tongues(&mut sheet.tongues);
+        }
     }
 
     /// Folds extra hours and minutes into the date, so the clock stays at

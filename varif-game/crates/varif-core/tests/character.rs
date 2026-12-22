@@ -393,7 +393,7 @@ fn an_npc_keeps_follower_status_and_a_faction() {
                     blood: Blue,
                     heritage: Aphlian,
                     akstada: Fox,
-                    tongues: [Aphlian, Ecumene],
+                    tongues: [Aphlian, Yhlgori],
                     background: "Prelate",
                     primary: Ecumenci,
                 )),
@@ -463,7 +463,7 @@ fn the_choices_a_new_character_is_offered() {
     assert_eq!(Blood::ALL.len(), 3);
     assert_eq!(Heritage::ALL.len(), 9);
     assert_eq!(Akstada::ALL.len(), 21);
-    assert_eq!(Tongue::ALL.len(), 10);
+    assert_eq!(Tongue::ALL.len(), 9);
     for blood in Blood::ALL {
         assert!(!blood.name().is_empty());
     }

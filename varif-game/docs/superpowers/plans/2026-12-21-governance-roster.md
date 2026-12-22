@@ -24,7 +24,7 @@ county has a magistrate, all ten Maphlian senate seats are filled, and
 ## Readings (PLACEHOLDER)
 
 - The tome gives no tongue or attitude: each speaks the tongue of their
-  heritage (Ecumenci clergy also Ecumene), at attitude 50.
+  heritage (Ecumenci clergy also Yhlgori), at attitude 50.
 - Low Lines get no faction of their own. Their members' primary faction is
   the office they hold.
 - Seats the map lacks use the nearest seat it has, as PR #157 did.
