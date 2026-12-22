@@ -42,7 +42,6 @@ pub const DEFAULT_START: &str = "start";
 /// same lines again; a line without one leads back to the start. Nothing
 /// ends the conversation but leaving it, which is when a farewell is said
 /// ([`World::farewell_of`]), so farewells are no part of the tree.
-
 pub fn default_tree(lines: &[DialogueLine]) -> DialogueTree {
     let lines: Vec<&DialogueLine> = lines
         .iter()
