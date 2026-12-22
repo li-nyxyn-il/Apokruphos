@@ -1,0 +1,268 @@
+// Salt from the Mouth. The hook is approved (Casimir, 21 Dec 2026): the
+// town mutters about Yhlmahni curses, and Ishvael is the person on the other
+// end of it. The blame is the novel's, three centuries early.
+//
+// INVENTED, to change freely: every line below, the black bread and the
+// endings. PLACEHOLDER: attitude moves by 5.
+(
+    key: "sthepenhall-salt-suspicion",
+    name: "Salt from the Mouth",
+    kind: Side,
+    summary: "Sthepenhall's bread has gone black, and the town blames the Yhlmahni.",
+    notes: "Nothing here says the curse is false. People only say what they believe.",
+    start: AtStart,
+    hidden: true,
+    first: "offer",
+    stages: [
+        (
+            key: "offer",
+            topics: [(person: "pell", topic: "talk")],
+            exits: [(trigger: Signal("asked"), to: "asked")],
+        ),
+        (
+            key: "asked",
+            reveal: true,
+            journal: "Bread has gone black in two houses at Sthepenhall, and people blame Yhlmahni salt. There is one Yhlmahni salt trader in town.",
+            objective: "Hear what Ishvael says about it, at the market or the dock.",
+            topics: [(person: "ishvael", topic: "rumour")],
+            exits: [(trigger: Signal("heard"), to: "heard")],
+        ),
+        (
+            key: "heard",
+            journal: "Ishvael has been blamed for worse. It would take someone the town listens to: the hall's steward, or the augur at the gate.",
+            objective: "Speak to Pell or Mother Wenna, or tell Ishvael you will leave it alone.",
+            topics: [
+                (person: "pell", topic: "salt"),
+                (person: "mother-wenna", topic: "birds"),
+                (person: "ishvael", topic: "leave-it"),
+            ],
+            exits: [
+                (trigger: Signal("vouched"), to: "vouched"),
+                (trigger: Signal("read"), to: "read"),
+                (trigger: Signal("blamed"), to: "blamed"),
+                (trigger: Signal("declined"), to: "declined"),
+            ],
+        ),
+        (
+            key: "vouched",
+            journal: "Pell will put Ishvael's salt on the Seldyn table and eat the first of it.",
+            objective: "Tell Ishvael.",
+            topics: [(person: "ishvael", topic: "thanks")],
+            exits: [
+                (trigger: Signal("told"), to: "eaten"),
+                (trigger: StageAge(days: 10, hours: 0), to: "eaten"),
+            ],
+        ),
+        (
+            key: "read",
+            journal: "Mother Wenna will say at the gate what the birds say about the bread, which is nothing.",
+            objective: "Tell Ishvael.",
+            topics: [(person: "ishvael", topic: "thanks")],
+            exits: [
+                (trigger: Signal("told"), to: "said"),
+                (trigger: StageAge(days: 10, hours: 0), to: "said"),
+            ],
+        ),
+        (
+            key: "blamed",
+            journal: "I told Pell there may be something in the talk. It will be all over the market by morning.",
+            objective: "Ishvael will hear of it.",
+            topics: [(person: "ishvael", topic: "blamed")],
+            exits: [
+                (trigger: Signal("faced"), to: "spread"),
+                (trigger: StageAge(days: 10, hours: 0), to: "spread"),
+            ],
+        ),
+        (key: "eaten", journal: "The hall ate Yhlmahni salt on Seldyn, and nobody's bread was mentioned.", ending: Some(Succeeded)),
+        (key: "said", journal: "The augur said it aloud, and the talk went quiet. Quiet is not the same as gone.", ending: Some(Succeeded)),
+        (key: "spread", journal: "People at the market step around Ishvael's stall now. Some of that is mine.", ending: Some(Other("fed the suspicion"))),
+        (key: "declined", journal: "I told Ishvael it was not mine to mend.", ending: Some(Other("let the talk stand"))),
+    ],
+    dialogue: [
+        (
+            person: "pell",
+            topics: [
+                (key: "talk", choice: (text: "What do people here say of the Yhlmahni?", next: Some("talk"))),
+                (key: "salt", choice: (text: "About the salt from the Mouth.", next: Some("salt"))),
+            ],
+            nodes: [
+                (
+                    key: "talk",
+                    line: "This month? That the salt's cursed. Two houses by the market had their bread go black, and both of them buy from Ishvael's barge.",
+                    choices: [
+                        (text: "Do you believe it?", next: Some("believe")),
+                        (text: "I will leave that alone.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "believe",
+                    line: "I believe bread goes black when it's kept damp. I also buy my salt elsewhere now, where people can see me do it.",
+                    choices: [
+                        (
+                            text: "I will ask Ishvael.",
+                            actions: [Signal(quest: "sthepenhall-salt-suspicion", name: "asked")],
+                            next: Some("<back>"),
+                        ),
+                        (text: "That is wise of you.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "salt",
+                    line: "Keep your voice down. What about it?",
+                    choices: [
+                        (text: "Put it on the Seldyn table, where everyone eats.", next: Some("table")),
+                        (
+                            text: "There may be something in what they say.",
+                            actions: [Signal(quest: "sthepenhall-salt-suspicion", name: "blamed")],
+                            next: Some("agreed"),
+                        ),
+                        (text: "Nothing. Forget I spoke.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "table",
+                    line: "In the hall? With the Hylvisi watching who eats? You don't ask for small things.",
+                    choices: [
+                        (
+                            text: "They trust your kitchen more than they fear the river.",
+                            actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-salt-suspicion", name: "vouched")],
+                            next: Some("vouched"),
+                        ),
+                        (text: "Then let me think on it.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "vouched",
+                    line: "That they do. All right. I'll eat the first of it myself, and I'll write in the book that I did.",
+                    choices: [(text: "Thank you, Pell.", next: Some("<back>"))],
+                ),
+                (
+                    key: "agreed",
+                    line: "You think so? I'd half hoped you'd laugh at me.",
+                    choices: [(text: "I am not laughing.", next: Some("<back>"))],
+                ),
+            ],
+        ),
+        (
+            person: "ishvael",
+            topics: [
+                (key: "rumour", choice: (text: "They say your salt is cursed.", next: Some("rumour"))),
+                (key: "leave-it", choice: (text: "About the talk in town.", next: Some("leave-it"))),
+                (
+                    key: "thanks",
+                    choice: (
+                        text: "The talk about your salt should stop now.",
+                        actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-salt-suspicion", name: "told")],
+                        next: Some("thanks"),
+                    ),
+                    once: true,
+                ),
+                (
+                    key: "blamed",
+                    at: Opening,
+                    once: true,
+                    choice: (
+                        text: "",
+                        actions: [ChangeAttitude(-5), Signal(quest: "sthepenhall-salt-suspicion", name: "faced")],
+                        next: Some("blamed"),
+                    ),
+                ),
+            ],
+            nodes: [
+                (
+                    key: "rumour",
+                    line: "This month it's bread. Last spring it was a calf born wrong. A frightened town counts its strangers, and I'm easy to count.",
+                    choices: [
+                        (text: "Is there any truth in it?", next: Some("truth")),
+                        (
+                            text: "What would make them stop?",
+                            actions: [Signal(quest: "sthepenhall-salt-suspicion", name: "heard")],
+                            next: Some("stop"),
+                        ),
+                        (text: "I only thought you should know.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "truth",
+                    line: "If I could curse a city, would I be paying Haskel's toll?",
+                    choices: [
+                        (
+                            text: "What would make them stop?",
+                            actions: [Signal(quest: "sthepenhall-salt-suspicion", name: "heard")],
+                            next: Some("stop"),
+                        ),
+                        (text: "I suppose not.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "stop",
+                    line: "Not me saying so. Someone they feed with, or someone they fear a little. Pell has the hall. The old woman at the gate has the birds.",
+                    choices: [(text: "I will think on it.", next: Some("<back>"))],
+                ),
+                (
+                    key: "leave-it",
+                    line: "Well? Is the river to be exorcised?",
+                    choices: [
+                        (text: "I am still thinking.", next: Some("<back>")),
+                        (
+                            text: "It is not mine to mend.",
+                            actions: [Signal(quest: "sthepenhall-salt-suspicion", name: "declined")],
+                            next: Some("declined"),
+                        ),
+                    ],
+                ),
+                (
+                    key: "declined",
+                    line: "No. It never is. At least you came and said it to my face.",
+                    choices: [(text: "Good trading, Ishvael.", next: Some("<back>"))],
+                ),
+                (
+                    key: "thanks",
+                    line: "For this month, then. I'll not forget who asked. Most people here only ask the price.",
+                    choices: [(text: "Good trading, Ishvael.", next: Some("<back>"))],
+                ),
+                (
+                    key: "blamed",
+                    line: "I hear it's your word now, too. I sold you nothing. What did you taste?",
+                    choices: [
+                        (text: "I said only that it might be so.", next: None),
+                        (text: "I spoke badly.", next: None),
+                    ],
+                ),
+            ],
+        ),
+        (
+            person: "mother-wenna",
+            topics: [
+                (key: "birds", choice: (text: "What do the birds say about the black bread?", next: Some("birds"))),
+            ],
+            nodes: [
+                (
+                    key: "birds",
+                    line: "Rain. The birds say rain, and the bread says a leaking roof. It's people who say Yhlmahni.",
+                    choices: [
+                        (text: "Would you say that aloud, at the gate?", next: Some("aloud")),
+                        (text: "Then I will leave it to the rain.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "aloud",
+                    line: "They pay me to be frightened a little. It'll cost me a week of coppers to tell them there's nothing up there.",
+                    choices: [
+                        (
+                            text: "It may cost Ishvael more if you do not.",
+                            actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-salt-suspicion", name: "read")],
+                            next: Some("agreed"),
+                        ),
+                        (text: "I cannot ask that of you.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "agreed",
+                    line: "Hm. So it might. Tomorrow, then, when the carts are in and there's a crowd.",
+                    choices: [(text: "Thank you, Mother.", next: Some("<back>"))],
+                ),
+            ],
+        ),
+    ],
+)

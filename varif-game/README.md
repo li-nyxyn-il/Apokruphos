@@ -84,7 +84,7 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 **The other buttons:**
 - **Make camp**, **Rest** and **Pack up** handle the night on the road.
 - **Clock** switches between turn-based time and real time.
-- **Journal**, or **J**, opens the quest journal: open quests, then finished ones, with dated entries, what to do now and which objectives are done. Drag, scroll or use the arrow keys to read on. **J**, **Esc** or **Close** closes it. The real-time clock waits while it is open. The game ships no quests yet, so it says there are none.
+- **Journal**, or **J**, opens the quest journal: open quests, then finished ones, with dated entries, what to do now and which objectives are done. Drag, scroll or use the arrow keys to read on. **J**, **Esc** or **Close** closes it. The real-time clock waits while it is open. A quest shows once you take it up, so a new game says there are none.
 
 **The dev menu** (for testing by hand): **F1**, the backquote key, or the **DEV** button at the top right, under the compass (the one to tap on a phone).
 - **State**: the date, clock, weather, place, journey, fight and party at a glance.

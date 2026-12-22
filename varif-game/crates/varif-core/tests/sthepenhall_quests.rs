@@ -1,0 +1,374 @@
+//! The quests of Sthepenhall in the real data (plan track J): each one is
+//! played to every ending from a new game, by trying every answer.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use varif_core::{
+    load_world_with_quests, quest_warnings, read_quests_dir, stand_before, Action, Command,
+    Outcome, PersonId, QuestDef, Trigger, World,
+};
+
+mod common;
+
+const MANIFESTS: &str = "sthepenhall-barge-manifests";
+const SALT: &str = "sthepenhall-salt-suspicion";
+/// The most one answer may move anyone's attitude (PLACEHOLDER).
+const MOST_ATTITUDE: i32 = 5;
+
+fn world() -> World {
+    let factions = include_str!("../../../data/factions.ron");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/quests");
+    let quests = read_quests_dir(&dir).unwrap();
+    load_world_with_quests(
+        common::FIRST_LEG,
+        Some(factions),
+        &common::people(),
+        &quests,
+    )
+    .unwrap()
+}
+
+fn person(world: &World, key: &str) -> PersonId {
+    world.person_by_key(key).expect("the person should exist")
+}
+
+fn attitude(world: &World, key: &str) -> u32 {
+    world.standing(person(world, key)).unwrap().attitude
+}
+
+fn stage(world: &World, quest: &str) -> String {
+    world.quest_state(quest).expect("started").stage.clone()
+}
+
+fn outcome(world: &World, quest: &str) -> Option<Outcome> {
+    world.quest_state(quest).and_then(|s| s.outcome.clone())
+}
+
+fn known(world: &World, quest: &str) -> bool {
+    world.journal().iter().any(|q| q.key == quest)
+}
+
+/// Goes to someone and starts talking.
+fn meet(world: &mut World, key: &str) {
+    let id = person(world, key);
+    stand_before(world, id);
+    world.apply(Command::Interact { person: id }).unwrap();
+}
+
+fn offered(world: &World) -> Vec<String> {
+    let id = world.conversation.expect("in a conversation");
+    let options = world.dialogue_options(id);
+    options.into_iter().map(|o| o.text).collect()
+}
+
+/// Gives these answers in turn.
+fn say(world: &mut World, answers: &[&str]) {
+    for answer in answers {
+        let options = offered(world);
+        let line = options
+            .iter()
+            .position(|text| text == answer)
+            .unwrap_or_else(|| panic!("\"{answer}\" is not offered: {options:?}"));
+        world.apply(Command::Say { line }).unwrap();
+    }
+}
+
+/// Everything the player can say in the quest's dialogue.
+fn answers_of(quest: &QuestDef) -> BTreeSet<String> {
+    let topics = quest.dialogue.iter().flat_map(|d| &d.topics);
+    let nodes = quest.dialogue.iter().flat_map(|d| &d.nodes);
+    topics
+        .map(|t| t.choice.text.clone())
+        .chain(nodes.flat_map(|n| n.choices.iter().map(|c| c.text.clone())))
+        .collect()
+}
+
+/// Tries every answer of the quest from `start`, by talk alone, and returns
+/// a world for each ending reached, by the ending's stage. Panics if some
+/// point on the way can no longer reach an ending by talk.
+fn play_every_way(start: &World, key: &str) -> BTreeMap<String, World> {
+    let quest = start.quest(key).unwrap().clone();
+    let answers = answers_of(&quest);
+    // Where a world stands, as far as this quest is concerned.
+    let spot = |world: &World| {
+        let state = world.quest_state(key).unwrap();
+        (
+            state.stage.clone(),
+            state.objectives.clone(),
+            world.conversation,
+            world.conversation_node.clone(),
+            world.party_purse(),
+        )
+    };
+    let mut seen = vec![spot(start)];
+    let mut worlds = VecDeque::from([(0, start.clone())]);
+    let mut ways: Vec<(usize, usize)> = Vec::new();
+    let mut over: BTreeSet<usize> = BTreeSet::new();
+    let mut endings = BTreeMap::new();
+    while let Some((at, world)) = worlds.pop_front() {
+        if outcome(&world, key).is_some() {
+            over.insert(at);
+            endings.entry(stage(&world, key)).or_insert(world);
+            continue;
+        }
+        let mut next = Vec::new();
+        // Someone can always be left mid-talk for someone else.
+        for someone in &quest.dialogue {
+            let mut world = world.clone();
+            meet(&mut world, &someone.person);
+            next.push(world);
+        }
+        if world.conversation.is_some() {
+            for (line, text) in offered(&world).iter().enumerate() {
+                if answers.contains(text) {
+                    let mut world = world.clone();
+                    world.apply(Command::Say { line }).unwrap();
+                    next.push(world);
+                }
+            }
+        }
+        for world in next {
+            let found = spot(&world);
+            let to = seen.iter().position(|s| *s == found).unwrap_or_else(|| {
+                seen.push(found);
+                worlds.push_back((seen.len() - 1, world));
+                seen.len() - 1
+            });
+            ways.push((at, to));
+        }
+    }
+    // Back from the endings, along the ways taken.
+    let mut alive = over;
+    loop {
+        let more: Vec<usize> = ways
+            .iter()
+            .filter(|(from, to)| alive.contains(to) && !alive.contains(from))
+            .map(|(from, _)| *from)
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        alive.extend(more);
+    }
+    for (at, spot) in seen.iter().enumerate() {
+        assert!(alive.contains(&at), "{key} is stuck at {spot:?}");
+    }
+    endings
+}
+
+/// The quest's endings that only time leads to.
+fn endings_by_time(quest: &QuestDef) -> BTreeSet<String> {
+    let into = |stage: &str| {
+        let exits = quest.stages.iter().flat_map(|s| &s.exits);
+        let mut into = exits.filter(|e| e.to == stage);
+        into.all(|e| matches!(e.trigger, Trigger::StageAge { .. }))
+    };
+    let endings = quest.stages.iter().filter(|s| s.ending.is_some());
+    endings
+        .map(|s| s.key.clone())
+        .filter(|key| into(key))
+        .collect()
+}
+
+/// Every ending there is, apart from those that only time leads to.
+fn endings_by_talk(quest: &QuestDef) -> BTreeSet<String> {
+    let late = endings_by_time(quest);
+    let endings = quest.stages.iter().filter(|s| s.ending.is_some());
+    endings
+        .map(|s| s.key.clone())
+        .filter(|key| !late.contains(key))
+        .collect()
+}
+
+#[test]
+fn every_quest_can_be_talked_to_every_ending_and_is_never_stuck() {
+    let world = world();
+    for quest in &world.quests {
+        assert_eq!(quest_warnings(&world, quest), Vec::<String>::new());
+        assert!(!known(&world, &quest.key), "{} shows too early", quest.key);
+        let reached: BTreeSet<String> = play_every_way(&world, &quest.key).into_keys().collect();
+        assert_eq!(reached, endings_by_talk(quest), "{}", quest.key);
+    }
+}
+
+/// However one quest ends, every other can still be played to every ending.
+#[test]
+fn no_quest_blocks_another() {
+    let world = world();
+    for first in &world.quests {
+        for (ending, after) in play_every_way(&world, &first.key) {
+            for second in world.quests.iter().filter(|q| q.key != first.key) {
+                let reached: BTreeSet<String> =
+                    play_every_way(&after, &second.key).into_keys().collect();
+                assert_eq!(
+                    reached,
+                    endings_by_talk(second),
+                    "{} after {} ended at {ending}",
+                    second.key,
+                    first.key
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn no_answer_moves_an_attitude_by_more_than_a_small_step() {
+    let world = world();
+    for quest in &world.quests {
+        let topics = quest.dialogue.iter().flat_map(|d| &d.topics);
+        let nodes = quest.dialogue.iter().flat_map(|d| &d.nodes);
+        let choices = topics
+            .map(|t| &t.choice)
+            .chain(nodes.flat_map(|n| &n.choices));
+        for choice in choices {
+            let moved: i32 = choice
+                .actions
+                .iter()
+                .map(|action| match action {
+                    Action::ChangeAttitude(by) => by.abs(),
+                    Action::SetAttitude(_) => i32::MAX,
+                    _ => 0,
+                })
+                .sum();
+            assert!(moved <= MOST_ATTITUDE, "{}: {}", quest.key, choice.text);
+        }
+    }
+}
+
+/// Asking after the first line leaves the way into a quest open, and coming
+/// back from it does not repeat the last thing they said.
+#[test]
+fn a_quest_is_still_offered_after_small_talk() {
+    let mut world = world();
+    meet(&mut world, "haskel");
+    say(&mut world, &["Is the road safe?"]);
+    assert!(offered(&world).contains(&"May I see a manifest?".to_string()));
+    say(&mut world, &["May I see a manifest?"]);
+    let line = offered(&world)
+        .iter()
+        .position(|text| text == "It looks to be in order.")
+        .unwrap();
+    let events = world.apply(Command::Say { line }).unwrap();
+    assert!(events.iter().any(|event| matches!(
+        event,
+        varif_core::Event::Said { reply, .. } if reply.is_empty()
+    )));
+    assert!(offered(&world).contains(&"Is the road safe?".to_string()));
+}
+
+const NOTICE: [&str; 4] = [
+    "May I see a manifest?",
+    "Eleven men, and no names?",
+    "There is no seal on this page.",
+    "Here.",
+];
+
+#[test]
+fn holding_the_barge_costs_haskels_goodwill_and_silence_buys_it() {
+    for (answer, ending, change) in [
+        ("Hold the barge. It is your own rule.", "held", -5),
+        ("Nothing. I misread it.", "silent", 5),
+    ] {
+        let mut world = world();
+        let before = attitude(&world, "haskel");
+        meet(&mut world, "haskel");
+        say(&mut world, &NOTICE);
+        assert_eq!(stage(&world, MANIFESTS), "noticed");
+        assert!(known(&world, MANIFESTS));
+        say(&mut world, &["About the page with no seal.", answer]);
+        assert_eq!(stage(&world, MANIFESTS), ending);
+        assert_eq!(
+            attitude(&world, "haskel"),
+            before.saturating_add_signed(change)
+        );
+    }
+}
+
+/// Going to Tharra frees them too. Haskel says so when next spoken to.
+#[test]
+fn haskel_hears_who_went_over_his_head() {
+    let mut world = world();
+    let (haskel, tharra) = (
+        attitude(&world, "haskel"),
+        attitude(&world, "tharra-jhoryll"),
+    );
+    meet(&mut world, "haskel");
+    say(&mut world, &NOTICE);
+    meet(&mut world, "tharra-jhoryll");
+    say(
+        &mut world,
+        &[
+            "A barge at your market carries people with no seal beside them.",
+            "I am certain.",
+        ],
+    );
+    assert_eq!(stage(&world, MANIFESTS), "reported");
+    assert_eq!(attitude(&world, "tharra-jhoryll"), tharra + 5);
+    assert_eq!(attitude(&world, "haskel"), haskel);
+    meet(&mut world, "haskel");
+    assert_eq!(attitude(&world, "haskel"), haskel - 5);
+    assert_eq!(stage(&world, MANIFESTS), "freed");
+    say(&mut world, &["I am sorry it fell on you."]);
+    // Said once. The next talk opens as any other.
+    meet(&mut world, "haskel");
+    assert!(offered(&world).contains(&"Is the road safe?".to_string()));
+}
+
+/// The barge goes without the player, but only once they have noticed it.
+#[test]
+fn the_barge_leaves_five_days_after_it_is_noticed() {
+    let mut world = world();
+    let wait = |world: &mut World, days: u32| {
+        for _ in 0..days {
+            world.apply(Command::Wait { hours: 24 }).unwrap();
+        }
+    };
+    wait(&mut world, 6);
+    assert_eq!(stage(&world, MANIFESTS), "offer");
+    meet(&mut world, "haskel");
+    say(&mut world, &NOTICE);
+    world.apply(Command::EndConversation).unwrap();
+    wait(&mut world, 4);
+    assert_eq!(stage(&world, MANIFESTS), "noticed");
+    wait(&mut world, 1);
+    assert_eq!(outcome(&world, MANIFESTS), Some(Outcome::Failed));
+}
+
+/// Talk that feeds the suspicion reaches Ishvael.
+#[test]
+fn ishvael_hears_who_spoke_against_the_salt() {
+    let mut world = world();
+    let before = attitude(&world, "ishvael");
+    meet(&mut world, "pell");
+    say(
+        &mut world,
+        &[
+            "What do people here say of the Yhlmahni?",
+            "Do you believe it?",
+            "I will ask Ishvael.",
+        ],
+    );
+    assert!(known(&world, SALT));
+    meet(&mut world, "ishvael");
+    say(
+        &mut world,
+        &[
+            "They say your salt is cursed.",
+            "What would make them stop?",
+        ],
+    );
+    meet(&mut world, "pell");
+    say(
+        &mut world,
+        &[
+            "About the salt from the Mouth.",
+            "There may be something in what they say.",
+        ],
+    );
+    meet(&mut world, "ishvael");
+    assert_eq!(attitude(&world, "ishvael"), before - 5);
+    assert_eq!(
+        outcome(&world, SALT),
+        Some(Outcome::Other("fed the suspicion".into()))
+    );
+}
