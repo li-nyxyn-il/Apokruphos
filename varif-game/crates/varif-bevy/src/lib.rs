@@ -79,6 +79,7 @@ impl PluginGroup for VarifGamePlugins {
             .add(render::dialogue::DialoguePlugin)
             .add(render::journal::JournalPlugin)
             .add(render::fight::FightScreenPlugin)
+            .add(render::closing::ClosingPlugin)
             .add(game::title::TitlePlugin)
             .add(render::creation::CreationPlugin)
             .add(ChosenView(self.view));

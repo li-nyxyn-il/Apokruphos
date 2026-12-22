@@ -165,6 +165,12 @@ pub(super) fn people_tab(
             }
         }
     });
+    if person.is_player() && person.dead && ui.button("Revive").clicked() {
+        debug(out, DebugCommand::Revive { person: id });
+    }
+    if person.is_player() && !person.dead && ui.button("Kill (shows the closing page)").clicked() {
+        debug(out, DebugCommand::SlayPylgrym);
+    }
     if !person.is_player() {
         ui.separator();
         if let Some(attitude) = sheet.role.attitude() {

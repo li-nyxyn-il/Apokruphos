@@ -177,6 +177,9 @@ pub enum CommandError {
     NotAnNpc,
     /// A conversation is under way and must be ended first.
     InConversation,
+    /// The Pylgrym is dead, which ends the telling: nothing more can be done
+    /// in this world ([`crate::ending`]).
+    PylgrymDead,
     /// A fight is on, and only [`Command::SubmitPlans`],
     /// [`Command::AutoResolve`] and [`Command::ChooseFate`] are accepted.
     InFight,
@@ -347,6 +350,9 @@ impl fmt::Display for CommandError {
                 "an area to reveal may be at most {MAX_AREA_SIDE} cells across"
             ),
             CommandError::NotHere => write!(f, "they are not here"),
+            CommandError::PylgrymDead => {
+                write!(f, "the Pylgrym is dead, and this telling is over")
+            }
             CommandError::InFight => {
                 write!(
                     f,

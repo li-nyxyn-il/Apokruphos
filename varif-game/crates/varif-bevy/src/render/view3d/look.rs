@@ -111,8 +111,9 @@ fn may_look(
     journal: Option<&JournalOpen>,
 ) -> bool {
     let in_world = mode.is_some_and(|mode| !matches!(mode.get(), Mode::Title | Mode::Editor));
-    let busy = world.is_some_and(|world| world.0.conversation.is_some() || world.0.fight.is_some())
-        || queue.is_some_and(|queue| queue.0.card().is_some())
+    let busy = world.is_some_and(|GameWorld(world)| {
+        world.conversation.is_some() || world.fight.is_some() || world.pylgrym_dead()
+    }) || queue.is_some_and(|queue| queue.0.card().is_some())
         || strategy.is_some_and(|strategy| strategy.active)
         || journal.is_some_and(|journal| journal.0);
     in_world && !busy

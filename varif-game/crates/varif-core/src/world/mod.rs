@@ -366,6 +366,14 @@ pub struct World {
     /// kept is of a journey under way.
     #[serde(default = "yes")]
     pub journey_started: bool,
+    /// The day the journey started. `None` before it does, and in a save
+    /// from before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_on: Option<Date>,
+    /// How the Pylgrym died, once they have ([`crate::ending`]). Nothing
+    /// changes the world after that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallen: Option<crate::ending::Fallen>,
     pub rng: Rng,
     /// The seed the world was made from, kept apart from [`World::rng`] so
     /// that keyed draws ([`crate::rng::derive`]) never take a number off the

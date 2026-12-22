@@ -25,6 +25,7 @@ pub mod data;
 pub mod dialogue;
 pub mod edits;
 pub mod encounter;
+pub mod ending;
 pub mod faction;
 pub mod fatigue;
 pub mod ids;
@@ -120,6 +121,7 @@ pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
 pub use ids::{PersonId, PlaceId, SiteId};
+pub use ending::{ClosingPage, Fallen, Slayer};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
 pub use lighting::{

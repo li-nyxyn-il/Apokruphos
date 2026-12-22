@@ -296,6 +296,8 @@ fn build_world(
         time_scale: 1,
         clock_paused: false,
         journey_started: false,
+        started_on: None,
+        fallen: None,
         rng: Rng::new(start.seed),
         game_seed: Some(start.seed),
         next_fight_id: 0,
