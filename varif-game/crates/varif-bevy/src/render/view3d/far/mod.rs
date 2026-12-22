@@ -47,6 +47,7 @@ use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_4, SQRT_2, TAU};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
@@ -769,6 +770,9 @@ pub(crate) fn stream_far_terrain(
                         MeshMaterial3d(material.0.clone()),
                         Transform::from_translation(level_position(&key.frame, *origin)),
                         FarLevel(key.frame),
+                        // Its shadows are baked, and its coarse ground would
+                        // shade the near ground it lies under.
+                        NotShadowCaster,
                     ))
                     .id();
                 if let Some((_, old)) = far.drawn[level].replace((key, entity)) {

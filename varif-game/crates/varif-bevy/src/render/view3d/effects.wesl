@@ -8,14 +8,15 @@
 //   along the pixel's ray and cut off at the surface depth, so they are
 //   depth-tested against the ground.
 // - `composite_fragment` runs after the outline pass: the sky
-//   dome where ID == 0 (ramp gradient, 2x2 ordered dither anchored to the dome,
-//   sun disc and glow), distance haze in 4 undithered bands on surfaces, the
+//   dome where ID == 0 (the lighting key's two sky colours in bands, 2x2
+//   ordered dither anchored to the dome, sun, moon and stars), distance haze in 4 undithered bands on surfaces, the
 //   EFFECTS target over that. The result stays HDR: Bevy's bloom and tone
 //   curve run after it.
 //
-// Every colour an effect adds is looked up in the palette ramp table (D19):
-// a ramp row and a 0..1 position, blended between adjacent steps. No effect
-// takes a free RGB colour.
+// The sky's, the air's, the moon's and the stars' colours come from the
+// lighting file (Lighting System Spec B7) and may be off the palette (D19 as
+// revised). Fire and the region's sun colour are read from the palette's ramp
+// table: a ramp row and a 0..1 position, blended between adjacent steps.
 // `effects.rs` mirrors this file on the CPU for the headless tests.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
@@ -36,22 +37,28 @@ struct EffectsUniform {
     dome_cell: f32,
     fire_count: u32,
     time_step: u32,
-    sky_row: u32,
-    haze_row: u32,
-    gold_row: u32,
     torch_row: u32,
-    // How bright the haze, the fog and the smoke are: 1 by day.
-    air: f32,
     // The region's sun colour (step 59): its ramp row and place along it.
     sun_row: u32,
     sun_pos: f32,
     star_count: u32,
-    // xyz: a star's direction; w: its place on the gold ramp.
+    // xyz: a star's direction; w: how far it is turned to `star_twinkle`.
     stars: array<vec4<f32>, 36>,
     // Chimney smoke (step 61). xyz: a smoking chimney's top.
     smokes: array<vec4<f32>, 3>,
     // xyz: the smoke's drift across a metre up; w: how high it rises.
     smoke_lean: vec4<f32>,
+    // Linear colours. w of `fog_colour`: how much of the sun shows.
+    sky_zenith: vec4<f32>,
+    sky_horizon: vec4<f32>,
+    fog_colour: vec4<f32>,
+    // xyz: toward the moon; w: how much of its disc shows.
+    moon_dir: vec4<f32>,
+    moon_disc: vec4<f32>,
+    moon_shade: vec4<f32>,
+    // w: how much of the stars shows.
+    star_colour: vec4<f32>,
+    star_twinkle: vec4<f32>,
     smoke_count: u32,
 }
 
@@ -70,13 +77,16 @@ var surface_tex: texture_2d<f32>;
 var effects_tex: texture_2d<f32>;
 
 const SKY_TOP: f32 = 1.0471976; // 60 degrees: the zenith colour is reached here.
-const SKY_BANDS: f32 = 4.0;
+const SKY_LEVELS: f32 = 16.0;
 const SUN_RADIUS: f32 = 0.0104720; // 0.6 degrees.
 const SUN_GLOW: f32 = 0.1396263; // 8 degrees.
 const SUN_GLOW_STRENGTH: f32 = 0.6;
 const HAZE_SUN_TINT: f32 = 0.3;
 const FOG_SUN_TINT: f32 = 0.2;
-const FOG_COLOUR_POS: f32 = 1.0;
+const MOON_RADIUS: f32 = 0.0104720; // 0.6 degrees.
+const MOON_GLOW: f32 = 0.0523599; // 3 degrees.
+const MOON_GLOW_STRENGTH: f32 = 0.15;
+const MOON_SHADE: f32 = 0.45;
 const ALPHA_STEPS: f32 = 6.0;
 const MARCH_STEPS: u32 = 8u;
 const FIRE_GRID: f32 = 10.0;
@@ -88,7 +98,7 @@ const SMOKE_SPREAD: f32 = 0.12;
 const SMOKE_GRID: f32 = 3.0;
 const SMOKE_RISE_PER_STEP: f32 = 0.1;
 const SMOKE_DENSITY: f32 = 1.5;
-const SMOKE_COLOUR_POS: f32 = 0.4;
+const SMOKE_SHADE: f32 = 0.6;
 
 fn hash_u32(v_in: u32) -> u32 {
     var v = v_in;
@@ -121,16 +131,55 @@ fn sun_colour() -> vec3<f32> {
     return ramp_colour(fx.sun_row, fx.sun_pos);
 }
 
-// The place on the gold ramp of a star in dome `cell`, or -1 for none.
-fn star_at(cell: vec2<i32>) -> f32 {
+// The sky `base` at `pixel` with the star there, if any, over it. A star is
+// the one pixel its direction falls in, never more, and the moon hides it.
+fn stars_over(base: vec3<f32>, pixel: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
+    if fx.star_colour.w <= 0.0 {
+        return base;
+    }
     for (var i = 0u; i < min(fx.star_count, 36u); i = i + 1u) {
         let s = fx.stars[i];
-        let at = vec2<i32>(floor(vec2<f32>(atan2(s.x, -s.z), asin(clamp(s.y, -1.0, 1.0))) / fx.dome_cell));
-        if all(at == cell) {
-            return s.w;
+        let v = (vec4<f32>(s.xyz, 0.0) * fx.world_from_view).xyz;
+        if v.z > -1e-4 || dot(s.xyz, fx.moon_dir.xyz) > cos(MOON_RADIUS) {
+            continue;
+        }
+        let ndc = vec2<f32>(v.x / fx.view_from_clip[0][0], v.y / fx.view_from_clip[1][1]) / -v.z;
+        let at = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * vec2<f32>(dims);
+        if all(vec2<i32>(floor(at)) == pixel) {
+            let star = mix(fx.star_colour.rgb, fx.star_twinkle.rgb, s.w);
+            return mix(base, star, fx.star_colour.w);
         }
     }
-    return -1.0;
+    return base;
+}
+
+// The sky `base` along `dir` with the moon over it: a ball lit from where the
+// sun is, in its shade colour toward the edge of the dark, and a small glow
+// that wanes with it. The dark part shows only the glow.
+fn moon_over(base: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
+    let moon = fx.moon_dir.xyz;
+    let away = acos(clamp(dot(dir, moon), -1.0, 1.0));
+    if fx.moon_dir.w <= 0.0 || away >= MOON_GLOW {
+        return base;
+    }
+    let to_sun = clamp(dot(moon, fx.sun_dir.xyz), -1.0, 1.0);
+    let full = (1.0 - to_sun) * 0.5;
+    let glow = posterise(1.0 - away / MOON_GLOW) * MOON_GLOW_STRENGTH * full;
+    let around = mix(base, fx.moon_disc.rgb, glow * fx.moon_dir.w);
+    if away >= MOON_RADIUS {
+        return around;
+    }
+    // The point of the ball seen here: `out` toward the eye, `side` toward
+    // the sun across the disc.
+    let across = (dir - moon * dot(dir, moon)) / sin(MOON_RADIUS);
+    let out = sqrt(max(1.0 - dot(across, across), 0.0));
+    let side = dot(across, fx.sun_dir.xyz - moon * to_sun);
+    let light = side - out * to_sun;
+    if light <= 0.0 {
+        return around;
+    }
+    let colour = select(fx.moon_disc.rgb, fx.moon_shade.rgb, light < MOON_SHADE);
+    return mix(around, colour, fx.moon_dir.w);
 }
 
 fn linear_distance(ndc_depth: f32) -> f32 {
@@ -201,7 +250,7 @@ fn fog_over(ray: Ray) -> vec4<f32> {
         depth = depth + fx.fog_min.w * (1.0 - up) * dt;
     }
     let alpha = posterise(1.0 - exp(-depth));
-    let colour = mix(ramp_colour(fx.haze_row, FOG_COLOUR_POS), sun_colour(), FOG_SUN_TINT) * fx.air;
+    let colour = mix(fx.fog_colour.rgb, sun_colour(), FOG_SUN_TINT * fx.fog_colour.w);
     return vec4<f32>(colour * alpha, alpha);
 }
 
@@ -297,7 +346,7 @@ fn smoke_over(ray: Ray, k: u32) -> vec4<f32> {
     if alpha <= 0.0 {
         return vec4<f32>(0.0);
     }
-    let colour = mix(ramp_colour(fx.haze_row, SMOKE_COLOUR_POS), sun_colour(), FOG_SUN_TINT) * fx.air;
+    let colour = mix(fx.fog_colour.rgb * SMOKE_SHADE, sun_colour(), FOG_SUN_TINT * fx.fog_colour.w);
     return vec4<f32>(colour * alpha, alpha);
 }
 
@@ -342,38 +391,34 @@ fn effects_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
 // --- Composite ---------------------------------------------------------------
 
-// The sky dome along `dir`: the mode's sky ramp from horizon (lightest) to
-// SKY_TOP (darkest) in SKY_BANDS bands a step, 2x2 ordered dither on dome
-// cells, then the sun disc and its glow.
+// The sky dome along `dir`: from the horizon's colour to the zenith's at
+// SKY_TOP in SKY_LEVELS bands, turning fastest near the horizon, 2x2 ordered
+// dither on dome cells, then the moon, or the sun disc and its glow.
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     let elevation = asin(clamp(dir.y, -1.0, 1.0));
     let azimuth = atan2(dir.x, -dir.z);
-    let first = textureLoad(ramp_tex, vec2<i32>(0, i32(fx.sky_row)), 0);
-    let steps = max(u32(round(first.a * 255.0)), 1u);
-    let pos = 1.0 - clamp(elevation / SKY_TOP, 0.0, 1.0);
-    let levels = SKY_BANDS * f32(steps - 1u);
-    let x = pos * levels;
+    let low = 1.0 - clamp(elevation / SKY_TOP, 0.0, 1.0);
+    let x = low * low * low * SKY_LEVELS;
     let cell = vec2<i32>(floor(vec2<f32>(azimuth, elevation) / fx.dome_cell));
     var bayer = array<f32, 4>(0.125, 0.625, 0.875, 0.375);
     let threshold = bayer[u32(cell.x & 1) + 2u * u32(cell.y & 1)];
     let level = floor(x) + select(0.0, 1.0, fract(x) > threshold);
-    var colour = ramp_colour(fx.sky_row, min(level, levels) / max(levels, 1.0));
+    var colour = mix(fx.sky_zenith.rgb, fx.sky_horizon.rgb, min(level, SKY_LEVELS) / SKY_LEVELS);
+    colour = moon_over(colour, dir);
+    let shows = fx.fog_colour.w;
     let to_sun = acos(clamp(dot(dir, fx.sun_dir.xyz), -1.0, 1.0));
     if to_sun < SUN_RADIUS {
-        return sun_colour();
-    }
-    let star = star_at(cell);
-    if star >= 0.0 {
-        return ramp_colour(fx.gold_row, star);
+        return mix(colour, sun_colour(), shows);
     }
     if to_sun < SUN_GLOW {
         let glow = posterise(1.0 - to_sun / SUN_GLOW) * SUN_GLOW_STRENGTH;
-        colour = mix(colour, ramp_colour(fx.gold_row, 0.75), glow);
+        colour = mix(colour, sun_colour(), glow * shows);
     }
     return colour;
 }
 
-// Haze over a surface `distance` metres along `dir`: 4 bands, no dither.
+// Haze over a surface `distance` metres along `dir`: 4 bands, no dither, each
+// nearer the colour of the sky at the horizon.
 fn haze(surface: vec3<f32>, distance: f32, dir: vec3<f32>) -> vec3<f32> {
     var band = 0u;
     for (var i = 0u; i < 4u; i = i + 1u) {
@@ -385,8 +430,9 @@ fn haze(surface: vec3<f32>, distance: f32, dir: vec3<f32>) -> vec3<f32> {
         return surface;
     }
     let amount = fx.haze_amounts[band - 1u];
-    let toward_sun = pow(max(dot(dir, fx.sun_dir.xyz), 0.0), 4.0) * HAZE_SUN_TINT;
-    let tint = mix(ramp_colour(fx.haze_row, f32(band) / 4.0), sun_colour(), toward_sun) * fx.air;
+    let toward_sun = pow(max(dot(dir, fx.sun_dir.xyz), 0.0), 4.0) * HAZE_SUN_TINT * fx.fog_colour.w;
+    let air = mix(fx.fog_colour.rgb, fx.sky_horizon.rgb, f32(band) / 4.0);
+    let tint = mix(air, sun_colour(), toward_sun);
     return mix(surface, tint, amount);
 }
 
@@ -398,7 +444,7 @@ fn composite_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let ray = pixel_ray(p, dims, textureLoad(depth_tex, p, 0));
     var base: vec3<f32>;
     if id == 0u {
-        base = sky(ray.dir);
+        base = stars_over(sky(ray.dir), p, dims);
     } else {
         base = haze(textureLoad(surface_tex, p, 0).rgb, ray.surface, ray.dir);
     }

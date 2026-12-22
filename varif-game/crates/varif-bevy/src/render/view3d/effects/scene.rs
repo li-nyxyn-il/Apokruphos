@@ -38,6 +38,8 @@ pub(super) fn cell_height(stream: &TerrainStream, cell: WorldCell) -> Option<f32
 #[derive(SystemParam)]
 pub(crate) struct FrameSetting<'w> {
     lighting: Res<'w, SurfaceLighting>,
+    light: Res<'w, LightingState>,
+    keys: Res<'w, LightingKeys>,
     sky: Option<Res<'w, SkyLight>>,
     rig: Res<'w, CameraRig>,
     time: Res<'w, Time>,
@@ -57,6 +59,8 @@ pub(crate) fn update_effects_frame(
     let GroundView { origin, stream, .. } = ground;
     let FrameSetting {
         lighting,
+        light,
+        keys,
         sky,
         rig,
         time,
@@ -104,7 +108,7 @@ pub(crate) fn update_effects_frame(
             }
         }
     }
-    let rows = EffectRows::new(palette, lighting.mode);
+    let rows = EffectRows::new(palette);
     let rows = match &sky {
         Some(sky) => rows.with_sun(palette, &sky.sun_colour),
         None => rows,
@@ -114,6 +118,8 @@ pub(crate) fn update_effects_frame(
     } else {
         sky.as_ref().map_or(HAZE_BANDS, |sky| sky.haze_bands)
     };
+    let time_step = (time.elapsed_secs() * FIRE_STEPS_PER_SECOND) as u32;
+    let file = &keys.0;
     let wanted = EffectsFrame {
         // The sun disc and haze follow the sun at the whole minute; the
         // surfaces' light steps (and is opposite the sun at night).
@@ -124,13 +130,22 @@ pub(crate) fn update_effects_frame(
         fog,
         fires,
         dome_cell: rig.fov_degrees().to_radians() / crate::render::view3d::CANVAS_3D.x as f32,
-        time_step: (time.elapsed_secs() * FIRE_STEPS_PER_SECOND) as u32,
+        time_step,
         sun_pos: rows.sun_pos(palette),
         rows,
-        stars: sky.as_ref().map_or_else(Vec::new, |sky| sky.stars.clone()),
+        stars: sky.as_ref().map_or_else(Vec::new, |sky| {
+            let turned = |star| twinkle(star, time_step, file.stars.twinkle_share);
+            sky.stars.iter().map(|s| (s.dir, turned(s))).collect()
+        }),
         haze_bands,
         smokes,
-        air: LightLook::of(lighting.mode).air,
+        light: if in_strategy {
+            LightingState::clear_day(file)
+        } else {
+            *light
+        },
+        star_colours: [file.stars.colour, file.stars.twinkle_colour].map(linear),
+        moon_colours: [file.moon.disc, file.moon.shade].map(linear),
         smoke_lean: smoke_lean(sky.as_ref().and_then(|sky| sky.weather)),
     };
     match frame {

@@ -1,3 +1,4 @@
+use super::super::lighting::LightLook;
 use super::*;
 use bevy::camera::{CameraProjection, PerspectiveProjection};
 
@@ -61,6 +62,10 @@ fn camera(yaw: f32) -> (Mat4, Mat4, PerspectiveProjection) {
     (clip_from_view, world_from_view, projection)
 }
 
+fn keys() -> LightingKeys {
+    LightingKeys::default()
+}
+
 /// The test scene: flat "Grass Mid" ground (id 1) under the sky, a fire
 /// 6 m ahead, a fog bank 30 m ahead, and the sun low in front.
 fn scene(palette: &Palette, yaw: f32, far_ground: bool) -> (EffectsCpu, CompositeInput) {
@@ -85,12 +90,14 @@ fn scene_with(
         fires: vec![(Vec3::new(0.5, 0.0, -6.0), 0.5, 1.4)],
         dome_cell: 60f32.to_radians() / W as f32,
         time_step: 7,
-        rows: EffectRows::new(palette, LightMode::Day),
+        rows: EffectRows::new(palette),
         sun_pos: 1.0,
         stars: Vec::new(),
         haze_bands: HAZE_BANDS,
         smokes: Vec::new(),
-        air: 1.0,
+        light: LightingState::clear_day(&keys().0),
+        star_colours: [keys().0.stars.colour, keys().0.stars.twinkle_colour].map(linear),
+        moon_colours: [keys().0.moon.disc, keys().0.moon.shade].map(linear),
         smoke_lean: Vec3::ZERO,
     };
     edit(&mut frame);
@@ -132,27 +139,14 @@ fn scene_with(
     (fx, input)
 }
 
-/// Done when (Pixel Vista roadmap step 48): the effect hue check
-/// passes, and surfaces stay 100% in palette. Over a frame with sky,
-/// sun, a fire and a fog bank on grass: every pixel an effect touched
-/// keeps to the hues of what it was blended from (no stray hue), and
-/// every pixel no effect touched is its surface's exact palette colour.
-/// A stray hue put in by hand fails the check.
+/// Over a frame with sky, sun, a fire and a fog bank on grass, every pixel
+/// no effect touched is its surface's exact palette colour.
 #[test]
-fn the_effect_hue_check_passes_and_surfaces_stay_in_palette() {
+fn surfaces_no_effect_touches_stay_in_the_palette() {
     let palette = Palette::bundled();
     for far_ground in [false, true] {
         let (fx, input) = scene(&palette, 0.0, far_ground);
         let output = fx.composite(&input);
-        let rows = fx_rows(&palette);
-        let failing = hue_check(&palette, rows, &input, &output);
-        assert!(
-            failing.is_empty(),
-            "{} pixels stray in hue, first at {:?}: {:?}",
-            failing.len(),
-            failing.first().map(|&i| (i as u32 % W, i as u32 / W)),
-            failing.first().map(|&i| output[i])
-        );
         let mut clear = 0;
         for (i, pixel) in output.iter().enumerate() {
             if pixel.covered {
@@ -172,83 +166,153 @@ fn the_effect_hue_check_passes_and_surfaces_stay_in_palette() {
             assert!(clear > 0, "some ground is clear of every effect");
         }
     }
-
-    // And the check does catch a stray hue: a saturated green where
-    // the fire is.
-    let (fx, input) = scene(&palette, 0.0, false);
-    let mut output = fx.composite(&input);
-    let fire = output
-        .iter()
-        .position(|p| p.covered && p.sources & source::FIRE != 0)
-        .expect("a fire pixel");
-    output[fire].rgb = [40, 200, 40];
-    let failing = hue_check(&palette, fx_rows(&palette), &input, &output);
-    assert_eq!(failing, vec![fire]);
 }
 
-fn fx_rows(palette: &Palette) -> EffectRows {
-    EffectRows::new(palette, LightMode::Day)
+/// A direction `az` degrees east of north and `el` up.
+fn up(az: f32, el: f32) -> Vec3 {
+    let (az, el) = (az.to_radians(), el.to_radians());
+    Vec3::new(az.sin() * el.cos(), el.sin(), -az.cos() * el.cos())
 }
 
-/// Step 59: a golden-hour frame with the region's sun colour and the
-/// stars out keeps the hue check, with the sun disc in the region's
-/// colour and each star one dome cell of a gold step.
+/// A clear night's light, the moon toward `moon`.
+fn night(moon: Vec3) -> LightingState {
+    let file = keys().0;
+    LightingState {
+        look: LightLook::of(file.key(varif_core::TimeKey::Night)),
+        illuminance: 0.0,
+        toward: moon,
+        sun_show: 0.0,
+        moon_dir: moon,
+        moon_show: 1.0,
+        star_show: 1.0,
+    }
+}
+
+/// The sun disc is the region's colour, or the default for a colour the
+/// palette hasn't got.
 #[test]
-fn a_golden_hour_with_stars_keeps_the_hue_check() {
+fn the_sun_disc_is_the_regions_colour() {
     let palette = Palette::bundled();
-    let rows = EffectRows::new(&palette, LightMode::Golden).with_sun(&palette, "Sunset Gold");
-    let sun_pos = rows.sun_pos(&palette);
-    let up = |az: f32, el: f32| {
-        let (az, el) = (az.to_radians(), el.to_radians());
-        Vec3::new(az.sin() * el.cos(), el.sin(), -az.cos() * el.cos())
-    };
-    let stars = vec![
-        Star {
-            dir: up(5.0, 12.0),
-            major: true,
-        },
-        Star {
-            dir: up(-8.0, 20.0),
-            major: false,
-        },
-    ];
+    let plain = EffectRows::new(&palette);
+    let rows = plain.with_sun(&palette, "Sunset Gold");
     let sun = up(10.0, 3.0);
-    let (fx, input) = scene_with(&palette, 0.0, true, |frame| {
+    let (fx, _) = scene_with(&palette, 0.0, true, |frame| {
         frame.rows = rows;
-        frame.sun_pos = sun_pos;
+        frame.sun_pos = rows.sun_pos(&palette);
         frame.sun_dir = sun;
-        frame.stars = stars.clone();
     });
-    let output = fx.composite(&input);
-    let failing = hue_check(&palette, rows, &input, &output);
-    assert!(failing.is_empty(), "{} pixels stray in hue", failing.len());
-    // The disc is the region's colour.
-    let sunset_gold = palette
+    let gold = palette
         .swatches
         .iter()
         .find(|s| s.name == "Sunset Gold")
         .unwrap()
         .rgb;
-    let disc = fx.sky(sun).0;
-    let want = Vec3::from_array(sunset_gold.map(srgb_to_linear));
-    assert!((disc - want).length() < 1e-5, "{disc} vs {want}");
-    // The stars: Star Gold for an Akstada, Ornament Gold for a minor.
-    assert_eq!(
-        fx.sky(stars[0].dir),
-        (fx.ramp_colour(rows.gold, MAJOR_STAR_POS), source::STAR)
-    );
-    assert_eq!(
-        fx.sky(stars[1].dir),
-        (fx.ramp_colour(rows.gold, MINOR_STAR_POS), source::STAR)
-    );
-    // Two dome cells away the sky is plain sky.
-    let cell = 60f32.to_radians() / W as f32;
-    let beside = up(5.0 + 2.0 * cell.to_degrees(), 12.0);
-    assert_eq!(fx.sky(beside).1 & source::STAR, 0);
-    // An unknown sun colour keeps the default.
-    let plain = EffectRows::new(&palette, LightMode::Golden);
+    assert!((fx.sky(sun).0 - linear(gold)).length() < 1e-5);
     assert_eq!(plain.with_sun(&palette, "No Such Colour"), plain);
     assert_eq!(plain.sun_pos(&palette), 1.0);
+}
+
+/// Every star is one pixel, near the zenith as at the horizon, in Star Red
+/// or on its way to Signal Red, never brighter.
+#[test]
+fn each_star_is_one_red_pixel() {
+    let palette = Palette::bundled();
+    let stars = vec![
+        (up(5.0, 12.0), 0.0),
+        (up(-8.0, 9.0), 1.0),
+        (up(-20.0, 5.0), 0.5),
+        // Behind the camera.
+        (up(180.0, 12.0), 0.0),
+        // Behind the moon.
+        (up(20.0, 10.0), 0.0),
+    ];
+    let (fx, input) = scene_with(&palette, 0.0, true, |frame| {
+        frame.light = night(up(20.0, 10.0));
+        frame.sun_dir = up(200.0, -10.0);
+        frame.stars = stars.clone();
+        frame.fires.clear();
+        frame.fog = None;
+    });
+    let output = fx.composite(&input);
+    let drawn: Vec<[u8; 3]> = output
+        .iter()
+        .filter(|p| p.sources & source::STAR != 0)
+        .map(|p| p.rgb)
+        .collect();
+    assert_eq!(drawn.len(), 3, "{drawn:?}");
+    assert!(drawn.contains(&[0xE8, 0x1F, 0x1F]));
+    assert!(drawn.contains(&[0xA6, 0x13, 0x13]));
+    assert!(drawn.iter().all(|c| c[0] <= 0xE8 && c[1] <= 0x1F));
+}
+
+/// About a tenth of the stars twinkle, in twelve steps a second to the other
+/// colour and back, and not all together; the rest never change.
+#[test]
+fn a_tenth_of_the_stars_twinkle() {
+    let star = |seed| Star {
+        dir: Vec3::Y,
+        major: false,
+        seed,
+    };
+    let beats: Vec<Vec<f32>> = (0..2_000)
+        .map(|seed| {
+            (0..24)
+                .map(|step| twinkle(&star(seed), step, 0.1))
+                .collect()
+        })
+        .collect();
+    let moving: Vec<_> = beats
+        .iter()
+        .filter(|b| b.iter().any(|&t| t > 0.0))
+        .collect();
+    assert!((150..250).contains(&moving.len()), "{}", moving.len());
+    for beat in &moving {
+        assert!(beat.contains(&0.0) && beat.contains(&1.0));
+        assert_eq!(beat[..12], beat[12..], "it repeats every second");
+    }
+    assert!(moving.iter().any(|b| b[0] != moving[0][0]));
+}
+
+/// The moon's lit side faces the sun: all of it when full, half at the
+/// quarter, none when new, with the copper shade along the edge of the dark.
+#[test]
+fn the_moon_shows_its_phase() {
+    let palette = Palette::bundled();
+    let moon = up(0.0, 20.0);
+    let lit = |sun: Vec3| {
+        let (fx, _) = scene_with(&palette, 0.0, true, |frame| {
+            frame.light = night(moon);
+            frame.sun_dir = sun;
+        });
+        let (mut disc, mut shade, mut east) = (0, 0, 0);
+        for i in -10..=10 {
+            for j in -10..=10 {
+                let (x, y) = (i as f32 * 0.05, j as f32 * 0.05);
+                if x.hypot(y) > 0.55 {
+                    continue;
+                }
+                let at = fx.sky(up(x / 20f32.to_radians().cos(), 20.0 + y)).0;
+                let is = |rgb| (at - linear(rgb)).length() < 1e-4;
+                let (d, s) = (is([0xBE, 0x8B, 0x54]), is([0xBB, 0x62, 0x22]));
+                disc += u32::from(d);
+                shade += u32::from(s);
+                east += u32::from((d || s) && i > 0);
+            }
+        }
+        (disc, shade, east)
+    };
+    let (disc, shade, _) = lit(-moon);
+    let whole = disc + shade;
+    assert!(disc > 3 * shade && whole > 300, "{disc} {shade}");
+    let (disc, shade, east) = lit(Vec3::X);
+    let half = disc + shade;
+    assert!(shade > 0 && disc > 0);
+    assert!(
+        (half as f32 / whole as f32 - 0.5).abs() < 0.1,
+        "{half} {whole}"
+    );
+    assert!(east as f32 > 0.9 * half as f32, "lit from the east");
+    assert_eq!(lit(moon), (0, 0, 0));
 }
 
 /// Torches stand at the town sites nearest the start, never more than
@@ -292,16 +356,13 @@ fn pixel_of(fx: &EffectsCpu, p: Vec3) -> (u32, u32) {
     )
 }
 
-/// Chimney smoke (step 61) keeps the hue check: it is the haze ramp
-/// tinted toward the sun colour, never blooms, and covers some sky
-/// above the chimney.
+/// Chimney smoke (step 61) never blooms, and covers some sky above the
+/// chimney.
 #[test]
-fn chimney_smoke_keeps_the_hue_check_and_never_blooms() {
+fn chimney_smoke_never_blooms() {
     let palette = Palette::bundled();
     let (fx, input) = chimney_scene(&palette, Vec3::ZERO);
     let output = fx.composite(&input);
-    let failing = hue_check(&palette, fx_rows(&palette), &input, &output);
-    assert!(failing.is_empty(), "{} pixels stray in hue", failing.len());
     let smoky: Vec<usize> = (0..output.len())
         .filter(|&i| output[i].sources & source::SMOKE != 0)
         .collect();
@@ -397,7 +458,10 @@ fn the_shader_holds_every_star_and_smoke() {
         ("SMOKE_GRID", SMOKE_GRID),
         ("SMOKE_RISE_PER_STEP", SMOKE_RISE_PER_STEP),
         ("SMOKE_DENSITY", SMOKE_DENSITY),
-        ("SMOKE_COLOUR_POS", SMOKE_COLOUR_POS),
+        ("SMOKE_SHADE", SMOKE_SHADE),
+        ("SKY_LEVELS", SKY_LEVELS),
+        ("MOON_GLOW_STRENGTH", MOON_GLOW_STRENGTH),
+        ("MOON_SHADE", MOON_SHADE),
     ] {
         let line = format!("const {name}: f32 = ");
         let at = EFFECTS_SHADER_SOURCE.find(&line).expect(name) + line.len();
@@ -411,8 +475,8 @@ fn the_shader_holds_every_star_and_smoke() {
 fn effect_colours_are_blends_of_adjacent_ramp_steps() {
     let palette = Palette::bundled();
     let (fx, _) = scene(&palette, 0.0, false);
-    let rows = fx_rows(&palette);
-    for row in [rows.sky, rows.haze, rows.gold, rows.torch] {
+    let rows = EffectRows::new(&palette);
+    for row in [rows.sun, rows.torch] {
         let steps = &fx.ramps[row as usize];
         for k in 0..=40 {
             let pos = k as f32 / 40.0;
@@ -442,8 +506,8 @@ fn the_sky_is_banded_and_dithered_on_the_dome_not_the_screen() {
         let dir = Vec3::new(az.sin() * el.cos(), el.sin(), -az.cos() * el.cos());
         assert_eq!(ahead.sky(dir), turned.sky(dir));
     }
-    // Going up the dome, the sky takes only its band colours: 4 a
-    // ramp step, the dither choosing between neighbouring bands.
+    // Going up the dome, the sky takes only its band colours, the dither
+    // choosing between neighbouring bands.
     let mut colours = Vec::new();
     for k in 0..400 {
         let el = (k as f32 / 400.0) * 70f32.to_radians();
@@ -456,10 +520,7 @@ fn the_sky_is_banded_and_dithered_on_the_dome_not_the_screen() {
         .collect();
     distinct.sort_unstable();
     distinct.dedup();
-    let steps = ahead.ramps[fx_rows(&palette).sky as usize].len();
-    let levels = SKY_BANDS as usize * (steps - 1) + 1;
-    assert!(distinct.len() <= levels, "{} colours", distinct.len());
-    assert!(distinct.len() > steps, "banded finer than the ramp");
+    assert_eq!(distinct.len(), SKY_LEVELS as usize + 1);
 }
 
 #[test]
@@ -507,15 +568,15 @@ fn only_the_fire_blooms_and_the_fog_is_depth_tested() {
     assert!(output.iter().all(|p| p.sources & source::FIRE == 0));
 }
 
-/// Unlit air is dark: with the air dimmed for the night, the fog bank is no
-/// brighter than that share of its daylight colour.
+/// At night the fog bank is the night key's near-black, with none of the
+/// sun's colour in it.
 #[test]
-fn the_fog_dims_with_the_air() {
+fn the_fog_is_dark_at_night() {
     let palette = Palette::bundled();
-    let brightest = |air: f32| {
+    let brightest = |light: LightingState| {
         let (fx, input) = scene_with(&palette, 0.0, false, |frame| {
             frame.fires.clear();
-            frame.air = air;
+            frame.light = light;
         });
         (0..W * H)
             .map(|i| {
@@ -524,18 +585,8 @@ fn the_fog_dims_with_the_air() {
             })
             .fold(0.0, f32::max)
     };
-    let day = brightest(1.0);
-    assert!(day > 0.1, "{day}");
-    assert!((brightest(0.03) - day * 0.03).abs() < 1e-6);
-}
-
-#[test]
-fn hue_arcs_wrap_round() {
-    use std::f64::consts::PI;
-    let (start, width) = hue_arc(&[3.0, -3.0]).unwrap();
-    assert!((width - (2.0 * PI - 6.0)).abs() < 1e-9);
-    assert!((start - 3.0).abs() < 1e-9);
-    let (start, width) = hue_arc(&[0.1, 0.5, 0.3]).unwrap();
-    assert!((start - 0.1).abs() < 1e-9 && (width - 0.4).abs() < 1e-9);
-    assert_eq!(hue_arc(&[]), None);
+    assert!(brightest(LightingState::clear_day(&keys().0)) > 0.1);
+    let night = night(Vec3::Y);
+    let dark = brightest(night);
+    assert!(dark > 0.0 && dark <= night.look.fog.max_element());
 }

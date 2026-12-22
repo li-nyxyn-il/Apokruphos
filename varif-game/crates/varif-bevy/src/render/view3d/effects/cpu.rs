@@ -1,8 +1,8 @@
-//! The CPU reference that matches effects.wesl, and the hue checks built on it.
+//! The CPU reference that matches effects.wesl.
 
 use super::*;
 
-/// What an effect pixel was made from, for the hue check.
+/// What an effect pixel was made from.
 pub mod source {
     pub const SKY: u8 = 1;
     pub const HAZE: u8 = 2;
@@ -10,6 +10,7 @@ pub mod source {
     pub const FIRE: u8 = 8;
     pub const STAR: u8 = 16;
     pub const SMOKE: u8 = 32;
+    pub const MOON: u8 = 64;
 }
 
 /// A colour from 8-bit sRGB to linear.
@@ -122,18 +123,70 @@ impl EffectsCpu {
         self.ramp_colour(self.uniform.sun_row, self.uniform.sun_pos)
     }
 
-    /// The place on the gold ramp of a star in dome `cell`, if there is one.
-    fn star_at(&self, cell: IVec2) -> Option<f32> {
+    /// The sky `base` at pixel `(x, y)` with the star there, if any, over
+    /// it, and whether there is one.
+    pub fn stars_over(&self, base: Vec3, x: u32, y: u32, width: u32, height: u32) -> (Vec3, bool) {
         let u = &self.uniform;
-        u.stars[..(u.star_count as usize).min(MAX_STARS)]
-            .iter()
-            .find(|s| {
-                let star = (Vec2::new(s.x.atan2(-s.z), s.y.clamp(-1.0, 1.0).asin()) / u.dome_cell)
-                    .floor()
-                    .as_ivec2();
-                star == cell
-            })
-            .map(|s| s.w)
+        if u.star_colour.w <= 0.0 {
+            return (base, false);
+        }
+        let pixel = IVec2::new(x as i32, y as i32);
+        for s in &u.stars[..(u.star_count as usize).min(MAX_STARS)] {
+            let v = (u.world_from_view.transpose() * s.truncate().extend(0.0)).truncate();
+            let moon = s.truncate().dot(u.moon_dir.truncate());
+            if v.z > -1e-4 || moon > MOON_RADIUS_DEGREES.to_radians().cos() {
+                continue;
+            }
+            let ndc = Vec2::new(
+                v.x / u.view_from_clip.x_axis.x,
+                v.y / u.view_from_clip.y_axis.y,
+            ) / -v.z;
+            let at = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
+                * Vec2::new(width as f32, height as f32);
+            if at.floor().as_ivec2() == pixel {
+                let star = u
+                    .star_colour
+                    .truncate()
+                    .lerp(u.star_twinkle.truncate(), s.w);
+                return (base.lerp(star, u.star_colour.w), true);
+            }
+        }
+        (base, false)
+    }
+
+    /// The sky `base` along `dir` with the moon over it, and whether the
+    /// moon or its glow is there.
+    fn moon_over(&self, base: Vec3, dir: Vec3) -> (Vec3, bool) {
+        let u = &self.uniform;
+        let (moon, show) = (u.moon_dir.truncate(), u.moon_dir.w);
+        let sun = u.sun_dir.truncate();
+        let radius = MOON_RADIUS_DEGREES.to_radians();
+        let reach = MOON_GLOW_DEGREES.to_radians();
+        let away = dir.dot(moon).clamp(-1.0, 1.0).acos();
+        if show <= 0.0 || away >= reach {
+            return (base, false);
+        }
+        let to_sun = moon.dot(sun).clamp(-1.0, 1.0);
+        let disc = u.moon_disc.truncate();
+        let full = (1.0 - to_sun) * 0.5;
+        let glow = posterise(1.0 - away / reach) * MOON_GLOW_STRENGTH * full;
+        let around = (base.lerp(disc, glow * show), glow > 0.0);
+        if away >= radius {
+            return around;
+        }
+        let across = (dir - moon * dir.dot(moon)) / radius.sin();
+        let out = (1.0 - across.dot(across)).max(0.0).sqrt();
+        let side = across.dot(sun - moon * to_sun);
+        let light = side - out * to_sun;
+        if light <= 0.0 {
+            return around;
+        }
+        let colour = if light < MOON_SHADE {
+            u.moon_shade.truncate()
+        } else {
+            disc
+        };
+        (around.0.lerp(colour, show), true)
     }
 
     fn linear_distance(&self, ndc_depth: f32) -> f32 {
@@ -205,10 +258,10 @@ impl EffectsCpu {
             depth += u.fog_min.w * (1.0 - up) * dt;
         }
         let alpha = posterise(1.0 - (-depth).exp());
-        let colour = self
-            .ramp_colour(u.haze_row, FOG_COLOUR_POS)
-            .lerp(self.sun_colour(), FOG_SUN_TINT)
-            * u.air;
+        let colour = u
+            .fog_colour
+            .truncate()
+            .lerp(self.sun_colour(), FOG_SUN_TINT * u.fog_colour.w);
         (colour * alpha).extend(alpha)
     }
 
@@ -310,10 +363,8 @@ impl EffectsCpu {
         if alpha <= 0.0 {
             return Vec4::ZERO;
         }
-        let colour = self
-            .ramp_colour(u.haze_row, SMOKE_COLOUR_POS)
-            .lerp(self.sun_colour(), FOG_SUN_TINT)
-            * u.air;
+        let colour = (u.fog_colour.truncate() * SMOKE_SHADE)
+            .lerp(self.sun_colour(), FOG_SUN_TINT * u.fog_colour.w);
         (colour * alpha).extend(alpha)
     }
 
@@ -362,30 +413,30 @@ impl EffectsCpu {
         let u = &self.uniform;
         let elevation = dir.y.clamp(-1.0, 1.0).asin();
         let azimuth = dir.x.atan2(-dir.z);
-        let steps = self.ramps[u.sky_row as usize].len().max(1);
-        let pos = 1.0 - (elevation / SKY_TOP_DEGREES.to_radians()).clamp(0.0, 1.0);
-        let levels = SKY_BANDS * (steps - 1) as f32;
-        let x = pos * levels;
+        let low = 1.0 - (elevation / SKY_TOP_DEGREES.to_radians()).clamp(0.0, 1.0);
+        let x = low * low * low * SKY_LEVELS;
         let cell = (Vec2::new(azimuth, elevation) / u.dome_cell)
             .floor()
             .as_ivec2();
         let bayer = [0.125, 0.625, 0.875, 0.375];
         let threshold = bayer[(cell.x & 1) as usize + 2 * (cell.y & 1) as usize];
         let level = x.floor() + if x.fract() > threshold { 1.0 } else { 0.0 };
-        let mut colour = self.ramp_colour(u.sky_row, level.min(levels) / levels.max(1.0));
+        let colour = u
+            .sky_zenith
+            .truncate()
+            .lerp(u.sky_horizon.truncate(), level.min(SKY_LEVELS) / SKY_LEVELS);
+        let (mut colour, moon) = self.moon_over(colour, dir);
+        let mut sources = source::SKY | if moon { source::MOON } else { 0 };
+        let shows = u.fog_colour.w;
         let to_sun = dir.dot(u.sun_dir.truncate()).clamp(-1.0, 1.0).acos();
         if to_sun < SUN_RADIUS_DEGREES.to_radians() {
-            return (self.sun_colour(), source::SUN);
+            return (colour.lerp(self.sun_colour(), shows), sources | source::SUN);
         }
-        if let Some(pos) = self.star_at(cell) {
-            return (self.ramp_colour(u.gold_row, pos), source::STAR);
-        }
-        let mut sources = source::SKY;
         let glow_reach = SUN_GLOW_DEGREES.to_radians();
         if to_sun < glow_reach {
-            let glow = posterise(1.0 - to_sun / glow_reach) * SUN_GLOW_STRENGTH;
+            let glow = posterise(1.0 - to_sun / glow_reach) * SUN_GLOW_STRENGTH * shows;
             if glow > 0.0 {
-                colour = colour.lerp(self.ramp_colour(u.gold_row, 0.75), glow);
+                colour = colour.lerp(self.sun_colour(), glow);
                 sources |= source::SUN;
             }
         }
@@ -406,11 +457,13 @@ impl EffectsCpu {
             return (surface, 0);
         }
         let amount = u.haze_amounts[band - 1];
-        let toward_sun = dir.dot(u.sun_dir.truncate()).max(0.0).powf(4.0) * HAZE_SUN_TINT;
-        let tint = self
-            .ramp_colour(u.haze_row, band as f32 / 4.0)
-            .lerp(self.sun_colour(), toward_sun)
-            * u.air;
+        let toward_sun =
+            dir.dot(u.sun_dir.truncate()).max(0.0).powf(4.0) * HAZE_SUN_TINT * u.fog_colour.w;
+        let air = u
+            .fog_colour
+            .truncate()
+            .lerp(u.sky_horizon.truncate(), band as f32 / 4.0);
+        let tint = air.lerp(self.sun_colour(), toward_sun);
         let sources = source::HAZE | if toward_sun > 0.0 { source::SUN } else { 0 };
         (surface.lerp(tint, amount), sources)
     }
@@ -437,7 +490,9 @@ impl EffectsCpu {
                 let mut sources = fx_sources;
                 let surface_rgb = input.surface[i];
                 let (base, base_sources) = if input.id[i] == 0 {
-                    self.sky(ray.dir)
+                    let (sky, sources) = self.sky(ray.dir);
+                    let (sky, star) = self.stars_over(sky, x as u32, y as u32, w, h);
+                    (sky, sources | if star { source::STAR } else { 0 })
                 } else {
                     let surface = Vec3::from_array(surface_rgb.map(srgb_to_linear));
                     self.haze(surface, ray.surface, ray.dir)
@@ -459,102 +514,4 @@ impl EffectsCpu {
         }
         out
     }
-}
-
-/// OKLab hue (radians) and chroma of an sRGB colour.
-pub fn hue_chroma(rgb: [u8; 3]) -> (f64, f64) {
-    let [_, a, b] = oklab(rgb);
-    (b.atan2(a), a.hypot(b))
-}
-
-/// Below this OKLab chroma a colour is grey and has no hue to check.
-pub const GREY_CHROMA: f64 = 0.03;
-
-/// How far outside its endpoints' hues a blend may stray, in degrees (the
-/// blend is linear in RGB, its hue is read in OKLab). PLACEHOLDER.
-pub const HUE_TOLERANCE_DEGREES: f64 = 10.0;
-
-/// The smallest arc of hues holding every hue in `hues`, as a start and a
-/// width in radians, or `None` when there are none.
-pub fn hue_arc(hues: &[f64]) -> Option<(f64, f64)> {
-    use std::f64::consts::TAU;
-    let mut sorted: Vec<f64> = hues.iter().map(|h| h.rem_euclid(TAU)).collect();
-    sorted.sort_by(f64::total_cmp);
-    let n = sorted.len();
-    if n == 0 {
-        return None;
-    }
-    // The arc is everything but the widest gap between neighbouring hues.
-    let (mut gap, mut after) = (sorted[0] + TAU - sorted[n - 1], 0);
-    for i in 1..n {
-        let g = sorted[i] - sorted[i - 1];
-        if g > gap {
-            gap = g;
-            after = i;
-        }
-    }
-    Some((sorted[after], TAU - gap))
-}
-
-/// The effect hue check (D19): every covered pixel's hue lies within the
-/// arc of the hues it was blended from, its surface colour and the ramps
-/// of the effects that touched it, give or take [`HUE_TOLERANCE_DEGREES`].
-/// Greys pass. Returns the pixels that fail, by index.
-pub fn hue_check(
-    palette: &Palette,
-    rows: EffectRows,
-    input: &CompositeInput,
-    output: &[CompositePixel],
-) -> Vec<usize> {
-    use std::f64::consts::TAU;
-    let ramp_rgbs = |row: u32| -> Vec<[u8; 3]> {
-        palette.ramps.ramps[row as usize]
-            .steps
-            .iter()
-            .map(|&i| palette.swatches[usize::from(i)].rgb)
-            .collect()
-    };
-    let tolerance = HUE_TOLERANCE_DEGREES.to_radians();
-    let mut failing = Vec::new();
-    for (i, pixel) in output.iter().enumerate() {
-        if !pixel.covered {
-            continue;
-        }
-        let (hue, chroma) = hue_chroma(pixel.rgb);
-        if chroma < GREY_CHROMA {
-            continue;
-        }
-        let mut endpoints: Vec<[u8; 3]> = Vec::new();
-        if input.id[i] != 0 {
-            endpoints.push(input.surface[i]);
-        }
-        for (bit, row) in [
-            (source::SKY, rows.sky),
-            (source::HAZE, rows.haze),
-            (source::SUN, rows.gold),
-            (source::SUN, rows.sun),
-            (source::STAR, rows.gold),
-            (source::FIRE, rows.torch),
-        ] {
-            if pixel.sources & bit != 0 {
-                endpoints.extend(ramp_rgbs(row));
-            }
-        }
-        let hues: Vec<f64> = endpoints
-            .iter()
-            .map(|&rgb| hue_chroma(rgb))
-            .filter(|&(_, c)| c >= GREY_CHROMA)
-            .map(|(h, _)| h)
-            .collect();
-        let inside = hue_arc(&hues).is_some_and(|(start, width)| {
-            let from_start = (hue - start + tolerance).rem_euclid(TAU);
-            from_start <= width + 2.0 * tolerance
-        });
-        // Endpoints that are all grey: a blend of greys is grey, so only a
-        // pixel within reach of grey passes.
-        if !inside && !(hues.is_empty() && chroma < GREY_CHROMA * 2.0) {
-            failing.push(i);
-        }
-    }
-    failing
 }
