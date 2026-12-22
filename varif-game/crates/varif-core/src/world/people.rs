@@ -347,6 +347,28 @@ impl World {
         })
     }
 
+    /// The farewell the person says as the player leaves a talk with them
+    /// built from flat lines: one of their own [`Bucket::Farewell`] lines,
+    /// or one of the world's general ones when they have none. Several take
+    /// turns by the day. `None` for someone with a tree of their own, and
+    /// when no farewell has any words.
+    pub fn farewell_of(&self, id: PersonId) -> Option<&DialogueLine> {
+        let person = self.person(id)?;
+        if person.tree.is_some() {
+            return None;
+        }
+        [&person.dialogue, &self.dialogue]
+            .into_iter()
+            .find_map(|lines| {
+                let farewells: Vec<&DialogueLine> = lines
+                    .iter()
+                    .filter(|l| l.bucket == Bucket::Farewell && !l.reply.trim().is_empty())
+                    .collect();
+                let turn = self.date.day_of_year as usize;
+                farewells.get(turn % farewells.len().max(1)).copied()
+            })
+    }
+
     /// The key of the node the conversation is at.
     pub(crate) fn current_node_key(&self) -> &str {
         self.conversation_node.as_deref().unwrap_or(DEFAULT_START)

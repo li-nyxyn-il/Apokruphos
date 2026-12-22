@@ -284,22 +284,25 @@ fn bucket_editor(ui: &mut egui::Ui, bucket: &mut Bucket) {
         Bucket::Hostility(band) => (1, band),
         Bucket::Attitude(band) => (2, band),
         Bucket::Follower => (3, Band::Average),
+        // Never open, so not on offer below; one in a file is left alone.
+        Bucket::Farewell => (4, Band::Average),
     };
     egui::ComboBox::from_id_salt("bucket_kind")
-        .selected_text(BUCKET_KINDS[kind])
+        .selected_text(*BUCKET_KINDS.get(kind).unwrap_or(&"Farewell (never open)"))
         .show_ui(ui, |ui| {
             for (index, name) in BUCKET_KINDS.iter().enumerate() {
                 ui.selectable_value(&mut kind, index, *name);
             }
         });
-    if kind != 3 {
+    if kind < 3 {
         enum_combo(ui, "bucket_band", &mut band, &BANDS, Band::name);
     }
     *bucket = match kind {
         0 => Bucket::Friendliness(band),
         1 => Bucket::Hostility(band),
         2 => Bucket::Attitude(band),
-        _ => Bucket::Follower,
+        3 => Bucket::Follower,
+        _ => Bucket::Farewell,
     };
 }
 
