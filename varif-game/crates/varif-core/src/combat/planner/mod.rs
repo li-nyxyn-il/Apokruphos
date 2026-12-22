@@ -69,10 +69,9 @@ pub const SHOCK_DOWNED_OPPONENT: i32 = 8;
 /// What the rest of a side lose when its leader is Downed or yields,
 /// instead of [`SHOCK_ALLY_DOWNED`] (AI design 7).
 pub const SHOCK_LEADER_FELL: i32 = -25;
-/// What a spirit loses when a correct rite lands on it, on top of
-/// [`SHOCK_TOOK_DAMAGE`] (C7; AI design 8.1: wraiths fear rites, not
+/// What a spirit loses when the naming binds it (C7; AI design 8.1: wraiths fear rites, not
 /// weapons). PLACEHOLDER.
-pub const SHOCK_RITE: i32 = -20;
+pub const SHOCK_RITE: i32 = -25;
 /// What every spirit on another side loses when a ward is raised (C7).
 /// PLACEHOLDER.
 pub const SHOCK_WARD: i32 = -5;
@@ -611,14 +610,10 @@ impl AiMemory {
                         .entry(*attacker)
                         .or_default() += damage;
                 }
-                CombatEvent::RiteResolved {
-                    actor,
-                    target,
-                    damage,
-                    ..
-                } if *damage > 0 => {
-                    *shock.entry(*target).or_default() += SHOCK_TOOK_DAMAGE + SHOCK_RITE;
-                    *dealt.entry(*target).or_default().entry(*actor).or_default() += damage;
+                CombatEvent::Bound { actor, by, .. } => {
+                    *shock.entry(*actor).or_default() += SHOCK_RITE;
+                    // No harm to its body, but the spirit was moved by it.
+                    dealt.entry(*actor).or_default().entry(*by).or_default();
                 }
                 CombatEvent::Warded { actor, .. } => {
                     let side = after.fighter(*actor).map(|f| f.side);

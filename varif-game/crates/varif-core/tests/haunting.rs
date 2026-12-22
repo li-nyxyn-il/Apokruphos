@@ -178,13 +178,11 @@ fn a_rite_performed_wrongly_haunts_the_player_once_per_spirit() {
         .0;
     active.fight.fighters.get_mut(&me).unwrap().rites.litany = true;
     let spirit = *active.mobs.keys().next().unwrap();
-    // Put the spirit in reach and make it hard to banish, so that rites can
-    // be tried round after round.
+    // Put the spirit in reach. The binding is taken off after each round, so
+    // that it is never sent back and rites can be tried round after round.
     let cell = active.fight.fighters[&me].cell;
     let s = active.fight.fighters.get_mut(&spirit).unwrap();
     s.cell = varif_core::combat::Cell::new(cell.x + 1, cell.y);
-    s.health = 100_000;
-    s.max_health = 100_000;
 
     let mut wrong = 0;
     for _ in 0..40 {
@@ -193,6 +191,7 @@ fn a_rite_performed_wrongly_haunts_the_player_once_per_spirit() {
         };
         // Nor is the player drained to nothing.
         active.fight.fighters.get_mut(&me).unwrap().resilience = 100;
+        active.fight.fighters.get_mut(&spirit).unwrap().bound = None;
         let plans: BTreeMap<ActorKey, Plan> =
             [(me, Plan::of([Order::Rite { target: spirit }]))].into();
         let events = world.apply(Command::SubmitPlans { plans }).unwrap();

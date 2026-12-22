@@ -1,6 +1,6 @@
 //! What a round of a fight reports, for the view to play back.
 
-use super::fighter::Side;
+use super::fighter::{RiteUnmoved, Side};
 use super::grid::Cell;
 use super::key::ActorKey;
 use super::order::Trigger;
@@ -15,6 +15,18 @@ pub enum WhiffReason {
     OutOfReach,
     /// An ordinary weapon passed through a wraith (Decided, 8 Dec 2026).
     PassedThrough,
+    /// The naming holds the spirit to its speaker, so it could not strike
+    /// anyone else.
+    Bound,
+}
+
+/// The two halves of a rite (Rites and Wards design).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum RiteHalf {
+    /// The litany, which binds a spirit to its speaker.
+    Naming,
+    /// The litany turned round, which sends a bound spirit back.
+    Reversal,
 }
 
 /// What a strike that hit took its damage from (C7).
@@ -100,15 +112,34 @@ pub enum CombatEvent {
         target: ActorKey,
         lands_on: u8,
     },
-    /// A rite landed (C7). `correct` is whether it was performed
-    /// correctly; `damage` is what it took off a spirit's health, 0 when it
-    /// was wrong or the target is no spirit. A wrong rite is what haunting
-    /// (C8) starts a haunt from.
+    /// Half a rite was spoken to its end (C7). `correct` is whether it was
+    /// spoken correctly. A wrong one is what haunting (C8) starts a haunt
+    /// from; a correct one at a spirit is followed by what it did:
+    /// [`CombatEvent::Bound`], [`CombatEvent::Banished`] or
+    /// [`CombatEvent::RiteUnmoved`].
     RiteResolved {
         actor: ActorKey,
         target: ActorKey,
+        half: RiteHalf,
         correct: bool,
-        damage: u32,
+    },
+    /// The naming took: `actor`, a spirit, is held by `by` for `rounds`
+    /// rounds, this one included.
+    Bound {
+        actor: ActorKey,
+        by: ActorKey,
+        rounds: u8,
+    },
+    /// What held a spirit gave out: the rounds ran down, or the speaker is
+    /// no longer on their feet.
+    Unbound {
+        actor: ActorKey,
+    },
+    /// A rite was spoken correctly and did nothing to the spirit.
+    RiteUnmoved {
+        actor: ActorKey,
+        target: ActorKey,
+        why: RiteUnmoved,
     },
     /// A ward was raised and holds for `rounds` rounds, this one included
     /// (C7).
@@ -116,8 +147,8 @@ pub enum CombatEvent {
         actor: ActorKey,
         rounds: u8,
     },
-    /// A spirit was brought down by a rite or a spirit-bane blow: it is
-    /// banished, after its [`CombatEvent::Downed`] (C7).
+    /// A spirit was ended by a rite or brought down by a spirit-bane blow:
+    /// it is banished, after its [`CombatEvent::Downed`] (C7).
     Banished {
         actor: ActorKey,
     },

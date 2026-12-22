@@ -8,7 +8,7 @@
 
 use crate::character::fewest_coins;
 use crate::combat::{
-    ActorKey, CombatEvent, FightCause, Outcome as FightOutcome, ReasonTag, Side, Struck,
+    ActorKey, CombatEvent, FightCause, Outcome as FightOutcome, ReasonTag, RiteHalf, Side, Struck,
     WhiffReason,
 };
 use crate::command::{MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE};
@@ -716,20 +716,36 @@ pub fn combat_line(event: &CombatEvent, name: &dyn Fn(ActorKey) -> String) -> Op
             match reason {
                 WhiffReason::OutOfReach => format!("{a} swings at {t}, who is out of reach."),
                 WhiffReason::PassedThrough => format!("{a}'s blow passes through {t}."),
+                WhiffReason::Bound => format!("{a} is held, and cannot reach for {t}."),
             }
         }
         CombatEvent::RiteResolved {
             actor,
             target,
+            half,
             correct,
-            damage,
         } => {
             let (a, t) = (name(*actor), name(*target));
-            if *correct {
-                format!("{a} speaks the rite over {t}, and it takes {damage}.")
-            } else {
-                format!("{a} stumbles over the rite against {t}.")
+            let words = crate::rites::litany();
+            match (half, *correct) {
+                (RiteHalf::Naming, true) => {
+                    format!("{a} speaks the litany over {t}: “{}”", words.litany)
+                }
+                (RiteHalf::Reversal, true) => {
+                    format!("{a} turns the litany on {t}: “{}”", words.reversal)
+                }
+                (RiteHalf::Naming, false) => format!("{a} stumbles over the litany against {t}."),
+                (RiteHalf::Reversal, false) => {
+                    format!("{a} stumbles over the reversal against {t}.")
+                }
             }
+        }
+        CombatEvent::Bound { actor, by, .. } => {
+            format!("{} is bound to {}.", name(*actor), name(*by))
+        }
+        CombatEvent::Unbound { actor } => format!("Nothing holds {} now.", name(*actor)),
+        CombatEvent::RiteUnmoved { target, why, .. } => {
+            format!("{} does not answer. {}", name(*target), why.line())
         }
         CombatEvent::Warded { actor, .. } => format!("{} raises a ward.", name(*actor)),
         CombatEvent::Banished { actor } => format!("{} is banished.", name(*actor)),

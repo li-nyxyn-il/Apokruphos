@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use varif_core::combat::{
     plan_side, strike_chance, to_hit, ActorKey, Cell, CombatEvent, Combatant, DamageKind, Fight,
     FightGrid, Mount, MountState, Order, Plan, PlanError, RangeBand, ReasonTag, Side, Standing,
-    Struck, Weapon, WhiffReason, FOES, MOUNTED_PACE_BONUS, RITE_DAMAGE, WARD_ROUNDS,
+    Struck, Weapon, WhiffReason, FOES, MOUNTED_PACE_BONUS, WARD_ROUNDS,
 };
 use varif_core::{
     load_world, mob, Command, CommandError, Event, Horse, MobId, Spirit, TravelMode, World, HORSE,
@@ -220,10 +220,10 @@ fn a_kryptid_body_takes_ordinary_blows_and_is_not_banished_by_them() {
 
 // ---- rites and wards -----------------------------------------------------------
 
-/// A rite harms a spirit only when performed correctly, does nothing to
-/// flesh, does not carry past Near, and is surer with willpower.
+/// What a rite does is in `rites.rs`; here, that it takes no health, does
+/// nothing to flesh, does not carry past Near, and is surer with willpower.
 #[test]
-fn a_rite_harms_a_spirit_only_when_performed_correctly() {
+fn a_rite_harms_no_body_and_is_surer_with_willpower() {
     let (mut right, mut wrong) = (0, 0);
     for seed in 0..40 {
         let mut f = fight(seed, vec![speaker(A, 0, 2), spirit(B, 1, 4, "mahni")]);
@@ -238,44 +238,34 @@ fn a_rite_harms_a_spirit_only_when_performed_correctly() {
             target: B,
             lands_on: 3
         }));
-        let (correct, damage) = events
+        let correct = events
             .iter()
             .find_map(|e| match e {
                 CombatEvent::RiteResolved {
-                    actor: A,
-                    correct,
-                    damage,
-                    ..
-                } => Some((*correct, *damage)),
+                    actor: A, correct, ..
+                } => Some(*correct),
                 _ => None,
             })
             .expect("a rite at Near lands");
         let b = f.fighter(B).unwrap();
+        assert_eq!(b.health, b.max_health);
+        assert_eq!(b.bound.is_some(), correct);
         if correct {
             right += 1;
-            assert!((RITE_DAMAGE.0..=RITE_DAMAGE.1).contains(&damage));
-            assert_eq!(b.health, b.max_health - damage);
         } else {
             wrong += 1;
-            assert_eq!(damage, 0);
-            assert_eq!(b.health, b.max_health);
         }
     }
     assert!(right > 0 && wrong > 0, "{right} right and {wrong} wrong");
 
-    // A rite does nothing to flesh.
-    let mut f = fight(2, vec![speaker(A, 0, 2), person(B, 1, 4)]);
-    let events = f
-        .resolve_round(&plans(&[(A, Plan::of([Order::Rite { target: B }]))]))
-        .unwrap();
-    assert!(events.iter().any(|e| matches!(
-        e,
-        CombatEvent::RiteResolved {
-            actor: A,
-            damage: 0,
-            ..
-        }
-    )));
+    // A rite does nothing to flesh, spoken well or badly.
+    for seed in 0..10 {
+        let mut f = fight(seed, vec![speaker(A, 0, 2), person(B, 1, 4)]);
+        f.resolve_round(&plans(&[(A, Plan::of([Order::Rite { target: B }]))]))
+            .unwrap();
+        let b = f.fighter(B).unwrap();
+        assert_eq!((b.health, b.bound), (b.max_health, None));
+    }
     // It does not carry past Near.
     let mut far = fight(2, vec![speaker(A, 0, 0), spirit(B, 1, 9, "mahni")]);
     let events = far

@@ -1,8 +1,13 @@
 //! Rites and the litany (Rites and Wards design, step P2): the words, the
-//! odds, the refusal without the litany, and a Kraiark teaching it.
+//! odds, the refusal without the litany, and a Kraiark teaching it. Then the
+//! two halves of a rite (step P3): the naming binds a spirit, the reversal
+//! sends it back.
 
 use std::collections::BTreeMap;
-use varif_core::combat::{ActorKey, CombatEvent, Order, Plan, PlanError, RITE_STEPS};
+use varif_core::combat::{
+    plan_side, ActorKey, Cell, CombatEvent, Combatant, Fight, FightGrid, HauntSource, Order, Plan,
+    PlanError, RiteHalf, RiteUnmoved, Side, Standing, WhiffReason, BOUND_ROUNDS, FOES, RITE_STEPS,
+};
 use varif_core::rites::{litany, RiteLack, RiteLore};
 use varif_core::{
     load_world, load_world_with, Command, CommandError, DebugCommand, Event, FactionId, MobId,
@@ -345,4 +350,338 @@ fn an_older_sheet_knows_no_rite() {
         ron::from_str::<varif_core::Character>(&text).unwrap(),
         taught
     );
+}
+
+// ---- the two halves of a rite ---------------------------------------------------
+
+const A: ActorKey = ActorKey(1);
+const B: ActorKey = ActorKey(2);
+const S: ActorKey = ActorKey(9);
+
+/// Someone who speaks the rite as surely as anyone can: 95 in 100.
+fn kraiark(key: ActorKey, x: i32) -> Combatant {
+    let mut f = Combatant::new(key, Side::PARTY, Cell::new(x, 4));
+    f.rites = RiteLore {
+        litany: true,
+        names: vec![mahni(), MobId::new("whyndigo")],
+        yhlgori: true,
+        kraiark: true,
+    };
+    f
+}
+
+fn spirit(x: i32, id: &str) -> Combatant {
+    Combatant::from_mob(
+        S,
+        FOES,
+        Cell::new(x, 4),
+        varif_core::mob(&MobId::new(id)).unwrap(),
+    )
+}
+
+fn rite() -> Order {
+    Order::Rite { target: S }
+}
+
+fn play(fight: &mut Fight, plans: &[(ActorKey, Plan)]) -> Vec<CombatEvent> {
+    fight
+        .resolve_round(&plans.iter().cloned().collect())
+        .unwrap()
+}
+
+/// How each rite of a round went, in order.
+fn spoken(events: &[CombatEvent]) -> Vec<(ActorKey, RiteHalf, bool)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            CombatEvent::RiteResolved {
+                actor,
+                half,
+                correct,
+                ..
+            } => Some((*actor, *half, *correct)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The first of 200 seeds whose opening round, with these fighters and
+/// plans, goes the way `wanted` says.
+fn opening(
+    fighters: &[Combatant],
+    plans: &[(ActorKey, Plan)],
+    wanted: impl Fn(&[CombatEvent]) -> bool,
+) -> (Fight, Vec<CombatEvent>) {
+    (0..200)
+        .find_map(|seed| {
+            let mut fight = Fight::new(0, seed, FightGrid::open(12, 9), fighters.to_vec());
+            let events = play(&mut fight, plans);
+            wanted(&events).then_some((fight, events))
+        })
+        .expect("one of 200 seeds goes this way")
+}
+
+fn hold() -> Plan {
+    Plan::of([Order::Hold])
+}
+
+/// The naming taken in the opening round, by `A`.
+fn named(fighters: &[Combatant]) -> Fight {
+    let (fight, events) = opening(fighters, &[(A, Plan::of([rite()])), (S, hold())], |e| {
+        spoken(e) == [(A, RiteHalf::Naming, true)]
+    });
+    assert!(events.contains(&CombatEvent::Bound {
+        actor: S,
+        by: A,
+        rounds: BOUND_ROUNDS
+    }));
+    fight
+}
+
+#[test]
+fn both_halves_in_one_round_banish_a_spirit_at_full_health() {
+    let (fight, events) = opening(
+        &[kraiark(A, 3), spirit(4, "mahni")],
+        &[(A, Plan::of([rite(), rite()])), (S, hold())],
+        |e| spoken(e) == [(A, RiteHalf::Naming, true), (A, RiteHalf::Reversal, true)],
+    );
+    let s = fight.fighter(S).unwrap();
+    assert_eq!((s.standing, s.banished), (Standing::Downed, true));
+    assert!(s.wounds.is_empty(), "no blow brought it down");
+    let count = |wanted: &CombatEvent| events.iter().filter(|e| *e == wanted).count();
+    assert_eq!(count(&CombatEvent::Downed { actor: S }), 1);
+    assert_eq!(count(&CombatEvent::Banished { actor: S }), 1);
+}
+
+#[test]
+fn the_naming_holds_a_spirit_to_its_speaker_until_the_end_of_the_next_round() {
+    let mut fight = named(&[kraiark(A, 3), kraiark(B, 5), spirit(4, "mahni")]);
+    // The field has a way out, and the spirit is told to take it.
+    fight.grid.exits.insert(Cell::new(4, 5));
+    let at_b = Order::Attack {
+        target: B,
+        heavy: false,
+    };
+    let mut fleeing = fight.clone();
+    let events = play(&mut fleeing, &[(S, Plan::of([Order::Flee]))]);
+    assert_eq!(fleeing.fighter(S).unwrap().standing, Standing::Up);
+    assert!(events.contains(&CombatEvent::Unbound { actor: S }));
+    // Free again, it can go.
+    play(&mut fleeing, &[(S, Plan::of([Order::Flee]))]);
+    assert_eq!(fleeing.fighter(S).unwrap().standing, Standing::Fled);
+
+    // Told to strike someone else, it strikes the speaker.
+    let events = play(&mut fight, &[(S, Plan::of([at_b; 3]))]);
+    let struck: Vec<ActorKey> = events
+        .iter()
+        .filter_map(|e| match e {
+            CombatEvent::AttackResolved { target, .. } => Some(*target),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(struck, [A, A, A]);
+    let events = play(&mut fight, &[(S, Plan::of([at_b]))]);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, CombatEvent::AttackResolved { target: B, .. })));
+}
+
+/// A strike already on its way at someone else when the naming takes does
+/// not land.
+#[test]
+fn a_strike_begun_before_the_naming_stops_at_anyone_else() {
+    let at_b = Order::Attack {
+        target: B,
+        heavy: true,
+    };
+    let (_, events) = opening(
+        &[kraiark(A, 3), kraiark(B, 5), spirit(4, "mahni")],
+        &[
+            (A, Plan::of([rite()])),
+            (S, Plan::of([Order::Hold, Order::Hold, at_b])),
+        ],
+        |e| spoken(e) == [(A, RiteHalf::Naming, true)],
+    );
+    assert!(events.contains(&CombatEvent::StrikeWhiffed {
+        attacker: S,
+        target: B,
+        reason: WhiffReason::Bound
+    }));
+}
+
+/// Its planner knows it is held: it goes for the speaker, even broken or
+/// in daylight.
+#[test]
+fn a_bound_spirit_plans_against_its_speaker_alone() {
+    let mut fight = named(&[kraiark(A, 2), kraiark(B, 5), spirit(4, "mahni")]);
+    fight.grid.exits.insert(Cell::new(0, 0));
+    fight.ai.daylight = true;
+    fight.ai.broken.insert(S);
+    let planned = plan_side(&fight, FOES).orders();
+    let targets: Vec<ActorKey> = planned[&S]
+        .orders
+        .iter()
+        .filter_map(Order::target)
+        .collect();
+    assert!(!targets.is_empty() && targets.iter().all(|t| *t == A));
+    fight.fighters.get_mut(&S).unwrap().bound = None;
+    assert_eq!(plan_side(&fight, FOES).orders()[&S].orders, [Order::Flee]);
+}
+
+#[test]
+fn the_binding_ends_when_the_speaker_falls() {
+    let mut a = kraiark(A, 3);
+    a.resilience = 1;
+    // Fewer than 95 in 100 now, which only means more seeds are tried.
+    let mut fight = named(&[a, kraiark(B, 5), spirit(4, "mahni")]);
+    let at_a = Order::Attack {
+        target: A,
+        heavy: false,
+    };
+    for _ in 0..20 {
+        // Held for as long as the speaker stands.
+        if let Some(bound) = &mut fight.fighters.get_mut(&S).unwrap().bound {
+            bound.rounds = BOUND_ROUNDS;
+        }
+        let events = play(&mut fight, &[(S, Plan::of([at_a]))]);
+        if !fight.fighter(A).unwrap().is_up() {
+            assert!(events.contains(&CombatEvent::Unbound { actor: S }));
+            assert_eq!(fight.fighter(S).unwrap().bound, None);
+            return;
+        }
+        assert!(fight.fighter(S).unwrap().bound.is_some());
+    }
+    panic!("twenty strikes never landed");
+}
+
+#[test]
+fn a_second_speaker_cannot_finish_the_first_ones_naming() {
+    let fight = named(&[kraiark(A, 3), kraiark(B, 5), spirit(4, "mahni")]);
+    let mut second = fight.clone();
+    let events = play(&mut second, &[(B, Plan::of([rite()])), (S, hold())]);
+    // At 95 in 100 this seed's rite is correct, and does nothing.
+    assert_eq!(spoken(&events), [(B, RiteHalf::Naming, true)]);
+    assert!(events.contains(&CombatEvent::RiteUnmoved {
+        actor: B,
+        target: S,
+        why: RiteUnmoved::HeldByAnother
+    }));
+    assert!(second.fighter(S).unwrap().is_up());
+
+    // Named by both at once, it answers to one of them.
+    let (both, _) = opening(
+        &[kraiark(A, 3), kraiark(B, 5), spirit(4, "mahni")],
+        &[
+            (A, Plan::of([rite()])),
+            (B, Plan::of([rite()])),
+            (S, hold()),
+        ],
+        |e| spoken(e).iter().all(|(_, _, correct)| *correct),
+    );
+    assert_eq!(both.fighter(S).unwrap().bound.unwrap().by, A);
+}
+
+/// A daemon answers only to a Kraiark, and only once its body is under a
+/// quarter of its health; then it ends like any spirit.
+#[test]
+fn a_daemon_answers_only_a_kraiark_and_only_once_its_body_fails() {
+    let max = spirit(4, "whyndigo").max_health;
+    for (case, office, health, why) in [
+        ("whole", true, max, Some(RiteUnmoved::BodyTooStrong)),
+        (
+            "at a quarter",
+            true,
+            max.div_ceil(4),
+            Some(RiteUnmoved::BodyTooStrong),
+        ),
+        (
+            "no Kraiark",
+            false,
+            max / 4 - 1,
+            Some(RiteUnmoved::NeedsKraiark),
+        ),
+        ("failing", true, max / 4 - 1, None),
+    ] {
+        let mut a = kraiark(A, 3);
+        a.rites.kraiark = office;
+        let mut s = spirit(4, "whyndigo");
+        s.health = health;
+        let (fight, events) = opening(
+            &[a, s],
+            &[(A, Plan::of([rite(), rite()])), (S, hold())],
+            |e| spoken(e).iter().all(|(_, _, correct)| *correct),
+        );
+        let s = fight.fighter(S).unwrap();
+        assert_eq!(s.banished, why.is_none(), "{case}");
+        let unmoved = events.iter().find_map(|e| match e {
+            CombatEvent::RiteUnmoved { why, .. } => Some(*why),
+            _ => None,
+        });
+        assert_eq!(unmoved, why, "{case}");
+    }
+}
+
+/// A mistake in either half starts a haunt, and sending that spirit back
+/// before the fight ends clears it.
+#[test]
+fn a_mistake_in_either_half_haunts_until_that_spirit_is_sent_back() {
+    let mut seen = [false; 2];
+    for seed in 0..60 {
+        let mut world = shipped_world();
+        let player = world.player_id().unwrap();
+        sheet_mut(&mut world, player).learn_litany();
+        let (me, spirit) = meet_a_wraith(&mut world);
+        world.fight.as_mut().unwrap().fight.seed = seed;
+        let (mut naming, mut reversal) = (0, 0);
+        for _ in 0..12 {
+            let Some(active) = world.fight.as_mut() else {
+                break;
+            };
+            // Kept on their feet, so that the rite can be tried again.
+            active.fight.fighters.get_mut(&me).unwrap().resilience = 100;
+            let events = world.apply(speak(me, spirit)).unwrap();
+            for event in &events {
+                if let Event::FightRound { events, .. } = event {
+                    for (_, half, correct) in spoken(events) {
+                        match (half, correct) {
+                            (RiteHalf::Naming, false) => naming += 1,
+                            (RiteHalf::Reversal, false) => reversal += 1,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            if world.fight.is_some() {
+                let haunts = usize::from(naming + reversal > 0);
+                assert_eq!(world.haunts.len(), haunts, "seed {seed}");
+                assert!(world
+                    .haunts
+                    .iter()
+                    .all(|h| h.source == HauntSource::IncorrectRite));
+            } else if events
+                .iter()
+                .any(|e| matches!(e, Event::SpiritBanished { .. } | Event::HauntEnded { .. }))
+            {
+                assert!(world.haunts.is_empty(), "seed {seed}");
+                seen[0] |= naming > 0 && reversal == 0;
+                seen[1] |= reversal > 0 && naming == 0;
+            }
+        }
+        if seen == [true; 2] {
+            return;
+        }
+    }
+    panic!("not every mistake was seen: {seen:?}");
+}
+
+/// A fight saved before the naming was built loads with nobody held, and
+/// one saved with a spirit held comes back the same.
+#[test]
+fn a_bound_spirit_survives_a_save() {
+    let fight = named(&[kraiark(A, 3), spirit(4, "mahni")]);
+    let text = ron::to_string(&fight).unwrap();
+    assert_eq!(ron::from_str::<Fight>(&text).unwrap(), fight);
+    let free = ron::to_string(&spirit(4, "mahni")).unwrap();
+    assert!(!free.contains("bound"));
+    assert_eq!(ron::from_str::<Combatant>(&free).unwrap().bound, None);
 }
