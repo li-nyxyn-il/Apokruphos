@@ -91,14 +91,32 @@ pub struct Wound {
     /// Whole days until it heals. Each midnight takes one off, and a night
     /// at an inn or a residence one more; it heals at 0.
     pub days_left: u32,
+    /// Tenths of a further day that tending has healed ([`crate::skills`]).
+    #[serde(default, skip_serializing_if = "untended")]
+    pub tended: u32,
+}
+
+fn untended(tenths: &u32) -> bool {
+    *tenths == 0
 }
 
 impl Wound {
+    /// `days` of healing, each with `tenths` more of a day from tending.
+    /// True while the wound is still open.
+    pub fn heal(&mut self, days: u32, tenths: u32) -> bool {
+        self.tended += days * tenths;
+        let days = days + self.tended / 10;
+        self.tended %= 10;
+        self.days_left = self.days_left.saturating_sub(days);
+        self.days_left > 0
+    }
+
     /// A new wound on someone of `resilience`.
     pub fn new(severity: Severity, resilience: u32) -> Wound {
         Wound {
             severity,
             days_left: severity.heal_days(resilience),
+            tended: 0,
         }
     }
 }

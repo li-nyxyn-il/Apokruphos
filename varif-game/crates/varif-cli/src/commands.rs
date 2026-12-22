@@ -195,6 +195,34 @@ pub(super) fn wait(world: &mut World, rest: &str) {
     }
 }
 
+/// `skill` lists the player's skills, and `skill <name>` spends a point.
+pub(super) fn skill(world: &mut World, rest: &str) {
+    if rest.is_empty() {
+        let Some(sheet) = world.player().and_then(|p| p.sheet.as_ref()) else {
+            println!("There is no player.");
+            return;
+        };
+        for skill in Skill::ALL {
+            println!(
+                "  {:<10} {} of {MAX_RANK}   each rank: {}",
+                skill.name(),
+                sheet.skill(skill),
+                skill.note()
+            );
+        }
+        println!("  Points to spend: {}", sheet.skill_points());
+        return;
+    }
+    let Some(skill) = Skill::ALL
+        .into_iter()
+        .find(|skill| skill.name().eq_ignore_ascii_case(rest))
+    else {
+        println!("There is no skill called \"{rest}\".");
+        return;
+    };
+    run(world, Command::RaiseSkill { skill });
+}
+
 /// `study` lists what can be studied here, and `study <tongue>` studies it.
 pub(super) fn study(world: &mut World, rest: &str) {
     if rest.is_empty() {
@@ -326,6 +354,14 @@ pub(super) fn sheet(world: &World) {
             sheet.deeds_in_hand()
         ),
         None => println!("  Level {}", sheet.level),
+    }
+    if !sheet.skills.is_empty() {
+        let skills = sheet.skills.iter();
+        let skills: Vec<String> = skills.map(|(s, r)| format!("{} {r}", s.name())).collect();
+        println!("  Skills: {}", skills.join(", "));
+    }
+    if sheet.skill_points() > 0 {
+        println!("  Skill points to spend: {}", sheet.skill_points());
     }
     if sheet.level_due() {
         println!("  A night's sleep will bring the next level.");

@@ -58,7 +58,10 @@ impl World {
             .iter()
             .filter(|person| person.in_party)
             .filter_map(|person| person.sheet.as_ref())
-            .all(|sheet| fatigue::cost(sheet.fatigue_carry, activity, minutes) <= sheet.fatigue)
+            .all(|sheet| {
+                let percent = sheet.road_strain_percent();
+                fatigue::cost(sheet.fatigue_carry, activity, percent, minutes) <= sheet.fatigue
+            })
     }
 
     /// Spends `minutes` of `activity` from every party member who has a
@@ -71,8 +74,13 @@ impl World {
             let Some(sheet) = person.sheet.as_mut() else {
                 continue;
             };
-            let (left, carry) =
-                fatigue::spend(sheet.fatigue, sheet.fatigue_carry, activity, minutes);
+            let (left, carry) = fatigue::spend(
+                sheet.fatigue,
+                sheet.fatigue_carry,
+                activity,
+                sheet.road_strain_percent(),
+                minutes,
+            );
             sheet.fatigue = left;
             sheet.fatigue_carry = carry;
             if sheet.fatigue < ROAD_REST_CEILING {

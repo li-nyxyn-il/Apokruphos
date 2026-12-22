@@ -486,15 +486,12 @@ impl Condition {
 
     /// `days` of rest: its wounds close, health comes back by a tenth a
     /// day, and it is no longer tired or afraid. Nothing brings back a dead
-    /// one.
-    pub(crate) fn rest(&mut self, def: &MobDef, days: u32) {
+    /// one. Each day heals `tended` tenths of a day more of its wounds.
+    pub(crate) fn rest(&mut self, def: &MobDef, days: u32, tended: u32) {
         if self.dead || days == 0 {
             return;
         }
-        self.wounds.retain_mut(|wound| {
-            wound.days_left = wound.days_left.saturating_sub(days);
-            wound.days_left > 0
-        });
+        self.wounds.retain_mut(|wound| wound.heal(days, tended));
         let back = def.health.div_ceil(HEALTH_DAYS).saturating_mul(days);
         self.health = self.health.saturating_add(back).min(self.max_health(def));
         self.fatigue = self.fatigue.max(crate::BASE_FATIGUE);

@@ -199,7 +199,7 @@ impl World {
     }
 
     /// The end of a night's sleep: everyone in the party takes the levels
-    /// their deeds have earned. Nobody does while a fight is on, which is how
+    /// their deeds have earned, and companions choose skills. Nobody does while a fight is on, which is how
     /// a night that a haunting spirit broke ends.
     pub(crate) fn take_levels(&mut self) -> Vec<Event> {
         if self.fight.is_some() {
@@ -216,6 +216,7 @@ impl World {
                 }
             }
         }
+        events.extend(self.companions_choose_skills());
         events
     }
 }

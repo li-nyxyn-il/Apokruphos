@@ -26,6 +26,7 @@ const CLUB: Weapon = Weapon {
     max: 70,
     reach: RangeBand::Engaged,
     kind: DamageKind::Blunt,
+    class: varif_core::combat::WeaponClass::Brawl,
 };
 
 // ---- the world -----------------------------------------------------------------

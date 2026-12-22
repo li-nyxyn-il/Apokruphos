@@ -126,6 +126,8 @@ pub enum CommandError {
     AlreadyCamped,
     /// No camp is pitched.
     NotCamped,
+    /// The player cannot take the next rank of a skill.
+    SkillLocked(SkillLock),
     /// Nobody here can teach the tongue: no fluent companion in camp, and no
     /// nedia that has it.
     NobodyTeaches(Tongue),
@@ -488,6 +490,15 @@ impl fmt::Display for CommandError {
             }
             CommandError::AlreadyCamped => write!(f, "the party is already camped"),
             CommandError::NotCamped => write!(f, "the party is not camped"),
+            CommandError::SkillLocked(lock) => match lock {
+                SkillLock::NoPoints => write!(f, "there is no skill point to spend"),
+                SkillLock::Mastered(skill) => {
+                    write!(f, "{} has no higher rank", skill.name())
+                }
+                SkillLock::TooLow { opens_at } => {
+                    write!(f, "the next rank opens at level {opens_at}")
+                }
+            },
             CommandError::NobodyTeaches(tongue) => {
                 write!(f, "nobody here can teach {}", tongue.name())
             }

@@ -63,7 +63,7 @@ pub use fate::{
 };
 pub use fighter::{
     speed_for_vitality, Binding, Combatant, DamageKind, Mount, MountState, RiteUnmoved, Side,
-    Standing, Weapon, MOUNTED_PACE_BONUS, SPEED_BRISK, SPEED_NORMAL, SPEED_SLOW,
+    Standing, Weapon, WeaponClass, MOUNTED_PACE_BONUS, SPEED_BRISK, SPEED_NORMAL, SPEED_SLOW,
 };
 pub use grid::{Cell, FightGrid, RangeBand, DIAGONAL_COST, STEP_COST};
 pub use haunt::{
@@ -87,8 +87,9 @@ pub use planner::{
     SHOCK_RITE, SHOCK_TOOK_DAMAGE, SHOCK_WARD,
 };
 pub use resolve::{
-    defend_bonus, fatigue_penalty, level_bonus, soaked, strike_chance, to_hit, BASE_HIT,
-    BOUND_ROUNDS, DEFEND_BONUS, HEAVY_FATIGUE_COST, MOUNT_HIT_PCT, WARD_BONUS, WARD_ROUNDS,
+    defend_bonus, fatigue_penalty, level_bonus, mount_hit_pct, soaked, strike_chance, to_hit,
+    BASE_HIT, BOUND_ROUNDS, DEFEND_BONUS, HEAVY_FATIGUE_COST, MOUNT_HIT_PCT, WARD_BONUS,
+    WARD_ROUNDS,
 };
 pub(crate) use scene::winner_person;
 pub use scene::{

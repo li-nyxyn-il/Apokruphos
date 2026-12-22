@@ -8,6 +8,7 @@ use super::key::ActorKey;
 use super::order::{Condition, Order, Plan, PlanError, Trigger, RITE_REACH, SUB_STEPS};
 use super::wound::{Severity, DOWNED_SEVERITY};
 use super::{Fight, Purpose, OUTSIDE_SUB_STEPS};
+use crate::skills::{RIDING_SPARES, WEAPON_SKILL_HIT};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod runners;
@@ -59,9 +60,16 @@ pub fn defend_bonus(defending: bool) -> u32 {
     }
 }
 
+/// The chance out of 100 that a hit on `rider` lands on their horse.
+pub fn mount_hit_pct(rider: &Combatant) -> u32 {
+    MOUNT_HIT_PCT.saturating_sub(rider.riding * RIDING_SPARES)
+}
+
 /// The chance out of 100 that `attacker` hits `defender`, from 5 to 95.
 pub fn to_hit(attacker: &Combatant, defender: &Combatant, defending: bool) -> u32 {
-    let chance = i64::from(BASE_HIT) + i64::from(level_bonus(attacker.level))
+    let chance = i64::from(BASE_HIT)
+        + i64::from(level_bonus(attacker.level))
+        + i64::from(attacker.weapon_rank * WEAPON_SKILL_HIT)
         - i64::from(level_bonus(defender.level))
         - i64::from(defend_bonus(defending))
         - i64::from(fatigue_penalty(attacker.fatigue));
@@ -429,7 +437,7 @@ impl Fight {
                         && t.ridden().is_some()
                         && crate::rng::roll_chance(
                             self.draw(n, attacker, Purpose::HitLocation, 0),
-                            MOUNT_HIT_PCT,
+                            mount_hit_pct(t),
                         );
                     let struck = match (a.drains(), on_mount) {
                         (false, false) => Struck::Health,

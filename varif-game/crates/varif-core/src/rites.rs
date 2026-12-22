@@ -3,6 +3,7 @@
 
 use crate::character::{Character, Tongue};
 use crate::mob::MobId;
+use crate::skills::{Skill, RITES_SKILL_ODDS};
 use crate::tongues::FLUENT;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
@@ -67,6 +68,9 @@ pub struct RiteLore {
     pub yhlgori: u32,
     /// Holds the role of Kraiark. A sheet does not say, so the world sets it.
     pub kraiark: bool,
+    /// Ranks in Rites ([`crate::skills`]).
+    #[serde(default)]
+    pub skill: u32,
 }
 
 fn level_or_spoken<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u32, D::Error> {
@@ -91,6 +95,7 @@ impl RiteLore {
             names: sheet.spirit_names.clone(),
             yhlgori: sheet.tongue_level(Tongue::Yhlgori),
             kraiark: false,
+            skill: sheet.skill(Skill::Rites),
         }
     }
 
@@ -139,6 +144,7 @@ impl RiteLore {
         if self.yhlgori < FLUENT {
             missing.push(RiteLack::Yhlgori);
         }
+        chance = chance.saturating_add(self.skill * RITES_SKILL_ODDS);
         if self.kraiark {
             chance = chance.saturating_add(RITE_OFFICE);
         }

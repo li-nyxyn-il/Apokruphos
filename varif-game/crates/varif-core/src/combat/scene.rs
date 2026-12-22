@@ -13,6 +13,7 @@ use crate::deeds::{Deed, FoeKind};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
 use crate::mob::{mob, MobId, HORSE};
+use crate::skills::TENDING_TENTHS;
 use crate::units::TravelMode;
 use crate::world::{TimeMode, World};
 use serde::{Deserialize, Serialize};
@@ -1007,6 +1008,8 @@ impl World {
     /// Each midnight takes a day off everyone's; a night at an inn or a
     /// residence takes one more off the party's. PLACEHOLDER rest rule.
     pub(crate) fn heal_wounds(&mut self, days: u32, party_only: bool, events: &mut Vec<Event>) {
+        // Whoever tends best tends the whole party, horses too.
+        let tending = self.party_tending() * TENDING_TENTHS;
         for (index, person) in self.people.iter_mut().enumerate() {
             if person.dead || (party_only && !person.in_party) {
                 continue;
@@ -1014,9 +1017,9 @@ impl World {
             let Some(sheet) = person.sheet.as_mut() else {
                 continue;
             };
+            let tended = if person.in_party { tending } else { 0 };
             sheet.wounds.retain_mut(|wound| {
-                wound.days_left = wound.days_left.saturating_sub(days);
-                if wound.days_left > 0 {
+                if wound.heal(days, tended) {
                     return true;
                 }
                 events.push(Event::WoundHealed {
@@ -1032,8 +1035,13 @@ impl World {
             if party_only && !owner.is_some_and(|p| p.in_party) {
                 continue;
             }
+            let tended = if owner.is_some_and(|p| p.in_party) {
+                tending
+            } else {
+                0
+            };
             if let Some(def) = mob(&animal.mob) {
-                animal.condition.rest(def, days);
+                animal.condition.rest(def, days, tended);
             }
         }
     }

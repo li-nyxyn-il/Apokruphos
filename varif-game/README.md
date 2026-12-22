@@ -153,6 +153,7 @@ Inside `varif-core/src`:
 | File | What it holds |
 |---|---|
 | `world/` | `World` and its tables: places, roads, people, the party, active fight, haunts, carcasses, quests, the journal |
+| `skills.rs` | The eight skills, what each rank gives, and how companions choose |
 | `tongues.rs` | How well a tongue is held, from 0 to 7, and the ways of learning one |
 | `deeds.rs` | Deeds, each counted once for each person, and the levels they pay for |
 | `command/` | `Command`, `Event` and the rules in `World::apply`, one file per area (travel, camp, party, items, violence, the dev menu's `DebugCommand` and more) |
@@ -398,6 +399,7 @@ These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
 - **The cast:**
   - The player, "The Pylgrym": age 20, red blood, Shentzi, born under the Pylgrym, speaking Shentz and Maphlian, with a pack of starting supplies and sample items.
   - Template followers and Yhlgrym's townspeople in `data/world/cast.ron`, plus Donold Audsen, Maikah Umbryhelm and the four new faction heads in `data/people/`.
+- **Skills:** each level gives one point, and a point one rank (of five) in Blade, Spear, Bow, Brawl, Riding, Wayfaring, Tending or Rites. Rank 4 opens at level 10 and rank 5 at level 20. Companions choose theirs after a night's sleep, by their background. A weapon's `class` says which skill it uses. No weapon is in the data yet.
 - **Tongues:** a tongue on a sheet is held at level 6. The player learns others in hundredths: 2 for an evening in camp with a companion fluent in it, 5 for a day at a nedia that teaches it (`tongues` in `places.ron`), 1 for the first talk of the day with a speaker, and one lesson a day. Aphlian and Maphlian each give half the other's level, up to 3. Nothing gives level 7 yet.
 - **Deeds and levels:** levels cost 3 deeds each up to 5, then 5 each up to 30. A deed is a quest ended (a main quest counts twice), a temple city reached, a kind of foe come through a fight with, a kind of spirit banished, or a tongue studied up to level 3 or level 6, each counted once. A kind of foe is a species, or for a person how they fight: bandit, guard or brawler. A level is taken after a night's sleep.
 - **Combat numbers:** range bands (Engaged to 1 cell, Near to 4, Far to 10), a base 60% to hit within 5% to 95%, +2 a level up to 6 then +1 every second level, a defend worth 20, 1 off per 5 fatigue under 50, armour plus a twentieth of fortitude off each hit (at least 1 on a hit), fists at 1 to 4, attacks of 2 sub-steps (3 heavy, costing 5 fatigue), move speeds of 12, 16 or 20 sixteenths of a cell a sub-step by vitality, a 12 by 9 open field as every fight's scene with a way out on each side's edge, and at most 600 rounds per `AutoResolve`.

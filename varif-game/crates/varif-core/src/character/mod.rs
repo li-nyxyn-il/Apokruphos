@@ -12,9 +12,11 @@ use crate::faction::FactionId;
 use crate::knowledge::Knowledge;
 use crate::mob::{is_spirit, MobId};
 use crate::rites::litany;
+use crate::skills::{Skill, MAX_RANK};
 use crate::tongues::{level_name, Learning};
 use crate::world::World;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 
 mod items;
@@ -421,6 +423,9 @@ pub struct Character {
     /// next level costs what it costs anyone.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub deeds_spent: u32,
+    /// The ranks of each skill held ([`crate::skills`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skills: BTreeMap<Skill, u32>,
     /// The pack. Equipped items are not in this list.
     #[serde(default)]
     pub inventory: Vec<Item>,
@@ -522,6 +527,7 @@ impl Character {
             level: base_level(),
             deeds: Vec::new(),
             deeds_spent: 0,
+            skills: BTreeMap::new(),
             inventory: Vec::new(),
             equipped: Vec::new(),
             wounds: Vec::new(),
@@ -556,6 +562,11 @@ impl Character {
                 return Err(SheetError::LearnedOutOfRange(entry.tongue, entry.learned));
             }
             seen_tongues.push(entry.tongue);
+        }
+        for (skill, rank) in &self.skills {
+            if !(1..=MAX_RANK).contains(rank) {
+                return Err(SheetError::RankOutOfRange(*skill, *rank));
+            }
         }
         if self.background.trim().is_empty() {
             return Err(SheetError::BlankBackground);

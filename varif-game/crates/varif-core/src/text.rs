@@ -269,6 +269,15 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 None => format!("  {person} picks up some {tongue}, {learned} in 100."),
             }
         }
+        Event::SkillRaised {
+            person,
+            skill,
+            rank,
+        } => format!(
+            "{} is now at rank {rank} in {}.",
+            person_name(world, *person),
+            skill.name()
+        ),
         Event::LevelTaken { person, level } => {
             format!("{} wakes at level {level}.", person_name(world, *person))
         }

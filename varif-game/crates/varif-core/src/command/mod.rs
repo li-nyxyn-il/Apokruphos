@@ -23,6 +23,7 @@ use crate::mob::{MobId, Offend, Patron};
 use crate::npc::Standing;
 use crate::quest::{Outcome, BACK};
 use crate::schedule::Schedule;
+use crate::skills::{Skill, SkillLock};
 use crate::sky::SKY_TURNS_AT_HOUR;
 use crate::town::{walk_minutes, CellPos, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE};
 use crate::units::{Distance, GameMinutes, Terrain, TravelMode};
@@ -280,6 +281,9 @@ pub enum Command {
     /// camp with a companion fluent in it, or a day at a nedia that teaches
     /// it ([`World::lessons`]).
     Study { tongue: Tongue },
+    /// The player spends a point on the next rank of a skill
+    /// ([`crate::skills`]).
+    RaiseSkill { skill: Skill },
     /// Take down the pitched camp. Takes [`PACK_UP_HOURS`]. The party cannot
     /// travel until it does.
     PackUp,
@@ -593,6 +597,7 @@ impl World {
                     | Command::MakeCamp
                     | Command::Rest
                     | Command::Study { .. }
+                    | Command::RaiseSkill { .. }
                     | Command::PackUp
                     | Command::Wait { .. }
                     | Command::Step
@@ -663,6 +668,12 @@ impl World {
             Command::Rest => self.rest(),
             Command::Sleep => self.sleep(),
             Command::Study { tongue } => self.study(tongue),
+            Command::RaiseSkill { skill } => {
+                let raised = self.raise_player_skill(skill);
+                raised
+                    .map(|event| vec![event])
+                    .map_err(CommandError::SkillLocked)
+            }
             Command::PackUp => self.pack_up(),
             Command::WriteJournal { text } => self.write_journal(text),
             Command::AddPlace { name, length } => self.add_place(name, length),

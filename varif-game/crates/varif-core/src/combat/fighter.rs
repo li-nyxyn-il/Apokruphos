@@ -6,6 +6,7 @@ use super::wound::Severity;
 use crate::character::{Character, EffectKind, EffectPayload, EquipSlot};
 use crate::mob::{MobId, Spirit};
 use crate::rites::{RiteLore, RiteOdds};
+use crate::skills::Skill;
 use serde::{Deserialize, Serialize};
 
 /// What a weapon does to flesh. Nothing reads it yet beyond the log;
@@ -15,6 +16,41 @@ pub enum DamageKind {
     Cut,
     Pierce,
     Blunt,
+}
+
+/// Which skill a weapon is wielded with ([`crate::skills`]). A weapon that
+/// does not say is swung like a club.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+pub enum WeaponClass {
+    Blade,
+    Spear,
+    Bow,
+    #[default]
+    Brawl,
+}
+
+impl WeaponClass {
+    pub const ALL: [WeaponClass; 4] = [
+        WeaponClass::Blade,
+        WeaponClass::Spear,
+        WeaponClass::Bow,
+        WeaponClass::Brawl,
+    ];
+
+    pub fn skill(self) -> Skill {
+        match self {
+            WeaponClass::Blade => Skill::Blade,
+            WeaponClass::Spear => Skill::Spear,
+            WeaponClass::Bow => Skill::Bow,
+            WeaponClass::Brawl => Skill::Brawl,
+        }
+    }
+
+    fn is_brawl(&self) -> bool {
+        *self == WeaponClass::Brawl
+    }
 }
 
 /// A weapon's numbers, as an item's [`EffectPayload::Weapon`] carries them.
@@ -27,6 +63,8 @@ pub struct Weapon {
     pub max: u32,
     pub reach: RangeBand,
     pub kind: DamageKind,
+    #[serde(default, skip_serializing_if = "WeaponClass::is_brawl")]
+    pub class: WeaponClass,
 }
 
 impl Weapon {
@@ -36,6 +74,7 @@ impl Weapon {
         max: 4,
         reach: RangeBand::Engaged,
         kind: DamageKind::Blunt,
+        class: WeaponClass::Brawl,
     };
 
     pub fn is_ranged(&self) -> bool {
@@ -255,10 +294,20 @@ pub struct Combatant {
     /// What the fighter brings to a rite.
     #[serde(default, skip_serializing_if = "RiteLore::is_empty")]
     pub rites: RiteLore,
+    /// Ranks in the skill of the weapon in hand ([`crate::skills`]).
+    #[serde(default, skip_serializing_if = "no_rank")]
+    pub weapon_rank: u32,
+    /// Ranks in Riding, which spare the horse.
+    #[serde(default, skip_serializing_if = "no_rank")]
+    pub riding: u32,
 }
 
 fn is_zero(n: &u8) -> bool {
     *n == 0
+}
+
+fn no_rank(rank: &u32) -> bool {
+    *rank == 0
 }
 
 impl Combatant {
@@ -289,6 +338,8 @@ impl Combatant {
             mount: None,
             mob: None,
             rites: RiteLore::default(),
+            weapon_rank: 0,
+            riding: 0,
         }
     }
 
@@ -353,6 +404,8 @@ impl Combatant {
             mount: None,
             mob: None,
             rites: RiteLore::from_sheet(sheet),
+            weapon_rank: sheet.skill(weapon.class.skill()),
+            riding: sheet.skill(Skill::Riding),
         }
     }
 
@@ -464,6 +517,7 @@ impl Combatant {
             max: def.damage.1,
             reach: RangeBand::Engaged,
             kind: def.damage_kind,
+            class: WeaponClass::Brawl,
         };
         fighter.armour = def.armour;
         fighter.size = def.size;

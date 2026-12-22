@@ -56,6 +56,13 @@ impl Activity {
             }
         }
     }
+
+    /// Fatigue units spent each game minute by someone who feels `percent`
+    /// of it ([`crate::Character::road_strain_percent`]). Rounded for the
+    /// minute, so a road costs the same however its hours are cut up.
+    pub fn strain_for(self, percent: u32) -> u32 {
+        self.strain_per_minute() * percent / 100
+    }
 }
 
 /// Fatigue units a night in camp recovers each game minute.
@@ -72,18 +79,25 @@ pub fn recovered(rate: u32, minutes: u32) -> u32 {
     (units / u64::from(FATIGUE_UNITS_PER_POINT)) as u32
 }
 
-/// Spends `minutes` of `activity` from a fatigue of `fatigue` points with
+/// Spends `minutes` of `activity`, felt at `percent`, from a fatigue of `fatigue` points with
 /// `carry` units already spent toward the next point. Returns the points
 /// left (never below zero) and the new carry.
-pub fn spend(fatigue: u32, carry: u32, activity: Activity, minutes: u32) -> (u32, u32) {
-    let units = u64::from(carry) + u64::from(activity.strain_per_minute()) * u64::from(minutes);
+pub fn spend(
+    fatigue: u32,
+    carry: u32,
+    activity: Activity,
+    percent: u32,
+    minutes: u32,
+) -> (u32, u32) {
+    let units = u64::from(carry) + u64::from(activity.strain_for(percent)) * u64::from(minutes);
     let point = u64::from(FATIGUE_UNITS_PER_POINT);
     let points = (units / point).min(u64::from(u32::MAX)) as u32;
     (fatigue.saturating_sub(points), (units % point) as u32)
 }
 
-/// Whole points that `minutes` of `activity` will cost someone with `carry`.
-pub fn cost(carry: u32, activity: Activity, minutes: u32) -> u32 {
-    let units = u64::from(carry) + u64::from(activity.strain_per_minute()) * u64::from(minutes);
+/// Whole points that `minutes` of `activity`, felt at `percent`, will cost
+/// someone with `carry`.
+pub fn cost(carry: u32, activity: Activity, percent: u32, minutes: u32) -> u32 {
+    let units = u64::from(carry) + u64::from(activity.strain_for(percent)) * u64::from(minutes);
     (units / u64::from(FATIGUE_UNITS_PER_POINT)).min(u64::from(u32::MAX)) as u32
 }
