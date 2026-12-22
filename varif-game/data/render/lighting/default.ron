@@ -4,7 +4,9 @@
 // Colours are art targets for the light, the sky and the air; they need not
 // be palette colours. Every brightness, density, bloom and exposure, and the
 // heights where one key gives way to the next, are PLACEHOLDERS to be tuned by
-// eye.
+// eye. The ambient light is all that reaches a face turned from the sun or the
+// moon; it is multiplied by its colour, so a near-black colour takes a large
+// number.
 (
     format: 2,
     // The sun's height in degrees where each key ends. Below -6 it is night.
@@ -21,11 +23,11 @@
             sun_color: "#FFF4E0",
             sun_illuminance: 10000.0,
             ambient_color: "#9FB6C9",
-            ambient_brightness: 300.0,
+            ambient_brightness: 1500.0,
             fog_color: "#B8C4CC",
             fog_density: 0.0004,
             bloom: 0.10,
-            exposure_ev100: 11.3,
+            exposure_ev100: 10.8,
             sky: (zenith: "#456EC0", horizon: "#BDCDE4"),
         ),
         "golden": (
@@ -33,11 +35,11 @@
             sun_color: "#EFD7A5",
             sun_illuminance: 6000.0,
             ambient_color: "#8C7F86",
-            ambient_brightness: 140.0,
+            ambient_brightness: 800.0,
             fog_color: "#E5C695",
             fog_density: 0.0006,
-            bloom: 0.15,
-            exposure_ev100: 10.5,
+            bloom: 0.12,
+            exposure_ev100: 10.0,
             sky: (zenith: "#5A82C2", horizon: "#E58334"),
         ),
         "dusk": (
@@ -45,7 +47,7 @@
             sun_color: "#AD6A6E",
             sun_illuminance: 1200.0,
             ambient_color: "#4D1D2C",
-            ambient_brightness: 40.0,
+            ambient_brightness: 300.0,
             fog_color: "#885154",
             fog_density: 0.0008,
             bloom: 0.15,
@@ -57,7 +59,7 @@
             sun_color: "#BE8B54",
             sun_illuminance: 150.0,
             ambient_color: "#07080E",
-            ambient_brightness: 4.0,
+            ambient_brightness: 600.0,
             fog_color: "#07080E",
             fog_density: 0.002,
             bloom: 0.15,
@@ -69,7 +71,7 @@
             sun_color: "#B9A0AD",
             sun_illuminance: 1200.0,
             ambient_color: "#3D3B44",
-            ambient_brightness: 40.0,
+            ambient_brightness: 300.0,
             fog_color: "#B9A0AD",
             fog_density: 0.0008,
             bloom: 0.15,

@@ -98,6 +98,8 @@ impl Plugin for View3dPlugin {
             .insert_resource(WorldCameraKind::Perspective)
             .init_resource::<WorldGeneration>()
             .init_resource::<SurfaceLighting>()
+            .init_resource::<lighting::LightingKeys>()
+            .init_resource::<lighting::LightingState>()
             .init_resource::<lighting::ToneCurve>()
             .init_resource::<lighting::LightingDebug>()
             .init_resource::<rig::CameraRig>()
@@ -138,6 +140,7 @@ impl Plugin for View3dPlugin {
                         ground::walk_the_road,
                         ground::keep_origin_near,
                         sky_light::update_sky_light,
+                        lighting::update_lighting_state,
                         small_life::update_small_life,
                         ground::stream_terrain,
                         far::stream_far_terrain,

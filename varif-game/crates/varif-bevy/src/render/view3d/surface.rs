@@ -102,8 +102,8 @@ pub struct SurfaceObjectId(pub u16);
 #[derive(Resource, ExtractResource, Clone, Copy, Debug, PartialEq)]
 #[extract_app(bevy::render::RenderApp)]
 pub struct SurfaceLighting {
-    /// The time of day and weather, which pick the sky's ramp and
-    /// [`super::lighting::LightLook`].
+    /// The time of day and weather, for the water's glints. The light itself is
+    /// [`super::lighting::LightingState`].
     pub mode: LightMode,
     /// Normalised world-space direction toward the sun, or the moon.
     pub sun_dir: Vec3,

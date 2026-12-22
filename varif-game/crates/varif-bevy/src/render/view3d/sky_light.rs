@@ -26,14 +26,14 @@
 //!   wet or foggy sky turns day and golden light overcast and hides the
 //!   stars, and the visibility sets the haze bands ([`haze_bands`]).
 //!
-//! At night the surfaces are lit from opposite the sun (PLACEHOLDER for a
-//! moon), so the night palette still has its bands.
+//! - **The moon** (Lighting System Spec, step A3) from the core's
+//!   [`moon_at`]: once twilight ends, it is what lights the surfaces, while
+//!   it is up. What the light looks like is [`super::lighting`]'s.
 
 use bevy::prelude::*;
 use varif_core::{
-    sun_at, Akstada, Climates, Sky, SkyState, Sun, Visibility, Weather, World, WorldTime,
-    DAYS_PER_YEAR, DEFAULT_LATITUDE_MDEG, DEFAULT_SUN_COLOUR, MINUTES_PER_DAY,
-    SUNRISE_ELEVATION_MDEG,
+    moon_at, sun_at, Akstada, Climates, Moon, Sky, SkyState, Sun, Visibility, Weather, World,
+    WorldTime, DAYS_PER_YEAR, DEFAULT_LATITUDE_MDEG, DEFAULT_SUN_COLOUR, MINUTES_PER_DAY,
 };
 
 use super::surface::SurfaceLighting;
@@ -71,6 +71,11 @@ pub const GOLDEN_BELOW_MDEG: i32 = 8_000;
 /// the end of civil twilight (PLACEHOLDER).
 pub const NIGHT_BELOW_MDEG: i32 = -6_000;
 
+/// The lowest the sun or the moon lights surfaces from. In twilight the
+/// sun's last light comes from just over the horizon, so it catches peaks
+/// and west faces and leaves the valleys dark. PLACEHOLDER.
+pub const LOWEST_LIGHT_MDEG: i32 = 2_000;
+
 /// Below this sun height torches and windows are lit (PLACEHOLDER).
 pub const TORCHES_BELOW_MDEG: i32 = 3_000;
 
@@ -90,6 +95,8 @@ pub const MAX_STARS: usize = (varif_core::MAJORS_PER_NIGHT as u32 * MAJOR_POINTS
 pub struct Star {
     pub dir: Vec3,
     pub major: bool,
+    /// A number of its own, the same every night, for its twinkle.
+    pub seed: u32,
 }
 
 /// The light the view draws by, worked out from the world each frame.
@@ -101,11 +108,15 @@ pub struct SkyLight {
     pub latitude_mdeg: i32,
     /// The sun at [`SkyLight::time`].
     pub sun: Sun,
+    /// The moon at [`SkyLight::time`].
+    pub moon: Moon,
     pub mode: LightMode,
     /// Toward the sun, at the whole minute: the sun disc, glow and haze.
     pub sun_dir: Vec3,
-    /// The direction surfaces are lit from, stepped every
-    /// [`SUN_STEP_MINUTES`].
+    /// The direction the key light comes from, at the whole minute.
+    pub key_dir: Vec3,
+    /// The same, stepped every [`SUN_STEP_MINUTES`], for the far terrain's
+    /// baked shadows and the water's glitter.
     pub light_dir: Vec3,
     /// The region's sun colour, by palette colour name.
     pub sun_colour: String,
@@ -148,6 +159,8 @@ impl SkyLight {
     /// `sun_colour` and the night's `sky`.
     pub fn at(time: WorldTime, latitude_mdeg: i32, sun_colour: &str, sky: &Sky) -> SkyLight {
         let sun = sun_at(time, latitude_mdeg);
+        let moon = moon_at(time, latitude_mdeg);
+        let step = stepped(time);
         let mode = light_mode(sun);
         let stars = if mode == LightMode::Night {
             stars(sky, time, latitude_mdeg)
@@ -158,9 +171,11 @@ impl SkyLight {
             time,
             latitude_mdeg,
             sun,
+            moon,
             mode,
             sun_dir: sun_vector(sun),
-            light_dir: light_dir(sun_at(stepped(time), latitude_mdeg)),
+            key_dir: light_dir(sun, moon),
+            light_dir: light_dir(sun_at(step, latitude_mdeg), moon_at(step, latitude_mdeg)),
             sun_colour: sun_colour.to_string(),
             torches_lit: sun.elevation_mdeg < TORCHES_BELOW_MDEG,
             stars,
@@ -202,15 +217,18 @@ pub fn sun_vector(sun: Sun) -> Vec3 {
     dome_vector(sun.azimuth_mdeg, sun.elevation_mdeg)
 }
 
-/// The direction surfaces are lit from under `sun`: the sun while it is up,
-/// and opposite it once it has set (PLACEHOLDER for the moon).
-pub fn light_dir(sun: Sun) -> Vec3 {
-    let toward = sun_vector(sun);
-    if sun.elevation_mdeg > SUNRISE_ELEVATION_MDEG {
-        toward
+/// The direction surfaces are lit from: the sun until the end of twilight,
+/// then the moon while it is up, neither from below [`LOWEST_LIGHT_MDEG`].
+/// With no moon there is no such light, and this is straight up.
+pub fn light_dir(sun: Sun, moon: Moon) -> Vec3 {
+    let (azimuth, elevation) = if sun.elevation_mdeg >= NIGHT_BELOW_MDEG {
+        (sun.azimuth_mdeg, sun.elevation_mdeg)
+    } else if moon.elevation_mdeg > 0 {
+        (moon.azimuth_mdeg, moon.elevation_mdeg)
     } else {
-        -toward
-    }
+        return Vec3::Y;
+    };
+    dome_vector(azimuth, elevation.max(LOWEST_LIGHT_MDEG))
 }
 
 /// The sky's turn at `time`, in degrees: the hour angle of the point of
@@ -281,9 +299,11 @@ pub fn stars(sky: &Sky, time: WorldTime, latitude_mdeg: i32) -> Vec<Star> {
         .flat_map(|(id, points, major)| {
             constellation_points(id, points)
                 .into_iter()
-                .map(move |(ra, dec)| Star {
+                .zip(0..)
+                .map(move |((ra, dec), point)| Star {
                     dir: star_vector(ra, dec, sidereal, latitude_mdeg),
                     major,
+                    seed: id * MAJOR_POINTS + point,
                 })
         })
         .take(MAX_STARS)
@@ -336,7 +356,7 @@ pub(crate) fn update_sky_light(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use varif_core::Date;
+    use varif_core::{Date, SUNRISE_ELEVATION_MDEG};
 
     fn at(day: u32, hour: u32, minute: u32) -> WorldTime {
         WorldTime::new(
@@ -388,18 +408,37 @@ mod tests {
         assert_eq!(stepped(at(3, 7, 50)), at(3, 7, 50));
     }
 
-    /// Torches light at dusk and go out after dawn; at night the light
-    /// comes from above, opposite the sun.
+    /// Surfaces are lit by the sun until the end of twilight, never from
+    /// below the horizon, then by the moon while it is up, then by nothing.
     #[test]
-    fn torches_light_at_dusk_and_the_night_has_a_light() {
+    fn the_light_comes_from_the_sun_then_the_moon() {
+        let sun = |elevation_mdeg| Sun {
+            azimuth_mdeg: 270_000,
+            elevation_mdeg,
+        };
+        let moon = |elevation_mdeg| Moon {
+            azimuth_mdeg: 90_000,
+            elevation_mdeg,
+            phase_permille: 500,
+        };
+        let from_the_sun = light_dir(sun(30_000), moon(20_000));
+        assert_eq!(from_the_sun, sun_vector(sun(30_000)));
+        let twilight = light_dir(sun(NIGHT_BELOW_MDEG), moon(20_000));
+        assert_eq!(twilight, sun_vector(sun(LOWEST_LIGHT_MDEG)));
+        let moonlit = light_dir(sun(NIGHT_BELOW_MDEG - 1), moon(20_000));
+        assert_eq!(moonlit, dome_vector(90_000, 20_000));
+        assert_eq!(light_dir(sun(-30_000), moon(-1)), Vec3::Y);
+    }
+
+    /// Torches light at dusk and go out after dawn.
+    #[test]
+    fn torches_light_at_dusk() {
         let lat = DEFAULT_LATITUDE_MDEG;
         let sky = Sky::new(7);
         let noon = SkyLight::at(at(100, 12, 0), lat, DEFAULT_SUN_COLOUR, &sky);
         let midnight = SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky);
         assert!(!noon.torches_lit && midnight.torches_lit);
         assert!(noon.stars.is_empty());
-        assert!(midnight.light_dir.y > 0.0);
-        assert_eq!(midnight.light_dir, -midnight.sun_dir);
         // Lit before the sun is down, as golden light begins.
         let dusk = (12 * 60..24 * 60)
             .map(|m| SkyLight::at(at(100, 0, m), lat, DEFAULT_SUN_COLOUR, &sky))

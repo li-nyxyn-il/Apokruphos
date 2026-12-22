@@ -9,19 +9,18 @@
 //!   where the view starts, until camps, inns and weather put them there
 //!   (steps 60 and 71).
 //! - **Composite.** After the outline pass: the sky dome where
-//!   ID is 0 (the mode's sky ramp in bands, 2 × 2 ordered dither anchored to
-//!   the dome (D13), the sun disc and glow), 4 undithered distance-haze
+//!   ID is 0 (the lighting key's two sky colours in bands, 2 × 2 ordered
+//!   dither anchored to the dome (D13), then the moon by its phase, the stars
+//!   a pixel each, or the sun disc and glow), 4 undithered distance-haze
 //!   bands on surfaces, and the EFFECTS target over that. The result stays
 //!   HDR: Bevy's bloom and tone curve run after it ([`super::lighting`]).
-//! - **Ramp-bound colours (D19).** Every colour an effect adds is a ramp and
-//!   a position, blended between two adjacent steps of the ramp table: the
-//!   mode's sky ramp, "Atmospheric haze / distance" for haze and fog, "Gold /
-//!   bronze" for the sun (PLACEHOLDER for the region's sun colour, step 59)
-//!   and "Torchlight" for fire.
+//! - **Colours.** The sky, the air, the moon and the stars take the lighting
+//!   file's ([`super::lighting::LightingState`]), which may be off the
+//!   palette (D19 as revised on 15 Dec). Fire is the "Torchlight" ramp and
+//!   the sun disc the region's sun colour, both off the ramp table.
 //!
 //! [`EffectsCpu`] runs both passes on the CPU, line for line with
-//! `effects.wesl`, so the effect hue check ([`hue_check`]) and the
-//! surfaces-in-palette check run headless.
+//! `effects.wesl`, so they can be tested headless.
 
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
@@ -47,7 +46,7 @@ use varif_core::WorldCell;
 
 use super::ground::{cell_position, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
-use super::lighting::{LightLook, LightingDebug};
+use super::lighting::{linear, LightingDebug, LightingKeys, LightingState};
 use super::params::{GroundView, PassInputs, ViewHolders};
 use super::post::SurfacePostSet;
 use super::rig::CameraRig;
@@ -56,7 +55,7 @@ use super::small_life::{smoke_lean, town_chimneys, Chimney, CHIMNEY_LIFT, MAX_SM
 use super::surface::SurfaceLighting;
 use super::targets::EFFECTS_FORMAT;
 use super::terrain::STEP_HEIGHT;
-use crate::render::palette::{oklab, LightMode, Palette};
+use crate::render::palette::Palette;
 
 mod cpu;
 mod passes;
@@ -73,8 +72,9 @@ pub const EFFECTS_SHADER_SOURCE: &str = include_str!("../effects.wesl");
 
 /// Where the zenith colour is reached, in degrees of elevation. PLACEHOLDER.
 pub const SKY_TOP_DEGREES: f32 = 60.0;
-/// Bands between two sky-ramp steps, dithered 2 × 2 between neighbours.
-pub const SKY_BANDS: f32 = 4.0;
+/// Bands from the zenith's colour to the horizon's, dithered 2 × 2 between
+/// neighbours. PLACEHOLDER.
+pub const SKY_LEVELS: f32 = 16.0;
 /// The sun disc's angular radius, in degrees. PLACEHOLDER (larger than the
 /// real sun's, so it reads at 640 px).
 pub const SUN_RADIUS_DEGREES: f32 = 0.6;
@@ -85,8 +85,18 @@ pub const SUN_GLOW_STRENGTH: f32 = 0.6;
 pub const HAZE_SUN_TINT: f32 = 0.3;
 /// How far fog turns toward the sun colour.
 pub const FOG_SUN_TINT: f32 = 0.2;
-/// Where along the haze ramp fog takes its colour.
-pub const FOG_COLOUR_POS: f32 = 1.0;
+/// The moon disc's angular radius, in degrees: the sun's. PLACEHOLDER.
+pub const MOON_RADIUS_DEGREES: f32 = 0.6;
+/// How far the moon's glow reaches, in degrees, and how strong it is when
+/// the moon is full. PLACEHOLDERs.
+pub const MOON_GLOW_DEGREES: f32 = 3.0;
+pub const MOON_GLOW_STRENGTH: f32 = 0.15;
+/// The moon is in its shade colour where the sun lights it less than this,
+/// 0 at the edge of the dark to 1 facing the sun. PLACEHOLDER.
+pub const MOON_SHADE: f32 = 0.45;
+/// Flicker steps a twinkling star takes to its twinkle colour and back: a
+/// second. PLACEHOLDER.
+pub const TWINKLE_STEPS: u32 = 12;
 /// Effect alpha is posterised to this many steps (spec §1.2, Proposed).
 pub const ALPHA_STEPS: f32 = 6.0;
 /// Samples along a ray through each volume.
@@ -118,22 +128,20 @@ pub const SMOKE_GRID: f32 = 3.0;
 /// How far the puffs rise each 12 fps step, in metres (1.2 m/s). PLACEHOLDER.
 pub const SMOKE_RISE_PER_STEP: f32 = 0.1;
 pub const SMOKE_DENSITY: f32 = 1.5;
-/// Where smoke sits on the haze ramp, between "Mid Ridge" and "Distance
-/// Blue". PLACEHOLDER.
-pub const SMOKE_COLOUR_POS: f32 = 0.4;
+/// Smoke's colour as a share of the fog's. PLACEHOLDER.
+pub const SMOKE_SHADE: f32 = 0.6;
 
-/// Where an Akstada's star sits on the gold ramp: "Star Gold".
-pub const MAJOR_STAR_POS: f32 = 0.75;
-/// Where a minor constellation's star sits on it: "Ornament Gold".
-pub const MINOR_STAR_POS: f32 = 0.5;
-
-/// A star's place on the gold ramp.
-pub fn star_pos(star: &Star) -> f32 {
-    if star.major {
-        MAJOR_STAR_POS
-    } else {
-        MINOR_STAR_POS
+/// How far `star` is turned to its twinkle colour at flicker step `step`, 0
+/// to 1: always 0 but for the `share` of the stars that twinkle, each with a
+/// beat of its own.
+pub fn twinkle(star: &Star, step: u32, share: f32) -> f32 {
+    let hash = hash_u32(star.seed.wrapping_mul(0x9e37_79b1) ^ 0x5bd1_e995);
+    if (hash % 1_000) as f32 >= share * 1_000.0 {
+        return 0.0;
     }
+    let at = step.wrapping_add(hash / 1_000) % TWINKLE_STEPS;
+    let half = TWINKLE_STEPS / 2;
+    1.0 - at.abs_diff(half) as f32 / half as f32
 }
 
 const NO_SURFACE: f32 = 1e9;
@@ -236,33 +244,18 @@ pub fn placeholder_scene(start: WorldCell) -> EffectsScene {
 /// The ramp table rows effects read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EffectRows {
-    pub sky: u32,
-    pub haze: u32,
-    pub gold: u32,
     pub torch: u32,
     /// The region's sun colour: its ramp row and its step on that ramp.
     pub sun: u32,
     pub sun_step: u32,
 }
 
-/// The sky ramp of a palette mode (spec §4.2).
-pub fn sky_ramp_name(mode: LightMode) -> &'static str {
-    match mode {
-        LightMode::Day => "Day sky blue",
-        LightMode::Golden => "Autumn / sunset oranges",
-        LightMode::Overcast => "Atmospheric haze / distance",
-        LightMode::Night => "Night black / void",
-    }
-}
-
-pub const HAZE_RAMP: &str = "Atmospheric haze / distance";
-/// The sun glow's and the stars' ramp. The sun disc and the haze and fog
-/// tint take the region's sun colour (step 59, [`EffectRows::with_sun`]).
+/// The ramp of the sun's colour where the region names none.
 pub const SUN_RAMP: &str = "Gold / bronze";
 pub const FIRE_RAMP: &str = "Torchlight";
 
 impl EffectRows {
-    pub fn new(palette: &Palette, mode: LightMode) -> EffectRows {
+    pub fn new(palette: &Palette) -> EffectRows {
         let row = |name: &str| {
             palette
                 .ramps
@@ -273,9 +266,6 @@ impl EffectRows {
         };
         let gold = row(SUN_RAMP);
         EffectRows {
-            sky: row(sky_ramp_name(mode)),
-            haze: row(HAZE_RAMP),
-            gold,
             torch: row(FIRE_RAMP),
             sun: gold,
             sun_step: palette.ramps.ramps[gold as usize]
@@ -325,15 +315,19 @@ pub struct EffectsFrame {
     pub rows: EffectRows,
     /// The sun colour's place along its ramp ([`EffectRows::sun_pos`]).
     pub sun_pos: f32,
-    /// The night's stars (step 59); none by day.
-    pub stars: Vec<Star>,
+    /// The night's stars (step 59); none by day. Each with how far it is
+    /// turned to its twinkle colour ([`twinkle`]).
+    pub stars: Vec<(Vec3, f32)>,
     /// The haze band edges in metres, by the weather's visibility (step 60).
     pub haze_bands: [f32; 4],
     /// The tops of the chimneys smoking now (step 61).
     pub smokes: Vec<Vec3>,
-    /// How bright the haze, the fog and the smoke are
-    /// ([`super::lighting::LightLook::air`]).
-    pub air: f32,
+    /// The colours of the sky and the air, and what shows in the sky.
+    pub light: LightingState,
+    /// The stars' colour and their twinkle colour, linear.
+    pub star_colours: [Vec3; 2],
+    /// The moon's disc and its shade, linear.
+    pub moon_colours: [Vec3; 2],
     /// How far the smoke drifts across for each metre up (step 61).
     pub smoke_lean: Vec3,
 }
@@ -353,21 +347,27 @@ pub struct EffectsUniform {
     pub dome_cell: f32,
     pub fire_count: u32,
     pub time_step: u32,
-    pub sky_row: u32,
-    pub haze_row: u32,
-    pub gold_row: u32,
     pub torch_row: u32,
-    /// How bright the haze, the fog and the smoke are.
-    pub air: f32,
     pub sun_row: u32,
     pub sun_pos: f32,
     pub star_count: u32,
-    /// xyz: a star's direction; w: its place on the gold ramp.
+    /// xyz: a star's direction; w: how far it is turned to `star_twinkle`.
     pub stars: [Vec4; MAX_STARS],
     /// xyz: a smoking chimney's top; w unused.
     pub smokes: [Vec4; MAX_SMOKES],
     /// xyz: the smoke's drift across a metre up; w: how high it rises.
     pub smoke_lean: Vec4,
+    pub sky_zenith: Vec4,
+    pub sky_horizon: Vec4,
+    /// w: how much of the sun shows.
+    pub fog_colour: Vec4,
+    /// xyz: toward the moon; w: how much of its disc shows.
+    pub moon_dir: Vec4,
+    pub moon_disc: Vec4,
+    pub moon_shade: Vec4,
+    /// w: how much of the stars shows.
+    pub star_colour: Vec4,
+    pub star_twinkle: Vec4,
     pub smoke_count: u32,
 }
 
@@ -379,7 +379,7 @@ impl EffectsUniform {
         };
         let mut stars = [Vec4::ZERO; MAX_STARS];
         for (slot, star) in stars.iter_mut().zip(&frame.stars) {
-            *slot = star.dir.extend(star_pos(star));
+            *slot = star.0.extend(star.1);
         }
         let mut smokes = [Vec4::ZERO; MAX_SMOKES];
         for (slot, top) in smokes.iter_mut().zip(&frame.smokes) {
@@ -391,6 +391,7 @@ impl EffectsUniform {
             fires[i] = base.extend(*radius);
             heights[i] = *height;
         }
+        let light = &frame.light;
         Self {
             view_from_clip,
             world_from_view,
@@ -404,17 +405,21 @@ impl EffectsUniform {
             dome_cell: frame.dome_cell,
             fire_count: frame.fires.len().min(MAX_FIRES) as u32,
             time_step: frame.time_step,
-            sky_row: frame.rows.sky,
-            haze_row: frame.rows.haze,
-            gold_row: frame.rows.gold,
             torch_row: frame.rows.torch,
-            air: frame.air,
             sun_row: frame.rows.sun,
             sun_pos: frame.sun_pos,
             star_count: frame.stars.len().min(MAX_STARS) as u32,
             stars,
             smokes,
             smoke_lean: frame.smoke_lean.extend(SMOKE_HEIGHT),
+            sky_zenith: light.look.sky_zenith.extend(1.0),
+            sky_horizon: light.look.sky_horizon.extend(1.0),
+            fog_colour: light.look.fog.extend(light.sun_show),
+            moon_dir: light.moon_dir.extend(light.moon_show),
+            moon_disc: frame.moon_colours[0].extend(1.0),
+            moon_shade: frame.moon_colours[1].extend(1.0),
+            star_colour: frame.star_colours[0].extend(light.star_show),
+            star_twinkle: frame.star_colours[1].extend(1.0),
             smoke_count: frame.smokes.len().min(MAX_SMOKES) as u32,
         }
     }
