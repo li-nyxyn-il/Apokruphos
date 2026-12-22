@@ -64,9 +64,13 @@ pub(super) fn fires(
 /// What a sub-step's strikes and rites did, before it lands (stage 6).
 pub(super) struct Blows {
     pub(super) harm: BTreeMap<(ActorKey, Struck), u32>,
-    /// Spirits taking harm from a rite or a spirit-bane blow this sub-step:
-    /// brought down now, they are banished.
+    /// Spirits taking harm from a spirit-bane blow this sub-step: brought
+    /// down now, they are banished.
     pub(super) spirit_blows: BTreeSet<ActorKey>,
+    /// Spirits named correctly this sub-step, and who holds each.
+    pub(super) named: BTreeMap<ActorKey, ActorKey>,
+    /// Bound spirits whose reversal was spoken correctly this sub-step.
+    pub(super) sent_back: BTreeSet<ActorKey>,
     pub(super) wounds: Vec<(ActorKey, Severity, bool)>,
     pub(super) attacked: BTreeSet<ActorKey>,
 }

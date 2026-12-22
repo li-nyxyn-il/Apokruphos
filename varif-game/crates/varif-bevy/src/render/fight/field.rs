@@ -345,6 +345,8 @@ pub(super) fn draw_field(
         };
         let wanted = match token.standing {
             Standing::Up if planning && book.selected == Some(*key) => Color::srgb(0.55, 0.8, 1.0),
+            // Held by the naming.
+            Standing::Up if token.bound => Color::srgb(0.62, 0.45, 0.85),
             Standing::Up => base,
             _ => base.with_alpha(0.35),
         };

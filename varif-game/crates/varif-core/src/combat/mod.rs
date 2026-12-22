@@ -56,14 +56,14 @@ mod tactics;
 mod wild;
 mod wound;
 
-pub use event::{CombatEvent, Outcome, Struck, WhiffReason};
+pub use event::{CombatEvent, Outcome, RiteHalf, Struck, WhiffReason};
 pub use fate::{
     accepts_yield, pick_fate, DefeatTable, Fate, FateRule, ACCEPT_BELOW_AGGRESSION,
     ACCEPT_LETHAL_PCT, DEFAULT_FATE_PCT, D_ACCEPT,
 };
 pub use fighter::{
-    speed_for_vitality, Combatant, DamageKind, Mount, MountState, Side, Standing, Weapon,
-    MOUNTED_PACE_BONUS, SPEED_BRISK, SPEED_NORMAL, SPEED_SLOW,
+    speed_for_vitality, Binding, Combatant, DamageKind, Mount, MountState, RiteUnmoved, Side,
+    Standing, Weapon, MOUNTED_PACE_BONUS, SPEED_BRISK, SPEED_NORMAL, SPEED_SLOW,
 };
 pub use grid::{Cell, FightGrid, RangeBand, DIAGONAL_COST, STEP_COST};
 pub use haunt::{
@@ -88,7 +88,7 @@ pub use planner::{
 };
 pub use resolve::{
     defend_bonus, fatigue_penalty, level_bonus, soaked, strike_chance, to_hit, BASE_HIT,
-    DEFEND_BONUS, HEAVY_FATIGUE_COST, MOUNT_HIT_PCT, RITE_DAMAGE, WARD_BONUS, WARD_ROUNDS,
+    BOUND_ROUNDS, DEFEND_BONUS, HEAVY_FATIGUE_COST, MOUNT_HIT_PCT, WARD_BONUS, WARD_ROUNDS,
 };
 pub use scene::{
     ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT, SCENE_WIDTH,

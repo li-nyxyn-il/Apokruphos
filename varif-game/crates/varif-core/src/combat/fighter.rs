@@ -160,6 +160,42 @@ pub fn speed_for_vitality(vitality: u32) -> u32 {
     }
 }
 
+/// A spirit held by the first half of a rite, the naming (Rites and Wards
+/// design). It ends when the rounds run out or the speaker is no longer on
+/// their feet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Binding {
+    /// Who named it. Only they can speak the reversal, and only they can be
+    /// struck by it.
+    pub by: ActorKey,
+    /// Rounds it still holds, this one included.
+    pub rounds: u8,
+}
+
+/// Why a rite spoken correctly did nothing to a spirit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum RiteUnmoved {
+    /// A daemon answers only to someone who holds the office of Kraiark.
+    NeedsKraiark,
+    /// A daemon's body must be under a quarter of its health first.
+    BodyTooStrong,
+    /// Another speaker named it, and holds it.
+    HeldByAnother,
+}
+
+impl RiteUnmoved {
+    /// What a screen says of it.
+    pub fn line(self) -> &'static str {
+        match self {
+            RiteUnmoved::NeedsKraiark => "A daemon answers only to a Kraiark.",
+            RiteUnmoved::BodyTooStrong => {
+                "A daemon answers only once its body is under a quarter of its health."
+            }
+            RiteUnmoved::HeldByAnother => "Another speaker holds it, and only they can finish.",
+        }
+    }
+}
+
 /// One fighter in a [`super::Fight`]: a copy of what the rules read, taken
 /// when the fight opens. The fight changes this copy; writing health and
 /// fatigue back to the sheet is the world's job when the fight ends.
@@ -202,10 +238,14 @@ pub struct Combatant {
     /// spirits strike this fighter less often.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ward: u8,
-    /// A spirit brought down by a rite or a spirit-bane blow: it is
+    /// A spirit ended by a rite or brought down by a spirit-bane blow: it is
     /// banished, not just beaten (C7).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub banished: bool,
+    /// Set while the naming holds this spirit: it cannot leave, and it
+    /// strikes only the one who named it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound: Option<Binding>,
     /// The horse under this fighter, and what became of it (C7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mount: Option<Mount>,
@@ -245,6 +285,7 @@ impl Combatant {
             spirit_bane: false,
             ward: 0,
             banished: false,
+            bound: None,
             mount: None,
             mob: None,
             rites: RiteLore::default(),
@@ -308,6 +349,7 @@ impl Combatant {
             spirit_bane,
             ward: 0,
             banished: false,
+            bound: None,
             mount: None,
             mob: None,
             rites: RiteLore::from_sheet(sheet),
@@ -377,6 +419,28 @@ impl Combatant {
     /// `None` for one who does not know the litany.
     pub fn rite_odds(&self, spirit: &Combatant) -> Option<RiteOdds> {
         self.rites.odds(self.willpower(), spirit.mob.as_ref())
+    }
+
+    /// Why a rite this fighter speaks correctly over `spirit` would do
+    /// nothing as things stand. `None` when it would take.
+    pub fn rite_unmoved(&self, spirit: &Combatant) -> Option<RiteUnmoved> {
+        if spirit.bound.is_some_and(|b| b.by != self.key) {
+            return Some(RiteUnmoved::HeldByAnother);
+        }
+        if spirit.spirit != Some(Spirit::Daemon) {
+            return None;
+        }
+        if !self.rites.kraiark {
+            return Some(RiteUnmoved::NeedsKraiark);
+        }
+        let quarter = u64::from(spirit.health) * 4 < u64::from(spirit.max_health);
+        (!quarter).then_some(RiteUnmoved::BodyTooStrong)
+    }
+
+    /// Whether this fighter may strike at `target`: a bound spirit strikes
+    /// only the one who named it.
+    pub fn may_strike(&self, target: ActorKey) -> bool {
+        self.bound.is_none_or(|b| b.by == target)
     }
 
     /// Whether this fighter's strikes can do `target` any harm: a weapon

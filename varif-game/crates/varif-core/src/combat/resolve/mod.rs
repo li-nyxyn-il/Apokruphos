@@ -1,8 +1,8 @@
 //! The round resolver: plans in, events out (combat spec 4.4 to 4.10).
 
-use super::event::{CombatEvent, Struck, WhiffReason};
+use super::event::{CombatEvent, RiteHalf, Struck, WhiffReason};
 use super::fate::accepts_yield;
-use super::fighter::{Combatant, MountState, Side, Standing};
+use super::fighter::{Binding, Combatant, MountState, RiteUnmoved, Side, Standing};
 use super::grid::{step_cost, Cell, RangeBand, STEP_COST};
 use super::key::ActorKey;
 use super::order::{Condition, Order, Plan, PlanError, Trigger, RITE_REACH, SUB_STEPS};
@@ -28,9 +28,9 @@ pub const WARD_ROUNDS: u8 = 2;
 /// What a ward takes off a spirit's chance to strike the warded fighter.
 /// PLACEHOLDER.
 pub const WARD_BONUS: u32 = 20;
-/// What a correct rite takes off a spirit's health, least and most.
-/// PLACEHOLDERS.
-pub const RITE_DAMAGE: (u32, u32) = (15, 30);
+/// Rounds the naming holds a spirit, the one it was spoken in included: to
+/// the end of the next round (Rites and Wards design).
+pub const BOUND_ROUNDS: u8 = 2;
 /// Out of 100, the chance that a hit on a mounted unit lands on the horse
 /// (combat spec 9). PLACEHOLDER: 50% each.
 pub const MOUNT_HIT_PCT: u32 = 50;
@@ -140,6 +140,15 @@ impl Fight {
         self.settle_end_cells(&runners, &mut events);
         for fighter in self.fighters.values_mut() {
             fighter.ward = fighter.ward.saturating_sub(1);
+            if let Some(bound) = &mut fighter.bound {
+                bound.rounds = bound.rounds.saturating_sub(1);
+                if bound.rounds == 0 {
+                    fighter.bound = None;
+                    if fighter.is_up() {
+                        events.push(CombatEvent::Unbound { actor: fighter.key });
+                    }
+                }
+            }
         }
         events.push(CombatEvent::RoundEnded { round: self.round });
         self.round += 1;
@@ -234,6 +243,7 @@ impl Fight {
         self.finish_wards_and_dismounts(finishing, events);
         self.flee(runners, events);
         self.settle_yields(n, runners, events);
+        self.break_bindings(events);
         (blows.attacked, downed)
     }
 
@@ -315,9 +325,11 @@ impl Fight {
             })
             .collect();
         let mut harm: BTreeMap<(ActorKey, Struck), u32> = BTreeMap::new();
-        // Spirits taking harm from a rite or a spirit-bane blow this
-        // sub-step: brought down now, they are banished.
+        // Spirits taking harm from a spirit-bane blow this sub-step:
+        // brought down now, they are banished.
         let mut spirit_blows: BTreeSet<ActorKey> = BTreeSet::new();
+        let mut named: BTreeMap<ActorKey, ActorKey> = BTreeMap::new();
+        let mut sent_back: BTreeSet<ActorKey> = BTreeSet::new();
         let mut wounds: Vec<(ActorKey, Severity, bool)> = Vec::new();
         let mut attacked = BTreeSet::new();
         for (attacker, order) in strikes {
@@ -340,32 +352,51 @@ impl Fight {
                         // The plans were checked: a speaker knows the litany.
                         a.rite_odds(t).map_or(0, |odds| odds.chance),
                     );
-                    let damage = if correct && t.spirit.is_some() {
-                        crate::rng::roll_range(
-                            self.draw(n, attacker, Purpose::Rite, 1),
-                            RITE_DAMAGE.0,
-                            RITE_DAMAGE.1,
-                        )
+                    let half = if t.bound.is_some_and(|b| b.by == attacker) {
+                        RiteHalf::Reversal
                     } else {
-                        0
+                        RiteHalf::Naming
                     };
                     attacked.insert(target);
-                    if damage > 0 {
-                        let total = harm.entry((target, Struck::Health)).or_insert(0);
-                        *total = total.saturating_add(damage);
-                        spirit_blows.insert(target);
-                    }
                     events.push(CombatEvent::RiteResolved {
                         actor: attacker,
                         target,
+                        half,
                         correct,
-                        damage,
                     });
+                    if correct && t.spirit.is_some() {
+                        // Two speakers may finish a naming together: the
+                        // first of them holds the spirit.
+                        let taken = named.contains_key(&target);
+                        let why = a
+                            .rite_unmoved(t)
+                            .or(taken.then_some(RiteUnmoved::HeldByAnother));
+                        match (why, half) {
+                            (Some(why), _) => events.push(CombatEvent::RiteUnmoved {
+                                actor: attacker,
+                                target,
+                                why,
+                            }),
+                            (None, RiteHalf::Naming) => {
+                                named.insert(target, attacker);
+                            }
+                            (None, RiteHalf::Reversal) => {
+                                sent_back.insert(target);
+                            }
+                        }
+                    }
                 }
             } else {
                 let a = &self.fighters[&attacker];
                 let t = &self.fighters[&target];
-                if !a.weapon.reach.reaches(a.cell, t.cell) {
+                if !a.may_strike(target) {
+                    // Bound while its strike was on the way.
+                    events.push(CombatEvent::StrikeWhiffed {
+                        attacker,
+                        target,
+                        reason: WhiffReason::Bound,
+                    });
+                } else if !a.weapon.reach.reaches(a.cell, t.cell) {
                     events.push(CombatEvent::StrikeWhiffed {
                         attacker,
                         target,
@@ -445,6 +476,8 @@ impl Fight {
         Blows {
             harm,
             spirit_blows,
+            named,
+            sent_back,
             wounds,
             attacked,
         }
@@ -537,7 +570,72 @@ impl Fight {
                 events.push(CombatEvent::MountBolted { rider: target });
             }
         }
+        self.land_rites(blows, runners, &mut downed, events);
         (downed, thrown)
+    }
+
+    /// Stage 7, still with the blows: spirits sent back by a reversal are
+    /// banished whatever health they had, and spirits named are held.
+    fn land_rites(
+        &mut self,
+        blows: &Blows,
+        runners: &mut BTreeMap<ActorKey, Runner>,
+        downed: &mut BTreeSet<ActorKey>,
+        events: &mut Vec<CombatEvent>,
+    ) {
+        for &target in &blows.sent_back {
+            let fighter = self.fighters.get_mut(&target).expect("a spirit sent back");
+            if fighter.is_up() {
+                fighter.standing = Standing::Downed;
+                fighter.health = 0;
+                downed.insert(target);
+                if let Some(runner) = runners.get_mut(&target) {
+                    runner.queue.clear();
+                    runner.active = None;
+                    runner.condition = None;
+                }
+                events.push(CombatEvent::Downed { actor: target });
+            }
+            // A blow in the same sub-step may have banished it already.
+            if !fighter.banished {
+                fighter.banished = true;
+                events.push(CombatEvent::Banished { actor: target });
+            }
+        }
+        for (&target, &by) in &blows.named {
+            let fighter = self.fighters.get_mut(&target).expect("a named spirit");
+            if !fighter.is_up() {
+                continue;
+            }
+            fighter.bound = Some(Binding {
+                by,
+                rounds: BOUND_ROUNDS,
+            });
+            events.push(CombatEvent::Bound {
+                actor: target,
+                by,
+                rounds: BOUND_ROUNDS,
+            });
+        }
+    }
+
+    /// Stage 7, last: a spirit whose speaker is no longer on their feet is
+    /// held no more.
+    fn break_bindings(&mut self, events: &mut Vec<CombatEvent>) {
+        let up: BTreeSet<ActorKey> = self
+            .fighters
+            .values()
+            .filter(|f| f.is_up())
+            .map(|f| f.key)
+            .collect();
+        for fighter in self.fighters.values_mut() {
+            if fighter.bound.is_some_and(|b| !up.contains(&b.by)) {
+                fighter.bound = None;
+                if fighter.is_up() {
+                    events.push(CombatEvent::Unbound { actor: fighter.key });
+                }
+            }
+        }
     }
 
     /// Stage 7: wards and dismounts whose windup ended this sub-step.
@@ -576,7 +674,8 @@ impl Fight {
             }
             runner.arrived_at_exit = false;
             let fighter = self.fighters.get_mut(&key).expect("fleeing fighter");
-            if fighter.is_up() {
+            // A spirit held by the naming cannot leave.
+            if fighter.is_up() && fighter.bound.is_none() {
                 fighter.standing = Standing::Fled;
                 runner.queue.clear();
                 runner.active = None;
@@ -651,6 +750,9 @@ impl Fight {
             return;
         };
         let here = me.cell;
+        if me.bound.is_some() && matches!(runner.active, Some(Active::Route { flee: true, .. })) {
+            runner.active = None;
+        }
         let done = match &runner.active {
             Some(Active::Route { route, flee }) => route.is_empty() && !flee,
             Some(Active::Follow { target, band }) => prev
@@ -666,6 +768,19 @@ impl Fight {
                 return;
             };
             runner.credit = 0;
+            // A bound spirit turns on the one who named it, and cannot run.
+            let order = match (me.bound, order) {
+                (Some(_), Order::Flee) => continue,
+                (Some(bound), Order::Attack { heavy, .. }) => Order::Attack {
+                    target: bound.by,
+                    heavy,
+                },
+                (Some(bound), Order::MoveToActor { band, .. }) => Order::MoveToActor {
+                    target: bound.by,
+                    band,
+                },
+                (_, order) => order,
+            };
             match order {
                 Order::MoveToTile { cell } => {
                     if let Some(path) = self.grid.path(here, cell).filter(|p| !p.is_empty()) {
