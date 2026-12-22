@@ -4,10 +4,10 @@
 //! - **EFFECTS pass.** One fog bank, up to four fires and up to three
 //!   chimney smokes (step 61), each a world-space
 //!   volume marched along the pixel's ray and cut off at the surface depth,
-//!   drawn premultiplied and HDR into the EFFECTS target. Their places are a
-//!   PLACEHOLDER ([`EffectsScene`]): a campfire and a fog bank set down near
-//!   where the view starts, until camps, inns and weather put them there
-//!   (steps 60 and 71).
+//!   drawn premultiplied and HDR into the EFFECTS target. The fires are the
+//!   campfire and the nearest torches ([`super::local_lights`]). The fog
+//!   bank's place is a PLACEHOLDER ([`EffectsScene`]) near where the view
+//!   starts, until weather puts it there.
 //! - **Composite.** After the outline pass: the sky dome where
 //!   ID is 0 (the lighting key's two sky colours in bands, 2 × 2 ordered
 //!   dither anchored to the dome (D13), then the moon by its phase, the stars
@@ -47,6 +47,7 @@ use varif_core::WorldCell;
 use super::ground::{cell_position, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
 use super::lighting::{linear, LightingDebug, LightingKeys, LightingState};
+use super::local_lights::{light_tick, LocalLights};
 use super::params::{GroundView, PassInputs, ViewHolders};
 use super::post::SurfacePostSet;
 use super::sky_light::{SkyLight, Star, MAX_STARS};
@@ -106,15 +107,13 @@ pub const FIRE_GRID: f32 = 10.0;
 /// How much brighter than its ramp colour the hottest fire glows (HDR).
 pub const FIRE_GLOW: f32 = 2.0;
 pub const FIRE_DENSITY: f32 = 6.0;
-/// Fire flicker steps a second, like stepped animation (spec §5.3).
-pub const FIRE_STEPS_PER_SECOND: f32 = 12.0;
 /// The haze bands' near edges, in metres, in clear weather (spec §4.2:
 /// 8, 25, 80 and 200 km, PLACEHOLDER); other weather takes
 /// [`super::sky_light::haze_bands`].
 pub const HAZE_BANDS: [f32; 4] = [8_000.0, 25_000.0, 80_000.0, 200_000.0];
 /// How much each haze band veils a surface. PLACEHOLDER.
 pub const HAZE_AMOUNTS: [f32; 4] = [0.2, 0.4, 0.6, 0.8];
-/// The most fires drawn at once.
+/// The most flames drawn at once: the campfire's, then the nearest torches'.
 pub const MAX_FIRES: usize = 4;
 
 /// How high chimney smoke rises before it is gone, in metres. PLACEHOLDER.
@@ -146,16 +145,6 @@ pub fn twinkle(star: &Star, step: u32, share: f32) -> f32 {
 
 const NO_SURFACE: f32 = 1e9;
 
-/// A fire on the ground, by its cell.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FireSpot {
-    pub cell: WorldCell,
-    pub radius: f32,
-    pub height: f32,
-    /// How far above the ground its base is, in metres.
-    pub lift: f32,
-}
-
 /// A fog bank lying on the ground around a cell.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FogBank {
@@ -168,76 +157,25 @@ pub struct FogBank {
     pub density: f32,
 }
 
-/// The effects in the 3D view. PLACEHOLDER: [`placeholder_scene`] near the
-/// view's start, until camps, inns and weather place them.
+/// The effects set down in the 3D view. The flames come from the lights
+/// ([`super::local_lights`]).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct EffectsScene {
-    pub fires: Vec<FireSpot>,
+    /// PLACEHOLDER: [`placeholder_fog`], until weather places it.
     pub fog: Option<FogBank>,
-    /// Torches, lit from dusk to dawn (step 59). PLACEHOLDER: [`town_torches`].
-    pub torches: Vec<FireSpot>,
     /// Chimneys, smoking at meal hours (step 61). PLACEHOLDER:
     /// [`town_chimneys`](super::small_life::town_chimneys).
     pub chimneys: Vec<Chimney>,
 }
 
-/// Torches lit at once, at most: the fires' slots left by the campfire.
-pub const MAX_TORCHES: usize = MAX_FIRES - 1;
-
-/// How far from the view's start a torch is set, at most, in cells (600 m).
-pub const TORCH_REACH: i32 = 300;
-
-/// The torches near `start`: one 2 m up at each town site, the
-/// [`MAX_TORCHES`] nearest within [`TORCH_REACH`]. PLACEHOLDER until the
-/// town kit (step 63) gives doors and windows to light.
-pub fn town_torches(gen: &varif_core::WorldGen, start: WorldCell) -> Vec<FireSpot> {
-    let mut sites: Vec<(i64, WorldCell)> = gen
-        .stamps
-        .stamps
-        .iter()
-        .flat_map(|stamp| {
-            stamp.sites.values().map(move |&(x, y)| {
-                WorldCell::new(stamp.origin.x + x as i32, stamp.origin.y + y as i32)
-            })
-        })
-        .map(|cell| {
-            let (dx, dy) = (i64::from(cell.x - start.x), i64::from(cell.y - start.y));
-            (dx * dx + dy * dy, cell)
-        })
-        .filter(|&(d2, _)| d2 <= i64::from(TORCH_REACH).pow(2))
-        .collect();
-    sites.sort_by_key(|&(d2, cell)| (d2, cell.x, cell.y));
-    sites
-        .into_iter()
-        .take(MAX_TORCHES)
-        .map(|(_, cell)| FireSpot {
-            cell,
-            radius: 0.15,
-            height: 0.5,
-            lift: 2.0,
-        })
-        .collect()
-}
-
-/// The placeholder campfire and fog bank for a view starting at `start`:
-/// the fire 6 m east and 8 m north, the fog 48 m north, 40 m across and 4 m
-/// deep.
-pub fn placeholder_scene(start: WorldCell) -> EffectsScene {
-    EffectsScene {
-        fires: vec![FireSpot {
-            cell: WorldCell::new(start.x + 3, start.y - 4),
-            radius: 0.5,
-            height: 1.4,
-            lift: 0.0,
-        }],
-        fog: Some(FogBank {
-            cell: WorldCell::new(start.x, start.y - 24),
-            half: Vec2::new(20.0, 20.0),
-            height: 4.0,
-            density: 0.15,
-        }),
-        torches: Vec::new(),
-        chimneys: Vec::new(),
+/// The placeholder fog bank for a view starting at `start`: 48 m north, 40 m
+/// across and 4 m deep.
+pub fn placeholder_fog(start: WorldCell) -> FogBank {
+    FogBank {
+        cell: WorldCell::new(start.x, start.y - 24),
+        half: Vec2::new(20.0, 20.0),
+        height: 4.0,
+        density: 0.15,
     }
 }
 

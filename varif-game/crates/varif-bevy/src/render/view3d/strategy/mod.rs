@@ -47,8 +47,9 @@ use super::surface::{
     pack_surface_vertex, SurfaceObjectId, SURFACE_ID_GROUND, SURFACE_ID_ROAD, SURFACE_ID_WATER,
 };
 use super::terrain::{TerrainColours, TerrainMesh, CELL_METRES};
+use crate::game::level::LevelAction;
 use crate::game::playback::{PlaybackQueue, Shown, Spot};
-use crate::game::travel::{HudNote, MapOpen, SelectedPlace};
+use crate::game::travel::{HudAction, HudNote, MapOpen, SelectedPlace};
 use crate::game::{GameWorld, Mode, WorldGeneration};
 use crate::input::PointerGesture;
 use crate::render::camera::{
@@ -584,6 +585,8 @@ pub fn strategy_hud_text(
         } else {
             "Drag to pan. Scroll or pinch to zoom. Tap a place. P for parchment."
         }
+    } else if world.camped {
+        "At camp. Click to look round, Esc for the cursor. V for view. M for map."
     } else {
         "W/S to walk. Click to look round, Esc for the cursor. H to hunt. V for view. M for map."
     };

@@ -260,6 +260,7 @@ struct ButtonsState<'w> {
     settings: Option<Res<'w, Settings>>,
     bubble: Option<Res<'w, crate::game::level::ActiveBubble>>,
     ground: Option<Res<'w, crate::game::level::WorldGround>>,
+    strategy: Option<Res<'w, super::view3d::strategy::StrategyView>>,
 }
 
 /// The HUD's buttons and labels, and the encounter card.
@@ -301,11 +302,14 @@ fn show_buttons(
         settings,
         bubble,
         ground,
+        strategy,
     } = buttons_state;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
     let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
+    let on_map = strategy.as_ref().is_some_and(|view| view.active);
+    let on_ground = dropped_in || (game.0.camped && !on_map);
     let first_person =
-        is_3d && dropped_in && rig.is_some_and(|rig| rig.mode == RigMode::FirstPerson);
+        is_3d && on_ground && rig.is_some_and(|rig| rig.mode == RigMode::FirstPerson);
     let changed = first_person != *was_first_person
         || settings.as_ref().is_some_and(|set| set.is_changed())
         || game.is_changed()
@@ -315,6 +319,7 @@ fn show_buttons(
         || journal.as_ref().is_some_and(|open| open.is_changed())
         || bubble.as_ref().is_some_and(|bubble| bubble.is_changed())
         || ground.as_ref().is_some_and(|ground| ground.is_changed())
+        || strategy.as_ref().is_some_and(|view| view.is_changed())
         || !added.is_empty();
     if !changed {
         return;
@@ -322,6 +327,7 @@ fn show_buttons(
     *was_first_person = first_person;
     let world = &game.0;
     let can_switch_3d = dropped_in
+        || world.camped
         || ground
             .as_deref()
             .is_some_and(|g| crate::game::level::can_drop_in(world, &g.gen));
@@ -356,6 +362,12 @@ fn show_buttons(
                 let words = if is_3d && button.0 == HudAction::ToggleMap {
                     if dropped_in {
                         "Map"
+                    } else if world.camped {
+                        if on_map {
+                            "Camp"
+                        } else {
+                            "Map"
+                        }
                     } else {
                         "Drop in"
                     }
