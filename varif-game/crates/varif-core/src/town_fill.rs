@@ -109,60 +109,70 @@ enum Work {
 /// with no lots comes back as it was. The grid's layers must already be one
 /// rectangle (see the loader's town check).
 pub fn fill_town(grid: &TownGrid, gates: &[(u32, u32)]) -> TownFill {
-    let (w, d) = (grid.width() as usize, grid.depth() as usize);
-    let at = |x: usize, y: usize| y * w + x;
-    let mut work = Vec::with_capacity(w * d);
-    for row in &grid.walkable {
-        for c in row.chars() {
-            work.push(match c {
-                '.' => Work::Open,
-                LOT => Work::Lot,
-                _ => Work::Blocked,
-            });
-        }
-    }
-    if !work.contains(&Work::Lot) {
+    let mut plan = Plan::new(grid);
+    if !plan.work.contains(&Work::Lot) {
         return TownFill {
             grid: grid.clone(),
-            cells: vec![FillCell::Painted; w * d],
+            cells: vec![FillCell::Painted; plan.w * plan.d],
         };
     }
-    let lots: Vec<bool> = work.iter().map(|&k| k == Work::Lot).collect();
+    let lots: Vec<bool> = plan.work.iter().map(|&k| k == Work::Lot).collect();
+    plan.streets_on_sites();
+    plan.lay_street_grid();
+    plan.join_to_gates(gates);
+    let house_lot = plan.house_lots();
+    plan.finish(&lots, &house_lot)
+}
 
-    // 1. Sites on lots are street.
-    for &(x, y) in grid.sites.values() {
-        let i = at(x as usize, y as usize);
-        if work[i] == Work::Lot {
-            work[i] = Work::Street;
-        }
-    }
+/// A town grid being filled: what each cell is so far, row by row.
+struct Plan<'a> {
+    grid: &'a TownGrid,
+    w: usize,
+    d: usize,
+    work: Vec<Work>,
+}
 
-    // 2. The street grid.
-    let seed = town_seed(&grid.place);
-    let draw = |what: u64| derive(seed, DOMAIN_TOWN_FILL, &[what]);
-    let (lo, hi) = STREET_SPACING;
-    let span = (hi - lo + 1) as u64;
-    let sx = lo + (draw(0) % span) as i32;
-    let sy = lo + (draw(1) % span) as i32;
-    let ox = (draw(2) % sx as u64) as i32;
-    let oy = (draw(3) % sy as u64) as i32;
-    for y in 0..d {
-        for x in 0..w {
-            let on_x = (x as i32 + ox).rem_euclid(sx) < STREET_WIDTH;
-            let on_y = (y as i32 + oy).rem_euclid(sy) < STREET_WIDTH;
-            let i = at(x, y);
-            if work[i] == Work::Lot && (on_x || on_y) {
-                work[i] = Work::Street;
+impl<'a> Plan<'a> {
+    fn new(grid: &'a TownGrid) -> Self {
+        let (w, d) = (grid.width() as usize, grid.depth() as usize);
+        let mut work = Vec::with_capacity(w * d);
+        for row in &grid.walkable {
+            for c in row.chars() {
+                work.push(match c {
+                    '.' => Work::Open,
+                    LOT => Work::Lot,
+                    _ => Work::Blocked,
+                });
             }
         }
+        Plan { grid, w, d, work }
     }
 
-    // 3. Join every site, then every piece of street, to the gates.
-    let joins = |work: &[Work], a: (usize, usize), b: (usize, usize)| {
-        let open = |c: (usize, usize)| work[at(c.0, c.1)] != Work::Blocked;
+    fn at(&self, x: usize, y: usize) -> usize {
+        y * self.w + x
+    }
+
+    /// The four cells beside `(x, y)` on the grid.
+    fn neighbours(&self, (x, y): (usize, usize)) -> impl Iterator<Item = (usize, usize)> {
+        let (w, d) = (self.w, self.d);
+        [
+            x.checked_sub(1).map(|nx| (nx, y)),
+            (x + 1 < w).then_some((x + 1, y)),
+            y.checked_sub(1).map(|ny| (x, ny)),
+            (y + 1 < d).then_some((x, y + 1)),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// Whether one can step from `a` to `b`: neither blocked, and no more
+    /// than a step of height between them unless either is a ramp.
+    fn joins(&self, a: (usize, usize), b: (usize, usize)) -> bool {
+        let open = |c: (usize, usize)| self.work[self.at(c.0, c.1)] != Work::Blocked;
         if !open(a) || !open(b) {
             return false;
         }
+        let grid = self.grid;
         let (Some(ha), Some(hb)) = (
             grid.height_at(a.0 as u32, a.1 as u32),
             grid.height_at(b.0 as u32, b.1 as u32),
@@ -172,72 +182,126 @@ pub fn fill_town(grid: &TownGrid, gates: &[(u32, u32)]) -> TownFill {
         ha.abs_diff(hb) <= 1
             || grid.ramp(a.0 as u32, a.1 as u32)
             || grid.ramp(b.0 as u32, b.1 as u32)
-    };
-    let neighbours = |(x, y): (usize, usize)| {
-        [
-            x.checked_sub(1).map(|nx| (nx, y)),
-            (x + 1 < w).then_some((x + 1, y)),
-            y.checked_sub(1).map(|ny| (x, ny)),
-            (y + 1 < d).then_some((x, y + 1)),
-        ]
-        .into_iter()
-        .flatten()
-    };
-    let walkable = |k: Work| matches!(k, Work::Open | Work::Street);
-    let mut reached = vec![false; w * d];
-    // Grows `reached` from `starts` over open and street cells.
-    let spread = |work: &[Work], reached: &mut Vec<bool>, starts: &[(usize, usize)]| {
+    }
+
+    fn walkable(&self, i: usize) -> bool {
+        matches!(self.work[i], Work::Open | Work::Street)
+    }
+
+    /// Grows `reached` from `starts` over open and street cells.
+    fn spread(&self, reached: &mut [bool], starts: &[(usize, usize)]) {
         let mut queue: VecDeque<(usize, usize)> = VecDeque::new();
         for &s in starts {
-            if walkable(work[at(s.0, s.1)]) && !reached[at(s.0, s.1)] {
-                reached[at(s.0, s.1)] = true;
+            let si = self.at(s.0, s.1);
+            if self.walkable(si) && !reached[si] {
+                reached[si] = true;
                 queue.push_back(s);
             }
         }
         while let Some(c) = queue.pop_front() {
-            for n in neighbours(c) {
-                if !reached[at(n.0, n.1)] && walkable(work[at(n.0, n.1)]) && joins(work, c, n) {
-                    reached[at(n.0, n.1)] = true;
+            for n in self.neighbours(c) {
+                let ni = self.at(n.0, n.1);
+                if !reached[ni] && self.walkable(ni) && self.joins(c, n) {
+                    reached[ni] = true;
                     queue.push_back(n);
                 }
             }
         }
-    };
-    let gate_cells: Vec<(usize, usize)> = gates
-        .iter()
-        .map(|&(x, y)| (x as usize, y as usize))
-        .collect();
-    spread(&work, &mut reached, &gate_cells);
+    }
 
-    let mut targets: Vec<(usize, usize)> = {
+    /// Step 1: sites on lots are street.
+    fn streets_on_sites(&mut self) {
+        for &(x, y) in self.grid.sites.values() {
+            let i = self.at(x as usize, y as usize);
+            if self.work[i] == Work::Lot {
+                self.work[i] = Work::Street;
+            }
+        }
+    }
+
+    /// Step 2: the street grid, spaced and offset by the town's seed.
+    fn lay_street_grid(&mut self) {
+        let seed = town_seed(&self.grid.place);
+        let draw = |what: u64| derive(seed, DOMAIN_TOWN_FILL, &[what]);
+        let (lo, hi) = STREET_SPACING;
+        let span = (hi - lo + 1) as u64;
+        let sx = lo + (draw(0) % span) as i32;
+        let sy = lo + (draw(1) % span) as i32;
+        let ox = (draw(2) % sx as u64) as i32;
+        let oy = (draw(3) % sy as u64) as i32;
+        for y in 0..self.d {
+            for x in 0..self.w {
+                let on_x = (x as i32 + ox).rem_euclid(sx) < STREET_WIDTH;
+                let on_y = (y as i32 + oy).rem_euclid(sy) < STREET_WIDTH;
+                let i = self.at(x, y);
+                if self.work[i] == Work::Lot && (on_x || on_y) {
+                    self.work[i] = Work::Street;
+                }
+            }
+        }
+    }
+
+    /// Step 3: joins every site, then every piece of street, to the gates, by
+    /// turning the fewest lot cells into street.
+    fn join_to_gates(&mut self, gates: &[(u32, u32)]) {
+        let mut reached = vec![false; self.w * self.d];
+        let gate_cells: Vec<(usize, usize)> = gates
+            .iter()
+            .map(|&(x, y)| (x as usize, y as usize))
+            .collect();
+        self.spread(&mut reached, &gate_cells);
+
         // Sites in key order; the grid's sites map is ordered.
-        grid.sites
+        let mut targets: Vec<(usize, usize)> = self
+            .grid
+            .sites
             .values()
             .map(|&(x, y)| (x as usize, y as usize))
-            .collect()
-    };
-    let street_cells: Vec<(usize, usize)> = (0..d)
-        .flat_map(|y| (0..w).map(move |x| (x, y)))
-        .filter(|&(x, y)| work[at(x, y)] == Work::Street)
-        .collect();
-    targets.extend(street_cells);
-    // Cells a failed search has already shown cannot reach the gates.
-    let mut hopeless = vec![false; w * d];
-    for target in targets {
-        let ti = at(target.0, target.1);
-        if reached[ti] || hopeless[ti] || !walkable(work[ti]) {
-            continue;
+            .collect();
+        let street_cells: Vec<(usize, usize)> = (0..self.d)
+            .flat_map(|y| (0..self.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| self.work[self.at(x, y)] == Work::Street)
+            .collect();
+        targets.extend(street_cells);
+        // Cells a failed search has already shown cannot reach the gates.
+        let mut hopeless = vec![false; self.w * self.d];
+        for target in targets {
+            let ti = self.at(target.0, target.1);
+            if reached[ti] || hopeless[ti] || !self.walkable(ti) {
+                continue;
+            }
+            let Some(path) = self.path_to_reached(target, &reached, &mut hopeless) else {
+                continue;
+            };
+            for &p in &path[1..] {
+                let pi = self.at(p.0, p.1);
+                if self.work[pi] == Work::Lot {
+                    self.work[pi] = Work::Street;
+                }
+            }
+            self.spread(&mut reached, &path);
         }
-        // 0-1 breadth-first search from the target: open and street cells
-        // cost nothing, lot cells one. It stops at the first reached cell.
-        let mut cost = vec![u32::MAX; w * d];
-        let mut came: Vec<Option<(usize, usize)>> = vec![None; w * d];
+    }
+
+    /// The cheapest way from `target` to a reached cell, from that cell
+    /// back to `target`: a 0-1 breadth-first search where open and street
+    /// cells cost nothing and lot cells one. With no way, every cell the
+    /// search saw is marked `hopeless`.
+    fn path_to_reached(
+        &self,
+        target: (usize, usize),
+        reached: &[bool],
+        hopeless: &mut [bool],
+    ) -> Option<Vec<(usize, usize)>> {
+        let cells = self.w * self.d;
+        let mut cost = vec![u32::MAX; cells];
+        let mut came: Vec<Option<(usize, usize)>> = vec![None; cells];
         let mut deque = VecDeque::from([target]);
-        cost[at(target.0, target.1)] = 0;
+        cost[self.at(target.0, target.1)] = 0;
         let mut found = None;
-        let mut done = vec![false; w * d];
+        let mut done = vec![false; cells];
         while let Some(c) = deque.pop_front() {
-            let ci = at(c.0, c.1);
+            let ci = self.at(c.0, c.1);
             if done[ci] {
                 continue;
             }
@@ -246,12 +310,12 @@ pub fn fill_town(grid: &TownGrid, gates: &[(u32, u32)]) -> TownFill {
                 found = Some(c);
                 break;
             }
-            for n in neighbours(c) {
-                if !joins(&work, c, n) {
+            for n in self.neighbours(c) {
+                if !self.joins(c, n) {
                     continue;
                 }
-                let ni = at(n.0, n.1);
-                let step = u32::from(work[ni] == Work::Lot);
+                let ni = self.at(n.0, n.1);
+                let step = u32::from(self.work[ni] == Work::Lot);
                 if cost[ci] + step < cost[ni] {
                     cost[ni] = cost[ci] + step;
                     came[ni] = Some(c);
@@ -269,81 +333,88 @@ pub fn fill_town(grid: &TownGrid, gates: &[(u32, u32)]) -> TownFill {
                     hopeless[i] = true;
                 }
             }
-            continue;
+            return None;
         };
         let mut path = vec![end];
         let mut c = end;
-        while let Some(p) = came[at(c.0, c.1)] {
-            if work[at(p.0, p.1)] == Work::Lot {
-                work[at(p.0, p.1)] = Work::Street;
-            }
+        while let Some(p) = came[self.at(c.0, c.1)] {
             path.push(p);
             c = p;
         }
-        spread(&work, &mut reached, &path);
+        Some(path)
     }
 
-    // 4. Houses, cut into lots.
-    let mut cells = vec![FillCell::Painted; w * d];
-    let mut house_lot = vec![0u32; w * d];
-    let mut next_lot = 0u32;
-    let mut block = vec![usize::MAX; w * d];
-    let mut blocks = 0usize;
-    let mut lot_ids: std::collections::BTreeMap<(usize, u32, u32), u32> = Default::default();
-    for y in 0..d {
-        for x in 0..w {
-            let i = at(x, y);
-            if work[i] != Work::Lot || block[i] != usize::MAX {
-                continue;
-            }
-            // A new house block: every lot cell joined to this one.
-            let mut queue = VecDeque::from([(x, y)]);
-            block[i] = blocks;
-            let mut members = BTreeSet::new();
-            while let Some(c) = queue.pop_front() {
-                members.insert((c.1, c.0));
-                for n in neighbours(c) {
-                    let ni = at(n.0, n.1);
-                    if work[ni] == Work::Lot && block[ni] == usize::MAX {
-                        block[ni] = blocks;
-                        queue.push_back(n);
+    /// Step 4: houses, cut into lots. Each cell's house lot number, counted from
+    /// 1 in reading order of blocks; 0 for a cell that is no house.
+    fn house_lots(&self) -> Vec<u32> {
+        let (w, d) = (self.w, self.d);
+        let mut house_lot = vec![0u32; w * d];
+        let mut next_lot = 0u32;
+        let mut block = vec![usize::MAX; w * d];
+        let mut blocks = 0usize;
+        let mut lot_ids: std::collections::BTreeMap<(usize, u32, u32), u32> = Default::default();
+        for y in 0..d {
+            for x in 0..w {
+                let i = self.at(x, y);
+                if self.work[i] != Work::Lot || block[i] != usize::MAX {
+                    continue;
+                }
+                // A new house block: every lot cell joined to this one.
+                let mut queue = VecDeque::from([(x, y)]);
+                block[i] = blocks;
+                let mut members = BTreeSet::new();
+                while let Some(c) = queue.pop_front() {
+                    members.insert((c.1, c.0));
+                    for n in self.neighbours(c) {
+                        let ni = self.at(n.0, n.1);
+                        if self.work[ni] == Work::Lot && block[ni] == usize::MAX {
+                            block[ni] = blocks;
+                            queue.push_back(n);
+                        }
                     }
                 }
+                for &(cy, cx) in &members {
+                    let key = (blocks, cx as u32 / HOUSE_LOT, cy as u32 / HOUSE_LOT);
+                    let id = *lot_ids.entry(key).or_insert_with(|| {
+                        next_lot += 1;
+                        next_lot
+                    });
+                    house_lot[self.at(cx, cy)] = id;
+                }
+                blocks += 1;
             }
-            for &(cy, cx) in &members {
-                let key = (blocks, cx as u32 / HOUSE_LOT, cy as u32 / HOUSE_LOT);
-                let id = *lot_ids.entry(key).or_insert_with(|| {
-                    next_lot += 1;
-                    next_lot
-                });
-                house_lot[at(cx, cy)] = id;
-            }
-            blocks += 1;
         }
+        house_lot
     }
-    let mut filled = grid.clone();
-    filled.walkable = (0..d)
-        .map(|y| {
-            (0..w)
-                .map(|x| {
-                    let i = at(x, y);
-                    match (lots[i], work[i]) {
-                        (false, _) => grid.walkable[y].as_bytes()[x] as char,
-                        (true, Work::Street) => {
-                            cells[i] = FillCell::Street;
-                            '.'
+
+    /// The filled grid: what were lots become street (`.`) or house (`#`).
+    fn finish(self, lots: &[bool], house_lot: &[u32]) -> TownFill {
+        let grid = self.grid;
+        let mut cells = vec![FillCell::Painted; self.w * self.d];
+        let mut filled = grid.clone();
+        filled.walkable = (0..self.d)
+            .map(|y| {
+                (0..self.w)
+                    .map(|x| {
+                        let i = self.at(x, y);
+                        match (lots[i], self.work[i]) {
+                            (false, _) => grid.walkable[y].as_bytes()[x] as char,
+                            (true, Work::Street) => {
+                                cells[i] = FillCell::Street;
+                                '.'
+                            }
+                            (true, _) => {
+                                cells[i] = FillCell::House(house_lot[i]);
+                                '#'
+                            }
                         }
-                        (true, _) => {
-                            cells[i] = FillCell::House(house_lot[i]);
-                            '#'
-                        }
-                    }
-                })
-                .collect()
-        })
-        .collect();
-    TownFill {
-        grid: filled,
-        cells,
+                    })
+                    .collect()
+            })
+            .collect();
+        TownFill {
+            grid: filled,
+            cells,
+        }
     }
 }

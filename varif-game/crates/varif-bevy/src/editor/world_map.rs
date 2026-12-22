@@ -255,6 +255,17 @@ const RIM_COLOUR: egui::Color32 = egui::Color32::from_rgb(20, 15, 12);
 
 /// The Map view: its tool bar, then the map.
 pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
+    tool_bar(ui, world);
+    let (rect, response) =
+        ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+    world.map.rect = Some(rect);
+    let scene = MapScene::new(world, rect);
+    use_pointer(ui, &response, world, status, &scene);
+    paint_map(ui, &response, world, &scene);
+}
+
+/// The Map view's tool bar: the tools, the 3D preview, and a hint.
+fn tool_bar(ui: &mut egui::Ui, world: &mut WorldMode) {
     ui.horizontal(|ui| {
         let canvas = &mut world.map;
         for (tool, label) in [(MapTool::Select, "Select"), (MapTool::Road, "Draw road")] {
@@ -276,25 +287,40 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
             (MapTool::Road, Some(_)) => "Click the place it goes to (Esc to stop).",
         });
     });
+}
 
-    let (rect, response) =
-        ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-    world.map.rect = Some(rect);
-    let spots = spots(world);
-    let screen: Vec<Option<egui::Pos2>> = spots
-        .iter()
-        .map(|spot| spot.map(|at| world.map.to_screen(rect, at)))
-        .collect();
-    // Hit tests treat a place with no spot as far away.
-    let far = egui::pos2(f32::MAX, f32::MAX);
-    let hit_spots: Vec<egui::Pos2> = screen.iter().map(|s| s.unwrap_or(far)).collect();
-    let place_under = |point: egui::Pos2| nearest(&hit_spots, point, PLACE_RADIUS);
-    // Each road's line on the screen: its shape, or straight between its
-    // places when it has none.
-    let lines: Vec<Vec<egui::Pos2>> = {
+/// Where everything on the map is drawn this frame, for the pointer to hit
+/// and the painter to draw.
+struct MapScene {
+    rect: egui::Rect,
+    /// Each place's map spot, if it has one.
+    spots: Vec<Option<(f32, f32)>>,
+    /// Each place's spot on the screen.
+    screen: Vec<Option<egui::Pos2>>,
+    /// The screen spots, with a place that has none far away.
+    hit_spots: Vec<egui::Pos2>,
+    /// Each road's line on the screen: its shape, or straight between its
+    /// places when it has none.
+    lines: Vec<Vec<egui::Pos2>>,
+    /// The picked road, when its inner shape points can be dragged.
+    picked: Option<usize>,
+}
+
+/// A point no place or shape point is near.
+const FAR: egui::Pos2 = egui::pos2(f32::MAX, f32::MAX);
+
+impl MapScene {
+    fn new(world: &WorldMode, rect: egui::Rect) -> Self {
+        let spots = spots(world);
+        let screen: Vec<Option<egui::Pos2>> = spots
+            .iter()
+            .map(|spot| spot.map(|at| world.map.to_screen(rect, at)))
+            .collect();
+        let hit_spots: Vec<egui::Pos2> = screen.iter().map(|s| s.unwrap_or(FAR)).collect();
         let doc = &world.doc;
         let index_of = |key: &str| doc.world().places.iter().position(|p| p.key == key);
-        doc.world()
+        let lines = doc
+            .world()
             .roads
             .iter()
             .map(|road| {
@@ -309,38 +335,62 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
                     a.zip(b).map(|(a, b)| vec![a, b]).unwrap_or_default()
                 }
             })
-            .collect()
-    };
-    let road_under = |point: egui::Pos2| {
-        lines
+            .collect();
+        let picked = (world.table == WorldTable::Roads && world.map.tool == MapTool::Select)
+            .then_some(world.road)
+            .flatten()
+            .filter(|&road| {
+                doc.world()
+                    .roads
+                    .get(road)
+                    .is_some_and(|r| r.shape.len() >= 2)
+            });
+        MapScene {
+            rect,
+            spots,
+            screen,
+            hit_spots,
+            lines,
+            picked,
+        }
+    }
+
+    /// The place under `point`.
+    fn place_under(&self, point: egui::Pos2) -> Option<usize> {
+        nearest(&self.hit_spots, point, PLACE_RADIUS)
+    }
+
+    /// The road under `point`, the nearest when several are.
+    fn road_under(&self, point: egui::Pos2) -> Option<usize> {
+        self.lines
             .iter()
             .enumerate()
             .filter_map(|(index, line)| Some((index, nearest_segment(line, point)?.1)))
             .filter(|(_, distance)| *distance <= ROAD_RADIUS)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(index, _)| index)
-    };
-    // The picked road's inner shape points, which can be dragged.
-    let picked = (world.table == WorldTable::Roads && world.map.tool == MapTool::Select)
-        .then_some(world.road)
-        .flatten()
-        .filter(|&road| {
-            world
-                .doc
-                .world()
-                .roads
-                .get(road)
-                .is_some_and(|r| r.shape.len() >= 2)
-        });
-    let point_under = |at: egui::Pos2| -> Option<(usize, usize)> {
-        let road = picked?;
-        let line = &lines[road];
-        let mut inner: Vec<egui::Pos2> = vec![far; line.len()];
+    }
+
+    /// The picked road's inner shape point under `at`, as (road, point).
+    fn point_under(&self, at: egui::Pos2) -> Option<(usize, usize)> {
+        let road = self.picked?;
+        let line = &self.lines[road];
+        let mut inner: Vec<egui::Pos2> = vec![FAR; line.len()];
         inner[1..line.len() - 1].copy_from_slice(&line[1..line.len() - 1]);
         nearest(&inner, at, PLACE_RADIUS).map(|i| (road, i))
-    };
+    }
+}
 
-    // ---- The pointer ----
+/// Wheel zoom, drags of places, shape points and the map, clicks, and the
+/// double and right clicks that add and take out shape points.
+fn use_pointer(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    world: &mut WorldMode,
+    status: &mut String,
+    scene: &MapScene,
+) {
+    let rect = scene.rect;
     if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
         world.map.road_from = None;
     }
@@ -354,8 +404,8 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
     }
     if response.drag_started() {
         let pressed = ui.input(|input| input.pointer.press_origin());
-        let on = pressed.and_then(place_under);
-        let point = pressed.and_then(point_under);
+        let on = pressed.and_then(|p| scene.place_under(p));
+        let point = pressed.and_then(|p| scene.point_under(p));
         let drag = match (world.map.tool, on) {
             _ if point.is_some() => {
                 let (road, i) = point.expect("checked");
@@ -379,7 +429,7 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
         match world.map.drag {
             Some(Drag::Place(place)) => {
                 if let Some(pointer) = response.interact_pointer_pos() {
-                    let (x, y) = world.map.to_map(rect, pointer);
+                    let (x, y) = world.map.to_map(scene.rect, pointer);
                     let at = (
                         (x.round() as i32).clamp(0, MAP_SIZE.x as i32 - 1),
                         (y.round() as i32).clamp(0, MAP_SIZE.y as i32 - 1),
@@ -392,7 +442,7 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
             }
             Some(Drag::Point(road, i)) => {
                 if let Some(pointer) = response.interact_pointer_pos() {
-                    let (x, y) = world.map.to_map(rect, pointer);
+                    let (x, y) = world.map.to_map(scene.rect, pointer);
                     let at = (
                         (x.round() as i32).clamp(0, MAP_SIZE.x as i32 - 1),
                         (y.round() as i32).clamp(0, MAP_SIZE.y as i32 - 1),
@@ -431,30 +481,42 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
     }
     if response.clicked() {
         if let Some(pointer) = response.interact_pointer_pos() {
-            if let Some(point) = point_under(pointer) {
+            if let Some(point) = scene.point_under(pointer) {
                 world.map.point = Some(point);
             } else {
-                let road = road_under(pointer);
-                let place = place_under(pointer);
+                let road = scene.road_under(pointer);
+                let place = scene.place_under(pointer);
                 if road != world.road || place.is_some() {
                     world.map.point = None;
                 }
-                click(world, status, place, road, &spots);
+                click(world, status, place, road, &scene.spots);
             }
         }
     }
-    // Double-click on the picked road adds a shape point there.
+    add_point_on_double_click(response, world, status, scene);
+    take_point_on_right_click(response, world, status, scene);
+}
+
+/// Double-click on the picked road adds a shape point there.
+fn add_point_on_double_click(
+    response: &egui::Response,
+    world: &mut WorldMode,
+    status: &mut String,
+    scene: &MapScene,
+) {
     if response.double_clicked() && world.map.tool == MapTool::Select {
         if let (Some(road), Some(pointer)) = (world.road, response.interact_pointer_pos()) {
             if world.table == WorldTable::Roads {
-                if let Some((segment, distance)) =
-                    lines.get(road).and_then(|l| nearest_segment(l, pointer))
+                if let Some((segment, distance)) = scene
+                    .lines
+                    .get(road)
+                    .and_then(|l| nearest_segment(l, pointer))
                 {
                     if distance <= ROAD_RADIUS {
-                        let (x, y) = world.map.to_map(rect, pointer);
+                        let (x, y) = world.map.to_map(scene.rect, pointer);
                         let at = (x.round() as i32, y.round() as i32);
                         let mut after = world.doc.world().roads[road].clone();
-                        let ends = road_ends(&world.doc, &spots, road);
+                        let ends = road_ends(&world.doc, &scene.spots, road);
                         if let Some(ends) = ends.or_else(|| {
                             (after.shape.len() >= 2)
                                 .then(|| (after.shape[0], after.shape[after.shape.len() - 1]))
@@ -476,9 +538,20 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
             }
         }
     }
-    // Right-click on a shape point takes it out.
+}
+
+/// Right-click on a shape point takes it out.
+fn take_point_on_right_click(
+    response: &egui::Response,
+    world: &mut WorldMode,
+    status: &mut String,
+    scene: &MapScene,
+) {
     if response.secondary_clicked() {
-        if let Some((road, i)) = response.interact_pointer_pos().and_then(point_under) {
+        if let Some((road, i)) = response
+            .interact_pointer_pos()
+            .and_then(|p| scene.point_under(p))
+        {
             let mut after = world.doc.world().roads[road].clone();
             match without_point(&after.shape, i) {
                 Ok(shape) => {
@@ -495,33 +568,26 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
             }
         }
     }
+}
 
-    // ---- The picture and the marks ----
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, egui::Color32::from_rgb(24, 22, 30));
+/// The picture, the roads, the picked road's shape points and the places.
+fn paint_map(ui: &egui::Ui, response: &egui::Response, world: &mut WorldMode, scene: &MapScene) {
+    let painter = ui.painter_at(scene.rect);
+    painter.rect_filled(scene.rect, 0.0, egui::Color32::from_rgb(24, 22, 30));
     if let Some(picture) = world.map.picture(ui.ctx()) {
         let corners = egui::Rect::from_min_max(
-            world.map.to_screen(rect, (0.0, 0.0)),
+            world.map.to_screen(scene.rect, (0.0, 0.0)),
             world
                 .map
-                .to_screen(rect, (MAP_SIZE.x as f32, MAP_SIZE.y as f32)),
+                .to_screen(scene.rect, (MAP_SIZE.x as f32, MAP_SIZE.y as f32)),
         );
         let whole = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         painter.image(picture, corners, whole, egui::Color32::WHITE);
     }
-    let index_of = |key: &str| {
-        world
-            .doc
-            .world()
-            .places
-            .iter()
-            .position(|place| place.key == key)
-    };
     let picked_road = (world.table == WorldTable::Roads)
         .then_some(world.road)
         .flatten();
-    let _ = index_of;
-    for (index, line) in lines.iter().enumerate() {
+    for (index, line) in scene.lines.iter().enumerate() {
         let (width, colour) = if picked_road == Some(index) {
             (3.0, PICKED_COLOUR)
         } else {
@@ -532,8 +598,8 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
             egui::Stroke::new(width, colour),
         ));
     }
-    if let Some(road) = picked {
-        let line = &lines[road];
+    if let Some(road) = scene.picked {
+        let line = &scene.lines[road];
         for (i, at) in line.iter().enumerate().take(line.len() - 1).skip(1) {
             let on = world.map.point == Some((road, i));
             let side = if on { 7.0 } else { 5.0 };
@@ -547,10 +613,10 @@ pub fn map_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) {
     let picked_place = (world.table == WorldTable::Places)
         .then_some(world.place)
         .flatten();
-    let hovered = response.hover_pos().and_then(place_under);
+    let hovered = response.hover_pos().and_then(|p| scene.place_under(p));
     let labels = world.map.zoom >= 1.5;
     for (index, place) in world.doc.world().places.iter().enumerate() {
-        let Some(at) = screen[index] else {
+        let Some(at) = scene.screen[index] else {
             continue;
         };
         let picked = picked_place == Some(index) || world.map.road_from == Some(index);

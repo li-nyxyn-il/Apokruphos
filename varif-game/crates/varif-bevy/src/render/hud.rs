@@ -6,6 +6,7 @@
 //! button's laid-out box, so mouse and touch share one path. The map
 //! ignores a tap that lands on a panel.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::TimeMode;
@@ -237,23 +238,53 @@ fn press_buttons(
     }
 }
 
+/// Where the game stands, which decides the buttons the HUD shows.
+#[derive(SystemParam)]
+struct ButtonsState<'w> {
+    game: Res<'w, GameWorld>,
+    queue: Option<Res<'w, PlaybackQueue>>,
+    mode: Res<'w, State<Mode>>,
+    map_open: Option<Res<'w, MapOpen>>,
+    journal: Option<Res<'w, JournalOpen>>,
+    view: Option<Res<'w, crate::View>>,
+    bubble: Option<Res<'w, crate::game::level::ActiveBubble>>,
+    ground: Option<Res<'w, crate::game::level::WorldGround>>,
+}
+
+/// The HUD's buttons and labels, and the encounter card.
+#[derive(SystemParam)]
+struct HudNodes<'w, 's> {
+    added: Query<'w, 's, (), Added<HudButton>>,
+    buttons: Query<
+        'w,
+        's,
+        (&'static HudButton, &'static mut Node, &'static Children),
+        Without<EncounterCard>,
+    >,
+    labels: Query<'w, 's, &'static mut Text, (With<ButtonLabel>, Without<CardText>)>,
+    cards: Query<'w, 's, &'static mut Node, (With<EncounterCard>, Without<HudButton>)>,
+    card_text: Query<'w, 's, &'static mut Text, (With<CardText>, Without<ButtonLabel>)>,
+}
+
 /// Shows the buttons that apply now, the clock's mode and the card.
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn show_buttons(
-    game: Res<GameWorld>,
-    queue: Option<Res<PlaybackQueue>>,
-    mode: Res<State<Mode>>,
-    map_open: Option<Res<MapOpen>>,
-    journal: Option<Res<JournalOpen>>,
-    view: Option<Res<crate::View>>,
-    bubble: Option<Res<crate::game::level::ActiveBubble>>,
-    ground: Option<Res<crate::game::level::WorldGround>>,
-    added: Query<(), Added<HudButton>>,
-    mut buttons: Query<(&HudButton, &mut Node, &Children), Without<EncounterCard>>,
-    mut labels: Query<&mut Text, (With<ButtonLabel>, Without<CardText>)>,
-    mut cards: Query<&mut Node, (With<EncounterCard>, Without<HudButton>)>,
-    mut card_text: Query<&mut Text, (With<CardText>, Without<ButtonLabel>)>,
-) {
+fn show_buttons(buttons_state: ButtonsState, hud_nodes: HudNodes) {
+    let HudNodes {
+        added,
+        mut buttons,
+        mut labels,
+        mut cards,
+        mut card_text,
+    } = hud_nodes;
+    let ButtonsState {
+        game,
+        queue,
+        mode,
+        map_open,
+        journal,
+        view,
+        bubble,
+        ground,
+    } = buttons_state;
     let changed = game.is_changed()
         || mode.is_changed()
         || queue.as_ref().is_some_and(|queue| queue.is_changed())

@@ -8,6 +8,7 @@
 //! `EndConversation`. The core decides when the talk is over, and the panel
 //! hides when it is.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::{Command, World as VarifWorld};
@@ -151,19 +152,30 @@ fn spawn_panel(mut commands: Commands) {
     ));
 }
 
+/// The dialogue panel, its speaker and line, and the list of choices.
+#[derive(SystemParam)]
+struct TalkNodes<'w, 's> {
+    panels: Query<'w, 's, &'static mut Node, With<DialoguePanel>>,
+    speakers: Query<'w, 's, &'static mut Text, (With<SpeakerText>, Without<LineText>)>,
+    lines: Query<'w, 's, &'static mut Text, (With<LineText>, Without<SpeakerText>)>,
+    lists: Query<'w, 's, (Entity, Option<&'static Children>), With<ChoiceList>>,
+}
+
 /// Shows the overlay while someone talks, with what they say and the
 /// choices on offer, and hides it once the talk is over.
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn show_talk(
     mut commands: Commands,
     game: Res<GameWorld>,
     added: Query<(), Added<DialoguePanel>>,
     mut shown: Local<Option<(String, String, Vec<String>)>>,
-    mut panels: Query<&mut Node, With<DialoguePanel>>,
-    mut speakers: Query<&mut Text, (With<SpeakerText>, Without<LineText>)>,
-    mut lines: Query<&mut Text, (With<LineText>, Without<SpeakerText>)>,
-    lists: Query<(Entity, Option<&Children>), With<ChoiceList>>,
+    talk_nodes: TalkNodes,
 ) {
+    let TalkNodes {
+        mut panels,
+        mut speakers,
+        mut lines,
+        lists,
+    } = talk_nodes;
     if !game.is_changed() && added.is_empty() {
         return;
     }

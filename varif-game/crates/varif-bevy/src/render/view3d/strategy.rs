@@ -29,6 +29,7 @@ use bevy::camera::{
     CameraProjection, ClearColorConfig, OrthographicProjection, Projection, RenderTarget,
     ScalingMode,
 };
+use bevy::ecs::system::SystemParam;
 use bevy::mesh::Indices;
 use bevy::prelude::*;
 use bevy::render::render_resource::PrimitiveTopology;
@@ -865,98 +866,97 @@ pub(crate) fn sync_strategy_active(
     }
 }
 
+/// What the strategy overlays are built from: the world, the ground with its
+/// origin and material, the map layout, and which world it is.
+#[derive(SystemParam)]
+pub(crate) struct OverlaySource<'w> {
+    game: Option<Res<'w, GameWorld>>,
+    ground: Option<Res<'w, Ground>>,
+    origin: Option<Res<'w, GroundOrigin>>,
+    material: Option<Res<'w, TerrainMaterial>>,
+    layout: Res<'w, GameLayout>,
+    generation: Res<'w, WorldGeneration>,
+}
+
+/// What [`build_strategy_overlays`] keeps up to date: the view, the picked
+/// place, the coarse terrain's build and what the overlays were built for.
+#[derive(SystemParam)]
+pub(crate) struct OverlayState<'w> {
+    strategy: ResMut<'w, StrategyView>,
+    selected: ResMut<'w, SelectedPlace>,
+    terrain_state: ResMut<'w, StrategyTerrainState>,
+    overlay_state: ResMut<'w, StrategyOverlayState>,
+}
+
+/// The overlay entities already spawned: road ribbons, place tokens and the
+/// party token.
+#[derive(SystemParam)]
+pub(crate) struct OldOverlays<'w, 's> {
+    roads: Query<'w, 's, Entity, With<StrategyRoadMesh>>,
+    places: Query<'w, 's, Entity, With<StrategyPlaceToken>>,
+    party: Query<'w, 's, Entity, With<StrategyPartyToken>>,
+}
+
 /// Builds or updates `StrategySpots`, the coarse `StrategyTerrain` background
 /// task, 3D road ribbons, place tokens and party token whenever the world
 /// generation, layout or zoom changes.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn build_strategy_overlays(
     mut commands: Commands,
-    game: Option<Res<GameWorld>>,
-    ground: Option<Res<Ground>>,
-    origin: Option<Res<GroundOrigin>>,
-    material: Option<Res<TerrainMaterial>>,
-    layout: Res<GameLayout>,
-    generation: Res<WorldGeneration>,
-    mut strategy: ResMut<StrategyView>,
-    mut selected: ResMut<SelectedPlace>,
-    mut terrain_state: ResMut<StrategyTerrainState>,
-    mut overlay_state: ResMut<StrategyOverlayState>,
+    source: OverlaySource,
+    state: OverlayState,
     token_meshes: Option<Res<StrategyTokenMeshes>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    old_roads: Query<Entity, With<StrategyRoadMesh>>,
-    old_places: Query<Entity, With<StrategyPlaceToken>>,
-    old_party: Query<Entity, With<StrategyPartyToken>>,
+    old: OldOverlays,
 ) {
+    let OverlaySource {
+        game,
+        ground,
+        origin,
+        material,
+        layout,
+        generation,
+    } = source;
+    let OverlayState {
+        mut strategy,
+        mut selected,
+        mut terrain_state,
+        mut overlay_state,
+    } = state;
     let Some(game) = game else {
         return;
     };
     let world = &game.0;
     let current_gen = generation.0;
     let new_world = overlay_state.built_generation != Some(current_gen);
-    let layout_changed = layout.is_changed();
 
     // Update StrategySpots on new world or live layout edit (even before
     // terrain meshes are ready, so picking and layout hot-reload always work).
-    let spots_changed = new_world || layout_changed;
-    let computed_spots = if spots_changed {
-        let spots = StrategySpots(
-            layout
-                .0
-                .positions(world)
-                .into_iter()
-                .map(|(x, y)| Vec2::new(x, y))
-                .collect(),
-        );
+    let spots_changed = new_world || layout.is_changed();
+    let spots = strategy_spots(&layout, world);
+    if spots_changed {
         if new_world {
             let roads = ground.as_deref().map(|g| &g.gen.roads);
             strategy.centre = clamp_map(party_map_point(world, &spots, roads));
             selected.set_if_neq(SelectedPlace(None));
         }
         commands.insert_resource(spots.clone());
-        Some(spots)
-    } else {
-        None
-    };
-
-    // Poll finished background strategy terrain task.
-    if let Some((gen_id, mut task)) = terrain_state.building.take() {
-        if let Some(mesh) = check_ready(&mut task) {
-            if gen_id == current_gen {
-                if let (Some(ground), Some(origin), Some(material)) =
-                    (ground.as_deref(), origin.as_deref(), material.as_deref())
-                {
-                    if let Some(old) = terrain_state.entity.take() {
-                        commands.entity(old).despawn();
-                    }
-                    let vis = if strategy.active && !strategy.parchment {
-                        Visibility::Inherited
-                    } else {
-                        Visibility::Hidden
-                    };
-                    let entity = commands
-                        .spawn((
-                            Mesh3d(meshes.add(to_bevy_mesh(&mesh, &ground.palette))),
-                            MeshMaterial3d(material.0.clone()),
-                            Transform::from_translation(map_to_world_pos(MAP_CENTRE, 0.0, *origin)),
-                            vis,
-                            StrategyTerrain,
-                        ))
-                        .id();
-                    terrain_state.entity = Some(entity);
-                    terrain_state.built_for = Some(gen_id);
-                }
-            }
-        } else {
-            terrain_state.building = Some((gen_id, task));
-        }
     }
 
+    let (ground, origin, material) = (ground.as_deref(), origin.as_deref(), material.as_deref());
+    poll_strategy_terrain(
+        &mut commands,
+        &mut terrain_state,
+        current_gen,
+        (ground, origin, material),
+        overlay_visibility(&strategy),
+        &mut meshes,
+    );
     // Start background strategy terrain build only when strategy view is active.
     if strategy.active
         && terrain_state.built_for != Some(current_gen)
         && terrain_state.building.is_none()
     {
-        if let Some(ground) = ground.as_deref() {
+        if let Some(ground) = ground {
             let gen = ground.gen.clone();
             let colours = ground.colours.clone();
             let task = AsyncComputeTaskPool::get()
@@ -965,142 +965,256 @@ pub(crate) fn build_strategy_overlays(
         }
     }
 
-    let (Some(ground), Some(origin), Some(material)) =
-        (ground.as_deref(), origin.as_deref(), material.as_deref())
-    else {
+    let (Some(ground), Some(origin), Some(material)) = (ground, origin, material) else {
         return;
     };
-
-    // Ensure shared 3D token meshes exist once palette is ready.
     let tokens = match token_meshes {
         Some(existing) => existing.clone(),
         None => {
-            let normal_idx = ground.palette.swatch("Sun Stone");
-            let selected_idx = ground.palette.swatch("Star Gold");
-            let party_idx = ground.palette.swatch("Cloak Bright");
-            let created = StrategyTokenMeshes {
-                place_normal: meshes.add(build_token_mesh(
-                    &ground.palette,
-                    normal_idx,
-                    PLACE_TOKEN_RADIUS_PX,
-                    1.0,
-                )),
-                place_selected: meshes.add(build_token_mesh(
-                    &ground.palette,
-                    selected_idx,
-                    PLACE_TOKEN_RADIUS_PX * 1.25,
-                    1.2,
-                )),
-                party: meshes.add(build_token_mesh(
-                    &ground.palette,
-                    party_idx,
-                    PARTY_TOKEN_RADIUS_PX,
-                    1.5,
-                )),
-            };
+            let created = token_meshes_for(ground, &mut meshes);
             commands.insert_resource(created.clone());
             created
         }
     };
-
-    let spots = computed_spots.unwrap_or_else(|| {
-        StrategySpots(
-            layout
-                .0
-                .positions(world)
-                .into_iter()
-                .map(|(x, y)| Vec2::new(x, y))
-                .collect(),
-        )
-    });
-
-    let vis = if strategy.active && !strategy.parchment {
-        Visibility::Inherited
-    } else {
-        Visibility::Hidden
+    let vis = overlay_visibility(&strategy);
+    let drawn = Drawn {
+        ground,
+        origin: *origin,
+        material,
+        vis,
     };
 
     // Rebuild road ribbon mesh on new world, layout change, or zoom tier change.
     if spots_changed || overlay_state.road_zoom != Some(strategy.zoom) {
-        for entity in &old_roads {
+        for entity in &old.roads {
             commands.entity(entity).despawn();
         }
-        let polylines = road_polylines(world, &spots, Some(&ground.gen.roads));
-        let shaped_col = ground.colours.road;
-        let fallback_col = ground.palette.swatch("Canyon Shade");
-        let ribbon = build_road_ribbon_mesh(
-            &polylines,
-            STRATEGY_ROAD_WIDTH_PX * strategy.zoom.metres_per_pixel(),
-            shaped_col,
-            fallback_col,
+        spawn_road_ribbon(
+            &mut commands,
+            &mut meshes,
+            &drawn,
+            world,
+            &spots,
+            strategy.zoom,
         );
-        commands.spawn((
-            Mesh3d(meshes.add(to_bevy_mesh(&ribbon, &ground.palette))),
-            MeshMaterial3d(material.0.clone()),
-            Transform::from_translation(map_to_world_pos(MAP_CENTRE, STRATEGY_ROAD_Y, *origin)),
-            vis,
-            StrategyRoadMesh,
-        ));
         overlay_state.road_zoom = Some(strategy.zoom);
     }
 
     // Rebuild place & party 3D tokens on new world or layout change.
-    if spots_changed || old_places.is_empty() {
-        for entity in old_places.iter().chain(&old_party) {
+    if spots_changed || old.places.is_empty() {
+        for entity in old.places.iter().chain(&old.party) {
             commands.entity(entity).despawn();
         }
         let scale_xz = strategy.zoom.metres_per_pixel();
-        let token_scale = Vec3::new(scale_xz, TOKEN_HEIGHT_METRES, scale_xz);
-        for (index, &spot) in spots.0.iter().enumerate() {
-            let place_id = PlaceId(index as u32);
-            let mesh_handle = if selected.0 == Some(place_id) {
-                tokens.place_selected.clone()
-            } else {
-                tokens.place_normal.clone()
-            };
-            commands.spawn((
-                Mesh3d(mesh_handle),
-                MeshMaterial3d(material.0.clone()),
-                Transform::from_translation(map_to_world_pos(spot, STRATEGY_PLACE_Y, *origin))
-                    .with_scale(token_scale),
-                SurfaceObjectId(SURFACE_ID_STRATEGY_PLACE_BASE.saturating_add(index as u16)),
-                vis,
-                StrategyPlaceToken(place_id),
-            ));
-        }
-        let party_spot = party_map_point(world, &spots, Some(&ground.gen.roads));
-        commands.spawn((
-            Mesh3d(tokens.party.clone()),
-            MeshMaterial3d(material.0.clone()),
-            Transform::from_translation(map_to_world_pos(party_spot, STRATEGY_PARTY_Y, *origin))
-                .with_scale(token_scale),
-            SurfaceObjectId(SURFACE_ID_STRATEGY_PARTY),
-            vis,
-            StrategyPartyToken,
-        ));
+        spawn_tokens(
+            &mut commands,
+            &drawn,
+            &tokens,
+            world,
+            &spots,
+            selected.0,
+            Vec3::new(scale_xz, TOKEN_HEIGHT_METRES, scale_xz),
+        );
         overlay_state.built_generation = Some(current_gen);
     }
+}
+
+/// Where each place sits on the strategy map, by the layout.
+fn strategy_spots(layout: &GameLayout, world: &VarifWorld) -> StrategySpots {
+    StrategySpots(
+        layout
+            .0
+            .positions(world)
+            .into_iter()
+            .map(|(x, y)| Vec2::new(x, y))
+            .collect(),
+    )
+}
+
+/// Shown while the 3D strategy map is up, hidden behind the parchment.
+fn overlay_visibility(strategy: &StrategyView) -> Visibility {
+    if strategy.active && !strategy.parchment {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    }
+}
+
+/// Swaps in the coarse strategy terrain once its background build is done,
+/// if it was built for `current_gen` and the ground is ready.
+fn poll_strategy_terrain(
+    commands: &mut Commands,
+    terrain_state: &mut StrategyTerrainState,
+    current_gen: u32,
+    (ground, origin, material): (
+        Option<&Ground>,
+        Option<&GroundOrigin>,
+        Option<&TerrainMaterial>,
+    ),
+    vis: Visibility,
+    meshes: &mut Assets<Mesh>,
+) {
+    let Some((gen_id, mut task)) = terrain_state.building.take() else {
+        return;
+    };
+    let Some(mesh) = check_ready(&mut task) else {
+        terrain_state.building = Some((gen_id, task));
+        return;
+    };
+    if gen_id != current_gen {
+        return;
+    }
+    let (Some(ground), Some(origin), Some(material)) = (ground, origin, material) else {
+        return;
+    };
+    if let Some(old) = terrain_state.entity.take() {
+        commands.entity(old).despawn();
+    }
+    let entity = commands
+        .spawn((
+            Mesh3d(meshes.add(to_bevy_mesh(&mesh, &ground.palette))),
+            MeshMaterial3d(material.0.clone()),
+            Transform::from_translation(map_to_world_pos(MAP_CENTRE, 0.0, *origin)),
+            vis,
+            StrategyTerrain,
+        ))
+        .id();
+    terrain_state.entity = Some(entity);
+    terrain_state.built_for = Some(gen_id);
+}
+
+/// The shared 3D token meshes, painted from the ground's palette.
+fn token_meshes_for(ground: &Ground, meshes: &mut Assets<Mesh>) -> StrategyTokenMeshes {
+    let palette = &ground.palette;
+    let token = |swatch: &str, radius: f32, height: f32| {
+        build_token_mesh(palette, palette.swatch(swatch), radius, height)
+    };
+    StrategyTokenMeshes {
+        place_normal: meshes.add(token("Sun Stone", PLACE_TOKEN_RADIUS_PX, 1.0)),
+        place_selected: meshes.add(token("Star Gold", PLACE_TOKEN_RADIUS_PX * 1.25, 1.2)),
+        party: meshes.add(token("Cloak Bright", PARTY_TOKEN_RADIUS_PX, 1.5)),
+    }
+}
+
+/// What the overlays are drawn on and with, and whether they show.
+struct Drawn<'a> {
+    ground: &'a Ground,
+    origin: GroundOrigin,
+    material: &'a TerrainMaterial,
+    vis: Visibility,
+}
+
+/// Spawns the road ribbons, as wide on screen at every `zoom`.
+fn spawn_road_ribbon(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    drawn: &Drawn,
+    world: &VarifWorld,
+    spots: &StrategySpots,
+    zoom: StrategyZoom,
+) {
+    let ground = drawn.ground;
+    let polylines = road_polylines(world, spots, Some(&ground.gen.roads));
+    let ribbon = build_road_ribbon_mesh(
+        &polylines,
+        STRATEGY_ROAD_WIDTH_PX * zoom.metres_per_pixel(),
+        ground.colours.road,
+        ground.palette.swatch("Canyon Shade"),
+    );
+    commands.spawn((
+        Mesh3d(meshes.add(to_bevy_mesh(&ribbon, &ground.palette))),
+        MeshMaterial3d(drawn.material.0.clone()),
+        Transform::from_translation(map_to_world_pos(MAP_CENTRE, STRATEGY_ROAD_Y, drawn.origin)),
+        drawn.vis,
+        StrategyRoadMesh,
+    ));
+}
+
+/// Spawns a token on each place, the `selected` one larger, and the party's.
+fn spawn_tokens(
+    commands: &mut Commands,
+    drawn: &Drawn,
+    tokens: &StrategyTokenMeshes,
+    world: &VarifWorld,
+    spots: &StrategySpots,
+    selected: Option<PlaceId>,
+    token_scale: Vec3,
+) {
+    let material = &drawn.material.0;
+    for (index, &spot) in spots.0.iter().enumerate() {
+        let place_id = PlaceId(index as u32);
+        let mesh_handle = if selected == Some(place_id) {
+            tokens.place_selected.clone()
+        } else {
+            tokens.place_normal.clone()
+        };
+        commands.spawn((
+            Mesh3d(mesh_handle),
+            MeshMaterial3d(material.clone()),
+            Transform::from_translation(map_to_world_pos(spot, STRATEGY_PLACE_Y, drawn.origin))
+                .with_scale(token_scale),
+            SurfaceObjectId(SURFACE_ID_STRATEGY_PLACE_BASE.saturating_add(index as u16)),
+            drawn.vis,
+            StrategyPlaceToken(place_id),
+        ));
+    }
+    let party_spot = party_map_point(world, spots, Some(&drawn.ground.gen.roads));
+    commands.spawn((
+        Mesh3d(tokens.party.clone()),
+        MeshMaterial3d(material.clone()),
+        Transform::from_translation(map_to_world_pos(party_spot, STRATEGY_PARTY_Y, drawn.origin))
+            .with_scale(token_scale),
+        SurfaceObjectId(SURFACE_ID_STRATEGY_PARTY),
+        drawn.vis,
+        StrategyPartyToken,
+    ));
+}
+
+/// What the parchment layer is drawn from: the view, the world, the ground,
+/// the spots and layout, which world it is, and the canvas it draws to.
+#[derive(SystemParam)]
+pub(crate) struct ParchmentSource<'w> {
+    strategy: Res<'w, StrategyView>,
+    game: Option<Res<'w, GameWorld>>,
+    ground: Option<Res<'w, Ground>>,
+    spots: Option<Res<'w, StrategySpots>>,
+    layout: Res<'w, GameLayout>,
+    generation: Res<'w, WorldGeneration>,
+    canvas: Res<'w, PixelCanvas>,
+}
+
+/// The parchment's marks already spawned.
+#[derive(SystemParam)]
+pub(crate) struct OldParchmentMarks<'w, 's> {
+    old_roads: Query<'w, 's, Entity, With<ParchmentRoadLine>>,
+    old_dots: Query<'w, 's, Entity, With<ParchmentPlaceDot>>,
+    old_party: Query<'w, 's, Entity, With<ParchmentPartyMarker>>,
 }
 
 /// Lazily spawns the painted parchment map (`strategic.rs`) pieces, camera and
 /// marks on [`PARCHMENT_LAYER`] the first time `StrategyView.parchment` is on,
 /// and rebuilds its marks when the world or layout changes.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn sync_parchment_layer(
     mut commands: Commands,
-    strategy: Res<StrategyView>,
-    game: Option<Res<GameWorld>>,
-    ground: Option<Res<Ground>>,
-    spots: Option<Res<StrategySpots>>,
-    layout: Res<GameLayout>,
-    generation: Res<WorldGeneration>,
-    canvas: Res<PixelCanvas>,
+    parchment_source: ParchmentSource,
     mut images: ResMut<Assets<Image>>,
     mut state: ResMut<StrategyOverlayState>,
-    old_roads: Query<Entity, With<ParchmentRoadLine>>,
-    old_dots: Query<Entity, With<ParchmentPlaceDot>>,
-    old_party: Query<Entity, With<ParchmentPartyMarker>>,
+    old_parchment_marks: OldParchmentMarks,
 ) {
+    let OldParchmentMarks {
+        old_roads,
+        old_dots,
+        old_party,
+    } = old_parchment_marks;
+    let ParchmentSource {
+        strategy,
+        game,
+        ground,
+        spots,
+        layout,
+        generation,
+        canvas,
+    } = parchment_source;
     if !strategy.parchment && !state.parchment_spawned {
         return;
     }
@@ -1289,27 +1403,63 @@ pub(crate) fn spawn_strategy_hud(
     state.hud_spawned = true;
 }
 
+/// Where a tap lands on the strategy map: the window, the canvas, and the
+/// buttons and panels that keep it off the map.
+#[derive(SystemParam)]
+pub(crate) struct StrategyTapScreen<'w, 's> {
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    fit: Res<'w, CanvasFit>,
+    canvas: Res<'w, CanvasSize>,
+    toggle_buttons: Query<
+        'w,
+        's,
+        (
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+            &'static InheritedVisibility,
+        ),
+        With<ParchmentToggleButton>,
+    >,
+    panels: Query<
+        'w,
+        's,
+        (
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+            &'static InheritedVisibility,
+        ),
+        With<BlocksTaps>,
+    >,
+}
+
+/// The places' spots, the world and the playback, which decide what a tap
+/// may do.
+#[derive(SystemParam)]
+pub(crate) struct StrategyMapState<'w> {
+    spots: Option<Res<'w, StrategySpots>>,
+    game: Option<Res<'w, GameWorld>>,
+    queue: Option<Res<'w, PlaybackQueue>>,
+}
+
 /// Handles panning, 3-tier zooming, place picking, and the parchment toggle
 /// while strategy view is active.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn use_strategy_gestures(
     mut gestures: MessageReader<PointerGesture>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     time: Res<Time>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    fit: Res<CanvasFit>,
-    canvas: Res<CanvasSize>,
-    spots: Option<Res<StrategySpots>>,
-    game: Option<Res<GameWorld>>,
-    queue: Option<Res<PlaybackQueue>>,
+    strategy_tap_screen: StrategyTapScreen,
+    strategy_map_state: StrategyMapState,
     mut strategy: ResMut<StrategyView>,
     mut selected: ResMut<SelectedPlace>,
-    toggle_buttons: Query<
-        (&ComputedNode, &UiGlobalTransform, &InheritedVisibility),
-        With<ParchmentToggleButton>,
-    >,
-    panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
 ) {
+    let StrategyMapState { spots, game, queue } = strategy_map_state;
+    let StrategyTapScreen {
+        windows,
+        fit,
+        canvas,
+        toggle_buttons,
+        panels,
+    } = strategy_tap_screen;
     let card_open = queue.as_deref().is_some_and(|q| q.0.card().is_some());
     let talking = game
         .as_deref()
@@ -1406,54 +1556,97 @@ pub(crate) fn use_strategy_gestures(
     }
 }
 
+/// The ground's origin and the canvas the strategy camera draws to.
+#[derive(SystemParam)]
+pub(crate) struct StrategyCanvas<'w> {
+    origin: Option<Res<'w, GroundOrigin>>,
+    size: Res<'w, CanvasSize>,
+    guard: Res<'w, CanvasGuard>,
+    canvas: Res<'w, PixelCanvas>,
+}
+
+/// Which entities `world_cameras` reads.
+type WorldCamerasFilter = (With<WorldCamera>, Without<ParchmentCamera>);
+
+/// What `parchment_cameras` reads of each entity.
+type ParchmentCamerasData = (
+    &'static mut Camera,
+    &'static mut Transform,
+    &'static mut Projection,
+    &'static mut RenderTarget,
+);
+
+/// Which entities `parchment_cameras` reads.
+type ParchmentCamerasFilter = (With<ParchmentCamera>, Without<WorldCamera>);
+
+/// The world camera and the parchment camera.
+#[derive(SystemParam)]
+pub(crate) struct StrategyCameras<'w, 's> {
+    world_cameras: Query<
+        'w,
+        's,
+        (
+            &'static mut Camera,
+            &'static mut Transform,
+            &'static mut Projection,
+        ),
+        WorldCamerasFilter,
+    >,
+    parchment_cameras: Query<'w, 's, ParchmentCamerasData, ParchmentCamerasFilter>,
+}
+
+/// Which entities `explore_meshes` reads.
+type ExploreMeshesFilter = (
+    Or<(With<TerrainChunk>, With<FarLevel>)>,
+    Without<StrategyTerrain>,
+    Without<StrategyRoadMesh>,
+    Without<StrategyPlaceToken>,
+    Without<StrategyPartyToken>,
+);
+
+/// Which entities `strategy_meshes` reads.
+type StrategyMeshesFilter = (
+    Or<(
+        With<StrategyTerrain>,
+        With<StrategyRoadMesh>,
+        With<StrategyPlaceToken>,
+        With<StrategyPartyToken>,
+    )>,
+    Without<TerrainChunk>,
+    Without<FarLevel>,
+);
+
+/// The walked ground's meshes and the strategy map's, one shown at a time.
+#[derive(SystemParam)]
+pub(crate) struct ViewMeshVisibility<'w, 's> {
+    explore_meshes: Query<'w, 's, &'static mut Visibility, ExploreMeshesFilter>,
+    strategy_meshes: Query<'w, 's, &'static mut Visibility, StrategyMeshesFilter>,
+}
+
 /// Places the 3D orthographic `WorldCamera` (or 2D `ParchmentCamera` when the
 /// parchment toggle is on), snaps it to whole canvas pixels with zero canvas
 /// slide, and keeps explore/strategy visibility mutually exclusive.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn place_strategy_camera(
     strategy: Res<StrategyView>,
-    origin: Option<Res<GroundOrigin>>,
-    size: Res<CanvasSize>,
-    guard: Res<CanvasGuard>,
-    canvas: Res<PixelCanvas>,
+    strategy_canvas: StrategyCanvas,
     mut shift: ResMut<CanvasSubPixel>,
-    mut world_cameras: Query<
-        (&mut Camera, &mut Transform, &mut Projection),
-        (With<WorldCamera>, Without<ParchmentCamera>),
-    >,
-    mut parchment_cameras: Query<
-        (
-            &mut Camera,
-            &mut Transform,
-            &mut Projection,
-            &mut RenderTarget,
-        ),
-        (With<ParchmentCamera>, Without<WorldCamera>),
-    >,
-    mut explore_meshes: Query<
-        &mut Visibility,
-        (
-            Or<(With<TerrainChunk>, With<FarLevel>)>,
-            Without<StrategyTerrain>,
-            Without<StrategyRoadMesh>,
-            Without<StrategyPlaceToken>,
-            Without<StrategyPartyToken>,
-        ),
-    >,
-    mut strategy_meshes: Query<
-        &mut Visibility,
-        (
-            Or<(
-                With<StrategyTerrain>,
-                With<StrategyRoadMesh>,
-                With<StrategyPlaceToken>,
-                With<StrategyPartyToken>,
-            )>,
-            Without<TerrainChunk>,
-            Without<FarLevel>,
-        ),
-    >,
+    strategy_cameras: StrategyCameras,
+    view_mesh_visibility: ViewMeshVisibility,
 ) {
+    let ViewMeshVisibility {
+        mut explore_meshes,
+        mut strategy_meshes,
+    } = view_mesh_visibility;
+    let StrategyCameras {
+        mut world_cameras,
+        mut parchment_cameras,
+    } = strategy_cameras;
+    let StrategyCanvas {
+        origin,
+        size,
+        guard,
+        canvas,
+    } = strategy_canvas;
     let show_explore = !strategy.active;
     let show_3d_strategy = strategy.active && !strategy.parchment;
     let show_parchment = strategy.active && strategy.parchment;
@@ -1545,54 +1738,90 @@ pub(crate) fn place_strategy_camera(
     }
 }
 
+/// What the 3D strategy marks follow: the world, the ground, the spots, the
+/// picked place, the playback and the token meshes.
+#[derive(SystemParam)]
+pub(crate) struct StrategyVisualState<'w> {
+    game: Option<Res<'w, GameWorld>>,
+    ground: Option<Res<'w, Ground>>,
+    origin: Option<Res<'w, GroundOrigin>>,
+    spots: Option<Res<'w, StrategySpots>>,
+    selected: Res<'w, SelectedPlace>,
+    queue: Option<Res<'w, PlaybackQueue>>,
+    token_meshes: Option<Res<'w, StrategyTokenMeshes>>,
+}
+
+/// Which entities `terrain_tf` reads.
+type TerrainTfFilter = (
+    With<StrategyTerrain>,
+    Without<StrategyRoadMesh>,
+    Without<StrategyPlaceToken>,
+    Without<StrategyPartyToken>,
+);
+
+/// Which entities `road_tf` reads.
+type RoadTfFilter = (
+    With<StrategyRoadMesh>,
+    Without<StrategyTerrain>,
+    Without<StrategyPlaceToken>,
+    Without<StrategyPartyToken>,
+);
+
+/// Which entities `place_tokens` reads.
+type PlaceTokensFilter = (
+    Without<StrategyTerrain>,
+    Without<StrategyRoadMesh>,
+    Without<StrategyPartyToken>,
+);
+
+/// Which entities `party_tokens` reads.
+type PartyTokensFilter = (
+    With<StrategyPartyToken>,
+    Without<StrategyTerrain>,
+    Without<StrategyRoadMesh>,
+    Without<StrategyPlaceToken>,
+);
+
+/// The 3D strategy map's terrain, roads and tokens.
+#[derive(SystemParam)]
+pub(crate) struct StrategyMarks<'w, 's> {
+    terrain_tf: Query<'w, 's, &'static mut Transform, TerrainTfFilter>,
+    road_tf: Query<'w, 's, &'static mut Transform, RoadTfFilter>,
+    place_tokens: Query<
+        'w,
+        's,
+        (
+            &'static StrategyPlaceToken,
+            &'static mut Transform,
+            &'static mut Mesh3d,
+        ),
+        PlaceTokensFilter,
+    >,
+    party_tokens: Query<'w, 's, &'static mut Transform, PartyTokensFilter>,
+}
+
 /// Keeps strategy 3D meshes anchored to `GroundOrigin`, scales tokens for the
 /// active zoom tier, highlights the selected place, and follows the party.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn update_strategy_3d_visuals(
     strategy: Res<StrategyView>,
-    game: Option<Res<GameWorld>>,
-    ground: Option<Res<Ground>>,
-    origin: Option<Res<GroundOrigin>>,
-    spots: Option<Res<StrategySpots>>,
-    selected: Res<SelectedPlace>,
-    queue: Option<Res<PlaybackQueue>>,
-    token_meshes: Option<Res<StrategyTokenMeshes>>,
-    mut terrain_tf: Query<
-        &mut Transform,
-        (
-            With<StrategyTerrain>,
-            Without<StrategyRoadMesh>,
-            Without<StrategyPlaceToken>,
-            Without<StrategyPartyToken>,
-        ),
-    >,
-    mut road_tf: Query<
-        &mut Transform,
-        (
-            With<StrategyRoadMesh>,
-            Without<StrategyTerrain>,
-            Without<StrategyPlaceToken>,
-            Without<StrategyPartyToken>,
-        ),
-    >,
-    mut place_tokens: Query<
-        (&StrategyPlaceToken, &mut Transform, &mut Mesh3d),
-        (
-            Without<StrategyTerrain>,
-            Without<StrategyRoadMesh>,
-            Without<StrategyPartyToken>,
-        ),
-    >,
-    mut party_tokens: Query<
-        &mut Transform,
-        (
-            With<StrategyPartyToken>,
-            Without<StrategyTerrain>,
-            Without<StrategyRoadMesh>,
-            Without<StrategyPlaceToken>,
-        ),
-    >,
+    strategy_visual_state: StrategyVisualState,
+    strategy_marks: StrategyMarks,
 ) {
+    let StrategyMarks {
+        mut terrain_tf,
+        mut road_tf,
+        mut place_tokens,
+        mut party_tokens,
+    } = strategy_marks;
+    let StrategyVisualState {
+        game,
+        ground,
+        origin,
+        spots,
+        selected,
+        queue,
+        token_meshes,
+    } = strategy_visual_state;
     let Some(origin) = origin.map(|o| *o) else {
         return;
     };
@@ -1652,50 +1881,90 @@ pub(crate) fn update_strategy_3d_visuals(
     }
 }
 
+/// What the parchment and the strategy HUD show: the world, the ground, the
+/// spots, the picked place, the playback and the HUD's note.
+#[derive(SystemParam)]
+pub(crate) struct ParchmentHudState<'w> {
+    game: Option<Res<'w, GameWorld>>,
+    ground: Option<Res<'w, Ground>>,
+    spots: Option<Res<'w, StrategySpots>>,
+    selected: Res<'w, SelectedPlace>,
+    queue: Option<Res<'w, PlaybackQueue>>,
+    note: Option<Res<'w, HudNote>>,
+}
+
+/// Which entities `parchment_pieces` reads.
+type ParchmentPiecesFilter = (With<ParchmentMapPiece>, Without<ParchmentOverviewPiece>);
+
+/// Which entities `parchment_overview` reads.
+type ParchmentOverviewFilter = (With<ParchmentOverviewPiece>, Without<ParchmentMapPiece>);
+
+/// Which entities `parchment_marks` reads.
+type ParchmentMarksFilter = (
+    With<ParchmentKeepsSize>,
+    Without<ParchmentKeepsWidth>,
+    Without<ParchmentPartyMarker>,
+);
+
+/// Which entities `parchment_lines` reads.
+type ParchmentLinesFilter = (
+    With<ParchmentKeepsWidth>,
+    Without<ParchmentKeepsSize>,
+    Without<ParchmentPartyMarker>,
+);
+
+/// Which entities `parchment_party` reads.
+type ParchmentPartyFilter = (With<ParchmentPartyMarker>, Without<ParchmentKeepsWidth>);
+
+/// The parchment's pieces and marks.
+#[derive(SystemParam)]
+pub(crate) struct ParchmentNodes<'w, 's> {
+    parchment_pieces: Query<'w, 's, &'static mut Visibility, ParchmentPiecesFilter>,
+    parchment_overview: Query<'w, 's, &'static mut Visibility, ParchmentOverviewFilter>,
+    parchment_dots: Query<'w, 's, (&'static ParchmentPlaceDot, &'static mut Sprite)>,
+    parchment_marks: Query<'w, 's, &'static mut Transform, ParchmentMarksFilter>,
+    parchment_lines: Query<'w, 's, &'static mut Transform, ParchmentLinesFilter>,
+    parchment_party: Query<'w, 's, &'static mut Transform, ParchmentPartyFilter>,
+}
+
+/// The strategy HUD's text and the parchment toggle.
+#[derive(SystemParam)]
+pub(crate) struct StrategyHudNodes<'w, 's> {
+    huds: Query<'w, 's, &'static mut Text, (With<StrategyHud>, Without<ParchmentToggleLabel>)>,
+    toggle_nodes: Query<'w, 's, &'static mut Node, With<ParchmentToggleButton>>,
+    toggle_labels:
+        Query<'w, 's, &'static mut Text, (With<ParchmentToggleLabel>, Without<StrategyHud>)>,
+}
+
 /// Updates parchment tile/overview visibility, parchment mark scales/colours,
 /// party marker on parchment, and the top-left HUD + parchment toggle button.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn update_strategy_parchment_and_hud(
     strategy: Res<StrategyView>,
-    game: Option<Res<GameWorld>>,
-    ground: Option<Res<Ground>>,
-    spots: Option<Res<StrategySpots>>,
-    selected: Res<SelectedPlace>,
-    queue: Option<Res<PlaybackQueue>>,
-    note: Option<Res<HudNote>>,
-    mut parchment_pieces: Query<
-        &mut Visibility,
-        (With<ParchmentMapPiece>, Without<ParchmentOverviewPiece>),
-    >,
-    mut parchment_overview: Query<
-        &mut Visibility,
-        (With<ParchmentOverviewPiece>, Without<ParchmentMapPiece>),
-    >,
-    mut parchment_dots: Query<(&ParchmentPlaceDot, &mut Sprite)>,
-    mut parchment_marks: Query<
-        &mut Transform,
-        (
-            With<ParchmentKeepsSize>,
-            Without<ParchmentKeepsWidth>,
-            Without<ParchmentPartyMarker>,
-        ),
-    >,
-    mut parchment_lines: Query<
-        &mut Transform,
-        (
-            With<ParchmentKeepsWidth>,
-            Without<ParchmentKeepsSize>,
-            Without<ParchmentPartyMarker>,
-        ),
-    >,
-    mut parchment_party: Query<
-        &mut Transform,
-        (With<ParchmentPartyMarker>, Without<ParchmentKeepsWidth>),
-    >,
-    mut huds: Query<&mut Text, (With<StrategyHud>, Without<ParchmentToggleLabel>)>,
-    mut toggle_nodes: Query<&mut Node, With<ParchmentToggleButton>>,
-    mut toggle_labels: Query<&mut Text, (With<ParchmentToggleLabel>, Without<StrategyHud>)>,
+    parchment_hud_state: ParchmentHudState,
+    parchment_nodes: ParchmentNodes,
+    strategy_hud_nodes: StrategyHudNodes,
 ) {
+    let StrategyHudNodes {
+        mut huds,
+        mut toggle_nodes,
+        mut toggle_labels,
+    } = strategy_hud_nodes;
+    let ParchmentNodes {
+        mut parchment_pieces,
+        mut parchment_overview,
+        mut parchment_dots,
+        mut parchment_marks,
+        mut parchment_lines,
+        mut parchment_party,
+    } = parchment_nodes;
+    let ParchmentHudState {
+        game,
+        ground,
+        spots,
+        selected,
+        queue,
+        note,
+    } = parchment_hud_state;
     let roads = ground.as_deref().map(|g| &g.gen.roads);
 
     let (full_vis, overview_vis) = match strategy.zoom {

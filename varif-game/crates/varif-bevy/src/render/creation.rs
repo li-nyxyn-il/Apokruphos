@@ -19,6 +19,7 @@
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::RenderTarget;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
+use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::input::touch::Touches;
@@ -526,20 +527,31 @@ fn spawn_stand_in(
     });
 }
 
+/// The keys, the mouse buttons and the wheel, which character creation
+/// takes from the game while it is open.
+#[derive(SystemParam)]
+struct HeldInput<'w> {
+    keys: Option<ResMut<'w, ButtonInput<KeyCode>>>,
+    buttons: Option<ResMut<'w, ButtonInput<MouseButton>>>,
+    wheel: Option<ResMut<'w, AccumulatedMouseScroll>>,
+}
+
 /// Types, scrolls, and reads Enter and Esc; then takes the keys, the wheel
 /// and the right button away from the game. Enter and Esc first stop the
 /// typing, then set out and go back. A key held down counts once for those.
-#[allow(clippy::too_many_arguments)]
 fn read_keys(
     screen: Option<Res<State<TitleScreen>>>,
     draft: Option<ResMut<Draft>>,
     mut typed: MessageReader<KeyboardInput>,
-    keys: Option<ResMut<ButtonInput<KeyCode>>>,
-    buttons: Option<ResMut<ButtonInput<MouseButton>>>,
-    wheel: Option<ResMut<AccumulatedMouseScroll>>,
+    held_input: HeldInput,
     mut pages: Pages,
     mut presses: MessageWriter<Press>,
 ) {
+    let HeldInput {
+        keys,
+        buttons,
+        wheel,
+    } = held_input;
     let creating = screen.is_some_and(|screen| *screen.get() == TitleScreen::Create);
     let (true, Some(mut draft)) = (creating, draft) else {
         typed.clear();
