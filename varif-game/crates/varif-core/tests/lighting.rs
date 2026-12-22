@@ -71,7 +71,7 @@ fn a_broken_file_is_refused_and_says_why() {
         "stars.twinkle_share must be from 0 to 1"
     );
     assert_eq!(
-        error("exposure_ev100: 11.3", "exposure_ev100: 113.0"),
+        error("exposure_ev100: 10.8", "exposure_ev100: 113.0"),
         "day.exposure_ev100 must be from -10 to 20"
     );
     // A misspelt field is not passed over.

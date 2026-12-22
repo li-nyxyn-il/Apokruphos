@@ -36,7 +36,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::OnceLock;
 
-use crate::chunk::{cells_join, Chunk, ROAD, STAMP};
+use crate::chunk::{cells_join, Chunk, BLOCKED, ROAD, STAMP};
 use crate::command::{Command, CommandError, Event};
 use crate::data::WorldFile;
 use crate::ids::{PersonId, PlaceId};
@@ -525,7 +525,7 @@ impl Bubble {
         let (Some(from_cell), Some(to_cell)) = (self.cell(here), self.cell(to)) else {
             return Err(BubbleError::CannotStep(to));
         };
-        if !cells_join(from_cell, to_cell) {
+        if !cells_join(self.stood_on(here, from_cell), to_cell) {
             return Err(BubbleError::CannotStep(to));
         }
         let on_road = to_cell.1 & ROAD != 0;
@@ -555,6 +555,15 @@ impl Bubble {
             events.extend(self.live(world, passed).unwrap_or_default());
         }
         Ok(events)
+    }
+
+    /// The party's own cell as it stands on it. Travel across country and
+    /// an old save know nothing of props, so either can leave the party in a
+    /// tree's cell; it can always step out of one.
+    fn stood_on(&self, here: WorldCell, (height, flags): (i16, u8)) -> (i16, u8) {
+        let (x, y) = here.in_chunk();
+        let in_a_prop = self.chunk(here).is_some_and(|c| c.prop(x, y).is_some());
+        (height, if in_a_prop { flags & !BLOCKED } else { flags })
     }
 
     fn step_on_road(

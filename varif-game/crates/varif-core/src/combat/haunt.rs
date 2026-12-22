@@ -104,8 +104,8 @@ impl World {
     /// Brings the player's maximum resilience in line with the haunts: it
     /// goes down by what a new haunt adds and back up when one ends. Current
     /// resilience is held to the new maximum, so fortitude falls too. It
-    /// does not rise again when the maximum does: nothing restores
-    /// resilience yet (C7).
+    /// does not rise again when the maximum does: a night's rest brings it
+    /// back.
     fn sync_haunt_debuff(&mut self) {
         let want = self.haunt_debuff();
         let had = self.haunt_penalty;

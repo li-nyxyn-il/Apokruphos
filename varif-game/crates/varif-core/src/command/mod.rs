@@ -37,7 +37,7 @@ pub use creation::PlayerSetup;
 pub use debug::{DebugCommand, Stat};
 use error::missing_node;
 pub use error::CommandError;
-pub use event::{Event, MemberFatigue};
+pub use event::{Event, MemberFatigue, MemberResilience};
 
 mod camp;
 mod clock;
@@ -182,6 +182,12 @@ pub const MISSING_FOOD_FATIGUE: u32 = 5;
 pub const MISSING_WATER_HEALTH: u32 = 5;
 /// Resilience a camp without a fire costs each party member who has a sheet.
 pub const MISSING_WOOD_RESILIENCE: u32 = 5;
+/// Resilience a night in camp with a fire restores. PLACEHOLDER (rites and
+/// wards, P1).
+pub const CAMP_FIRE_RESILIENCE: u32 = 5;
+/// Resilience a night in a bed, at an inn or a residence, restores.
+/// PLACEHOLDER (rites and wards, P1).
+pub const BED_RESILIENCE: u32 = 15;
 /// What a night at an inn costs, in copper. Any coins pay it. A residence costs nothing.
 pub const INN_COPPER: u32 = 5;
 

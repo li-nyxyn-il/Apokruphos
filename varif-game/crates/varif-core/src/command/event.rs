@@ -131,6 +131,12 @@ pub enum Event {
         /// What was paid, in copper. Zero at a residence. An inn pays [`INN_COPPER`].
         copper: u32,
     },
+    /// The night restored resilience to these party members (rites and
+    /// wards, P1). Only those who gained are listed, with what they have now;
+    /// the event is left out when nobody did.
+    ResilienceRestored {
+        resilience: Vec<MemberResilience>,
+    },
     JournalWritten {
         at: PlaceId,
         on: Date,
@@ -585,4 +591,11 @@ impl Event {
 pub struct MemberFatigue {
     pub person: PersonId,
     pub fatigue: u32,
+}
+
+/// One party member's resilience after a night that restored some.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberResilience {
+    pub person: PersonId,
+    pub resilience: u32,
 }

@@ -65,6 +65,7 @@ fn a_session_on_the_first_leg_reads_as_pinned() {
         "The party travels 1 league in 1 hour. It stops with 44 leagues left to Hylvynhani Falls. Fatigue: The Pylgrym 100, Donold Audsen 100.",
         "The party makes camp beside the road. An hour passes.",
         "The party sleeps eight hours in camp beside the road. Uses food, water, wood. Fatigue: The Pylgrym 100, Donold Audsen 100.",
+        "The night's rest restores resilience: The Pylgrym 105.",
         "The Pylgrym's Food, consumed, restores 10 health.",
         "The party packs up the camp beside the road. An hour passes.",
     ];
@@ -116,4 +117,20 @@ fn camp_lines_name_the_place_and_each_penalty() {
         " Uses food. No water: 5 health. No wood for a fire: 5 resilience."
     );
     assert_eq!(camp_note(true, true, true), " Uses food, water, wood.");
+}
+
+/// An encounter forced in a town has the town at both ends.
+#[test]
+fn an_encounter_in_a_town_names_the_town() {
+    let world = first_leg();
+    let at = world.party_at;
+    let met = varif_core::Event::RoadEncounter {
+        from: at,
+        to: at,
+        on: world.date,
+    };
+    assert_eq!(
+        event_line(&world, &met),
+        "  Something meets the party in Sthepenhall."
+    );
 }
