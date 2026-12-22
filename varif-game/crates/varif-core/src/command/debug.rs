@@ -79,6 +79,9 @@ impl Stat {
 /// [`Command::Debug`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DebugCommand {
+    /// Travel in this mode, whatever animals the party owns. Refused with a
+    /// caravan.
+    SetTravelMode { mode: TravelMode },
     /// Run the clock forward `minutes`, as time spent: schedules, wounds,
     /// the sky and quests all move as they would. No road encounter stops
     /// it.
@@ -182,6 +185,12 @@ impl World {
         }
         let note = debug_note(self, &debug);
         let mut events = match debug {
+            DebugCommand::SetTravelMode { mode } => {
+                if self.ride.is_some() {
+                    return Err(CommandError::InCaravan);
+                }
+                self.change_travel_mode(mode)
+            }
             DebugCommand::AdvanceMinutes { minutes } => {
                 self.advance(minutes, AdvanceKind::Spend).events
             }
@@ -626,6 +635,7 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::AddWound { person, severity } => {
             format!("{} given a {severity:?} wound", who(person))
         }
+        DebugCommand::SetTravelMode { mode } => format!("the party travels {}", mode.name()),
         DebugCommand::GiveItem { person, item } => {
             format!("{} given {} {}", who(person), item.count, item.name)
         }

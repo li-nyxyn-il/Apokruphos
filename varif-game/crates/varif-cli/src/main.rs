@@ -42,7 +42,7 @@ use varif_core::trade::regard_words;
 use varif_core::{
     load_world_with_quests, read_factions_file, trade_book, Command, CrossingState, Distance,
     EquipSlot, Event, GameMinutes, GameSave, Itinerary, Knowledge, MapCell, PersonId, PlaceId,
-    Teacher, TimeMode, Tongue, TravelMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    Spot, StableGood, Teacher, TimeMode, Tongue, TravelMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -106,7 +106,8 @@ Commands:
   step            pass one hour
   travel          show how the party travels
   travel <mode>   travel on foot, on horseback or by caravan: foot, horse
-                  or caravan
+                  or caravan. Riding takes a horse for each member, and a
+                  caravan a wagon and two oxen; stables sell them
   uncaravan       give up the party's places in a merchants' caravan; ask a
                   merchant for them
   mode            show whether the clock is real time or turn-based

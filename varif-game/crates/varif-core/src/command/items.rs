@@ -74,20 +74,33 @@ impl World {
 
     /// Takes `count` items like this out of the party's packs, the player's
     /// first. Nothing they do when spent happens. The caller has checked
-    /// that they are there ([`World::party_carries`]).
-    pub(super) fn take_from_party(&mut self, count: u32, wanted: impl Fn(&Item) -> bool) {
+    /// that they are there ([`World::party_carries`]). Returns what it took.
+    pub(super) fn take_from_party(
+        &mut self,
+        count: u32,
+        wanted: impl Fn(&Item) -> bool,
+    ) -> Vec<Item> {
         let mut left = count;
+        let mut items = Vec::new();
         let mut party: Vec<_> = self.people.iter_mut().filter(|p| p.in_party).collect();
         party.sort_by_key(|person| !person.is_player());
         for sheet in party.into_iter().filter_map(|p| p.sheet.as_mut()) {
             for item in sheet.inventory.iter_mut().filter(|item| wanted(item)) {
                 let taken = item.count.min(left);
+                if taken == 0 {
+                    continue;
+                }
+                items.push(Item {
+                    count: taken,
+                    ..item.clone()
+                });
                 item.count -= taken;
                 left -= taken;
             }
             sheet.inventory.retain(|item| item.count > 0);
         }
         debug_assert_eq!(left, 0, "the packs were checked");
+        items
     }
 
     /// Leaves `count` of the item called `name` behind: [`Command::Drop`].
@@ -110,8 +123,13 @@ impl World {
                 CommandError::NotCarrying(name)
             });
         }
-        self.take_from_party(count, spare);
-        Ok(vec![Event::Dropped { item: name, count }])
+        let dropped = self.take_from_party(count, spare);
+        let in_wagon = self.put_in_wagon(dropped);
+        Ok(vec![Event::Dropped {
+            item: name,
+            count,
+            in_wagon,
+        }])
     }
 
     /// Everything in the party's packs but coins, each kind on one line.
@@ -149,19 +167,6 @@ impl World {
             .filter_map(|person| person.sheet.as_ref())
             .flat_map(|sheet| &sheet.inventory)
             .fold(0, |sum, item| sum.saturating_add(item.load()))
-    }
-
-    /// The most the party can carry and still set off, travelling as it does
-    /// now ([`TravelMode::load_limit`]).
-    pub fn party_load_limit(&self) -> u32 {
-        let people = self.party().count() as u32;
-        match self.ride {
-            // The wagons are not the party's: a fare buys room in one.
-            Some(ride) => TravelMode::OnFoot
-                .load_limit(people)
-                .saturating_add(ride.fares.saturating_mul(crate::caravan::FARE_LOAD)),
-            None => self.travel_mode.load_limit(people),
-        }
     }
 
     /// What the whole party's coins are worth together, in copper. Stops at

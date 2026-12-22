@@ -375,6 +375,18 @@ pub(super) fn sheet(world: &World) {
         let kind = animal.mob.name().to_lowercase();
         println!("  {}, a {kind} of {owner}: {state}", animal.name);
     }
+    for wagon in &world.wagons {
+        let stands = match wagon.stands {
+            None => "with the party".to_string(),
+            Some(Spot::In(place)) => format!("standing in {}", world.place_name(place)),
+            Some(Spot::Road { from, to, along }) => format!(
+                "standing {along} from {} on the road to {}",
+                world.place_name(from),
+                world.place_name(to)
+            ),
+        };
+        println!("  A wagon, {stands}");
+    }
     if sheet.equipped.is_empty() {
         println!("  Wearing nothing.");
     } else {
@@ -522,11 +534,23 @@ fn deal(world: &mut World, rest: &str, buying: bool) {
             .iter()
             .any(|name| name.to_lowercase() == named)
     });
-    let Some(good) = good else {
+    // One of the party's own animals is sold by its name.
+    let animal = world
+        .animals
+        .iter()
+        .find(|animal| !buying && animal.name.to_lowercase() == named)
+        .and_then(|animal| {
+            let kind = StableGood::Animal(animal.mob.clone());
+            let mut goods = trade_book().goods.iter();
+            let good = goods.find(|good| good.stable.as_ref() == Some(&kind))?;
+            Some(format!("{}/{}", good.key, animal.name))
+        });
+    let key = animal.or_else(|| good.map(|good| good.key.clone()));
+    let Some(key) = key else {
         println!("Nobody deals in \"{wanted}\".");
         return;
     };
-    let goods = BTreeMap::from([(good.key.clone(), count)]);
+    let goods = BTreeMap::from([(key, count)]);
     let (buy, sell) = if buying {
         (goods, BTreeMap::new())
     } else {

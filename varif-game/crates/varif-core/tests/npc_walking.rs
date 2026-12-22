@@ -26,6 +26,7 @@ fn street_file() -> varif_core::WorldFile {
         ("market", 20),
         ("forum", 30),
         ("dock", 50),
+        ("stables", 40),
         ("palace", 100),
     ]
     .into_iter()

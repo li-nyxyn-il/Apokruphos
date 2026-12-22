@@ -646,11 +646,11 @@ fn give_horse(world: &mut World, owner: PersonId, name: &str) {
 /// The player's party on horseback, met by two wolves, and the player's key
 /// in the fight.
 fn ride_into_wolves(world: &mut World) -> ActorKey {
-    world
-        .apply(Command::SetTravelMode {
-            mode: TravelMode::Horse,
-        })
-        .unwrap();
+    // By the dev menu's rule: not everyone here has a horse.
+    let ride = varif_core::DebugCommand::SetTravelMode {
+        mode: TravelMode::Horse,
+    };
+    world.apply(Command::Debug(ride)).unwrap();
     let player = world.player_id().unwrap();
     meet(world, "wolf", 2);
     let people = &world.fight.as_ref().unwrap().people;

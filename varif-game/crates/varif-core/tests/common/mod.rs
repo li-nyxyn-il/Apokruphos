@@ -55,3 +55,44 @@ pub fn people() -> Vec<(String, String)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/people");
     varif_core::read_people_dir(&dir).expect("the people folder should be readable")
 }
+
+/// Has the party travel in `mode`, with whatever it lacks for that given to
+/// it first: a horse for each member, or a wagon here and two oxen.
+#[allow(dead_code)]
+pub fn travel_by(world: &mut varif_core::World, mode: varif_core::TravelMode) {
+    use varif_core::{mob, Animal, AnimalCondition, MobId, Spot, Wagon, HORSE, OX};
+    let everyone = (0..world.people.len() as u32).map(varif_core::PersonId);
+    let party: Vec<_> = everyone
+        .filter(|id| world.people[id.index()].in_party)
+        .collect();
+    let give = |world: &mut varif_core::World, kind: &str, owner| {
+        let id = MobId::new(kind);
+        world.animals.push(Animal {
+            name: format!("Beast {}", world.animals.len()),
+            condition: AnimalCondition::fresh(mob(&id).unwrap()),
+            mob: id,
+            owner,
+        });
+    };
+    match mode {
+        varif_core::TravelMode::OnFoot => {}
+        varif_core::TravelMode::Horse => {
+            for owner in party {
+                if !world.party_animals(HORSE).any(|horse| horse.owner == owner) {
+                    give(world, HORSE, owner);
+                }
+            }
+        }
+        varif_core::TravelMode::Caravan => {
+            give(world, OX, party[0]);
+            give(world, OX, party[0]);
+            let stands: Option<Spot> = Some(world.party_spot());
+            world.wagons.push(Wagon {
+                stands,
+                ..Wagon::default()
+            });
+        }
+    }
+    let command = varif_core::Command::SetTravelMode { mode };
+    world.apply(command).unwrap();
+}

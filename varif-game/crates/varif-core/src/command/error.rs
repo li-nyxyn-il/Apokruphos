@@ -272,6 +272,8 @@ pub enum CommandError {
     UnknownTopic(String),
     /// Walking a road cell by cell is on foot only for now.
     NotOnFoot,
+    /// The party does not own what this way of travelling takes.
+    CannotTravel(crate::stable::Missing),
     /// The party rides with a caravan, which goes its own way and keeps to
     /// the road.
     InCaravan,
@@ -546,6 +548,7 @@ impl fmt::Display for CommandError {
             }
             CommandError::BadWait => write!(f, "wait from 1 to 24 hours"),
             CommandError::BadTimeScale => write!(f, "the time scale must be from 1 to 60"),
+            CommandError::CannotTravel(missing) => write!(f, "{missing}"),
             CommandError::InCaravan => write!(
                 f,
                 "the caravan keeps to its own road; leave it first, and lose your places"

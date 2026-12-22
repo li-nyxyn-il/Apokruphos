@@ -352,6 +352,7 @@ impl World {
         }
         if self.ride.is_some_and(|ride| ride.to == to) {
             events.extend(self.end_ride(crate::caravan::RideOver::Arrived));
+            events.extend(self.settle_animals());
         } else {
             self.hold_caravan();
         }

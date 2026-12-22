@@ -284,7 +284,7 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
                 )),
                 _ => None,
             },
-            leave: line.offer != Offer::NotForSale,
+            leave: line.packed && line.offer != Offer::NotForSale,
         })
         .collect();
     let price = deal.price(&view);

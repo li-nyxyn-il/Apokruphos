@@ -78,9 +78,11 @@ fn horses_and_a_wagon_raise_the_limit() {
     for (mode, limit) in [
         (TravelMode::OnFoot, 40 * people),
         (TravelMode::Horse, 120 * people),
-        (TravelMode::Caravan, 40 * people + 1_000),
+        // The horses are led, and still carry.
+        (TravelMode::OnFoot, 120 * people),
+        (TravelMode::Caravan, 120 * people + 1_000),
     ] {
-        world.apply(Command::SetTravelMode { mode }).unwrap();
+        common::travel_by(&mut world, mode);
         assert_eq!(world.party_load_limit(), limit);
     }
 }

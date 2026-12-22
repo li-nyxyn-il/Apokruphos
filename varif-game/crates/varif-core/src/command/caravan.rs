@@ -28,6 +28,11 @@ impl World {
             return Err(CommandError::PriceTooHigh { copper: paid });
         }
         let (_, consumed) = self.party_pays(paid);
+        // A wagon of the party's own stays in town.
+        let left = match self.travel_mode {
+            TravelMode::Caravan => self.change_travel_mode(TravelMode::OnFoot),
+            _ => Vec::new(),
+        };
         self.ride = Some(Ride {
             to: offer.to,
             fares,
@@ -42,6 +47,7 @@ impl World {
             guard,
         }];
         events.extend(consumed);
+        events.extend(left);
         Ok(events)
     }
 
@@ -49,7 +55,11 @@ impl World {
     /// returned.
     pub(super) fn leave_caravan(&mut self) -> Result<Vec<Event>, CommandError> {
         match self.end_ride(RideOver::Left) {
-            Some(event) => Ok(vec![event]),
+            Some(event) => {
+                let mut events = vec![event];
+                events.extend(self.settle_animals());
+                Ok(events)
+            }
             None => Err(CommandError::NotInCaravan),
         }
     }

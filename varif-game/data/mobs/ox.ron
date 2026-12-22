@@ -1,0 +1,21 @@
+// One species (Fauna design 8.1; combat spec C7). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// The draft ox, tame kin of the wild ox: two of them draw a wagon (trade
+// plan, Q6). Oxen are owned, never met as foes or hunted.
+MobDef(
+    id: "ox",
+    name: "Ox",
+    family: WorkingAnimal,
+    temperament: Tame,
+    group: (1, 1),
+    threat: 0,
+    health: 120,
+    damage: (3, 10),
+    damage_kind: Blunt,
+    combat_speed: 12,
+    morale: 30,
+    size: 2,
+    hostile: false,
+    spoil_hours: 48,
+)

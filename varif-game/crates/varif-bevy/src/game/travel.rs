@@ -8,7 +8,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    Command, Event, GameMinutes, PersonId, PlaceId, Terrain, Tongue, World as VarifWorld,
+    Command, Event, GameMinutes, PersonId, PlaceId, Terrain, Tongue, TravelMode,
+    World as VarifWorld,
 };
 
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
@@ -41,6 +42,8 @@ pub enum HudAction {
     /// In camp, the surest speaker says the rite over the oldest haunt that
     /// has not heard one tonight.
     SpeakRite,
+    /// Walk, ride, or drive the party's own wagon from now on.
+    Go(TravelMode),
     /// Give up the places in a caravan.
     LeaveCaravan,
     /// Switch between turn-based and real time.
@@ -352,6 +355,7 @@ pub(crate) fn perform_actions(
                 None => continue,
             },
             HudAction::LeaveCaravan => Command::LeaveCaravan,
+            HudAction::Go(mode) => Command::SetTravelMode { mode: *mode },
             HudAction::ToggleClock => Command::SetTimeMode {
                 mode: game.0.time_mode.other(),
             },

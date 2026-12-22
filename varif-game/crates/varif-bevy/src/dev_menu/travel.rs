@@ -96,7 +96,7 @@ pub(super) fn travel_tab(
                 .selectable_label(world.travel_mode == mode, format!("{mode:?}"))
                 .clicked()
             {
-                out.push(Command::SetTravelMode { mode });
+                debug(out, DebugCommand::SetTravelMode { mode });
             }
         }
     });

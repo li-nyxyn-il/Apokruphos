@@ -173,8 +173,13 @@ fn bren_dismissed_in_atzhaim_is_on_the_road_home_then_in_yhlgrym() {
     let (mut world, bren) = recruited_at_yhlgrym(FIRST_LEG, "bren");
     arrive_at(&mut world, "atzhaim");
     let atzhaim = world.party_at;
+    common::travel_by(&mut world, TravelMode::Horse);
+    assert!(world.animals.iter().any(|animal| animal.owner == bren));
 
     let events = talk(&mut world, bren);
+    // The horses belong to the party (trade plan, Q6).
+    assert!(world.animals.iter().all(|animal| animal.owner != bren));
+    assert_eq!(world.travel_mode, TravelMode::Horse);
     assert!(events.iter().any(|event| matches!(
         event,
         Event::Dismissed { person, at, home, .. }

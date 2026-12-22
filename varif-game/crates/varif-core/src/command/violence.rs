@@ -52,6 +52,8 @@ impl World {
         person.recruitable = false;
         let mut events = vec![Event::Killed { person: id, by }];
         events.extend(self.combat_crime("murder", id, by));
+        self.keep_animals_of(id);
+        events.extend(self.settle_animals());
         Ok(events)
     }
 

@@ -394,11 +394,7 @@ fn steps_that_cannot_be_taken_change_nothing() {
         Err(BubbleError::NotNextDoor)
     );
     // On horseback.
-    world
-        .apply(Command::SetTravelMode {
-            mode: TravelMode::Horse,
-        })
-        .unwrap();
+    common::travel_by(&mut world, TravelMode::Horse);
     let horse = world.clone();
     assert_eq!(
         bubble.step(&mut world, &gen, path[2]),
@@ -406,6 +402,7 @@ fn steps_that_cannot_be_taken_change_nothing() {
     );
     assert_eq!(world, horse);
     world.travel_mode = TravelMode::OnFoot;
+    world.animals.clear();
     assert_eq!(world, before);
     assert_eq!(bubble, kept);
 

@@ -155,7 +155,11 @@ impl World {
             self.count_mountain_night();
         }
         self.spoil_carcasses(events);
-        events.extend(self.miss_caravan());
+        if let Some(missed) = self.miss_caravan() {
+            events.push(missed);
+            events.extend(self.settle_animals());
+        }
+        events.extend(self.lose_wagons());
     }
 
     /// Moves the clock `minutes`, at most to the next hour at a time, and

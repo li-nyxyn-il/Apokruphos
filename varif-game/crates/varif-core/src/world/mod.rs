@@ -432,7 +432,15 @@ pub struct World {
     /// given the horses it was riding, once, as it is read.
     #[serde(default)]
     pub(crate) animals_owned: bool,
-    /// Each party member's horse in such a save. Empty from then on.
+    /// The party's wagons ([`crate::stable`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wagons: Vec<crate::stable::Wagon>,
+    /// False only in a save from before riding took horses and a caravan a
+    /// wagon, whose party is given what it was travelling with, once.
+    #[serde(default)]
+    pub(crate) means_owned: bool,
+    /// Each party member's horse in a save from before animals had owners.
+    /// Empty from then on.
     #[serde(default, rename = "horses", skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) old_horses: BTreeMap<PersonId, crate::mob::Condition>,
     /// What each merchant had after their last deal ([`crate::trade`]).
@@ -804,6 +812,7 @@ impl World {
             drop_repeated_tongues(&mut sheet.tongues);
         }
         self.give_old_party_its_horses();
+        self.give_old_party_its_means();
     }
 
     /// Gives the party of a save from before animals had owners the horses
