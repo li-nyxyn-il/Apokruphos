@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::character::Item;
+use crate::character::{Akstada, Item};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
 use crate::knowledge::Knowledge;
@@ -240,6 +240,12 @@ pub enum Condition {
         item: String,
         count: u32,
     },
+    /// The party's coins together are worth at least this much copper.
+    CanPay {
+        copper: u32,
+    },
+    /// The Akstada is one of the four in tonight's sky.
+    AkstadaUp(Akstada),
     /// A flag is set in the world.
     Flag(String),
     /// The world clock is in the hours, ends included. Wraps past midnight
@@ -309,6 +315,11 @@ pub enum Action {
     TakeItem {
         item: String,
         count: u32,
+    },
+    /// The party pays the NPC this much copper, in any coins, and gets
+    /// change. The coins leave the game: the NPC does not carry them.
+    Pay {
+        copper: u32,
     },
     /// Made from nothing and given to the player.
     GrantItem(Item),
@@ -453,6 +464,8 @@ impl Condition {
             Condition::NpcHas { item, count } => person
                 .and_then(|p| p.sheet.as_ref())
                 .is_some_and(|sheet| held(&sheet.inventory, item) >= *count),
+            Condition::CanPay { copper } => world.party_purse() >= *copper,
+            Condition::AkstadaUp(akstada) => world.sky.majors().contains(akstada),
             Condition::Flag(flag) => world.flags.contains(flag),
             Condition::HourBetween { from, to } => {
                 if from <= to {

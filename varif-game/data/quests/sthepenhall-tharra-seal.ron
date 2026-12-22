@@ -1,0 +1,143 @@
+// Tharra's Seal. The hook is approved (Casimir, 21 Dec 2026): Tharra has not
+// decided whether the Jhoryll back Donold Audsen, and the player can win her.
+// Winning her sets the flag `jhoryll-backs-donold`.
+//
+// INVENTED, to change freely: every line below, the two promises, the page
+// in the guest book and the endings. PLACEHOLDER: attitude moves by 5.
+// Donold says nothing here; the player speaks for him.
+(
+    key: "sthepenhall-tharra-seal",
+    name: "Tharra's Seal",
+    kind: Faction("line-jhoryll"),
+    summary: "The Jhoryll have not said whether they back Donold Audsen. Tharra keeps the seal.",
+    notes: "Two ways to win her: promise what she asks, or read the guest book and offer what no Audsen has given this hall.",
+    start: AtStart,
+    hidden: true,
+    first: "offer",
+    stages: [
+        (
+            key: "offer",
+            topics: [(person: "tharra-jhoryll", topic: "audsen")],
+            exits: [(trigger: Signal("asked"), to: "asked")],
+        ),
+        (
+            key: "asked",
+            reveal: true,
+            journal: "Hylvisi Tharra will put the Jhoryll seal beside Donold's name if he leaves her the river toll and keeps her young men out of other Lines' wars.",
+            objective: "Bring Tharra an answer.",
+            topics: [
+                (person: "tharra-jhoryll", topic: "answer"),
+                (person: "pell", topic: "book"),
+            ],
+            objectives: [
+                (
+                    key: "book",
+                    text: "Ask at the hall what the Jhoryll remember of the Audsens.",
+                    trigger: Signal("read-book"),
+                    optional: true,
+                ),
+            ],
+            exits: [
+                (trigger: Signal("promised"), actions: [SetFlag("jhoryll-backs-donold"), SetFlag("jhoryll-promised-terms")], to: "promised"),
+                (trigger: Signal("seated"), actions: [SetFlag("jhoryll-backs-donold")], to: "seated"),
+                (trigger: Signal("refused"), to: "refused"),
+            ],
+        ),
+        (key: "promised", journal: "Tharra sealed the letter. The Jhoryll back Donold, and I have promised two things in his name.", ending: Some(Succeeded)),
+        (key: "seated", journal: "Tharra sealed the letter for the price of a dinner. The Jhoryll back Donold, and he owes this hall an evening.", ending: Some(Succeeded)),
+        (key: "refused", journal: "I would promise nothing, and the seal stayed in its box.", ending: Some(Other("the Jhoryll stay undecided"))),
+    ],
+    dialogue: [
+        (
+            person: "tharra-jhoryll",
+            topics: [
+                (key: "audsen", choice: (text: "What would bring the Jhoryll to Donold Audsen?", next: Some("offer"))),
+                (key: "answer", choice: (text: "About Donold, and your seal.", next: Some("answer"))),
+            ],
+            nodes: [
+                (
+                    key: "offer",
+                    line: "An offer. I've had letters from him, and letters are not offers. Do you speak for him?",
+                    choices: [
+                        (text: "I walk with him. I can carry a word.", next: Some("terms")),
+                        (text: "No. I only wondered.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "terms",
+                    line: "Then carry this. The river toll stays with this house. And our young men don't march to settle some other Line's quarrel. For those two things I'd put my seal beside his name.",
+                    choices: [
+                        (
+                            text: "I will bring you an answer.",
+                            actions: [Signal(quest: "sthepenhall-tharra-seal", name: "asked")],
+                            next: Some("<back>"),
+                        ),
+                        (text: "That is more than I can carry.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "answer",
+                    line: "Well? What does the Audsen offer?",
+                    choices: [
+                        (
+                            text: "Both things. The toll is yours, and your young men stay home.",
+                            actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-tharra-seal", name: "promised")],
+                            next: Some("promised"),
+                        ),
+                        (
+                            text: "An Audsen left this table before the meat. Donold will sit until the end.",
+                            when: ObjectiveDone(quest: "sthepenhall-tharra-seal", objective: "book"),
+                            actions: [ChangeAttitude(5), Signal(quest: "sthepenhall-tharra-seal", name: "seated")],
+                            next: Some("seated"),
+                        ),
+                        (
+                            text: "Nothing. He will not buy his friends.",
+                            actions: [ChangeAttitude(-5), Signal(quest: "sthepenhall-tharra-seal", name: "refused")],
+                            next: Some("refused"),
+                        ),
+                        (text: "I have no answer yet.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "promised",
+                    line: "You said that quickly. I'll write it down slowly, then, so he can't say he misheard you. There. The Jhoryll stand with Donold Audsen.",
+                    choices: [(text: "Hylvisi.", next: Some("<back>"))],
+                ),
+                (
+                    key: "seated",
+                    line: "So Pell showed you that page. My grandmother never forgave it. Keep the toll and the rest of it; I'd have asked for those of anyone. Bring him here on a Seldyn, and until then he has my seal.",
+                    choices: [(text: "He will come.", next: Some("<back>"))],
+                ),
+                (
+                    key: "refused",
+                    line: "Then he'll have the ones who come free. I wish him joy of them.",
+                    choices: [(text: "Hylvisi.", next: Some("<back>"))],
+                ),
+            ],
+        ),
+        (
+            person: "pell",
+            topics: [
+                (key: "book", choice: (text: "Has an Audsen ever eaten in this hall?", next: Some("book"))),
+            ],
+            nodes: [
+                (
+                    key: "book",
+                    line: "One. It's before my time, in the old steward's hand. 'An Audsen, with nine riders. Left before the meat.' Somebody has underlined it.",
+                    choices: [
+                        (
+                            text: "Who underlined it?",
+                            actions: [Signal(quest: "sthepenhall-tharra-seal", name: "read-book")],
+                            next: Some("underlined"),
+                        ),
+                    ],
+                ),
+                (
+                    key: "underlined",
+                    line: "The Hylvisi's grandmother. She kept this seat through two sieges, and that's the only line in the book she ever marked.",
+                    choices: [(text: "Thank you, Pell.", next: Some("<back>"))],
+                ),
+            ],
+        ),
+    ],
+)
