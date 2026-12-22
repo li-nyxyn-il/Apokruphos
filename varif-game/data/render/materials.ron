@@ -1,0 +1,30 @@
+// How each kind of surface takes the light in the 3D view (Lighting System
+// Spec, sections B4 and B13). The colours are the palette's and are not here.
+//
+// Every number is a PLACEHOLDER to be tuned by eye. Roughness runs from 0.35
+// (a tight highlight) to 1 (none to speak of): anything smoother sparkles at
+// 640 x 360. Metallic is 0 or 1 for anything real. Reflectance is how much a
+// surface shines seen straight on: 0.5 is glass or wet stone, and dry earth
+// is well under it.
+(
+    format: 1,
+    surfaces: {
+        // Grass, soil and the small things that grow in it.
+        "ground": (roughness: 0.95, metallic: 0.0, reflectance: 0.2),
+        "cliff": (roughness: 0.8, metallic: 0.0, reflectance: 0.3),
+        "road": (roughness: 0.9, metallic: 0.0, reflectance: 0.25),
+        // Planks, worn smooth.
+        "bridge": (roughness: 0.7, metallic: 0.0, reflectance: 0.35),
+        "stairs": (roughness: 0.75, metallic: 0.0, reflectance: 0.35),
+        // A town's open ground.
+        "town_ground": (roughness: 0.85, metallic: 0.0, reflectance: 0.3),
+        "wall": (roughness: 0.8, metallic: 0.0, reflectance: 0.3),
+        // Smoother than any land.
+        "water": (roughness: 0.4, metallic: 0.0, reflectance: 0.5),
+        // The party, animals and fighters: cloth, hide and leather.
+        "character": (roughness: 0.75, metallic: 0.0, reflectance: 0.35),
+        "building": (roughness: 0.8, metallic: 0.0, reflectance: 0.3),
+        // Trees, bushes and boulders.
+        "prop": (roughness: 0.9, metallic: 0.0, reflectance: 0.25),
+    },
+)

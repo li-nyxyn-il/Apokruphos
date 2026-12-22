@@ -32,8 +32,8 @@ use super::party_model::{facing_rotation, PartyModel};
 use super::rig::{feet_height, feet_position, RigMode};
 use super::sky_light::SkyLight;
 use super::surface::{
-    surface_material, PixelBase, PixelBaseUniform, SurfaceLighting, SurfaceMaterial,
-    SurfaceObjectId, SurfacePaletteGpu,
+    surface_material, PixelBase, PixelBaseUniform, SurfaceFinishes, SurfaceLighting,
+    SurfaceMaterial, SurfaceObjectId, SurfacePaletteGpu,
 };
 use super::tactical::{painted, FighterShape};
 use super::talk::Looking;
@@ -605,6 +605,7 @@ impl GlowAssets<'_> {
                 uniform: PixelBaseUniform::from_lighting(
                     &SurfaceLighting::default(),
                     ChunkCoord::new(0, 0),
+                    &SurfaceFinishes::default(),
                 ),
                 ramp_texture: ramps.clone(),
             });

@@ -16,6 +16,7 @@
 
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::asset::RenderAssetUsages;
+use bevy::ecs::system::SystemParam;
 use bevy::image::{Image, ImageSampler};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
@@ -25,7 +26,7 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 use std::path::{Path, PathBuf};
-use varif_core::{ChunkCoord, CHUNK_SIZE};
+use varif_core::{parse_materials, ChunkCoord, Finish, Materials, SurfaceKind, CHUNK_SIZE};
 
 use super::lighting::LightingDebug;
 use crate::render::palette::{LightMode, Palette};
@@ -161,11 +162,46 @@ fn nearest_image(width: u32, height: u32, format: TextureFormat, data: Vec<u8>) 
     image
 }
 
+/// The materials file, built in so the browser has it too.
+const MATERIALS_RON: &str = include_str!("../../../../../data/render/materials.ron");
+
+/// How each kind of surface takes the light: the materials file, or what the
+/// dev menu has made of it.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct SurfaceFinishes(pub Materials);
+
+impl Default for SurfaceFinishes {
+    fn default() -> Self {
+        SurfaceFinishes(parse_materials(MATERIALS_RON).expect("the built-in materials file reads"))
+    }
+}
+
+/// How many rows [`PixelBaseUniform::finishes`] has: a kind of surface each.
+pub const FINISH_ROWS: usize = SurfaceKind::ALL.len();
+
+/// The kind of surface a vertex's surface ID stands for, as `finish_row` in
+/// `surface.wesl`, whose rows are [`SurfaceKind::ALL`]'s places.
+pub fn surface_kind(surface_id: u16) -> SurfaceKind {
+    match surface_id {
+        SURFACE_ID_CLIFF | SURFACE_ID_SKIRT => SurfaceKind::Cliff,
+        SURFACE_ID_ROAD => SurfaceKind::Road,
+        SURFACE_ID_BRIDGE => SurfaceKind::Bridge,
+        SURFACE_ID_STAIRS => SurfaceKind::Stairs,
+        SURFACE_ID_STAMP => SurfaceKind::TownGround,
+        SURFACE_ID_WALL => SurfaceKind::Wall,
+        SURFACE_ID_WATER => SurfaceKind::Water,
+        SURFACE_ID_PROP_BASE.. => SurfaceKind::Prop,
+        SURFACE_ID_BUILDING_BASE.. => SurfaceKind::Building,
+        SURFACE_ID_OBJECT_BASE.. => SurfaceKind::Character,
+        _ => SurfaceKind::Ground,
+    }
+}
+
 /// Set in [`PixelBaseUniform::flags`] for [`LightingDebug::Albedo`].
 pub const VIEW_ALBEDO: u32 = 1;
 
 /// Uniform block bound to [`PixelBase`]. Layout matches `PixelBaseUniform`
-/// in `surface.wesl` (64 bytes, 16-byte aligned).
+/// in `surface.wesl` (16-byte aligned).
 #[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
 pub struct PixelBaseUniform {
     pub sun_dir: Vec4,
@@ -176,10 +212,17 @@ pub struct PixelBaseUniform {
     pub glint: UVec4,
     /// xyz: the camera, in the view's floating-origin metres.
     pub eye: Vec4,
+    /// Each kind of surface's roughness, metallic and reflectance, in the
+    /// order of [`SurfaceKind::ALL`].
+    pub finishes: [Vec4; FINISH_ROWS],
 }
 
 impl PixelBaseUniform {
-    pub fn from_lighting(lighting: &SurfaceLighting, origin: ChunkCoord) -> Self {
+    pub fn from_lighting(
+        lighting: &SurfaceLighting,
+        origin: ChunkCoord,
+        finishes: &SurfaceFinishes,
+    ) -> Self {
         Self {
             sun_dir: lighting.sun_dir.normalize_or_zero().extend(0.0),
             origin_texels: origin_texels(origin),
@@ -187,6 +230,14 @@ impl PixelBaseUniform {
             flags: 0,
             glint: UVec4::ZERO,
             eye: Vec4::ZERO,
+            finishes: SurfaceKind::ALL.map(|kind| {
+                let Finish {
+                    roughness,
+                    metallic,
+                    reflectance,
+                } = finishes.0.finish(kind);
+                Vec4::new(roughness, metallic, reflectance, 0.0)
+            }),
         }
     }
 
@@ -288,13 +339,6 @@ pub fn origin_texels(origin: ChunkCoord) -> IVec2 {
 /// The world's material: Bevy's own, on the palette pixel base.
 pub type SurfaceMaterial = ExtendedMaterial<StandardMaterial, PixelBase>;
 
-/// How rough every surface is until each has its own (step A5). PLACEHOLDER.
-pub const BASE_ROUGHNESS: f32 = 0.9;
-
-/// How much every surface shines until each has its own (step A5): low, so
-/// that looking into a low sun does not grey the ground. PLACEHOLDER.
-pub const BASE_REFLECTANCE: f32 = 0.25;
-
 /// The palette pixel base under Bevy's lighting. Its bindings start at 100,
 /// past `StandardMaterial`'s.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -311,12 +355,11 @@ impl MaterialExtension for PixelBase {
     }
 }
 
-/// The world's material on `pixel_base`.
+/// The world's material on `pixel_base`, whose shader sets how rough,
+/// metallic and shiny each surface is.
 pub fn surface_material(pixel_base: PixelBase) -> SurfaceMaterial {
     ExtendedMaterial {
         base: StandardMaterial {
-            perceptual_roughness: BASE_ROUGHNESS,
-            reflectance: BASE_REFLECTANCE,
             // Cliff faces and far-terrain skirts are seen from both sides.
             cull_mode: None,
             ..default()
@@ -360,13 +403,20 @@ pub(crate) fn init_palette_gpu(mut commands: Commands, mut images: ResMut<Assets
     commands.insert_resource(gpu);
 }
 
+/// What the surfaces look like now, but for the camera's place.
+#[derive(SystemParam)]
+pub(crate) struct SurfaceLook<'w> {
+    lighting: Res<'w, SurfaceLighting>,
+    finishes: Res<'w, SurfaceFinishes>,
+    debug: Res<'w, LightingDebug>,
+    glints: Option<Res<'w, WaterGlints>>,
+}
+
 /// Keeps [`PixelBase`]'s uniform in sync with [`SurfaceLighting`],
 /// [`super::ground::GroundOrigin`], the [`WaterGlints`] and the camera's
 /// place. Runs after the camera is placed, so the water sees this frame's eye.
 pub(crate) fn sync_surface_uniform(
-    lighting: Res<SurfaceLighting>,
-    debug: Res<LightingDebug>,
-    glints: Option<Res<WaterGlints>>,
+    look: SurfaceLook,
     camera: Query<&Transform, With<crate::render::camera::WorldCamera>>,
     origin: Option<Res<super::ground::GroundOrigin>>,
     terrain_material: Option<Res<super::ground::TerrainMaterial>>,
@@ -376,10 +426,10 @@ pub(crate) fn sync_surface_uniform(
         return;
     };
     let origin_coord = origin.map_or(ChunkCoord::new(0, 0), |o| o.0);
-    let wanted = PixelBaseUniform::from_lighting(&lighting, origin_coord)
-        .with_debug(*debug)
+    let wanted = PixelBaseUniform::from_lighting(&look.lighting, origin_coord, &look.finishes)
+        .with_debug(*look.debug)
         .with_water(
-            glints.map_or_else(WaterGlints::default, |g| *g),
+            look.glints.map_or_else(WaterGlints::default, |g| *g),
             camera.single().map_or(Vec3::ZERO, |t| t.translation),
         );
     if let Some(material) = materials.get(&terrain_material.0) {
@@ -498,8 +548,11 @@ mod tests {
     /// The albedo view is a flag in the uniform, and the shader reads it.
     #[test]
     fn the_albedo_view_sets_its_flag() {
-        let lit =
-            PixelBaseUniform::from_lighting(&SurfaceLighting::default(), ChunkCoord::new(0, 0));
+        let lit = PixelBaseUniform::from_lighting(
+            &SurfaceLighting::default(),
+            ChunkCoord::new(0, 0),
+            &SurfaceFinishes::default(),
+        );
         assert_eq!(lit.with_debug(LightingDebug::Lit).flags, 0);
         assert_eq!(lit.with_debug(LightingDebug::Albedo).flags, VIEW_ALBEDO);
         let line = format!("const VIEW_ALBEDO: u32 = {VIEW_ALBEDO}u;");
@@ -740,6 +793,41 @@ mod tests {
         }
     }
 
+    /// The shader finds each surface's finish in the row the CPU puts it in.
+    #[test]
+    fn the_shader_has_the_finish_rows() {
+        let src = SURFACE_SHADER_SOURCE;
+        let row = |kind: SurfaceKind| SurfaceKind::ALL.iter().position(|k| *k == kind).unwrap();
+        assert!(src.contains(&format!("array<vec4<f32>, {FINISH_ROWS}>")));
+        // Terrain IDs 1 to 8 are the first rows; the skirt is cliff.
+        for id in SURFACE_ID_GROUND..=SURFACE_ID_WATER {
+            assert_eq!(row(surface_kind(id)), usize::from(id) - 1, "{id}");
+        }
+        assert_eq!(surface_kind(SURFACE_ID_SKIRT), SurfaceKind::Cliff);
+        for (name, id, kind) in [
+            ("OBJECT", SURFACE_ID_OBJECT_BASE, SurfaceKind::Character),
+            ("BUILDING", SURFACE_ID_BUILDING_BASE, SurfaceKind::Building),
+            ("PROP", SURFACE_ID_PROP_BASE, SurfaceKind::Prop),
+        ] {
+            assert_eq!(surface_kind(id), kind);
+            assert_eq!(surface_kind(u16::MAX), SurfaceKind::Prop);
+            for line in [
+                format!("const {name}_BASE: u32 = {id}u;"),
+                format!("const {name}_ROW: u32 = {}u;", row(kind)),
+            ] {
+                assert!(src.contains(&line), "{line}");
+            }
+        }
+        let uniform = PixelBaseUniform::from_lighting(
+            &SurfaceLighting::default(),
+            ChunkCoord::new(0, 0),
+            &SurfaceFinishes::default(),
+        );
+        let water = uniform.finishes[row(SurfaceKind::Water)];
+        let ground = uniform.finishes[row(SurfaceKind::Ground)];
+        assert!(water.x < ground.x && water.z > ground.z, "{water} {ground}");
+    }
+
     #[test]
     fn the_ramp_texture_is_the_palettes() {
         let palette = Palette::bundled();
@@ -776,7 +864,7 @@ mod tests {
             (
                 2,
                 "pbr_types",
-                "struct StandardMaterial { base_color: vec4<f32>, }
+                "struct StandardMaterial { base_color: vec4<f32>, reflectance: vec3<f32>, perceptual_roughness: f32, metallic: f32, }
                  struct PbrInput { material: StandardMaterial, directional_shadow_factor: f32, }",
             ),
             (
@@ -784,13 +872,13 @@ mod tests {
                 "pbr_fragment",
                 "import bevy_pbr::render::forward_io::VertexOutput;
                  import bevy_pbr::render::pbr_types::{PbrInput, StandardMaterial};
-                 fn pbr_input_from_standard_material(in: VertexOutput, is_front: bool) -> PbrInput { return PbrInput(StandardMaterial(in.color), 1.0); }",
+                 fn pbr_input_from_standard_material(in: VertexOutput, is_front: bool) -> PbrInput { return PbrInput(StandardMaterial(in.color, vec3<f32>(0.5), 0.5, 0.0), 1.0); }",
             ),
             (
                 4,
                 "pbr_functions",
                 "import bevy_pbr::render::pbr_types::PbrInput;
-                 fn apply_pbr_lighting(in: PbrInput) -> vec4<f32> { return in.material.base_color * in.directional_shadow_factor; }
+                 fn apply_pbr_lighting(in: PbrInput) -> vec4<f32> { return in.material.base_color * in.directional_shadow_factor * in.material.perceptual_roughness * in.material.metallic * in.material.reflectance.x; }
                  fn main_pass_post_lighting_processing(in: PbrInput, c: vec4<f32>) -> vec4<f32> { return c; }",
             ),
         ] {
