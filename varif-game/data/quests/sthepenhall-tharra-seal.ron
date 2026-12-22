@@ -18,6 +18,7 @@
         (
             key: "offer",
             topics: [(person: "tharra-jhoryll", topic: "audsen")],
+            needs: ["tharra-jhoryll", "donold"],
             exits: [(trigger: Signal("asked"), to: "asked")],
         ),
         (
@@ -29,6 +30,8 @@
                 (person: "tharra-jhoryll", topic: "answer"),
                 (person: "pell", topic: "book"),
             ],
+            needs: ["tharra-jhoryll", "donold"],
+            without: ["pell"],
             objectives: [
                 (
                     key: "book",

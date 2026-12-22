@@ -281,6 +281,12 @@ fn build_world(
         faction_ids: &faction_ids,
         seen_player: false,
     };
+    let essential = data
+        .people
+        .iter()
+        .filter(|person| person.essential)
+        .map(|person| person.key.clone())
+        .collect();
     let people = build_people(data.people, from_files, check)?;
     let (heads, role_holders) = faction_holders(&table, &people)?;
 
@@ -352,6 +358,7 @@ fn build_world(
         regions: data.regions,
         heads,
         role_holders,
+        essential,
         crimes: Vec::new(),
         crime_kinds: table.crime_kinds,
         dialogue: data.dialogue,
@@ -693,6 +700,7 @@ impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
             homeward: None,
             travel_mode: person.travel_mode,
             dead: false,
+            died_on: None,
             topics: person.topics,
         })
     }

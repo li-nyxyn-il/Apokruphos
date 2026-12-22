@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// The key of the crime kind for a companion who died in the player's
+/// company and not by the player's hand.
+pub(crate) const LOST_COMPANION: &str = "lost";
+
 impl World {
     /// The living NPC with this id.
     pub(super) fn living_npc(&self, id: PersonId) -> Result<&crate::world::Person, CommandError> {
@@ -36,6 +40,30 @@ impl World {
         .unwrap_or_default()
     }
 
+    /// The Lines of a companion who died in the player's company hold it
+    /// against the player: less than a murder, and no matter for the law, so
+    /// the county records nothing.
+    fn record_loss(&mut self, companion: PersonId) -> Vec<Event> {
+        let Some(player) = self.player_id() else {
+            return Vec::new();
+        };
+        let lines: Vec<_> = self
+            .recording_factions(Some(companion), None)
+            .into_iter()
+            .filter(|(faction, ..)| {
+                self.faction(faction)
+                    .is_some_and(|f| f.kind == FactionKind::Line)
+            })
+            .collect();
+        let report = CrimeReport {
+            kind: LOST_COMPANION.to_string(),
+            offender: player,
+            victim: Some(companion),
+            place: Some(self.party_at),
+        };
+        self.record_crime_with(report, lines).unwrap_or_default()
+    }
+
     /// See [`Command::Kill`].
     pub(super) fn kill(
         &mut self,
@@ -46,15 +74,54 @@ impl World {
         if let Some(by) = by {
             self.person(by).ok_or(CommandError::UnknownPerson(by))?;
         }
+        if self.is_essential(id) {
+            return Err(CommandError::Essential(id));
+        }
+        Ok(self.die(id, by, true))
+    }
+
+    /// True for someone nobody may kill ([`World::essential`]).
+    pub fn is_essential(&self, id: PersonId) -> bool {
+        self.person(id)
+            .is_some_and(|person| self.essential.contains(&person.key))
+    }
+
+    /// `id` dies, at the hands of `by` when somebody killed them. Everyone
+    /// but the Pylgrym who dies, dies here. A killing by the player is murder
+    /// when it is `a_crime`. When a companion dies in any other way, their
+    /// Line holds it against the player whose company they died in.
+    pub(crate) fn die(&mut self, id: PersonId, by: Option<PersonId>, a_crime: bool) -> Vec<Event> {
+        let today = self.date;
         let person = &mut self.people[id.index()];
+        let companion = std::mem::replace(&mut person.in_party, false);
         person.dead = true;
-        person.in_party = false;
+        person.died_on = Some(today);
         person.recruitable = false;
+        let name = person.name.clone();
+        if self.conversation == Some(id) {
+            self.conversation = None;
+            self.conversation_node = None;
+            self.conversation_hub = None;
+        }
+        self.npc_walks.remove(&id);
         let mut events = vec![Event::Killed { person: id, by }];
-        events.extend(self.combat_crime("murder", id, by));
-        self.keep_animals_of(id);
-        events.extend(self.settle_animals());
-        Ok(events)
+        if a_crime {
+            events.extend(self.combat_crime("murder", id, by));
+        }
+        if companion {
+            // PLACEHOLDER words.
+            events.extend(self.journal_line(format!("{name} is dead.")));
+            // In a fight their horse is still under them, and is settled
+            // when it ends.
+            if self.fight.is_none() {
+                self.keep_animals_of(id);
+                events.extend(self.settle_animals());
+            }
+            if by.is_none() || by != self.player_id() {
+                events.extend(self.record_loss(id));
+            }
+        }
+        events
     }
 
     /// See [`Command::BeginFight`].

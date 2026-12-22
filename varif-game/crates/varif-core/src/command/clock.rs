@@ -152,6 +152,7 @@ impl World {
             self.date = self.date.next_day();
             events.push(Event::DayPassed { date: self.date });
             self.heal_wounds(1, false, events);
+            self.settle_seats(events);
             self.count_mountain_night();
         }
         self.spoil_carcasses(events);

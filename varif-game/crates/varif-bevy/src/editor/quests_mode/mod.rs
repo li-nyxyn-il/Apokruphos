@@ -6,7 +6,7 @@ use super::condition::{self, outcome_editor, ConditionContext};
 use super::dialogue::actions_editor;
 use super::quest_doc::{self, Bench, BOX_H, BOX_W};
 use super::trigger::{self, TriggerContext};
-use super::widgets::{faction_combo, key_pick};
+use super::widgets::{faction_combo, key_combo, key_pick};
 use super::{EditorContext, EditorState};
 use bevy_egui::egui;
 use std::path::Path;

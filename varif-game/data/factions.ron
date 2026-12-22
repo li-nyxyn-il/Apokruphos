@@ -60,6 +60,9 @@
         (key: "assault", name: "Assault", severity: 8, half_life_days: 30),
         (key: "theft", name: "Theft", severity: 4, half_life_days: 14),
         (key: "trespass", name: "Trespass", severity: 2, half_life_days: 7),
+        // A companion who died in the player's company, not by their hand.
+        // Their Line alone records it. PLACEHOLDER: a quarter of a murder.
+        (key: "lost", name: "Lost companion", severity: 5, half_life_days: 60),
     ],
     factions: [
         // ---- Other factions ----

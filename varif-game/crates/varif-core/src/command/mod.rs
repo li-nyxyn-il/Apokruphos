@@ -37,7 +37,7 @@ use std::fmt;
 pub use creation::PlayerSetup;
 pub use debug::{DebugCommand, Stat};
 use error::missing_node;
-pub use error::CommandError;
+pub use error::{CommandError, NOT_BY_YOU};
 pub use event::{Event, MemberFatigue, MemberResilience};
 pub use items::Packed;
 
@@ -59,6 +59,8 @@ mod town;
 mod trade;
 mod travel;
 mod violence;
+
+pub(crate) use violence::LOST_COMPANION;
 
 /// Pitching camp takes an hour. It does not sleep and does not spend supplies.
 pub const MAKE_CAMP_HOURS: u32 = 1;

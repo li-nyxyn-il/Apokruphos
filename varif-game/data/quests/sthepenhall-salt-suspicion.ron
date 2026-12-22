@@ -17,6 +17,7 @@
         (
             key: "offer",
             topics: [(person: "pell", topic: "talk")],
+            needs: ["pell"],
             exits: [(trigger: Signal("asked"), to: "asked")],
         ),
         (
@@ -25,6 +26,7 @@
             journal: "Bread has gone black in two houses at Sthepenhall, and people blame Yhlmahni salt. There is one Yhlmahni salt trader in town.",
             objective: "Hear what Ishvael says about it, at the market or the dock.",
             topics: [(person: "ishvael", topic: "rumour")],
+            needs: ["ishvael"],
             exits: [(trigger: Signal("heard"), to: "heard")],
         ),
         (
@@ -36,6 +38,8 @@
                 (person: "mother-wenna", topic: "birds"),
                 (person: "ishvael", topic: "leave-it"),
             ],
+            needs: ["ishvael"],
+            without: ["pell", "mother-wenna"],
             exits: [
                 (trigger: Signal("vouched"), to: "vouched"),
                 (trigger: Signal("read"), to: "read"),
@@ -48,6 +52,7 @@
             journal: "Pell will put Ishvael's salt on the Seldyn table and eat the first of it.",
             objective: "Tell Ishvael.",
             topics: [(person: "ishvael", topic: "thanks")],
+            needs: ["ishvael", "pell"],
             exits: [
                 (trigger: Signal("told"), to: "eaten"),
                 (trigger: StageAge(days: 10, hours: 0), to: "eaten"),
@@ -58,6 +63,7 @@
             journal: "Mother Wenna will say at the gate what the birds say about the bread, which is nothing.",
             objective: "Tell Ishvael.",
             topics: [(person: "ishvael", topic: "thanks")],
+            needs: ["ishvael", "mother-wenna"],
             exits: [
                 (trigger: Signal("told"), to: "said"),
                 (trigger: StageAge(days: 10, hours: 0), to: "said"),
@@ -68,6 +74,7 @@
             journal: "I told Pell there may be something in the talk. It will be all over the market by morning.",
             objective: "Ishvael will hear of it.",
             topics: [(person: "ishvael", topic: "blamed")],
+            needs: ["ishvael"],
             exits: [
                 (trigger: Signal("faced"), to: "spread"),
                 (trigger: StageAge(days: 10, hours: 0), to: "spread"),

@@ -19,6 +19,7 @@
         (
             key: "offer",
             topics: [(person: "mother-wenna", topic: "reading")],
+            needs: ["mother-wenna"],
             exits: [(trigger: Signal("paid"), to: "paid")],
         ),
         (
@@ -27,6 +28,7 @@
             journal: "I paid Mother Wenna two coppers. She will read tonight's four signs for me, her way and the priests' way.",
             objective: "Hear the signs, and tell Mother Wenna whose reading you keep.",
             topics: [(person: "mother-wenna", topic: "signs")],
+            needs: ["mother-wenna"],
             exits: [
                 (trigger: Signal("hers"), to: "hers"),
                 (trigger: Signal("priests"), to: "priests"),

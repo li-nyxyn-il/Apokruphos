@@ -4,6 +4,8 @@
 //! A [`Condition`] only reads the world. An [`Action`] is stored here as a
 //! type; running it belongs to the world's conversation code.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::character::{Akstada, Item, ItemType};
@@ -476,6 +478,18 @@ fn held(pack: &[Item], name: &str) -> u32 {
 }
 
 impl Condition {
+    /// Adds the people, by key, this cannot hold without. One of several
+    /// ways ([`Condition::Any`]) and what must not hold name nobody.
+    pub(crate) fn names<'a>(&'a self, out: &mut BTreeSet<&'a str>) {
+        match self {
+            Condition::All(inner) => inner.iter().for_each(|c| c.names(out)),
+            Condition::About { person, cond } if !matches!(**cond, Condition::Not(_)) => {
+                out.insert(person);
+            }
+            _ => {}
+        }
+    }
+
     /// Whether this holds for the NPC `npc` in `world`.
     pub fn holds(&self, world: &World, npc: PersonId) -> bool {
         self.holds_for(world, Some(npc))

@@ -222,11 +222,23 @@ pub(super) fn people_tab(
                 if ui.button("Revive").clicked() {
                     debug(out, DebugCommand::Revive { person: id });
                 }
-            } else if ui.button("Kill").clicked() {
+            } else if ui
+                .add_enabled(!world.is_essential(id), egui::Button::new("Kill"))
+                .on_disabled_hover_text(varif_core::NOT_BY_YOU)
+                .clicked()
+            {
                 out.push(Command::Kill {
                     person: id,
                     by: None,
                 });
+            }
+            let mut essential = world.is_essential(id);
+            if ui
+                .checkbox(&mut essential, "Nobody may kill them")
+                .changed()
+            {
+                let on = essential;
+                debug(out, DebugCommand::SetEssential { person: id, on });
             }
             if ui.button("Talk").clicked() {
                 out.push(Command::Interact { person: id });

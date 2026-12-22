@@ -171,9 +171,20 @@ fn endings_by_time(quest: &QuestDef) -> BTreeSet<String> {
         .collect()
 }
 
-/// Every ending there is, apart from those that only time leads to.
+/// The endings that every way into waits for somebody's death.
+fn endings_by_death(quest: &QuestDef) -> BTreeSet<String> {
+    let exits = quest.stages.iter().flat_map(|s| &s.exits);
+    exits
+        .filter(|e| matches!(e.trigger, Trigger::When(Condition::PersonDead(_))))
+        .map(|e| e.to.clone())
+        .collect()
+}
+
+/// Every ending there is, apart from those that only time or a death leads
+/// to. `anyone_can_die.rs` tests the deaths.
 fn endings_by_talk(quest: &QuestDef) -> BTreeSet<String> {
-    let late = endings_by_time(quest);
+    let mut late = endings_by_time(quest);
+    late.extend(endings_by_death(quest));
     let endings = quest.stages.iter().filter(|s| s.ending.is_some());
     endings
         .map(|s| s.key.clone())

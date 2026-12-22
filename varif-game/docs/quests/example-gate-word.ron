@@ -22,6 +22,8 @@
         (
             key: "offer",
             topics: [(person: "hest", topic: "carts")],
+            // The quest closes if somebody a stage needs is dead.
+            needs: ["hest"],
             exits: [(trigger: Signal("accepted"), to: "asked")],
         ),
         (
@@ -30,6 +32,7 @@
             journal: "Hest asked me to tell Syla that the northern carts are late.",
             objective: "Tell Syla in the market.",
             topics: [(person: "syla", topic: "word")],
+            needs: ["syla"],
             objectives: [
                 (key: "market", text: "Find Syla in the market.", trigger: EnteredSite(place: "yhlgrym", site: "market"), optional: true),
             ],

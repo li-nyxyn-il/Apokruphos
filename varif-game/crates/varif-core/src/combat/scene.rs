@@ -565,14 +565,18 @@ impl World {
             events.push(Event::FatesDue { fighters: fallen });
             return events;
         }
+        let active = self.fight.as_ref().expect("checked");
         let table = active.fight.ai.defeat_table(winner);
         let by = winner_person(active, winner);
         let picks: Vec<(PersonId, Fate)> = fallen
             .iter()
             .map(|key| {
                 let person = active.person_of(*key).expect("fallen are people");
-                let rule = table.rule(Some(person) == player);
-                (person, pick_fate(&active.fight, *key, rule))
+                let mut rule = table.rule(Some(person) == player).clone();
+                if self.is_essential(person) {
+                    rule = rule.without_killing();
+                }
+                (person, pick_fate(&active.fight, *key, &rule))
             })
             .collect();
         let mut events = Vec::new();
@@ -608,6 +612,9 @@ impl World {
             }
             None => {
                 let person = person.expect("fates are due for people");
+                if fate == Fate::Kill && self.is_essential(person) {
+                    return Err(CommandError::Essential(person));
+                }
                 self.apply_fate(person, fate, by, Side::PARTY)
             }
         };
@@ -646,17 +653,15 @@ impl World {
                 if is_player {
                     self.fallen = Some(self.how_the_pylgrym_fell(by, winner));
                 }
-                let victim = &mut self.people[person.index()];
-                victim.dead = true;
-                // The player stays the party's: their death ends the telling
-                // ([`crate::ending`]).
-                if !is_player {
-                    victim.in_party = false;
-                    victim.recruitable = false;
-                }
-                events.push(Event::Killed { person, by });
-                if !self.justified(person, Some(winner), opened_by) {
-                    events.extend(self.combat_crime("murder", person, by));
+                if is_player {
+                    // They stay the party's: their death ends the telling
+                    // ([`crate::ending`]).
+                    self.people[person.index()].dead = true;
+                    self.people[person.index()].died_on = Some(self.date);
+                    events.push(Event::Killed { person, by });
+                } else {
+                    let a_crime = !self.justified(person, Some(winner), opened_by);
+                    events.extend(self.die(person, by, a_crime));
                 }
             }
             Fate::Rob => {

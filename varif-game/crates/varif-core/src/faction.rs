@@ -553,5 +553,6 @@ pub fn default_crime_kinds() -> Vec<CrimeKind> {
         kind("assault", "Assault", 8, 30),
         kind("theft", "Theft", 4, 14),
         kind("trespass", "Trespass", 2, 7),
+        kind("lost", "Lost companion", 5, 60),
     ]
 }

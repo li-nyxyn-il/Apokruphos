@@ -5,6 +5,10 @@ use crate::character::SheetError;
 use crate::text::coins_text;
 use crate::trade::{trade_book, ShutWhy};
 
+/// What the player is told on trying to kill someone essential. Casimir's
+/// words by approval (Death and Capture, 22 Dec 2026).
+pub const NOT_BY_YOU: &str = "Not here, and not by you.";
+
 /// Why a command was refused. A refused command changes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandError {
@@ -262,6 +266,8 @@ pub enum CommandError {
     NotInFaction(FactionId),
     /// A faction with this key exists, or the key is not a good one.
     BadFactionKey(String),
+    /// Nobody may kill the person ([`crate::World::essential`]).
+    Essential(PersonId),
     /// The person is dead.
     Dead(PersonId),
     /// An action about the NPC being talked to ran with no NPC (in a quest).
@@ -541,6 +547,7 @@ impl fmt::Display for CommandError {
             CommandError::BadFactionKey(key) => {
                 write!(f, "\"{key}\" is taken or is not a good faction key")
             }
+            CommandError::Essential(_) => write!(f, "{NOT_BY_YOU}"),
             CommandError::Dead(id) => write!(f, "person {} is dead", id.0),
             CommandError::NoSpeaker => write!(f, "this action needs someone to talk to"),
             CommandError::DoesNotKnowLitany(id) => {

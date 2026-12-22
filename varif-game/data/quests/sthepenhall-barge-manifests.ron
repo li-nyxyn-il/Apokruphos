@@ -18,6 +18,7 @@
         (
             key: "offer",
             topics: [(person: "haskel", topic: "manifests")],
+            needs: ["haskel"],
             exits: [(trigger: Signal("noticed"), to: "noticed")],
         ),
         (
@@ -29,6 +30,8 @@
                 (person: "haskel", topic: "no-seal"),
                 (person: "tharra-jhoryll", topic: "report"),
             ],
+            needs: ["haskel"],
+            without: ["tharra-jhoryll"],
             objectives: [
                 (key: "dock", text: "See the barge at the dock.", trigger: EnteredSite(place: "sthepenhall", site: "dock"), optional: true),
             ],
@@ -44,13 +47,17 @@
             journal: "I told Hylvisi Tharra. The palace sent its own guard down to the dock, and eleven people walked off the barge.",
             objective: "Haskel will have heard by now.",
             topics: [(person: "haskel", topic: "went-over")],
+            needs: ["haskel"],
             exits: [
+                (trigger: When(PersonDead("haskel")), to: "ashore"),
                 (trigger: Signal("faced"), to: "freed"),
                 (trigger: StageAge(days: 10, hours: 0), to: "freed"),
             ],
         ),
         (key: "held", journal: "Haskel held the barge by his own rule. Eleven people walked off it. He did it, and he did not thank me.", ending: Some(Succeeded)),
         (key: "freed", journal: "The eleven are ashore. The toll at Sthepenhall is Haskel's still, and he knows who went over his head.", ending: Some(Succeeded)),
+        // PLACEHOLDER words, for when Haskel dies before he can say it.
+        (key: "ashore", journal: "The eleven are ashore. Haskel is dead, and never said what he thought of it.", ending: Some(Succeeded)),
         (key: "silent", journal: "I said nothing more about the page. The barge went down the Yhl'vyn with eleven aboard.", ending: Some(Other("kept Haskel's goodwill"))),
         (key: "gone", journal: "The barge left while I was making up my mind.", ending: Some(Failed)),
     ],

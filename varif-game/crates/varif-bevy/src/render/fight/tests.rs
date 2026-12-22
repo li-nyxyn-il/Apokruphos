@@ -423,6 +423,23 @@ fn auto_plays_every_round_back_and_then_the_screen_closes() {
     app.world_mut()
         .write_message(GameCommand(Command::AutoResolve));
     app.update();
+    // A foe nobody may kill: the button does nothing and the words say why.
+    {
+        let mut world = app.world().resource::<GameWorld>().0.clone();
+        let mut screen = app.world().resource::<FightScreen>().clone();
+        let mut book = app.world().resource::<PlanBook>().clone();
+        screen.skip();
+        let due = fate_due(&world).unwrap();
+        let kill = FightButton::Fate(Fate::Kill);
+        assert!(!spared_by_the_story(&world));
+        assert!(press_command(kill, &world, &mut screen, &mut book).is_some());
+        let person = world.fight.as_ref().unwrap().person_of(due).unwrap();
+        world
+            .essential
+            .insert(world.person(person).unwrap().key.clone());
+        assert!(spared_by_the_story(&world));
+        assert_eq!(press_command(kill, &world, &mut screen, &mut book), None);
+    }
     // A won fight waits for each fallen foe's fate; leave them all.
     while let Some(fighter) = fate_due(&app.world().resource::<GameWorld>().0) {
         let command = {

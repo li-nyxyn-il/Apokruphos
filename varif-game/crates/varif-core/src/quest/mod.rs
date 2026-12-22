@@ -205,6 +205,13 @@ pub struct Stage {
     /// Topics attached while the quest is at this stage.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub topics: Vec<TopicRef>,
+    /// The people the stage cannot go on without, by key. When one of them
+    /// is dead and no exit of its own answers that, the quest closes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    /// The people the stage names but can go on without.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub without: Vec<String>,
     /// Things to do here, in any order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objectives: Vec<Objective>,
@@ -228,11 +235,41 @@ impl Stage {
             objective: String::new(),
             on_enter: Vec::new(),
             topics: Vec::new(),
+            needs: Vec::new(),
+            without: Vec::new(),
             objectives: Vec::new(),
             reveal: false,
             exits: Vec::new(),
             ending: None,
         }
+    }
+
+    /// Everyone the stage's topics, objectives and exits name and would wait
+    /// for, by key.
+    pub fn names(&self) -> BTreeSet<&str> {
+        let mut out: BTreeSet<&str> = self.topics.iter().map(|t| t.person.as_str()).collect();
+        for objective in self.objectives.iter().filter(|o| !o.optional) {
+            objective.trigger.names(&mut out);
+            objective.when.names(&mut out);
+        }
+        for exit in &self.exits {
+            exit.trigger.names(&mut out);
+            exit.when.names(&mut out);
+        }
+        out
+    }
+
+    /// Everyone who must be alive for the stage to go on: those it lists,
+    /// and anyone else it names and does not say it can do without. An
+    /// ending needs nobody.
+    pub fn needed(&self) -> BTreeSet<&str> {
+        if self.ending.is_some() {
+            return BTreeSet::new();
+        }
+        let mut out = self.names();
+        out.retain(|key| !self.without.iter().any(|w| w == key));
+        out.extend(self.needs.iter().map(String::as_str));
+        out
     }
 }
 
@@ -407,6 +444,28 @@ pub enum Trigger {
 }
 
 impl Trigger {
+    /// Adds the people, by key, this cannot fire without. Their death may
+    /// be what a [`Trigger::Killed`] waits for, so it names nobody.
+    pub(crate) fn names<'a>(&'a self, out: &mut BTreeSet<&'a str>) {
+        match self {
+            Trigger::ReachedNode { person, .. }
+            | Trigger::TalkedTo(person)
+            | Trigger::Recruited(person)
+            | Trigger::Dismissed(person)
+            | Trigger::HandedOver {
+                to: Some(person), ..
+            }
+            | Trigger::Attacked {
+                who: Who::Person(person),
+                ..
+            } => {
+                out.insert(person);
+            }
+            Trigger::When(condition) => condition.names(out),
+            _ => {}
+        }
+    }
+
     /// A short name for the editor's picker.
     pub fn name(&self) -> &'static str {
         match self {

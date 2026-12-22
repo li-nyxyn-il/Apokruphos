@@ -33,7 +33,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::combat::{ActorKey, Cell, Fate, Order, RangeBand, Side, Standing};
-use varif_core::{Command, Event, World as VarifWorld};
+use varif_core::{Command, Event, World as VarifWorld, NOT_BY_YOU};
 
 use super::hud::{BlocksTaps, BUTTON, INK};
 use crate::game::{CommandRefused, CoreEvent, GameCommand, GameSet, GameWorld, Mode};
@@ -202,6 +202,13 @@ fn animal_due(world: &VarifWorld) -> bool {
         return false;
     };
     fate_due(world).is_some_and(|key| active.mobs.contains_key(&key))
+}
+
+/// True when the fate due is someone's nobody may kill
+/// ([`VarifWorld::is_essential`]).
+pub fn spared_by_the_story(world: &VarifWorld) -> bool {
+    let person = fate_due(world).and_then(|key| world.fight.as_ref()?.person_of(key));
+    person.is_some_and(|person| world.is_essential(person))
 }
 
 impl FightButton {
@@ -419,7 +426,11 @@ type FieldNodes<'w, 's> =
 type ButtonNodes<'w, 's> = Query<
     'w,
     's,
-    (&'static FightButton, &'static mut Node),
+    (
+        &'static FightButton,
+        &'static mut Node,
+        &'static mut BackgroundColor,
+    ),
     (Without<FightPanel>, Without<FieldBox>),
 >;
 
@@ -463,7 +474,17 @@ fn show_panel(
         }
     }
     let moment = Moment::of(&game.0, &screen);
-    for (button, mut node) in &mut buttons {
+    let barred = spared_by_the_story(&game.0);
+    for (button, mut node, mut colour) in &mut buttons {
+        // Greyed out, not hidden, so that the words beside it make sense.
+        let fill = if barred && *button == FightButton::Fate(Fate::Kill) {
+            SLOT
+        } else {
+            BUTTON
+        };
+        if colour.0 != fill {
+            colour.0 = fill;
+        }
         let display = if button.shows(moment, &game.0) {
             Display::Flex
         } else {
