@@ -112,6 +112,51 @@ fn toggle_map_button(app: &mut App) -> (bool, String) {
     (node, label)
 }
 
+/// The first-person view's width buttons show on the ground in first person
+/// only, and say how wide the view is.
+#[test]
+fn the_view_width_buttons_show_in_first_person_on_the_ground() {
+    use crate::render::view3d::rig::RigMode;
+    let path = std::env::temp_dir().join(format!("varif-width-{}.ron", std::process::id()));
+    let mut app = three_d_app();
+    app.insert_resource(crate::settings::SettingsPath(path.clone()));
+    let words = |app: &mut App| -> Vec<String> {
+        let world = app.world_mut();
+        let shown: Vec<Entity> = world
+            .query::<(&HudButton, &Node, &Children)>()
+            .iter(world)
+            .filter(|(button, node, _)| {
+                matches!(button.0, HudAction::NarrowView | HudAction::WidenView)
+                    && node.display != Display::None
+            })
+            .flat_map(|(_, _, children)| children.to_vec())
+            .collect();
+        let mut labels = world.query_filtered::<&Text, With<ButtonLabel>>();
+        shown
+            .into_iter()
+            .filter_map(|child| labels.get(world, child).ok())
+            .map(|text| text.0.clone())
+            .collect()
+    };
+    let look = |app: &mut App, mode| {
+        app.world_mut().resource_mut::<CameraRig>().set_mode(mode);
+        app.update();
+    };
+    assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
+    assert!(words(&mut app).is_empty(), "not in third person");
+    look(&mut app, RigMode::FirstPerson);
+    assert_eq!(words(&mut app), ["Narrower view", "Wider view (75 deg)"]);
+    press_hud(&mut app, HudAction::WidenView);
+    assert_eq!(words(&mut app), ["Narrower view", "Wider view (80 deg)"]);
+    look(&mut app, RigMode::ThirdPerson);
+    assert!(words(&mut app).is_empty());
+    look(&mut app, RigMode::FirstPerson);
+    press_hud(&mut app, HudAction::ToggleMap);
+    app.update();
+    assert!(words(&mut app).is_empty(), "not on the map");
+    let _ = std::fs::remove_file(path);
+}
+
 /// Shortest walkable cell-by-cell path along the shaped road from `from`
 /// toward `to`, starting at `start`, up to `max_steps` steps forward
 /// (stopping early if `to`'s gate is reached).

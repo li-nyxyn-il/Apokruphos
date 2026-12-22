@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use super::rig::CameraRig;
+use super::talk::Looking;
 use crate::game::{GameWorld, Mode};
 use crate::render::hud::{INK, PANEL};
 
@@ -51,18 +51,18 @@ fn spawn_compass(mut commands: Commands) {
 /// Shows the camera's heading while exploring the ground; hidden on the
 /// title, in the editor, on the strategy map and in a fight.
 fn update_compass(
-    rig: Option<Res<CameraRig>>,
+    looking: Option<Looking>,
     mode: Option<Res<State<Mode>>>,
     world: Option<Res<GameWorld>>,
     strategy: Option<Res<super::strategy::StrategyView>>,
     mut compasses: Query<(&mut Text, &mut Node), With<Compass>>,
 ) {
-    let shown = rig.is_some()
+    let shown = looking.is_some()
         && mode.is_some_and(|mode| !matches!(mode.get(), Mode::Title | Mode::Editor))
         && !strategy.is_some_and(|strategy| strategy.active)
         && !world.is_some_and(|world| world.0.fight.is_some());
     let display = if shown { Display::Flex } else { Display::None };
-    let label = rig.map(|rig| compass_label(rig.yaw));
+    let label = looking.map(|looking| compass_label(looking.look().0.yaw));
     for (mut text, mut node) in &mut compasses {
         if node.display != display {
             node.display = display;

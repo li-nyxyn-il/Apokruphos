@@ -1,4 +1,5 @@
 /target
 save.ron
+settings.ron
 /crates/varif-bevy/dist
 /exports
