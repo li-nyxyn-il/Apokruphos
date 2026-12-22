@@ -1,28 +1,25 @@
-//! The 3D surface LUT and outline post-process pass (Pixel Vista roadmap
-//! step 46, spec §1.2, §3.1 and §3.4).
+//! Outlines on the lit surfaces (Lighting System Spec B1, Pixel Vista spec
+//! §3.4).
 //!
-//! Runs in `Core3dSystems::PostProcess` before `tonemapping`:
-//! - Skips pixels with `ID == 0` (sky / no surface), writing transparent
-//!   `"Void Ink"` so effects composite (step 48) can place the sky behind them
-//!   and SURFACE captures ignore empty pixels.
-//! - Quantises every `ID != 0` pixel through the active [`LightMode`]'s 64³
-//!   OKLab palette LUT ([`PaletteLut`]).
-//! - Draws 1 px ID and depth (> 3% of distance, PLACEHOLDER) outlines on the
-//!   inner side of the nearer surface: 2 ramp steps darker under 200 m, haze
-//!   steps between 200 m and 5 km, and none past 5 km. A depth edge is
-//!   measured from the plane through the pixel and its opposite neighbour, so
-//!   flat ground at a grazing angle, whose depth grows fast from row to row,
-//!   is not outlined.
+//! Runs on the HDR frame in `Core3dSystems::PostProcess`, before the effects,
+//! the bloom and the tone curve:
+//! - Pixels with `ID == 0` (sky, no surface) are written as transparent
+//!   `"Void Ink"`, so the effects composite can place the sky behind them.
+//! - Characters and props (IDs from `SURFACE_ID_OBJECT_BASE` up) get a 1 px
+//!   outline, a darker version of the lit pixel, on the inner side of the
+//!   nearer surface, at ID edges and at depth edges (> 3% of distance,
+//!   PLACEHOLDER). A depth edge is measured from the plane through the pixel
+//!   and its opposite neighbour, so a flat side at a grazing angle, whose
+//!   depth grows fast from pixel to pixel, is not outlined.
+//! - Terrain is never outlined.
 //!
-//! [`apply_surface_post`] implements the exact same pass on CPU buffers so
-//! outlines, distance tiers, and `palette_check.py --strict-mode` compliance
-//! can be verified headless on real slice terrain.
+//! [`apply_outlines`] is the same pass on CPU buffers, for headless tests.
 
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
-use bevy::core_pipeline::tonemapping::tonemapping;
 use bevy::core_pipeline::FullscreenShader;
+use bevy::post_process::bloom::bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::binding_types::{texture_2d, uniform_buffer};
 use bevy::render::render_resource::{
@@ -37,10 +34,12 @@ use bevy::render::view::{ExtractedView, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use std::path::{Path, PathBuf};
 
+use super::effects::srgb_to_linear;
 use super::id_pass::PixelVistaSurfacePass;
+use super::lighting::LightingDebug;
 use super::params::PassInputs;
-use super::surface::{SurfaceLighting, SURFACE_ID_SKY};
-use crate::render::palette::{LightMode, Palette, PaletteLut};
+use super::surface::{SURFACE_ID_OBJECT_BASE, SURFACE_ID_SKY};
+use crate::render::palette::Palette;
 
 /// Embedded path for the surface post-process shader.
 pub const SURFACE_POST_SHADER_PATH: &str = "varif_bevy/view3d/surface_post.wesl";
@@ -53,17 +52,16 @@ pub const SURFACE_POST_SHADER_SOURCE: &str = include_str!("surface_post.wesl");
 /// 3%, PLACEHOLDER).
 pub const DEPTH_EDGE_THRESHOLD: f32 = 0.03;
 
-/// Distance past which outlines switch from 2 ramp steps darker to the first
-/// haze step (spec §3.4: 200 m).
-pub const OUTLINE_HAZE_DISTANCE: f32 = 200.0;
+/// How much of the lit pixel an outline keeps. PLACEHOLDER.
+pub const OUTLINE_KEEP: f32 = 0.35;
 
-/// Distance past which haze outlines move to the second haze step (PLACEHOLDER).
-pub const OUTLINE_HAZE_FAR_DISTANCE: f32 = 1500.0;
+/// Outlines are full to this distance in metres, then fade. PLACEHOLDER.
+pub const OUTLINE_FULL_DISTANCE: f32 = 200.0;
 
-/// Distance past which no outlines are drawn (spec §3.4: 5 km).
-pub const OUTLINE_FADE_DISTANCE: f32 = 5000.0;
+/// Outlines are gone past this distance in metres. PLACEHOLDER.
+pub const OUTLINE_GONE_DISTANCE: f32 = 1500.0;
 
-/// Registers the surface LUT + outline pass in the render app (no-op in
+/// Registers the outline pass in the render app (no-op in
 /// headless tests without `RenderApp`).
 pub(crate) fn build_post_pass(app: &mut App) {
     app.world_mut()
@@ -89,11 +87,11 @@ pub(crate) fn build_post_pass(app: &mut App) {
             surface_post_pass
                 .in_set(Core3dSystems::PostProcess)
                 .in_set(SurfacePostSet)
-                .before(tonemapping),
+                .before(bloom),
         );
 }
 
-/// The surface LUT + outline pass, for passes that run after it (the
+/// The outline pass, for passes that run after it (the
 /// effects composite, step 48).
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct SurfacePostSet;
@@ -102,13 +100,10 @@ pub(crate) struct SurfacePostSet;
 struct SurfacePostUniform {
     view_from_clip: Mat4,
     depth_threshold: f32,
-    haze_distance: f32,
-    haze_far_distance: f32,
-    fade_distance: f32,
-    haze_near_index: u32,
-    haze_far_index: u32,
-    sky_index: u32,
-    _pad: u32,
+    fade: Vec2,
+    outline_keep: f32,
+    outlines: u32,
+    void_ink: Vec4,
 }
 
 #[derive(Resource)]
@@ -161,9 +156,6 @@ fn init_surface_post_pipeline(
                 texture_2d(TextureSampleType::Float { filterable: false }),
                 texture_2d(TextureSampleType::Uint),
                 texture_2d(TextureSampleType::Depth),
-                texture_2d(TextureSampleType::Uint),
-                texture_2d(TextureSampleType::Float { filterable: false }),
-                texture_2d(TextureSampleType::Uint),
                 uniform_buffer::<SurfacePostUniform>(false),
             ),
         ),
@@ -220,20 +212,21 @@ fn surface_post_pass(
         With<PixelVistaSurfacePass>,
     >,
     pass: PassInputs,
-    lighting: Option<Res<SurfaceLighting>>,
+    debug: Option<Res<LightingDebug>>,
     pipeline: Res<SurfacePostPipeline>,
+    mut void_ink: Local<Option<Vec3>>,
     mut ctx: RenderContext,
 ) {
     let PassInputs {
         targets,
-        palette_gpu,
         gpu_images,
         pipeline_cache,
         render_queue,
+        ..
     } = pass;
     let (extracted_view, view_target, prepass_textures, pipeline_id) = view.into_inner();
 
-    let (Some(targets), Some(palette_gpu)) = (targets, palette_gpu) else {
+    let Some(targets) = targets else {
         return;
     };
     let Some(render_pipeline) = pipeline_cache.get_render_pipeline(pipeline_id.0) else {
@@ -242,37 +235,28 @@ fn surface_post_pass(
     let Some(depth_view) = prepass_textures.depth_only_view() else {
         return;
     };
-    let mode = lighting.map_or(LightMode::Day, |l| l.mode);
-    let (Some(id_img), Some(lut_img), Some(swatch_img), Some(shift_img)) = (
-        gpu_images.get(&targets.id),
-        gpu_images.get(palette_gpu.lut_for(mode)),
-        gpu_images.get(&palette_gpu.swatches),
-        gpu_images.get(&palette_gpu.outline_shifts),
-    ) else {
+    let Some(id_img) = gpu_images.get(&targets.id) else {
         return;
     };
 
+    let void_ink = *void_ink.get_or_insert_with(|| linear_rgb(Palette::bundled().swatches[0].rgb));
     let is_ortho = (extracted_view.clip_from_view.w_axis.w - 1.0).abs() < 1e-4;
-    let (depth_threshold, haze_distance, haze_far_distance, fade_distance) = if is_ortho {
-        (1.0, 1e9, 1e9, 1e9)
+    let (depth_threshold, fade) = if is_ortho {
+        (1.0, Vec2::new(1e8, 1e9))
     } else {
         (
             DEPTH_EDGE_THRESHOLD,
-            OUTLINE_HAZE_DISTANCE,
-            OUTLINE_HAZE_FAR_DISTANCE,
-            OUTLINE_FADE_DISTANCE,
+            Vec2::new(OUTLINE_FULL_DISTANCE, OUTLINE_GONE_DISTANCE),
         )
     };
+    let albedo = debug.is_some_and(|d| *d == LightingDebug::Albedo);
     let mut uniform = UniformBuffer::from(SurfacePostUniform {
         view_from_clip: extracted_view.clip_from_view.inverse(),
         depth_threshold,
-        haze_distance,
-        haze_far_distance,
-        fade_distance,
-        haze_near_index: u32::from(palette_gpu.haze_near_index),
-        haze_far_index: u32::from(palette_gpu.haze_far_index),
-        sky_index: u32::from(palette_gpu.sky_index),
-        _pad: 0,
+        fade,
+        outline_keep: OUTLINE_KEEP,
+        outlines: u32::from(!albedo),
+        void_ink: void_ink.extend(1.0),
     });
     uniform.write_buffer(ctx.render_device(), &render_queue);
     let Some(uniform_binding) = uniform.binding() else {
@@ -287,9 +271,6 @@ fn surface_post_pass(
             post_process.source,
             &id_img.texture_view,
             depth_view,
-            &lut_img.texture_view,
-            &swatch_img.texture_view,
-            &shift_img.texture_view,
             uniform_binding,
         )),
     );
@@ -316,32 +297,31 @@ fn surface_post_pass(
 
 // --- CPU reference matching surface_post.wesl -------------------------------
 
+/// An sRGB colour in linear light.
+fn linear_rgb(rgb: [u8; 3]) -> Vec3 {
+    Vec3::from_array(rgb.map(srgb_to_linear))
+}
+
 /// CPU buffers representing one frame of the SURFACE, ID and linear-distance
 /// targets (row-major, `width × height`).
 #[derive(Clone, Debug)]
 pub struct SurfaceFrame {
     pub width: u32,
     pub height: u32,
-    /// Pre-post sRGB pixels `[r, g, b]` for each pixel.
-    pub rgb: Vec<[u8; 3]>,
+    /// The lit frame, linear and HDR.
+    pub lit: Vec<Vec3>,
     /// Per-pixel `R16Uint` surface/object ID (`0` = sky / no surface).
     pub id: Vec<u16>,
     /// Per-pixel linear distance in metres (ignored where `id == 0`).
     pub distance: Vec<f32>,
 }
 
-/// CPU reference of `surface_post.wesl`: runs the 64³ OKLab palette LUT and
-/// 1 px ID + depth outlines on every `ID != 0` pixel, returning RGBA8 sRGB
-/// pixels (`a = 0` for sky, `a = 255` for surface pixels).
-pub fn apply_surface_post(
-    frame: &SurfaceFrame,
-    palette: &Palette,
-    lut: &PaletteLut,
-) -> Vec<[u8; 4]> {
+/// CPU reference of `surface_post.wesl` in the 3D view: each pixel's linear
+/// colour, with 0 in w for sky and 1 for a surface. `albedo` is
+/// [`LightingDebug::Albedo`], which draws no outlines.
+pub fn apply_outlines(frame: &SurfaceFrame, palette: &Palette, albedo: bool) -> Vec<Vec4> {
     let (w, h) = (frame.width as i32, frame.height as i32);
-    let haze_near = palette.swatch("Near Mass");
-    let haze_far = palette.swatch("Mid Ridge");
-    let sky_rgb = palette.swatches[0].rgb;
+    let void_ink = linear_rgb(palette.swatches[0].rgb);
 
     let at = |x: i32, y: i32| -> usize {
         let cx = x.clamp(0, w - 1) as usize;
@@ -390,34 +370,31 @@ pub fn apply_surface_post(
         false
     };
 
-    let mut out = Vec::with_capacity(frame.rgb.len());
+    let mut out = Vec::with_capacity(frame.lit.len());
     for y in 0..h {
         for x in 0..w {
-            let idx = (y as usize) * (frame.width as usize) + (x as usize);
+            let idx = at(x, y);
             let id = frame.id[idx];
             if id == SURFACE_ID_SKY {
-                out.push([sky_rgb[0], sky_rgb[1], sky_rgb[2], 0]);
+                out.push(void_ink.extend(0.0));
                 continue;
             }
-            let mut palette_idx = lut.index(frame.rgb[idx]);
+            let lit = frame.lit[idx];
             let dist = frame.distance[idx];
-            if dist < OUTLINE_FADE_DISTANCE {
-                let outlined = is_edge(id, dist, x, y, -1, 0)
+            let outlined = id >= SURFACE_ID_OBJECT_BASE
+                && !albedo
+                && (is_edge(id, dist, x, y, -1, 0)
                     || is_edge(id, dist, x, y, 1, 0)
                     || is_edge(id, dist, x, y, 0, -1)
-                    || is_edge(id, dist, x, y, 0, 1);
-                if outlined {
-                    palette_idx = if dist < OUTLINE_HAZE_DISTANCE {
-                        palette.shift(palette_idx, -2)
-                    } else if dist < OUTLINE_HAZE_FAR_DISTANCE {
-                        haze_near
-                    } else {
-                        haze_far
-                    };
-                }
-            }
-            let [r, g, b] = palette.swatches[usize::from(palette_idx)].rgb;
-            out.push([r, g, b, 255]);
+                    || is_edge(id, dist, x, y, 0, 1));
+            let keep = if outlined {
+                let gone = (dist - OUTLINE_FULL_DISTANCE)
+                    / (OUTLINE_GONE_DISTANCE - OUTLINE_FULL_DISTANCE);
+                OUTLINE_KEEP + (1.0 - OUTLINE_KEEP) * gone.clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            out.push((lit * keep).extend(1.0));
         }
     }
     out
@@ -425,20 +402,19 @@ pub fn apply_surface_post(
 
 #[cfg(test)]
 mod tests {
+    use super::super::effects::linear_to_srgb;
     use super::*;
     use crate::render::view3d::ground::tests::slice_ground;
     use crate::render::view3d::surface::{
-        shade_surface, SurfaceLighting, SURFACE_FLAG_GROUND_NOISE, SURFACE_ID_CLIFF,
-        SURFACE_ID_GROUND, SURFACE_ID_OBJECT_BASE, SURFACE_ID_ROAD,
+        surface_albedo, SURFACE_FLAG_GROUND_NOISE, SURFACE_ID_CLIFF, SURFACE_ID_GROUND,
+        SURFACE_ID_ROAD, TERRAIN_TEXELS_PER_METRE,
     };
     use crate::render::view3d::terrain::{mesh_chunk, Neighbourhood, TerrainColours};
-    use std::path::Path;
     use std::process::Command;
     use std::sync::Arc;
-    use varif_core::ChunkCoord;
 
     #[test]
-    fn surface_post_shader_parses_as_valid_wesl() {
+    fn surface_post_shader_validates() {
         use bevy::shader::{Shader, ShaderCache, ShaderCacheSource, ShaderImport};
 
         let mut cache: ShaderCache<String, ()> =
@@ -459,392 +435,200 @@ mod tests {
         let id = AssetId::from(bevy::asset::uuid::Uuid::from_u128(21));
         cache.set_shader(id, shader);
 
-        let compiled = cache
+        let wgsl = cache
             .get(0, id, &[])
             .expect("surface_post.wesl compiles through Bevy's WESL cache");
-        assert!(compiled.contains("fn fragment"));
+        super::super::tests::validate_wgsl(&wgsl);
+        let line = format!("const OBJECT_BASE: u32 = {SURFACE_ID_OBJECT_BASE}u;");
+        assert!(SURFACE_POST_SHADER_SOURCE.contains(&line));
     }
 
-    /// Outlines are 1 px on the inner side of the nearer surface:
-    /// - 2 ramp steps darker under 200 m (never flat black when the ramp starts lighter),
-    /// - haze steps between 200 m and 5 km,
-    /// - none past 5 km,
-    /// - sky (ID == 0) is left transparent and untouched.
-    #[test]
-    fn outlines_sit_one_pixel_inside_the_nearer_surface_and_follow_distance_tiers() {
-        let palette = Palette::bundled();
-        let lut = PaletteLut::bake(&palette, LightMode::Day);
-        let grass_lit = palette.nearest([0xB9, 0xB0, 0x5E], &[]);
-        let grass_rgb = palette.swatches[usize::from(grass_lit)].rgb;
-        let expected_dark =
-            palette.swatches[usize::from(palette.shift(lut.index(grass_rgb), -2))].rgb;
-        let near_mass = palette
-            .swatches
-            .iter()
-            .find(|s| s.name == "Near Mass")
-            .unwrap()
-            .rgb;
-        let mid_ridge = palette
-            .swatches
-            .iter()
-            .find(|s| s.name == "Mid Ridge")
-            .unwrap()
-            .rgb;
+    /// A strip one row high, all one lit colour, brighter than white in red.
+    const LIT: Vec3 = Vec3::new(1.6, 0.5, 0.25);
 
-        // 7 x 3 strip: sky on col 0, nearer object on cols 1..=3, farther ground on cols 4..=6.
-        let make_frame = |near_dist: f32, far_dist: f32| {
-            let (w, h) = (7u32, 3u32);
-            let mut rgb = vec![grass_rgb; (w * h) as usize];
-            let mut id = vec![SURFACE_ID_GROUND; (w * h) as usize];
-            let mut distance = vec![far_dist; (w * h) as usize];
-            for y in 0..h {
-                for x in 0..w {
-                    let i = (y * w + x) as usize;
-                    if x == 0 {
-                        id[i] = SURFACE_ID_SKY;
-                        rgb[i] = [12, 34, 56]; // off-palette sky must stay untouched (alpha 0)
-                        distance[i] = 1e9;
-                    } else if x <= 3 {
-                        id[i] = SURFACE_ID_OBJECT_BASE;
-                        distance[i] = near_dist;
-                    }
-                }
-            }
-            SurfaceFrame {
-                width: w,
-                height: h,
-                rgb,
-                id,
-                distance,
-            }
-        };
-
-        // Under 200 m: col 0 is sky (alpha 0), cols 1 and 3 are outlined (inner side of object),
-        // col 2 is interior (not outlined), col 4 is behind object (not outlined).
-        let near_out = apply_surface_post(&make_frame(10.0, 20.0), &palette, &lut);
-        let row = |x: usize| near_out[7 + x];
-        assert_eq!(row(0)[3], 0, "sky stays transparent");
-        assert_eq!(
-            [row(1)[0], row(1)[1], row(1)[2]],
-            expected_dark,
-            "sky silhouette"
-        );
-        assert_eq!(
-            [row(2)[0], row(2)[1], row(2)[2]],
-            palette.swatches[usize::from(lut.index(grass_rgb))].rgb,
-            "interior un-outlined"
-        );
-        assert_eq!(
-            [row(3)[0], row(3)[1], row(3)[2]],
-            expected_dark,
-            "nearer side outlined"
-        );
-        assert_eq!(
-            [row(4)[0], row(4)[1], row(4)[2]],
-            palette.swatches[usize::from(lut.index(grass_rgb))].rgb,
-            "farther side not outlined"
-        );
-        assert_ne!(expected_dark, [0, 0, 0], "outline is never flat black");
-
-        // Between 200 m and 1.5 km: Near Mass haze outline.
-        let mid_out = apply_surface_post(&make_frame(500.0, 700.0), &palette, &lut);
-        assert_eq!(
-            [mid_out[7 + 3][0], mid_out[7 + 3][1], mid_out[7 + 3][2]],
-            near_mass
-        );
-
-        // Between 1.5 km and 5 km: Mid Ridge haze outline.
-        let far_out = apply_surface_post(&make_frame(2500.0, 3500.0), &palette, &lut);
-        assert_eq!(
-            [far_out[7 + 3][0], far_out[7 + 3][1], far_out[7 + 3][2]],
-            mid_ridge
-        );
-
-        // Past 5 km: no outline.
-        let beyond_out = apply_surface_post(&make_frame(6000.0, 8000.0), &palette, &lut);
-        assert_eq!(
-            [
-                beyond_out[7 + 3][0],
-                beyond_out[7 + 3][1],
-                beyond_out[7 + 3][2]
-            ],
-            palette.swatches[usize::from(lut.index(grass_rgb))].rgb
-        );
-    }
-
-    /// Depth edges (> 3% jump) outline even when both pixels share the same ID;
-    /// coplanar ID borders draw 1 px on the higher-ID side only.
-    #[test]
-    fn depth_edges_and_coplanar_id_borders_are_one_pixel_wide() {
-        let palette = Palette::bundled();
-        let lut = PaletteLut::bake(&palette, LightMode::Day);
-        let grass_lit = palette.nearest([0xB9, 0xB0, 0x5E], &[]);
-        let grass_rgb = palette.swatches[usize::from(grass_lit)].rgb;
-        let base_rgb = palette.swatches[usize::from(lut.index(grass_rgb))].rgb;
-        let outline_rgb =
-            palette.swatches[usize::from(palette.shift(lut.index(grass_rgb), -2))].rgb;
-
-        // Same ID everywhere, depth jumps from 10 m to 11 m (> 3%) between col 2 and col 3.
-        let frame = SurfaceFrame {
-            width: 6,
+    fn strip(id: &[u16], distance: &[f32]) -> SurfaceFrame {
+        SurfaceFrame {
+            width: id.len() as u32,
             height: 1,
-            rgb: vec![grass_rgb; 6],
-            id: vec![SURFACE_ID_GROUND; 6],
-            distance: vec![10.0, 10.0, 10.0, 11.0, 11.0, 11.0],
-        };
-        let out = apply_surface_post(&frame, &palette, &lut);
-        assert_eq!([out[1][0], out[1][1], out[1][2]], base_rgb);
-        assert_eq!(
-            [out[2][0], out[2][1], out[2][2]],
-            outline_rgb,
-            "nearer pixel gets depth outline"
-        );
-        assert_eq!(
-            [out[3][0], out[3][1], out[3][2]],
-            base_rgb,
-            "farther pixel does not"
-        );
-
-        // Coplanar road (ID 3) meeting ground (ID 1) at identical distance: 1 px on road side only.
-        let coplanar = SurfaceFrame {
-            width: 6,
-            height: 1,
-            rgb: vec![grass_rgb; 6],
-            id: vec![
-                SURFACE_ID_GROUND,
-                SURFACE_ID_GROUND,
-                SURFACE_ID_GROUND,
-                SURFACE_ID_ROAD,
-                SURFACE_ID_ROAD,
-                SURFACE_ID_ROAD,
-            ],
-            distance: vec![10.0; 6],
-        };
-        let out = apply_surface_post(&coplanar, &palette, &lut);
-        assert_eq!(
-            [out[2][0], out[2][1], out[2][2]],
-            base_rgb,
-            "lower-ID side not outlined"
-        );
-        assert_eq!(
-            [out[3][0], out[3][1], out[3][2]],
-            outline_rgb,
-            "higher-ID side outlined 1 px"
-        );
-        assert_eq!(
-            [out[4][0], out[4][1], out[4][2]],
-            base_rgb,
-            "interior road not outlined"
-        );
+            lit: vec![LIT; id.len()],
+            id: id.to_vec(),
+            distance: distance.to_vec(),
+        }
     }
 
-    /// Flat ground seen at a grazing angle is not outlined, however fast its
-    /// depth grows from row to row: past about 20 m from a standing eye each
-    /// row is more than 3% farther than the last, and the old test darkened
-    /// the whole road ahead (3 Jhuze, 04:58, on the road to Yhlgrym). A real
-    /// drop behind it still is.
-    #[test]
-    fn flat_ground_at_a_grazing_angle_is_not_an_edge() {
-        let palette = Palette::bundled();
-        let lut = PaletteLut::bake(&palette, LightMode::Day);
-        let road = palette.nearest([0xB9, 0xB0, 0x5E], &[]);
-        let road_rgb = palette.swatches[usize::from(road)].rgb;
-        let base_rgb = palette.swatches[usize::from(lut.index(road_rgb))].rgb;
-        let outline_rgb = palette.swatches[usize::from(palette.shift(lut.index(road_rgb), -2))].rgb;
+    /// How much of [`LIT`] each surface pixel keeps, checking that its hue is
+    /// kept; `None` for sky.
+    fn kept(frame: &SurfaceFrame) -> Vec<Option<f32>> {
+        apply_outlines(frame, &Palette::bundled(), false)
+            .into_iter()
+            .map(|p| {
+                (p.w > 0.0).then(|| {
+                    let keep = p.x / LIT.x;
+                    assert!((p.truncate() - LIT * keep).length() < 1e-5, "{p}");
+                    keep
+                })
+            })
+            .collect()
+    }
 
-        // A column of rows up the screen over flat ground: inverse distance
-        // falls by the same amount each row (from 15 m to 150 m, each row
-        // 10% to 60% farther than the one below), then a drop to 400 m.
+    const PROP: u16 = SURFACE_ID_OBJECT_BASE;
+    const EDGE: Option<f32> = Some(OUTLINE_KEEP);
+    const CLEAR: Option<f32> = Some(1.0);
+
+    /// A prop's outline is 1 px, a darker version of the lit pixel, on the
+    /// prop's own side, against the sky and against what is behind it. It
+    /// fades with distance.
+    #[test]
+    fn outlines_sit_one_pixel_inside_a_prop_and_fade_far_off() {
+        let g = SURFACE_ID_GROUND;
+        let id = [0, PROP, PROP, PROP, g, g];
+        let at = |near: f32| strip(&id, &[1e9, near, near, near, near * 2.0, near * 2.0]);
+        assert_eq!(kept(&at(10.0)), [None, EDGE, CLEAR, EDGE, CLEAR, CLEAR]);
+        let far = kept(&at(800.0))[1].unwrap();
+        assert!(far > OUTLINE_KEEP && far < 1.0, "{far}");
+        assert_eq!(kept(&at(2000.0))[1], CLEAR);
+    }
+
+    /// Terrain gets no outline: not against the sky, not at a drop, and not
+    /// where a road or a cliff meets the ground.
+    #[test]
+    fn terrain_gets_no_outline() {
+        let (g, r, c) = (SURFACE_ID_GROUND, SURFACE_ID_ROAD, SURFACE_ID_CLIFF);
+        let frame = strip(
+            &[0, g, g, g, r, r, c, 0],
+            &[1e9, 10.0, 10.0, 40.0, 40.0, 40.0, 55.0, 1e9],
+        );
+        for keep in kept(&frame).into_iter().flatten() {
+            assert_eq!(keep, 1.0);
+        }
+    }
+
+    /// Two props side by side: a drop between two parts of one is outlined
+    /// on the near part, and level ones only on the higher ID's side.
+    #[test]
+    fn depth_edges_and_level_borders_are_one_pixel_wide() {
+        let one = strip(&[PROP; 6], &[10.0, 10.0, 10.0, 11.0, 11.0, 11.0]);
+        assert_eq!(kept(&one), [CLEAR, CLEAR, EDGE, CLEAR, CLEAR, CLEAR]);
+        let next = PROP + 1;
+        let two = strip(&[PROP, PROP, PROP, next, next, next], &[10.0; 6]);
+        assert_eq!(kept(&two), [CLEAR, CLEAR, CLEAR, EDGE, CLEAR, CLEAR]);
+    }
+
+    /// A flat side seen at a grazing angle is not outlined, however fast its
+    /// depth grows from pixel to pixel; a real drop at its end is.
+    #[test]
+    fn a_flat_side_at_a_grazing_angle_is_not_an_edge() {
+        // Inverse distance falls by the same amount each pixel, from 15 m to
+        // 77 m, then drops to 400 m.
         let mut distance: Vec<f32> = (0..9)
             .map(|k| 1.0 / (1.0 / 15.0 - k as f32 * 0.0067))
             .collect();
         assert!(distance.windows(2).all(|p| p[1] > p[0] * 1.1));
         distance.push(400.0);
-        let height = distance.len() as u32;
-        let frame = SurfaceFrame {
-            width: 1,
-            height,
-            rgb: vec![road_rgb; distance.len()],
-            id: vec![SURFACE_ID_ROAD; distance.len()],
-            distance,
-        };
-        let out = apply_surface_post(&frame, &palette, &lut);
-        let rgb = |i: usize| [out[i][0], out[i][1], out[i][2]];
-        // Row 0 is on the canvas edge, with nothing beyond it to give the
+        let kept = kept(&strip(&[PROP; 10], &distance));
+        // Pixel 0 is on the canvas edge, with nothing beyond it to give the
         // slope (the canvas's guard band hides it).
-        for row in 1..8 {
-            assert_eq!(rgb(row), base_rgb, "row {row} of flat ground outlined");
-        }
-        assert_eq!(rgb(8), outline_rgb, "the edge before the drop is outlined");
+        assert!(kept[1..8].iter().all(|k| *k == CLEAR), "{kept:?}");
+        assert_eq!(kept[8], EDGE);
     }
 
-    /// Done when (Pixel Vista roadmap step 46): a SURFACE capture is 100% in
-    /// palette under `palette_check.py --strict-mode`, across every LightMode.
-    /// Renders real slice terrain (including roads, cliffs, biome ground, sky
-    /// and deliberate off-palette blend noise before the LUT) through the Step
-    /// 46 surface shading + LUT + outline pass, writes a PNG for each mode, and
-    /// checks it with `varif-art/tools/palette_check.py check --strict-mode`.
+    /// Every pixel of the albedo view is a palette colour: real slice
+    /// terrain, a prop with no outline and the empty sky, checked here and
+    /// with `varif-art/tools/palette_check.py check --strict-mode`.
     #[test]
-    fn surface_capture_is_100_percent_in_palette_under_palette_check_strict_mode() {
+    fn every_pixel_of_the_albedo_view_is_a_palette_colour() {
         let gen = slice_ground();
         let palette = Palette::bundled();
         let colours = TerrainColours::new(&palette, &gen.maps.table);
         let start = gen.roads.lines[0].start().chunk();
         let n = Neighbourhood::gather(start, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
         let mesh = mesh_chunk(&n, &palette, &colours);
-        assert!(!mesh.colours.is_empty());
+        let triangles = mesh.indices.len() / 3;
+        assert!(triangles > 0);
 
         let (w, h) = (160u32, 90u32);
-        let lighting = SurfaceLighting::default();
-
-        // Build a representative SURFACE capture frame: top rows sky (ID = 0),
-        // then slices of real shaded terrain triangles (ground, road, cliff)
-        // at near, mid-haze and far-haze distances, plus deliberate off-palette
-        // RGB values that the LUT must snap into palette.
-        let mut rgb = Vec::with_capacity((w * h) as usize);
-        let mut id = Vec::with_capacity((w * h) as usize);
-        let mut distance = Vec::with_capacity((w * h) as usize);
-        let tri_count = mesh.indices.len() / 3;
-
-        for y in 0..h {
-            for x in 0..w {
-                if y < 12 {
-                    // Sky band (ID = 0) with off-palette clear colour.
-                    rgb.push([17, 29, 43]);
-                    id.push(SURFACE_ID_SKY);
-                    distance.push(1e9);
-                    continue;
-                }
-                let tri = ((y as usize * w as usize + x as usize) * 7) % tri_count;
-                let v0 = mesh.indices[tri * 3] as usize;
-                let base = mesh.colours[v0];
-                let normal = Vec3::from_array(mesh.normals[v0]);
-                let pos = Vec3::from_array(mesh.positions[v0]);
-                let surf_id = mesh.surface_ids[v0];
-                let flags = mesh.flags[v0];
-
-                let shaded = shade_surface(
-                    &palette,
-                    base,
-                    normal,
-                    pos,
-                    ChunkCoord::new(start.x, start.y),
-                    flags | SURFACE_FLAG_GROUND_NOISE,
-                    &lighting,
-                );
-                let mut col = palette.swatches[usize::from(shaded)].rgb;
-                // Deliberately perturb every 5th pixel off-palette to prove the
-                // LUT catches off-palette blends before capture.
-                if (x + y) % 5 == 0 {
-                    col = [
-                        col[0].saturating_add(7),
-                        col[1].saturating_sub(5),
-                        col[2].saturating_add(3),
-                    ];
-                }
-                let dist = if y < 25 {
-                    2500.0
-                } else if y < 40 {
-                    450.0
-                } else {
-                    18.0 + (y as f32 - 40.0) * 0.5
-                };
-                // Force some cliff/road/ground contrast columns so ID and depth
-                // outlines fire across the capture.
-                let pixel_id = if x == 50 {
-                    SURFACE_ID_CLIFF
-                } else if x == 100 {
-                    SURFACE_ID_ROAD
-                } else {
-                    surf_id.max(SURFACE_ID_GROUND)
-                };
-                rgb.push(col);
-                id.push(pixel_id);
-                distance.push(dist);
-            }
-        }
-
-        let frame = SurfaceFrame {
+        let mut frame = SurfaceFrame {
             width: w,
             height: h,
-            rgb,
-            id,
-            distance,
+            lit: Vec::new(),
+            id: Vec::new(),
+            distance: Vec::new(),
         };
+        for y in 0..h {
+            for x in 0..w {
+                let v = mesh.indices[((y * w + x) as usize * 7 % triangles) * 3] as usize;
+                let albedo = surface_albedo(
+                    &palette,
+                    mesh.colours[v],
+                    Vec3::from_array(mesh.positions[v]),
+                    start,
+                    mesh.flags[v] | SURFACE_FLAG_GROUND_NOISE,
+                    TERRAIN_TEXELS_PER_METRE,
+                );
+                let (id, distance) = if y < 12 {
+                    (SURFACE_ID_SKY, 1e9)
+                } else if (40..60).contains(&x) {
+                    (PROP, 10.0)
+                } else {
+                    (mesh.surface_ids[v], 18.0)
+                };
+                frame
+                    .lit
+                    .push(linear_rgb(palette.swatches[usize::from(albedo)].rgb));
+                frame.id.push(id);
+                frame.distance.push(distance);
+            }
+        }
+        let pixels: Vec<[u8; 3]> = apply_outlines(&frame, &palette, true)
+            .into_iter()
+            .map(|p| p.truncate().to_array().map(linear_to_srgb))
+            .collect();
+        for rgb in &pixels {
+            assert!(
+                palette.swatches.iter().any(|s| s.rgb == *rgb),
+                "off-palette pixel {rgb:?}"
+            );
+        }
 
         let checker =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../varif-art/tools/palette_check.py");
-        let tmp_dir = std::env::temp_dir().join("varif_step46_surface_check");
-        std::fs::create_dir_all(&tmp_dir).unwrap();
-
-        for (mode, token) in [
-            (LightMode::Day, "day"),
-            (LightMode::Golden, "golden"),
-            (LightMode::Overcast, "overcast"),
-            (LightMode::Night, "night"),
-        ] {
-            let lut = PaletteLut::bake(&palette, mode);
-            let pixels = apply_surface_post(&frame, &palette, &lut);
-            let allowed = mode.swatch_modes();
-
-            // 1. In-process Rust check: 100% of opaque pixels are exact swatches
-            //    of `mode`'s allowed swatch modes.
-            let mut opaque_count = 0usize;
-            for &[r, g, b, a] in &pixels {
-                if a == 0 {
-                    continue;
-                }
-                opaque_count += 1;
-                let found = palette
-                    .swatches
-                    .iter()
-                    .find(|s| s.rgb == [r, g, b])
-                    .unwrap_or_else(|| panic!("off-palette pixel [{r}, {g}, {b}] in {token}"));
-                assert!(
-                    allowed.contains(&found.mode),
-                    "swatch {} ({:?}) disallowed in {token}",
-                    found.name,
-                    found.mode
-                );
-            }
-            assert!(opaque_count > 0);
-
-            // 2. External check with `palette_check.py check --strict-mode`
-            //    on a real PNG written with the mode token in its filename.
-            let png_path = tmp_dir.join(format!("prop_surface_capture_{token}.png"));
-            let raw: Vec<u8> = pixels.iter().flat_map(|p| *p).collect();
-            let img = bevy::image::Image::new(
-                bevy::render::render_resource::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                bevy::render::render_resource::TextureDimension::D2,
-                raw,
-                TextureFormat::Rgba8UnormSrgb,
-                bevy::asset::RenderAssetUsages::MAIN_WORLD,
-            );
-            img.try_into_dynamic()
-                .expect("RGBA8 converts to DynamicImage")
-                .save(&png_path)
-                .expect("writes SURFACE capture PNG");
-
-            if checker.is_file() {
-                let output = Command::new("python3")
-                    .arg(&checker)
-                    .args(["check", "--strict-mode"])
-                    .arg(&png_path)
-                    .output()
-                    .expect("runs palette_check.py");
-                assert!(
-                    output.status.success(),
-                    "palette_check.py --strict-mode failed for {token}:\n{}\n{}",
-                    String::from_utf8_lossy(&output.stdout),
-                    String::from_utf8_lossy(&output.stderr)
-                );
-            }
-            let _ = std::fs::remove_file(&png_path);
+        if !checker.is_file() {
+            return;
         }
-        let _ = std::fs::remove_dir(&tmp_dir);
+        let dir = std::env::temp_dir().join(format!("varif_albedo_check_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("prop_albedo_view_day.png");
+        let raw = pixels
+            .iter()
+            .flat_map(|&[r, g, b]| [r, g, b, 255])
+            .collect();
+        bevy::image::Image::new(
+            bevy::render::render_resource::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            bevy::render::render_resource::TextureDimension::D2,
+            raw,
+            TextureFormat::Rgba8UnormSrgb,
+            bevy::asset::RenderAssetUsages::MAIN_WORLD,
+        )
+        .try_into_dynamic()
+        .expect("RGBA8 converts to DynamicImage")
+        .save(&png)
+        .expect("writes the PNG");
+        let output = Command::new("python3")
+            .arg(&checker)
+            .args(["check", "--strict-mode"])
+            .arg(&png)
+            .output()
+            .expect("runs palette_check.py");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            output.status.success(),
+            "palette_check.py --strict-mode failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }

@@ -38,7 +38,8 @@ use varif_core::{
 
 use super::stream::{Job, Streamer};
 use super::surface::{
-    pack_surface_vertex, SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu, SurfaceUniform,
+    pack_surface_vertex, surface_material, PixelBase, PixelBaseUniform, SurfaceLighting,
+    SurfaceMaterial, SurfacePaletteGpu,
 };
 use super::terrain::{mesh_chunk, TerrainColours, TerrainMesh, CELL_METRES, STEP_HEIGHT};
 use crate::game::{GameWorld, WorldGeneration};
@@ -290,10 +291,10 @@ pub(crate) fn build_ground(
     commands.insert_resource(super::far::FarTerrain::default());
     if material.is_none() {
         let origin = initial_origin.unwrap_or(ChunkCoord::new(0, 0));
-        let handle = materials.add(SurfaceMaterial {
-            uniform: SurfaceUniform::from_lighting(&lighting, origin),
+        let handle = materials.add(surface_material(PixelBase {
+            uniform: PixelBaseUniform::from_lighting(&lighting, origin),
             ramp_texture: palette_gpu.ramps.clone(),
-        });
+        }));
         commands.insert_resource(TerrainMaterial(handle));
     }
     commands.insert_resource(Ground {

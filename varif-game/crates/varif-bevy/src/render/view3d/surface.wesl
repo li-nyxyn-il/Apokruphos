@@ -1,22 +1,24 @@
-// Surface shader for the 3D Pixel-Vista view (roadmap step 46, spec §1.2, §2.2, §3.1, §3.2).
+// The palette pixel base under Bevy's lighting (Lighting System Spec B1).
 //
-// Each vertex carries its unshaded palette ramp, base step, surface material id
-// and surface flags in vertex colour (r = ramp, g = base_step, b = material_id,
-// a = flags). Lighting snaps N·L into 3 lit bands plus a shadow band and shifts
-// along the ramp in index space; ground noise is anchored to integer world
-// texels shifted by the floating origin so a texel keeps one exact palette
-// colour regardless of camera movement or origin rebases.
+// `PixelBase` extends Bevy's StandardMaterial. Each vertex carries its palette
+// ramp, base step, surface material id and surface flags in vertex colour
+// (r = ramp, g = base_step, b = material_id, a = flags). This works out the
+// texel's palette colour, moved along its ramp by ground noise anchored to
+// world texels, a shade step and the water's sky and glints, and hands it to
+// Bevy's PBR lighting as the base colour. The lit result is not put back on
+// the palette; the albedo view (VIEW_ALBEDO) shows the base alone.
 
-import bevy_pbr::render::forward_io::VertexOutput;
+import bevy_pbr::render::forward_io::{FragmentOutput, VertexOutput};
+import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
+import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing};
 
-struct SurfaceUniform {
+struct PixelBaseUniform {
     // xyz = normalised direction toward the sun; w unused.
     sun_dir: vec4<f32>,
-    // xyz = N·L cutoffs for bright (+1), base (0), shade (-1), else shadow (-2).
-    band_thresholds: vec4<f32>,
     // Floating origin offset in world texels (x east, y south).
     origin_texels: vec2<i32>,
     texels_per_metre: f32,
+    // VIEW_ALBEDO, or 0.
     flags: u32,
     // Water glints (step 61): x = a texel's chance in 256 a step, y = the
     // 12 fps step; z, w unused.
@@ -25,14 +27,17 @@ struct SurfaceUniform {
     eye: vec4<f32>,
 }
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(0)
-var<uniform> surface: SurfaceUniform;
-@group(constants::MATERIAL_BIND_GROUP) @binding(1)
+@group(constants::MATERIAL_BIND_GROUP) @binding(100)
+var<uniform> surface: PixelBaseUniform;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101)
 var ramp_texture: texture_2d<f32>;
+
+// The debug view of the base colour alone.
+const VIEW_ALBEDO: u32 = 1u;
 
 const FLAG_GROUND_NOISE: u32 = 1u;
 const FLAG_SHADE_STEP: u32 = 2u;
-// The far terrain's baked horizon shadow (step 57): the shadow band.
+// The far terrain's baked horizon shadow (step 57): no sun or moon.
 const FLAG_FAR_SHADOW: u32 = 4u;
 
 // Water (step 61, spec §4.2): the surface id of water, how close to the
@@ -83,22 +88,8 @@ fn water_glint(tx: i32, tz: i32, step: u32, chance: u32) -> bool {
     return h < chance;
 }
 
-fn band_shift(normal: vec3<f32>, sun_dir: vec3<f32>, thresholds: vec3<f32>) -> i32 {
-    let ndotl = dot(normalize(normal), sun_dir);
-    if ndotl > thresholds.x {
-        return 1;
-    }
-    if ndotl > thresholds.y {
-        return 0;
-    }
-    if ndotl > thresholds.z {
-        return -1;
-    }
-    return -2;
-}
-
-@fragment
-fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+// The palette colour of the surface at `in`.
+fn pixel_base(in: VertexOutput, surf_flags: u32) -> vec3<f32> {
 @if(VERTEX_COLORS)
     let ramp = i32(round(in.color.x));
 @else
@@ -108,16 +99,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let base_step = i32(round(in.color.y));
 @else
     let base_step = 0;
-
-@if(VERTEX_COLORS)
-    let surf_flags = u32(round(in.color.w));
-@else
-    let surf_flags = 0u;
-
-    var band = band_shift(in.world_normal, surface.sun_dir.xyz, surface.band_thresholds.xyz);
-    if (surf_flags & FLAG_FAR_SHADOW) != 0u {
-        band = -2;
-    }
 
     var noise = 0;
     if (surf_flags & FLAG_GROUND_NOISE) != 0u {
@@ -163,10 +144,35 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let clamped_ramp = clamp(ramp, 0, i32(ramp_dims.y) - 1);
     let ramp_meta = textureLoad(ramp_texture, vec2<i32>(0, clamped_ramp), 0);
     let step_count = max(i32(round(ramp_meta.a * 255.0)), 1);
-    var step = clamp(base_step + band + noise + extra, 0, step_count - 1);
+    var step = clamp(base_step + noise + extra, 0, step_count - 1);
     if glint {
         step = step_count - 1;
     }
     let swatch = textureLoad(ramp_texture, vec2<i32>(step, clamped_ramp), 0);
-    return vec4<f32>(swatch.rgb, 1.0);
+    return swatch.rgb;
+}
+
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+@if(VERTEX_COLORS)
+    let surf_flags = u32(round(in.color.w));
+@else
+    let surf_flags = 0u;
+
+    let albedo = vec4<f32>(pixel_base(in, surf_flags), 1.0);
+    var out: FragmentOutput;
+    if (surface.flags & VIEW_ALBEDO) != 0u {
+        out.color = albedo;
+        return out;
+    }
+    // Bevy tints the base colour by the vertex colour, which here holds the
+    // palette numbers, so the palette colour replaces it afterwards.
+    var pbr_input = pbr_input_from_standard_material(in, is_front);
+    pbr_input.material.base_color = albedo;
+    if (surf_flags & FLAG_FAR_SHADOW) != 0u {
+        pbr_input.directional_shadow_factor = 0.0;
+    }
+    out.color = apply_pbr_lighting(pbr_input);
+    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+    return out;
 }

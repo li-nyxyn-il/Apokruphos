@@ -16,7 +16,7 @@
 //! - **Painted map toggle.** Pressing `P` or tapping the `"Parchment"` button
 //!   swaps to the painted map pieces of [`crate::render::strategic`] on a
 //!   dedicated render layer ([`PARCHMENT_LAYER`]) drawn directly into the
-//!   pixel canvas so the painted art bypasses the 3D surface LUT and sky
+//!   pixel canvas so the painted art bypasses the 3D lighting and sky
 //!   composite while sharing the exact same pan, 3 zoom tiers, picking and HUD.
 //! - **Read-only (D11).** Rendering only reads `GameWorld`; place picking only
 //!   updates `SelectedPlace`, and travel commands stay in `TravelPlugin`.

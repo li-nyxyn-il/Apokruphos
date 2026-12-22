@@ -63,7 +63,7 @@ pub struct PixelRay {
     pub surface: f32,
 }
 
-/// One frame's surface buffers after the LUT + outline pass, for the CPU
+/// One frame's surface buffers after the outline pass, for the CPU
 /// composite: sRGB pixels, ids and the depth (Bevy's reverse-Z NDC).
 #[derive(Clone, Debug)]
 pub struct CompositeInput {
@@ -207,7 +207,8 @@ impl EffectsCpu {
         let alpha = posterise(1.0 - (-depth).exp());
         let colour = self
             .ramp_colour(u.haze_row, FOG_COLOUR_POS)
-            .lerp(self.sun_colour(), FOG_SUN_TINT);
+            .lerp(self.sun_colour(), FOG_SUN_TINT)
+            * u.air;
         (colour * alpha).extend(alpha)
     }
 
@@ -311,7 +312,8 @@ impl EffectsCpu {
         }
         let colour = self
             .ramp_colour(u.haze_row, SMOKE_COLOUR_POS)
-            .lerp(self.sun_colour(), FOG_SUN_TINT);
+            .lerp(self.sun_colour(), FOG_SUN_TINT)
+            * u.air;
         (colour * alpha).extend(alpha)
     }
 
@@ -407,21 +409,15 @@ impl EffectsCpu {
         let toward_sun = dir.dot(u.sun_dir.truncate()).max(0.0).powf(4.0) * HAZE_SUN_TINT;
         let tint = self
             .ramp_colour(u.haze_row, band as f32 / 4.0)
-            .lerp(self.sun_colour(), toward_sun);
+            .lerp(self.sun_colour(), toward_sun)
+            * u.air;
         let sources = source::HAZE | if toward_sun > 0.0 { source::SUN } else { 0 };
         (surface.lerp(tint, amount), sources)
     }
 
-    fn bright(c: Vec4) -> Vec3 {
-        let top = max3(c.truncate());
-        if top <= 1.0 {
-            Vec3::ZERO
-        } else {
-            c.truncate() * ((top - 1.0) / top)
-        }
-    }
-
-    /// Both passes over a whole frame.
+    /// Both passes over a whole frame. The shader leaves HDR for the bloom
+    /// and the tone curve; here it is brought into range by its largest
+    /// channel, which keeps its hue.
     pub fn composite(&self, input: &CompositeInput) -> Vec<CompositePixel> {
         let (w, h) = (input.width, input.height);
         let index = |x: i32, y: i32| {
@@ -432,20 +428,6 @@ impl EffectsCpu {
             .map(|(x, y)| self.pixel_ray(x, y, w, h, input.depth[(y * w + x) as usize]))
             .collect();
         let effects: Vec<(Vec4, u8)> = rays.iter().map(|ray| self.effects_pixel(ray)).collect();
-        let taps: [(i32, i32, f32); 12] = [
-            (1, 0, 0.16),
-            (-1, 0, 0.16),
-            (0, 1, 0.16),
-            (0, -1, 0.16),
-            (2, 2, 0.08),
-            (-2, 2, 0.08),
-            (2, -2, 0.08),
-            (-2, -2, 0.08),
-            (4, 0, 0.04),
-            (-4, 0, 0.04),
-            (0, 4, 0.04),
-            (0, -4, 0.04),
-        ];
         let mut out = Vec::with_capacity(rays.len());
         for y in 0..h as i32 {
             for x in 0..w as i32 {
@@ -461,17 +443,7 @@ impl EffectsCpu {
                     self.haze(surface, ray.surface, ray.dir)
                 };
                 sources |= base_sources;
-                let mut colour = base * (1.0 - fx.w) + fit_range(fx.truncate());
-                let mut bloom = Self::bright(fx) * 0.2;
-                for (dx, dy, weight) in taps {
-                    let (tap, tap_sources) = effects[index(x + dx, y + dy)];
-                    let b = Self::bright(tap);
-                    if b != Vec3::ZERO {
-                        sources |= tap_sources & source::FIRE;
-                    }
-                    bloom += b * weight;
-                }
-                colour = fit_range(colour + bloom * self.uniform.bloom_strength);
+                let colour = fit_range(base * (1.0 - fx.w) + fx.truncate());
                 let covered = sources != 0;
                 let rgb = if covered {
                     colour.to_array().map(linear_to_srgb)
