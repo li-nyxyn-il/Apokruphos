@@ -51,6 +51,73 @@ impl World {
         (left == 0, events)
     }
 
+    /// How many items like this are in the party's packs. Worn items are not
+    /// counted.
+    pub(super) fn party_carries(&self, wanted: impl Fn(&Item) -> bool) -> u32 {
+        self.party()
+            .filter_map(|person| person.sheet.as_ref())
+            .flat_map(|sheet| &sheet.inventory)
+            .filter(|item| wanted(item))
+            .fold(0, |sum, item| sum.saturating_add(item.count))
+    }
+
+    /// Takes `count` items like this out of the party's packs, the player's
+    /// first. Nothing they do when spent happens. The caller has checked
+    /// that they are there ([`World::party_carries`]).
+    pub(super) fn take_from_party(&mut self, count: u32, wanted: impl Fn(&Item) -> bool) {
+        let mut left = count;
+        let mut party: Vec<_> = self.people.iter_mut().filter(|p| p.in_party).collect();
+        party.sort_by_key(|person| !person.is_player());
+        for sheet in party.into_iter().filter_map(|p| p.sheet.as_mut()) {
+            for item in sheet.inventory.iter_mut().filter(|item| wanted(item)) {
+                let taken = item.count.min(left);
+                item.count -= taken;
+                left -= taken;
+            }
+            sheet.inventory.retain(|item| item.count > 0);
+        }
+        debug_assert_eq!(left, 0, "the packs were checked");
+    }
+
+    /// Leaves `count` of the item called `name` behind: [`Command::Drop`].
+    pub(super) fn drop_item(
+        &mut self,
+        name: String,
+        count: u32,
+    ) -> Result<Vec<Event>, CommandError> {
+        let name = name.trim().to_string();
+        let named = |item: &Item| item.name == name;
+        let spare = |item: &Item| named(item) && !item.story;
+        if count == 0 {
+            return Err(CommandError::NotCarrying(name));
+        }
+        let spares = self.party_carries(spare);
+        if spares < count {
+            return Err(if self.party_carries(named) > spares {
+                CommandError::PartOfAStory(name)
+            } else {
+                CommandError::NotCarrying(name)
+            });
+        }
+        self.take_from_party(count, spare);
+        Ok(vec![Event::Dropped { item: name, count }])
+    }
+
+    /// What everything in the party's packs weighs. What they wear is not
+    /// counted, and neither are coins and story items ([`Item::load`]).
+    pub fn party_load(&self) -> u32 {
+        self.party()
+            .filter_map(|person| person.sheet.as_ref())
+            .flat_map(|sheet| &sheet.inventory)
+            .fold(0, |sum, item| sum.saturating_add(item.load()))
+    }
+
+    /// The most the party can carry and still set off, travelling as it does
+    /// now ([`TravelMode::load_limit`]).
+    pub fn party_load_limit(&self) -> u32 {
+        self.travel_mode.load_limit(self.party().count() as u32)
+    }
+
     /// What the whole party's coins are worth together, in copper. Stops at
     /// [`u32::MAX`].
     pub fn party_purse(&self) -> u32 {

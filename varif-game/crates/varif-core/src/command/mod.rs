@@ -324,6 +324,10 @@ pub enum Command {
     /// in the pack. Consumed effects do not fire. When any reveal among
     /// them would be refused, none of them fires.
     Use { item: String },
+    /// Leave `count` of an item behind for good, out of the packs of the
+    /// whole party, the player's first. Accepted on the road. Worn items
+    /// and story items are not dropped.
+    Drop { item: String, count: u32 },
     /// Tell the player of a crossing, or mark an area of the map explored,
     /// for anything the host raises: exploring, a quest, a test. Accepted on
     /// the road. Raises an event only when something is new
@@ -544,6 +548,7 @@ impl World {
                     | Command::Equip { .. }
                     | Command::Unequip { .. }
                     | Command::Use { .. }
+                    | Command::Drop { .. }
                     | Command::Reveal { .. }
                     | Command::SetCrossingState { .. }
                     | Command::SetSchedule { .. }
@@ -613,6 +618,7 @@ impl World {
             Command::SetAttitude { person, index } => self.set_attitude(person, index),
             Command::Equip { item, slot } => self.equip(item, slot),
             Command::Unequip { slot } => self.unequip(slot),
+            Command::Drop { item, count } => self.drop_item(item, count),
             Command::Use { item } => self.use_item(item),
             Command::Reveal { knowledge } => self.learn(&knowledge, RevealSource::Direct),
             Command::SetCrossingState { crossing, state } => {

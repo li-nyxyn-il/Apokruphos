@@ -83,6 +83,14 @@ pub enum CommandError {
     UnknownCrossing(String),
     /// A crossing on the road is closed to the party's travel mode.
     CrossingClosed(String),
+    /// The party carries more than it can set off with
+    /// ([`crate::World::party_load`]).
+    Overloaded {
+        load: u32,
+        limit: u32,
+    },
+    /// The item has a part in a story and cannot be left behind.
+    PartOfAStory(String),
     /// The person is somewhere other than where the party stands.
     NotHere,
     /// The person will not join the party.
@@ -323,6 +331,14 @@ impl fmt::Display for CommandError {
             CommandError::UnknownCrossing(key) => write!(f, "there is no crossing \"{key}\""),
             CommandError::CrossingClosed(key) => {
                 write!(f, "the crossing \"{key}\" is closed to the party")
+            }
+            CommandError::Overloaded { load, limit } => write!(
+                f,
+                "the party carries {} too much to set off ({load} of {limit}); sell or drop something first",
+                load.saturating_sub(*limit)
+            ),
+            CommandError::PartOfAStory(name) => {
+                write!(f, "\"{name}\" may matter later, so the party keeps it")
             }
             CommandError::AreaTooLarge => write!(
                 f,

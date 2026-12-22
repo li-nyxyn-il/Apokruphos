@@ -312,6 +312,11 @@ pub(super) fn sheet(world: &World) {
             }
         }
     }
+    println!(
+        "  The party's packs weigh {} of {}.",
+        world.party_load(),
+        world.party_load_limit()
+    );
     if sheet.equipped.is_empty() {
         println!("  Wearing nothing.");
     } else {
@@ -356,6 +361,24 @@ pub(super) fn unequip(world: &mut World, rest: &str) {
         return;
     };
     run(world, Command::Unequip { slot });
+}
+
+pub(super) fn drop_item(world: &mut World, rest: &str) {
+    if rest.is_empty() {
+        println!("Usage: drop <item>, or drop <n> <item>");
+        return;
+    }
+    let (count, item) = rest
+        .split_once(' ')
+        .and_then(|(count, item)| Some((count.parse().ok()?, item)))
+        .unwrap_or((1, rest));
+    run(
+        world,
+        Command::Drop {
+            item: item.to_string(),
+            count,
+        },
+    );
 }
 
 pub(super) fn look(world: &World) {

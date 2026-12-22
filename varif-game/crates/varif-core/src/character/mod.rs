@@ -297,7 +297,8 @@ impl Role {
     }
 }
 
-/// Weight of one food, water, wood or copper. Nothing reads this yet.
+/// Weight of one food, water or wood, and of goods that say nothing of it.
+/// Coins weigh nothing ([`Item::load`]).
 pub const SUPPLY_WEIGHT: u32 = 1;
 /// What one food, water or wood is worth, in copper. Nothing reads this yet.
 /// A coin is worth its [`ItemType::coin_value`].

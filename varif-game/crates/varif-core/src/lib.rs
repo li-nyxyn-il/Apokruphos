@@ -206,7 +206,8 @@ pub use trade::{
 };
 pub use trip::NpcPosition;
 pub use units::{
-    on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, WALK_MINUTES_PER_LEAGUE,
+    on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, HORSE_LOAD, PERSON_LOAD,
+    WAGON_LOAD, WALK_MINUTES_PER_LEAGUE,
 };
 pub use weather::{
     absolute_hour, weather_at, Climate, Climates, Season, SeasonTable, SkyState, Visibility,

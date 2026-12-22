@@ -184,6 +184,13 @@ pub const fn time_on_foot(distance: Distance) -> GameMinutes {
     GameMinutes(distance.0)
 }
 
+/// The weight one person can carry and set off. PLACEHOLDER.
+pub const PERSON_LOAD: u32 = 40;
+/// What a horse adds to that. PLACEHOLDER.
+pub const HORSE_LOAD: u32 = 80;
+/// What a wagon and its oxen add. PLACEHOLDER.
+pub const WAGON_LOAD: u32 = 1_000;
+
 /// How the party travels (Casimir, 1 Dec 2026). Each mode covers its own
 /// distance in a game minute, by [`Terrain`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -216,6 +223,21 @@ impl TravelMode {
             TravelMode::Horse => "on horseback",
             TravelMode::Caravan => "by caravan",
         }
+    }
+
+    /// The weight a party of `people` can set off with in this mode: 40 for
+    /// each person, 80 more for each horse when riding, one apiece, and
+    /// 1,000 more for a caravan's wagon. PLACEHOLDER numbers.
+    ///
+    /// ASSUMPTION: the mode stands for the animals until the party owns
+    /// them (plan track Q5 and Q6).
+    pub fn load_limit(self, people: u32) -> u32 {
+        let carried = people.saturating_mul(PERSON_LOAD);
+        carried.saturating_add(match self {
+            TravelMode::OnFoot => 0,
+            TravelMode::Horse => people.saturating_mul(HORSE_LOAD),
+            TravelMode::Caravan => WAGON_LOAD,
+        })
     }
 
     /// The pace on `terrain`: `(walk_minutes, game_minutes)`, the distance

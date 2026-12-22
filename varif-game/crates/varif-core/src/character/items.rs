@@ -300,7 +300,7 @@ pub struct Equipped {
 /// One stack in an inventory.
 ///
 /// `count` is how many are carried, and it is the only field a rule spends.
-/// Weight, value, durability and rarity are stored for later. Two supplies of the
+/// Durability and rarity are stored for later. Two supplies of the
 /// same [`ItemType`] are one stack. Two goods are one stack when the name matches.
 /// Effects are stored on the stack and saved with it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,7 +308,8 @@ pub struct Item {
     pub name: String,
     #[serde(rename = "type")]
     pub item_type: ItemType,
-    /// How heavy one of the stack is.
+    /// How heavy one of the stack is. [`Item::load`] is what the party
+    /// carries of it.
     #[serde(default = "supply_weight")]
     pub weight: u32,
     /// What one of the stack is worth, in copper. Paying with coins reads
@@ -383,8 +384,22 @@ impl Item {
         }
     }
 
-    /// Supplies stack by type. Goods stack by name.
+    /// What carrying the whole stack weighs. Coins and story items weigh
+    /// nothing.
+    pub fn load(&self) -> u32 {
+        if self.story || self.item_type.coin_value().is_some() {
+            0
+        } else {
+            self.weight.saturating_mul(self.count)
+        }
+    }
+
+    /// Supplies stack by type. Goods stack by name. A story item never
+    /// stacks with an ordinary one, so neither takes on the other's rules.
     pub(crate) fn stacks_with(&self, other: &Item) -> bool {
+        if self.story != other.story {
+            return false;
+        }
         match self.item_type {
             ItemType::Goods => other.item_type == ItemType::Goods && other.name == self.name,
             kind => other.item_type == kind,

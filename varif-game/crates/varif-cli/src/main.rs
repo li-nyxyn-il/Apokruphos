@@ -112,6 +112,8 @@ Commands:
                   arms, gloves, head, back, main hand, off hand, robes, neck
   unequip <slot>  put a worn item back in the pack
   use <item>      use an item in the pack; it stays there
+  drop <item>     leave one behind for good
+  drop <n> <item> leave that many behind
   reveal crossing <key>
                   tell the player of a crossing, as a guide or a map would
   reveal area <x> <y> <x> <y>
@@ -566,6 +568,7 @@ fn run_line(
         }
         "equip" => equip(world, rest),
         "unequip" => unequip(world, rest),
+        "drop" => drop_item(world, rest),
         "use" => {
             if rest.is_empty() {
                 println!("Usage: use <item>");
