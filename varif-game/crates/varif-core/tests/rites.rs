@@ -241,7 +241,8 @@ fn only_a_willing_kraiark_who_knows_it_offers_the_litany() {
     ] {
         assert_eq!(offered(key, change), expected, "{case}");
     }
-    // Every Kraiark holds the office, and two of them know the litany.
+    // Every Kraiark holds the office, and so does the Hylvannus of Yhlgrym.
+    // Three of them know the litany.
     let mut knows = Vec::new();
     for (index, person) in world.people.iter().enumerate() {
         let Some(sheet) = &person.sheet else { continue };
@@ -249,7 +250,7 @@ fn only_a_willing_kraiark_who_knows_it_offers_the_litany() {
         let holds = world.has_role(id, &FactionId::ECUMENCI, &kraiark);
         assert_eq!(
             holds,
-            sheet.background.starts_with("Kraiark"),
+            sheet.background.starts_with("Kraiark") || person.key == "hylvannus-ohtys",
             "{}",
             person.key
         );
@@ -258,7 +259,7 @@ fn only_a_willing_kraiark_who_knows_it_offers_the_litany() {
         }
     }
     knows.sort_unstable();
-    assert_eq!(knows, ["drakos", "jonnoj"]);
+    assert_eq!(knows, ["drakos", "hylvannus-ohtys", "jonnoj"]);
 }
 
 /// A Kraiark in the party brings the office into the fight, and the sheet

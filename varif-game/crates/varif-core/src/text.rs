@@ -650,6 +650,11 @@ pub fn event_line(world: &World, event: &Event) -> String {
         Event::Spared { person, .. } => {
             format!("{} is left to get up.", person_name(world, *person))
         }
+        Event::WoundTaken { person, severity } => format!(
+            "{} has a {} wound.",
+            person_name(world, *person),
+            severity.name()
+        ),
         Event::WoundHealed { person, severity } => format!(
             "{}'s {} wound has healed.",
             person_name(world, *person),

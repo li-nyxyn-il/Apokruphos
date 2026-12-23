@@ -1,0 +1,59 @@
+// Made with `varif gen-npcs`, seed 192, region maphlia. One of the betrothed pair of
+// the quest yhlgrym-initiation. INVENTED: who they are, and their lines.
+(
+    key: "elyssa-jhoryll",
+    name: "Elyssa Jhoryll",
+    title: "Nivisi",
+    at: "sthepenhall",
+    site: Some("inn"),
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 25,
+        sex: Some(Female),
+        blood: Red,
+        heritage: Maphlian,
+        akstada: Vagybonde,
+        health: 100,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 100,
+        resilience_max: 100,
+        vitality_bonus: 0,
+        tongues: [
+            Maphlian,
+        ],
+        background: "Nivisi of the Line of Jhoryll",
+        primary: "line-jhoryll",
+        secondary: [],
+        level: 1,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [
+        (
+            bucket: Friendliness(Average),
+            text: "Greetings, Nivisi.",
+            reply: "Varigrotz, pylgrym.",
+        ),
+        (
+            bucket: Attitude(Average),
+            text: "What is the Line of Jhoryll?",
+            reply: "A Line of the Neck. Ask my elders for the rest.",
+        ),
+        (
+            bucket: Farewell,
+            text: "Farewell.",
+            reply: "The Line of Jhoryll wishes you a safe road.",
+        ),
+    ],
+    schedule: (
+        spans: [],
+    ),
+    tree: None,
+    sprites: [],
+)

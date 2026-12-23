@@ -548,6 +548,11 @@ pub enum Event {
         person: PersonId,
         by: Option<PersonId>,
     },
+    /// A wound that no fight gave, such as an oath's cut.
+    WoundTaken {
+        person: PersonId,
+        severity: Severity,
+    },
     /// A wound closed ([`crate::combat::Wound`]).
     WoundHealed {
         person: PersonId,
