@@ -5807,6 +5807,7 @@ dependencies = [
  "bevy",
  "bevy_egui",
  "flate2",
+ "image",
  "js-sys",
  "naga",
  "ron",
