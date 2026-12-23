@@ -67,7 +67,13 @@ fn coins_story_items_and_what_is_worn_weigh_nothing() {
     assert_eq!(world.party_load(), before);
     let item = "Trail Shoes".to_string();
     let slot = EquipSlot::Shoes;
-    world.apply(Command::Equip { item, slot }).unwrap();
+    world
+        .apply(Command::Equip {
+            item,
+            slot,
+            who: None,
+        })
+        .unwrap();
     assert_eq!(world.party_load(), before - 1);
 }
 

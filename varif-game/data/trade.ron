@@ -28,13 +28,28 @@
         (key: "gloves", label: "Trail gloves", item: (name: "Trail Gloves", type: Goods, weight: 1, value: 20, count: 1, slot: Gloves)),
         (key: "hood", label: "Trail hood", item: (name: "Trail Hood", type: Goods, weight: 1, value: 20, count: 1, slot: Head)),
         (key: "roll", label: "Trail roll", item: (name: "Trail Roll", type: Goods, weight: 1, value: 20, count: 1, slot: Back)),
-        (key: "staff", label: "Trail staff", item: (name: "Trail Staff", type: Goods, weight: 1, value: 20, count: 1, slot: MainHand)),
-        (key: "knife", label: "Trail knife", item: (name: "Trail Knife", type: Goods, weight: 1, value: 20, count: 1, slot: OffHand)),
         (key: "torc", label: "Trail torc", item: (name: "Trail Torc", type: Goods, weight: 1, value: 20, count: 1, slot: Neck)),
         (key: "coat", label: "Trail coat", item: (name: "Trail Coat", type: Goods, weight: 1, value: 60, count: 1, slot: Body)),
         (key: "robes", label: "Trail robes", item: (name: "Trail Robes", type: Goods, weight: 1, value: 60, count: 1, slot: Robes)),
         (key: "cloak", label: "Common cloak", item: (name: "Common Cloak", type: Goods, weight: 1, value: 60, count: 1, slot: Back)),
         (key: "tunic", label: "Common tunic", item: (name: "Common Tunic", type: Goods, weight: 1, value: 60, count: 1, slot: Body)),
+
+        // Weapons. PLACEHOLDER: the set and every number, until Casimir has
+        // his own; the kinds are those the manuscript names. A hit deals from
+        // `min` to `max`, less about 5 on someone unhurt, and bare hands deal 1
+        // to 4. `class` is the skill it is wielded with. A bow reaches Far and
+        // everything else Engaged; arrows are not counted. Who carries what
+        // is in data/arms.ron. The Four Swords wait for Casimir.
+        (key: "staff", label: "Trail staff", item: (name: "Trail Staff", type: Goods, weight: 1, value: 20, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 6, max: 12, reach: Engaged, kind: Blunt, class: Brawl)))])),
+        (key: "club", label: "Club", item: (name: "Club", type: Goods, weight: 3, value: 10, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 7, max: 15, reach: Engaged, kind: Blunt, class: Brawl)))])),
+        (key: "knife", label: "Trail knife", item: (name: "Trail Knife", type: Goods, weight: 1, value: 20, count: 1, slot: OffHand, effects: [(kind: Equipment, payload: Weapon((min: 6, max: 11, reach: Engaged, kind: Cut, class: Blade)))])),
+        (key: "dagger", label: "Dagger", item: (name: "Dagger", type: Goods, weight: 1, value: 40, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 7, max: 13, reach: Engaged, kind: Pierce, class: Blade)))])),
+        (key: "hatchet", label: "Hatchet", item: (name: "Hatchet", type: Goods, weight: 2, value: 30, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 6, max: 17, reach: Engaged, kind: Cut, class: Blade)))])),
+        (key: "sword", label: "Sword", item: (name: "Sword", type: Goods, weight: 3, value: 160, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 10, max: 20, reach: Engaged, kind: Cut, class: Blade)))])),
+        (key: "hunting-spear", label: "Hunting spear", item: (name: "Hunting Spear", type: Goods, weight: 3, value: 40, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 8, max: 15, reach: Engaged, kind: Pierce, class: Spear)))])),
+        (key: "war-spear", label: "War spear", item: (name: "War Spear", type: Goods, weight: 4, value: 100, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 11, max: 18, reach: Engaged, kind: Pierce, class: Spear)))])),
+        (key: "hunting-bow", label: "Hunting bow", item: (name: "Hunting Bow", type: Goods, weight: 2, value: 60, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 7, max: 13, reach: Far, kind: Pierce, class: Bow)))])),
+        (key: "war-bow", label: "War bow", item: (name: "War Bow", type: Goods, weight: 3, value: 140, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 9, max: 17, reach: Far, kind: Pierce, class: Bow)))])),
 
         // What stables sell: it goes in nobody's pack, so it has no weight.
         // Prices are from the design page (300, 150 and 500).
@@ -89,17 +104,20 @@
         // PLACEHOLDER: made with gen-npcs, until Casimir names who trades here.
         (person: "merchant-maphlia-landyn", stall: "market", purse: 200, stock: {
             "ration": 20, "water": 20, "firewood": 20, "corn": 10, "metal": 2, "timber": 0,
+            "club": 1, "dagger": 1, "hatchet": 1, "hunting-spear": 1, "hunting-bow": 1, "sword": 0, "war-spear": 0, "war-bow": 0,
             "shoes": 2, "breeches": 2, "gloves": 2, "hood": 2, "roll": 2, "cloak": 1, "tunic": 1,
             "bracers": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0,
         }),
         // PLACEHOLDER: made with gen-npcs, until Casimir names who trades here.
         (person: "merchant-maphlia-vylynel", stall: "market", purse: 200, stock: {
             "ration": 20, "water": 20, "firewood": 20, "corn": 20, "furs": 2, "peppers": 2, "salt": 6,
+            "club": 2, "dagger": 1, "hatchet": 2, "hunting-spear": 2, "hunting-bow": 1, "sword": 1, "war-spear": 0, "war-bow": 0,
             "shoes": 2, "gloves": 2, "staff": 2, "knife": 2, "cloak": 1, "tunic": 1,
             "breeches": 0, "bracers": 0, "hood": 0, "roll": 0, "torc": 0, "coat": 0, "robes": 0,
         }),
         (person: "syla", stall: "market", purse: 200, stock: {
             "ration": 20, "water": 20, "firewood": 20, "timber": 2, "metal": 6, "furs": 2, "salt": 4, "peppers": 1,
+            "club": 1, "dagger": 2, "hatchet": 2, "hunting-spear": 1, "hunting-bow": 1, "sword": 2, "war-spear": 2, "war-bow": 1,
             "shoes": 2, "hood": 2, "gloves": 2, "cloak": 2,
             "breeches": 0, "bracers": 0, "roll": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0, "tunic": 0,
         }),

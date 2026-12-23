@@ -369,12 +369,23 @@ pub enum Command {
     /// Set an NPC's attitude toward the player, from [`MIN_ATTITUDE`] to
     /// [`MAX_ATTITUDE`]. The player has no attitude.
     SetAttitude { person: PersonId, index: u32 },
-    /// Wear an item from the player's pack in `slot`. The item leaves the
+    /// Wear an item from the party's packs in `slot`. The item leaves the
     /// pack. The slot refuses an item that does not fit it, and a slot that
-    /// already holds something.
-    Equip { item: String, slot: EquipSlot },
-    /// Take the item in `slot` off and return it to the player's pack.
-    Unequip { slot: EquipSlot },
+    /// already holds something. `who` is the one of the party who wears it,
+    /// the player when `None`.
+    Equip {
+        item: String,
+        slot: EquipSlot,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        who: Option<PersonId>,
+    },
+    /// Take the item in `slot` off and return it to its wearer's pack.
+    /// `who` is as for [`Command::Equip`].
+    Unequip {
+        slot: EquipSlot,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        who: Option<PersonId>,
+    },
     /// Fire the use effects of an item in the player's pack. The item stays
     /// in the pack. Consumed effects do not fire. When any reveal among
     /// them would be refused, none of them fires.
@@ -784,8 +795,8 @@ impl World {
             Command::RecordCrime(report) => self.record_crime(report),
             Command::ResolveCrime { id, status } => self.resolve_crime(id, status),
             Command::SetAttitude { person, index } => self.set_attitude(person, index),
-            Command::Equip { item, slot } => self.equip(item, slot),
-            Command::Unequip { slot } => self.unequip(slot),
+            Command::Equip { item, slot, who } => self.equip(item, slot, who),
+            Command::Unequip { slot, who } => self.unequip(slot, who),
             Command::Drop { item, count } => self.drop_item(item, count),
             Command::Use { item } => self.use_item(item),
             Command::Reveal { knowledge } => self.learn(&knowledge, RevealSource::Direct),

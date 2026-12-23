@@ -38,7 +38,33 @@
         ],
         level: 1,
         inventory: [],
-        equipped: [],
+        equipped: [
+            (
+                slot: MainHand,
+                item: (
+                    name: "Sword",
+                    type: Goods,
+                    weight: 3,
+                    value: 160,
+                    count: 1,
+                    durability: 1,
+                    rarity: Basic,
+                    slot: Some(MainHand),
+                    effects: [
+                        (
+                            kind: Equipment,
+                            payload: Weapon((
+                                min: 10,
+                                max: 20,
+                                reach: Engaged,
+                                kind: Cut,
+                                class: Blade,
+                            )),
+                        ),
+                    ],
+                ),
+            ),
+        ],
     )),
     dialogue: [],
     schedule: (
