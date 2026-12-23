@@ -3,6 +3,7 @@
 
 use crate::character::{Character, Tongue};
 use crate::mob::MobId;
+use crate::tongues::FLUENT;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
@@ -12,7 +13,10 @@ use std::sync::OnceLock;
 pub const RITE_LITANY: u32 = 40;
 /// Added for knowing the spirit's name.
 pub const RITE_NAME: u32 = 20;
-/// Added for speaking Yhlgori, the tongue of the litany.
+/// Added for each level of Yhlgori, the tongue of the litany, below
+/// [`FLUENT`].
+pub const RITE_YHLGORI_LEVEL: u32 = 3;
+/// Added for speaking Yhlgori fluently.
 pub const RITE_YHLGORI: u32 = 20;
 /// Willpower is divided by this and added.
 pub const RITE_WILLPOWER_PER_POINT: u32 = 10;
@@ -57,10 +61,26 @@ pub fn litany() -> &'static Litany {
 pub struct RiteLore {
     pub litany: bool,
     pub names: Vec<MobId>,
-    /// Speaks Yhlgori.
-    pub yhlgori: bool,
+    /// The level they hold Yhlgori at. A fight saved before levels existed
+    /// says only whether they speak it.
+    #[serde(deserialize_with = "level_or_spoken")]
+    pub yhlgori: u32,
     /// Holds the role of Kraiark. A sheet does not say, so the world sets it.
     pub kraiark: bool,
+}
+
+fn level_or_spoken<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u32, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Held {
+        Spoken(bool),
+        Level(u32),
+    }
+    Ok(match Held::deserialize(from)? {
+        Held::Spoken(true) => FLUENT,
+        Held::Spoken(false) => 0,
+        Held::Level(level) => level,
+    })
 }
 
 impl RiteLore {
@@ -69,7 +89,7 @@ impl RiteLore {
         RiteLore {
             litany: sheet.litany,
             names: sheet.spirit_names.clone(),
-            yhlgori: sheet.tongues.contains(&Tongue::Yhlgori),
+            yhlgori: sheet.tongue_level(Tongue::Yhlgori),
             kraiark: false,
         }
     }
@@ -112,9 +132,11 @@ impl RiteLore {
         } else {
             missing.push(RiteLack::Name);
         }
-        if self.yhlgori {
-            chance = chance.saturating_add(RITE_YHLGORI);
-        } else {
+        chance = chance.saturating_add(match self.yhlgori {
+            FLUENT.. => RITE_YHLGORI,
+            level => level * RITE_YHLGORI_LEVEL,
+        });
+        if self.yhlgori < FLUENT {
             missing.push(RiteLack::Yhlgori);
         }
         if self.kraiark {

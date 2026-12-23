@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy_egui::egui;
 use varif_core::combat::Severity;
-use varif_core::{mobs, Command, DebugCommand, PersonId, Stat, World};
+use varif_core::{mobs, Command, DebugCommand, PersonId, Stat, Tongue, World, FLUENT};
 
 use super::{debug, DevMenu};
 
@@ -171,6 +171,25 @@ pub(super) fn people_tab(
     if person.is_player() && !person.dead && ui.button("Kill (shows the closing page)").clicked() {
         debug(out, DebugCommand::SlayPylgrym);
     }
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Tongues");
+        for tongue in Tongue::ALL {
+            let level = sheet.studied_level(tongue);
+            let mut wanted = level;
+            ui.label(tongue.name());
+            ui.add(egui::DragValue::new(&mut wanted).range(0..=FLUENT));
+            if wanted != level {
+                debug(
+                    out,
+                    DebugCommand::SetTongue {
+                        person: id,
+                        tongue,
+                        level: wanted,
+                    },
+                );
+            }
+        }
+    });
     if !person.is_player() {
         ui.separator();
         if let Some(attitude) = sheet.role.attitude() {

@@ -42,7 +42,7 @@ use varif_core::trade::regard_words;
 use varif_core::{
     load_world_with_quests, read_factions_file, trade_book, Command, CrossingState, Distance,
     EquipSlot, Event, GameMinutes, GameSave, Itinerary, Knowledge, MapCell, PersonId, PlaceId,
-    TimeMode, TravelMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    Teacher, TimeMode, Tongue, TravelMode, World, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -97,6 +97,9 @@ Commands:
   rite            in camp, list who could speak the rite over what haunts you,
                   with their odds
   rite <number>   speak that one; a mistake wakes the spirit
+  study           list the tongues you can study here today
+  study <tongue>  study one: an evening in camp with a companion who
+                  speaks it, or a day at a nedia; one lesson a day
   pack            pack up the camp; this takes an hour
   wait <hours>    wait from {MIN_WAIT_HOURS} to {MAX_WAIT_HOURS} hours; on the road an encounter
                   stops the wait and the rest of the order is not spent
@@ -594,6 +597,7 @@ fn run_line(
             run(world, Command::Rest);
         }
         "rite" => rite(world, rest),
+        "study" => study(world, rest),
         "pack" => {
             run(world, Command::PackUp);
         }

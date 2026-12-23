@@ -140,6 +140,23 @@ pub enum Event {
         /// How many deeds it counts as.
         worth: u32,
     },
+    /// The player had a lesson in a tongue, from a companion or, with no
+    /// `teacher`, at a nedia ([`crate::tongues`]).
+    Studied {
+        person: PersonId,
+        tongue: Tongue,
+        teacher: Option<PersonId>,
+        hours: u32,
+    },
+    /// Someone learned some of a tongue, by study or by talking.
+    TongueLearned {
+        person: PersonId,
+        tongue: Tongue,
+        /// The hundredths of it they now have.
+        learned: u32,
+        /// The level this brought them to, when it is a new one.
+        risen_to: Option<u32>,
+    },
     /// After a night's sleep, a party member's deeds raised their level.
     LevelTaken {
         person: PersonId,

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use bevy_egui::egui;
 use varif_core::{
     load_world_with, read_world_text, Distance, PersonFile, PlaceKind, Region, RegionId, Site,
-    SiteKind, Temple, World, WorldFile,
+    SiteKind, Temple, Tongue, World, WorldFile,
 };
 
 use super::widgets::{enum_combo, key_combo};
@@ -719,6 +719,7 @@ fn place_form(
             krypt_of: String::new(),
             rite: None,
             nedia: Vec::new(),
+            tongues: Vec::new(),
             ruined: false,
         });
     }
@@ -739,6 +740,19 @@ fn place_form(
                 let id = egui::Id::new(("temple_nedia", at));
                 if let Some(nedia) = list_field(ui, &mut world.drafts, id, &temple.nedia, typing) {
                     temple.nedia = nedia;
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Teaches");
+                for tongue in Tongue::ALL {
+                    let mut taught = temple.tongues.contains(&tongue);
+                    if ui.checkbox(&mut taught, tongue.name()).changed() {
+                        if taught {
+                            temple.tongues.push(tongue);
+                        } else {
+                            temple.tongues.retain(|other| *other != tongue);
+                        }
+                    }
                 }
             });
             ui.checkbox(&mut temple.ruined, "Ruined");

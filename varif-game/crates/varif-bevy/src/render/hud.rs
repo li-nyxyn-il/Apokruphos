@@ -6,11 +6,13 @@
 //! button's laid-out box, so mouse and touch share one path. The map
 //! ignores a tap that lands on a panel.
 
+use std::borrow::Cow;
+
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::combat::CampRite;
-use varif_core::{PlaceId, TimeMode, World as VarifWorld};
+use varif_core::{PlaceId, TimeMode, Tongue, World as VarifWorld};
 
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::{perform_actions, HudAction, MapOpen, OpenPages};
@@ -62,6 +64,9 @@ pub struct HudState {
     pub in_town: bool,
     /// The 3D view walks the ground in first person.
     pub first_person: bool,
+    /// The tongues that can be studied here today, in [`Tongue::ALL`]'s
+    /// order.
+    pub lessons: [bool; Tongue::ALL.len()],
     /// A conversation, a fight, the journal or the packs are open. The bar
     /// offers nothing meanwhile: what is open has the buttons.
     pub talking: bool,
@@ -79,6 +84,10 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::Travel | HudAction::MakeCamp => idle && !state.camped,
         HudAction::LeaveCaravan => idle && state.riding,
         HudAction::Rest | HudAction::PackUp => idle && state.camped,
+        HudAction::Study(tongue) => {
+            let at = Tongue::ALL.iter().position(|other| *other == tongue);
+            idle && at.is_some_and(|at| state.lessons[at])
+        }
         HudAction::ToggleClock | HudAction::Journal | HudAction::Pack => idle,
         HudAction::SpeakRite => idle && state.camped && state.can_speak_rite,
         HudAction::Skip => state.busy && !state.card,
@@ -89,8 +98,9 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
 }
 
 /// The words on a button. `map_open` is the map looked at from a town.
-pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static str {
-    match action {
+pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'static, str> {
+    let words = match action {
+        HudAction::Study(tongue) => return format!("Study {}", tongue.name()).into(),
         HudAction::ToggleMap if map_open => "Town",
         HudAction::ToggleMap => "Map",
         HudAction::Travel => "Travel",
@@ -109,7 +119,14 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static
         HudAction::Continue => "Continue",
         HudAction::NarrowView => "Narrower view",
         HudAction::WidenView => "Wider view",
-    }
+    };
+    words.into()
+}
+
+/// The buttons along the bottom and those for studying after them.
+fn bar_buttons() -> impl Iterator<Item = HudAction> {
+    BAR.into_iter()
+        .chain(Tongue::ALL.into_iter().map(HudAction::Study))
 }
 
 /// The buttons along the bottom, in order.
@@ -196,7 +213,7 @@ fn spawn_hud(mut commands: Commands) {
             Name::new("HUD buttons"),
         ))
         .with_children(|bar| {
-            for action in BAR {
+            for action in bar_buttons() {
                 bar.spawn(button(action));
             }
         });
@@ -358,6 +375,10 @@ fn show_buttons(
             *mode.get() == Mode::Place && super::view2d::town::in_a_town(world)
         },
         first_person,
+        lessons: {
+            let lessons = world.lessons();
+            Tongue::ALL.map(|tongue| lessons.iter().any(|lesson| lesson.tongue == tongue))
+        },
         // A fight takes only its own orders, like a conversation.
         talking: world.conversation.is_some() || world.fight.is_some() || pages.any(),
         riding: world.ride.is_some(),
@@ -376,15 +397,15 @@ fn show_buttons(
             if let Ok(mut text) = labels.get_mut(child) {
                 let words = if is_3d && button.0 == HudAction::ToggleMap {
                     if dropped_in {
-                        "Map"
+                        "Map".into()
                     } else if world.camped {
                         if on_map {
-                            "Camp"
+                            "Camp".into()
                         } else {
-                            "Map"
+                            "Map".into()
                         }
                     } else {
-                        "Drop in"
+                        "Drop in".into()
                     }
                 } else {
                     label(button.0, world.time_mode, map_open)
@@ -400,7 +421,7 @@ fn show_buttons(
                     (Some(settings), HudAction::WidenView) => {
                         format!("{words} ({} deg)", settings.first_person_fov())
                     }
-                    _ => words.to_string(),
+                    _ => words.into_owned(),
                 };
                 if text.0 != words {
                     text.0 = words;
@@ -464,6 +485,7 @@ mod tests {
         card: false,
         in_town: false,
         first_person: false,
+        lessons: [false; Tongue::ALL.len()],
         talking: false,
         riding: false,
     };
@@ -473,7 +495,7 @@ mod tests {
     #[test]
     fn the_buttons_follow_the_state() {
         let shown = |state| -> Vec<HudAction> {
-            BAR.into_iter()
+            bar_buttons()
                 .chain([HudAction::Continue])
                 .filter(|action| shows(*action, state))
                 .collect()
@@ -501,6 +523,17 @@ mod tests {
                 HudAction::Pack,
                 HudAction::ToggleClock
             ]
+        );
+        // Each tongue taught here has a button of its own.
+        let mut lessons = IDLE.lessons;
+        lessons[Tongue::ALL
+            .iter()
+            .position(|t| *t == Tongue::Aphlian)
+            .unwrap()] = true;
+        assert!(shown(HudState { lessons, ..camped }).contains(&HudAction::Study(Tongue::Aphlian)));
+        assert_eq!(
+            shown(HudState { lessons, ..camped }).len(),
+            shown(camped).len() + 1
         );
         let haunted = HudState {
             can_speak_rite: true,

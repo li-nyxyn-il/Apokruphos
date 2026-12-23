@@ -2,8 +2,8 @@
 
 use crate::calendar::{Date, HOURS_PER_DAY, MINUTES_PER_HOUR};
 use crate::character::{
-    Character, EffectKind, EffectPayload, EquipSlot, Equipped, Item, ItemType, Role, BASE_FATIGUE,
-    MAX_ATTITUDE, MIN_ATTITUDE,
+    Character, EffectKind, EffectPayload, EquipSlot, Equipped, Item, ItemType, Role, Tongue,
+    BASE_FATIGUE, MAX_ATTITUDE, MIN_ATTITUDE,
 };
 use crate::combat::{
     ActorKey, CombatEvent, Fate, FightCause, Outcome as FightOutcome, Plan, PlanError, ReasonTag,
@@ -54,6 +54,7 @@ mod items;
 mod journal;
 mod party;
 mod schedule;
+mod study;
 mod town;
 mod trade;
 mod travel;
@@ -270,6 +271,10 @@ pub enum Command {
     /// unless the site is marked as an inn. The date rolls only when those
     /// hours cross midnight.
     Sleep,
+    /// The player studies a tongue, once a day: an evening in the pitched
+    /// camp with a companion fluent in it, or a day at a nedia that teaches
+    /// it ([`World::lessons`]).
+    Study { tongue: Tongue },
     /// Take down the pitched camp. Takes [`PACK_UP_HOURS`]. The party cannot
     /// travel until it does.
     PackUp,
@@ -567,6 +572,7 @@ impl World {
                     | Command::ReturnToRoad { .. }
                     | Command::MakeCamp
                     | Command::Rest
+                    | Command::Study { .. }
                     | Command::PackUp
                     | Command::Wait { .. }
                     | Command::Step
@@ -632,6 +638,7 @@ impl World {
             Command::MakeCamp => self.make_camp(),
             Command::Rest => self.rest(),
             Command::Sleep => self.sleep(),
+            Command::Study { tongue } => self.study(tongue),
             Command::PackUp => self.pack_up(),
             Command::WriteJournal { text } => self.write_journal(text),
             Command::AddPlace { name, length } => self.add_place(name, length),

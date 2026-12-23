@@ -14,6 +14,7 @@
             krypt_of: "Grymsiere",
             rite: "Holy Oath and Unification Ceremony",
             nedia: ["History", "Ecumenycal monology"],
+            tongues: [Yhlgori, Shentz],
         ),
         sites: [
             (key: "gate", name: "North Gate", kind: Gate),
@@ -25,7 +26,7 @@
             (key: "market", name: "Market", kind: Market),
             (key: "palace", name: "Palace", kind: Palace),
         ],
-        notes: "gate: ASSUMPTION: one gate for both roads.\nnedia: The towers and courtyards on the nedia hyl.\ninn: ASSUMPTION\nfarms: The farms scattered about the Krypt.\nmarket: ASSUMPTION\npalace: ASSUMPTION",
+        notes: "gate: ASSUMPTION: one gate for both roads.\nnedia: The towers and courtyards on the nedia hyl. ASSUMPTION: the tongues it teaches.\ninn: ASSUMPTION\nfarms: The farms scattered about the Krypt.\nmarket: ASSUMPTION\npalace: ASSUMPTION",
     ),
     (
         key: "falls",
@@ -86,6 +87,7 @@
         temple: (
             krypt_of: "Drake",
             nedia: ["Law"],
+            tongues: [Yhlgori, Aphlian],
         ),
         sites: [
             (key: "gate", name: "Gate", kind: Gate),
@@ -94,7 +96,7 @@
             (key: "court", name: "City Court", kind: Court),
             (key: "inn", name: "Inn", kind: Inn),
         ],
-        notes: "Beyond the first leg. These come from the character and Beyond notes in the vault; where they sit on the map is mostly guessed.\nThe Krypt of Drake, home of the Hylvannus Kraiark of Law. Also written Drazihaim Hylhelm and Drazilhaim-Hylhelm; the 2024 notes put the Temple of Drake at Cascadia, in the northwestern Shentzlian valley.\ngate: ASSUMPTION\nkrypt: Home of the Hylvannus Kraiark of Law.\ninn: ASSUMPTION",
+        notes: "Beyond the first leg. These come from the character and Beyond notes in the vault; where they sit on the map is mostly guessed.\nThe Krypt of Drake, home of the Hylvannus Kraiark of Law. Also written Drazihaim Hylhelm and Drazilhaim-Hylhelm; the 2024 notes put the Temple of Drake at Cascadia, in the northwestern Shentzlian valley.\ngate: ASSUMPTION\nkrypt: Home of the Hylvannus Kraiark of Law.\nnedia: ASSUMPTION: the tongues it teaches.\ninn: ASSUMPTION",
     ),
     (
         key: "khoratzh",

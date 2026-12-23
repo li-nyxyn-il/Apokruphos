@@ -7,7 +7,9 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::{Command, Event, GameMinutes, PersonId, PlaceId, Terrain, World as VarifWorld};
+use varif_core::{
+    Command, Event, GameMinutes, PersonId, PlaceId, Terrain, Tongue, World as VarifWorld,
+};
 
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
 use super::mode::Mode;
@@ -34,6 +36,8 @@ pub enum HudAction {
     MakeCamp,
     Rest,
     PackUp,
+    /// Study a tongue with whoever teaches it here.
+    Study(Tongue),
     /// In camp, the surest speaker says the rite over the oldest haunt that
     /// has not heard one tonight.
     SpeakRite,
@@ -339,6 +343,7 @@ pub(crate) fn perform_actions(
             HudAction::MakeCamp => Command::MakeCamp,
             HudAction::Rest => Command::Rest,
             HudAction::PackUp => Command::PackUp,
+            HudAction::Study(tongue) => Command::Study { tongue: *tongue },
             HudAction::SpeakRite => match game.0.camp_rites().into_iter().next() {
                 Some(rite) => Command::SpeakRite {
                     speaker: rite.speaker,

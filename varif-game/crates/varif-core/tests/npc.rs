@@ -181,7 +181,8 @@ fn interacting_opens_a_conversation_with_the_lines_on_offer() {
     let events = world.apply(Command::Interact { person: jonnoj }).unwrap();
     assert!(matches!(
         events[..],
-        [Event::ConversationOpened { person, standing, .. }]
+        // He speaks Yhlgori, and the first talk of a day teaches a little.
+        [Event::ConversationOpened { person, standing, .. }, Event::TongueLearned { .. }]
             if person == jonnoj && standing.friendliness == 50
     ));
     assert_eq!(world.conversation, Some(jonnoj));

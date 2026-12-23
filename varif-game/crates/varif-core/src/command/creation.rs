@@ -84,6 +84,9 @@ impl World {
         sheet.heritage = setup.heritage;
         sheet.akstada = setup.akstada;
         sheet.tongues = setup.tongues;
+        sheet
+            .learning
+            .retain(|entry| !sheet.tongues.contains(&entry.tongue));
         sheet.background = setup.background.trim().to_string();
         sheet.primary = setup.primary;
         sheet.secondary = setup.secondary;
