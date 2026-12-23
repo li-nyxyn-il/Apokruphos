@@ -1,11 +1,10 @@
 //! Ways of drawing the same frames, to find which of them a graphics card
 //! gets wrong: `--trials <folder>` captures a few short paths once for each.
 //!
-//! Casimir's Intel Iris Plus on DirectX 12 draws the ground and the trees
-//! near the camera in shadow of themselves, lit only along the edges of
-//! their triangles. No other card tried does. The trials tell whether that
-//! comes of how the shadow maps' depth is clamped, of DirectX, or of too
-//! small a bias, and what the shadows and the distance cost.
+//! They were made to find why Casimir's Intel Iris Plus drew broken shadows
+//! on DirectX 12: with the depth clamped in a shader it drew them right, which
+//! is now how Windows draws ([`super::indirect_dx12`]). Vulkan crashed there,
+//! and a wide bias was only a little better.
 
 use crate::settings::{Graphics, Shadows};
 
@@ -15,8 +14,8 @@ pub enum Trial {
     /// As the game does.
     #[default]
     AsPlayed,
-    /// The shadow maps' depth is clamped by a shader, not by the card.
-    ShaderDepth,
+    /// The shadow maps' depth is clamped by the card, not by a shader.
+    CardDepth,
     /// Drawn by Vulkan.
     Vulkan,
     /// Shadows start [`WIDE_BIAS`] metres off what casts them.
@@ -31,7 +30,7 @@ pub const WIDE_BIAS: f32 = 0.5;
 impl Trial {
     pub const ALL: [Trial; 5] = [
         Trial::AsPlayed,
-        Trial::ShaderDepth,
+        Trial::CardDepth,
         Trial::Vulkan,
         Trial::WideBias,
         Trial::Least,
@@ -41,7 +40,7 @@ impl Trial {
     pub fn name(self) -> &'static str {
         match self {
             Trial::AsPlayed => "as-played",
-            Trial::ShaderDepth => "shader-depth",
+            Trial::CardDepth => "card-depth",
             Trial::Vulkan => "vulkan",
             Trial::WideBias => "wide-bias",
             Trial::Least => "least",
