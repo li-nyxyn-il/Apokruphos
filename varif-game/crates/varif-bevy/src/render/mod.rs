@@ -27,6 +27,7 @@ pub mod fps;
 pub mod hud;
 pub mod journal;
 pub mod palette;
+pub mod pylgrym;
 pub mod settings_page;
 pub mod strategic;
 pub mod trade;

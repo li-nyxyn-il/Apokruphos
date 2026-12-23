@@ -16,8 +16,9 @@ use bevy::window::PrimaryWindow;
 use varif_core::JournalQuest;
 
 use super::hud::{BlocksTaps, BUTTON, INK};
+use super::pylgrym::PYLGRYM_KEY;
 use crate::game::travel::{
-    perform_actions, CaptivesOpen, HudAction, JournalOpen, PackOpen, SettingsOpen,
+    perform_actions, CaptivesOpen, HudAction, JournalOpen, PackOpen, PylgrymOpen, SettingsOpen,
 };
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PageGesture;
@@ -65,8 +66,8 @@ pub struct JournalPanel;
 #[require(PageScroll)]
 pub struct JournalPage;
 
-/// The scrolled part of the journal, the packs or the settings, which the wheel, a drag
-/// and the arrow keys move.
+/// The scrolled part of a page such as the journal or the packs, which the
+/// wheel, a drag and the arrow keys move.
 #[derive(Component, Default)]
 pub struct PageScroll;
 
@@ -158,6 +159,7 @@ pub struct JournalPlugin;
 impl Plugin for JournalPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<JournalOpen>()
+            .init_resource::<PylgrymOpen>()
             .init_resource::<PackOpen>()
             .init_resource::<SettingsOpen>()
             .init_resource::<HeldKeys>()
@@ -285,24 +287,37 @@ struct JournalOut<'w> {
     gestures: MessageWriter<'w, PageGesture>,
 }
 
-/// Reads the keys of the journal, the packs, the settings and the captives'
-/// page. While one is open, also takes every other key, the wheel and the right button away from the game, before any system of
+/// The pages that take the input while they are open.
+#[derive(SystemParam)]
+struct HeldPages<'w> {
+    open: Res<'w, JournalOpen>,
+    pylgrym: Res<'w, PylgrymOpen>,
+    pack: Res<'w, PackOpen>,
+    settings: Res<'w, SettingsOpen>,
+    captives: Option<Res<'w, CaptivesOpen>>,
+}
+
+/// Reads the keys of the journal, the Pylgrym's page, the packs, the settings
+/// and the captives' page. While one is open, also takes every other key, the
+/// wheel and the right button away from the game, before any system of
 /// the game looks at them: the party does not walk and the camera does not
 /// turn behind the page.
 fn hold_the_input(
     time: Res<Time>,
-    (open, pack, settings, captives): (
-        Res<JournalOpen>,
-        Res<PackOpen>,
-        Res<SettingsOpen>,
-        Option<Res<CaptivesOpen>>,
-    ),
+    held: HeldPages,
     mode: Res<State<Mode>>,
     input: HeldInput,
     mut held_keys: ResMut<HeldKeys>,
     pages: Query<&ComputedNode, With<PageScroll>>,
     out: JournalOut,
 ) {
+    let HeldPages {
+        open,
+        pylgrym,
+        pack,
+        settings,
+        captives,
+    } = held;
     let HeldInput {
         keys,
         buttons,
@@ -319,6 +334,9 @@ fn hold_the_input(
     if pressed(JOURNAL_KEY) || (open.0 && pressed(KeyCode::Escape)) {
         actions.write(HudAction::Journal);
     }
+    if pressed(PYLGRYM_KEY) || (pylgrym.0 && pressed(KeyCode::Escape)) {
+        actions.write(HudAction::Pylgrym);
+    }
     if pressed(PACK_KEY) || (pack.0.is_some() && pressed(KeyCode::Escape)) {
         actions.write(HudAction::Pack);
     }
@@ -329,7 +347,7 @@ fn hold_the_input(
     if captives && pressed(KeyCode::Escape) {
         actions.write(HudAction::Captives);
     }
-    if !open.0 && pack.0.is_none() && !settings.0 && !captives {
+    if !open.0 && !pylgrym.0 && pack.0.is_none() && !settings.0 && !captives {
         return;
     }
     if let Some(mut keys) = keys {

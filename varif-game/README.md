@@ -92,6 +92,7 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - **Captives** shows while you have any: who watches each, and letting them go, taking them in or killing them. A guard or a magistrate takes one in a talk, and so do their own people, for a ransom.
 - **Clock** switches between turn-based time and real time.
 - **Journal**, or **J**, opens the quest journal: open quests, then finished ones, with dated entries, what to do now and which objectives are done. Drag, scroll or use the arrow keys to read on. **J**, **Esc** or **Close** closes it. The real-time clock waits while it is open. A quest shows once you take it up, so a new game says there are none.
+- **Pylgrym**, or **L**, opens the Pylgrym's own page: level and skills, tales about you and where they have been heard, where you stand with the nine Beyonds, and your tongues. **Raise** beside a skill spends a point on it. It scrolls and closes like the journal, with **L**, **Esc** or **Close**.
 
 **The settings page** (3D view only): **O**, or **Settings** on the bar, sets how much is drawn, for a machine that cannot keep up. A press takes hold at once, beside the page, and is kept in `settings.ron`. It starts with everything drawn. **O**, **Esc** or **Close** closes it.
 - **Render distance**: how far the land is drawn, from 512 m to 524 km. Each step down costs one level of far terrain less. Haze closes in to hide the edge.
@@ -205,6 +206,7 @@ Inside `varif-core/src`:
 | `favor.rs` | Divine Favor: nine standings, the gifts they bring, the Insights that raise them, the grave acts that lower them, and penance (data in `data/beyonds.ron`) |
 | `quest/`, `quest_data.rs` | Branching quest state machines, triggers, dynamic dialogue topics and RON loading |
 | `journal.rs` | What the quest journal shows of each quest the player knows of |
+| `pylgrym.rs` | What the Pylgrym's page shows: level and skills, tales, the nine Beyonds, tongues |
 | `combat/` | Simultaneous 6-sub-step combat resolver, enemy AI planner, reach zones/tactics, fates, wounds, wildlife, spirits/mounts and haunting (C1–C8) |
 | `mob.rs` | Mob species definitions (`MobDef`), carcasses, protections and offences |
 | `region.rs` | Regions, as data |
@@ -220,7 +222,7 @@ Inside `varif-bevy/src`:
 | `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, the HUD's actions, and saving and loading (`save.rs`, F5 and F9, and the autosaves) |
 | `render/view3d/` | The 3D Pixel Vista view: the canvas, ground and far vista, the surface ID and outline passes, the sky light, the camera rig and compass, the party stand-in, the strategy map and the town kit |
 | `render/view2d/` | The 2D view until Pixel Vista step 72: isometric coordinates, the strategic map, the town view, the townspeople and the DX12 sprite shader workaround (`sprite_dx12.rs`) |
-| `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal, character creation (`creation/`), the closing page (`closing.rs`) and the F3 frame-rate readout |
+| `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal, the Pylgrym's page (`pylgrym.rs`), character creation (`creation/`), the closing page (`closing.rs`) and the F3 frame-rate readout |
 | `dev_menu/` | The dev menu for testing by hand (the `dev-menu` feature), one file per tab |
 | `input.rs` | One pointer for mouse and touch: tap, drag and pinch |
 | `editor/` | The editor: People, Factions, World, Quests and Terrain modes (Terrain sculpts the ground, with a live 3D preview) |

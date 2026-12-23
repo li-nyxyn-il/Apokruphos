@@ -127,7 +127,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
             let at = Tongue::ALL.iter().position(|other| *other == tongue);
             idle && at.is_some_and(|at| state.lessons[at])
         }
-        HudAction::ToggleClock | HudAction::Journal | HudAction::Pack => idle,
+        HudAction::ToggleClock | HudAction::Journal | HudAction::Pylgrym | HudAction::Pack => idle,
         HudAction::Captives => idle && state.captives,
         HudAction::Watch => idle && state.camped && state.can_watch,
         HudAction::SpeakRite => idle && state.camped && state.can_speak_rite,
@@ -136,8 +136,8 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::ToggleMap => idle && state.in_town,
         HudAction::NarrowView | HudAction::WidenView => idle && state.first_person,
         HudAction::Settings => idle && state.three_d,
-        // Made on the settings page.
-        HudAction::Choose(_) => false,
+        // Made on pages of their own.
+        HudAction::Choose(_) | HudAction::RaiseSkill(_) => false,
     }
 }
 
@@ -169,8 +169,9 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::Continue => "Continue",
         HudAction::NarrowView => "Narrower view",
         HudAction::WidenView => "Wider view",
+        HudAction::Pylgrym => "Pylgrym",
         HudAction::Settings => "Settings",
-        HudAction::Choose(_) => "",
+        HudAction::Choose(_) | HudAction::RaiseSkill(_) => "",
     };
     words.into()
 }
@@ -182,7 +183,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 20] = [
+const BAR: [HudAction; 21] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -197,6 +198,7 @@ const BAR: [HudAction; 20] = [
     HudAction::Penance,
     HudAction::Skip,
     HudAction::Journal,
+    HudAction::Pylgrym,
     HudAction::Pack,
     HudAction::Captives,
     HudAction::ToggleClock,
@@ -642,6 +644,7 @@ mod tests {
                 HudAction::Travel,
                 HudAction::MakeCamp,
                 HudAction::Journal,
+                HudAction::Pylgrym,
                 HudAction::Pack,
                 HudAction::ToggleClock
             ]
@@ -656,6 +659,7 @@ mod tests {
                 HudAction::Rest,
                 HudAction::PackUp,
                 HudAction::Journal,
+                HudAction::Pylgrym,
                 HudAction::Pack,
                 HudAction::ToggleClock
             ]
@@ -805,6 +809,7 @@ mod tests {
                 HudAction::Travel,
                 HudAction::MakeCamp,
                 HudAction::Journal,
+                HudAction::Pylgrym,
                 HudAction::Pack,
                 HudAction::ToggleClock
             ]

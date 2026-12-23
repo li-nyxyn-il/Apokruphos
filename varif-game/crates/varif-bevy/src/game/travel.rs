@@ -8,7 +8,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    quickest_way, Command, Distance, Event, GameMinutes, PersonId, PlaceId, Terrain, Tongue,
+    quickest_way, Command, Distance, Event, GameMinutes, PersonId, PlaceId, Skill, Terrain, Tongue,
     TravelMode, World as VarifWorld, WorldGen,
 };
 
@@ -63,6 +63,10 @@ pub enum HudAction {
     ToggleMap,
     /// Open the quest journal, or close it.
     Journal,
+    /// Open the Pylgrym's own page, or close it ([`crate::render::pylgrym`]).
+    Pylgrym,
+    /// Spend a skill point there.
+    RaiseSkill(Skill),
     /// Open the party's packs, or close whatever page of the trade screen
     /// is open.
     Pack,
@@ -87,6 +91,12 @@ pub struct MapOpen(pub bool);
 /// the keys and the pointer, and the real-time clock waits.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct JournalOpen(pub bool);
+
+/// True while the Pylgrym's page is open ([`crate::render::pylgrym`]). Like
+/// the journal it has the keys and the pointer, and the real-time clock
+/// waits.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PylgrymOpen(pub bool);
 
 /// The page of the trade screen that is open ([`crate::render::trade`]), if
 /// any. Like the journal it has the keys and the pointer, and the real-time
@@ -114,11 +124,12 @@ pub enum PackPage {
     Stall(PersonId),
 }
 
-/// Whether a page that holds the input is open: the journal, the packs or
-/// the settings.
+/// Whether a page that holds the input is open: the journal, the Pylgrym's
+/// page, the packs or the settings.
 #[derive(SystemParam)]
 pub(crate) struct OpenPages<'w> {
     journal: Option<Res<'w, JournalOpen>>,
+    pylgrym: Option<Res<'w, PylgrymOpen>>,
     pack: Option<Res<'w, PackOpen>>,
     settings: Option<Res<'w, SettingsOpen>>,
     captives: Option<Res<'w, CaptivesOpen>>,
@@ -127,6 +138,7 @@ pub(crate) struct OpenPages<'w> {
 impl OpenPages<'_> {
     pub fn any(&self) -> bool {
         self.journal.as_ref().is_some_and(|open| open.0)
+            || self.pylgrym.as_ref().is_some_and(|open| open.0)
             || self.pack.as_ref().is_some_and(|open| open.0.is_some())
             || self.settings.as_ref().is_some_and(|open| open.0)
             || self.captives.as_ref().is_some_and(|open| open.0)
@@ -134,14 +146,15 @@ impl OpenPages<'_> {
 
     pub fn changed(&self) -> bool {
         self.journal.as_ref().is_some_and(|open| open.is_changed())
+            || self.pylgrym.as_ref().is_some_and(|open| open.is_changed())
             || self.pack.as_ref().is_some_and(|open| open.is_changed())
             || self.settings.as_ref().is_some_and(|open| open.is_changed())
             || self.captives.as_ref().is_some_and(|open| open.is_changed())
     }
 }
 
-/// Whether the journal, the packs or the settings may be open: the game is on, nobody is talking or
-/// fighting, and nothing is playing out.
+/// Whether one of those pages may be open: the game is on, nobody is talking
+/// or fighting, and nothing is playing out.
 fn may_read(world: &VarifWorld, mode: Option<&Mode>, busy: bool) -> bool {
     !busy
         && world.conversation.is_none()
@@ -318,6 +331,7 @@ impl Plugin for TravelPlugin {
             .init_resource::<HudNote>()
             .init_resource::<MapOpen>()
             .init_resource::<JournalOpen>()
+            .init_resource::<PylgrymOpen>()
             .init_resource::<PackOpen>()
             .init_resource::<SettingsOpen>()
             .init_resource::<CaptivesOpen>()
@@ -358,6 +372,7 @@ pub(crate) struct ActionWrites<'w> {
     note: ResMut<'w, HudNote>,
     map_open: ResMut<'w, MapOpen>,
     journal: ResMut<'w, JournalOpen>,
+    pylgrym: ResMut<'w, PylgrymOpen>,
     pack: ResMut<'w, PackOpen>,
     settings: ResMut<'w, SettingsOpen>,
     captives: Option<ResMut<'w, CaptivesOpen>>,
@@ -386,6 +401,7 @@ pub(crate) fn perform_actions(
         mut note,
         mut map_open,
         mut journal,
+        mut pylgrym,
         mut pack,
         mut settings,
         mut captives,
@@ -408,14 +424,22 @@ pub(crate) fn perform_actions(
                 continue;
             }
             // One page is open at a time.
-            HudAction::Journal | HudAction::Pack | HudAction::Captives | HudAction::Settings => {
+            HudAction::Journal
+            | HudAction::Pylgrym
+            | HudAction::Pack
+            | HudAction::Captives
+            | HudAction::Settings => {
                 let captives_open = captives.as_ref().is_some_and(|open| open.0);
-                let none_open = !journal.0 && pack.0.is_none() && !settings.0 && !captives_open;
+                let none_open =
+                    !journal.0 && !pylgrym.0 && pack.0.is_none() && !settings.0 && !captives_open;
                 let mode = mode.as_deref().map(State::get);
                 let open = none_open && may_read(&game.0, mode, busy);
                 match action {
                     HudAction::Journal => {
                         journal.set_if_neq(JournalOpen(open));
+                    }
+                    HudAction::Pylgrym => {
+                        pylgrym.set_if_neq(PylgrymOpen(open));
                     }
                     HudAction::Pack => {
                         pack.set_if_neq(PackOpen(open.then_some(PackPage::Own)));
@@ -483,6 +507,7 @@ pub(crate) fn perform_actions(
             HudAction::Rest => Command::Rest,
             HudAction::PackUp => Command::PackUp,
             HudAction::Penance => Command::DoPenance,
+            HudAction::RaiseSkill(skill) => Command::RaiseSkill { skill: *skill },
             HudAction::Study(tongue) => Command::Study { tongue: *tongue },
             HudAction::SpeakRite => match game.0.camp_rites().into_iter().next() {
                 Some(rite) => Command::SpeakRite {
@@ -511,7 +536,7 @@ fn close_pages(
     game: Res<GameWorld>,
     queue: Option<Res<PlaybackQueue>>,
     mode: Option<Res<State<Mode>>>,
-    mut journal: ResMut<JournalOpen>,
+    (mut journal, mut pylgrym): (ResMut<JournalOpen>, ResMut<PylgrymOpen>),
     mut pack: ResMut<PackOpen>,
     mut settings: ResMut<SettingsOpen>,
     mut captives: ResMut<CaptivesOpen>,
@@ -520,6 +545,9 @@ fn close_pages(
     let free = may_read(&game.0, mode.as_deref().map(State::get), busy);
     if journal.0 && !free {
         journal.0 = false;
+    }
+    if pylgrym.0 && !free {
+        pylgrym.0 = false;
     }
     let any_captives = !game.0.captives().is_empty();
     if captives.0 && !(free && any_captives && game.0.pressing_page().is_none()) {
