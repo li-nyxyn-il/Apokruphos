@@ -142,7 +142,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 14] = [
+const BAR: [HudAction; 15] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
