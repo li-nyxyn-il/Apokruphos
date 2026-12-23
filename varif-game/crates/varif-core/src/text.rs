@@ -825,6 +825,7 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 _ => format!("{by} and {} other robbers stop you on the road.", count - 1),
             }
         }
+        Event::Dead { person, deed } => crate::burial::deed_line(world, *person, *deed),
         Event::CaptiveGone { person, how } => crate::captives::gone_line(world, *person, *how),
         Event::RobbersPaid { by, copper } => format!(
             "You pay {} {}, and they let you by.",

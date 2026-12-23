@@ -520,6 +520,12 @@ pub enum Command {
         person: PersonId,
         deal: crate::captives::CaptiveDeal,
     },
+    /// Lay someone dead to rest, carry them, search them or give them to
+    /// their own people ([`crate::burial`]).
+    TendDead {
+        person: PersonId,
+        tend: crate::burial::Tend,
+    },
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -546,6 +552,7 @@ impl World {
     /// refused ([`crate::ending`]).
     pub fn apply(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
         let today = self.date;
+        let before = (!self.marks.is_empty()).then(|| self.party_spot());
         let outer = !self.in_command;
         self.in_command = true;
         let result = self.apply_command(command);
@@ -557,6 +564,7 @@ impl World {
         self.settle_stop(&mut events);
         self.settle_holdup();
         self.settle_captives(&mut events);
+        self.settle_dead(before, &mut events);
         self.start_journey(today);
         // The quests stop with the Pylgrym.
         if outer && !self.pylgrym_dead() {
@@ -677,6 +685,7 @@ impl World {
                     | Command::AnswerGuards(..)
                     | Command::AnswerRobbers(..)
                     | Command::Captives { .. }
+                    | Command::TendDead { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -789,6 +798,7 @@ impl World {
             Command::AnswerGuards(choice) => self.answer_guards(choice),
             Command::AnswerRobbers(choice) => self.answer_robbers(choice),
             Command::Captives { person, deal } => self.deal_with_captive(person, deal),
+            Command::TendDead { person, tend } => self.tend_dead(person, tend),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),

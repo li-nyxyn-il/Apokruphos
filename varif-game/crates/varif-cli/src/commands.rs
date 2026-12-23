@@ -1124,8 +1124,25 @@ pub(super) fn watch(world: &mut World, rest: &str) {
 /// Shows the party's captives and what can be done with each, or does the
 /// one with that number.
 pub(super) fn captives(world: &mut World, rest: &str) {
-    let Some(page) = world.captives_page() else {
-        println!("You have no captives.");
+    let page = world.captives_page();
+    page_of_people(world, "captives", page, "You have no captives.", rest);
+}
+
+/// The same for the dead near the party.
+pub(super) fn dead(world: &mut World, rest: &str) {
+    let page = world.dead_page();
+    page_of_people(world, "dead", page, "Nobody lies dead here.", rest);
+}
+
+fn page_of_people(
+    world: &mut World,
+    word: &str,
+    page: Option<varif_core::CaptivePage>,
+    none: &str,
+    rest: &str,
+) {
+    let Some(page) = page else {
+        println!("{none}");
         return;
     };
     let number = rest.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
@@ -1137,7 +1154,11 @@ pub(super) fn captives(world: &mut World, rest: &str) {
         println!("{line}");
     }
     for (i, option) in page.choices.iter().enumerate() {
-        println!("  captives {}: {}", i + 1, option.label);
+        let label = &option.label;
+        match &option.why_not {
+            Some(why) => println!("  {word} {}: {label} ({why})", i + 1),
+            None => println!("  {word} {}: {label}", i + 1),
+        }
     }
 }
 

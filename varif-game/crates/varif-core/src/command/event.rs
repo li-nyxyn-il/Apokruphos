@@ -685,6 +685,11 @@ pub enum Event {
         person: PersonId,
         how: crate::captives::CaptiveEnd,
     },
+    /// Something happened to one of the dead ([`crate::burial`]).
+    Dead {
+        person: PersonId,
+        deed: crate::burial::DeadDeed,
+    },
     /// The player paid the law for their crimes.
     BloodPricePaid {
         copper: u32,

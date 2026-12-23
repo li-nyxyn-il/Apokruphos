@@ -398,6 +398,13 @@ pub struct World {
     /// The robbers of each road that has had any ([`crate::robbers`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bands: Vec<crate::robbers::Band>,
+    /// The dead nobody has laid to rest, and the urns the party carries
+    /// ([`crate::burial`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bodies: Vec<crate::burial::Body>,
+    /// The graves, pyres and tombs the player left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<crate::burial::Mark>,
     /// The robbers who have stopped the party, while they do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holdup: Option<crate::robbers::Holdup>,

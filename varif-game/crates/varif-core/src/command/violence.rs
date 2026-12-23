@@ -92,6 +92,7 @@ impl World {
     /// Line holds it against the player whose company they died in.
     pub(crate) fn die(&mut self, id: PersonId, by: Option<PersonId>, a_crime: bool) -> Vec<Event> {
         let today = self.date;
+        let near = self.dies_near(id);
         let person = &mut self.people[id.index()];
         let companion = std::mem::replace(&mut person.in_party, false);
         person.dead = true;
@@ -106,6 +107,13 @@ impl World {
         }
         self.npc_walks.remove(&id);
         let mut events = vec![Event::Killed { person: id, by }];
+        let slain = by.is_some() && by == self.player_id();
+        if near {
+            self.leave_body(id, companion, slain);
+        }
+        if slain {
+            events.extend(self.great_tale(id, "killed", "", crate::Tone::Feared));
+        }
         if a_crime {
             events.extend(self.combat_crime("murder", id, by));
         }

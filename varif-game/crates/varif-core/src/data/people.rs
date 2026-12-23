@@ -25,6 +25,9 @@ pub struct PersonFile {
     /// alone (Casimir, 22 Dec 2026).
     #[serde(default, skip_serializing_if = "is_false")]
     pub essential: bool,
+    /// All the Neck knows them ([`crate::world::Person::renowned`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub renowned: bool,
     #[serde(default)]
     pub sheet: Option<Character>,
     #[serde(default)]
@@ -206,6 +209,7 @@ pub fn person_file_of(world: &World, id: PersonId) -> PersonFile {
         in_party: person.in_party,
         recruitable: person.recruitable,
         essential: world.essential.contains(&person.key),
+        renowned: person.renowned,
         sheet: person.sheet.clone(),
         dialogue: person.dialogue.clone(),
         schedule: ScheduleData { spans },

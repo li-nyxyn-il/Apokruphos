@@ -88,6 +88,10 @@ pub struct Person {
     /// longer moves them ([`crate::mythos`]).
     #[serde(default, skip_serializing_if = "is_false")]
     pub met: bool,
+    /// All the Neck knows them, so what becomes of them is a tale of the
+    /// largest size ([`crate::burial`]). Donold is one.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub renowned: bool,
     /// Bound, and walking with the party ([`crate::captives`]): with it
     /// wherever it goes, and not of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
