@@ -22,9 +22,18 @@ pub fn coins_text(copper: u32) -> String {
         .into_iter()
         .map(|(coin, count)| format!("{count} {}", coin.label().to_lowercase()))
         .collect();
-    match coins.split_last() {
-        None => "0 copper".to_string(),
-        Some((last, [])) => last.clone(),
+    if coins.is_empty() {
+        return "0 copper".to_string();
+    }
+    list_text(&coins)
+}
+
+/// Several things in a row: "a", "a and b", "a, b and c". Nothing is "".
+pub fn list_text<S: AsRef<str>>(things: &[S]) -> String {
+    let things: Vec<&str> = things.iter().map(AsRef::as_ref).collect();
+    match things.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.to_string(),
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
     }
 }

@@ -204,6 +204,7 @@ fn spawn_journal(mut commands: Commands) {
         BackgroundColor(PAGE),
         // Above the HUD, below the FPS readout and the cursor.
         GlobalZIndex(20),
+        DespawnOnEnter(Mode::Title),
         JournalPanel,
         BlocksTaps,
         Name::new("Journal"),

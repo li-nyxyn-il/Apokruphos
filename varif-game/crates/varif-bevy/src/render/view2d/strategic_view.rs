@@ -229,10 +229,15 @@ fn lay_out_map(
     layout: Res<GameLayout>,
     mut images: ResMut<Assets<Image>>,
     gestures: Option<ResMut<Messages<PointerGesture>>>,
+    laid_out: Query<(), With<MapPiece>>,
 ) {
     // The tap that left the title screen is not a tap on the map.
     if let Some(mut gestures) = gestures {
         gestures.clear();
+    }
+    // A new game is played on the same map.
+    if !laid_out.is_empty() {
+        return;
     }
     let world = &game.0;
     let spots = PlaceSpots(

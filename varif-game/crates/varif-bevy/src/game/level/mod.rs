@@ -272,9 +272,22 @@ impl Plugin for LevelPlugin {
         app.init_resource::<ActiveBubble>()
             .init_resource::<super::save::SavePath>()
             .init_resource::<super::save::PendingGround>()
+            .init_resource::<super::save::Autosaves>()
             .add_message::<super::save::SaveAction>()
             .init_resource::<FreeWalk>()
             .add_message::<LevelAction>()
+            .add_systems(
+                Startup,
+                super::save::keep_the_fresh_world.run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                super::save::remember_the_world
+                    .in_set(GameSet::Command)
+                    .after(super::commands::load_worlds)
+                    .before(apply_commands)
+                    .run_if(resource_exists::<GameWorld>),
+            )
             .add_systems(
                 Update,
                 super::save::read_save_keys
@@ -306,7 +319,7 @@ impl Plugin for LevelPlugin {
             )
             .add_systems(
                 Update,
-                (live_on_the_ground, ground_new_fights)
+                (live_on_the_ground, ground_new_fights, super::save::autosave)
                     .chain()
                     .in_set(GameSet::Command)
                     .after(super::clock::pump_clock)
@@ -415,7 +428,7 @@ fn read_level_keys(
     }
     let busy = queue.as_deref().is_some_and(|q| q.0.busy());
     let card_open = queue.as_deref().is_some_and(|q| q.0.card().is_some());
-    let talking = game.0.conversation.is_some() || game.0.fight.is_some();
+    let talking = game.0.conversation.is_some() || game.0.fight.is_some() || game.0.pylgrym_dead();
 
     if busy && !card_open && keys.just_pressed(KeyCode::Space) {
         hud_actions.write(HudAction::Skip);

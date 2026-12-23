@@ -187,6 +187,7 @@ fn spawn_hud(mut commands: Commands) {
                 row_gap: Val::Px(6.0),
                 ..default()
             },
+            DespawnOnEnter(Mode::Title),
             Name::new("HUD buttons"),
         ))
         .with_children(|bar| {
@@ -209,6 +210,7 @@ fn spawn_hud(mut commands: Commands) {
             ..default()
         },
         BackgroundColor(PANEL),
+        DespawnOnEnter(Mode::Title),
         EncounterCard,
         BlocksTaps,
         children![

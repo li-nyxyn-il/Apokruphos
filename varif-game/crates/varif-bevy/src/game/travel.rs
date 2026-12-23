@@ -105,6 +105,7 @@ fn may_read(world: &VarifWorld, mode: Option<&Mode>, busy: bool) -> bool {
     !busy
         && world.conversation.is_none()
         && world.fight.is_none()
+        && !world.pylgrym_dead()
         && !matches!(mode, Some(Mode::Title | Mode::Editor))
 }
 

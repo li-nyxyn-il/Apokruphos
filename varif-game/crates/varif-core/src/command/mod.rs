@@ -478,7 +478,11 @@ impl World {
     /// accepted, quests move on ([`World::run_quests`]) and their events
     /// follow the command's. The deeds in all of that ([`crate::deeds`])
     /// come last.
+    ///
+    /// Once the Pylgrym is dead every command but [`Command::Debug`] is
+    /// refused ([`crate::ending`]).
     pub fn apply(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
+        let today = self.date;
         let outer = !self.in_command;
         self.in_command = true;
         let result = self.apply_command(command);
@@ -486,14 +490,23 @@ impl World {
             self.in_command = false;
         }
         let mut events = result?;
-        self.journey_started = true;
-        if outer {
+        self.start_journey(today);
+        // The quests stop with the Pylgrym.
+        if outer && !self.pylgrym_dead() {
             let more = self.run_quests(&events);
             events.extend(more);
             let deeds = self.record_deeds(&events);
             events.extend(deeds);
         }
         Ok(events)
+    }
+
+    /// Marks the journey as started, on `today` if it had not before.
+    pub(super) fn start_journey(&mut self, today: Date) {
+        if !self.journey_started {
+            self.journey_started = true;
+            self.started_on = Some(today);
+        }
     }
 
     fn apply_command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
@@ -503,6 +516,9 @@ impl World {
             Command::ConfigurePlayer(setup) => return self.configure_player(setup),
             other => other,
         };
+        if self.pylgrym_dead() {
+            return Err(CommandError::PylgrymDead);
+        }
         if self.fight.is_some()
             && !matches!(
                 command,

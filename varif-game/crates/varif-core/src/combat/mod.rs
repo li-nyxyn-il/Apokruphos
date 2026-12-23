@@ -90,6 +90,7 @@ pub use resolve::{
     defend_bonus, fatigue_penalty, level_bonus, soaked, strike_chance, to_hit, BASE_HIT,
     BOUND_ROUNDS, DEFEND_BONUS, HEAVY_FATIGUE_COST, MOUNT_HIT_PCT, WARD_BONUS, WARD_ROUNDS,
 };
+pub(crate) use scene::winner_person;
 pub use scene::{
     ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT, SCENE_WIDTH,
 };
