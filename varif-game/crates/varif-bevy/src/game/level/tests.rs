@@ -549,6 +549,61 @@ fn free_walk_moves_any_way_and_steps_the_core_at_each_cell() {
     assert!((paid as f32 - 8.0 * length).abs() < 8.0, "{paid} paid");
 }
 
+/// Walking off the grid's four ways, the party's stand-in faces the way it
+/// walks on every frame, at any frame rate, and still does once it stops.
+/// Its place crosses a cell edge one axis at a time, and is put back from an
+/// edge it may not cross, and it used to turn with both (playtest of 23
+/// Dec).
+#[test]
+fn the_party_faces_the_way_it_walks_on_every_frame() {
+    use crate::render::view3d::party_model::PartyModel;
+    let on_the_road = || roadside_with("deer", varif_core::TimeMode::TurnBased);
+    let mut crossed = 0;
+    for (mut app, millis, yaw) in [
+        (three_d_app(), 16, 45.0_f32),
+        (on_the_road(), 16, 45.0),
+        (on_the_road(), 16, 200.0),
+        (on_the_road(), 2, 30.0),
+    ] {
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            millis,
+        )));
+        app.world_mut().resource_mut::<CameraRig>().yaw = yaw;
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        let mut cell = app.world().resource::<ActiveBubble>().party_cell();
+        let walking = 1500 / millis;
+        for frame in 0..walking + 5 {
+            if frame == walking {
+                app.world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .release(KeyCode::KeyW);
+            }
+            // No roaming creatures: this walk is about the party.
+            let mut bubble = app.world_mut().resource_mut::<ActiveBubble>();
+            bubble.0.as_mut().unwrap().mobs.clear();
+            app.update();
+            let now = app.world().resource::<ActiveBubble>().party_cell();
+            crossed += usize::from(now != cell);
+            cell = now;
+            let world = app.world_mut();
+            let model = world
+                .query_filtered::<&Transform, With<PartyModel>>()
+                .single(world)
+                .unwrap();
+            let faces = model.rotation * Vec3::NEG_Z;
+            let (sin, cos) = yaw.to_radians().sin_cos();
+            let off = faces.angle_between(Vec3::new(sin, 0.0, -cos)).to_degrees();
+            assert!(
+                off < 0.5,
+                "frame {frame} of {millis} ms at {yaw} degrees: {off} degrees off"
+            );
+        }
+    }
+    assert!(crossed >= 10, "{crossed} cells crossed");
+}
+
 #[test]
 fn drop_in_from_strategy_view_on_road_and_pull_out_unchanged() {
     let mut app = three_d_app();
