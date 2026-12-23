@@ -17,7 +17,7 @@ pub struct ConditionContext {
     pub factions: Vec<Faction>,
 }
 
-const NAMES: [&str; 42] = [
+const NAMES: [&str; 43] = [
     "Always",
     "All of",
     "Any of",
@@ -60,6 +60,7 @@ const NAMES: [&str; 42] = [
     "A tale has reached here",
     "Standing with a Beyond",
     "Adheres to a teaching",
+    "Holds a text",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -107,6 +108,7 @@ fn variant_index(condition: &Condition) -> usize {
         Condition::HeardTale(_) => 39,
         Condition::Favor { .. } => 40,
         Condition::Adheres(_) => 41,
+        Condition::HoldsText(_) => 42,
     }
 }
 
@@ -188,6 +190,7 @@ fn default_of(index: usize) -> Condition {
             at_least: 0,
         },
         41 => Condition::Adheres(Beyond::Grymsiere),
+        42 => Condition::HoldsText(String::new()),
         _ => Condition::IsFactionHead(FactionId::ECUMENCI),
     }
 }
@@ -539,6 +542,7 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
         Condition::Tongue(cmp) | Condition::Mythos(cmp) => compare_editor(ui, "compare", cmp),
         Condition::KnownFor(tone) => enum_combo(ui, "tone", tone, &Tone::ALL, Tone::name),
         Condition::HeardTale(key) => name_field(ui, key, "tale key"),
+        Condition::HoldsText(key) => name_field(ui, key, "text key, from texts.ron"),
         Condition::Adheres(beyond) => enum_combo(ui, "beyond", beyond, &Beyond::ALL, Beyond::name),
         Condition::Favor { beyond, at_least } => {
             enum_combo(ui, "beyond", beyond, &Beyond::ALL, Beyond::name);

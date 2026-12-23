@@ -1,0 +1,52 @@
+// The texts a Pylgrym can read (levelling, step R9). Built into the program,
+// so a change here needs a rebuild.
+//
+// Each is written in passes, as the Design Bible says:
+//   english:   the first English pass, what a native speaker reads
+//   foreign:   the text in its own tongue
+//   gloss:     the foreign pass word for word in English. It must have
+//              exactly as many words as `foreign`.
+//   scholarly: the best translation, for a Scholar who studies the text.
+//              Leave it out when there is none.
+//
+// `insight` names a Divine Insight in beyonds.ron that the scholarly pass
+// gives. `old: true` marks an old text, which counts toward level 7 of its
+// tongue. `translated: true` means it is found with its translation.
+//
+// CASIMIR: all three below are stand-ins and not lore. Their "words" are
+// only numbered marks, there so that the game has something to turn into
+// English as a tongue is learned. Nothing in the world leads to them yet: a
+// talk or a quest does with the action FindText.
+(
+    texts: [
+        (
+            key: "stand-in-yhlgori",
+            name: "",
+            tongue: Yhlgori,
+            old: true,
+            english: "A stand-in for an old text, until it is written.",
+            foreign: "y-one y-two y-three y-four y-one y-five y-six, y-seven y-eight y-nine y-ten.",
+            gloss: "a stand-in for some a text old, till it be written.",
+            scholarly: "",
+            insight: "the-old-text",
+        ),
+        (
+            key: "stand-in-shentz",
+            name: "",
+            tongue: OldShentz,
+            old: true,
+            english: "Another stand-in for an old text.",
+            foreign: "s-one s-two s-three s-four s-five s-six.",
+            gloss: "other stand-in for a text old.",
+        ),
+        (
+            key: "stand-in-aphlian",
+            name: "",
+            tongue: Aphlian,
+            translated: true,
+            english: "A stand-in for a text found with its translation.",
+            foreign: "a-one a-two a-three a-four a-five a-six a-seven a-eight.",
+            gloss: "a stand-in for text found with its translation.",
+        ),
+    ],
+)

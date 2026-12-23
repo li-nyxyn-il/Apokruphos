@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy_egui::egui;
 use varif_core::combat::Severity;
 use varif_core::{
-    mobs, Command, DebugCommand, PersonId, Skill, Stat, Tongue, World, FLUENT, MAX_RANK,
+    mobs, Command, DebugCommand, PersonId, Skill, Stat, Tongue, World, MAX_RANK, SCHOLAR,
 };
 
 use super::{debug, DevMenu};
@@ -200,7 +200,7 @@ pub(super) fn people_tab(
             let level = sheet.studied_level(tongue);
             let mut wanted = level;
             ui.label(tongue.name());
-            ui.add(egui::DragValue::new(&mut wanted).range(0..=FLUENT));
+            ui.add(egui::DragValue::new(&mut wanted).range(0..=SCHOLAR));
             if wanted != level {
                 debug(
                     out,

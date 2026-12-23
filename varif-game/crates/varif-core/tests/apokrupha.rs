@@ -304,7 +304,9 @@ fn the_page_offers_each_step() {
     assert!(!row(&world).note.contains("Apokruphal"));
     debug(&mut world, DebugCommand::FindTeaching { beyond });
     assert_eq!(row(&world).acts, [PageAct::Adhere(beyond)]);
-    world.apply(PageAct::Adhere(beyond).command()).unwrap();
+    world
+        .apply(PageAct::Adhere(beyond).command().unwrap())
+        .unwrap();
     let now = row(&world);
     let both = [PageAct::Rite(beyond), PageAct::Renounce(beyond)];
     assert_eq!(now.acts, both);

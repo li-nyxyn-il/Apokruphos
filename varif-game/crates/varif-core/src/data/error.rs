@@ -15,6 +15,8 @@ pub enum TreeProblem {
     UnwarnedGraveAct(String),
     /// No Insight in `data/beyonds.ron` has this key.
     UnknownInsight(String),
+    /// No text in `data/texts.ron` has this key.
+    UnknownText(String),
     /// A standing that is not from -1 to 3.
     BadStanding(i32),
     /// A tale of a size that is not from 1 to 3.
@@ -69,6 +71,7 @@ impl fmt::Display for TreeProblem {
                 "the grave act \"{key}\" is not on a choice, so nobody warns the player"
             ),
             TreeProblem::UnknownInsight(key) => write!(f, "no Insight is called \"{key}\""),
+            TreeProblem::UnknownText(key) => write!(f, "no text is called \"{key}\""),
             TreeProblem::BadStanding(standing) => {
                 write!(f, "a standing of {standing} is not from -1 to 3")
             }

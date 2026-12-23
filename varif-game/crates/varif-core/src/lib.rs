@@ -41,6 +41,7 @@ pub mod journal;
 pub mod knowledge;
 pub mod law;
 pub mod layout;
+pub mod library;
 pub mod lighting;
 pub mod maps;
 pub mod materials;
@@ -159,6 +160,10 @@ pub use interpret::{Understanding, TALK_LEVEL};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
 pub use law::{LawChoice, Sentence, Stop, StopStage};
+pub use library::{
+    scholar_needs, text_book, Library, ScholarSteps, Text, TextBook, TextId, SCHOLAR_ATTITUDE,
+    SCHOLAR_HOURS, TEXTS_FILE, TEXT_HOURS, TRANSLATION_TEACHES,
+};
 pub use lighting::{
     parse_lighting, KeyLight, LightingError, LightingFile, LightingKey, MoonLook, Rgb, StarLook,
     TimeKey, DEFAULT_LIGHTING, LIGHTING_DIR, LIGHTING_FORMAT,
@@ -238,7 +243,7 @@ pub use sun::{
     in_dawn_window, is_daylight, sun_at, sunrise, Sun, WorldTime, DAWN_WINDOW_MINUTES,
     DEFAULT_LATITUDE_MDEG, SUNRISE_ELEVATION_MDEG,
 };
-pub use tongues::{level_name, Learning, Lesson, Teacher, FLUENT};
+pub use tongues::{level_name, Learning, Lesson, Teacher, FLUENT, SCHOLAR};
 pub use town::{
     row_heights, walk_minutes, write_height_row, CellPos, CliffSide, StampMode, TownGrid, TownWalk,
     INTERACTION_RANGE, MAX_TOWN_HEIGHT, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,

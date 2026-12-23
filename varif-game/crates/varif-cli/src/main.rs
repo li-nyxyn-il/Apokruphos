@@ -140,6 +140,11 @@ Commands:
   adhere <beyond> adhere to its Apokruphal teaching, once you have found it
   profane <beyond> perform a profane rite of a teaching you adhere to
   renounce        renounce a teaching at its Beyond's krypt
+  texts           the texts you hold
+  read <number>   read one, as well as you know its tongue
+  study-text <number>
+                  study one as a Scholar of its tongue
+  scholar <tongue> become a Scholar, with what it asks for
   tales           the tales people tell of you, and where they have got to
   sky             name tonight's constellations; the sky turns at noon
   equip <item> in <slot>
@@ -663,6 +668,10 @@ fn run_line(
         "penance" => {
             run(world, Command::DoPenance);
         }
+        "texts" => texts(world),
+        "read" => read(world, rest),
+        "study-text" => study_text(world, rest),
+        "scholar" => scholar(world, rest),
         "adhere" => with_beyond(world, rest, |beyond| Command::Adhere { beyond }),
         "profane" => with_beyond(world, rest, |beyond| Command::PerformProfaneRite { beyond }),
         "renounce" => {
