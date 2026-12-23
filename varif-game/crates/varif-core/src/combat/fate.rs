@@ -22,6 +22,7 @@
 use super::fighter::Side;
 use super::key::ActorKey;
 use super::{Fight, Purpose, OUTSIDE_SUB_STEPS};
+use crate::captivity::CaptorKind;
 use crate::rng::{roll_chance, roll_range};
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +111,17 @@ impl FateRule {
         }
         if !rule.allowed.contains(&rule.default) {
             rule.allowed.push(rule.default);
+        }
+        rule
+    }
+
+    /// The rule on perilous roads ([`crate::World::perilous_roads`]):
+    /// robbers and the law may kill too. It is never what they mean to do.
+    pub fn on_perilous_roads(&self, winner: CaptorKind) -> FateRule {
+        let mut rule = self.clone();
+        let kills = matches!(winner, CaptorKind::Robbers | CaptorKind::Law);
+        if kills && !rule.allowed.contains(&Fate::Kill) {
+            rule.allowed.push(Fate::Kill);
         }
         rule
     }

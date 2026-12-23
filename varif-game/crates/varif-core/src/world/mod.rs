@@ -390,6 +390,11 @@ pub struct World {
     /// ([`crate::law`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop: Option<crate::law::Stop>,
+    /// Chosen when a new game starts: robbers and guards may kill those they
+    /// beat, the Pylgrym too. Off, and in every save from before it, they
+    /// never do.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub perilous_roads: bool,
     /// The robbers of each road that has had any ([`crate::robbers`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bands: Vec<crate::robbers::Band>,
