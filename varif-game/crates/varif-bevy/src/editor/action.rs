@@ -10,7 +10,7 @@ use std::hash::Hash;
 use varif_core::combat::Severity;
 use varif_core::{Action, Faction, FactionId, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 41] = [
+const NAMES: [&str; 43] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -52,6 +52,8 @@ const NAMES: [&str; 41] = [
     "Understand an Insight",
     "Give the NPC a captive",
     "Find an Apokruphal teaching",
+    "Find a text",
+    "Do the Scholar's task of a tongue",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -98,6 +100,8 @@ fn variant_index(action: &Action) -> usize {
         Action::Insight(_) => 38,
         Action::GiveUpCaptive { .. } => 39,
         Action::FindTeaching(_) => 40,
+        Action::FindText(_) => 41,
+        Action::ScholarTask(_) => 42,
     }
 }
 
@@ -189,6 +193,8 @@ pub fn default_of(index: usize) -> Action {
             ransom: false,
         },
         40 => Action::FindTeaching(varif_core::Beyond::Grymsiere),
+        41 => Action::FindText(String::new()),
+        42 => Action::ScholarTask(varif_core::Tongue::Yhlgori),
         _ => Action::StartCombat,
     }
 }
@@ -333,6 +339,18 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
                 beyond,
                 &varif_core::Beyond::ALL,
                 varif_core::Beyond::name,
+            );
+        }
+        Action::FindText(key) => {
+            name_field(ui, key, "text key, from texts.ron");
+        }
+        Action::ScholarTask(tongue) => {
+            enum_combo(
+                ui,
+                "tongue",
+                tongue,
+                &varif_core::Tongue::ALL,
+                varif_core::Tongue::name,
             );
         }
         Action::Insight(key) => {

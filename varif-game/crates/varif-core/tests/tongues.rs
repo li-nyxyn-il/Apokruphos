@@ -333,7 +333,7 @@ fn yhlgori_in_a_rite_counts_by_its_level() {
 }
 
 #[test]
-fn the_debug_menu_sets_a_tongue_and_refuses_level_7() {
+fn the_debug_menu_sets_a_tongue_and_refuses_level_8() {
     let mut world = first_leg();
     let id = world.player_id().unwrap();
     let mut set = |tongue, level| {
@@ -344,8 +344,9 @@ fn the_debug_menu_sets_a_tongue_and_refuses_level_7() {
             level,
         }))
     };
+    set(Tongue::Yhlgori, 7).unwrap();
+    assert!(set(Tongue::Yhlgori, 8).is_err());
     set(Tongue::Yhlgori, 4).unwrap();
-    assert!(set(Tongue::Yhlgori, 7).is_err());
     set(Tongue::Shentz, 0).unwrap();
     assert!(set(Tongue::Maphlian, 5).is_err(), "the last fluent tongue");
     assert_eq!(player(&world).tongue_level(Tongue::Yhlgori), 4);
@@ -362,5 +363,11 @@ fn a_sheet_with_a_bad_tongue_in_progress_is_refused() {
     sheet.learning[0].learned = 30;
     sheet.tongues.push(Tongue::Koloudian);
     let error = SheetError::DuplicateTongue(Tongue::Koloudian);
+    assert_eq!(sheet.check(), Err(error));
+    sheet.learning.clear();
+    sheet.scholar = vec![Tongue::Koloudian];
+    sheet.check().unwrap();
+    sheet.scholar = vec![Tongue::Kamloran];
+    let error = SheetError::ScholarNotFluent(Tongue::Kamloran);
     assert_eq!(sheet.check(), Err(error));
 }

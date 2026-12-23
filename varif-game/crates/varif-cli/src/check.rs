@@ -14,8 +14,9 @@ use varif_core::{
     edits_file_stem, height_base, load_world_with_quests, map_layout_warnings, parse_lighting,
     parse_materials, parse_world_file, quest_warnings, read_factions_file, read_people_dir,
     read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Climates,
-    ScatterTable, TerrainEdits, TradeBook, WorldMaps, CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR,
-    LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, SCATTER_TABLE, TRADE_FILE, WEATHER_FILE,
+    ScatterTable, TerrainEdits, TextBook, TradeBook, WorldMaps, CHECK_SEEDS, DEFAULT_LIGHTING,
+    EDITS_DIR, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, SCATTER_TABLE, TEXTS_FILE,
+    TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -144,6 +145,14 @@ pub fn check_data(dir: &Path) -> Report {
                     .into_iter()
                     .map(|problem| format!("{TRADE_FILE}: {problem}")),
             ),
+        }
+    }
+    // The texts to read, where the data has them.
+    let texts = dir.join(TEXTS_FILE);
+    if texts.exists() {
+        let read = std::fs::read_to_string(&texts).map_err(|e| e.to_string());
+        if let Err(error) = read.and_then(|text| TextBook::parse(&text)) {
+            report.errors.push(format!("{TEXTS_FILE}: {error}"));
         }
     }
     // The NPC generator's data (crates/varif-gen), where there is any: it

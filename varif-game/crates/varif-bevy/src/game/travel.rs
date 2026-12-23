@@ -531,7 +531,11 @@ pub(crate) fn perform_actions(
             HudAction::Rest => Command::Rest,
             HudAction::PackUp => Command::PackUp,
             HudAction::Penance => Command::DoPenance,
-            HudAction::OnPage(act) => act.command(),
+            HudAction::OnPage(act) => match act.command() {
+                Some(command) => command,
+                // Reading, which the page does by itself.
+                None => continue,
+            },
             HudAction::Study(tongue) => Command::Study { tongue: *tongue },
             HudAction::SpeakRite => match game.0.camp_rites().into_iter().next() {
                 Some(rite) => Command::SpeakRite {

@@ -17,6 +17,7 @@ use crate::command::{
 };
 use crate::deeds::{Deed, FoeKind};
 use crate::favor::{beyond_book, standing_name};
+use crate::library::{text_book, TEXT_HOURS};
 use crate::tongues::level_name;
 use crate::{
     Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, Tongue, Understanding, World,
@@ -311,6 +312,23 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 tongue.name()
             )
         }
+        Event::TextFound { text } => match text_book().text(text) {
+            Some(text) => format!("You have found {}.", text.title()),
+            None => "You have found a text.".to_string(),
+        },
+        Event::TextStudied { text } => match text_book().text(text) {
+            Some(text) => format!("You study {} for {TEXT_HOURS} hours.", text.title()),
+            None => "You study a text.".to_string(),
+        },
+        Event::ScholarTaskDone { tongue } => format!(
+            "You have used {} for something that matters.",
+            tongue.name()
+        ),
+        Event::BecameScholar { person, tongue } => format!(
+            "{} is a Scholar of {} now.",
+            person_name(world, *person),
+            tongue.name()
+        ),
         Event::TongueLearned {
             person,
             tongue,

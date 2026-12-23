@@ -3,8 +3,8 @@
 use bevy::prelude::*;
 use bevy_egui::egui;
 use varif_core::{
-    Beyond, Command, CrossingState, DebugCommand, FactionId, SkyState, Tone, World, CHOSEN,
-    FORSAKEN, MAX_TALE_SIZE,
+    text_book, Beyond, Command, CrossingState, DebugCommand, FactionId, SkyState, Tone, Tongue,
+    World, CHOSEN, FORSAKEN, MAX_TALE_SIZE,
 };
 
 use super::{debug, DevMenu};
@@ -54,6 +54,27 @@ pub(super) fn world_tab(
                 .clicked()
             {
                 debug(out, DebugCommand::FindTeaching { beyond });
+            }
+        }
+    });
+    ui.strong("Find a text");
+    ui.horizontal_wrapped(|ui| {
+        for text in &text_book().texts {
+            let found = world.library.held.contains(&text.key);
+            let button = egui::Button::new(&text.key);
+            if ui.add_enabled(!found, button).clicked() {
+                let text = text.key.clone();
+                debug(out, DebugCommand::FindText { text });
+            }
+        }
+    });
+    ui.strong("Do the Scholar's task of a tongue");
+    ui.horizontal_wrapped(|ui| {
+        for tongue in Tongue::ALL {
+            let done = world.library.tasks.contains(&tongue);
+            let button = egui::Button::new(tongue.name());
+            if ui.add_enabled(!done, button).clicked() {
+                debug(out, DebugCommand::ScholarTask { tongue });
             }
         }
     });

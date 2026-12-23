@@ -13,7 +13,7 @@ use crate::combat::Wound;
 use crate::favor::Beyond;
 use crate::mythos::Tone;
 use crate::skills::MAX_RANK;
-use crate::tongues::FLUENT;
+use crate::tongues::{FLUENT, SCHOLAR};
 use crate::weather::SkyState;
 
 /// A stat on a character sheet that [`DebugCommand::SetStat`] can set.
@@ -193,7 +193,11 @@ pub enum DebugCommand {
     SetFavor { beyond: Beyond, standing: i32 },
     /// Find the Apokruphal teaching of a Beyond.
     FindTeaching { beyond: Beyond },
-    /// Set how far a person has studied a tongue, from 0 to 6. What a linked
+    /// Find a text, by its key.
+    FindText { text: String },
+    /// Do the task that level 7 of a tongue asks for.
+    ScholarTask { tongue: Tongue },
+    /// Set how far a person has studied a tongue, from 0 to 7. What a linked
     /// tongue gives comes on top. Their last fluent tongue stays.
     SetTongue {
         person: PersonId,
@@ -517,16 +521,16 @@ impl World {
                 self.favor.pin(beyond, standing);
                 Vec::new()
             }
+            DebugCommand::FindText { text } => self.find_text(&text)?,
+            DebugCommand::ScholarTask { tongue } => Vec::from_iter(self.do_scholar_task(tongue)),
             DebugCommand::FindTeaching { beyond } => self.find_teaching(beyond),
             DebugCommand::SetTongue {
                 person,
                 tongue,
                 level,
             } => {
-                if level > FLUENT {
-                    return Err(CommandError::DebugRefused(
-                        "nothing gives a tongue at level 7 yet".into(),
-                    ));
+                if level > SCHOLAR {
+                    return Err(CommandError::DebugRefused("there is no such level".into()));
                 }
                 let sheet = self.debug_sheet(person)?;
                 if level < FLUENT && sheet.tongues == [tongue] {
@@ -831,6 +835,10 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         }
         DebugCommand::SetFavor { beyond, standing } => {
             format!("standing with {} set to {standing}", beyond.title())
+        }
+        DebugCommand::FindText { text } => format!("the text \"{text}\" found"),
+        DebugCommand::ScholarTask { tongue } => {
+            format!("the Scholar's task of {} done", tongue.name())
         }
         DebugCommand::FindTeaching { beyond } => {
             format!("the Apokruphal teaching of {} found", beyond.title())

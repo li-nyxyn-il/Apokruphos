@@ -209,6 +209,24 @@ pub enum Event {
         teacher: Option<PersonId>,
         hours: u32,
     },
+    /// The player found a text, by its key ([`crate::library`]).
+    TextFound {
+        text: String,
+    },
+    /// The player studied a text as a Scholar, and its scholarly pass is
+    /// open.
+    TextStudied {
+        text: String,
+    },
+    /// The player did the task that level 7 of a tongue asks for.
+    ScholarTaskDone {
+        tongue: Tongue,
+    },
+    /// Someone holds a tongue at level 7 now.
+    BecameScholar {
+        person: PersonId,
+        tongue: Tongue,
+    },
     /// Someone learned some of a tongue, by study or by talking.
     TongueLearned {
         person: PersonId,

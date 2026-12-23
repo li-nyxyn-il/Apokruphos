@@ -148,6 +148,13 @@ pub enum CommandError {
     NothingToRenounce,
     /// The player can perform no profane rite of this Beyond here and now.
     NoProfaneRite(Beyond),
+    /// No text in `data/texts.ron` has this key.
+    UnknownText(String),
+    /// The player is no Scholar of its tongue, does not hold it, is on the
+    /// move, or has all there is in it.
+    CannotStudyText,
+    /// The player lacks what level 7 of this tongue asks for.
+    NotYetScholar(Tongue),
     /// The player speaks it fluently already, and no study goes further.
     NothingToLearn(Tongue),
     /// The player has had a lesson today.
@@ -553,6 +560,15 @@ impl fmt::Display for CommandError {
                 f,
                 "there is no profane rite of {} you can perform here and now",
                 beyond.title()
+            ),
+            CommandError::UnknownText(key) => write!(f, "there is no text \"{key}\""),
+            CommandError::CannotStudyText => {
+                write!(f, "there is nothing to study in it here and now")
+            }
+            CommandError::NotYetScholar(tongue) => write!(
+                f,
+                "you cannot become a Scholar of {} here and now",
+                tongue.name()
             ),
             CommandError::NoPenanceHere => {
                 write!(f, "there is no penance to do here")

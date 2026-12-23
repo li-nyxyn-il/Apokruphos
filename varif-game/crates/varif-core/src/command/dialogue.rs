@@ -461,6 +461,8 @@ impl World {
             }
             Action::GraveAct(act) => self.offend(act),
             Action::Insight(insight) => self.understand(insight),
+            Action::FindText(text) => self.find_text(text),
+            Action::ScholarTask(tongue) => Ok(Vec::from_iter(self.do_scholar_task(*tongue))),
             Action::FindTeaching(beyond) => Ok(self.find_teaching(*beyond)),
             // COMBAT: combat is not built yet, so this only says it began.
             Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc()? }]),

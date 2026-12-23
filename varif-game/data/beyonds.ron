@@ -202,5 +202,8 @@
         (key: "eleven-ashore", beyond: Jhaspyr, text: ""),
         // For keeping the old woman's reading (Mother Wenna's Reading).
         (key: "the-old-reading", beyond: Ilys, text: ""),
+        // From the scholarly pass of the stand-in Yhlgori text (texts.ron).
+        // Which Beyond it is of is a stand-in too.
+        (key: "the-old-text", beyond: Khaska, text: ""),
     ],
 )

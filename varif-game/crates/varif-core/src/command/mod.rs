@@ -21,6 +21,7 @@ use crate::fatigue::{
 use crate::favor::Beyond;
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::{Knowledge, MapCell, RevealSource, MAX_AREA_SIDE};
+use crate::library::{SCHOLAR_HOURS, TEXT_HOURS};
 use crate::mob::{MobId, Offend, Patron};
 use crate::npc::Standing;
 use crate::quest::{Outcome, BACK};
@@ -307,6 +308,14 @@ pub enum Command {
     /// here and now ([`World::profane_rite_here`]), for
     /// [`crate::RITE_HOURS`] hours. Someone near may see it.
     PerformProfaneRite { beyond: Beyond },
+    /// The player, a Scholar of its tongue, studies a text they hold, for
+    /// [`crate::TEXT_HOURS`] hours. Its scholarly pass opens, with the
+    /// Insight in it ([`crate::library`]).
+    StudyText { text: String },
+    /// The player becomes a Scholar of a tongue, once they have what it asks
+    /// for ([`World::scholar_steps`]). It is the day's lesson and takes
+    /// [`crate::SCHOLAR_HOURS`] hours.
+    BecomeScholar { tongue: Tongue },
     /// The player spends a point on the next rank of a skill
     /// ([`crate::skills`]).
     RaiseSkill { skill: Skill },
@@ -639,6 +648,8 @@ impl World {
                     | Command::MakeCamp
                     | Command::Rest
                     | Command::Study { .. }
+                    | Command::StudyText { .. }
+                    | Command::BecomeScholar { .. }
                     | Command::RaiseSkill { .. }
                     | Command::Adhere { .. }
                     | Command::PackUp
@@ -716,6 +727,14 @@ impl World {
             Command::Rest => self.rest(),
             Command::Sleep => self.sleep(),
             Command::Study { tongue } => self.study(tongue),
+            Command::StudyText { text } => {
+                let events = self.study_text(&text)?;
+                Ok(self.pass_hours(events, TEXT_HOURS))
+            }
+            Command::BecomeScholar { tongue } => {
+                let events = self.become_scholar(tongue)?;
+                Ok(self.pass_hours(events, SCHOLAR_HOURS))
+            }
             Command::DoPenance => self.do_penance(),
             Command::Adhere { beyond } => self.adhere(beyond),
             Command::Renounce => {

@@ -383,3 +383,22 @@ fn a_rite_can_be_spoken_in_a_camp_on_the_road() {
     world.fight = None;
     assert!(world.apply(rite(jonnoj, spirit)).is_ok());
 }
+
+/// Speaking the reversal in earnest is what Yhlgori asks of a Scholar: the
+/// player's own rite, correct, once they are fluent.
+#[test]
+fn the_players_own_rite_in_camp_is_the_task_of_yhlgori() {
+    let (mut world, player, jonnoj, spirit) = camp_with_jonnoj();
+    let me = sheet_mut(&mut world, player);
+    me.learn_litany();
+    me.set_tongue_level(Tongue::Yhlgori, 6);
+    let done = |world: &World, speaker, correct| {
+        let (after, _) = until(world, speaker, spirit, correct);
+        after.library.tasks.contains(&Tongue::Yhlgori)
+    };
+    assert!(done(&world, player, true));
+    assert!(!done(&world, player, false));
+    assert!(!done(&world, jonnoj, true));
+    sheet_mut(&mut world, player).set_tongue_level(Tongue::Yhlgori, 5);
+    assert!(!done(&world, player, true));
+}
