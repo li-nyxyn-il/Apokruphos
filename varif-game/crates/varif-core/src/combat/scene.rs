@@ -500,9 +500,9 @@ impl World {
                 crimes.push((by, victim, active.fight.fighter(*attacker).map(|f| f.side)));
             }
         }
-        let wrong_rites: Vec<CombatEvent> = combat
+        let rites: Vec<CombatEvent> = combat
             .iter()
-            .filter(|e| matches!(e, CombatEvent::RiteResolved { correct: false, .. }))
+            .filter(|e| matches!(e, CombatEvent::RiteResolved { .. }))
             .cloned()
             .collect();
         events.push(Event::FightRound {
@@ -517,7 +517,8 @@ impl World {
         active.seconds %= 60;
         self.fight = Some(active);
 
-        events.extend(self.haunts_from_wrong_rites(&wrong_rites));
+        events.extend(self.haunts_from_wrong_rites(&rites));
+        events.extend(self.rites_in_earnest(&rites));
         for (by, victim, side) in crimes {
             events.push(Event::Attacked {
                 person: victim,

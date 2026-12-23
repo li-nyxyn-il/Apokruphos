@@ -43,7 +43,13 @@ fn a_new_pylgrym_sees_sensible_empty_sections() {
     let titles: Vec<&str> = page.iter().map(|section| section.title).collect();
     assert_eq!(
         titles,
-        ["Level and skills", "Tales", "The Beyonds", "Tongues"]
+        [
+            "Level and skills",
+            "Tales",
+            "The Beyonds",
+            "Tongues",
+            "Texts"
+        ]
     );
     let about = |title| section(&world, title).about.join(" ");
     assert_eq!(
@@ -54,6 +60,7 @@ fn a_new_pylgrym_sees_sensible_empty_sections() {
     assert!(tales.starts_with("In all: A stranger. In "), "{tales}");
     assert!(tales.ends_with("Nobody tells any tale of you yet."));
     assert_eq!(about("Tongues"), "You have learned no tongue yet.");
+    assert_eq!(about("Texts"), "You have found no text yet.");
     assert_eq!(page[0].rows.len(), Skill::ALL.len());
     assert!(page[0].rows.iter().all(|row| row.acts.is_empty()));
     assert!(page[1].rows.is_empty() && page[3].rows.is_empty());
@@ -122,7 +129,10 @@ fn standings_and_tongues_show() {
     me.set_tongue_level(Tongue::Shentz, 2);
     let tongue = |name| row(&world, "Tongues", name);
     assert_eq!(tongue("Aphlian").value, "Proficient (6)");
-    assert_eq!(tongue("Aphlian").note, "");
+    assert_eq!(
+        tongue("Aphlian").note,
+        "To be a Scholar takes two of these: a teacher, an old text and a task."
+    );
     assert_eq!(tongue("Maphlian").value, "Broken (3)");
     assert_eq!(tongue("Maphlian").note, "From knowing Aphlian.");
     assert_eq!(tongue("Shentz").value, "Quaint (2)");

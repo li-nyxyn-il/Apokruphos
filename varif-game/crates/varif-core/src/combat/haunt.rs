@@ -286,6 +286,7 @@ impl World {
         if correct {
             events.extend(self.end_haunt(spirit));
             events.extend(self.hear_litany(speaker));
+            events.extend(self.spoke_in_earnest(speaker));
             return Ok(events);
         }
         if let Some(haunt) = self.haunts.iter_mut().find(|h| h.spirit == spirit) {

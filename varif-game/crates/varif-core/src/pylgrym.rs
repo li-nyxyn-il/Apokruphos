@@ -1,6 +1,6 @@
 //! The Pylgrym's own page (levelling, step R8): level and skills, tales and
-//! how far they have got, standings with the nine, and tongues. It is worked
-//! out here so that the 3D game's page and the command line say the same.
+//! how far they have got, standings with the nine, tongues, and the texts
+//! they hold, which it can show ([`World::text_page`]). It is worked out here so that the 3D game's page and the command line say the same.
 //!
 //! It only reads the world. What a row offers to do is a [`PageAct`], which
 //! names the command for it.
@@ -10,6 +10,7 @@ use crate::character::{Character, Tongue};
 use crate::command::Command;
 use crate::deeds::step_cost;
 use crate::favor::{standing_name, Beyond, FORSAKEN};
+use crate::library::{text_book, Text, TextId, SCHOLAR_HOURS, TEXT_HOURS};
 use crate::mythos::{mythos_name, Mythos, Tale};
 use crate::skills::{Skill, SkillLock, MAX_RANK};
 use crate::tongues::{hundredths_at, level_name, FLUENT};
@@ -50,6 +51,14 @@ pub enum PageAct {
     Rite(Beyond),
     /// Renounce a teaching at its krypt.
     Renounce(Beyond),
+    /// Become a Scholar of a tongue.
+    Master(Tongue),
+    /// Study a text for its scholarly pass.
+    StudyText(TextId),
+    /// Show a text in place of the page ([`World::text_page`]).
+    Read(TextId),
+    /// Go back from a text to the page.
+    PutAway,
 }
 
 impl PageAct {
@@ -60,16 +69,26 @@ impl PageAct {
             PageAct::Adhere(_) => "Adhere",
             PageAct::Rite(_) => "Profane rite",
             PageAct::Renounce(_) => "Renounce",
+            PageAct::Master(_) => "Master",
+            PageAct::StudyText(_) => "Study",
+            PageAct::Read(_) => "Read",
+            PageAct::PutAway => "Put away",
         }
     }
 
-    pub fn command(self) -> Command {
-        match self {
+    /// The command for it. `None` for what only changes the page.
+    pub fn command(self) -> Option<Command> {
+        Some(match self {
             PageAct::Raise(skill) => Command::RaiseSkill { skill },
             PageAct::Adhere(beyond) => Command::Adhere { beyond },
             PageAct::Rite(beyond) => Command::PerformProfaneRite { beyond },
             PageAct::Renounce(_) => Command::Renounce,
-        }
+            PageAct::Master(tongue) => Command::BecomeScholar { tongue },
+            PageAct::StudyText(id) => Command::StudyText {
+                text: text_book().get(id)?.key.clone(),
+            },
+            PageAct::Read(_) | PageAct::PutAway => return None,
+        })
     }
 }
 
@@ -79,6 +98,13 @@ fn count(number: u32, one: &str) -> String {
         1 => format!("1 {one}"),
         _ => format!("{number} {one}s"),
     }
+}
+
+/// With a capital to start it.
+fn capitalised(words: &str) -> String {
+    let mut letters = words.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
 }
 
 /// "Known, honoured", or only "Known" when neither kind of tale weighs more.
@@ -133,7 +159,7 @@ fn skills(sheet: &Character) -> PageSection {
     }
 }
 
-fn tongues(sheet: &Character) -> PageSection {
+fn tongues(world: &World, sheet: &Character) -> PageSection {
     let known = |tongue: &Tongue| sheet.tongue_learned(*tongue) > 0;
     let rows = Tongue::ALL.into_iter().filter(known).map(|tongue| {
         let level = sheet.tongue_level(tongue);
@@ -146,13 +172,17 @@ fn tongues(sheet: &Character) -> PageSection {
             _ if level < FLUENT => {
                 format!("{more} hundredths short of {}.", level_name(level + 1))
             }
-            _ => String::new(),
+            _ => world.scholar_note(tongue),
         };
+        let master = world.can_become_scholar(tongue);
         PageRow {
             name: tongue.name().to_string(),
             value: format!("{} ({level})", level_name(level)),
             note,
-            acts: Vec::new(),
+            acts: master
+                .then_some(PageAct::Master(tongue))
+                .into_iter()
+                .collect(),
         }
     });
     let rows: Vec<PageRow> = rows.collect();
@@ -178,8 +208,110 @@ impl World {
             skills(sheet),
             self.page_of_tales(),
             self.page_of_standings(),
-            tongues(sheet),
+            tongues(self, sheet),
+            self.page_of_texts(),
         ]
+    }
+
+    /// What a fluent speaker still needs to be a Scholar. Blank for anyone
+    /// who is one.
+    fn scholar_note(&self, tongue: Tongue) -> String {
+        let Some(steps) = self.scholar_steps(tongue) else {
+            return String::new();
+        };
+        let teacher = steps.teacher.and_then(|id| self.person(id));
+        let has = [
+            teacher.map(|person| format!("{} to teach you", person.name)),
+            steps.text.then(|| "an old text".to_string()),
+            steps.task.then(|| "the task done".to_string()),
+        ];
+        let has: Vec<String> = has.into_iter().flatten().collect();
+        let asks = match steps.needed {
+            3 => "a teacher, an old text and a task",
+            _ => "two of these: a teacher, an old text and a task",
+        };
+        let mut note = format!("To be a Scholar takes {asks}.");
+        if !has.is_empty() {
+            note.push_str(&format!(" You have {}.", has.join(" and ")));
+        }
+        if self.can_become_scholar(tongue) {
+            note.push_str(&format!(
+                " It takes {SCHOLAR_HOURS} hours, as the day's lesson."
+            ));
+        }
+        note
+    }
+
+    fn page_of_texts(&self) -> PageSection {
+        let rows = self.library.texts().map(|(id, text)| {
+            let mut note = String::new();
+            if text.old {
+                note.push_str("An old text.");
+            }
+            if text.translated {
+                note.push_str("It has its translation.");
+            }
+            let mut acts = vec![PageAct::Read(id)];
+            if self.can_study_text(text) {
+                note.push_str(&format!(" To study it takes {TEXT_HOURS} hours."));
+                acts.push(PageAct::StudyText(id));
+            }
+            PageRow {
+                name: capitalised(&text.title()),
+                value: text.tongue.name().to_string(),
+                note: note.trim().to_string(),
+                acts,
+            }
+        });
+        let rows: Vec<PageRow> = rows.collect();
+        let about = rows.is_empty();
+        PageSection {
+            title: "Texts",
+            about: about
+                .then(|| "You have found no text yet.".to_string())
+                .into_iter()
+                .collect(),
+            rows,
+        }
+    }
+
+    /// One text the player holds, shown in place of the page: as it is
+    /// written, as they read it now, and its scholarly pass once that is
+    /// open. Empty for a text they do not hold.
+    pub fn text_page(&self, id: TextId) -> Vec<PageSection> {
+        let held = |text: &&Text| self.library.held.contains(&text.key);
+        let Some(text) = text_book().get(id).filter(held) else {
+            return Vec::new();
+        };
+        let section = |title, words: String| PageSection {
+            title,
+            about: vec![words],
+            rows: Vec::new(),
+        };
+        let mut page = vec![
+            PageSection {
+                title: "A text",
+                about: Vec::new(),
+                rows: vec![PageRow {
+                    name: capitalised(&text.title()),
+                    value: text.tongue.name().to_string(),
+                    note: String::new(),
+                    acts: vec![PageAct::PutAway],
+                }],
+            },
+            section("As it is written", text.foreign.clone()),
+            section("As you read it", self.read_text(text)),
+        ];
+        if let Some(best) = &text.scholarly {
+            if self.library.studied.contains(&text.key) {
+                let words = match best.trim() {
+                    "" => "You understand it as few do.".to_string(),
+                    best => best.to_string(),
+                };
+                page.push(section("The best translation", words));
+            }
+        }
+        page
     }
 
     fn page_of_tales(&self) -> PageSection {

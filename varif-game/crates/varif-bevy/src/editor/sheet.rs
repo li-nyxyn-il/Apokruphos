@@ -3,8 +3,8 @@
 use super::{combo, logic::blank_sheet, EditorContext};
 use bevy_egui::egui;
 use varif_core::{
-    mobs, Akstada, Blood, Heritage, PersonFile, Role, Sex, Tongue, FLUENT, MAX_ATTITUDE,
-    MIN_ATTITUDE,
+    mobs, Akstada, Blood, Heritage, PersonFile, Role, Sex, Tongue, MAX_ATTITUDE, MIN_ATTITUDE,
+    SCHOLAR,
 };
 
 pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, _context: &EditorContext) {
@@ -85,7 +85,7 @@ pub fn ui(ui: &mut egui::Ui, file: &mut PersonFile, _context: &EditorContext) {
                     let level = sheet.studied_level(tongue);
                     let mut wanted = level;
                     ui.label(tongue.name());
-                    ui.add(egui::DragValue::new(&mut wanted).range(0..=FLUENT));
+                    ui.add(egui::DragValue::new(&mut wanted).range(0..=SCHOLAR));
                     if wanted != level {
                         sheet.set_tongue_level(tongue, wanted);
                     }

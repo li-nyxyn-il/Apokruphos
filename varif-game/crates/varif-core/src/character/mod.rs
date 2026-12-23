@@ -399,6 +399,10 @@ pub struct Character {
     /// [`Character::tongues`] ([`crate::tongues`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub learning: Vec<Learning>,
+    /// Tongues they are a Scholar of, at level 7, each also one of
+    /// [`Character::tongues`] ([`crate::library`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scholar: Vec<Tongue>,
     /// The last day they had a lesson in a tongue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studied_on: Option<Date>,
@@ -534,6 +538,7 @@ impl Character {
             vitality_bonus: 0,
             tongues,
             learning: Vec::new(),
+            scholar: Vec::new(),
             studied_on: None,
             background,
             primary,
@@ -577,6 +582,11 @@ impl Character {
                 return Err(SheetError::LearnedOutOfRange(entry.tongue, entry.learned));
             }
             seen_tongues.push(entry.tongue);
+        }
+        for tongue in &self.scholar {
+            if !self.tongues.contains(tongue) {
+                return Err(SheetError::ScholarNotFluent(*tongue));
+            }
         }
         for (skill, rank) in &self.skills {
             if !(1..=MAX_RANK).contains(rank) {
