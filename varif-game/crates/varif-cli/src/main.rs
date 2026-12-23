@@ -104,6 +104,8 @@ Commands:
   travel          show how the party travels
   travel <mode>   travel on foot, on horseback or by caravan: foot, horse
                   or caravan
+  uncaravan       give up the party's places in a merchants' caravan; ask a
+                  merchant for them
   mode            show whether the clock is real time or turn-based
   mode real       follow elapsed minutes from this program, while the
                   clock is not paused; the game never reads the clock itself
@@ -601,6 +603,9 @@ fn run_line(
         }
         "mode" | "time" => set_mode(world, rest),
         "travel" => set_travel_mode(world, rest),
+        "uncaravan" => {
+            run(world, Command::LeaveCaravan);
+        }
         "scale" => set_scale(world, host_clock, rest),
         "sleep" => {
             run(world, Command::Sleep);

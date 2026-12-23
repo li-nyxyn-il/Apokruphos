@@ -264,6 +264,13 @@ pub enum CommandError {
     UnknownTopic(String),
     /// Walking a road cell by cell is on foot only for now.
     NotOnFoot,
+    /// The party rides with a caravan, which goes its own way and keeps to
+    /// the road.
+    InCaravan,
+    /// The party has no places in a caravan to give up.
+    NotInCaravan,
+    /// No caravan leaves here today for the place with this key.
+    NoCaravan(String),
     /// A walk along the road must end further along it than the party is,
     /// and no further than its end.
     NotAlongRoad,
@@ -523,6 +530,12 @@ impl fmt::Display for CommandError {
             }
             CommandError::BadWait => write!(f, "wait from 1 to 24 hours"),
             CommandError::BadTimeScale => write!(f, "the time scale must be from 1 to 60"),
+            CommandError::InCaravan => write!(
+                f,
+                "the caravan keeps to its own road; leave it first, and lose your places"
+            ),
+            CommandError::NotInCaravan => write!(f, "the party is not with a caravan"),
+            CommandError::NoCaravan(to) => write!(f, "no caravan leaves here today for {to}"),
             CommandError::NotOnFoot => write!(f, "walking the road is on foot only"),
             CommandError::NotOnARoad => write!(f, "there is no road here to step off"),
             CommandError::OffTheRoad => write!(f, "the party is off the road"),

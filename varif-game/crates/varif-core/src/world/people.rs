@@ -1,6 +1,7 @@
 //! People: the person record, and the world's questions about the party, where people are and what they say.
 
 use super::*;
+use crate::caravan::{caravan_choice, CARAVANS_NODE};
 use crate::dialogue::{lift_haunt_choice, litany_choice, trade_choice};
 use crate::rites::TEACH_LITANY_ATTITUDE;
 use crate::trade::trade_book;
@@ -434,6 +435,12 @@ impl World {
                     topic: None,
                 });
             }
+            if self.knows_caravans(id) {
+                out.push(Offered {
+                    choice: caravan_choice(),
+                    topic: None,
+                });
+            }
             if self.would_teach_litany(id) {
                 out.push(Offered {
                     choice: litany_choice(),
@@ -493,6 +500,9 @@ impl World {
     /// The node with this key in the person's conversation: a node of their
     /// tree, or `quest/node` of a quest's dialogue for them.
     pub fn node_of(&self, id: PersonId, key: &str) -> Option<Node> {
+        if key == CARAVANS_NODE {
+            return self.knows_caravans(id).then(|| self.caravan_node());
+        }
         match key.split_once('/') {
             Some((quest, node)) => {
                 let person = self.person(id)?;

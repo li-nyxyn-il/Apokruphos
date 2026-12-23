@@ -400,6 +400,13 @@ pub enum Action {
     /// the player's oldest haunt. It always works, and hearing it teaches
     /// the player the litany. Offered only while something haunts the player.
     LiftHaunt,
+    /// The party takes places in the caravan that leaves today from where
+    /// it is for the place with this key, for the fare or as its guards
+    /// ([`crate::caravan`]).
+    JoinCaravan {
+        to: String,
+        guard: bool,
+    },
 }
 
 /// What a merchant is asked to open a trade, offered at every hub after the

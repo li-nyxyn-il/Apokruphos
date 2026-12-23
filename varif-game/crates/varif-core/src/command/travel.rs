@@ -30,6 +30,9 @@ impl World {
         to: PlaceId,
         target: Distance,
     ) -> Result<Vec<Event>, CommandError> {
+        if self.ride.is_some() {
+            return Err(CommandError::InCaravan);
+        }
         if self.travel_mode != TravelMode::OnFoot {
             return Err(CommandError::NotOnFoot);
         }
@@ -74,6 +77,9 @@ impl World {
         quarters: u32,
         terrain: Terrain,
     ) -> Result<Vec<Event>, CommandError> {
+        if self.ride.is_some() {
+            return Err(CommandError::InCaravan);
+        }
         if self.travel_mode != TravelMode::OnFoot {
             return Err(CommandError::NotOnFoot);
         }
@@ -160,6 +166,9 @@ impl World {
         let here = self.party_at;
         if here == to {
             return Err(CommandError::AlreadyThere);
+        }
+        if self.ride.is_some() && self.next_caravan_stop() != Some(to) {
+            return Err(CommandError::InCaravan);
         }
         // `Road` is `Copy`, so this takes a copy and stops borrowing `self`.
         let road = *self
@@ -269,6 +278,7 @@ impl World {
 
         let mut events = Vec::new();
         if starting {
+            self.hold_caravan();
             events.extend(self.set_out(&journey)?);
             if self.town_walk.is_some() {
                 // Something stopped the walk to the gate; the party has not
@@ -339,6 +349,11 @@ impl World {
                 gate,
                 on: self.date,
             });
+        }
+        if self.ride.is_some_and(|ride| ride.to == to) {
+            events.extend(self.end_ride(crate::caravan::RideOver::Arrived));
+        } else {
+            self.hold_caravan();
         }
         for person in self.recruit_offers() {
             events.push(Event::RecruitOffered {

@@ -18,7 +18,10 @@ pub fn check_tree(
         if tree.nodes[..i].iter().any(|n| n.key == node.key) {
             return Err(TreeProblem::DuplicateNode(node.key.clone()));
         }
-        if node.key.contains('/') || node.key == crate::quest::BACK {
+        if node.key.contains('/')
+            || node.key == crate::quest::BACK
+            || node.key == crate::caravan::CARAVANS_NODE
+        {
             return Err(TreeProblem::ReservedNodeKey(node.key.clone()));
         }
     }
@@ -194,6 +197,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::TeachLitany
         | Action::ShowWares
         | Action::LiftHaunt
+        | Action::JoinCaravan { .. }
         | Action::SetRecruitable(_)
         | Action::Pay { .. }
         | Action::StartCombat => Ok(()),

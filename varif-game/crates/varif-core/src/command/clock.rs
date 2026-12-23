@@ -56,7 +56,12 @@ impl World {
                         count,
                         hostile: def.hostile,
                     });
-                    if def.hostile {
+                    if def.hostile && self.guarded_by_caravan() {
+                        events.push(Event::CaravanDefended {
+                            mob: def.id.clone(),
+                            count,
+                        });
+                    } else if def.hostile {
                         let cause = FightCause::Encounter {
                             mob: def.id.clone(),
                         };
@@ -150,6 +155,7 @@ impl World {
             self.count_mountain_night();
         }
         self.spoil_carcasses(events);
+        events.extend(self.miss_caravan());
     }
 
     /// Moves the clock `minutes`, at most to the next hour at a time, and

@@ -42,6 +42,7 @@ pub use event::{Event, MemberFatigue, MemberResilience};
 pub use items::Packed;
 
 mod camp;
+mod caravan;
 mod clock;
 mod creation;
 mod debug;
@@ -243,6 +244,9 @@ pub enum Command {
     /// ASSUMPTION: every mode is open to the party; mounts and wagons are
     /// not items yet.
     SetTravelMode { mode: TravelMode },
+    /// Give up the party's places in the caravan it rides with, in a town
+    /// or on the road ([`crate::caravan`]).
+    LeaveCaravan,
     /// Walk to a site inside the place where the party is. In a place with a
     /// town grid this walks to the site's cell, as [`Command::MoveTo`] does.
     /// In a place without one the party is there at once.
@@ -569,6 +573,7 @@ impl World {
                     | Command::SetTimeMode { .. }
                     | Command::SetTimeScale { .. }
                     | Command::SetTravelMode { .. }
+                    | Command::LeaveCaravan
                     | Command::SetHostility { .. }
                     | Command::SetFactionHead { .. }
                     | Command::AssignRole { .. }
@@ -615,9 +620,13 @@ impl World {
             } => self.step_off_road(cell, quarters, terrain),
             Command::ReturnToRoad { walked } => self.return_to_road(walked),
             Command::SetTravelMode { mode } => {
+                if self.ride.is_some() {
+                    return Err(CommandError::InCaravan);
+                }
                 self.travel_mode = mode;
                 Ok(vec![Event::TravelModeChanged { mode }])
             }
+            Command::LeaveCaravan => self.leave_caravan(),
             Command::Walk { to } => self.walk(to),
             Command::MoveTo { cell } => self.move_to(cell),
             Command::MakeCamp => self.make_camp(),

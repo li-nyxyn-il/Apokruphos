@@ -37,6 +37,8 @@ pub enum HudAction {
     /// In camp, the surest speaker says the rite over the oldest haunt that
     /// has not heard one tonight.
     SpeakRite,
+    /// Give up the places in a caravan.
+    LeaveCaravan,
     /// Switch between turn-based and real time.
     ToggleClock,
     /// Play the queue at once.
@@ -158,7 +160,13 @@ pub fn next_travel(
     }
 
     let here = world.party_at;
-    if let Some(wanted) = selected {
+    // A caravan goes its own way, whatever is picked on the map.
+    if let Some(ride) = world.ride {
+        *plan = world
+            .shortest_route(here, ride.to)
+            .ok_or(TravelProblem::NoWay)?
+            .stops;
+    } else if let Some(wanted) = selected {
         if wanted == here {
             plan.clear();
             return Err(TravelProblem::AlreadyThere);
@@ -338,6 +346,7 @@ pub(crate) fn perform_actions(
                 },
                 None => continue,
             },
+            HudAction::LeaveCaravan => Command::LeaveCaravan,
             HudAction::ToggleClock => Command::SetTimeMode {
                 mode: game.0.time_mode.other(),
             },
@@ -419,6 +428,28 @@ mod tests {
             next_travel(&world, &mut Vec::new(), Some(world.party_at)),
             Err(TravelProblem::AlreadyThere)
         );
+    }
+
+    /// With places in a caravan, Travel goes the caravan's way, whatever is
+    /// picked on the map.
+    #[test]
+    fn a_caravan_goes_its_own_way() {
+        let mut world = first_leg();
+        let falls = place(&world, "falls");
+        world.travel_mode = varif_core::TravelMode::Caravan;
+        world.ride = Some(varif_core::Ride {
+            to: falls,
+            fares: 1,
+            guard: false,
+            before: varif_core::TravelMode::OnFoot,
+            waits_until: u64::MAX,
+        });
+        let next = world.next_caravan_stop().unwrap();
+        for picked in [None, Some(place(&world, "atzhaim")), Some(world.party_at)] {
+            let order = next_travel(&world, &mut Vec::new(), picked).unwrap();
+            assert!(matches!(order, Command::Travel { to, .. } if to == next));
+            world.clone().apply(order).unwrap();
+        }
     }
 
     #[test]

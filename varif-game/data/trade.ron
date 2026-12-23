@@ -79,4 +79,17 @@
             "breeches": 0, "bracers": 0, "roll": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0, "tunic": 0,
         }),
     ],
+
+    // The roads merchants' caravans go, one way each. One leaves every third
+    // day; `day` says which of the three. Any merchant in `from` can be asked
+    // for places. The falls has nobody to ask until its stables are built
+    // (plan track Q7), so none leaves from there yet.
+    // PLACEHOLDER: which roads, and which days.
+    caravans: [
+        (from: "sthepenhall", to: "falls", day: 0),
+        (from: "sthepenhall", to: "maphlamar", day: 1),
+        (from: "maphlamar", to: "sthepenhall", day: 0),
+        (from: "yhlgrym", to: "falls", day: 0),
+        (from: "yhlgrym", to: "atzhaim", day: 1),
+    ],
 )

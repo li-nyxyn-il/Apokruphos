@@ -65,6 +65,8 @@ pub struct HudState {
     /// A conversation, a fight, the journal or the packs are open. The bar
     /// offers nothing meanwhile: what is open has the buttons.
     pub talking: bool,
+    /// The party has places in a caravan.
+    pub riding: bool,
 }
 
 /// Whether `action`'s button shows in `state`.
@@ -75,6 +77,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
     let idle = !state.busy;
     match action {
         HudAction::Travel | HudAction::MakeCamp => idle && !state.camped,
+        HudAction::LeaveCaravan => idle && state.riding,
         HudAction::Rest | HudAction::PackUp => idle && state.camped,
         HudAction::ToggleClock | HudAction::Journal | HudAction::Pack => idle,
         HudAction::SpeakRite => idle && state.camped && state.can_speak_rite,
@@ -95,6 +98,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static
         HudAction::Rest => "Rest",
         HudAction::PackUp => "Pack up",
         HudAction::SpeakRite => "Speak the rite",
+        HudAction::LeaveCaravan => "Leave caravan",
         HudAction::ToggleClock => match time_mode {
             TimeMode::TurnBased => "Clock: turns",
             TimeMode::RealTime => "Clock: real time",
@@ -109,13 +113,14 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> &'static
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 12] = [
+const BAR: [HudAction; 13] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
     HudAction::Rest,
     HudAction::PackUp,
     HudAction::SpeakRite,
+    HudAction::LeaveCaravan,
     HudAction::Skip,
     HudAction::Journal,
     HudAction::Pack,
@@ -355,6 +360,7 @@ fn show_buttons(
         first_person,
         // A fight takes only its own orders, like a conversation.
         talking: world.conversation.is_some() || world.fight.is_some() || pages.any(),
+        riding: world.ride.is_some(),
     };
     let map_open = map_open.is_some_and(|open| open.0);
     for (button, mut node, children) in &mut buttons {
@@ -459,6 +465,7 @@ mod tests {
         in_town: false,
         first_person: false,
         talking: false,
+        riding: false,
     };
 
     /// The buttons shown follow the state: idle, camped, busy, a card, in a
@@ -505,6 +512,11 @@ mod tests {
             ..haunted
         };
         assert!(!shown(packed).contains(&HudAction::SpeakRite));
+        let riding = HudState {
+            riding: true,
+            ..IDLE
+        };
+        assert!(shown(riding).contains(&HudAction::LeaveCaravan));
         let busy = HudState { busy: true, ..IDLE };
         assert_eq!(shown(busy), vec![HudAction::Skip]);
         let card = HudState {

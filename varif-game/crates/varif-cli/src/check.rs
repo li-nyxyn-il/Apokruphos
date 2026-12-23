@@ -375,7 +375,8 @@ mod tests {
         );
     }
 
-    /// A merchant who is nobody, and a good nobody lists, are errors.
+    /// A merchant who is nobody, and a good nobody lists, are errors, and so
+    /// are the two caravans that then have nobody to ask about them.
     #[test]
     fn a_broken_trade_file_is_an_error() {
         let dir = std::env::temp_dir().join(format!("varif-check-trade-{}", std::process::id()));
@@ -389,13 +390,12 @@ mod tests {
         std::fs::write(&file, broken).unwrap();
         let report = check_data(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(report.errors.len(), 2, "{:?}", report.errors);
-        assert!(report.errors[0].contains("\"fur\""), "{:?}", report.errors);
-        assert!(
-            report.errors[1].contains("\"nobody\""),
-            "{:?}",
-            report.errors
-        );
+        let errors = &report.errors;
+        assert_eq!(errors.len(), 4, "{errors:?}");
+        assert!(errors[0].contains("\"fur\""), "{errors:?}");
+        assert!(errors[1].contains("caravan"), "{errors:?}");
+        assert!(errors[2].contains("caravan"), "{errors:?}");
+        assert!(errors[3].contains("\"nobody\""), "{errors:?}");
     }
 
     /// The overlay map is optional; a colour it uses that is no overlay's is

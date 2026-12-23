@@ -327,6 +327,7 @@ fn build_world(
         camped: false,
         journal: Vec::new(),
         journey: None,
+        ride: None,
         off_road: None,
         travel_mode: TravelMode::OnFoot,
         activity: Activity::Idle,

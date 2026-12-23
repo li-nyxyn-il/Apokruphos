@@ -442,6 +442,7 @@ impl World {
         self.conversation = None;
         self.conversation_node = None;
         self.conversation_hub = None;
+        self.end_ride(crate::caravan::RideOver::Left);
         self.journey = None;
         self.off_road = None;
         self.camped = false;

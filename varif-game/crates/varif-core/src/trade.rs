@@ -165,6 +165,9 @@ pub struct TradeBook {
     #[serde(default)]
     pub rest_days: Vec<RestDay>,
     pub merchants: Vec<Merchant>,
+    /// The roads caravans go ([`crate::caravan`]).
+    #[serde(default)]
+    pub caravans: Vec<crate::caravan::CaravanLine>,
 }
 
 /// The game's trade data.
@@ -274,6 +277,39 @@ impl TradeBook {
             }
             if !WEEKDAYS.contains(&rest.weekday.as_str()) {
                 problems.push(format!("there is no weekday \"{}\"", rest.weekday));
+            }
+        }
+        for (index, line) in self.caravans.iter().enumerate() {
+            let name = format!("the caravan from \"{}\" to \"{}\"", line.from, line.to);
+            if line.day >= crate::caravan::CARAVAN_DAYS {
+                problems.push(format!("{name} leaves on a day that never comes"));
+            }
+            let same = |other: &&crate::caravan::CaravanLine| {
+                (&other.from, &other.to) == (&line.from, &line.to)
+            };
+            if self.caravans[..index].iter().any(|other| same(&other)) {
+                problems.push(format!("{name} is listed twice"));
+            }
+            let (Some(from), Some(to)) = (world.find_place(&line.from), world.find_place(&line.to))
+            else {
+                problems.push(format!("{name} names a place there is none of"));
+                continue;
+            };
+            if world.shortest_route(from, to).is_none() {
+                problems.push(format!("{name} has no road to go by"));
+            }
+            let trades_there = |merchant: &Merchant| {
+                world
+                    .people
+                    .iter()
+                    .filter(|person| person.key == merchant.person)
+                    .any(|person| {
+                        let spans = &person.schedule.spans;
+                        person.at == from || spans.iter().any(|s| s.whereabouts.place == from)
+                    })
+            };
+            if !self.merchants.iter().any(trades_there) {
+                problems.push(format!("{name} has no merchant to ask about it"));
             }
         }
         let mut seen = BTreeSet::new();
