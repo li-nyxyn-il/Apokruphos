@@ -196,6 +196,9 @@ fn capture_view(_app: &mut App, _path: &str, _folder: &str, _trial: Option<Trial
 #[cfg(not(target_arch = "wasm32"))]
 fn run_the_trials(path: &str, folder: &str) {
     let program = env::current_exe().unwrap_or_else(|error| fail(error.to_string()));
+    if let Err(error) = std::fs::create_dir_all(folder) {
+        fail::<()>(format!("Could not make {folder}: {error}"));
+    }
     let mut text = "# Trials\n\n".to_string();
     for (n, trial) in Trial::ALL.into_iter().enumerate() {
         let name = trial.name();
