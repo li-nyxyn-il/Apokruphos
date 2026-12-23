@@ -5803,9 +5803,11 @@ dependencies = [
 name = "varif-bevy"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "bevy",
  "bevy_egui",
- "image",
+ "flate2",
+ "js-sys",
  "naga",
  "ron",
  "serde",
