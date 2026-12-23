@@ -5,7 +5,11 @@
 //! game, so it moves with the mouse however slow a frame is, and sits over
 //! everything, the dev menu included. The 3D view hides it while the mouse
 //! turns the camera (`view3d::look`). The editor keeps the system's cursor.
+//!
+//! A left click presses the quill down on its nib: the point stays where it
+//! is, and the feather sinks towards it and rises again on release.
 
+use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::{CursorIcon, CustomCursor, CustomCursorImage, PrimaryWindow};
@@ -47,12 +51,29 @@ const SIZED_FOR: UVec2 = UVec2::new(640, 360);
 /// Browsers ignore a cursor image over 128 pixels either way.
 const LARGEST_SCALE: u32 = 128 / QUILL.len() as u32;
 
+/// The bare shaft's rows, from the top. A press takes them out one by one,
+/// and the feather over them comes a pixel down and to the left for each.
+const SHAFT: std::ops::Range<usize> = 13..15;
+
+/// How many pixels a full press sinks the feather.
+const PRESSED: usize = SHAFT.end - SHAFT.start;
+
+/// Seconds for each pixel of the press, down or up.
+const PRESS_STEP: f32 = 0.035;
+
 /// Gives the game's window its quill.
 pub struct CursorPlugin;
 
 impl Plugin for CursorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, set_quill);
+        app.init_resource::<QuillPress>()
+            .add_message::<MouseButtonInput>()
+            // Before the dev menu takes the clicks that land on it.
+            .add_systems(
+                First,
+                press_quill.after(bevy::ecs::message::MessageUpdateSystems),
+            )
+            .add_systems(Update, set_quill);
     }
 }
 
@@ -68,9 +89,83 @@ fn ink(pixel: char) -> Option<[u8; 3]> {
     }
 }
 
+/// How far down the quill is pressed.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+struct QuillPress {
+    /// Pixels the feather has sunk, up to [`PRESSED`].
+    depth: usize,
+    /// The left button is down.
+    held: bool,
+    /// On the way down. A quick click still goes all the way.
+    sinking: bool,
+    /// Seconds since the last step.
+    since: f32,
+}
+
+impl QuillPress {
+    /// Moves the press on by `seconds`, at most one step a call, so that
+    /// a slow frame does not skip it.
+    fn step(&mut self, seconds: f32) {
+        let goal = if self.held || self.sinking {
+            PRESSED
+        } else {
+            0
+        };
+        if self.depth == goal {
+            self.sinking = false;
+            self.since = 0.0;
+            return;
+        }
+        self.since += seconds;
+        if self.since >= PRESS_STEP {
+            self.since = 0.0;
+            if self.depth < goal {
+                self.depth += 1;
+            } else {
+                self.depth -= 1;
+            }
+        }
+    }
+}
+
+/// Follows the left button.
+fn press_quill(
+    time: Res<Time<Real>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut clicks: MessageReader<MouseButtonInput>,
+    mut press: ResMut<QuillPress>,
+) {
+    let mut next = *press;
+    for click in clicks.read() {
+        if click.button == MouseButton::Left {
+            next.held = click.state.is_pressed();
+            next.sinking |= next.held;
+        }
+    }
+    // A release outside the window may never arrive.
+    if windows.single().is_ok_and(|window| !window.focused) {
+        next.held = false;
+    }
+    next.step(time.delta_secs());
+    press.set_if_neq(next);
+}
+
+/// The quill's rows with the feather sunk by `depth` pixels.
+fn pressed_quill(depth: usize) -> Vec<String> {
+    let width = QUILL[0].len();
+    let clear = ".".repeat(width);
+    let sunk = QUILL[..SHAFT.end - depth]
+        .iter()
+        .map(|row| format!("{}{}", &row[depth..], &clear[..depth]));
+    std::iter::repeat_n(clear.clone(), depth)
+        .chain(sunk)
+        .chain(QUILL[SHAFT.end..].iter().map(|row| row.to_string()))
+        .collect()
+}
+
 /// The quill as an image, `scale` pixels to each of its own, in the
-/// palette's core colours.
-pub fn quill_image(palette: &Palette, scale: u32) -> Image {
+/// palette's core colours, with the feather sunk by `depth` of its pixels.
+pub fn quill_image(palette: &Palette, scale: u32, depth: usize) -> Image {
     let colour = |pixel| match ink(pixel) {
         Some(rgb) => {
             let index = usize::from(palette.nearest(rgb, &[SwatchMode::Core]));
@@ -81,7 +176,7 @@ pub fn quill_image(palette: &Palette, scale: u32) -> Image {
     };
     let times = scale as usize;
     let mut data = Vec::new();
-    for row in QUILL {
+    for row in pressed_quill(depth) {
         let row: Vec<u8> = row
             .chars()
             .flat_map(|pixel| colour(pixel).repeat(times))
@@ -120,29 +215,55 @@ fn quill_scale(window: &Window) -> u32 {
     fit_canvas(size, SIZED_FOR).scale.min(LARGEST_SCALE)
 }
 
-/// Sets the quill on the game's window, and again when the window has grown
-/// or shrunk enough to change its size.
+/// The quill's images for one window, at every depth of a press. They are
+/// kept, so the system makes each cursor once.
+struct Quills {
+    window: Entity,
+    scale: u32,
+    images: Vec<Handle<Image>>,
+}
+
+/// Sets the quill on the game's window: again at each step of a press, and
+/// when the window has grown or shrunk enough to change its size.
 fn set_quill(
     mut commands: Commands,
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
     images: Option<ResMut<Assets<Image>>>,
-    mut shown: Local<Option<(Entity, u32)>>,
+    press: Res<QuillPress>,
+    mut quills: Local<Option<Quills>>,
+    mut shown: Local<usize>,
 ) {
-    let (Ok((entity, window)), Some(mut images)) = (windows.single(), images) else {
+    let (Ok((window, size)), Some(mut images)) = (windows.single(), images) else {
         return;
     };
-    let scale = quill_scale(window);
-    if *shown == Some((entity, scale)) {
+    let scale = quill_scale(size);
+    let ready = quills
+        .as_ref()
+        .is_some_and(|quills| quills.window == window && quills.scale == scale);
+    if ready && *shown == press.depth {
         return;
     }
-    *shown = Some((entity, scale));
+    if !ready {
+        let palette = Palette::bundled();
+        *quills = Some(Quills {
+            window,
+            scale,
+            images: (0..=PRESSED)
+                .map(|depth| images.add(quill_image(&palette, scale, depth)))
+                .collect(),
+        });
+    }
+    let Some(quills) = quills.as_ref() else {
+        return;
+    };
+    *shown = press.depth;
     let quill = CustomCursorImage {
-        handle: images.add(quill_image(&Palette::bundled(), scale)),
+        handle: quills.images[press.depth].clone(),
         hotspot: hotspot(scale),
         ..default()
     };
     commands
-        .entity(entity)
+        .entity(window)
         .insert(CursorIcon::Custom(CustomCursor::Image(quill)));
 }
 
@@ -164,12 +285,14 @@ mod tests {
             }
         }
         for scale in 1..=LARGEST_SCALE {
-            let image = quill_image(&palette, scale);
-            assert!(image.width().max(image.height()) <= 128);
-            let (x, y) = hotspot(scale);
-            let at = (u32::from(y) * image.width() + u32::from(x)) as usize * 4;
-            let data = image.data.expect("the quill has pixels");
-            assert_eq!(data[at + 3], 255, "clear hot spot at scale {scale}");
+            for depth in 0..=PRESSED {
+                let image = quill_image(&palette, scale, depth);
+                assert!(image.width().max(image.height()) <= 128);
+                let (x, y) = hotspot(scale);
+                let at = (u32::from(y) * image.width() + u32::from(x)) as usize * 4;
+                let data = image.data.expect("the quill has pixels");
+                assert_eq!(data[at + 3], 255, "clear hot spot at scale {scale}");
+            }
         }
     }
 
@@ -206,5 +329,47 @@ mod tests {
             .resolution
             .set_physical_resolution(3840, 2160);
         assert_eq!(width(&mut app), 16 * 6);
+    }
+
+    /// A press sinks the feather and leaves the nib where it points.
+    #[test]
+    fn a_press_moves_the_feather_and_not_the_nib() {
+        assert_eq!(pressed_quill(0), QUILL);
+        for depth in 1..=PRESSED {
+            let quill = pressed_quill(depth);
+            assert_eq!(quill.len(), QUILL.len());
+            assert!(quill.iter().all(|row| row.len() == QUILL[0].len()));
+            assert_eq!(quill[SHAFT.end..], QUILL[SHAFT.end..]);
+            // Nothing is cut off the feather on the left.
+            let lost = QUILL[..SHAFT.end - depth]
+                .iter()
+                .any(|row| row[..depth].contains(|pixel| pixel != '.'));
+            assert!(!lost, "depth {depth}");
+        }
+    }
+
+    /// The quill goes down one step at a time, stays while the button is
+    /// held, and comes back; a click quicker than a frame still shows.
+    #[test]
+    fn the_quill_goes_down_with_the_button_and_up_after_it() {
+        let depths = |press: &mut QuillPress, steps: usize| -> Vec<usize> {
+            (0..steps)
+                .map(|_| {
+                    press.step(PRESS_STEP);
+                    press.depth
+                })
+                .collect()
+        };
+        let mut press = QuillPress {
+            held: true,
+            sinking: true,
+            ..default()
+        };
+        assert_eq!(depths(&mut press, 4), [1, 2, 2, 2]);
+        press.held = false;
+        assert_eq!(depths(&mut press, 3), [1, 0, 0]);
+        // Down and up again before the first step.
+        press.sinking = true;
+        assert_eq!(depths(&mut press, 6), [1, 2, 2, 1, 0, 0]);
     }
 }
