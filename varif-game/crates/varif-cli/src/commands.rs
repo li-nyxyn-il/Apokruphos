@@ -1093,6 +1093,26 @@ pub(super) fn watch(world: &mut World, rest: &str) {
     run(world, Command::SetWatch { watcher });
 }
 
+/// Shows the party's captives and what can be done with each, or does the
+/// one with that number.
+pub(super) fn captives(world: &mut World, rest: &str) {
+    let Some(page) = world.captives_page() else {
+        println!("You have no captives.");
+        return;
+    };
+    let number = rest.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+    if let Some(option) = number.and_then(|n| page.choices.get(n)) {
+        run(world, option.command.clone());
+        return;
+    }
+    for line in &page.lines {
+        println!("{line}");
+    }
+    for (i, option) in page.choices.iter().enumerate() {
+        println!("  captives {}: {}", i + 1, option.label);
+    }
+}
+
 /// Plays one round of the fight with the party's orders made here: strike
 /// at the nearest foe, or run for the way out.
 pub(super) fn fight_round(world: &mut World, flee: bool) {

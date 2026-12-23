@@ -804,6 +804,7 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 _ => format!("{by} and {} other robbers stop you on the road.", count - 1),
             }
         }
+        Event::CaptiveGone { person, how } => crate::captives::gone_line(world, *person, *how),
         Event::RobbersPaid { by, copper } => format!(
             "You pay {} {}, and they let you by.",
             person_name(world, *by),

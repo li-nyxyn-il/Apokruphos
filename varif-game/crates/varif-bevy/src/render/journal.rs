@@ -16,7 +16,9 @@ use bevy::window::PrimaryWindow;
 use varif_core::JournalQuest;
 
 use super::hud::{BlocksTaps, BUTTON, INK};
-use crate::game::travel::{perform_actions, HudAction, JournalOpen, PackOpen, SettingsOpen};
+use crate::game::travel::{
+    perform_actions, CaptivesOpen, HudAction, JournalOpen, PackOpen, SettingsOpen,
+};
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PageGesture;
 
@@ -283,13 +285,18 @@ struct JournalOut<'w> {
     gestures: MessageWriter<'w, PageGesture>,
 }
 
-/// Reads the keys of the journal, the packs and the settings. While one is open, also takes every other key,
-/// the wheel and the right button away from the game, before any system of
+/// Reads the keys of the journal, the packs, the settings and the captives'
+/// page. While one is open, also takes every other key, the wheel and the right button away from the game, before any system of
 /// the game looks at them: the party does not walk and the camera does not
 /// turn behind the page.
 fn hold_the_input(
     time: Res<Time>,
-    (open, pack, settings): (Res<JournalOpen>, Res<PackOpen>, Res<SettingsOpen>),
+    (open, pack, settings, captives): (
+        Res<JournalOpen>,
+        Res<PackOpen>,
+        Res<SettingsOpen>,
+        Option<Res<CaptivesOpen>>,
+    ),
     mode: Res<State<Mode>>,
     input: HeldInput,
     mut held_keys: ResMut<HeldKeys>,
@@ -318,7 +325,11 @@ fn hold_the_input(
     if pressed(SETTINGS_KEY) || (settings.0 && pressed(KeyCode::Escape)) {
         actions.write(HudAction::Settings);
     }
-    if !open.0 && pack.0.is_none() && !settings.0 {
+    let captives = captives.is_some_and(|open| open.0);
+    if captives && pressed(KeyCode::Escape) {
+        actions.write(HudAction::Captives);
+    }
+    if !open.0 && pack.0.is_none() && !settings.0 && !captives {
         return;
     }
     if let Some(mut keys) = keys {

@@ -204,6 +204,13 @@ fn animal_due(world: &VarifWorld) -> bool {
     fate_due(world).is_some_and(|key| active.mobs.contains_key(&key))
 }
 
+/// True when the fate due is someone's the party could take captive
+/// ([`VarifWorld::can_take_captive`]).
+fn could_be_taken(world: &VarifWorld) -> bool {
+    let person = fate_due(world).and_then(|key| world.fight.as_ref()?.person_of(key));
+    person.is_some_and(|person| world.can_take_captive(person).is_ok())
+}
+
 /// True when the fate due is someone's nobody may kill
 /// ([`VarifWorld::is_essential`]).
 pub fn spared_by_the_story(world: &VarifWorld) -> bool {
@@ -255,7 +262,8 @@ impl FightButton {
 
     /// Whether it shows: the planning buttons while planning, the playback
     /// buttons while playing, the fates while one is due. A beaten animal
-    /// can only be killed or left, so Rob and Capture hide for one.
+    /// can only be killed or left, so Rob and Capture hide for one, and
+    /// Capture for someone nobody is free to watch.
     pub fn shows(self, moment: Moment, world: &VarifWorld) -> bool {
         let wanted = match self {
             FightButton::Skip | FightButton::Faster => Moment::Playing,
@@ -266,7 +274,8 @@ impl FightButton {
             return false;
         }
         match self {
-            FightButton::Fate(Fate::Rob | Fate::Capture) => !animal_due(world),
+            FightButton::Fate(Fate::Rob) => !animal_due(world),
+            FightButton::Fate(Fate::Capture) => could_be_taken(world),
             _ => true,
         }
     }

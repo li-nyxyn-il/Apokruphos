@@ -502,6 +502,12 @@ pub enum Command {
     /// While robbers have stopped the party on the road
     /// ([`crate::robbers`]): the player's answer.
     AnswerRobbers(crate::robbers::RobberChoice),
+    /// Let one of the party's captives go, take them in, or kill them
+    /// ([`crate::captives`]).
+    Captives {
+        person: PersonId,
+        deal: crate::captives::CaptiveDeal,
+    },
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -538,6 +544,7 @@ impl World {
         self.captor_relents(&mut events);
         self.settle_stop(&mut events);
         self.settle_holdup();
+        self.settle_captives(&mut events);
         self.start_journey(today);
         // The quests stop with the Pylgrym.
         if outer && !self.pylgrym_dead() {
@@ -656,6 +663,7 @@ impl World {
                     | Command::Captive(..)
                     | Command::AnswerGuards(..)
                     | Command::AnswerRobbers(..)
+                    | Command::Captives { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -758,6 +766,7 @@ impl World {
             Command::Captive(choice) => self.captive(choice),
             Command::AnswerGuards(choice) => self.answer_guards(choice),
             Command::AnswerRobbers(choice) => self.answer_robbers(choice),
+            Command::Captives { person, deal } => self.deal_with_captive(person, deal),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),

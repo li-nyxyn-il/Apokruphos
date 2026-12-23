@@ -614,8 +614,8 @@ pub enum Event {
         horses: Vec<String>,
     },
     /// A fallen fighter was taken captive (the Capture fate). When it is the
-    /// player, [`Event::Held`] follows. COMBAT: nothing holds anyone the
-    /// player takes yet (step S7).
+    /// player, [`Event::Held`] follows. Someone the player takes walks with
+    /// the party ([`crate::captives`]).
     Captured {
         person: PersonId,
         by: Option<PersonId>,
@@ -658,6 +658,11 @@ pub enum Event {
     RobbersPaid {
         by: PersonId,
         copper: u32,
+    },
+    /// Someone is no longer the party's captive ([`crate::captives`]).
+    CaptiveGone {
+        person: PersonId,
+        how: crate::captives::CaptiveEnd,
     },
     /// The player paid the law for their crimes.
     BloodPricePaid {

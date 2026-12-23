@@ -35,8 +35,8 @@ pub enum Fate {
     /// they ride. Never something with a part in a story, or what they wear.
     Rob,
     /// Taken captive. The player is held, with every companion who went
-    /// down ([`crate::captivity`]). PLACEHOLDER: nothing holds anyone the
-    /// player takes yet, so there it only raises [`crate::Event::Captured`].
+    /// down ([`crate::captivity`]). Someone the player takes walks bound with
+    /// the party ([`crate::captives`]).
     Capture,
     /// Left where they lie, to get up when the winners have gone.
     Leave,

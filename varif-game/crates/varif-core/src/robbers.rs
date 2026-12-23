@@ -258,7 +258,8 @@ impl World {
             .filter(|id| {
                 self.person(*id).is_some_and(|person| {
                     let still_one = |sheet: &Character| sheet.primary == FactionId::BANDIT;
-                    !person.dead && !person.in_party && person.sheet.as_ref().is_some_and(still_one)
+                    let free = !person.in_party && person.captive.is_none();
+                    !person.dead && free && person.sheet.as_ref().is_some_and(still_one)
                 })
             })
             .collect();
@@ -338,6 +339,7 @@ impl World {
             died_on: None,
             out_of_sight: true,
             met: false,
+            captive: None,
             topics: Vec::new(),
         });
         Some(id)

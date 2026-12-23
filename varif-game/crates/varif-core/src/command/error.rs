@@ -223,6 +223,12 @@ pub enum CommandError {
     Stopped,
     /// Nobody has stopped the party.
     NotStopped,
+    /// Every companion watches a captive already, or there is none.
+    NobodyToGuard,
+    /// Only adults are taken captive.
+    TooYoungToHold,
+    /// The party does not hold them.
+    NotACaptive,
     /// The law here has nothing against the player.
     NotWanted,
     /// No price answers for one of the crimes.
@@ -612,6 +618,11 @@ impl fmt::Display for CommandError {
             CommandError::NobodyToTalkTo => write!(f, "there is nobody to talk to"),
             CommandError::NothingOwed => write!(f, "you owe them nothing"),
             CommandError::Stopped => write!(f, "they want an answer first"),
+            CommandError::NobodyToGuard => {
+                write!(f, "nobody is free to watch a captive")
+            }
+            CommandError::TooYoungToHold => write!(f, "you do not take children captive"),
+            CommandError::NotACaptive => write!(f, "you do not hold them"),
             CommandError::NotStopped => write!(f, "nobody has stopped you"),
             CommandError::NotWanted => write!(f, "the law here has nothing against you"),
             CommandError::NeedsPardon => write!(f, "no price answers for that; it takes a pardon"),
