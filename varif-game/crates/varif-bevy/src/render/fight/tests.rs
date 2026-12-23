@@ -492,8 +492,8 @@ fn they_mean_to_kill_you_is_said_until_the_first_round() {
     let crime = attacked.crimes.last_mut().unwrap();
     crime.victim_role = None;
     let line = crime.faction.clone();
-    let line = attacked.factions.get_mut(&line).unwrap();
-    line.kind = varif_core::FactionKind::Line;
+    let mut factions = attacked.factions.iter_mut();
+    factions.find(|f| f.id == line).unwrap().kind = varif_core::FactionKind::Line;
     attacked.fight.as_mut().unwrap().cause =
         varif_core::combat::FightCause::TooHostileToTalk { person: foe };
     assert_eq!(shown(&attacked, &app), (true, true));
