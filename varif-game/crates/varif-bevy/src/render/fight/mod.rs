@@ -15,6 +15,11 @@
 //! (Decided), so the screen cannot show what will happen, only what the
 //! party means to do (combat spec 4.10).
 //!
+//! **Vengeance.** Someone whose kin or lord the player murdered may kill
+//! them. The line along the top says so until the first round is played, and
+//! Pay ends the fight when they would take a price
+//! ([`Command::PayBloodPrice`]).
+//!
 //! **Fates.** Once the party has won, each fallen foe waits for the
 //! player's choice, one at a time: Kill, Rob, Capture or Leave
 //! ([`Command::ChooseFate`], combat spec 7). The fight ends with the last.
@@ -162,6 +167,8 @@ pub enum FightButton {
     Go,
     /// Let the fight play out.
     Auto,
+    /// Pay the kin of someone the player murdered, before the first blow.
+    Pay,
     /// Play the rest of the playback at once.
     Skip,
     /// Step the playback speed.
@@ -219,7 +226,7 @@ pub fn spared_by_the_story(world: &VarifWorld) -> bool {
 }
 
 impl FightButton {
-    const ALL: [FightButton; 18] = [
+    const ALL: [FightButton; 19] = [
         FightButton::Defend,
         FightButton::Hold,
         FightButton::Flee,
@@ -232,6 +239,7 @@ impl FightButton {
         FightButton::Clear,
         FightButton::Go,
         FightButton::Auto,
+        FightButton::Pay,
         FightButton::Skip,
         FightButton::Faster,
         FightButton::Fate(Fate::Kill),
@@ -254,6 +262,7 @@ impl FightButton {
             FightButton::Clear => "Clear",
             FightButton::Go => "Go",
             FightButton::Auto => "Auto",
+            FightButton::Pay => "Pay the blood price",
             FightButton::Skip => "Skip",
             FightButton::Faster => "Faster",
             FightButton::Fate(fate) => fate.name(),
@@ -276,6 +285,7 @@ impl FightButton {
         match self {
             FightButton::Fate(Fate::Rob) => !animal_due(world),
             FightButton::Fate(Fate::Capture) => could_be_taken(world),
+            FightButton::Pay => world.kin_price().is_some(),
             _ => true,
         }
     }

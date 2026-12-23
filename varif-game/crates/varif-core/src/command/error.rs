@@ -265,8 +265,11 @@ pub enum CommandError {
     /// No price answers for one of the crimes.
     NeedsPardon,
     /// A fight is on, and only [`Command::SubmitPlans`],
-    /// [`Command::AutoResolve`] and [`Command::ChooseFate`] are accepted.
+    /// [`Command::AutoResolve`], [`Command::ChooseFate`] and
+    /// [`Command::PayBloodPrice`] are accepted.
     InFight,
+    /// Nobody in the fight would take a blood price, or not any more.
+    NoBloodPrice,
     /// There is no fight to play a round of.
     NoFight,
     /// A plan was given for a fighter not on the party's side.
@@ -692,6 +695,7 @@ impl fmt::Display for CommandError {
             CommandError::NotStopped => write!(f, "nobody has stopped you"),
             CommandError::NotWanted => write!(f, "the law here has nothing against you"),
             CommandError::NeedsPardon => write!(f, "no price answers for that; it takes a pardon"),
+            CommandError::NoBloodPrice => write!(f, "no price would stop them"),
             CommandError::Dead(id) => write!(f, "person {} is dead", id.0),
             CommandError::NoSpeaker => write!(f, "this action needs someone to talk to"),
             CommandError::DoesNotKnowLitany(id) => {

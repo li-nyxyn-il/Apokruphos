@@ -483,6 +483,10 @@ pub enum Command {
     /// Once the party has won a fight: what happens to one fallen foe
     /// ([`Event::FatesDue`] lists them). The fight ends with the last.
     ChooseFate { fighter: ActorKey, fate: Fate },
+    /// Before the first blow of a fight with someone whose kin the player
+    /// murdered: pay what the law would ask for it. That ends the fight and
+    /// closes the crime ([`crate::vengeance`]).
+    PayBloodPrice,
     /// Go after an animal of this species where the party is (C5): a fight
     /// in which the animals mean to get away. The party has stalked to
     /// within Near of them and they have not noticed it yet, so they hold
@@ -606,7 +610,10 @@ impl World {
         if self.fight.is_some()
             && !matches!(
                 command,
-                Command::SubmitPlans { .. } | Command::AutoResolve | Command::ChooseFate { .. }
+                Command::SubmitPlans { .. }
+                    | Command::AutoResolve
+                    | Command::ChooseFate { .. }
+                    | Command::PayBloodPrice
             )
         {
             return Err(CommandError::InFight);
@@ -808,6 +815,7 @@ impl World {
             Command::SubmitPlans { plans } => self.submit_plans(plans),
             Command::AutoResolve => self.auto_resolve(),
             Command::ChooseFate { fighter, fate } => self.choose_fate(fighter, fate),
+            Command::PayBloodPrice => self.pay_blood_price(),
             Command::Hunt { mob, count } => self.hunt(&mob, count),
             Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),

@@ -84,6 +84,8 @@ Commands:
                   foe and strikes twice
   flee            play one round in which the party runs for the way out
   autofight       play the fight out to the end
+  pay             before the first blow, pay the kin of someone you murdered
+                  and end the fight, when they would take it
   fate <choice>   once the party has won: kill, rob, capture or leave the
                   next fallen foe
   map             list every place the roads can take the party to
@@ -653,6 +655,9 @@ fn run_line(
         "flee" => fight_round(world, true),
         "autofight" => {
             run(world, Command::AutoResolve);
+        }
+        "pay" => {
+            run(world, Command::PayBloodPrice);
         }
         "fate" => fate(world, rest),
         "sheet" => sheet(world),
