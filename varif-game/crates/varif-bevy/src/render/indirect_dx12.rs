@@ -16,22 +16,37 @@
 //! Take this out once Bevy's shader and its draws agree.
 
 use bevy::prelude::*;
-use bevy::render::settings::{RenderCreation, WgpuFeatures, WgpuSettings};
+use bevy::render::settings::{Backends, RenderCreation, WgpuFeatures, WgpuSettings};
 use bevy::render::RenderPlugin;
 
+use super::view3d::capture::trial::Trial;
+
 /// Bevy's renderer, set up so that DX12 draws only what is in view.
-pub fn render_plugin() -> RenderPlugin {
+///
+/// `trial` is how a capture is to be drawn ([`Trial`]).
+pub fn render_plugin(trial: Trial) -> RenderPlugin {
     RenderPlugin {
-        render_creation: RenderCreation::Automatic(Box::new(settings(cfg!(windows)))),
+        render_creation: RenderCreation::Automatic(Box::new(settings(cfg!(windows), trial))),
         ..default()
     }
 }
 
-fn settings(on_windows: bool) -> WgpuSettings {
-    WgpuSettings {
-        disabled_features: on_windows.then_some(WgpuFeatures::MULTI_DRAW_INDIRECT_COUNT),
+fn settings(on_windows: bool, trial: Trial) -> WgpuSettings {
+    let mut without = WgpuFeatures::empty();
+    without.set(WgpuFeatures::MULTI_DRAW_INDIRECT_COUNT, on_windows);
+    // Bevy clamps the depth in a shader when the card cannot.
+    without.set(
+        WgpuFeatures::DEPTH_CLIP_CONTROL,
+        trial == Trial::ShaderDepth,
+    );
+    let mut settings = WgpuSettings {
+        disabled_features: (!without.is_empty()).then_some(without),
         ..default()
+    };
+    if trial == Trial::Vulkan {
+        settings.backends = Some(Backends::VULKAN);
     }
+    settings
 }
 
 #[cfg(test)]
@@ -41,7 +56,24 @@ mod tests {
     #[test]
     fn windows_goes_without_counted_draws() {
         let counted = WgpuFeatures::MULTI_DRAW_INDIRECT_COUNT;
-        assert_eq!(settings(true).disabled_features, Some(counted));
-        assert_eq!(settings(false).disabled_features, None);
+        assert_eq!(
+            settings(true, Trial::AsPlayed).disabled_features,
+            Some(counted)
+        );
+        assert_eq!(settings(false, Trial::AsPlayed).disabled_features, None);
+    }
+
+    /// Each trial changes only what it is there to try.
+    #[test]
+    fn the_trials_change_how_the_card_is_asked() {
+        let clip = WgpuFeatures::DEPTH_CLIP_CONTROL;
+        for trial in Trial::ALL {
+            let settings = settings(false, trial);
+            let wanted = (trial == Trial::ShaderDepth).then_some(clip);
+            assert_eq!(settings.disabled_features, wanted, "{trial:?}");
+            let is_vulkan = settings.backends == Some(Backends::VULKAN);
+            assert_eq!(is_vulkan, trial == Trial::Vulkan, "{trial:?}");
+            assert_eq!(Trial::from_name(trial.name()), Some(trial));
+        }
     }
 }

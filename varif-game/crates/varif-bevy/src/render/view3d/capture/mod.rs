@@ -19,10 +19,14 @@
 //! ([`report`]). The graphics settings are the defaults, unless the folder
 //! has a `settings.ron` of its own; the player's settings and saves are
 //! never touched.
+//!
+//! `--trials <folder>` plays a few short paths drawn several ways instead
+//! ([`trial`]).
 
 pub mod path;
 pub mod report;
 pub mod score;
+pub mod trial;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path as FilePath, PathBuf};
@@ -33,10 +37,12 @@ use std::time::{Duration, Instant};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::Projection;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
+use bevy::diagnostic::DiagnosticsStore;
 use bevy::ecs::system::SystemParam;
 use bevy::input::InputSystems;
 use bevy::math::DMat4;
 use bevy::prelude::*;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::gpu_readback::{Readback, ReadbackComplete, ReadbackOnce};
 use bevy::render::render_asset::RenderAssets;
@@ -56,10 +62,11 @@ use varif_core::{SkyState, TimeMode, World as VarifWorld, WorldCell};
 use self::path::{stand, Path, Spot, Stand, PATHS};
 use self::report::{flicker_kind, frames_csv, report, Measured};
 use self::score::{shimmer, Picture, BACK};
+use self::trial::{trial_paths, Trial, WIDE_BIAS};
 use super::far::FarTerrain;
 use super::ground::{Ground, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
-use super::lighting::LightingDebug;
+use super::lighting::{KeyLight, LightingDebug};
 use super::rig::CameraRig;
 use super::targets::PixelVistaTargets;
 use crate::game::level::{ActiveBubble, LevelAction};
@@ -67,7 +74,7 @@ use crate::game::mode::wanted_mode;
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::render::camera::{CanvasGuard, CanvasSize, PixelCanvas, WorldCamera};
 use crate::render::palette::Palette;
-use crate::settings::{Settings, SettingsPath};
+use crate::settings::{GraphicsChoice, Settings, SettingsPath};
 
 /// How many frames of a path make a second of the game.
 pub const FRAMES_PER_SECOND: u32 = 60;
@@ -90,6 +97,7 @@ const ALBEDO_FRAMES: u32 = 4;
 /// game.
 pub struct CapturePlugin {
     folder: PathBuf,
+    trial: Option<Trial>,
 }
 
 impl CapturePlugin {
@@ -98,7 +106,30 @@ impl CapturePlugin {
         let folder = folder.into();
         std::fs::create_dir_all(&folder)
             .map_err(|error| format!("Could not make {}: {error}", folder.display()))?;
-        Ok(CapturePlugin { folder })
+        Ok(CapturePlugin {
+            folder,
+            trial: None,
+        })
+    }
+
+    /// Plays the short paths of a trial, drawn its way. The render settings
+    /// are `render_plugin`'s to choose.
+    pub fn on_trial(mut self, trial: Trial) -> Result<CapturePlugin, String> {
+        if let Some(graphics) = trial.graphics() {
+            let mut settings = Settings::default();
+            for choice in [
+                GraphicsChoice::FarLevels(graphics.far_levels),
+                GraphicsChoice::NearRadius(graphics.near_radius),
+                GraphicsChoice::Shadows(graphics.shadows),
+            ] {
+                settings.choose(choice);
+            }
+            let file = self.folder.join("settings.ron");
+            std::fs::write(&file, settings.to_ron()?)
+                .map_err(|error| format!("Could not write {}: {error}", file.display()))?;
+        }
+        self.trial = Some(trial);
+        Ok(self)
     }
 }
 
@@ -112,7 +143,11 @@ pub fn hold_still(world: &mut VarifWorld) {
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         let shaders = ShadersToBuild::default();
-        app.insert_resource(Capture::new(self.folder.clone()))
+        let paths = self.trial.map_or(PATHS.to_vec(), |_| trial_paths());
+        if self.trial == Some(Trial::WideBias) {
+            app.add_systems(PostStartup, widen_the_bias);
+        }
+        app.insert_resource(Capture::new(self.folder.clone(), paths))
             .insert_resource(shaders.clone())
             .insert_resource(SettingsPath(self.folder.join("settings.ron")))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
@@ -120,7 +155,10 @@ impl Plugin for CapturePlugin {
             )))
             // A window behind another is otherwise drawn at a slower rate.
             .insert_resource(WinitSettings::continuous())
-            .add_plugins(ExtractResourcePlugin::<DepthCopy>::default())
+            .add_plugins((
+                ExtractResourcePlugin::<DepthCopy>::default(),
+                RenderDiagnosticsPlugin,
+            ))
             .add_systems(PostStartup, open_the_targets)
             .add_systems(PreUpdate, let_go_of_the_controls.after(InputSystems))
             .add_systems(
@@ -133,7 +171,7 @@ impl Plugin for CapturePlugin {
                     .before(super::ground::keep_origin_near)
                     .run_if(resource_exists::<GameWorld>),
             )
-            .add_systems(Last, (read_the_frame, finish).chain())
+            .add_systems(Last, (read_the_frame, time_the_passes, finish).chain())
             .add_observer(take_reading);
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
             render_app.insert_resource(shaders);
@@ -178,9 +216,10 @@ const START: Stage = Stage::Settle(0);
 #[derive(Resource)]
 struct Capture {
     folder: PathBuf,
+    paths: Vec<Path>,
     /// Whether the paths are being scored, all of them being timed already.
     scoring: bool,
-    /// The path being played, by its place in [`PATHS`]; one past the last
+    /// The path being played, by its place in `paths`; one past the last
     /// when the first is timed again, or when all are scored.
     path: usize,
     stage: Stage,
@@ -201,6 +240,9 @@ struct Capture {
     measured: Vec<Measured>,
     /// The frame times of the first path, timed again after the last.
     again: Vec<f64>,
+    /// What each part of a frame took while the paths were timed: the sum, in
+    /// milliseconds, and over how many frames.
+    passes: BTreeMap<String, (f64, u32)>,
     /// Whether the window was behind another, or hidden, while a path was
     /// timed.
     behind: bool,
@@ -222,7 +264,7 @@ struct Coming {
 }
 
 impl Capture {
-    fn new(folder: PathBuf) -> Capture {
+    fn new(folder: PathBuf, paths: Vec<Path>) -> Capture {
         Capture {
             folder,
             scoring: false,
@@ -235,8 +277,10 @@ impl Capture {
             coming: BTreeMap::new(),
             before: VecDeque::new(),
             heat: Vec::new(),
-            measured: vec![Measured::default(); PATHS.len()],
+            measured: vec![Measured::default(); paths.len()],
+            paths,
             again: Vec::new(),
+            passes: BTreeMap::new(),
             behind: false,
             failed: None,
         }
@@ -267,7 +311,7 @@ impl Capture {
 
     fn take(&mut self, key: FrameKey, picture: Picture, palette: &Palette) {
         let (index, frame) = key;
-        let path = PATHS[index];
+        let path = self.paths[index];
         if frame == path.frames() {
             let known = |rgb| palette.swatches.iter().any(|swatch| swatch.rgb == rgb);
             self.measured[index].in_palette = Some(picture.known_colours(known));
@@ -493,11 +537,11 @@ fn play(
     (mut stands, mut started): (Local<Option<[Stand; 2]>>, Local<Option<usize>>),
 ) {
     capture.wanted = None;
-    if capture.scoring && capture.path == PATHS.len() {
+    if capture.scoring && capture.path == capture.paths.len() {
         return;
     }
-    let index = capture.path % PATHS.len();
-    let path = PATHS[index];
+    let index = capture.path % capture.paths.len();
+    let path = capture.paths[index];
     let (Some(ground), Some(mut focus)) = (played_on.ground.as_ref(), focus) else {
         return;
     };
@@ -537,7 +581,7 @@ fn play(
         Stage::Time(frame) => {
             if let Some(last) = last {
                 let ms = (now - last).as_secs_f64() * 1000.0;
-                if capture.path < PATHS.len() {
+                if capture.path < capture.paths.len() {
                     capture.measured[index].times.push(ms);
                 } else {
                     capture.again.push(ms);
@@ -550,7 +594,7 @@ fn play(
                 (frame, Stage::Time(frame + 1))
             } else {
                 capture.path += 1;
-                if capture.path > PATHS.len() {
+                if capture.path > capture.paths.len() {
                     capture.path = 0;
                     capture.scoring = true;
                 }
@@ -663,6 +707,34 @@ fn take_reading(
     capture.score((guard.image_size(size.0), guard.0), palette);
 }
 
+/// Adds up what each part of a frame took, on the frames being timed.
+fn time_the_passes(mut capture: ResMut<Capture>, store: Res<DiagnosticsStore>) {
+    if !matches!(capture.stage, Stage::Time(1..)) {
+        return;
+    }
+    for diagnostic in store.iter() {
+        let path = diagnostic.path().as_str();
+        let is_time = path.ends_with("elapsed_gpu") || path.ends_with("elapsed_cpu");
+        if let (true, Some(newest)) = (is_time, diagnostic.measurement()) {
+            // Two passes of one name in a frame are two measurements at one time.
+            let ms: f64 = (diagnostic.measurements())
+                .filter(|measured| measured.time == newest.time)
+                .map(|measured| measured.value)
+                .sum();
+            let (sum, frames) = capture.passes.entry(path.to_string()).or_default();
+            *sum += ms;
+            *frames += 1;
+        }
+    }
+}
+
+/// Starts the shadows farther off what casts them ([`Trial::WideBias`]).
+fn widen_the_bias(mut lights: Query<&mut DirectionalLight, With<KeyLight>>) {
+    for mut light in &mut lights {
+        light.shadow_depth_bias = WIDE_BIAS;
+    }
+}
+
 /// Writes the report once every path is played and scored, and closes the
 /// game.
 fn finish(
@@ -675,7 +747,7 @@ fn finish(
 ) {
     if *done
         || !capture.scoring
-        || capture.path < PATHS.len()
+        || capture.path < capture.paths.len()
         || !capture.coming.is_empty()
         || capture.wanted.is_some()
     {
@@ -711,8 +783,11 @@ fn finish(
         );
     }
     let measured = std::mem::take(&mut capture.measured);
-    let paths: Vec<(Path, Measured)> = PATHS.into_iter().zip(measured).collect();
-    let text = report(&about, &paths, &capture.again);
+    let paths: Vec<(Path, Measured)> = std::mem::take(&mut capture.paths)
+        .into_iter()
+        .zip(measured)
+        .collect();
+    let text = report(&about, &paths, &capture.again, &capture.passes);
     println!("{text}");
     let write = |text: String| {
         move |file: &FilePath| std::fs::write(file, text).map_err(|error| error.to_string())
