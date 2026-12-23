@@ -12,7 +12,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::combat::CampRite;
-use varif_core::{PlaceId, TimeMode, Tongue, World as VarifWorld};
+use varif_core::{PlaceId, TimeMode, Tongue, TravelMode, World as VarifWorld, HORSE};
 
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::{perform_actions, HudAction, MapOpen, OpenPages};
@@ -77,6 +77,27 @@ pub struct HudState {
     pub talking: bool,
     /// The party has places in a caravan.
     pub riding: bool,
+    /// The other ways of travelling the party owns something for: walking,
+    /// riding and driving.
+    pub ways: [bool; 3],
+}
+
+/// The ways of travelling the bar can offer, as in [`HudState::ways`].
+const WAYS: [TravelMode; 3] = TravelMode::ALL;
+
+/// Which ways the bar offers: not the one the party goes by, and none while
+/// it rides with a caravan. Owning one horse is enough for the button, which
+/// then says how many are missing.
+fn ways(world: &varif_core::World) -> [bool; 3] {
+    WAYS.map(|mode| {
+        world.ride.is_none()
+            && mode != world.travel_mode
+            && match mode {
+                TravelMode::OnFoot => true,
+                TravelMode::Horse => world.party_animals(HORSE).next().is_some(),
+                TravelMode::Caravan => world.wagons_at_hand() > 0,
+            }
+    })
 }
 
 /// Whether `action`'s button shows in `state`.
@@ -87,6 +108,10 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
     let idle = !state.busy;
     match action {
         HudAction::Travel | HudAction::MakeCamp => idle && !state.camped,
+        HudAction::Go(mode) => {
+            let way = WAYS.iter().position(|way| *way == mode);
+            idle && !state.camped && way.is_some_and(|way| state.ways[way])
+        }
         HudAction::LeaveCaravan => idle && state.riding,
         HudAction::Rest | HudAction::PackUp => idle && state.camped,
         HudAction::Study(tongue) => {
@@ -118,6 +143,9 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::PackUp => "Pack up",
         HudAction::Watch => "Night watch",
         HudAction::SpeakRite => "Speak the rite",
+        HudAction::Go(TravelMode::OnFoot) => "Walk",
+        HudAction::Go(TravelMode::Horse) => "Ride",
+        HudAction::Go(TravelMode::Caravan) => "Drive wagon",
         HudAction::LeaveCaravan => "Leave caravan",
         HudAction::ToggleClock => match time_mode {
             TimeMode::TurnBased => "Clock: turns",
@@ -142,7 +170,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 14] = [
+const BAR: [HudAction; 18] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -150,6 +178,9 @@ const BAR: [HudAction; 14] = [
     HudAction::PackUp,
     HudAction::Watch,
     HudAction::SpeakRite,
+    HudAction::Go(TravelMode::OnFoot),
+    HudAction::Go(TravelMode::Horse),
+    HudAction::Go(TravelMode::Caravan),
     HudAction::LeaveCaravan,
     HudAction::Skip,
     HudAction::Journal,
@@ -398,6 +429,7 @@ fn show_buttons(
         // A fight takes only its own orders, like a conversation.
         talking: world.conversation.is_some() || world.fight.is_some() || pages.any(),
         riding: world.ride.is_some(),
+        ways: ways(world),
     };
     let map_open = map_open.is_some_and(|open| open.0);
     for (button, mut node, children) in &mut buttons {
@@ -511,6 +543,7 @@ mod tests {
         lessons: [false; Tongue::ALL.len()],
         talking: false,
         riding: false,
+        ways: [false; 3],
     };
 
     /// The buttons shown follow the state: idle, camped, busy, a card, in a
@@ -803,6 +836,36 @@ mod tests {
             .0
             .clone();
         assert!(note.is_some_and(|note| note.contains("the rite")));
+    }
+
+    /// The bar offers a way of travelling once the party owns a part of what
+    /// it takes, and never the one it goes by.
+    #[test]
+    fn the_bar_offers_the_ways_the_party_owns_something_for() {
+        use varif_core::{Animal, AnimalCondition, MobId, Wagon};
+        let mut world = first_leg();
+        assert_eq!(ways(&world), [false; 3]);
+        let mob = MobId::new(HORSE);
+        world.animals.push(Animal {
+            name: "Ash".into(),
+            condition: AnimalCondition::fresh(varif_core::mob(&mob).unwrap()),
+            mob,
+            owner: world.player_id().unwrap(),
+        });
+        assert_eq!(ways(&world), [false, true, false]);
+        world.wagons.push(Wagon {
+            stands: Some(world.party_spot()),
+            ..Wagon::default()
+        });
+        assert_eq!(ways(&world), [false, true, true]);
+        world.travel_mode = TravelMode::Horse;
+        let state = HudState {
+            ways: ways(&world),
+            ..IDLE
+        };
+        assert!(shows(HudAction::Go(TravelMode::OnFoot), state));
+        assert!(shows(HudAction::Go(TravelMode::Caravan), state));
+        assert!(!shows(HudAction::Go(TravelMode::Horse), state));
     }
 
     /// An encounter forced in a town has the town at both ends of its road.

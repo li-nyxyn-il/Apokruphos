@@ -285,6 +285,8 @@ pub enum Event {
     Dropped {
         item: String,
         count: u32,
+        /// It lies in a wagon of the party's that stands here.
+        in_wagon: bool,
     },
     /// The player used an item in the pack. The item is still carried.
     Used {
@@ -356,6 +358,18 @@ pub enum Event {
     WaresShown {
         person: PersonId,
     },
+    /// The party bought an animal, which is `owner`'s and has this name.
+    AnimalBought {
+        name: String,
+        mob: MobId,
+        owner: PersonId,
+    },
+    /// The party left its wagon standing where it is.
+    WagonLeft {
+        on_the_road: bool,
+    },
+    /// A wagon left on the road is no longer there.
+    WagonLost,
     /// The party took places in a caravan to `to`, for `paid` copper or as
     /// its guards.
     CaravanJoined {

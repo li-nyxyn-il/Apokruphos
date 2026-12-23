@@ -52,11 +52,13 @@ impl World {
             };
             sheet.adopt_player_faction();
         }
-        Ok(vec![Event::Recruited {
+        let mut events = vec![Event::Recruited {
             person: id,
             at,
             on: self.date,
-        }])
+        }];
+        events.extend(self.settle_animals());
+        Ok(events)
     }
 
     /// Sends the follower `id` away, through the dialogue action only.
@@ -132,6 +134,7 @@ impl World {
             to_site: home_site,
             since: minute,
         });
+        self.keep_animals_of(id);
         Ok(vec![Event::Dismissed {
             person: id,
             at,

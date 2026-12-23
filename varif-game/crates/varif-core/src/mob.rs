@@ -347,6 +347,7 @@ const MOB_FILES: &[(&str, &str)] = &[
     ("deer", include_str!("../../../data/mobs/deer.ron")),
     ("fox", include_str!("../../../data/mobs/fox.ron")),
     ("horse", include_str!("../../../data/mobs/horse.ron")),
+    ("ox", include_str!("../../../data/mobs/ox.ron")),
     (
         "jackalope",
         include_str!("../../../data/mobs/jackalope.ron"),
@@ -369,6 +370,8 @@ const MOB_FILES: &[(&str, &str)] = &[
 
 /// The species people ride (C7). PLACEHOLDER: the one breed there is.
 pub const HORSE: &str = "horse";
+/// The species that draws wagons.
+pub const OX: &str = "ox";
 
 /// Reads every built-in species file: each must parse, pass its checks
 /// and carry the id its file is named for.

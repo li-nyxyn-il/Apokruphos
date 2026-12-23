@@ -35,6 +35,12 @@
         (key: "robes", label: "Trail robes", item: (name: "Trail Robes", type: Goods, weight: 1, value: 60, count: 1, slot: Robes)),
         (key: "cloak", label: "Common cloak", item: (name: "Common Cloak", type: Goods, weight: 1, value: 60, count: 1, slot: Back)),
         (key: "tunic", label: "Common tunic", item: (name: "Common Tunic", type: Goods, weight: 1, value: 60, count: 1, slot: Body)),
+
+        // What stables sell: it goes in nobody's pack, so it has no weight.
+        // Prices are from the design page (300, 150 and 500).
+        (key: "horse", label: "Riding horse", stable: Animal("horse"), item: (name: "Riding Horse", type: Goods, value: 300, count: 1)),
+        (key: "ox", label: "Draft ox", stable: Animal("ox"), item: (name: "Draft Ox", type: Goods, value: 150, count: 1)),
+        (key: "wagon", label: "Wagon", stable: Wagon, item: (name: "Wagon", type: Goods, value: 500, count: 1)),
     ],
 
     // Where goods are cheap or dear. Anything not named, and any place not
@@ -58,6 +64,10 @@
     // stall holds; 0 is something they buy and do not usually have. `purse`
     // is the copper a full purse holds.
     merchants: [
+        // Stables. PLACEHOLDER: the stablehands, their stock and purses.
+        (person: "stablehand-maphlia-leukes", stall: "stables", purse: 600, stock: {"horse": 4, "ox": 4, "wagon": 1}),
+        (person: "stablehand-maphlia-mailes", stall: "stables", purse: 600, stock: {"horse": 6, "ox": 4, "wagon": 2}),
+        (person: "stablehand-shentzlia-lyllyth", stall: "stables", purse: 600, stock: {"horse": 4, "ox": 4, "wagon": 1}),
         (person: "ishvael", stall: "market", purse: 200, stock: {
             "salt": 12, "peppers": 8, "ration": 20,
         }),

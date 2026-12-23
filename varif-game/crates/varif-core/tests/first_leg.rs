@@ -530,11 +530,7 @@ fn traveled_distance_does_not_exceed_remaining_road_on_horseback() {
             road.encounter_chance = 0;
         }
     }
-    world
-        .apply(Command::SetTravelMode {
-            mode: varif_core::TravelMode::Horse,
-        })
-        .unwrap();
+    common::travel_by(&mut world, varif_core::TravelMode::Horse);
     let events = world
         .apply(Command::Travel {
             to: falls,

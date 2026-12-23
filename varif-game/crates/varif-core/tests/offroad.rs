@@ -245,11 +245,7 @@ fn off_the_road_travel_and_camp_wait_until_the_party_is_back() {
     ] {
         assert_eq!(world.apply(command), Err(CommandError::OffTheRoad));
     }
-    world
-        .apply(Command::SetTravelMode {
-            mode: varif_core::TravelMode::Horse,
-        })
-        .unwrap();
+    common::travel_by(&mut world, varif_core::TravelMode::Horse);
     assert_eq!(
         world.apply(Command::StepOffRoad {
             cell,

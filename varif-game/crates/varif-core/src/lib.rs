@@ -59,6 +59,7 @@ pub mod schedule;
 pub mod sculpt;
 pub mod sky;
 pub mod space;
+pub mod stable;
 pub mod stamp;
 pub mod sun;
 pub mod text;
@@ -146,7 +147,7 @@ pub use materials::{
 };
 pub use mob::{
     is_spirit, mob, mobs, Animal, Carcass, Condition as AnimalCondition, Family, MobDef, MobId,
-    Offend, Patron, Protection, Spirit, Temperament, HORSE,
+    Offend, Patron, Protection, Spirit, Temperament, HORSE, OX,
 };
 pub use moon::{moon_at, Moon, MOON_CYCLE_DAYS};
 pub use nav::{
@@ -198,6 +199,7 @@ pub use space::{
     map_cell_centre, map_cell_origin, on_the_map, ChunkCoord, WorldCell, CELLS_PER_MAP_CELL,
     CHUNK_SIZE, MAP_HEIGHT, MAP_WIDTH,
 };
+pub use stable::{Missing, Spot, Wagon, WAGON_OXEN, WAGON_STANDS_MINUTES};
 pub use stamp::{
     generate_chunk_stamped, stamp_problems, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
     CHECK_SEEDS,
@@ -218,8 +220,8 @@ pub use town_fill::{
 };
 pub use trade::{
     asking_price, paying_price, regard_percent, trade_book, Good, Merchant, Offer, PackLine,
-    PlacePrice, ShutWhy, Stall, TradeBook, TradeView, Ware, DEAL_MINUTES, REFILL_DAYS, STALLS_OPEN,
-    STALLS_SHUT, TRADE_FILE,
+    PlacePrice, ShutWhy, StableGood, Stall, TradeBook, TradeView, Ware, DEAL_MINUTES, REFILL_DAYS,
+    STALLS_OPEN, STALLS_SHUT, TRADE_FILE,
 };
 pub use trip::NpcPosition;
 pub use units::{

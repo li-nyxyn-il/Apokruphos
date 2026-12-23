@@ -72,11 +72,7 @@ fn each_mode_covers_its_own_distance_and_time_rounds_up() {
 #[test]
 fn on_horseback_the_falls_road_takes_twenty_two_and_a_half_hours() {
     let mut world = first_leg();
-    world
-        .apply(Command::SetTravelMode {
-            mode: TravelMode::Horse,
-        })
-        .unwrap();
+    common::travel_by(&mut world, TravelMode::Horse);
     let falls = world.find_place("falls").unwrap();
     let start = clock(&world);
     let events = world
@@ -215,6 +211,7 @@ fn the_mode_can_change_on_the_road_and_is_kept_in_a_save() {
             time: GameMinutes::from_hours(1),
         })
         .unwrap();
+    common::travel_by(&mut world, TravelMode::Caravan);
     let events = world
         .apply(Command::SetTravelMode {
             mode: TravelMode::Caravan,
