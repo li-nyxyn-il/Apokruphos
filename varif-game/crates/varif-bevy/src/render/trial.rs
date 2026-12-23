@@ -7,7 +7,6 @@
 //! comes of how the shadow maps' depth is clamped, of DirectX, or of too
 //! small a bias, and what the shadows and the distance cost.
 
-use super::path::{Path, PATHS};
 use crate::settings::{Graphics, Shadows};
 
 /// One way of drawing.
@@ -61,24 +60,4 @@ impl Trial {
             shadows: Shadows::Near,
         })
     }
-}
-
-/// The paths a trial plays: both still views for a second, and two seconds of
-/// the orbit where it flickered most. PLACEHOLDER.
-pub fn trial_paths() -> Vec<Path> {
-    PATHS
-        .into_iter()
-        .filter_map(|path| match path.id {
-            "S0-third" | "S0-first" => Some(Path {
-                seconds: 1.0,
-                ..path
-            }),
-            "R1" => Some(Path {
-                seconds: 2.0,
-                look: 75.0,
-                ..path
-            }),
-            _ => None,
-        })
-        .collect()
 }

@@ -182,6 +182,26 @@ pub const PATHS: [Path; 10] = [
     },
 ];
 
+/// The paths a trial plays: both still views for a second, and two seconds of
+/// the orbit where it flickered most. PLACEHOLDER.
+pub fn trial_paths() -> Vec<Path> {
+    PATHS
+        .into_iter()
+        .filter_map(|path| match path.id {
+            "S0-third" | "S0-first" => Some(Path {
+                seconds: 1.0,
+                ..path
+            }),
+            "R1" => Some(Path {
+                seconds: 2.0,
+                look: 75.0,
+                ..path
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 /// A cell to stand on and a heading, in degrees clockwise of north.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stand {

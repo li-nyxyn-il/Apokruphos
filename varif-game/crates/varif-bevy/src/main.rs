@@ -25,10 +25,10 @@
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 use std::{env, process};
+use varif_bevy::render::trial::Trial;
 use varif_bevy::render::view2d::sprite_dx12::SpriteDx12FixPlugin;
 #[cfg(not(target_arch = "wasm32"))]
 use varif_bevy::render::view2d::strategic_view::GameLayout;
-use varif_bevy::render::view3d::capture::trial::Trial;
 use varif_bevy::{InsertWorld, VarifGamePlugins, View, DEFAULT_DATA};
 
 fn main() {

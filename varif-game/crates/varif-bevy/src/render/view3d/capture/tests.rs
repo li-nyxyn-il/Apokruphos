@@ -283,3 +283,19 @@ fn the_trials_play_short_paths_of_the_capture() {
     assert_eq!(ids, ["S0-third", "S0-first", "R1"]);
     assert!(paths.iter().map(Path::frames).sum::<u32>() <= 300);
 }
+
+/// The wide-bias trial starts the key light's shadows farther off, and leaves
+/// other lights alone.
+#[test]
+fn the_wide_bias_is_the_key_lights() {
+    let mut world = World::new();
+    let key = (world.spawn((DirectionalLight::default(), KeyLight))).id();
+    let other = world.spawn(DirectionalLight::default()).id();
+    world.run_system_cached(widen_the_bias).unwrap();
+    let bias = |light| {
+        let light = world.get::<DirectionalLight>(light).unwrap();
+        light.shadow_depth_bias
+    };
+    let usual = DirectionalLight::DEFAULT_SHADOW_DEPTH_BIAS;
+    assert_eq!((bias(key), bias(other)), (WIDE_BIAS, usual));
+}

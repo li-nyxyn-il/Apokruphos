@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use bevy::render::settings::{Backends, RenderCreation, WgpuFeatures, WgpuSettings};
 use bevy::render::RenderPlugin;
 
-use super::view3d::capture::trial::Trial;
+use super::trial::Trial;
 
 /// Bevy's renderer, set up so that DX12 draws only what is in view.
 ///

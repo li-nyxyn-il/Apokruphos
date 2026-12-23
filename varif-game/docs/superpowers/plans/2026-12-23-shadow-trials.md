@@ -20,7 +20,7 @@ shadows it gets right, and where a frame's time goes.
 
 ## What changes
 
-- `capture/trial.rs` (new): five trials: as played, the depth clamped in a
+- `render/trial.rs` (new): five trials: as played, the depth clamped in a
   shader, Vulkan, a wide bias, and the least settings.
 - `main.rs`: `--trials <folder>` runs the program once for each, because the
   card's features and the backend are chosen as it starts. One that fails does

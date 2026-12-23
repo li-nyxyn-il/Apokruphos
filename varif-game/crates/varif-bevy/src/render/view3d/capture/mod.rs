@@ -21,12 +21,11 @@
 //! never touched.
 //!
 //! `--trials <folder>` plays a few short paths drawn several ways instead
-//! ([`trial`]).
+//! ([`crate::render::trial`]).
 
 pub mod path;
 pub mod report;
 pub mod score;
-pub mod trial;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path as FilePath, PathBuf};
@@ -59,10 +58,9 @@ use bevy::window::{PresentMode, PrimaryWindow};
 use bevy::winit::WinitSettings;
 use varif_core::{SkyState, TimeMode, World as VarifWorld, WorldCell};
 
-use self::path::{stand, Path, Spot, Stand, PATHS};
+use self::path::{stand, trial_paths, Path, Spot, Stand, PATHS};
 use self::report::{flicker_kind, frames_csv, report, Measured};
 use self::score::{shimmer, Picture, BACK};
-use self::trial::{trial_paths, Trial, WIDE_BIAS};
 use super::far::FarTerrain;
 use super::ground::{Ground, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
@@ -74,6 +72,7 @@ use crate::game::mode::wanted_mode;
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::render::camera::{CanvasGuard, CanvasSize, PixelCanvas, WorldCamera};
 use crate::render::palette::Palette;
+use crate::render::trial::{Trial, WIDE_BIAS};
 use crate::settings::{GraphicsChoice, Settings, SettingsPath};
 
 /// How many frames of a path make a second of the game.
