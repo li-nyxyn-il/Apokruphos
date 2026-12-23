@@ -36,6 +36,17 @@ no longer flicker, and what is out of view is not drawn.
   times all paths before scoring, times the first one twice, and shows where
   and on what each path flickers.
 
+## Measured here
+
+In software rendering, so only the differences mean anything, and on short
+plays.
+
+- Frame time at the full settings: still view 422 to 329 ms, vista 467 to
+  378 ms, about a fifth less. At one far level, one near chunk and `Near`
+  shadows it is unchanged: the third shadow map costs what the culling saves.
+- Flicker in the worst frame at the full settings: strafe 0.84 to 0.51 %,
+  vista 0.33 to 0.29 %, orbit 1.59 to 1.53 %, slow look round 0.57 to 0.55 %.
+
 ## Readings (ASSUMPTION)
 
 - PLACEHOLDER: every reach, tile size and the two-minute wait.

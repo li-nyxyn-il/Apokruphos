@@ -456,18 +456,19 @@ fn enter_the_world(
     }
 }
 
-/// The ground the paths are played on.
+/// What the paths are played on: the ground, the shaders and the window.
 #[derive(SystemParam)]
-struct PlayedOn<'w> {
+struct PlayedOn<'w, 's> {
     ground: Option<Res<'w, Ground>>,
     stream: Option<Res<'w, TerrainStream>>,
     far: Option<Res<'w, FarTerrain>>,
     bubble: Res<'w, ActiveBubble>,
     settings: Res<'w, Settings>,
     shaders: Res<'w, ShadersToBuild>,
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
 }
 
-impl PlayedOn<'_> {
+impl PlayedOn<'_, '_> {
     /// Whether all of the ground round `cell` is drawn.
     fn is_finished(&self, cell: WorldCell) -> bool {
         let radius = self.settings.graphics().near_radius;
@@ -488,7 +489,6 @@ fn play(
     focus: Option<ResMut<ViewFocus>>,
     mut rig: ResMut<CameraRig>,
     mut debug: ResMut<LightingDebug>,
-    windows: Query<&Window, With<PrimaryWindow>>,
     // Where the road and the wall are, and the path last begun.
     (mut stands, mut started): (Local<Option<[Stand; 2]>>, Local<Option<usize>>),
 ) {
@@ -543,7 +543,7 @@ fn play(
                     capture.again.push(ms);
                 }
             }
-            capture.behind |= windows.iter().any(|window| !window.focused);
+            capture.behind |= played_on.windows.iter().any(|window| !window.focused);
             // One more frame, to time the last.
             if frame < path.frames() {
                 capture.began = Some(now);
