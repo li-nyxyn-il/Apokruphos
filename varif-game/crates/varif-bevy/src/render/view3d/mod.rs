@@ -59,6 +59,7 @@ pub(crate) mod params;
 pub mod party_model;
 pub mod plants;
 pub mod post;
+pub mod rainfall;
 pub mod rig;
 pub mod sky_light;
 pub mod small_life;
@@ -190,7 +191,7 @@ impl Plugin for View3dPlugin {
                             .chain(),
                         surface::sync_surface_uniform,
                         effects::place_effects_scene,
-                        effects::update_effects_frame,
+                        (effects::update_effects_frame, rainfall::update_rainfall).chain(),
                     )
                         .chain(),
                 )
@@ -221,6 +222,7 @@ impl Plugin for View3dPlugin {
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
         effects::build_effects_passes(app);
+        rainfall::build_rainfall(app);
     }
 }
 

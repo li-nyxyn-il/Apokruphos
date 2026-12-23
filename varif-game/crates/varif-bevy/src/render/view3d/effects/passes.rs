@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// The passes that fill the EFFECTS target and lay it over the scene:
+/// whatever else is drawn into it goes between the two.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum EffectsStep {
+    Volumes,
+    Composite,
+}
+
 /// Registers the effects and composite passes (no-op in headless tests
 /// without `RenderApp`).
 pub(crate) fn build_effects_passes(app: &mut App) {
@@ -23,7 +31,10 @@ pub(crate) fn build_effects_passes(app: &mut App) {
         )
         .add_systems(
             Core3d,
-            (effects_pass, composite_pass)
+            (
+                effects_pass.in_set(EffectsStep::Volumes),
+                composite_pass.in_set(EffectsStep::Composite),
+            )
                 .chain()
                 .in_set(Core3dSystems::PostProcess)
                 .after(SurfacePostSet)
