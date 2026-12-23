@@ -113,6 +113,7 @@ impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         let shaders = ShadersToBuild::default();
         app.insert_resource(Capture::new(self.folder.clone()))
+            .insert_resource(crate::game::clock::ClockHeld)
             .insert_resource(shaders.clone())
             .insert_resource(SettingsPath(self.folder.join("settings.ron")))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(

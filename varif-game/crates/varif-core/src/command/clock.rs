@@ -17,7 +17,8 @@ impl World {
     /// progress, [`WALK_CELLS_PER_MINUTE`] cells a minute, and finishes the
     /// walk with [`Event::Walked`] or [`Event::ReachedCell`] when it arrives.
     /// NPCs walking across a town move at the same pace, and on each new
-    /// hour the NPCs whose schedule moves them to another site set off.
+    /// hour the NPCs whose schedule moves them to another site set off. The
+    /// rest idle where they are ([`crate::idle`]).
     pub fn advance(&mut self, minutes: u32, kind: AdvanceKind) -> ClockAdvance {
         if minutes == 0 || self.elapsed_is_idle(kind) || self.pylgrym_dead() {
             return ClockAdvance {
@@ -209,7 +210,10 @@ impl World {
                 walking,
             );
             self.walk_for(chunk, events);
-            self.npcs_walk_for(chunk);
+            // While the party steps over the ground a front end moves people.
+            if !self.stepping {
+                self.people_move(chunk * SECONDS_PER_MINUTE);
+            }
             left -= chunk;
             if self.minute == 0 {
                 self.start_npc_walks();

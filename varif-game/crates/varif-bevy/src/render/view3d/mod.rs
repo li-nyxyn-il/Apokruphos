@@ -34,6 +34,8 @@
 //!
 //! The creatures around the party stand in it as capsules ([`mob_model`]),
 //! and the dead and their graves lie where they were left ([`dead`]).
+//! The people of a town walk about it as capsules the player can talk to
+//! ([`townsfolk`]).
 //! The party stands in the view as a placeholder capsule ([`party_model`]),
 //! seen from the third-person camera, until the humanoid (step 49).
 //!
@@ -77,6 +79,7 @@ pub mod talk;
 pub mod targets;
 pub mod terrain;
 pub mod town_kit;
+pub mod townsfolk;
 
 use bevy::light::PointLightShadowMap;
 use bevy::pbr::MaterialPlugin;
@@ -187,6 +190,7 @@ impl Plugin for View3dPlugin {
                         (
                             party_model::place_party_model,
                             mob_model::draw_mobs,
+                            townsfolk::draw_townsfolk,
                             dead::draw_the_dead,
                         )
                             .chain(),
@@ -230,6 +234,7 @@ impl Plugin for View3dPlugin {
 
         look::build_look(app);
         compass::build_compass(app);
+        townsfolk::build_talking(app);
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
         effects::build_effects_passes(app);
@@ -809,7 +814,15 @@ pub(crate) mod tests {
         settle(&mut app);
         let framed = seen(&mut app);
         let ahead = framed.0.rotation * Vec3::NEG_Z;
-        assert!(ahead.x > 0.9 && ahead.z.abs() < 1e-3, "looks east: {ahead}");
+        // At Bren's stand-in, a little to one side of the middle of his cell.
+        let party = one::<super::party_model::PartyModel, Transform>(&mut app);
+        let them = one::<super::townsfolk::Townsperson, Transform>(&mut app);
+        let way = (them.translation - party.translation).with_y(0.0);
+        let off = ahead.with_y(0.0).angle_between(way).to_degrees();
+        assert!(
+            ahead.x > 0.9 && off < 0.1,
+            "looks east: {ahead}, {off}° off"
+        );
         assert!((framed.1 - (85.0 - TALK_NARROWING)).abs() < 1e-3);
         // Mouse look, the wheel and V are left alone while it holds.
         app.world_mut()
@@ -996,6 +1009,127 @@ pub(crate) mod tests {
                 count: 2,
             })
             .unwrap();
+        app.update();
+        assert!(models(&mut app).is_empty());
+    }
+
+    /// Everyone living in the bubble has one model, where the core has them.
+    /// It follows them as they idle, someone beside the party is offered and
+    /// talked to with the key and turns to it, and none shows on the map.
+    /// Drawing them changes nothing in the world.
+    #[test]
+    fn the_townspeople_are_drawn_where_they_are_and_can_be_talked_to() {
+        use super::ground::{cell_position, GroundOrigin};
+        use super::strategy::StrategyView;
+        use super::townsfolk::{TalkPrompt, Townsperson, EASE_SECONDS, KEEP_APART, TALK_KEY};
+        use crate::game::level::ActiveBubble;
+        use crate::game::testing::first_leg;
+        use crate::game::{GameCommand, GameWorld, Mode};
+        use crate::InsertWorld;
+        use bevy::state::app::StatesPlugin;
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+        use varif_core::sandbox::stand_before;
+        use varif_core::{Bubble, Command, PersonId, WorldCell};
+
+        let mut world = first_leg();
+        let syla = world.person_by_key("syla").unwrap();
+        world.hour = 10;
+        stand_before(&mut world, syla);
+        let gen = super::ground::tests::slice_ground();
+        let bubble = Bubble::drop_in(&world, &gen).expect("drops in");
+        let mut app = view3d_app(1920, 1080);
+        app.add_plugins(StatesPlugin)
+            .insert_state(Mode::Place)
+            .add_message::<GameCommand>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )));
+        app.insert_world(world.clone());
+        app.insert_resource(ActiveBubble(Some(bubble)));
+        stream_in(&mut app);
+        app.update();
+        let models = |app: &mut App| -> Vec<(PersonId, Transform)> {
+            let world = app.world_mut();
+            let mut found: Vec<_> = world
+                .query::<(&Townsperson, &Transform)>()
+                .iter(world)
+                .map(|(who, at)| (who.0, *at))
+                .collect();
+            found.sort_by_key(|m| m.0);
+            found
+        };
+        let people = |app: &App| -> Vec<(PersonId, WorldCell)> {
+            let bubble = app.world().resource::<ActiveBubble>().0.as_ref().unwrap();
+            bubble.people.clone()
+        };
+        let in_place = |app: &mut App| {
+            let origin = *app.world().resource::<GroundOrigin>();
+            let (drawn, people) = (models(app), people(app));
+            assert!(drawn.len() > 1);
+            assert_eq!(drawn.len(), people.len());
+            for ((who, at), (id, cell)) in drawn.iter().zip(&people) {
+                assert_eq!(who, id);
+                let off = (at.translation - cell_position(*cell, 0.0, origin)).with_y(0.0);
+                // Half a cell each way, and to their own side of it.
+                let most = (0.5 * 2f32.sqrt() + KEEP_APART) * super::terrain::CELL_METRES;
+                assert!(off.length() <= most, "{id:?} is {off} off");
+            }
+            drawn
+        };
+        let before = in_place(&mut app);
+        assert_eq!(app.world().resource::<GameWorld>().0, world);
+
+        // A while on they have moved, and their models after them.
+        let mut game = app.world_mut().resource_mut::<GameWorld>();
+        game.0.let_idle(60);
+        let world = game.0.clone();
+        let mut active = app.world_mut().resource_mut::<ActiveBubble>();
+        active.0.as_mut().unwrap().place_people(&world, &gen);
+        for _ in 0..(EASE_SECONDS / 0.1) as u32 + 1 {
+            app.update();
+        }
+        assert_ne!(in_place(&mut app), before);
+
+        // Syla keeps to her stall, with the party at it.
+        let prompt = |app: &mut App| {
+            let world = app.world_mut();
+            let mut prompts = world.query_filtered::<(&Text, &Node), With<TalkPrompt>>();
+            let (text, node) = prompts.single(world).unwrap();
+            (node.display == Display::Flex).then(|| text.0.clone())
+        };
+        let offered = prompt(&mut app).expect("someone is near");
+        assert!(offered.starts_with("E: talk to "), "{offered}");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(TALK_KEY);
+        app.update();
+        let sent = app.world_mut().resource_mut::<Messages<GameCommand>>();
+        let sent: Vec<_> = sent.iter_current_update_messages().cloned().collect();
+        let [GameCommand(Command::Interact { person })] = sent[..] else {
+            panic!("{sent:?}");
+        };
+        let name = &world.person(person).unwrap().name;
+        assert!(offered.ends_with(name.as_str()), "{offered}, not {name}");
+
+        // They turn to the party, and nobody else is offered meanwhile.
+        app.world_mut().resource_mut::<GameWorld>().0.conversation = Some(person);
+        app.update();
+        app.update();
+        assert_eq!(prompt(&mut app), None);
+        let (_, them) = models(&mut app)
+            .into_iter()
+            .find(|m| m.0 == person)
+            .unwrap();
+        let party = one::<super::party_model::PartyModel, Transform>(&mut app);
+        let to_party = (party.translation - them.translation).with_y(0.0);
+        let faces = them.rotation * Vec3::NEG_Z;
+        assert!(faces.dot(to_party.normalize()) > 0.99, "{faces} {to_party}");
+
+        app.world_mut().resource_mut::<GameWorld>().0.conversation = None;
+        app.world_mut().resource_mut::<StrategyView>().manual_open = true;
+        app.world_mut().resource_mut::<ActiveBubble>().0 = None;
         app.update();
         assert!(models(&mut app).is_empty());
     }

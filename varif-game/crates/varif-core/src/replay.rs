@@ -1,7 +1,7 @@
 //! The replay log: what a run did, so it can be played again exactly.
 //!
-//! The world changes only through [`World::apply`] and [`World::advance`],
-//! and both are deterministic. So a run is its starting world plus the list
+//! The world changes only through [`World::apply`], [`World::advance`] and
+//! their like, and all are deterministic. So a run is its starting world plus the list
 //! of commands and advances, in order. In real time, history depends on when
 //! commands land between passive minutes, which is why the advances are
 //! logged too and not only the commands.
@@ -25,6 +25,9 @@ pub enum ReplayEntry {
     /// with nothing else between them are kept as one entry, which plays
     /// back the same as the calls that made it.
     Seconds { seconds: u32 },
+    /// Real-time seconds people idled through while the turn-based clock
+    /// waited ([`World::let_idle`]), kept together as seconds are.
+    Idled { seconds: u32 },
 }
 
 /// A run: the world it started from and everything that changed it since.
@@ -99,6 +102,19 @@ impl Replay {
         moved
     }
 
+    /// Lets people idle on `world` for `seconds` and records them if anyone
+    /// may, adding them to the last entry when that is idling too.
+    pub fn let_idle(&mut self, world: &mut World, seconds: u32) {
+        if seconds == 0 || !world.may_idle() {
+            return;
+        }
+        world.let_idle(seconds);
+        match self.entries.last_mut() {
+            Some(ReplayEntry::Idled { seconds: before }) => *before += seconds,
+            _ => self.entries.push(ReplayEntry::Idled { seconds }),
+        }
+    }
+
     /// Plays every entry on a copy of the start and returns the world it
     /// makes, which is the world the run reached.
     pub fn replay(&self) -> Result<World, ReplayError> {
@@ -116,6 +132,7 @@ impl Replay {
                 ReplayEntry::Seconds { seconds } => {
                     world.advance_seconds(*seconds);
                 }
+                ReplayEntry::Idled { seconds } => world.let_idle(*seconds),
             }
         }
         Ok(world)

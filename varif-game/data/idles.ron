@@ -1,0 +1,34 @@
+// What people do while they stay where their schedule has them
+// (crates/varif-core/src/idle.rs). Built into the program, so a change needs
+// a rebuild.
+//
+// Every 45 seconds each person picks one idle from those open to them. To
+// add one, copy an entry below and change it. Nothing else needs editing:
+//   key     a short lowercase name; animations will be found by it
+//   name    what they are doing, for people to read
+//   weight  how often it is picked against the others open to them
+//   radius  how far from their place they may do it, in steps of two metres,
+//           at most 7; 0 is done standing at the place itself
+//   when    who does it, and where. Leave it out for an idle anyone may do
+//           anywhere. Every list given must match, by any one of its names:
+//             places     towns, by key            ["sthepenhall"]
+//             regions    regions, by key          ["maphlia"]
+//             sites      kinds of location        [Temple, Market]
+//             factions   factions, by key, with everyone in a faction below
+//                        them                     ["ecumenci"]
+//             heritages  where their people are from   [Maphlian]
+//
+// So prayer for the Ecumenci in temples, and gawping for Maphlians in them:
+//   (key: "tend-the-altar", name: "Tending the altar", weight: 200, radius: 1,
+//    when: (sites: [Temple], factions: ["ecumenci"])),
+//   (key: "gawp", name: "Gawping at the vaults", weight: 100, radius: 3,
+//    when: (sites: [Temple], heritages: [Maphlian])),
+//
+// A merchant at an open stall picks nothing: they keep to it.
+//
+// PLACEHOLDER: the weight and radius.
+(
+    idles: [
+        (key: "loiter", name: "Loitering", weight: 100, radius: 4),
+    ],
+)

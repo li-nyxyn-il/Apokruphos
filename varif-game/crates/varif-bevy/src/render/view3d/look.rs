@@ -103,7 +103,7 @@ fn may_look(
 
 /// What decides whether the mouse may look round: see [`may_look`].
 #[derive(SystemParam)]
-struct LookGate<'w> {
+pub(crate) struct LookGate<'w> {
     mode: Option<Res<'w, State<Mode>>>,
     world: Option<Res<'w, GameWorld>>,
     queue: Option<Res<'w, PlaybackQueue>>,
@@ -112,7 +112,7 @@ struct LookGate<'w> {
 }
 
 impl LookGate<'_> {
-    fn may_look(&self) -> bool {
+    pub fn may_look(&self) -> bool {
         may_look(
             self.mode.as_deref(),
             self.world.as_deref(),
@@ -123,7 +123,7 @@ impl LookGate<'_> {
     }
 }
 
-fn switch_pointer_mode(
+pub(crate) fn switch_pointer_mode(
     input: MouseAndKeys,
     windows: Query<(&Window, &CursorOptions), With<PrimaryWindow>>,
     panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,

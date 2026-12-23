@@ -3,16 +3,19 @@
 //! a place", view side, and "Schedule visuals").
 //!
 //! The core owns where everyone stands. A figure only follows it: standing
-//! on the cell of the site the schedule names, or along the walk the core
-//! has the NPC on when their span changes, smoothed between game seconds as
-//! the party's figure is.
+//! or sauntering round the site the schedule names ([`varif_core::idle`]), or
+//! along the walk the core has the NPC on when their span changes, smoothed
+//! between game seconds as the party's figure is.
 
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 use varif_core::combat::{Outcome, Side};
 use varif_core::town::TownGrid;
-use varif_core::{Command, Event, PersonId, PlaceId, World as VarifWorld};
+use varif_core::{
+    Command, Event, PersonId, PlaceId, TimeMode, TownWalk, World as VarifWorld,
+    SAUNTER_CELLS_PER_MINUTE, SUBCELLS_PER_CELL,
+};
 
 use super::town::{
     figure_transform, standing_figure, stroll_step, walk_along, Goal, Stroll, TownFigure, TownRoot,
@@ -162,7 +165,7 @@ fn approach_and_talk(
 
 /// Says on the HUD what came of a talk that did not open, and how the fight
 /// it led to ended. The fight itself is on the fight screen.
-fn note_talks(
+pub(crate) fn note_talks(
     game: Res<GameWorld>,
     mut events: MessageReader<CoreEvent>,
     mut note: ResMut<HudNote>,
@@ -233,7 +236,29 @@ pub fn npc_goal(world: &VarifWorld, id: PersonId, carry_ms: u128) -> Option<Goal
             along: walk_along(world, walk, carry_ms),
         });
     }
+    if let Some(walk) = world.idle_walk(id) {
+        return Some(Goal::Walking {
+            along: saunter_along(world, &walk, carry_ms),
+            path: walk.path,
+        });
+    }
     world.npc_cell(id).map(Goal::Standing)
+}
+
+/// How far along `walk` someone idling is, in cells, counting the real time
+/// not yet a second as [`walk_along`] does. People idle at the clock's scale
+/// in real time, and at 1× while the turn-based clock waits.
+fn saunter_along(world: &VarifWorld, walk: &TownWalk, carry_ms: u128) -> f32 {
+    let along = walk.walked as f32 / SUBCELLS_PER_CELL as f32;
+    if walk.walked == 0 {
+        return along;
+    }
+    let scale = match world.time_mode {
+        TimeMode::TurnBased => 1.0,
+        TimeMode::RealTime => world.time_scale as f32,
+    };
+    let second = (carry_ms as f32 * scale / 1_000.0).min(1.0);
+    (along + second * SAUNTER_CELLS_PER_MINUTE as f32 / 60.0).min(walk.steps() as f32)
 }
 
 /// The NPCs the core puts on the grid of `place` now: not in the party,
@@ -309,6 +334,16 @@ fn walk_people(
         };
         let Some(goal) = npc_goal(world, person.0, carry) else {
             continue;
+        };
+        // Hours may have gone by since the last frame. Someone idling then
+        // first walks over to where their saunter begins.
+        let goal = match goal {
+            Goal::Walking { path, .. }
+                if !world.npc_walks.contains_key(&person.0) && !stroll.joins(&path) =>
+            {
+                Goal::Standing(path[0])
+            }
+            goal => goal,
         };
         stroll.follow(grid, &goal, step);
         let wanted = figure_transform(&stroll, grid, NPC_LIFT);
@@ -393,7 +428,7 @@ pub(crate) mod tests {
     }
 
     /// Everyone the core puts in the town has a figure where it puts them:
-    /// Bren among them, at the site his schedule names for the hour.
+    /// Bren among them, idling by the site his schedule names for the hour.
     #[test]
     fn everyone_the_core_puts_in_the_town_has_a_figure_where_it_puts_them() {
         let mut app = in_yhlgrym();
@@ -414,33 +449,46 @@ pub(crate) mod tests {
             .unwrap();
         let figures = npc_figures(&mut app);
         assert_eq!(figures, wanted);
-        assert_eq!(figures[&bren], cell(site_cell));
+        assert!(figures[&bren].distance(cell(site_cell)) < 6.0);
     }
 
     #[test]
     fn a_figure_walks_to_where_the_schedule_sends_its_person_next() {
         let mut app = in_yhlgrym();
         let bren = person(core(&app), "bren");
-        let from = core(&app).npc_cell(bren).unwrap();
-        // Turn-based, wait an hour at a time until Bren's span changes.
-        for _ in 0..24 {
+        let site = |app: &App| core(app).current_site(bren);
+        let from = site(&app);
+        let start = npc_figures(&mut app)[&bren];
+        let wait = |app: &mut App| {
             app.world_mut()
                 .write_message(GameCommand(Command::Wait { hours: 1 }));
-            run(&mut app, 1);
-            if core(&app).npc_cell(bren) != Some(from) {
+            run(app, 1);
+        };
+        // Turn-based, wait an hour at a time until Bren's span changes, and
+        // one more for him to get there.
+        for _ in 0..24 {
+            wait(&mut app);
+            if site(&app) != from {
                 break;
             }
         }
-        let to = core(&app).npc_cell(bren).unwrap();
-        assert_ne!(to, from, "Bren never moved");
-        let mut between = false;
-        for _ in 0..40 {
+        assert_ne!(site(&app), from, "Bren never moved");
+        wait(&mut app);
+        let to = on_the_grid(core(&app))[&bren];
+        let mut last = npc_figures(&mut app)[&bren];
+        assert!(last.distance(to) > 2.0, "{last} is there already");
+        let mut farthest = 0.0f32;
+        for _ in 0..400 {
             run(&mut app, 1);
             let at = npc_figures(&mut app)[&bren];
-            between |= at != cell(from) && at != cell(to);
+            farthest = farthest.max(at.distance(last));
+            last = at;
+            if at == to {
+                break;
+            }
         }
-        assert!(between, "the figure jumped instead of walking");
-        assert_eq!(npc_figures(&mut app)[&bren], cell(to));
+        assert!(start.distance(to) > 2.0 * farthest, "it jumped {farthest}");
+        assert_eq!(last, to);
     }
 
     pub(crate) fn tap(app: &mut App, at: Vec2) {

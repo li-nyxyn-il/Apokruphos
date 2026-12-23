@@ -81,25 +81,28 @@ fn gate_then_palace(world: &mut World) -> PersonId {
 fn an_npc_walks_to_their_new_site_when_the_hour_turns() {
     let mut world = street();
     let bren = gate_then_palace(&mut world);
-    assert_eq!(world.npc_cell(bren), Some((0, 0)));
+    let near = |world: &World, x: u32| {
+        let at = world.npc_cell(bren).unwrap().0;
+        assert!(at.abs_diff(x) <= 4, "he loiters near {x}, at {at}");
+    };
+    near(&world, 0);
 
     world.apply(Command::Wait { hours: 1 }).unwrap();
     assert_eq!(
         world.current_site(bren).unwrap().1,
         Some(site(&world, "palace"))
     );
-    assert_eq!(
-        world.npc_cell(bren),
-        Some((0, 0)),
-        "he sets off on the hour"
-    );
+    // He sets off on the hour, from where he was loitering.
+    near(&world, 0);
+    let (from, _) = world.npc_cell(bren).unwrap();
 
     world.advance(1, AdvanceKind::Spend);
-    assert_eq!(world.npc_pos(bren), Some(CellPos::at_cell((40, 0))));
+    let at = |x| Some(CellPos::at_cell((x, 0)));
+    assert_eq!(world.npc_pos(bren), at(from + 40));
     world.advance(1, AdvanceKind::Spend);
-    assert_eq!(world.npc_cell(bren), Some((80, 0)));
+    assert_eq!(world.npc_pos(bren), at(from + 80));
     world.advance(1, AdvanceKind::Spend);
-    assert_eq!(world.npc_cell(bren), Some((100, 0)));
+    near(&world, 100);
     assert!(world.npc_walks.is_empty(), "the walk ends at the palace");
 }
 
@@ -133,7 +136,9 @@ fn a_walk_starts_on_the_hour_inside_a_longer_advance_and_a_new_schedule_ends_it(
     let bren = gate_then_palace(&mut world);
     world.advance(61, AdvanceKind::Spend);
     assert_eq!((world.hour, world.minute), (1, 1));
-    assert_eq!(world.npc_cell(bren), Some((40, 0)));
+    // Forty cells from where he was loitering, near the gate at cell 0.
+    let (x, _) = world.npc_cell(bren).unwrap();
+    assert!((40..=44).contains(&x), "{x}");
     assert!(world.npc_walks.contains_key(&bren));
     world
         .apply(Command::SetSchedule {

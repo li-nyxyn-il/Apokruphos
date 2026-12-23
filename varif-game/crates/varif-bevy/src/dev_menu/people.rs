@@ -92,6 +92,9 @@ pub(super) fn people_tab(
         sheet.willpower(),
         sheet.fortitude()
     ));
+    if let Some(idle) = world.idle_of(id) {
+        ui.label(format!("now idling: {} ({})", idle.name, idle.key));
+    }
     // The typed values follow the sheet until the person changes.
     let live: Vec<u32> = Stat::ALL.iter().map(|s| s.get(sheet)).collect();
     if menu.stats_of != Some(id) || menu.stats.len() != live.len() {
