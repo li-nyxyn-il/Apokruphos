@@ -81,9 +81,17 @@ fn a_pixel_that_changes_back_flickers() {
         let pictures: Vec<Picture> = spots.into_iter().map(|c| grey_with(c, id)).collect();
         let (now, before) = pictures.split_last().unwrap();
         let before: Vec<&Picture> = before.iter().collect();
-        assert_eq!(counts(shimmer(&before, now).unwrap()), expected, "{case}");
+        assert_eq!(
+            counts(shimmer(&before, now, |_| ()).unwrap()),
+            expected,
+            "{case}"
+        );
     }
-    assert_eq!(shimmer(&[], &grey_with(GREY, 1)), None, "the first frame");
+    assert_eq!(
+        shimmer(&[], &grey_with(GREY, 1), |_| ()),
+        None,
+        "the first frame"
+    );
 }
 
 /// A wall of coloured panes ten metres off, or the sky painted with them,
@@ -140,18 +148,18 @@ fn a_move_explains_what_it_changes() {
         ),
         ("a turn", panes(Vec3::ZERO, 0.08, false, [GREY, RED])),
     ] {
-        let found = shimmer(&[&start], &now).unwrap();
+        let found = shimmer(&[&start], &now, |_| ()).unwrap();
         assert!(found.changed > 1.0, "{case}: {found:?}");
         assert_eq!(found.unexplained, 0.0, "{case}");
     }
     let sky = panes(Vec3::ZERO, 0.0, true, [GREY, RED]);
     let turned = panes(Vec3::ZERO, 0.08, true, [GREY, RED]);
-    let found = shimmer(&[&sky], &turned).unwrap();
+    let found = shimmer(&[&sky], &turned, |_| ()).unwrap();
     assert!(found.changed > 1.0);
     assert_eq!(found.unexplained, 0.0, "the sky");
 
     let swapped = panes(Vec3::X * 1.3, 0.0, false, [WHITE, RED]);
-    let found = shimmer(&[&start], &swapped).unwrap();
+    let found = shimmer(&[&start], &swapped, |_| ()).unwrap();
     assert!((30.0..70.0).contains(&found.unexplained), "{found:?}");
 }
 
@@ -228,16 +236,20 @@ fn the_report_names_the_slow_frames_and_the_paths_over_their_limits() {
             ..default()
         }],
         in_palette: Some(in_palette),
+        flickers: std::array::from_fn(|kind| [30, 0, 0, 10].get(kind).copied().unwrap_or(0)),
     };
     assert!(measured(1.0, 100.0).over(&limits).is_empty());
     assert_eq!(measured(1.1, 99.9).over(&limits), ["flicker", "palette"]);
 
     let path = Path { limits, ..PATHS[2] };
     let paths = [(path, measured(1.1, 100.0))];
-    let text = report("- a machine", &paths);
+    let text = report("- a machine", &paths, &[40.0]);
+    assert!(
+        text.contains("| T1 | the first path again, after the others | 40.00 | 40.00 | 40.00 |")
+    );
     assert!(text.contains("average 11.00 ms, 99th percentile 12.00 ms, worst 12.00 ms"));
     assert!(
-        text.contains("| T1 | 50.00 | 1.10 (1) | 0.00 (4) | 0 | 100.00 (100) | over: flicker |")
+        text.contains("| T1 | 50.00 | 1.10 (1) | 0.00 (4) | 0 | 100.00 (100) | sky 75 %, road 25 % | over: flicker |")
     );
     assert_eq!(
         frames_csv(&paths).lines().skip(1).collect::<Vec<_>>(),

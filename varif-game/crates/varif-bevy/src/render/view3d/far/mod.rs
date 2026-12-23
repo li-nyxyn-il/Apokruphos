@@ -72,6 +72,10 @@ use crate::settings::Settings;
 /// fewer on a machine that cannot keep up.
 pub const FAR_LEVELS: u32 = 11;
 
+/// Tiles across a level, each its own mesh: the three in four or so that are
+/// behind the camera or beside it are not drawn.
+pub const LEVEL_TILES: i32 = 4;
+
 /// Quads across a level (spec §2.1: 256 × 256 vertices a level).
 pub const LEVEL_QUADS: i32 = 256;
 
@@ -509,12 +513,12 @@ pub fn mesh_level(
     let mut mesh = TerrainMesh::default();
     let quad = |mesh: &mut TerrainMesh,
                 corners: [[f32; 3]; 4],
-                normal: [f32; 3],
+                normals: [[f32; 3]; 4],
                 colour: u8,
                 surface_id: u16,
                 flags: u8| {
         let base = mesh.positions.len() as u32;
-        for corner in corners {
+        for (corner, normal) in corners.into_iter().zip(normals) {
             mesh.positions.push(corner);
             mesh.normals.push(normal);
             mesh.colours.push(colour);
@@ -525,6 +529,22 @@ pub fn mesh_level(
             .extend([base, base + 3, base + 2, base, base + 2, base + 1]);
     };
     let corners_of = |i: i32, j: i32| [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+    // Lit from the flat ground, so the shading does not move with the drop
+    // origin, and from corner to corner, so distant ground is no patchwork.
+    let normal_at = |(i, j): (i32, i32)| {
+        let held = |v: i32| v.clamp(0, LEVEL_QUADS);
+        let slope = |a: (i32, i32), b: (i32, i32)| {
+            let run = ((b.0 - a.0 + b.1 - a.1) * s) as f32 * CELL_METRES;
+            (flat_h(a.0, a.1) - flat_h(b.0, b.1)) / run
+        };
+        Vec3::new(
+            slope((held(i - 1), j), (held(i + 1), j)),
+            1.0,
+            slope((i, held(j - 1)), (i, held(j + 1))),
+        )
+        .normalize()
+        .to_array()
+    };
     for j in 0..LEVEL_QUADS {
         for i in 0..LEVEL_QUADS {
             let (x, y) = frame.cell(i, j);
@@ -532,9 +552,6 @@ pub fn mesh_level(
                 continue;
             }
             let corners = corners_of(i, j).map(|(ci, cj)| at(ci, cj, h(ci, cj)));
-            // Lit from the flat ground, so the shading does not move with
-            // the drop origin.
-            let normal = quad_normal(&corners_of(i, j).map(|(ci, cj)| at(ci, cj, flat_h(ci, cj))));
             let middle = WorldCell::new(x + s / 2, y + s / 2);
             let (base, surface_id) =
                 if ground_height_coarse(gen.seed, &gen.maps, middle, frame.level) <= 0 {
@@ -555,7 +572,12 @@ pub fn mesh_level(
             } else {
                 0
             };
-            quad(&mut mesh, corners, normal, base, surface_id, flags);
+            let normals = if surface_id == SURFACE_ID_WATER {
+                [[0.0, 1.0, 0.0]; 4]
+            } else {
+                corners_of(i, j).map(normal_at)
+            };
+            quad(&mut mesh, corners, normals, base, surface_id, flags);
         }
     }
     // The skirt round the hole: along each grid edge on the hole's border.
@@ -575,7 +597,7 @@ pub fn mesh_level(
                 at(bi, bj, hb - skirt),
                 at(ai, aj, ha - skirt),
             ],
-            normal,
+            [normal; 4],
             colours.rock,
             SURFACE_ID_SKIRT,
             SURFACE_FLAG_SHADE_STEP,
@@ -596,27 +618,6 @@ pub fn mesh_level(
     mesh
 }
 
-/// The upward normal of a quad, from its two triangles.
-fn quad_normal(c: &[[f32; 3]; 4]) -> [f32; 3] {
-    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    let cross = |a: [f32; 3], b: [f32; 3]| {
-        [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ]
-    };
-    let a = cross(sub(c[3], c[0]), sub(c[2], c[0]));
-    let b = cross(sub(c[2], c[0]), sub(c[1], c[0]));
-    let v = [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if length == 0.0 {
-        [0.0, 1.0, 0.0]
-    } else {
-        [v[0] / length, v[1] / length, v[2] / length]
-    }
-}
-
 /// Marks a drawn level of the far terrain.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FarLevel(pub LevelFrame);
@@ -634,8 +635,8 @@ struct BuildKey {
 #[derive(Resource)]
 pub struct FarTerrain {
     drawn: Vec<Option<(BuildKey, Entity)>>,
-    building: Vec<Option<(BuildKey, Task<TerrainMesh>)>>,
-    ready: Vec<Option<(BuildKey, TerrainMesh)>>,
+    building: Vec<Option<(BuildKey, Task<Vec<TerrainMesh>>)>>,
+    ready: Vec<Option<(BuildKey, Vec<TerrainMesh>)>>,
     heights: Arc<Mutex<HeightCache>>,
 }
 
@@ -785,19 +786,27 @@ pub(crate) fn stream_far_terrain(
             Swap::Hold => {}
             Swap::Discard => far.ready[level] = None,
             Swap::Draw => {
-                let Some((key, mesh)) = far.ready[level].take() else {
+                let Some((key, tiles)) = far.ready[level].take() else {
                     continue;
                 };
                 let entity = commands
                     .spawn((
-                        Mesh3d(meshes.add(to_bevy_mesh(&mesh, &ground.palette))),
-                        MeshMaterial3d(material.0.clone()),
                         Transform::from_translation(level_position(&key.frame, *origin)),
+                        Visibility::default(),
                         FarLevel(key.frame),
-                        // Its shadows are baked, and its coarse ground would
-                        // shade the near ground it lies under.
-                        NotShadowCaster,
                     ))
+                    .with_children(|level| {
+                        for tile in &tiles {
+                            level.spawn((
+                                Mesh3d(meshes.add(to_bevy_mesh(tile, &ground.palette))),
+                                MeshMaterial3d(material.0.clone()),
+                                Transform::default(),
+                                // Its shadows are baked, and its coarse ground
+                                // would shade the near ground it lies under.
+                                NotShadowCaster,
+                            ));
+                        }
+                    })
                     .id();
                 if let Some((_, old)) = far.drawn[level].replace((key, entity)) {
                     commands.entity(old).despawn();
@@ -820,8 +829,10 @@ pub(crate) fn stream_far_terrain(
             far.heights.clone(),
         );
         let frame = key.frame;
-        let task = AsyncComputeTaskPool::get()
-            .spawn(async move { mesh_level(&frame, &gen, &palette, &colours, &heights, sun_dir) });
+        let task = AsyncComputeTaskPool::get().spawn(async move {
+            let tile = level_reach(frame.level) * 2.0 / LEVEL_TILES as f32;
+            mesh_level(&frame, &gen, &palette, &colours, &heights, sun_dir).tiles(tile)
+        });
         far.building[level] = Some((key, task));
         break;
     }

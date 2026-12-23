@@ -101,7 +101,8 @@ fn default_plugins(edit: bool) -> PluginGroupBuilder {
             ..default()
         })
         // Pixel art is sampled nearest, never smoothed.
-        .set(ImagePlugin::default_nearest());
+        .set(ImagePlugin::default_nearest())
+        .set(varif_bevy::render::indirect_dx12::render_plugin());
     // The workspace's own `assets/` folder, wherever the binary is run from.
     // The web build is served its assets beside the page.
     #[cfg(not(target_arch = "wasm32"))]
