@@ -44,6 +44,7 @@ pub(crate) struct FrameSetting<'w> {
     time: Res<'w, Time>,
     lights: Res<'w, LocalLights>,
     clouds: Res<'w, Clouds>,
+    settings: Res<'w, Settings>,
 }
 
 /// Builds this frame's [`EffectsFrame`]: the scene placed from the floating
@@ -67,6 +68,7 @@ pub(crate) fn update_effects_frame(
         time,
         lights,
         clouds,
+        settings,
     } = setting;
     let strategy = holders.strategy;
     let palette = palette.get_or_insert_with(Palette::bundled);
@@ -108,10 +110,11 @@ pub(crate) fn update_effects_frame(
         Some(sky) => rows.with_sun(palette, &sky.sun_colour),
         None => rows,
     };
-    let haze_bands = if in_strategy {
-        [NO_SURFACE; 4]
+    let (haze_bands, haze_amounts) = if in_strategy {
+        ([NO_SURFACE; 4], HAZE_AMOUNTS)
     } else {
-        sky.as_ref().map_or(HAZE_BANDS, |sky| sky.haze_bands)
+        let bands = sky.as_ref().map_or(HAZE_BANDS, |sky| sky.haze_bands);
+        haze_to(bands, settings.graphics().far_levels)
     };
     let time_step = light_tick(time.elapsed_secs_f64()) as u32;
     let file = &keys.0;
@@ -138,6 +141,7 @@ pub(crate) fn update_effects_frame(
             sky.stars.iter().map(|s| (s.dir, turned(s))).collect()
         }),
         haze_bands,
+        haze_amounts,
         smokes,
         light: drawn_by,
         clouds: origin.and_then(|origin| CloudDeck::of(&clouds, origin, &drawn_by)),

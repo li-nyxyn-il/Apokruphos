@@ -9,7 +9,8 @@
 //! ([`LightingKeys`]). At each whole game minute [`LightingState`] blends its
 //! keys by the sun's height and picks the one directional light: the sun
 //! until the end of twilight, then the moon, or nothing with no moon up. That
-//! light casts shadows to [`SHADOW_REACH`] (step A3).
+//! light casts shadows to [`SHADOW_REACH`] (step A3), or less if the player has
+//! set so ([`Shadows`]).
 //!
 //! Two switches, both on the dev menu: the [`ToneCurve`], and
 //! [`LightingDebug::Albedo`], which shows the palette colours alone.
@@ -20,7 +21,7 @@ use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::ecs::system::SystemParam;
 use bevy::light::{
     AmbientLight, CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLight,
-    ShadowFilteringMethod,
+    DirectionalLightShadowMap, ShadowFilteringMethod,
 };
 use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::prelude::*;
@@ -33,6 +34,7 @@ use super::sky_light::{clouded, dome_vector, SkyLight};
 use super::strategy::StrategyView;
 use super::surface::PLACEHOLDER_SUN_DIR;
 use crate::render::camera::{WorldCamera, WORLD_LAYER};
+use crate::settings::{Settings, Shadows};
 
 /// The curve that brings the HDR frame into the screen's range.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -357,17 +359,55 @@ pub const SHADOW_CASCADES: usize = 3;
 /// Where the nearest and sharpest of them ends, in metres. PLACEHOLDER.
 pub const NEAR_SHADOWS_END: f32 = 15.0;
 
+/// The same three for [`Shadows::Near`]: the reach, the shadow maps and
+/// the side of each, in texels. PLACEHOLDER.
+pub const SHORT_SHADOW_REACH: f32 = 60.0;
+pub const SHORT_SHADOW_CASCADES: usize = 2;
+pub const SHORT_SHADOW_MAP: usize = 1024;
+
 /// The key light's cascades. Bevy moves each one's centre by whole texels of
 /// its shadow map, so shadows don't crawl as the camera moves.
-fn shadow_cascades() -> CascadeShadowConfig {
+fn shadow_cascades(shadows: Shadows) -> CascadeShadowConfig {
+    let (num_cascades, maximum_distance) = match shadows {
+        Shadows::Near => (SHORT_SHADOW_CASCADES, SHORT_SHADOW_REACH),
+        Shadows::Full | Shadows::Off => (SHADOW_CASCADES, SHADOW_REACH),
+    };
     CascadeShadowConfigBuilder {
-        num_cascades: SHADOW_CASCADES,
+        num_cascades,
         minimum_distance: 0.1,
         first_cascade_far_bound: NEAR_SHADOWS_END,
-        maximum_distance: SHADOW_REACH,
+        maximum_distance,
         overlap_proportion: 0.2,
     }
     .build()
+}
+
+/// The side of each of the key light's shadow maps, in texels.
+fn shadow_map(shadows: Shadows) -> DirectionalLightShadowMap {
+    match shadows {
+        Shadows::Near => DirectionalLightShadowMap {
+            size: SHORT_SHADOW_MAP,
+        },
+        Shadows::Full | Shadows::Off => DirectionalLightShadowMap::default(),
+    }
+}
+
+/// Fits the key light's shadow maps to the player's setting when it changes.
+pub(crate) fn fit_the_shadows(
+    mut commands: Commands,
+    settings: Res<Settings>,
+    lights: Query<Entity, With<KeyLight>>,
+    mut fitted: Local<Shadows>,
+) {
+    let wanted = settings.graphics().shadows;
+    if *fitted == wanted {
+        return;
+    }
+    *fitted = wanted;
+    for light in &lights {
+        commands.entity(light).insert(shadow_cascades(wanted));
+    }
+    commands.insert_resource(shadow_map(wanted));
 }
 
 /// Bevy's bloom at `intensity`, from the brightest parts only, so the
@@ -392,7 +432,7 @@ pub(crate) fn spawn_lights(mut commands: Commands, cameras: Query<Entity, With<W
             shadow_maps_enabled: true,
             ..default()
         },
-        shadow_cascades(),
+        shadow_cascades(Shadows::Full),
         Transform::default(),
         RenderLayers::layer(WORLD_LAYER),
         KeyLight,
@@ -409,11 +449,12 @@ pub(crate) fn spawn_lights(mut commands: Commands, cameras: Query<Entity, With<W
     }
 }
 
-/// The dev menu's two lighting switches.
+/// The dev menu's two lighting switches, and the player's settings.
 #[derive(SystemParam)]
 pub(crate) struct Switches<'w> {
     curve: Res<'w, ToneCurve>,
     debug: Res<'w, LightingDebug>,
+    settings: Res<'w, Settings>,
 }
 
 /// What [`light_the_scene`] last set.
@@ -423,6 +464,7 @@ pub(crate) struct Lit {
     on_map: bool,
     curve: ToneCurve,
     debug: LightingDebug,
+    shadows: bool,
 }
 
 /// Sets the light, the ambient, the exposure, the bloom and the tone curve
@@ -456,6 +498,7 @@ pub(crate) fn light_the_scene(
         on_map,
         curve: *switches.curve,
         debug: *switches.debug,
+        shadows: switches.settings.graphics().shadows != Shadows::Off,
     };
     if *last == Some(wanted) {
         return;
@@ -469,7 +512,7 @@ pub(crate) fn light_the_scene(
     for (mut light, mut transform) in &mut lights {
         light.color = colour(look.light);
         light.illuminance = illuminance;
-        light.shadow_maps_enabled = illuminance > 0.0 && !on_map;
+        light.shadow_maps_enabled = illuminance > 0.0 && !on_map && wanted.shadows;
         let up = if toward.normalize_or(Vec3::Y).y.abs() > 0.99 {
             Vec3::Z
         } else {
@@ -763,7 +806,7 @@ mod tests {
     #[test]
     fn the_shadows_reach_a_kilometre_in_steps_of_a_texel() {
         use bevy::light::{Cascades, DirectionalLightShadowMap};
-        let bounds = shadow_cascades().bounds;
+        let bounds = shadow_cascades(Shadows::Full).bounds;
         assert_eq!(bounds.len(), SHADOW_CASCADES);
         assert!((bounds[SHADOW_CASCADES - 1] - SHADOW_REACH).abs() < 0.5);
 
@@ -806,6 +849,39 @@ mod tests {
         for (a, b) in start.iter().zip(centres(37.31)) {
             let moved = b - *a;
             assert!((moved - moved.round()).length() < 0.02, "{moved}");
+        }
+    }
+
+    /// The player's shadow setting takes hold while the game runs: near ones
+    /// have fewer and smaller maps, off has none, and full has them back.
+    #[test]
+    fn the_shadow_setting_changes_the_shadow_maps() {
+        use crate::settings::GraphicsChoice;
+        let mut app = view3d_app(1280, 720);
+        app.insert_resource(sky(100, 12 * 60));
+        let near = (SHORT_SHADOW_CASCADES, SHORT_SHADOW_REACH, SHORT_SHADOW_MAP);
+        let full_map = DirectionalLightShadowMap::default().size;
+        let full = (SHADOW_CASCADES, SHADOW_REACH, full_map);
+        for (shadows, wanted) in [
+            (Shadows::Near, Some(near)),
+            (Shadows::Off, None),
+            (Shadows::Full, Some(full)),
+        ] {
+            app.world_mut()
+                .resource_mut::<Settings>()
+                .choose(GraphicsChoice::Shadows(shadows));
+            app.update();
+            let world = app.world_mut();
+            let (light, cascades) = world
+                .query_filtered::<(&DirectionalLight, &CascadeShadowConfig), With<KeyLight>>()
+                .single(world)
+                .unwrap();
+            let bounds = &cascades.bounds;
+            let drawn = light.shadow_maps_enabled.then(|| {
+                let map = world.resource::<DirectionalLightShadowMap>().size;
+                (bounds.len(), bounds[bounds.len() - 1].round(), map)
+            });
+            assert_eq!(drawn, wanted, "{shadows:?}");
         }
     }
 

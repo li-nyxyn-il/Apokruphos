@@ -182,7 +182,7 @@ impl Plugin for View3dPlugin {
                         strategy::place_strategy_camera,
                         strategy::update_strategy_3d_visuals,
                         strategy::update_strategy_parchment_and_hud,
-                        lighting::light_the_scene,
+                        (lighting::fit_the_shadows, lighting::light_the_scene).chain(),
                         (
                             local_lights::choose_local_lights,
                             local_lights::light_local_lights,
@@ -459,6 +459,79 @@ pub(crate) mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         drawn
+    }
+
+    /// The render distance changes while the game runs (Casimir, 22 Dec
+    /// 2026): made short, the far levels past it and the outer chunks go at
+    /// once, and made long again they are all built back.
+    #[test]
+    fn the_render_distance_changes_while_the_game_runs() {
+        use super::far::{FarLevel, LevelFrame, FAR_LEVELS};
+        use super::ground::{TerrainChunk, TerrainStream};
+        use super::stream::{mesh_radius, VIEW_RADIUS};
+        use crate::game::testing::first_leg;
+        use crate::settings::{Graphics, GraphicsChoice, Settings};
+        use crate::InsertWorld;
+
+        /// The far levels drawn, nearest first, and how many near chunks.
+        type Drawn = (Vec<LevelFrame>, usize);
+
+        let mut app = view3d_app(1920, 1080);
+        app.insert_world(first_leg());
+        stream_in(&mut app);
+        let set = |app: &mut App, graphics: Graphics| {
+            let mut settings = app.world_mut().resource_mut::<Settings>();
+            settings.choose(GraphicsChoice::FarLevels(graphics.far_levels));
+            settings.choose(GraphicsChoice::NearRadius(graphics.near_radius));
+        };
+        let drawn = |app: &mut App| -> Drawn {
+            let world = app.world_mut();
+            let mut levels: Vec<_> = world
+                .query::<&FarLevel>()
+                .iter(world)
+                .map(|level| level.0)
+                .collect();
+            levels.sort_by_key(|frame| frame.level);
+            let chunks = world.query::<&TerrainChunk>().iter(world).count();
+            (levels, chunks)
+        };
+        let side = |radius| (2 * mesh_radius(radius) + 1).pow(2) as usize;
+
+        let short = Graphics {
+            far_levels: 2,
+            near_radius: 1,
+            ..Graphics::default()
+        };
+        let (full_levels, _) = drawn(&mut app);
+        assert_eq!(full_levels.len(), FAR_LEVELS as usize);
+        set(&mut app, short);
+        app.update();
+        let (levels, chunks) = drawn(&mut app);
+        assert_eq!(levels.len(), 2);
+        assert!(chunks <= side(1), "{chunks} chunks");
+        // The hole in level 1 closes in on the smaller ring.
+        let settle = |app: &mut App, done: &dyn Fn(&Drawn) -> bool| {
+            for _ in 0..6000 {
+                app.update();
+                if done(&drawn(app)) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            panic!("it never settles: {:?}", drawn(app));
+        };
+        let hole = |levels: &[LevelFrame]| levels[0].hole_max.0 - levels[0].hole_min.0;
+        let cells = |radius| (2 * radius + 1) * varif_core::CHUNK_SIZE;
+        settle(&mut app, &|(levels, _)| hole(levels) == cells(1));
+
+        // Drawn far again, the hole opens only once the wider ring is built.
+        set(&mut app, Graphics::default());
+        app.update();
+        let near_radius = app.world().resource::<TerrainStream>().near_radius;
+        assert_eq!(near_radius, Some(1));
+        settle(&mut app, &|(levels, chunks)| {
+            *levels == full_levels && *chunks >= side(VIEW_RADIUS)
+        });
     }
 
     /// What the world camera draws from, and when each part last changed.

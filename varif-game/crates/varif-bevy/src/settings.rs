@@ -1,9 +1,13 @@
 //! The player's settings, kept between sessions in `settings.ron`.
 //!
-//! So far there is one: how wide the first-person view is. The HUD's
-//! "Narrower view" and "Wider view" buttons change it while the 3D view is
-//! in first person, and [`crate::render::view3d::talk`] reads it. Third
-//! person has no setting: it is locked at 60° (Pixel Vista spec, D18).
+//! - **How wide the first-person view is.** The HUD's "Narrower view" and
+//!   "Wider view" buttons change it while the 3D view is in first person, and
+//!   [`crate::render::view3d::talk`] reads it. Third person has no setting: it
+//!   is locked at 60° (Pixel Vista spec, D18).
+//! - **How much of the 3D view is drawn** ([`Graphics`]), for slower machines
+//!   (Casimir, 22 Dec 2026). The settings page
+//!   ([`crate::render::settings_page`]) changes it, and the 3D view follows at
+//!   once. The defaults draw everything.
 //!
 //! The file is written each time a setting changes and read once as the
 //! game starts. A missing file means the defaults, and so does one that
@@ -18,6 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::game::travel::{perform_actions, HudAction, HudNote};
 use crate::game::GameSet;
+use crate::render::view3d::far::FAR_LEVELS;
+use crate::render::view3d::stream::VIEW_RADIUS;
 
 /// How wide the first-person view may be, in degrees across the shown
 /// canvas (Casimir, 21 Dec 2026).
@@ -29,6 +35,79 @@ pub const FIRST_PERSON_FOV_START: u32 = 75;
 /// How much one press of a HUD button changes it, in degrees. PLACEHOLDER.
 pub const FIRST_PERSON_FOV_STEP: u32 = 5;
 
+/// The shadows of the sun, the moon and the fires.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Shadows {
+    Off,
+    /// Only near the party, and coarser.
+    Near,
+    #[default]
+    Full,
+}
+
+/// How much of the 3D view is drawn: each costs triangles, which is what a
+/// slow graphics chip runs out of on a canvas this small.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Graphics {
+    /// The render distance, as levels of the far terrain: each reaches twice
+    /// as far as the one before ([`crate::render::view3d::far`]).
+    pub far_levels: u32,
+    /// Chunks of near terrain, with its plants, round the party's own.
+    pub near_radius: i32,
+    pub shadows: Shadows,
+}
+
+impl Default for Graphics {
+    fn default() -> Self {
+        Graphics {
+            far_levels: FAR_LEVELS,
+            near_radius: VIEW_RADIUS,
+            shadows: Shadows::Full,
+        }
+    }
+}
+
+impl Graphics {
+    /// These, each held to what the view can draw.
+    fn held(self) -> Graphics {
+        Graphics {
+            far_levels: self.far_levels.clamp(1, FAR_LEVELS),
+            near_radius: self.near_radius.clamp(1, VIEW_RADIUS),
+            ..self
+        }
+    }
+}
+
+/// One choice on the settings page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphicsChoice {
+    FarLevels(u32),
+    NearRadius(i32),
+    Shadows(Shadows),
+}
+
+impl GraphicsChoice {
+    /// `graphics` with this chosen.
+    pub fn applied(self, graphics: Graphics) -> Graphics {
+        match self {
+            GraphicsChoice::FarLevels(far_levels) => Graphics {
+                far_levels,
+                ..graphics
+            },
+            GraphicsChoice::NearRadius(near_radius) => Graphics {
+                near_radius,
+                ..graphics
+            },
+            GraphicsChoice::Shadows(shadows) => Graphics {
+                shadows,
+                ..graphics
+            },
+        }
+        .held()
+    }
+}
+
 /// What the player has set.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -36,12 +115,14 @@ pub struct Settings {
     /// Always in [`FIRST_PERSON_FOV`]: set it with
     /// [`Settings::set_first_person_fov`].
     first_person_fov: u32,
+    graphics: Graphics,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             first_person_fov: FIRST_PERSON_FOV_START,
+            graphics: Graphics::default(),
         }
     }
 }
@@ -57,11 +138,22 @@ impl Settings {
         self.first_person_fov = degrees.clamp(*FIRST_PERSON_FOV.start(), *FIRST_PERSON_FOV.end());
     }
 
+    /// How much of the 3D view is drawn.
+    pub fn graphics(&self) -> Graphics {
+        self.graphics
+    }
+
+    /// Takes one choice of the settings page, held to what can be drawn.
+    pub fn choose(&mut self, choice: GraphicsChoice) {
+        self.graphics = choice.applied(self.graphics);
+    }
+
     /// The settings in a file's text, each held to its range.
     pub fn from_ron(text: &str) -> Result<Settings, String> {
         let read: Settings = ron::from_str(text).map_err(|error| error.to_string())?;
         let mut settings = read;
         settings.set_first_person_fov(read.first_person_fov);
+        settings.graphics = read.graphics.held();
         Ok(settings)
     }
 
@@ -124,7 +216,7 @@ fn keep(settings: &Settings, path: &Path) -> Result<(), String> {
     std::fs::write(path, settings.to_ron()?).map_err(|error| error.to_string())
 }
 
-/// Changes the settings as the HUD's buttons say, and keeps them. A change
+/// Changes the settings as the HUD and the settings page say, and keeps them. A change
 /// that could not be kept still holds until the game is closed.
 fn change_settings(
     mut actions: MessageReader<HudAction>,
@@ -138,6 +230,7 @@ fn change_settings(
         match action {
             HudAction::NarrowView => next.set_first_person_fov(fov - FIRST_PERSON_FOV_STEP),
             HudAction::WidenView => next.set_first_person_fov(fov + FIRST_PERSON_FOV_STEP),
+            HudAction::Choose(choice) => next.choose(*choice),
             _ => {}
         }
     }
@@ -195,6 +288,38 @@ mod tests {
         assert_eq!(read("()"), Ok(75));
         assert!(read("(first_person_fov: -80)").is_err());
         assert!(read("nonsense").is_err());
+    }
+
+    /// The graphics start with everything drawn, which a file from before
+    /// they were there leaves alone, and are held to what can be drawn.
+    #[test]
+    fn the_graphics_are_held_to_what_the_view_draws() {
+        let full = Graphics::default();
+        let read = |text: &str| Settings::from_ron(text).map(|s| s.graphics());
+        assert_eq!(read("(first_person_fov: 80)"), Ok(full));
+        let low = Graphics {
+            far_levels: 1,
+            near_radius: 1,
+            shadows: Shadows::Off,
+        };
+        for (text, wanted) in [
+            ("(far_levels: 0, near_radius: -4, shadows: Off)", low),
+            ("(far_levels: 99, near_radius: 99)", full),
+        ] {
+            assert_eq!(read(&format!("(graphics: {text})")), Ok(wanted), "{text}");
+        }
+        let mut settings = Settings::default();
+        settings.choose(GraphicsChoice::FarLevels(4));
+        settings.choose(GraphicsChoice::NearRadius(0));
+        settings.choose(GraphicsChoice::Shadows(Shadows::Near));
+        let chosen = Graphics {
+            far_levels: 4,
+            near_radius: 1,
+            shadows: Shadows::Near,
+        };
+        assert_eq!(settings.graphics(), chosen);
+        let kept = Settings::from_ron(&settings.to_ron().unwrap());
+        assert_eq!(kept, Ok(settings));
     }
 
     #[test]

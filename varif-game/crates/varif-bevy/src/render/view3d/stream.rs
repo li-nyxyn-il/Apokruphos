@@ -6,11 +6,12 @@
 //! Around the chunk the view is centred on:
 //!
 //! - the 7 × 7 chunks within [`VIEW_RADIUS`] are the near terrain the spec
-//!   draws (±224 m);
-//! - one ring more is meshed ahead ([`MESH_RADIUS`]), so that stepping into
+//!   draws (±224 m), or fewer if the player has set so
+//!   ([`crate::settings::Graphics::near_radius`]);
+//! - one ring more is meshed ahead ([`mesh_radius`]), so that stepping into
 //!   the next chunk finds the new edge of the 7 × 7 already built: nothing
 //!   pops in where it can be seen;
-//! - one ring beyond that is generated ([`DATA_RADIUS`]), because a mesh
+//! - one ring beyond that is generated ([`data_radius`]), because a mesh
 //!   reads the chunks all round it for its edges.
 //!
 //! At most [`IN_FLIGHT`] jobs run at once (the spec's 8 chunks in flight),
@@ -24,14 +25,20 @@ use varif_core::{Chunk, ChunkCoord};
 
 use super::terrain::Neighbourhood;
 
-/// The chunks drawn round the view's chunk: 7 × 7 (spec §2.1).
+/// The chunks drawn round the view's chunk, at most: 7 × 7 (spec §2.1).
 pub const VIEW_RADIUS: i32 = 3;
-/// The chunks meshed: one ring ahead of the drawn ones.
-pub const MESH_RADIUS: i32 = VIEW_RADIUS + 1;
-/// The chunks generated: one ring more, for the meshes' edges.
-pub const DATA_RADIUS: i32 = MESH_RADIUS + 1;
 /// Jobs running at once (spec §2.3: up to 8 chunks in flight).
 pub const IN_FLIGHT: usize = 8;
+
+/// The chunks meshed for a view of `radius`: one ring ahead of the drawn ones.
+pub const fn mesh_radius(radius: i32) -> i32 {
+    radius + 1
+}
+
+/// The chunks generated: one ring more, for the meshes' edges.
+pub const fn data_radius(radius: i32) -> i32 {
+    mesh_radius(radius) + 1
+}
 
 /// How many chunks apart two chunks are, the larger of the two ways.
 pub fn reach(a: ChunkCoord, b: ChunkCoord) -> i32 {
@@ -71,7 +78,8 @@ pub struct Plan {
 /// The near terrain's chunks: generated, meshed, and being worked on.
 #[derive(Default)]
 pub struct Streamer {
-    centre: Option<ChunkCoord>,
+    /// The view's chunk, and the radius drawn round it.
+    view: Option<(ChunkCoord, i32)>,
     data: BTreeMap<ChunkCoord, Arc<Chunk>>,
     generating: BTreeSet<ChunkCoord>,
     meshed: BTreeSet<ChunkCoord>,
@@ -79,23 +87,27 @@ pub struct Streamer {
 }
 
 impl Streamer {
-    /// The jobs to start with the view on `centre`, and the meshes to drop.
-    pub fn plan(&mut self, centre: ChunkCoord) -> Plan {
-        self.centre = Some(centre);
+    /// The jobs to start with the view on `centre`, drawn to `radius`, and
+    /// the meshes to drop.
+    pub fn plan(&mut self, centre: ChunkCoord, radius: i32) -> Plan {
+        // A view drawn less far lets go at once of what it no longer draws.
+        let spare = i32::from(self.view.is_none_or(|(_, was)| was <= radius));
+        self.view = Some((centre, radius));
+        let (mesh_radius, data_radius) = (mesh_radius(radius), data_radius(radius));
         self.data
-            .retain(|&coord, _| reach(coord, centre) <= DATA_RADIUS + 1);
+            .retain(|&coord, _| reach(coord, centre) <= data_radius + 1);
         let unmesh: Vec<ChunkCoord> = self
             .meshed
             .iter()
             .copied()
-            .filter(|&coord| reach(coord, centre) > MESH_RADIUS + 1)
+            .filter(|&coord| reach(coord, centre) > mesh_radius + spare)
             .collect();
         for coord in &unmesh {
             self.meshed.remove(coord);
         }
         let mut jobs = Vec::new();
         let mut free = IN_FLIGHT.saturating_sub(self.generating.len() + self.meshing.len());
-        for coord in ring(centre, DATA_RADIUS) {
+        for coord in ring(centre, data_radius) {
             if free == 0 {
                 break;
             }
@@ -106,7 +118,7 @@ impl Streamer {
                 }
                 continue;
             }
-            if reach(coord, centre) <= MESH_RADIUS
+            if reach(coord, centre) <= mesh_radius
                 && !self.meshed.contains(&coord)
                 && !self.meshing.contains(&coord)
                 && self.neighbourhood(coord).is_some()
@@ -130,8 +142,8 @@ impl Streamer {
     pub fn meshed(&mut self, coord: ChunkCoord) -> bool {
         self.meshing.remove(&coord);
         let wanted = self
-            .centre
-            .is_none_or(|centre| reach(coord, centre) <= MESH_RADIUS + 1);
+            .view
+            .is_none_or(|(centre, radius)| reach(coord, centre) <= mesh_radius(radius) + 1);
         if wanted {
             self.meshed.insert(coord);
         }
@@ -151,6 +163,13 @@ impl Streamer {
     /// True when the chunk is meshed.
     pub fn is_meshed(&self, coord: ChunkCoord) -> bool {
         self.meshed.contains(&coord)
+    }
+
+    /// True when every chunk within `radius` of `centre` is meshed.
+    pub fn is_ringed(&self, centre: ChunkCoord, radius: i32) -> bool {
+        ring(centre, radius)
+            .into_iter()
+            .all(|coord| self.is_meshed(coord))
     }
 
     /// Jobs running.
@@ -186,10 +205,7 @@ mod tests {
         // Fill the first ring, at the start of the first shaped road.
         let start = ground.roads.lines[0].start().chunk();
         let mut frames = 0;
-        while ring(start, VIEW_RADIUS)
-            .iter()
-            .any(|&coord| !streamer.is_meshed(coord))
-        {
+        while !streamer.is_ringed(start, VIEW_RADIUS) {
             run_frame(&mut streamer, start, &ground);
             frames += 1;
             assert!(frames < 200, "the first ring is built");
@@ -214,9 +230,41 @@ mod tests {
         }
     }
 
+    /// Drawn less far, the view lets go at once of the chunks past its new
+    /// ring, and drawn far again it builds them again.
+    #[test]
+    fn a_shorter_view_drops_the_outer_chunks_at_once() {
+        let ground = slice_ground();
+        let centre = ground.roads.lines[0].start().chunk();
+        let mut streamer = Streamer::default();
+        let far_corner = ChunkCoord::new(centre.x + VIEW_RADIUS, centre.y);
+        let settle = |streamer: &mut Streamer, radius| {
+            for _ in 0..200 {
+                run_frame_at(streamer, centre, radius, &ground);
+            }
+        };
+        settle(&mut streamer, VIEW_RADIUS);
+        assert!(streamer.is_ringed(centre, VIEW_RADIUS));
+        let dropped = streamer.plan(centre, 1).unmesh;
+        let side = |radius: i32| (2 * mesh_radius(radius) + 1).pow(2) as usize;
+        assert_eq!(dropped.len(), side(VIEW_RADIUS) - side(1));
+        assert!(!streamer.is_meshed(far_corner) && streamer.is_ringed(centre, 1));
+        settle(&mut streamer, VIEW_RADIUS);
+        assert!(streamer.is_ringed(centre, VIEW_RADIUS));
+    }
+
     /// One frame: plan, then every job started finishes.
     fn run_frame(streamer: &mut Streamer, centre: ChunkCoord, ground: &varif_core::WorldGen) {
-        let plan = streamer.plan(centre);
+        run_frame_at(streamer, centre, VIEW_RADIUS, ground);
+    }
+
+    fn run_frame_at(
+        streamer: &mut Streamer,
+        centre: ChunkCoord,
+        radius: i32,
+        ground: &varif_core::WorldGen,
+    ) {
+        let plan = streamer.plan(centre, radius);
         for job in plan.jobs {
             match job {
                 Job::Generate(coord) => streamer.generated(Arc::new(ground.chunk(coord))),
