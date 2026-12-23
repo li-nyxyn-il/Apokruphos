@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::caravan::{caravan_choice, CARAVANS_NODE};
-use crate::dialogue::{litany_choice, trade_choice};
+use crate::dialogue::{lift_haunt_choice, litany_choice, trade_choice};
 use crate::rites::TEACH_LITANY_ATTITUDE;
 use crate::trade::trade_book;
 
@@ -447,6 +447,17 @@ impl World {
                     topic: None,
                 });
             }
+            // A companion speaks it in camp instead, for nothing.
+            let hired = self.person(id).is_some_and(|p| !p.in_party);
+            if let Some(haunt) = self.haunts.first().filter(|_| hired) {
+                let choice = lift_haunt_choice(haunt.mob.name());
+                if usable(&choice) {
+                    out.push(Offered {
+                        choice,
+                        topic: None,
+                    });
+                }
+            }
         }
         out
     }
@@ -478,6 +489,12 @@ impl World {
             && self
                 .player_id()
                 .is_some_and(|player| !self.knows_litany(player))
+    }
+
+    /// Whether the person could lift a haunt from the player now: a Kraiark
+    /// who knows the litany, while something haunts the player.
+    fn could_lift_haunt(&self, id: PersonId) -> bool {
+        !self.haunts.is_empty() && self.knows_litany(id) && self.is_kraiark(id)
     }
 
     /// The node with this key in the person's conversation: a node of their
@@ -538,8 +555,12 @@ impl World {
 
     /// Whether the `GiveItem` and `TakeItem` actions together find enough of
     /// each item in the pack it comes from, the party's coins cover the
-    /// `Pay` actions, and an NPC who is to teach the litany knows it.
+    /// `Pay` actions, an NPC who is to teach the litany knows
+    /// it, and one who is to lift a haunt can.
     pub(super) fn can_pay(&self, npc: PersonId, actions: &[Action]) -> bool {
+        if actions.contains(&Action::LiftHaunt) && !self.could_lift_haunt(npc) {
+            return false;
+        }
         let player = self.player().and_then(|p| p.sheet.as_ref());
         let npc = self.person(npc).and_then(|p| p.sheet.as_ref());
         let held = |sheet: Option<&Character>, name: &str| -> u32 {

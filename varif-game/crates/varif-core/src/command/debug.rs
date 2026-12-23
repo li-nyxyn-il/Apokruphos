@@ -134,6 +134,10 @@ pub enum DebugCommand {
     LeaveParty { person: PersonId },
     /// Bring a dead person back, at 1 health or more.
     Revive { person: PersonId },
+    /// Kill the Pylgrym where they stand, which ends the telling
+    /// ([`crate::ending`]): at the hands of the other side when a fight is
+    /// on, which ends too. [`DebugCommand::Revive`] undoes it.
+    SlayPylgrym,
     /// Set or clear a world flag.
     SetFlag { flag: String, on: bool },
     /// Mark every open crime pardoned.
@@ -287,10 +291,30 @@ impl World {
                     .get_mut(person.index())
                     .ok_or(CommandError::UnknownPerson(person))?;
                 p.dead = false;
+                let is_player = p.is_player();
                 if let Some(sheet) = p.sheet.as_mut() {
                     sheet.health = sheet.health.max(1);
                 }
+                if is_player {
+                    self.fallen = None;
+                }
                 Vec::new()
+            }
+            DebugCommand::SlayPylgrym => {
+                let player = self.player_id().ok_or(CommandError::NoPlayer)?;
+                if self.pylgrym_dead() {
+                    return Err(CommandError::PylgrymDead);
+                }
+                let by = self
+                    .fight
+                    .as_ref()
+                    .and_then(|active| crate::combat::winner_person(active, crate::combat::FOES));
+                self.fallen = Some(self.how_the_pylgrym_fell(by, crate::combat::FOES));
+                self.people[player.index()].dead = true;
+                if let Some(active) = self.fight.take() {
+                    self.time_mode = active.resume_mode;
+                }
+                vec![Event::Killed { person: player, by }]
             }
             DebugCommand::SetFlag { flag, on } => {
                 let flag = flag.trim().to_string();
@@ -586,6 +610,7 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::JoinParty { person } => format!("{} joins the party", who(person)),
         DebugCommand::LeaveParty { person } => format!("{} leaves the party", who(person)),
         DebugCommand::Revive { person } => format!("{} revived", who(person)),
+        DebugCommand::SlayPylgrym => "the Pylgrym slain".into(),
         DebugCommand::SetFlag { flag, on: true } => format!("flag {flag} set"),
         DebugCommand::SetFlag { flag, on: false } => format!("flag {flag} cleared"),
         DebugCommand::SetLitany { person, on: true } => {

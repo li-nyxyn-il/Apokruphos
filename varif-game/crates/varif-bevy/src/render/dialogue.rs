@@ -139,6 +139,7 @@ fn spawn_panel(mut commands: Commands) {
             ..default()
         },
         BackgroundColor(PANEL),
+        DespawnOnEnter(Mode::Title),
         DialoguePanel,
         BlocksTaps,
         Name::new("Dialogue overlay"),

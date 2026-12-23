@@ -32,10 +32,12 @@
 
 use bevy::prelude::*;
 use varif_core::{
-    moon_at, sun_at, Akstada, Climates, Moon, Sky, SkyState, Sun, Visibility, Weather, World,
-    WorldTime, DAYS_PER_YEAR, DEFAULT_LATITUDE_MDEG, DEFAULT_SUN_COLOUR, MINUTES_PER_DAY,
+    absolute_hour, moon_at, sun_at, Akstada, Climates, Moon, Sky, SkyState, Sun, Visibility,
+    Weather, World, WorldTime, DAYS_PER_YEAR, DEFAULT_LATITUDE_MDEG, DEFAULT_SUN_COLOUR,
+    MINUTES_PER_DAY,
 };
 
+use super::clouds::{cloud_seed, wind_run};
 use super::surface::SurfaceLighting;
 use crate::game::GameWorld;
 use crate::render::palette::{LightMode, Palette};
@@ -127,6 +129,10 @@ pub struct SkyLight {
     pub weather: Option<Weather>,
     /// The haze band edges for the weather's visibility, in metres.
     pub haze_bands: [f32; 4],
+    /// The pattern of this weather epoch's clouds, and how far they have
+    /// drifted since it began ([`super::clouds`]).
+    pub cloud_seed: u32,
+    pub wind_run: [f64; 2],
 }
 
 impl SkyLight {
@@ -135,8 +141,18 @@ impl SkyLight {
         let region = world.party_region();
         let latitude = region.map_or(DEFAULT_LATITUDE_MDEG, |r| r.latitude());
         let sun_colour = region.map_or(DEFAULT_SUN_COLOUR, |r| r.sun_colour());
-        SkyLight::at(world.world_time(), latitude, sun_colour, &world.sky)
-            .with_weather(climates.and_then(|c| world.party_weather(c)))
+        let time = world.world_time();
+        let winds = climates.and_then(|c| world.party_weather_since_epoch(c));
+        SkyLight {
+            cloud_seed: cloud_seed(
+                world.game_seed(),
+                region.map_or("", |r| r.key.key()),
+                absolute_hour(time),
+            ),
+            wind_run: wind_run(winds.as_deref().unwrap_or_default(), time),
+            ..SkyLight::at(time, latitude, sun_colour, &world.sky)
+                .with_weather(climates.and_then(|c| world.party_weather(c)))
+        }
     }
 
     /// This light under `weather`: overcast by day under cloud, no stars
@@ -181,6 +197,8 @@ impl SkyLight {
             stars,
             weather: None,
             haze_bands: haze_bands(Visibility::Clear),
+            cloud_seed: 0,
+            wind_run: [0.0, 0.0],
         }
     }
 }

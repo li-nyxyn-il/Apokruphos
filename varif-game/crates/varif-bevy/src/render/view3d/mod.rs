@@ -45,6 +45,7 @@
 //! leaning with the visual weather's wind, and glints on the water, both
 //! read-only views of the world.
 
+pub mod clouds;
 pub mod compass;
 pub mod effects;
 pub mod far;
@@ -114,6 +115,7 @@ impl Plugin for View3dPlugin {
             .init_resource::<lighting::ToneCurve>()
             .init_resource::<lighting::LightingDebug>()
             .init_resource::<local_lights::LocalLights>()
+            .init_resource::<clouds::Clouds>()
             .insert_resource(PointLightShadowMap {
                 size: local_lights::LOCAL_SHADOW_SIZE,
             })
@@ -157,8 +159,12 @@ impl Plugin for View3dPlugin {
                         rig::steer_rig,
                         (ground::walk_the_road, ground::stand_at_camp).chain(),
                         ground::keep_origin_near,
-                        sky_light::update_sky_light,
-                        lighting::update_lighting_state,
+                        (
+                            sky_light::update_sky_light,
+                            lighting::update_lighting_state,
+                            clouds::drift_clouds,
+                        )
+                            .chain(),
                         small_life::update_small_life,
                         ground::stream_terrain,
                         plants::show_the_season,

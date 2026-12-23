@@ -123,6 +123,7 @@ fn action_names(action: &Action, key: &str) -> bool {
         | Action::Dismiss
         | Action::TeachLitany
         | Action::ShowWares
+        | Action::LiftHaunt
         | Action::JoinCaravan { .. }
         | Action::SetRecruitable(_)
         | Action::SetFlag(_)
@@ -222,6 +223,7 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 | Action::Dismiss
                 | Action::TeachLitany
                 | Action::ShowWares
+                | Action::LiftHaunt
                 | Action::JoinCaravan { .. }
                 | Action::SetRecruitable(_)
                 | Action::SetFlag(_)

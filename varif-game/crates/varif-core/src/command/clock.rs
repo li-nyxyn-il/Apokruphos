@@ -7,7 +7,8 @@ impl World {
     ///
     /// `minutes` is how far the caller asked the clock to move.
     /// [`AdvanceKind::Elapsed`] does nothing in turn-based mode, and nothing
-    /// while the clock is paused. [`AdvanceKind::Spend`] and
+    /// while the clock is paused. Nothing moves it once the Pylgrym is dead.
+    /// [`AdvanceKind::Spend`] and
     /// [`AdvanceKind::Pass`] always spend time. A pass on the road stops at a
     /// road encounter and does not spend the rest. [`World::pause_hook`] is
     /// where a later event stops this same function.
@@ -18,14 +19,14 @@ impl World {
     /// NPCs walking across a town move at the same pace, and on each new
     /// hour the NPCs whose schedule moves them to another site set off.
     pub fn advance(&mut self, minutes: u32, kind: AdvanceKind) -> ClockAdvance {
-        if minutes == 0 || self.elapsed_is_idle(kind) {
+        if minutes == 0 || self.elapsed_is_idle(kind) || self.pylgrym_dead() {
             return ClockAdvance {
                 minutes: 0,
                 events: Vec::new(),
                 stopped: false,
             };
         }
-        self.journey_started = true;
+        self.start_journey(self.date);
         if matches!(kind, AdvanceKind::Spend | AdvanceKind::Pass) {
             self.clock_paused = false;
         }
@@ -209,7 +210,7 @@ impl World {
     pub fn advance_seconds(&mut self, seconds: u32) -> ClockAdvance {
         let mut events = Vec::new();
         let mut minutes = 0;
-        if self.elapsed_is_idle(AdvanceKind::Elapsed) {
+        if self.elapsed_is_idle(AdvanceKind::Elapsed) || self.pylgrym_dead() {
             return ClockAdvance {
                 minutes,
                 events,
@@ -217,7 +218,7 @@ impl World {
             };
         }
         if seconds > 0 {
-            self.journey_started = true;
+            self.start_journey(self.date);
         }
         let mut left = seconds;
         while left > 0 {

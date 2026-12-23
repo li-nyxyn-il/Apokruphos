@@ -351,6 +351,7 @@ fn spawn_panel(mut commands: Commands) {
             },
             BackgroundColor(SCREEN),
             GlobalZIndex(10),
+            DespawnOnEnter(Mode::Title),
             FightPanel,
             BlocksTaps,
             Name::new("Fight screen"),

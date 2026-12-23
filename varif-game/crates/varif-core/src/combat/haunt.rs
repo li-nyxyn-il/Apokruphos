@@ -14,10 +14,13 @@
 //! random number, so the same seed and commands give the same haunts.
 
 use super::scene::{every_row, open_field, ActiveFight, FightCause, FOES, SCENE_WIDTH};
-use super::{ActorKey, AiProfile, Cell, CombatEvent, Combatant, Fight, Side};
+use super::{ActorKey, AiProfile, Cell, CombatEvent, Combatant, Fight, RiteUnmoved, Side};
 use crate::calendar::Date;
 use crate::command::{CommandError, Event};
-use crate::mob::{mob, MobId};
+use crate::ids::PersonId;
+use crate::mob::{mob, MobId, Spirit};
+use crate::rites::{RiteLore, RiteOdds};
+use crate::rng::{derive, Rng, DOMAIN_CAMP_RITE};
 use crate::world::{TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,6 +88,20 @@ pub struct Haunt {
     /// haunt began or the spirit last came back.
     pub mountain_nights: u8,
     pub started_on: Date,
+    /// The last night a rite was spoken over it in camp, as
+    /// [`World::rite_night`] counts them. A spirit hears one a night.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rite_night: Option<u64>,
+}
+
+/// A rite someone in camp could speak now over a spirit that haunts the
+/// player.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CampRite {
+    pub speaker: PersonId,
+    pub spirit: u32,
+    pub mob: MobId,
+    pub odds: RiteOdds,
 }
 
 impl World {
@@ -151,6 +168,7 @@ impl World {
             state: HauntState::Dormant,
             mountain_nights: 0,
             started_on: self.date,
+            rite_night: None,
         });
         if let (Some(key), Some(active)) = (fighter, self.fight.as_mut()) {
             active.haunters.insert(key, spirit);
@@ -180,6 +198,113 @@ impl World {
         self.end_haunt(spirit)
             .map(|event| vec![event])
             .ok_or(CommandError::UnknownHaunt(spirit))
+    }
+
+    /// The night now, counted from noon to noon so that midnight does not
+    /// give a spirit's hearers a second try.
+    pub fn rite_night(&self) -> u64 {
+        (self.absolute_minute() + 12 * 60) / (24 * 60)
+    }
+
+    /// The rite `speaker` could speak in camp over the haunting spirit
+    /// `spirit`, with its odds, or why they can't.
+    pub fn camp_rite(&self, speaker: PersonId, spirit: u32) -> Result<CampRite, CommandError> {
+        if !self.camped {
+            return Err(CommandError::NotCamped);
+        }
+        let haunt = self
+            .haunt(spirit)
+            .ok_or(CommandError::UnknownHaunt(spirit))?;
+        let person = self
+            .person(speaker)
+            .ok_or(CommandError::UnknownPerson(speaker))?;
+        if !self.party_members().contains(&speaker) {
+            return Err(CommandError::NotInParty(speaker));
+        }
+        let sheet = person.sheet.as_ref();
+        let lore = RiteLore {
+            kraiark: self.is_kraiark(speaker),
+            ..sheet.map(RiteLore::from_sheet).unwrap_or_default()
+        };
+        let over_self = self.player_id() == Some(speaker);
+        let odds = lore
+            .camp_odds(sheet.map_or(0, |s| s.willpower()), &haunt.mob, over_self)
+            .ok_or(CommandError::DoesNotKnowLitany(speaker))?;
+        let daemon = mob(&haunt.mob).is_some_and(|def| def.spirit == Some(Spirit::Daemon));
+        if daemon && !lore.kraiark {
+            return Err(CommandError::RiteUnheard(RiteUnmoved::NeedsKraiark));
+        }
+        if haunt.rite_night == Some(self.rite_night()) {
+            return Err(CommandError::RiteTriedTonight);
+        }
+        Ok(CampRite {
+            speaker,
+            spirit,
+            mob: haunt.mob.clone(),
+            odds,
+        })
+    }
+
+    /// Every rite the party could speak in camp now: the oldest haunt first,
+    /// and for each the surest speaker first.
+    pub fn camp_rites(&self) -> Vec<CampRite> {
+        let party = self.party_members();
+        let mut rites = Vec::new();
+        for haunt in &self.haunts {
+            let mut over_it: Vec<CampRite> = party
+                .iter()
+                .filter_map(|id| self.camp_rite(*id, haunt.spirit).ok())
+                .collect();
+            over_it.sort_by_key(|rite| std::cmp::Reverse(rite.odds.chance));
+            rites.extend(over_it);
+        }
+        rites
+    }
+
+    /// See [`crate::Command::SpeakRite`].
+    pub(crate) fn speak_rite(
+        &mut self,
+        speaker: PersonId,
+        spirit: u32,
+    ) -> Result<Vec<Event>, CommandError> {
+        let rite = self.camp_rite(speaker, spirit)?;
+        let night = self.rite_night();
+        let roll = derive(
+            self.game_seed(),
+            DOMAIN_CAMP_RITE,
+            &[u64::from(spirit), night],
+        );
+        let correct = Rng::new(roll).chance(rite.odds.chance);
+        let mut events = vec![Event::RiteSpoken {
+            speaker,
+            spirit,
+            mob: rite.mob,
+            correct,
+        }];
+        if correct {
+            events.extend(self.end_haunt(spirit));
+            events.extend(self.hear_litany(speaker));
+            return Ok(events);
+        }
+        if let Some(haunt) = self.haunts.iter_mut().find(|h| h.spirit == spirit) {
+            haunt.rite_night = Some(night);
+            haunt.mountain_nights = 0;
+            haunt.state = HauntState::Reemerged;
+        }
+        events.extend(self.haunt_attack().into_iter().flatten());
+        Ok(events)
+    }
+
+    /// Having the litany spoken over them teaches it to the player, if they
+    /// did not speak it themselves or know it already.
+    pub(crate) fn hear_litany(&mut self, speaker: PersonId) -> Option<Event> {
+        let player = self.player_id().filter(|id| *id != speaker)?;
+        let sheet = self.people.get_mut(player.index())?.sheet.as_mut()?;
+        if sheet.litany {
+            return None;
+        }
+        sheet.learn_litany();
+        Some(Event::LitanyTaught { person: speaker })
     }
 
     /// The spirit on the winning side `winner` that haunts the player after

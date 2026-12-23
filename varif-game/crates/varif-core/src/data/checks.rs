@@ -196,6 +196,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::Dismiss
         | Action::TeachLitany
         | Action::ShowWares
+        | Action::LiftHaunt
         | Action::JoinCaravan { .. }
         | Action::SetRecruitable(_)
         | Action::Pay { .. }

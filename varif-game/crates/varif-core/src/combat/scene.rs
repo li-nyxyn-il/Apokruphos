@@ -644,10 +644,13 @@ impl World {
         match fate {
             Fate::Kill => {
                 let is_player = Some(person) == self.player_id();
+                if is_player {
+                    self.fallen = Some(self.how_the_pylgrym_fell(by, winner));
+                }
                 let victim = &mut self.people[person.index()];
                 victim.dead = true;
-                // COMBAT: what the player's death means (an ending, a load)
-                // is for the view; the player stays the party's.
+                // The player stays the party's: their death ends the telling
+                // ([`crate::ending`]).
                 if !is_player {
                     victim.in_party = false;
                     victim.recruitable = false;
@@ -957,7 +960,7 @@ impl World {
 
 /// Who on side `winner` deals with the fallen: its leader if on their feet,
 /// else the first of it on their feet, else its leader anyway.
-fn winner_person(active: &ActiveFight, winner: Side) -> Option<PersonId> {
+pub(crate) fn winner_person(active: &ActiveFight, winner: Side) -> Option<PersonId> {
     let fight = &active.fight;
     let leader = fight.ai.leader_of(fight, winner);
     let up = fight

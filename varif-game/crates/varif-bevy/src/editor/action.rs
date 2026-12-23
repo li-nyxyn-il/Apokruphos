@@ -9,7 +9,7 @@ use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::{Action, Faction, FactionId, RoleId};
 
-const NAMES: [&str; 31] = [
+const NAMES: [&str; 32] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -40,6 +40,7 @@ const NAMES: [&str; 31] = [
     "Pay the NPC in coins",
     "Teach the player the litany",
     "Open a trade with the player",
+    "Lift a haunt from the player",
     "Take places in a caravan",
 ];
 
@@ -76,7 +77,8 @@ fn variant_index(action: &Action) -> usize {
         Action::Pay { .. } => 27,
         Action::TeachLitany => 28,
         Action::ShowWares => 29,
-        Action::JoinCaravan { .. } => 30,
+        Action::LiftHaunt => 30,
+        Action::JoinCaravan { .. } => 31,
     }
 }
 
@@ -145,7 +147,8 @@ pub fn default_of(index: usize) -> Action {
         27 => Action::Pay { copper: 1 },
         28 => Action::TeachLitany,
         29 => Action::ShowWares,
-        30 => Action::JoinCaravan {
+        30 => Action::LiftHaunt,
+        31 => Action::JoinCaravan {
             to: String::new(),
             guard: false,
         },
@@ -293,6 +296,7 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         | Action::Dismiss
         | Action::TeachLitany
         | Action::ShowWares
+        | Action::LiftHaunt
         | Action::StartCombat => {}
     }
 }

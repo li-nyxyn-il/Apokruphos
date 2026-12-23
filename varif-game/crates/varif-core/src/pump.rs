@@ -72,7 +72,7 @@ fn idle() -> ClockAdvance {
 
 /// Real time is running: passive minutes move the clock.
 pub fn is_running(world: &World) -> bool {
-    world.time_mode == TimeMode::RealTime && !world.clock_paused
+    world.time_mode == TimeMode::RealTime && !world.clock_paused && !world.pylgrym_dead()
 }
 
 /// How long to wait before drawing again, so the next game minute can show.
