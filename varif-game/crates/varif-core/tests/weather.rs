@@ -4,8 +4,8 @@
 mod common;
 use common::FIRST_LEG;
 use varif_core::{
-    absolute_hour, load_world, weather_at, Climate, Climates, Date, Season, SkyState, Weather,
-    WeatherError, WorldTime, DEFAULT_CLIMATE,
+    absolute_hour, load_world, weather_at, weather_since_epoch, Climate, Climates, Date, Season,
+    SkyState, Weather, WeatherError, WorldTime, DEFAULT_CLIMATE, EPOCH_HOURS,
 };
 
 const FILE: &str = include_str!("../../../data/world/weather.ron");
@@ -248,4 +248,20 @@ fn fnv1a(bytes: &[u8]) -> u64 {
         h = h.wrapping_mul(0x0000_0100_0000_01B3);
     }
     h
+}
+
+/// The hours since an epoch began are the hours asked for one by one, and
+/// begin afresh with each epoch.
+#[test]
+fn the_epochs_hours_are_each_hours_weather() {
+    let climate = temperate();
+    let start = hour_of(150) / EPOCH_HOURS * EPOCH_HOURS;
+    let last = start + EPOCH_HOURS - 1;
+    let hours = weather_since_epoch(7, &climate, "maphlia", last);
+    let each: Vec<Weather> = (start..=last)
+        .map(|h| weather_at(7, &climate, "maphlia", h))
+        .collect();
+    assert_eq!(hours, each);
+    let next = weather_since_epoch(7, &climate, "maphlia", last + 1);
+    assert_eq!(next.len(), 1);
 }

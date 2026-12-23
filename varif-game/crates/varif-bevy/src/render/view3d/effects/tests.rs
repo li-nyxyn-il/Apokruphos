@@ -99,6 +99,7 @@ fn scene_with(
         star_colours: [keys().0.stars.colour, keys().0.stars.twinkle_colour].map(linear),
         moon_colours: [keys().0.moon.disc, keys().0.moon.shade].map(linear),
         smoke_lean: Vec3::ZERO,
+        clouds: None,
     };
     edit(&mut frame);
     let fx = EffectsCpu::new(
@@ -570,4 +571,45 @@ fn the_fog_is_dark_at_night() {
     let night = night(Vec3::Y);
     let dark = brightest(night);
     assert!(dark > 0.0 && dark <= night.look.fog.max_element());
+}
+
+/// A closed deck hides the stars and the sun, and leaves the ground and the
+/// sky below its fade alone.
+#[test]
+fn a_closed_cloud_deck_hides_what_is_behind_it() {
+    let palette = Palette::bundled();
+    let tones = [Vec3::splat(0.5), Vec3::splat(0.6), Vec3::splat(0.4)];
+    let sun = Vec3::new(0.0, 0.2, -1.0).normalize();
+    let draw = |clouds: Option<CloudDeck>| {
+        let (fx, input) = scene_with(&palette, 0.0, false, |frame| {
+            frame.fires.clear();
+            frame.fog = None;
+            frame.sun_dir = sun;
+            frame.clouds = clouds;
+        });
+        let rays: Vec<PixelRay> = (0..W * H)
+            .map(|i| fx.pixel_ray(i % W, i / W, W, H, input.depth[i as usize]))
+            .collect();
+        (fx.composite(&input), rays, input)
+    };
+    let deck = |edges: [f32; 3]| CloudDeck {
+        overhead: IVec2::ZERO,
+        seed: 7,
+        edges: Vec3::from_array(edges).extend(1.0),
+        tones,
+    };
+    let (clear, rays, input) = draw(None);
+    assert!(clear.iter().all(|p| p.sources & source::CLOUD == 0));
+    let (closed, ..) = draw(Some(deck([0.0, 0.0, 0.5])));
+    let grey = [0.6, 0.4].map(|c| [linear_to_srgb(c); 3]);
+    let mut high = 0;
+    for (i, pixel) in closed.iter().enumerate() {
+        if input.id[i] != 0 || rays[i].dir.y <= CLOUD_FADE[0] {
+            assert_eq!(*pixel, clear[i]);
+        } else if rays[i].dir.y >= CLOUD_FADE[1] {
+            assert!(grey.contains(&pixel.rgb), "{pixel:?}");
+            high += 1;
+        }
+    }
+    assert!(high > 1_000);
 }

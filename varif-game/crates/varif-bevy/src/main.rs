@@ -34,6 +34,8 @@ fn main() {
     } else {
         app.add_plugins(VarifGamePlugins { view })
             .insert_world(game_world(&path));
+        #[cfg(not(target_arch = "wasm32"))]
+        app.insert_resource(varif_bevy::game::save::AutosaveFiles);
         insert_map_layout(&mut app, &path);
     }
     app.run();

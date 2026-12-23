@@ -23,9 +23,18 @@ pub fn coins_text(copper: u32) -> String {
         .into_iter()
         .map(|(coin, count)| format!("{count} {}", coin.label().to_lowercase()))
         .collect();
-    match coins.split_last() {
-        None => "0 copper".to_string(),
-        Some((last, [])) => last.clone(),
+    if coins.is_empty() {
+        return "0 copper".to_string();
+    }
+    list_text(&coins)
+}
+
+/// Several things in a row: "a", "a and b", "a, b and c". Nothing is "".
+pub fn list_text<S: AsRef<str>>(things: &[S]) -> String {
+    let things: Vec<&str> = things.iter().map(AsRef::as_ref).collect();
+    match things.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.to_string(),
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
     }
 }
@@ -90,6 +99,20 @@ pub fn event_line(world: &World, event: &Event) -> String {
         }
         Event::HauntDormant { mob, .. } => {
             format!("The {} falls quiet, but it still haunts you.", mob.name())
+        }
+        Event::RiteSpoken {
+            speaker,
+            mob,
+            correct,
+            ..
+        } => {
+            let who = person_name(world, *speaker);
+            let spirit = mob.name();
+            if *correct {
+                format!("{who} speaks the rite over the {spirit} without a mistake.")
+            } else {
+                format!("{who} makes a mistake in the rite, and the {spirit} wakes.")
+            }
         }
         Event::HauntEnded { mob, .. } => {
             format!("The {} that haunted you is laid to rest.", mob.name())

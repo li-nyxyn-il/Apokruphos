@@ -56,6 +56,10 @@ pub const DOMAIN_GROUND: u64 = 0x4752_4F55_4E44_0001;
 /// to the props never moves a hill.
 pub const DOMAIN_SCATTER: u64 = 0x5343_4154_5445_5201;
 
+/// The domain of the rites spoken over a haunt in camp
+/// ([`crate::World::camp_rite`]): one roll for a spirit and a night.
+pub const DOMAIN_CAMP_RITE: u64 = 0x5249_5445_0000_0001;
+
 /// A random value from a key, without a stream.
 ///
 /// `h = mix(seed ^ domain)`, then `h = mix(h ^ field)` for each field in

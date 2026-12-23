@@ -73,6 +73,8 @@ pub enum CommandError {
     /// The record is already pardoned or paid.
     CrimeNotOpen(CrimeId),
     AlreadyInParty,
+    /// Only someone in the party can do this.
+    NotInParty(PersonId),
     /// The person is not following the party, so cannot be dismissed.
     NotFollowing,
     /// A crossing to reveal has a blank key.
@@ -185,6 +187,9 @@ pub enum CommandError {
     NotAnNpc,
     /// A conversation is under way and must be ended first.
     InConversation,
+    /// The Pylgrym is dead, which ends the telling: nothing more can be done
+    /// in this world ([`crate::ending`]).
+    PylgrymDead,
     /// A fight is on, and only [`Command::SubmitPlans`],
     /// [`Command::AutoResolve`] and [`Command::ChooseFate`] are accepted.
     InFight,
@@ -199,6 +204,14 @@ pub enum CommandError {
     /// Only a spirit gives [`Fate::Haunt`]; the player never chooses it
     /// (C8).
     HauntIsNotAChoice,
+    /// A rite was already spoken over this spirit tonight.
+    RiteTriedTonight,
+    /// The spirit does not answer this speaker.
+    RiteUnheard(RiteUnmoved),
+    /// The player has no haunt to lift.
+    NotHaunted,
+    /// The NPC is no Kraiark, so they can't lift a haunt.
+    NotAKraiark(PersonId),
     /// No spirit with this id haunts the player (C8).
     UnknownHaunt(u32),
     /// No species has this key.
@@ -335,6 +348,7 @@ impl fmt::Display for CommandError {
                 person.0,
                 faction.key()
             ),
+            CommandError::NotInParty(id) => write!(f, "person {} is not in the party", id.0),
             CommandError::AlreadyInParty => write!(f, "they are already in the party"),
             CommandError::NotFollowing => write!(f, "they are not following the party"),
             CommandError::BlankCrossing => write!(f, "a crossing to reveal needs a key"),
@@ -355,6 +369,9 @@ impl fmt::Display for CommandError {
                 "an area to reveal may be at most {MAX_AREA_SIDE} cells across"
             ),
             CommandError::NotHere => write!(f, "they are not here"),
+            CommandError::PylgrymDead => {
+                write!(f, "the Pylgrym is dead, and this telling is over")
+            }
             CommandError::InFight => {
                 write!(
                     f,
@@ -379,6 +396,12 @@ impl fmt::Display for CommandError {
                     "only a spirit can haunt; choose kill, rob, capture or leave"
                 )
             }
+            CommandError::RiteTriedTonight => {
+                write!(f, "a spirit hears one rite a night; try again tomorrow")
+            }
+            CommandError::RiteUnheard(why) => write!(f, "{}", why.line().trim_end_matches('.')),
+            CommandError::NotHaunted => write!(f, "nothing haunts the player"),
+            CommandError::NotAKraiark(id) => write!(f, "person {} is not a Kraiark", id.0),
             CommandError::UnknownHaunt(spirit) => {
                 write!(f, "no spirit {spirit} haunts the player")
             }

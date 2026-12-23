@@ -26,6 +26,7 @@ pub mod deeds;
 pub mod dialogue;
 pub mod edits;
 pub mod encounter;
+pub mod ending;
 pub mod faction;
 pub mod fatigue;
 pub mod ids;
@@ -114,6 +115,7 @@ pub use edits::{
     edits_file_stem, height_base, BiomeEdit, ChunkEdits, EditsError, HeightEdit, TerrainEdits,
     EDITS_DIR, EDITS_FORMAT,
 };
+pub use ending::{ClosingPage, Fallen, Slayer};
 pub use faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind, FactionRole,
     Hostility, RoleId, Share, BASE_ROLE_WEIGHT, DEFAULT_CHILD_SHARE, DEFAULT_PARENT_SHARE,
@@ -220,8 +222,9 @@ pub use units::{
     WAGON_LOAD, WALK_MINUTES_PER_LEAGUE,
 };
 pub use weather::{
-    absolute_hour, weather_at, Climate, Climates, Season, SeasonTable, SkyState, Visibility,
-    Weather, WeatherError, WeatherRow, DEFAULT_CLIMATE, DOMAIN_WEATHER, WEATHER_FILE,
+    absolute_hour, weather_at, weather_since_epoch, Climate, Climates, Season, SeasonTable,
+    SkyState, Visibility, Weather, WeatherError, WeatherRow, DEFAULT_CLIMATE, DOMAIN_WEATHER,
+    EPOCH_HOURS, WEATHER_FILE,
 };
 pub use world::{
     BeforeJoining, DialogueOption, Homeward, Itinerary, JournalEntry, Journey, OffRoad, Person,

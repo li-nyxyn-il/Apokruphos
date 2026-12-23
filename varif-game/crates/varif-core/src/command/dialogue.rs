@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::dialogue::DEFAULT_START;
+use crate::rites::LIFT_HAUNT_HOURS;
 
 impl World {
     pub(super) fn set_attitude(
@@ -345,6 +346,21 @@ impl World {
                     }
                     Err(refused) => Err(refused),
                 }
+            }
+            Action::LiftHaunt => {
+                let npc = npc()?;
+                if !self.is_kraiark(npc) {
+                    return Err(CommandError::NotAKraiark(npc));
+                }
+                if !self.knows_litany(npc) {
+                    return Err(CommandError::DoesNotKnowLitany(npc));
+                }
+                let spirit = self.haunts.first().ok_or(CommandError::NotHaunted)?.spirit;
+                let mut events = self.lift_haunt(spirit)?;
+                events.extend(self.hear_litany(npc));
+                let evening = self.advance(hours_as_minutes(LIFT_HAUNT_HOURS), AdvanceKind::Spend);
+                events.extend(evening.events);
+                Ok(events)
             }
             // COMBAT: combat is not built yet, so this only says it began.
             Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc()? }]),

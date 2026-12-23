@@ -67,7 +67,7 @@ pub use fighter::{
 };
 pub use grid::{Cell, FightGrid, RangeBand, DIAGONAL_COST, STEP_COST};
 pub use haunt::{
-    Haunt, HauntSource, HauntState, HAUNT_RESILIENCE_PENALTY, MAX_HAUNT_PENALTY,
+    CampRite, Haunt, HauntSource, HauntState, HAUNT_RESILIENCE_PENALTY, MAX_HAUNT_PENALTY,
     MOUNTAIN_ELEVATION, MOUNTAIN_NIGHTS_TO_RETURN,
 };
 pub use key::{fnv1a64, ActorKey, ActorKind};
@@ -90,6 +90,7 @@ pub use resolve::{
     defend_bonus, fatigue_penalty, level_bonus, soaked, strike_chance, to_hit, BASE_HIT,
     BOUND_ROUNDS, DEFEND_BONUS, HEAVY_FATIGUE_COST, MOUNT_HIT_PCT, WARD_BONUS, WARD_ROUNDS,
 };
+pub(crate) use scene::winner_person;
 pub use scene::{
     ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT, SCENE_WIDTH,
 };

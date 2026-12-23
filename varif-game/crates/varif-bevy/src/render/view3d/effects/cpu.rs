@@ -11,6 +11,7 @@ pub mod source {
     pub const STAR: u8 = 16;
     pub const SMOKE: u8 = 32;
     pub const MOON: u8 = 64;
+    pub const CLOUD: u8 = 128;
 }
 
 /// A colour from 8-bit sRGB to linear.
@@ -443,6 +444,27 @@ impl EffectsCpu {
         (colour, sources)
     }
 
+    /// The sky `base` with the cloud deck in front of it along `ray`, and
+    /// whether a cloud is there.
+    pub fn clouds_over(&self, base: Vec3, ray: &PixelRay) -> (Vec3, bool) {
+        let u = &self.uniform;
+        let [from, to] = CLOUD_FADE;
+        let shows = ((ray.dir.y - from) / (to - from)).clamp(0.0, 1.0);
+        if u.cloud_edges.w < 0.5 || shows <= 0.0 {
+            return (base, false);
+        }
+        let across = Vec2::new(ray.origin.x, ray.origin.z) + cloud_reach(ray.dir);
+        let at = (across * TERRAIN_TEXELS_PER_METRE).floor().as_ivec2() + u.cloud_at.xy();
+        match cloud_level(at, u.cloud_at.z as u32, u.cloud_edges.truncate()) {
+            0 => (base, false),
+            level => {
+                let cover = if level == 1 { CLOUD_THIN } else { 1.0 };
+                let tone = u.cloud_tones[level - 1].truncate();
+                (base.lerp(tone, cover * shows), true)
+            }
+        }
+    }
+
     /// Haze over `surface` at `distance` along `dir`, with its [`source`]
     /// bits (0 when there is none).
     pub fn haze(&self, surface: Vec3, distance: f32, dir: Vec3) -> (Vec3, u8) {
@@ -492,7 +514,10 @@ impl EffectsCpu {
                 let (base, base_sources) = if input.id[i] == 0 {
                     let (sky, sources) = self.sky(ray.dir);
                     let (sky, star) = self.stars_over(sky, x as u32, y as u32, w, h);
-                    (sky, sources | if star { source::STAR } else { 0 })
+                    let (sky, cloud) = self.clouds_over(sky, ray);
+                    let star = if star { source::STAR } else { 0 };
+                    let cloud = if cloud { source::CLOUD } else { 0 };
+                    (sky, sources | star | cloud)
                 } else {
                     let surface = Vec3::from_array(surface_rgb.map(srgb_to_linear));
                     self.haze(surface, ray.surface, ray.dir)

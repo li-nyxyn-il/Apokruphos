@@ -59,6 +59,12 @@ struct EffectsUniform {
     // w: how much of the stars shows.
     star_colour: vec4<f32>,
     star_twinkle: vec4<f32>,
+    // The cloud deck (step H1). xy: added to a texel from the view's origin,
+    // the deck's texel over it; z: its seed's bits.
+    cloud_at: vec4<i32>,
+    // xyz: where its three tones begin; w: 1 when there is a deck.
+    cloud_edges: vec4<f32>,
+    cloud_tones: array<vec4<f32>, 3>,
     smoke_count: u32,
 }
 
@@ -99,6 +105,12 @@ const SMOKE_GRID: f32 = 3.0;
 const SMOKE_RISE_PER_STEP: f32 = 0.1;
 const SMOKE_DENSITY: f32 = 1.5;
 const SMOKE_SHADE: f32 = 0.6;
+const CLOUD_HEIGHT: f32 = 1500.0;
+const CLOUD_CURVE: f32 = 0.1;
+const CLOUD_FADE_FROM: f32 = 0.01;
+const CLOUD_FADE_TO: f32 = 0.08;
+const CLOUD_THIN: f32 = 0.6;
+const TEXELS_PER_METRE: f32 = 4.0;
 
 fn hash_u32(v_in: u32) -> u32 {
     var v = v_in;
@@ -417,6 +429,65 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
     return colour;
 }
 
+// --- Clouds (step H1): the same in effects.wesl and surface.wesl, and
+// mirrored in clouds.rs. ---
+
+fn cloud_corner(x: i32, z: i32, seed: u32) -> f32 {
+    let h = hash_u32((bitcast<u32>(x) * 0x9e3779b1u) ^ (bitcast<u32>(z) * 0xc2b2ae3du) ^ seed);
+    return f32(h & 0xffffu) / 65535.0;
+}
+
+fn cloud_octave(at: vec2<i32>, shift: u32, seed: u32) -> f32 {
+    let cell = at >> vec2<u32>(shift);
+    let part = vec2<f32>(at - (cell << vec2<u32>(shift))) / f32(1u << shift);
+    let t = part * part * (vec2<f32>(3.0) - 2.0 * part);
+    let a = mix(cloud_corner(cell.x, cell.y, seed), cloud_corner(cell.x + 1, cell.y, seed), t.x);
+    let b = mix(
+        cloud_corner(cell.x, cell.y + 1, seed),
+        cloud_corner(cell.x + 1, cell.y + 1, seed),
+        t.x,
+    );
+    return mix(a, b, t.y);
+}
+
+// How thick the deck is at its texel `at`, 0 to 1.
+fn cloud_noise(at: vec2<i32>, seed: u32) -> f32 {
+    return cloud_octave(at, 12u, seed) * 0.45
+        + cloud_octave(at, 11u, seed ^ 0x51u) * 0.3
+        + cloud_octave(at, 10u, seed ^ 0xa2u) * 0.15
+        + cloud_octave(at, 9u, seed ^ 0xf3u) * 0.1;
+}
+
+// How many of `edges` the deck is past at `at`: 0 is open sky.
+fn cloud_level(at: vec2<i32>, seed: u32, edges: vec3<f32>) -> u32 {
+    let n = cloud_noise(at, seed);
+    return u32(n >= edges.x) + u32(n >= edges.y) + u32(n >= edges.z);
+}
+
+// --- End of clouds. ---
+
+// How far across a ray in direction `dir` goes before it meets the deck.
+fn cloud_reach(dir: vec3<f32>) -> vec2<f32> {
+    return dir.xz * (CLOUD_HEIGHT / (max(dir.y, 0.0) + CLOUD_CURVE));
+}
+
+// The sky `base` with the cloud deck in front of it along `ray`, sinking
+// into it toward the horizon.
+fn clouds_over(base: vec3<f32>, ray: Ray) -> vec3<f32> {
+    let shows = clamp((ray.dir.y - CLOUD_FADE_FROM) / (CLOUD_FADE_TO - CLOUD_FADE_FROM), 0.0, 1.0);
+    if fx.cloud_edges.w < 0.5 || shows <= 0.0 {
+        return base;
+    }
+    let across = ray.origin.xz + cloud_reach(ray.dir);
+    let at = vec2<i32>(floor(across * TEXELS_PER_METRE)) + fx.cloud_at.xy;
+    let level = cloud_level(at, bitcast<u32>(fx.cloud_at.z), fx.cloud_edges.xyz);
+    if level == 0u {
+        return base;
+    }
+    let cover = select(1.0, CLOUD_THIN, level == 1u);
+    return mix(base, fx.cloud_tones[level - 1u].rgb, cover * shows);
+}
+
 // Haze over a surface `distance` metres along `dir`: 4 bands, no dither, each
 // nearer the colour of the sky at the horizon.
 fn haze(surface: vec3<f32>, distance: f32, dir: vec3<f32>) -> vec3<f32> {
@@ -444,7 +515,7 @@ fn composite_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let ray = pixel_ray(p, dims, textureLoad(depth_tex, p, 0));
     var base: vec3<f32>;
     if id == 0u {
-        base = stars_over(sky(ray.dir), p, dims);
+        base = clouds_over(stars_over(sky(ray.dir), p, dims), ray);
     } else {
         base = haze(textureLoad(surface_tex, p, 0).rgb, ray.surface, ray.dir);
     }

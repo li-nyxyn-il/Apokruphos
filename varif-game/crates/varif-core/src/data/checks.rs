@@ -193,6 +193,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::Dismiss
         | Action::TeachLitany
         | Action::ShowWares
+        | Action::LiftHaunt
         | Action::SetRecruitable(_)
         | Action::Pay { .. }
         | Action::StartCombat => Ok(()),

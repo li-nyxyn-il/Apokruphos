@@ -27,6 +27,12 @@ struct PixelBaseUniform {
     eye: vec4<f32>,
     // Each kind of surface's roughness, metallic and reflectance.
     finishes: array<vec4<f32>, 11>,
+    // The cloud deck's shadows (step H1). xy: added to a texel from the
+    // view's origin, the deck's texel its light comes through; z: its seed's
+    // bits.
+    cloud_at: vec4<i32>,
+    // xyz: where the deck's three tones begin; w: 1 when it casts shadows.
+    cloud_edges: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
@@ -115,6 +121,54 @@ fn water_glint(tx: i32, tz: i32, step: u32, chance: u32) -> bool {
         (bitcast<u32>(tx) * 0x9e3779b1u) ^ (bitcast<u32>(tz) * 0xc2b2ae3du) ^ (step * 0x27d4eb2fu),
     ) & 0xffu;
     return h < chance;
+}
+
+// --- Clouds (step H1): the same in effects.wesl and surface.wesl, and
+// mirrored in clouds.rs. ---
+
+fn cloud_corner(x: i32, z: i32, seed: u32) -> f32 {
+    let h = hash_u32((bitcast<u32>(x) * 0x9e3779b1u) ^ (bitcast<u32>(z) * 0xc2b2ae3du) ^ seed);
+    return f32(h & 0xffffu) / 65535.0;
+}
+
+fn cloud_octave(at: vec2<i32>, shift: u32, seed: u32) -> f32 {
+    let cell = at >> vec2<u32>(shift);
+    let part = vec2<f32>(at - (cell << vec2<u32>(shift))) / f32(1u << shift);
+    let t = part * part * (vec2<f32>(3.0) - 2.0 * part);
+    let a = mix(cloud_corner(cell.x, cell.y, seed), cloud_corner(cell.x + 1, cell.y, seed), t.x);
+    let b = mix(
+        cloud_corner(cell.x, cell.y + 1, seed),
+        cloud_corner(cell.x + 1, cell.y + 1, seed),
+        t.x,
+    );
+    return mix(a, b, t.y);
+}
+
+// How thick the deck is at its texel `at`, 0 to 1.
+fn cloud_noise(at: vec2<i32>, seed: u32) -> f32 {
+    return cloud_octave(at, 12u, seed) * 0.45
+        + cloud_octave(at, 11u, seed ^ 0x51u) * 0.3
+        + cloud_octave(at, 10u, seed ^ 0xa2u) * 0.15
+        + cloud_octave(at, 9u, seed ^ 0xf3u) * 0.1;
+}
+
+// How many of `edges` the deck is past at `at`: 0 is open sky.
+fn cloud_level(at: vec2<i32>, seed: u32, edges: vec3<f32>) -> u32 {
+    let n = cloud_noise(at, seed);
+    return u32(n >= edges.x) + u32(n >= edges.y) + u32(n >= edges.z);
+}
+
+// --- End of clouds. ---
+
+// How much of the sun or moon comes through the clouds to the world texel at
+// `position`.
+fn cloud_light(position: vec3<f32>) -> f32 {
+    if surface.cloud_edges.w < 0.5 {
+        return 1.0;
+    }
+    let at = vec2<i32>(floor(position.xz * surface.texels_per_metre)) + surface.cloud_at.xy;
+    var through = array<f32, 4>(1.0, 0.65, 0.35, 0.35);
+    return through[cloud_level(at, bitcast<u32>(surface.cloud_at.z), surface.cloud_edges.xyz)];
 }
 
 // The palette colour of the surface at `in`.
@@ -206,6 +260,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr_input.material.perceptual_roughness = finish.x;
     pbr_input.material.metallic = finish.y;
     pbr_input.material.reflectance = vec3<f32>(finish.z);
+    pbr_input.directional_shadow_factor = cloud_light(in.world_position.xyz);
     if (surf_flags & FLAG_FAR_SHADOW) != 0u {
         pbr_input.directional_shadow_factor = 0.0;
     }

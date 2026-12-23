@@ -94,6 +94,9 @@ Commands:
   camp            pitch camp; this takes an hour and does not sleep
   rest            sleep eight hours in camp; spends one food, one water
                   and one wood
+  rite            in camp, list who could speak the rite over what haunts you,
+                  with their odds
+  rite <number>   speak that one; a mistake wakes the spirit
   study           list the tongues you can study here today
   study <tongue>  study one: an evening in camp with a companion who
                   speaks it, or a day at a nedia; one lesson a day
@@ -183,6 +186,10 @@ fn main() {
             };
         }
 
+        if world.pylgrym_dead() {
+            asking = Asking::Nothing;
+            heading.clear();
+        }
         prompt(&world, &asking);
         io::stdout().flush().ok();
 
@@ -195,6 +202,22 @@ fn main() {
         let answer = line.to_lowercase();
         if answer == "quit" || answer == "exit" {
             break;
+        }
+
+        // The telling is over: only a save goes on from here.
+        if world.pylgrym_dead() {
+            match line.strip_prefix("load ").map(str::trim) {
+                Some(file) if !file.is_empty() => match load_save(&mut world, file, &path) {
+                    Ok(()) => {
+                        seen_at = world.party_at;
+                        println!("Loaded {file}.\n");
+                        look(&world);
+                    }
+                    Err(error) => println!("{error}"),
+                },
+                _ => println!("This telling is over: load <file>, or quit."),
+            }
+            continue;
         }
 
         if let Some(person) = world.conversation {
@@ -335,6 +358,14 @@ fn load_save(world: &mut World, file: &str, path: &str) -> Result<(), String> {
 
 /// Asks what the program is waiting on.
 fn prompt(world: &World, asking: &Asking) {
+    if let Some(page) = world.closing_page() {
+        println!("\n  {}", page.name);
+        for line in &page.lines {
+            println!("  {line}");
+        }
+        print!("\nLoad which save? (load <file>, or quit) ");
+        return;
+    }
     match asking {
         _ if world.conversation.is_some() => {
             let options = world.dialogue_options(world.conversation.unwrap()).len();
@@ -408,7 +439,10 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             "n" | "no" => {
                 run(world, Command::PackUp);
             }
-            _ => println!("Answer y to sleep or n to pack up."),
+            _ if answer.split_whitespace().next() == Some("rite") => {
+                rite(world, answer["rite".len()..].trim())
+            }
+            _ => println!("Answer y to sleep or n to pack up. Or rite, if you are haunted."),
         }
     } else {
         match answer {
@@ -560,6 +594,7 @@ fn run_line(
         "rest" => {
             run(world, Command::Rest);
         }
+        "rite" => rite(world, rest),
         "study" => study(world, rest),
         "pack" => {
             run(world, Command::PackUp);

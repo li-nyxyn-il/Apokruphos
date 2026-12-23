@@ -922,6 +922,55 @@ pub(super) fn fate(world: &mut World, rest: &str) {
     }
 }
 
+/// The rites the party could speak in camp over what haunts the player, with
+/// their odds, or speaks the one with the number given.
+pub(super) fn rite(world: &mut World, rest: &str) {
+    let rites = world.camp_rites();
+    if rites.is_empty() {
+        let player = world.player_id();
+        let why = match (world.haunts.first(), player) {
+            (None, _) | (_, None) => "Nothing haunts you.".to_string(),
+            // What stops the player says most: no camp, no litany, a daemon,
+            // or a rite already spoken tonight.
+            (Some(haunt), Some(player)) => match world.camp_rite(player, haunt.spirit) {
+                Err(why) => format!("No rite can be spoken: {why}."),
+                Ok(_) => "No rite can be spoken.".to_string(),
+            },
+        };
+        println!("{why}");
+        return;
+    }
+    if rest.is_empty() {
+        for (n, rite) in rites.iter().enumerate() {
+            let speaker = world.person(rite.speaker).map_or("?", |p| p.name.as_str());
+            println!(
+                "{}. {speaker}, over the {}: {}",
+                n + 1,
+                rite.mob.name(),
+                rite.odds
+            );
+        }
+        println!("Type rite and a number to speak one. A mistake wakes the spirit.");
+        return;
+    }
+    let picked = rest
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| rites.get(n.checked_sub(1)?));
+    match picked {
+        Some(rite) => {
+            run(
+                world,
+                Command::SpeakRite {
+                    speaker: rite.speaker,
+                    spirit: rite.spirit,
+                },
+            );
+        }
+        None => println!("Choose a number from 1 to {}.", rites.len()),
+    }
+}
+
 /// Plays one round of the fight with the party's orders made here: strike
 /// at the nearest foe, or run for the way out.
 pub(super) fn fight_round(world: &mut World, flee: bool) {
