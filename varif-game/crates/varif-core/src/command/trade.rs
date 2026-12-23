@@ -22,6 +22,9 @@ struct OpenStall {
     merchant: &'static Merchant,
     stall: Stall,
     place: String,
+    /// Where their goods are from: the town a travelling merchant was in
+    /// before this one, and otherwise this place. It sets what they ask.
+    from: String,
     friendliness: u32,
 }
 
@@ -42,7 +45,8 @@ impl OpenStall {
                 self.friendliness,
             ),
         };
-        Some((asking_price(base, here, self.friendliness), pays))
+        let there = book.place_price(&self.from, good);
+        Some((asking_price(base, there, self.friendliness), pays))
     }
 }
 
@@ -50,6 +54,19 @@ impl World {
     /// Days from day 0 of year 0 to today.
     fn absolute_day(&self) -> u64 {
         self.absolute_hour() / u64::from(HOURS_PER_DAY)
+    }
+
+    /// The last town the person was in before the one they are in now, by
+    /// their schedule. `None` for someone who never leaves. Towns they only
+    /// pass through on the road do not count.
+    fn town_before(&self, id: PersonId) -> Option<PlaceId> {
+        let schedule = &self.person(id)?.schedule;
+        let now = self.absolute_hour();
+        let here = schedule.at(now)?.place;
+        (1..=schedule.cycle_hours().min(now))
+            .filter_map(|back| schedule.at(now - back))
+            .find(|at| at.on_the_road.is_none() && at.place != here)
+            .map(|at| at.place)
     }
 
     /// The merchant `id`, if the party could trade with them now, and why
@@ -76,17 +93,19 @@ impl World {
             .region
             .as_ref()
             .and_then(|region| book.rest_day(region.key()));
-        if rest == Some(self.date.weekday_name()) {
+        let keeps_hours = merchant.stall.is_some();
+        if keeps_hours && rest == Some(self.date.weekday_name()) {
             return shut(ShutWhy::RestDay);
         }
-        if !(STALLS_OPEN..STALLS_SHUT).contains(&self.hour) {
+        if keeps_hours && !(STALLS_OPEN..STALLS_SHUT).contains(&self.hour) {
             return shut(ShutWhy::Night);
         }
         let at_stall = self
             .current_site(id)
             .and_then(|(_, site)| place.site(site?))
-            .is_some_and(|site| site.key == merchant.stall);
-        if !at_stall {
+            .is_some_and(|site| Some(&site.key) == merchant.stall.as_ref());
+        // A follower's goods are the party's already.
+        if (keeps_hours && !at_stall) || person.in_party {
             return shut(ShutWhy::AwayFromStall);
         }
         let day = self.absolute_day();
@@ -98,6 +117,10 @@ impl World {
             merchant,
             stall,
             place: place.key.clone(),
+            from: self
+                .town_before(id)
+                .and_then(|id| self.place(id))
+                .map_or_else(|| place.key.clone(), |place| place.key.clone()),
             friendliness: standing.friendliness,
         })
     }
@@ -118,7 +141,7 @@ impl World {
                     label: good.label.clone(),
                     price: open.prices(&good.key).map_or(0, |(asks, _)| asks),
                     left,
-                    here: book.place_price(&open.place, &good.key),
+                    here: book.place_price(&open.from, &good.key),
                 })
             })
             .collect();

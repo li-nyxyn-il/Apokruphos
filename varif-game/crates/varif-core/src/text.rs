@@ -678,11 +678,19 @@ pub fn event_line(world: &World, event: &Event) -> String {
             };
             format!("{deal} {coins}")
         }
-        Event::Robbed { person, copper, .. } => format!(
-            "{} is robbed of {}.",
-            person_name(world, *person),
-            coins_text(*copper)
-        ),
+        Event::Robbed {
+            person,
+            copper,
+            goods,
+            horses,
+            ..
+        } => {
+            let mut lost = vec![coins_text(*copper)];
+            lost.extend(goods.iter().map(|(name, count)| format!("{name} ×{count}")));
+            lost.extend(horses.iter().map(|name| format!("the horse {name}")));
+            let lost = lost.join(", ");
+            format!("{} is robbed of {lost}.", person_name(world, *person))
+        }
         Event::Captured { person, .. } => {
             format!("{} is taken captive.", person_name(world, *person))
         }

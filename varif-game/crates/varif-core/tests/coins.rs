@@ -143,6 +143,8 @@ fn robbery_takes_every_coin_and_reports_the_full_value() {
         person: jonnoj,
         by: world.player_id(),
         copper: 2_000_002_060,
+        goods: Vec::new(),
+        horses: Vec::new(),
     };
     assert!(events.contains(&robbed), "{events:?}");
     for (coin, count) in loot {
@@ -172,6 +174,8 @@ fn a_robbery_is_told_in_coins() {
         person: person(&world, "jonnoj"),
         by: None,
         copper: 465,
+        goods: Vec::new(),
+        horses: Vec::new(),
     };
     assert_eq!(
         event_line(&world, &event),

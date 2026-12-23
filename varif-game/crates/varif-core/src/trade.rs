@@ -160,8 +160,10 @@ pub struct RestDay {
 pub struct Merchant {
     /// Their key among the people.
     pub person: String,
-    /// The key of the site they trade at, in whatever place they are.
-    pub stall: String,
+    /// The key of the site they trade at, in whatever place they are. `None`
+    /// for one who trades wherever they are met, at any hour of any day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stall: Option<String>,
     /// The copper a full purse holds.
     pub purse: u32,
     /// What they deal in, and how many a full stall holds. Zero is something
@@ -372,14 +374,16 @@ impl TradeBook {
                         .spans
                         .is_empty()
                         .then_some((person.at, person.site));
+                    let Some(stall) = &merchant.stall else {
+                        continue;
+                    };
                     let keeps_stall = spans.chain(post).any(|(place, site)| {
                         site.and_then(|site| world.place(place)?.site(site))
-                            .is_some_and(|site| site.key == merchant.stall)
+                            .is_some_and(|site| &site.key == stall)
                     });
                     if !keeps_stall {
                         problems.push(format!(
-                            "the merchant \"{key}\" is never at a site called \"{}\"",
-                            merchant.stall
+                            "the merchant \"{key}\" is never at a site called \"{stall}\""
                         ));
                     }
                 }

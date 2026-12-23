@@ -553,12 +553,19 @@ pub enum Event {
         paid: u32,
         earned: u32,
     },
-    /// A fallen fighter's coins were taken (the Rob fate). `copper` is what
-    /// they were all worth together.
+    /// A fallen fighter's coins and trade goods were taken (the Rob fate),
+    /// and any horse beyond their first. `copper` is what the coins were all
+    /// worth together.
     Robbed {
         person: PersonId,
         by: Option<PersonId>,
         copper: u32,
+        /// What goods were taken, and how many of each.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        goods: Vec<(String, u32)>,
+        /// The names of the horses led off.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        horses: Vec<String>,
     },
     /// A fallen fighter was taken captive (the Capture fate). COMBAT:
     /// nothing holds a captive yet; quests and the story can react.
