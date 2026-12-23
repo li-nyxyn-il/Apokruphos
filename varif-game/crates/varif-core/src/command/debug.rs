@@ -161,6 +161,9 @@ pub enum DebugCommand {
     MeetGuards,
     /// Have robbers stop the party on the road it walks ([`crate::robbers`]).
     MeetRobbers,
+    /// Make a person the party's captive ([`crate::captives`]), wherever they
+    /// are. Refused when nobody could watch them.
+    TakeCaptive { person: PersonId },
     /// Let nobody kill a person, or let anybody ([`crate::World::essential`]).
     SetEssential { person: PersonId, on: bool },
     /// Set or clear a world flag.
@@ -384,6 +387,12 @@ impl World {
                     .sentence_at(self.party_at)
                     .filter(|_| kind == crate::captivity::CaptorKind::Law);
                 self.hold(kind, by, with, sentence)
+            }
+            DebugCommand::TakeCaptive { person } => {
+                let guard = self.can_take_captive(person)?;
+                self.bind(person, guard, false);
+                let by = self.player_id();
+                vec![Event::Captured { person, by }]
             }
             DebugCommand::MeetRobbers => {
                 if self.fight.is_some() {
@@ -759,6 +768,7 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::SlayPylgrym => "the Pylgrym slain".into(),
         DebugCommand::Capture { kind, .. } => format!("held: {}", kind.name().to_lowercase()),
         DebugCommand::LetGo => "let go".into(),
+        DebugCommand::TakeCaptive { person } => format!("{} taken captive", who(person)),
         DebugCommand::MeetRobbers => "met robbers".into(),
         DebugCommand::MeetGuards => "met the guards at the gate".into(),
         DebugCommand::SetEssential { person, on: true } => {

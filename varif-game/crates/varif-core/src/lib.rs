@@ -14,6 +14,7 @@ pub mod bubble;
 #[cfg(feature = "bundled")]
 pub mod bundled;
 pub mod calendar;
+pub mod captives;
 pub mod captivity;
 pub mod caravan;
 pub mod character;
@@ -85,6 +86,7 @@ pub use bubble::{Bubble, BubbleError, RoadSpot, RoadTrack, WorldGen, BUBBLE_SIDE
 pub use calendar::{
     Date, DAYS_PER_WEEK, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR,
 };
+pub use captives::{Captive, CaptiveDeal, CaptiveEnd};
 pub use captivity::{
     CaptiveChoice, CaptiveOption, CaptivePage, Captivity, CaptorKind, Debt, Freedom, Lender,
     RansomOffer,

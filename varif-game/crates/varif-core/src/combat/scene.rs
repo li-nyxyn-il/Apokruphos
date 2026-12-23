@@ -693,7 +693,16 @@ impl World {
                 if fate == Fate::Kill && self.is_essential(person) {
                     return Err(CommandError::Essential(person));
                 }
-                self.apply_fate(person, fate, by, Side::PARTY)
+                let guard = match fate {
+                    Fate::Capture => Some(self.can_take_captive(person)?),
+                    _ => None,
+                };
+                let began_it = active.cause.opened_by() != Side::PARTY;
+                let events = self.apply_fate(person, fate, by, Side::PARTY);
+                if let Some(guard) = guard {
+                    self.bind(person, guard, began_it);
+                }
+                events
             }
         };
         if grave {
@@ -914,6 +923,9 @@ impl World {
                 .insert(chunk, crate::roam::day_number(self.date));
         }
         let won = outcome == Outcome::Won(Side::PARTY);
+        if !won {
+            self.lose_captives(&mut events);
+        }
         events.push(Event::FightEnded {
             fight: active.fight.id,
             outcome,

@@ -22,6 +22,7 @@ pub(super) fn people_in(
 ) -> Vec<(PersonId, WorldCell)> {
     (0..world.people.len())
         .filter(|&i| !world.people[i].in_party && !world.people[i].is_player())
+        .filter(|&i| world.people[i].captive.is_none())
         .filter_map(|i| {
             let id = PersonId(i as u32);
             let cell = person_cell(world, gen, id, minute)?;

@@ -65,6 +65,8 @@ pub enum HudAction {
     /// Open the party's packs, or close whatever page of the trade screen
     /// is open.
     Pack,
+    /// Open the page of the party's captives, or close it.
+    Captives,
     /// Make the first-person view narrower, or wider ([`crate::settings`]).
     NarrowView,
     WidenView,
@@ -97,6 +99,11 @@ pub struct PackOpen(pub Option<PackPage>);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SettingsOpen(pub bool);
 
+/// True while the page of the party's captives is open
+/// ([`crate::render::captivity`]).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CaptivesOpen(pub bool);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackPage {
     /// What the party carries, with no merchant.
@@ -113,6 +120,7 @@ pub(crate) struct OpenPages<'w> {
     journal: Option<Res<'w, JournalOpen>>,
     pack: Option<Res<'w, PackOpen>>,
     settings: Option<Res<'w, SettingsOpen>>,
+    captives: Option<Res<'w, CaptivesOpen>>,
 }
 
 impl OpenPages<'_> {
@@ -120,12 +128,14 @@ impl OpenPages<'_> {
         self.journal.as_ref().is_some_and(|open| open.0)
             || self.pack.as_ref().is_some_and(|open| open.0.is_some())
             || self.settings.as_ref().is_some_and(|open| open.0)
+            || self.captives.as_ref().is_some_and(|open| open.0)
     }
 
     pub fn changed(&self) -> bool {
         self.journal.as_ref().is_some_and(|open| open.is_changed())
             || self.pack.as_ref().is_some_and(|open| open.is_changed())
             || self.settings.as_ref().is_some_and(|open| open.is_changed())
+            || self.captives.as_ref().is_some_and(|open| open.is_changed())
     }
 }
 
@@ -238,6 +248,7 @@ impl Plugin for TravelPlugin {
             .init_resource::<JournalOpen>()
             .init_resource::<PackOpen>()
             .init_resource::<SettingsOpen>()
+            .init_resource::<CaptivesOpen>()
             .add_message::<HudAction>()
             .add_systems(
                 Update,
@@ -276,6 +287,7 @@ pub(crate) struct ActionWrites<'w> {
     journal: ResMut<'w, JournalOpen>,
     pack: ResMut<'w, PackOpen>,
     settings: ResMut<'w, SettingsOpen>,
+    captives: Option<ResMut<'w, CaptivesOpen>>,
 }
 
 /// Turns the HUD's actions into commands. Only Skip and Continue work while
@@ -302,6 +314,7 @@ pub(crate) fn perform_actions(
         mut journal,
         mut pack,
         mut settings,
+        mut captives,
     } = writes;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
     let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
@@ -321,8 +334,9 @@ pub(crate) fn perform_actions(
                 continue;
             }
             // One page is open at a time.
-            HudAction::Journal | HudAction::Pack | HudAction::Settings => {
-                let none_open = !journal.0 && pack.0.is_none() && !settings.0;
+            HudAction::Journal | HudAction::Pack | HudAction::Captives | HudAction::Settings => {
+                let captives_open = captives.as_ref().is_some_and(|open| open.0);
+                let none_open = !journal.0 && pack.0.is_none() && !settings.0 && !captives_open;
                 let mode = mode.as_deref().map(State::get);
                 let open = none_open && may_read(&game.0, mode, busy);
                 match action {
@@ -331,6 +345,12 @@ pub(crate) fn perform_actions(
                     }
                     HudAction::Pack => {
                         pack.set_if_neq(PackOpen(open.then_some(PackPage::Own)));
+                    }
+                    HudAction::Captives => {
+                        if let Some(captives) = captives.as_mut() {
+                            let any = !game.0.captives().is_empty();
+                            captives.set_if_neq(CaptivesOpen(open && any));
+                        }
                     }
                     // Its choices are the 3D view's alone.
                     _ => {
@@ -409,11 +429,16 @@ fn close_pages(
     mut journal: ResMut<JournalOpen>,
     mut pack: ResMut<PackOpen>,
     mut settings: ResMut<SettingsOpen>,
+    mut captives: ResMut<CaptivesOpen>,
 ) {
     let busy = queue.is_some_and(|queue| queue.0.busy());
     let free = may_read(&game.0, mode.as_deref().map(State::get), busy);
     if journal.0 && !free {
         journal.0 = false;
+    }
+    let any_captives = !game.0.captives().is_empty();
+    if captives.0 && !(free && any_captives && game.0.pressing_page().is_none()) {
+        captives.0 = false;
     }
     if settings.0 && !free {
         settings.0 = false;
@@ -458,6 +483,7 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::Freed { .. }
             | Event::BloodPricePaid { .. }
             | Event::RobbersPaid { .. }
+            | Event::CaptiveGone { .. }
     )
     .then(|| varif_core::text::event_line(world, event))
 }

@@ -97,6 +97,7 @@ impl World {
         person.dead = true;
         person.died_on = Some(today);
         person.recruitable = false;
+        person.captive = None;
         let name = person.name.clone();
         if self.conversation == Some(id) {
             self.conversation = None;
@@ -130,6 +131,7 @@ impl World {
         if self.people[id.index()].in_party {
             return Err(CommandError::AlreadyInParty);
         }
+        // A captive is never nearby: they are bound, and not to be fought.
         if !self.nearby_npcs().contains(&id) {
             return Err(CommandError::NotHere);
         }

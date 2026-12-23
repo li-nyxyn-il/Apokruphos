@@ -106,6 +106,8 @@ Commands:
   watch           in camp, show who sits up by the fire; wraiths keep away
                   from a watched camp, but the watcher gets no rest
   watch <name>    set the watcher; watch nobody ends the watch
+  captives        list your captives and what you can do with each
+  captives <n>    do the one with that number
   pack            pack up the camp; this takes an hour
   wait <hours>    wait from {MIN_WAIT_HOURS} to {MAX_WAIT_HOURS} hours; on the road an encounter
                   stops the wait and the rest of the order is not spent
@@ -493,6 +495,9 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             _ if answer.split_whitespace().next() == Some("watch") => {
                 watch(world, answer["watch".len()..].trim())
             }
+            _ if answer.split_whitespace().next() == Some("captives") => {
+                captives(world, answer["captives".len()..].trim())
+            }
             _ => println!("Answer y to sleep or n to pack up. Or type watch or rite."),
         }
     } else {
@@ -654,6 +659,7 @@ fn run_line(
         "skill" => skill(world, rest),
         "study" => study(world, rest),
         "watch" => watch(world, rest),
+        "captives" => captives(world, rest),
         "pack" => {
             run(world, Command::PackUp);
         }

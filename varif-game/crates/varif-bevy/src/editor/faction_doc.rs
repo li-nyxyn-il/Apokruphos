@@ -138,6 +138,7 @@ fn action_names(action: &Action, key: &str) -> bool {
         | Action::StartTale { .. }
         | Action::GraveAct(_)
         | Action::Insight(_)
+        | Action::GiveUpCaptive { .. }
         | Action::SetRecruitable(_)
         | Action::SetFlag(_)
         | Action::ClearFlag(_)
@@ -251,6 +252,7 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 | Action::StartTale { .. }
                 | Action::GraveAct(_)
                 | Action::Insight(_)
+                | Action::GiveUpCaptive { .. }
                 | Action::SetRecruitable(_)
                 | Action::SetFlag(_)
                 | Action::ClearFlag(_)

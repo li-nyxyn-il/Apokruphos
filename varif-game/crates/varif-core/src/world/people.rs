@@ -3,7 +3,7 @@
 use super::*;
 use crate::caravan::{caravan_choice, CARAVANS_NODE};
 use crate::dialogue::{
-    lift_haunt_choice, litany_choice, repay_choice, surrender_choice, trade_choice,
+    captive_choice, lift_haunt_choice, litany_choice, repay_choice, surrender_choice, trade_choice,
 };
 use crate::favor::{doubt_node, DOUBT};
 use crate::interpret::{pointing_node, POINTING};
@@ -88,6 +88,10 @@ pub struct Person {
     /// longer moves them ([`crate::mythos`]).
     #[serde(default, skip_serializing_if = "is_false")]
     pub met: bool,
+    /// Bound, and walking with the party ([`crate::captives`]): with it
+    /// wherever it goes, and not of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captive: Option<crate::captives::Captive>,
     /// Their own topics, shown while attached or while their flag is set
     /// ([`Topic::while_flag`]). A quest's topics live in its own file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -214,6 +218,10 @@ impl World {
         if person.in_party {
             return Some((person.at, person.site));
         }
+        // Their own post is kept, to go back to.
+        if person.captive.is_some() {
+            return Some((self.party_at, self.party_site));
+        }
         if person.out_of_sight {
             return None;
         }
@@ -260,6 +268,7 @@ impl World {
             .filter(|(_, p)| {
                 p.recruitable
                     && !p.in_party
+                    && p.captive.is_none()
                     && self
                         .current_site_of(p)
                         .is_some_and(|(place, _)| place == self.party_at)
@@ -332,6 +341,7 @@ impl World {
                 };
                 place == here
                     && !person.dead
+                    && person.captive.is_none()
                     && person
                         .sheet
                         .as_ref()
@@ -489,6 +499,15 @@ impl World {
                         topic: None,
                     });
                 }
+            }
+            for (captive, ransom) in self.takes_captives(id) {
+                let Some(person) = self.person(captive) else {
+                    continue;
+                };
+                out.push(Offered {
+                    choice: captive_choice(&person.key, &person.name, ransom),
+                    topic: None,
+                });
             }
             if !pointing && self.would_teach_litany(id) {
                 out.push(Offered {
@@ -700,6 +719,7 @@ impl World {
         self.people.iter().filter(move |p| {
             !p.in_party
                 && !p.dead
+                && p.captive.is_none()
                 && self
                     .current_site_of(p)
                     .is_some_and(|(place, _)| place == at)
