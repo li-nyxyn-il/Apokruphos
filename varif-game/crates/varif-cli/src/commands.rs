@@ -197,14 +197,8 @@ pub(super) fn wait(world: &mut World, rest: &str) {
 
 /// Prints the player's tales, and what is known of them here.
 pub(super) fn tales(world: &World) {
-    let named = |mythos: Mythos| {
-        let tone = mythos.tone.map_or("", |tone| tone.name());
-        format!("{} {tone}", mythos_name(mythos.level))
-            .trim_end()
-            .to_string()
-    };
-    println!("  In all: {}", named(world.mythos()));
-    println!("  Here: {}", named(world.mythos_at(world.party_at)));
+    println!("  In all: {}", mythos_words(world.mythos()));
+    println!("  Here: {}", mythos_words(world.mythos_at(world.party_at)));
     for tale in &world.tales {
         let here = match world.tale_reaches(tale, world.party_at) {
             Some(day) if day <= world.date => "known here".to_string(),
@@ -213,6 +207,24 @@ pub(super) fn tales(world: &World) {
         };
         println!("  You {} ({}), {here}.", tale.text, tale.tone.name());
     }
+}
+
+/// Prints the player's own page.
+pub(super) fn pylgrym(world: &World) {
+    for section in world.pylgrym_page() {
+        println!("{}", section.title);
+        for line in section.about {
+            println!("  {line}");
+        }
+        for row in section.rows {
+            let raise = if row.raise.is_some() { " [+]" } else { "" };
+            println!("  {}: {}{raise}", row.name, row.value);
+            if !row.note.is_empty() {
+                println!("      {}", row.note);
+            }
+        }
+    }
+    println!("Spend a point with skill <name>.");
 }
 
 /// Prints how the player stands with each Beyond, and what it gives them.

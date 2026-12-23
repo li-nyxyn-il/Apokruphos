@@ -18,7 +18,7 @@ use crate::combat::Archetype;
 use crate::command::Event;
 use crate::ids::{PersonId, PlaceId};
 use crate::units::{Distance, GameMinutes, Terrain, TravelMode};
-use crate::world::World;
+use crate::world::{PlaceKind, World};
 use serde::{Deserialize, Serialize};
 
 /// The total size of tales each Mythos Level takes, from level 0.
@@ -146,6 +146,21 @@ impl World {
     /// The day `tale` reaches `place`. `None` when no road leads there.
     pub fn tale_reaches(&self, tale: &Tale, place: PlaceId) -> Option<Date> {
         tale_arrives(tale, self.road_lengths_from(place)[tale.at.index()])
+    }
+
+    /// The towns and temple cities `tale` has reached, first to hear it first.
+    pub fn tale_heard_in(&self, tale: &Tale) -> Vec<PlaceId> {
+        let ways = self.road_lengths_from(tale.at);
+        let mut heard = Vec::new();
+        for (index, place) in self.places.iter().enumerate() {
+            let arrives = tale_arrives(tale, ways[index]);
+            if place.kind != PlaceKind::Landmark && arrives.is_some_and(|day| self.date >= day) {
+                let way = ways[index].map(Distance::walk_minutes);
+                heard.push((way, PlaceId(index as u32)));
+            }
+        }
+        heard.sort();
+        heard.into_iter().map(|(_, id)| id).collect()
     }
 
     /// Starts a tale at `at`. Nothing happens when one with this key is

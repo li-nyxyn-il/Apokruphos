@@ -40,10 +40,10 @@ use varif_core::pump;
 use varif_core::text::{event_line, person_name, site_name, tongue_note};
 use varif_core::trade::regard_words;
 use varif_core::{
-    load_world_with_quests, mythos_name, read_factions_file, standing_name, trade_book, Beyond,
+    load_world_with_quests, mythos_words, read_factions_file, standing_name, trade_book, Beyond,
     Command, CrossingState, Distance, EquipSlot, Event, GameMinutes, GameSave, Itinerary,
-    Knowledge, MapCell, Mythos, PersonId, PlaceId, Skill, Spot, StableGood, Teacher, TimeMode,
-    Tongue, TravelMode, World, MAX_RANK, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    Knowledge, MapCell, PersonId, PlaceId, Skill, Spot, StableGood, Teacher, TimeMode, Tongue,
+    TravelMode, World, MAX_RANK, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -130,6 +130,7 @@ Commands:
                   residence for free
   write <text>    add a journal entry
   journal         read the journal
+  pylgrym         your own page: level, skills, tales, standings and tongues
   favor           how you stand with each of the Beyonds
   penance         do penance at the krypt of a Beyond that has forsaken you
   tales           the tales people tell of you, and where they have got to
@@ -640,6 +641,7 @@ fn run_line(
         "fate" => fate(world, rest),
         "sheet" => sheet(world),
         "journal" => journal(world),
+        "pylgrym" => pylgrym(world),
         "tales" => tales(world),
         "favor" => favor(world),
         "penance" => {
