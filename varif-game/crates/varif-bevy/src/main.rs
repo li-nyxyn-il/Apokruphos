@@ -20,7 +20,8 @@
 //! a short capture several times, each drawn another way, and closes.
 //!
 //! The web build (`trunk build` in this crate's folder) has no editor and no
-//! files: it plays the data built into the program.
+//! files: it plays the data built into the program, and keeps its saves in
+//! the browser ([`varif_bevy::storage`]).
 
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
@@ -49,6 +50,9 @@ fn main() {
         // After Bevy's plugins, so this overwrites the sprite shader they embedded.
         .add_plugins(SpriteDx12FixPlugin)
         .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.06)));
+    // Desktop window / taskbar icon (Ecumenci Golden Tree). No-op on the web.
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_plugins(varif_bevy::window_icon::WindowIconPlugin);
     if edit {
         open_editor(&mut app, &path);
     } else if let Some(folder) = capture {
@@ -56,7 +60,6 @@ fn main() {
     } else {
         app.add_plugins(VarifGamePlugins { view })
             .insert_world(game_world(&path));
-        #[cfg(not(target_arch = "wasm32"))]
         app.insert_resource(varif_bevy::game::save::AutosaveFiles);
         insert_map_layout(&mut app, &path);
     }

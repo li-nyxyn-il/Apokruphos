@@ -7,6 +7,8 @@ The Apokruphos game, as a Rust workspace:
 - `varif-bevy` is the playable game and authoring editor, built in Bevy 0.20.
 - `varif-cli` is the command-line rules tester.
 
+The desktop window icon is the approved **Ecumenci Golden Tree** (`../varif-art/app-icon/`): Bevy sets it at runtime from the 256 PNG; Windows builds also embed `apokruphos.ico` into the binary. `apokruphos.icns` is kept ready for a future macOS `.app` bundle (none is wired yet).
+
 ## Run it
 
 Install Rust from <https://rustup.rs>, then from this folder:
@@ -123,7 +125,9 @@ Two old addresses forward to the front page: `/bevy/`, where the game used to be
 
 The Bevy game draws with WebGPU (from roadmap step 40), so it needs a browser that offers it, such as a recent desktop Chrome or Edge. Other browsers get a notice saying so. Phones are not a target.
 
-In the browser the data is built in. The game saves with **F5** and loads with **F9** (`save.ron`), on the desktop only: in the browser both keys say saving is not available. It also saves itself, before every fight (`save-before-fight.ron`) and after every night's sleep (`save-last-night.ron`), and **Shift+F9** goes back to the newer of the two. In the browser those two last until the page is closed. If the Pylgrym is killed, a closing page offers them, your own save and a new game. The game's web build also leaves the editor out.
+In the browser the data is built in. The game saves with **F5** and loads with **F9** (`save.ron`). It also saves itself, before every fight (`save-before-fight.ron`) and after every night's sleep (`save-last-night.ron`), and **Shift+F9** goes back to the newer of the two. The title screen offers whichever of the three there are, the newest first. If the Pylgrym is killed, a closing page offers them and a new game.
+
+The web build has no files, so the browser keeps the three saves and the settings in its own storage, compressed. They are there the next time the page is opened in that browser on that computer, but they do not move to another one, a private window forgets them, and clearing the site's data deletes them. The game's web build also leaves the editor out.
 
 To try a web build on this computer first, install the web target and Trunk once:
 
@@ -233,6 +237,7 @@ Inside `varif-bevy/src`:
 | Path | What it holds |
 |---|---|
 | `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, the HUD's actions, and saving and loading (`save.rs`, F5 and F9, and the autosaves) |
+| `storage.rs` | Where the saves and the settings are kept: files on the desktop, the browser's storage on the web |
 | `render/view3d/` | The 3D Pixel Vista view: the canvas, ground and far vista, the surface ID and outline passes, the sky light, the camera rig and compass, the party and townspeople stand-ins, the strategy map and the town kit |
 | `render/view2d/` | The 2D view until Pixel Vista step 72: isometric coordinates, the strategic map, the town view, the townspeople and the DX12 sprite shader workaround (`sprite_dx12.rs`) |
 | `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal, the Pylgrym's page (`pylgrym.rs`), character creation (`creation/`), the closing page (`closing.rs`) and the F3 frame-rate readout |

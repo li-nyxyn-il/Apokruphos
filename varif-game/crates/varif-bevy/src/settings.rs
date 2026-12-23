@@ -11,8 +11,8 @@
 //!
 //! The file is written each time a setting changes and read once as the
 //! game starts. A missing file means the defaults, and so does one that
-//! cannot be read, with a warning in the log. The web build has no files,
-//! and no 3D view yet, so nothing is kept there.
+//! cannot be read, with a warning in the log. The web build keeps it in the
+//! browser instead ([`crate::storage`]).
 
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,7 @@ use crate::game::travel::{perform_actions, HudAction, HudNote};
 use crate::game::GameSet;
 use crate::render::view3d::far::FAR_LEVELS;
 use crate::render::view3d::stream::VIEW_RADIUS;
+use crate::storage;
 
 /// How wide the first-person view may be, in degrees across the shown
 /// canvas (Casimir, 21 Dec 2026).
@@ -194,18 +195,12 @@ impl Plugin for SettingsPlugin {
     }
 }
 
-/// Whether settings can be kept: not on the web, which has no files.
-const KEPT: bool = cfg!(not(target_arch = "wasm32"));
-
 /// Takes up the kept settings, or leaves the defaults.
 fn read_settings(path: Res<SettingsPath>, mut settings: ResMut<Settings>) {
-    if !KEPT || !path.0.exists() {
+    if !storage::exists(&path.0) {
         return;
     }
-    let read = std::fs::read_to_string(&path.0)
-        .map_err(|error| error.to_string())
-        .and_then(|text| Settings::from_ron(&text));
-    match read {
+    match storage::read(&path.0).and_then(|text| Settings::from_ron(&text)) {
         Ok(read) => *settings = read,
         Err(error) => warn!("Could not read {}: {error}", path.0.display()),
     }
@@ -213,7 +208,7 @@ fn read_settings(path: Res<SettingsPath>, mut settings: ResMut<Settings>) {
 
 /// Writes `settings` to `path`.
 fn keep(settings: &Settings, path: &Path) -> Result<(), String> {
-    std::fs::write(path, settings.to_ron()?).map_err(|error| error.to_string())
+    storage::write(path, &settings.to_ron()?)
 }
 
 /// Changes the settings as the HUD and the settings page say, and keeps them. A change
@@ -234,11 +229,11 @@ fn change_settings(
             _ => {}
         }
     }
-    if !settings.set_if_neq(next) || !KEPT {
+    if !settings.set_if_neq(next) {
         return;
     }
     if let Err(error) = keep(&next, &path.0) {
-        let shown = path.0.display();
+        let shown = storage::name(&path.0);
         note.0 = Some(format!("Could not keep the settings in {shown}: {error}."));
     }
 }

@@ -1,20 +1,29 @@
-//! The title screen: the name of the game and tonight's Akstada. Leaving it
-//! opens character creation ([`crate::render::creation`]).
+//! The title screen: the name of the game, tonight's Akstada, and the saves
+//! there are to go back to. A tap anywhere else opens character creation
+//! ([`crate::render::creation`]).
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::text::TextBounds;
+use bevy::window::PrimaryWindow;
 use varif_core::PlayerSetup;
 
 use super::mode::{wanted_mode, Mode};
+use super::save::SavePath;
 use super::world_res::GameWorld;
 use super::GameSet;
 use crate::input::PointerGesture;
 use crate::render::camera::SCREEN_LAYER;
+use crate::render::closing::{save_button, save_note};
+use crate::render::hud::{on_panel, BlocksTaps};
 
 /// The widest a line of the title screen may run: a phone held upright
 /// shows about 360 logical pixels.
 const SCREEN_WIDTH: f32 = 340.0;
+
+/// How far under the middle of the window the saves' buttons start, clear of
+/// the Akstada, in logical pixels. PLACEHOLDER.
+const SAVES_TOP: f32 = 60.0;
 
 /// Which screen is up in [`Mode::Title`].
 #[derive(SubStates, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -49,13 +58,17 @@ impl Plugin for TitlePlugin {
     }
 }
 
-/// A tap, a click, Enter or Space opens character creation. A world whose
+/// A tap, a click, Enter or Space opens character creation, unless the tap
+/// is on a save's button. A world whose
 /// journey has started, or with no player to choose, goes straight to the mode
 /// the core calls for.
+#[allow(clippy::too_many_arguments)]
 fn leave_title(
     game: Res<GameWorld>,
     screen: Option<Res<State<TitleScreen>>>,
     mut gestures: MessageReader<PointerGesture>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut next_screen: ResMut<NextState<TitleScreen>>,
     mut next: ResMut<NextState<Mode>>,
@@ -65,9 +78,10 @@ fn leave_title(
         gestures.clear();
         return;
     }
-    let tapped = gestures
-        .read()
-        .any(|gesture| matches!(gesture, PointerGesture::Tap { .. }));
+    let scale = windows.single().map_or(1.0, Window::scale_factor);
+    let tapped = gestures.read().any(
+        |gesture| matches!(gesture, PointerGesture::Tap { at } if !on_panel(&panels, *at * scale)),
+    );
     let pressed = keys.is_some_and(|keys| keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]));
     if !(tapped || pressed) {
         return;
@@ -79,7 +93,8 @@ fn leave_title(
     }
 }
 
-fn show_title(mut commands: Commands, game: Res<GameWorld>) {
+fn show_title(mut commands: Commands, game: Res<GameWorld>, path: Option<Res<SavePath>>) {
+    let saves = path.map(|path| path.kept()).unwrap_or_default();
     let majors: Vec<&str> = game.0.sky.majors().iter().map(|a| a.name()).collect();
     let minors: Vec<&str> = game.0.sky.minors().iter().map(|m| m.name()).collect();
     info!("Tonight the Akstada are {}.", majors.join(", "));
@@ -108,14 +123,42 @@ fn show_title(mut commands: Commands, game: Res<GameWorld>) {
         DespawnOnExit(TitleScreen::Front),
     ));
     commands.spawn((
-        Text2d::new("Tap to begin"),
+        Text2d::new(if saves.is_empty() {
+            "Tap to begin"
+        } else {
+            "Tap here for a new game"
+        }),
         TextFont::from_font_size(22.0),
         TextColor(Color::srgb(0.93, 0.87, 0.7)),
-        // Under the display check.
+        // Under the saves.
         Transform::from_xyz(0.0, -300.0, 0.0),
         RenderLayers::layer(SCREEN_LAYER),
         DespawnOnExit(TitleScreen::Front),
     ));
+    if saves.is_empty() {
+        return;
+    }
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Percent(50.0),
+                width: Val::Percent(100.0),
+                margin: UiRect::top(Val::Px(SAVES_TOP)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(10.0),
+                ..default()
+            },
+            DespawnOnExit(TitleScreen::Front),
+            Name::new("Saves"),
+        ))
+        .with_children(|list| {
+            for (label, action) in saves {
+                list.spawn((save_button(label, action), BlocksTaps));
+            }
+            list.spawn(save_note());
+        });
 }
 
 #[cfg(test)]

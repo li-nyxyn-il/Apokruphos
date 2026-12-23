@@ -382,6 +382,47 @@ fn a_save_reloads_to_the_same_world_and_bubble() {
     assert!(!app.world().resource::<StrategyView>().active);
 }
 
+/// Loaded from the title too, the party stands on the ground where it was
+/// saved, off the cell a new arrival drops in at.
+#[test]
+fn a_save_loaded_from_the_title_puts_the_party_back_where_it_stood() {
+    use super::super::save::{SaveAction, SavePath};
+    let mut app = three_d_app();
+    let scratch = std::env::temp_dir().join(format!("varif-title-{}.ron", std::process::id()));
+    app.insert_resource(SavePath(scratch.clone()));
+    let mut active = app.world_mut().resource_mut::<ActiveBubble>();
+    let bubble = active.0.as_mut().unwrap();
+    let start = bubble.party;
+    bubble.party = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+        .map(|(dx, dy)| start.offset(dx, dy))
+        .into_iter()
+        .find(|&c| {
+            bubble
+                .cell(c)
+                .is_some_and(|(_, f)| varif_core::cell_walkable(f))
+        })
+        .unwrap();
+    let stood = bubble.party;
+    app.world_mut().write_message(SaveAction::Save);
+    app.update();
+    let mode = |app: &App| *app.world().resource::<State<Mode>>().get();
+    app.world_mut().write_message(SaveAction::NewGame);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(mode(&app), Mode::Title);
+    assert!(!app.world().resource::<ActiveBubble>().is_dropped_in());
+
+    app.world_mut().write_message(SaveAction::Load);
+    for _ in 0..4 {
+        app.update();
+    }
+    std::fs::remove_file(&scratch).ok();
+    assert_eq!(mode(&app), Mode::Place);
+    let bubble = app.world().resource::<ActiveBubble>().0.as_ref();
+    assert_eq!(bubble.map(|b| b.party), Some(stood));
+}
+
 /// A party dropped in on the road from Yhlgrym to Atzhaim, with one creature
 /// of a species a few cells east of it and no other.
 fn roadside_with(def: &str, time_mode: varif_core::TimeMode) -> App {

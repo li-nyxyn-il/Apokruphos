@@ -628,8 +628,13 @@ fn apply_level_actions(
     }
 
     // A loaded save's bubble (step 70), once the loaded world's ground is
-    // built: the party stands where it stood when it was saved.
-    if let Some(ground) = ground.as_deref().filter(|g| g.generation == current_gen) {
+    // built: the party stands where it stood when it was saved. A save loaded
+    // from the title waits until the title is left, which pulls a party out.
+    let on_title = mode.as_deref().is_some_and(|m| *m.get() == Mode::Title);
+    let ready = ground
+        .as_deref()
+        .filter(|g| g.generation == current_gen && !on_title);
+    if let Some(ground) = ready {
         if let Some(save) = pending.0.take() {
             match save.restore(&ground.gen) {
                 Ok((_, restored, edited)) => {
