@@ -122,7 +122,14 @@ impl Character {
 
 impl World {
     /// Reads the deeds in what just happened, for everyone in the party now.
+    /// The tales in it come after ([`crate::mythos`]).
     pub(crate) fn record_deeds(&mut self, events: &[Event]) -> Vec<Event> {
+        let mut done = self.deeds_in(events);
+        done.extend(self.record_tales(events));
+        done
+    }
+
+    fn deeds_in(&mut self, events: &[Event]) -> Vec<Event> {
         let mut deeds = Vec::new();
         for event in events {
             match event {

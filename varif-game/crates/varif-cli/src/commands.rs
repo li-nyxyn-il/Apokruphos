@@ -195,6 +195,26 @@ pub(super) fn wait(world: &mut World, rest: &str) {
     }
 }
 
+/// Prints the player's tales, and what is known of them here.
+pub(super) fn tales(world: &World) {
+    let named = |mythos: Mythos| {
+        let tone = mythos.tone.map_or("", |tone| tone.name());
+        format!("{} {tone}", mythos_name(mythos.level))
+            .trim_end()
+            .to_string()
+    };
+    println!("  In all: {}", named(world.mythos()));
+    println!("  Here: {}", named(world.mythos_at(world.party_at)));
+    for tale in &world.tales {
+        let here = match world.tale_reaches(tale, world.party_at) {
+            Some(day) if day <= world.date => "known here".to_string(),
+            Some(day) => format!("reaches here on {day}"),
+            None => "no road brings it here".to_string(),
+        };
+        println!("  You {} ({}), {here}.", tale.text, tale.tone.name());
+    }
+}
+
 /// `skill` lists the player's skills, and `skill <name>` spends a point.
 pub(super) fn skill(world: &mut World, rest: &str) {
     if rest.is_empty() {

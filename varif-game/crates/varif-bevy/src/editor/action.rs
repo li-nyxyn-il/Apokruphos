@@ -2,15 +2,15 @@
 //! Dialogue tab for the actions of a choice.
 
 use super::widgets::{
-    faction_combo, item_editor, knowledge_editor, new_item, new_knowledge, role_combo,
+    enum_combo, faction_combo, item_editor, knowledge_editor, new_item, new_knowledge, role_combo,
     ItemEditorOptions,
 };
 use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::combat::Severity;
-use varif_core::{Action, Faction, FactionId, RoleId};
+use varif_core::{Action, Faction, FactionId, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 36] = [
+const NAMES: [&str; 37] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -47,6 +47,7 @@ const NAMES: [&str; 36] = [
     "Wound the player",
     "Repay a ransom",
     "Give yourself up to the law",
+    "Start a tale of the player",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -88,6 +89,7 @@ fn variant_index(action: &Action) -> usize {
         Action::WoundPlayer(_) => 33,
         Action::RepayDebt => 34,
         Action::AnswerToLaw { .. } => 35,
+        Action::StartTale { .. } => 36,
     }
 }
 
@@ -165,6 +167,13 @@ pub fn default_of(index: usize) -> Action {
         33 => Action::WoundPlayer(Severity::Light),
         34 => Action::RepayDebt,
         35 => Action::AnswerToLaw { pay: false },
+        36 => Action::StartTale {
+            key: String::new(),
+            text: String::new(),
+            at: None,
+            tone: Tone::Honoured,
+            size: 1,
+        },
         _ => Action::StartCombat,
     }
 }
@@ -297,6 +306,27 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
             }
             if let Some(key) = person {
                 name_field(ui, key, "person key");
+            }
+        }
+        Action::StartTale {
+            key,
+            text,
+            at,
+            tone,
+            size,
+        } => {
+            name_field(ui, key, "tale key");
+            ui.label("You");
+            name_field(ui, text, "what the player did");
+            enum_combo(ui, "tone", tone, &Tone::ALL, Tone::name);
+            ui.label("size");
+            ui.add(egui::DragValue::new(size).range(1..=MAX_TALE_SIZE));
+            let mut elsewhere = at.is_some();
+            if ui.checkbox(&mut elsewhere, "at another place").changed() {
+                *at = elsewhere.then(String::new);
+            }
+            if let Some(place) = at {
+                name_field(ui, place, "place key");
             }
         }
         Action::JoinFaction { faction, role } => {

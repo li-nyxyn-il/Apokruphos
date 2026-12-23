@@ -90,6 +90,9 @@ fn condition_names(condition: &Condition, key: &str) -> bool {
         | Condition::CanPay { .. }
         | Condition::AkstadaUp(_)
         | Condition::Tongue(_)
+        | Condition::Mythos(_)
+        | Condition::KnownFor(_)
+        | Condition::HeardTale(_)
         | Condition::Interpreted { .. }
         | Condition::Flag(_)
         | Condition::HourBetween { .. }
@@ -131,6 +134,7 @@ fn action_names(action: &Action, key: &str) -> bool {
         | Action::WoundPlayer(_)
         | Action::RepayDebt
         | Action::AnswerToLaw { .. }
+        | Action::StartTale { .. }
         | Action::SetRecruitable(_)
         | Action::SetFlag(_)
         | Action::ClearFlag(_)
@@ -187,6 +191,9 @@ fn rename_in_condition(condition: &mut Condition, old: &str, new: &str) -> bool 
         | Condition::CanPay { .. }
         | Condition::AkstadaUp(_)
         | Condition::Tongue(_)
+        | Condition::Mythos(_)
+        | Condition::KnownFor(_)
+        | Condition::HeardTale(_)
         | Condition::Interpreted { .. }
         | Condition::Flag(_)
         | Condition::HourBetween { .. }
@@ -237,6 +244,7 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 | Action::WoundPlayer(_)
                 | Action::RepayDebt
                 | Action::AnswerToLaw { .. }
+                | Action::StartTale { .. }
                 | Action::SetRecruitable(_)
                 | Action::SetFlag(_)
                 | Action::ClearFlag(_)

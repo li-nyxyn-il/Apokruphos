@@ -717,6 +717,9 @@ impl<'a> Refs<'a> {
                     }
                 }
             }
+            Action::StartTale {
+                at: Some(place), ..
+            } => self.place(place),
             Action::JoinFaction {
                 faction,
                 role: Some(role),
