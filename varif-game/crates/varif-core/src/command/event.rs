@@ -616,6 +616,18 @@ pub enum Event {
         by: PersonId,
         at: PlaceId,
     },
+    /// Robbers have stopped the party on the road ([`crate::robbers`]), and
+    /// ask for `toll` copper.
+    StoppedByRobbers {
+        by: PersonId,
+        count: u32,
+        toll: u32,
+    },
+    /// The party paid robbers to let it by.
+    RobbersPaid {
+        by: PersonId,
+        copper: u32,
+    },
     /// The player paid the law for their crimes.
     BloodPricePaid {
         copper: u32,

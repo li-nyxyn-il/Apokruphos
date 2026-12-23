@@ -78,6 +78,11 @@ pub struct Person {
     /// before a save kept it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub died_on: Option<Date>,
+    /// True for someone who keeps clear of every town, such as a robber on
+    /// the road ([`crate::robbers`]): they are found nowhere until they turn
+    /// up.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub out_of_sight: bool,
     /// The player has spoken with them, so what people say of the player no
     /// longer moves them ([`crate::mythos`]).
     #[serde(default, skip_serializing_if = "is_false")]
@@ -207,6 +212,9 @@ impl World {
         let absolute_hour = minute / 60;
         if person.in_party {
             return Some((person.at, person.site));
+        }
+        if person.out_of_sight {
+            return None;
         }
         if let Some(position) = self.homeward_position(person, minute) {
             return position.site();

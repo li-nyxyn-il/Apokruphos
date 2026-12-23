@@ -48,6 +48,8 @@ pub enum FightCause {
     Hunt { mob: MobId },
     /// Hostile animals met the party on the road (C5).
     Encounter { mob: MobId },
+    /// Robbers stopped the party and got no payment ([`crate::robbers`]).
+    Robbers { person: PersonId },
     /// A spirit haunting the player came back after nights in the
     /// mountains (combat spec 9.1, C8). `mob` is the first of them.
     Haunt { mob: MobId },
@@ -61,6 +63,7 @@ impl FightCause {
             FightCause::TooHostileToTalk { .. }
             | FightCause::Dialogue { .. }
             | FightCause::Encounter { .. }
+            | FightCause::Robbers { .. }
             | FightCause::Haunt { .. } => FOES,
             FightCause::PlayerAttack { .. } | FightCause::Hunt { .. } => Side::PARTY,
         }
@@ -679,7 +682,7 @@ impl World {
     /// theft when the player does it, except that killing someone whose side
     /// opened the fight is self-defence, and harming a bandit is no crime
     /// (Decided, 8 Dec 2026).
-    fn apply_fate(
+    pub(crate) fn apply_fate(
         &mut self,
         person: PersonId,
         fate: Fate,
@@ -867,6 +870,7 @@ impl World {
             sheet.resilience = fighter.resilience.max(1).min(sheet.resilience);
         }
         self.gate_fight_over(&outcome);
+        self.robbers_fight_over(&outcome);
         let mut events = Vec::new();
         events.extend(self.write_back_horses(&active));
         events.extend(self.settle_haunters(&active));

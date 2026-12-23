@@ -41,6 +41,17 @@ impl World {
             moved += step;
             left -= step;
             if let Some(event) = self.pause_hook(kind) {
+                let robbers = match &event {
+                    Event::RoadEncounter { from, to, .. } => self.robbers_turn_up(*from, *to),
+                    _ => None,
+                };
+                if let Some(robbers) = robbers {
+                    events.push(event);
+                    events.extend(robbers);
+                    self.clock_paused = true;
+                    stopped = true;
+                    break;
+                }
                 let met = match &event {
                     Event::RoadEncounter { from, to, .. } => {
                         self.road_mobs(u64::from(from.0), u64::from(to.0))

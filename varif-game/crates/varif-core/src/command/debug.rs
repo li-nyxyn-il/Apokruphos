@@ -158,6 +158,8 @@ pub enum DebugCommand {
     /// come in, for the guards there to stop ([`crate::law`]). Refused when
     /// they would not.
     MeetGuards,
+    /// Have robbers stop the party on the road it walks ([`crate::robbers`]).
+    MeetRobbers,
     /// Let nobody kill a person, or let anybody ([`crate::World::essential`]).
     SetEssential { person: PersonId, on: bool },
     /// Set or clear a world flag.
@@ -245,7 +247,7 @@ impl World {
                     None => self.party_ids(),
                 };
                 for id in who {
-                    heal(self.debug_sheet(id)?);
+                    self.debug_sheet(id)?.rest_fully();
                 }
                 Vec::new()
             }
@@ -379,6 +381,14 @@ impl World {
                     .sentence_at(self.party_at)
                     .filter(|_| kind == crate::captivity::CaptorKind::Law);
                 self.hold(kind, by, with, sentence)
+            }
+            DebugCommand::MeetRobbers => {
+                if self.fight.is_some() {
+                    return Err(CommandError::InFight);
+                }
+                let journey = self.journey.ok_or(CommandError::NotOnARoad)?;
+                let met = self.hold_up(journey.from, journey.to);
+                met.ok_or(CommandError::DebugRefused("nobody robs here".into()))?
             }
             DebugCommand::MeetGuards => {
                 let at = self.party_at;
@@ -690,16 +700,6 @@ fn check_clock(date: Date, hour: u32, minute: u32) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// Heals `sheet` fully: wounds closed, health, fatigue and resilience full.
-fn heal(sheet: &mut Character) {
-    sheet.wounds.clear();
-    sheet.health = sheet.max_health();
-    sheet.fatigue = BASE_FATIGUE;
-    sheet.fatigue_carry = 0;
-    sheet.road_rest_debt = false;
-    sheet.resilience = sheet.max_resilience();
-}
-
 /// A line for the log saying what the dev menu did, named before it
 /// changes anything.
 fn debug_note(world: &World, debug: &DebugCommand) -> String {
@@ -752,6 +752,7 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::SlayPylgrym => "the Pylgrym slain".into(),
         DebugCommand::Capture { kind, .. } => format!("held: {}", kind.name().to_lowercase()),
         DebugCommand::LetGo => "let go".into(),
+        DebugCommand::MeetRobbers => "met robbers".into(),
         DebugCommand::MeetGuards => "met the guards at the gate".into(),
         DebugCommand::SetEssential { person, on: true } => {
             format!("nobody may kill {}", who(person))

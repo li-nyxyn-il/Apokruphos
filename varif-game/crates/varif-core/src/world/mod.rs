@@ -385,6 +385,12 @@ pub struct World {
     /// ([`crate::law`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop: Option<crate::law::Stop>,
+    /// The robbers of each road that has had any ([`crate::robbers`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bands: Vec<crate::robbers::Band>,
+    /// The robbers who have stopped the party, while they do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holdup: Option<crate::robbers::Holdup>,
     /// What the player owes for ransoms others paid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub debts: Vec<crate::captivity::Debt>,
