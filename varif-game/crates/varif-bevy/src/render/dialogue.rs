@@ -11,6 +11,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use varif_core::text::tongue_note;
 use varif_core::{Command, Event, World as VarifWorld};
 
 use super::hud::{BlocksTaps, BUTTON, INK, PANEL};
@@ -58,13 +59,21 @@ pub enum TalkButton {
 
 /// What the overlay shows for the conversation in `world`: the speaker's
 /// name, their line, and the player's choices, a choice labelled by its
-/// bucket when it has one. `None` when no one is talking.
+/// bucket when it has one. Under the line, or in place of it, is what stands
+/// between their tongues ([`tongue_note`]). `None` when no one is talking.
 pub fn talk_view(world: &VarifWorld) -> Option<(String, String, Vec<String>)> {
     let id = world.conversation?;
     let name = world.person(id)?.name.clone();
     // A blank line is a default tree's opening: the NPC says nothing first.
     // Plain dots, as Bevy's built-in font has no ellipsis.
-    let line = world.npc_line().unwrap_or_else(|| "...".to_string());
+    let mut line = world.npc_line().unwrap_or_else(|| "...".to_string());
+    if let Some(note) = tongue_note(world, id) {
+        line = if world.understanding(id).can_talk() {
+            format!("{line}\n({note})")
+        } else {
+            note
+        };
+    }
     let choices = world
         .dialogue_options(id)
         .into_iter()
@@ -533,5 +542,20 @@ mod tests {
 
     fn world_option(app: &App, id: PersonId, line: usize) -> String {
         core(app).dialogue_options(id)[line].text.clone()
+    }
+
+    /// Without a shared tongue the panel says why, in place of a line, and
+    /// offers the greeting alone.
+    #[test]
+    fn the_panel_says_why_there_is_nothing_to_say() {
+        let (mut app, bren) = beside_bren();
+        let mut game = app.world_mut().resource_mut::<GameWorld>();
+        let player = game.0.player_id().unwrap();
+        let sheet = game.0.people[player.index()].sheet.as_mut().unwrap();
+        sheet.tongues = vec![varif_core::Tongue::Koloudian];
+        talk_to(&mut app, bren);
+        let line = text_of::<LineText>(&mut app);
+        assert!(line.starts_with("You have no tongue in common."), "{line}");
+        assert_eq!(choices(&mut app), ["(Greet them.)"]);
     }
 }

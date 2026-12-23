@@ -5,10 +5,11 @@
 //! file in place, then stands the party in front of them.
 
 use crate::calendar::HOURS_PER_DAY;
-use crate::character::{Role, MAX_ATTITUDE, MIN_ATTITUDE};
+use crate::character::{Role, Tongue, MAX_ATTITUDE, MIN_ATTITUDE};
 use crate::data::{load_world_with, with_person_file, DataError, PersonFile};
 use crate::faction::{FactionId, MAX_HOSTILITY, MIN_HOSTILITY};
 use crate::ids::{PersonId, PlaceId};
+use crate::tongues::FLUENT;
 use crate::town::CellPos;
 use crate::world::{TimeMode, World};
 use std::collections::BTreeSet;
@@ -107,6 +108,7 @@ pub fn sandbox(
         }
     }
 
+    speak_every_tongue(&mut world);
     world.flags = setup.flags.clone();
     world.hour = setup.hour.min(HOURS_PER_DAY - 1);
     world.minute = 0;
@@ -117,6 +119,17 @@ pub fn sandbox(
     world.conversation = None;
     world.conversation_node = None;
     Ok((world, id))
+}
+
+/// Makes the player fluent in every tongue, so that whoever is writing a
+/// person or a quest can try its lines whatever tongue they are said in.
+pub fn speak_every_tongue(world: &mut World) {
+    let player = world.people.iter_mut().find(|person| person.is_player());
+    if let Some(sheet) = player.and_then(|person| person.sheet.as_mut()) {
+        for tongue in Tongue::ALL {
+            sheet.set_tongue_level(tongue, FLUENT);
+        }
+    }
 }
 
 /// Stands the party in front of the person, where their schedule puts them

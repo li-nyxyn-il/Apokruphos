@@ -101,6 +101,8 @@
             heritage: Aphlian,
             akstada: Bastion,
             tongues: [Aphlian],
+            // Level 4, enough to talk with a Maphlian speaker (Casimir, 22 Dec 2026).
+            learning: [(tongue: Maphlian, learned: 60)],
             background: "Nivaer",
             // An Audsen who already follows the player. Attitude stays at its base.
             primary: Audsen,

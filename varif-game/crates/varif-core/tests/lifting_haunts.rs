@@ -191,6 +191,14 @@ fn an_empty_purse_or_the_wrong_priest_lifts_nothing() {
     assert!(offered("jonnoj", &|_, _| ()));
     assert!(!offered("jonnoj", &|w, _| empty_the_purse(w)), "no coin");
     assert!(!offered("saelis", &|_, _| ()), "never taught the litany");
+    let wordless = |w: &mut World, _| {
+        for person in w.people.iter_mut().filter(|p| p.in_party) {
+            let sheet = person.sheet.as_mut().unwrap();
+            sheet.tongues = vec![Tongue::Kamloran];
+            sheet.learning.clear();
+        }
+    };
+    assert!(!offered("jonnoj", &wordless), "no tongue to ask in");
     let unfrocked = |w: &mut World, person| {
         let (faction, role) = (FactionId::ECUMENCI, RoleId::new(RoleId::KRAIARK));
         let command = Command::RemoveRole {

@@ -16,7 +16,43 @@ use crate::command::{
 };
 use crate::deeds::{Deed, FoeKind};
 use crate::tongues::level_name;
-use crate::{Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, World};
+use crate::{
+    Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, Tongue, Understanding, World,
+    TALK_LEVEL,
+};
+
+/// What the player should know about the tongues of a talk with the person:
+/// why there is little to say, or who interprets. `None` when they talk in a
+/// tongue of their own.
+pub fn tongue_note(world: &World, person: PersonId) -> Option<String> {
+    match world.understanding(person) {
+        Understanding::Unwritten | Understanding::Direct { .. } => None,
+        Understanding::Through { interpreter, .. } => {
+            Some(format!("{} interprets.", person_name(world, interpreter)))
+        }
+        Understanding::Pointing { .. } => {
+            let sheet = world.person(person).and_then(|p| p.sheet.as_ref());
+            let spoken: Vec<&str> = sheet
+                .iter()
+                .flat_map(|sheet| Tongue::ALL.map(|t| (t, sheet.tongue_level(t))))
+                .filter(|(_, level)| *level >= TALK_LEVEL)
+                .map(|(tongue, _)| tongue.name())
+                .collect();
+            let spoken = match spoken.split_last() {
+                None => "no tongue you know of".to_string(),
+                Some((last, [])) => last.to_string(),
+                Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+            };
+            let name = person_name(world, person);
+            Some(format!(
+                "You have no tongue in common. {name} speaks {spoken}. Learn \
+                 one to level {TALK_LEVEL}, or travel with someone who can \
+                 interpret. Until then you can greet each other, and trade by \
+                 pointing."
+            ))
+        }
+    }
+}
 
 /// A sum of money in the fewest coins, such as "2 gold, 3 silver and
 /// 5 copper". Nothing is "0 copper".
@@ -338,6 +374,9 @@ pub fn event_line(world: &World, event: &Event) -> String {
             world.place_name(*at),
             world.place_name(*home)
         ),
+        Event::ConversationOpened { person, .. } if !world.understanding(*person).can_talk() => {
+            format!("You greet {}.", person_name(world, *person))
+        }
         Event::ConversationOpened {
             person, standing, ..
         } => format!(
@@ -678,11 +717,19 @@ pub fn event_line(world: &World, event: &Event) -> String {
             };
             format!("{deal} {coins}")
         }
-        Event::Robbed { person, copper, .. } => format!(
-            "{} is robbed of {}.",
-            person_name(world, *person),
-            coins_text(*copper)
-        ),
+        Event::Robbed {
+            person,
+            copper,
+            goods,
+            horses,
+            ..
+        } => {
+            let mut lost = vec![coins_text(*copper)];
+            lost.extend(goods.iter().map(|(name, count)| format!("{name} ×{count}")));
+            lost.extend(horses.iter().map(|name| format!("the horse {name}")));
+            let lost = lost.join(", ");
+            format!("{} is robbed of {lost}.", person_name(world, *person))
+        }
         Event::Captured { person, .. } => {
             format!("{} is taken captive.", person_name(world, *person))
         }

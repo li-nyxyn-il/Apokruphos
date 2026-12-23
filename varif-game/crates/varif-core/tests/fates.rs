@@ -203,7 +203,9 @@ fn robbing_takes_the_copper_and_is_theft() {
     assert!(events.contains(&Event::Robbed {
         person: jonnoj,
         by: Some(player),
-        copper: 12
+        copper: 12,
+        goods: Vec::new(),
+        horses: Vec::new(),
     }));
     let sheet = |id: PersonId| world.person(id).unwrap().sheet.as_ref().unwrap();
     assert_eq!(sheet(jonnoj).holding(ItemType::Copper), 0);

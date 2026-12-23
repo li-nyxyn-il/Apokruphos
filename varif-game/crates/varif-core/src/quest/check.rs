@@ -271,7 +271,11 @@ impl World {
                 &|e| matches!(e, Event::QuestSignal { quest: q, name: n } if q == quest && n == name),
             ),
             Trigger::TalkedTo(who) => count(
-                &|e| matches!(e, Event::ConversationEnded { person } if person_key(*person) == Some(who)),
+                // Greeting someone without a shared tongue is no talk.
+                &|e| {
+                    matches!(e, Event::ConversationEnded { person }
+                    if person_key(*person) == Some(who) && self.understanding(*person).can_talk())
+                },
             ),
             Trigger::EnteredPlace(place) => count(&|e| match e {
                 Event::Arrived { at, .. } | Event::EnteredBy { at, .. } => {

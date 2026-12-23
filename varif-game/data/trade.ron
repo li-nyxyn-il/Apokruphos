@@ -60,7 +60,7 @@
     ],
 
     // Who trades. `stall` is the key of the site they sell at, in whatever
-    // place they are. `stock` is what they deal in, with how many a full
+    // place they are; without one they sell wherever they are met. `stock` is what they deal in, with how many a full
     // stall holds; 0 is something they buy and do not usually have. `purse`
     // is the copper a full purse holds.
     merchants: [
@@ -72,6 +72,17 @@
         // no horse can be taken up or down the cliff to anyone else.
         (person: "stablehand-maphlia-saemis", stall: "foot-stables", purse: 600, pays: 20, stock: {"horse": 6, "ox": 4, "wagon": 1}),
         (person: "stablehand-maphlia-heidrian", stall: "top-stables", purse: 600, pays: 20, stock: {"horse": 6, "ox": 4, "wagon": 1}),
+        // Travelling merchants (Casimir, 21 Dec 2026), who ask what their
+        // goods cost in the town they came from. PLACEHOLDER: who they are,
+        // their rounds and their stock.
+        (person: "trader-maphlia-robert", stall: "market", purse: 200, stock: {
+            "salt": 8, "peppers": 6, "metal": 4, "furs": 3, "timber": 0, "cloak": 1,
+        }),
+        (person: "trader-maphlia-elyssa", stall: "market", purse: 200, stock: {
+            "corn": 10, "peppers": 6, "salt": 8, "furs": 2, "metal": 2, "tunic": 1, "cloak": 1,
+        }),
+        // Trades wherever he is met (Casimir, 21 Dec 2026).
+        (person: "lukrun", purse: 200, stock: {"furs": 8, "salt": 0, "metal": 0}),
         (person: "ishvael", stall: "market", purse: 200, stock: {
             "salt": 12, "peppers": 8, "ration": 20,
         }),

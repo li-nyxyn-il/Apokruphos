@@ -32,6 +32,7 @@ pub mod ending;
 pub mod faction;
 pub mod fatigue;
 pub mod ids;
+pub mod interpret;
 pub mod journal;
 pub mod knowledge;
 pub mod layout;
@@ -136,6 +137,7 @@ pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
 pub use ids::{PersonId, PlaceId, SiteId};
+pub use interpret::{Understanding, TALK_LEVEL};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
 pub use lighting::{
@@ -189,7 +191,7 @@ pub use roam::{
     CLEARED_DAYS, DESCENT, DOMAIN_ROAM, HUNT_SIGHT, MAX_ROAMING, NOTICE_DAY, NOTICE_NIGHT,
     ROAM_TICK, SPAWN_CLEARANCE, WRAITH_CHANCE,
 };
-pub use sandbox::{sandbox, stand_before, SandboxSetup};
+pub use sandbox::{sandbox, speak_every_tongue, stand_before, SandboxSetup};
 pub use save::{GameSave, GroundSave, SAVE_FORMAT};
 pub use scatter::{
     generate_world_chunk, scatter_chunk, OverlayRules, Prop, ScatterRule, ScatterTable,

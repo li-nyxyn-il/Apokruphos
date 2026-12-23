@@ -89,6 +89,8 @@ fn condition_names(condition: &Condition, key: &str) -> bool {
         | Condition::NpcHas { .. }
         | Condition::CanPay { .. }
         | Condition::AkstadaUp(_)
+        | Condition::Tongue(_)
+        | Condition::Interpreted { .. }
         | Condition::Flag(_)
         | Condition::HourBetween { .. }
         | Condition::PartyAtSite(_)
@@ -183,6 +185,8 @@ fn rename_in_condition(condition: &mut Condition, old: &str, new: &str) -> bool 
         | Condition::NpcHas { .. }
         | Condition::CanPay { .. }
         | Condition::AkstadaUp(_)
+        | Condition::Tongue(_)
+        | Condition::Interpreted { .. }
         | Condition::Flag(_)
         | Condition::HourBetween { .. }
         | Condition::PartyAtSite(_)

@@ -21,6 +21,7 @@ pub fn check_tree(
         if node.key.contains('/')
             || node.key == crate::quest::BACK
             || node.key == crate::caravan::CARAVANS_NODE
+            || node.key == crate::interpret::POINTING
         {
             return Err(TreeProblem::ReservedNodeKey(node.key.clone()));
         }
@@ -234,6 +235,7 @@ pub(crate) fn check_condition(
             blank(objective, "an objective's key")
         }
         Condition::HasTopic(topic) => blank(topic, "a topic's key"),
+        Condition::Interpreted { by: Some(person) } => blank(person, "a person's key"),
         Condition::PersonDead(person) => blank(person, "a person's key"),
         Condition::About { person, cond } => {
             blank(person, "a person's key")?;
@@ -296,6 +298,8 @@ pub(crate) fn check_condition(
         | Condition::PlayerHas { .. }
         | Condition::NpcHas { .. }
         | Condition::CanPay { .. }
+        | Condition::Tongue(_)
+        | Condition::Interpreted { by: None }
         | Condition::AkstadaUp(_) => Ok(()),
     }
 }
