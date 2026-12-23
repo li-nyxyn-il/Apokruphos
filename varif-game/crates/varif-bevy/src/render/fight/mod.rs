@@ -150,6 +150,8 @@ pub enum FightButton {
     Yield,
     /// Raise a ward against spirits (C7).
     Ward,
+    /// Call the name of the next companion tapped, to ward them.
+    CallName,
     /// Speak a rite at the next spirit tapped, a kryptid too (C7).
     Rite,
     /// Get down from the horse (C7).
@@ -203,12 +205,13 @@ fn animal_due(world: &VarifWorld) -> bool {
 }
 
 impl FightButton {
-    const ALL: [FightButton; 17] = [
+    const ALL: [FightButton; 18] = [
         FightButton::Defend,
         FightButton::Hold,
         FightButton::Flee,
         FightButton::Yield,
         FightButton::Ward,
+        FightButton::CallName,
         FightButton::Rite,
         FightButton::Dismount,
         FightButton::Undo,
@@ -230,6 +233,7 @@ impl FightButton {
             FightButton::Flee => "Flee",
             FightButton::Yield => "Yield",
             FightButton::Ward => "Ward",
+            FightButton::CallName => "Call name",
             FightButton::Rite => "Rite",
             FightButton::Dismount => "Dismount",
             FightButton::Undo => "Undo",

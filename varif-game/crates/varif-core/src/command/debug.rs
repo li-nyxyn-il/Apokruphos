@@ -401,16 +401,6 @@ impl World {
         Ok(events)
     }
 
-    /// Everyone in the party, the player first, by the people table.
-    fn party_ids(&self) -> Vec<PersonId> {
-        self.people
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.in_party && !p.dead)
-            .map(|(i, _)| PersonId(i as u32))
-            .collect()
-    }
-
     fn debug_sheet(&mut self, id: PersonId) -> Result<&mut Character, CommandError> {
         self.people
             .get_mut(id.index())
@@ -473,6 +463,8 @@ impl World {
         self.journey = None;
         self.off_road = None;
         self.camped = false;
+        self.watcher = None;
+        self.fire_until = None;
         self.town_walk = None;
         self.party_at = place;
         for person in self.people.iter_mut().filter(|person| person.in_party) {

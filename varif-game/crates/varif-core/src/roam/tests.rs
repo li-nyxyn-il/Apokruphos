@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 const UNSEEN: Senses = Senses {
     daylight: true,
     camped: false,
+    warded: false,
     sheltered: true,
 };
 
@@ -107,6 +108,7 @@ fn a_strayed_creature_goes_home() {
 const DAY: Senses = Senses {
     daylight: true,
     camped: false,
+    warded: false,
     sheltered: false,
 };
 
@@ -259,6 +261,7 @@ fn wraiths_drift_downhill_a_limited_way_and_do_not_mind_a_camp() {
     let camp = Senses {
         camped: true,
         daylight: false,
+        warded: false,
         sheltered: false,
     };
     let mut bubble = meeting("mahni", 2, 12, EAST);
@@ -266,4 +269,11 @@ fn wraiths_drift_downhill_a_limited_way_and_do_not_mind_a_camp() {
     assert_eq!(squared(bubble.mobs[0].cell, bubble.party), 36);
     let contact = bubble.roam(60 * ROAM_TICK, camp).expect("it comes");
     assert_eq!((contact.mob.as_str(), contact.count), ("mahni", 2));
+
+    let warded = Senses {
+        warded: true,
+        ..camp
+    };
+    let mut bubble = meeting("mahni", 2, 12, EAST);
+    assert_eq!(bubble.roam(200 * ROAM_TICK, warded), None, "it stays out");
 }

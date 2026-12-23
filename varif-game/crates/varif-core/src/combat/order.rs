@@ -57,6 +57,10 @@ pub enum Order {
     /// fighter less often. Anyone can ward. PLACEHOLDER: the rites
     /// mechanic is separate and undesigned (combat spec 9.1).
     Ward,
+    /// Call the name of a companion beside this fighter, who answers with it
+    /// and holds the same ward as [`Order::Ward`] (Rites and Wards design,
+    /// "a called name"). Out of reach when it completes, it does nothing.
+    CallName { target: ActorKey },
     /// Speak a rite against a spirit within [`RITE_REACH`] (C7): it lands
     /// on the last sub-step like a strike. The speaker must know the litany
     /// ([`crate::rites`]), or the plan is refused. Performed correctly, it harms
@@ -85,7 +89,7 @@ impl Order {
             Order::Defend => Some(DEFEND_STEPS),
             Order::Hold => Some(HOLD_STEPS),
             Order::Yield => Some(YIELD_STEPS),
-            Order::Ward => Some(WARD_STEPS),
+            Order::Ward | Order::CallName { .. } => Some(WARD_STEPS),
             Order::Rite { .. } => Some(RITE_STEPS),
             Order::Dismount => Some(DISMOUNT_STEPS),
         }
@@ -96,6 +100,7 @@ impl Order {
         match self {
             Order::MoveToActor { target, .. }
             | Order::Attack { target, .. }
+            | Order::CallName { target }
             | Order::Rite { target } => Some(*target),
             _ => None,
         }
@@ -174,6 +179,8 @@ pub enum PlanError {
     NoExit(ActorKey),
     /// A dismount order for a fighter who is not on a horse.
     NotMounted(ActorKey),
+    /// A name called to someone on another side.
+    NotAnAlly { actor: ActorKey, target: ActorKey },
     /// A rite from a fighter who does not know the litany.
     NoLitany(ActorKey),
 }
@@ -200,6 +207,9 @@ impl fmt::Display for PlanError {
             ),
             PlanError::NoExit(a) => write!(f, "{a:?} is told to flee, but the scene has no exit"),
             PlanError::NotMounted(a) => write!(f, "{a:?} is told to dismount, but rides nothing"),
+            PlanError::NotAnAlly { actor, target } => {
+                write!(f, "{actor:?} calls a name to {target:?}, who is no ally")
+            }
             PlanError::NoLitany(a) => {
                 write!(
                     f,

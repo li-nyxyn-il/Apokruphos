@@ -14,7 +14,9 @@
 //! random number, so the same seed and commands give the same haunts.
 
 use super::scene::{every_row, open_field, ActiveFight, FightCause, FOES, SCENE_WIDTH};
-use super::{ActorKey, AiProfile, Cell, CombatEvent, Combatant, Fight, RiteUnmoved, Side};
+use super::{
+    ActorKey, AiProfile, Cell, CombatEvent, Combatant, Fight, RiteUnmoved, Side, WARD_ROUNDS,
+};
 use crate::calendar::Date;
 use crate::command::{CommandError, Event};
 use crate::ids::PersonId;
@@ -457,6 +459,13 @@ impl World {
         let (id, seed) = self.open_fight_seed();
         let mut fight = Fight::new(id, seed, open_field(), fighters);
         fight.ai.profiles = profiles;
+        // No ward keeps a haunting spirit away, but the party is ready.
+        let warded = self.camp_is_warded();
+        if warded {
+            for fighter in fight.fighters.values_mut() {
+                fighter.ward = WARD_ROUNDS;
+            }
+        }
         if let Some(def) = mob(&first) {
             fight.ai.defeat.insert(FOES, def.defeat_table());
         }
@@ -475,6 +484,9 @@ impl World {
         });
         self.time_mode = TimeMode::TurnBased;
         let mut events = vec![Event::FightBegan { fight: id, cause }];
+        if warded {
+            events.push(Event::CampWarded);
+        }
         events.extend(self.haunters_join(true));
         Some(events)
     }

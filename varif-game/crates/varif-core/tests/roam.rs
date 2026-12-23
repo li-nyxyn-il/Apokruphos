@@ -571,3 +571,29 @@ fn wraiths_that_reach_the_party_open_a_fight() {
         .iter()
         .all(|m| m.def.as_str() != "mahni" || m.home != bubble.centre));
 }
+
+/// Wraiths come into an unwatched camp and stay out of a watched one, while
+/// the watch lasts.
+#[test]
+fn a_night_watch_keeps_roaming_wraiths_out_of_the_camp() {
+    let (mut world, gen) = world_and_ground();
+    world.hour = 1;
+    world.weather_override = Some(SkyState::Fog);
+    let mut bubble = at_the_height(&mut world, &gen);
+    let near = down_the_road(&bubble, &gen)[0];
+    put_beside(&mut bubble, "mahni", 2, near);
+    world.camped = true;
+    let player = world.player_id().unwrap();
+    let fights = |world: &World| {
+        let (mut world, mut bubble) = (world.clone(), bubble.clone());
+        let events = bubble.pass_time(&mut world, &gen, 40 * ROAM_TICK).unwrap();
+        fights_begun(&events)
+    };
+    assert_eq!(fights(&world), 1, "nobody watches");
+    let watcher = Some(player);
+    world.apply(Command::SetWatch { watcher }).unwrap();
+    assert_eq!(fights(&world), 0, "the player watches");
+    let watcher = None;
+    world.apply(Command::SetWatch { watcher }).unwrap();
+    assert_eq!(fights(&world), 1, "and stops");
+}

@@ -555,6 +555,7 @@ impl WorldDoc {
             crossings: Vec::new(),
             notes: String::new(),
             shape: Vec::new(),
+            leaguestones: Vec::new(),
         };
         let index = self.world().roads.len();
         self.edit(EditOp::Roads(ListOp::Insert { index, item: road }))?;

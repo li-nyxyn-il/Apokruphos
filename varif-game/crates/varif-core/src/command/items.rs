@@ -16,7 +16,7 @@ pub struct Packed {
 
 impl World {
     /// How many of `item_type` the party carries.
-    pub(super) fn party_holding(&self, item_type: ItemType) -> u32 {
+    pub(crate) fn party_holding(&self, item_type: ItemType) -> u32 {
         self.people
             .iter()
             .filter(|person| person.in_party)

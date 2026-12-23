@@ -60,6 +60,9 @@ pub struct HudState {
     pub card: bool,
     /// Someone in camp could speak a rite over a haunt now.
     pub can_speak_rite: bool,
+    /// A night watch would do some good: there is wood for a fire, and no
+    /// leaguestone.
+    pub can_watch: bool,
     /// The party stands in a place the town view draws.
     pub in_town: bool,
     /// The 3D view draws the world, which the settings page is for.
@@ -91,6 +94,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
             idle && at.is_some_and(|at| state.lessons[at])
         }
         HudAction::ToggleClock | HudAction::Journal | HudAction::Pack => idle,
+        HudAction::Watch => idle && state.camped && state.can_watch,
         HudAction::SpeakRite => idle && state.camped && state.can_speak_rite,
         HudAction::Skip => state.busy && !state.card,
         HudAction::Continue => state.card,
@@ -112,6 +116,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::MakeCamp => "Make camp",
         HudAction::Rest => "Rest",
         HudAction::PackUp => "Pack up",
+        HudAction::Watch => "Night watch",
         HudAction::SpeakRite => "Speak the rite",
         HudAction::LeaveCaravan => "Leave caravan",
         HudAction::ToggleClock => match time_mode {
@@ -143,6 +148,7 @@ const BAR: [HudAction; 14] = [
     HudAction::MakeCamp,
     HudAction::Rest,
     HudAction::PackUp,
+    HudAction::Watch,
     HudAction::SpeakRite,
     HudAction::LeaveCaravan,
     HudAction::Skip,
@@ -375,6 +381,7 @@ fn show_buttons(
     let state = HudState {
         camped: world.camped,
         can_speak_rite: rite.is_some(),
+        can_watch: world.can_burn_a_fire() && !world.at_leaguestone(),
         busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
         card: card.is_some(),
         in_town: if is_3d {
@@ -423,6 +430,11 @@ fn show_buttons(
                 // Bevy's built-in font has no degree sign.
                 // The rite's button says who speaks, over what, and the odds.
                 let words = match (&settings, button.0) {
+                    (_, HudAction::Watch) => {
+                        let watcher = world.watching().and_then(|id| world.person(id));
+                        let who = watcher.map_or("nobody", |p| p.name.as_str());
+                        format!("{words}: {who}")
+                    }
                     (_, HudAction::SpeakRite) => match &rite {
                         Some(rite) => rite_words(world, rite),
                         None => words.to_string(),
@@ -490,6 +502,7 @@ mod tests {
     const IDLE: HudState = HudState {
         camped: false,
         can_speak_rite: false,
+        can_watch: false,
         busy: false,
         card: false,
         in_town: false,
@@ -550,10 +563,17 @@ mod tests {
             ..camped
         };
         assert!(shown(haunted).contains(&HudAction::SpeakRite));
+        let with_wood = HudState {
+            can_watch: true,
+            ..camped
+        };
+        assert!(shown(with_wood).contains(&HudAction::Watch));
         let packed = HudState {
             camped: false,
+            can_watch: true,
             ..haunted
         };
+        assert!(!shown(packed).contains(&HudAction::Watch));
         assert!(!shown(packed).contains(&HudAction::SpeakRite));
         let riding = HudState {
             riding: true,
@@ -704,6 +724,36 @@ mod tests {
             "{}",
             text.0
         );
+    }
+
+    /// In camp, the watch goes round the party and then to nobody, and the
+    /// button says who has it.
+    #[test]
+    fn the_night_watch_button_passes_the_watch_round_the_party() {
+        let mut app = hud_app();
+        app.world_mut().resource_mut::<GameWorld>().0.camped = true;
+        app.update();
+        let party = app.world().resource::<GameWorld>().0.party_ids();
+        let turns = party.into_iter().map(Some).chain([None]);
+        for watcher in turns {
+            app.world_mut().write_message(HudAction::Watch);
+            app.update();
+            app.update();
+            let world = &app.world().resource::<GameWorld>().0;
+            assert_eq!(world.watcher, watcher);
+            let who = watcher.map_or("nobody".to_string(), |id| {
+                world.person(id).unwrap().name.clone()
+            });
+            let world = app.world_mut();
+            let label = world
+                .query::<(&HudButton, &Children)>()
+                .iter(world)
+                .find(|(button, _)| button.0 == HudAction::Watch)
+                .map(|(_, children)| children[0])
+                .unwrap();
+            let words = &world.get::<Text>(label).unwrap().0;
+            assert!(words.contains(&format!("Night watch: {who}")), "{words}");
+        }
     }
 
     /// In camp, the rite's button gives the speaker, the spirit and the odds,

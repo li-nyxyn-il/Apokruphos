@@ -316,6 +316,47 @@ fn a_ward_holds_for_two_rounds_and_only_spirits_feel_it() {
     assert_eq!(f.fighter(A).unwrap().ward, 0);
 }
 
+#[test]
+fn a_called_name_wards_a_companion_beside_the_caller() {
+    let call = |ally: Combatant| {
+        let mut f = fight(4, vec![person(A, 0, 3), ally]);
+        let plan = Plan::of([Order::CallName { target: B }]);
+        let events = f.resolve_round(&plans(&[(A, plan)]));
+        events.map(|events| (events, f))
+    };
+    let (events, f) = call(person(B, 0, 4)).unwrap();
+    assert!(events.contains(&CombatEvent::NameCalled {
+        actor: A,
+        target: B,
+        rounds: WARD_ROUNDS
+    }));
+    let ward = |f: &Fight, key| f.fighter(key).unwrap().ward;
+    assert_eq!((ward(&f, A), ward(&f, B)), (0, WARD_ROUNDS - 1));
+
+    // Too far off, or down, nobody answers.
+    let mut down = person(B, 0, 4);
+    down.standing = Standing::Downed;
+    down.health = 0;
+    for ally in [person(B, 0, 9), down] {
+        let (events, f) = call(ally).unwrap();
+        assert!(events.contains(&CombatEvent::NameUnanswered {
+            actor: A,
+            target: B
+        }));
+        assert_eq!(ward(&f, B), 0);
+    }
+
+    // A foe's name is not called.
+    let refused = call(person(B, 1, 4)).unwrap_err();
+    assert_eq!(
+        refused,
+        PlanError::NotAnAlly {
+            actor: A,
+            target: B
+        }
+    );
+}
+
 // ---- mounts --------------------------------------------------------------------
 
 #[test]
