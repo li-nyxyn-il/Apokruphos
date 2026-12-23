@@ -116,7 +116,7 @@ impl World {
     }
 
     /// Where the party is, after "Fell".
-    fn where_it_ends(&self) -> String {
+    pub(crate) fn where_it_ends(&self) -> String {
         if let Some(off) = &self.off_road {
             return format!(
                 "in open country, off the road from {} to {}",

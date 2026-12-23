@@ -333,6 +333,9 @@ pub enum Action {
     Pay {
         copper: u32,
     },
+    /// The party pays back what the player owes the NPC for a ransom
+    /// ([`crate::captivity`]), or owes a faction they belong to.
+    RepayDebt,
     /// Made from nothing and given to the player.
     GrantItem(Item),
     /// Takes the NPC into the party, whether or not they are recruitable.
@@ -453,6 +456,20 @@ pub(crate) fn lift_haunt_choice(spirit: &str) -> Choice {
         when: Condition::Always,
         actions: vec![Action::Pay { copper }, Action::LiftHaunt],
         next: None,
+    }
+}
+
+/// What the player says to pay back `copper` they owe, offered at every hub
+/// while they owe it and have it. PLACEHOLDER words.
+pub(crate) fn repay_choice(copper: u32) -> Choice {
+    Choice {
+        text: format!(
+            "Here is what I owe you: {}.",
+            crate::text::coins_text(copper)
+        ),
+        when: Condition::Always,
+        actions: vec![Action::RepayDebt],
+        next: Some(crate::quest::BACK.to_string()),
     }
 }
 

@@ -34,8 +34,9 @@ pub enum Fate {
     /// Their coins and trade goods are taken, and any horse beyond the one
     /// they ride. Never something with a part in a story, or what they wear.
     Rob,
-    /// Taken captive. PLACEHOLDER: nothing holds a captive yet, so this
-    /// only raises [`crate::Event::Captured`] for quests and the story.
+    /// Taken captive. The player is held, with every companion who went
+    /// down ([`crate::captivity`]). PLACEHOLDER: nothing holds anyone the
+    /// player takes yet, so there it only raises [`crate::Event::Captured`].
     Capture,
     /// Left where they lie, to get up when the winners have gone.
     Leave,
@@ -99,12 +100,12 @@ impl FateRule {
         None
     }
 
-    /// The rule for someone nobody may kill: the same fates but Kill, and
-    /// Leave when nothing else is left or Kill was the one meant.
-    pub fn without_killing(&self) -> FateRule {
+    /// The same rule with `fate` ruled out, and Leave when nothing else is
+    /// left or `fate` was the one meant.
+    pub fn without(&self, fate: Fate) -> FateRule {
         let mut rule = self.clone();
-        rule.allowed.retain(|fate| !fate.is_lethal());
-        if rule.default.is_lethal() {
+        rule.allowed.retain(|allowed| *allowed != fate);
+        if rule.default == fate {
             rule.default = Fate::Leave;
         }
         if !rule.allowed.contains(&rule.default) {

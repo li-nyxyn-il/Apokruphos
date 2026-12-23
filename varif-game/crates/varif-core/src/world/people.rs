@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::caravan::{caravan_choice, CARAVANS_NODE};
-use crate::dialogue::{lift_haunt_choice, litany_choice, trade_choice};
+use crate::dialogue::{lift_haunt_choice, litany_choice, repay_choice, trade_choice};
 use crate::interpret::{pointing_node, POINTING};
 use crate::rites::TEACH_LITANY_ATTITUDE;
 use crate::trade::trade_book;
@@ -451,6 +451,13 @@ impl World {
             if self.knows_caravans(id) {
                 out.push(Offered {
                     choice: caravan_choice(),
+                    topic: None,
+                });
+            }
+            let owed = self.owed_to(id);
+            if !pointing && owed > 0 && self.party_purse() >= owed {
+                out.push(Offered {
+                    choice: repay_choice(owed),
                     topic: None,
                 });
             }

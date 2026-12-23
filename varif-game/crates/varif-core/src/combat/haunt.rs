@@ -444,9 +444,10 @@ impl World {
 
     /// When a haunting spirit has come back and no fight is in progress, it
     /// attacks: a fight opens against every spirit that has come back
-    /// (combat spec 9.1). For [`World::advance`] to stop the clock on.
+    /// (combat spec 9.1). For [`World::advance`] to stop the clock on. It
+    /// waits while the party is held captive.
     pub(crate) fn haunt_attack(&mut self) -> Option<Vec<Event>> {
-        if self.fight.is_some() {
+        if self.fight.is_some() || self.is_held() {
             return None;
         }
         let first = self

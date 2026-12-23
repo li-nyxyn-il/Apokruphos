@@ -142,6 +142,16 @@ pub enum DebugCommand {
     /// ([`crate::ending`]): at the hands of the other side when a fight is
     /// on, which ends too. [`DebugCommand::Revive`] undoes it.
     SlayPylgrym,
+    /// Take the party captive where it stands ([`crate::captivity`]), held
+    /// by `by`, with the companions in `away` having got away. Refused in a
+    /// fight.
+    Capture {
+        kind: crate::captivity::CaptorKind,
+        by: Option<PersonId>,
+        away: Vec<PersonId>,
+    },
+    /// Let a held party go at once.
+    LetGo,
     /// Let nobody kill a person, or let anybody ([`crate::World::essential`]).
     SetEssential { person: PersonId, on: bool },
     /// Set or clear a world flag.
@@ -337,6 +347,27 @@ impl World {
                 }
                 vec![Event::Killed { person: player, by }]
             }
+            DebugCommand::Capture { kind, by, away } => {
+                if self.fight.is_some() {
+                    return Err(CommandError::InFight);
+                }
+                if self.is_held() {
+                    return Err(CommandError::Held);
+                }
+                let player = self.player_id();
+                let with = self.party_members().into_iter();
+                let with = with.filter(|id| Some(*id) != player && !away.contains(id));
+                let with = with.collect();
+                self.hold(kind, by, with)
+            }
+            DebugCommand::LetGo => {
+                if !self.is_held() {
+                    return Err(CommandError::NotHeld);
+                }
+                let mut events = Vec::new();
+                self.go_free(crate::captivity::Freedom::LetGo, &mut events);
+                events
+            }
             DebugCommand::SetEssential { person, on } => {
                 let key = self
                     .person(person)
@@ -464,7 +495,9 @@ impl World {
         self.walked_this_minute = false;
         self.town_walk = None;
         self.npc_walks.clear();
-        Ok(Vec::new())
+        let mut events = Vec::new();
+        self.captivity_tick(&mut events);
+        Ok(events)
     }
 
     fn debug_teleport(
@@ -474,6 +507,9 @@ impl World {
     ) -> Result<Vec<Event>, CommandError> {
         if self.fight.is_some() {
             return Err(CommandError::InFight);
+        }
+        if self.is_held() {
+            return Err(CommandError::Held);
         }
         let target = self.place(place).ok_or(CommandError::UnknownPlace(place))?;
         if let Some(site) = site {
@@ -657,6 +693,8 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::LeaveParty { person } => format!("{} leaves the party", who(person)),
         DebugCommand::Revive { person } => format!("{} revived", who(person)),
         DebugCommand::SlayPylgrym => "the Pylgrym slain".into(),
+        DebugCommand::Capture { kind, .. } => format!("held: {}", kind.name().to_lowercase()),
+        DebugCommand::LetGo => "let go".into(),
         DebugCommand::SetEssential { person, on: true } => {
             format!("nobody may kill {}", who(person))
         }

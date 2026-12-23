@@ -65,7 +65,7 @@ impl World {
     }
 
     /// Ends the party's ride, if it has one: it travels as it did before.
-    pub(super) fn end_ride(&mut self, why: RideOver) -> Option<Event> {
+    pub(crate) fn end_ride(&mut self, why: RideOver) -> Option<Event> {
         let ride = self.ride.take()?;
         self.travel_mode = ride.before;
         Some(Event::CaravanLeft { to: ride.to, why })

@@ -475,6 +475,9 @@ pub enum Command {
     /// try a night for each spirit. A correct rite ends the haunt; a wrong
     /// one wakes the spirit, which attacks at once.
     SpeakRite { speaker: PersonId, spirit: u32 },
+    /// While the party is held captive ([`crate::captivity`]): the day's one
+    /// choice, or waiting until the next dawn. The way out never needs it.
+    Captive(crate::captivity::CaptiveChoice),
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -508,6 +511,7 @@ impl World {
             self.in_command = false;
         }
         let mut events = result?;
+        self.captor_relents(&mut events);
         self.start_journey(today);
         // The quests stop with the Pylgrym.
         if outer && !self.pylgrym_dead() {
@@ -557,7 +561,13 @@ impl World {
                 return Err(CommandError::InConversation);
             }
         }
-        if self.off_road.is_some()
+        // Being held stands in for the checks of the road below: the party
+        // can be held on one.
+        if self.is_held() {
+            if !open_to_a_captive(&command) {
+                return Err(CommandError::Held);
+            }
+        } else if self.off_road.is_some()
             && matches!(
                 command,
                 Command::Travel { .. }
@@ -572,7 +582,8 @@ impl World {
             // ASSUMPTION: camping and waiting off the road come later.
             return Err(CommandError::OffTheRoad);
         }
-        if (self.journey.is_some() || self.off_road.is_some())
+        if !self.is_held()
+            && (self.journey.is_some() || self.off_road.is_some())
             && !matches!(
                 command,
                 Command::Travel { .. }
@@ -622,6 +633,7 @@ impl World {
                     | Command::LiftHaunt { .. }
                     | Command::SpeakRite { .. }
                     | Command::SetWatch { .. }
+                    | Command::Captive(..)
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -713,6 +725,7 @@ impl World {
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::SetWatch { watcher } => self.set_watch(watcher),
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
+            Command::Captive(choice) => self.captive(choice),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
@@ -721,6 +734,39 @@ impl World {
             Command::Debug(_) => unreachable!("debug commands return early"),
         }
     }
+}
+
+/// Whether the party can do this while it is held captive: choose what to do
+/// with the day, talk, read and write, and use what it still has. The
+/// commands that speak for the story or the world, and not for the party,
+/// are taken as ever.
+fn open_to_a_captive(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Captive(..)
+            | Command::Say { .. }
+            | Command::EndConversation
+            | Command::Use { .. }
+            | Command::WriteJournal { .. }
+            | Command::SetTimeMode { .. }
+            | Command::SetTimeScale { .. }
+            | Command::Reveal { .. }
+            | Command::SetHostility { .. }
+            | Command::SetFactionHead { .. }
+            | Command::AssignRole { .. }
+            | Command::RemoveRole { .. }
+            | Command::SetFactionActive { .. }
+            | Command::RecordCrime(..)
+            | Command::ResolveCrime { .. }
+            | Command::SetAttitude { .. }
+            | Command::SetSchedule { .. }
+            | Command::SetCrossingState { .. }
+            | Command::Kill { .. }
+            | Command::StartQuest { .. }
+            | Command::SetQuestStage { .. }
+            | Command::AbandonQuest { .. }
+            | Command::LiftHaunt { .. }
+    )
 }
 
 /// How many times the clock reaches noon going from minute `from` to minute

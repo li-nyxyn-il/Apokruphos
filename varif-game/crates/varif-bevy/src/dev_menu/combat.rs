@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy_egui::egui;
 use varif_core::mob::mobs;
-use varif_core::{Command, DebugCommand, World};
+use varif_core::{CaptorKind, Command, DebugCommand, World};
 
 use super::{debug, DevMenu};
 
@@ -104,6 +104,45 @@ pub(super) fn combat_tab(
                 out.push(Command::BeginFight { person: id });
             }
         });
+    }
+    ui.separator();
+    ui.strong("Captivity");
+    if world.is_held() {
+        ui.horizontal_wrapped(|ui| {
+            for option in world.captive_page().into_iter().flat_map(|p| p.choices) {
+                let open = option.why_not.is_none();
+                let button = egui::Button::new(&option.label);
+                if ui.add_enabled(open, button).clicked() {
+                    out.push(Command::Captive(option.choice));
+                }
+            }
+            if ui.button("Let the party go").clicked() {
+                debug(out, DebugCommand::LetGo);
+            }
+        });
+    } else {
+        ui.checkbox(&mut menu.one_gets_away, "One companion gets away");
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Take the party captive:");
+            for kind in CaptorKind::ALL {
+                if ui.button(kind.name()).clicked() {
+                    let party = world.followers().filter(|p| p.in_party && !p.dead);
+                    let first = party.map(|p| &p.key).next();
+                    let away = first.and_then(|key| world.person_by_key(key));
+                    let captor = world
+                        .nearby_npcs()
+                        .into_iter()
+                        .find(|id| world.person(*id).is_some_and(|p| !p.in_party));
+                    let capture = DebugCommand::Capture {
+                        kind,
+                        by: captor,
+                        away: away.filter(|_| menu.one_gets_away).into_iter().collect(),
+                    };
+                    debug(out, capture);
+                }
+            }
+        });
+        ui.label("Whoever stands nearby holds them; with nobody near, nameless robbers.");
     }
     if !world.haunts.is_empty() {
         ui.separator();

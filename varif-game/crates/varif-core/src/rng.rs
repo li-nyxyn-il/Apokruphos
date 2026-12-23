@@ -55,6 +55,8 @@ pub const DOMAIN_GROUND: u64 = 0x4752_4F55_4E44_0001;
 /// [`crate::scatter`]). Kept apart from the ground's own draws, so a change
 /// to the props never moves a hill.
 pub const DOMAIN_SCATTER: u64 = 0x5343_4154_5445_5201;
+/// The domain of a captive's draws ([`crate::captivity`]).
+pub const DOMAIN_CAPTIVITY: u64 = 0x4341_5054_4956_4501;
 
 /// The domain of the rites spoken over a haunt in camp
 /// ([`crate::World::camp_rite`]): one roll for a spirit and a night.

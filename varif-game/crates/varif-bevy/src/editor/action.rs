@@ -10,7 +10,7 @@ use std::hash::Hash;
 use varif_core::combat::Severity;
 use varif_core::{Action, Faction, FactionId, RoleId};
 
-const NAMES: [&str; 34] = [
+const NAMES: [&str; 35] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -45,6 +45,7 @@ const NAMES: [&str; 34] = [
     "Take places in a caravan",
     "Wait until an hour",
     "Wound the player",
+    "Repay a ransom",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -84,6 +85,7 @@ fn variant_index(action: &Action) -> usize {
         Action::JoinCaravan { .. } => 31,
         Action::WaitUntil { .. } => 32,
         Action::WoundPlayer(_) => 33,
+        Action::RepayDebt => 34,
     }
 }
 
@@ -159,6 +161,7 @@ pub fn default_of(index: usize) -> Action {
         },
         32 => Action::WaitUntil { hour: 6 },
         33 => Action::WoundPlayer(Severity::Light),
+        34 => Action::RepayDebt,
         _ => Action::StartCombat,
     }
 }
@@ -317,6 +320,7 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         | Action::TeachLitany
         | Action::ShowWares
         | Action::LiftHaunt
+        | Action::RepayDebt
         | Action::StartCombat => {}
     }
 }

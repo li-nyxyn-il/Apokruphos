@@ -81,6 +81,7 @@ impl PluginGroup for VarifGamePlugins {
             .add(render::trade::TradePlugin)
             .add(render::settings_page::SettingsPagePlugin)
             .add(render::fight::FightScreenPlugin)
+            .add(render::captivity::CaptivityPlugin)
             .add(render::closing::ClosingPlugin)
             .add(game::title::TitlePlugin)
             .add(render::creation::CreationPlugin)

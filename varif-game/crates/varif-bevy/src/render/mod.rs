@@ -18,6 +18,7 @@
 //! with its ramp table and LUTs ([`palette`]).
 
 pub mod camera;
+pub mod captivity;
 pub mod closing;
 pub mod creation;
 pub mod dialogue;

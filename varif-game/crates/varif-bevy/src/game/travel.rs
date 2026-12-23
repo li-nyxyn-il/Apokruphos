@@ -439,8 +439,8 @@ fn next_watcher(world: &VarifWorld) -> Option<PersonId> {
 }
 
 /// What the note says of an event, for the few that nothing else on the
-/// screen shows: how a rite over a haunt went, the night watch and
-/// leaguestones.
+/// screen shows: how a rite over a haunt went, the night watch,
+/// leaguestones, and a captive's luck.
 fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
     matches!(
         event,
@@ -450,6 +450,9 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::WatchSet { .. }
             | Event::LeaguestoneReached { .. }
             | Event::CampedAtLeaguestone
+            | Event::RansomSent { .. }
+            | Event::EscapeFailed { .. }
+            | Event::Freed { .. }
     )
     .then(|| varif_core::text::event_line(world, event))
 }

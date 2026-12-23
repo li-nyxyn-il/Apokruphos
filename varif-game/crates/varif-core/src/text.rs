@@ -733,6 +733,20 @@ pub fn event_line(world: &World, event: &Event) -> String {
         Event::Captured { person, .. } => {
             format!("{} is taken captive.", person_name(world, *person))
         }
+        Event::Held { by, .. } => match by {
+            Some(by) => format!("{} holds you captive.", person_name(world, *by)),
+            None => "You are held captive.".to_string(),
+        },
+        Event::RansomSent { to, copper, time } => format!(
+            "Word goes to {} for {}. It will be {time} there and back.",
+            world.lender_name(to),
+            coins_text(*copper)
+        ),
+        Event::EscapeFailed { person } => format!(
+            "{} tries to get away, and is caught and hurt.",
+            person_name(world, *person)
+        ),
+        Event::Freed { how } => world.freed_line(how),
         Event::Spared { person, .. } => {
             format!("{} is left to get up.", person_name(world, *person))
         }

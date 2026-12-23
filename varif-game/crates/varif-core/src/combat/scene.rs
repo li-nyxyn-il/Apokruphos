@@ -568,22 +568,57 @@ impl World {
         let active = self.fight.as_ref().expect("checked");
         let table = active.fight.ai.defeat_table(winner);
         let by = winner_person(active, winner);
-        let picks: Vec<(PersonId, Fate)> = fallen
+        let draw = |key: ActorKey, person: PersonId, taken: Option<bool>| {
+            let mut rule = table.rule(Some(person) == player).clone();
+            if self.is_essential(person) {
+                rule = rule.without(Fate::Kill);
+            }
+            match taken {
+                Some(true) => return Fate::Capture,
+                Some(false) => rule = rule.without(Fate::Capture),
+                None => {}
+            }
+            pick_fate(&active.fight, key, &rule)
+        };
+        let people: Vec<(ActorKey, PersonId)> = fallen
             .iter()
-            .map(|key| {
-                let person = active.person_of(*key).expect("fallen are people");
-                let mut rule = table.rule(Some(person) == player).clone();
-                if self.is_essential(person) {
-                    rule = rule.without_killing();
-                }
-                (person, pick_fate(&active.fight, *key, &rule))
+            .map(|key| (*key, active.person_of(*key).expect("fallen are people")))
+            .collect();
+        // The player's fate is drawn first. Whoever takes the player takes
+        // every fallen companion, and nobody takes a companion alone.
+        let players = people
+            .iter()
+            .find(|(_, person)| Some(*person) == player)
+            .map(|(key, person)| draw(*key, *person, None));
+        let taken = players == Some(Fate::Capture);
+        let picks: Vec<(PersonId, Fate)> = people
+            .iter()
+            .map(|(key, person)| {
+                let in_party = active
+                    .fight
+                    .fighter(*key)
+                    .is_some_and(|f| f.side == Side::PARTY);
+                let fate = match players {
+                    Some(fate) if Some(*person) == player => fate,
+                    _ => draw(*key, *person, in_party.then_some(taken)),
+                };
+                (*person, fate)
             })
+            .collect();
+        let with: Vec<PersonId> = picks
+            .iter()
+            .filter(|(person, fate)| *fate == Fate::Capture && Some(*person) != player)
+            .map(|(person, _)| *person)
+            .filter(|person| self.person(*person).is_some_and(|p| p.in_party))
             .collect();
         let mut events = Vec::new();
         for (person, fate) in picks {
             events.extend(self.apply_fate(person, fate, by, winner));
         }
         events.extend(self.end_fight(outcome));
+        if taken {
+            events.extend(self.hold(self.captor_kind(by), by, with));
+        }
         events
     }
 

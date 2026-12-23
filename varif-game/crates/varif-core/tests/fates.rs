@@ -245,7 +245,8 @@ fn a_beaten_party_gets_its_fates_from_the_winner() {
         *health(&mut world, *id) = 1;
     }
     world.apply(Command::BeginFight { person: jonnoj }).unwrap();
-    // Jonnoj's side may Kill no one: everyone is left, robbed or taken.
+    // Jonnoj's side may Kill no one: the player is robbed. A companion is
+    // never taken without the player, so theirs are left.
     world.fight.as_mut().unwrap().fight.ai.defeat.insert(
         Side(1),
         DefeatTable {
@@ -272,12 +273,13 @@ fn a_beaten_party_gets_its_fates_from_the_winner() {
                 assert_eq!(*person, player);
                 assert_eq!(*by, Some(jonnoj));
             }
-            Event::Captured { person, .. } => assert_ne!(*person, player),
-            Event::Spared { .. } | Event::Killed { .. } => panic!("not in the table: {e:?}"),
+            Event::Spared { person, .. } => assert_ne!(*person, player),
+            Event::Captured { .. } | Event::Killed { .. } => panic!("not theirs to do: {e:?}"),
             _ => {}
         }
     }
     assert!(events.iter().any(|e| matches!(e, Event::Robbed { .. })));
+    assert!(!world.is_held());
     for id in party {
         assert!(!world.person(id).unwrap().dead);
     }

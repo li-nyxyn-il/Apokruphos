@@ -194,6 +194,21 @@ pub enum CommandError {
     /// The Pylgrym is dead, which ends the telling: nothing more can be done
     /// in this world ([`crate::ending`]).
     PylgrymDead,
+    /// The party is held captive ([`crate::captivity`]), so this cannot be
+    /// done.
+    Held,
+    /// Nobody holds the party.
+    NotHeld,
+    /// The day's one choice as a captive is made.
+    ChosenToday,
+    /// Word has already gone out for a ransom.
+    RansomSent,
+    /// They would not pay a ransom, or not in time.
+    NoRansom,
+    /// No captor is there to talk to.
+    NobodyToTalkTo,
+    /// Nothing is owed to them.
+    NothingOwed,
     /// A fight is on, and only [`Command::SubmitPlans`],
     /// [`Command::AutoResolve`] and [`Command::ChooseFate`] are accepted.
     InFight,
@@ -555,6 +570,13 @@ impl fmt::Display for CommandError {
                 write!(f, "\"{key}\" is taken or is not a good faction key")
             }
             CommandError::Essential(_) => write!(f, "{NOT_BY_YOU}"),
+            CommandError::Held => write!(f, "you are held captive"),
+            CommandError::NotHeld => write!(f, "nobody holds you"),
+            CommandError::ChosenToday => write!(f, "not again before dawn"),
+            CommandError::RansomSent => write!(f, "word has already gone out for a ransom"),
+            CommandError::NoRansom => write!(f, "they would not pay, or not in time"),
+            CommandError::NobodyToTalkTo => write!(f, "there is nobody to talk to"),
+            CommandError::NothingOwed => write!(f, "you owe them nothing"),
             CommandError::Dead(id) => write!(f, "person {} is dead", id.0),
             CommandError::NoSpeaker => write!(f, "this action needs someone to talk to"),
             CommandError::DoesNotKnowLitany(id) => {

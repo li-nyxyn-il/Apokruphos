@@ -51,6 +51,13 @@ impl World {
             events.extend(self.begin_fight(FightCause::TooHostileToTalk { person: id }, &[id])?);
             return Ok(events);
         }
+        self.converse(id)
+    }
+
+    /// Opens the conversation with `id`, wherever they are and whatever they
+    /// think of the player.
+    pub(crate) fn converse(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
+        let standing = self.standing(id).ok_or(CommandError::NotAnNpc)?;
         // A talk teaches a little first, which can be what makes it one.
         self.opening_of(id).ok_or(CommandError::NothingToSay)?;
         let heard = self.hear_tongue(id);
@@ -139,7 +146,8 @@ impl World {
                 events.push(Event::ConversationEnded { person });
             }
         }
-        if fight && !self.people[person.index()].in_party {
+        // A captive's words start no fight: they have nothing to fight with.
+        if fight && !self.people[person.index()].in_party && !self.is_held() {
             events.extend(self.begin_fight(FightCause::Dialogue { person }, &[person])?);
         }
         Ok(events)
@@ -281,6 +289,7 @@ impl World {
                     count: *count,
                 }])
             }
+            Action::RepayDebt => self.repay(npc()?),
             Action::Pay { copper } => {
                 let person = npc()?;
                 let (paid, spent) = self.party_pays(*copper);
