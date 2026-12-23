@@ -11,6 +11,11 @@
 //! terrain, and W or S walks the view along a road):
 //! `cargo bevy -- --view 3d [data file]`.
 //!
+//! Add `--capture <folder>` to measure the 3D view: it plays fixed camera
+//! paths, writes frame times, pictures and a shimmer score to the folder,
+//! and closes. Use a release build for real frame times:
+//! `cargo run --release -p varif-bevy -- --capture out`.
+//!
 //! The web build (`trunk build` in this crate's folder) has no editor and no
 //! files: it plays the data built into the program.
 
@@ -23,7 +28,12 @@ use varif_bevy::render::view2d::strategic_view::GameLayout;
 use varif_bevy::{InsertWorld, VarifGamePlugins, View, DEFAULT_DATA};
 
 fn main() {
-    let Arguments { edit, view, path } = arguments().unwrap_or_else(fail);
+    let Arguments {
+        edit,
+        view,
+        capture,
+        path,
+    } = arguments().unwrap_or_else(fail);
     let mut app = App::new();
     app.add_plugins(default_plugins(edit))
         // After Bevy's plugins, so this overwrites the sprite shader they embedded.
@@ -31,6 +41,8 @@ fn main() {
         .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.06)));
     if edit {
         open_editor(&mut app, &path);
+    } else if let Some(folder) = capture {
+        capture_view(&mut app, &path, &folder);
     } else {
         app.add_plugins(VarifGamePlugins { view })
             .insert_world(game_world(&path));
@@ -47,6 +59,8 @@ struct Arguments {
     edit: bool,
     /// `--view 2d` or `--view 3d`: which view draws the world.
     view: View,
+    /// `--capture <folder>`: measure the 3D view and close.
+    capture: Option<String>,
     /// The data path, or the default.
     path: String,
 }
@@ -54,6 +68,7 @@ struct Arguments {
 fn arguments() -> Result<Arguments, String> {
     let mut edit = false;
     let mut view = View::default();
+    let mut capture = None;
     let mut path = None;
     let mut args = env::args().skip(1);
     while let Some(argument) = args.next() {
@@ -63,6 +78,9 @@ fn arguments() -> Result<Arguments, String> {
             let name = args.next().unwrap_or_default();
             view = View::from_name(&name)
                 .ok_or_else(|| format!("--view takes 2d or 3d, not \"{name}\"."))?;
+        } else if argument == "--capture" {
+            let folder = args.next().filter(|folder| !folder.starts_with("--"));
+            capture = Some(folder.ok_or("--capture takes a folder to write to.")?);
         } else if path.is_none() {
             path = Some(argument);
         }
@@ -70,6 +88,7 @@ fn arguments() -> Result<Arguments, String> {
     Ok(Arguments {
         edit,
         view,
+        capture,
         path: path.unwrap_or_else(|| DEFAULT_DATA.to_string()),
     })
 }
@@ -123,6 +142,23 @@ fn game_world(path: &str) -> varif_core::World {
 #[cfg(target_arch = "wasm32")]
 fn game_world(_path: &str) -> varif_core::World {
     varif_bevy::load_built_in_world().unwrap_or_else(fail)
+}
+
+/// Plays and measures the 3D view, in place of the game.
+#[cfg(not(target_arch = "wasm32"))]
+fn capture_view(app: &mut App, path: &str, folder: &str) {
+    use varif_bevy::render::view3d::capture::{hold_still, CapturePlugin};
+    let mut world = game_world(path);
+    hold_still(&mut world);
+    app.add_plugins(VarifGamePlugins { view: View::ThreeD })
+        .add_plugins(CapturePlugin::new(folder).unwrap_or_else(fail))
+        .insert_world(world);
+}
+
+/// The web has no files to write.
+#[cfg(target_arch = "wasm32")]
+fn capture_view(_app: &mut App, _path: &str, _folder: &str) {
+    fail::<()>("This build has no capture.".to_string());
 }
 
 /// Reads `map_layout.ron` beside the data, as the data checks do. Without

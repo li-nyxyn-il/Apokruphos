@@ -39,12 +39,16 @@
 //! Plants and the other scattered props stand on the near terrain as
 //! placeholder shapes ([`plants`]).
 //!
+//! `cargo bevy -- --capture <folder>` measures it all ([`capture`]).
+//!
 //! In first person the view turns to whoever is speaking ([`talk`]).
 //!
 //! Step 61 adds small life ([`small_life`]): chimney smoke at meal hours,
 //! leaning with the visual weather's wind, and glints on the water, both
 //! read-only views of the world.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod capture;
 pub mod clouds;
 pub mod compass;
 pub mod effects;
