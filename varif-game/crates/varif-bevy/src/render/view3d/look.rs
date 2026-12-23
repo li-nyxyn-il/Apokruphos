@@ -1,12 +1,10 @@
-//! Mouse look and the in-game cursor (asked for in the 16 Dec playtest:
+//! Mouse look (asked for in the 16 Dec playtest:
 //! turning only while the right button is held was close to unplayable).
 //!
 //! The 3D view's mouse is in one of two modes ([`PointerMode`]):
 //!
-//! - **Cursor.** The game draws its own pointer, a pixel-art arrow at the
-//!   canvas's scale ([`GameCursor`]), in place of the system's, which is
-//!   hidden over the window. It presses the HUD's buttons. Right-drag still
-//!   turns the camera.
+//! - **Cursor.** The quill ([`crate::render::cursor`]) shows and presses the
+//!   HUD's buttons. Right-drag still turns the camera.
 //! - **Look.** The pointer is locked to the window and hidden, and moving
 //!   the mouse turns the camera with no button held ([`super::rig`]).
 //!
@@ -21,16 +19,13 @@
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::MouseButton;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use super::params::MouseAndKeys;
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::OpenPages;
 use crate::game::{GameWorld, Mode};
-use crate::render::camera::CanvasFit;
 use crate::render::hud::{on_panel, BlocksTaps};
-use crate::render::palette::{Palette, SwatchMode};
 
 /// The key that switches between the cursor and mouse look.
 pub const SWITCH_KEY: KeyCode = KeyCode::KeyC;
@@ -39,17 +34,10 @@ pub const SWITCH_KEY: KeyCode = KeyCode::KeyC;
 /// pointer counts as let go.
 pub const LOCK_GRACE_FRAMES: u32 = 10;
 
-/// The game's own pointer, an arrow in art pixels: `#` outline, `o` fill.
-/// Its tip, the top-left pixel, is the hot spot.
-pub const ARROW: [&str; 13] = [
-    "#.......", "##......", "#o#.....", "#oo#....", "#ooo#...", "#oooo#..", "#ooooo#.", "#oooooo#",
-    "#ooo####", "#o#o#...", "##.#o#..", "#..#o#..", "....##..",
-];
-
 /// What the mouse does in the 3D view.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PointerMode {
-    /// The game's cursor shows and points at things.
+    /// The quill shows and points at things.
     #[default]
     Cursor,
     /// The pointer is locked and moving the mouse turns the camera.
@@ -83,22 +71,16 @@ pub fn next_mode(mode: PointerMode, input: LookInput) -> PointerMode {
     }
 }
 
-/// The node that draws the game's cursor.
-#[derive(Component)]
-pub struct GameCursor;
-
-/// Adds mouse look and the game's cursor to the 3D view.
+/// Adds mouse look to the 3D view.
 pub(crate) fn build_look(app: &mut App) {
-    app.init_resource::<PointerMode>()
-        .add_systems(Startup, spawn_game_cursor)
-        .add_systems(
-            Update,
-            (switch_pointer_mode, apply_pointer_mode, place_game_cursor)
-                .chain()
-                // The click that locks the pointer is read as a press first.
-                .after(crate::input::read_pointer)
-                .before(crate::game::GameSet::Presentation),
-        );
+    app.init_resource::<PointerMode>().add_systems(
+        Update,
+        (switch_pointer_mode, apply_pointer_mode)
+            .chain()
+            // The click that locks the pointer is read as a press first.
+            .after(crate::input::read_pointer)
+            .before(crate::game::GameSet::Presentation),
+    );
 }
 
 /// Whether the mouse may look round now: in the world, with nothing open
@@ -188,8 +170,7 @@ fn switch_pointer_mode(
     pointer.set_if_neq(next_mode(*pointer, input));
 }
 
-/// Locks and hides the system pointer while looking, and hides it in
-/// favour of the game's cursor otherwise.
+/// Locks and hides the pointer while looking, and shows it otherwise.
 fn apply_pointer_mode(
     pointer: Res<PointerMode>,
     mut windows: Query<&mut CursorOptions, With<PrimaryWindow>>,
@@ -197,94 +178,13 @@ fn apply_pointer_mode(
     let Ok(mut options) = windows.single_mut() else {
         return;
     };
-    let grab_mode = match *pointer {
-        PointerMode::Cursor => CursorGrabMode::None,
-        PointerMode::Look => CursorGrabMode::Locked,
+    let (grab_mode, visible) = match *pointer {
+        PointerMode::Cursor => (CursorGrabMode::None, true),
+        PointerMode::Look => (CursorGrabMode::Locked, false),
     };
-    if options.grab_mode != grab_mode || options.visible {
+    if options.grab_mode != grab_mode || options.visible != visible {
         options.grab_mode = grab_mode;
-        options.visible = false;
-    }
-}
-
-/// The arrow as an image: outline and fill from the palette's darkest and
-/// lightest core colours, the rest clear.
-pub fn arrow_image(palette: &Palette) -> Image {
-    let colour = |rgb| palette.swatches[usize::from(palette.nearest(rgb, &[SwatchMode::Core]))].rgb;
-    let (ink, fill) = (colour([0, 0, 0]), colour([255, 255, 255]));
-    let (width, height) = (ARROW[0].len() as u32, ARROW.len() as u32);
-    let data = ARROW
-        .iter()
-        .flat_map(|row| row.chars())
-        .flat_map(|pixel| match pixel {
-            '#' => [ink[0], ink[1], ink[2], 255],
-            'o' => [fill[0], fill[1], fill[2], 255],
-            _ => [0; 4],
-        })
-        .collect();
-    Image::new(
-        Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        Default::default(),
-    )
-}
-
-fn spawn_game_cursor(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let image = images.add(arrow_image(&Palette::bundled()));
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            display: Display::None,
-            ..default()
-        },
-        ImageNode::new(image),
-        GlobalZIndex(i32::MAX),
-        GameCursor,
-        Name::new("Game cursor"),
-    ));
-}
-
-/// Puts the game's cursor at the pointer, one screen pixel per art pixel
-/// of the canvas, and hides it while looking or with the pointer outside.
-fn place_game_cursor(
-    pointer: Res<PointerMode>,
-    fit: Option<Res<CanvasFit>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    mut cursors: Query<&mut Node, With<GameCursor>>,
-) {
-    let Ok(window) = windows.single() else {
-        return;
-    };
-    let at = (*pointer == PointerMode::Cursor)
-        .then(|| window.cursor_position())
-        .flatten();
-    let art_pixel = fit.map_or(1, |fit| fit.scale) as f32 / window.scale_factor();
-    for mut node in &mut cursors {
-        let next = match at {
-            Some(at) => Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(at.x),
-                top: Val::Px(at.y),
-                width: Val::Px(ARROW[0].len() as f32 * art_pixel),
-                height: Val::Px(ARROW.len() as f32 * art_pixel),
-                display: Display::Flex,
-                ..default()
-            },
-            None => Node {
-                position_type: PositionType::Absolute,
-                display: Display::None,
-                ..default()
-            },
-        };
-        if *node != next {
-            *node = next;
-        }
+        options.visible = visible;
     }
 }
 
@@ -349,21 +249,5 @@ mod tests {
         };
         assert_eq!(yaw_after(PointerMode::Cursor), CameraRig::default().yaw);
         assert_ne!(yaw_after(PointerMode::Look), CameraRig::default().yaw);
-    }
-
-    #[test]
-    fn the_arrow_is_two_palette_colours_on_clear() {
-        let palette = Palette::bundled();
-        let image = arrow_image(&palette);
-        let data = image.data.expect("the arrow has pixels");
-        let colours: std::collections::BTreeSet<[u8; 4]> = data
-            .chunks(4)
-            .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
-            .collect();
-        assert_eq!(colours.len(), 3, "outline, fill and clear");
-        for colour in colours.into_iter().filter(|colour| colour[3] == 255) {
-            let rgb = [colour[0], colour[1], colour[2]];
-            assert!(palette.swatches.iter().any(|swatch| swatch.rgb == rgb));
-        }
     }
 }

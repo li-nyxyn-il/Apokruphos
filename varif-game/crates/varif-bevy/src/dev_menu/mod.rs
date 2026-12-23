@@ -70,6 +70,8 @@ impl Plugin for DevMenuPlugin {
             auto_create_primary_context: false,
             // Keys and clicks egui is using do not reach the game.
             enable_absorb_bevy_input_system: true,
+            // The quill stays the cursor over the menu too.
+            enable_cursor_icon_updates: false,
             ..default()
         })
         .add_systems(
