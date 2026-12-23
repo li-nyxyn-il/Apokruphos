@@ -12,6 +12,7 @@ use crate::character::{Item, ItemType};
 use crate::command::{AdvanceKind, CommandError, Event};
 use crate::deeds::{Deed, FoeKind};
 use crate::faction::{FactionId, RoleId};
+use crate::favor::{Beyond, KILL_THE_YIELDED};
 use crate::ids::PersonId;
 use crate::mob::{mob, MobId, HORSE};
 use crate::skills::TENDING_TENTHS;
@@ -87,6 +88,10 @@ pub struct ActiveFight {
     /// left (C6).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub fates_due: BTreeSet<ActorKey>,
+    /// The fallen foe whose killing the player has been warned against
+    /// ([`crate::favor`]). Choosing it again kills them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warned: Option<ActorKey>,
     /// Which species each animal fighter is (C5).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mobs: BTreeMap<ActorKey, MobId>,
@@ -142,6 +147,9 @@ impl World {
                     fighter.mount = self.mount_for(id);
                 }
                 let mut profile = self.ai_profile(id, cell);
+                if side == FOES {
+                    profile.morale = self.shaken(profile.morale);
+                }
                 // The player leads the party; the person the fight is with
                 // leads the foes.
                 profile.leader = i == 0;
@@ -170,6 +178,7 @@ impl World {
             seconds: 0,
             reported: BTreeSet::new(),
             fates_due: BTreeSet::new(),
+            warned: None,
             mobs: BTreeMap::new(),
             haunters: BTreeMap::new(),
             roamed_from: None,
@@ -193,6 +202,10 @@ impl World {
             None => Combatant::new(key, side, cell),
         };
         fighter.rites.kraiark = self.is_kraiark(id);
+        if person.is_player() {
+            fighter.first_round_hit = self.favor.gift(Beyond::Khodos);
+            fighter.drain_spared = self.favor.gift(Beyond::Ilys);
+        }
         Ok(fighter)
     }
 
@@ -337,6 +350,11 @@ impl World {
             }
         }
         true
+    }
+
+    /// A foe's morale with what Demios's gift takes off it.
+    pub(super) fn shaken(&self, morale: i32) -> i32 {
+        (morale - self.favor.gift(Beyond::Demios) as i32).max(1)
     }
 
     pub(super) fn ai_profile(&self, id: PersonId, post: Cell) -> AiProfile {
@@ -648,6 +666,18 @@ impl World {
         }
         let mob = active.mob_of(fighter).cloned();
         let person = active.person_of(fighter);
+        // Killing someone who yielded is a grave act: the first time it is
+        // chosen only warns, and the second does it.
+        let yielded = active.fight.fighter(fighter).map(|f| f.standing) == Some(Standing::Yielded);
+        let grave = fate == Fate::Kill && yielded && mob.is_none();
+        if grave && active.warned != Some(fighter) {
+            if let Some(active) = self.fight.as_mut() {
+                active.warned = Some(fighter);
+            }
+            return Ok(vec![Event::GraveActWarned {
+                act: KILL_THE_YIELDED.to_string(),
+            }]);
+        }
         let mut events = match mob {
             Some(mob) => {
                 if !matches!(fate, Fate::Kill | Fate::Leave) {
@@ -663,8 +693,12 @@ impl World {
                 self.apply_fate(person, fate, by, Side::PARTY)
             }
         };
+        if grave {
+            events.extend(self.offend(KILL_THE_YIELDED)?);
+        }
         if let Some(active) = self.fight.as_mut() {
             active.fates_due.remove(&fighter);
+            active.warned = None;
         }
         let active = self.fight.as_ref().expect("checked");
         if active.fates_due.is_empty() {
@@ -1032,14 +1066,19 @@ impl World {
     pub(crate) fn heal_wounds(&mut self, days: u32, party_only: bool, events: &mut Vec<Event>) {
         // Whoever tends best tends the whole party, horses too.
         let tending = self.party_tending() * TENDING_TENTHS;
+        // The Grymsiere's gift, in percent, is the player's own.
+        let blood = self.favor.gift(Beyond::Grymsiere);
         for (index, person) in self.people.iter_mut().enumerate() {
             if person.dead || (party_only && !person.in_party) {
                 continue;
             }
+            let mut tended = if person.in_party { tending } else { 0 };
+            if person.is_player() {
+                tended += blood / 10;
+            }
             let Some(sheet) = person.sheet.as_mut() else {
                 continue;
             };
-            let tended = if person.in_party { tending } else { 0 };
             sheet.wounds.retain_mut(|wound| {
                 if wound.heal(days, tended) {
                     return true;

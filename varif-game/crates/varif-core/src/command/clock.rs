@@ -177,14 +177,16 @@ impl World {
                     mode: TravelMode::OnFoot,
                     terrain: Terrain::Road,
                 },
+                self.world_time(),
                 1,
             );
         }
         let mut left = minutes;
         while left > 0 {
             let chunk = left.min(MINUTES_PER_HOUR - self.minute);
+            let from = self.world_time();
             self.add_minutes(chunk, events);
-            self.accrue_fatigue(self.activity, chunk);
+            self.accrue_fatigue(self.activity, from, chunk);
             // Walking across a town is walking: on foot, as on a road.
             let walking = self.town_walk_minutes_left().min(chunk);
             self.accrue_fatigue(
@@ -192,6 +194,7 @@ impl World {
                     mode: TravelMode::OnFoot,
                     terrain: Terrain::Road,
                 },
+                from,
                 walking,
             );
             self.walk_for(chunk, events);

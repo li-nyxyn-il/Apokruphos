@@ -300,6 +300,16 @@ pub struct Combatant {
     /// Ranks in Riding, which spare the horse.
     #[serde(default, skip_serializing_if = "no_rank")]
     pub riding: u32,
+    /// Added to this fighter's chance to hit in the first round of the fight,
+    /// after which it is 0 (Khodos's gift, [`crate::favor`]).
+    #[serde(default, skip_serializing_if = "no_rank")]
+    pub first_round_hit: u32,
+    /// How many percent less a spirit drains from this fighter (Ilys's gift).
+    #[serde(default, skip_serializing_if = "no_rank")]
+    pub drain_spared: u32,
+    /// Hundredths of a point spared that do not make a whole one yet.
+    #[serde(default, skip_serializing_if = "no_rank")]
+    pub spared_carry: u32,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -340,6 +350,9 @@ impl Combatant {
             rites: RiteLore::default(),
             weapon_rank: 0,
             riding: 0,
+            first_round_hit: 0,
+            drain_spared: 0,
+            spared_carry: 0,
         }
     }
 
@@ -406,6 +419,9 @@ impl Combatant {
             rites: RiteLore::from_sheet(sheet),
             weapon_rank: sheet.skill(weapon.class.skill()),
             riding: sheet.skill(Skill::Riding),
+            first_round_hit: 0,
+            drain_spared: 0,
+            spared_carry: 0,
         }
     }
 

@@ -31,6 +31,7 @@ pub mod encounter;
 pub mod ending;
 pub mod faction;
 pub mod fatigue;
+pub mod favor;
 pub mod ids;
 pub mod interpret;
 pub mod journal;
@@ -139,6 +140,7 @@ pub use faction::{
 pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
+pub use favor::{beyond_book, standing_name, Beyond, Favor, CHOSEN, DOUBT, FAVOURED, FORSAKEN};
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use interpret::{Understanding, TALK_LEVEL};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};

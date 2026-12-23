@@ -38,6 +38,8 @@ pub enum HudAction {
     MakeCamp,
     Rest,
     PackUp,
+    /// Do penance to the Beyond whose krypt this is.
+    Penance,
     /// Study a tongue with whoever teaches it here.
     Study(Tongue),
     /// In camp, the surest speaker says the rite over the oldest haunt that
@@ -375,6 +377,7 @@ pub(crate) fn perform_actions(
             HudAction::MakeCamp => Command::MakeCamp,
             HudAction::Rest => Command::Rest,
             HudAction::PackUp => Command::PackUp,
+            HudAction::Penance => Command::DoPenance,
             HudAction::Study(tongue) => Command::Study { tongue: *tongue },
             HudAction::SpeakRite => match game.0.camp_rites().into_iter().next() {
                 Some(rite) => Command::SpeakRite {

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::character::{Akstada, Item, ItemType};
 use crate::faction::{FactionId, RoleId};
+use crate::favor::Beyond;
 use crate::ids::PersonId;
 use crate::interpret::Understanding;
 use crate::knowledge::Knowledge;
@@ -266,6 +267,12 @@ pub enum Condition {
     KnownFor(Tone),
     /// The tale with this key has reached the place the party is at.
     HeardTale(String),
+    /// The player stands at least this well with a Beyond, from -1 (Forsaken)
+    /// to 3 (Chosen). `at_least: 0` asks that they are not forsaken.
+    Favor {
+        beyond: Beyond,
+        at_least: i32,
+    },
     /// A flag is set in the world.
     Flag(String),
     /// The world clock is in the hours, ends included. Wraps past midnight
@@ -455,6 +462,13 @@ pub enum Action {
         /// From 1 to 3.
         size: u32,
     },
+    /// The player does something that offends a Beyond, by its key in
+    /// `data/beyonds.ron` ([`crate::favor`]). The choice it is on asks the
+    /// player again, with a warning, before anything on it is done.
+    GraveAct(String),
+    /// The player understands a Divine Insight, by its key in
+    /// `data/beyonds.ron`.
+    Insight(String),
 }
 
 /// What a merchant is asked to open a trade, offered at every hub after the
@@ -636,6 +650,7 @@ impl Condition {
                 let heard = world.tales_at(world.party_at);
                 heard.iter().any(|tale| &tale.key == key)
             }
+            Condition::Favor { beyond, at_least } => world.favor.standing(*beyond) >= *at_least,
             Condition::Flag(flag) => world.flags.contains(flag),
             Condition::HourBetween { from, to } => {
                 if from <= to {

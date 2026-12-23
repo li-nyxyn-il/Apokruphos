@@ -131,6 +131,13 @@ pub enum CommandError {
     /// Nobody here can teach the tongue: no fluent companion in camp, and no
     /// nedia that has it.
     NobodyTeaches(Tongue),
+    /// No act in `data/beyonds.ron` has this key.
+    UnknownGraveAct(String),
+    /// No Insight in `data/beyonds.ron` has this key.
+    UnknownInsight(String),
+    /// The party is not at the krypt of a Beyond that has forsaken the
+    /// player.
+    NoPenanceHere,
     /// The player speaks it fluently already, and no study goes further.
     NothingToLearn(Tongue),
     /// The player has had a lesson today.
@@ -500,6 +507,11 @@ impl fmt::Display for CommandError {
             }
             CommandError::AlreadyCamped => write!(f, "the party is already camped"),
             CommandError::NotCamped => write!(f, "the party is not camped"),
+            CommandError::UnknownGraveAct(key) => write!(f, "there is no grave act \"{key}\""),
+            CommandError::UnknownInsight(key) => write!(f, "there is no Insight \"{key}\""),
+            CommandError::NoPenanceHere => {
+                write!(f, "there is no penance to do here")
+            }
             CommandError::SkillLocked(lock) => match lock {
                 SkillLock::NoPoints => write!(f, "there is no skill point to spend"),
                 SkillLock::Mastered(skill) => {

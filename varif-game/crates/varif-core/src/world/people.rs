@@ -5,6 +5,7 @@ use crate::caravan::{caravan_choice, CARAVANS_NODE};
 use crate::dialogue::{
     lift_haunt_choice, litany_choice, repay_choice, surrender_choice, trade_choice,
 };
+use crate::favor::{doubt_node, DOUBT};
 use crate::interpret::{pointing_node, POINTING};
 use crate::rites::TEACH_LITANY_ATTITUDE;
 use crate::trade::trade_book;
@@ -545,6 +546,9 @@ impl World {
         }
         if key == POINTING {
             return Some(pointing_node());
+        }
+        if key == DOUBT {
+            return Some(doubt_node());
         }
         match key.split_once('/') {
             Some((quest, node)) => {

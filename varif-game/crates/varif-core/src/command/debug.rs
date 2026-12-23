@@ -10,6 +10,7 @@
 use super::*;
 use crate::calendar::DAYS_PER_YEAR;
 use crate::combat::Wound;
+use crate::favor::Beyond;
 use crate::mythos::Tone;
 use crate::skills::MAX_RANK;
 use crate::tongues::FLUENT;
@@ -178,6 +179,8 @@ pub enum DebugCommand {
     StartTale { tone: Tone, size: u32 },
     /// Make everyone forget every tale.
     ForgetTales,
+    /// Set the player's standing with a Beyond, from -1 to 3.
+    SetFavor { beyond: Beyond, standing: i32 },
     /// Set how far a person has studied a tongue, from 0 to 6. What a linked
     /// tongue gives comes on top. Their last fluent tongue stays.
     SetTongue {
@@ -457,6 +460,10 @@ impl World {
             }
             DebugCommand::ForgetTales => {
                 self.tales.clear();
+                Vec::new()
+            }
+            DebugCommand::SetFavor { beyond, standing } => {
+                self.favor.pin(beyond, standing);
                 Vec::new()
             }
             DebugCommand::SetTongue {
@@ -774,6 +781,9 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         } => format!("{} set to rank {rank} in {}", who(person), skill.name()),
         DebugCommand::StartTale { tone, size } => {
             format!("a tale of size {size}, {}, started here", tone.name())
+        }
+        DebugCommand::SetFavor { beyond, standing } => {
+            format!("standing with {} set to {standing}", beyond.title())
         }
         DebugCommand::ForgetTales => "every tale forgotten".into(),
         DebugCommand::SetTongue {
