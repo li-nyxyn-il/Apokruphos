@@ -14,6 +14,8 @@ pub mod input;
 pub mod render;
 pub mod settings;
 pub mod storage;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod window_icon;
 
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
