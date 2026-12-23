@@ -620,6 +620,20 @@ pub enum Event {
         fighter: ActorKey,
         by: Option<PersonId>,
     },
+    /// Who keeps the night watch in camp changed. `None`: nobody.
+    WatchSet {
+        watcher: Option<PersonId>,
+    },
+    /// The party came to a leaguestone by the road, or passed one, which is
+    /// now `back` behind it.
+    LeaguestoneReached {
+        back: Distance,
+    },
+    /// The camp just made is at a leaguestone, which keeps wraiths away.
+    CampedAtLeaguestone,
+    /// A haunting spirit attacked a camp with a watch or a leaguestone, so
+    /// the party starts the fight warded.
+    CampWarded,
     /// A spirit began to haunt the player (combat spec 9.1, C8): it takes
     /// [`crate::combat::HAUNT_RESILIENCE_PENALTY`] off the player's maximum
     /// resilience until a proper rite ends it.

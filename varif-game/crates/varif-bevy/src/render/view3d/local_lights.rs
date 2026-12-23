@@ -43,6 +43,7 @@ use crate::game::GameWorld;
 use crate::render::camera::WORLD_LAYER;
 use crate::render::fight::FightScreen;
 use crate::render::palette::Palette;
+use crate::settings::{Settings, Shadows};
 
 /// The glowing hearts' silhouette ID in the ID target, under the party's 510
 /// (spec §3.4).
@@ -640,6 +641,7 @@ impl GlowAssets<'_> {
 pub(crate) fn light_local_lights(
     mut commands: Commands,
     lights: Res<LocalLights>,
+    settings: Res<Settings>,
     time: Res<Time>,
     mut assets: GlowAssets,
     mut lit: Query<(Entity, &LightKey, &mut PointLight, &mut Transform)>,
@@ -662,7 +664,7 @@ pub(crate) fn light_local_lights(
         }
     }
     let tick = light_tick(time.elapsed_secs_f64());
-    let shadowed = shadow_caster(&lights.0);
+    let shadowed = shadow_caster(&lights.0).filter(|_| settings.graphics().shadows != Shadows::Off);
     let mut wanted: BTreeMap<LightKey, &LocalLight> =
         lights.0.iter().map(|light| (light.key, light)).collect();
     let burning = |light: &LocalLight| {

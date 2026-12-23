@@ -194,6 +194,10 @@ impl Fight {
                     Order::Flee if self.grid.exits.is_empty() => {
                         return Err(PlanError::NoExit(actor));
                     }
+                    Order::CallName { target } if self.fighters[target].side != fighter.side => {
+                        let target = *target;
+                        return Err(PlanError::NotAnAlly { actor, target });
+                    }
                     Order::Rite { .. } if !fighter.rites.litany => {
                         return Err(PlanError::NoLitany(actor));
                     }
@@ -654,6 +658,25 @@ impl Fight {
                 continue;
             };
             match order {
+                Order::CallName { target } => {
+                    let from = fighter.cell;
+                    // They must be there to answer.
+                    let friend = self
+                        .fighters
+                        .get_mut(&target)
+                        .filter(|t| t.is_up() && RangeBand::Engaged.reaches(from, t.cell));
+                    events.push(match friend {
+                        Some(friend) => {
+                            friend.ward = WARD_ROUNDS;
+                            CombatEvent::NameCalled {
+                                actor: key,
+                                target,
+                                rounds: WARD_ROUNDS,
+                            }
+                        }
+                        None => CombatEvent::NameUnanswered { actor: key, target },
+                    });
+                }
                 Order::Ward => {
                     fighter.ward = WARD_ROUNDS;
                     events.push(CombatEvent::Warded {
@@ -847,7 +870,7 @@ impl Fight {
                         lands_on,
                     });
                 }
-                Order::Ward | Order::Dismount => {
+                Order::Ward | Order::CallName { .. } | Order::Dismount => {
                     let steps = order.fixed_steps(false).expect("fixed length");
                     if n + steps - 1 > SUB_STEPS {
                         runner.queue.clear();

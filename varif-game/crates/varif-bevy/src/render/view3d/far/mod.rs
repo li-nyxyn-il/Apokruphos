@@ -1,6 +1,7 @@
 //! The far terrain (Pixel Vista roadmap steps 45 and 57, spec §2.1 and
 //! §2.4): rings of coarser and coarser ground round the near terrain, out
-//! to level 11, about 524 km either way.
+//! to level 11, about 524 km either way, or as far as the player has set
+//! ([`crate::settings::Graphics::far_levels`]).
 //!
 //! - **Levels.** Level `k` (1 to [`FAR_LEVELS`]) is a square grid of
 //!   [`LEVEL_QUADS`] × [`LEVEL_QUADS`] quads, 2^`k` cells (2^(`k`+1) m)
@@ -58,21 +59,27 @@ use varif_core::{
 
 use super::ground::{to_bevy_mesh, GroundOrigin};
 use super::params::GroundView;
-use super::stream::VIEW_RADIUS;
 use super::surface::{
     SurfaceLighting, PLACEHOLDER_SUN_DIR, SURFACE_FLAG_FAR_SHADOW, SURFACE_FLAG_SHADE_STEP,
     SURFACE_ID_GROUND, SURFACE_ID_SKIRT, SURFACE_ID_WATER,
 };
 use super::terrain::{TerrainColours, TerrainMesh, CELL_METRES};
 use crate::render::palette::Palette;
+use crate::settings::Settings;
 
-/// The coarsest level drawn (the roadmap, step 57: out to level 11).
-/// The spec's minimum-spec budget (§7) is 10 levels; this is the one
-/// number to lower if the frame budget is not met.
+/// The coarsest level ever drawn (the roadmap, step 57: out to level 11).
+/// The spec's minimum-spec budget (§7) is 10 levels. The settings page draws
+/// fewer on a machine that cannot keep up.
 pub const FAR_LEVELS: u32 = 11;
 
 /// Quads across a level (spec §2.1: 256 × 256 vertices a level).
 pub const LEVEL_QUADS: i32 = 256;
+
+/// How far level `level` reaches from the focus, in metres: 512 m for level 1
+/// and twice as far for each after it.
+pub const fn level_reach(level: u32) -> f32 {
+    (LEVEL_QUADS / 2 * (1 << level)) as f32 * CELL_METRES
+}
 
 /// How far below the edge of level 1's hole its skirt hangs, in metres:
 /// more than the near terrain's local relief and its rounding.
@@ -161,27 +168,25 @@ fn snap(v: i32, m: i32) -> i32 {
     (v + m / 2).div_euclid(m) * m
 }
 
-/// The near terrain's square for a focus: the 7 × 7 chunks round its
+/// The near terrain's square for a focus: the chunks within `radius` of its
 /// chunk, in cell corners.
-pub fn near_square(focus: WorldCell) -> ((i32, i32), (i32, i32)) {
+pub fn near_square(focus: WorldCell, radius: i32) -> ((i32, i32), (i32, i32)) {
     let c = focus.chunk();
     (
+        ((c.x - radius) * CHUNK_SIZE, (c.y - radius) * CHUNK_SIZE),
         (
-            (c.x - VIEW_RADIUS) * CHUNK_SIZE,
-            (c.y - VIEW_RADIUS) * CHUNK_SIZE,
-        ),
-        (
-            (c.x + VIEW_RADIUS + 1) * CHUNK_SIZE,
-            (c.y + VIEW_RADIUS + 1) * CHUNK_SIZE,
+            (c.x + radius + 1) * CHUNK_SIZE,
+            (c.y + radius + 1) * CHUNK_SIZE,
         ),
     )
 }
 
-/// Every level's square for a focus, level 1 first.
-pub fn frames(focus: WorldCell) -> Vec<LevelFrame> {
-    let mut hole = near_square(focus);
+/// The squares of the first `levels` levels for a focus, level 1 first, round
+/// near terrain of `near_radius` chunks.
+pub fn frames(focus: WorldCell, near_radius: i32, levels: u32) -> Vec<LevelFrame> {
+    let mut hole = near_square(focus, near_radius);
     let drop_origin = (snap(focus.x, DROP_SNAP), snap(focus.y, DROP_SNAP));
-    (1..=FAR_LEVELS)
+    (1..=levels)
         .map(|level| {
             let spacing = 1 << level;
             let centre = (snap(focus.x, 2 * spacing), snap(focus.y, 2 * spacing));
@@ -710,14 +715,15 @@ pub(crate) fn stream_far_terrain(
     view: GroundView,
     far: Option<ResMut<FarTerrain>>,
     lighting: Option<Res<SurfaceLighting>>,
+    settings: Res<Settings>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let GroundView {
         ground,
         material,
         origin,
+        stream,
         focus,
-        ..
     } = view;
     let (Some(ground), Some(focus), Some(origin), Some(mut far), Some(material)) =
         (ground, focus, origin, far, material)
@@ -725,7 +731,12 @@ pub(crate) fn stream_far_terrain(
         return;
     };
     let far = &mut *far;
-    let levels = FAR_LEVELS as usize;
+    let graphics = settings.graphics();
+    let levels = graphics.far_levels as usize;
+    // The levels past a render distance just made shorter.
+    for (_, level) in far.drawn.drain(levels.min(far.drawn.len())..).flatten() {
+        commands.entity(level).despawn();
+    }
     far.drawn.resize_with(levels, || None);
     far.building.resize_with(levels, || None);
     far.ready.resize_with(levels, || None);
@@ -742,7 +753,10 @@ pub(crate) fn stream_far_terrain(
     }
     let sun_dir = lighting.map_or(PLACEHOLDER_SUN_DIR.normalize(), |l| l.sun_dir);
     let sun = sun_dir.to_array().map(f32::to_bits);
-    let wanted: Vec<BuildKey> = frames(focus.cell)
+    let near_radius = stream
+        .and_then(|stream| stream.near_radius)
+        .unwrap_or(graphics.near_radius);
+    let wanted: Vec<BuildKey> = frames(focus.cell, near_radius, graphics.far_levels)
         .into_iter()
         .map(|frame| BuildKey { frame, sun })
         .collect();

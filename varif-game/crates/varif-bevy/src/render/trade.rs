@@ -713,7 +713,7 @@ fn show_screen(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::game::travel::HudAction;
     use crate::render::camera::ScreenCamera;
@@ -829,7 +829,7 @@ mod tests {
 
     /// The whole game past the title in a window `width` wide, with the real
     /// interface layout and no renderer.
-    fn trade_app(world: VarifWorld, width: u32) -> App {
+    pub(crate) fn laid_out_app(world: VarifWorld, width: u32, view: View) -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -851,7 +851,7 @@ mod tests {
         ))
         .init_asset::<StandardMaterial>()
         .init_asset::<TextureAtlasLayout>()
-        .add_plugins(VarifGamePlugins { view: View::TwoD })
+        .add_plugins(VarifGamePlugins { view })
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             100,
         )))
@@ -874,6 +874,10 @@ mod tests {
             .set(Mode::Strategic);
         run(&mut app, 4);
         app
+    }
+
+    fn trade_app(world: VarifWorld, width: u32) -> App {
+        laid_out_app(world, width, View::TwoD)
     }
 
     fn run(app: &mut App, frames: usize) {

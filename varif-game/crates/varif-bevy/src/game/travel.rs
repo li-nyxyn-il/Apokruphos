@@ -17,6 +17,7 @@ use super::mode::Mode;
 use super::playback::PlaybackQueue;
 use super::world_res::GameWorld;
 use super::GameSet;
+use crate::settings::GraphicsChoice;
 
 /// The longest single travel order, as the first-leg test walks: a party
 /// too tired for it camps and rests. ASSUMPTION.
@@ -46,6 +47,9 @@ pub enum HudAction {
     Go(TravelMode),
     /// Give up the places in a caravan.
     LeaveCaravan,
+    /// In camp, pass the night watch to the next of the party, then to
+    /// nobody.
+    Watch,
     /// Switch between turn-based and real time.
     ToggleClock,
     /// Play the queue at once.
@@ -62,6 +66,11 @@ pub enum HudAction {
     /// Make the first-person view narrower, or wider ([`crate::settings`]).
     NarrowView,
     WidenView,
+    /// Open the settings page, or close it
+    /// ([`crate::render::settings_page`]).
+    Settings,
+    /// Make one of its choices.
+    Choose(GraphicsChoice),
 }
 
 /// True while the player looks at the map from inside a town. The view
@@ -80,6 +89,12 @@ pub struct JournalOpen(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PackOpen(pub Option<PackPage>);
 
+/// True while the settings page is open ([`crate::render::settings_page`]).
+/// Like the journal it has the keys and the pointer, and the real-time clock
+/// waits.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SettingsOpen(pub bool);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackPage {
     /// What the party carries, with no merchant.
@@ -89,26 +104,30 @@ pub enum PackPage {
     Stall(PersonId),
 }
 
-/// Whether a page that holds the input is open: the journal or the packs.
+/// Whether a page that holds the input is open: the journal, the packs or
+/// the settings.
 #[derive(SystemParam)]
 pub(crate) struct OpenPages<'w> {
     journal: Option<Res<'w, JournalOpen>>,
     pack: Option<Res<'w, PackOpen>>,
+    settings: Option<Res<'w, SettingsOpen>>,
 }
 
 impl OpenPages<'_> {
     pub fn any(&self) -> bool {
         self.journal.as_ref().is_some_and(|open| open.0)
             || self.pack.as_ref().is_some_and(|open| open.0.is_some())
+            || self.settings.as_ref().is_some_and(|open| open.0)
     }
 
     pub fn changed(&self) -> bool {
         self.journal.as_ref().is_some_and(|open| open.is_changed())
             || self.pack.as_ref().is_some_and(|open| open.is_changed())
+            || self.settings.as_ref().is_some_and(|open| open.is_changed())
     }
 }
 
-/// Whether the journal or the packs may be open: the game is on, nobody is talking or
+/// Whether the journal, the packs or the settings may be open: the game is on, nobody is talking or
 /// fighting, and nothing is playing out.
 fn may_read(world: &VarifWorld, mode: Option<&Mode>, busy: bool) -> bool {
     !busy
@@ -216,6 +235,7 @@ impl Plugin for TravelPlugin {
             .init_resource::<MapOpen>()
             .init_resource::<JournalOpen>()
             .init_resource::<PackOpen>()
+            .init_resource::<SettingsOpen>()
             .add_message::<HudAction>()
             .add_systems(
                 Update,
@@ -244,7 +264,7 @@ pub(crate) struct ActionReads<'w> {
 }
 
 /// What the HUD's actions change: the travel plan, the playback, the note,
-/// the map, the journal and the packs.
+/// the map and the pages.
 #[derive(SystemParam)]
 pub(crate) struct ActionWrites<'w> {
     plan: ResMut<'w, TravelPlan>,
@@ -253,10 +273,11 @@ pub(crate) struct ActionWrites<'w> {
     map_open: ResMut<'w, MapOpen>,
     journal: ResMut<'w, JournalOpen>,
     pack: ResMut<'w, PackOpen>,
+    settings: ResMut<'w, SettingsOpen>,
 }
 
 /// Turns the HUD's actions into commands. Only Skip and Continue work while
-/// the queue plays, and an open journal can always be closed.
+/// the queue plays, and an open page can always be closed.
 pub(crate) fn perform_actions(
     mut actions: MessageReader<HudAction>,
     reads: ActionReads,
@@ -278,6 +299,7 @@ pub(crate) fn perform_actions(
         mut map_open,
         mut journal,
         mut pack,
+        mut settings,
     } = writes;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
     let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
@@ -296,20 +318,27 @@ pub(crate) fn perform_actions(
                 }
                 continue;
             }
-            HudAction::Journal => {
+            // One page is open at a time.
+            HudAction::Journal | HudAction::Pack | HudAction::Settings => {
+                let none_open = !journal.0 && pack.0.is_none() && !settings.0;
                 let mode = mode.as_deref().map(State::get);
-                let open = !journal.0 && pack.0.is_none() && may_read(&game.0, mode, busy);
-                journal.set_if_neq(JournalOpen(open));
-                continue;
-            }
-            HudAction::Pack => {
-                let mode = mode.as_deref().map(State::get);
-                let open = pack.0.is_none() && !journal.0 && may_read(&game.0, mode, busy);
-                pack.set_if_neq(PackOpen(open.then_some(PackPage::Own)));
+                let open = none_open && may_read(&game.0, mode, busy);
+                match action {
+                    HudAction::Journal => {
+                        journal.set_if_neq(JournalOpen(open));
+                    }
+                    HudAction::Pack => {
+                        pack.set_if_neq(PackOpen(open.then_some(PackPage::Own)));
+                    }
+                    // Its choices are the 3D view's alone.
+                    _ => {
+                        settings.set_if_neq(SettingsOpen(open && is_3d));
+                    }
+                }
                 continue;
             }
             // The settings' own ([`crate::settings`]).
-            HudAction::NarrowView | HudAction::WidenView => continue,
+            HudAction::NarrowView | HudAction::WidenView | HudAction::Choose(_) => continue,
             _ if busy => continue,
             // The 3D view turns between the camp and the map by itself.
             HudAction::ToggleMap if is_3d && game.0.camped => continue,
@@ -356,6 +385,9 @@ pub(crate) fn perform_actions(
             },
             HudAction::LeaveCaravan => Command::LeaveCaravan,
             HudAction::Go(mode) => Command::SetTravelMode { mode: *mode },
+            HudAction::Watch => Command::SetWatch {
+                watcher: next_watcher(&game.0),
+            },
             HudAction::ToggleClock => Command::SetTimeMode {
                 mode: game.0.time_mode.other(),
             },
@@ -364,7 +396,7 @@ pub(crate) fn perform_actions(
     }
 }
 
-/// Closes the journal and the packs when something else takes the screen,
+/// Closes the open page when something else takes the screen,
 /// such as a fight forced from the dev menu or a loaded save that is in one,
 /// and a stall once the talk with its merchant is over.
 fn close_pages(
@@ -373,11 +405,15 @@ fn close_pages(
     mode: Option<Res<State<Mode>>>,
     mut journal: ResMut<JournalOpen>,
     mut pack: ResMut<PackOpen>,
+    mut settings: ResMut<SettingsOpen>,
 ) {
     let busy = queue.is_some_and(|queue| queue.0.busy());
     let free = may_read(&game.0, mode.as_deref().map(State::get), busy);
     if journal.0 && !free {
         journal.0 = false;
+    }
+    if settings.0 && !free {
+        settings.0 = false;
     }
     let stays = match pack.0 {
         None => true,
@@ -391,12 +427,29 @@ fn close_pages(
     }
 }
 
+/// Who the watch passes to: the next of the party after whoever has it, and
+/// after the last of them nobody.
+fn next_watcher(world: &VarifWorld) -> Option<PersonId> {
+    let party = world.party_ids();
+    let next = world
+        .watching()
+        .and_then(|now| party.iter().position(|&id| id == now))
+        .map_or(0, |at| at + 1);
+    party.get(next).copied()
+}
+
 /// What the note says of an event, for the few that nothing else on the
-/// screen shows: how a rite over a haunt went.
+/// screen shows: how a rite over a haunt went, the night watch and
+/// leaguestones.
 fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
     matches!(
         event,
-        Event::RiteSpoken { .. } | Event::HauntEnded { .. } | Event::LitanyTaught { .. }
+        Event::RiteSpoken { .. }
+            | Event::HauntEnded { .. }
+            | Event::LitanyTaught { .. }
+            | Event::WatchSet { .. }
+            | Event::LeaguestoneReached { .. }
+            | Event::CampedAtLeaguestone
     )
     .then(|| varif_core::text::event_line(world, event))
 }

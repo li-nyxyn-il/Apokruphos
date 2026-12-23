@@ -46,6 +46,7 @@ use std::path::{Path, PathBuf};
 use varif_core::WorldCell;
 
 use super::clouds::{cloud_level, cloud_reach, cloud_tones, Clouds, CLOUD_FADE, CLOUD_THIN};
+use super::far::{level_reach, FAR_LEVELS};
 use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
 use super::lighting::{linear, LightingDebug, LightingKeys, LightingState};
@@ -59,6 +60,7 @@ use super::talk::Looking;
 use super::targets::EFFECTS_FORMAT;
 use super::terrain::STEP_HEIGHT;
 use crate::render::palette::Palette;
+use crate::settings::Settings;
 
 mod cpu;
 mod passes;
@@ -115,6 +117,12 @@ pub const FIRE_DENSITY: f32 = 6.0;
 pub const HAZE_BANDS: [f32; 4] = [8_000.0, 25_000.0, 80_000.0, 200_000.0];
 /// How much each haze band veils a surface. PLACEHOLDER.
 pub const HAZE_AMOUNTS: [f32; 4] = [0.2, 0.4, 0.6, 0.8];
+/// Where the haze bands begin when the render distance is set short, as
+/// shares of it, unless the weather's begin nearer. PLACEHOLDER.
+pub const SHORT_HAZE_BANDS: [f32; 4] = [0.45, 0.6, 0.75, 0.9];
+/// How much each then veils: the last all of it, in the colour of the sky at
+/// the horizon, so the ground's cut edge does not show. PLACEHOLDER.
+pub const SHORT_HAZE_AMOUNTS: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
 /// The most flames drawn at once: the campfire's, then the nearest torches'.
 pub const MAX_FIRES: usize = 4;
 
@@ -143,6 +151,18 @@ pub fn twinkle(star: &Star, step: u32, share: f32) -> f32 {
     let at = step.wrapping_add(hash / 1_000) % TWINKLE_STEPS;
     let half = TWINKLE_STEPS / 2;
     1.0 - at.abs_diff(half) as f32 / half as f32
+}
+
+/// The haze's edges and amounts with `far_levels` of far terrain drawn: the
+/// weather's own `bands` when that is all of them, or else drawn in to hide
+/// where the ground ends.
+pub fn haze_to(bands: [f32; 4], far_levels: u32) -> ([f32; 4], [f32; 4]) {
+    if far_levels >= FAR_LEVELS {
+        return (bands, HAZE_AMOUNTS);
+    }
+    let reach = level_reach(far_levels);
+    let drawn_in = std::array::from_fn(|i| bands[i].min(reach * SHORT_HAZE_BANDS[i]));
+    (drawn_in, SHORT_HAZE_AMOUNTS)
 }
 
 const NO_SURFACE: f32 = 1e9;
@@ -258,8 +278,10 @@ pub struct EffectsFrame {
     /// The night's stars (step 59); none by day. Each with how far it is
     /// turned to its twinkle colour ([`twinkle`]).
     pub stars: Vec<(Vec3, f32)>,
-    /// The haze band edges in metres, by the weather's visibility (step 60).
+    /// The haze band edges in metres, by the weather's visibility (step 60)
+    /// and the render distance ([`haze_to`]).
     pub haze_bands: [f32; 4],
+    pub haze_amounts: [f32; 4],
     /// The tops of the chimneys smoking now (step 61).
     pub smokes: Vec<Vec3>,
     /// The colours of the sky and the air, and what shows in the sky.
@@ -373,7 +395,7 @@ impl EffectsUniform {
             fires,
             fire_heights: Vec4::from_array(heights),
             haze_bands: Vec4::from_array(frame.haze_bands),
-            haze_amounts: Vec4::from_array(HAZE_AMOUNTS),
+            haze_amounts: Vec4::from_array(frame.haze_amounts),
             dome_cell: frame.dome_cell,
             fire_count: frame.fires.len().min(MAX_FIRES) as u32,
             time_step: frame.time_step,

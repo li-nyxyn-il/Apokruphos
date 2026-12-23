@@ -995,6 +995,33 @@ pub(super) fn rite(world: &mut World, rest: &str) {
     }
 }
 
+/// Shows who keeps the night watch, or sets them by the start of their name.
+pub(super) fn watch(world: &mut World, rest: &str) {
+    let name = |id: PersonId| world.person(id).map_or("?", |p| p.name.as_str());
+    if rest.is_empty() {
+        match world.watching() {
+            Some(id) => println!("{} keeps the watch.", name(id)),
+            None => println!("Nobody keeps the watch."),
+        }
+        return;
+    }
+    let wanted = rest.to_lowercase();
+    let watcher = if ["nobody", "none"].contains(&wanted.as_str()) {
+        None
+    } else {
+        let found = world
+            .party_ids()
+            .into_iter()
+            .find(|&id| name(id).to_lowercase().starts_with(&wanted));
+        if found.is_none() {
+            println!("Nobody in the party has a name starting with \"{rest}\".");
+            return;
+        }
+        found
+    };
+    run(world, Command::SetWatch { watcher });
+}
+
 /// Plays one round of the fight with the party's orders made here: strike
 /// at the nearest foe, or run for the way out.
 pub(super) fn fight_round(world: &mut World, flee: bool) {

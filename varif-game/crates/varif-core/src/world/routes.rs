@@ -15,6 +15,20 @@ pub struct Road {
     pub encounter_chance: u32,
 }
 
+/// How near a leaguestone a camp must be to lie at its foot. PLACEHOLDER:
+/// half a league.
+pub const LEAGUESTONE_REACH: Distance = Distance::from_walk_minutes(30);
+
+/// An old standing stone by the road between two places. Wraiths keep away
+/// from it (Rites and Wards design).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Leaguestone {
+    pub a: PlaceId,
+    pub b: PlaceId,
+    /// How far along the road it stands, from `a`.
+    pub at: Distance,
+}
+
 /// A road as a save writes it. A save from before lengths were
 /// [`Distance`]s has whole `leagues` instead of a `length`.
 #[derive(Deserialize)]
@@ -316,5 +330,62 @@ impl World {
             ))
         });
         routes
+    }
+}
+
+impl World {
+    /// How far along `journey`, from its start, each leaguestone by its road
+    /// stands.
+    pub fn leaguestones_along(&self, journey: Journey) -> impl Iterator<Item = Distance> + '_ {
+        self.leaguestones.iter().filter_map(move |stone| {
+            if (stone.a, stone.b) == (journey.from, journey.to) {
+                Some(stone.at)
+            } else if (stone.b, stone.a) == (journey.from, journey.to) {
+                Some(journey.length - stone.at)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Whether the party stands at a leaguestone, within
+    /// [`LEAGUESTONE_REACH`].
+    pub fn at_leaguestone(&self) -> bool {
+        self.journey.is_some_and(|journey| {
+            self.leaguestones_along(journey).any(|at| {
+                at <= journey.walked + LEAGUESTONE_REACH && journey.walked <= at + LEAGUESTONE_REACH
+            })
+        })
+    }
+
+    /// Whether wraiths keep out of the camp: it lies at a leaguestone, or
+    /// someone watches by a fire. The fire is the night's wood burning, or
+    /// wood the party still has to burn.
+    pub fn camp_is_warded(&self) -> bool {
+        self.camped
+            && (self.at_leaguestone()
+                || self.watching().is_some() && (self.fire_burns() || self.can_burn_a_fire()))
+    }
+
+    /// Whether the camp's fire is still alight.
+    fn fire_burns(&self) -> bool {
+        self.fire_until
+            .is_some_and(|until| self.absolute_minute() <= until)
+    }
+
+    /// Whether the party has wood for a camp fire.
+    pub fn can_burn_a_fire(&self) -> bool {
+        self.party_holding(ItemType::Wood) > 0
+    }
+
+    /// The living members of the party, the player first.
+    pub fn party_ids(&self) -> Vec<PersonId> {
+        self.party_members()
+    }
+
+    /// Who keeps the watch, if they are still there to keep it.
+    pub fn watching(&self) -> Option<PersonId> {
+        self.watcher
+            .filter(|id| self.camped && self.party_members().contains(id))
     }
 }

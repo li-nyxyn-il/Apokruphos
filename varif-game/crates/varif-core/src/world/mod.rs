@@ -1,7 +1,7 @@
 //! The state of the world: tables of places, roads and people, plus the party.
 
 use crate::calendar::{Date, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR};
-use crate::character::{drop_repeated_tongues, Character, Role, Tongue};
+use crate::character::{drop_repeated_tongues, Character, ItemType, Role, Tongue};
 use crate::crime::CrimeRecord;
 use crate::crossing::{Crossing, CrossingChange};
 use crate::dialogue::{
@@ -481,6 +481,17 @@ pub struct World {
     /// True while a camp is pitched. Making camp does not pass the night, and
     /// the party must pack the camp up before it can travel.
     pub camped: bool,
+    /// Who sits up by the camp's fire at night, if anyone
+    /// ([`World::camp_is_warded`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watcher: Option<PersonId>,
+    /// The minute ([`World::absolute_minute`]) the camp's last fire goes
+    /// out, if one was lit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_until: Option<u64>,
+    /// The leaguestones by the roads. A save from before them has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaguestones: Vec<Leaguestone>,
     pub journal: Vec<JournalEntry>,
     /// The walk in progress, if the party is between places. While it is
     /// `Some`, the next travel order continues toward `to`.

@@ -64,6 +64,9 @@ mod violence;
 pub const MAKE_CAMP_HOURS: u32 = 1;
 /// Sleeping in camp takes eight hours. That is the night.
 pub const REST_HOURS: u32 = 8;
+/// How long a night's fire still glows after the party wakes, for a night
+/// watch that burned the last wood. PLACEHOLDER.
+pub const EMBER_HOURS: u32 = 1;
 /// Packing the camp up takes an hour.
 pub const PACK_UP_HOURS: u32 = 1;
 /// A night at an inn or a residence takes eight hours, the same length as
@@ -461,6 +464,10 @@ pub enum Command {
     /// player's own ways are [`Command::SpeakRite`], a Kraiark's
     /// [`Action::LiftHaunt`] and banishing the spirit in a fight.
     LiftHaunt { spirit: u32 },
+    /// In camp, someone in the party sits up by the fire each night, or
+    /// nobody does. Roaming wraiths stay away from a watched camp, and the
+    /// watcher recovers no fatigue. It lasts until the camp is packed up.
+    SetWatch { watcher: Option<PersonId> },
     /// In camp, `speaker` from the party speaks the rite over the spirit
     /// that haunts the player, at the odds [`World::camp_rite`] gives. One
     /// try a night for each spirit. A correct rite ends the haunt; a wrong
@@ -612,6 +619,7 @@ impl World {
                     | Command::MeetMobs { .. }
                     | Command::LiftHaunt { .. }
                     | Command::SpeakRite { .. }
+                    | Command::SetWatch { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -701,6 +709,7 @@ impl World {
             Command::Hunt { mob, count } => self.hunt(&mob, count),
             Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
+            Command::SetWatch { watcher } => self.set_watch(watcher),
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),

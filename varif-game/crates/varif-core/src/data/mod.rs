@@ -23,7 +23,7 @@ use crate::sky::Sky;
 use crate::space::{MAP_HEIGHT, MAP_WIDTH};
 use crate::town::{check_town, CellPos, TownGrid};
 use crate::units::{Distance, GameMinutes, TravelMode};
-use crate::world::{Person, Place, Road, SiteKind, TimeMode, World};
+use crate::world::{Leaguestone, Person, Place, Road, SiteKind, TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -89,6 +89,9 @@ pub struct RoadData {
     /// The crossings on this road, if any ([`crate::crossing`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub crossings: Vec<CrossingData>,
+    /// The leaguestones beside this road, if any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaguestones: Vec<LeaguestoneData>,
     /// The author's notes on the road: how it was measured, what is
     /// guessed. The editor shows and keeps them; the rules never read them.
     /// Written only when there are any.
@@ -102,6 +105,14 @@ pub struct RoadData {
     /// there is one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shape: Vec<(i32, i32)>,
+}
+
+/// A leaguestone as the world file writes it, on its road.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaguestoneData {
+    /// How far along the road it stands from `from`, in leagues.
+    #[serde(with = "crate::units::leagues_text")]
+    pub at: Distance,
 }
 
 /// Refuses a road shape with a single point or a point off the map.
@@ -254,7 +265,7 @@ fn build_world(
     let party_at = lookup(&start.party_at, "the start")?;
     let party_site = data.places[party_at.index()].gate_for(None);
 
-    let (roads, crossings) = build_roads(&data.roads, &lookup, &faction_ids)?;
+    let (roads, crossings, leaguestones) = build_roads(&data.roads, &lookup, &faction_ids)?;
 
     if has_blank_line(&data.dialogue) {
         return Err(DataError::BlankDialogue {
@@ -327,6 +338,9 @@ fn build_world(
         town_walk: None,
         npc_walks: BTreeMap::new(),
         camped: false,
+        watcher: None,
+        fire_until: None,
+        leaguestones,
         journal: Vec::new(),
         journey: None,
         ride: None,
@@ -496,14 +510,18 @@ fn check_towns(
     Ok(grids)
 }
 
+/// The roads, and what stands on them.
+type RoadTables = (Vec<Road>, Vec<Crossing>, Vec<Leaguestone>);
+
 /// Checks the roads and their crossings and builds them.
 fn build_roads(
     roads_data: &[RoadData],
     lookup: &impl Fn(&str, &str) -> Result<PlaceId, DataError>,
     faction_ids: &[FactionId],
-) -> Result<(Vec<Road>, Vec<Crossing>), DataError> {
+) -> Result<RoadTables, DataError> {
     let mut roads: Vec<Road> = Vec::new();
     let mut crossings: Vec<Crossing> = Vec::new();
+    let mut stones: Vec<Leaguestone> = Vec::new();
     for road in roads_data {
         let a = lookup(&road.from, "a road")?;
         let b = lookup(&road.to, "a road")?;
@@ -536,12 +554,21 @@ fn build_roads(
             length: road.leagues,
             encounter_chance: road.encounter_chance,
         });
+        for &LeaguestoneData { at } in &road.leaguestones {
+            if at.is_zero() || at >= road.leagues {
+                return Err(DataError::LeaguestoneOffRoad {
+                    from: road.from.clone(),
+                    to: road.to.clone(),
+                });
+            }
+            stones.push(Leaguestone { a, b, at });
+        }
         for crossing in &road.crossings {
             let built = build_crossing(crossing, road, (a, b), &crossings, faction_ids)?;
             crossings.push(built);
         }
     }
-    Ok((roads, crossings))
+    Ok((roads, crossings, stones))
 }
 
 /// Whether any of `lines` is blank.

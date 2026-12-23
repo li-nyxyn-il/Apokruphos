@@ -134,7 +134,15 @@ pub fn press_command(
         FightButton::Flee => book.push(fight, &[Order::Flee]),
         FightButton::Yield => book.push(fight, &[Order::Yield]),
         FightButton::Ward => book.push(fight, &[Order::Ward]),
+        FightButton::CallName => {
+            book.calling = !book.calling;
+            book.rite = false;
+            book.note = book
+                .calling
+                .then(|| "Tap a companion to call their name and ward them.".into());
+        }
         FightButton::Rite => {
+            book.calling = false;
             book.rite = !book.rite;
             book.note = book
                 .rite

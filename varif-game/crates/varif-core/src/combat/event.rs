@@ -141,6 +141,18 @@ pub enum CombatEvent {
         target: ActorKey,
         why: RiteUnmoved,
     },
+    /// `actor` called the name of `target`, who answered: `target` is warded
+    /// for `rounds` rounds, this one included.
+    NameCalled {
+        actor: ActorKey,
+        target: ActorKey,
+        rounds: u8,
+    },
+    /// `target` was not beside `actor`, or not on their feet, to answer.
+    NameUnanswered {
+        actor: ActorKey,
+        target: ActorKey,
+    },
     /// A ward was raised and holds for `rounds` rounds, this one included
     /// (C7).
     Warded {
