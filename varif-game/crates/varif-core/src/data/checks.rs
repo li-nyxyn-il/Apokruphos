@@ -253,6 +253,8 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::RepayDebt
         | Action::AnswerToLaw { .. }
         | Action::GiveUpCaptive { .. }
+        | Action::SellCaptive { .. }
+        | Action::BuyBack { .. }
         | Action::StartCombat => Ok(()),
     }
 }

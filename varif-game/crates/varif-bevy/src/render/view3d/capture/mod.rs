@@ -4,13 +4,16 @@
 //!
 //! Every path ([`path::PATHS`]) is played twice, on the world the data
 //! starts with, under a clear sky at the path's hour. The game's time moves
-//! by the same step each frame, so both plays, and every machine, draw the
-//! same frames.
+//! by the same step each frame, and the keys and the mouse do nothing, so
+//! both plays, and every machine, draw the same frames.
 //!
-//! - The first play is timed, drawing as fast as the machine can.
-//! - The second reads every frame back and scores how much it shimmers
-//!   ([`score`]), keeps a picture twice a second, and ends with one of the
-//!   surfaces' own colours to check against the palette.
+//! - First all of them are timed, drawing as fast as the machine can, and
+//!   the first of them once more at the end, which shows whether the machine
+//!   itself slowed down meanwhile.
+//! - Then each is played again, which reads every frame back and scores how much it shimmers
+//!   ([`score`]), keeps a picture twice a second, and ends with one of where
+//!   it flickered and one of the surfaces' own colours, to check against the
+//!   palette.
 //!
 //! The folder then holds `report.md`, `frames.csv` and the pictures
 //! ([`report`]). The graphics settings are the defaults, unless the folder
@@ -23,32 +26,35 @@ pub mod score;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path as FilePath, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::Projection;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::ecs::system::SystemParam;
+use bevy::input::InputSystems;
 use bevy::math::DMat4;
 use bevy::prelude::*;
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::gpu_readback::{Readback, ReadbackComplete, ReadbackOnce};
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::{
-    BufferUsages, Extent3d, Origin3d, TexelCopyBufferInfo, TexelCopyBufferLayout,
+    BufferUsages, Extent3d, Origin3d, PipelineCache, TexelCopyBufferInfo, TexelCopyBufferLayout,
     TexelCopyTextureInfo, TextureAspect, TextureDimension, TextureFormat, TextureUsages,
 };
 use bevy::render::renderer::{RenderAdapterInfo, RenderContext, RenderDevice, ViewQuery};
 use bevy::render::storage::{GpuShaderBuffer, ShaderBuffer};
 use bevy::render::view::ViewDepthStencilTexture;
-use bevy::render::RenderApp;
+use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{PresentMode, PrimaryWindow};
 use bevy::winit::WinitSettings;
 use varif_core::{SkyState, TimeMode, World as VarifWorld, WorldCell};
 
 use self::path::{stand, Path, Spot, Stand, PATHS};
-use self::report::{frames_csv, report, Measured};
+use self::report::{flicker_kind, frames_csv, report, Measured};
 use self::score::{shimmer, Picture, BACK};
 use super::far::FarTerrain;
 use super::ground::{Ground, TerrainStream, ViewFocus};
@@ -66,10 +72,13 @@ use crate::settings::{Settings, SettingsPath};
 /// How many frames of a path make a second of the game.
 pub const FRAMES_PER_SECOND: u32 = 60;
 
-/// How many frames in a row the ground must be finished before a path is
-/// played, so that the shaders are built and nothing is still coming in.
-/// PLACEHOLDER.
+/// How many frames in a row the ground and the shaders must be finished before
+/// a path is played, so that nothing is still coming in. PLACEHOLDER.
 const SETTLED: u32 = 30;
+
+/// How long the shaders are waited for before a path is played without them.
+/// DirectX's own compiler can take many seconds. PLACEHOLDER.
+const SHADERS_AT_MOST: Duration = Duration::from_secs(120);
 
 /// How many frames apart the kept pictures are. PLACEHOLDER.
 const PICTURE_EVERY: u32 = 30;
@@ -102,7 +111,9 @@ pub fn hold_still(world: &mut VarifWorld) {
 
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
+        let shaders = ShadersToBuild::default();
         app.insert_resource(Capture::new(self.folder.clone()))
+            .insert_resource(shaders.clone())
             .insert_resource(SettingsPath(self.folder.join("settings.ron")))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
                 1.0 / f64::from(FRAMES_PER_SECOND),
@@ -111,6 +122,7 @@ impl Plugin for CapturePlugin {
             .insert_resource(WinitSettings::continuous())
             .add_plugins(ExtractResourcePlugin::<DepthCopy>::default())
             .add_systems(PostStartup, open_the_targets)
+            .add_systems(PreUpdate, let_go_of_the_controls.after(InputSystems))
             .add_systems(
                 Update,
                 (enter_the_world, play)
@@ -124,6 +136,8 @@ impl Plugin for CapturePlugin {
             .add_systems(Last, (read_the_frame, finish).chain())
             .add_observer(take_reading);
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+            render_app.insert_resource(shaders);
+            render_app.add_systems(Render, count_the_shaders.in_set(RenderSystems::Cleanup));
             render_app.add_systems(
                 Core3d,
                 copy_depth
@@ -134,12 +148,22 @@ impl Plugin for CapturePlugin {
     }
 }
 
+/// How many shaders the graphics card's driver has still to build. What needs
+/// one of them is not drawn until it is there.
+#[derive(Resource, Clone, Default)]
+struct ShadersToBuild(Arc<AtomicUsize>);
+
+fn count_the_shaders(cache: Res<PipelineCache>, shaders: Res<ShadersToBuild>) {
+    let waiting = cache.waiting_pipelines().count();
+    shaders.0.store(waiting, Ordering::Relaxed);
+}
+
 /// What the capture is doing with the path it is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
-    /// Waiting for the ground, for so many frames in a row so far, before
-    /// the timed play or the scored one.
-    Settle { still: u32, scored: bool },
+    /// Waiting for the ground and the shaders, which have been finished for so
+    /// many frames in a row.
+    Settle(u32),
     /// The timed play, on this frame.
     Time(u32),
     /// The scored play, on this frame.
@@ -148,19 +172,22 @@ enum Stage {
     Albedo(u32),
 }
 
-const START: Stage = Stage::Settle {
-    still: 0,
-    scored: false,
-};
+const START: Stage = Stage::Settle(0);
 
 /// How far the capture has got.
 #[derive(Resource)]
 struct Capture {
     folder: PathBuf,
-    /// The path being played, by its place in [`PATHS`]; past the last when
-    /// all are done.
+    /// Whether the paths are being scored, all of them being timed already.
+    scoring: bool,
+    /// The path being played, by its place in [`PATHS`]; one past the last
+    /// when the first is timed again, or when all are scored.
     path: usize,
     stage: Stage,
+    /// When this path's shaders were first waited for, and whether some were
+    /// given up on.
+    waited: Option<Instant>,
+    without_shaders: bool,
     /// When the last frame of a timed play began.
     began: Option<Instant>,
     /// The frame to read back once it is drawn.
@@ -169,7 +196,14 @@ struct Capture {
     coming: BTreeMap<FrameKey, Coming>,
     /// The frames before the next to be scored, oldest first.
     before: VecDeque<(FrameKey, Picture)>,
+    /// How often each pixel has flickered on this path.
+    heat: Vec<u8>,
     measured: Vec<Measured>,
+    /// The frame times of the first path, timed again after the last.
+    again: Vec<f64>,
+    /// Whether the window was behind another, or hidden, while a path was
+    /// timed.
+    behind: bool,
     /// The first file that could not be written, and why.
     failed: Option<String>,
 }
@@ -191,13 +225,19 @@ impl Capture {
     fn new(folder: PathBuf) -> Capture {
         Capture {
             folder,
+            scoring: false,
             path: 0,
             stage: START,
+            waited: None,
+            without_shaders: false,
             began: None,
             wanted: None,
             coming: BTreeMap::new(),
             before: VecDeque::new(),
+            heat: Vec::new(),
             measured: vec![Measured::default(); PATHS.len()],
+            again: Vec::new(),
+            behind: false,
             failed: None,
         }
     }
@@ -234,6 +274,10 @@ impl Capture {
             self.write(&format!("{}-albedo.png", path.id), |file| {
                 save(&picture, file)
             });
+            let heat = std::mem::take(&mut self.heat);
+            self.write(&format!("{}-flicker.png", path.id), |file| {
+                save(&picture.heated(&heat), file)
+            });
             return;
         }
         if frame.is_multiple_of(PICTURE_EVERY) {
@@ -243,8 +287,16 @@ impl Capture {
         }
         self.before.retain(|((before, _), _)| *before == index);
         let before: Vec<&Picture> = self.before.iter().map(|(_, picture)| picture).collect();
-        if let Some(found) = shimmer(&before, &picture) {
-            self.measured[index].shimmer.push(found);
+        if frame == 0 {
+            self.heat = vec![0; picture.ids.len()];
+        }
+        let measured = &mut self.measured[index];
+        let flickered = |i: usize| {
+            measured.flickers[flicker_kind(picture.ids[i])] += 1;
+            self.heat[i] = self.heat[i].saturating_add(1);
+        };
+        if let Some(found) = shimmer(&before, &picture, flickered) {
+            measured.shimmer.push(found);
         }
         self.before.push_back((key, picture));
         if self.before.len() > BACK {
@@ -377,6 +429,18 @@ fn copy_depth(
     );
 }
 
+/// Takes no notice of the keys, the mouse or a touch: one would change what is
+/// drawn, or the settings it is drawn with, halfway through.
+fn let_go_of_the_controls(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut buttons: ResMut<ButtonInput<MouseButton>>,
+    mut touches: ResMut<Touches>,
+) {
+    keys.reset_all();
+    buttons.reset_all();
+    touches.reset_all();
+}
+
 /// Leaves the title and drops in, as the player would.
 fn enter_the_world(
     game: Res<GameWorld>,
@@ -392,17 +456,19 @@ fn enter_the_world(
     }
 }
 
-/// The ground the paths are played on.
+/// What the paths are played on: the ground, the shaders and the window.
 #[derive(SystemParam)]
-struct PlayedOn<'w> {
+struct PlayedOn<'w, 's> {
     ground: Option<Res<'w, Ground>>,
     stream: Option<Res<'w, TerrainStream>>,
     far: Option<Res<'w, FarTerrain>>,
     bubble: Res<'w, ActiveBubble>,
     settings: Res<'w, Settings>,
+    shaders: Res<'w, ShadersToBuild>,
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
 }
 
-impl PlayedOn<'_> {
+impl PlayedOn<'_, '_> {
     /// Whether all of the ground round `cell` is drawn.
     fn is_finished(&self, cell: WorldCell) -> bool {
         let radius = self.settings.graphics().near_radius;
@@ -427,9 +493,11 @@ fn play(
     (mut stands, mut started): (Local<Option<[Stand; 2]>>, Local<Option<usize>>),
 ) {
     capture.wanted = None;
-    let Some(path) = PATHS.get(capture.path).copied() else {
+    if capture.scoring && capture.path == PATHS.len() {
         return;
-    };
+    }
+    let index = capture.path % PATHS.len();
+    let path = PATHS[index];
     let (Some(ground), Some(mut focus)) = (played_on.ground.as_ref(), focus) else {
         return;
     };
@@ -448,36 +516,45 @@ fn play(
 
     let now = Instant::now();
     let last = capture.began.take();
-    let index = capture.path;
     let (frame, next) = match capture.stage {
-        Stage::Settle { still, scored } => {
-            let still = if played_on.is_finished(at.cell) {
-                still + 1
-            } else {
-                0
-            };
-            let next = match (still > SETTLED, scored) {
+        Stage::Settle(still) => {
+            let waited = capture.waited.get_or_insert(now).elapsed();
+            let is_built = played_on.shaders.0.load(Ordering::Relaxed) == 0;
+            capture.without_shaders |= !is_built && waited > SHADERS_AT_MOST;
+            let is_built = is_built || waited > SHADERS_AT_MOST;
+            let is_finished = is_built && played_on.is_finished(at.cell);
+            let next = match (is_finished, capture.scoring) {
+                (false, _) => START,
+                (true, _) if still < SETTLED => Stage::Settle(still + 1),
                 (true, false) => Stage::Time(0),
                 (true, true) => Stage::Score(0),
-                (false, _) => Stage::Settle { still, scored },
             };
+            if !matches!(next, Stage::Settle(_)) {
+                capture.waited = None;
+            }
             (0, next)
         }
         Stage::Time(frame) => {
             if let Some(last) = last {
                 let ms = (now - last).as_secs_f64() * 1000.0;
-                capture.measured[index].times.push(ms);
+                if capture.path < PATHS.len() {
+                    capture.measured[index].times.push(ms);
+                } else {
+                    capture.again.push(ms);
+                }
             }
+            capture.behind |= played_on.windows.iter().any(|window| !window.focused);
             // One more frame, to time the last.
             if frame < path.frames() {
                 capture.began = Some(now);
                 (frame, Stage::Time(frame + 1))
             } else {
-                let settle = Stage::Settle {
-                    still: 0,
-                    scored: true,
-                };
-                (0, settle)
+                capture.path += 1;
+                if capture.path > PATHS.len() {
+                    capture.path = 0;
+                    capture.scoring = true;
+                }
+                (0, START)
             }
         }
         Stage::Score(frame) => {
@@ -596,7 +673,11 @@ fn finish(
     mut exit: MessageWriter<AppExit>,
     mut done: Local<bool>,
 ) {
-    if *done || capture.path < PATHS.len() || !capture.coming.is_empty() || capture.wanted.is_some()
+    if *done
+        || !capture.scoring
+        || capture.path < PATHS.len()
+        || !capture.coming.is_empty()
+        || capture.wanted.is_some()
     {
         return;
     }
@@ -618,9 +699,20 @@ fn finish(
              Run `cargo run --release -p varif-bevy -- --capture <folder>`.",
         );
     }
+    if capture.behind {
+        about.push_str(
+            "\n- The window was not the front one all the time the paths were timed, and some \
+             systems slow a window down for that.",
+        );
+    }
+    if capture.without_shaders {
+        about.push_str(
+            "\n- Some shaders were never built, so what they draw is missing or came in late.",
+        );
+    }
     let measured = std::mem::take(&mut capture.measured);
     let paths: Vec<(Path, Measured)> = PATHS.into_iter().zip(measured).collect();
-    let text = report(&about, &paths);
+    let text = report(&about, &paths, &capture.again);
     println!("{text}");
     let write = |text: String| {
         move |file: &FilePath| std::fs::write(file, text).map_err(|error| error.to_string())

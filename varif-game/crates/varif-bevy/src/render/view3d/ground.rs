@@ -26,6 +26,7 @@ use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
+use bevy::light::NotShadowCaster;
 use bevy::mesh::Indices;
 use bevy::prelude::*;
 use bevy::render::render_resource::PrimitiveTopology;
@@ -36,7 +37,7 @@ use varif_core::{
     World as VarifWorld, WorldCell, WorldGen, WorldMaps, CHUNK_SIZE,
 };
 
-use super::plants::{mesh_props, PropMeshes};
+use super::plants::{mesh_props, small_range, PropMeshes, Shows};
 use super::stream::{Job, Streamer};
 use super::surface::{
     pack_surface_vertex, surface_material, PixelBase, PixelBaseUniform, SurfaceFinishes,
@@ -118,6 +119,9 @@ pub const SPRINT: f32 = 4.0;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerrainChunk(pub ChunkCoord);
 
+/// A chunk's ground, what stands on it, and the tiles of small things.
+type ChunkMeshes = (TerrainMesh, PropMeshes, Vec<(Shows, TerrainMesh)>);
+
 /// The near terrain's chunks and the jobs building them.
 #[derive(Resource, Default)]
 pub struct TerrainStream {
@@ -128,7 +132,7 @@ pub struct TerrainStream {
     /// `None` before the first frame.
     pub near_radius: Option<i32>,
     generating: Vec<Task<Chunk>>,
-    meshing: Vec<(ChunkCoord, Task<(TerrainMesh, PropMeshes)>)>,
+    meshing: Vec<(ChunkCoord, Task<ChunkMeshes>)>,
     entities: BTreeMap<ChunkCoord, Entity>,
 }
 
@@ -470,7 +474,7 @@ pub(crate) fn stream_terrain(
     let mut i = 0;
     while i < stream.meshing.len() {
         let coord = stream.meshing[i].0;
-        if let Some((mesh, props)) = check_ready(&mut stream.meshing[i].1) {
+        if let Some((mesh, props, small)) = check_ready(&mut stream.meshing[i].1) {
             drop(stream.meshing.swap_remove(i));
             if stream.streamer.meshed(coord) {
                 let entity = commands
@@ -487,6 +491,16 @@ pub(crate) fn stream_terrain(
                                 MeshMaterial3d(material.0.clone()),
                                 Transform::default(),
                                 shows,
+                            ));
+                        }
+                        for (shows, mesh) in small {
+                            chunk.spawn((
+                                Mesh3d(meshes.add(to_bevy_mesh(&mesh, &ground.palette))),
+                                MeshMaterial3d(material.0.clone()),
+                                Transform::default(),
+                                shows,
+                                small_range(),
+                                NotShadowCaster,
                             ));
                         }
                     })
@@ -543,7 +557,8 @@ pub(crate) fn stream_terrain(
                             .map_or_else(PropMeshes::default, |table| {
                                 mesh_props(table, coord, &neighbourhood, &palette)
                             });
-                        (mesh, props)
+                        let small = props.small_parts();
+                        (mesh, props, small)
                     }),
                 ));
             }

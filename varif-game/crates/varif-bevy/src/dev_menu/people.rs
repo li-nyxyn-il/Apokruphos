@@ -244,6 +244,10 @@ pub(super) fn people_tab(
             if !person.in_party && ui.button("Take captive").clicked() {
                 debug(out, DebugCommand::TakeCaptive { person: id });
             }
+            let sellable = !person.in_party && !person.dead && person.sold.is_none();
+            if sellable && ui.button("Sell to a slaver").clicked() {
+                debug(out, DebugCommand::Sell { person: id });
+            }
             if person.dead {
                 if ui.button("Revive").clicked() {
                     debug(out, DebugCommand::Revive { person: id });

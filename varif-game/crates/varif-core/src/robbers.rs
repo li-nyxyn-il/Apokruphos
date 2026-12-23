@@ -341,6 +341,9 @@ impl World {
             met: false,
             captive: None,
             renowned: false,
+            slaver: false,
+            sold: None,
+            leaving: false,
             topics: Vec::new(),
         });
         Some(id)

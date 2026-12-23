@@ -242,6 +242,10 @@ pub enum CommandError {
     NotStopped,
     /// Every companion watches a captive already, or there is none.
     NobodyToGuard,
+    /// No slaver here would take them.
+    NotForSale,
+    /// They were not sold here, or too long ago to be had back.
+    OutOfReach,
     /// Nobody dead by that name is here to tend.
     NoBodyHere,
     /// A body takes a wagon or a spare horse.
@@ -672,6 +676,8 @@ impl fmt::Display for CommandError {
             CommandError::NobodyToTalkTo => write!(f, "there is nobody to talk to"),
             CommandError::NothingOwed => write!(f, "you owe them nothing"),
             CommandError::Stopped => write!(f, "they want an answer first"),
+            CommandError::NotForSale => write!(f, "nobody here would buy them"),
+            CommandError::OutOfReach => write!(f, "they are out of reach"),
             CommandError::NobodyToGuard => {
                 write!(f, "nobody is free to watch a captive")
             }

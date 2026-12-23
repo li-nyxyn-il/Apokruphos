@@ -698,6 +698,27 @@ pub enum Event {
         by: PersonId,
         copper: u32,
     },
+    /// The player sold a captive to a slaver for this much copper.
+    Sold {
+        person: PersonId,
+        to: PersonId,
+        copper: u32,
+    },
+    /// The player bought them back, and they went home free.
+    BoughtBack {
+        person: PersonId,
+        from: PersonId,
+        copper: u32,
+    },
+    /// A companion left in the night, over someone the player sold.
+    WalkedOut {
+        person: PersonId,
+    },
+    /// A quest that closed without someone goes on, now that they are back.
+    QuestReopened {
+        quest: String,
+        known: bool,
+    },
     /// Someone is no longer the party's captive ([`crate::captives`]).
     CaptiveGone {
         person: PersonId,

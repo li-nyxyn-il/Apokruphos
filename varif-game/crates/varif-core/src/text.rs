@@ -844,6 +844,31 @@ pub fn event_line(world: &World, event: &Event) -> String {
             }
         }
         Event::Dead { person, deed } => crate::burial::deed_line(world, *person, *deed),
+        // PLACEHOLDER words.
+        Event::Sold { person, to, copper } => format!(
+            "{} gives you {} and leads {} away.",
+            person_name(world, *to),
+            coins_text(*copper),
+            person_name(world, *person)
+        ),
+        Event::BoughtBack {
+            person,
+            from,
+            copper,
+        } => format!(
+            "You give {} {}. {} walks free, and does not thank you.",
+            person_name(world, *from),
+            coins_text(*copper),
+            person_name(world, *person)
+        ),
+        Event::WalkedOut { person } => format!(
+            "{} is gone in the morning. They would not walk with someone who sells people.",
+            person_name(world, *person)
+        ),
+        Event::QuestReopened { quest, known } => match world.quest(quest).filter(|_| *known) {
+            Some(quest) => format!("{} goes on.", quest.name),
+            None => String::new(),
+        },
         Event::CaptiveGone { person, how } => crate::captives::gone_line(world, *person, *how),
         Event::RobbersPaid { by, copper } => format!(
             "You pay {} {}, and they let you by.",

@@ -3,7 +3,8 @@
 use super::*;
 use crate::caravan::{caravan_choice, CARAVANS_NODE};
 use crate::dialogue::{
-    captive_choice, lift_haunt_choice, litany_choice, repay_choice, surrender_choice, trade_choice,
+    buy_back_choice, captive_choice, lift_haunt_choice, litany_choice, repay_choice, sale_choice,
+    surrender_choice, trade_choice,
 };
 use crate::favor::{doubt_node, DOUBT};
 use crate::interpret::{pointing_node, POINTING};
@@ -96,6 +97,15 @@ pub struct Person {
     /// wherever it goes, and not of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captive: Option<crate::captives::Captive>,
+    /// Buys captives ([`crate::slaver`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub slaver: bool,
+    /// Sold to a slaver, and nowhere the party can go.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sold: Option<crate::slaver::Sold>,
+    /// A companion who will be gone after the next night's sleep.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub leaving: bool,
     /// Their own topics, shown while attached or while their flag is set
     /// ([`Topic::while_flag`]). A quest's topics live in its own file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -512,6 +522,23 @@ impl World {
                     choice: captive_choice(&person.key, &person.name, ransom),
                     topic: None,
                 });
+            }
+            for (captive, copper) in self.sales(id) {
+                if let Some(person) = self.person(captive) {
+                    out.push(Offered {
+                        choice: sale_choice(&person.key, &person.name, copper),
+                        topic: None,
+                    });
+                }
+            }
+            for (sold, copper) in self.buy_backs(id) {
+                let person = self.person(sold).filter(|_| self.party_purse() >= copper);
+                if let Some(person) = person {
+                    out.push(Offered {
+                        choice: buy_back_choice(&person.key, &person.name, copper),
+                        topic: None,
+                    });
+                }
             }
             if !pointing && self.would_teach_litany(id) {
                 out.push(Offered {

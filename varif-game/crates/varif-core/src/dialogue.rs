@@ -367,6 +367,15 @@ pub enum Action {
         captive: String,
         ransom: bool,
     },
+    /// The party sells one of its captives, by key, to the NPC, a slaver
+    /// ([`crate::slaver`]).
+    SellCaptive {
+        captive: String,
+    },
+    /// The party buys back someone it sold to the NPC, by key.
+    BuyBack {
+        person: String,
+    },
     /// Made from nothing and given to the player.
     GrantItem(Item),
     /// Takes the NPC into the party, whether or not they are recruitable.
@@ -547,6 +556,36 @@ pub(crate) fn captive_choice(key: &str, name: &str, ransom: Option<u32>) -> Choi
         actions: vec![Action::GiveUpCaptive {
             captive: key.to_string(),
             ransom: ransom.is_some(),
+        }],
+        next: Some(crate::quest::BACK.to_string()),
+    }
+}
+
+/// What the player says to sell a captive, offered at every hub of a slaver.
+/// The player is asked again first. PLACEHOLDER words.
+pub(crate) fn sale_choice(key: &str, name: &str, copper: u32) -> Choice {
+    let coins = crate::text::coins_text(copper);
+    Choice {
+        text: format!("Take {name}. I will have {coins} for them."),
+        when: Condition::Always,
+        actions: vec![
+            Action::GraveAct(crate::slaver::KEEP_IN_BONDAGE.to_string()),
+            Action::SellCaptive {
+                captive: key.to_string(),
+            },
+        ],
+        next: Some(crate::quest::BACK.to_string()),
+    }
+}
+
+/// What the player says to have back someone they sold. PLACEHOLDER words.
+pub(crate) fn buy_back_choice(key: &str, name: &str, copper: u32) -> Choice {
+    let coins = crate::text::coins_text(copper);
+    Choice {
+        text: format!("I want {name} back, and free. ({coins})"),
+        when: Condition::Always,
+        actions: vec![Action::BuyBack {
+            person: key.to_string(),
         }],
         next: Some(crate::quest::BACK.to_string()),
     }

@@ -243,6 +243,9 @@ impl World {
                 site: person.site,
             });
         }
+        if person.sold.is_some() {
+            return None;
+        }
         if person.captive.is_some() {
             return Some(NpcPosition::At {
                 place: self.party_at,

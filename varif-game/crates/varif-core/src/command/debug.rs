@@ -164,6 +164,9 @@ pub enum DebugCommand {
     /// Make a person the party's captive ([`crate::captives`]), wherever they
     /// are. Refused when nobody could watch them.
     TakeCaptive { person: PersonId },
+    /// Sell a person to a slaver ([`crate::slaver`]), with all that follows
+    /// but the grave act.
+    Sell { person: PersonId },
     /// Lay the body of `person` where the party is, killing them if they
     /// live ([`crate::burial`]). It is nobody's crime.
     LeaveBody { person: PersonId },
@@ -327,6 +330,11 @@ impl World {
                 let schedule = std::mem::take(&mut p.schedule);
                 p.at = at;
                 p.site = site;
+                // Someone sold is nowhere to be met until they are had back.
+                let (sold, was_hidden) = (p.sold.take(), p.out_of_sight);
+                if let Some(sold) = &sold {
+                    p.out_of_sight = sold.from_the_road;
+                }
                 let walk = self.npc_walks.remove(&person);
                 let joined = self.join(person, true);
                 let p = &mut self.people[person.index()];
@@ -342,6 +350,8 @@ impl World {
                     Err(error) => {
                         p.at = was_at;
                         p.site = was_site;
+                        p.sold = sold;
+                        p.out_of_sight = was_hidden;
                         if let Some(walk) = walk {
                             self.npc_walks.insert(person, walk);
                         }
@@ -408,6 +418,7 @@ impl World {
                 let by = self.player_id();
                 vec![Event::Captured { person, by }]
             }
+            DebugCommand::Sell { person } => self.sell_to_someone(person)?,
             DebugCommand::LeaveBody { person } => {
                 let known = self.person(person);
                 let known = known.ok_or(CommandError::UnknownPerson(person))?;
@@ -806,6 +817,7 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::Capture { kind, .. } => format!("held: {}", kind.name().to_lowercase()),
         DebugCommand::LetGo => "let go".into(),
         DebugCommand::TakeCaptive { person } => format!("{} taken captive", who(person)),
+        DebugCommand::Sell { person } => format!("{} sold", who(person)),
         DebugCommand::LeaveBody { person } => format!("the body of {} laid here", who(person)),
         DebugCommand::MeetRobbers => "met robbers".into(),
         DebugCommand::MeetGuards => "met the guards at the gate".into(),

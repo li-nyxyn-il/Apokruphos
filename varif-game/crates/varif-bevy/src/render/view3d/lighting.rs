@@ -349,20 +349,22 @@ fn colour(c: Vec3) -> Color {
     Color::linear_rgb(c.x, c.y, c.z)
 }
 
-/// How far from the camera the key light's shadows reach, in metres. Past
-/// it, the far terrain has baked shadows (step 57).
-pub const SHADOW_REACH: f32 = 1_000.0;
+/// How far from the camera the key light's shadows reach, in metres: to the
+/// corners of the near terrain, which holds all that casts one. A shadow map
+/// reaching farther is only coarser. The far terrain past it has baked shadows
+/// (step 57).
+pub const SHADOW_REACH: f32 = 320.0;
 
 /// How many shadow maps share that reach.
 pub const SHADOW_CASCADES: usize = 3;
 
 /// Where the nearest and sharpest of them ends, in metres. PLACEHOLDER.
-pub const NEAR_SHADOWS_END: f32 = 15.0;
+pub const NEAR_SHADOWS_END: f32 = 10.0;
 
 /// The same three for [`Shadows::Near`]: the reach, the shadow maps and
 /// the side of each, in texels. PLACEHOLDER.
-pub const SHORT_SHADOW_REACH: f32 = 60.0;
-pub const SHORT_SHADOW_CASCADES: usize = 2;
+pub const SHORT_SHADOW_REACH: f32 = 100.0;
+pub const SHORT_SHADOW_CASCADES: usize = 3;
 pub const SHORT_SHADOW_MAP: usize = 1024;
 
 /// The key light's cascades. Bevy moves each one's centre by whole texels of
@@ -443,8 +445,9 @@ pub(crate) fn spawn_lights(mut commands: Commands, cameras: Query<Entity, With<W
             AmbientLight::default(),
             Exposure::default(),
             bloom(0.0),
-            // A shadow's edge one or two texels soft (spec A5).
-            ShadowFilteringMethod::Hardware2x2,
+            // A shadow's edge a few texels soft, so that the texels do not
+            // show as steps along it.
+            ShadowFilteringMethod::Gaussian,
         ));
     }
 }
@@ -801,10 +804,10 @@ mod tests {
         assert!(shade(TimeKey::Night) < 0.1, "{}", shade(TimeKey::Night));
     }
 
-    /// The shadows reach 1 km in three cascades, and a cascade's centre moves
+    /// The shadows reach past the near terrain in three cascades, and a cascade's centre moves
     /// by whole texels of its map as the camera does.
     #[test]
-    fn the_shadows_reach_a_kilometre_in_steps_of_a_texel() {
+    fn the_shadows_cover_the_near_ground_in_steps_of_a_texel() {
         use bevy::light::{Cascades, DirectionalLightShadowMap};
         let bounds = shadow_cascades(Shadows::Full).bounds;
         assert_eq!(bounds.len(), SHADOW_CASCADES);

@@ -139,6 +139,9 @@ impl World {
         if person.dead {
             return Err(CommandError::Dead(id));
         }
+        if person.sold.is_some() {
+            return Err(CommandError::OutOfReach);
+        }
         if person.in_party || person.captive.is_some() {
             return Err(CommandError::AlreadyInParty);
         }
@@ -334,7 +337,7 @@ impl World {
         Ok(events)
     }
 
-    fn pay_the_player(&mut self, copper: u32) {
+    pub(crate) fn pay_the_player(&mut self, copper: u32) {
         let player = self.player_id().map(PersonId::index);
         let sheet = player.and_then(|i| self.people[i].sheet.as_mut());
         let Some(sheet) = sheet else {

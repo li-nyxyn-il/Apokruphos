@@ -53,6 +53,7 @@ impl World {
         events.extend(moved.events);
         // Nobody keeps a watch at an inn.
         self.captives_night(false, &mut events);
+        self.walk_out(&mut events);
         events.extend(self.take_levels());
         Ok(events)
     }
@@ -321,6 +322,7 @@ impl World {
         let moved = self.advance(hours_as_minutes(REST_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
         self.captives_night(awake.is_some(), &mut events);
+        self.walk_out(&mut events);
         events.extend(self.take_levels());
         Ok(events)
     }

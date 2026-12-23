@@ -10,7 +10,7 @@ use std::hash::Hash;
 use varif_core::combat::Severity;
 use varif_core::{Action, Faction, FactionId, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 43] = [
+const NAMES: [&str; 45] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -52,6 +52,8 @@ const NAMES: [&str; 43] = [
     "Understand an Insight",
     "Give the NPC a captive",
     "Find an Apokruphal teaching",
+    "Sell the NPC a captive",
+    "Buy back someone sold",
     "Find a text",
     "Do the Scholar's task of a tongue",
 ];
@@ -100,8 +102,10 @@ fn variant_index(action: &Action) -> usize {
         Action::Insight(_) => 38,
         Action::GiveUpCaptive { .. } => 39,
         Action::FindTeaching(_) => 40,
-        Action::FindText(_) => 41,
-        Action::ScholarTask(_) => 42,
+        Action::SellCaptive { .. } => 41,
+        Action::BuyBack { .. } => 42,
+        Action::FindText(_) => 43,
+        Action::ScholarTask(_) => 44,
     }
 }
 
@@ -193,8 +197,14 @@ pub fn default_of(index: usize) -> Action {
             ransom: false,
         },
         40 => Action::FindTeaching(varif_core::Beyond::Grymsiere),
-        41 => Action::FindText(String::new()),
-        42 => Action::ScholarTask(varif_core::Tongue::Yhlgori),
+        41 => Action::SellCaptive {
+            captive: String::new(),
+        },
+        42 => Action::BuyBack {
+            person: String::new(),
+        },
+        43 => Action::FindText(String::new()),
+        44 => Action::ScholarTask(varif_core::Tongue::Yhlgori),
         _ => Action::StartCombat,
     }
 }
@@ -398,6 +408,9 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         Action::GiveUpCaptive { captive, ransom } => {
             ui.text_edit_singleline(captive);
             ui.checkbox(ransom, "for a ransom");
+        }
+        Action::SellCaptive { captive: person } | Action::BuyBack { person } => {
+            ui.text_edit_singleline(person);
         }
         Action::AnswerToLaw { pay } => {
             ui.checkbox(pay, "and pay the price");

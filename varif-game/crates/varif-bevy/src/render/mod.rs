@@ -15,7 +15,8 @@
 //! panel, the journal, the settings page, the trade screen, the fight screen (bevy_ui over
 //! whichever view is under it), the parchment map pieces
 //! ([`strategic`]), which the editor reads too, and the locked palette
-//! with its ramp table and LUTs ([`palette`]).
+//! with its ramp table and LUTs ([`palette`]). [`indirect_dx12`] sets up Bevy's
+//! renderer.
 
 pub mod camera;
 pub mod captivity;
@@ -25,6 +26,7 @@ pub mod dialogue;
 pub mod fight;
 pub mod fps;
 pub mod hud;
+pub mod indirect_dx12;
 pub mod journal;
 pub mod palette;
 pub mod pylgrym;

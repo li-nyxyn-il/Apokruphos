@@ -334,6 +334,8 @@ impl World {
             Action::GiveUpCaptive { captive, ransom } => {
                 self.give_up_captive(npc()?, captive, *ransom)
             }
+            Action::SellCaptive { captive } => self.sell_captive(npc()?, captive),
+            Action::BuyBack { person } => self.buy_back(npc()?, person),
             Action::AnswerToLaw { pay } => self.answer_to_law(npc()?, *pay),
             Action::Pay { copper } => {
                 let person = npc()?;

@@ -142,6 +142,8 @@ fn action_names(action: &Action, key: &str) -> bool {
         | Action::Insight(_)
         | Action::GiveUpCaptive { .. }
         | Action::FindTeaching(_)
+        | Action::SellCaptive { .. }
+        | Action::BuyBack { .. }
         | Action::FindText(_)
         | Action::ScholarTask(_)
         | Action::SetRecruitable(_)
@@ -261,6 +263,8 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 | Action::Insight(_)
                 | Action::GiveUpCaptive { .. }
                 | Action::FindTeaching(_)
+                | Action::SellCaptive { .. }
+                | Action::BuyBack { .. }
                 | Action::FindText(_)
                 | Action::ScholarTask(_)
                 | Action::SetRecruitable(_)

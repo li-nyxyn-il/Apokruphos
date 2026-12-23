@@ -67,6 +67,18 @@ impl Picture {
         }
     }
 
+    /// A picture of how often each pixel flickered: black never, white for 32
+    /// times or more.
+    pub fn heated(&self, heat: &[u8]) -> Picture {
+        Picture {
+            rgb: heat
+                .iter()
+                .map(|&n| [n.min(31) * 8 + n.min(7); 3])
+                .collect(),
+            ..self.clone()
+        }
+    }
+
     fn shown(&self) -> (Range<u32>, Range<u32>) {
         (
             self.guard..self.size.x - self.guard,
@@ -121,7 +133,13 @@ pub struct Shimmer {
 
 /// The shimmer of `now` after the frames `before` it, oldest first: up to
 /// [`BACK`] of them. `None` with none.
-pub fn shimmer(before: &[&Picture], now: &Picture) -> Option<Shimmer> {
+///
+/// `flickered` is told each pixel that did.
+pub fn shimmer(
+    before: &[&Picture],
+    now: &Picture,
+    mut flickered: impl FnMut(usize),
+) -> Option<Shimmer> {
     let last = *before.last()?;
     let same = |a: &Picture, b: &Picture, i: usize| !differ(a.lab[i], b.lab[i]);
     let reprojection = last.clip_from_world * now.clip_from_world.inverse();
@@ -149,6 +167,7 @@ pub fn shimmer(before: &[&Picture], now: &Picture) -> Option<Shimmer> {
             continue;
         };
         flicker += 1;
+        flickered(i);
         let was_bright = before[back + 1..]
             .iter()
             .any(|between| is_lone_bright(between, i) && between.lab[i][0] > now.lab[i][0]);

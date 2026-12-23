@@ -149,13 +149,12 @@ impl World {
             .is_some_and(|stage| {
                 stage.needed().into_iter().any(|person| {
                     self.person_by_key(person)
-                        .and_then(|id| self.person(id))
-                        .is_some_and(|p| p.dead)
+                        .is_some_and(|id| self.is_lost(id))
                 })
             })
     }
 
-    /// The dead person a running quest's stage cannot go on without.
+    /// The dead or sold person a running quest's stage cannot go on without.
     pub fn lost_to(&self, key: &str) -> Option<PersonId> {
         let state = self.quest_states.get(key).filter(|s| !s.is_over())?;
         let stage = self.quest(key)?.stage(&state.stage)?;
@@ -163,18 +162,28 @@ impl World {
             .needed()
             .into_iter()
             .filter_map(|person| self.person_by_key(person))
-            .find(|id| self.person(*id).is_some_and(|p| p.dead))
+            .find(|id| self.is_lost(*id))
     }
 
-    /// Ends a quest that somebody's death leaves nothing more to do in, and
+    /// Ends a quest that somebody's death, or sale, leaves nothing more to do in, and
     /// says why in the journal when the player knew of it.
     fn close_for_the_dead(&mut self, key: &str, person: PersonId) -> Vec<Event> {
         let name = self.people[person.index()].name.clone();
-        let mut events = self.end_quest(key, Outcome::Failed, Some(&format!("{name} is dead")));
+        // Someone sold can still be bought back, and the quest with them.
+        let state = self.quest_states.get(key).cloned();
+        let sold = self.people[person.index()].sold.as_mut();
+        let gone = match (sold, state) {
+            (Some(sold), Some(state)) => {
+                sold.quests.insert(key.to_string(), state);
+                format!("{name} was sold")
+            }
+            _ => format!("{name} is dead"),
+        };
+        let mut events = self.end_quest(key, Outcome::Failed, Some(&gone));
         let known = self.quest_states.get(key).is_some_and(|s| s.known);
         if let Some(quest) = self.quest(key).filter(|_| known) {
             // PLACEHOLDER words.
-            let line = format!("{name} is dead, and {} ends there.", quest.name);
+            let line = format!("{gone}, and {} ends there.", quest.name);
             events.extend(self.journal_line(line));
         }
         events

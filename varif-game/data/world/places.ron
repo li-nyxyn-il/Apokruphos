@@ -186,8 +186,9 @@
             (key: "dock", name: "Dock", kind: Landmark),
             (key: "inn", name: "Inn", kind: Inn),
             (key: "stables", name: "Stables", kind: Landmark),
+            (key: "river-road", name: "River Road", kind: Landmark),
         ],
-        notes: "A town of Yhlmahni, on the southwestern outskirt of Maphlia, and counted in Maphlia (Casimir, 1 Dec 2026).\ngate: ASSUMPTION\npalace: ASSUMPTION\nmarket: ASSUMPTION\nforum: ASSUMPTION\ndock: ASSUMPTION\ninn: ASSUMPTION\nstables: ASSUMPTION",
+        notes: "A town of Yhlmahni, on the southwestern outskirt of Maphlia, and counted in Maphlia (Casimir, 1 Dec 2026).\ngate: ASSUMPTION\npalace: ASSUMPTION\nmarket: ASSUMPTION\nforum: ASSUMPTION\ndock: ASSUMPTION\ninn: ASSUMPTION\nstables: ASSUMPTION\nriver-road: where the river road sets out south for Ayin'lil, downstream of the barges (Casimir, 22 Dec 2026). ASSUMPTION: the slaver waits here, as nobody can be spoken to on the road itself.",
     ),
     (
         key: "atzch-midili",

@@ -28,6 +28,9 @@ pub struct PersonFile {
     /// All the Neck knows them ([`crate::world::Person::renowned`]).
     #[serde(default, skip_serializing_if = "is_false")]
     pub renowned: bool,
+    /// Buys captives ([`crate::slaver`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub slaver: bool,
     #[serde(default)]
     pub sheet: Option<Character>,
     #[serde(default)]
@@ -210,6 +213,7 @@ pub fn person_file_of(world: &World, id: PersonId) -> PersonFile {
         recruitable: person.recruitable,
         essential: world.essential.contains(&person.key),
         renowned: person.renowned,
+        slaver: person.slaver,
         sheet: person.sheet.clone(),
         dialogue: person.dialogue.clone(),
         schedule: ScheduleData { spans },
