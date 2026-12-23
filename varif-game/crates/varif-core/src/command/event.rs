@@ -157,6 +157,12 @@ pub enum Event {
         /// The level this brought them to, when it is a new one.
         risen_to: Option<u32>,
     },
+    /// Someone in the party took a rank of a skill ([`crate::skills`]).
+    SkillRaised {
+        person: PersonId,
+        skill: Skill,
+        rank: u32,
+    },
     /// After a night's sleep, a party member's deeds raised their level.
     LevelTaken {
         person: PersonId,

@@ -60,6 +60,7 @@ fn every_row_of_the_odds_counts_and_the_chance_stays_from_5_to_95() {
         names: if name { vec![mahni()] } else { vec![] },
         yhlgori: if yhlgori { 6 } else { 0 },
         kraiark,
+        skill: 0,
     };
     let id = mahni();
     for (case, lore, willpower, chance) in [
@@ -281,7 +282,8 @@ fn the_fight_knows_what_each_speaker_brings() {
             litany: true,
             names: vec![mahni()],
             yhlgori: 6,
-            kraiark: true
+            kraiark: true,
+            skill: 0,
         }
     );
     assert_eq!(active.fight.fighters[&spirit].mob, Some(mahni()));
@@ -363,6 +365,7 @@ fn kraiark(key: ActorKey, x: i32) -> Combatant {
         names: vec![mahni(), MobId::new("whyndigo")],
         yhlgori: 6,
         kraiark: true,
+        skill: 0,
     };
     f
 }

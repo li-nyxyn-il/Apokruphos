@@ -10,6 +10,7 @@
 use super::*;
 use crate::calendar::DAYS_PER_YEAR;
 use crate::combat::Wound;
+use crate::skills::MAX_RANK;
 use crate::tongues::FLUENT;
 use crate::weather::SkyState;
 
@@ -165,6 +166,13 @@ pub enum DebugCommand {
     /// Make a person know the litany and the names it speaks, or forget the
     /// litany alone.
     SetLitany { person: PersonId, on: bool },
+    /// Set a skill's rank on a person's sheet, from 0 to [`MAX_RANK`],
+    /// whatever their level and points.
+    SetSkill {
+        person: PersonId,
+        skill: Skill,
+        rank: u32,
+    },
     /// Set how far a person has studied a tongue, from 0 to 6. What a linked
     /// tongue gives comes on top. Their last fluent tongue stays.
     SetTongue {
@@ -418,6 +426,22 @@ impl World {
                     sheet.learn_litany();
                 } else {
                     sheet.litany = false;
+                }
+                Vec::new()
+            }
+            DebugCommand::SetSkill {
+                person,
+                skill,
+                rank,
+            } => {
+                if rank > MAX_RANK {
+                    return Err(CommandError::DebugRefused("there is no such rank".into()));
+                }
+                let skills = &mut self.debug_sheet(person)?.skills;
+                if rank == 0 {
+                    skills.remove(&skill);
+                } else {
+                    skills.insert(skill, rank);
                 }
                 Vec::new()
             }
@@ -729,6 +753,11 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::SetLitany { person, on: false } => {
             format!("{} forgets the litany", who(person))
         }
+        DebugCommand::SetSkill {
+            person,
+            skill,
+            rank,
+        } => format!("{} set to rank {rank} in {}", who(person), skill.name()),
         DebugCommand::SetTongue {
             person,
             tongue,

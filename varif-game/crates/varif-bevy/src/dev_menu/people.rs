@@ -3,7 +3,9 @@
 use bevy::prelude::*;
 use bevy_egui::egui;
 use varif_core::combat::Severity;
-use varif_core::{mobs, Command, DebugCommand, PersonId, Stat, Tongue, World, FLUENT};
+use varif_core::{
+    mobs, Command, DebugCommand, PersonId, Skill, Stat, Tongue, World, FLUENT, MAX_RANK,
+};
 
 use super::{debug, DevMenu};
 
@@ -171,6 +173,25 @@ pub(super) fn people_tab(
     if person.is_player() && !person.dead && ui.button("Kill (shows the closing page)").clicked() {
         debug(out, DebugCommand::SlayPylgrym);
     }
+    ui.horizontal_wrapped(|ui| {
+        ui.label(format!("Skills ({} to spend)", sheet.skill_points()));
+        for skill in Skill::ALL {
+            let rank = sheet.skill(skill);
+            let mut wanted = rank;
+            ui.label(skill.name());
+            ui.add(egui::DragValue::new(&mut wanted).range(0..=MAX_RANK));
+            if wanted != rank {
+                debug(
+                    out,
+                    DebugCommand::SetSkill {
+                        person: id,
+                        skill,
+                        rank: wanted,
+                    },
+                );
+            }
+        }
+    });
     ui.horizontal_wrapped(|ui| {
         ui.label("Tongues");
         for tongue in Tongue::ALL {

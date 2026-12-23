@@ -182,6 +182,7 @@ fn a_betrothed_pylgrym_swears_and_carries_a_light_wound_for_three_days() {
     let cut = Wound {
         severity: Severity::Light,
         days_left: 3,
+        tended: 0,
     };
     assert_eq!(wounds(&world), [cut]);
     assert_eq!(ecumenci(&world), before + 10);

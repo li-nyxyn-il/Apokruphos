@@ -2,10 +2,36 @@
 
 use bevy::prelude::*;
 use bevy_egui::egui;
-use varif_core::{Command, DebugCommand, Item, ItemType, World};
+use varif_core::combat::{DamageKind, RangeBand, Weapon, WeaponClass};
+use varif_core::{
+    Command, DebugCommand, Effect, EffectKind, EffectPayload, EquipSlot, Item, ItemType, World,
+};
 
 use super::people::pick_person;
 use super::{debug, DevMenu};
+
+/// A weapon to test a skill with. PLACEHOLDER numbers: the fight sim's sword.
+fn test_weapon(class: WeaponClass) -> Item {
+    let (reach, kind) = match class {
+        WeaponClass::Bow => (RangeBand::Far, DamageKind::Pierce),
+        WeaponClass::Spear => (RangeBand::Engaged, DamageKind::Pierce),
+        WeaponClass::Blade => (RangeBand::Engaged, DamageKind::Cut),
+        WeaponClass::Brawl => (RangeBand::Engaged, DamageKind::Blunt),
+    };
+    let mut item = Item::goods(format!("Test {}", class.skill().name()), 1);
+    item.slot = Some(EquipSlot::MainHand);
+    item.effects.push(Effect {
+        kind: EffectKind::Equipment,
+        payload: EffectPayload::Weapon(Weapon {
+            min: 10,
+            max: 20,
+            reach,
+            kind,
+            class,
+        }),
+    });
+    item
+}
 
 pub(super) fn items_tab(
     ui: &mut egui::Ui,
@@ -94,6 +120,21 @@ pub(super) fn items_tab(
                     item: Item::supply(menu.supply, menu.supply_count),
                 },
             );
+        }
+    });
+    // No weapon is in the data yet, so these are for trying the skills out.
+    ui.strong("Give a test weapon");
+    ui.horizontal(|ui| {
+        for class in [WeaponClass::Blade, WeaponClass::Spear, WeaponClass::Bow] {
+            if ui.button(class.skill().name()).clicked() {
+                debug(
+                    out,
+                    DebugCommand::GiveItem {
+                        person: id,
+                        item: test_weapon(class),
+                    },
+                );
+            }
         }
     });
     ui.strong("Give goods");

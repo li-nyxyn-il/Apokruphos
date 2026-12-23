@@ -35,6 +35,7 @@ const SIM_SWORD: Weapon = Weapon {
     max: 20,
     reach: RangeBand::Engaged,
     kind: DamageKind::Cut,
+    class: super::WeaponClass::Blade,
 };
 
 /// Plays one round with the planner on every side still standing, the way

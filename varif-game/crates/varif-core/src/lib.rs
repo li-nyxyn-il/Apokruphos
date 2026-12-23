@@ -60,6 +60,7 @@ pub mod save;
 pub mod scatter;
 pub mod schedule;
 pub mod sculpt;
+pub mod skills;
 pub mod sky;
 pub mod space;
 pub mod stable;
@@ -201,6 +202,7 @@ pub use scatter::{
 };
 pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sculpt::{bake, clear, clear_preview, Brush, ClearMode, Dab, Leftover, Patch, Sculptor};
+pub use skills::{rank_opens_at, Skill, SkillLock, MAX_RANK};
 pub use sky::{
     Minor, Sky, MAJORS_PER_NIGHT, MINORS_PER_NIGHT, MINOR_CONSTELLATIONS, SKY_TURNS_AT_HOUR,
 };

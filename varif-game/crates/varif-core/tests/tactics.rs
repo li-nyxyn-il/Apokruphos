@@ -21,6 +21,7 @@ const SWORD: Weapon = Weapon {
     max: 20,
     reach: RangeBand::Engaged,
     kind: DamageKind::Cut,
+    class: varif_core::combat::WeaponClass::Blade,
 };
 
 const BOW: Weapon = Weapon {
@@ -28,6 +29,7 @@ const BOW: Weapon = Weapon {
     max: 12,
     reach: RangeBand::Far,
     kind: DamageKind::Pierce,
+    class: varif_core::combat::WeaponClass::Bow,
 };
 
 fn fighter(key: ActorKey, side: u8, x: i32, y: i32) -> Combatant {

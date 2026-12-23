@@ -1,6 +1,7 @@
 //! Items: rarity, item types, equip slots, effects, and the item record.
 
 use super::*;
+use crate::skills::{Skill, MAX_RANK};
 
 /// How rare an item is. The levels run from Basic to Apocryphal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -419,6 +420,8 @@ pub enum SheetError {
     NotASpirit(MobId),
     DuplicateSpiritName(MobId),
     BlankBackground,
+    /// A skill at a rank there is none of.
+    RankOutOfRange(Skill, u32),
     BlankItem,
     EmptyStack(String),
     DuplicateItem(String),
@@ -456,6 +459,11 @@ impl fmt::Display for SheetError {
                 write!(f, "the spirit's name {} is listed twice", name.name())
             }
             SheetError::BlankBackground => write!(f, "the background is blank"),
+            SheetError::RankOutOfRange(skill, rank) => write!(
+                f,
+                "rank {rank} of {} is outside 1 to {MAX_RANK}",
+                skill.name()
+            ),
             SheetError::BlankItem => write!(f, "an item has no name"),
             SheetError::EmptyStack(name) => write!(f, "none of \"{name}\" are carried"),
             SheetError::DuplicateItem(key) => write!(f, "\"{key}\" is carried twice"),
