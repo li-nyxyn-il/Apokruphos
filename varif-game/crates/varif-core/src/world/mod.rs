@@ -889,6 +889,7 @@ impl World {
         }
         self.give_old_party_its_horses();
         self.give_old_party_its_means();
+        self.give_old_weapons_their_numbers();
     }
 
     /// Gives the party of a save from before animals had owners the horses

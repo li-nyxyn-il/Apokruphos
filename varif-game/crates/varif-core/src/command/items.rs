@@ -13,6 +13,10 @@ pub struct Packed {
     pub load: u32,
     /// They have a part in a story, and can be neither sold nor dropped.
     pub story: bool,
+    /// Where one of them can be worn.
+    pub slot: Option<EquipSlot>,
+    /// What one of them does in a fight, when it is a weapon.
+    pub weapon: Option<crate::combat::Weapon>,
 }
 
 impl World {
@@ -178,6 +182,8 @@ impl World {
                     count: item.count,
                     load: item.load(),
                     story: item.story,
+                    slot: item.slot,
+                    weapon: item.weapon(),
                 }),
             }
         }
@@ -317,37 +323,51 @@ impl World {
             .ok_or(CommandError::NoPlayer)
     }
 
+    /// The one of the party who puts something on or takes it off: `who`,
+    /// or the player.
+    fn wearer(&self, who: Option<PersonId>) -> Result<usize, CommandError> {
+        let Some(id) = who else {
+            return self.player_index();
+        };
+        let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
+        if !person.in_party || person.dead {
+            return Err(CommandError::NotInParty(id));
+        }
+        Ok(id.index())
+    }
+
     pub(super) fn equip(
         &mut self,
         name: String,
         slot: EquipSlot,
+        who: Option<PersonId>,
     ) -> Result<Vec<Event>, CommandError> {
-        let index = self.player_index()?;
+        let index = self.wearer(who)?;
         let name = name.trim().to_string();
         if name.is_empty() {
             return Err(CommandError::NotCarrying(name));
         }
-        let sheet = self.people[index]
-            .sheet
-            .as_ref()
-            .ok_or(CommandError::NoPlayer)?;
-        let Some(item) = sheet.inventory.iter().find(|item| item.name == name) else {
-            return Err(CommandError::NotCarrying(name));
-        };
-        match item.slot {
-            Some(fits) if fits == slot => {}
-            _ => return Err(CommandError::DoesNotFit { item: name, slot }),
+        let fits = self
+            .party()
+            .filter_map(|person| person.sheet.as_ref())
+            .flat_map(|sheet| &sheet.inventory)
+            .find(|item| item.name == name)
+            .map(|item| item.slot);
+        match fits {
+            None => return Err(CommandError::NotCarrying(name)),
+            Some(Some(fits)) if fits == slot => {}
+            Some(_) => return Err(CommandError::DoesNotFit { item: name, slot }),
         }
-        if sheet.equipped.iter().any(|worn| worn.slot == slot) {
+        let sheet = self.people[index].sheet.as_ref();
+        if sheet.ok_or(CommandError::NoPlayer)?.in_slot(slot).is_some() {
             return Err(CommandError::SlotTaken(slot));
         }
-        let sheet = self.people[index]
-            .sheet
-            .as_mut()
-            .expect("the player sheet was checked");
-        let item = sheet
-            .take_named(&name)
-            .expect("the pack was checked for this item");
+        let item = self
+            .take_from_party(1, |item| item.name == name)
+            .pop()
+            .expect("the packs were checked for this item");
+        let sheet = self.people[index].sheet.as_mut();
+        let sheet = sheet.expect("the sheet was checked");
         sheet.equipped.push(Equipped { slot, item });
         Ok(vec![Event::Equipped {
             person: PersonId(index as u32),
@@ -356,8 +376,12 @@ impl World {
         }])
     }
 
-    pub(super) fn unequip(&mut self, slot: EquipSlot) -> Result<Vec<Event>, CommandError> {
-        let index = self.player_index()?;
+    pub(super) fn unequip(
+        &mut self,
+        slot: EquipSlot,
+        who: Option<PersonId>,
+    ) -> Result<Vec<Event>, CommandError> {
+        let index = self.wearer(who)?;
         let sheet = self.people[index]
             .sheet
             .as_mut()

@@ -94,6 +94,7 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - **The dead** shows while someone lies dead where you are, or you carry them: bury or burn them, raise a tomb or keep an urn, take them with you, bring them home, or take what they carried.
 - **Clock** switches between turn-based time and real time.
 - **Journal**, or **J**, opens the quest journal: open quests, then finished ones, with dated entries, what to do now and which objectives are done. Drag, scroll or use the arrow keys to read on. **J**, **Esc** or **Close** closes it. The real-time clock waits while it is open. A quest shows once you take it up, so a new game says there are none.
+- **Pack**, or **I**, opens what the party carries and wears. The buttons at the top of the worn side pick who: the player or a companion. **Hold** (or **Wear**) beside something in anyone's pack puts it on that person, and what was in its place goes back to the packs; **Take off** does the same without a new one. A weapon shows its skill, its damage and whether it strikes from afar.
 - **Pylgrym**, or **L**, opens the Pylgrym's own page: level and skills, tales about you and where they have been heard, where you stand with the nine Beyonds, and your tongues. **Raise** beside a skill spends a point on it. Beside a Beyond whose Apokruphal teaching you have found are **Adhere**, and then, where they can be done, **Profane rite** and **Renounce**. Beside a tongue is **Master**, when you have what it takes to be a Scholar of it. At the end are the texts you have found: **Read** shows one as well as you know its tongue, and **Study** opens its best translation to a Scholar. It scrolls and closes like the journal, with **L**, **Esc** or **Close**.
 
 **The settings page** (3D view only): **O**, or **Settings** on the bar, sets how much is drawn, for a machine that cannot keep up. A press takes hold at once, beside the page, and is kept in `settings.ron`. It starts with everything drawn. **O**, **Esc** or **Close** closes it.
@@ -106,7 +107,7 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - **Time**: run the clock on (10 minutes to 30 days), jump to the next dawn, noon, dusk or midnight, or set any date and time. With *Simulate* on, a later time is reached by running the clock there, so schedules, wounds, quests and the sky move. Off, or going back, the clock is set outright. Also the clock mode and speed.
 - **Travel**: teleport to any place and site, or onto any town cell; travel mode; camp; reveal the whole map or every crossing.
 - **People**: anyone's stats, heal, wounds, attitude; join or leave the party, take captive, sell to a slaver, kill or revive, leave their body here, talk or attack.
-- **Items**: give or take supplies and goods (any item someone in the world holds can be copied), wear, take off, use.
+- **Items**: give or take supplies and goods (any item someone in the world holds can be copied), give a weapon, wear, take off, use.
 - **World**: pin the weather, set and clear flags, faction hostility toward the player, commit or pardon crimes, be stopped by the guards at a gate, crossing states.
 - **Quests**: start, abandon, or jump any quest to any stage.
 - **Combat**: force a road encounter, meet or hunt any beast, end a fight at once, auto-resolve, lift haunts, have robbers stop the party on the road, turn perilous roads on or off, have the party taken captive or let go.
@@ -150,6 +151,7 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `data/gen/npcs.ron` | The NPC generator's data: regions, Lines, given names, held-back and reserved names, roles, address titles and dialogue lines, each with a status |
 | `data/factions.ron` | Every faction, its kind, parent, role set, head, hostility, crime kinds, surrender policy and defeat table |
 | `data/trade.ron` | What can be traded and its prices, where goods are cheap or dear, the days of rest, and each merchant's stall, if they keep one. Built in, and not kept in a save |
+| `data/arms.ron` | Who carries which weapon: by faction, by office, or by words in their title or background. Each weapon is one of the goods in `data/trade.ron`. Built in |
 | `data/ai/` | Built-in enemy combat AI tables: `archetypes.ron` and `difficulty.ron` |
 | `data/mobs/` | Built-in species definitions (`<key>.ron`) for animals, mounts, wraiths and kryptids in fights |
 | `data/map_layout.ron` | Where each place is drawn on the strategic map, in pixels of the Umbara map |
@@ -194,6 +196,7 @@ Inside `varif-core/src`:
 | `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; off-road travel to a road searches the same costs) |
 | `stable.rs` | The horses, oxen and wagons the party owns: what each way of travelling takes, where a wagon was left, how much the party can carry, and what an old save is given |
 | `trade.rs` | Goods, prices, merchants and how their stalls refill; `command/trade.rs` closes a deal |
+| `arms.rs` | What weapon someone takes up when a fight begins or they join the party, from `data/arms.ron` |
 | `layout.rs` | Where places sit on the strategic map, for the front ends |
 | `character/` | The shared sheet: role, factions, attitude, sex (when known), blood, heritage, akstada, tongues, vitals, wounds, inventory |
 | `faction.rs` | Faction hierarchy (Umbara, Pynumbri, provinces, counties, Lines, orders), roles, heads, hostility, surrender and defeat tables |
@@ -429,7 +432,8 @@ These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
 - **The cast:**
   - The player, "The Pylgrym": age 20, red blood, Shentzi, born under the Pylgrym, speaking Shentz and Maphlian, with a pack of starting supplies and sample items.
   - Template followers and Yhlgrym's townspeople in `data/world/cast.ron`, plus Donold Audsen, Maikah Umbryhelm and the four new faction heads in `data/people/`.
-- **Skills:** each level gives one point, and a point one rank (of five) in Blade, Spear, Bow, Brawl, Riding, Wayfaring, Tending or Rites. Rank 4 opens at level 10 and rank 5 at level 20. Companions choose theirs after a night's sleep, by their background. A weapon's `class` says which skill it uses. No weapon is in the data yet.
+- **Skills:** each level gives one point, and a point one rank (of five) in Blade, Spear, Bow, Brawl, Riding, Wayfaring, Tending or Rites. Rank 4 opens at level 10 and rank 5 at level 20. Companions choose theirs after a night's sleep, by their background. A weapon's `class` says which skill it uses.
+- **Weapons:** the ten in `data/trade.ron` (trail staff, club, trail knife, dagger, hatchet, sword, hunting and war spear, hunting and war bow), with their damage, weight and price, and who carries them in `data/arms.ron`. Arrows are not counted. The Four Swords are not in yet.
 - **Tongues:** a tongue on a sheet is held at level 6. The player learns others in hundredths: 2 for an evening in camp with a companion fluent in it, 5 for a day at a nedia that teaches it (`tongues` in `places.ron`), 1 for the first talk of the day with a speaker, and one lesson a day. Aphlian and Maphlian each give half the other's level, up to 3. Nothing gives level 7 yet.
 - **Deeds and levels:** levels cost 3 deeds each up to 5, then 5 each up to 30. A deed is a quest ended (a main quest counts twice), a temple city reached, a kind of foe come through a fight with, a kind of spirit banished, or a tongue studied up to level 3 or level 6, each counted once. A kind of foe is a species, or for a person how they fight: bandit, guard or brawler. A level is taken after a night's sleep.
 - **Combat numbers:** range bands (Engaged to 1 cell, Near to 4, Far to 10), a base 60% to hit within 5% to 95%, +2 a level up to 6 then +1 every second level, a defend worth 20, 1 off per 5 fatigue under 50, armour plus a twentieth of fortitude off each hit (at least 1 on a hit), fists at 1 to 4, attacks of 2 sub-steps (3 heavy, costing 5 fatigue), move speeds of 12, 16 or 20 sixteenths of a cell a sub-step by vitality, a 12 by 9 open field as every fight's scene with a way out on each side's edge, and at most 600 rounds per `AutoResolve`.

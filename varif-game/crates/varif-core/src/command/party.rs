@@ -22,7 +22,12 @@ impl World {
         if !anyway && !person.recruitable {
             return Err(CommandError::NotRecruitable);
         }
+        // Someone who comes back after being sent away has had their weapon.
+        let brings_arms = !person.dismissed;
         self.npc_walks.remove(&id);
+        if brings_arms {
+            self.take_up_arms(id);
+        }
         let person = &mut self.people[id.index()];
         person.captive = None;
         person.before_joining = Some(BeforeJoining {

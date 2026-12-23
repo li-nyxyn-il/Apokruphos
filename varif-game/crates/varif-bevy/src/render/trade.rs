@@ -17,9 +17,13 @@ use std::collections::BTreeMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use varif_core::combat::Weapon;
 use varif_core::text::person_name;
 use varif_core::trade::{regard_words, DEAL_MINUTES};
-use varif_core::{trade_book, Command, Event, Offer, TradeView, World as VarifWorld, HORSE, OX};
+use varif_core::{
+    arms, trade_book, Command, EquipSlot, Event, Offer, PersonId, TradeView, World as VarifWorld,
+    HORSE, OX,
+};
 
 use super::hud::{BlocksTaps, BUTTON, INK};
 use super::journal::{PageScroll, DIM, PAGE};
@@ -41,6 +45,8 @@ pub struct Deal {
     buy: BTreeMap<String, u32>,
     sell: BTreeMap<String, u32>,
     leaving: Option<String>,
+    /// Whose worn things the packs page shows; the player's when `None`.
+    wearer: Option<PersonId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +64,12 @@ pub enum TradeButton {
     Fewer(Way, String),
     /// Leave one behind. The first press asks, the second does it.
     Leave(String),
+    /// Show what this one of the party wears.
+    Wearer(PersonId),
+    /// Put this on whoever is shown, in place of what is there.
+    Wear(String, EquipSlot),
+    /// Take off what is worn there.
+    TakeOff(EquipSlot),
     /// Close the deal.
     Strike,
 }
@@ -78,7 +90,7 @@ struct TradeGoods;
 struct TradeFoot;
 
 /// One thing on one side: its name, what is said of it, and its buttons.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Row {
     /// What the item is called in the pack, or the good's label.
     item: String,
@@ -89,6 +101,17 @@ struct Row {
     deal: Option<(Way, String, u32, u32)>,
     /// Whether one can be left behind.
     leave: bool,
+    /// Where one could be put on, or, for something worn, where it is.
+    slot: Option<EquipSlot>,
+}
+
+/// What one of the party wears.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Worn {
+    /// Everyone in the party, by name.
+    party: Vec<(PersonId, String)>,
+    who: PersonId,
+    rows: Vec<Row>,
 }
 
 /// Everything the screen says.
@@ -99,6 +122,8 @@ struct Page {
     notes: Vec<String>,
     /// The merchant's side, when they are trading.
     wares: Option<Vec<Row>>,
+    /// What is worn, on the party's own page.
+    worn: Option<Worn>,
     pack: Vec<Row>,
     leaving: Option<String>,
     /// What the deal comes to, and whether there is one to close.
@@ -209,8 +234,8 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
                 _ => "an ox, walks with you".to_string(),
             },
             item: animal.name.clone(),
-            deal: None,
             leave: true,
+            ..Row::default()
         });
         let pack = world.party_pack();
         pack.into_iter()
@@ -218,12 +243,15 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
                 note: if line.story {
                     "part of a story".to_string()
                 } else {
-                    format!("weighs {}", line.load)
+                    let weight = format!("weighs {}", line.load);
+                    with_weapon(weight, line.weapon)
                 },
                 name: counted(&line.name, line.count),
                 item: line.name,
-                deal: None,
                 leave: !line.story,
+                // Nothing changes hands at a stall but goods.
+                slot: line.slot.filter(|_| open == PackPage::Own),
+                ..Row::default()
             })
             .chain(animals)
             .collect()
@@ -234,6 +262,7 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
             title: "Your packs".to_string(),
             notes: vec![format!("Your purse: {purse} copper."), weight],
             wares: None,
+            worn: worn(world, deal.wearer),
             pack: own(),
             leaving: deal.leaving.clone(),
             total: None,
@@ -247,6 +276,7 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
                 title: name.to_string(),
                 notes: vec![format!("{name} is not trading: {why}."), weight],
                 wares: None,
+                worn: None,
                 pack: own(),
                 leaving: deal.leaving.clone(),
                 total: None,
@@ -265,11 +295,16 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
         .map(|ware| Row {
             item: ware.label.clone(),
             name: ware.label.clone(),
-            note: format!(
-                "{} copper, {}, {} left",
-                ware.price,
-                ware.here.in_words(),
-                ware.left
+            note: with_weapon(
+                format!(
+                    "{} copper, {}, {} left",
+                    ware.price,
+                    ware.here.in_words(),
+                    ware.left
+                ),
+                trade_book()
+                    .good(&ware.good)
+                    .and_then(|good| good.item.weapon()),
             ),
             deal: Some((
                 Way::Buy,
@@ -277,7 +312,7 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
                 deal.count(Way::Buy, &ware.good),
                 ware.left,
             )),
-            leave: false,
+            ..Row::default()
         })
         .collect();
     let pack = view
@@ -297,6 +332,7 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
                 _ => None,
             },
             leave: line.packed && line.offer != Offer::NotForSale,
+            slot: None,
         })
         .collect();
     let price = deal.price(&view);
@@ -318,9 +354,43 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
         title: name.to_string(),
         notes,
         wares: Some(wares),
+        worn: None,
         pack,
         leaving: deal.leaving.clone(),
         total: Some((total, some && affordable)),
+    }
+}
+
+/// What `who` of the party wears, or the player when they are not in it.
+fn worn(world: &VarifWorld, who: Option<PersonId>) -> Option<Worn> {
+    let party = world.party_ids();
+    let who = who.filter(|id| party.contains(id)).or(world.player_id())?;
+    let sheet = world.person(who)?.sheet.as_ref()?;
+    let on = |slot| Some((slot, sheet.in_slot(slot)?));
+    Some(Worn {
+        rows: EquipSlot::ALL
+            .into_iter()
+            .filter_map(on)
+            .map(|(slot, item)| Row {
+                item: item.name.clone(),
+                name: item.name.clone(),
+                note: with_weapon(slot.name().to_string(), item.weapon()),
+                slot: Some(slot),
+                ..Row::default()
+            })
+            .collect(),
+        party: party
+            .into_iter()
+            .map(|id| (id, person_name(world, id).to_string()))
+            .collect(),
+        who,
+    })
+}
+
+fn with_weapon(note: String, weapon: Option<Weapon>) -> String {
+    match weapon {
+        Some(weapon) => format!("{note}. {}", weapon.words()),
+        None => note,
     }
 }
 
@@ -465,6 +535,20 @@ fn press_trade_buttons(
                 commands.write(GameCommand(Command::Drop { item, count: 1 }));
             }
             Some(TradeButton::Leave(item)) => next.leaving = Some(item),
+            Some(TradeButton::Wearer(who)) => next.wearer = Some(who),
+            Some(TradeButton::Wear(item, slot)) => {
+                if let Some(worn) = worn(&game.0, next.wearer) {
+                    let who = Some(worn.who);
+                    if worn.rows.iter().any(|row| row.slot == Some(slot)) {
+                        commands.write(GameCommand(Command::Unequip { slot, who }));
+                    }
+                    commands.write(GameCommand(Command::Equip { item, slot, who }));
+                }
+            }
+            Some(TradeButton::TakeOff(slot)) => {
+                let who = worn(&game.0, next.wearer).map(|worn| worn.who);
+                commands.write(GameCommand(Command::Unequip { slot, who }));
+            }
             Some(TradeButton::Strike) => {
                 if let (PackPage::Stall(person), Page { total, .. }) =
                     (shown, page(&game.0, shown, &next))
@@ -578,12 +662,56 @@ fn spawn_side(parent: &mut ChildSpawnerCommands, title: &str, rows: &[Row], leav
                 side.spawn(words("Nothing.", 16.0, INK));
             }
             for row in rows {
-                spawn_row(side, row, leaving);
+                let wear = row.slot.map(|slot| {
+                    let hand = arms::HANDS.contains(&slot);
+                    let label = if hand { "Hold" } else { "Wear" };
+                    (TradeButton::Wear(row.item.clone(), slot), label)
+                });
+                spawn_row(side, row, leaving, wear);
             }
         });
 }
 
-fn spawn_row(side: &mut ChildSpawnerCommands, row: &Row, leaving: Option<&str>) {
+/// What one of the party wears, under a button for each of them.
+fn spawn_worn(parent: &mut ChildSpawnerCommands, worn: &Worn) {
+    let side = Node {
+        flex_direction: FlexDirection::Column,
+        flex_grow: 1.0,
+        flex_basis: Val::Px(SIDE_WIDTH),
+        min_width: Val::Px(0.0),
+        row_gap: Val::Px(8.0),
+        ..default()
+    };
+    let names = Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: Val::Px(6.0),
+        row_gap: Val::Px(6.0),
+        ..default()
+    };
+    parent.spawn(side).with_children(|side| {
+        side.spawn(words("Worn by", 14.0, DIM));
+        side.spawn(names).with_children(|names| {
+            for (id, name) in &worn.party {
+                let shown = *id == worn.who;
+                names.spawn(button(TradeButton::Wearer(*id), name.clone(), shown));
+            }
+        });
+        if worn.rows.is_empty() {
+            side.spawn(words("Nothing.", 16.0, INK));
+        }
+        for row in &worn.rows {
+            let off = row.slot.map(TradeButton::TakeOff);
+            spawn_row(side, row, None, off.map(|off| (off, "Take off")));
+        }
+    });
+}
+
+fn spawn_row(
+    side: &mut ChildSpawnerCommands,
+    row: &Row,
+    leaving: Option<&str>,
+    wear: Option<(TradeButton, &str)>,
+) {
     let line = Node {
         column_gap: Val::Px(6.0),
         align_items: AlignItems::Center,
@@ -604,6 +732,9 @@ fn spawn_row(side: &mut ChildSpawnerCommands, row: &Row, leaving: Option<&str>) 
                 words(row.note.clone(), 13.0, DIM),
             ],
         ));
+        if let Some((press, label)) = wear {
+            line.spawn(button(press, label, true));
+        }
         if row.leave {
             let sure = leaving == Some(row.item.as_str());
             let label = if sure { "For good?" } else { "Leave 1" };
@@ -708,6 +839,9 @@ fn show_screen(
             if let Some(wares) = &page.wares {
                 spawn_side(goods, "For sale", wares, leaving);
             }
+            if let Some(worn) = &page.worn {
+                spawn_worn(goods, worn);
+            }
             spawn_side(goods, "In your packs", &page.pack, leaving);
         });
     }
@@ -740,7 +874,7 @@ pub(crate) mod tests {
     use bevy::window::WindowResolution;
     use std::time::Duration;
     use varif_core::sandbox::stand_before;
-    use varif_core::{Item, ItemType, PersonId, TimeMode};
+    use varif_core::{Item, ItemType, TimeMode};
 
     /// The player beside Syla at ten in the morning, with `copper` coins and
     /// two metal bars.
@@ -764,7 +898,7 @@ pub(crate) mod tests {
         Deal {
             buy: side(buy),
             sell: side(sell),
-            leaving: None,
+            ..Deal::default()
         }
     }
 
@@ -1063,6 +1197,39 @@ pub(crate) mod tests {
         app.world_mut().write_message(HudAction::Pack);
         run(&mut app, 2);
         assert_eq!(open_page(&app), None);
+    }
+
+    /// The packs page puts a weapon in anyone's hand, in place of the one
+    /// there, and takes it off again.
+    #[test]
+    fn the_packs_page_arms_the_player_and_a_companion() {
+        let (mut world, _) = beside_syla(5);
+        let player = world.player_id().unwrap();
+        let donold = world.person_by_key("donold").unwrap();
+        let sheet = world.people[player.index()].sheet.as_mut().unwrap();
+        sheet.carry(trade_book().good("war-spear").unwrap().item.clone());
+        let mut app = trade_app(world, 360);
+        app.world_mut().write_message(HudAction::Pack);
+        run(&mut app, 3);
+        let held = |app: &App, id: PersonId| {
+            let sheet = core(app).people[id.index()].sheet.as_ref().unwrap();
+            let item = sheet.in_slot(EquipSlot::MainHand);
+            item.map(|item| item.name.clone()).unwrap_or_default()
+        };
+        assert_eq!(held(&app, player), "Trail Staff");
+        let hold = |item: &str| TradeButton::Wear(item.into(), EquipSlot::MainHand);
+        press(&mut app, hold("War Spear"));
+        assert_eq!(held(&app, player), "War Spear");
+        press(&mut app, TradeButton::Wearer(donold));
+        press(&mut app, hold("Trail Staff"));
+        assert_eq!(held(&app, donold), "Trail Staff");
+        press(&mut app, TradeButton::TakeOff(EquipSlot::MainHand));
+        assert_eq!(held(&app, donold), "");
+        assert_eq!(held(&app, player), "War Spear");
+        let pack = core(&app).party_pack();
+        for name in ["Trail Staff", "Sword"] {
+            assert!(pack.iter().any(|line| line.name == name), "{name}");
+        }
     }
 
     /// The clock waits while the screen is open, and ending the talk closes

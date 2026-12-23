@@ -135,6 +135,9 @@ impl World {
         if self.fight.is_some() {
             return Err(CommandError::InFight);
         }
+        for &foe in foes {
+            self.take_up_arms(foe);
+        }
         let party = self.party_members();
         let grid = open_field();
         let mut people = BTreeMap::new();

@@ -354,13 +354,13 @@ pub enum Event {
         person: PersonId,
         index: u32,
     },
-    /// The player put an item from the pack into a slot.
+    /// One of the party put an item from the packs into a slot.
     Equipped {
         person: PersonId,
         item: String,
         slot: EquipSlot,
     },
-    /// The player took an item out of a slot and put it back in the pack.
+    /// One of the party took an item out of a slot and put it back in the pack.
     Unequipped {
         person: PersonId,
         item: String,

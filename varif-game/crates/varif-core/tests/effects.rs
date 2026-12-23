@@ -8,8 +8,9 @@ use varif_core::{
 mod common;
 use common::FIRST_LEG;
 
-/// One sample item for each equipment slot, in the starting pack.
-const SLOT_SAMPLES: [(&str, EquipSlot); 11] = [
+/// One sample item for each equipment slot but the main hand, in the starting
+/// pack. The staff starts in that hand.
+const SLOT_SAMPLES: [(&str, EquipSlot); 10] = [
     ("Trail Shoes", EquipSlot::Shoes),
     ("Trail Breeches", EquipSlot::Legs),
     ("Trail Coat", EquipSlot::Body),
@@ -17,7 +18,6 @@ const SLOT_SAMPLES: [(&str, EquipSlot); 11] = [
     ("Trail Gloves", EquipSlot::Gloves),
     ("Trail Hood", EquipSlot::Head),
     ("Trail Roll", EquipSlot::Back),
-    ("Trail Staff", EquipSlot::MainHand),
     ("Trail Knife", EquipSlot::OffHand),
     ("Trail Robes", EquipSlot::Robes),
     ("Trail Torc", EquipSlot::Neck),
@@ -202,6 +202,7 @@ fn the_equipment_sample_adds_five_vitality_after_the_derived_floor() {
         .apply(Command::Equip {
             item: "Pulse Cord".to_string(),
             slot: EquipSlot::Neck,
+            who: None,
         })
         .unwrap();
     assert!(matches!(
@@ -225,6 +226,7 @@ fn the_equipment_sample_adds_five_vitality_after_the_derived_floor() {
     world
         .apply(Command::Unequip {
             slot: EquipSlot::Neck,
+            who: None,
         })
         .unwrap();
     let sheet = player_sheet(&world);
@@ -339,12 +341,13 @@ fn an_item_can_carry_two_effects_and_use_does_not_consume() {
 fn equip_and_unequip_move_the_item_between_pack_and_slot() {
     let mut world = first_leg();
     assert_eq!(holding(&world, "Trail Shoes"), 1);
-    assert!(player_sheet(&world).equipped.is_empty());
+    let worn = player_sheet(&world).equipped.len();
 
     world
         .apply(Command::Equip {
             item: "Trail Shoes".to_string(),
             slot: EquipSlot::Shoes,
+            who: None,
         })
         .unwrap();
     assert_eq!(holding(&world, "Trail Shoes"), 0);
@@ -360,6 +363,7 @@ fn equip_and_unequip_move_the_item_between_pack_and_slot() {
     let events = world
         .apply(Command::Unequip {
             slot: EquipSlot::Shoes,
+            who: None,
         })
         .unwrap();
     assert!(matches!(
@@ -372,7 +376,7 @@ fn equip_and_unequip_move_the_item_between_pack_and_slot() {
     ));
     assert_eq!(holding(&world, "Trail Shoes"), 1);
     assert!(player_sheet(&world).in_slot(EquipSlot::Shoes).is_none());
-    assert!(player_sheet(&world).equipped.is_empty());
+    assert_eq!(player_sheet(&world).equipped.len(), worn);
 
     // A slot rejects an item that does not fit it, or one with no slot.
     let before = world.clone();
@@ -384,6 +388,7 @@ fn equip_and_unequip_move_the_item_between_pack_and_slot() {
             world.apply(Command::Equip {
                 item: item.to_string(),
                 slot,
+                who: None,
             }),
             Err(CommandError::DoesNotFit {
                 item: item.to_string(),
@@ -395,10 +400,14 @@ fn equip_and_unequip_move_the_item_between_pack_and_slot() {
 }
 
 #[test]
-fn the_eleven_slot_samples_sit_in_the_starting_pack() {
+fn the_slot_samples_sit_in_the_starting_pack_and_the_staff_in_hand() {
     let world = first_leg();
     let sheet = player_sheet(&world);
-    assert!(sheet.equipped.is_empty());
+    assert_eq!(sheet.equipped.len(), 1);
+    assert_eq!(
+        sheet.in_slot(EquipSlot::MainHand).unwrap().name,
+        "Trail Staff"
+    );
     assert_eq!(EquipSlot::ALL.len(), 11);
     for (name, slot) in SLOT_SAMPLES {
         let item = sheet

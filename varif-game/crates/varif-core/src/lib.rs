@@ -10,6 +10,7 @@
 //! 3. shows the player the [`Event`]s that come back.
 
 pub mod apokrupha;
+pub mod arms;
 pub mod authoring;
 pub mod bubble;
 #[cfg(feature = "bundled")]
@@ -89,6 +90,7 @@ pub mod world;
 pub mod world_dir;
 
 pub use apokrupha::{ProfaneRite, RiteNeeds, Teaching, RITE_HOURS};
+pub use arms::{Arms, ARMS_FILE};
 pub use authoring::{AuthoringDoc, EditError, EditOp, History, ListOp};
 pub use bubble::{
     spot_cell, Bubble, BubbleError, RoadSpot, RoadTrack, WorldGen, BUBBLE_SIDE, TRACK_WINDOW,
