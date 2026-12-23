@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use varif_core::{
     load_world_with_quests, quest_warnings, read_quests_dir, stand_before, Action, Akstada,
-    Command, Condition, ItemType, Outcome, PersonId, QuestDef, Trigger, World,
+    Command, CommandError, Condition, ItemType, Outcome, PersonId, QuestDef, Trigger, World,
 };
 
 mod common;
@@ -13,6 +13,8 @@ const MANIFESTS: &str = "sthepenhall-barge-manifests";
 const SALT: &str = "sthepenhall-salt-suspicion";
 const SEAL: &str = "sthepenhall-tharra-seal";
 const AUGURY: &str = "sthepenhall-first-augury";
+/// The flag of a Pylgrym who is to marry.
+const BETROTHED: &str = "pylgrym-betrothed";
 /// The most one answer may move anyone's attitude (PLACEHOLDER).
 const MOST_ATTITUDE: i32 = 5;
 
@@ -49,11 +51,27 @@ fn known(world: &World, quest: &str) -> bool {
     world.journal().iter().any(|q| q.key == quest)
 }
 
-/// Goes to someone and starts talking.
+/// Goes to someone and starts talking, waiting for them if they are on their
+/// way somewhere.
 fn meet(world: &mut World, key: &str) {
     let id = person(world, key);
-    stand_before(world, id);
-    world.apply(Command::Interact { person: id }).unwrap();
+    for _ in 0..24 {
+        stand_before(world, id);
+        // Someone in the party is already here, whoever else is talking.
+        if world.conversation.is_some() {
+            world.apply(Command::EndConversation).unwrap();
+        }
+        match world.apply(Command::Interact { person: id }) {
+            Err(CommandError::NotHere) => {
+                world.apply(Command::Wait { hours: 1 }).unwrap();
+            }
+            met => {
+                met.unwrap();
+                return;
+            }
+        }
+    }
+    panic!("{key} is nowhere to be found");
 }
 
 fn offered(world: &World) -> Vec<String> {
@@ -84,10 +102,25 @@ fn answers_of(quest: &QuestDef) -> BTreeSet<String> {
         .collect()
 }
 
+/// [`play_from`], for a Pylgrym with nobody and for a betrothed one, which
+/// no story makes them yet.
+fn play_every_way(start: &World, key: &str) -> BTreeMap<String, World> {
+    let mut endings = play_from(start, key);
+    let quest = format!("{:?}", start.quest(key).unwrap());
+    if quest.contains(BETROTHED) {
+        let mut start = start.clone();
+        start.flags.insert(BETROTHED.to_string());
+        for (ending, world) in play_from(&start, key) {
+            endings.entry(ending).or_insert(world);
+        }
+    }
+    endings
+}
+
 /// Tries every answer of the quest from `start`, by talk alone, and returns
 /// a world for each ending reached, by the ending's stage. Panics if some
 /// point on the way can no longer reach an ending by talk.
-fn play_every_way(start: &World, key: &str) -> BTreeMap<String, World> {
+fn play_from(start: &World, key: &str) -> BTreeMap<String, World> {
     let quest = start.quest(key).unwrap().clone();
     let answers = answers_of(&quest);
     // Where a world stands, as far as this quest is concerned.
@@ -171,9 +204,25 @@ fn endings_by_time(quest: &QuestDef) -> BTreeSet<String> {
         .collect()
 }
 
-/// Every ending there is, apart from those that only time leads to.
+/// The quest's endings that only someone's death leads to.
+fn endings_by_death(quest: &QuestDef) -> BTreeSet<String> {
+    let into = |stage: &str| {
+        let exits = quest.stages.iter().flat_map(|s| &s.exits);
+        let mut into = exits.filter(|e| e.to == stage);
+        into.all(|e| matches!(e.trigger, Trigger::When(Condition::PersonDead(_))))
+    };
+    let endings = quest.stages.iter().filter(|s| s.ending.is_some());
+    endings
+        .map(|s| s.key.clone())
+        .filter(|key| into(key))
+        .collect()
+}
+
+/// Every ending there is, apart from those that only time or a death leads
+/// to.
 fn endings_by_talk(quest: &QuestDef) -> BTreeSet<String> {
-    let late = endings_by_time(quest);
+    let mut late = endings_by_time(quest);
+    late.extend(endings_by_death(quest));
     let endings = quest.stages.iter().filter(|s| s.ending.is_some());
     endings
         .map(|s| s.key.clone())

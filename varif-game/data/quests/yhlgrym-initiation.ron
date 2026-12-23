@@ -1,0 +1,520 @@
+// The rite of initiation at Yhlgrym. The scene, the three ways to stand in it,
+// the wound, the numbers and the five feast nights are the approved "Rites and
+// Wards (Design)" (Casimir, 21 Dec 2026). Lines from A Pylgrym's Plight: "Welcome
+// to the beginning of your sacred journey", "So begins the rites of
+// initiation", "Forfeit these rites and become anathema", and that only death
+// may end the rites once begun.
+//
+// INVENTED, to change freely: every other line, Hylvannus Ohtys, and the pair
+// who wait at Sthepenhall. STAND-IN: feast nights 1, 2, 4 and 5 are Casimir's
+// to write. PLACEHOLDER: the feasts end at 22:00, and staying away for two
+// days ends them.
+//
+// The flag `pylgrym-betrothed` is for a story that betroths the Pylgrym.
+// Nothing sets it yet. Swearing sets `pylgrym-sworn`; forswearing clears it
+// and sets `pylgrym-anathema`.
+//
+// If someone dies: with either of the pair dead before the rite, there is no
+// one to witness and the quest ends at `parted`, though a betrothed Pylgrym
+// can still swear. With the Hylvannus dead before the rite, nobody can hold
+// it, and the quest ends at `empty-seat`. With the Hylvannus dead during the
+// feasts, the feasts stop and the oath stands.
+(
+    key: "yhlgrym-initiation",
+    name: "The Rite of Initiation",
+    kind: Faction("ecumenci"),
+    summary: "A betrothed pair want company on the road to Yhlgrym, where the marriage rites of the pylgrymage begin.",
+    start: AtStart,
+    hidden: true,
+    first: "waiting",
+    stages: [
+        (
+            key: "waiting",
+            topics: [
+                (person: "elyssa-jhoryll", topic: "road"),
+                (person: "keit-price", topic: "road"),
+                (person: "hylvannus-ohtys", topic: "rite"),
+            ],
+            exits: [
+                (trigger: Signal("asked"), to: "asked"),
+                (trigger: When(PersonDead("hylvannus-ohtys")), to: "empty-seat"),
+                (trigger: When(PersonDead("elyssa-jhoryll")), to: "parted"),
+                (trigger: When(PersonDead("keit-price")), to: "parted"),
+            ],
+        ),
+        (
+            key: "asked",
+            reveal: true,
+            journal: "Elyssa Jhoryll and Keit Price are betrothed across two Pynumbra, and their rites begin at Yhlgrym. They have asked to walk there with us.",
+            objective: "Bring them both to the Hylvannus at the Krypt of Grymsiere in Yhlgrym.",
+            topics: [
+                (person: "elyssa-jhoryll", topic: "leave"),
+                (person: "keit-price", topic: "leave"),
+                (person: "elyssa-jhoryll", topic: "join"),
+                (person: "keit-price", topic: "join"),
+                (person: "hylvannus-ohtys", topic: "rite"),
+            ],
+            objectives: [
+                (key: "elyssa", text: "Ask Elyssa to join the party.", trigger: When(About(person: "elyssa-jhoryll", cond: InParty)), optional: true),
+                (key: "keit", text: "Ask Keit to join the party.", trigger: When(About(person: "keit-price", cond: InParty)), optional: true),
+            ],
+            exits: [
+                (
+                    trigger: Signal("witnessed"),
+                    actions: [
+                        ChangeHostility(from: "ecumenci", toward: "player", by: 5),
+                        WriteJournal("I stood witness at Yhlgrym while Elyssa Jhoryll and Keit Price swore the oath of initiation."),
+                    ],
+                    to: "night-1",
+                ),
+                (trigger: When(PersonDead("hylvannus-ohtys")), to: "empty-seat"),
+                (trigger: When(PersonDead("elyssa-jhoryll")), to: "parted"),
+                (trigger: When(PersonDead("keit-price")), to: "parted"),
+            ],
+        ),
+        (
+            key: "night-1",
+            reveal: true,
+            journal: "The rite is done. Five feast nights follow it, and a senior Kraiark speaks at each. I may stay for them.",
+            objective: "Sit with the Hylvannus at the feast, or take the road.",
+            topics: [
+                (person: "hylvannus-ohtys", topic: "feast-1"),
+                (person: "hylvannus-ohtys", topic: "forswear"),
+                (person: "elyssa-jhoryll", topic: "leave"),
+                (person: "keit-price", topic: "leave"),
+                (person: "elyssa-jhoryll", topic: "after"),
+                (person: "keit-price", topic: "after"),
+            ],
+            exits: [
+                (trigger: Signal("sat-1"), to: "night-2"),
+                (trigger: Signal("left"), to: "over"),
+                (trigger: FlagSet("pylgrym-anathema"), to: "forsworn"),
+                (trigger: When(PersonDead("hylvannus-ohtys")), to: "over"),
+                (trigger: StageAge(days: 2, hours: 0), to: "over"),
+            ],
+        ),
+        (
+            key: "night-2",
+            objective: "Sit with the Hylvannus at the feast, or take the road.",
+            topics: [
+                (person: "hylvannus-ohtys", topic: "feast-2"),
+                (person: "hylvannus-ohtys", topic: "forswear"),
+                (person: "elyssa-jhoryll", topic: "leave"),
+                (person: "keit-price", topic: "leave"),
+                (person: "elyssa-jhoryll", topic: "after"),
+                (person: "keit-price", topic: "after"),
+            ],
+            exits: [
+                (trigger: Signal("sat-2"), to: "night-3"),
+                (trigger: Signal("left"), to: "over"),
+                (trigger: FlagSet("pylgrym-anathema"), to: "forsworn"),
+                (trigger: When(PersonDead("hylvannus-ohtys")), to: "over"),
+                (trigger: StageAge(days: 2, hours: 0), to: "over"),
+            ],
+        ),
+        (
+            key: "night-3",
+            journal: "Two feast nights are past. Tonight the Hylvannus himself will speak.",
+            objective: "Sit with the Hylvannus at the feast, or take the road.",
+            topics: [
+                (person: "hylvannus-ohtys", topic: "feast-3"),
+                (person: "hylvannus-ohtys", topic: "forswear"),
+                (person: "elyssa-jhoryll", topic: "leave"),
+                (person: "keit-price", topic: "leave"),
+                (person: "elyssa-jhoryll", topic: "after"),
+                (person: "keit-price", topic: "after"),
+            ],
+            exits: [
+                (trigger: Signal("sat-3"), to: "night-4"),
+                (trigger: Signal("left"), to: "over"),
+                (trigger: FlagSet("pylgrym-anathema"), to: "forsworn"),
+                (trigger: When(PersonDead("hylvannus-ohtys")), to: "over"),
+                (trigger: StageAge(days: 2, hours: 0), to: "over"),
+            ],
+        ),
+        (
+            key: "night-4",
+            journal: "On the third night the Hylvannus gave me the litany of casting out.",
+            objective: "Sit with the Hylvannus at the feast, or take the road.",
+            topics: [
+                (person: "hylvannus-ohtys", topic: "feast-4"),
+                (person: "hylvannus-ohtys", topic: "forswear"),
+                (person: "elyssa-jhoryll", topic: "leave"),
+                (person: "keit-price", topic: "leave"),
+                (person: "elyssa-jhoryll", topic: "after"),
+                (person: "keit-price", topic: "after"),
+            ],
+            exits: [
+                (trigger: Signal("sat-4"), to: "night-5"),
+                (trigger: Signal("left"), to: "over"),
+                (trigger: FlagSet("pylgrym-anathema"), to: "forsworn"),
+                (trigger: When(PersonDead("hylvannus-ohtys")), to: "over"),
+                (trigger: StageAge(days: 2, hours: 0), to: "over"),
+            ],
+        ),
+        (
+            key: "night-5",
+            objective: "Sit with the Hylvannus at the feast, or take the road.",
+            topics: [
+                (person: "hylvannus-ohtys", topic: "feast-5"),
+                (person: "hylvannus-ohtys", topic: "forswear"),
+                (person: "elyssa-jhoryll", topic: "leave"),
+                (person: "keit-price", topic: "leave"),
+                (person: "elyssa-jhoryll", topic: "after"),
+                (person: "keit-price", topic: "after"),
+            ],
+            exits: [
+                (trigger: Signal("sat-5"), to: "over"),
+                (trigger: Signal("left"), to: "over"),
+                (trigger: FlagSet("pylgrym-anathema"), to: "forsworn"),
+                (trigger: When(PersonDead("hylvannus-ohtys")), to: "over"),
+                (trigger: StageAge(days: 2, hours: 0), to: "over"),
+            ],
+        ),
+        // Which way the Pylgrym stood in the rite decides the ending.
+        (
+            key: "over",
+            exits: [
+                (trigger: When(Flag("pylgrym-sworn")), to: "sworn"),
+                (trigger: When(Always), to: "witnessed"),
+            ],
+        ),
+        (
+            key: "sworn",
+            journal: "The feasts at Yhlgrym are over for me. Only death may end the rites now, and I am bound to walk them.",
+            topics: [
+                (person: "hylvannus-ohtys", topic: "forswear"),
+                (person: "elyssa-jhoryll", topic: "leave"),
+                (person: "keit-price", topic: "leave"),
+            ],
+            ending: Some(Succeeded),
+        ),
+        (
+            key: "witnessed",
+            journal: "The feasts at Yhlgrym are over for me. The oath was theirs, and I only carried the memory of it away.",
+            topics: [
+                (person: "hylvannus-ohtys", topic: "rite"),
+                (person: "elyssa-jhoryll", topic: "after"),
+                (person: "keit-price", topic: "after"),
+            ],
+            ending: Some(Other("stood witness")),
+        ),
+        (
+            key: "forsworn",
+            topics: [
+                (person: "elyssa-jhoryll", topic: "leave"),
+                (person: "keit-price", topic: "leave"),
+            ],
+            ending: Some(Other("became anathema")),
+        ),
+        (
+            key: "parted",
+            journal: "One of the two who were bound for Yhlgrym is dead, and their rites will never begin.",
+            topics: [
+                (person: "elyssa-jhoryll", topic: "mourn"),
+                (person: "keit-price", topic: "mourn"),
+                (person: "hylvannus-ohtys", topic: "rite"),
+            ],
+            ending: Some(Other("parted by a death")),
+        ),
+        (
+            key: "empty-seat",
+            journal: "The Hylvannus of Yhlgrym is dead. Nobody is left there to hold the rite of initiation.",
+            topics: [
+                (person: "elyssa-jhoryll", topic: "unheld"),
+                (person: "keit-price", topic: "unheld"),
+            ],
+            ending: Some(Other("nobody to hold the rite")),
+        ),
+    ],
+    dialogue: [
+        (
+            person: "elyssa-jhoryll",
+            topics: [
+                (key: "road", choice: (text: "Where are you bound?", next: Some("road"))),
+                (key: "join", choice: (text: "Will you walk to Yhlgrym with us?", when: Not(InParty), next: Some("join"))),
+                (key: "after", choice: (text: "What will you do now?", when: All([InParty, Not(Flag("pylgrym-sworn"))]), next: Some("after"))),
+                (key: "leave", choice: (text: "We should part here.", when: All([InParty, Any([QuestAt(quest: "yhlgrym-initiation", stage: "asked"), Flag("pylgrym-sworn"), Flag("pylgrym-anathema")])]), next: Some("leave"))),
+                (key: "mourn", choice: (text: "I am sorry for your loss.", next: Some("mourn"))),
+                (key: "unheld", choice: (text: "The Hylvannus is dead. What will you do?", next: Some("unheld"))),
+            ],
+            nodes: [
+                (
+                    key: "road",
+                    line: "To Yhlgrym, with Keit Price of Ptorm, whom I am to marry. Our Lines belong to different Pynumbra, so the Ecumenci must bind us, and that begins there. We were promised riders. None have come.",
+                    choices: [
+                        (
+                            text: "Then come with us. We can go by Yhlgrym.",
+                            actions: [Signal(quest: "yhlgrym-initiation", name: "asked")],
+                            next: Some("agreed"),
+                        ),
+                        (text: "I hope you find a company.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "agreed",
+                    line: "Do you mean it? Then ask Keit too. He'll want to hear it from you and not from me.",
+                    choices: [
+                        (text: "Walk with us.", when: Not(InParty), actions: [Recruit], next: Some("<back>")),
+                        (text: "Not yet.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "join",
+                    line: "If Keit will come, I will. I won't walk into that Krypt alone.",
+                    choices: [
+                        (text: "Walk with us.", actions: [Recruit], next: Some("<back>")),
+                        (text: "Not yet.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "after",
+                    line: "We'll go home first and tell our Lines how it went. I had thought I would feel different, and mostly I feel that I should learn to talk to him.",
+                    choices: [
+                        (text: "Go well, both of you.", actions: [ChangeAttitude(5), Dismiss], next: None),
+                        (text: "Walk with us a little longer.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "leave",
+                    line: "As you like. You know which inn to find us at.",
+                    choices: [
+                        (text: "Go back, then.", actions: [Dismiss], next: None),
+                        (text: "No. Stay with us.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "unheld",
+                    line: "Go home, and wait for the Ecumenci to seat another. They won't hurry for us.",
+                    choices: [
+                        (text: "Go home.", when: InParty, actions: [Dismiss], next: None),
+                        (text: "I am sorry.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "mourn",
+                    line: "We had perhaps forty words between us. I was going to learn the rest.",
+                    choices: [
+                        (text: "Go home.", when: InParty, actions: [Dismiss], next: None),
+                        (text: "I will leave you to it.", next: Some("<back>")),
+                    ],
+                ),
+            ],
+        ),
+        (
+            person: "keit-price",
+            topics: [
+                (key: "road", choice: (text: "Where are you bound?", next: Some("road"))),
+                (key: "join", choice: (text: "Will you walk to Yhlgrym with us?", when: Not(InParty), next: Some("join"))),
+                (key: "after", choice: (text: "What will you do now?", when: All([InParty, Not(Flag("pylgrym-sworn"))]), next: Some("after"))),
+                (key: "leave", choice: (text: "We should part here.", when: All([InParty, Any([QuestAt(quest: "yhlgrym-initiation", stage: "asked"), Flag("pylgrym-sworn"), Flag("pylgrym-anathema")])]), next: Some("leave"))),
+                (key: "mourn", choice: (text: "I am sorry for your loss.", next: Some("mourn"))),
+                (key: "unheld", choice: (text: "The Hylvannus is dead. What will you do?", next: Some("unheld"))),
+            ],
+            nodes: [
+                (
+                    key: "road",
+                    line: "Yhlgrym. The rites. She is Jhoryll, I am Price. My Maphlian is bad, I'm sorry. We need people to walk with.",
+                    choices: [
+                        (
+                            text: "Then come with us. We can go by Yhlgrym.",
+                            actions: [Signal(quest: "yhlgrym-initiation", name: "asked")],
+                            next: Some("agreed"),
+                        ),
+                        (text: "I hope you find a company.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "agreed",
+                    line: "Yes. Good. You ask Elyssa also?",
+                    choices: [
+                        (text: "Walk with us.", when: Not(InParty), actions: [Recruit], next: Some("<back>")),
+                        (text: "Not yet.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "join",
+                    line: "With Elyssa, yes. I carry my own things.",
+                    choices: [
+                        (text: "Walk with us.", actions: [Recruit], next: Some("<back>")),
+                        (text: "Not yet.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "after",
+                    line: "Home. Then more road, with her. Thank you. I practised that one.",
+                    choices: [
+                        (text: "Go well, both of you.", actions: [ChangeAttitude(5), Dismiss], next: None),
+                        (text: "Walk with us a little longer.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "leave",
+                    line: "I understand. We go back to the inn.",
+                    choices: [
+                        (text: "Go back, then.", actions: [Dismiss], next: None),
+                        (text: "No. Stay with us.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "unheld",
+                    line: "We wait. We are good at waiting now.",
+                    choices: [
+                        (text: "Go home.", when: InParty, actions: [Dismiss], next: None),
+                        (text: "I am sorry.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "mourn",
+                    line: "She corrected my words. Every one. I liked it.",
+                    choices: [
+                        (text: "Go home.", when: InParty, actions: [Dismiss], next: None),
+                        (text: "I will leave you to it.", next: Some("<back>")),
+                    ],
+                ),
+            ],
+        ),
+        (
+            person: "hylvannus-ohtys",
+            topics: [
+                (key: "rite", choice: (text: "Tell me about the rite of initiation.", next: Some("rite"))),
+                (key: "feast-1", choice: (text: "I will sit at the first feast.", next: Some("feast-1"))),
+                (key: "feast-2", choice: (text: "I will sit at the second feast.", next: Some("feast-2"))),
+                (key: "feast-3", choice: (text: "I will sit at the third feast.", next: Some("feast-3"))),
+                (key: "feast-4", choice: (text: "I will sit at the fourth feast.", next: Some("feast-4"))),
+                (key: "feast-5", choice: (text: "I will sit at the last feast.", next: Some("feast-5"))),
+                (key: "forswear", choice: (text: "I want to be free of my oath.", when: Flag("pylgrym-sworn"), next: Some("forswear"))),
+            ],
+            nodes: [
+                (
+                    key: "rite",
+                    line: "It is where a marriage between two Pynumbra begins. We wash the pair before dawn, oil them and dress them in white silk. Then I cut their left palms and put earth in the wound. Who have you come with?",
+                    choices: [
+                        (
+                            text: "With my betrothed.",
+                            when: All([Flag("pylgrym-betrothed"), Not(Flag("pylgrym-sworn")), Not(Flag("pylgrym-anathema"))]),
+                            next: Some("palm"),
+                        ),
+                        (
+                            text: "With Elyssa Jhoryll and Keit Price. I am here to witness.",
+                            when: All([QuestAt(quest: "yhlgrym-initiation", stage: "asked"), All([About(person: "elyssa-jhoryll", cond: InParty), About(person: "keit-price", cond: InParty)])]),
+                            next: Some("witness"),
+                        ),
+                        (text: "I have come alone.", next: Some("alone")),
+                    ],
+                ),
+                (
+                    key: "alone",
+                    line: "Then you have no place in it, and there is no shame in that. The road north is as open to you as to anyone. If it is the litany you want, ask me again when I know you better, or ask Kraiark Jonnoj.",
+                    choices: [(text: "I understand.", next: Some("<back>"))],
+                ),
+                (
+                    key: "palm",
+                    line: "Welcome, my children. Welcome to the beginning of your sacred journey. Give me, each of you, your left hand. Once this is begun, only death may end it.",
+                    choices: [
+                        (text: "Here is my hand.", next: Some("heart")),
+                        (text: "I am not ready.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "heart",
+                    line: "There. That is the earth of this place, and it will sting for three days. Now lay that hand over the other's heart. Forfeit these rites and become anathema.",
+                    choices: [
+                        (
+                            text: "So begins the rites of initiation.",
+                            actions: [
+                                WaitUntil(hour: 8),
+                                WoundPlayer(Light),
+                                ChangeHostility(from: "ecumenci", toward: "player", by: 10),
+                                SetFlag("pylgrym-sworn"),
+                                WriteJournal("I swore the oath of initiation at Yhlgrym. The cut in my left palm has earth in it."),
+                                SetQuestStage(quest: "yhlgrym-initiation", stage: "night-1"),
+                            ],
+                            next: None,
+                        ),
+                        (text: "No. I can't.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "witness",
+                    line: "Good. A pair should have someone behind them who isn't a priest. We wash them before dawn. Stand where they can see you, and when the crowd answers me, answer with it.",
+                    choices: [
+                        (
+                            text: "So begins the rites of initiation.",
+                            actions: [WaitUntil(hour: 8), Signal(quest: "yhlgrym-initiation", name: "witnessed")],
+                            next: None,
+                        ),
+                        (text: "They need a little longer.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "feast-1",
+                    line: "(What the Kraiark teaches on this night is not written yet.)",
+                    choices: [
+                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Signal(quest: "yhlgrym-initiation", name: "sat-1")], next: None),
+                        (text: "I can't stay for the feasts.", actions: [Signal(quest: "yhlgrym-initiation", name: "left")], next: Some("leaving")),
+                        (text: "Not yet.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "feast-2",
+                    line: "(What the Kraiark teaches on this night is not written yet.)",
+                    choices: [
+                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Signal(quest: "yhlgrym-initiation", name: "sat-2")], next: None),
+                        (text: "I can't stay for the feasts.", actions: [Signal(quest: "yhlgrym-initiation", name: "left")], next: Some("leaving")),
+                        (text: "Not yet.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "feast-3",
+                    line: "Tonight I speak, and I will say one thing only, and slowly. It is the litany of casting out. It was spoken over me when I was younger than you. Say each word after me, and do not be proud of how it sounds.",
+                    choices: [
+                        (text: "I will not forget it.", actions: [WaitUntil(hour: 22), TeachLitany, Signal(quest: "yhlgrym-initiation", name: "sat-3")], next: None),
+                        (text: "I can't stay for the feasts.", actions: [Signal(quest: "yhlgrym-initiation", name: "left")], next: Some("leaving")),
+                        (text: "Not yet.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "feast-4",
+                    line: "(What the Kraiark teaches on this night is not written yet.)",
+                    choices: [
+                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Signal(quest: "yhlgrym-initiation", name: "sat-4")], next: None),
+                        (text: "I can't stay for the feasts.", actions: [Signal(quest: "yhlgrym-initiation", name: "left")], next: Some("leaving")),
+                        (text: "Not yet.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "feast-5",
+                    line: "(What the Kraiark teaches on this night is not written yet.)",
+                    choices: [
+                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Signal(quest: "yhlgrym-initiation", name: "sat-5")], next: None),
+                        (text: "I can't stay for the feasts.", actions: [Signal(quest: "yhlgrym-initiation", name: "left")], next: Some("leaving")),
+                        (text: "Not yet.", next: Some("<back>")),
+                    ],
+                ),
+                (
+                    key: "leaving",
+                    line: "Then go with a full stomach at least. The road was here before the feasts were.",
+                    choices: [(text: "Thank you, Hylvannus.", next: Some("<back>"))],
+                ),
+                (
+                    key: "forswear",
+                    line: "Nobody is free of it. You can break it, and that is another thing. Forfeit these rites and become anathema: no Krypt will have you, and no Kraiark will speak for you. Do you still want to say it?",
+                    choices: [
+                        (
+                            text: "I forswear the oath.",
+                            actions: [
+                                ChangeHostility(from: "ecumenci", toward: "player", by: -100),
+                                ClearFlag("pylgrym-sworn"),
+                                SetFlag("pylgrym-anathema"),
+                                WriteJournal("I forswore my oath before the Hylvannus of Yhlgrym. To the Ecumenci I am anathema."),
+                            ],
+                            next: None,
+                        ),
+                        (text: "No. Forget I spoke.", next: Some("<back>")),
+                    ],
+                ),
+            ],
+        ),
+    ],
+)

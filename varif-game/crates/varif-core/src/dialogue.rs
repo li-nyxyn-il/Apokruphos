@@ -407,6 +407,14 @@ pub enum Action {
         to: String,
         guard: bool,
     },
+    /// The clock moves on to the next time it reads this hour, 0 to 23: a
+    /// whole day when it reads it now. End the conversation with the same
+    /// choice, since the night may bring anything.
+    WaitUntil {
+        hour: u32,
+    },
+    /// Leaves an open wound on the player.
+    WoundPlayer(crate::combat::Severity),
 }
 
 /// What a merchant is asked to open a trade, offered at every hub after the

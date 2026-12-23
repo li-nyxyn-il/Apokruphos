@@ -1,6 +1,8 @@
 //! Conversations: attitudes, choices, and the actions dialogue runs.
 
 use super::*;
+use crate::calendar::MINUTES_PER_DAY;
+use crate::combat::Wound;
 use crate::dialogue::DEFAULT_START;
 use crate::rites::LIFT_HAUNT_HOURS;
 
@@ -363,6 +365,27 @@ impl World {
                 Ok(events)
             }
             Action::JoinCaravan { to, guard } => self.join_caravan(to, *guard),
+            Action::WaitUntil { hour } => {
+                let day = MINUTES_PER_DAY;
+                let now = self.hour * MINUTES_PER_HOUR + self.minute;
+                let then = hour * MINUTES_PER_HOUR % day;
+                let wait = match (then + day - now) % day {
+                    0 => day,
+                    wait => wait,
+                };
+                Ok(self.advance(wait, AdvanceKind::Spend).events)
+            }
+            Action::WoundPlayer(severity) => {
+                let person = self.player_id().ok_or(CommandError::NoPlayer)?;
+                let sheet = self.sheet_mut(person.index())?;
+                let wound = Wound::new(*severity, sheet.resilience);
+                sheet.wounds.push(wound);
+                sheet.health = sheet.health.min(sheet.max_health());
+                Ok(vec![Event::WoundTaken {
+                    person,
+                    severity: *severity,
+                }])
+            }
             // COMBAT: combat is not built yet, so this only says it began.
             Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc()? }]),
         }
