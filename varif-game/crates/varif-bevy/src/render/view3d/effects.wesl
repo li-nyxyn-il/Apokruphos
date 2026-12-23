@@ -3,7 +3,7 @@
 //
 // Two entry points share this module:
 // - `effects_fragment` draws the EFFECTS target (Rgba16Float, premultiplied,
-//   HDR): one fog bank, up to four fires and up to three chimney smokes
+//   HDR): low fog, up to four fires and up to three chimney smokes
 //   (step 61), each a world-space volume marched
 //   along the pixel's ray and cut off at the surface depth, so they are
 //   depth-tested against the ground.
@@ -242,7 +242,7 @@ fn box_span(ray: Ray, lo: vec3<f32>, hi: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(t0, t1);
 }
 
-// The fog bank over `ray`: premultiplied colour and coverage, and where it
+// The low fog over `ray`: premultiplied colour and coverage, and where it
 // starts along the ray.
 fn fog_over(ray: Ray) -> vec4<f32> {
     if fx.fog_max.w < 0.5 {
@@ -261,7 +261,8 @@ fn fog_over(ray: Ray) -> vec4<f32> {
         let up = clamp((p.y - lo.y) / max(hi.y - lo.y, 1e-3), 0.0, 1.0);
         depth = depth + fx.fog_min.w * (1.0 - up) * dt;
     }
-    let alpha = posterise(1.0 - exp(-depth));
+    // Not posterised: the camera is inside it, and steps would ring it round.
+    let alpha = 1.0 - exp(-depth);
     let colour = mix(fx.fog_colour.rgb, sun_colour(), FOG_SUN_TINT * fx.fog_colour.w);
     return vec4<f32>(colour * alpha, alpha);
 }

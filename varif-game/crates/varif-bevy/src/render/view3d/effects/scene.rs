@@ -21,7 +21,6 @@ pub(crate) fn place_effects_scene(
         chimneys: world.map_or_else(Vec::new, |world| {
             town_chimneys(&world.0, &ground.gen, focus.cell)
         }),
-        fog: Some(placeholder_fog(focus.cell)),
     });
 }
 
@@ -58,7 +57,12 @@ pub(crate) fn update_effects_frame(
     frame: Option<ResMut<EffectsFrame>>,
     mut palette: Local<Option<Palette>>,
 ) {
-    let GroundView { origin, stream, .. } = ground;
+    let GroundView {
+        origin,
+        stream,
+        focus,
+        ..
+    } = ground;
     let FrameSetting {
         lighting,
         light,
@@ -96,14 +100,11 @@ pub(crate) fn update_effects_frame(
                     }
                 }
             }
-            if let Some(bank) = scene.fog {
-                if let Some(floor) = at(bank.cell) {
-                    let lo = floor - Vec3::new(bank.half.x, 1.0, bank.half.y);
-                    let hi = floor + Vec3::new(bank.half.x, bank.height, bank.half.y);
-                    fog = Some((lo, hi, bank.density));
-                }
-            }
         }
+        let feet = origin.zip(focus).and_then(|(origin, focus)| {
+            Some(feet_position(&focus, feet_height(stream?, &focus)?, origin))
+        });
+        fog = feet.and_then(|feet| low_fog(sky.as_ref()?.weather, feet));
     }
     let rows = EffectRows::new(palette);
     let rows = match &sky {
