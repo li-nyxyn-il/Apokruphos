@@ -58,6 +58,9 @@ pub const DOMAIN_SCATTER: u64 = 0x5343_4154_5445_5201;
 /// The domain of a captive's draws ([`crate::captivity`]).
 pub const DOMAIN_CAPTIVITY: u64 = 0x4341_5054_4956_4501;
 
+/// The domain of being seen at a profane rite ([`crate::apokrupha`]).
+pub const DOMAIN_PROFANE: u64 = 0x5052_4F46_414E_4501;
+
 /// The domain of the robbers met on a road ([`crate::robbers`]).
 pub const DOMAIN_ROBBERS: u64 = 0x524F_4242_4552_5301;
 

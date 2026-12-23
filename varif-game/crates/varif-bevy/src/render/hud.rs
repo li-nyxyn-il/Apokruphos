@@ -140,7 +140,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::NarrowView | HudAction::WidenView => idle && state.first_person,
         HudAction::Settings => idle && state.three_d,
         // Made on pages of their own.
-        HudAction::Choose(_) | HudAction::RaiseSkill(_) => false,
+        HudAction::Choose(_) | HudAction::OnPage(_) => false,
     }
 }
 
@@ -175,7 +175,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::WidenView => "Wider view",
         HudAction::Pylgrym => "Pylgrym",
         HudAction::Settings => "Settings",
-        HudAction::Choose(_) | HudAction::RaiseSkill(_) => "",
+        HudAction::Choose(_) | HudAction::OnPage(_) => "",
     };
     words.into()
 }

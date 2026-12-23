@@ -191,6 +191,8 @@ pub enum DebugCommand {
     ForgetTales,
     /// Set the player's standing with a Beyond, from -1 to 3.
     SetFavor { beyond: Beyond, standing: i32 },
+    /// Find the Apokruphal teaching of a Beyond.
+    FindTeaching { beyond: Beyond },
     /// Set how far a person has studied a tongue, from 0 to 6. What a linked
     /// tongue gives comes on top. Their last fluent tongue stays.
     SetTongue {
@@ -515,6 +517,7 @@ impl World {
                 self.favor.pin(beyond, standing);
                 Vec::new()
             }
+            DebugCommand::FindTeaching { beyond } => self.find_teaching(beyond),
             DebugCommand::SetTongue {
                 person,
                 tongue,
@@ -828,6 +831,9 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         }
         DebugCommand::SetFavor { beyond, standing } => {
             format!("standing with {} set to {standing}", beyond.title())
+        }
+        DebugCommand::FindTeaching { beyond } => {
+            format!("the Apokruphal teaching of {} found", beyond.title())
         }
         DebugCommand::ForgetTales => "every tale forgotten".into(),
         DebugCommand::SetTongue {

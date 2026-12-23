@@ -1,5 +1,6 @@
 //! Commands go in, events come out. The rules of the world live here.
 
+use crate::apokrupha::RITE_HOURS;
 use crate::calendar::{Date, HOURS_PER_DAY, MINUTES_PER_HOUR};
 use crate::character::{
     Character, EffectKind, EffectPayload, EquipSlot, Equipped, Item, ItemType, Role, Tongue,
@@ -17,6 +18,7 @@ use crate::faction::{Faction, FactionId, FactionKind, RoleId, MAX_HOSTILITY, MIN
 use crate::fatigue::{
     self, recovered, Activity, CAMP_RECOVERY_PER_MINUTE, INN_RECOVERY_PER_MINUTE,
 };
+use crate::favor::Beyond;
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::{Knowledge, MapCell, RevealSource, MAX_AREA_SIDE};
 use crate::mob::{MobId, Offend, Patron};
@@ -295,6 +297,16 @@ pub enum Command {
     /// it has forsaken them: [`crate::favor::PENANCE_HOURS`] hours for each
     /// grave act ([`crate::favor`]).
     DoPenance,
+    /// The player adheres to the Apokruphal teaching of a Beyond, once they
+    /// have found it ([`crate::apokrupha`]). Takes no time.
+    Adhere { beyond: Beyond },
+    /// The player renounces the teaching they adhere to, at its Beyond's own
+    /// krypt. Takes as long as one penance.
+    Renounce,
+    /// The player performs the next profane rite of a Beyond that they can
+    /// here and now ([`World::profane_rite_here`]), for
+    /// [`crate::RITE_HOURS`] hours. Someone near may see it.
+    PerformProfaneRite { beyond: Beyond },
     /// The player spends a point on the next rank of a skill
     /// ([`crate::skills`]).
     RaiseSkill { skill: Skill },
@@ -628,6 +640,7 @@ impl World {
                     | Command::Rest
                     | Command::Study { .. }
                     | Command::RaiseSkill { .. }
+                    | Command::Adhere { .. }
                     | Command::PackUp
                     | Command::Wait { .. }
                     | Command::Step
@@ -704,6 +717,15 @@ impl World {
             Command::Sleep => self.sleep(),
             Command::Study { tongue } => self.study(tongue),
             Command::DoPenance => self.do_penance(),
+            Command::Adhere { beyond } => self.adhere(beyond),
+            Command::Renounce => {
+                let (events, hours) = self.renounce()?;
+                Ok(self.pass_hours(events, hours))
+            }
+            Command::PerformProfaneRite { beyond } => {
+                let events = self.perform_profane_rite(beyond)?;
+                Ok(self.pass_hours(events, RITE_HOURS))
+            }
             Command::RaiseSkill { skill } => {
                 let raised = self.raise_player_skill(skill);
                 raised

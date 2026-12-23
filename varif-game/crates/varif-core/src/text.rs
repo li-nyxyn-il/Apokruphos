@@ -6,6 +6,7 @@
 //! not compile until it is described here. Plain `String` building only: the
 //! core stays engine-free.
 
+use crate::apokrupha::rite_named;
 use crate::character::fewest_coins;
 use crate::combat::{
     ActorKey, Archetype, CombatEvent, FightCause, Outcome as FightOutcome, ReasonTag, RiteHalf,
@@ -248,6 +249,26 @@ pub fn event_line(world: &World, event: &Event) -> String {
             standing_name(*standing),
             beyond.title()
         ),
+        Event::TeachingFound { beyond } => {
+            let teaching = beyond.teaching();
+            let found = format!("You have found {}.", beyond.teaching_name());
+            match teaching.text.trim() {
+                "" => found,
+                text => format!("{found} {text}"),
+            }
+        }
+        Event::TeachingTakenUp { beyond } => {
+            format!("You adhere to {} now.", beyond.teaching_name())
+        }
+        Event::TeachingRenounced { beyond } => {
+            format!("You renounce {}.", beyond.teaching_name())
+        }
+        Event::ProfaneRitePerformed { rite } => match rite_named(rite) {
+            Some(rite) => format!("You {}.", rite.act),
+            None => "You performed a profane rite.".to_string(),
+        },
+        Event::ProfaneRiteSeen { by: 1 } => "Someone saw you.".to_string(),
+        Event::ProfaneRiteSeen { by } => format!("You were seen. {by} people were near."),
         Event::PenanceDone { beyond, left } => {
             let more = match left {
                 0 => String::new(),

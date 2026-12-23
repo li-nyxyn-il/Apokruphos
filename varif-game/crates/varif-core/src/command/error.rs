@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::character::SheetError;
+use crate::favor::Beyond;
 use crate::text::coins_text;
 use crate::trade::{trade_book, ShutWhy};
 
@@ -138,6 +139,15 @@ pub enum CommandError {
     /// The party is not at the krypt of a Beyond that has forsaken the
     /// player.
     NoPenanceHere,
+    /// The player has not found the Apokruphal teaching of this Beyond.
+    NoTeaching(Beyond),
+    /// The player adheres to it already.
+    AlreadyAdheres(Beyond),
+    /// The party is not at the krypt of a Beyond whose teaching the player
+    /// adheres to.
+    NothingToRenounce,
+    /// The player can perform no profane rite of this Beyond here and now.
+    NoProfaneRite(Beyond),
     /// The player speaks it fluently already, and no study goes further.
     NothingToLearn(Tongue),
     /// The player has had a lesson today.
@@ -526,6 +536,24 @@ impl fmt::Display for CommandError {
             CommandError::NotCamped => write!(f, "the party is not camped"),
             CommandError::UnknownGraveAct(key) => write!(f, "there is no grave act \"{key}\""),
             CommandError::UnknownInsight(key) => write!(f, "there is no Insight \"{key}\""),
+            CommandError::NoTeaching(beyond) => write!(
+                f,
+                "you have found no Apokruphal teaching of {}",
+                beyond.title()
+            ),
+            CommandError::AlreadyAdheres(beyond) => write!(
+                f,
+                "you adhere to the Apokruphal teaching of {} already",
+                beyond.title()
+            ),
+            CommandError::NothingToRenounce => {
+                write!(f, "there is no teaching to renounce here")
+            }
+            CommandError::NoProfaneRite(beyond) => write!(
+                f,
+                "there is no profane rite of {} you can perform here and now",
+                beyond.title()
+            ),
             CommandError::NoPenanceHere => {
                 write!(f, "there is no penance to do here")
             }

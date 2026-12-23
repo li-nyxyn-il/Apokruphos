@@ -273,6 +273,8 @@ pub enum Condition {
         beyond: Beyond,
         at_least: i32,
     },
+    /// The player adheres to the Apokruphal teaching of a Beyond.
+    Adheres(Beyond),
     /// A flag is set in the world.
     Flag(String),
     /// The world clock is in the hours, ends included. Wraps past midnight
@@ -475,6 +477,9 @@ pub enum Action {
     /// The player understands a Divine Insight, by its key in
     /// `data/beyonds.ron`.
     Insight(String),
+    /// The player finds the Apokruphal teaching of a Beyond, and may adhere
+    /// to it from then on ([`crate::apokrupha`]).
+    FindTeaching(Beyond),
 }
 
 /// What a merchant is asked to open a trade, offered at every hub after the
@@ -677,6 +682,7 @@ impl Condition {
                 let heard = world.tales_at(world.party_at);
                 heard.iter().any(|tale| &tale.key == key)
             }
+            Condition::Adheres(beyond) => world.favor.adheres(*beyond),
             Condition::Favor { beyond, at_least } => world.favor.standing(*beyond) >= *at_least,
             Condition::Flag(flag) => world.flags.contains(flag),
             Condition::HourBetween { from, to } => {

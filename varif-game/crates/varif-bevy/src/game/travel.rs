@@ -8,7 +8,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    quickest_way, CaptivePage, Command, Distance, Event, GameMinutes, PersonId, PlaceId, Skill,
+    quickest_way, CaptivePage, Command, Distance, Event, GameMinutes, PageAct, PersonId, PlaceId,
     Terrain, Tongue, TravelMode, World as VarifWorld, WorldGen,
 };
 
@@ -65,8 +65,8 @@ pub enum HudAction {
     Journal,
     /// Open the Pylgrym's own page, or close it ([`crate::render::pylgrym`]).
     Pylgrym,
-    /// Spend a skill point there.
-    RaiseSkill(Skill),
+    /// Do what a row of that page offers.
+    OnPage(PageAct),
     /// Open the party's packs, or close whatever page of the trade screen
     /// is open.
     Pack,
@@ -531,7 +531,7 @@ pub(crate) fn perform_actions(
             HudAction::Rest => Command::Rest,
             HudAction::PackUp => Command::PackUp,
             HudAction::Penance => Command::DoPenance,
-            HudAction::RaiseSkill(skill) => Command::RaiseSkill { skill: *skill },
+            HudAction::OnPage(act) => act.command(),
             HudAction::Study(tongue) => Command::Study { tongue: *tongue },
             HudAction::SpeakRite => match game.0.camp_rites().into_iter().next() {
                 Some(rite) => Command::SpeakRite {
