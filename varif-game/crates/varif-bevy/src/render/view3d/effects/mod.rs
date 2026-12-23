@@ -1,13 +1,12 @@
 //! Effects and composite (Pixel Vista roadmap step 48, spec §1.2 steps 3
 //! and 4, §3.1, §4.2, D12, D13 and D19).
 //!
-//! - **EFFECTS pass.** One fog bank, up to four fires and up to three
+//! - **EFFECTS pass.** Low fog, up to four fires and up to three
 //!   chimney smokes (step 61), each a world-space
 //!   volume marched along the pixel's ray and cut off at the surface depth,
 //!   drawn premultiplied and HDR into the EFFECTS target. The fires are the
 //!   campfire and the nearest torches ([`super::local_lights`]). The fog
-//!   bank's place is a PLACEHOLDER ([`EffectsScene`]) near where the view
-//!   starts, until weather puts it there.
+//!   lies round the party, in foggy weather alone ([`low_fog`]).
 //! - **Composite.** After the outline pass: the sky dome where
 //!   ID is 0 (the lighting key's two sky colours in bands, 2 × 2 ordered
 //!   dither anchored to the dome (D13), then the moon by its phase, the stars
@@ -43,7 +42,7 @@ use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::view::{ExtractedView, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use std::path::{Path, PathBuf};
-use varif_core::WorldCell;
+use varif_core::{SkyState, Weather, WorldCell};
 
 use super::clouds::{cloud_level, cloud_reach, cloud_tones, Clouds, CLOUD_FADE, CLOUD_THIN};
 use super::far::{level_reach, FAR_LEVELS};
@@ -53,6 +52,7 @@ use super::lighting::{linear, LightingDebug, LightingKeys, LightingState};
 use super::local_lights::{light_tick, LocalLights};
 use super::params::{GroundView, PassInputs, ViewHolders};
 use super::post::SurfacePostSet;
+use super::rig::{feet_height, feet_position};
 use super::sky_light::{SkyLight, Star, MAX_STARS};
 use super::small_life::{smoke_lean, town_chimneys, Chimney, CHIMNEY_LIFT, MAX_SMOKES};
 use super::surface::{SurfaceLighting, TERRAIN_TEXELS_PER_METRE};
@@ -102,7 +102,7 @@ pub const MOON_SHADE: f32 = 0.45;
 /// Flicker steps a twinkling star takes to its twinkle colour and back: a
 /// second. PLACEHOLDER.
 pub const TWINKLE_STEPS: u32 = 12;
-/// Effect alpha is posterised to this many steps (spec §1.2, Proposed).
+/// Effect alpha, but for the fog's, is posterised to this many steps (spec §1.2, Proposed).
 pub const ALPHA_STEPS: f32 = 6.0;
 /// Samples along a ray through each volume.
 pub const MARCH_STEPS: u32 = 8;
@@ -167,38 +167,32 @@ pub fn haze_to(bands: [f32; 4], far_levels: u32) -> ([f32; 4], [f32; 4]) {
 
 const NO_SURFACE: f32 = 1e9;
 
-/// A fog bank lying on the ground around a cell.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FogBank {
-    pub cell: WorldCell,
-    /// Half its size east-west and north-south, in metres.
-    pub half: Vec2,
-    /// How high it reaches above the ground at its cell, in metres.
-    pub height: f32,
-    /// Density per metre at its floor, thinning to nothing at its top.
-    pub density: f32,
-}
-
 /// The effects set down in the 3D view. The flames come from the lights
 /// ([`super::local_lights`]).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct EffectsScene {
-    /// PLACEHOLDER: [`placeholder_fog`], until weather places it.
-    pub fog: Option<FogBank>,
     /// Chimneys, smoking at meal hours (step 61). PLACEHOLDER:
     /// [`town_chimneys`](super::small_life::town_chimneys).
     pub chimneys: Vec<Chimney>,
 }
 
-/// The placeholder fog bank for a view starting at `start`: 48 m north, 40 m
-/// across and 4 m deep.
-pub fn placeholder_fog(start: WorldCell) -> FogBank {
-    FogBank {
-        cell: WorldCell::new(start.x, start.y - 24),
-        half: Vec2::new(20.0, 20.0),
-        height: 4.0,
-        density: 0.15,
-    }
+/// Low fog, lying round the party while the hour's weather is fog: how far it
+/// reaches each way, how far below and above their feet, in metres, and its
+/// density per metre at the bottom, thinning to nothing at the top. It reaches
+/// far enough that its own edge is lost in it. PLACEHOLDER numbers.
+pub const LOW_FOG_REACH: f32 = 160.0;
+pub const LOW_FOG_BELOW: f32 = 4.0;
+pub const LOW_FOG_ABOVE: f32 = 6.0;
+pub const LOW_FOG_DENSITY: f32 = 0.03;
+
+/// The low fog round a party whose feet are at `feet`: its low corner, high
+/// corner and floor density. `None` in any weather but fog.
+pub fn low_fog(weather: Option<Weather>, feet: Vec3) -> Option<(Vec3, Vec3, f32)> {
+    let reach = |up: f32| Vec3::new(LOW_FOG_REACH, up, LOW_FOG_REACH);
+    weather.filter(|w| w.sky == SkyState::Fog).map(|_| {
+        let (lo, hi) = (feet - reach(LOW_FOG_BELOW), feet + reach(LOW_FOG_ABOVE));
+        (lo, hi, LOW_FOG_DENSITY)
+    })
 }
 
 /// The ramp table rows effects read.

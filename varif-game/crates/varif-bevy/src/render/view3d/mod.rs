@@ -24,7 +24,7 @@
 //! sliding the canvas inside its guard.
 //!
 //! Step 48 adds effects and the composite ([`effects`]): the sky dome,
-//! distance haze, a fog bank and a fire drawn into the EFFECTS target, and
+//! distance haze, low fog and a fire drawn into the EFFECTS target, and
 //! a composite after the outlines that lays them over the surfaces, every
 //! colour bound to a palette ramp (D19).
 //!
@@ -698,6 +698,23 @@ pub(crate) mod tests {
             .set_mode(RigMode::FirstPerson);
         app.update();
         assert_eq!(one::<PartyModel, Visibility>(&mut app), Visibility::Hidden);
+
+        // Low fog lies round them in foggy weather, and in no other.
+        for sky in varif_core::SkyState::ALL {
+            let mut game = app.world_mut().resource_mut::<crate::game::GameWorld>();
+            game.0.weather_override = Some(sky);
+            app.update();
+            app.update();
+            let fog = app.world().resource::<super::effects::EffectsFrame>().fog;
+            let is_round_them =
+                fog.is_some_and(|(lo, hi, _)| lo.cmplt(feet).all() && hi.cmpgt(feet).all());
+            let is_foggy = sky == varif_core::SkyState::Fog;
+            assert_eq!(
+                (fog.is_some(), is_round_them),
+                (is_foggy, is_foggy),
+                "{sky:?}"
+            );
+        }
     }
 
     /// Talking in first person turns the view to the speaker and narrows it,
