@@ -209,6 +209,14 @@ pub enum CommandError {
     NobodyToTalkTo,
     /// Nothing is owed to them.
     NothingOwed,
+    /// The guards at a gate wait for an answer ([`crate::law`]).
+    Stopped,
+    /// No guards have stopped the party.
+    NotStopped,
+    /// The law here has nothing against the player.
+    NotWanted,
+    /// No price answers for one of the crimes.
+    NeedsPardon,
     /// A fight is on, and only [`Command::SubmitPlans`],
     /// [`Command::AutoResolve`] and [`Command::ChooseFate`] are accepted.
     InFight,
@@ -577,6 +585,10 @@ impl fmt::Display for CommandError {
             CommandError::NoRansom => write!(f, "they would not pay, or not in time"),
             CommandError::NobodyToTalkTo => write!(f, "there is nobody to talk to"),
             CommandError::NothingOwed => write!(f, "you owe them nothing"),
+            CommandError::Stopped => write!(f, "the guards want an answer first"),
+            CommandError::NotStopped => write!(f, "nobody has stopped you"),
+            CommandError::NotWanted => write!(f, "the law here has nothing against you"),
+            CommandError::NeedsPardon => write!(f, "no price answers for that; it takes a pardon"),
             CommandError::Dead(id) => write!(f, "person {} is dead", id.0),
             CommandError::NoSpeaker => write!(f, "this action needs someone to talk to"),
             CommandError::DoesNotKnowLitany(id) => {

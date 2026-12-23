@@ -747,6 +747,12 @@ pub fn event_line(world: &World, event: &Event) -> String {
             person_name(world, *person)
         ),
         Event::Freed { how } => world.freed_line(how),
+        Event::StoppedByGuards { by, .. } => {
+            format!("{} stops you at the gate.", person_name(world, *by))
+        }
+        Event::BloodPricePaid { copper } => {
+            format!("You pay the blood price: {}.", coins_text(*copper))
+        }
         Event::Spared { person, .. } => {
             format!("{} is left to get up.", person_name(world, *person))
         }

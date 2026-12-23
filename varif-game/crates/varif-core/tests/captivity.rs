@@ -399,7 +399,7 @@ fn there_is_one_choice_a_day() {
         .filter(|c| c.why_not.is_none())
         .collect();
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0].choice, CaptiveChoice::Wait);
+    assert_eq!(open[0].command, Command::Captive(CaptiveChoice::Wait));
     choose(&mut world, CaptiveChoice::Wait).unwrap();
     assert_eq!((world.hour, world.minute), (6, 0));
     choose(&mut world, CaptiveChoice::Talk).unwrap();

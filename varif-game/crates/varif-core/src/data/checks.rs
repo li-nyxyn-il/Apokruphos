@@ -205,6 +205,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::SetRecruitable(_)
         | Action::Pay { .. }
         | Action::RepayDebt
+        | Action::AnswerToLaw { .. }
         | Action::StartCombat => Ok(()),
     }
 }

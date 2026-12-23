@@ -35,6 +35,7 @@ pub mod ids;
 pub mod interpret;
 pub mod journal;
 pub mod knowledge;
+pub mod law;
 pub mod layout;
 pub mod lighting;
 pub mod maps;
@@ -140,6 +141,7 @@ pub use ids::{PersonId, PlaceId, SiteId};
 pub use interpret::{Understanding, TALK_LEVEL};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
+pub use law::{LawChoice, Sentence, Stop, StopStage};
 pub use lighting::{
     parse_lighting, KeyLight, LightingError, LightingFile, LightingKey, MoonLook, Rgb, StarLook,
     TimeKey, DEFAULT_LIGHTING, LIGHTING_DIR, LIGHTING_FORMAT,

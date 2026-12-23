@@ -152,6 +152,10 @@ pub enum DebugCommand {
     },
     /// Let a held party go at once.
     LetGo,
+    /// Stand the party at a gate of the town where it is, as if it had just
+    /// come in, for the guards there to stop ([`crate::law`]). Refused when
+    /// they would not.
+    MeetGuards,
     /// Let nobody kill a person, or let anybody ([`crate::World::essential`]).
     SetEssential { person: PersonId, on: bool },
     /// Set or clear a world flag.
@@ -358,7 +362,22 @@ impl World {
                 let with = self.party_members().into_iter();
                 let with = with.filter(|id| Some(*id) != player && !away.contains(id));
                 let with = with.collect();
-                self.hold(kind, by, with)
+                let sentence = self
+                    .sentence_at(self.party_at)
+                    .filter(|_| kind == crate::captivity::CaptorKind::Law);
+                self.hold(kind, by, with, sentence)
+            }
+            DebugCommand::MeetGuards => {
+                let at = self.party_at;
+                let from = self.neighbours(at).first().map(|(place, _)| *place);
+                let from = from.ok_or(CommandError::NotWanted)?;
+                let gate = self.guarded_gate(at).ok_or(CommandError::NotWanted)?;
+                if !self.is_wanted_at(at) {
+                    return Err(CommandError::NotWanted);
+                }
+                let mut events = self.debug_teleport(at, Some(gate))?;
+                events.extend(self.stop_at_gate(from));
+                events
             }
             DebugCommand::LetGo => {
                 if !self.is_held() {
@@ -695,6 +714,7 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::SlayPylgrym => "the Pylgrym slain".into(),
         DebugCommand::Capture { kind, .. } => format!("held: {}", kind.name().to_lowercase()),
         DebugCommand::LetGo => "let go".into(),
+        DebugCommand::MeetGuards => "met the guards at the gate".into(),
         DebugCommand::SetEssential { person, on: true } => {
             format!("nobody may kill {}", who(person))
         }

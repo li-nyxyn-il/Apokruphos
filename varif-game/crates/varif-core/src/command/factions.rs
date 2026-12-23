@@ -291,7 +291,7 @@ impl World {
 
     /// Records a crime with these factions, each with the victim's role
     /// there and its weight.
-    pub(super) fn record_crime_with(
+    pub(crate) fn record_crime_with(
         &mut self,
         report: CrimeReport,
         recorders: Vec<(FactionId, Option<RoleId>, u32)>,
@@ -334,6 +334,7 @@ impl World {
                 at,
                 weight,
                 status: CrimeStatus::Open,
+                served: false,
             });
             events.push(Event::CrimeRecorded {
                 id,
@@ -347,7 +348,7 @@ impl World {
         Ok(events)
     }
 
-    pub(super) fn resolve_crime(
+    pub(crate) fn resolve_crime(
         &mut self,
         id: CrimeId,
         status: CrimeStatus,

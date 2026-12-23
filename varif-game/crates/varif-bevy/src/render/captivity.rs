@@ -1,16 +1,19 @@
 //! Being held (Death and Capture, S3): while the party is captive, one page
 //! says who has them, what they will get back and who got away, with the
-//! day's choices below it ([`varif_core::World::captive_page`]).
+//! day's choices below it ([`varif_core::World::pressing_page`]).
 //!
 //! It opens once the fight has played out and covers the whole screen. A
 //! talk with the captor is over the page's place, so the page waits for it
 //! to end. A choice the day has no room for is greyed out and says why.
 //!
+//! The guards at a gate use the same page to ask for an answer
+//! ([`varif_core::law`]).
+//!
 //! PLACEHOLDER styling, as the closing page has.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use varif_core::{CaptiveChoice, CaptivePage, Command};
+use varif_core::{CaptivePage, Command};
 
 use super::fight::FightScreen;
 use super::hud::{BlocksTaps, BUTTON, INK};
@@ -29,7 +32,7 @@ pub struct CaptivePanel(CaptivePage);
 
 /// A choice that can be made now.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct CaptiveButton(pub CaptiveChoice);
+pub struct CaptiveButton(pub Command);
 
 /// Where what just happened is told.
 #[derive(Component)]
@@ -74,7 +77,7 @@ fn show_captive_page(
         || world.conversation.is_some()
         || world.pylgrym_dead()
         || matches!(mode.get(), Mode::Title | Mode::Editor);
-    let page = world.captive_page().filter(|_| !hidden);
+    let page = world.pressing_page().filter(|_| !hidden);
     let mut up = false;
     for (panel, shown) in &panels {
         if Some(&shown.0) == page.as_ref() {
@@ -153,7 +156,7 @@ fn spawn_page(commands: &mut Commands, page: CaptivePage) {
                         button.with_child(words(why.clone(), 13.0, DIM));
                     }
                     None => {
-                        button.insert(CaptiveButton(option.choice.clone()));
+                        button.insert(CaptiveButton(option.command.clone()));
                     }
                 }
             }
@@ -178,7 +181,7 @@ fn press_captive_buttons(
             .iter()
             .find(|(_, node, transform)| node.contains_point(**transform, *at * scale));
         if let Some((button, ..)) = pressed {
-            orders.write(GameCommand(Command::Captive(button.0.clone())));
+            orders.write(GameCommand(button.0.clone()));
         }
     }
 }
@@ -201,9 +204,9 @@ mod tests {
     use bevy::input::mouse::MouseWheel;
     use bevy::time::TimeUpdateStrategy;
     use std::time::Duration;
-    use varif_core::{CaptorKind, DebugCommand, World as VarifWorld};
+    use varif_core::{CaptiveChoice, CaptorKind, DebugCommand, LawChoice, World as VarifWorld};
 
-    fn game() -> App {
+    fn game(world: VarifWorld) -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -219,7 +222,7 @@ mod tests {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             100,
         )))
-        .insert_world(first_leg());
+        .insert_world(world);
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.update();
         app.world_mut()
@@ -260,7 +263,7 @@ mod tests {
         panels.iter(world).count()
     }
 
-    fn open(app: &mut App) -> Vec<CaptiveChoice> {
+    fn open(app: &mut App) -> Vec<Command> {
         let world = app.world_mut();
         let mut buttons = world.query::<&CaptiveButton>();
         buttons.iter(world).map(|b| b.0.clone()).collect()
@@ -273,7 +276,7 @@ mod tests {
         let (entity, _) = world
             .query::<(Entity, &CaptiveButton)>()
             .iter(world)
-            .find(|(_, button)| button.0 == choice)
+            .find(|(_, button)| button.0 == Command::Captive(choice.clone()))
             .expect("the button is there");
         let mut button = world.entity_mut(entity);
         button.get_mut::<ComputedNode>().unwrap().size = Vec2::new(100.0, 40.0);
@@ -289,7 +292,7 @@ mod tests {
     /// it always ends, and it makes room for a talk with the captor.
     #[test]
     fn the_page_is_up_until_the_party_is_free() {
-        let mut app = game();
+        let mut app = game(first_leg());
         assert_eq!(panels(&mut app), 0);
         let people = &world(&app).people;
         let captor = people.iter().position(|p| p.key == "jonnoj").unwrap();
@@ -308,7 +311,11 @@ mod tests {
             send(&mut app, Command::EndConversation);
         }
         assert_eq!(panels(&mut app), 1);
-        assert_eq!(open(&mut app), [CaptiveChoice::Wait], "one thing a day");
+        assert_eq!(
+            open(&mut app),
+            [Command::Captive(CaptiveChoice::Wait)],
+            "one thing a day"
+        );
         for _ in 0..12 {
             if !world(&app).is_held() {
                 break;
@@ -316,6 +323,32 @@ mod tests {
             press(&mut app, CaptiveChoice::Wait);
         }
         assert!(!world(&app).is_held());
+        assert_eq!(panels(&mut app), 0);
+    }
+
+    /// The guards at a gate ask on the same page, and an answer closes it.
+    #[test]
+    fn the_guards_at_a_gate_ask_on_the_page() {
+        let mut app = game(crate::load_game_world("../../data/world").unwrap());
+        let town = world(&app).find_place("sthepenhall").unwrap();
+        let go = DebugCommand::Teleport {
+            place: town,
+            site: None,
+        };
+        send(&mut app, Command::Debug(go));
+        let theft = varif_core::CrimeReport {
+            kind: "theft".to_string(),
+            offender: world(&app).player_id().unwrap(),
+            victim: None,
+            place: Some(town),
+        };
+        send(&mut app, Command::RecordCrime(theft));
+        send(&mut app, Command::Debug(DebugCommand::MeetGuards));
+        assert!(world(&app).is_stopped());
+        assert_eq!(panels(&mut app), 1);
+        let answers = open(&mut app);
+        assert!(answers.contains(&Command::AnswerGuards(LawChoice::GiveUp)));
+        send(&mut app, Command::AnswerGuards(LawChoice::TurnBack));
         assert_eq!(panels(&mut app), 0);
     }
 }

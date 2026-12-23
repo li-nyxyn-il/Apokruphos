@@ -596,6 +596,15 @@ pub enum Event {
     Freed {
         how: crate::captivity::Freedom,
     },
+    /// The guards at a gate have stopped the party ([`crate::law`]).
+    StoppedByGuards {
+        by: PersonId,
+        at: PlaceId,
+    },
+    /// The player paid the law for their crimes.
+    BloodPricePaid {
+        copper: u32,
+    },
     /// A fallen fighter was left to get up (the Leave fate).
     Spared {
         person: PersonId,

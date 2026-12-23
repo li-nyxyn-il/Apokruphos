@@ -134,6 +134,9 @@
         (key: "steward", title: "Steward", background: "Keeps a household", faction: "ecumenci", byname: Some("the steward"), sites: [Residence, Palace, Court], status: Assumption),
         (key: "farmer", title: "Farmer", background: "Works the fields", faction: "ecumenci", byname: Some("the farmer"), sites: [Landmark], status: Assumption),
         (key: "courier", title: "Courier", background: "Carries word between towns", faction: "ecumenci", byname: Some("the courier"), sites: [Gate, Market], status: Assumption),
+        // Stands at a gate and stops whoever the law wants. Give the town's
+        // county as the faction, and add them to its guards there.
+        (key: "guard", title: "Guard", background: "Soldier", faction: "ecumenci", byname: Some("the guard"), sites: [Gate, Court], status: Placeholder),
         (key: "innkeeper", title: "Innkeeper", background: "Keeps an inn", faction: "ecumenci", byname: Some("the innkeeper"), sites: [Inn], status: Placeholder),
     ],
 
@@ -172,6 +175,7 @@
         (kind: Topic, bucket: Friendliness(High), text: "Any news from the road?", reply: "Pylgryms pass every day. Fewer come back.", status: Placeholder),
         (kind: Topic, bucket: Attitude(High), when: (role: ["merchant"]), text: "What are you selling?", reply: "Whatever the road has not taken from me.", status: Placeholder),
         (kind: Topic, bucket: Friendliness(Average), when: (role: ["gatewarden"]), text: "Is the gate open?", reply: "From first light to the last bell.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["guard"]), text: "Who do you stop here?", reply: "Whoever the magistrate has written down. Are you in the book?", status: Placeholder),
         (kind: Topic, bucket: Friendliness(Average), when: (role: ["innkeeper"]), text: "Is there a bed for the night?", reply: "For copper, there is always a bed.", status: Placeholder),
         // One farewell must suit everyone, so it has no `when`.
         (kind: Farewell, bucket: Farewell, text: "Farewell.", reply: "Variztorg, pylgrym.", status: Placeholder, source: "Variztorg (a formal departure) is in the Dictionary; the sentence is filler"),
