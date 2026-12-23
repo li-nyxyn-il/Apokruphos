@@ -157,13 +157,24 @@ fn everyone_can_die_during_the_augury() {
     sweep("sthepenhall-first-augury");
 }
 
-/// The four sweeps above are every quest there is.
+#[test]
+fn everyone_can_die_during_the_initiation() {
+    sweep("yhlgrym-initiation");
+}
+
+/// The five sweeps above are every quest there is.
 #[test]
 fn every_quest_is_swept() {
     let keys: Vec<String> = world().quests.iter().map(|q| q.key.clone()).collect();
     assert_eq!(
         keys,
-        [MANIFESTS, "sthepenhall-first-augury", SALT, SEAL],
+        [
+            MANIFESTS,
+            "sthepenhall-first-augury",
+            SALT,
+            SEAL,
+            "yhlgrym-initiation"
+        ],
         "add a sweep for the new quest"
     );
 }
