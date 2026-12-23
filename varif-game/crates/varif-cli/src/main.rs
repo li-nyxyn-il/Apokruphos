@@ -230,6 +230,10 @@ fn main() {
             answer_in_conversation(&mut world, person, line);
             continue;
         }
+        if world.is_held() && !is_clock_command(&answer) {
+            answer_as_a_captive(&mut world, &answer);
+            continue;
+        }
         if world.journey.is_some() && !is_clock_command(&answer) {
             answer_on_the_road(&mut world, &answer);
             continue;
@@ -381,6 +385,22 @@ fn prompt(world: &World, asking: &Asking) {
                 print!("Say which? (1-{options}, or bye) ");
             }
         }
+        _ if world.is_held() => {
+            let Some(page) = world.captive_page() else {
+                return;
+            };
+            println!("\n  {}", page.title);
+            for line in &page.lines {
+                println!("  {line}");
+            }
+            for (i, option) in page.choices.iter().enumerate() {
+                match &option.why_not {
+                    Some(why) => println!("  {}. {} [{why}]", i + 1, option.label),
+                    None => println!("  {}. {}", i + 1, option.label),
+                }
+            }
+            print!("What now? (1-{}) ", page.choices.len());
+        }
         // On the road the order is a number of hours, or camp. Once camped,
         // the question is whether to sleep.
         _ if world.journey.is_some() && world.camped => print!("Sleep in camp? (y/n) "),
@@ -431,6 +451,21 @@ fn answer_in_conversation(world: &mut World, person: PersonId, line: &str) {
             }
             _ => println!("Answer with the number of a line, or bye to leave."),
         },
+    }
+}
+
+/// Takes a captive's one choice, by its number on the page.
+fn answer_as_a_captive(world: &mut World, answer: &str) {
+    let choices = world.captive_page().map(|page| page.choices);
+    let choice = answer.parse::<usize>().ok().and_then(|n| {
+        let choices = choices.unwrap_or_default();
+        choices.into_iter().nth(n.checked_sub(1)?)
+    });
+    match choice {
+        Some(option) => {
+            run(world, Command::Captive(option.choice));
+        }
+        None => println!("Answer with the number of a choice."),
     }
 }
 

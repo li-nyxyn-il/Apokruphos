@@ -158,6 +158,7 @@ pub struct DevMenu {
     // Combat.
     mob: Option<MobId>,
     mob_count: u8,
+    one_gets_away: bool,
 }
 
 impl Default for DevMenu {
@@ -190,6 +191,7 @@ impl Default for DevMenu {
             new_flag: String::new(),
             mob: None,
             mob_count: 1,
+            one_gets_away: false,
         }
     }
 }

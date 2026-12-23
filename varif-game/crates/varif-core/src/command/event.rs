@@ -560,11 +560,34 @@ pub enum Event {
         by: Option<PersonId>,
         copper: u32,
     },
-    /// A fallen fighter was taken captive (the Capture fate). COMBAT:
-    /// nothing holds a captive yet; quests and the story can react.
+    /// A fallen fighter was taken captive (the Capture fate). When it is the
+    /// player, [`Event::Held`] follows. COMBAT: nothing holds anyone the
+    /// player takes yet (step S7).
     Captured {
         person: PersonId,
         by: Option<PersonId>,
+    },
+    /// The party is held ([`crate::captivity`]): the player and the
+    /// companions in `with`. Those in `away` are free.
+    Held {
+        by: Option<PersonId>,
+        kind: crate::captivity::CaptorKind,
+        with: Vec<PersonId>,
+        away: Vec<PersonId>,
+    },
+    /// Word went out for a ransom. The answer takes `time`, there and back.
+    RansomSent {
+        to: crate::captivity::Lender,
+        copper: u32,
+        time: GameMinutes,
+    },
+    /// A captive tried to get away and was hurt for it.
+    EscapeFailed {
+        person: PersonId,
+    },
+    /// The party is no longer held.
+    Freed {
+        how: crate::captivity::Freedom,
     },
     /// A fallen fighter was left to get up (the Leave fate).
     Spared {

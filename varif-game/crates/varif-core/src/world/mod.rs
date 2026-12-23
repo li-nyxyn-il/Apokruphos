@@ -377,6 +377,12 @@ pub struct World {
     /// changes the world after that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallen: Option<crate::ending::Fallen>,
+    /// The party held captive, while it is ([`crate::captivity`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captivity: Option<crate::captivity::Captivity>,
+    /// What the player owes for ransoms others paid.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub debts: Vec<crate::captivity::Debt>,
     pub rng: Rng,
     /// The seed the world was made from, kept apart from [`World::rng`] so
     /// that keyed draws ([`crate::rng::derive`]) never take a number off the

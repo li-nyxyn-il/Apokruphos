@@ -161,6 +161,7 @@ impl World {
             events.extend(self.settle_animals());
         }
         events.extend(self.lose_wagons());
+        self.captivity_tick(events);
     }
 
     /// Moves the clock `minutes`, at most to the next hour at a time, and
