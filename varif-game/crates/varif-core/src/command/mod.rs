@@ -236,17 +236,27 @@ pub enum Command {
     /// time ([`crate::offroad`]), and `terrain` the ground it crosses, for
     /// fatigue. Whole minutes pass as the quarters add up, with the daily
     /// encounter roll off the road ([`crate::OFF_ROAD_ENCOUNTER_CHANCE`]).
-    /// From a road, the journey waits to be taken up again with
-    /// [`Command::ReturnToRoad`]. On foot only.
+    /// The journey it stepped off is kept as [`crate::OffRoad::left`]. On
+    /// foot only.
     StepOffRoad {
         cell: crate::space::WorldCell,
         quarters: u32,
         terrain: Terrain,
     },
-    /// Back onto the road the party stepped off, `walked` along it from
-    /// where its journey set out (C2 step 36). Takes no time: the step onto
-    /// the road cell was paid with [`Command::StepOffRoad`].
-    ReturnToRoad { walked: Distance },
+    /// Take the road from `from` to `to`, `walked` along it, with the party
+    /// walking toward `to`: from open country, or from another road where the
+    /// two meet. Takes no time: the way to it was paid with
+    /// [`Command::StepOffRoad`] or by walking the other road.
+    JoinRoad {
+        from: PlaceId,
+        to: PlaceId,
+        walked: Distance,
+    },
+    /// Step to the next-door cell `cell` (column, row) of the town grid: the
+    /// town walked a cell at a time in the generated world
+    /// ([`crate::Bubble::step`]). `quarters` is what the step costs in
+    /// quarter-seconds of game time ([`crate::offroad`]).
+    StepInTown { cell: (u32, u32), quarters: u32 },
     /// Travel from now on in `mode`: on foot, on horseback, which takes a
     /// horse for each member, or by caravan, which takes a wagon at hand and
     /// two oxen ([`World::missing_for`]).
@@ -579,18 +589,8 @@ impl World {
                 return Err(CommandError::Held);
             }
         } else if self.off_road.is_some()
-            && matches!(
-                command,
-                Command::Travel { .. }
-                    | Command::WalkRoad { .. }
-                    | Command::MakeCamp
-                    | Command::Rest
-                    | Command::PackUp
-                    | Command::Wait { .. }
-                    | Command::Step
-            )
+            && matches!(command, Command::Travel { .. } | Command::WalkRoad { .. })
         {
-            // ASSUMPTION: camping and waiting off the road come later.
             return Err(CommandError::OffTheRoad);
         }
         if !self.is_held()
@@ -600,7 +600,7 @@ impl World {
                 Command::Travel { .. }
                     | Command::WalkRoad { .. }
                     | Command::StepOffRoad { .. }
-                    | Command::ReturnToRoad { .. }
+                    | Command::JoinRoad { .. }
                     | Command::MakeCamp
                     | Command::Rest
                     | Command::Study { .. }
@@ -658,7 +658,8 @@ impl World {
                 quarters,
                 terrain,
             } => self.step_off_road(cell, quarters, terrain),
-            Command::ReturnToRoad { walked } => self.return_to_road(walked),
+            Command::JoinRoad { from, to, walked } => self.join_road(from, to, walked),
+            Command::StepInTown { cell, quarters } => self.step_in_town(cell, quarters),
             Command::SetTravelMode { mode } => {
                 if self.ride.is_some() {
                     return Err(CommandError::InCaravan);

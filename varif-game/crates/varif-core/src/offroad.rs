@@ -205,6 +205,85 @@ impl MacroField {
     }
 }
 
+/// What reaching each map cell of the field costs from one of them.
+pub struct FieldReach<'a> {
+    field: &'a MacroField,
+    /// The cost of each cell and the cell before it, by cell index.
+    reached: Vec<Option<(u64, usize)>>,
+}
+
+impl MacroField {
+    /// What walking from the map cell `from` to every other costs, by
+    /// Dijkstra. The start is free, even where the field blocks it: the
+    /// party stands there. Ties go to the lowest cell index.
+    pub fn reach_from(&self, from: MapCell) -> FieldReach<'_> {
+        let grid = self.hierarchy.grid();
+        let (width, cells) = (grid.width() as usize, self.terrain.len());
+        let mut reached = vec![None; cells];
+        let mut open = std::collections::BinaryHeap::new();
+        if let Some(start) = grid.index(self.to_local(from)) {
+            reached[start] = Some((0, start));
+            open.push(std::cmp::Reverse((0u64, start)));
+        }
+        while let Some(std::cmp::Reverse((cost, here))) = open.pop() {
+            if reached[here].is_some_and(|(least, _)| least < cost) {
+                continue;
+            }
+            let x = here % width;
+            let next = [
+                here.checked_sub(width),
+                (x > 0).then(|| here - 1),
+                (x + 1 < width).then_some(here + 1),
+                (here + width < cells).then_some(here + width),
+            ];
+            for there in next.into_iter().flatten() {
+                let Some(terrain) = self.terrain[there] else {
+                    continue;
+                };
+                let total = cost + u64::from(CELLS_PER_MAP_CELL as u32 * step_quarters(terrain));
+                if reached[there].is_none_or(|(least, _)| total < least) {
+                    reached[there] = Some((total, here));
+                    open.push(std::cmp::Reverse((total, there)));
+                }
+            }
+        }
+        FieldReach {
+            field: self,
+            reached,
+        }
+    }
+}
+
+impl FieldReach<'_> {
+    fn index(&self, m: MapCell) -> Option<usize> {
+        self.field.hierarchy.grid().index(self.field.to_local(m))
+    }
+
+    /// What reaching a map cell costs, in quarter-seconds, if a way leads
+    /// there.
+    pub fn cost(&self, m: MapCell) -> Option<u64> {
+        self.reached[self.index(m)?].map(|(cost, _)| cost)
+    }
+
+    /// The map cells of the way to `m`, the start first.
+    pub fn path(&self, m: MapCell) -> Option<Vec<MapCell>> {
+        let width = self.field.hierarchy.grid().width() as usize;
+        let mut at = self.index(m)?;
+        let mut path = Vec::new();
+        loop {
+            let (_, before) = self.reached[at]?;
+            let local = MapCell::new((at % width) as i32, (at / width) as i32);
+            path.push(self.field.to_world(local));
+            if before == at {
+                break;
+            }
+            at = before;
+        }
+        path.reverse();
+        Some(path)
+    }
+}
+
 /// Fast travel off the road along `route` toward `to`, for up to `minutes`
 /// of game time: one [`Command::StepOffRoad`] for each map cell entered, to
 /// its centre (the last to `to` itself), costing what the field charges for
