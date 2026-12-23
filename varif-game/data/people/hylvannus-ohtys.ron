@@ -1,0 +1,63 @@
+// PLACEHOLDER: who sits as Hylvannus at Yhlgrym in 192 is Casimir's to say. The
+// name is from the Shentz name list. INVENTED: everything else here.
+(
+    key: "hylvannus-ohtys",
+    name: "Hylvannus Ohtys",
+    title: "Hylvannus Kraiark of the Krypt of Grymsiere",
+    at: "yhlgrym",
+    site: Some("krypt"),
+    in_party: false,
+    recruitable: false,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 63,
+        sex: Some(Male),
+        blood: Red,
+        heritage: Shentzi,
+        akstada: BloodSage,
+        health: 100,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 100,
+        resilience_max: 100,
+        vitality_bonus: 0,
+        tongues: [
+            Shentz,
+            Yhlgori,
+            Maphlian,
+        ],
+        background: "Hylvannus of Yhlgrym",
+        primary: "ecumenci",
+        secondary: [],
+        level: 1,
+        inventory: [],
+        equipped: [],
+        litany: true,
+        spirit_names: ["mahni"],
+    )),
+    dialogue: [
+        (
+            bucket: Friendliness(Low),
+            text: "A word, Hylvannus?",
+            reply: "Say it to an acolyte.",
+        ),
+        (
+            bucket: Attitude(Average),
+            text: "What is this place?",
+            reply: "The Krypt of Grymsiere. Marriages begin here, and most of what I do is keep people calm until dawn.",
+        ),
+        (
+            bucket: Farewell,
+            text: "Farewell.",
+            reply: "Go well, pylgrym.",
+        ),
+    ],
+    schedule: (
+        spans: [],
+    ),
+    tree: None,
+    sprites: [],
+)

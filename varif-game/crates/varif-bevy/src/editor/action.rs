@@ -7,9 +7,10 @@ use super::widgets::{
 };
 use bevy_egui::egui;
 use std::hash::Hash;
+use varif_core::combat::Severity;
 use varif_core::{Action, Faction, FactionId, RoleId};
 
-const NAMES: [&str; 32] = [
+const NAMES: [&str; 34] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -42,6 +43,8 @@ const NAMES: [&str; 32] = [
     "Open a trade with the player",
     "Lift a haunt from the player",
     "Take places in a caravan",
+    "Wait until an hour",
+    "Wound the player",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -79,6 +82,8 @@ fn variant_index(action: &Action) -> usize {
         Action::ShowWares => 29,
         Action::LiftHaunt => 30,
         Action::JoinCaravan { .. } => 31,
+        Action::WaitUntil { .. } => 32,
+        Action::WoundPlayer(_) => 33,
     }
 }
 
@@ -152,6 +157,8 @@ pub fn default_of(index: usize) -> Action {
             to: String::new(),
             guard: false,
         },
+        32 => Action::WaitUntil { hour: 6 },
+        33 => Action::WoundPlayer(Severity::Light),
         _ => Action::StartCombat,
     }
 }
@@ -231,6 +238,19 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         Action::Pay { copper } => {
             ui.add(egui::DragValue::new(copper).range(0..=u32::MAX));
             ui.label("copper");
+        }
+        Action::WaitUntil { hour } => {
+            ui.add(egui::DragValue::new(hour).range(0..=23));
+            ui.label("o'clock");
+        }
+        Action::WoundPlayer(severity) => {
+            egui::ComboBox::from_id_salt("severity")
+                .selected_text(severity.name())
+                .show_ui(ui, |ui| {
+                    for each in Severity::ALL {
+                        ui.selectable_value(severity, each, each.name());
+                    }
+                });
         }
         Action::SetRecruitable(value) => {
             ui.checkbox(value, "recruitable");

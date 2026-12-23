@@ -125,6 +125,8 @@ fn action_names(action: &Action, key: &str) -> bool {
         | Action::ShowWares
         | Action::LiftHaunt
         | Action::JoinCaravan { .. }
+        | Action::WaitUntil { .. }
+        | Action::WoundPlayer(_)
         | Action::SetRecruitable(_)
         | Action::SetFlag(_)
         | Action::ClearFlag(_)
@@ -225,6 +227,8 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 | Action::ShowWares
                 | Action::LiftHaunt
                 | Action::JoinCaravan { .. }
+                | Action::WaitUntil { .. }
+                | Action::WoundPlayer(_)
                 | Action::SetRecruitable(_)
                 | Action::SetFlag(_)
                 | Action::ClearFlag(_)

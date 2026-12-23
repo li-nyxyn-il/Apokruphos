@@ -185,6 +185,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         {
             Err(TreeProblem::UnknownFaction(faction.key().to_string()))
         }
+        Action::WaitUntil { hour } if *hour >= HOURS_PER_DAY => Err(TreeProblem::BadHour(*hour)),
         Action::RecordCrime { kind } if kind.trim().is_empty() => Err(TreeProblem::BlankCrimeKind),
         Action::AssignRole { .. }
         | Action::RemoveRole { .. }
@@ -198,6 +199,8 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::ShowWares
         | Action::LiftHaunt
         | Action::JoinCaravan { .. }
+        | Action::WaitUntil { .. }
+        | Action::WoundPlayer(_)
         | Action::SetRecruitable(_)
         | Action::Pay { .. }
         | Action::StartCombat => Ok(()),
