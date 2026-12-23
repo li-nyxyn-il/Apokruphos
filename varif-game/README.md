@@ -7,6 +7,8 @@ The Apokruphos game, as a Rust workspace:
 - `varif-bevy` is the playable game and authoring editor, built in Bevy 0.20.
 - `varif-cli` is the command-line rules tester.
 
+The desktop window icon is the approved **Ecumenci Golden Tree** (`../varif-art/app-icon/`): Bevy sets it at runtime from the 256 PNG; Windows builds also embed `apokruphos.ico` into the binary. `apokruphos.icns` is kept ready for a future macOS `.app` bundle (none is wired yet).
+
 ## Run it
 
 Install Rust from <https://rustup.rs>, then from this folder:
