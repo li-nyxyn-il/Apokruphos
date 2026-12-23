@@ -4,7 +4,7 @@
 //
 // INVENTED, to change freely: every line below, the rule of the seal, the
 // number eleven, the five days and the endings. PLACEHOLDER: attitude moves
-// by 5.
+// by 5. The tale is of size 1.
 (
     key: "sthepenhall-barge-manifests",
     name: "River Market Manifests",
@@ -36,8 +36,8 @@
                 (key: "dock", text: "See the barge at the dock.", trigger: EnteredSite(place: "sthepenhall", site: "dock"), optional: true),
             ],
             exits: [
-                (trigger: Signal("held"), to: "held"),
-                (trigger: Signal("reported"), to: "reported"),
+                (trigger: Signal("held"), actions: [StartTale(key: "barge-eleven", text: "got eleven people off a barge at Sthepenhall", at: Some("sthepenhall"), tone: Honoured, size: 1)], to: "held"),
+                (trigger: Signal("reported"), actions: [StartTale(key: "barge-eleven", text: "got eleven people off a barge at Sthepenhall", at: Some("sthepenhall"), tone: Honoured, size: 1)], to: "reported"),
                 (trigger: Signal("silent"), to: "silent"),
                 (trigger: StageAge(days: 5, hours: 0), to: "gone"),
             ],
@@ -54,10 +54,10 @@
                 (trigger: StageAge(days: 10, hours: 0), to: "freed"),
             ],
         ),
-        (key: "held", journal: "Haskel held the barge by his own rule. Eleven people walked off it. He did it, and he did not thank me.", ending: Some(Succeeded)),
-        (key: "freed", journal: "The eleven are ashore. The toll at Sthepenhall is Haskel's still, and he knows who went over his head.", ending: Some(Succeeded)),
         // PLACEHOLDER words, for when Haskel dies before he can say it.
-        (key: "ashore", journal: "The eleven are ashore. Haskel is dead, and never said what he thought of it.", ending: Some(Succeeded)),
+        (key: "ashore", journal: "The eleven are ashore. Haskel is dead, and never said what he thought of it.", on_enter: [Insight("eleven-ashore")], ending: Some(Succeeded)),
+        (key: "held", journal: "Haskel held the barge by his own rule. Eleven people walked off it. He did it, and he did not thank me.", on_enter: [Insight("eleven-ashore")], ending: Some(Succeeded)),
+        (key: "freed", journal: "The eleven are ashore. The toll at Sthepenhall is Haskel's still, and he knows who went over his head.", on_enter: [Insight("eleven-ashore")], ending: Some(Succeeded)),
         (key: "silent", journal: "I said nothing more about the page. The barge went down the Yhl'vyn with eleven aboard.", ending: Some(Other("kept Haskel's goodwill"))),
         (key: "gone", journal: "The barge left while I was making up my mind.", ending: Some(Failed)),
     ],

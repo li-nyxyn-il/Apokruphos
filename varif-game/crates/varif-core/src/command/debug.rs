@@ -10,6 +10,8 @@
 use super::*;
 use crate::calendar::DAYS_PER_YEAR;
 use crate::combat::Wound;
+use crate::favor::Beyond;
+use crate::mythos::Tone;
 use crate::skills::MAX_RANK;
 use crate::tongues::FLUENT;
 use crate::weather::SkyState;
@@ -157,6 +159,8 @@ pub enum DebugCommand {
     /// come in, for the guards there to stop ([`crate::law`]). Refused when
     /// they would not.
     MeetGuards,
+    /// Have robbers stop the party on the road it walks ([`crate::robbers`]).
+    MeetRobbers,
     /// Let nobody kill a person, or let anybody ([`crate::World::essential`]).
     SetEssential { person: PersonId, on: bool },
     /// Set or clear a world flag.
@@ -173,6 +177,12 @@ pub enum DebugCommand {
         skill: Skill,
         rank: u32,
     },
+    /// Start a made-up tale of the player where the party is.
+    StartTale { tone: Tone, size: u32 },
+    /// Make everyone forget every tale.
+    ForgetTales,
+    /// Set the player's standing with a Beyond, from -1 to 3.
+    SetFavor { beyond: Beyond, standing: i32 },
     /// Set how far a person has studied a tongue, from 0 to 6. What a linked
     /// tongue gives comes on top. Their last fluent tongue stays.
     SetTongue {
@@ -240,7 +250,7 @@ impl World {
                     None => self.party_ids(),
                 };
                 for id in who {
-                    heal(self.debug_sheet(id)?);
+                    self.debug_sheet(id)?.rest_fully();
                 }
                 Vec::new()
             }
@@ -375,6 +385,14 @@ impl World {
                     .filter(|_| kind == crate::captivity::CaptorKind::Law);
                 self.hold(kind, by, with, sentence)
             }
+            DebugCommand::MeetRobbers => {
+                if self.fight.is_some() {
+                    return Err(CommandError::InFight);
+                }
+                let journey = self.journey.ok_or(CommandError::NotOnARoad)?;
+                let met = self.hold_up(journey.from, journey.to);
+                met.ok_or(CommandError::DebugRefused("nobody robs here".into()))?
+            }
             DebugCommand::MeetGuards => {
                 let at = self.party_at;
                 let from = self.neighbours(at).first().map(|(place, _)| *place);
@@ -443,6 +461,19 @@ impl World {
                 } else {
                     skills.insert(skill, rank);
                 }
+                Vec::new()
+            }
+            DebugCommand::StartTale { tone, size } => {
+                let key = format!("debug-{}", self.tales.len());
+                let at = self.party_at;
+                Vec::from_iter(self.start_tale(&key, "did something of note", at, tone, size))
+            }
+            DebugCommand::ForgetTales => {
+                self.tales.clear();
+                Vec::new()
+            }
+            DebugCommand::SetFavor { beyond, standing } => {
+                self.favor.pin(beyond, standing);
                 Vec::new()
             }
             DebugCommand::SetTongue {
@@ -676,16 +707,6 @@ fn check_clock(date: Date, hour: u32, minute: u32) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// Heals `sheet` fully: wounds closed, health, fatigue and resilience full.
-fn heal(sheet: &mut Character) {
-    sheet.wounds.clear();
-    sheet.health = sheet.max_health();
-    sheet.fatigue = BASE_FATIGUE;
-    sheet.fatigue_carry = 0;
-    sheet.road_rest_debt = false;
-    sheet.resilience = sheet.max_resilience();
-}
-
 /// A line for the log saying what the dev menu did, named before it
 /// changes anything.
 fn debug_note(world: &World, debug: &DebugCommand) -> String {
@@ -738,6 +759,7 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::SlayPylgrym => "the Pylgrym slain".into(),
         DebugCommand::Capture { kind, .. } => format!("held: {}", kind.name().to_lowercase()),
         DebugCommand::LetGo => "let go".into(),
+        DebugCommand::MeetRobbers => "met robbers".into(),
         DebugCommand::MeetGuards => "met the guards at the gate".into(),
         DebugCommand::SetEssential { person, on: true } => {
             format!("nobody may kill {}", who(person))
@@ -758,6 +780,13 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
             skill,
             rank,
         } => format!("{} set to rank {rank} in {}", who(person), skill.name()),
+        DebugCommand::StartTale { tone, size } => {
+            format!("a tale of size {size}, {}, started here", tone.name())
+        }
+        DebugCommand::SetFavor { beyond, standing } => {
+            format!("standing with {} set to {standing}", beyond.title())
+        }
+        DebugCommand::ForgetTales => "every tale forgotten".into(),
         DebugCommand::SetTongue {
             person,
             tongue,

@@ -5,6 +5,7 @@ use crate::caravan::{caravan_choice, CARAVANS_NODE};
 use crate::dialogue::{
     lift_haunt_choice, litany_choice, repay_choice, surrender_choice, trade_choice,
 };
+use crate::favor::{doubt_node, DOUBT};
 use crate::interpret::{pointing_node, POINTING};
 use crate::rites::TEACH_LITANY_ATTITUDE;
 use crate::trade::trade_book;
@@ -78,6 +79,15 @@ pub struct Person {
     /// before a save kept it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub died_on: Option<Date>,
+    /// True for someone who keeps clear of every town, such as a robber on
+    /// the road ([`crate::robbers`]): they are found nowhere until they turn
+    /// up.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub out_of_sight: bool,
+    /// The player has spoken with them, so what people say of the player no
+    /// longer moves them ([`crate::mythos`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub met: bool,
     /// Their own topics, shown while attached or while their flag is set
     /// ([`Topic::while_flag`]). A quest's topics live in its own file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -203,6 +213,9 @@ impl World {
         let absolute_hour = minute / 60;
         if person.in_party {
             return Some((person.at, person.site));
+        }
+        if person.out_of_sight {
+            return None;
         }
         if let Some(position) = self.homeward_position(person, minute) {
             return position.site();
@@ -541,6 +554,9 @@ impl World {
         }
         if key == POINTING {
             return Some(pointing_node());
+        }
+        if key == DOUBT {
+            return Some(doubt_node());
         }
         match key.split_once('/') {
             Some((quest, node)) => {

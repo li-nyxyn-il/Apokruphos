@@ -12,8 +12,10 @@ use crate::faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, Hostility, RoleId,
 };
 use crate::fatigue::Activity;
+use crate::favor::{Doubt, Favor};
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::PlayerKnowledge;
+use crate::mythos::Tale;
 use crate::npc::{Bucket, DialogueLine, Standing};
 use crate::quest::{QuestDef, QuestState, BACK};
 use crate::region::{legacy_regions, Region, RegionId};
@@ -388,6 +390,12 @@ pub struct World {
     /// ([`crate::law`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop: Option<crate::law::Stop>,
+    /// The robbers of each road that has had any ([`crate::robbers`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bands: Vec<crate::robbers::Band>,
+    /// The robbers who have stopped the party, while they do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holdup: Option<crate::robbers::Holdup>,
     /// What the player owes for ransoms others paid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub debts: Vec<crate::captivity::Debt>,
@@ -603,6 +611,17 @@ pub struct World {
     /// dialogue actions set and clear them.
     #[serde(default)]
     pub flags: BTreeSet<String>,
+    /// The tales people tell of the player ([`crate::mythos`]), in the order
+    /// they happened.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tales: Vec<Tale>,
+    /// How the player stands with the Beyonds ([`crate::favor`]).
+    #[serde(default, skip_serializing_if = "Favor::is_empty")]
+    pub favor: Favor,
+    /// The grave act the player is thinking about, while the talk waits at
+    /// [`crate::favor::DOUBT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_doubt: Option<Doubt>,
     /// What the player knows: the crossings they have discovered and the
     /// map cells they have explored. Changed only by a reveal
     /// ([`crate::knowledge`]).

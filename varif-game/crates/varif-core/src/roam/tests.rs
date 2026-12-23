@@ -277,3 +277,34 @@ fn wraiths_drift_downhill_a_limited_way_and_do_not_mind_a_camp() {
     let mut bubble = meeting("mahni", 2, 12, EAST);
     assert_eq!(bubble.roam(200 * ROAM_TICK, warded), None, "it stays out");
 }
+
+/// The player notices a stalking creature at 12 cells, and further off with
+/// Baldyro's gift. One that only watches is not remarked on.
+#[test]
+fn baldyro_lets_a_stalker_be_noticed_sooner() {
+    let mut world = crate::load_world(crate::world_text!(
+        include_str!("../../../../data/world/start.ron"),
+        include_str!("../../../../data/world/regions.ron"),
+        include_str!("../../../../data/world/places.ron"),
+        include_str!("../../../../data/world/roads.ron"),
+        include_str!("../../../../data/world/cast.ron"),
+        include_str!("../../../../data/world/dialogue.ron"),
+        include_str!("../../../../data/world/towns.ron"),
+    ))
+    .unwrap();
+    let seen_at = |world: &World, state: MobState| {
+        let far = (0..=NOTICE_DAY).rev().find(|&off| {
+            let mut bubble = meeting("wolf", 1, off, EAST);
+            bubble.mobs[0].state = state;
+            bubble.stalker(world).is_some()
+        });
+        far.unwrap_or(-1)
+    };
+    let sights = [-1, 0, 1, 2, 3].map(|standing| {
+        world.favor.pin(Beyond::Baldyro, standing);
+        assert_eq!(seen_at(&world, MobState::Alert), -1);
+        seen_at(&world, MobState::Stalk)
+    });
+    let plain = STALKER_NOTICED;
+    assert_eq!(sights, [plain, plain, plain + 5, plain + 10, plain + 10]);
+}

@@ -2,7 +2,10 @@
 
 use bevy::prelude::*;
 use bevy_egui::egui;
-use varif_core::{Command, CrossingState, DebugCommand, FactionId, SkyState, World};
+use varif_core::{
+    Beyond, Command, CrossingState, DebugCommand, FactionId, SkyState, Tone, World, CHOSEN,
+    FORSAKEN, MAX_TALE_SIZE,
+};
 
 use super::{debug, DevMenu};
 
@@ -12,6 +15,36 @@ pub(super) fn world_tab(
     world: &World,
     out: &mut Vec<Command>,
 ) {
+    ui.strong("Tales of the player");
+    ui.horizontal_wrapped(|ui| {
+        let here = world.mythos_at(world.party_at);
+        ui.label(format!(
+            "level {} here, {} in all",
+            here.level,
+            world.mythos().level
+        ));
+        for tone in Tone::ALL {
+            for size in 1..=MAX_TALE_SIZE {
+                if ui.button(format!("{} {size}", tone.name())).clicked() {
+                    debug(out, DebugCommand::StartTale { tone, size });
+                }
+            }
+        }
+        if ui.button("Forget all").clicked() {
+            debug(out, DebugCommand::ForgetTales);
+        }
+    });
+    ui.strong("Standing with the Beyonds");
+    ui.horizontal_wrapped(|ui| {
+        for beyond in Beyond::ALL {
+            let mut standing = world.favor.standing(beyond);
+            ui.label(beyond.name());
+            let value = egui::DragValue::new(&mut standing).range(FORSAKEN..=CHOSEN);
+            if ui.add(value).changed() {
+                debug(out, DebugCommand::SetFavor { beyond, standing });
+            }
+        }
+    });
     ui.strong("Weather");
     ui.horizontal_wrapped(|ui| {
         if ui

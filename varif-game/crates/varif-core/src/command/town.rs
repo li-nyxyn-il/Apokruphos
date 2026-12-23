@@ -177,14 +177,16 @@ impl World {
     /// party's fatigue for the minute, a minute of walking if the party
     /// walked in it, and on a new hour the NPCs who set off.
     pub(super) fn end_walked_minute(&mut self, events: &mut Vec<Event>) {
+        let from = self.world_time();
         self.add_minutes(1, events);
-        self.accrue_fatigue(self.activity, 1);
+        self.accrue_fatigue(self.activity, from, 1);
         let walking = u32::from(std::mem::take(&mut self.walked_this_minute));
         self.accrue_fatigue(
             Activity::Travel {
                 mode: TravelMode::OnFoot,
                 terrain: Terrain::Road,
             },
+            from,
             walking,
         );
         if self.minute == 0 {

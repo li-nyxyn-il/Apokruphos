@@ -167,7 +167,11 @@ pub fn quest_problems(world: &World, quest: &QuestDef, all: &[QuestDef]) -> Vec<
             out.push(format!("{at} is an ending but has exits"));
         }
         for action in &stage.on_enter {
-            check(crate::data::check_action(action, &factions), &mut out, &at);
+            check(
+                crate::data::check_unasked_action(action, &factions),
+                &mut out,
+                &at,
+            );
             refs.action(action);
         }
         for topic in &stage.topics {
@@ -210,7 +214,11 @@ pub fn quest_problems(world: &World, quest: &QuestDef, all: &[QuestDef]) -> Vec<
             refs.trigger(&objective.trigger);
             refs.condition(&objective.when);
             for action in &objective.actions {
-                check(crate::data::check_action(action, &factions), &mut out, &at);
+                check(
+                    crate::data::check_unasked_action(action, &factions),
+                    &mut out,
+                    &at,
+                );
                 refs.action(action);
             }
         }
@@ -233,7 +241,11 @@ pub fn quest_problems(world: &World, quest: &QuestDef, all: &[QuestDef]) -> Vec<
             refs.trigger(&exit.trigger);
             refs.condition(&exit.when);
             for action in &exit.actions {
-                check(crate::data::check_action(action, &factions), &mut out, &at);
+                check(
+                    crate::data::check_unasked_action(action, &factions),
+                    &mut out,
+                    &at,
+                );
                 refs.action(action);
             }
         }
@@ -717,6 +729,9 @@ impl<'a> Refs<'a> {
                     }
                 }
             }
+            Action::StartTale {
+                at: Some(place), ..
+            } => self.place(place),
             Action::JoinFaction {
                 faction,
                 role: Some(role),

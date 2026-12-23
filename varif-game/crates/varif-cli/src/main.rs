@@ -40,10 +40,10 @@ use varif_core::pump;
 use varif_core::text::{event_line, person_name, site_name, tongue_note};
 use varif_core::trade::regard_words;
 use varif_core::{
-    load_world_with_quests, read_factions_file, trade_book, Command, CrossingState, Distance,
-    EquipSlot, Event, GameMinutes, GameSave, Itinerary, Knowledge, MapCell, PersonId, PlaceId,
-    Skill, Spot, StableGood, Teacher, TimeMode, Tongue, TravelMode, World, MAX_RANK,
-    MAX_TIME_SCALE, MIN_TIME_SCALE,
+    load_world_with_quests, mythos_name, read_factions_file, standing_name, trade_book, Beyond,
+    Command, CrossingState, Distance, EquipSlot, Event, GameMinutes, GameSave, Itinerary,
+    Knowledge, MapCell, Mythos, PersonId, PlaceId, Skill, Spot, StableGood, Teacher, TimeMode,
+    Tongue, TravelMode, World, MAX_RANK, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -128,6 +128,9 @@ Commands:
                   residence for free
   write <text>    add a journal entry
   journal         read the journal
+  favor           how you stand with each of the Beyonds
+  penance         do penance at the krypt of a Beyond that has forsaken you
+  tales           the tales people tell of you, and where they have got to
   sky             name tonight's constellations; the sky turns at noon
   equip <item> in <slot>
                   wear an item from the pack. Slots: shoes, legs, body,
@@ -233,7 +236,7 @@ fn main() {
             answer_in_conversation(&mut world, person, line);
             continue;
         }
-        if (world.is_held() || world.is_stopped()) && !is_clock_command(&answer) {
+        if (world.is_held() || world.is_barred()) && !is_clock_command(&answer) {
             answer_as_a_captive(&mut world, &answer);
             continue;
         }
@@ -388,7 +391,7 @@ fn prompt(world: &World, asking: &Asking) {
                 print!("Say which? (1-{options}, or bye) ");
             }
         }
-        _ if world.is_held() || world.is_stopped() => {
+        _ if world.is_held() || world.is_barred() => {
             let Some(page) = world.pressing_page() else {
                 return;
             };
@@ -632,6 +635,11 @@ fn run_line(
         "fate" => fate(world, rest),
         "sheet" => sheet(world),
         "journal" => journal(world),
+        "tales" => tales(world),
+        "favor" => favor(world),
+        "penance" => {
+            run(world, Command::DoPenance);
+        }
         "sky" => sky(world),
         "map" => map(world),
         "walk" => walk(world, rest),

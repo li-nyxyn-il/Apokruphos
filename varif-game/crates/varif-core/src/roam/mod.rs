@@ -58,6 +58,7 @@ use crate::chunk::{cell_walkable, cells_join, Chunk, BLOCKED, CLIFF, ROAD, STAMP
 use crate::combat::MOUNTAIN_ELEVATION;
 use crate::command::{Command, Event};
 use crate::encounter::{encounter_tables, EncounterTable};
+use crate::favor::Beyond;
 use crate::maps::STEP_METRES;
 use crate::mob::{mob, Family, MobDef, MobId, Spirit, Temperament};
 use crate::offroad::step_quarters;
@@ -118,6 +119,10 @@ pub const CLEARED_DAYS: u64 = 100;
 /// How far off the party can see a creature to hunt it, in cells.
 /// PLACEHOLDER.
 pub const HUNT_SIGHT: i32 = 30;
+
+/// How near a stalking creature comes before the player notices it, in
+/// cells. Baldyro's gift adds to it ([`crate::favor`]). PLACEHOLDER.
+pub const STALKER_NOTICED: i32 = 12;
 
 /// How near a stalking creature comes before it attacks, in cells.
 /// PLACEHOLDER.
@@ -642,6 +647,22 @@ impl Bubble {
         }
         self.mobs.retain(|m| m.home != home);
         Ok(events)
+    }
+
+    /// The nearest creature stalking or coming at the party that the player
+    /// has noticed: within [`STALKER_NOTICED`] cells, and more with
+    /// Baldyro's gift.
+    pub fn stalker(&self, world: &World) -> Option<&MobInstance> {
+        let sight = STALKER_NOTICED + world.favor.gift(Beyond::Baldyro) as i32;
+        let far = |m: &MobInstance| {
+            let (x, y) = (m.cell.x - self.party.x, m.cell.y - self.party.y);
+            i64::from(x).pow(2) + i64::from(y).pow(2)
+        };
+        self.mobs
+            .iter()
+            .filter(|m| matches!(m.state, MobState::Stalk | MobState::Attack))
+            .filter(|m| within(m.cell, self.party, sight))
+            .min_by_key(|m| (far(m), m.uid))
     }
 
     /// What creature `i` makes of the party: the state it puts it in, or

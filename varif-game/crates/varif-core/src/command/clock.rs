@@ -41,6 +41,17 @@ impl World {
             moved += step;
             left -= step;
             if let Some(event) = self.pause_hook(kind) {
+                let robbers = match &event {
+                    Event::RoadEncounter { from, to, .. } => self.robbers_turn_up(*from, *to),
+                    _ => None,
+                };
+                if let Some(robbers) = robbers {
+                    events.push(event);
+                    events.extend(robbers);
+                    self.clock_paused = true;
+                    stopped = true;
+                    break;
+                }
                 let met = match &event {
                     Event::RoadEncounter { from, to, .. } => {
                         self.road_mobs(u64::from(from.0), u64::from(to.0))
@@ -177,14 +188,16 @@ impl World {
                     mode: TravelMode::OnFoot,
                     terrain: Terrain::Road,
                 },
+                self.world_time(),
                 1,
             );
         }
         let mut left = minutes;
         while left > 0 {
             let chunk = left.min(MINUTES_PER_HOUR - self.minute);
+            let from = self.world_time();
             self.add_minutes(chunk, events);
-            self.accrue_fatigue(self.activity, chunk);
+            self.accrue_fatigue(self.activity, from, chunk);
             // Walking across a town is walking: on foot, as on a road.
             let walking = self.town_walk_minutes_left().min(chunk);
             self.accrue_fatigue(
@@ -192,6 +205,7 @@ impl World {
                     mode: TravelMode::OnFoot,
                     terrain: Terrain::Road,
                 },
+                from,
                 walking,
             );
             self.walk_for(chunk, events);

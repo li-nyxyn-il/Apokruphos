@@ -4,7 +4,10 @@
 use super::widgets::{enum_combo, faction_combo, knowledge_editor, new_knowledge, role_combo};
 use bevy_egui::egui;
 use std::hash::Hash;
-use varif_core::{Akstada, Band, Bucket, Compare, Condition, Faction, FactionId, RoleId};
+use varif_core::{
+    Akstada, Band, Beyond, Bucket, Compare, Condition, Faction, FactionId, RoleId, Tone, CHOSEN,
+    FORSAKEN,
+};
 
 /// What the condition editor needs to know beyond the condition itself.
 pub struct ConditionContext {
@@ -14,7 +17,7 @@ pub struct ConditionContext {
     pub factions: Vec<Faction>,
 }
 
-const NAMES: [&str; 37] = [
+const NAMES: [&str; 41] = [
     "Always",
     "All of",
     "Any of",
@@ -52,6 +55,10 @@ const NAMES: [&str; 37] = [
     "Akstada is up tonight",
     "Level of their shared tongue",
     "Someone interprets",
+    "Mythos level here",
+    "Known here for tales",
+    "A tale has reached here",
+    "Standing with a Beyond",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -94,6 +101,10 @@ fn variant_index(condition: &Condition) -> usize {
         Condition::AkstadaUp(_) => 34,
         Condition::Tongue(_) => 35,
         Condition::Interpreted { .. } => 36,
+        Condition::Mythos(_) => 37,
+        Condition::KnownFor(_) => 38,
+        Condition::HeardTale(_) => 39,
+        Condition::Favor { .. } => 40,
     }
 }
 
@@ -167,6 +178,13 @@ fn default_of(index: usize) -> Condition {
         34 => Condition::AkstadaUp(Akstada::ALL[0]),
         35 => Condition::Tongue(Compare::AtLeast(5)),
         36 => Condition::Interpreted { by: None },
+        37 => Condition::Mythos(Compare::AtLeast(1)),
+        38 => Condition::KnownFor(Tone::Honoured),
+        39 => Condition::HeardTale(String::new()),
+        40 => Condition::Favor {
+            beyond: Beyond::Grymsiere,
+            at_least: 0,
+        },
         _ => Condition::IsFactionHead(FactionId::ECUMENCI),
     }
 }
@@ -515,7 +533,15 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
         Condition::PlayerInFaction(faction) => {
             faction_combo(ui, "player_in", faction, &context.factions)
         }
-        Condition::Tongue(cmp) => compare_editor(ui, "compare", cmp),
+        Condition::Tongue(cmp) | Condition::Mythos(cmp) => compare_editor(ui, "compare", cmp),
+        Condition::KnownFor(tone) => enum_combo(ui, "tone", tone, &Tone::ALL, Tone::name),
+        Condition::HeardTale(key) => name_field(ui, key, "tale key"),
+        Condition::Favor { beyond, at_least } => {
+            enum_combo(ui, "beyond", beyond, &Beyond::ALL, Beyond::name);
+            ui.label("at least");
+            let value = egui::DragValue::new(at_least).range(FORSAKEN..=CHOSEN);
+            ui.add(value);
+        }
         Condition::Interpreted { by } => {
             let mut named = by.is_some();
             if ui.checkbox(&mut named, "by one person").changed() {

@@ -195,6 +195,39 @@ pub(super) fn wait(world: &mut World, rest: &str) {
     }
 }
 
+/// Prints the player's tales, and what is known of them here.
+pub(super) fn tales(world: &World) {
+    let named = |mythos: Mythos| {
+        let tone = mythos.tone.map_or("", |tone| tone.name());
+        format!("{} {tone}", mythos_name(mythos.level))
+            .trim_end()
+            .to_string()
+    };
+    println!("  In all: {}", named(world.mythos()));
+    println!("  Here: {}", named(world.mythos_at(world.party_at)));
+    for tale in &world.tales {
+        let here = match world.tale_reaches(tale, world.party_at) {
+            Some(day) if day <= world.date => "known here".to_string(),
+            Some(day) => format!("reaches here on {day}"),
+            None => "no road brings it here".to_string(),
+        };
+        println!("  You {} ({}), {here}.", tale.text, tale.tone.name());
+    }
+}
+
+/// Prints how the player stands with each Beyond, and what it gives them.
+pub(super) fn favor(world: &World) {
+    for beyond in Beyond::ALL {
+        let def = beyond.def();
+        let standing = standing_name(world.favor.standing(beyond));
+        let gift = match world.favor.gift(beyond) {
+            0 => String::new(),
+            amount => format!(" {}", def.gift.replace("{}", &amount.to_string())),
+        };
+        println!("  {}, {}: {standing}.{gift}", beyond.name(), def.of);
+    }
+}
+
 /// `skill` lists the player's skills, and `skill <name>` spends a point.
 pub(super) fn skill(world: &mut World, rest: &str) {
     if rest.is_empty() {
@@ -1083,7 +1116,9 @@ pub(super) fn fight_round(world: &mut World, flee: bool) {
 
 /// Prints the lines the player can say to `person` right now, numbered.
 pub(super) fn show_options(world: &World, person: PersonId) {
-    if let Some(note) = tongue_note(world, person) {
+    if let Some(warning) = world.talk_warning() {
+        println!("{warning}");
+    } else if let Some(note) = tongue_note(world, person) {
         println!("({note})");
     }
     if let Some(line) = world.npc_line() {

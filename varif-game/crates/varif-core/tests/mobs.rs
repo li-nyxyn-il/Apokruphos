@@ -467,6 +467,11 @@ fn a_road_encounter_meets_animals_and_hostile_ones_attack() {
     let mut calm_seen = false;
     for days in 0..40 {
         let (world, events) = meet_on_the_road(days);
+        // Some days it is robbers (`tests/robbers.rs`).
+        if world.is_held_up() {
+            assert_eq!(met(&events), None);
+            continue;
+        }
         let (species, count, hostile) = met(&events).expect("every road encounter meets something");
         let def = mob(&species).unwrap();
         assert!((def.group.0..=def.group.1).contains(&count));

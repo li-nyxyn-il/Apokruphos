@@ -479,6 +479,7 @@ impl World {
             seconds: 0,
             reported: BTreeSet::new(),
             fates_due: BTreeSet::new(),
+            warned: None,
             mobs: BTreeMap::new(),
             haunters: BTreeMap::new(),
             roamed_from: None,

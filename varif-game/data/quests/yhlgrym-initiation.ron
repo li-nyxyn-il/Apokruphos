@@ -404,16 +404,23 @@
                     choices: [
                         (
                             text: "With my betrothed.",
-                            when: All([Flag("pylgrym-betrothed"), Not(Flag("pylgrym-sworn")), Not(Flag("pylgrym-anathema"))]),
+                            when: All([Flag("pylgrym-betrothed"), Not(Flag("pylgrym-sworn")), Not(Flag("pylgrym-anathema")), Favor(beyond: Grymsiere, at_least: 0)]),
                             next: Some("palm"),
                         ),
                         (
                             text: "With Elyssa Jhoryll and Keit Price. I am here to witness.",
-                            when: All([QuestAt(quest: "yhlgrym-initiation", stage: "asked"), All([About(person: "elyssa-jhoryll", cond: InParty), About(person: "keit-price", cond: InParty)])]),
+                            when: All([QuestAt(quest: "yhlgrym-initiation", stage: "asked"), All([About(person: "elyssa-jhoryll", cond: InParty), About(person: "keit-price", cond: InParty)]), Favor(beyond: Grymsiere, at_least: 0)]),
                             next: Some("witness"),
                         ),
+                        // INVENTED: a Pylgrym forsaken by Grymsiere is kept from the rite.
+                        (text: "I have offended Grymsiere.", when: Not(Favor(beyond: Grymsiere, at_least: 0)), next: Some("offended")),
                         (text: "I have come alone.", next: Some("alone")),
                     ],
+                ),
+                (
+                    key: "offended",
+                    line: "Then I can't let you stand in it. Do your penance here first, and come back to me when it is done.",
+                    choices: [(text: "I understand.", next: Some("<back>"))],
                 ),
                 (
                     key: "alone",
@@ -463,7 +470,7 @@
                     key: "feast-1",
                     line: "(What the Kraiark teaches on this night is not written yet.)",
                     choices: [
-                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Signal(quest: "yhlgrym-initiation", name: "sat-1")], next: None),
+                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Insight("feasts-of-yhlgrym"), Signal(quest: "yhlgrym-initiation", name: "sat-1")], next: None),
                         (text: "I can't stay for the feasts.", actions: [Signal(quest: "yhlgrym-initiation", name: "left")], next: Some("leaving")),
                         (text: "Not yet.", next: Some("<back>")),
                     ],
@@ -472,7 +479,7 @@
                     key: "feast-2",
                     line: "(What the Kraiark teaches on this night is not written yet.)",
                     choices: [
-                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Signal(quest: "yhlgrym-initiation", name: "sat-2")], next: None),
+                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Insight("feasts-of-yhlgrym"), Signal(quest: "yhlgrym-initiation", name: "sat-2")], next: None),
                         (text: "I can't stay for the feasts.", actions: [Signal(quest: "yhlgrym-initiation", name: "left")], next: Some("leaving")),
                         (text: "Not yet.", next: Some("<back>")),
                     ],
@@ -490,7 +497,7 @@
                     key: "feast-4",
                     line: "(What the Kraiark teaches on this night is not written yet.)",
                     choices: [
-                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Signal(quest: "yhlgrym-initiation", name: "sat-4")], next: None),
+                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Insight("feasts-of-yhlgrym"), Signal(quest: "yhlgrym-initiation", name: "sat-4")], next: None),
                         (text: "I can't stay for the feasts.", actions: [Signal(quest: "yhlgrym-initiation", name: "left")], next: Some("leaving")),
                         (text: "Not yet.", next: Some("<back>")),
                     ],
@@ -499,7 +506,7 @@
                     key: "feast-5",
                     line: "(What the Kraiark teaches on this night is not written yet.)",
                     choices: [
-                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Signal(quest: "yhlgrym-initiation", name: "sat-5")], next: None),
+                        (text: "I am listening.", actions: [WaitUntil(hour: 22), Insight("feasts-of-yhlgrym"), Signal(quest: "yhlgrym-initiation", name: "sat-5")], next: None),
                         (text: "I can't stay for the feasts.", actions: [Signal(quest: "yhlgrym-initiation", name: "left")], next: Some("leaving")),
                         (text: "Not yet.", next: Some("<back>")),
                     ],

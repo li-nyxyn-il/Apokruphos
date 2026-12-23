@@ -291,6 +291,10 @@ pub enum Command {
     /// camp with a companion fluent in it, or a day at a nedia that teaches
     /// it ([`World::lessons`]).
     Study { tongue: Tongue },
+    /// The player does penance to the Beyond whose krypt they stand in, when
+    /// it has forsaken them: [`crate::favor::PENANCE_HOURS`] hours for each
+    /// grave act ([`crate::favor`]).
+    DoPenance,
     /// The player spends a point on the next rank of a skill
     /// ([`crate::skills`]).
     RaiseSkill { skill: Skill },
@@ -495,6 +499,9 @@ pub enum Command {
     /// While the guards at a gate have stopped the party ([`crate::law`]):
     /// the player's answer.
     AnswerGuards(crate::law::LawChoice),
+    /// While robbers have stopped the party on the road
+    /// ([`crate::robbers`]): the player's answer.
+    AnswerRobbers(crate::robbers::RobberChoice),
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -530,6 +537,7 @@ impl World {
         let mut events = result?;
         self.captor_relents(&mut events);
         self.settle_stop(&mut events);
+        self.settle_holdup();
         self.start_journey(today);
         // The quests stop with the Pylgrym.
         if outer && !self.pylgrym_dead() {
@@ -579,7 +587,7 @@ impl World {
                 return Err(CommandError::InConversation);
             }
         }
-        if self.is_stopped() && !open_at_a_gate(&command) {
+        if self.is_barred() && !open_while_barred(&command) {
             return Err(CommandError::Stopped);
         }
         // Being held stands in for the checks of the road below: the party
@@ -646,6 +654,8 @@ impl World {
                     | Command::SpeakRite { .. }
                     | Command::SetWatch { .. }
                     | Command::Captive(..)
+                    | Command::AnswerGuards(..)
+                    | Command::AnswerRobbers(..)
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -676,6 +686,7 @@ impl World {
             Command::Rest => self.rest(),
             Command::Sleep => self.sleep(),
             Command::Study { tongue } => self.study(tongue),
+            Command::DoPenance => self.do_penance(),
             Command::RaiseSkill { skill } => {
                 let raised = self.raise_player_skill(skill);
                 raised
@@ -746,6 +757,7 @@ impl World {
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::Captive(choice) => self.captive(choice),
             Command::AnswerGuards(choice) => self.answer_guards(choice),
+            Command::AnswerRobbers(choice) => self.answer_robbers(choice),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
@@ -756,11 +768,11 @@ impl World {
     }
 }
 
-/// Whether the party can do this while the guards at a gate wait for an
+/// Whether the party can do this while guards or robbers wait for an
 /// answer: answer them, or what a captive could but talk and wait.
-fn open_at_a_gate(command: &Command) -> bool {
+fn open_while_barred(command: &Command) -> bool {
     match command {
-        Command::AnswerGuards(..) => true,
+        Command::AnswerGuards(..) | Command::AnswerRobbers(..) => true,
         Command::Captive(..) => false,
         other => open_to_a_captive(other),
     }

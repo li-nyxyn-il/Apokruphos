@@ -31,6 +31,7 @@ pub mod encounter;
 pub mod ending;
 pub mod faction;
 pub mod fatigue;
+pub mod favor;
 pub mod ids;
 pub mod interpret;
 pub mod journal;
@@ -42,6 +43,7 @@ pub mod maps;
 pub mod materials;
 pub mod mob;
 pub mod moon;
+pub mod mythos;
 pub mod nav;
 pub mod npc;
 pub mod offroad;
@@ -55,6 +57,7 @@ pub mod rng;
 pub mod road_raster;
 pub mod road_shape;
 pub mod roam;
+pub mod robbers;
 pub mod sandbox;
 pub mod save;
 pub mod scatter;
@@ -139,6 +142,7 @@ pub use faction::{
 pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
+pub use favor::{beyond_book, standing_name, Beyond, Favor, CHOSEN, DOUBT, FAVOURED, FORSAKEN};
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use interpret::{Understanding, TALK_LEVEL};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};
@@ -161,6 +165,7 @@ pub use mob::{
     Offend, Patron, Protection, Spirit, Temperament, HORSE, OX,
 };
 pub use moon::{moon_at, Moon, MOON_CYCLE_DAYS};
+pub use mythos::{mythos_name, Mythos, Tale, Tone, MAX_TALE_SIZE};
 pub use nav::{
     astar, mode_grid, Barrier, CrossingEdge, Entrances, Hierarchy, NavGrid, NavPath, BLOCKED,
     NAV_BLOCK,
@@ -195,6 +200,7 @@ pub use roam::{
     CLEARED_DAYS, DESCENT, DOMAIN_ROAM, HUNT_SIGHT, MAX_ROAMING, NOTICE_DAY, NOTICE_NIGHT,
     ROAM_TICK, SPAWN_CLEARANCE, WRAITH_CHANCE,
 };
+pub use robbers::{Holdup, RobberChoice};
 pub use sandbox::{sandbox, speak_every_tongue, stand_before, SandboxSetup};
 pub use save::{GameSave, GroundSave, SAVE_FORMAT};
 pub use scatter::{

@@ -635,6 +635,31 @@ impl World {
         }
     }
 
+    /// The length of the shortest way by road from `from` to each place, by
+    /// place id, whatever its crossings are doing. `None` where no road
+    /// leads.
+    pub(crate) fn road_lengths_from(&self, from: PlaceId) -> Vec<Option<Distance>> {
+        let mut best: Vec<Option<u32>> = vec![None; self.places.len()];
+        let mut open = BinaryHeap::from([Reverse((0u32, from))]);
+        while let Some(Reverse((length, here))) = open.pop() {
+            if best[here.index()].is_some() {
+                continue;
+            }
+            best[here.index()] = Some(length);
+            for road in &self.roads {
+                let next = match here {
+                    _ if road.a == here => road.b,
+                    _ if road.b == here => road.a,
+                    _ => continue,
+                };
+                let through = length.saturating_add(road.length.walk_minutes());
+                open.push(Reverse((through, next)));
+            }
+        }
+        let far = |length: Option<u32>| length.map(Distance::from_walk_minutes);
+        best.into_iter().map(far).collect()
+    }
+
     /// The shortest way by road from `from` to `to` over roads whose
     /// crossings were all open to `mode` after the first `entries` changes,
     /// as its length and the places along it. Ties go to the lowest place

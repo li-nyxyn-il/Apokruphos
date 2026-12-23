@@ -60,14 +60,16 @@ pub enum TalkButton {
 /// What the overlay shows for the conversation in `world`: the speaker's
 /// name, their line, and the player's choices, a choice labelled by its
 /// bucket when it has one. Under the line, or in place of it, is what stands
-/// between their tongues ([`tongue_note`]). `None` when no one is talking.
+/// between their tongues ([`tongue_note`]), or the warning before a grave act. `None` when no one is talking.
 pub fn talk_view(world: &VarifWorld) -> Option<(String, String, Vec<String>)> {
     let id = world.conversation?;
     let name = world.person(id)?.name.clone();
     // A blank line is a default tree's opening: the NPC says nothing first.
     // Plain dots, as Bevy's built-in font has no ellipsis.
     let mut line = world.npc_line().unwrap_or_else(|| "...".to_string());
-    if let Some(note) = tongue_note(world, id) {
+    if let Some(warning) = world.talk_warning() {
+        line = warning;
+    } else if let Some(note) = tongue_note(world, id) {
         line = if world.understanding(id).can_talk() {
             format!("{line}\n({note})")
         } else {

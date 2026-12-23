@@ -15,6 +15,7 @@ use crate::command::{
     LOST_COMPANION, MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE,
 };
 use crate::deeds::{Deed, FoeKind};
+use crate::favor::{beyond_book, standing_name};
 use crate::tongues::level_name;
 use crate::{
     Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, Tongue, Understanding, World,
@@ -223,6 +224,42 @@ pub fn event_line(world: &World, event: &Event) -> String {
             camp_note(*spent_food, *spent_water, *spent_wood),
             fatigue_note(world, fatigue)
         ),
+        Event::TaleStarted { text, tone, .. } => {
+            format!("People will tell of it: you {text} ({}).", tone.name())
+        }
+        Event::GraveActWarned { act } => format!(
+            "{} Choose it again if you mean it.",
+            world.conscience(act).unwrap_or_default()
+        ),
+        Event::GraveActDone { act } => match beyond_book().grave_act(act) {
+            Some((_, act)) => format!("You {}.", act.act),
+            None => "You did something grave.".to_string(),
+        },
+        Event::InsightGained { insight } => match beyond_book().insight(insight) {
+            Some(insight) if !insight.text.trim().is_empty() => insight.text.clone(),
+            Some(insight) => format!(
+                "You come to understand something of {}.",
+                insight.beyond.title()
+            ),
+            None => "You come to understand something.".to_string(),
+        },
+        Event::FavorChanged { beyond, standing } => format!(
+            "You stand {} with {}.",
+            standing_name(*standing),
+            beyond.title()
+        ),
+        Event::PenanceDone { beyond, left } => {
+            let more = match left {
+                0 => String::new(),
+                1 => " One more act is still to be atoned for.".to_string(),
+                left => format!(" {left} more acts are still to be atoned for."),
+            };
+            format!("You do penance to {}.{more}", beyond.title())
+        }
+        Event::HealthRestored { person, health } => format!(
+            "The night's rest restores health: {} {health}.",
+            person_name(world, *person)
+        ),
         Event::DeedDone {
             people,
             deed,
@@ -422,6 +459,7 @@ pub fn event_line(world: &World, event: &Event) -> String {
         Event::FightBegan { cause, .. } => match cause {
             FightCause::TooHostileToTalk { person }
             | FightCause::Dialogue { person }
+            | FightCause::Robbers { person }
             | FightCause::PlayerAttack { person } => {
                 format!("A fight with {} begins.", person_name(world, *person))
             }
@@ -759,6 +797,18 @@ pub fn event_line(world: &World, event: &Event) -> String {
         Event::StoppedByGuards { by, .. } => {
             format!("{} stops you at the gate.", person_name(world, *by))
         }
+        Event::StoppedByRobbers { by, count, .. } => {
+            let by = person_name(world, *by);
+            match count {
+                0 | 1 => format!("{by}, a robber, stops you on the road."),
+                _ => format!("{by} and {} other robbers stop you on the road.", count - 1),
+            }
+        }
+        Event::RobbersPaid { by, copper } => format!(
+            "You pay {} {}, and they let you by.",
+            person_name(world, *by),
+            coins_text(*copper)
+        ),
         Event::BloodPricePaid { copper } => {
             format!("You pay the blood price: {}.", coins_text(*copper))
         }
