@@ -258,7 +258,7 @@ impl EffectsCpu {
             let up = ((p.y - lo.y) / (hi.y - lo.y).max(1e-3)).clamp(0.0, 1.0);
             depth += u.fog_min.w * (1.0 - up) * dt;
         }
-        let alpha = posterise(1.0 - (-depth).exp());
+        let alpha = 1.0 - (-depth).exp();
         let colour = u
             .fog_colour
             .truncate()
