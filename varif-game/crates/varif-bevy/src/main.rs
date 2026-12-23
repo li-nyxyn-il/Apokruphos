@@ -49,6 +49,9 @@ fn main() {
         // After Bevy's plugins, so this overwrites the sprite shader they embedded.
         .add_plugins(SpriteDx12FixPlugin)
         .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.06)));
+    // Desktop window / taskbar icon (Ecumenci Golden Tree). No-op on the web.
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_plugins(varif_bevy::window_icon::WindowIconPlugin);
     if edit {
         open_editor(&mut app, &path);
     } else if let Some(folder) = capture {
