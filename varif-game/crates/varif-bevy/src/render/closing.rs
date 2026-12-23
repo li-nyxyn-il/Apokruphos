@@ -7,7 +7,12 @@
 //! The world refuses every command by then, so the page needs to hold no
 //! keys.
 //!
+//! Its buttons and its note are the title's too ([`crate::game::title`]),
+//! which offers the same saves.
+//!
 //! PLACEHOLDER styling: plain text on a dark page, as the journal has.
+
+use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -22,6 +27,7 @@ use crate::game::save::{Autosave, Autosaves, SaveAction, SavePath};
 use crate::game::travel::HudNote;
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::{read_pointer, PointerGesture};
+use crate::storage;
 
 /// The widest the text runs, in logical pixels. PLACEHOLDER.
 const PAGE_WIDTH: f32 = 520.0;
@@ -30,13 +36,13 @@ const PAGE_WIDTH: f32 = 520.0;
 #[derive(Component)]
 pub struct ClosingPanel;
 
-/// A button on the page, and what it does.
+/// A button on the page or the title, and what it does.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ClosingButton(pub SaveAction);
+pub struct SaveButton(pub SaveAction);
 
 /// Where a load that failed says so.
 #[derive(Component)]
-struct ClosingNote;
+pub struct SaveNote;
 
 pub struct ClosingPlugin;
 
@@ -46,7 +52,7 @@ impl Plugin for ClosingPlugin {
             .add_message::<SaveAction>()
             .add_systems(
                 Update,
-                press_closing_buttons
+                press_save_buttons
                     .in_set(GameSet::Input)
                     .after(read_pointer),
             )
@@ -71,13 +77,16 @@ impl Saves<'_> {
     /// The page's buttons, top to bottom. A new game is always there, so the
     /// page is never a dead end.
     fn choices(&self) -> Vec<(&'static str, SaveAction)> {
-        let files = !cfg!(target_arch = "wasm32");
         let kept = |which| {
             self.autosaves
                 .as_ref()
                 .is_some_and(|a| a.get(which).is_some())
         };
-        let path = self.path.as_ref().filter(|_| files);
+        let there = |of: fn(&SavePath) -> PathBuf| {
+            self.path
+                .as_ref()
+                .is_some_and(|path| storage::exists(&of(path)))
+        };
         let night = Autosave::LastNight;
         let mut choices = Vec::new();
         if kept(Autosave::BeforeFight) {
@@ -86,10 +95,10 @@ impl Saves<'_> {
                 SaveAction::LoadAuto(Autosave::BeforeFight),
             ));
         }
-        if kept(night) || path.is_some_and(|path| path.of(night).exists()) {
+        if kept(night) || there(|path| path.of(Autosave::LastNight)) {
             choices.push(("After the last night's sleep", SaveAction::LoadAuto(night)));
         }
-        if path.is_some_and(|path| path.0.exists()) {
+        if there(|path| path.0.clone()) {
             choices.push(("Load your save", SaveAction::Load));
         }
         choices.push(("New game", SaveAction::NewGame));
@@ -134,7 +143,25 @@ fn words(text: impl Into<String>, size: f32, colour: Color) -> impl Bundle {
     )
 }
 
-fn spawn_page(commands: &mut Commands, page: &ClosingPage, choices: &[(&str, SaveAction)]) {
+/// A button that does `action`.
+pub fn save_button(label: &'static str, action: SaveAction) -> impl Bundle {
+    (
+        Node {
+            padding: UiRect::axes(Val::Px(18.0), Val::Px(11.0)),
+            ..default()
+        },
+        BackgroundColor(BUTTON),
+        SaveButton(action),
+        children![words(label, 16.0, INK)],
+    )
+}
+
+/// The line that says why a load failed, empty until one does.
+pub fn save_note() -> impl Bundle {
+    (words("", 14.0, DIM), SaveNote)
+}
+
+fn spawn_page(commands: &mut Commands, page: &ClosingPage, choices: &[(&'static str, SaveAction)]) {
     commands
         .spawn((
             Node {
@@ -175,25 +202,17 @@ fn spawn_page(commands: &mut Commands, page: &ClosingPage, choices: &[(&str, Sav
                     }
                 });
             for (label, action) in choices {
-                panel.spawn((
-                    Node {
-                        padding: UiRect::axes(Val::Px(18.0), Val::Px(11.0)),
-                        ..default()
-                    },
-                    BackgroundColor(BUTTON),
-                    ClosingButton(*action),
-                    children![words(*label, 16.0, INK)],
-                ));
+                panel.spawn(save_button(label, *action));
             }
-            panel.spawn((words("", 14.0, DIM), ClosingNote));
+            panel.spawn(save_note());
         });
 }
 
-/// A tap on one of the page's buttons.
-fn press_closing_buttons(
+/// A tap on one of the page's or the title's buttons.
+fn press_save_buttons(
     mut gestures: MessageReader<PointerGesture>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    buttons: Query<(&ClosingButton, &ComputedNode, &UiGlobalTransform)>,
+    buttons: Query<(&SaveButton, &ComputedNode, &UiGlobalTransform)>,
     mut actions: MessageWriter<SaveAction>,
 ) {
     let scale = windows.single().map_or(1.0, Window::scale_factor);
@@ -210,8 +229,9 @@ fn press_closing_buttons(
     }
 }
 
-/// The HUD's note is behind the page, so the page repeats it.
-fn show_note(note: Option<Res<HudNote>>, mut shown: Query<&mut Text, With<ClosingNote>>) {
+/// The HUD's note is behind the page, and the title has no HUD, so both
+/// repeat it.
+fn show_note(note: Option<Res<HudNote>>, mut shown: Query<&mut Text, With<SaveNote>>) {
     let text = note.and_then(|note| note.0.clone()).unwrap_or_default();
     for mut line in &mut shown {
         if line.0 != text {
@@ -223,14 +243,13 @@ fn show_note(note: Option<Res<HudNote>>, mut shown: Query<&mut Text, With<Closin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::save::{write_in_place, AutosaveFiles};
+    use crate::game::save::AutosaveFiles;
     use crate::game::testing::first_leg;
     use crate::game::GameCommand;
     use crate::render::hud::HudButton;
     use crate::{InsertWorld, VarifGamePlugins, View};
     use bevy::input::mouse::MouseWheel;
     use bevy::time::TimeUpdateStrategy;
-    use std::path::PathBuf;
     use std::time::Duration;
     use varif_core::{Command, DebugCommand, GameSave, MobId, World as VarifWorld};
 
@@ -335,7 +354,7 @@ mod tests {
 
     fn offered(app: &mut App) -> Vec<SaveAction> {
         let world = app.world_mut();
-        let mut buttons = world.query::<&ClosingButton>();
+        let mut buttons = world.query::<&SaveButton>();
         buttons.iter(world).map(|button| button.0).collect()
     }
 
@@ -344,12 +363,13 @@ mod tests {
     fn press(app: &mut App, action: SaveAction) {
         let world = app.world_mut();
         let (entity, _) = world
-            .query::<(Entity, &ClosingButton)>()
+            .query::<(Entity, &SaveButton)>()
             .iter(world)
             .find(|(_, button)| button.0 == action)
             .expect("the button is there");
         let mut button = world.entity_mut(entity);
         button.get_mut::<ComputedNode>().unwrap().size = Vec2::new(100.0, 40.0);
+        button.insert(InheritedVisibility::VISIBLE);
         *button.get_mut::<UiGlobalTransform>().unwrap() =
             UiGlobalTransform::from_translation(Vec2::new(200.0, 200.0));
         world.write_message(PointerGesture::Tap {
@@ -446,21 +466,60 @@ mod tests {
         assert_eq!(count::<HudButton>(&mut app), buttons);
     }
 
-    /// A write that fails leaves the file that was there, and nothing beside
-    /// it.
+    /// The game opened anew on `path`, waiting at the title.
+    fn at_the_title(path: SavePath) -> App {
+        let mut app = game(path);
+        app.world_mut().write_message(SaveAction::NewGame);
+        run(&mut app, 4);
+        assert_eq!(*app.world().resource::<State<Mode>>().get(), Mode::Title);
+        app
+    }
+
+    /// The title offers the saves there are, the newest first, and a tap on
+    /// one goes back to it, past character creation.
     #[test]
-    fn a_failed_write_keeps_the_older_file() {
-        let scratch = Scratch::new("failed");
-        let file = scratch.0.join("save.ron");
-        write_in_place(&file, "older").unwrap();
-        // The file it writes to first cannot be made.
-        let part = scratch.0.join("save.ron.part");
-        std::fs::create_dir(&part).unwrap();
-        assert!(write_in_place(&file, "newer").is_err());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "older");
-        std::fs::remove_dir(&part).unwrap();
-        write_in_place(&file, "newer").unwrap();
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "newer");
-        assert!(!part.exists());
+    fn the_title_loads_a_save() {
+        let scratch = Scratch::new("title");
+        assert_eq!(offered(&mut at_the_title(scratch.save())), []);
+
+        let mut app = game(scratch.save());
+        wolves(&mut app);
+        std::thread::sleep(Duration::from_millis(20));
+        let mut app = game(scratch.save());
+        send(&mut app, Command::Wait { hours: 2 });
+        let saved = world(&app).clone();
+        app.world_mut().write_message(SaveAction::Save);
+        run(&mut app, 2);
+
+        let mut app = at_the_title(scratch.save());
+        assert_eq!(
+            offered(&mut app),
+            [
+                SaveAction::Load,
+                SaveAction::LoadAuto(Autosave::BeforeFight)
+            ]
+        );
+        press(&mut app, SaveAction::Load);
+        assert!(*world(&app) == saved);
+        let mode = *app.world().resource::<State<Mode>>().get();
+        assert_eq!(mode, crate::game::mode::wanted_mode(&saved));
+        assert_eq!(offered(&mut app), [], "the title is gone");
+    }
+
+    /// A save that cannot be read leaves the title up and says why there.
+    #[test]
+    fn the_title_says_why_a_save_does_not_load() {
+        let scratch = Scratch::new("broken");
+        std::fs::write(&scratch.save().0, "(format: 1, wor").unwrap();
+        let mut app = at_the_title(scratch.save());
+        press(&mut app, SaveAction::Load);
+        assert_eq!(*app.world().resource::<State<Mode>>().get(), Mode::Title);
+        assert_eq!(offered(&mut app), [SaveAction::Load]);
+        let ecs = app.world_mut();
+        let note = ecs
+            .query_filtered::<&Text, With<SaveNote>>()
+            .single(ecs)
+            .unwrap();
+        assert!(note.0.contains("Could not load"), "{}", note.0);
     }
 }

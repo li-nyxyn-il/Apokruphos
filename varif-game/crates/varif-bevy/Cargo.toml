@@ -71,8 +71,17 @@ bevy = { version = "0.20", default-features = false, features = [
     "default_font",
 ] }
 # Asks for typed words on a phone, whose browser shows no keyboard for a canvas.
-web-sys = { version = "0.3", features = ["Window"] }
+# Its storage keeps the saves and the settings (storage.rs).
+web-sys = { version = "0.3", features = ["Storage", "Window"] }
+# When each was kept.
+js-sys = "0.3"
+# Makes them small enough for it, and text. Bevy's PNG reader brings flate2 anyway.
+base64 = "0.23"
+flate2 = "1"
 
 [dev-dependencies]
+# The browser's side of storage.rs, tested on the desktop.
+base64 = "0.23"
+flate2 = "1"
 # Validates the 3D view's WESL shaders as the GPU would (the version Bevy's wgpu uses).
 naga = { version = "30.0.2", features = ["wgsl-in"] }
