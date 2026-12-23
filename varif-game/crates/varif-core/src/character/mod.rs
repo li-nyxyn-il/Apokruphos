@@ -489,6 +489,16 @@ pub struct NewCharacter {
 }
 
 impl Character {
+    /// Every wound closed, and health, fatigue and resilience full.
+    pub fn rest_fully(&mut self) {
+        self.wounds.clear();
+        self.health = self.max_health();
+        self.fatigue = BASE_FATIGUE;
+        self.fatigue_carry = 0;
+        self.road_rest_debt = false;
+        self.resilience = self.max_resilience();
+    }
+
     /// A new character at full health, fatigue and resilience, level 1,
     /// carrying nothing.
     pub fn new(who: NewCharacter) -> Result<Character, SheetError> {

@@ -211,9 +211,10 @@ pub enum CommandError {
     NobodyToTalkTo,
     /// Nothing is owed to them.
     NothingOwed,
-    /// The guards at a gate wait for an answer ([`crate::law`]).
+    /// The guards at a gate, or robbers on the road, wait for an answer
+    /// ([`crate::law`], [`crate::robbers`]).
     Stopped,
-    /// No guards have stopped the party.
+    /// Nobody has stopped the party.
     NotStopped,
     /// The law here has nothing against the player.
     NotWanted,
@@ -596,7 +597,7 @@ impl fmt::Display for CommandError {
             CommandError::NoRansom => write!(f, "they would not pay, or not in time"),
             CommandError::NobodyToTalkTo => write!(f, "there is nobody to talk to"),
             CommandError::NothingOwed => write!(f, "you owe them nothing"),
-            CommandError::Stopped => write!(f, "the guards want an answer first"),
+            CommandError::Stopped => write!(f, "they want an answer first"),
             CommandError::NotStopped => write!(f, "nobody has stopped you"),
             CommandError::NotWanted => write!(f, "the law here has nothing against you"),
             CommandError::NeedsPardon => write!(f, "no price answers for that; it takes a pardon"),

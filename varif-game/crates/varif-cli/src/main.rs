@@ -233,7 +233,7 @@ fn main() {
             answer_in_conversation(&mut world, person, line);
             continue;
         }
-        if (world.is_held() || world.is_stopped()) && !is_clock_command(&answer) {
+        if (world.is_held() || world.is_barred()) && !is_clock_command(&answer) {
             answer_as_a_captive(&mut world, &answer);
             continue;
         }
@@ -388,7 +388,7 @@ fn prompt(world: &World, asking: &Asking) {
                 print!("Say which? (1-{options}, or bye) ");
             }
         }
-        _ if world.is_held() || world.is_stopped() => {
+        _ if world.is_held() || world.is_barred() => {
             let Some(page) = world.pressing_page() else {
                 return;
             };

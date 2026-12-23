@@ -387,6 +387,7 @@ fn a_road_encounter_and_an_attack_never_share_a_step() {
     for minutes in (60..120).step_by(5) {
         on_the_road(&mut world, minutes);
         world.fight = None;
+        world.holdup = None;
         world.journey.as_mut().unwrap().encounter_chance = 100;
         let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
         for next in down_the_road(&bubble, &gen) {

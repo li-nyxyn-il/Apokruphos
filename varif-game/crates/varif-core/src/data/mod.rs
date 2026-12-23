@@ -317,6 +317,8 @@ fn build_world(
         fallen: None,
         captivity: None,
         stop: None,
+        bands: Vec::new(),
+        holdup: None,
         debts: Vec::new(),
         rng: Rng::new(start.seed),
         game_seed: Some(start.seed),
@@ -704,6 +706,7 @@ impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
             travel_mode: person.travel_mode,
             dead: false,
             died_on: None,
+            out_of_sight: false,
             topics: person.topics,
         })
     }

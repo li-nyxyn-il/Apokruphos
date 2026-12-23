@@ -55,6 +55,7 @@ pub mod rng;
 pub mod road_raster;
 pub mod road_shape;
 pub mod roam;
+pub mod robbers;
 pub mod sandbox;
 pub mod save;
 pub mod scatter;
@@ -194,6 +195,7 @@ pub use roam::{
     CLEARED_DAYS, DESCENT, DOMAIN_ROAM, HUNT_SIGHT, MAX_ROAMING, NOTICE_DAY, NOTICE_NIGHT,
     ROAM_TICK, SPAWN_CLEARANCE, WRAITH_CHANCE,
 };
+pub use robbers::{Holdup, RobberChoice};
 pub use sandbox::{sandbox, speak_every_tongue, stand_before, SandboxSetup};
 pub use save::{GameSave, GroundSave, SAVE_FORMAT};
 pub use scatter::{

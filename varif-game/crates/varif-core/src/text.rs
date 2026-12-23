@@ -422,6 +422,7 @@ pub fn event_line(world: &World, event: &Event) -> String {
         Event::FightBegan { cause, .. } => match cause {
             FightCause::TooHostileToTalk { person }
             | FightCause::Dialogue { person }
+            | FightCause::Robbers { person }
             | FightCause::PlayerAttack { person } => {
                 format!("A fight with {} begins.", person_name(world, *person))
             }
@@ -759,6 +760,18 @@ pub fn event_line(world: &World, event: &Event) -> String {
         Event::StoppedByGuards { by, .. } => {
             format!("{} stops you at the gate.", person_name(world, *by))
         }
+        Event::StoppedByRobbers { by, count, .. } => {
+            let by = person_name(world, *by);
+            match count {
+                0 | 1 => format!("{by}, a robber, stops you on the road."),
+                _ => format!("{by} and {} other robbers stop you on the road.", count - 1),
+            }
+        }
+        Event::RobbersPaid { by, copper } => format!(
+            "You pay {} {}, and they let you by.",
+            person_name(world, *by),
+            coins_text(*copper)
+        ),
         Event::BloodPricePaid { copper } => {
             format!("You pay the blood price: {}.", coins_text(*copper))
         }

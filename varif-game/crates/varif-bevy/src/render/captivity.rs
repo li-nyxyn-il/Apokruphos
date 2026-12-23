@@ -7,7 +7,8 @@
 //! to end. A choice the day has no room for is greyed out and says why.
 //!
 //! The guards at a gate use the same page to ask for an answer
-//! ([`varif_core::law`]).
+//! ([`varif_core::law`]), and so do robbers on the road
+//! ([`varif_core::robbers`]).
 //!
 //! PLACEHOLDER styling, as the closing page has.
 

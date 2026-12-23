@@ -454,6 +454,7 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::EscapeFailed { .. }
             | Event::Freed { .. }
             | Event::BloodPricePaid { .. }
+            | Event::RobbersPaid { .. }
     )
     .then(|| varif_core::text::event_line(world, event))
 }
