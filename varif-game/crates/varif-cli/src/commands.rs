@@ -217,14 +217,18 @@ pub(super) fn pylgrym(world: &World) {
             println!("  {line}");
         }
         for row in section.rows {
-            let raise = if row.raise.is_some() { " [+]" } else { "" };
-            println!("  {}: {}{raise}", row.name, row.value);
+            let acts: String = row
+                .acts
+                .iter()
+                .map(|act| format!(" [{}]", act.label()))
+                .collect();
+            println!("  {}: {}{acts}", row.name, row.value);
             if !row.note.is_empty() {
                 println!("      {}", row.note);
             }
         }
     }
-    println!("Spend a point with skill <name>.");
+    println!("Spend a point with skill <name>. See also adhere, profane and renounce.");
 }
 
 /// Prints how the player stands with each Beyond, and what it gives them.
@@ -237,6 +241,18 @@ pub(super) fn favor(world: &World) {
             amount => format!(" {}", def.gift.replace("{}", &amount.to_string())),
         };
         println!("  {}, {}: {standing}.{gift}", beyond.name(), def.of);
+    }
+}
+
+/// `adhere <beyond>` and `profane <beyond>`: the command for the Beyond
+/// named.
+pub(super) fn with_beyond(world: &mut World, name: &str, command: fn(Beyond) -> Command) {
+    let named = |beyond: &Beyond| beyond.name().eq_ignore_ascii_case(name);
+    match Beyond::ALL.into_iter().find(named) {
+        Some(beyond) => {
+            run(world, command(beyond));
+        }
+        None => println!("Which Beyond? favor lists the nine."),
     }
 }
 

@@ -59,10 +59,15 @@ impl World {
 
     /// See [`Command::DoPenance`].
     pub(super) fn do_penance(&mut self) -> Result<Vec<Event>, CommandError> {
-        let mut events = self.atone()?;
-        let moved = self.advance(hours_as_minutes(PENANCE_HOURS), AdvanceKind::Spend);
+        let events = self.atone()?;
+        Ok(self.pass_hours(events, PENANCE_HOURS))
+    }
+
+    /// `events`, and what comes of the `hours` they took.
+    pub(super) fn pass_hours(&mut self, mut events: Vec<Event>, hours: u32) -> Vec<Event> {
+        let moved = self.advance(hours_as_minutes(hours), AdvanceKind::Spend);
         events.extend(moved.events);
-        Ok(events)
+        events
     }
 
     /// The Phionyx's gift at night: health back for the player, up to what

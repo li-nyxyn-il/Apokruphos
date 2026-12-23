@@ -45,6 +45,18 @@ pub(super) fn world_tab(
             }
         }
     });
+    ui.strong("Find an Apokruphal teaching");
+    ui.horizontal_wrapped(|ui| {
+        for beyond in Beyond::ALL {
+            let found = world.favor.paths.contains_key(&beyond);
+            if ui
+                .add_enabled(!found, egui::Button::new(beyond.name()))
+                .clicked()
+            {
+                debug(out, DebugCommand::FindTeaching { beyond });
+            }
+        }
+    });
     ui.strong("Weather");
     ui.horizontal_wrapped(|ui| {
         if ui

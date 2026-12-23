@@ -7,6 +7,16 @@
 // GraveAct("..."). A warning is spoken by a companion, or thought by the
 // player when they travel alone, before the act is done.
 //
+// `apokrupha` is the Beyond's one unorthodox teaching (step R10). While the
+// player adheres to it nothing they do offends the Beyond. `embraces` lists
+// the grave acts that raise them instead, by key, and `rites` the profane
+// rites that do: `needs` is Dark or Krypt, and `chosen: true` marks one of
+// the story's, which can reach Chosen. Each counts once.
+//
+// CASIMIR: every teaching here is a stand-in, not lore. Its name, its words,
+// what it embraces and its rites are yours to write. While `name` is blank
+// the game says "an Apokruphal teaching of" the Beyond.
+//
 // PLACEHOLDER: every amount, and every warning's words.
 // ASSUMPTION (Casimir approved these as guesses, 22 Dec 2026): what offends.
 (
@@ -20,6 +30,15 @@
                 (key: "rob-the-dead", act: "robbed the dead", warning: "The dead have nothing left but what they were buried in. Leave it with them."),
                 (key: "betray-your-line", act: "betrayed your own Line", warning: "That is your own blood you are selling."),
             ],
+            apokrupha: (
+                name: "",
+                text: "",
+                embraces: ["rob-the-dead", "betray-your-line"],
+                rites: [
+                    (key: "grymsiere-by-dark", act: "performed a profane rite of the Grymsiere in the dark", needs: Dark),
+                    (key: "grymsiere-in-krypt", act: "performed a profane rite in the krypt of the Grymsiere", needs: Krypt),
+                ],
+            ),
         ),
         (
             beyond: Phionyx,
@@ -29,6 +48,15 @@
             graves: [
                 (key: "kill-the-yielded", act: "killed someone who had yielded", warning: "They yielded. This is not a fight any more."),
             ],
+            apokrupha: (
+                name: "",
+                text: "",
+                embraces: ["kill-the-yielded"],
+                rites: [
+                    (key: "phionyx-by-dark", act: "performed a profane rite of the Phionyx in the dark", needs: Dark),
+                    (key: "phionyx-in-krypt", act: "performed a profane rite in the krypt of the Phionyx", needs: Krypt),
+                ],
+            ),
         ),
         (
             beyond: Drake,
@@ -38,6 +66,15 @@
             graves: [
                 (key: "break-an-oath", act: "broke an oath", warning: "You gave your word on this."),
             ],
+            apokrupha: (
+                name: "",
+                text: "",
+                embraces: ["break-an-oath"],
+                rites: [
+                    (key: "drake-by-dark", act: "performed a profane rite of Drake in the dark", needs: Dark),
+                    (key: "drake-in-krypt", act: "performed a profane rite in the krypt of Drake", needs: Krypt),
+                ],
+            ),
         ),
         (
             beyond: Khaska,
@@ -48,6 +85,15 @@
                 (key: "destroy-a-text", act: "destroyed a text", warning: "Once that is gone, nobody will ever read it again."),
                 (key: "teach-a-falsehood", act: "taught what you knew was false", warning: "You know that is not true, and they will believe you."),
             ],
+            apokrupha: (
+                name: "",
+                text: "",
+                embraces: ["destroy-a-text", "teach-a-falsehood"],
+                rites: [
+                    (key: "khaska-by-dark", act: "performed a profane rite of Khaska in the dark", needs: Dark),
+                    (key: "khaska-in-krypt", act: "performed a profane rite in the krypt of Khaska", needs: Krypt),
+                ],
+            ),
         ),
         (
             beyond: Khodos,
@@ -57,6 +103,15 @@
             graves: [
                 (key: "break-a-truce", act: "attacked under truce", warning: "They came here under truce."),
             ],
+            apokrupha: (
+                name: "",
+                text: "",
+                embraces: ["break-a-truce"],
+                rites: [
+                    (key: "khodos-by-dark", act: "performed a profane rite of Khodos in the dark", needs: Dark),
+                    (key: "khodos-in-krypt", act: "performed a profane rite in the krypt of Khodos", needs: Krypt),
+                ],
+            ),
         ),
         (
             beyond: Jhaspyr,
@@ -66,6 +121,15 @@
             graves: [
                 (key: "keep-in-bondage", act: "kept someone in bondage", warning: "You could let them go. You would be choosing not to."),
             ],
+            apokrupha: (
+                name: "",
+                text: "",
+                embraces: ["keep-in-bondage"],
+                rites: [
+                    (key: "jhaspyr-by-dark", act: "performed a profane rite of Jhaspyr in the dark", needs: Dark),
+                    (key: "jhaspyr-in-krypt", act: "performed a profane rite in the krypt of Jhaspyr", needs: Krypt),
+                ],
+            ),
         ),
         (
             beyond: Ilys,
@@ -75,6 +139,15 @@
             graves: [
                 (key: "harm-the-sleeping", act: "harmed someone asleep", warning: "They are asleep."),
             ],
+            apokrupha: (
+                name: "",
+                text: "",
+                embraces: ["harm-the-sleeping"],
+                rites: [
+                    (key: "ilys-by-dark", act: "performed a profane rite of Ilys in the dark", needs: Dark),
+                    (key: "ilys-in-krypt", act: "performed a profane rite in the krypt of Ilys", needs: Krypt),
+                ],
+            ),
         ),
         (
             beyond: Baldyro,
@@ -84,6 +157,15 @@
             graves: [
                 (key: "maim-for-sport", act: "maimed for sport", warning: "There is no use in this but the pleasure of it."),
             ],
+            apokrupha: (
+                name: "",
+                text: "",
+                embraces: ["maim-for-sport"],
+                rites: [
+                    (key: "baldyro-by-dark", act: "performed a profane rite of Baldyro in the dark", needs: Dark),
+                    (key: "baldyro-in-krypt", act: "performed a profane rite in the krypt of Baldyro", needs: Krypt),
+                ],
+            ),
         ),
         // Demios has no offence: "unclear, and perhaps nothing".
         (
@@ -92,6 +174,15 @@
             amount: 10,
             gift: "Your foes break {} points of morale sooner.",
             graves: [],
+            apokrupha: (
+                name: "",
+                text: "",
+                embraces: [],
+                rites: [
+                    (key: "demios-by-dark", act: "performed a profane rite of Demios in the dark", needs: Dark),
+                    (key: "demios-in-krypt", act: "performed a profane rite in the krypt of Demios", needs: Krypt),
+                ],
+            ),
         ),
     ],
 
