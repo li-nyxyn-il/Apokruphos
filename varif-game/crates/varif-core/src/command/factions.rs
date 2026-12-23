@@ -111,7 +111,7 @@ impl World {
         ])
     }
 
-    pub(super) fn set_hostility(
+    pub(crate) fn set_hostility(
         &mut self,
         from: FactionId,
         toward: FactionId,

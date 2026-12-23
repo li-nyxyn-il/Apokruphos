@@ -241,6 +241,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::Pay { .. }
         | Action::RepayDebt
         | Action::AnswerToLaw { .. }
+        | Action::GiveUpCaptive { .. }
         | Action::StartCombat => Ok(()),
     }
 }

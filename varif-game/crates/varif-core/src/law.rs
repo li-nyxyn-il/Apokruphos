@@ -238,6 +238,22 @@ impl World {
         })
     }
 
+    /// The county `id` is a guard or a magistrate of, while they are free to
+    /// serve it.
+    pub(crate) fn county_served_by(&self, id: PersonId) -> Option<FactionId> {
+        let person = self.person(id).filter(|p| !p.in_party && !p.dead)?;
+        let sheet = person.sheet.as_ref()?;
+        let offices = [RoleId::new("guard"), RoleId::new("magistrate")];
+        std::iter::once(&sheet.primary)
+            .chain(&sheet.secondary)
+            .filter(|f| {
+                self.faction(f)
+                    .is_some_and(|f| f.kind == FactionKind::County)
+            })
+            .find(|f| offices.iter().any(|role| self.has_role(id, f, role)))
+            .cloned()
+    }
+
     /// A guard first of all: someone whose own faction is the county. A
     /// tollman who only holds the office on the side stops nobody.
     fn is_town_guard(&self, id: PersonId) -> bool {
@@ -277,7 +293,8 @@ impl World {
             .map(PersonId)
             .filter(|id| {
                 self.person(*id).is_some_and(|person| {
-                    !person.dead && !person.in_party && self.current_site_of(person) == here
+                    let free = !person.in_party && person.captive.is_none();
+                    !person.dead && free && self.current_site_of(person) == here
                 })
             })
             .filter(|id| self.is_town_guard(*id))

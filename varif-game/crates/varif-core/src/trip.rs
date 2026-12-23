@@ -243,6 +243,12 @@ impl World {
                 site: person.site,
             });
         }
+        if person.captive.is_some() {
+            return Some(NpcPosition::At {
+                place: self.party_at,
+                site: self.party_site,
+            });
+        }
         if let Some(position) = self.homeward_position(person, minute) {
             return Some(position);
         }

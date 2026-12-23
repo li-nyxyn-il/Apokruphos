@@ -357,6 +357,12 @@ pub enum Action {
     AnswerToLaw {
         pay: bool,
     },
+    /// The party gives one of its captives, by key, to the NPC
+    /// ([`crate::captives`]): for a ransom, or to the law.
+    GiveUpCaptive {
+        captive: String,
+        ransom: bool,
+    },
     /// Made from nothing and given to the player.
     GrantItem(Item),
     /// Takes the NPC into the party, whether or not they are recruitable.
@@ -509,6 +515,27 @@ pub(crate) fn repay_choice(copper: u32) -> Choice {
         ),
         when: Condition::Always,
         actions: vec![Action::RepayDebt],
+        next: Some(crate::quest::BACK.to_string()),
+    }
+}
+
+/// What the player says to hand a captive to the law, or to have a ransom for
+/// them, offered at every hub of someone who would take them. PLACEHOLDER
+/// words.
+pub(crate) fn captive_choice(key: &str, name: &str, ransom: Option<u32>) -> Choice {
+    Choice {
+        text: match ransom {
+            Some(copper) => format!(
+                "{name} is yours again for {}.",
+                crate::text::coins_text(copper)
+            ),
+            None => format!("I have brought you {name}. Judge them."),
+        },
+        when: Condition::Always,
+        actions: vec![Action::GiveUpCaptive {
+            captive: key.to_string(),
+            ransom: ransom.is_some(),
+        }],
         next: Some(crate::quest::BACK.to_string()),
     }
 }

@@ -83,6 +83,8 @@ pub struct HudState {
     pub talking: bool,
     /// The party has places in a caravan.
     pub riding: bool,
+    /// The party has captives.
+    pub captives: bool,
     /// The other ways of travelling the party owns something for: walking,
     /// riding and driving.
     pub ways: [bool; 3],
@@ -126,6 +128,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
             idle && at.is_some_and(|at| state.lessons[at])
         }
         HudAction::ToggleClock | HudAction::Journal | HudAction::Pack => idle,
+        HudAction::Captives => idle && state.captives,
         HudAction::Watch => idle && state.camped && state.can_watch,
         HudAction::SpeakRite => idle && state.camped && state.can_speak_rite,
         HudAction::Skip => state.busy && !state.card,
@@ -161,6 +164,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         },
         HudAction::Journal => "Journal",
         HudAction::Pack => "Pack",
+        HudAction::Captives => "Captives",
         HudAction::Skip => "Skip",
         HudAction::Continue => "Continue",
         HudAction::NarrowView => "Narrower view",
@@ -178,7 +182,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 19] = [
+const BAR: [HudAction; 20] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -194,6 +198,7 @@ const BAR: [HudAction; 19] = [
     HudAction::Skip,
     HudAction::Journal,
     HudAction::Pack,
+    HudAction::Captives,
     HudAction::ToggleClock,
     HudAction::NarrowView,
     HudAction::WidenView,
@@ -501,6 +506,7 @@ fn show_buttons(
         // A fight takes only its own orders, like a conversation.
         talking: world.conversation.is_some() || world.fight.is_some() || pages.any(),
         riding: world.ride.is_some(),
+        captives: !world.captives().is_empty(),
         ways: ways(world),
     };
     let map_open = map_open.is_some_and(|open| open.0);
@@ -616,6 +622,7 @@ mod tests {
         lessons: [false; Tongue::ALL.len()],
         talking: false,
         riding: false,
+        captives: false,
         ways: [false; 3],
     };
 
