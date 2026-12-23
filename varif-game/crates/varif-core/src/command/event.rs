@@ -1,6 +1,7 @@
 //! What happened: the events a command reports.
 
 use super::*;
+use crate::mythos::Tone;
 use crate::trade::ShutWhy;
 
 /// Something that happened in the world as the result of a command.
@@ -139,6 +140,14 @@ pub enum Event {
         deed: Deed,
         /// How many deeds it counts as.
         worth: u32,
+    },
+    /// People begin to tell of something the player did
+    /// ([`crate::mythos`]).
+    TaleStarted {
+        text: String,
+        at: PlaceId,
+        tone: Tone,
+        size: u32,
     },
     /// The player had a lesson in a tongue, from a companion or, with no
     /// `teacher`, at a nedia ([`crate::tongues`]).

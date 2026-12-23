@@ -302,6 +302,8 @@ pub enum CommandError {
     DoesNotKnowLitany(PersonId),
     /// No person has this key.
     UnknownPersonKey(String),
+    /// An action names a place that is not in the world.
+    UnknownPlaceKey(String),
     /// The person has no topic with this id.
     UnknownTopic(String),
     /// Walking a road cell by cell is on foot only for now.
@@ -606,6 +608,7 @@ impl fmt::Display for CommandError {
             CommandError::DoesNotKnowLitany(id) => {
                 write!(f, "person {} does not know the litany", id.0)
             }
+            CommandError::UnknownPlaceKey(key) => write!(f, "there is no place \"{key}\""),
             CommandError::UnknownPersonKey(key) => write!(f, "there is no person \"{key}\""),
             CommandError::UnknownTopic(id) => write!(f, "there is no topic \"{id}\""),
             CommandError::ActionFailed(why) => {

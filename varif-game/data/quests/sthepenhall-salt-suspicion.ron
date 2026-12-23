@@ -41,9 +41,9 @@
             needs: ["ishvael"],
             without: ["pell", "mother-wenna"],
             exits: [
-                (trigger: Signal("vouched"), to: "vouched"),
-                (trigger: Signal("read"), to: "read"),
-                (trigger: Signal("blamed"), to: "blamed"),
+                (trigger: Signal("vouched"), actions: [StartTale(key: "ishvael-salt", text: "spoke up for a Yhlmahni salt trader at Sthepenhall", at: Some("sthepenhall"), tone: Honoured, size: 1)], to: "vouched"),
+                (trigger: Signal("read"), actions: [StartTale(key: "ishvael-salt", text: "spoke up for a Yhlmahni salt trader at Sthepenhall", at: Some("sthepenhall"), tone: Honoured, size: 1)], to: "read"),
+                (trigger: Signal("blamed"), actions: [StartTale(key: "ishvael-salt", text: "turned Sthepenhall against a Yhlmahni salt trader", at: Some("sthepenhall"), tone: Feared, size: 1)], to: "blamed"),
                 (trigger: Signal("declined"), to: "declined"),
             ],
         ),

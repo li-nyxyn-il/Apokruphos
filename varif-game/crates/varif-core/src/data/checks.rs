@@ -1,6 +1,7 @@
 //! Checks on dialogue trees, topics, conditions and actions.
 
 use super::*;
+use crate::mythos::MAX_TALE_SIZE;
 
 /// Checks a dialogue tree and reports the first problem found. `sprites` are
 /// the person's pictures, `place_sites` the keys of the sites in their
@@ -164,6 +165,14 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         Action::ChangeHostility { toward, .. } if !factions.contains(toward) => {
             Err(TreeProblem::UnknownFaction(toward.key().to_string()))
         }
+        Action::StartTale { size, .. } if !(1..=MAX_TALE_SIZE).contains(size) => {
+            Err(TreeProblem::BadTaleSize(*size))
+        }
+        Action::StartTale { key, text, at, .. } => {
+            blank(key, "a tale's key")?;
+            blank(text, "a tale's words")?;
+            at.as_ref().map_or(Ok(()), |at| blank(at, "a place's key"))
+        }
         Action::SetFlag(flag) | Action::ClearFlag(flag) => check_flag(flag),
         Action::WriteJournal(text) if text.trim().is_empty() => Err(TreeProblem::BlankJournal),
         Action::WriteJournal(_) => Ok(()),
@@ -236,6 +245,7 @@ pub(crate) fn check_condition(
             blank(objective, "an objective's key")
         }
         Condition::HasTopic(topic) => blank(topic, "a topic's key"),
+        Condition::HeardTale(key) => blank(key, "a tale's key"),
         Condition::Interpreted { by: Some(person) } => blank(person, "a person's key"),
         Condition::PersonDead(person) => blank(person, "a person's key"),
         Condition::About { person, cond } => {
@@ -300,6 +310,8 @@ pub(crate) fn check_condition(
         | Condition::NpcHas { .. }
         | Condition::CanPay { .. }
         | Condition::Tongue(_)
+        | Condition::Mythos(_)
+        | Condition::KnownFor(_)
         | Condition::Interpreted { by: None }
         | Condition::AkstadaUp(_) => Ok(()),
     }

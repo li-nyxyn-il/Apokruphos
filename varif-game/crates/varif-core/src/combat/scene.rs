@@ -358,6 +358,7 @@ impl World {
             Archetype::Brawler
         };
         let morale = (sheet.willpower().min(MAX_MORALE as u32)) as i32;
+        let morale = (morale - self.robbers_fear(archetype)).max(1);
         let mut profile = AiProfile::new(archetype, morale, post);
         profile.yields = self.surrenders(&sheet.primary);
         profile
@@ -884,6 +885,18 @@ impl World {
             outcome,
         });
         events.extend(self.foes_faced(&active, won));
+        if won {
+            let foes: Vec<(PersonId, Archetype)> = active
+                .people
+                .iter()
+                .filter(|(key, _)| {
+                    let side = active.fight.fighter(**key).map(|f| f.side);
+                    side.is_some_and(|side| side != Side::PARTY)
+                })
+                .filter_map(|(key, id)| Some((*id, active.fight.ai.profiles.get(key)?.archetype)))
+                .collect();
+            events.extend(self.tales_of_fight(&foes));
+        }
         events
     }
 

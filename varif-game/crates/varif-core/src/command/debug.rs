@@ -10,6 +10,7 @@
 use super::*;
 use crate::calendar::DAYS_PER_YEAR;
 use crate::combat::Wound;
+use crate::mythos::Tone;
 use crate::skills::MAX_RANK;
 use crate::tongues::FLUENT;
 use crate::weather::SkyState;
@@ -175,6 +176,10 @@ pub enum DebugCommand {
         skill: Skill,
         rank: u32,
     },
+    /// Start a made-up tale of the player where the party is.
+    StartTale { tone: Tone, size: u32 },
+    /// Make everyone forget every tale.
+    ForgetTales,
     /// Set how far a person has studied a tongue, from 0 to 6. What a linked
     /// tongue gives comes on top. Their last fluent tongue stays.
     SetTongue {
@@ -453,6 +458,15 @@ impl World {
                 } else {
                     skills.insert(skill, rank);
                 }
+                Vec::new()
+            }
+            DebugCommand::StartTale { tone, size } => {
+                let key = format!("debug-{}", self.tales.len());
+                let at = self.party_at;
+                Vec::from_iter(self.start_tale(&key, "did something of note", at, tone, size))
+            }
+            DebugCommand::ForgetTales => {
+                self.tales.clear();
                 Vec::new()
             }
             DebugCommand::SetTongue {
@@ -759,6 +773,10 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
             skill,
             rank,
         } => format!("{} set to rank {rank} in {}", who(person), skill.name()),
+        DebugCommand::StartTale { tone, size } => {
+            format!("a tale of size {size}, {}, started here", tone.name())
+        }
+        DebugCommand::ForgetTales => "every tale forgotten".into(),
         DebugCommand::SetTongue {
             person,
             tongue,

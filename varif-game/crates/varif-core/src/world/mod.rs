@@ -14,6 +14,7 @@ use crate::faction::{
 use crate::fatigue::Activity;
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::PlayerKnowledge;
+use crate::mythos::Tale;
 use crate::npc::{Bucket, DialogueLine, Standing};
 use crate::quest::{QuestDef, QuestState, BACK};
 use crate::region::{legacy_regions, Region, RegionId};
@@ -601,6 +602,10 @@ pub struct World {
     /// dialogue actions set and clear them.
     #[serde(default)]
     pub flags: BTreeSet<String>,
+    /// The tales people tell of the player ([`crate::mythos`]), in the order
+    /// they happened.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tales: Vec<Tale>,
     /// What the player knows: the crossings they have discovered and the
     /// map cells they have explored. Changed only by a reveal
     /// ([`crate::knowledge`]).

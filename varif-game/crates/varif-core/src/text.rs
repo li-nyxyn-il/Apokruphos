@@ -223,6 +223,9 @@ pub fn event_line(world: &World, event: &Event) -> String {
             camp_note(*spent_food, *spent_water, *spent_wood),
             fatigue_note(world, fatigue)
         ),
+        Event::TaleStarted { text, tone, .. } => {
+            format!("People will tell of it: you {text} ({}).", tone.name())
+        }
         Event::DeedDone {
             people,
             deed,

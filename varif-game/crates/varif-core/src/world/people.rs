@@ -83,6 +83,10 @@ pub struct Person {
     /// up.
     #[serde(default, skip_serializing_if = "is_false")]
     pub out_of_sight: bool,
+    /// The player has spoken with them, so what people say of the player no
+    /// longer moves them ([`crate::mythos`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub met: bool,
     /// Their own topics, shown while attached or while their flag is set
     /// ([`Topic::while_flag`]). A quest's topics live in its own file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -39,25 +39,29 @@ impl World {
         if person.is_player() {
             return Err(CommandError::NotAnNpc);
         }
-        let standing = self.standing(id).ok_or(CommandError::NotAnNpc)?;
+        self.standing(id).ok_or(CommandError::NotAnNpc)?;
         if !self.nearby_npcs().contains(&id) {
             return Err(CommandError::NotHere);
         }
+        let mut events = Vec::from_iter(self.first_meeting(id));
+        let standing = self.standing(id).ok_or(CommandError::NotAnNpc)?;
         // However they feel, the law hears someone who gives themselves up.
         if !standing.will_talk() && !self.takes_surrender(id) {
-            let mut events = vec![Event::TooHostileToTalk {
+            events.push(Event::TooHostileToTalk {
                 person: id,
                 friendliness: standing.friendliness,
-            }];
+            });
             events.extend(self.begin_fight(FightCause::TooHostileToTalk { person: id }, &[id])?);
             return Ok(events);
         }
-        self.converse(id)
+        events.extend(self.converse(id)?);
+        Ok(events)
     }
 
     /// Opens the conversation with `id`, wherever they are and whatever they
     /// think of the player.
     pub(crate) fn converse(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
+        let mut events = Vec::from_iter(self.first_meeting(id));
         let standing = self.standing(id).ok_or(CommandError::NotAnNpc)?;
         // A talk teaches a little first, which can be what makes it one.
         self.opening_of(id).ok_or(CommandError::NothingToSay)?;
@@ -75,11 +79,11 @@ impl World {
         self.conversation = Some(id);
         self.conversation_node = Some(key);
         self.conversation_hub = None;
-        let mut events = vec![Event::ConversationOpened {
+        events.push(Event::ConversationOpened {
             person: id,
             standing,
             opening: node.line,
-        }];
+        });
         events.extend(heard);
         events.extend(more);
         Ok(events)
@@ -400,6 +404,21 @@ impl World {
                     person,
                     severity: *severity,
                 }])
+            }
+            Action::StartTale {
+                key,
+                text,
+                at,
+                tone,
+                size,
+            } => {
+                let at = match at {
+                    Some(place) => self
+                        .find_place(place)
+                        .ok_or_else(|| CommandError::UnknownPlaceKey(place.clone()))?,
+                    None => self.party_at,
+                };
+                Ok(Vec::from_iter(self.start_tale(key, text, at, *tone, *size)))
             }
             // COMBAT: combat is not built yet, so this only says it began.
             Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc()? }]),

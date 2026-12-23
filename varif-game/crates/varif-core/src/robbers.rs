@@ -337,6 +337,7 @@ impl World {
             dead: false,
             died_on: None,
             out_of_sight: true,
+            met: false,
             topics: Vec::new(),
         });
         Some(id)

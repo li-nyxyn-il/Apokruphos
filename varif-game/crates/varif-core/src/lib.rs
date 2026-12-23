@@ -42,6 +42,7 @@ pub mod maps;
 pub mod materials;
 pub mod mob;
 pub mod moon;
+pub mod mythos;
 pub mod nav;
 pub mod npc;
 pub mod offroad;
@@ -161,6 +162,7 @@ pub use mob::{
     Offend, Patron, Protection, Spirit, Temperament, HORSE, OX,
 };
 pub use moon::{moon_at, Moon, MOON_CYCLE_DAYS};
+pub use mythos::{mythos_name, Mythos, Tale, Tone, MAX_TALE_SIZE};
 pub use nav::{
     astar, mode_grid, Barrier, CrossingEdge, Entrances, Hierarchy, NavGrid, NavPath, BLOCKED,
     NAV_BLOCK,
