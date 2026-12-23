@@ -47,12 +47,14 @@ use crate::roam::{MobInstance, CATCH_UP_MINUTES};
 use crate::save::GroundSave;
 use crate::scatter::{generate_world_chunk, ScatterTable};
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
+use crate::stable::Spot;
 use crate::stamp::{generate_chunk_stamped, Stamps};
 use crate::trip::NpcPosition;
 use crate::units::{Distance, Terrain, TravelMode};
 use crate::world::World;
 
 mod cells;
+pub use cells::spot_cell;
 use cells::*;
 pub(crate) use cells::{line_ends, lines_at, party_cell};
 

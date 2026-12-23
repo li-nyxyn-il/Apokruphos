@@ -437,6 +437,10 @@ pub struct Character {
     /// Each lowers [`Character::max_health`] until it heals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wounds: Vec<Wound>,
+    /// The Beyond they worship, by whose custom they want to be laid to rest
+    /// ([`crate::burial::custom`]). `None` when nothing says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worships: Option<crate::favor::Beyond>,
     /// Knows the litany, so can speak a rite ([`crate::rites`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub litany: bool,
@@ -541,6 +545,7 @@ impl Character {
             inventory: Vec::new(),
             equipped: Vec::new(),
             wounds: Vec::new(),
+            worships: None,
             litany: false,
             spirit_names: Vec::new(),
         };

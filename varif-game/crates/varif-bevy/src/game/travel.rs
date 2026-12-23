@@ -8,8 +8,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    quickest_way, Command, Distance, Event, GameMinutes, PersonId, PlaceId, Skill, Terrain, Tongue,
-    TravelMode, World as VarifWorld, WorldGen,
+    quickest_way, CaptivePage, Command, Distance, Event, GameMinutes, PersonId, PlaceId, Skill,
+    Terrain, Tongue, TravelMode, World as VarifWorld, WorldGen,
 };
 
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
@@ -72,6 +72,8 @@ pub enum HudAction {
     Pack,
     /// Open the page of the party's captives, or close it.
     Captives,
+    /// Open the page of the dead near the party, or close it.
+    Dead,
     /// Make the first-person view narrower, or wider ([`crate::settings`]).
     NarrowView,
     WidenView,
@@ -110,10 +112,27 @@ pub struct PackOpen(pub Option<PackPage>);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SettingsOpen(pub bool);
 
-/// True while the page of the party's captives is open
+/// The page of the party's captives or of the dead, while one is open
 /// ([`crate::render::captivity`]).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CaptivesOpen(pub bool);
+pub struct PartyPageOpen(pub Option<PartyPage>);
+
+/// A page about people the party has with it who are not of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartyPage {
+    Captives,
+    Dead,
+}
+
+impl PartyPage {
+    /// What it says now. `None` when there is nobody it is about.
+    pub fn of(self, world: &VarifWorld) -> Option<CaptivePage> {
+        match self {
+            PartyPage::Captives => world.captives_page(),
+            PartyPage::Dead => world.dead_page(),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackPage {
@@ -132,7 +151,7 @@ pub(crate) struct OpenPages<'w> {
     pylgrym: Option<Res<'w, PylgrymOpen>>,
     pack: Option<Res<'w, PackOpen>>,
     settings: Option<Res<'w, SettingsOpen>>,
-    captives: Option<Res<'w, CaptivesOpen>>,
+    party: Option<Res<'w, PartyPageOpen>>,
 }
 
 impl OpenPages<'_> {
@@ -141,7 +160,7 @@ impl OpenPages<'_> {
             || self.pylgrym.as_ref().is_some_and(|open| open.0)
             || self.pack.as_ref().is_some_and(|open| open.0.is_some())
             || self.settings.as_ref().is_some_and(|open| open.0)
-            || self.captives.as_ref().is_some_and(|open| open.0)
+            || self.party.as_ref().is_some_and(|open| open.0.is_some())
     }
 
     pub fn changed(&self) -> bool {
@@ -149,7 +168,7 @@ impl OpenPages<'_> {
             || self.pylgrym.as_ref().is_some_and(|open| open.is_changed())
             || self.pack.as_ref().is_some_and(|open| open.is_changed())
             || self.settings.as_ref().is_some_and(|open| open.is_changed())
-            || self.captives.as_ref().is_some_and(|open| open.is_changed())
+            || self.party.as_ref().is_some_and(|open| open.is_changed())
     }
 }
 
@@ -334,7 +353,7 @@ impl Plugin for TravelPlugin {
             .init_resource::<PylgrymOpen>()
             .init_resource::<PackOpen>()
             .init_resource::<SettingsOpen>()
-            .init_resource::<CaptivesOpen>()
+            .init_resource::<PartyPageOpen>()
             .add_message::<HudAction>()
             .add_systems(
                 Update,
@@ -375,7 +394,7 @@ pub(crate) struct ActionWrites<'w> {
     pylgrym: ResMut<'w, PylgrymOpen>,
     pack: ResMut<'w, PackOpen>,
     settings: ResMut<'w, SettingsOpen>,
-    captives: Option<ResMut<'w, CaptivesOpen>>,
+    party: Option<ResMut<'w, PartyPageOpen>>,
 }
 
 /// Turns the HUD's actions into commands. Only Skip and Continue work while
@@ -404,7 +423,7 @@ pub(crate) fn perform_actions(
         mut pylgrym,
         mut pack,
         mut settings,
-        mut captives,
+        mut party,
     } = writes;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
     let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
@@ -428,10 +447,11 @@ pub(crate) fn perform_actions(
             | HudAction::Pylgrym
             | HudAction::Pack
             | HudAction::Captives
+            | HudAction::Dead
             | HudAction::Settings => {
-                let captives_open = captives.as_ref().is_some_and(|open| open.0);
+                let party_open = party.as_ref().is_some_and(|open| open.0.is_some());
                 let none_open =
-                    !journal.0 && !pylgrym.0 && pack.0.is_none() && !settings.0 && !captives_open;
+                    !journal.0 && !pylgrym.0 && pack.0.is_none() && !settings.0 && !party_open;
                 let mode = mode.as_deref().map(State::get);
                 let open = none_open && may_read(&game.0, mode, busy);
                 match action {
@@ -444,10 +464,14 @@ pub(crate) fn perform_actions(
                     HudAction::Pack => {
                         pack.set_if_neq(PackOpen(open.then_some(PackPage::Own)));
                     }
-                    HudAction::Captives => {
-                        if let Some(captives) = captives.as_mut() {
-                            let any = !game.0.captives().is_empty();
-                            captives.set_if_neq(CaptivesOpen(open && any));
+                    HudAction::Captives | HudAction::Dead => {
+                        if let Some(party) = party.as_mut() {
+                            let page = match action {
+                                HudAction::Dead => PartyPage::Dead,
+                                _ => PartyPage::Captives,
+                            };
+                            let any = open && page.of(&game.0).is_some();
+                            party.set_if_neq(PartyPageOpen(any.then_some(page)));
                         }
                     }
                     // Its choices are the 3D view's alone.
@@ -539,7 +563,7 @@ fn close_pages(
     (mut journal, mut pylgrym): (ResMut<JournalOpen>, ResMut<PylgrymOpen>),
     mut pack: ResMut<PackOpen>,
     mut settings: ResMut<SettingsOpen>,
-    mut captives: ResMut<CaptivesOpen>,
+    mut party: ResMut<PartyPageOpen>,
 ) {
     let busy = queue.is_some_and(|queue| queue.0.busy());
     let free = may_read(&game.0, mode.as_deref().map(State::get), busy);
@@ -549,9 +573,11 @@ fn close_pages(
     if pylgrym.0 && !free {
         pylgrym.0 = false;
     }
-    let any_captives = !game.0.captives().is_empty();
-    if captives.0 && !(free && any_captives && game.0.pressing_page().is_none()) {
-        captives.0 = false;
+    if let Some(page) = party.0 {
+        let stays = free && game.0.pressing_page().is_none() && page.of(&game.0).is_some();
+        if !stays {
+            party.0 = None;
+        }
     }
     if settings.0 && !free {
         settings.0 = false;
@@ -581,7 +607,7 @@ fn next_watcher(world: &VarifWorld) -> Option<PersonId> {
 
 /// What the note says of an event, for the few that nothing else on the
 /// screen shows: how a rite over a haunt went, the night watch,
-/// leaguestones, and a captive's luck.
+/// leaguestones, a captive's luck, and the dead.
 fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
     matches!(
         event,
@@ -597,6 +623,7 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::BloodPricePaid { .. }
             | Event::RobbersPaid { .. }
             | Event::CaptiveGone { .. }
+            | Event::Dead { .. }
     )
     .then(|| varif_core::text::event_line(world, event))
 }

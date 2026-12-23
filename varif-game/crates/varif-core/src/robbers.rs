@@ -340,6 +340,7 @@ impl World {
             out_of_sight: true,
             met: false,
             captive: None,
+            renowned: false,
             topics: Vec::new(),
         });
         Some(id)

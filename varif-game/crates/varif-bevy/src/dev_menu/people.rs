@@ -248,6 +248,9 @@ pub(super) fn people_tab(
                 if ui.button("Revive").clicked() {
                     debug(out, DebugCommand::Revive { person: id });
                 }
+                if ui.button("Leave their body here").clicked() {
+                    debug(out, DebugCommand::LeaveBody { person: id });
+                }
             } else if ui
                 .add_enabled(!world.is_essential(id), egui::Button::new("Kill"))
                 .on_disabled_hover_text(varif_core::NOT_BY_YOU)

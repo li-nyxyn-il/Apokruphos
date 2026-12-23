@@ -41,7 +41,7 @@ pub enum Spot {
 }
 
 impl Spot {
-    fn near(self, other: Spot) -> bool {
+    pub(crate) fn near(self, other: Spot) -> bool {
         match (self, other) {
             (
                 Spot::Road { from, to, along },

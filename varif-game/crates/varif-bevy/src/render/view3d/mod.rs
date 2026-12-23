@@ -32,7 +32,8 @@
 //! ([`look`]): click the world to look round with the mouse, Esc or C for
 //! the cursor.
 //!
-//! The creatures around the party stand in it as capsules ([`mob_model`]).
+//! The creatures around the party stand in it as capsules ([`mob_model`]),
+//! and the dead and their graves lie where they were left ([`dead`]).
 //! The party stands in the view as a placeholder capsule ([`party_model`]),
 //! seen from the third-person camera, until the humanoid (step 49).
 //!
@@ -51,6 +52,7 @@
 pub mod capture;
 pub mod clouds;
 pub mod compass;
+pub mod dead;
 pub mod effects;
 pub mod far;
 pub mod ground;
@@ -182,7 +184,12 @@ impl Plugin for View3dPlugin {
                         strategy::use_strategy_gestures,
                         strategy::sync_parchment_layer,
                         (talk::frame_talk, rig::place_camera).chain(),
-                        (party_model::place_party_model, mob_model::draw_mobs).chain(),
+                        (
+                            party_model::place_party_model,
+                            mob_model::draw_mobs,
+                            dead::draw_the_dead,
+                        )
+                            .chain(),
                         tactical::draw_stand_ins,
                         strategy::place_strategy_camera,
                         strategy::update_strategy_3d_visuals,
@@ -816,6 +823,73 @@ pub(crate) mod tests {
         settle(&mut app);
         let after = seen(&mut app);
         assert_eq!(after, before);
+    }
+
+    /// A body and a grave stand near where they were left, off the map only,
+    /// and go when they do; the view changes nothing in the world.
+    #[test]
+    fn the_dead_lie_where_they_were_left() {
+        use super::dead::DeadProp;
+        use super::ground::{cell_position, GroundOrigin};
+        use super::strategy::StrategyView;
+        use crate::game::testing::first_leg;
+        use crate::game::GameWorld;
+        use crate::InsertWorld;
+        use varif_core::{spot_cell, Command, DebugCommand, PersonId, Rest, Tend};
+
+        let mut world = first_leg();
+        let gen = super::ground::tests::slice_ground();
+        let others: Vec<_> = (0..world.people.len() as u32)
+            .map(PersonId)
+            .filter(|&id| !world.person(id).unwrap().is_player())
+            .take(2)
+            .collect();
+        for &person in &others {
+            let leave = DebugCommand::LeaveBody { person };
+            world.apply(Command::Debug(leave)).unwrap();
+        }
+        let tend = Tend::LayToRest {
+            how: Rest::Grave,
+            at_dawn: false,
+        };
+        let person = others[1];
+        world.apply(Command::TendDead { person, tend }).unwrap();
+        let near = spot_cell(&world, &gen, world.party_spot()).unwrap();
+
+        let mut app = view3d_app(1920, 1080);
+        app.insert_world(world.clone());
+        stream_in(&mut app);
+        app.update();
+        let models = |app: &mut App| -> Vec<(DeadProp, Vec3)> {
+            let world = app.world_mut();
+            let mut found: Vec<_> = world
+                .query::<(&DeadProp, &Transform)>()
+                .iter(world)
+                .map(|(prop, at)| (*prop, at.translation))
+                .collect();
+            found.sort_by_key(|m| m.0);
+            found
+        };
+        let drawn = models(&mut app);
+        let props: Vec<_> = drawn.iter().map(|m| (m.0.person, m.0.mark)).collect();
+        assert_eq!(props, [(others[0], None), (person, Some(Rest::Grave))]);
+        let origin = *app.world().resource::<GroundOrigin>();
+        let near = cell_position(near, 0.0, origin);
+        for (_, at) in &drawn {
+            assert!((*at - near).with_y(0.0).length() < 10.0, "{at} {near}");
+        }
+        assert_ne!(drawn[0].1, drawn[1].1);
+        assert_eq!(app.world().resource::<GameWorld>().0, world);
+
+        app.world_mut().resource_mut::<StrategyView>().manual_open = true;
+        app.update();
+        assert!(models(&mut app).is_empty());
+        app.world_mut().resource_mut::<StrategyView>().manual_open = false;
+        app.world_mut().resource_mut::<GameWorld>().0.bodies.clear();
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(models(&mut app).len(), 1);
     }
 
     /// Every creature in the bubble has one model, where it stands, with an

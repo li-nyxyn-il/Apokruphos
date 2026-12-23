@@ -225,6 +225,16 @@ pub enum CommandError {
     NotStopped,
     /// Every companion watches a captive already, or there is none.
     NobodyToGuard,
+    /// Nobody dead by that name is here to tend.
+    NoBodyHere,
+    /// A body takes a wagon or a spare horse.
+    NothingToCarryThem,
+    /// None of their own people are here to take them.
+    NobodyToTakeThem,
+    NoRockHere,
+    NoKraiarkHere,
+    /// They carried nothing.
+    NothingToTake,
     /// Only adults are taken captive.
     TooYoungToHold,
     /// The party does not hold them.
@@ -621,6 +631,12 @@ impl fmt::Display for CommandError {
             CommandError::NobodyToGuard => {
                 write!(f, "nobody is free to watch a captive")
             }
+            CommandError::NoBodyHere => write!(f, "there is no body here to tend"),
+            CommandError::NothingToCarryThem => write!(f, "it takes a wagon or a spare horse"),
+            CommandError::NobodyToTakeThem => write!(f, "none of their own people are here"),
+            CommandError::NoRockHere => write!(f, "there is no rock here for a tomb"),
+            CommandError::NoKraiarkHere => write!(f, "there is no Kraiark here"),
+            CommandError::NothingToTake => write!(f, "they carried nothing"),
             CommandError::TooYoungToHold => write!(f, "you do not take children captive"),
             CommandError::NotACaptive => write!(f, "you do not hold them"),
             CommandError::NotStopped => write!(f, "nobody has stopped you"),

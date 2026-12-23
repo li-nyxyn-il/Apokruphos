@@ -108,6 +108,8 @@ Commands:
   watch <name>    set the watcher; watch nobody ends the watch
   captives        list your captives and what you can do with each
   captives <n>    do the one with that number
+  dead            list the dead here and what you can do for each
+  dead <n>        do the one with that number
   pack            pack up the camp; this takes an hour
   wait <hours>    wait from {MIN_WAIT_HOURS} to {MAX_WAIT_HOURS} hours; on the road an encounter
                   stops the wait and the rest of the order is not spent
@@ -499,12 +501,18 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             _ if answer.split_whitespace().next() == Some("captives") => {
                 captives(world, answer["captives".len()..].trim())
             }
+            _ if answer.split_whitespace().next() == Some("dead") => {
+                dead(world, answer["dead".len()..].trim())
+            }
             _ => println!("Answer y to sleep or n to pack up. Or type watch or rite."),
         }
     } else {
         match answer {
             "camp" | "c" => {
                 run(world, Command::MakeCamp);
+            }
+            _ if answer.split_whitespace().next() == Some("dead") => {
+                dead(world, answer["dead".len()..].trim())
             }
             _ => match answer.parse::<u32>() {
                 Ok(hours) if hours >= 1 => {
@@ -517,7 +525,7 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
                         },
                     );
                 }
-                _ => println!("Enter the hours to travel, or camp."),
+                _ => println!("Enter the hours to travel, or camp, or dead."),
             },
         }
     }
@@ -662,6 +670,7 @@ fn run_line(
         "study" => study(world, rest),
         "watch" => watch(world, rest),
         "captives" => captives(world, rest),
+        "dead" => dead(world, rest),
         "pack" => {
             run(world, Command::PackUp);
         }

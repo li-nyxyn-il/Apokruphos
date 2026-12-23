@@ -164,6 +164,9 @@ pub enum DebugCommand {
     /// Make a person the party's captive ([`crate::captives`]), wherever they
     /// are. Refused when nobody could watch them.
     TakeCaptive { person: PersonId },
+    /// Lay the body of `person` where the party is, killing them if they
+    /// live ([`crate::burial`]). It is nobody's crime.
+    LeaveBody { person: PersonId },
     /// Turn perilous roads on or off ([`World::perilous_roads`]).
     SetPerilousRoads { on: bool },
     /// Let nobody kill a person, or let anybody ([`crate::World::essential`]).
@@ -348,6 +351,9 @@ impl World {
                     .ok_or(CommandError::UnknownPerson(person))?;
                 p.dead = false;
                 p.died_on = None;
+                self.bodies.retain(|body| body.person != person);
+                self.marks.retain(|mark| mark.person != person);
+                let p = &mut self.people[person.index()];
                 let is_player = p.is_player();
                 if let Some(sheet) = p.sheet.as_mut() {
                     sheet.health = sheet.health.max(1);
@@ -395,6 +401,24 @@ impl World {
                 self.bind(person, guard, false);
                 let by = self.player_id();
                 vec![Event::Captured { person, by }]
+            }
+            DebugCommand::LeaveBody { person } => {
+                let known = self.person(person);
+                let known = known.ok_or(CommandError::UnknownPerson(person))?;
+                if known.is_player() {
+                    return Err(CommandError::NotAnNpc);
+                }
+                if self.is_essential(person) {
+                    return Err(CommandError::Essential(person));
+                }
+                let companion = known.in_party;
+                let events = if known.dead {
+                    Vec::new()
+                } else {
+                    self.die(person, None, false)
+                };
+                self.leave_body(person, companion, false);
+                events
             }
             DebugCommand::MeetRobbers => {
                 if self.fight.is_some() {
@@ -775,6 +799,7 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::Capture { kind, .. } => format!("held: {}", kind.name().to_lowercase()),
         DebugCommand::LetGo => "let go".into(),
         DebugCommand::TakeCaptive { person } => format!("{} taken captive", who(person)),
+        DebugCommand::LeaveBody { person } => format!("the body of {} laid here", who(person)),
         DebugCommand::MeetRobbers => "met robbers".into(),
         DebugCommand::MeetGuards => "met the guards at the gate".into(),
         DebugCommand::SetPerilousRoads { on: true } => "perilous roads on".into(),

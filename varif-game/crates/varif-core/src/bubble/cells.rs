@@ -140,6 +140,19 @@ pub(super) fn place_end(gen: &WorldGen, key: &str) -> Option<WorldCell> {
     })
 }
 
+/// The cell something left at `spot` lies on: on its road's line, or where
+/// the road meets the place.
+pub fn spot_cell(world: &World, gen: &WorldGen, spot: Spot) -> Option<WorldCell> {
+    match spot {
+        Spot::In(place) | Spot::Beside(place, _) => place_end(gen, &world.place(place)?.key),
+        Spot::Road { from, to, along } => {
+            let length = world.road_between(from, to)?.length;
+            let (cell, _) = road_cell(world, gen, from, to, along, length).ok()?;
+            Some(cell)
+        }
+    }
+}
+
 /// Where a person other than the party stands at `minute`, when that is in
 /// world space: on a shaped road, or on a cell of a town's grid.
 pub(super) fn person_cell(

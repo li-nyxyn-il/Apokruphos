@@ -8,7 +8,9 @@
 //!
 //! The guards at a gate use the same page to ask for an answer
 //! ([`varif_core::law`]), and so do robbers on the road
-//! ([`varif_core::robbers`]).
+//! ([`varif_core::robbers`]). The pages of the party's own captives and of
+//! the dead ([`varif_core::burial`]) look the same, but open from the bar and
+//! close again.
 //!
 //! PLACEHOLDER styling, as the closing page has.
 
@@ -20,7 +22,7 @@ use super::fight::FightScreen;
 use super::hud::{BlocksTaps, BUTTON, INK};
 use super::journal::{PageScroll, DIM, PAGE};
 use crate::game::playback::PlaybackQueue;
-use crate::game::travel::{perform_actions, CaptivesOpen, HudAction, HudNote};
+use crate::game::travel::{perform_actions, HudAction, HudNote, PartyPageOpen};
 use crate::game::{GameCommand, GameSet, GameWorld, Mode};
 use crate::input::{read_pointer, PageGesture, PointerGesture};
 
@@ -39,7 +41,7 @@ struct Shown {
     closes: bool,
 }
 
-/// Closes the page of the party's captives.
+/// Closes the page of the party's captives or of the dead.
 #[derive(Component)]
 struct CloseButton;
 
@@ -83,7 +85,7 @@ fn show_captive_page(
     mode: Res<State<Mode>>,
     fight: Option<Res<FightScreen>>,
     queue: Option<Res<PlaybackQueue>>,
-    captives: Option<Res<CaptivesOpen>>,
+    party: Option<Res<PartyPageOpen>>,
     panels: Query<(Entity, &CaptivePanel)>,
 ) {
     let world = &game.0;
@@ -99,8 +101,7 @@ fn show_captive_page(
         closes: false,
     });
     let looked_at = || {
-        captives.filter(|open| open.0)?;
-        let page = world.captives_page()?;
+        let page = party?.0?.of(world)?;
         Some(Shown { page, closes: true })
     };
     let page = pressing.or_else(looked_at).filter(|_| !hidden);
@@ -424,6 +425,29 @@ mod tests {
         assert!(open(&mut app).contains(&release));
         tap(&mut app, |button| button.0 == release);
         assert!(world(&app).captives().is_empty());
+        assert_eq!(panels(&mut app), 0);
+    }
+
+    /// The dead have a page of their own, opened the same way.
+    #[test]
+    fn the_dead_are_tended_from_their_page() {
+        let mut app = game(crate::load_game_world("../../data/world").unwrap());
+        let person = world(&app).person_by_key("stablehand-maphlia-leukes");
+        let person = person.unwrap();
+        send(&mut app, Command::Debug(DebugCommand::LeaveBody { person }));
+        assert_eq!(panels(&mut app), 0);
+        app.world_mut().write_message(HudAction::Dead);
+        run(&mut app, 3);
+        assert_eq!(panels(&mut app), 1);
+        let bury = Command::TendDead {
+            person,
+            tend: varif_core::Tend::LayToRest {
+                how: varif_core::Rest::Grave,
+                at_dawn: false,
+            },
+        };
+        tap(&mut app, |button| button.0 == bury);
+        assert_eq!(world(&app).marks.len(), 1);
         assert_eq!(panels(&mut app), 0);
     }
 

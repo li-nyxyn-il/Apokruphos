@@ -13,6 +13,7 @@ pub mod authoring;
 pub mod bubble;
 #[cfg(feature = "bundled")]
 pub mod bundled;
+pub mod burial;
 pub mod calendar;
 pub mod captives;
 pub mod captivity;
@@ -84,7 +85,10 @@ pub mod world;
 pub mod world_dir;
 
 pub use authoring::{AuthoringDoc, EditError, EditOp, History, ListOp};
-pub use bubble::{Bubble, BubbleError, RoadSpot, RoadTrack, WorldGen, BUBBLE_SIDE, TRACK_WINDOW};
+pub use bubble::{
+    spot_cell, Bubble, BubbleError, RoadSpot, RoadTrack, WorldGen, BUBBLE_SIDE, TRACK_WINDOW,
+};
+pub use burial::{Body, DeadDeed, Mark, Rest, Tend};
 pub use calendar::{
     Date, DAYS_PER_WEEK, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR,
 };

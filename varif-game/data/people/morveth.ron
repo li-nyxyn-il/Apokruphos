@@ -33,6 +33,7 @@
         level: 5,
         inventory: [],
         equipped: [],
+        worships: Some(Phionyx),
     )),
     dialogue: [],
     schedule: (

@@ -185,12 +185,15 @@ impl World {
     }
 
     /// What everything in the party's packs weighs. What they wear is not
-    /// counted, and neither are coins and story items ([`Item::load`]).
+    /// counted, and neither are coins and story items ([`Item::load`]). The
+    /// dead it carries are ([`crate::burial`]).
     pub fn party_load(&self) -> u32 {
         self.party()
             .filter_map(|person| person.sheet.as_ref())
             .flat_map(|sheet| &sheet.inventory)
-            .fold(0, |sum, item| sum.saturating_add(item.load()))
+            .fold(self.dead_load(), |sum, item| {
+                sum.saturating_add(item.load())
+            })
     }
 
     /// What the whole party's coins are worth together, in copper. Stops at
