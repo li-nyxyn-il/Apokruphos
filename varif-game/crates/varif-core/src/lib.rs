@@ -14,6 +14,7 @@ pub mod bubble;
 #[cfg(feature = "bundled")]
 pub mod bundled;
 pub mod calendar;
+pub mod captives;
 pub mod captivity;
 pub mod caravan;
 pub mod character;
@@ -31,6 +32,7 @@ pub mod encounter;
 pub mod ending;
 pub mod faction;
 pub mod fatigue;
+pub mod favor;
 pub mod ids;
 pub mod interpret;
 pub mod journal;
@@ -42,10 +44,12 @@ pub mod maps;
 pub mod materials;
 pub mod mob;
 pub mod moon;
+pub mod mythos;
 pub mod nav;
 pub mod npc;
 pub mod offroad;
 pub mod pump;
+pub mod pylgrym;
 pub mod quest;
 pub mod quest_data;
 pub mod region;
@@ -55,6 +59,7 @@ pub mod rng;
 pub mod road_raster;
 pub mod road_shape;
 pub mod roam;
+pub mod robbers;
 pub mod sandbox;
 pub mod save;
 pub mod scatter;
@@ -73,6 +78,7 @@ pub mod town_fill;
 pub mod trade;
 pub mod trip;
 pub mod units;
+pub mod way;
 pub mod weather;
 pub mod world;
 pub mod world_dir;
@@ -82,6 +88,7 @@ pub use bubble::{Bubble, BubbleError, RoadSpot, RoadTrack, WorldGen, BUBBLE_SIDE
 pub use calendar::{
     Date, DAYS_PER_WEEK, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR,
 };
+pub use captives::{Captive, CaptiveDeal, CaptiveEnd};
 pub use captivity::{
     CaptiveChoice, CaptiveOption, CaptivePage, Captivity, CaptorKind, Debt, Freedom, Lender,
     RansomOffer,
@@ -138,6 +145,7 @@ pub use faction::{
 pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
+pub use favor::{beyond_book, standing_name, Beyond, Favor, CHOSEN, DOUBT, FAVOURED, FORSAKEN};
 pub use ids::{PersonId, PlaceId, SiteId};
 pub use interpret::{Understanding, TALK_LEVEL};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};
@@ -160,6 +168,7 @@ pub use mob::{
     Offend, Patron, Protection, Spirit, Temperament, HORSE, OX,
 };
 pub use moon::{moon_at, Moon, MOON_CYCLE_DAYS};
+pub use mythos::{mythos_name, Mythos, Tale, Tone, MAX_TALE_SIZE};
 pub use nav::{
     astar, mode_grid, Barrier, CrossingEdge, Entrances, Hierarchy, NavGrid, NavPath, BLOCKED,
     NAV_BLOCK,
@@ -170,6 +179,7 @@ pub use offroad::{
     OFF_ROAD_ENCOUNTER_CHANCE, QUARTERS_PER_MINUTE,
 };
 pub use pump::{apply_elapsed_frame, elapsed_game_seconds, is_running, until_next_minute};
+pub use pylgrym::{mythos_words, PageRow, PageSection};
 pub use quest::{
     minutes_at, parse_quest_file, quest_file_text, Objective, Outcome, QuestDef, QuestDialogue,
     QuestKind, QuestRules, QuestState, Stage, Start, TopicRef, Transition, Trigger, Who, BACK,
@@ -194,6 +204,7 @@ pub use roam::{
     CLEARED_DAYS, DESCENT, DOMAIN_ROAM, HUNT_SIGHT, MAX_ROAMING, NOTICE_DAY, NOTICE_NIGHT,
     ROAM_TICK, SPAWN_CLEARANCE, WRAITH_CHANCE,
 };
+pub use robbers::{Holdup, RobberChoice};
 pub use sandbox::{sandbox, speak_every_tongue, stand_before, SandboxSetup};
 pub use save::{GameSave, GroundSave, SAVE_FORMAT};
 pub use scatter::{
@@ -239,6 +250,7 @@ pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, HORSE_LOAD, PERSON_LOAD,
     WAGON_LOAD, WALK_MINUTES_PER_LEAGUE,
 };
+pub use way::{quickest_way, travel_toward, Leg, Way};
 pub use weather::{
     absolute_hour, weather_at, weather_since_epoch, Climate, Climates, Season, SeasonTable,
     SkyState, Visibility, Weather, WeatherError, WeatherRow, DEFAULT_CLIMATE, DOMAIN_WEATHER,

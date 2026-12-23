@@ -39,6 +39,8 @@ pub(super) fn pick_person(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World) 
                     tags.push("player");
                 } else if person.in_party {
                     tags.push("party");
+                } else if person.captive.is_some() {
+                    tags.push("captive");
                 }
                 if person.dead {
                     tags.push("dead");
@@ -238,6 +240,9 @@ pub(super) fn people_tab(
                 }
             } else if !person.dead && ui.button("Join the party").clicked() {
                 debug(out, DebugCommand::JoinParty { person: id });
+            }
+            if !person.in_party && ui.button("Take captive").clicked() {
+                debug(out, DebugCommand::TakeCaptive { person: id });
             }
             if person.dead {
                 if ui.button("Revive").clicked() {

@@ -22,6 +22,7 @@
 use super::fighter::Side;
 use super::key::ActorKey;
 use super::{Fight, Purpose, OUTSIDE_SUB_STEPS};
+use crate::captivity::CaptorKind;
 use crate::rng::{roll_chance, roll_range};
 use serde::{Deserialize, Serialize};
 
@@ -35,8 +36,8 @@ pub enum Fate {
     /// they ride. Never something with a part in a story, or what they wear.
     Rob,
     /// Taken captive. The player is held, with every companion who went
-    /// down ([`crate::captivity`]). PLACEHOLDER: nothing holds anyone the
-    /// player takes yet, so there it only raises [`crate::Event::Captured`].
+    /// down ([`crate::captivity`]). Someone the player takes walks bound with
+    /// the party ([`crate::captives`]).
     Capture,
     /// Left where they lie, to get up when the winners have gone.
     Leave,
@@ -110,6 +111,17 @@ impl FateRule {
         }
         if !rule.allowed.contains(&rule.default) {
             rule.allowed.push(rule.default);
+        }
+        rule
+    }
+
+    /// The rule on perilous roads ([`crate::World::perilous_roads`]):
+    /// robbers and the law may kill too. It is never what they mean to do.
+    pub fn on_perilous_roads(&self, winner: CaptorKind) -> FateRule {
+        let mut rule = self.clone();
+        let kills = matches!(winner, CaptorKind::Robbers | CaptorKind::Law);
+        if kills && !rule.allowed.contains(&Fate::Kill) {
+            rule.allowed.push(Fate::Kill);
         }
         rule
     }

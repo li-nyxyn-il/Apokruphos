@@ -33,6 +33,10 @@ pub struct HudButton(pub HudAction);
 #[derive(Component)]
 pub struct ButtonLabel;
 
+/// The line that says something is stalking the party.
+#[derive(Component)]
+pub struct StalkerLine;
+
 /// The card shown when something meets the party on the road.
 #[derive(Component)]
 pub struct EncounterCard;
@@ -69,6 +73,8 @@ pub struct HudState {
     pub three_d: bool,
     /// The 3D view walks the ground in first person.
     pub first_person: bool,
+    /// The party is at the krypt of a Beyond that has forsaken the player.
+    pub penance: bool,
     /// The tongues that can be studied here today, in [`Tongue::ALL`]'s
     /// order.
     pub lessons: [bool; Tongue::ALL.len()],
@@ -77,6 +83,8 @@ pub struct HudState {
     pub talking: bool,
     /// The party has places in a caravan.
     pub riding: bool,
+    /// The party has captives.
+    pub captives: bool,
     /// The other ways of travelling the party owns something for: walking,
     /// riding and driving.
     pub ways: [bool; 3],
@@ -114,11 +122,13 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         }
         HudAction::LeaveCaravan => idle && state.riding,
         HudAction::Rest | HudAction::PackUp => idle && state.camped,
+        HudAction::Penance => idle && state.penance,
         HudAction::Study(tongue) => {
             let at = Tongue::ALL.iter().position(|other| *other == tongue);
             idle && at.is_some_and(|at| state.lessons[at])
         }
-        HudAction::ToggleClock | HudAction::Journal | HudAction::Pack => idle,
+        HudAction::ToggleClock | HudAction::Journal | HudAction::Pylgrym | HudAction::Pack => idle,
+        HudAction::Captives => idle && state.captives,
         HudAction::Watch => idle && state.camped && state.can_watch,
         HudAction::SpeakRite => idle && state.camped && state.can_speak_rite,
         HudAction::Skip => state.busy && !state.card,
@@ -126,8 +136,8 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::ToggleMap => idle && state.in_town,
         HudAction::NarrowView | HudAction::WidenView => idle && state.first_person,
         HudAction::Settings => idle && state.three_d,
-        // Made on the settings page.
-        HudAction::Choose(_) => false,
+        // Made on pages of their own.
+        HudAction::Choose(_) | HudAction::RaiseSkill(_) => false,
     }
 }
 
@@ -147,18 +157,21 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::Go(TravelMode::Horse) => "Ride",
         HudAction::Go(TravelMode::Caravan) => "Drive wagon",
         HudAction::LeaveCaravan => "Leave caravan",
+        HudAction::Penance => "Do penance",
         HudAction::ToggleClock => match time_mode {
             TimeMode::TurnBased => "Clock: turns",
             TimeMode::RealTime => "Clock: real time",
         },
         HudAction::Journal => "Journal",
         HudAction::Pack => "Pack",
+        HudAction::Captives => "Captives",
         HudAction::Skip => "Skip",
         HudAction::Continue => "Continue",
         HudAction::NarrowView => "Narrower view",
         HudAction::WidenView => "Wider view",
+        HudAction::Pylgrym => "Pylgrym",
         HudAction::Settings => "Settings",
-        HudAction::Choose(_) => "",
+        HudAction::Choose(_) | HudAction::RaiseSkill(_) => "",
     };
     words.into()
 }
@@ -170,7 +183,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 18] = [
+const BAR: [HudAction; 21] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -182,9 +195,12 @@ const BAR: [HudAction; 18] = [
     HudAction::Go(TravelMode::Horse),
     HudAction::Go(TravelMode::Caravan),
     HudAction::LeaveCaravan,
+    HudAction::Penance,
     HudAction::Skip,
     HudAction::Journal,
+    HudAction::Pylgrym,
     HudAction::Pack,
+    HudAction::Captives,
     HudAction::ToggleClock,
     HudAction::NarrowView,
     HudAction::WidenView,
@@ -215,7 +231,7 @@ impl Plugin for HudPlugin {
             )
             .add_systems(
                 Update,
-                show_buttons
+                (show_buttons, show_stalker)
                     .in_set(GameSet::Presentation)
                     .after(crate::game::playback::play)
                     .run_if(resource_exists::<GameWorld>),
@@ -268,6 +284,25 @@ fn spawn_hud(mut commands: Commands) {
             position_type: PositionType::Absolute,
             left: Val::Percent(10.0),
             right: Val::Percent(10.0),
+            top: Val::Percent(20.0),
+            justify_content: JustifyContent::Center,
+            display: Display::None,
+            ..default()
+        },
+        StalkerLine,
+        children![(
+            Text::new(""),
+            TextFont::from_font_size(18.0),
+            TextColor(INK),
+            BackgroundColor(PANEL),
+        )],
+    ));
+
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Percent(10.0),
+            right: Val::Percent(10.0),
             top: Val::Percent(35.0),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
@@ -291,6 +326,49 @@ fn spawn_hud(mut commands: Commands) {
             button(HudAction::Continue),
         ],
     ));
+}
+
+/// What the player has noticed stalking the party, in words.
+fn stalker_words(bubble: &varif_core::Bubble, world: &varif_core::World) -> Option<String> {
+    let mob = &bubble.stalker(world)?.def;
+    Some(format!(
+        "Something is stalking you: {}.",
+        mob.name().to_lowercase()
+    ))
+}
+
+/// Says when the player has noticed a creature that stalks them.
+fn show_stalker(
+    game: Res<GameWorld>,
+    bubble: Option<Res<crate::game::level::ActiveBubble>>,
+    mut lines: Query<(&mut Node, &Children), With<StalkerLine>>,
+    mut texts: Query<&mut Text>,
+) {
+    let world = &game.0;
+    let quiet = world.fight.is_some() || world.conversation.is_some();
+    let words = bubble
+        .as_ref()
+        .and_then(|bubble| bubble.0.as_ref())
+        .filter(|_| !quiet)
+        .and_then(|bubble| stalker_words(bubble, world));
+    for (mut node, children) in &mut lines {
+        let display = if words.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        let Some(words) = &words else { continue };
+        for child in children.iter() {
+            if let Ok(mut text) = texts.get_mut(child) {
+                if text.0 != *words {
+                    text.0.clone_from(words);
+                }
+            }
+        }
+    }
 }
 
 /// A tap on a shown button presses it.
@@ -422,6 +500,7 @@ fn show_buttons(
         },
         three_d: is_3d,
         first_person,
+        penance: world.penance_here().is_some(),
         lessons: {
             let lessons = world.lessons();
             Tongue::ALL.map(|tongue| lessons.iter().any(|lesson| lesson.tongue == tongue))
@@ -429,6 +508,7 @@ fn show_buttons(
         // A fight takes only its own orders, like a conversation.
         talking: world.conversation.is_some() || world.fight.is_some() || pages.any(),
         riding: world.ride.is_some(),
+        captives: !world.captives().is_empty(),
         ways: ways(world),
     };
     let map_open = map_open.is_some_and(|open| open.0);
@@ -540,9 +620,11 @@ mod tests {
         in_town: false,
         three_d: false,
         first_person: false,
+        penance: false,
         lessons: [false; Tongue::ALL.len()],
         talking: false,
         riding: false,
+        captives: false,
         ways: [false; 3],
     };
 
@@ -562,6 +644,7 @@ mod tests {
                 HudAction::Travel,
                 HudAction::MakeCamp,
                 HudAction::Journal,
+                HudAction::Pylgrym,
                 HudAction::Pack,
                 HudAction::ToggleClock
             ]
@@ -576,6 +659,7 @@ mod tests {
                 HudAction::Rest,
                 HudAction::PackUp,
                 HudAction::Journal,
+                HudAction::Pylgrym,
                 HudAction::Pack,
                 HudAction::ToggleClock
             ]
@@ -725,6 +809,7 @@ mod tests {
                 HudAction::Travel,
                 HudAction::MakeCamp,
                 HudAction::Journal,
+                HudAction::Pylgrym,
                 HudAction::Pack,
                 HudAction::ToggleClock
             ]

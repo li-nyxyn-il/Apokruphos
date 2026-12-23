@@ -56,6 +56,11 @@ fn travel_to(world: &mut World, to: varif_core::PlaceId) -> Vec<Event> {
             }
             Err(error) => panic!("the road should exist: {error}"),
         }
+        // Robbers have what they ask for.
+        if world.is_held_up() {
+            let give_in = Command::AnswerRobbers(varif_core::RobberChoice::GiveIn);
+            events.extend(world.apply(give_in).unwrap());
+        }
         // Hostile animals met on the road open a fight (combat C5): play
         // it out and leave the fallen, then go on.
         if world.fight.is_some() {

@@ -84,6 +84,12 @@ impl RoadLine {
             .map(|pair| Segment::new(pair[0], pair[1]))
     }
 
+    /// True when the line touches this cell's square: it is one of the
+    /// road's own cells.
+    pub fn touches(&self, cell: WorldCell) -> bool {
+        self.segments().any(|s| s.touches(cell))
+    }
+
     /// Every road cell of the line, segment by segment, column by column.
     /// A cell where two segments meet is listed by both.
     pub fn cells(&self) -> Vec<WorldCell> {

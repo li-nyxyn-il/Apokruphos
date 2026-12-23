@@ -183,12 +183,15 @@ fn a_made_character_sets_out() {
         choose(&mut app, Field::Tongues, "Shentz");
         choose(&mut app, Field::Tongues, "Vinhili");
         choose(&mut app, Field::Secondary, "Ecumenci");
+        assert!(!draft(&app).setup.perilous_roads, "off until chosen");
+        choose(&mut app, Field::Roads, ROADS[1]);
         press(&mut app, Press::Begin);
         app.update();
         assert_eq!(mode(&app), Mode::Place);
         assert_eq!(screen(&app), None);
 
         let game = &app.world().resource::<GameWorld>().0;
+        assert!(game.perilous_roads);
         let player = game.player().unwrap();
         assert_eq!(player.name, "Ysolde Marr");
         let sheet = player.sheet.as_ref().unwrap();

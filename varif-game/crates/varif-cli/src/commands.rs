@@ -195,6 +195,51 @@ pub(super) fn wait(world: &mut World, rest: &str) {
     }
 }
 
+/// Prints the player's tales, and what is known of them here.
+pub(super) fn tales(world: &World) {
+    println!("  In all: {}", mythos_words(world.mythos()));
+    println!("  Here: {}", mythos_words(world.mythos_at(world.party_at)));
+    for tale in &world.tales {
+        let here = match world.tale_reaches(tale, world.party_at) {
+            Some(day) if day <= world.date => "known here".to_string(),
+            Some(day) => format!("reaches here on {day}"),
+            None => "no road brings it here".to_string(),
+        };
+        println!("  You {} ({}), {here}.", tale.text, tale.tone.name());
+    }
+}
+
+/// Prints the player's own page.
+pub(super) fn pylgrym(world: &World) {
+    for section in world.pylgrym_page() {
+        println!("{}", section.title);
+        for line in section.about {
+            println!("  {line}");
+        }
+        for row in section.rows {
+            let raise = if row.raise.is_some() { " [+]" } else { "" };
+            println!("  {}: {}{raise}", row.name, row.value);
+            if !row.note.is_empty() {
+                println!("      {}", row.note);
+            }
+        }
+    }
+    println!("Spend a point with skill <name>.");
+}
+
+/// Prints how the player stands with each Beyond, and what it gives them.
+pub(super) fn favor(world: &World) {
+    for beyond in Beyond::ALL {
+        let def = beyond.def();
+        let standing = standing_name(world.favor.standing(beyond));
+        let gift = match world.favor.gift(beyond) {
+            0 => String::new(),
+            amount => format!(" {}", def.gift.replace("{}", &amount.to_string())),
+        };
+        println!("  {}, {}: {standing}.{gift}", beyond.name(), def.of);
+    }
+}
+
 /// `skill` lists the player's skills, and `skill <name>` spends a point.
 pub(super) fn skill(world: &mut World, rest: &str) {
     if rest.is_empty() {
@@ -1060,6 +1105,26 @@ pub(super) fn watch(world: &mut World, rest: &str) {
     run(world, Command::SetWatch { watcher });
 }
 
+/// Shows the party's captives and what can be done with each, or does the
+/// one with that number.
+pub(super) fn captives(world: &mut World, rest: &str) {
+    let Some(page) = world.captives_page() else {
+        println!("You have no captives.");
+        return;
+    };
+    let number = rest.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+    if let Some(option) = number.and_then(|n| page.choices.get(n)) {
+        run(world, option.command.clone());
+        return;
+    }
+    for line in &page.lines {
+        println!("{line}");
+    }
+    for (i, option) in page.choices.iter().enumerate() {
+        println!("  captives {}: {}", i + 1, option.label);
+    }
+}
+
 /// Plays one round of the fight with the party's orders made here: strike
 /// at the nearest foe, or run for the way out.
 pub(super) fn fight_round(world: &mut World, flee: bool) {
@@ -1083,7 +1148,9 @@ pub(super) fn fight_round(world: &mut World, flee: bool) {
 
 /// Prints the lines the player can say to `person` right now, numbered.
 pub(super) fn show_options(world: &World, person: PersonId) {
-    if let Some(note) = tongue_note(world, person) {
+    if let Some(warning) = world.talk_warning() {
+        println!("{warning}");
+    } else if let Some(note) = tongue_note(world, person) {
         println!("({note})");
     }
     if let Some(line) = world.npc_line() {

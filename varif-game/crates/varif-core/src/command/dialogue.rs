@@ -4,6 +4,7 @@ use super::*;
 use crate::calendar::MINUTES_PER_DAY;
 use crate::combat::Wound;
 use crate::dialogue::DEFAULT_START;
+use crate::favor::{grave_act_in, Doubt, DOUBT};
 use crate::interpret::POINTING;
 use crate::rites::LIFT_HAUNT_HOURS;
 
@@ -39,25 +40,29 @@ impl World {
         if person.is_player() {
             return Err(CommandError::NotAnNpc);
         }
-        let standing = self.standing(id).ok_or(CommandError::NotAnNpc)?;
+        self.standing(id).ok_or(CommandError::NotAnNpc)?;
         if !self.nearby_npcs().contains(&id) {
             return Err(CommandError::NotHere);
         }
+        let mut events = Vec::from_iter(self.first_meeting(id));
+        let standing = self.standing(id).ok_or(CommandError::NotAnNpc)?;
         // However they feel, the law hears someone who gives themselves up.
         if !standing.will_talk() && !self.takes_surrender(id) {
-            let mut events = vec![Event::TooHostileToTalk {
+            events.push(Event::TooHostileToTalk {
                 person: id,
                 friendliness: standing.friendliness,
-            }];
+            });
             events.extend(self.begin_fight(FightCause::TooHostileToTalk { person: id }, &[id])?);
             return Ok(events);
         }
-        self.converse(id)
+        events.extend(self.converse(id)?);
+        Ok(events)
     }
 
     /// Opens the conversation with `id`, wherever they are and whatever they
     /// think of the player.
     pub(crate) fn converse(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
+        let mut events = Vec::from_iter(self.first_meeting(id));
         let standing = self.standing(id).ok_or(CommandError::NotAnNpc)?;
         // A talk teaches a little first, which can be what makes it one.
         self.opening_of(id).ok_or(CommandError::NothingToSay)?;
@@ -75,11 +80,11 @@ impl World {
         self.conversation = Some(id);
         self.conversation_node = Some(key);
         self.conversation_hub = None;
-        let mut events = vec![Event::ConversationOpened {
+        events.push(Event::ConversationOpened {
             person: id,
             standing,
             opening: node.line,
-        }];
+        });
         events.extend(heard);
         events.extend(more);
         Ok(events)
@@ -87,8 +92,43 @@ impl World {
 
     /// Runs the `line`-th offered choice: its actions, then on to the next
     /// node, back to the hub, or the end of the conversation.
+    ///
+    /// A choice with a grave act on it asks again first: the talk waits at
+    /// [`DOUBT`], where the player does it or thinks better of it.
     pub(super) fn say(&mut self, line: usize) -> Result<Vec<Event>, CommandError> {
         let person = self.conversation.ok_or(CommandError::NotInConversation)?;
+        if self.current_node_key() == DOUBT {
+            if line > 1 {
+                return Err(CommandError::UnknownLine(line));
+            }
+            let doubt = self.conversation_doubt.take();
+            let Doubt { node, choice, .. } = doubt.ok_or_else(|| missing_node(DOUBT))?;
+            self.conversation_node = Some(node);
+            // Something put down meanwhile can have taken the choice away.
+            let still = |o: &crate::world::Offered| o.choice == choice;
+            let at = self.offered(person).iter().position(still);
+            return match at {
+                Some(at) if line == 0 => self.say_line(person, at),
+                _ => Ok(Vec::new()),
+            };
+        }
+        let offered = self.offered(person);
+        let chosen = offered.get(line).ok_or(CommandError::UnknownLine(line))?;
+        if let Some(act) = grave_act_in(&chosen.choice.actions) {
+            let act = act.to_string();
+            let choice = chosen.choice.clone();
+            self.conversation_doubt = Some(Doubt {
+                act: act.clone(),
+                node: self.current_node_key().to_string(),
+                choice,
+            });
+            self.conversation_node = Some(DOUBT.to_string());
+            return Ok(vec![Event::GraveActWarned { act }]);
+        }
+        self.say_line(person, line)
+    }
+
+    fn say_line(&mut self, person: PersonId, line: usize) -> Result<Vec<Event>, CommandError> {
         let offered = self
             .offered(person)
             .get(line)
@@ -291,6 +331,9 @@ impl World {
                 }])
             }
             Action::RepayDebt => self.repay(npc()?),
+            Action::GiveUpCaptive { captive, ransom } => {
+                self.give_up_captive(npc()?, captive, *ransom)
+            }
             Action::AnswerToLaw { pay } => self.answer_to_law(npc()?, *pay),
             Action::Pay { copper } => {
                 let person = npc()?;
@@ -401,6 +444,23 @@ impl World {
                     severity: *severity,
                 }])
             }
+            Action::StartTale {
+                key,
+                text,
+                at,
+                tone,
+                size,
+            } => {
+                let at = match at {
+                    Some(place) => self
+                        .find_place(place)
+                        .ok_or_else(|| CommandError::UnknownPlaceKey(place.clone()))?,
+                    None => self.party_at,
+                };
+                Ok(Vec::from_iter(self.start_tale(key, text, at, *tone, *size)))
+            }
+            Action::GraveAct(act) => self.offend(act),
+            Action::Insight(insight) => self.understand(insight),
             // COMBAT: combat is not built yet, so this only says it began.
             Action::StartCombat => Ok(vec![Event::CombatStarted { person: npc()? }]),
         }

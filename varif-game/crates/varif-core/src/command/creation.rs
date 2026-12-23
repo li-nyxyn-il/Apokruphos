@@ -18,6 +18,9 @@ pub struct PlayerSetup {
     pub background: String,
     pub primary: FactionId,
     pub secondary: Vec<FactionId>,
+    /// See [`World::perilous_roads`].
+    #[serde(default)]
+    pub perilous_roads: bool,
 }
 
 impl PlayerSetup {
@@ -36,6 +39,7 @@ impl PlayerSetup {
             background: sheet.background.clone(),
             primary: sheet.primary.clone(),
             secondary: sheet.secondary.clone(),
+            perilous_roads: world.perilous_roads,
         })
     }
 }
@@ -92,6 +96,7 @@ impl World {
         sheet.secondary = setup.secondary;
         sheet.check().map_err(CommandError::BadSheet)?;
 
+        self.perilous_roads = setup.perilous_roads;
         let person = &mut self.people[id.index()];
         person.name = name.clone();
         person.sheet = Some(sheet);

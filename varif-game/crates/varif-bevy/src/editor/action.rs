@@ -2,15 +2,15 @@
 //! Dialogue tab for the actions of a choice.
 
 use super::widgets::{
-    faction_combo, item_editor, knowledge_editor, new_item, new_knowledge, role_combo,
+    enum_combo, faction_combo, item_editor, knowledge_editor, new_item, new_knowledge, role_combo,
     ItemEditorOptions,
 };
 use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::combat::Severity;
-use varif_core::{Action, Faction, FactionId, RoleId};
+use varif_core::{Action, Faction, FactionId, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 36] = [
+const NAMES: [&str; 40] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -47,6 +47,10 @@ const NAMES: [&str; 36] = [
     "Wound the player",
     "Repay a ransom",
     "Give yourself up to the law",
+    "Start a tale of the player",
+    "Do a grave act",
+    "Understand an Insight",
+    "Give the NPC a captive",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -88,6 +92,10 @@ fn variant_index(action: &Action) -> usize {
         Action::WoundPlayer(_) => 33,
         Action::RepayDebt => 34,
         Action::AnswerToLaw { .. } => 35,
+        Action::StartTale { .. } => 36,
+        Action::GraveAct(_) => 37,
+        Action::Insight(_) => 38,
+        Action::GiveUpCaptive { .. } => 39,
     }
 }
 
@@ -165,6 +173,19 @@ pub fn default_of(index: usize) -> Action {
         33 => Action::WoundPlayer(Severity::Light),
         34 => Action::RepayDebt,
         35 => Action::AnswerToLaw { pay: false },
+        36 => Action::StartTale {
+            key: String::new(),
+            text: String::new(),
+            at: None,
+            tone: Tone::Honoured,
+            size: 1,
+        },
+        37 => Action::GraveAct(varif_core::favor::KILL_THE_YIELDED.to_string()),
+        38 => Action::Insight(String::new()),
+        39 => Action::GiveUpCaptive {
+            captive: String::new(),
+            ransom: false,
+        },
         _ => Action::StartCombat,
     }
 }
@@ -299,6 +320,33 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
                 name_field(ui, key, "person key");
             }
         }
+        Action::GraveAct(key) => {
+            name_field(ui, key, "grave act key, from beyonds.ron");
+        }
+        Action::Insight(key) => {
+            name_field(ui, key, "Insight key, from beyonds.ron");
+        }
+        Action::StartTale {
+            key,
+            text,
+            at,
+            tone,
+            size,
+        } => {
+            name_field(ui, key, "tale key");
+            ui.label("You");
+            name_field(ui, text, "what the player did");
+            enum_combo(ui, "tone", tone, &Tone::ALL, Tone::name);
+            ui.label("size");
+            ui.add(egui::DragValue::new(size).range(1..=MAX_TALE_SIZE));
+            let mut elsewhere = at.is_some();
+            if ui.checkbox(&mut elsewhere, "at another place").changed() {
+                *at = elsewhere.then(String::new);
+            }
+            if let Some(place) = at {
+                name_field(ui, place, "place key");
+            }
+        }
         Action::JoinFaction { faction, role } => {
             faction_combo(ui, "join", faction, factions);
             let mut with_role = role.is_some();
@@ -316,6 +364,10 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         Action::JoinCaravan { to, guard } => {
             ui.text_edit_singleline(to);
             ui.checkbox(guard, "as guards");
+        }
+        Action::GiveUpCaptive { captive, ransom } => {
+            ui.text_edit_singleline(captive);
+            ui.checkbox(ransom, "for a ransom");
         }
         Action::AnswerToLaw { pay } => {
             ui.checkbox(pay, "and pay the price");

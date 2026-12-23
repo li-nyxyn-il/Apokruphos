@@ -78,6 +78,7 @@ impl PluginGroup for VarifGamePlugins {
             .add(render::fps::FpsPlugin)
             .add(render::dialogue::DialoguePlugin)
             .add(render::journal::JournalPlugin)
+            .add(render::pylgrym::PylgrymPlugin)
             .add(render::trade::TradePlugin)
             .add(render::settings_page::SettingsPagePlugin)
             .add(render::fight::FightScreenPlugin)

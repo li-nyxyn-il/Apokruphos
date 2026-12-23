@@ -49,11 +49,12 @@ use crate::scatter::{generate_world_chunk, ScatterTable};
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
 use crate::stamp::{generate_chunk_stamped, Stamps};
 use crate::trip::NpcPosition;
-use crate::units::{Distance, TravelMode};
+use crate::units::{Distance, Terrain, TravelMode};
 use crate::world::World;
 
 mod cells;
 use cells::*;
+pub(crate) use cells::{line_ends, lines_at, party_cell};
 
 /// The side of the active bubble, in chunks. `ASSUMPTION` (Bevy world page,
 /// step 34): 3 x 3 chunks, the party's chunk in the middle.
@@ -313,14 +314,8 @@ pub enum BubbleError {
     /// A step goes to a cell that is not next door (sharing an edge).
     NotNextDoor,
     /// A step goes to a cell the party cannot step to: blocked, too steep,
-    /// or off the road (leaving the road is step 36).
+    /// or in or out of a town anywhere but at a gate.
     CannotStep(WorldCell),
-    /// In a town, the party walks the town grid ([`Command::MoveTo`]); in
-    /// the bubble it can only step out of a gate onto its road.
-    InTown,
-    /// More than one road leaves by this gate along the same cells: say
-    /// which with [`Bubble::set_out`].
-    WhichRoad,
     /// The creature to hunt is not in the bubble, or too far off to see.
     OutOfSight,
     /// The world refused the walk.
@@ -351,12 +346,6 @@ impl fmt::Display for BubbleError {
             BubbleError::NotNextDoor => write!(f, "a step goes to a cell next door"),
             BubbleError::CannotStep(cell) => {
                 write!(f, "the party cannot step to cell ({}, {})", cell.x, cell.y)
-            }
-            BubbleError::InTown => {
-                write!(f, "in a town the party walks the town grid")
-            }
-            BubbleError::WhichRoad => {
-                write!(f, "more than one road leaves by this gate: choose one")
             }
             BubbleError::OutOfSight => write!(f, "there is no such creature in sight"),
             BubbleError::Refused(error) => write!(f, "{error}"),
@@ -433,10 +422,13 @@ impl Bubble {
     }
 
     /// What one whole step into `cell` costs off the road, in quarter-seconds
-    /// ([`step_quarters`]): the pace of the road on a road cell, otherwise of
-    /// the map cell it lies in. `None` outside the bubble.
+    /// ([`step_quarters`]): the pace of the road on a road cell or in a town,
+    /// otherwise of the map cell it lies in. `None` outside the bubble.
     pub fn step_cost(&self, gen: &WorldGen, cell: WorldCell) -> Option<u32> {
         let (_, flags) = self.cell(cell)?;
+        if flags & STAMP != 0 {
+            return Some(step_quarters(Terrain::Road));
+        }
         Some(step_quarters(step_terrain(
             flags,
             gen.field().terrain(cell.map_cell()),
@@ -474,18 +466,24 @@ impl Bubble {
     /// Steps the party one cell, to the next-door cell `to`, and moves the
     /// world with it (C2 step 35).
     ///
-    /// On a road, `to` must be a road cell, or the gate at either end, that
-    /// the party can step to by the town height rule ([`cells_join`]). The
-    /// step's new place along the road's line, as a walk-minute of the road
-    /// ([`Bubble::walked`]), goes to the world as [`Command::WalkRoad`]: a
-    /// step further along walks on, a step back turns the party around, and
-    /// a step onto the far gate arrives. Most steps stay inside the same
-    /// walk-minute and spend no time; the minute is spent on the step that
-    /// reaches the next one, so a whole road walked cell by cell spends just
-    /// the minutes, fatigue and daily encounter rolls of fast-travelling it.
+    /// The party walks where the ground lets it, and which road it is on
+    /// follows from the cell it stands on:
     ///
-    /// In a town, the party can only step from a gate onto the road that
-    /// leaves by it, which sets out on that road.
+    /// - **Along a road**, the step's new place along the road's line, as a
+    ///   walk-minute of the road ([`Bubble::walked`]), goes to the world as
+    ///   [`Command::WalkRoad`]: a step further along walks on, a step back
+    ///   turns the party around, and a step onto the gate at either end
+    ///   arrives. Most steps stay inside the same walk-minute and spend no
+    ///   time; the minute is spent on the step that reaches the next one, so
+    ///   a whole road walked cell by cell spends just the minutes, fatigue
+    ///   and daily encounter rolls of fast-travelling it.
+    /// - **Where roads meet**, a step onto a cell that only another road
+    ///   runs through takes that road ([`Command::JoinRoad`]). While roads
+    ///   share their cells, the party counts as on the first of them.
+    /// - **Off the road** and across open country, a step is a
+    ///   [`Command::StepOffRoad`], and a step onto any road takes it.
+    /// - **In a town**, a step is a [`Command::StepInTown`]. A town is
+    ///   entered and left by its gates.
     ///
     /// Then the bubble follows the party: when it steps into another chunk,
     /// that chunk becomes the middle, the chunks still in reach are kept and
@@ -513,17 +511,23 @@ impl Bubble {
         to: WorldCell,
         quarters: Option<u32>,
     ) -> Result<Vec<Event>, BubbleError> {
+        if self.catch_up(world, gen)? {
+            return Ok(Vec::new());
+        }
         let here = self.party;
         if here.x.abs_diff(to.x) + here.y.abs_diff(to.y) != 1 {
             return Err(BubbleError::NotNextDoor);
         }
         // Every step is refused off foot, also those that cover no whole
         // walk-minute and so send the world nothing.
-        if world.ride.is_some() {
-            return Err(BubbleError::Refused(CommandError::InCaravan));
-        }
-        if world.travel_mode != TravelMode::OnFoot {
-            return Err(BubbleError::Refused(CommandError::NotOnFoot));
+        // A walk inside a town is on foot whatever the party travels by.
+        if self.grid_cell(world, to).is_none() {
+            if world.ride.is_some() {
+                return Err(BubbleError::Refused(CommandError::InCaravan));
+            }
+            if world.travel_mode != TravelMode::OnFoot {
+                return Err(BubbleError::Refused(CommandError::NotOnFoot));
+            }
         }
         let (Some(from_cell), Some(to_cell)) = (self.cell(here), self.cell(to)) else {
             return Err(BubbleError::CannotStep(to));
@@ -531,13 +535,12 @@ impl Bubble {
         if !cells_join(self.stood_on(here, from_cell), to_cell) {
             return Err(BubbleError::CannotStep(to));
         }
-        let on_road = to_cell.1 & ROAD != 0;
         let mut events = if world.off_road.is_some() {
             self.step_across_country(world, gen, to_cell, to, quarters)?
         } else {
             match self.road.clone() {
                 Some(spot) => self.step_on_road(world, gen, &spot, to, to_cell, quarters)?,
-                None => self.step_out_of_town(world, gen, to, on_road)?,
+                None => self.step_from_place(world, gen, to, to_cell, quarters)?,
             }
         };
         // The creatures live through the step at its price, on the road too,
@@ -545,7 +548,6 @@ impl Bubble {
         let passed = quarters
             .or_else(|| self.step_cost(gen, to))
             .unwrap_or_default();
-        self.party = to;
         self.follow(world, gen);
         // One surprise a step: when the world stopped the party on the road,
         // the creatures wait.
@@ -586,14 +588,36 @@ impl Bubble {
         let (track, reversed) = journey_track(world, gen, spot.from, spot.to)?;
         let (start, end) = track.ends();
         let (from_gate, to_gate) = if reversed { (end, start) } else { (start, end) };
-        if !on_road && to != from_gate && to != to_gate {
-            // Off the road (step 36), but never into a town but by its gate.
+        if to != from_gate && to != to_gate {
             if to_cell.1 & STAMP != 0 {
-                return Err(BubbleError::CannotStep(to));
+                if self.party != from_gate {
+                    return self.enter_by_gate(world, gen, to);
+                }
+                // Back into the town the party has only just set out from.
+                let mut events = world
+                    .apply(Command::WalkRoad {
+                        to: spot.from,
+                        walked: journey.length,
+                    })
+                    .map_err(BubbleError::Refused)?;
+                self.road = None;
+                if !world.is_barred() {
+                    events.extend(self.step_in_town(world, to, quarters)?);
+                }
+                return Ok(events);
             }
-            let events = self.step_off(world, gen, to_cell, to, quarters)?;
-            self.road = None;
-            return Ok(events);
+            let own = world_line(world, gen, spot.from, spot.to)?;
+            if !on_road || !own.touches(to) {
+                let others = if on_road {
+                    open_lines(world, lines_at(world, gen, to))?
+                } else {
+                    Vec::new()
+                };
+                return match others.first() {
+                    Some(line) => self.take_road(world, line, to),
+                    None => self.step_off(world, gen, to_cell, to, quarters),
+                };
+            }
         }
         let line_length = track.length();
         let length = journey.length;
@@ -639,6 +663,7 @@ impl Bubble {
             Some(command) => world.apply(command).map_err(BubbleError::Refused)?,
             None => Vec::new(),
         };
+        self.party = to;
         self.road = world.journey.map(|now| RoadSpot {
             from: now.from,
             to: now.to,
@@ -651,69 +676,286 @@ impl Bubble {
         Ok(events)
     }
 
-    fn step_out_of_town(
+    /// Puts the bubble right when the world has moved the party without it:
+    /// turned away at a gate, walked across the town by an order, or taken
+    /// somewhere. Says whether the party stands somewhere else now.
+    fn catch_up(&mut self, world: &World, gen: &WorldGen) -> Result<bool, BubbleError> {
+        let same_road = match (&self.road, world.journey) {
+            (Some(spot), Some(now)) => (spot.from, spot.to) == (now.from, now.to),
+            (None, None) => true,
+            _ => false,
+        };
+        let in_a_grid = !world.away()
+            && world
+                .place(world.party_at)
+                .is_some_and(|p| p.grid.is_some());
+        if same_road && !in_a_grid && world.off_road.is_none() {
+            return Ok(false);
+        }
+        let (cell, road) = party_cell(world, gen)?;
+        self.road = road;
+        if cell == self.party {
+            return Ok(false);
+        }
+        self.party = cell;
+        self.follow(world, gen);
+        Ok(true)
+    }
+
+    /// The cell of the party's town grid that `cell` is, when the party is
+    /// in a town and `cell` lies inside it.
+    fn grid_cell(&self, world: &World, cell: WorldCell) -> Option<(u32, u32)> {
+        if world.away() {
+            return None;
+        }
+        cell_of_grid(world.place(world.party_at)?.grid.as_ref()?, cell)
+    }
+
+    /// One step inside the party's town.
+    fn step_in_town(
+        &mut self,
+        world: &mut World,
+        to: WorldCell,
+        quarters: Option<u32>,
+    ) -> Result<Vec<Event>, BubbleError> {
+        let cell = self
+            .grid_cell(world, to)
+            .ok_or(BubbleError::CannotStep(to))?;
+        let events = world
+            .apply(Command::StepInTown {
+                cell,
+                quarters: quarters.unwrap_or(step_quarters(Terrain::Road)),
+            })
+            .map_err(BubbleError::Refused)?;
+        self.party = to;
+        Ok(events)
+    }
+
+    /// A step while at a place: across its town, or out of it. Out of a town
+    /// is by a gate only. The step takes a road that leaves here if it goes
+    /// onto one, and otherwise goes out into open country, with the first
+    /// road out by this gate as the one it left.
+    fn step_from_place(
         &mut self,
         world: &mut World,
         gen: &WorldGen,
         to: WorldCell,
-        on_road: bool,
+        to_cell: (i16, u8),
+        quarters: Option<u32>,
     ) -> Result<Vec<Event>, BubbleError> {
+        if self.grid_cell(world, to).is_some() {
+            return self.step_in_town(world, to, quarters);
+        }
         let here = self.party;
         let from = world.party_at;
-        let from_key = world
-            .place(from)
-            .map(|p| p.key.clone())
-            .ok_or(BubbleError::NotInWorld(from))?;
-        // The roads whose lines start at the party's cell, its town's gate,
-        // and pass through `to`.
-        let mut leaving: Vec<String> = gen
-            .roads
-            .lines
+        let place = world.place(from).ok_or(BubbleError::NotInWorld(from))?;
+        let from_key = place.key.clone();
+        let gate = match &place.grid {
+            Some(grid) => Some(
+                cell_of_grid(grid, here)
+                    .and_then(|cell| gate_at(place, cell))
+                    .ok_or(BubbleError::CannotStep(to))?,
+            ),
+            None => None,
+        };
+        let on_road = if to_cell.1 & ROAD != 0 {
+            lines_at(world, gen, to)
+        } else {
+            Vec::new()
+        };
+        // The roads out of here that run through the cell. A town's start at
+        // the gate the party stands in.
+        let leaving: Vec<&RoadLine> = on_road
             .iter()
-            .filter_map(|line| {
-                let toward = if line.start() == here && line.from == from_key {
-                    &line.to
-                } else if line.end() == here && line.to == from_key {
-                    &line.from
-                } else {
-                    return None;
-                };
-                let only = RoadNet {
-                    lines: vec![line.clone()],
-                };
-                only.is_road(to).then(|| toward.clone())
+            .copied()
+            .filter(|line| match gate {
+                Some(_) => {
+                    (line.from == from_key && line.start() == here)
+                        || (line.to == from_key && line.end() == here)
+                }
+                None => line.from == from_key || line.to == from_key,
             })
             .collect();
-        leaving.dedup();
-        let toward = match leaving.as_slice() {
-            [one] => one.clone(),
-            [] if on_road => return Err(BubbleError::CannotStep(to)),
-            [] => return Err(BubbleError::InTown),
-            _ => return Err(BubbleError::WhichRoad),
-        };
-        let dest = place_id(world, &toward).ok_or(BubbleError::NotInWorld(from))?;
-        let (track, reversed) = journey_track(world, gen, from, dest)?;
+        if !leaving.is_empty() {
+            let line = open_lines(world, leaving)?[0];
+            let (track, reversed) = (RoadTrack::of(line), line.from != from_key);
+            let toward = if reversed { &line.from } else { &line.to };
+            let dest = place_id(world, toward).ok_or(BubbleError::NotInWorld(from))?;
+            let line_length = track.length();
+            let on_line = track.along_of(to, if reversed { line_length } else { 0 });
+            let along = if reversed {
+                line_length - on_line
+            } else {
+                on_line
+            };
+            let length = world
+                .road_between(from, dest)
+                .ok_or(BubbleError::NoRoadShape { from, to: dest })?
+                .length;
+            let walked = walked_for(along, line_length, length);
+            let events = world
+                .apply(Command::WalkRoad { to: dest, walked })
+                .map_err(BubbleError::Refused)?;
+            self.party = to;
+            self.road = world.journey.map(|now| RoadSpot {
+                from: now.from,
+                to: now.to,
+                along,
+            });
+            return Ok(events);
+        }
+        // Open country, or a road that only passes by.
+        let dest = world
+            .neighbours(from)
+            .into_iter()
+            .map(|(other, _)| other)
+            .find(|&other| {
+                let key = world.place(other).map(|p| p.key.as_str());
+                gate.is_none() || place.gate_for(key) == gate
+            })
+            .ok_or(BubbleError::CannotStep(to))?;
+        // Both commands or neither, so a refused step leaves the party in
+        // the town.
+        let (mut after, mut moved) = (world.clone(), self.clone());
+        let mut events = after
+            .apply(Command::WalkRoad {
+                to: dest,
+                walked: Distance::ZERO,
+            })
+            .map_err(BubbleError::Refused)?;
+        events.extend(moved.step_off(&mut after, gen, to_cell, to, quarters)?);
+        if let Some(line) = on_road.first() {
+            if after.fight.is_none() {
+                events.extend(moved.take_road(&mut after, line, to)?);
+            }
+        }
+        (*world, *self) = (after, moved);
+        Ok(events)
+    }
+
+    /// Takes the road of `line` at `to`, one of its cells: from open country,
+    /// or from the road under way. The party walks on the way it was going:
+    /// along the line as it ran when it was on it already, otherwise away
+    /// from the nearer end. At either end of the line the party arrives.
+    fn take_road(
+        &mut self,
+        world: &mut World,
+        line: &RoadLine,
+        to: WorldCell,
+    ) -> Result<Vec<Event>, BubbleError> {
+        let track = RoadTrack::of(line);
         let line_length = track.length();
-        let on_line = track.along_of(to, if reversed { line_length } else { 0 });
-        let along = if reversed {
-            line_length - on_line
+        let on_line = track.nearest(to);
+        let before = line
+            .touches(self.party)
+            .then(|| track.nearest(self.party))
+            .filter(|&before| before != on_line);
+        let forward = before.map_or(2 * on_line <= line_length, |before| before < on_line);
+        let end = |key: &str| place_id(world, key).ok_or(BubbleError::CannotStep(to));
+        let (start_id, end_id) = (end(&line.from)?, end(&line.to)?);
+        let (from, toward, along) = if forward {
+            (start_id, end_id, on_line)
         } else {
-            on_line
+            (end_id, start_id, line_length - on_line)
         };
         let length = world
-            .road_between(from, dest)
-            .ok_or(BubbleError::NoRoadShape { from, to: dest })?
+            .road_between(from, toward)
+            .ok_or(BubbleError::NoRoadShape { from, to: toward })?
             .length;
-        let walked = walked_for(along, line_length, length);
-        let events = world
-            .apply(Command::WalkRoad { to: dest, walked })
+        let mut events = world
+            .apply(Command::JoinRoad {
+                from,
+                to: toward,
+                walked: walked_for(along, line_length, length),
+            })
             .map_err(BubbleError::Refused)?;
+        let arriving = [(line.start(), start_id), (line.end(), end_id)]
+            .into_iter()
+            .find_map(|(cell, id)| (cell == to).then_some(id));
+        if let Some(at) = arriving {
+            // Too tired for the last minute, the party stands at the end of
+            // the road without having come in.
+            events.extend(
+                world
+                    .apply(Command::WalkRoad {
+                        to: at,
+                        walked: length,
+                    })
+                    .unwrap_or_default(),
+            );
+        }
+        self.party = to;
         self.road = world.journey.map(|now| RoadSpot {
             from: now.from,
             to: now.to,
-            along,
+            along: if now.from == from {
+                along
+            } else {
+                line_length - along
+            },
         });
         Ok(events)
+    }
+
+    /// Into a town from outside, when `to` is one of its gates: by the last
+    /// minute of a road that comes in there.
+    fn enter_by_gate(
+        &mut self,
+        world: &mut World,
+        gen: &WorldGen,
+        to: WorldCell,
+    ) -> Result<Vec<Event>, BubbleError> {
+        let (at, gate) = (0..world.places.len() as u32)
+            .map(PlaceId)
+            .find_map(|id| {
+                let place = world.place(id)?;
+                let cell = cell_of_grid(place.grid.as_ref()?, to)?;
+                Some((id, gate_at(place, cell)?))
+            })
+            .ok_or(BubbleError::CannotStep(to))?;
+        let mut roads: Vec<PlaceId> = world
+            .neighbours(at)
+            .into_iter()
+            .map(|(other, _)| other)
+            .filter(|&other| {
+                let key = world.place(other).map(|p| p.key.as_str());
+                world.place(at).and_then(|p| p.gate_for(key)) == Some(gate)
+            })
+            .collect();
+        // The road the party is on or left, when it comes in here.
+        let last = world.journey.or(world.off_road.map(|off| off.left));
+        roads.sort_by_key(|&other| !last.is_some_and(|j| j.from == other || j.to == other));
+        let mut refused = BubbleError::CannotStep(to);
+        for from in roads {
+            if let Some(closed) = world.closed_crossing(from, at) {
+                refused = BubbleError::Refused(closed);
+                continue;
+            }
+            let length = world
+                .road_between(from, at)
+                .map_or(1, |r| r.length.walk_minutes());
+            let mut after = world.clone();
+            let mut events = after
+                .apply(Command::JoinRoad {
+                    from,
+                    to: at,
+                    walked: Distance::from_walk_minutes(length.saturating_sub(1)),
+                })
+                .map_err(BubbleError::Refused)?;
+            events.extend(
+                after
+                    .apply(Command::WalkRoad {
+                        to: at,
+                        walked: Distance::from_walk_minutes(length),
+                    })
+                    .map_err(BubbleError::Refused)?,
+            );
+            *world = after;
+            let (cell, road) = party_cell(world, gen)?;
+            (self.party, self.road) = (cell, road);
+            return Ok(events);
+        }
+        Err(refused)
     }
 
     /// Sets out from the party's town on the road to `toward`, as
@@ -753,7 +995,7 @@ impl Bubble {
     /// One step off the road or across country, paid at the pace of the
     /// cell entered ([`crate::offroad`]).
     fn step_off(
-        &self,
+        &mut self,
         world: &mut World,
         gen: &WorldGen,
         to_cell: (i16, u8),
@@ -761,18 +1003,20 @@ impl Bubble {
         quarters: Option<u32>,
     ) -> Result<Vec<Event>, BubbleError> {
         let terrain = step_terrain(to_cell.1, gen.field().terrain(to.map_cell()));
-        world
+        let events = world
             .apply(Command::StepOffRoad {
                 cell: to,
                 quarters: quarters.unwrap_or(step_quarters(terrain)),
                 terrain,
             })
-            .map_err(BubbleError::Refused)
+            .map_err(BubbleError::Refused)?;
+        self.party = to;
+        self.road = None;
+        Ok(events)
     }
 
-    /// A step while off the road (step 36): on across country, or back onto
-    /// the road the party left, anywhere along it. Other roads and towns
-    /// are not entered from open country (`ASSUMPTION`).
+    /// A step while off the road (step 36): on across country, onto any road
+    /// anywhere along it, or into a town by its gate.
     fn step_across_country(
         &mut self,
         world: &mut World,
@@ -781,48 +1025,24 @@ impl Bubble {
         to: WorldCell,
         quarters: Option<u32>,
     ) -> Result<Vec<Event>, BubbleError> {
-        let off = world.off_road.ok_or(BubbleError::Stale)?;
+        let left = world.off_road.ok_or(BubbleError::Stale)?.left;
         if to_cell.1 & STAMP != 0 {
-            return Err(BubbleError::CannotStep(to));
+            return self.enter_by_gate(world, gen, to);
         }
-        if to_cell.1 & ROAD == 0 {
-            return self.step_off(world, gen, to_cell, to, quarters);
-        }
-        let left = off.left;
-        let (track, reversed) = journey_track(world, gen, left.from, left.to)?;
-        let key = |id: PlaceId| world.place(id).map(|p| p.key.clone()).unwrap_or_default();
-        let line =
-            gen.roads
-                .line(&key(left.from), &key(left.to))
-                .ok_or(BubbleError::NoRoadShape {
-                    from: left.from,
-                    to: left.to,
-                })?;
-        let only = RoadNet {
-            lines: vec![line.clone()],
-        };
-        if !only.is_road(to) {
-            return Err(BubbleError::CannotStep(to));
-        }
-        let line_length = track.length();
-        let on_line = track.nearest(to);
-        let along = if reversed {
-            line_length - on_line
+        let mut roads = if to_cell.1 & ROAD != 0 {
+            open_lines(world, lines_at(world, gen, to))?
         } else {
-            on_line
+            Vec::new()
         };
-        let walked = walked_for(along, line_length, left.length);
+        // Back onto the road it left, where that is one of them.
+        let own = world_line(world, gen, left.from, left.to).ok();
+        roads.sort_by_key(|&line| Some(line) != own);
         let mut events = self.step_off(world, gen, to_cell, to, quarters)?;
-        events.extend(
-            world
-                .apply(Command::ReturnToRoad { walked })
-                .map_err(BubbleError::Refused)?,
-        );
-        self.road = world.journey.map(|now| RoadSpot {
-            from: now.from,
-            to: now.to,
-            along,
-        });
+        // Something met on the last step is settled first; the next step
+        // along the road takes it.
+        if let (Some(line), None) = (roads.first(), &world.fight) {
+            events.extend(self.take_road(world, line, to)?);
+        }
         Ok(events)
     }
 

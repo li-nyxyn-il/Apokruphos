@@ -7,7 +7,8 @@
 //! to end. A choice the day has no room for is greyed out and says why.
 //!
 //! The guards at a gate use the same page to ask for an answer
-//! ([`varif_core::law`]).
+//! ([`varif_core::law`]), and so do robbers on the road
+//! ([`varif_core::robbers`]).
 //!
 //! PLACEHOLDER styling, as the closing page has.
 
@@ -17,18 +18,30 @@ use varif_core::{CaptivePage, Command};
 
 use super::fight::FightScreen;
 use super::hud::{BlocksTaps, BUTTON, INK};
-use super::journal::{DIM, PAGE};
+use super::journal::{PageScroll, DIM, PAGE};
 use crate::game::playback::PlaybackQueue;
-use crate::game::travel::HudNote;
+use crate::game::travel::{perform_actions, CaptivesOpen, HudAction, HudNote};
 use crate::game::{GameCommand, GameSet, GameWorld, Mode};
-use crate::input::{read_pointer, PointerGesture};
+use crate::input::{read_pointer, PageGesture, PointerGesture};
 
 /// The widest the text runs, in logical pixels. PLACEHOLDER.
 const PAGE_WIDTH: f32 = 560.0;
 
 /// The whole page, and what it was built from.
 #[derive(Component)]
-pub struct CaptivePanel(CaptivePage);
+pub struct CaptivePanel(Shown);
+
+/// The page, and whether it can be closed: one that waits for an answer
+/// cannot.
+#[derive(Clone, Debug, PartialEq)]
+struct Shown {
+    page: CaptivePage,
+    closes: bool,
+}
+
+/// Closes the page of the party's captives.
+#[derive(Component)]
+struct CloseButton;
 
 /// A choice that can be made now.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -43,11 +56,14 @@ pub struct CaptivityPlugin;
 impl Plugin for CaptivityPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<PointerGesture>()
+            .add_message::<PageGesture>()
+            .add_message::<HudAction>()
             .add_systems(
                 Update,
                 press_captive_buttons
                     .in_set(GameSet::Input)
-                    .after(read_pointer),
+                    .after(read_pointer)
+                    .before(perform_actions),
             )
             .add_systems(
                 Update,
@@ -67,6 +83,7 @@ fn show_captive_page(
     mode: Res<State<Mode>>,
     fight: Option<Res<FightScreen>>,
     queue: Option<Res<PlaybackQueue>>,
+    captives: Option<Res<CaptivesOpen>>,
     panels: Query<(Entity, &CaptivePanel)>,
 ) {
     let world = &game.0;
@@ -77,7 +94,16 @@ fn show_captive_page(
         || world.conversation.is_some()
         || world.pylgrym_dead()
         || matches!(mode.get(), Mode::Title | Mode::Editor);
-    let page = world.pressing_page().filter(|_| !hidden);
+    let pressing = world.pressing_page().map(|page| Shown {
+        page,
+        closes: false,
+    });
+    let looked_at = || {
+        captives.filter(|open| open.0)?;
+        let page = world.captives_page()?;
+        Some(Shown { page, closes: true })
+    };
+    let page = pressing.or_else(looked_at).filter(|_| !hidden);
     let mut up = false;
     for (panel, shown) in &panels {
         if Some(&shown.0) == page.as_ref() {
@@ -100,7 +126,7 @@ fn words(text: impl Into<String>, size: f32, colour: Color) -> impl Bundle {
     )
 }
 
-fn spawn_page(commands: &mut Commands, page: CaptivePage) {
+fn spawn_page(commands: &mut Commands, shown: Shown) {
     commands
         .spawn((
             Node {
@@ -111,77 +137,115 @@ fn spawn_page(commands: &mut Commands, page: CaptivePage) {
                 bottom: Val::Px(0.0),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                row_gap: Val::Px(8.0),
-                padding: UiRect::all(Val::Px(16.0)),
+                overflow: Overflow::scroll_y(),
                 ..default()
             },
+            (PageScroll, ScrollPosition::default()),
             BackgroundColor(PAGE),
             // Above the HUD, below the journal and the closing page.
             GlobalZIndex(15),
             BlocksTaps,
             Name::new("Captive page"),
         ))
-        .with_children(|panel| {
-            panel.spawn(words(page.title.clone(), 32.0, INK));
-            panel
-                .spawn(Node {
-                    max_width: Val::Px(PAGE_WIDTH),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: Val::Px(6.0),
-                    margin: UiRect::vertical(Val::Px(10.0)),
-                    ..default()
-                })
-                .with_children(|text| {
-                    for line in &page.lines {
-                        text.spawn(words(line.clone(), 17.0, INK));
-                    }
-                });
-            for option in &page.choices {
-                let colour = if option.why_not.is_some() { DIM } else { INK };
-                let mut button = panel.spawn((
-                    Node {
-                        max_width: Val::Px(PAGE_WIDTH),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        padding: UiRect::axes(Val::Px(18.0), Val::Px(9.0)),
-                        ..default()
-                    },
-                    BackgroundColor(BUTTON),
-                    children![words(option.label.clone(), 16.0, colour)],
-                ));
-                match &option.why_not {
-                    Some(why) => {
-                        button.with_child(words(why.clone(), 13.0, DIM));
-                    }
-                    None => {
-                        button.insert(CaptiveButton(option.command.clone()));
-                    }
-                }
-            }
-            panel.spawn((words("", 14.0, DIM), CaptiveNote));
+        .with_children(|screen| {
+            // In the middle of the screen, or from its top when it is longer.
+            let mut column = screen.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.0,
+                row_gap: Val::Px(8.0),
+                margin: UiRect::vertical(Val::Auto),
+                padding: UiRect::all(Val::Px(16.0)),
+                ..default()
+            });
+            column.with_children(|panel| spawn_column(panel, &shown));
         })
-        .insert(CaptivePanel(page));
+        .insert(CaptivePanel(shown));
 }
 
-/// A tap on one of the page's choices.
+fn spawn_column(panel: &mut ChildSpawnerCommands, shown: &Shown) {
+    let page = &shown.page;
+    panel.spawn(words(page.title.clone(), 32.0, INK));
+    panel
+        .spawn(Node {
+            max_width: Val::Px(PAGE_WIDTH),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Px(6.0),
+            margin: UiRect::vertical(Val::Px(10.0)),
+            ..default()
+        })
+        .with_children(|text| {
+            for line in &page.lines {
+                text.spawn(words(line.clone(), 17.0, INK));
+            }
+        });
+    for option in &page.choices {
+        let colour = if option.why_not.is_some() { DIM } else { INK };
+        let mut button = panel.spawn((
+            Node {
+                max_width: Val::Px(PAGE_WIDTH),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                padding: UiRect::axes(Val::Px(18.0), Val::Px(9.0)),
+                ..default()
+            },
+            BackgroundColor(BUTTON),
+            children![words(option.label.clone(), 16.0, colour)],
+        ));
+        match &option.why_not {
+            Some(why) => {
+                button.with_child(words(why.clone(), 13.0, DIM));
+            }
+            None => {
+                button.insert(CaptiveButton(option.command.clone()));
+            }
+        }
+    }
+    if shown.closes {
+        panel.spawn((
+            Node {
+                padding: UiRect::axes(Val::Px(18.0), Val::Px(9.0)),
+                ..default()
+            },
+            BackgroundColor(BUTTON),
+            CloseButton,
+            children![words("Close", 16.0, INK)],
+        ));
+    }
+    panel.spawn((words("", 14.0, DIM), CaptiveNote));
+}
+
+/// A tap on one of the page's choices. A page opened from the bar has the
+/// pointer to itself, so its taps come as [`PageGesture`]s.
 fn press_captive_buttons(
     mut gestures: MessageReader<PointerGesture>,
+    mut page_gestures: MessageReader<PageGesture>,
     windows: Query<&Window, With<PrimaryWindow>>,
     buttons: Query<(&CaptiveButton, &ComputedNode, &UiGlobalTransform)>,
+    close: Query<(&ComputedNode, &UiGlobalTransform), With<CloseButton>>,
     mut orders: MessageWriter<GameCommand>,
+    mut actions: MessageWriter<HudAction>,
 ) {
     let scale = windows.single().map_or(1.0, Window::scale_factor);
-    for gesture in gestures.read() {
-        let PointerGesture::Tap { at } = gesture else {
-            continue;
-        };
+    let taps = gestures.read().filter_map(|gesture| match gesture {
+        PointerGesture::Tap { at } => Some(*at),
+        _ => None,
+    });
+    let page_taps = page_gestures.read().filter_map(|gesture| match gesture {
+        PageGesture::Tap { at } => Some(*at),
+        _ => None,
+    });
+    for at in taps.chain(page_taps) {
+        let at = at * scale;
         let pressed = buttons
             .iter()
-            .find(|(_, node, transform)| node.contains_point(**transform, *at * scale));
+            .find(|(_, node, transform)| node.contains_point(**transform, at));
         if let Some((button, ..)) = pressed {
             orders.write(GameCommand(button.0.clone()));
+        }
+        if close.iter().any(|(node, to)| node.contains_point(*to, at)) {
+            actions.write(HudAction::Captives);
         }
     }
 }
@@ -272,19 +336,31 @@ mod tests {
     /// Taps the button for `choice`, laid out by hand as no UI layout runs
     /// here.
     fn press(app: &mut App, choice: CaptiveChoice) {
+        let wanted = Command::Captive(choice);
+        tap(app, move |button| button.0 == wanted);
+    }
+
+    /// Clicks the mouse on the button `wanted` picks.
+    fn tap(app: &mut App, wanted: impl Fn(&CaptiveButton) -> bool) {
         let world = app.world_mut();
         let (entity, _) = world
             .query::<(Entity, &CaptiveButton)>()
             .iter(world)
-            .find(|(_, button)| button.0 == Command::Captive(choice.clone()))
+            .find(|(_, button)| wanted(button))
             .expect("the button is there");
         let mut button = world.entity_mut(entity);
         button.get_mut::<ComputedNode>().unwrap().size = Vec2::new(100.0, 40.0);
         *button.get_mut::<UiGlobalTransform>().unwrap() =
             UiGlobalTransform::from_translation(Vec2::new(200.0, 200.0));
-        world.write_message(PointerGesture::Tap {
-            at: Vec2::new(210.0, 205.0),
-        });
+        let mut windows = world.query::<&mut Window>();
+        let mut window = windows.single_mut(world).unwrap();
+        window.set_cursor_position(Some(Vec2::new(210.0, 205.0)));
+        let mut mouse = world.resource_mut::<ButtonInput<MouseButton>>();
+        mouse.press(MouseButton::Left);
+        app.update();
+        let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        mouse.release(MouseButton::Left);
+        mouse.clear();
         run(app, 4);
     }
 
@@ -323,6 +399,31 @@ mod tests {
             press(&mut app, CaptiveChoice::Wait);
         }
         assert!(!world(&app).is_held());
+        assert_eq!(panels(&mut app), 0);
+    }
+
+    /// The party's own captives are on the same page, opened and closed from
+    /// the bar, and gone with the last of them.
+    #[test]
+    fn the_party_looks_at_its_captives() {
+        let mut app = game(crate::load_game_world("../../data/world").unwrap());
+        let person = world(&app).person_by_key("stablehand-maphlia-leukes");
+        let person = person.unwrap();
+        send(
+            &mut app,
+            Command::Debug(DebugCommand::TakeCaptive { person }),
+        );
+        assert_eq!(panels(&mut app), 0);
+        for up in [1, 0, 1] {
+            app.world_mut().write_message(HudAction::Captives);
+            run(&mut app, 3);
+            assert_eq!(panels(&mut app), up);
+        }
+        let deal = varif_core::CaptiveDeal::Release;
+        let release = Command::Captives { person, deal };
+        assert!(open(&mut app).contains(&release));
+        tap(&mut app, |button| button.0 == release);
+        assert!(world(&app).captives().is_empty());
         assert_eq!(panels(&mut app), 0);
     }
 

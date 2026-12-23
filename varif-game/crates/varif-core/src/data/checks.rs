@@ -1,6 +1,8 @@
 //! Checks on dialogue trees, topics, conditions and actions.
 
 use super::*;
+use crate::favor::{beyond_book, grave_act_in, CHOSEN, FORSAKEN};
+use crate::mythos::MAX_TALE_SIZE;
 
 /// Checks a dialogue tree and reports the first problem found. `sprites` are
 /// the person's pictures, `place_sites` the keys of the sites in their
@@ -83,6 +85,11 @@ pub fn check_topics(
             check_flag(flag)?;
         }
         check_choice(&topic.choice, place_sites, factions)?;
+        if topic.at == crate::dialogue::TopicPlace::Opening {
+            for action in &topic.choice.actions {
+                check_unasked_action(action, factions)?;
+            }
+        }
         if let Some(next) = &topic.choice.next {
             let known = next == crate::quest::BACK
                 || next.contains('/')
@@ -121,6 +128,18 @@ pub(super) fn check_knowledge(knowledge: &Knowledge) -> Result<(), TreeProblem> 
     knowledge
         .check()
         .map_err(|error| TreeProblem::BadKnowledge(error.to_string()))
+}
+
+/// [`check_action`] for an action that runs without the player choosing it,
+/// where nothing could warn them of a grave act.
+pub(crate) fn check_unasked_action(
+    action: &Action,
+    factions: &[FactionId],
+) -> Result<(), TreeProblem> {
+    if let Some(key) = grave_act_in(std::slice::from_ref(action)) {
+        return Err(TreeProblem::UnwarnedGraveAct(key.to_string()));
+    }
+    check_action(action, factions)
 }
 
 /// Reports an action that would fail every time it is picked. Quest,
@@ -164,6 +183,22 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         Action::ChangeHostility { toward, .. } if !factions.contains(toward) => {
             Err(TreeProblem::UnknownFaction(toward.key().to_string()))
         }
+        Action::GraveAct(key) => match beyond_book().grave_act(key) {
+            Some(_) => Ok(()),
+            None => Err(TreeProblem::UnknownGraveAct(key.clone())),
+        },
+        Action::Insight(key) => match beyond_book().insight(key) {
+            Some(_) => Ok(()),
+            None => Err(TreeProblem::UnknownInsight(key.clone())),
+        },
+        Action::StartTale { size, .. } if !(1..=MAX_TALE_SIZE).contains(size) => {
+            Err(TreeProblem::BadTaleSize(*size))
+        }
+        Action::StartTale { key, text, at, .. } => {
+            blank(key, "a tale's key")?;
+            blank(text, "a tale's words")?;
+            at.as_ref().map_or(Ok(()), |at| blank(at, "a place's key"))
+        }
         Action::SetFlag(flag) | Action::ClearFlag(flag) => check_flag(flag),
         Action::WriteJournal(text) if text.trim().is_empty() => Err(TreeProblem::BlankJournal),
         Action::WriteJournal(_) => Ok(()),
@@ -206,6 +241,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::Pay { .. }
         | Action::RepayDebt
         | Action::AnswerToLaw { .. }
+        | Action::GiveUpCaptive { .. }
         | Action::StartCombat => Ok(()),
     }
 }
@@ -236,6 +272,11 @@ pub(crate) fn check_condition(
             blank(objective, "an objective's key")
         }
         Condition::HasTopic(topic) => blank(topic, "a topic's key"),
+        Condition::Favor { at_least, .. } if !(FORSAKEN..=CHOSEN).contains(at_least) => {
+            Err(TreeProblem::BadStanding(*at_least))
+        }
+        Condition::Favor { .. } => Ok(()),
+        Condition::HeardTale(key) => blank(key, "a tale's key"),
         Condition::Interpreted { by: Some(person) } => blank(person, "a person's key"),
         Condition::PersonDead(person) => blank(person, "a person's key"),
         Condition::About { person, cond } => {
@@ -300,6 +341,8 @@ pub(crate) fn check_condition(
         | Condition::NpcHas { .. }
         | Condition::CanPay { .. }
         | Condition::Tongue(_)
+        | Condition::Mythos(_)
+        | Condition::KnownFor(_)
         | Condition::Interpreted { by: None }
         | Condition::AkstadaUp(_) => Ok(()),
     }

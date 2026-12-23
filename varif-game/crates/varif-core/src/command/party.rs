@@ -10,7 +10,7 @@ impl World {
     /// Takes `id` into the party. `anyway` skips the check that they are
     /// recruitable, for the dialogue action. What joining overwrites is set
     /// aside for [`World::dismiss`], and a dismissed mark is cleared.
-    pub(super) fn join(&mut self, id: PersonId, anyway: bool) -> Result<Vec<Event>, CommandError> {
+    pub(crate) fn join(&mut self, id: PersonId, anyway: bool) -> Result<Vec<Event>, CommandError> {
         let at = self.party_at;
         let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
         if person.in_party {
@@ -24,6 +24,7 @@ impl World {
         }
         self.npc_walks.remove(&id);
         let person = &mut self.people[id.index()];
+        person.captive = None;
         person.before_joining = Some(BeforeJoining {
             role: person.sheet.as_ref().map(|sheet| sheet.role),
             primary: person.sheet.as_ref().map(|sheet| sheet.primary.clone()),
@@ -80,7 +81,6 @@ impl World {
             return Err(CommandError::NotFollowing);
         }
         let (at, site) = (self.party_at, self.party_site);
-        let (hour, minute) = (self.absolute_hour(), self.absolute_minute());
 
         let person = &mut self.people[id.index()];
         person.in_party = false;
@@ -117,6 +117,21 @@ impl World {
                 person.site = site;
             }
         }
+        let home = self.sent_home(id);
+        self.keep_animals_of(id);
+        Ok(vec![Event::Dismissed {
+            person: id,
+            at,
+            home,
+            on: self.date,
+        }])
+    }
+
+    /// `id` sets off home from where the party is. Returns where that is.
+    pub(crate) fn sent_home(&mut self, id: PersonId) -> PlaceId {
+        let (at, site) = (self.party_at, self.party_site);
+        let (hour, minute) = (self.absolute_hour(), self.absolute_minute());
+        let person = &mut self.people[id.index()];
         // Home is where the schedule has them now (the end of the road, if
         // it has them travelling), or else the post just given back.
         let (home, home_site) = match person.schedule.at(hour) {
@@ -134,12 +149,6 @@ impl World {
             to_site: home_site,
             since: minute,
         });
-        self.keep_animals_of(id);
-        Ok(vec![Event::Dismissed {
-            person: id,
-            at,
-            home,
-            on: self.date,
-        }])
+        home
     }
 }

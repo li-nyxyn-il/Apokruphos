@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::character::{Akstada, Item, ItemType};
 use crate::faction::{FactionId, RoleId};
+use crate::favor::Beyond;
 use crate::ids::PersonId;
 use crate::interpret::Understanding;
 use crate::knowledge::Knowledge;
+use crate::mythos::Tone;
 use crate::npc::{Bucket, DialogueLine};
 use crate::quest::Outcome;
 use crate::rites::LIFT_HAUNT_SILVER;
@@ -258,6 +260,19 @@ pub enum Condition {
     Interpreted {
         by: Option<String>,
     },
+    /// The Mythos Level the player is known at where the party is, from 0 to
+    /// 5 ([`World::mythos_at`]).
+    Mythos(Compare),
+    /// The player is known here more for tales of this kind.
+    KnownFor(Tone),
+    /// The tale with this key has reached the place the party is at.
+    HeardTale(String),
+    /// The player stands at least this well with a Beyond, from -1 (Forsaken)
+    /// to 3 (Chosen). `at_least: 0` asks that they are not forsaken.
+    Favor {
+        beyond: Beyond,
+        at_least: i32,
+    },
     /// A flag is set in the world.
     Flag(String),
     /// The world clock is in the hours, ends included. Wraps past midnight
@@ -341,6 +356,12 @@ pub enum Action {
     /// days, or half the price.
     AnswerToLaw {
         pay: bool,
+    },
+    /// The party gives one of its captives, by key, to the NPC
+    /// ([`crate::captives`]): for a ransom, or to the law.
+    GiveUpCaptive {
+        captive: String,
+        ransom: bool,
     },
     /// Made from nothing and given to the player.
     GrantItem(Item),
@@ -435,6 +456,25 @@ pub enum Action {
     },
     /// Leaves an open wound on the player.
     WoundPlayer(crate::combat::Severity),
+    /// Starts a tale of something the player did ([`crate::mythos`]), at a
+    /// place by key, or where the party is. Told once, by its key.
+    StartTale {
+        key: String,
+        /// What the player did, to follow "You".
+        text: String,
+        #[serde(default)]
+        at: Option<String>,
+        tone: Tone,
+        /// From 1 to 3.
+        size: u32,
+    },
+    /// The player does something that offends a Beyond, by its key in
+    /// `data/beyonds.ron` ([`crate::favor`]). The choice it is on asks the
+    /// player again, with a warning, before anything on it is done.
+    GraveAct(String),
+    /// The player understands a Divine Insight, by its key in
+    /// `data/beyonds.ron`.
+    Insight(String),
 }
 
 /// What a merchant is asked to open a trade, offered at every hub after the
@@ -475,6 +515,27 @@ pub(crate) fn repay_choice(copper: u32) -> Choice {
         ),
         when: Condition::Always,
         actions: vec![Action::RepayDebt],
+        next: Some(crate::quest::BACK.to_string()),
+    }
+}
+
+/// What the player says to hand a captive to the law, or to have a ransom for
+/// them, offered at every hub of someone who would take them. PLACEHOLDER
+/// words.
+pub(crate) fn captive_choice(key: &str, name: &str, ransom: Option<u32>) -> Choice {
+    Choice {
+        text: match ransom {
+            Some(copper) => format!(
+                "{name} is yours again for {}.",
+                crate::text::coins_text(copper)
+            ),
+            None => format!("I have brought you {name}. Judge them."),
+        },
+        when: Condition::Always,
+        actions: vec![Action::GiveUpCaptive {
+            captive: key.to_string(),
+            ransom: ransom.is_some(),
+        }],
         next: Some(crate::quest::BACK.to_string()),
     }
 }
@@ -610,6 +671,13 @@ impl Condition {
                 by.as_ref()
                     .is_none_or(|key| world.person_by_key(key) == Some(interpreter))
             }),
+            Condition::Mythos(cmp) => cmp.holds(world.mythos_at(world.party_at).level),
+            Condition::KnownFor(tone) => world.mythos_at(world.party_at).tone == Some(*tone),
+            Condition::HeardTale(key) => {
+                let heard = world.tales_at(world.party_at);
+                heard.iter().any(|tale| &tale.key == key)
+            }
+            Condition::Favor { beyond, at_least } => world.favor.standing(*beyond) >= *at_least,
             Condition::Flag(flag) => world.flags.contains(flag),
             Condition::HourBetween { from, to } => {
                 if from <= to {

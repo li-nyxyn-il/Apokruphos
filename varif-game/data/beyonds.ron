@@ -1,0 +1,115 @@
+// The nine Beyonds as Divine Favor has them (levelling, step R7). Built into
+// the program, so a change needs a rebuild.
+//
+// `amount` is the whole gift, given at Favoured, and half of it is given at
+// Noticed, so it must be even. `{}` in `gift` is the number the player has.
+// `graves` are the acts that offend, by the key a dialogue choice names in
+// GraveAct("..."). A warning is spoken by a companion, or thought by the
+// player when they travel alone, before the act is done.
+//
+// PLACEHOLDER: every amount, and every warning's words.
+// ASSUMPTION (Casimir approved these as guesses, 22 Dec 2026): what offends.
+(
+    beyonds: [
+        (
+            beyond: Grymsiere,
+            of: "blood and graves",
+            amount: 20,
+            gift: "Your wounds heal {}% faster.",
+            graves: [
+                (key: "rob-the-dead", act: "robbed the dead", warning: "The dead have nothing left but what they were buried in. Leave it with them."),
+                (key: "betray-your-line", act: "betrayed your own Line", warning: "That is your own blood you are selling."),
+            ],
+        ),
+        (
+            beyond: Phionyx,
+            of: "life and beginnings",
+            amount: 4,
+            gift: "A night's rest restores {} more health.",
+            graves: [
+                (key: "kill-the-yielded", act: "killed someone who had yielded", warning: "They yielded. This is not a fight any more."),
+            ],
+        ),
+        (
+            beyond: Drake,
+            of: "law, mountains and the past",
+            amount: 20,
+            gift: "Rough ground tires you {}% less.",
+            graves: [
+                (key: "break-an-oath", act: "broke an oath", warning: "You gave your word on this."),
+            ],
+        ),
+        (
+            beyond: Khaska,
+            of: "wisdom",
+            amount: 20,
+            gift: "Study teaches you {}% more.",
+            graves: [
+                (key: "destroy-a-text", act: "destroyed a text", warning: "Once that is gone, nobody will ever read it again."),
+                (key: "teach-a-falsehood", act: "taught what you knew was false", warning: "You know that is not true, and they will believe you."),
+            ],
+        ),
+        (
+            beyond: Khodos,
+            of: "war and the law of battle",
+            amount: 10,
+            gift: "You are {} points likelier to hit in the first round of a fight.",
+            graves: [
+                (key: "break-a-truce", act: "attacked under truce", warning: "They came here under truce."),
+            ],
+        ),
+        (
+            beyond: Jhaspyr,
+            of: "sun and change",
+            amount: 10,
+            gift: "Travel by daylight tires you {}% less.",
+            graves: [
+                (key: "keep-in-bondage", act: "kept someone in bondage", warning: "You could let them go. You would be choosing not to."),
+            ],
+        ),
+        (
+            beyond: Ilys,
+            of: "moon and dreams",
+            amount: 20,
+            gift: "Spirits drain {}% less resilience from you.",
+            graves: [
+                (key: "harm-the-sleeping", act: "harmed someone asleep", warning: "They are asleep."),
+            ],
+        ),
+        (
+            beyond: Baldyro,
+            of: "the senses",
+            amount: 10,
+            gift: "You notice a stalking animal {} cells further off.",
+            graves: [
+                (key: "maim-for-sport", act: "maimed for sport", warning: "There is no use in this but the pleasure of it."),
+            ],
+        ),
+        // Demios has no offence: "unclear, and perhaps nothing".
+        (
+            beyond: Demios,
+            of: "fear and frenzy",
+            amount: 10,
+            gift: "Your foes break {} points of morale sooner.",
+            graves: [],
+        ),
+    ],
+
+    // The Divine Insights: each is understood once, and raises its Beyond by
+    // one. An ordinary one stops at Favoured; one with `chosen: true` is the
+    // story's, and can reach Chosen.
+    //
+    // CASIMIR: every `text` is yours to write. While one is blank the game
+    // says only that something was understood.
+    insights: [
+        // Heard at the Ceremonies of the Feasts at Yhlgrym, where in A Pylgrym's
+        // Plight a senior Kraiark shares some wisdom from his studies. Any of
+        // the four nights whose teaching is not written yet brings it (The Rite
+        // of Initiation).
+        (key: "feasts-of-yhlgrym", beyond: Grymsiere, text: ""),
+        // For getting the eleven off the barge (River Market Manifests).
+        (key: "eleven-ashore", beyond: Jhaspyr, text: ""),
+        // For keeping the old woman's reading (Mother Wenna's Reading).
+        (key: "the-old-reading", beyond: Ilys, text: ""),
+    ],
+)

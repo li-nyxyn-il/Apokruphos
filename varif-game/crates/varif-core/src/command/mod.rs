@@ -236,17 +236,27 @@ pub enum Command {
     /// time ([`crate::offroad`]), and `terrain` the ground it crosses, for
     /// fatigue. Whole minutes pass as the quarters add up, with the daily
     /// encounter roll off the road ([`crate::OFF_ROAD_ENCOUNTER_CHANCE`]).
-    /// From a road, the journey waits to be taken up again with
-    /// [`Command::ReturnToRoad`]. On foot only.
+    /// The journey it stepped off is kept as [`crate::OffRoad::left`]. On
+    /// foot only.
     StepOffRoad {
         cell: crate::space::WorldCell,
         quarters: u32,
         terrain: Terrain,
     },
-    /// Back onto the road the party stepped off, `walked` along it from
-    /// where its journey set out (C2 step 36). Takes no time: the step onto
-    /// the road cell was paid with [`Command::StepOffRoad`].
-    ReturnToRoad { walked: Distance },
+    /// Take the road from `from` to `to`, `walked` along it, with the party
+    /// walking toward `to`: from open country, or from another road where the
+    /// two meet. Takes no time: the way to it was paid with
+    /// [`Command::StepOffRoad`] or by walking the other road.
+    JoinRoad {
+        from: PlaceId,
+        to: PlaceId,
+        walked: Distance,
+    },
+    /// Step to the next-door cell `cell` (column, row) of the town grid: the
+    /// town walked a cell at a time in the generated world
+    /// ([`crate::Bubble::step`]). `quarters` is what the step costs in
+    /// quarter-seconds of game time ([`crate::offroad`]).
+    StepInTown { cell: (u32, u32), quarters: u32 },
     /// Travel from now on in `mode`: on foot, on horseback, which takes a
     /// horse for each member, or by caravan, which takes a wagon at hand and
     /// two oxen ([`World::missing_for`]).
@@ -281,6 +291,10 @@ pub enum Command {
     /// camp with a companion fluent in it, or a day at a nedia that teaches
     /// it ([`World::lessons`]).
     Study { tongue: Tongue },
+    /// The player does penance to the Beyond whose krypt they stand in, when
+    /// it has forsaken them: [`crate::favor::PENANCE_HOURS`] hours for each
+    /// grave act ([`crate::favor`]).
+    DoPenance,
     /// The player spends a point on the next rank of a skill
     /// ([`crate::skills`]).
     RaiseSkill { skill: Skill },
@@ -485,6 +499,15 @@ pub enum Command {
     /// While the guards at a gate have stopped the party ([`crate::law`]):
     /// the player's answer.
     AnswerGuards(crate::law::LawChoice),
+    /// While robbers have stopped the party on the road
+    /// ([`crate::robbers`]): the player's answer.
+    AnswerRobbers(crate::robbers::RobberChoice),
+    /// Let one of the party's captives go, take them in, or kill them
+    /// ([`crate::captives`]).
+    Captives {
+        person: PersonId,
+        deal: crate::captives::CaptiveDeal,
+    },
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -520,6 +543,8 @@ impl World {
         let mut events = result?;
         self.captor_relents(&mut events);
         self.settle_stop(&mut events);
+        self.settle_holdup();
+        self.settle_captives(&mut events);
         self.start_journey(today);
         // The quests stop with the Pylgrym.
         if outer && !self.pylgrym_dead() {
@@ -569,7 +594,7 @@ impl World {
                 return Err(CommandError::InConversation);
             }
         }
-        if self.is_stopped() && !open_at_a_gate(&command) {
+        if self.is_barred() && !open_while_barred(&command) {
             return Err(CommandError::Stopped);
         }
         // Being held stands in for the checks of the road below: the party
@@ -579,18 +604,8 @@ impl World {
                 return Err(CommandError::Held);
             }
         } else if self.off_road.is_some()
-            && matches!(
-                command,
-                Command::Travel { .. }
-                    | Command::WalkRoad { .. }
-                    | Command::MakeCamp
-                    | Command::Rest
-                    | Command::PackUp
-                    | Command::Wait { .. }
-                    | Command::Step
-            )
+            && matches!(command, Command::Travel { .. } | Command::WalkRoad { .. })
         {
-            // ASSUMPTION: camping and waiting off the road come later.
             return Err(CommandError::OffTheRoad);
         }
         if !self.is_held()
@@ -600,7 +615,7 @@ impl World {
                 Command::Travel { .. }
                     | Command::WalkRoad { .. }
                     | Command::StepOffRoad { .. }
-                    | Command::ReturnToRoad { .. }
+                    | Command::JoinRoad { .. }
                     | Command::MakeCamp
                     | Command::Rest
                     | Command::Study { .. }
@@ -646,6 +661,9 @@ impl World {
                     | Command::SpeakRite { .. }
                     | Command::SetWatch { .. }
                     | Command::Captive(..)
+                    | Command::AnswerGuards(..)
+                    | Command::AnswerRobbers(..)
+                    | Command::Captives { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -658,7 +676,8 @@ impl World {
                 quarters,
                 terrain,
             } => self.step_off_road(cell, quarters, terrain),
-            Command::ReturnToRoad { walked } => self.return_to_road(walked),
+            Command::JoinRoad { from, to, walked } => self.join_road(from, to, walked),
+            Command::StepInTown { cell, quarters } => self.step_in_town(cell, quarters),
             Command::SetTravelMode { mode } => {
                 if self.ride.is_some() {
                     return Err(CommandError::InCaravan);
@@ -675,6 +694,7 @@ impl World {
             Command::Rest => self.rest(),
             Command::Sleep => self.sleep(),
             Command::Study { tongue } => self.study(tongue),
+            Command::DoPenance => self.do_penance(),
             Command::RaiseSkill { skill } => {
                 let raised = self.raise_player_skill(skill);
                 raised
@@ -745,6 +765,8 @@ impl World {
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::Captive(choice) => self.captive(choice),
             Command::AnswerGuards(choice) => self.answer_guards(choice),
+            Command::AnswerRobbers(choice) => self.answer_robbers(choice),
+            Command::Captives { person, deal } => self.deal_with_captive(person, deal),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
@@ -755,11 +777,11 @@ impl World {
     }
 }
 
-/// Whether the party can do this while the guards at a gate wait for an
+/// Whether the party can do this while guards or robbers wait for an
 /// answer: answer them, or what a captive could but talk and wait.
-fn open_at_a_gate(command: &Command) -> bool {
+fn open_while_barred(command: &Command) -> bool {
     match command {
-        Command::AnswerGuards(..) => true,
+        Command::AnswerGuards(..) | Command::AnswerRobbers(..) => true,
         Command::Captive(..) => false,
         other => open_to_a_captive(other),
     }

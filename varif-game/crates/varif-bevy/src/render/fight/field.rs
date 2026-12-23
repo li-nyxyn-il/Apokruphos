@@ -437,6 +437,9 @@ pub fn status_line(world: &VarifWorld, screen: &FightScreen, book: &PlanBook) ->
         return screen.log.last().cloned().unwrap_or_default();
     };
     if let Some(due) = fate_due(world) {
+        if let Some(warning) = world.fate_warning() {
+            return format!("{warning} Choose it again if you mean it.");
+        }
         let name = screen.board.as_ref().map_or("?", |b| b.name(due));
         let barred = if spared_by_the_story(world) {
             format!(" Kill: \u{201c}{NOT_BY_YOU}\u{201d}")

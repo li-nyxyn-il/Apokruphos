@@ -10,12 +10,14 @@ use std::sync::Arc;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::{Bubble, BubbleError, PlaceId, World as VarifWorld, WorldCell, WorldGen};
+use varif_core::{
+    travel_toward, Bubble, BubbleError, PlaceId, World as VarifWorld, WorldCell, WorldGen,
+};
 
 use super::commands::{apply_commands, CommandRefused, CoreEvent};
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
-use super::travel::{perform_actions, HudAction, HudNote, MapOpen};
+use super::travel::{perform_actions, HudAction, HudNote, MapOpen, LONGEST_ORDER};
 use super::world_res::{GameWorld, WorldGeneration};
 use super::GameSet;
 use crate::render::view3d::ground::built_in_ground;
@@ -65,6 +67,12 @@ pub enum LevelAction {
     DropIn,
     /// Pull back out from the active bubble to the strategy view.
     PullOut,
+    /// Leave the ground for the strategy view because the party has travelled
+    /// on: the bubble no longer says where it is.
+    LeaveGround,
+    /// Travel from where the party stands, on a road or off it, by the
+    /// quickest way to `PlaceId` ([`travel_toward`]).
+    TakeRoad(PlaceId),
     /// Set out from the party's current town along the shaped road to `PlaceId`.
     SetOut(PlaceId),
     /// Step the party to an adjacent [`WorldCell`] in the active bubble.
@@ -151,6 +159,10 @@ pub struct FreeWalk {
     /// From the cell's centre, in cells, x east and y south; each in
     /// `[-0.5, 0.5]`.
     pub offset: Vec2,
+    /// The way the player is walking this frame, as a unit vector in cells,
+    /// or `None` when standing. The party faces this way, whatever its
+    /// place does at a cell's edge or along a wall.
+    pub way: Option<Vec2>,
     /// How far the party has walked since its last step, in cells.
     walked: f32,
     /// Game time walked and not yet paid, in quarter-seconds: what rounding
@@ -255,6 +267,14 @@ impl FreeWalk {
             owed,
         });
         Some((to, quarters))
+    }
+
+    /// The offset in `party`'s cell that a step just taken there leads to,
+    /// on the frame before [`FreeWalk::settle`] moves the walk there.
+    pub fn stepping_to(&self, party: WorldCell) -> Option<Vec2> {
+        self.pending
+            .filter(|step| step.to == party)
+            .map(|step| step.offset)
     }
 
     /// Back to the cell's centre, as a fight wants.
@@ -417,6 +437,7 @@ fn read_level_keys(
         return;
     };
     let mode_val = mode.as_deref().map(|m| *m.get());
+    walk.way = None;
     if matches!(mode_val, Some(Mode::Title | Mode::Editor)) {
         return;
     }
@@ -464,6 +485,7 @@ fn read_level_keys(
     let Some(way) = walk_direction(forward, right, yaw) else {
         return;
     };
+    walk.way = Some(way);
     let sprint = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let rate = WALK_CELLS_PER_SECOND * if sprint { WALK_SPRINT } else { 1.0 };
     let active = bubble.0.as_ref();
@@ -694,6 +716,29 @@ fn apply_level_actions(
                         if let Some(note) = note.as_mut() {
                             note.0 = Some(format!("Pulled out: {err}."));
                         }
+                    }
+                }
+            }
+            LevelAction::LeaveGround => {
+                bubble.0 = None;
+                if let Some(open) = map_open.as_mut() {
+                    open.set_if_neq(MapOpen(true));
+                }
+            }
+            LevelAction::TakeRoad(dest) => {
+                if busy {
+                    continue;
+                }
+                match travel_toward(&mut game.0, &ground.gen, dest, LONGEST_ORDER) {
+                    Ok(ev) => {
+                        events.write_batch(ev.into_iter().map(CoreEvent));
+                        bubble.0 = None;
+                        if let Some(open) = map_open.as_mut() {
+                            open.set_if_neq(MapOpen(true));
+                        }
+                    }
+                    Err(err) => {
+                        refused.write(CommandRefused(err));
                     }
                 }
             }

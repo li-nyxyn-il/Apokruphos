@@ -404,9 +404,13 @@ pub(crate) fn stand_at_camp(
 /// Where the free walk stands, from the centre of the party's `cell`, in
 /// cells. On the frame the core takes a step the walk still measures from
 /// the cell it left (it catches up on the next frame), so its place is
-/// moved over to the new cell rather than dropped to the new cell's centre,
-/// which made the view jump at every cell crossed (playtest of 16 Dec).
+/// where the step leads. The new cell's centre made the view jump at every
+/// cell crossed (playtest of 16 Dec), and the edge the walk is held at until
+/// then moved it one axis at a time (playtest of 23 Dec).
 pub fn party_offset(free: &crate::game::level::FreeWalk, cell: WorldCell) -> Vec2 {
+    if let Some(offset) = free.stepping_to(cell) {
+        return offset;
+    }
     match free.cell {
         Some(here) if here.x.abs_diff(cell.x) <= 1 && here.y.abs_diff(cell.y) <= 1 => {
             free.offset + Vec2::new((here.x - cell.x) as f32, (here.y - cell.y) as f32)
@@ -670,6 +674,11 @@ pub(crate) mod tests {
             Vec2::new(-0.5, -0.2)
         );
         assert_eq!(party_offset(&free, WorldCell::new(40, 40)), Vec2::ZERO);
+        // Walked over the edge at a slant, it goes the whole way at once.
+        free.offset = Vec2::new(0.4, -0.2);
+        let (to, _) = free.advance(Vec2::new(0.3, -0.1), |_| None).unwrap();
+        let place = party_offset(&free, to);
+        assert!((place - Vec2::new(-0.3, -0.3)).length() < 1e-5, "{place}");
     }
 
     #[test]

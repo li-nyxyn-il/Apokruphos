@@ -40,10 +40,10 @@ use varif_core::pump;
 use varif_core::text::{event_line, person_name, site_name, tongue_note};
 use varif_core::trade::regard_words;
 use varif_core::{
-    load_world_with_quests, read_factions_file, trade_book, Command, CrossingState, Distance,
-    EquipSlot, Event, GameMinutes, GameSave, Itinerary, Knowledge, MapCell, PersonId, PlaceId,
-    Skill, Spot, StableGood, Teacher, TimeMode, Tongue, TravelMode, World, MAX_RANK,
-    MAX_TIME_SCALE, MIN_TIME_SCALE,
+    load_world_with_quests, mythos_words, read_factions_file, standing_name, trade_book, Beyond,
+    Command, CrossingState, Distance, EquipSlot, Event, GameMinutes, GameSave, Itinerary,
+    Knowledge, MapCell, PersonId, PlaceId, Skill, Spot, StableGood, Teacher, TimeMode, Tongue,
+    TravelMode, World, MAX_RANK, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";
@@ -106,6 +106,8 @@ Commands:
   watch           in camp, show who sits up by the fire; wraiths keep away
                   from a watched camp, but the watcher gets no rest
   watch <name>    set the watcher; watch nobody ends the watch
+  captives        list your captives and what you can do with each
+  captives <n>    do the one with that number
   pack            pack up the camp; this takes an hour
   wait <hours>    wait from {MIN_WAIT_HOURS} to {MAX_WAIT_HOURS} hours; on the road an encounter
                   stops the wait and the rest of the order is not spent
@@ -128,6 +130,10 @@ Commands:
                   residence for free
   write <text>    add a journal entry
   journal         read the journal
+  pylgrym         your own page: level, skills, tales, standings and tongues
+  favor           how you stand with each of the Beyonds
+  penance         do penance at the krypt of a Beyond that has forsaken you
+  tales           the tales people tell of you, and where they have got to
   sky             name tonight's constellations; the sky turns at noon
   equip <item> in <slot>
                   wear an item from the pack. Slots: shoes, legs, body,
@@ -233,7 +239,7 @@ fn main() {
             answer_in_conversation(&mut world, person, line);
             continue;
         }
-        if (world.is_held() || world.is_stopped()) && !is_clock_command(&answer) {
+        if (world.is_held() || world.is_barred()) && !is_clock_command(&answer) {
             answer_as_a_captive(&mut world, &answer);
             continue;
         }
@@ -388,7 +394,7 @@ fn prompt(world: &World, asking: &Asking) {
                 print!("Say which? (1-{options}, or bye) ");
             }
         }
-        _ if world.is_held() || world.is_stopped() => {
+        _ if world.is_held() || world.is_barred() => {
             let Some(page) = world.pressing_page() else {
                 return;
             };
@@ -489,6 +495,9 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             }
             _ if answer.split_whitespace().next() == Some("watch") => {
                 watch(world, answer["watch".len()..].trim())
+            }
+            _ if answer.split_whitespace().next() == Some("captives") => {
+                captives(world, answer["captives".len()..].trim())
             }
             _ => println!("Answer y to sleep or n to pack up. Or type watch or rite."),
         }
@@ -632,6 +641,12 @@ fn run_line(
         "fate" => fate(world, rest),
         "sheet" => sheet(world),
         "journal" => journal(world),
+        "pylgrym" => pylgrym(world),
+        "tales" => tales(world),
+        "favor" => favor(world),
+        "penance" => {
+            run(world, Command::DoPenance);
+        }
         "sky" => sky(world),
         "map" => map(world),
         "walk" => walk(world, rest),
@@ -646,6 +661,7 @@ fn run_line(
         "skill" => skill(world, rest),
         "study" => study(world, rest),
         "watch" => watch(world, rest),
+        "captives" => captives(world, rest),
         "pack" => {
             run(world, Command::PackUp);
         }

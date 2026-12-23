@@ -239,7 +239,9 @@ pub fn people_in_town(world: &VarifWorld, place: PlaceId) -> BTreeSet<PersonId> 
     (0..world.people.len())
         .map(|index| PersonId(index as u32))
         .filter(|id| {
-            world.person(*id).is_some_and(|person| !person.in_party)
+            world
+                .person(*id)
+                .is_some_and(|person| !person.in_party && person.captive.is_none())
                 && world.current_site(*id).is_some_and(|(at, _)| at == place)
                 && world.npc_pos(*id).is_some()
         })

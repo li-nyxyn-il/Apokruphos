@@ -10,8 +10,9 @@
 //! - **Place.** It stands where the camera's orbit is centred: the focus
 //!   cell and the party's place inside it, on the blended ground height
 //!   ([`super::rig::feet_height`]).
-//! - **Facing.** It turns to face the way it last moved, and keeps that
-//!   heading when it stops. Jumps of more than [`TURN_REACH`] cells (a new
+//! - **Facing.** It faces the way the player walks it
+//!   ([`FreeWalk::way`]), or, moved some other way, the way it last moved,
+//!   and keeps that heading when it stops. Jumps of more than [`TURN_REACH`] cells (a new
 //!   world, a road switched to) do not turn it.
 //! - **Hidden** in first person, on the strategy map, and while the fight
 //!   camera has the view, where the fighters' capsules take over.
@@ -26,6 +27,7 @@ use super::params::{GroundView, ViewHolders};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode};
 use super::surface::SurfaceObjectId;
 use super::tactical::painted;
+use crate::game::level::FreeWalk;
 
 /// The capsule's radius and full height, in metres. PLACEHOLDER until the
 /// humanoid (step 49); the same as a fighter's capsule.
@@ -59,7 +61,31 @@ pub(crate) struct Facing {
     last: Option<(WorldCell, Vec2)>,
     /// Clockwise from north, in radians.
     heading: f32,
+    /// Whether the player was walking it last frame.
+    walking: bool,
     height: Option<f32>,
+}
+
+impl Facing {
+    /// Turns to `way`, the way the player walks the party, if it does, or
+    /// else to the way it got `here`. The frame after a walk ends only
+    /// settles the party in its cell, so it does not turn it.
+    fn turn(&mut self, way: Option<Vec2>, here: (WorldCell, Vec2)) {
+        let moved = self.last.filter(|_| !self.walking);
+        let heading = match way {
+            Some(way) => Some(heading_of(way)),
+            None => moved.and_then(|last| walked_heading(last, here)),
+        };
+        self.heading = heading.unwrap_or(self.heading);
+        self.walking = way.is_some();
+        self.last = Some(here);
+    }
+}
+
+/// The heading of `way` (x east, y south), clockwise from north in radians.
+fn heading_of(way: Vec2) -> f32 {
+    // North is -y, so the heading is atan2(east, north).
+    way.x.atan2(-way.y)
 }
 
 /// The heading, clockwise from north in radians, of a move from
@@ -72,8 +98,7 @@ pub fn walked_heading(from: (WorldCell, Vec2), to: (WorldCell, Vec2)) -> Option<
     if !(TURN_SLACK..=TURN_REACH).contains(&length) {
         return None;
     }
-    // x east, y south: north is -y, so the heading is atan2(east, north).
-    Some(step.x.atan2(-step.y))
+    Some(heading_of(step))
 }
 
 /// The rotation that faces a model built looking north (−Z) along
@@ -93,7 +118,8 @@ pub(crate) fn place_party_model(
     mut commands: Commands,
     view: GroundView,
     holders: ViewHolders,
-    rig: Res<CameraRig>,
+    // How the camera sees the party, and how the player walks it.
+    (rig, walk): (Res<CameraRig>, Option<Res<FreeWalk>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut models: Query<(&mut Transform, &mut Visibility), With<PartyModel>>,
     mut facing: Local<Facing>,
@@ -151,11 +177,8 @@ pub(crate) fn place_party_model(
     let on_map = strategy.is_some_and(|s| s.active);
     let wanted = match (focus, origin) {
         (Some(focus), Some(origin)) if shown(&rig, on_map, fighting) => {
-            let here = (focus.cell, focus.offset);
-            if let Some(heading) = facing.last.and_then(|last| walked_heading(last, here)) {
-                facing.heading = heading;
-            }
-            facing.last = Some(here);
+            let way = walk.as_deref().and_then(|walk| walk.way);
+            facing.turn(way, (focus.cell, focus.offset));
             let height = stream
                 .as_deref()
                 .and_then(|stream| feet_height(stream, &focus))
@@ -211,6 +234,21 @@ mod tests {
         let at = |x, y| (WorldCell::new(x, y), Vec2::ZERO);
         assert_eq!(walked_heading(at(5, 5), at(5, 5)), None);
         assert_eq!(walked_heading(at(5, 5), at(50, 5)), None);
+    }
+
+    #[test]
+    fn settling_after_a_walk_does_not_turn_the_party() {
+        let at = |x| (WorldCell::new(5, 5), Vec2::new(x, 0.0));
+        let mut facing = Facing::default();
+        let east = std::f32::consts::FRAC_PI_2;
+        facing.turn(Some(Vec2::X), at(0.5));
+        assert!(near(facing.heading, east), "{}", facing.heading);
+        // Put back from an edge it could not cross, it still looks east.
+        facing.turn(None, at(0.45));
+        assert!(near(facing.heading, east), "{}", facing.heading);
+        // Moved west later by something else, it turns.
+        facing.turn(None, at(0.2));
+        assert!(near(facing.heading, -east), "{}", facing.heading);
     }
 
     #[test]

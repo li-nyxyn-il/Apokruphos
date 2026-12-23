@@ -29,6 +29,7 @@ fn ysolde(world: &World) -> PlayerSetup {
         background: " Kept bees above the Vin. ".into(),
         primary: FactionId::PLAYER,
         secondary: vec![audsen.id.clone()],
+        perilous_roads: true,
     }
 }
 
@@ -263,4 +264,14 @@ fn an_old_replay_that_chose_ecumene_still_plays() {
     assert_ne!(old, text);
     let again = Replay::from_ron(&old).unwrap().replay().unwrap();
     assert!(again.people == world.people);
+}
+
+/// It is off until it is chosen.
+#[test]
+fn perilous_roads_are_chosen_at_the_start() {
+    let mut world = first_leg();
+    assert!(!PlayerSetup::of(&world).unwrap().perilous_roads);
+    let setup = ysolde(&world);
+    world.apply(Command::ConfigurePlayer(setup)).unwrap();
+    assert!(world.perilous_roads);
 }

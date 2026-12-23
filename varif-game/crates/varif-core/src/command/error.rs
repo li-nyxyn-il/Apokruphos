@@ -131,6 +131,13 @@ pub enum CommandError {
     /// Nobody here can teach the tongue: no fluent companion in camp, and no
     /// nedia that has it.
     NobodyTeaches(Tongue),
+    /// No act in `data/beyonds.ron` has this key.
+    UnknownGraveAct(String),
+    /// No Insight in `data/beyonds.ron` has this key.
+    UnknownInsight(String),
+    /// The party is not at the krypt of a Beyond that has forsaken the
+    /// player.
+    NoPenanceHere,
     /// The player speaks it fluently already, and no study goes further.
     NothingToLearn(Tongue),
     /// The player has had a lesson today.
@@ -211,10 +218,17 @@ pub enum CommandError {
     NobodyToTalkTo,
     /// Nothing is owed to them.
     NothingOwed,
-    /// The guards at a gate wait for an answer ([`crate::law`]).
+    /// The guards at a gate, or robbers on the road, wait for an answer
+    /// ([`crate::law`], [`crate::robbers`]).
     Stopped,
-    /// No guards have stopped the party.
+    /// Nobody has stopped the party.
     NotStopped,
+    /// Every companion watches a captive already, or there is none.
+    NobodyToGuard,
+    /// Only adults are taken captive.
+    TooYoungToHold,
+    /// The party does not hold them.
+    NotACaptive,
     /// The law here has nothing against the player.
     NotWanted,
     /// No price answers for one of the crimes.
@@ -301,6 +315,8 @@ pub enum CommandError {
     DoesNotKnowLitany(PersonId),
     /// No person has this key.
     UnknownPersonKey(String),
+    /// An action names a place that is not in the world.
+    UnknownPlaceKey(String),
     /// The person has no topic with this id.
     UnknownTopic(String),
     /// Walking a road cell by cell is on foot only for now.
@@ -498,6 +514,11 @@ impl fmt::Display for CommandError {
             }
             CommandError::AlreadyCamped => write!(f, "the party is already camped"),
             CommandError::NotCamped => write!(f, "the party is not camped"),
+            CommandError::UnknownGraveAct(key) => write!(f, "there is no grave act \"{key}\""),
+            CommandError::UnknownInsight(key) => write!(f, "there is no Insight \"{key}\""),
+            CommandError::NoPenanceHere => {
+                write!(f, "there is no penance to do here")
+            }
             CommandError::SkillLocked(lock) => match lock {
                 SkillLock::NoPoints => write!(f, "there is no skill point to spend"),
                 SkillLock::Mastered(skill) => {
@@ -596,7 +617,12 @@ impl fmt::Display for CommandError {
             CommandError::NoRansom => write!(f, "they would not pay, or not in time"),
             CommandError::NobodyToTalkTo => write!(f, "there is nobody to talk to"),
             CommandError::NothingOwed => write!(f, "you owe them nothing"),
-            CommandError::Stopped => write!(f, "the guards want an answer first"),
+            CommandError::Stopped => write!(f, "they want an answer first"),
+            CommandError::NobodyToGuard => {
+                write!(f, "nobody is free to watch a captive")
+            }
+            CommandError::TooYoungToHold => write!(f, "you do not take children captive"),
+            CommandError::NotACaptive => write!(f, "you do not hold them"),
             CommandError::NotStopped => write!(f, "nobody has stopped you"),
             CommandError::NotWanted => write!(f, "the law here has nothing against you"),
             CommandError::NeedsPardon => write!(f, "no price answers for that; it takes a pardon"),
@@ -605,6 +631,7 @@ impl fmt::Display for CommandError {
             CommandError::DoesNotKnowLitany(id) => {
                 write!(f, "person {} does not know the litany", id.0)
             }
+            CommandError::UnknownPlaceKey(key) => write!(f, "there is no place \"{key}\""),
             CommandError::UnknownPersonKey(key) => write!(f, "there is no person \"{key}\""),
             CommandError::UnknownTopic(id) => write!(f, "there is no topic \"{id}\""),
             CommandError::ActionFailed(why) => {

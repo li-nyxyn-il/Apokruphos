@@ -41,8 +41,8 @@
                 ),
             ],
             exits: [
-                (trigger: Signal("promised"), actions: [SetFlag("jhoryll-backs-donold"), SetFlag("jhoryll-promised-terms")], to: "promised"),
-                (trigger: Signal("seated"), actions: [SetFlag("jhoryll-backs-donold")], to: "seated"),
+                (trigger: Signal("promised"), actions: [SetFlag("jhoryll-backs-donold"), SetFlag("jhoryll-promised-terms"), StartTale(key: "jhoryll-seal", text: "won the Jhoryll seal for Donold Audsen", at: Some("sthepenhall"), tone: Honoured, size: 2)], to: "promised"),
+                (trigger: Signal("seated"), actions: [SetFlag("jhoryll-backs-donold"), StartTale(key: "jhoryll-seal", text: "won the Jhoryll seal for Donold Audsen", at: Some("sthepenhall"), tone: Honoured, size: 2)], to: "seated"),
                 (trigger: Signal("refused"), to: "refused"),
             ],
         ),

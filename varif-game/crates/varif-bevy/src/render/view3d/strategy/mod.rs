@@ -480,6 +480,7 @@ pub fn spot_map_point(
 ) -> Vec2 {
     match spot {
         Spot::Place(place) => spots.of(place),
+        Spot::Field(cell) => world_cell_to_map(cell),
         Spot::Road { from, to, fraction } => {
             if let Some(pts) = roads.and_then(|net| {
                 let a = world.place(from)?;
@@ -498,23 +499,7 @@ pub fn spot_map_point(
 
 /// Map pixel position of the party directly from `world`.
 pub fn party_map_point(world: &VarifWorld, spots: &StrategySpots, roads: Option<&RoadNet>) -> Vec2 {
-    let spot = match world.journey {
-        Some(journey) => {
-            let length = journey.length.leagues();
-            let fraction = if length > 0.0 {
-                (journey.walked.leagues() / length) as f32
-            } else {
-                0.0
-            };
-            Spot::Road {
-                from: journey.from,
-                to: journey.to,
-                fraction: fraction.clamp(0.0, 1.0),
-            }
-        }
-        None => Spot::Place(world.party_at),
-    };
-    spot_map_point(spot, world, spots, roads)
+    spot_map_point(Shown::of(world).spot, world, spots, roads)
 }
 
 /// Whether the 3D view should show the strategy map given the game mode,
@@ -560,6 +545,13 @@ pub fn strategy_hud_text(
     let moment = shown.moment;
     let mut lines = vec![
         match shown.spot {
+            // Roads out of a town may share their first stretch: walking one,
+            // the party is only on the road out, or the road in.
+            Spot::Road { from, fraction, .. } if !strategy_active && fraction < 0.5 => {
+                format!("On the road out of {}", name(from))
+            }
+            Spot::Road { to, .. } if !strategy_active => format!("On the road to {}", name(to)),
+            Spot::Field(_) => "In open country".to_string(),
             Spot::Road { from, to, .. } => {
                 format!("On the road from {} to {}", name(from), name(to))
             }

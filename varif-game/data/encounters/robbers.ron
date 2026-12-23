@@ -1,0 +1,31 @@
+// Robbers on the road (Death and Capture, S5; crates/varif-core/src/robbers.rs).
+//
+// Every number here is a PLACEHOLDER but the size of a band, 2 to 4, and the
+// 100 days, which are the plan's. The names are given names from
+// data/gen/npcs.ron, to stand in until Casimir has better ones.
+Robbers(
+    // Of the days when something turns up on a road, how many out of 100 it
+    // is robbers rather than animals: twice as many after dark, and twice as
+    // many where the road crosses from one region into another.
+    share: 15,
+    night: (20, 5),
+    night_times: 2,
+    border_times: 2,
+    group: (2, 4),
+    levels: (1, 3),
+    ages: (18, 45),
+    // What they ask to let the party by: this much out of 100 of its coins,
+    // and never less than this much copper while it has that.
+    toll_percent: 25,
+    toll_least: 100,
+    // How long a road stays quiet after its robbers were beaten, and after
+    // they got what they came for.
+    beaten_days: 100,
+    paid_days: 10,
+    names: [
+        (region: "maphlia", heritage: Maphlian, tongue: Maphlian, names: ["Sali", "Elyssa", "Landyn", "Robert", "Lyle", "Mailes", "Leuk", "Heidrian"]),
+        (region: "shentzlia", heritage: Shentzi, tongue: Shentz, names: ["Elyssa", "Railus", "Yniel", "Aisyk", "Samule", "Mylla", "Ceyt", "Freiken"]),
+        (region: "aphlora", heritage: Aphlian, tongue: Aphlian, names: ["Kassa", "Meri", "Brent", "Huber", "Kanyn", "Khorlos", "Camren", "Eymi"]),
+        (region: "ptormia", heritage: Ptormic, tongue: Ptormyk, names: ["Demien", "Jenifyr", "Vanar", "Williem", "Keit", "Miriam"]),
+    ],
+)

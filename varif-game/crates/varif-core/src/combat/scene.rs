@@ -12,6 +12,7 @@ use crate::character::{Item, ItemType};
 use crate::command::{AdvanceKind, CommandError, Event};
 use crate::deeds::{Deed, FoeKind};
 use crate::faction::{FactionId, RoleId};
+use crate::favor::{Beyond, KILL_THE_YIELDED};
 use crate::ids::PersonId;
 use crate::mob::{mob, MobId, HORSE};
 use crate::skills::TENDING_TENTHS;
@@ -48,6 +49,8 @@ pub enum FightCause {
     Hunt { mob: MobId },
     /// Hostile animals met the party on the road (C5).
     Encounter { mob: MobId },
+    /// Robbers stopped the party and got no payment ([`crate::robbers`]).
+    Robbers { person: PersonId },
     /// A spirit haunting the player came back after nights in the
     /// mountains (combat spec 9.1, C8). `mob` is the first of them.
     Haunt { mob: MobId },
@@ -61,6 +64,7 @@ impl FightCause {
             FightCause::TooHostileToTalk { .. }
             | FightCause::Dialogue { .. }
             | FightCause::Encounter { .. }
+            | FightCause::Robbers { .. }
             | FightCause::Haunt { .. } => FOES,
             FightCause::PlayerAttack { .. } | FightCause::Hunt { .. } => Side::PARTY,
         }
@@ -87,6 +91,10 @@ pub struct ActiveFight {
     /// left (C6).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub fates_due: BTreeSet<ActorKey>,
+    /// The fallen foe whose killing the player has been warned against
+    /// ([`crate::favor`]). Choosing it again kills them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warned: Option<ActorKey>,
     /// Which species each animal fighter is (C5).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mobs: BTreeMap<ActorKey, MobId>,
@@ -142,6 +150,9 @@ impl World {
                     fighter.mount = self.mount_for(id);
                 }
                 let mut profile = self.ai_profile(id, cell);
+                if side == FOES {
+                    profile.morale = self.shaken(profile.morale);
+                }
                 // The player leads the party; the person the fight is with
                 // leads the foes.
                 profile.leader = i == 0;
@@ -170,6 +181,7 @@ impl World {
             seconds: 0,
             reported: BTreeSet::new(),
             fates_due: BTreeSet::new(),
+            warned: None,
             mobs: BTreeMap::new(),
             haunters: BTreeMap::new(),
             roamed_from: None,
@@ -193,6 +205,10 @@ impl World {
             None => Combatant::new(key, side, cell),
         };
         fighter.rites.kraiark = self.is_kraiark(id);
+        if person.is_player() {
+            fighter.first_round_hit = self.favor.gift(Beyond::Khodos);
+            fighter.drain_spared = self.favor.gift(Beyond::Ilys);
+        }
         Ok(fighter)
     }
 
@@ -339,6 +355,11 @@ impl World {
         true
     }
 
+    /// A foe's morale with what Demios's gift takes off it.
+    pub(super) fn shaken(&self, morale: i32) -> i32 {
+        (morale - self.favor.gift(Beyond::Demios) as i32).max(1)
+    }
+
     pub(super) fn ai_profile(&self, id: PersonId, post: Cell) -> AiProfile {
         let Some(sheet) = self.person(id).and_then(|p| p.sheet.as_ref()) else {
             return AiProfile::new(Archetype::Brawler, DEFAULT_MORALE, post);
@@ -355,6 +376,7 @@ impl World {
             Archetype::Brawler
         };
         let morale = (sheet.willpower().min(MAX_MORALE as u32)) as i32;
+        let morale = (morale - self.robbers_fear(archetype)).max(1);
         let mut profile = AiProfile::new(archetype, morale, post);
         profile.yields = self.surrenders(&sheet.primary);
         profile
@@ -577,6 +599,10 @@ impl World {
             .filter(|_| captor == CaptorKind::Law);
         let draw = |key: ActorKey, person: PersonId, taken: Option<bool>| {
             let mut rule = table.rule(Some(person) == player).clone();
+            // Guards who want nobody kill nobody.
+            if self.perilous_roads && (captor != CaptorKind::Law || sentence.is_some()) {
+                rule = rule.on_perilous_roads(captor);
+            }
             if self.is_essential(person) {
                 rule = rule.without(Fate::Kill);
             }
@@ -584,7 +610,13 @@ impl World {
                 Some(true) => return Fate::Capture,
                 Some(false) => rule = rule.without(Fate::Capture),
                 None if captor != CaptorKind::Law => {}
-                None if sentence.is_some() => return Fate::Capture,
+                None if sentence.is_some() => {
+                    rule.default = Fate::Capture;
+                    return match pick_fate(&active.fight, key, &rule) {
+                        Fate::Kill if self.perilous_roads => Fate::Kill,
+                        _ => Fate::Capture,
+                    };
+                }
                 None => rule = rule.without(Fate::Capture),
             }
             pick_fate(&active.fight, key, &rule)
@@ -647,6 +679,18 @@ impl World {
         }
         let mob = active.mob_of(fighter).cloned();
         let person = active.person_of(fighter);
+        // Killing someone who yielded is a grave act: the first time it is
+        // chosen only warns, and the second does it.
+        let yielded = active.fight.fighter(fighter).map(|f| f.standing) == Some(Standing::Yielded);
+        let grave = fate == Fate::Kill && yielded && mob.is_none();
+        if grave && active.warned != Some(fighter) {
+            if let Some(active) = self.fight.as_mut() {
+                active.warned = Some(fighter);
+            }
+            return Ok(vec![Event::GraveActWarned {
+                act: KILL_THE_YIELDED.to_string(),
+            }]);
+        }
         let mut events = match mob {
             Some(mob) => {
                 if !matches!(fate, Fate::Kill | Fate::Leave) {
@@ -659,11 +703,24 @@ impl World {
                 if fate == Fate::Kill && self.is_essential(person) {
                     return Err(CommandError::Essential(person));
                 }
-                self.apply_fate(person, fate, by, Side::PARTY)
+                let guard = match fate {
+                    Fate::Capture => Some(self.can_take_captive(person)?),
+                    _ => None,
+                };
+                let began_it = active.cause.opened_by() != Side::PARTY;
+                let events = self.apply_fate(person, fate, by, Side::PARTY);
+                if let Some(guard) = guard {
+                    self.bind(person, guard, began_it);
+                }
+                events
             }
         };
+        if grave {
+            events.extend(self.offend(KILL_THE_YIELDED)?);
+        }
         if let Some(active) = self.fight.as_mut() {
             active.fates_due.remove(&fighter);
+            active.warned = None;
         }
         let active = self.fight.as_ref().expect("checked");
         if active.fates_due.is_empty() {
@@ -678,7 +735,7 @@ impl World {
     /// theft when the player does it, except that killing someone whose side
     /// opened the fight is self-defence, and harming a bandit is no crime
     /// (Decided, 8 Dec 2026).
-    fn apply_fate(
+    pub(crate) fn apply_fate(
         &mut self,
         person: PersonId,
         fate: Fate,
@@ -866,6 +923,7 @@ impl World {
             sheet.resilience = fighter.resilience.max(1).min(sheet.resilience);
         }
         self.gate_fight_over(&outcome);
+        self.robbers_fight_over(&outcome);
         let mut events = Vec::new();
         events.extend(self.write_back_horses(&active));
         events.extend(self.settle_haunters(&active));
@@ -875,11 +933,26 @@ impl World {
                 .insert(chunk, crate::roam::day_number(self.date));
         }
         let won = outcome == Outcome::Won(Side::PARTY);
+        if !won {
+            self.lose_captives(&mut events);
+        }
         events.push(Event::FightEnded {
             fight: active.fight.id,
             outcome,
         });
         events.extend(self.foes_faced(&active, won));
+        if won {
+            let foes: Vec<(PersonId, Archetype)> = active
+                .people
+                .iter()
+                .filter(|(key, _)| {
+                    let side = active.fight.fighter(**key).map(|f| f.side);
+                    side.is_some_and(|side| side != Side::PARTY)
+                })
+                .filter_map(|(key, id)| Some((*id, active.fight.ai.profiles.get(key)?.archetype)))
+                .collect();
+            events.extend(self.tales_of_fight(&foes));
+        }
         events
     }
 
@@ -1019,14 +1092,19 @@ impl World {
     pub(crate) fn heal_wounds(&mut self, days: u32, party_only: bool, events: &mut Vec<Event>) {
         // Whoever tends best tends the whole party, horses too.
         let tending = self.party_tending() * TENDING_TENTHS;
+        // The Grymsiere's gift, in percent, is the player's own.
+        let blood = self.favor.gift(Beyond::Grymsiere);
         for (index, person) in self.people.iter_mut().enumerate() {
             if person.dead || (party_only && !person.in_party) {
                 continue;
             }
+            let mut tended = if person.in_party { tending } else { 0 };
+            if person.is_player() {
+                tended += blood / 10;
+            }
             let Some(sheet) = person.sheet.as_mut() else {
                 continue;
             };
-            let tended = if person.in_party { tending } else { 0 };
             sheet.wounds.retain_mut(|wound| {
                 if wound.heal(days, tended) {
                     return true;

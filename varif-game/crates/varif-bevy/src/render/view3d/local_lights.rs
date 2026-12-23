@@ -338,7 +338,7 @@ pub fn sites_with_someone_in(world: &VarifWorld) -> BTreeSet<(PlaceId, SiteId)> 
     world
         .people
         .iter()
-        .filter(|person| !person.in_party && !person.dead)
+        .filter(|person| !person.in_party && !person.dead && person.captive.is_none())
         .filter_map(|person| {
             let (place, site) = world.current_site_of(person)?;
             Some((place, site?))

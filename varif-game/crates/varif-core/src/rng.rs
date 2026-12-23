@@ -58,6 +58,9 @@ pub const DOMAIN_SCATTER: u64 = 0x5343_4154_5445_5201;
 /// The domain of a captive's draws ([`crate::captivity`]).
 pub const DOMAIN_CAPTIVITY: u64 = 0x4341_5054_4956_4501;
 
+/// The domain of the robbers met on a road ([`crate::robbers`]).
+pub const DOMAIN_ROBBERS: u64 = 0x524F_4242_4552_5301;
+
 /// The domain of the rites spoken over a haunt in camp
 /// ([`crate::World::camp_rite`]): one roll for a spirit and a night.
 pub const DOMAIN_CAMP_RITE: u64 = 0x5249_5445_0000_0001;

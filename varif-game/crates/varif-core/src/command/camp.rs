@@ -1,6 +1,9 @@
 //! Camp, rest, sleep and pack-up, with the fatigue they restore or cost.
 
 use super::*;
+use crate::favor::{Beyond, PENANCE_HOURS};
+use crate::sun::WorldTime;
+use crate::world::Person;
 
 impl World {
     pub(super) fn sleep(&mut self) -> Result<Vec<Event>, CommandError> {
@@ -43,12 +46,40 @@ impl World {
         }];
         events.extend(resilience);
         events.extend(spent);
+        events.extend(self.mend_overnight());
         // A night in a bed heals wounds a day faster (combat spec 7).
         self.heal_wounds(1, true, &mut events);
         let moved = self.advance(hours_as_minutes(INN_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
+        // Nobody keeps a watch at an inn.
+        self.captives_night(false, &mut events);
         events.extend(self.take_levels());
         Ok(events)
+    }
+
+    /// See [`Command::DoPenance`].
+    pub(super) fn do_penance(&mut self) -> Result<Vec<Event>, CommandError> {
+        let mut events = self.atone()?;
+        let moved = self.advance(hours_as_minutes(PENANCE_HOURS), AdvanceKind::Spend);
+        events.extend(moved.events);
+        Ok(events)
+    }
+
+    /// The Phionyx's gift at night: health back for the player, up to what
+    /// their wounds allow.
+    fn mend_overnight(&mut self) -> Option<Event> {
+        let more = self.favor.gift(Beyond::Phionyx);
+        let person = self.player_id()?;
+        let sheet = self.people[person.index()].sheet.as_mut()?;
+        let most = sheet.max_health();
+        if more == 0 || sheet.health >= most {
+            return None;
+        }
+        sheet.health = sheet.health.saturating_add(more).min(most);
+        Some(Event::HealthRestored {
+            person,
+            health: sheet.health,
+        })
     }
 
     /// True when every party member who has a sheet can pay for `minutes`
@@ -57,30 +88,46 @@ impl World {
         self.people
             .iter()
             .filter(|person| person.in_party)
-            .filter_map(|person| person.sheet.as_ref())
-            .all(|sheet| {
-                let percent = sheet.road_strain_percent();
-                fatigue::cost(sheet.fatigue_carry, activity, percent, minutes) <= sheet.fatigue
+            .filter_map(|person| Some((person, person.sheet.as_ref()?)))
+            .all(|(person, sheet)| {
+                let runs = self.strain_runs(person, activity, self.world_time(), minutes);
+                fatigue::cost(sheet.fatigue_carry, activity, &runs) <= sheet.fatigue
             })
     }
 
-    /// Spends `minutes` of `activity` from every party member who has a
-    /// sheet. Falling below 50 sets the road rest debt.
-    pub(super) fn accrue_fatigue(&mut self, activity: Activity, minutes: u32) {
+    /// How `person` feels `minutes` of `activity` begun at `from`.
+    fn strain_runs(
+        &self,
+        person: &Person,
+        activity: Activity,
+        from: WorldTime,
+        minutes: u32,
+    ) -> [(u32, u32); 2] {
+        let sheet = person.sheet.as_ref();
+        let percent = sheet.map_or(100, |sheet| sheet.road_strain_percent());
+        if person.is_player() {
+            self.player_strain(percent, activity, from, minutes)
+        } else {
+            [(percent, minutes), (percent, 0)]
+        }
+    }
+
+    /// Spends `minutes` of `activity`, begun at `from`, from every party
+    /// member who has a sheet. Falling below 50 sets the road rest debt.
+    pub(super) fn accrue_fatigue(&mut self, activity: Activity, from: WorldTime, minutes: u32) {
         if minutes == 0 || activity.strain_per_minute() == 0 {
             return;
         }
-        for person in self.people.iter_mut().filter(|person| person.in_party) {
-            let Some(sheet) = person.sheet.as_mut() else {
+        for index in 0..self.people.len() {
+            if !self.people[index].in_party {
+                continue;
+            }
+            let runs = self.strain_runs(&self.people[index], activity, from, minutes);
+            let Some(sheet) = self.people[index].sheet.as_mut() else {
                 continue;
             };
-            let (left, carry) = fatigue::spend(
-                sheet.fatigue,
-                sheet.fatigue_carry,
-                activity,
-                sheet.road_strain_percent(),
-                minutes,
-            );
+            let (left, carry) =
+                fatigue::spend_runs(sheet.fatigue, sheet.fatigue_carry, activity, &runs);
             sheet.fatigue = left;
             sheet.fatigue_carry = carry;
             if sheet.fatigue < ROAD_REST_CEILING {
@@ -193,7 +240,7 @@ impl World {
         // On the road the party has left the place, even while `party_at`
         // still names it. A town or temple city only refuses a camp pitched
         // inside it.
-        if self.journey.is_none()
+        if !self.away()
             && self
                 .place(self.party_at)
                 .is_some_and(|place| matches!(place.kind, PlaceKind::Town | PlaceKind::TempleCity))
@@ -205,7 +252,8 @@ impl World {
         self.camped = true;
         self.watcher = None;
         self.fire_until = None;
-        let mut events = if let Some(journey) = self.journey {
+        // Off the road, the camp is told as one beside the road it left.
+        let mut events = if let Some(journey) = self.journey.or(self.off_road.map(|off| off.left)) {
             vec![Event::CampedOnRoad {
                 from: journey.from,
                 to: journey.to,
@@ -235,7 +283,7 @@ impl World {
         let (spent_wood, wood_effects) = self.party_spends(ItemType::Wood, 1);
         let at = self.party_at;
         let on = self.date;
-        let on_road = self.journey.is_some();
+        let on_road = self.away();
         // Without a fire there is no watch to keep, and they sleep.
         self.fire_until = spent_wood.then(|| {
             self.absolute_minute() + u64::from(hours_as_minutes(REST_HOURS + EMBER_HOURS))
@@ -261,11 +309,13 @@ impl World {
             spent_wood,
         }];
         events.extend(resilience);
+        events.extend(self.mend_overnight());
         events.extend(food_effects);
         events.extend(water_effects);
         events.extend(wood_effects);
         let moved = self.advance(hours_as_minutes(REST_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
+        self.captives_night(awake.is_some(), &mut events);
         events.extend(self.take_levels());
         Ok(events)
     }
@@ -276,7 +326,7 @@ impl World {
         }
         let on = self.date;
         let at = self.party_at;
-        let on_road = self.journey.is_some();
+        let on_road = self.away();
         self.camped = false;
         self.watcher = None;
         self.fire_until = None;
