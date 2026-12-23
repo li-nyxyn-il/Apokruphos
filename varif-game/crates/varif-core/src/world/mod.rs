@@ -12,6 +12,7 @@ use crate::faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, Hostility, RoleId,
 };
 use crate::fatigue::Activity;
+use crate::favor::{Doubt, Favor};
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::PlayerKnowledge;
 use crate::mythos::Tale;
@@ -606,6 +607,13 @@ pub struct World {
     /// they happened.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tales: Vec<Tale>,
+    /// How the player stands with the Beyonds ([`crate::favor`]).
+    #[serde(default, skip_serializing_if = "Favor::is_empty")]
+    pub favor: Favor,
+    /// The grave act the player is thinking about, while the talk waits at
+    /// [`crate::favor::DOUBT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_doubt: Option<Doubt>,
     /// What the player knows: the crossings they have discovered and the
     /// map cells they have explored. Changed only by a reveal
     /// ([`crate::knowledge`]).

@@ -10,7 +10,7 @@ use std::hash::Hash;
 use varif_core::combat::Severity;
 use varif_core::{Action, Faction, FactionId, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 37] = [
+const NAMES: [&str; 39] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -48,6 +48,8 @@ const NAMES: [&str; 37] = [
     "Repay a ransom",
     "Give yourself up to the law",
     "Start a tale of the player",
+    "Do a grave act",
+    "Understand an Insight",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -90,6 +92,8 @@ fn variant_index(action: &Action) -> usize {
         Action::RepayDebt => 34,
         Action::AnswerToLaw { .. } => 35,
         Action::StartTale { .. } => 36,
+        Action::GraveAct(_) => 37,
+        Action::Insight(_) => 38,
     }
 }
 
@@ -174,6 +178,8 @@ pub fn default_of(index: usize) -> Action {
             tone: Tone::Honoured,
             size: 1,
         },
+        37 => Action::GraveAct(varif_core::favor::KILL_THE_YIELDED.to_string()),
+        38 => Action::Insight(String::new()),
         _ => Action::StartCombat,
     }
 }
@@ -307,6 +313,12 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
             if let Some(key) = person {
                 name_field(ui, key, "person key");
             }
+        }
+        Action::GraveAct(key) => {
+            name_field(ui, key, "grave act key, from beyonds.ron");
+        }
+        Action::Insight(key) => {
+            name_field(ui, key, "Insight key, from beyonds.ron");
         }
         Action::StartTale {
             key,

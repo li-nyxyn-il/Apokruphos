@@ -70,6 +70,7 @@ pub fn to_hit(attacker: &Combatant, defender: &Combatant, defending: bool) -> u3
     let chance = i64::from(BASE_HIT)
         + i64::from(level_bonus(attacker.level))
         + i64::from(attacker.weapon_rank * WEAPON_SKILL_HIT)
+        + i64::from(attacker.first_round_hit)
         - i64::from(level_bonus(defender.level))
         - i64::from(defend_bonus(defending))
         - i64::from(fatigue_penalty(attacker.fatigue));
@@ -165,6 +166,9 @@ impl Fight {
         }
         events.push(CombatEvent::RoundEnded { round: self.round });
         self.round += 1;
+        for fighter in self.fighters.values_mut() {
+            fighter.first_round_hit = 0;
+        }
         if let Some(outcome) = self.check_outcome() {
             self.outcome = Some(outcome);
             events.push(CombatEvent::FightOver { outcome });
@@ -445,7 +449,7 @@ impl Fight {
                         (false, true) => Struck::MountHealth,
                         (true, true) => Struck::MountResilience,
                     };
-                    let dealt = if hit {
+                    let mut dealt = if hit {
                         let raw = crate::rng::roll_range(
                             self.draw(n, attacker, Purpose::Damage, 0),
                             a.weapon.min,
@@ -457,6 +461,14 @@ impl Fight {
                         0
                     };
                     attacked.insert(target);
+                    // What a gift spares adds up in hundredths, so that a
+                    // fifth off a drain of 2 is not lost to rounding.
+                    let mut spared = None;
+                    if struck == Struck::Resilience && t.drain_spared > 0 {
+                        let hundredths = t.spared_carry + dealt * t.drain_spared;
+                        dealt -= (hundredths / 100).min(dealt);
+                        spared = Some(hundredths % 100);
+                    }
                     if dealt > 0 {
                         let total = harm.entry((target, struck)).or_insert(0);
                         *total = total.saturating_add(dealt);
@@ -471,6 +483,10 @@ impl Fight {
                         damage: dealt,
                         struck,
                     });
+                    if let Some(carry) = spared {
+                        let t = self.fighters.get_mut(&target).expect("target");
+                        t.spared_carry = carry;
+                    }
                     // Only flesh is wounded: a drain leaves none.
                     if !struck.drains() {
                         if let Some(severity) = Severity::for_hit(dealt) {

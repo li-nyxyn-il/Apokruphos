@@ -9,6 +9,14 @@ pub enum TreeProblem {
     NoEntries,
     /// A crime action names no crime kind.
     BlankCrimeKind,
+    /// No Beyond in `data/beyonds.ron` is offended by an act of this key.
+    UnknownGraveAct(String),
+    /// A grave act where the player is not asked, so cannot be warned.
+    UnwarnedGraveAct(String),
+    /// No Insight in `data/beyonds.ron` has this key.
+    UnknownInsight(String),
+    /// A standing that is not from -1 to 3.
+    BadStanding(i32),
     /// A tale of a size that is not from 1 to 3.
     BadTaleSize(u32),
     /// Two nodes share this key.
@@ -53,6 +61,17 @@ impl fmt::Display for TreeProblem {
             TreeProblem::NoEntries => write!(f, "the tree has no entry"),
             TreeProblem::DuplicateNode(key) => write!(f, "two nodes share the key \"{key}\""),
             TreeProblem::MissingNode(key) => write!(f, "nothing is called \"{key}\" in the tree"),
+            TreeProblem::UnknownGraveAct(key) => {
+                write!(f, "no Beyond is offended by an act called \"{key}\"")
+            }
+            TreeProblem::UnwarnedGraveAct(key) => write!(
+                f,
+                "the grave act \"{key}\" is not on a choice, so nobody warns the player"
+            ),
+            TreeProblem::UnknownInsight(key) => write!(f, "no Insight is called \"{key}\""),
+            TreeProblem::BadStanding(standing) => {
+                write!(f, "a standing of {standing} is not from -1 to 3")
+            }
             TreeProblem::BadTaleSize(size) => write!(f, "a tale of size {size} is not from 1 to 3"),
             TreeProblem::BadHour(hour) => write!(f, "the hour {hour} is not from 0 to 23"),
             TreeProblem::UnknownSite(key) => write!(f, "the place has no site \"{key}\""),

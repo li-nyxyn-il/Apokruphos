@@ -1,6 +1,7 @@
 //! What happened: the events a command reports.
 
 use super::*;
+use crate::favor::Beyond;
 use crate::mythos::Tone;
 use crate::trade::ShutWhy;
 
@@ -148,6 +149,36 @@ pub enum Event {
         at: PlaceId,
         tone: Tone,
         size: u32,
+    },
+    /// The player is about to do something grave, by its key, and is warned.
+    /// Nothing has been done yet: choosing it again does it
+    /// ([`crate::favor`]).
+    GraveActWarned {
+        act: String,
+    },
+    /// The player did something that offends a Beyond.
+    GraveActDone {
+        act: String,
+    },
+    /// The player understood a Divine Insight, by its key.
+    InsightGained {
+        insight: String,
+    },
+    /// The player's standing with a Beyond changed.
+    FavorChanged {
+        beyond: Beyond,
+        standing: i32,
+    },
+    /// The player did penance for one grave act. `left` are still owed.
+    PenanceDone {
+        beyond: Beyond,
+        left: u32,
+    },
+    /// A night's rest gave the player some health back, by the Phionyx's
+    /// gift.
+    HealthRestored {
+        person: PersonId,
+        health: u32,
     },
     /// The player had a lesson in a tongue, from a companion or, with no
     /// `teacher`, at a nedia ([`crate::tongues`]).

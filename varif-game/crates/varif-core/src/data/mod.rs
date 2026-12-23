@@ -366,6 +366,8 @@ fn build_world(
         essential,
         crimes: Vec::new(),
         tales: Vec::new(),
+        favor: Default::default(),
+        conversation_doubt: None,
         crime_kinds: table.crime_kinds,
         dialogue: data.dialogue,
         conversation: None,

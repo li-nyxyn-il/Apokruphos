@@ -102,7 +102,7 @@ impl World {
             self.next_mob_uid = self.next_mob_uid.wrapping_add(1);
             let cell = formation_cell(i, prey_x, back);
             fighters.push(Combatant::from_mob(key, FOES, cell, def));
-            let mut profile = AiProfile::new(archetype, def.morale, cell);
+            let mut profile = AiProfile::new(archetype, self.shaken(def.morale), cell);
             // The first of the group leads it: when it falls the rest
             // lose heart (combat spec 8, group morale).
             profile.leader = i == 0;
@@ -125,6 +125,7 @@ impl World {
             seconds: 0,
             reported: BTreeSet::new(),
             fates_due: BTreeSet::new(),
+            warned: None,
             mobs: animals,
             haunters: BTreeMap::new(),
             roamed_from: None,

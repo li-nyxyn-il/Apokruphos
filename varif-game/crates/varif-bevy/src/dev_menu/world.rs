@@ -3,7 +3,8 @@
 use bevy::prelude::*;
 use bevy_egui::egui;
 use varif_core::{
-    Command, CrossingState, DebugCommand, FactionId, SkyState, Tone, World, MAX_TALE_SIZE,
+    Beyond, Command, CrossingState, DebugCommand, FactionId, SkyState, Tone, World, CHOSEN,
+    FORSAKEN, MAX_TALE_SIZE,
 };
 
 use super::{debug, DevMenu};
@@ -31,6 +32,17 @@ pub(super) fn world_tab(
         }
         if ui.button("Forget all").clicked() {
             debug(out, DebugCommand::ForgetTales);
+        }
+    });
+    ui.strong("Standing with the Beyonds");
+    ui.horizontal_wrapped(|ui| {
+        for beyond in Beyond::ALL {
+            let mut standing = world.favor.standing(beyond);
+            ui.label(beyond.name());
+            let value = egui::DragValue::new(&mut standing).range(FORSAKEN..=CHOSEN);
+            if ui.add(value).changed() {
+                debug(out, DebugCommand::SetFavor { beyond, standing });
+            }
         }
     });
     ui.strong("Weather");

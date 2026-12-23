@@ -46,6 +46,7 @@ impl World {
             teacher,
             hours,
         }];
+        let taught = self.study_teaches(taught);
         events.extend(self.teach(player, tongue, taught));
         let moved = self.advance(hours_as_minutes(hours), AdvanceKind::Spend);
         events.extend(moved.events);

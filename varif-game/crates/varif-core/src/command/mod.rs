@@ -281,6 +281,10 @@ pub enum Command {
     /// camp with a companion fluent in it, or a day at a nedia that teaches
     /// it ([`World::lessons`]).
     Study { tongue: Tongue },
+    /// The player does penance to the Beyond whose krypt they stand in, when
+    /// it has forsaken them: [`crate::favor::PENANCE_HOURS`] hours for each
+    /// grave act ([`crate::favor`]).
+    DoPenance,
     /// The player spends a point on the next rank of a skill
     /// ([`crate::skills`]).
     RaiseSkill { skill: Skill },
@@ -681,6 +685,7 @@ impl World {
             Command::Rest => self.rest(),
             Command::Sleep => self.sleep(),
             Command::Study { tongue } => self.study(tongue),
+            Command::DoPenance => self.do_penance(),
             Command::RaiseSkill { skill } => {
                 let raised = self.raise_player_skill(skill);
                 raised

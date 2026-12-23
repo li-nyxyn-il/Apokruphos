@@ -34,7 +34,7 @@
                 (trigger: Signal("priests"), to: "priests"),
             ],
         ),
-        (key: "hers", journal: "I took the old woman's reading. It was the less comfortable one.", ending: Some(Succeeded)),
+        (key: "hers", journal: "I took the old woman's reading. It was the less comfortable one.", on_enter: [Insight("the-old-reading")], ending: Some(Succeeded)),
         (key: "priests", journal: "I kept to the priests' reading. Mother Wenna kept the coppers.", ending: Some(Other("kept the priests' reading"))),
     ],
     dialogue: [

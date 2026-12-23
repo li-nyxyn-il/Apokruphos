@@ -95,9 +95,17 @@ pub fn spend(
     (fatigue.saturating_sub(points), (units % point) as u32)
 }
 
-/// Whole points that `minutes` of `activity`, felt at `percent`, will cost
-/// someone with `carry`.
-pub fn cost(carry: u32, activity: Activity, percent: u32, minutes: u32) -> u32 {
-    let units = u64::from(carry) + u64::from(activity.strain_for(percent)) * u64::from(minutes);
-    (units / u64::from(FATIGUE_UNITS_PER_POINT)).min(u64::from(u32::MAX)) as u32
+/// [`spend`] for several runs of minutes, each felt at its own percent.
+pub fn spend_runs(fatigue: u32, carry: u32, activity: Activity, runs: &[(u32, u32)]) -> (u32, u32) {
+    let start = (fatigue, carry);
+    runs.iter()
+        .fold(start, |(left, carry), &(percent, minutes)| {
+            spend(left, carry, activity, percent, minutes)
+        })
+}
+
+/// Whole points that the runs of minutes in `runs`, each felt at its own
+/// percent, will cost someone with `carry`.
+pub fn cost(carry: u32, activity: Activity, runs: &[(u32, u32)]) -> u32 {
+    u32::MAX - spend_runs(u32::MAX, carry, activity, runs).0
 }
