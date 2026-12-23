@@ -11,7 +11,8 @@
 //! - **Composite.** After the outline pass: the sky dome where
 //!   ID is 0 (the lighting key's two sky colours in bands, 2 × 2 ordered
 //!   dither anchored to the dome (D13), then the moon by its phase, the stars
-//!   a pixel each, or the sun disc and glow), 4 undithered distance-haze
+//!   a pixel each, or the sun disc and glow, then the cloud deck
+//!   ([`super::clouds`]) in front of them all), 4 undithered distance-haze
 //!   bands on surfaces, and the EFFECTS target over that. The result stays
 //!   HDR: Bevy's bloom and tone curve run after it ([`super::lighting`]).
 //! - **Colours.** The sky, the air, the moon and the stars take the lighting
@@ -44,7 +45,8 @@ use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use std::path::{Path, PathBuf};
 use varif_core::WorldCell;
 
-use super::ground::{cell_position, TerrainStream, ViewFocus};
+use super::clouds::{cloud_level, cloud_reach, cloud_tones, Clouds, CLOUD_FADE, CLOUD_THIN};
+use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
 use super::lighting::{linear, LightingDebug, LightingKeys, LightingState};
 use super::local_lights::{light_tick, LocalLights};
@@ -52,7 +54,7 @@ use super::params::{GroundView, PassInputs, ViewHolders};
 use super::post::SurfacePostSet;
 use super::sky_light::{SkyLight, Star, MAX_STARS};
 use super::small_life::{smoke_lean, town_chimneys, Chimney, CHIMNEY_LIFT, MAX_SMOKES};
-use super::surface::SurfaceLighting;
+use super::surface::{SurfaceLighting, TERRAIN_TEXELS_PER_METRE};
 use super::talk::Looking;
 use super::targets::EFFECTS_FORMAT;
 use super::terrain::STEP_HEIGHT;
@@ -268,6 +270,32 @@ pub struct EffectsFrame {
     pub moon_colours: [Vec3; 2],
     /// How far the smoke drifts across for each metre up (step 61).
     pub smoke_lean: Vec3,
+    /// The cloud deck, if the sky shows one (step H1).
+    pub clouds: Option<CloudDeck>,
+}
+
+/// The cloud deck as the sky is drawn with it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CloudDeck {
+    /// Added to a texel from the view's origin, the deck's texel over it.
+    pub overhead: IVec2,
+    pub seed: u32,
+    pub edges: Vec4,
+    /// Its thin edge, lit body and dark middle, linear.
+    pub tones: [Vec3; 3],
+}
+
+impl CloudDeck {
+    /// `clouds` over a view placed from `origin`, in `light`.
+    pub fn of(clouds: &Clouds, origin: GroundOrigin, light: &LightingState) -> Option<CloudDeck> {
+        let deck = clouds.deck?;
+        Some(CloudDeck {
+            overhead: clouds.overhead(origin),
+            seed: clouds.seed,
+            edges: Clouds::edges(Some(deck)),
+            tones: cloud_tones(&light.look, deck),
+        })
+    }
 }
 
 /// The uniform `effects.wesl` reads.
@@ -306,6 +334,12 @@ pub struct EffectsUniform {
     /// w: how much of the stars shows.
     pub star_colour: Vec4,
     pub star_twinkle: Vec4,
+    /// xy: added to a texel from the view's origin, the cloud deck's texel
+    /// over it; z: the deck's seed.
+    pub cloud_at: IVec4,
+    /// xyz: where the deck's tones begin; w: 1 when there is one.
+    pub cloud_edges: Vec4,
+    pub cloud_tones: [Vec4; 3],
     pub smoke_count: u32,
 }
 
@@ -358,6 +392,13 @@ impl EffectsUniform {
             moon_shade: frame.moon_colours[1].extend(1.0),
             star_colour: frame.star_colours[0].extend(light.star_show),
             star_twinkle: frame.star_colours[1].extend(1.0),
+            cloud_at: frame
+                .clouds
+                .map_or(IVec4::ZERO, |c| c.overhead.extend(c.seed as i32).extend(0)),
+            cloud_edges: frame.clouds.map_or(Vec4::ZERO, |c| c.edges),
+            cloud_tones: frame
+                .clouds
+                .map_or([Vec4::ZERO; 3], |c| c.tones.map(|tone| tone.extend(1.0))),
             smoke_count: frame.smokes.len().min(MAX_SMOKES) as u32,
         }
     }

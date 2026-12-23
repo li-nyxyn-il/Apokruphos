@@ -218,8 +218,9 @@ pub use units::{
     WAGON_LOAD, WALK_MINUTES_PER_LEAGUE,
 };
 pub use weather::{
-    absolute_hour, weather_at, Climate, Climates, Season, SeasonTable, SkyState, Visibility,
-    Weather, WeatherError, WeatherRow, DEFAULT_CLIMATE, DOMAIN_WEATHER, WEATHER_FILE,
+    absolute_hour, weather_at, weather_since_epoch, Climate, Climates, Season, SeasonTable,
+    SkyState, Visibility, Weather, WeatherError, WeatherRow, DEFAULT_CLIMATE, DOMAIN_WEATHER,
+    EPOCH_HOURS, WEATHER_FILE,
 };
 pub use world::{
     BeforeJoining, DialogueOption, Homeward, Itinerary, JournalEntry, Journey, OffRoad, Person,

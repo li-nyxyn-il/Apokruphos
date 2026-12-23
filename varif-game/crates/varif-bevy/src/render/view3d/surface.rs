@@ -28,6 +28,8 @@ use bevy::shader::ShaderRef;
 use std::path::{Path, PathBuf};
 use varif_core::{parse_materials, ChunkCoord, Finish, Materials, SurfaceKind, CHUNK_SIZE};
 
+use super::clouds::Clouds;
+use super::ground::GroundOrigin;
 use super::lighting::LightingDebug;
 use crate::render::palette::{LightMode, Palette};
 
@@ -215,6 +217,11 @@ pub struct PixelBaseUniform {
     /// Each kind of surface's roughness, metallic and reflectance, in the
     /// order of [`SurfaceKind::ALL`].
     pub finishes: [Vec4; FINISH_ROWS],
+    /// xy: added to a texel from the view's origin, the cloud deck's texel
+    /// its light comes through; z: the deck's seed.
+    pub cloud_at: IVec4,
+    /// xyz: where the deck's tones begin; w: 1 when it casts shadows.
+    pub cloud_edges: Vec4,
 }
 
 impl PixelBaseUniform {
@@ -238,6 +245,8 @@ impl PixelBaseUniform {
                 } = finishes.0.finish(kind);
                 Vec4::new(roughness, metallic, reflectance, 0.0)
             }),
+            cloud_at: IVec4::ZERO,
+            cloud_edges: Vec4::ZERO,
         }
     }
 
@@ -248,6 +257,22 @@ impl PixelBaseUniform {
                 LightingDebug::Lit => 0,
                 LightingDebug::Albedo => VIEW_ALBEDO,
             },
+            ..self
+        }
+    }
+
+    /// This uniform with the shadows of `clouds`, if they cast any, on a
+    /// ground placed from `origin`.
+    pub fn with_clouds(self, clouds: &Clouds, origin: ChunkCoord) -> Self {
+        let Some(deck) = clouds.deck.filter(|_| clouds.casts) else {
+            return self;
+        };
+        Self {
+            cloud_at: clouds
+                .shading(GroundOrigin(origin))
+                .extend(clouds.seed as i32)
+                .extend(0),
+            cloud_edges: Clouds::edges(Some(deck)),
             ..self
         }
     }
@@ -410,6 +435,7 @@ pub(crate) struct SurfaceLook<'w> {
     finishes: Res<'w, SurfaceFinishes>,
     debug: Res<'w, LightingDebug>,
     glints: Option<Res<'w, WaterGlints>>,
+    clouds: Res<'w, Clouds>,
 }
 
 /// Keeps [`PixelBase`]'s uniform in sync with [`SurfaceLighting`],
@@ -428,6 +454,7 @@ pub(crate) fn sync_surface_uniform(
     let origin_coord = origin.map_or(ChunkCoord::new(0, 0), |o| o.0);
     let wanted = PixelBaseUniform::from_lighting(&look.lighting, origin_coord, &look.finishes)
         .with_debug(*look.debug)
+        .with_clouds(&look.clouds, origin_coord)
         .with_water(
             look.glints.map_or_else(WaterGlints::default, |g| *g),
             camera.single().map_or(Vec3::ZERO, |t| t.translation),
