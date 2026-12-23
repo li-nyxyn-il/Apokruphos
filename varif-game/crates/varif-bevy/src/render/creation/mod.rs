@@ -74,7 +74,16 @@ pub enum Field {
     Tongues,
     Primary,
     Secondary,
+    /// Whether robbers and guards may kill
+    /// ([`varif_core::World::perilous_roads`]).
+    Roads,
 }
+
+/// The two answers of [`Field::Roads`], off and on. PLACEHOLDER words.
+const ROADS: [&str; 2] = [
+    "As they are: robbers and guards leave you alive",
+    "Perilous roads: robbers and guards may kill you",
+];
 
 /// Something on the screen that can be pressed, and what it does.
 #[derive(Component, Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,6 +176,7 @@ impl Field {
             Field::Tongues => "Tongues",
             Field::Primary => "Faction",
             Field::Secondary => "Other factions",
+            Field::Roads => "The roads",
         }
     }
 
@@ -218,6 +228,9 @@ pub fn entries(world: &VarifWorld, setup: &PlayerSetup, field: Field) -> Vec<Ent
         Field::Tongues => Tongue::ALL
             .map(|tongue| entry(tongue.name(), setup.tongues.contains(&tongue)))
             .into(),
+        Field::Roads => [false, true]
+            .map(|on| entry(ROADS[usize::from(on)], on == setup.perilous_roads))
+            .into(),
         Field::Primary | Field::Secondary => factions(world, setup, field)
             .iter()
             .map(|id| {
@@ -251,6 +264,7 @@ fn pick(world: &VarifWorld, setup: &mut PlayerSetup, field: Field, index: usize)
         Field::Blood => setup.blood = Blood::ALL[index],
         Field::Heritage => setup.heritage = Heritage::ALL[index],
         Field::Akstada => setup.akstada = Akstada::ALL[index],
+        Field::Roads => setup.perilous_roads = index == 1,
         Field::Tongues => toggle(&mut setup.tongues, Tongue::ALL[index]),
         Field::Primary => {
             setup.primary = factions(world, setup, field).swap_remove(index);
@@ -798,6 +812,7 @@ fn show_draft(
                 words_row(page, &draft, Words::Background);
                 field_row(page, &game.0, &draft, Field::Primary);
                 field_row(page, &game.0, &draft, Field::Secondary);
+                field_row(page, &game.0, &draft, Field::Roads);
             });
     }
 }

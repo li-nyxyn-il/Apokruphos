@@ -164,6 +164,8 @@ pub enum DebugCommand {
     /// Make a person the party's captive ([`crate::captives`]), wherever they
     /// are. Refused when nobody could watch them.
     TakeCaptive { person: PersonId },
+    /// Turn perilous roads on or off ([`World::perilous_roads`]).
+    SetPerilousRoads { on: bool },
     /// Let nobody kill a person, or let anybody ([`crate::World::essential`]).
     SetEssential { person: PersonId, on: bool },
     /// Set or clear a world flag.
@@ -421,6 +423,10 @@ impl World {
                 let mut events = Vec::new();
                 self.go_free(crate::captivity::Freedom::LetGo, &mut events);
                 events
+            }
+            DebugCommand::SetPerilousRoads { on } => {
+                self.perilous_roads = on;
+                Vec::new()
             }
             DebugCommand::SetEssential { person, on } => {
                 let key = self
@@ -771,6 +777,8 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::TakeCaptive { person } => format!("{} taken captive", who(person)),
         DebugCommand::MeetRobbers => "met robbers".into(),
         DebugCommand::MeetGuards => "met the guards at the gate".into(),
+        DebugCommand::SetPerilousRoads { on: true } => "perilous roads on".into(),
+        DebugCommand::SetPerilousRoads { on: false } => "perilous roads off".into(),
         DebugCommand::SetEssential { person, on: true } => {
             format!("nobody may kill {}", who(person))
         }

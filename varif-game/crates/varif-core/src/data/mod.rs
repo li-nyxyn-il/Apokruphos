@@ -317,6 +317,7 @@ fn build_world(
         fallen: None,
         captivity: None,
         stop: None,
+        perilous_roads: false,
         bands: Vec::new(),
         holdup: None,
         debts: Vec::new(),

@@ -40,6 +40,13 @@ pub(super) fn combat_tab(
     if ui.add_enabled(road, robbers).clicked() {
         debug(out, DebugCommand::MeetRobbers);
     }
+    let mut on = world.perilous_roads;
+    if ui
+        .checkbox(&mut on, "Perilous roads (robbers and guards may kill)")
+        .changed()
+    {
+        debug(out, DebugCommand::SetPerilousRoads { on });
+    }
     let chosen = menu
         .mob
         .as_ref()

@@ -599,6 +599,10 @@ impl World {
             .filter(|_| captor == CaptorKind::Law);
         let draw = |key: ActorKey, person: PersonId, taken: Option<bool>| {
             let mut rule = table.rule(Some(person) == player).clone();
+            // Guards who want nobody kill nobody.
+            if self.perilous_roads && (captor != CaptorKind::Law || sentence.is_some()) {
+                rule = rule.on_perilous_roads(captor);
+            }
             if self.is_essential(person) {
                 rule = rule.without(Fate::Kill);
             }
@@ -606,7 +610,13 @@ impl World {
                 Some(true) => return Fate::Capture,
                 Some(false) => rule = rule.without(Fate::Capture),
                 None if captor != CaptorKind::Law => {}
-                None if sentence.is_some() => return Fate::Capture,
+                None if sentence.is_some() => {
+                    rule.default = Fate::Capture;
+                    return match pick_fate(&active.fight, key, &rule) {
+                        Fate::Kill if self.perilous_roads => Fate::Kill,
+                        _ => Fate::Capture,
+                    };
+                }
                 None => rule = rule.without(Fate::Capture),
             }
             pick_fate(&active.fight, key, &rule)
