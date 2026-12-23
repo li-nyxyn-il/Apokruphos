@@ -17,6 +17,7 @@ cargo test --workspace            # include varif-bevy
 cargo bevy                        # play: the Bevy game
 cargo bevy -- --edit              # the editor: people, factions, the world and quests
 cargo bevy -- --view 3d           # the game with the 3D view (Pixel Vista; W/S walk a road, Shift runs, Tab changes road; right-drag turns the camera, the wheel zooms, V switches first and third person; the HUD sets how wide first person is, and O how much is drawn, both kept in settings.ron; F3 shows FPS in either view)
+cargo run --release -p varif-bevy -- --capture out   # measure the 3D view: plays fixed camera paths, then writes frame times, pictures and a shimmer score to out/ and closes
 cargo run                         # walk the road at the command line (type `help`)
 cargo run -- check-data           # check the data in data/: errors and warnings
 cargo run -- check-data --strict  # the same, but warnings fail too

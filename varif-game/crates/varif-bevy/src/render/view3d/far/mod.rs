@@ -655,6 +655,14 @@ impl FarTerrain {
     pub fn heights(&self) -> &Arc<Mutex<HeightCache>> {
         &self.heights
     }
+
+    /// Whether every level is drawn and no newer one is being built.
+    pub fn is_settled(&self) -> bool {
+        !self.drawn.is_empty()
+            && self.drawn.iter().all(Option::is_some)
+            && self.building.iter().all(Option::is_none)
+            && self.ready.iter().all(Option::is_none)
+    }
 }
 
 /// Where a level is placed: its centre, from the origin.
