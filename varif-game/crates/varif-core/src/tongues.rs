@@ -26,8 +26,8 @@ use serde::{Deserialize, Serialize};
 
 /// The level of a native speaker, and the highest study alone can reach.
 pub const FLUENT: u32 = 6;
-/// The highest level there is. Nothing gives it yet: it needs a teacher, a
-/// text and a task (levelling, R9).
+/// The highest level there is. It needs a teacher, a text and a task
+/// ([`crate::library`]).
 pub const SCHOLAR: u32 = 7;
 /// The hundredths a tongue stands at on reaching each level, from level 0.
 const HUNDREDTHS: [u32; 7] = [0, 15, 30, 45, 60, 75, 100];
@@ -149,6 +149,9 @@ impl Character {
     /// The level of `tongue` this person has studied, leaving out what a
     /// linked tongue gives.
     pub fn studied_level(&self, tongue: Tongue) -> u32 {
+        if self.tongues.contains(&tongue) && self.scholar.contains(&tongue) {
+            return SCHOLAR;
+        }
         level_of(self.studied(tongue))
     }
 
@@ -164,7 +167,7 @@ impl Character {
     /// The level this person holds `tongue` at, from 0 to 7. Everything that
     /// asks how well someone speaks asks here.
     pub fn tongue_level(&self, tongue: Tongue) -> u32 {
-        level_of(self.tongue_learned(tongue))
+        level_of(self.tongue_learned(tongue)).max(self.studied_level(tongue))
     }
 
     /// Writes down that `learned` hundredths of `tongue` have been studied.
@@ -193,6 +196,10 @@ impl Character {
     /// A linked tongue can still hold it higher.
     pub fn set_tongue_level(&mut self, tongue: Tongue, level: u32) {
         self.set_studied(tongue, hundredths_at(level));
+        self.scholar.retain(|known| *known != tongue);
+        if level >= SCHOLAR {
+            self.scholar.push(tongue);
+        }
     }
 
     fn heard_on(&self, tongue: Tongue) -> Option<Date> {

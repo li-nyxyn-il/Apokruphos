@@ -273,6 +273,8 @@ pub enum Condition {
         beyond: Beyond,
         at_least: i32,
     },
+    /// The player holds a text, by its key in `data/texts.ron`.
+    HoldsText(String),
     /// The player adheres to the Apokruphal teaching of a Beyond.
     Adheres(Beyond),
     /// A flag is set in the world.
@@ -486,6 +488,11 @@ pub enum Action {
     /// The player understands a Divine Insight, by its key in
     /// `data/beyonds.ron`.
     Insight(String),
+    /// The player finds a text, by its key in `data/texts.ron`
+    /// ([`crate::library`]).
+    FindText(String),
+    /// The player has done the task that level 7 of a tongue asks for.
+    ScholarTask(crate::character::Tongue),
     /// The player finds the Apokruphal teaching of a Beyond, and may adhere
     /// to it from then on ([`crate::apokrupha`]).
     FindTeaching(Beyond),
@@ -721,6 +728,7 @@ impl Condition {
                 let heard = world.tales_at(world.party_at);
                 heard.iter().any(|tale| &tale.key == key)
             }
+            Condition::HoldsText(key) => world.library.held.contains(key),
             Condition::Adheres(beyond) => world.favor.adheres(*beyond),
             Condition::Favor { beyond, at_least } => world.favor.standing(*beyond) >= *at_least,
             Condition::Flag(flag) => world.flags.contains(flag),

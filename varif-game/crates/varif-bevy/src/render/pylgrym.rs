@@ -10,7 +10,7 @@
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use varif_core::{PageRow, PageSection};
+use varif_core::{PageAct, PageRow, PageSection, TextId};
 
 use super::hud::{BlocksTaps, BUTTON, INK};
 use super::journal::{PageScroll, DIM, PAGE};
@@ -23,6 +23,10 @@ pub const PYLGRYM_KEY: KeyCode = KeyCode::KeyL;
 
 /// The widest the text runs, in logical pixels. PLACEHOLDER.
 const PAGE_WIDTH: f32 = 640.0;
+
+/// The text shown in place of the page, while the player reads one.
+#[derive(Resource, Default, Debug, PartialEq, Eq)]
+pub struct Reading(pub Option<TextId>);
 
 /// The whole page.
 #[derive(Component)]
@@ -42,6 +46,7 @@ pub struct PylgrymPlugin;
 impl Plugin for PylgrymPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PylgrymOpen>()
+            .init_resource::<Reading>()
             .add_message::<HudAction>()
             .add_message::<PageGesture>()
             .add_systems(
@@ -50,10 +55,13 @@ impl Plugin for PylgrymPlugin {
             )
             .add_systems(
                 Update,
-                press_page_buttons
-                    .in_set(GameSet::Input)
-                    .after(crate::input::read_pointer)
-                    .before(perform_actions),
+                (
+                    press_page_buttons
+                        .after(crate::input::read_pointer)
+                        .before(perform_actions),
+                    open_texts.after(perform_actions),
+                )
+                    .in_set(GameSet::Input),
             )
             .add_systems(
                 Update,
@@ -259,18 +267,37 @@ fn press_page_buttons(
     }
 }
 
+/// Takes up a text to read and puts it away again. Closing the page does
+/// that too.
+fn open_texts(
+    mut actions: MessageReader<HudAction>,
+    open: Res<PylgrymOpen>,
+    mut reading: ResMut<Reading>,
+) {
+    let mut now = reading.0;
+    for action in actions.read() {
+        match action {
+            HudAction::OnPage(PageAct::Read(text)) => now = Some(*text),
+            HudAction::OnPage(PageAct::PutAway) => now = None,
+            _ => {}
+        }
+    }
+    reading.set_if_neq(Reading(now.filter(|_| open.0)));
+}
+
 /// Shows the page while it is open, from the top each time it opens, and
 /// writes it out again when what it says has changed.
 fn show_page(
     mut commands: Commands,
     game: Res<GameWorld>,
-    open: Res<PylgrymOpen>,
+    (open, reading): (Res<PylgrymOpen>, Res<Reading>),
     added: Query<(), Added<PylgrymPanel>>,
     mut shown: Local<Vec<PageSection>>,
     mut panels: Query<&mut Node, With<PylgrymPanel>>,
     mut pages: Query<(Entity, &mut ScrollPosition), With<PylgrymPage>>,
 ) {
-    if open.is_changed() || !added.is_empty() {
+    let turned = open.is_changed() || reading.is_changed();
+    if turned || !added.is_empty() {
         let display = if open.0 { Display::Flex } else { Display::None };
         for mut node in &mut panels {
             node.display = display;
@@ -282,10 +309,13 @@ fn show_page(
     if !added.is_empty() {
         shown.clear();
     }
-    if !open.0 || !(open.is_changed() || game.is_changed() || shown.is_empty()) {
+    if !open.0 || !(turned || game.is_changed() || shown.is_empty()) {
         return;
     }
-    let sections = game.0.pylgrym_page();
+    let text = reading.0.map(|text| game.0.text_page(text));
+    let sections = text
+        .filter(|page| !page.is_empty())
+        .unwrap_or_else(|| game.0.pylgrym_page());
     if *shown == sections {
         return;
     }
@@ -312,9 +342,7 @@ mod tests {
     use crate::View;
     use bevy::input::keyboard::{Key, KeyboardInput};
     use bevy::input::ButtonState;
-    use varif_core::{
-        Beyond, Command, DebugCommand, PageAct, Skill, World as VarifWorld, FAVOURED,
-    };
+    use varif_core::{Beyond, Command, DebugCommand, Skill, Tongue, World as VarifWorld, FAVOURED};
 
     fn is_open(app: &mut App) -> bool {
         let open = app.world().resource::<PylgrymOpen>().0;
@@ -450,6 +478,9 @@ mod tests {
             let set = DebugCommand::SetFavor { beyond, standing };
             world.apply(Command::Debug(set)).unwrap();
         }
+        let text = "stand-in-yhlgori".to_string();
+        let find = DebugCommand::FindText { text };
+        world.apply(Command::Debug(find)).unwrap();
         // Dark, so that a rite is on offer.
         (world.hour, world.minute) = (0, 0);
         let offered: usize = world
@@ -458,12 +489,18 @@ mod tests {
             .flat_map(|section| &section.rows)
             .map(|row| row.acts.len())
             .sum();
-        assert_eq!(offered, Skill::ALL.len() + Beyond::ALL.len());
+        assert_eq!(offered, Skill::ALL.len() + Beyond::ALL.len() + 1);
         let mut app = laid_out_app(world, 360, View::TwoD);
         key(&mut app, PYLGRYM_KEY);
         app.update();
         let mut rects = written(&mut app);
-        for title in ["Level and skills", "Tales", "The Beyonds", "Tongues"] {
+        for title in [
+            "Level and skills",
+            "Tales",
+            "The Beyonds",
+            "Tongues",
+            "Texts",
+        ] {
             assert!(rects.iter().any(|(text, _)| text == title), "no {title}");
         }
         let on_page = |(action, _): &(HudAction, Rect)| matches!(action, HudAction::OnPage(_));
@@ -473,7 +510,9 @@ mod tests {
             assert!(rect.height() >= 36.0, "{action:?} is too small to tap");
         }
         // A button's own words lie on it.
-        rects.retain(|(text, _)| !["Raise", "Adhere", "Profane rite"].contains(&text.as_str()));
+        rects.retain(|(text, _)| {
+            !["Raise", "Adhere", "Profane rite", "Read"].contains(&text.as_str())
+        });
         rects.extend(raises.iter().map(|(a, rect)| (format!("{a:?}"), *rect)));
         for (i, (text, rect)) in rects.iter().enumerate() {
             assert!(
@@ -505,6 +544,48 @@ mod tests {
         let texts = written(&mut app);
         assert!(texts.iter().any(|(text, _)| text == "1 of 5"));
         assert!(!texts.iter().any(|(text, _)| text == "Raise"));
+    }
+
+    /// A text is read in place of the page, and put away again by its button
+    /// or by closing the page.
+    #[test]
+    fn a_tap_opens_a_text() {
+        let mut world = first_leg();
+        let text = "stand-in-yhlgori".to_string();
+        let find = DebugCommand::FindText { text };
+        world.apply(Command::Debug(find)).unwrap();
+        let person = world.player_id().unwrap();
+        let (tongue, level) = (Tongue::Yhlgori, 3);
+        let set = DebugCommand::SetTongue {
+            person,
+            tongue,
+            level,
+        };
+        world.apply(Command::Debug(set)).unwrap();
+        let (id, text) = world.library.texts().next().unwrap();
+        let words = world.read_text(text);
+        let mut app = laid_out_app(world, 360, View::TwoD);
+        key(&mut app, PYLGRYM_KEY);
+        app.update();
+        let shown = |app: &mut App| {
+            let texts = written(app);
+            let has = |text: &str| texts.iter().any(|(shown, _)| shown == text);
+            (has(&words), has("Level and skills"))
+        };
+        let read = HudAction::OnPage(PageAct::Read(id));
+        assert_eq!(shown(&mut app), (false, true));
+        scroll_to(&mut app, read);
+        tap(&mut app, read);
+        assert_eq!(shown(&mut app), (true, false));
+        tap(&mut app, HudAction::OnPage(PageAct::PutAway));
+        assert_eq!(shown(&mut app), (false, true));
+        scroll_to(&mut app, read);
+        tap(&mut app, read);
+        key(&mut app, KeyCode::Escape);
+        assert!(!is_open(&mut app));
+        key(&mut app, PYLGRYM_KEY);
+        app.update();
+        assert_eq!(shown(&mut app), (false, true));
     }
 
     /// The page takes up a teaching and performs its rite.

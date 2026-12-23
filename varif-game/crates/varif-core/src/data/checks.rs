@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::favor::{beyond_book, grave_act_in, CHOSEN, FORSAKEN};
+use crate::library::text_book;
 use crate::mythos::MAX_TALE_SIZE;
 
 /// Checks a dialogue tree and reports the first problem found. `sprites` are
@@ -123,6 +124,13 @@ pub(super) fn check_flag(flag: &str) -> Result<(), TreeProblem> {
     }
 }
 
+fn known_text(key: &str) -> Result<(), TreeProblem> {
+    match text_book().text(key) {
+        Some(_) => Ok(()),
+        None => Err(TreeProblem::UnknownText(key.to_string())),
+    }
+}
+
 /// Reports a reveal that the game would refuse.
 pub(super) fn check_knowledge(knowledge: &Knowledge) -> Result<(), TreeProblem> {
     knowledge
@@ -191,6 +199,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
             Some(_) => Ok(()),
             None => Err(TreeProblem::UnknownInsight(key.clone())),
         },
+        Action::FindText(key) => known_text(key),
         Action::StartTale { size, .. } if !(1..=MAX_TALE_SIZE).contains(size) => {
             Err(TreeProblem::BadTaleSize(*size))
         }
@@ -233,6 +242,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::Dismiss
         | Action::TeachLitany
         | Action::FindTeaching(_)
+        | Action::ScholarTask(_)
         | Action::ShowWares
         | Action::LiftHaunt
         | Action::JoinCaravan { .. }
@@ -279,6 +289,7 @@ pub(crate) fn check_condition(
             Err(TreeProblem::BadStanding(*at_least))
         }
         Condition::Favor { .. } | Condition::Adheres(_) => Ok(()),
+        Condition::HoldsText(key) => known_text(key),
         Condition::HeardTale(key) => blank(key, "a tale's key"),
         Condition::Interpreted { by: Some(person) } => blank(person, "a person's key"),
         Condition::PersonDead(person) => blank(person, "a person's key"),

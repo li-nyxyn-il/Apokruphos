@@ -15,6 +15,7 @@ use crate::fatigue::Activity;
 use crate::favor::{Doubt, Favor};
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::PlayerKnowledge;
+use crate::library::Library;
 use crate::mythos::Tale;
 use crate::npc::{Bucket, DialogueLine, Standing};
 use crate::quest::{QuestDef, QuestState, BACK};
@@ -630,6 +631,9 @@ pub struct World {
     /// How the player stands with the Beyonds ([`crate::favor`]).
     #[serde(default, skip_serializing_if = "Favor::is_empty")]
     pub favor: Favor,
+    /// The texts the player holds ([`crate::library`]).
+    #[serde(default, skip_serializing_if = "Library::is_empty")]
+    pub library: Library,
     /// The grave act the player is thinking about, while the talk waits at
     /// [`crate::favor::DOUBT`].
     #[serde(default, skip_serializing_if = "Option::is_none")]

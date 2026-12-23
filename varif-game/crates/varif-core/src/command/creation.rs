@@ -91,6 +91,9 @@ impl World {
         sheet
             .learning
             .retain(|entry| !sheet.tongues.contains(&entry.tongue));
+        sheet
+            .scholar
+            .retain(|tongue| sheet.tongues.contains(tongue));
         sheet.background = setup.background.trim().to_string();
         sheet.primary = setup.primary;
         sheet.secondary = setup.secondary;

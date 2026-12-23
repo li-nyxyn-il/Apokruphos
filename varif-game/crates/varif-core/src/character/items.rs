@@ -416,6 +416,8 @@ pub enum SheetError {
     DuplicateTongue(Tongue),
     /// A tongue being learned, with hundredths that are none or all of it.
     LearnedOutOfRange(Tongue, u32),
+    /// A Scholar of a tongue they do not speak fluently.
+    ScholarNotFluent(Tongue),
     /// A spirit's name listed for something that is no spirit.
     NotASpirit(MobId),
     DuplicateSpiritName(MobId),
@@ -454,6 +456,9 @@ impl fmt::Display for SheetError {
                 "{learned} hundredths of {} is outside 1 to 99",
                 tongue.name()
             ),
+            SheetError::ScholarNotFluent(tongue) => {
+                write!(f, "a Scholar of {} has to speak it fluently", tongue.name())
+            }
             SheetError::NotASpirit(name) => write!(f, "\"{name}\" is not a spirit"),
             SheetError::DuplicateSpiritName(name) => {
                 write!(f, "the spirit's name {} is listed twice", name.name())

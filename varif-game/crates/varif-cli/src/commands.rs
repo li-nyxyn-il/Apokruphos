@@ -1,6 +1,7 @@
 //! The play commands: travel, the clock, the sheet, the map, people and fights.
 
 use super::*;
+use varif_core::{PageAct, TextId};
 
 /// A question the program is waiting for the player to answer.
 pub(super) enum Asking {
@@ -300,14 +301,69 @@ pub(super) fn study(world: &mut World, rest: &str) {
         }
         return;
     }
-    let Some(tongue) = Tongue::ALL
-        .into_iter()
-        .find(|tongue| tongue.name().eq_ignore_ascii_case(rest))
-    else {
-        println!("There is no tongue called \"{rest}\".");
+    if let Some(tongue) = tongue_named(rest) {
+        run(world, Command::Study { tongue });
+    }
+}
+
+fn tongue_named(name: &str) -> Option<Tongue> {
+    let mut all = Tongue::ALL.into_iter();
+    let found = all.find(|tongue| tongue.name().eq_ignore_ascii_case(name));
+    if found.is_none() {
+        println!("There is no tongue called \"{name}\".");
+    }
+    found
+}
+
+/// `scholar <tongue>`.
+pub(super) fn scholar(world: &mut World, rest: &str) {
+    if let Some(tongue) = tongue_named(rest) {
+        run(world, Command::BecomeScholar { tongue });
+    }
+}
+
+/// `texts`: the texts the player holds, numbered from 1.
+pub(super) fn texts(world: &World) {
+    if world.library.held.is_empty() {
+        println!("You have found no text yet.");
+    }
+    for (i, (_, text)) in world.library.texts().enumerate() {
+        println!("  {}. {}", i + 1, text.title());
+    }
+}
+
+/// The text with this number in the list `texts` prints.
+fn text_numbered(world: &World, rest: &str) -> Option<TextId> {
+    let number = rest.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+    let found = number.and_then(|n| world.library.texts().nth(n));
+    if found.is_none() {
+        println!("Which text? texts lists them by number.");
+    }
+    found.map(|(id, _)| id)
+}
+
+/// `read <number>`.
+pub(super) fn read(world: &World, rest: &str) {
+    let Some(id) = text_numbered(world, rest) else {
         return;
     };
-    run(world, Command::Study { tongue });
+    for section in world.text_page(id) {
+        println!("{}", section.title);
+        for row in section.rows {
+            println!("  {}", row.name);
+        }
+        for line in section.about {
+            println!("  {line}");
+        }
+    }
+}
+
+/// `study-text <number>`.
+pub(super) fn study_text(world: &mut World, rest: &str) {
+    let command = text_numbered(world, rest).and_then(|id| PageAct::StudyText(id).command());
+    if let Some(command) = command {
+        run(world, command);
+    }
 }
 
 pub(super) fn set_mode(world: &mut World, rest: &str) {
