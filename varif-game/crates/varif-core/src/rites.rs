@@ -22,6 +22,14 @@ pub const RITE_OFFICE: u32 = 10;
 pub const RITE_MIN: u32 = 5;
 pub const RITE_MAX: u32 = 95;
 
+/// Taken off the chance of a rite in camp when the player speaks it over
+/// themselves.
+pub const RITE_OVER_SELF: u32 = 20;
+/// What a Kraiark asks to lift one haunt, in silver (Rites and Wards design).
+pub const LIFT_HAUNT_SILVER: u32 = 1;
+/// The evening a Kraiark takes over it, in hours. PLACEHOLDER.
+pub const LIFT_HAUNT_HOURS: u32 = 3;
+
 /// The attitude at which a Kraiark who does not follow the player will teach
 /// them the litany.
 pub const TEACH_LITANY_ATTITUDE: u32 = 71;
@@ -73,6 +81,27 @@ impl RiteLore {
     /// The odds of speaking the rite correctly over `spirit` in a fight, with
     /// `willpower`. `None` for someone who does not know the litany.
     pub fn odds(&self, willpower: u32, spirit: Option<&MobId>) -> Option<RiteOdds> {
+        self.weigh(willpower, spirit).map(|odds| RiteOdds {
+            chance: odds.chance.clamp(RITE_MIN, RITE_MAX),
+            ..odds
+        })
+    }
+
+    /// The odds of speaking it in camp over a spirit that haunts the player.
+    /// With nothing striking at them, a rested Kraiark can be sure of it.
+    /// `over_self` when the speaker is the one it haunts.
+    pub fn camp_odds(&self, willpower: u32, spirit: &MobId, over_self: bool) -> Option<RiteOdds> {
+        let odds = self.weigh(willpower, Some(spirit))?;
+        let harder = if over_self { RITE_OVER_SELF } else { 0 };
+        Some(RiteOdds {
+            chance: odds.chance.saturating_sub(harder).clamp(RITE_MIN, 100),
+            over_self,
+            ..odds
+        })
+    }
+
+    /// The sum of the table, before any limit.
+    fn weigh(&self, willpower: u32, spirit: Option<&MobId>) -> Option<RiteOdds> {
         if !self.litany {
             return None;
         }
@@ -92,8 +121,9 @@ impl RiteLore {
             chance = chance.saturating_add(RITE_OFFICE);
         }
         Some(RiteOdds {
-            chance: chance.clamp(RITE_MIN, RITE_MAX),
+            chance,
             missing,
+            over_self: false,
         })
     }
 }
@@ -110,6 +140,8 @@ pub enum RiteLack {
 pub struct RiteOdds {
     pub chance: u32,
     pub missing: Vec<RiteLack>,
+    /// The speaker is the one the spirit haunts, which is harder.
+    pub over_self: bool,
 }
 
 /// What a screen says when the speaker does not know the litany.
@@ -119,6 +151,9 @@ impl std::fmt::Display for RiteOdds {
     /// "80% to speak the rite. Missing: Yhlgori."
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}% to speak the rite.", self.chance)?;
+        if self.over_self {
+            write!(f, " It is harder over yourself.")?;
+        }
         if self.missing.is_empty() {
             return Ok(());
         }

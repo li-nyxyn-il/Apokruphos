@@ -7,7 +7,7 @@ use crate::character::{
 };
 use crate::combat::{
     ActorKey, CombatEvent, Fate, FightCause, Outcome as FightOutcome, Plan, PlanError, ReasonTag,
-    Severity,
+    RiteUnmoved, Severity,
 };
 use crate::crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 use crate::crossing::CrossingState;
@@ -448,11 +448,15 @@ pub enum Command {
     /// held to the species' group range.
     MeetMobs { mob: MobId, count: u8 },
     /// A proper rite ends the haunt of spirit `spirit` ([`Event::HauntEnded`],
-    /// combat spec 9.1, C8). PLACEHOLDER: the hook for the rites mechanic,
-    /// which is separate and undesigned and will decide which rite is proper
-    /// and whether it is performed correctly. Here it always works. In a
-    /// fight, banishing a haunting spirit ends its haunt too.
+    /// combat spec 9.1, C8). It always works: this is the dev menu's. The
+    /// player's own ways are [`Command::SpeakRite`], a Kraiark's
+    /// [`Action::LiftHaunt`] and banishing the spirit in a fight.
     LiftHaunt { spirit: u32 },
+    /// In camp, `speaker` from the party speaks the rite over the spirit
+    /// that haunts the player, at the odds [`World::camp_rite`] gives. One
+    /// try a night for each spirit. A correct rite ends the haunt; a wrong
+    /// one wakes the spirit, which attacks at once.
+    SpeakRite { speaker: PersonId, spirit: u32 },
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -580,6 +584,7 @@ impl World {
                     | Command::Hunt { .. }
                     | Command::MeetMobs { .. }
                     | Command::LiftHaunt { .. }
+                    | Command::SpeakRite { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -662,6 +667,7 @@ impl World {
             Command::Hunt { mob, count } => self.hunt(&mob, count),
             Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
+            Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
