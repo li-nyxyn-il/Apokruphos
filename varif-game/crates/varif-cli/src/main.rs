@@ -133,6 +133,9 @@ Commands:
   pylgrym         your own page: level, skills, tales, standings and tongues
   favor           how you stand with each of the Beyonds
   penance         do penance at the krypt of a Beyond that has forsaken you
+  adhere <beyond> adhere to its Apokruphal teaching, once you have found it
+  profane <beyond> perform a profane rite of a teaching you adhere to
+  renounce        renounce a teaching at its Beyond's krypt
   tales           the tales people tell of you, and where they have got to
   sky             name tonight's constellations; the sky turns at noon
   equip <item> in <slot>
@@ -646,6 +649,11 @@ fn run_line(
         "favor" => favor(world),
         "penance" => {
             run(world, Command::DoPenance);
+        }
+        "adhere" => with_beyond(world, rest, |beyond| Command::Adhere { beyond }),
+        "profane" => with_beyond(world, rest, |beyond| Command::PerformProfaneRite { beyond }),
+        "renounce" => {
+            run(world, Command::Renounce);
         }
         "sky" => sky(world),
         "map" => map(world),

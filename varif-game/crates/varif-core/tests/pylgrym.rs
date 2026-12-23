@@ -2,8 +2,8 @@
 //! follows the world.
 
 use varif_core::{
-    load_world, Beyond, Command, DebugCommand, PageRow, PageSection, Skill, Tone, Tongue, World,
-    FORSAKEN,
+    load_world, Beyond, Command, DebugCommand, PageAct, PageRow, PageSection, Skill, Tone, Tongue,
+    World, FORSAKEN,
 };
 
 mod common;
@@ -55,7 +55,7 @@ fn a_new_pylgrym_sees_sensible_empty_sections() {
     assert!(tales.ends_with("Nobody tells any tale of you yet."));
     assert_eq!(about("Tongues"), "You have learned no tongue yet.");
     assert_eq!(page[0].rows.len(), Skill::ALL.len());
-    assert!(page[0].rows.iter().all(|row| row.raise.is_none()));
+    assert!(page[0].rows.iter().all(|row| row.acts.is_empty()));
     assert!(page[1].rows.is_empty() && page[3].rows.is_empty());
     assert_eq!(page[2].rows.len(), 9);
     assert!(page[2].rows.iter().all(|row| row.value == "Unmarked"));
@@ -66,13 +66,13 @@ fn points_deeds_and_gates_show() {
     let mut world = first_leg();
     sheet(&mut world).level = 5;
     let brawl = |world: &World| row(world, "Level and skills", "Brawl");
-    assert_eq!(brawl(&world).raise, Some(Skill::Brawl));
+    assert_eq!(brawl(&world).acts, [PageAct::Raise(Skill::Brawl)]);
     for _ in 0..3 {
         let skill = Skill::Brawl;
         world.apply(Command::RaiseSkill { skill }).unwrap();
     }
     let now = brawl(&world);
-    assert_eq!((now.value.as_str(), now.raise), ("3 of 5", None));
+    assert_eq!((now.value.as_str(), now.acts.len()), ("3 of 5", 0));
     assert!(now.note.ends_with("Rank 4 opens at level 10."), "{now:?}");
     let about = section(&world, "Level and skills").about;
     assert_eq!(about[2], "1 point to spend.");

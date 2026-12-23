@@ -11,8 +11,12 @@
 //! whole of it. The gifts are the player's own, not the party's. What each
 //! is, what offends and the Insights are in `data/beyonds.ron`.
 //!
+//! Each Beyond also has an Apokruphal teaching, and while the player adheres
+//! to it their standing is counted by that instead ([`crate::apokrupha`]).
+//!
 //! The game never says whether anyone is answering. Neither do these words.
 
+use crate::apokrupha::{Path, Teaching};
 use crate::command::{CommandError, Event};
 use crate::dialogue::{Action, Choice, Condition, Node};
 use crate::fatigue::Activity;
@@ -141,6 +145,8 @@ pub struct BeyondDef {
     /// What the gift does, with `{}` for the number.
     pub gift: String,
     pub graves: Vec<GraveAct>,
+    #[serde(rename = "apokrupha")]
+    pub teaching: Teaching,
 }
 
 /// A Divine Insight: a short passage the player comes to understand.
@@ -198,6 +204,10 @@ pub struct Favor {
     /// The Insights understood, by key.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub insights: BTreeSet<String>,
+    /// The Apokruphal teachings the player has found, and how far they have
+    /// come by each.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paths: BTreeMap<Beyond, Path>,
     /// Hundredths of a hundredth of a tongue that Khaska's gift has added
     /// to study and that have not yet made a whole one.
     #[serde(default)]
@@ -209,8 +219,24 @@ impl Favor {
         *self == Favor::default()
     }
 
-    /// The standing with `beyond`, from [`FORSAKEN`] to [`CHOSEN`].
+    /// Whether the player adheres to the Apokruphal teaching of `beyond`.
+    pub fn adheres(&self, beyond: Beyond) -> bool {
+        self.paths.get(&beyond).is_some_and(|path| path.adheres)
+    }
+
+    /// The standing with `beyond` that counts now, from [`FORSAKEN`] to
+    /// [`CHOSEN`]: the ordinary one, or the one its Apokruphal teaching
+    /// gives while the player adheres to that.
     pub fn standing(&self, beyond: Beyond) -> i32 {
+        match self.paths.get(&beyond) {
+            Some(path) if path.adheres => path.standing,
+            _ => self.ordinary(beyond),
+        }
+    }
+
+    /// The ordinary standing with `beyond`, by Insights and grave acts, even
+    /// while it is set aside.
+    pub fn ordinary(&self, beyond: Beyond) -> i32 {
         self.standings.get(&beyond).copied().unwrap_or(0)
     }
 
@@ -227,9 +253,14 @@ impl Favor {
         }
     }
 
-    /// DEBUG: puts the standing with `beyond` at `standing`, held to its
-    /// range, with one act owed when that is Forsaken.
+    /// DEBUG: puts the standing that counts with `beyond` at `standing`,
+    /// held to its range, with one act owed when that is Forsaken. No
+    /// teaching goes below 0.
     pub(crate) fn pin(&mut self, beyond: Beyond, standing: i32) {
+        if let Some(path) = self.paths.get_mut(&beyond).filter(|path| path.adheres) {
+            path.standing = standing.clamp(0, CHOSEN);
+            return;
+        }
         let standing = standing.clamp(FORSAKEN, CHOSEN);
         self.set(beyond, standing);
         if standing == FORSAKEN {
@@ -286,7 +317,7 @@ pub(crate) fn doubt_node() -> Node {
 impl World {
     /// A grave act is done: the Beyond it offends stands 1 lower with the
     /// player, or, when it has forsaken them already, is owed one penance
-    /// more.
+    /// more. An adherent of its Apokruphal teaching offends nothing.
     pub(crate) fn offend(&mut self, key: &str) -> Result<Vec<Event>, CommandError> {
         let (beyond, act) = beyond_book()
             .grave_act(key)
@@ -294,7 +325,11 @@ impl World {
         let mut events = vec![Event::GraveActDone {
             act: act.key.clone(),
         }];
-        let before = self.favor.standing(beyond);
+        if self.favor.adheres(beyond) {
+            events.extend(self.embrace(beyond, key));
+            return Ok(events);
+        }
+        let before = self.favor.ordinary(beyond);
         let standing = (before - 1).max(FORSAKEN);
         if standing == FORSAKEN {
             *self.favor.owed.entry(beyond).or_insert(0) += 1;
@@ -309,13 +344,15 @@ impl World {
     /// The player understands a Divine Insight, which raises its Beyond's
     /// standing by 1, once. An ordinary one goes no higher than
     /// [`FAVOURED`]. While its Beyond has forsaken the player nothing comes
-    /// of it, and it can still be understood after penance.
+    /// of it, and it can still be understood after penance. While the player
+    /// adheres to an Apokruphal teaching it counts toward the standing they
+    /// set aside.
     pub(crate) fn understand(&mut self, key: &str) -> Result<Vec<Event>, CommandError> {
         let insight = beyond_book()
             .insight(key)
             .ok_or_else(|| CommandError::UnknownInsight(key.to_string()))?;
         let beyond = insight.beyond;
-        let before = self.favor.standing(beyond);
+        let before = self.favor.ordinary(beyond);
         if before == FORSAKEN || !self.favor.insights.insert(key.to_string()) {
             return Ok(Vec::new());
         }
@@ -325,10 +362,12 @@ impl World {
         }];
         if before < most {
             self.favor.set(beyond, before + 1);
-            events.push(Event::FavorChanged {
-                beyond,
-                standing: before + 1,
-            });
+            if !self.favor.adheres(beyond) {
+                events.push(Event::FavorChanged {
+                    beyond,
+                    standing: before + 1,
+                });
+            }
         }
         Ok(events)
     }

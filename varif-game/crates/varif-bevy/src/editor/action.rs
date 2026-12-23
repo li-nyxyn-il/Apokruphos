@@ -10,7 +10,7 @@ use std::hash::Hash;
 use varif_core::combat::Severity;
 use varif_core::{Action, Faction, FactionId, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 40] = [
+const NAMES: [&str; 41] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -51,6 +51,7 @@ const NAMES: [&str; 40] = [
     "Do a grave act",
     "Understand an Insight",
     "Give the NPC a captive",
+    "Find an Apokruphal teaching",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -96,6 +97,7 @@ fn variant_index(action: &Action) -> usize {
         Action::GraveAct(_) => 37,
         Action::Insight(_) => 38,
         Action::GiveUpCaptive { .. } => 39,
+        Action::FindTeaching(_) => 40,
     }
 }
 
@@ -186,6 +188,7 @@ pub fn default_of(index: usize) -> Action {
             captive: String::new(),
             ransom: false,
         },
+        40 => Action::FindTeaching(varif_core::Beyond::Grymsiere),
         _ => Action::StartCombat,
     }
 }
@@ -322,6 +325,15 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         }
         Action::GraveAct(key) => {
             name_field(ui, key, "grave act key, from beyonds.ron");
+        }
+        Action::FindTeaching(beyond) => {
+            enum_combo(
+                ui,
+                "beyond",
+                beyond,
+                &varif_core::Beyond::ALL,
+                varif_core::Beyond::name,
+            );
         }
         Action::Insight(key) => {
             name_field(ui, key, "Insight key, from beyonds.ron");
