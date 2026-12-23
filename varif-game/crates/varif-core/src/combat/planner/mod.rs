@@ -620,7 +620,7 @@ impl AiMemory {
                     // No harm to its body, but the spirit was moved by it.
                     dealt.entry(*actor).or_default().entry(*by).or_default();
                 }
-                CombatEvent::Warded { actor, .. } => {
+                CombatEvent::Warded { actor, .. } | CombatEvent::NameCalled { actor, .. } => {
                     let side = after.fighter(*actor).map(|f| f.side);
                     for spirit in after.fighters.values() {
                         if spirit.spirit.is_some() && Some(spirit.side) != side {

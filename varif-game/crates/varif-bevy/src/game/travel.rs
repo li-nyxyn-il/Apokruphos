@@ -43,6 +43,9 @@ pub enum HudAction {
     SpeakRite,
     /// Give up the places in a caravan.
     LeaveCaravan,
+    /// In camp, pass the night watch to the next of the party, then to
+    /// nobody.
+    Watch,
     /// Switch between turn-based and real time.
     ToggleClock,
     /// Play the queue at once.
@@ -352,6 +355,9 @@ pub(crate) fn perform_actions(
                 None => continue,
             },
             HudAction::LeaveCaravan => Command::LeaveCaravan,
+            HudAction::Watch => Command::SetWatch {
+                watcher: next_watcher(&game.0),
+            },
             HudAction::ToggleClock => Command::SetTimeMode {
                 mode: game.0.time_mode.other(),
             },
@@ -387,12 +393,29 @@ fn close_pages(
     }
 }
 
+/// Who the watch passes to: the next of the party after whoever has it, and
+/// after the last of them nobody.
+fn next_watcher(world: &VarifWorld) -> Option<PersonId> {
+    let party = world.party_ids();
+    let next = world
+        .watching()
+        .and_then(|now| party.iter().position(|&id| id == now))
+        .map_or(0, |at| at + 1);
+    party.get(next).copied()
+}
+
 /// What the note says of an event, for the few that nothing else on the
-/// screen shows: how a rite over a haunt went.
+/// screen shows: how a rite over a haunt went, the night watch and
+/// leaguestones.
 fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
     matches!(
         event,
-        Event::RiteSpoken { .. } | Event::HauntEnded { .. } | Event::LitanyTaught { .. }
+        Event::RiteSpoken { .. }
+            | Event::HauntEnded { .. }
+            | Event::LitanyTaught { .. }
+            | Event::WatchSet { .. }
+            | Event::LeaguestoneReached { .. }
+            | Event::CampedAtLeaguestone
     )
     .then(|| varif_core::text::event_line(world, event))
 }

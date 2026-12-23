@@ -242,6 +242,26 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 .join(", ");
             format!("The night's rest restores resilience: {parts}.")
         }
+        Event::WatchSet { watcher } => match watcher {
+            Some(id) => format!(
+                "{} will watch by the fire tonight, and won't sleep.",
+                person_name(world, *id)
+            ),
+            None => "Nobody will keep watch tonight.".to_string(),
+        },
+        Event::LeaguestoneReached { back, .. } => {
+            if back.is_zero() {
+                "A leaguestone stands by the road here.".to_string()
+            } else {
+                format!("The party passes a leaguestone, now {back} behind.")
+            }
+        }
+        Event::CampedAtLeaguestone => {
+            "The camp lies at the foot of a leaguestone. Wraiths keep away from it.".to_string()
+        }
+        Event::CampWarded => {
+            "The camp was not taken unawares: the party starts warded.".to_string()
+        }
         Event::PackedUp { at, on_road, .. } => {
             format!(
                 "The party packs up the camp {}. An hour passes.",
@@ -889,6 +909,20 @@ pub fn combat_line(event: &CombatEvent, name: &dyn Fn(ActorKey) -> String) -> Op
         CombatEvent::Unbound { actor } => format!("Nothing holds {} now.", name(*actor)),
         CombatEvent::RiteUnmoved { target, why, .. } => {
             format!("{} does not answer. {}", name(*target), why.line())
+        }
+        CombatEvent::NameCalled { actor, target, .. } => {
+            format!(
+                "{} calls {} by name, and they answer.",
+                name(*actor),
+                name(*target)
+            )
+        }
+        CombatEvent::NameUnanswered { actor, target } => {
+            format!(
+                "{} calls for {}, who does not answer.",
+                name(*actor),
+                name(*target)
+            )
         }
         CombatEvent::Warded { actor, .. } => format!("{} raises a ward.", name(*actor)),
         CombatEvent::Banished { actor } => format!("{} is banished.", name(*actor)),

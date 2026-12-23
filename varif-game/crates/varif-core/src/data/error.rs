@@ -103,6 +103,11 @@ pub enum DataError {
         from: String,
         to: String,
     },
+    /// A leaguestone stands at one end of its road, or past it.
+    LeaguestoneOffRoad {
+        from: String,
+        to: String,
+    },
     /// A road's shape has a single point, or a point off the map.
     BadRoadShape {
         from: String,
@@ -342,6 +347,10 @@ impl fmt::Display for DataError {
             DataError::DuplicateRoad { from, to } => {
                 write!(f, "there are two roads between \"{from}\" and \"{to}\"")
             }
+            DataError::LeaguestoneOffRoad { from, to } => write!(
+                f,
+                "a leaguestone on the road from \"{from}\" to \"{to}\" does not stand between its ends"
+            ),
             DataError::BadRoadShape { from, to, problem } => write!(
                 f,
                 "the shape of the road from \"{from}\" to \"{to}\" {problem}"

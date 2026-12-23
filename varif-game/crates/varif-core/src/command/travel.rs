@@ -310,6 +310,13 @@ impl World {
         let distance = mode.distance_in(Terrain::Road, spent_time).min(limit);
         let walked = walked + distance;
         let left = length - walked;
+        let reached: Vec<Distance> = self
+            .leaguestones_along(journey)
+            .filter(|&at| journey.walked < at && at <= walked)
+            .collect();
+        for at in reached {
+            events.push(Event::LeaguestoneReached { back: walked - at });
+        }
         events.push(Event::Traveled {
             from,
             to,

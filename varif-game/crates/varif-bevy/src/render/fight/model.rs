@@ -36,6 +36,9 @@ pub struct PlanBook {
     /// The next foe tapped is spoken a rite at instead of struck (the Rite
     /// button), so a kryptid can be banished rather than its body slain.
     pub rite: bool,
+    /// The next companion tapped is warded instead of chosen (the Call name
+    /// button).
+    pub calling: bool,
 }
 
 /// The party's fighters still on their feet, in key order.
@@ -129,9 +132,20 @@ impl PlanBook {
             .values()
             .find(|f| f.is_up() && f.cell == cell);
         match on {
+            Some(f) if self.calling && f.side == Side::PARTY && self.selected.is_some() => {
+                self.calling = false;
+                if self.selected == Some(f.key) {
+                    self.note = Some("To ward themself they need only Ward.".into());
+                } else {
+                    self.call_name(fight, f);
+                }
+            }
             Some(f) if f.side == Side::PARTY => {
                 self.selected = Some(f.key);
                 self.note = None;
+            }
+            Some(_) if self.calling => {
+                self.note = Some("Only a companion will answer.".into());
             }
             Some(foe) => {
                 let Some(me) = self.selected.and_then(|key| fight.fighter(key)) else {
@@ -191,6 +205,24 @@ impl PlanBook {
         }
     }
 
+    /// The chosen fighter calls `friend`'s name, going to stand beside them
+    /// first if the plan leaves them farther off.
+    fn call_name(&mut self, fight: &Fight, friend: &varif_core::combat::Combatant) {
+        let Some(me) = self.selected.and_then(|key| fight.fighter(key)) else {
+            return;
+        };
+        let orders = self.orders.get(&me.key).cloned().unwrap_or_default();
+        let from = preview(fight, me.key, &orders).map_or(me.cell, |t| t.cells[STEPS]);
+        let target = friend.key;
+        let call = Order::CallName { target };
+        let band = RangeBand::Engaged;
+        if band.reaches(from, friend.cell) {
+            self.push(fight, &[call]);
+        } else {
+            self.push(fight, &[Order::MoveToActor { target, band }, call]);
+        }
+    }
+
     /// Every party fighter's plan; one with none holds.
     pub fn plans(&self, fight: &Fight) -> BTreeMap<ActorKey, Plan> {
         party(fight)
@@ -243,6 +275,7 @@ pub fn order_label(order: Option<Order>) -> &'static str {
         Some(Order::Flee) => "Flee",
         Some(Order::Yield) => "Yield",
         Some(Order::Ward) => "Ward",
+        Some(Order::CallName { .. }) => "Call",
         Some(Order::Rite { .. }) => "Rite",
         Some(Order::Dismount) => "Dismount",
     }

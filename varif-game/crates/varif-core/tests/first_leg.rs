@@ -398,7 +398,10 @@ fn an_order_stops_after_its_hours_and_camp_does_not_walk() {
         }
     }
     let events = world.apply(Command::MakeCamp).unwrap();
-    assert!(matches!(events.as_slice(), [Event::CampedOnRoad { .. }]));
+    assert!(matches!(
+        events.as_slice(),
+        [Event::CampedOnRoad { .. }, Event::CampedAtLeaguestone]
+    ));
     assert!(world.camped);
     assert_eq!(world.hour, (hour_before + 9) % 24);
     assert_eq!(party_fatigue(&world), [80, 80]);

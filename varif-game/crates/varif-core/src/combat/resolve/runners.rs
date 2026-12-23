@@ -109,7 +109,7 @@ pub(super) fn tick_windups(runners: &mut BTreeMap<ActorKey, Runner>) -> Vec<(Act
         .iter()
         .filter_map(|(&key, r)| match r.active {
             Some(Active::Fixed {
-                order: order @ (Order::Ward | Order::Dismount),
+                order: order @ (Order::Ward | Order::CallName { .. } | Order::Dismount),
                 left: 1,
             }) => Some((key, order)),
             _ => None,

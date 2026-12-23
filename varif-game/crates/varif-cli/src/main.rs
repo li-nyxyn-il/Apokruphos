@@ -100,6 +100,9 @@ Commands:
   study           list the tongues you can study here today
   study <tongue>  study one: an evening in camp with a companion who
                   speaks it, or a day at a nedia; one lesson a day
+  watch           in camp, show who sits up by the fire; wraiths keep away
+                  from a watched camp, but the watcher gets no rest
+  watch <name>    set the watcher; watch nobody ends the watch
   pack            pack up the camp; this takes an hour
   wait <hours>    wait from {MIN_WAIT_HOURS} to {MAX_WAIT_HOURS} hours; on the road an encounter
                   stops the wait and the rest of the order is not spent
@@ -444,7 +447,10 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             _ if answer.split_whitespace().next() == Some("rite") => {
                 rite(world, answer["rite".len()..].trim())
             }
-            _ => println!("Answer y to sleep or n to pack up. Or rite, if you are haunted."),
+            _ if answer.split_whitespace().next() == Some("watch") => {
+                watch(world, answer["watch".len()..].trim())
+            }
+            _ => println!("Answer y to sleep or n to pack up. Or type watch or rite."),
         }
     } else {
         match answer {
@@ -598,6 +604,7 @@ fn run_line(
         }
         "rite" => rite(world, rest),
         "study" => study(world, rest),
+        "watch" => watch(world, rest),
         "pack" => {
             run(world, Command::PackUp);
         }

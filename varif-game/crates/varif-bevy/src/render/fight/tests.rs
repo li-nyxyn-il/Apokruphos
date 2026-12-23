@@ -86,6 +86,32 @@ fn taps_choose_move_and_strike() {
 }
 
 #[test]
+fn the_call_name_button_wards_the_next_companion_tapped() {
+    let mut fight = field();
+    let mut book = PlanBook::default();
+    book.follow(&fight);
+    let call = Order::CallName { target: B };
+    // The companion is two cells off: go to them first.
+    book.calling = true;
+    book.tap(&fight, fight.fighter(B).unwrap().cell);
+    let close = Order::MoveToActor {
+        target: B,
+        band: RangeBand::Engaged,
+    };
+    assert_eq!(book.orders[&A], [close, call]);
+    assert_eq!(book.selected, Some(A), "still the caller's plan");
+    assert!(!book.calling, "the call is for one tap");
+    book.clear();
+    // Beside them there is no need, and a foe does not answer.
+    fight.fighters.get_mut(&B).unwrap().cell = Cell::new(2, 5);
+    book.calling = true;
+    book.tap(&fight, Cell::new(9, 4));
+    assert!(book.calling && book.note.is_some());
+    book.tap(&fight, Cell::new(2, 5));
+    assert_eq!(book.orders[&A], [call]);
+}
+
+#[test]
 fn the_rite_button_speaks_a_rite_at_the_next_spirit_tapped() {
     let mut fight = field();
     let mut book = PlanBook::default();

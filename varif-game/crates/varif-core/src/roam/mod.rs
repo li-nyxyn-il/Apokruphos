@@ -44,8 +44,8 @@
 //! table. They come only while [`World::wraiths_abroad`] holds, at night and
 //! in fog, and only on ground at or above [`MOUNTAIN_ELEVATION`]: each chunk
 //! may give a group each such hour ([`spawn_wraiths`]). They drift downhill
-//! up to [`DESCENT`] cells from where they came, no camp keeps them off,
-//! and all are gone the moment it is day or the fog lifts. No other spirit
+//! up to [`DESCENT`] cells from where they came. Only a camp with a watch or
+//! at a leaguestone keeps them off ([`World::camp_is_warded`]), and all are gone the moment it is day or the fog lifts. No other spirit
 //! ever comes this way: the kryptids are brought by stories.
 
 use std::collections::{BTreeSet, VecDeque};
@@ -209,6 +209,8 @@ pub struct MobContact {
 struct Senses {
     daylight: bool,
     camped: bool,
+    /// The camp keeps wraiths off too.
+    warded: bool,
     /// The party is on a town's ground, where creatures leave it alone.
     sheltered: bool,
 }
@@ -542,6 +544,7 @@ impl Bubble {
             Senses {
                 daylight: world.is_daylight(),
                 camped: world.camped,
+                warded: world.camp_is_warded(),
                 sheltered,
             },
         )
@@ -670,7 +673,7 @@ impl Bubble {
             Temperament::Tame => None,
             Temperament::Bound => Some(MobState::Alert),
             Temperament::Hunting | Temperament::Territorial
-                if senses.camped && !is_wraith(&def.id) =>
+                if senses.camped && (senses.warded || !is_wraith(&def.id)) =>
             {
                 shy()
             }

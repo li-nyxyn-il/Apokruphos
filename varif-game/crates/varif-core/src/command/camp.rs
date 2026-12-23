@@ -81,10 +81,32 @@ impl World {
         }
     }
 
-    pub(super) fn restore_on_road(&mut self) -> Vec<MemberFatigue> {
+    /// See [`Command::SetWatch`].
+    pub(super) fn set_watch(
+        &mut self,
+        watcher: Option<PersonId>,
+    ) -> Result<Vec<Event>, CommandError> {
+        if !self.camped {
+            return Err(CommandError::NotCamped);
+        }
+        if let Some(id) = watcher {
+            if !self.party_members().contains(&id) {
+                return Err(CommandError::NotInParty(id));
+            }
+            if !self.can_burn_a_fire() {
+                return Err(CommandError::WatchNeedsFire);
+            }
+        }
+        self.watcher = watcher;
+        Ok(vec![Event::WatchSet { watcher }])
+    }
+
+    /// A night on the road's worth of fatigue for everyone in the party but
+    /// `awake`, who keeps the watch.
+    pub(super) fn restore_on_road(&mut self, awake: Option<PersonId>) -> Vec<MemberFatigue> {
         let mut fatigue = Vec::new();
         for (index, person) in self.people.iter_mut().enumerate() {
-            if !person.in_party {
+            if !person.in_party || awake == Some(PersonId(index as u32)) {
                 continue;
             }
             let Some(sheet) = person.sheet.as_mut() else {
@@ -173,6 +195,8 @@ impl World {
         let on = self.date;
         let at = self.party_at;
         self.camped = true;
+        self.watcher = None;
+        self.fire_until = None;
         let mut events = if let Some(journey) = self.journey {
             vec![Event::CampedOnRoad {
                 from: journey.from,
@@ -182,6 +206,9 @@ impl World {
         } else {
             vec![Event::Camped { at, on }]
         };
+        if self.at_leaguestone() {
+            events.push(Event::CampedAtLeaguestone);
+        }
         let moved = self.advance(hours_as_minutes(MAKE_CAMP_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
         Ok(events)
@@ -201,7 +228,12 @@ impl World {
         let at = self.party_at;
         let on = self.date;
         let on_road = self.journey.is_some();
-        self.restore_on_road();
+        // Without a fire there is no watch to keep, and they sleep.
+        self.fire_until = spent_wood.then(|| {
+            self.absolute_minute() + u64::from(hours_as_minutes(REST_HOURS + EMBER_HOURS))
+        });
+        let awake = self.watching().filter(|_| spent_wood);
+        self.restore_on_road(awake);
         self.penalize_missing_supplies(spent_food, spent_water, spent_wood);
         let fatigue = self.member_fatigue();
         // The fire is what restores resilience: without wood there is none.
@@ -238,6 +270,8 @@ impl World {
         let at = self.party_at;
         let on_road = self.journey.is_some();
         self.camped = false;
+        self.watcher = None;
+        self.fire_until = None;
         let mut events = vec![Event::PackedUp { at, on, on_road }];
         let moved = self.advance(hours_as_minutes(PACK_UP_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);

@@ -256,7 +256,7 @@ fn trace_with(
                         left: 1,
                     });
                 }
-                Order::Ward | Order::Rite { .. } | Order::Dismount => {
+                Order::Ward | Order::CallName { .. } | Order::Rite { .. } | Order::Dismount => {
                     let steps = order.fixed_steps(ranged).expect("fixed");
                     if n + steps - 1 > SUB_STEPS {
                         queue.clear();
