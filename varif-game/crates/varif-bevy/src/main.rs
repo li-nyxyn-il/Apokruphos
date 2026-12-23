@@ -16,12 +16,16 @@
 //! and closes. Use a release build for real frame times:
 //! `cargo run --release -p varif-bevy -- --capture out`.
 //!
+//! Add `--trials <folder>` to find what a graphics card draws wrong: it runs
+//! a short capture several times, each drawn another way, and closes.
+//!
 //! The web build (`trunk build` in this crate's folder) has no editor and no
 //! files: it plays the data built into the program.
 
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 use std::{env, process};
+use varif_bevy::render::trial::Trial;
 use varif_bevy::render::view2d::sprite_dx12::SpriteDx12FixPlugin;
 #[cfg(not(target_arch = "wasm32"))]
 use varif_bevy::render::view2d::strategic_view::GameLayout;
@@ -32,17 +36,23 @@ fn main() {
         edit,
         view,
         capture,
+        trials,
+        trial,
         path,
     } = arguments().unwrap_or_else(fail);
+    if let Some(folder) = trials {
+        run_the_trials(&path, &folder);
+        return;
+    }
     let mut app = App::new();
-    app.add_plugins(default_plugins(edit))
+    app.add_plugins(default_plugins(edit, trial.unwrap_or_default()))
         // After Bevy's plugins, so this overwrites the sprite shader they embedded.
         .add_plugins(SpriteDx12FixPlugin)
         .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.06)));
     if edit {
         open_editor(&mut app, &path);
     } else if let Some(folder) = capture {
-        capture_view(&mut app, &path, &folder);
+        capture_view(&mut app, &path, &folder, trial);
     } else {
         app.add_plugins(VarifGamePlugins { view })
             .insert_world(game_world(&path));
@@ -61,6 +71,10 @@ struct Arguments {
     view: View,
     /// `--capture <folder>`: measure the 3D view and close.
     capture: Option<String>,
+    /// `--trials <folder>`: run a short capture drawn each way there is.
+    trials: Option<String>,
+    /// `--trial <name>`: capture the short paths, drawn this way.
+    trial: Option<Trial>,
     /// The data path, or the default.
     path: String,
 }
@@ -69,6 +83,8 @@ fn arguments() -> Result<Arguments, String> {
     let mut edit = false;
     let mut view = View::default();
     let mut capture = None;
+    let mut trials = None;
+    let mut trial = None;
     let mut path = None;
     let mut args = env::args().skip(1);
     while let Some(argument) = args.next() {
@@ -81,6 +97,12 @@ fn arguments() -> Result<Arguments, String> {
         } else if argument == "--capture" {
             let folder = args.next().filter(|folder| !folder.starts_with("--"));
             capture = Some(folder.ok_or("--capture takes a folder to write to.")?);
+        } else if argument == "--trials" {
+            let folder = args.next().filter(|folder| !folder.starts_with("--"));
+            trials = Some(folder.ok_or("--trials takes a folder to write to.")?);
+        } else if argument == "--trial" {
+            let name = args.next().unwrap_or_default();
+            trial = Some(Trial::from_name(&name).ok_or(format!("There is no trial \"{name}\"."))?);
         } else if path.is_none() {
             path = Some(argument);
         }
@@ -89,11 +111,13 @@ fn arguments() -> Result<Arguments, String> {
         edit,
         view,
         capture,
+        trials,
+        trial,
         path: path.unwrap_or_else(|| DEFAULT_DATA.to_string()),
     })
 }
 
-fn default_plugins(edit: bool) -> PluginGroupBuilder {
+fn default_plugins(edit: bool, trial: Trial) -> PluginGroupBuilder {
     let title = if edit { "Varif editor" } else { "Varif" };
     let plugins = DefaultPlugins
         .set(WindowPlugin {
@@ -102,7 +126,7 @@ fn default_plugins(edit: bool) -> PluginGroupBuilder {
         })
         // Pixel art is sampled nearest, never smoothed.
         .set(ImagePlugin::default_nearest())
-        .set(varif_bevy::render::indirect_dx12::render_plugin());
+        .set(varif_bevy::render::indirect_dx12::render_plugin(trial));
     // The workspace's own `assets/` folder, wherever the binary is run from.
     // The web build is served its assets beside the page.
     #[cfg(not(target_arch = "wasm32"))]
@@ -147,18 +171,61 @@ fn game_world(_path: &str) -> varif_core::World {
 
 /// Plays and measures the 3D view, in place of the game.
 #[cfg(not(target_arch = "wasm32"))]
-fn capture_view(app: &mut App, path: &str, folder: &str) {
+fn capture_view(app: &mut App, path: &str, folder: &str, trial: Option<Trial>) {
     use varif_bevy::render::view3d::capture::{hold_still, CapturePlugin};
     let mut world = game_world(path);
     hold_still(&mut world);
+    let capture = CapturePlugin::new(folder).and_then(|capture| match trial {
+        Some(trial) => capture.on_trial(trial),
+        None => Ok(capture),
+    });
     app.add_plugins(VarifGamePlugins { view: View::ThreeD })
-        .add_plugins(CapturePlugin::new(folder).unwrap_or_else(fail))
+        .add_plugins(capture.unwrap_or_else(fail))
         .insert_world(world);
 }
 
 /// The web has no files to write.
 #[cfg(target_arch = "wasm32")]
-fn capture_view(_app: &mut App, _path: &str, _folder: &str) {
+fn capture_view(_app: &mut App, _path: &str, _folder: &str, _trial: Option<Trial>) {
+    fail::<()>("This build has no capture.".to_string());
+}
+
+/// Runs this program once for each trial, into a folder of its own, because
+/// how the graphics card is asked cannot change while the program runs. One
+/// that fails (a card without Vulkan) does not stop the rest.
+#[cfg(not(target_arch = "wasm32"))]
+fn run_the_trials(path: &str, folder: &str) {
+    let program = env::current_exe().unwrap_or_else(|error| fail(error.to_string()));
+    if let Err(error) = std::fs::create_dir_all(folder) {
+        fail::<()>(format!("Could not make {folder}: {error}"));
+    }
+    let mut text = "# Trials\n\n".to_string();
+    for (n, trial) in Trial::ALL.into_iter().enumerate() {
+        let name = trial.name();
+        println!("Trial {} of {}: {name}.", n + 1, Trial::ALL.len());
+        let into = std::path::Path::new(folder).join(name);
+        let ended = process::Command::new(&program)
+            .args(["--trial", name, "--capture"])
+            .arg(&into)
+            .arg(path)
+            .status();
+        let ended = match ended {
+            Ok(status) if status.success() => "finished".to_string(),
+            Ok(status) => format!("failed ({status})"),
+            Err(error) => format!("did not start ({error})"),
+        };
+        text.push_str(&format!("- {name}: {ended}\n"));
+    }
+    println!("{text}\nThe trials are in {folder}.");
+    let file = std::path::Path::new(folder).join("trials.md");
+    if let Err(error) = std::fs::write(&file, text) {
+        fail::<()>(format!("Could not write {}: {error}", file.display()));
+    }
+}
+
+/// The web has no programs to run.
+#[cfg(target_arch = "wasm32")]
+fn run_the_trials(_path: &str, _folder: &str) {
     fail::<()>("This build has no capture.".to_string());
 }
 

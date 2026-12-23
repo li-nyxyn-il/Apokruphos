@@ -243,7 +243,11 @@ fn the_report_names_the_slow_frames_and_the_paths_over_their_limits() {
 
     let path = Path { limits, ..PATHS[2] };
     let paths = [(path, measured(1.1, 100.0))];
-    let text = report("- a machine", &paths, &[40.0]);
+    let passes = [("shadows", (30.0, 10)), ("sky", (50.0, 10))]
+        .map(|(part, took)| (part.to_string(), took))
+        .into();
+    let text = report("- a machine", &paths, &[40.0], &passes);
+    assert!(text.contains("| sky | 5.00 |\n| shadows | 3.00 |\n"));
     assert!(
         text.contains("| T1 | the first path again, after the others | 40.00 | 40.00 | 40.00 |")
     );
@@ -268,4 +272,30 @@ fn padded_rows_are_cut_to_the_picture() {
         pixels(&data, UVec2::new(2, 2), u16::from_le_bytes),
         [1, 2, 3, 4]
     );
+}
+
+/// The trials play both still views and the orbit, on the ground the whole
+/// capture plays them on.
+#[test]
+fn the_trials_play_short_paths_of_the_capture() {
+    let paths = trial_paths();
+    let ids: Vec<&str> = paths.iter().map(|path| path.id).collect();
+    assert_eq!(ids, ["S0-third", "S0-first", "R1"]);
+    assert!(paths.iter().map(Path::frames).sum::<u32>() <= 300);
+}
+
+/// The wide-bias trial starts the key light's shadows farther off, and leaves
+/// other lights alone.
+#[test]
+fn the_wide_bias_is_the_key_lights() {
+    let mut world = World::new();
+    let key = (world.spawn((DirectionalLight::default(), KeyLight))).id();
+    let other = world.spawn(DirectionalLight::default()).id();
+    world.run_system_cached(widen_the_bias).unwrap();
+    let bias = |light| {
+        let light = world.get::<DirectionalLight>(light).unwrap();
+        light.shadow_depth_bias
+    };
+    let usual = DirectionalLight::DEFAULT_SHADOW_DEPTH_BIAS;
+    assert_eq!((bias(key), bias(other)), (WIDE_BIAS, usual));
 }
