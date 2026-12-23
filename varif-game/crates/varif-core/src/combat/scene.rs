@@ -7,6 +7,7 @@ use super::{
     DefeatTable, Fate, Fight, FightGrid, Mount, MountState, Outcome, Plan, Side, SidePlans,
     Standing, Wound, DEFAULT_MORALE, MAX_MORALE,
 };
+use crate::captivity::CaptorKind;
 use crate::character::{Item, ItemType};
 use crate::command::{AdvanceKind, CommandError, Event};
 use crate::deeds::{Deed, FoeKind};
@@ -568,6 +569,11 @@ impl World {
         let active = self.fight.as_ref().expect("checked");
         let table = active.fight.ai.defeat_table(winner);
         let by = winner_person(active, winner);
+        // The law takes whoever it wants, and only them.
+        let captor = self.captor_kind(by);
+        let sentence = self
+            .sentence_at(self.party_at)
+            .filter(|_| captor == CaptorKind::Law);
         let draw = |key: ActorKey, person: PersonId, taken: Option<bool>| {
             let mut rule = table.rule(Some(person) == player).clone();
             if self.is_essential(person) {
@@ -576,7 +582,9 @@ impl World {
             match taken {
                 Some(true) => return Fate::Capture,
                 Some(false) => rule = rule.without(Fate::Capture),
-                None => {}
+                None if captor != CaptorKind::Law => {}
+                None if sentence.is_some() => return Fate::Capture,
+                None => rule = rule.without(Fate::Capture),
             }
             pick_fate(&active.fight, key, &rule)
         };
@@ -617,7 +625,7 @@ impl World {
         }
         events.extend(self.end_fight(outcome));
         if taken {
-            events.extend(self.hold(self.captor_kind(by), by, with));
+            events.extend(self.hold(captor, by, with, sentence));
         }
         events
     }
@@ -856,6 +864,7 @@ impl World {
             // restores it.
             sheet.resilience = fighter.resilience.max(1).min(sheet.resilience);
         }
+        self.gate_fight_over(&outcome);
         let mut events = Vec::new();
         events.extend(self.write_back_horses(&active));
         events.extend(self.settle_haunters(&active));

@@ -85,6 +85,10 @@ pub struct CrimeRecord {
     pub weight: u32,
     #[serde(default)]
     pub status: CrimeStatus,
+    /// The law has held the offender for it and is done with it, though
+    /// only a pardon closes it ([`crate::law`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub served: bool,
 }
 
 /// What the world needs to record a crime: see [`crate::Command::RecordCrime`].

@@ -113,7 +113,7 @@ pub(super) fn combat_tab(
                 let open = option.why_not.is_none();
                 let button = egui::Button::new(&option.label);
                 if ui.add_enabled(open, button).clicked() {
-                    out.push(Command::Captive(option.choice));
+                    out.push(option.command);
                 }
             }
             if ui.button("Let the party go").clicked() {

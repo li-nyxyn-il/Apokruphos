@@ -23,14 +23,15 @@ use crate::character::EffectPayload;
 use crate::character::MAX_ATTITUDE;
 use crate::combat::{Severity, Wound};
 use crate::command::AdvanceKind;
+use crate::law::Sentence;
 use crate::npc::Band;
 use crate::rng::{derive, roll_chance, DOMAIN_CAPTIVITY};
 use crate::text::{coins_text, list_text, person_name};
 use crate::trade::trade_book;
 use crate::units::{Terrain, TravelMode};
 use crate::{
-    CellPos, CommandError, EquipSlot, Event, FactionId, GameMinutes, Item, PersonId, PlaceId, Role,
-    RoleId, SiteId, SiteKind, World,
+    CellPos, Command, CommandError, EquipSlot, Event, FactionId, GameMinutes, Item, PersonId,
+    PlaceId, Role, RoleId, SiteId, SiteKind, World,
 };
 use serde::{Deserialize, Serialize};
 
@@ -148,6 +149,10 @@ pub struct Captivity {
     /// True once the captor has been talked to.
     #[serde(default)]
     pub talked: bool,
+    /// What the law holds the player for. Its days stand in for the tenth
+    /// day, and a companion outside waits rather than make it worse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<Sentence>,
 }
 
 /// The one thing a captive does with the day ([`crate::Command::Captive`]).
@@ -161,6 +166,9 @@ pub enum CaptiveChoice {
     /// Talk to whoever answers for it. They think a little better of the
     /// player for it, and once they like them they let the party go.
     Talk,
+    /// Pay the law its blood price, with what it took off the player too.
+    /// Open at any hour.
+    Pay,
     /// Let the time pass until the next dawn. Always open.
     Wait,
 }
@@ -180,6 +188,12 @@ pub enum Freedom {
     WonOver,
     /// The tenth day.
     LetGo,
+    /// The days of a sentence are done.
+    Served,
+    /// The player paid the law.
+    Paid {
+        copper: u32,
+    },
 }
 
 /// Someone who would pay the ransom.
@@ -191,7 +205,8 @@ pub struct RansomOffer {
     pub time: GameMinutes,
 }
 
-/// What the screen shows while the party is held.
+/// What the screen shows while the party is held, or stopped by guards
+/// ([`World::pressing_page`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaptivePage {
     pub title: String,
@@ -203,7 +218,8 @@ pub struct CaptivePage {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaptiveOption {
     pub label: String,
-    pub choice: CaptiveChoice,
+    /// What it does.
+    pub command: Command,
     pub why_not: Option<String>,
 }
 
@@ -271,6 +287,7 @@ impl World {
         kind: CaptorKind,
         by: Option<PersonId>,
         with: Vec<PersonId>,
+        sentence: Option<Sentence>,
     ) -> Vec<Event> {
         let Some(player) = self.player_id().filter(|_| !self.is_held()) else {
             return Vec::new();
@@ -303,6 +320,7 @@ impl World {
             ransom: None,
             chosen_until: 0,
             talked: false,
+            sentence,
         });
         let road = match self.where_they_hold(kind, by) {
             Some((place, site, road)) => {
@@ -487,6 +505,13 @@ impl World {
                 held.ransom = None;
             }
         }
+        if let Some(sentence) = &self.captivity.as_ref().and_then(|h| h.sentence.clone()) {
+            let since = self.captivity.as_ref().map_or(now, |held| held.since);
+            if now >= since + u64::from(sentence.days) * DAY {
+                self.go_free(Freedom::Served, events);
+            }
+            return;
+        }
         if nights >= RESCUE_NIGHT {
             if let Some(by) = self.friend_outside() {
                 return self.go_free(Freedom::Rescued { by }, events);
@@ -532,6 +557,18 @@ impl World {
                 None => sheet.carry(item),
             }
         }
+        if let Some(sentence) = &held.sentence {
+            if let Freedom::Paid { copper } = how {
+                let (_, spent) = self.party_pays(copper);
+                events.push(Event::BloodPricePaid { copper });
+                events.extend(spent);
+            }
+            if crate::law::settles(&how) {
+                events.extend(self.close_crimes(&sentence.crimes));
+            } else if how == Freedom::Escaped {
+                events.extend(self.record_escape(sentence));
+            }
+        }
         let line = self.freed_line(&how);
         events.push(Event::Freed { how });
         events.extend(self.journal_line(line));
@@ -550,6 +587,10 @@ impl World {
                 format!("{} came for us in the night.", person_name(self, *by))
             }
             Freedom::WonOver => "They let us go, and not unkindly.".to_string(),
+            Freedom::Served => "We have served our days, and are free.".to_string(),
+            Freedom::Paid { copper } => {
+                format!("We paid {}, and are free.", coins_text(*copper))
+            }
             Freedom::LetGo => "They have had enough of feeding us, and let us go.".to_string(),
         }
     }
@@ -573,8 +614,13 @@ impl World {
         Some(odds.min(ESCAPE_BEST))
     }
 
-    /// What the captors ask for the Pylgrym, in copper.
+    /// What the captors ask for the Pylgrym, in copper. The law asks its
+    /// blood price.
     pub fn ransom_price(&self) -> u32 {
+        let sentence = self.captivity.as_ref().and_then(|h| h.sentence.as_ref());
+        if let Some(copper) = sentence.and_then(|sentence| sentence.copper) {
+            return copper;
+        }
         let sheet = self.player().and_then(|player| player.sheet.as_ref());
         let level = sheet.map_or(0, |sheet| sheet.level);
         RANSOM_STEP.saturating_mul(level.saturating_add(1))
@@ -588,7 +634,12 @@ impl World {
             return Vec::new();
         };
         let now = self.absolute_minute();
-        let ends = (held.since / DAY + LONGEST_HELD_DAYS) * DAY;
+        let ends = match &held.sentence {
+            // Nobody can buy off what only a pardon ends.
+            Some(sentence) if sentence.copper.is_none() => return Vec::new(),
+            Some(sentence) => held.since + u64::from(sentence.days) * DAY,
+            None => (held.since / DAY + LONGEST_HELD_DAYS) * DAY,
+        };
         let copper = self.ransom_price();
         let captors = held
             .by
@@ -634,12 +685,20 @@ impl World {
     pub(crate) fn captive(&mut self, choice: CaptiveChoice) -> Result<Vec<Event>, CommandError> {
         let held = self.captivity.as_ref().ok_or(CommandError::NotHeld)?;
         let now = self.absolute_minute();
-        if choice != CaptiveChoice::Wait && now < held.chosen_until {
+        let any_hour = matches!(choice, CaptiveChoice::Wait | CaptiveChoice::Pay);
+        if !any_hour && now < held.chosen_until {
             return Err(CommandError::ChosenToday);
         }
         let mut events = Vec::new();
         match choice {
             CaptiveChoice::Wait => self.pass_until(next_dawn(now), &mut events),
+            CaptiveChoice::Pay => {
+                let copper = self.blood_price().ok_or(CommandError::NeedsPardon)?;
+                if self.purse_in_the_cell() < copper {
+                    return Err(CommandError::CannotAfford);
+                }
+                self.go_free(Freedom::Paid { copper }, &mut events);
+            }
             CaptiveChoice::Ransom { from } => {
                 if held.ransom.is_some() {
                     return Err(CommandError::RansomSent);
@@ -681,6 +740,21 @@ impl World {
             }
         }
         Ok(events)
+    }
+
+    /// What the law would take to let the player go now.
+    fn blood_price(&self) -> Option<u32> {
+        self.captivity.as_ref()?.sentence.as_ref()?.copper
+    }
+
+    /// The party's coins, with those that will be given back.
+    fn purse_in_the_cell(&self) -> u32 {
+        let taken = self.captivity.iter().flat_map(|held| &held.taken);
+        let taken = taken.fold(0u32, |sum, taken| {
+            let each = taken.item.item_type.coin_value().unwrap_or_default();
+            sum.saturating_add(each.saturating_mul(taken.item.count))
+        });
+        self.party_purse().saturating_add(taken)
     }
 
     /// The day's choice is made: nothing more but waiting until dawn.
@@ -825,10 +899,18 @@ impl World {
             let names: Vec<&str> = living.map(|id| person_name(self, *id)).collect();
             (!names.is_empty()).then(|| list_text(&names))
         };
-        let mut lines = vec![
-            format!("{} {}.", self.who_has("you"), self.where_we_are()),
-            format!("Day {day}. Nobody is held past {LONGEST_HELD_DAYS} days."),
-        ];
+        let mut lines = vec![format!("{} {}.", self.who_has("you"), self.where_we_are())];
+        match &held.sentence {
+            Some(sentence) => {
+                lines.push(format!("For {}.", self.crimes_text(&sentence.crimes)));
+                let ends = held.since + u64::from(sentence.days) * DAY;
+                let left = GameMinutes::new(ends.saturating_sub(now) as u32);
+                lines.push(format!("Day {day}. You are free in {left}."));
+            }
+            None => lines.push(format!(
+                "Day {day}. Nobody is held past {LONGEST_HELD_DAYS} days."
+            )),
+        }
         if let Some(with) = names(&held.with) {
             lines.push(format!("Held with you: {with}."));
         }
@@ -857,6 +939,14 @@ impl World {
         }
         let spent = (now < held.chosen_until).then(|| "Not again before dawn.".to_string());
         let mut choices = Vec::new();
+        if let Some(copper) = self.blood_price() {
+            let short = self.purse_in_the_cell() < copper;
+            choices.push(CaptiveOption {
+                label: format!("Pay the blood price ({})", coins_text(copper)),
+                command: Command::Captive(CaptiveChoice::Pay),
+                why_not: short.then(|| "The party does not have that.".to_string()),
+            });
+        }
         if held.ransom.is_none() {
             // PLACEHOLDER: the three quickest.
             for offer in self.ransom_offers().into_iter().take(3) {
@@ -867,7 +957,7 @@ impl World {
                         coins_text(offer.copper),
                         offer.time
                     ),
-                    choice: CaptiveChoice::Ransom { from: offer.from },
+                    command: Command::Captive(CaptiveChoice::Ransom { from: offer.from }),
                     why_not: spent.clone(),
                 });
             }
@@ -877,19 +967,19 @@ impl World {
                 "Try to escape tonight ({} in 100)",
                 self.escape_odds().unwrap_or(0)
             ),
-            choice: CaptiveChoice::Escape,
+            command: Command::Captive(CaptiveChoice::Escape),
             why_not: spent.clone(),
         });
         if let Some(by) = self.captor_to_talk_to() {
             choices.push(CaptiveOption {
                 label: format!("Talk to {}", person_name(self, by)),
-                choice: CaptiveChoice::Talk,
+                command: Command::Captive(CaptiveChoice::Talk),
                 why_not: spent,
             });
         }
         choices.push(CaptiveOption {
             label: "Wait for morning".to_string(),
-            choice: CaptiveChoice::Wait,
+            command: Command::Captive(CaptiveChoice::Wait),
             why_not: None,
         });
         Some(CaptivePage {

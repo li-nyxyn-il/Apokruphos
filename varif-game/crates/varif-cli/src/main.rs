@@ -230,7 +230,7 @@ fn main() {
             answer_in_conversation(&mut world, person, line);
             continue;
         }
-        if world.is_held() && !is_clock_command(&answer) {
+        if (world.is_held() || world.is_stopped()) && !is_clock_command(&answer) {
             answer_as_a_captive(&mut world, &answer);
             continue;
         }
@@ -385,8 +385,8 @@ fn prompt(world: &World, asking: &Asking) {
                 print!("Say which? (1-{options}, or bye) ");
             }
         }
-        _ if world.is_held() => {
-            let Some(page) = world.captive_page() else {
+        _ if world.is_held() || world.is_stopped() => {
+            let Some(page) = world.pressing_page() else {
                 return;
             };
             println!("\n  {}", page.title);
@@ -454,16 +454,17 @@ fn answer_in_conversation(world: &mut World, person: PersonId, line: &str) {
     }
 }
 
-/// Takes a captive's one choice, by its number on the page.
+/// Takes the choice of a captive, or of a party the guards have stopped, by its
+/// number on the page.
 fn answer_as_a_captive(world: &mut World, answer: &str) {
-    let choices = world.captive_page().map(|page| page.choices);
+    let choices = world.pressing_page().map(|page| page.choices);
     let choice = answer.parse::<usize>().ok().and_then(|n| {
         let choices = choices.unwrap_or_default();
         choices.into_iter().nth(n.checked_sub(1)?)
     });
     match choice {
         Some(option) => {
-            run(world, Command::Captive(option.choice));
+            run(world, option.command);
         }
         None => println!("Answer with the number of a choice."),
     }

@@ -43,7 +43,8 @@ impl World {
         if !self.nearby_npcs().contains(&id) {
             return Err(CommandError::NotHere);
         }
-        if !standing.will_talk() {
+        // However they feel, the law hears someone who gives themselves up.
+        if !standing.will_talk() && !self.takes_surrender(id) {
             let mut events = vec![Event::TooHostileToTalk {
                 person: id,
                 friendliness: standing.friendliness,
@@ -290,6 +291,7 @@ impl World {
                 }])
             }
             Action::RepayDebt => self.repay(npc()?),
+            Action::AnswerToLaw { pay } => self.answer_to_law(npc()?, *pay),
             Action::Pay { copper } => {
                 let person = npc()?;
                 let (paid, spent) = self.party_pays(*copper);

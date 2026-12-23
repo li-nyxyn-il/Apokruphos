@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::caravan::{caravan_choice, CARAVANS_NODE};
-use crate::dialogue::{lift_haunt_choice, litany_choice, repay_choice, trade_choice};
+use crate::dialogue::{
+    lift_haunt_choice, litany_choice, repay_choice, surrender_choice, trade_choice,
+};
 use crate::interpret::{pointing_node, POINTING};
 use crate::rites::TEACH_LITANY_ATTITUDE;
 use crate::trade::trade_book;
@@ -460,6 +462,20 @@ impl World {
                     choice: repay_choice(owed),
                     topic: None,
                 });
+            }
+            // Hands held out are plain in any tongue.
+            let sentence = self.halved_sentence_at(self.party_at);
+            for (sentence, pay) in sentence.iter().flat_map(|s| [(s, false), (s, true)]) {
+                let dear = pay && sentence.copper.is_none_or(|c| self.party_purse() < c);
+                if dear || !self.takes_surrender(id) {
+                    continue;
+                }
+                if let Some(choice) = surrender_choice(sentence, pay) {
+                    out.push(Offered {
+                        choice,
+                        topic: None,
+                    });
+                }
             }
             if !pointing && self.would_teach_litany(id) {
                 out.push(Offered {

@@ -380,6 +380,10 @@ pub struct World {
     /// The party held captive, while it is ([`crate::captivity`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captivity: Option<crate::captivity::Captivity>,
+    /// The guards at a gate who have stopped the party, while they do
+    /// ([`crate::law`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<crate::law::Stop>,
     /// What the player owes for ransoms others paid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub debts: Vec<crate::captivity::Debt>,

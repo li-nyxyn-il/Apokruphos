@@ -359,6 +359,7 @@ impl World {
                 on: self.date,
             });
         }
+        events.extend(self.stop_at_gate(from));
         if self.ride.is_some_and(|ride| ride.to == to) {
             events.extend(self.end_ride(crate::caravan::RideOver::Arrived));
             events.extend(self.settle_animals());

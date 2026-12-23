@@ -316,6 +316,7 @@ fn build_world(
         started_on: None,
         fallen: None,
         captivity: None,
+        stop: None,
         debts: Vec::new(),
         rng: Rng::new(start.seed),
         game_seed: Some(start.seed),

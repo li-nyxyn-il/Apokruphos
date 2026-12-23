@@ -478,6 +478,9 @@ pub enum Command {
     /// While the party is held captive ([`crate::captivity`]): the day's one
     /// choice, or waiting until the next dawn. The way out never needs it.
     Captive(crate::captivity::CaptiveChoice),
+    /// While the guards at a gate have stopped the party ([`crate::law`]):
+    /// the player's answer.
+    AnswerGuards(crate::law::LawChoice),
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -512,6 +515,7 @@ impl World {
         }
         let mut events = result?;
         self.captor_relents(&mut events);
+        self.settle_stop(&mut events);
         self.start_journey(today);
         // The quests stop with the Pylgrym.
         if outer && !self.pylgrym_dead() {
@@ -560,6 +564,9 @@ impl World {
             if !allowed {
                 return Err(CommandError::InConversation);
             }
+        }
+        if self.is_stopped() && !open_at_a_gate(&command) {
+            return Err(CommandError::Stopped);
         }
         // Being held stands in for the checks of the road below: the party
         // can be held on one.
@@ -726,6 +733,7 @@ impl World {
             Command::SetWatch { watcher } => self.set_watch(watcher),
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::Captive(choice) => self.captive(choice),
+            Command::AnswerGuards(choice) => self.answer_guards(choice),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
@@ -733,6 +741,16 @@ impl World {
             Command::ConfigurePlayer(_) => unreachable!("setting up the player returns early"),
             Command::Debug(_) => unreachable!("debug commands return early"),
         }
+    }
+}
+
+/// Whether the party can do this while the guards at a gate wait for an
+/// answer: answer them, or what a captive could but talk and wait.
+fn open_at_a_gate(command: &Command) -> bool {
+    match command {
+        Command::AnswerGuards(..) => true,
+        Command::Captive(..) => false,
+        other => open_to_a_captive(other),
     }
 }
 

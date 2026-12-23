@@ -336,6 +336,12 @@ pub enum Action {
     /// The party pays back what the player owes the NPC for a ransom
     /// ([`crate::captivity`]), or owes a faction they belong to.
     RepayDebt,
+    /// The player gives themselves up to the NPC, a guard or a magistrate,
+    /// for every open crime the town answers for ([`crate::law`]): half the
+    /// days, or half the price.
+    AnswerToLaw {
+        pay: bool,
+    },
     /// Made from nothing and given to the player.
     GrantItem(Item),
     /// Takes the NPC into the party, whether or not they are recruitable.
@@ -471,6 +477,26 @@ pub(crate) fn repay_choice(copper: u32) -> Choice {
         actions: vec![Action::RepayDebt],
         next: Some(crate::quest::BACK.to_string()),
     }
+}
+
+/// What the player says to give themselves up, offered at every hub of a
+/// guard or a magistrate while the town has something against them. The talk
+/// ends with a cell, and goes on after a payment. PLACEHOLDER words.
+pub(crate) fn surrender_choice(sentence: &crate::law::Sentence, pay: bool) -> Option<Choice> {
+    let text = match (pay, sentence.days) {
+        (true, _) => format!(
+            "I will pay for what I did here. ({})",
+            crate::text::coins_text(sentence.copper?)
+        ),
+        (false, 1) => "I give myself up. (1 day in a cell)".to_string(),
+        (false, days) => format!("I give myself up. ({days} days in a cell)"),
+    };
+    Some(Choice {
+        text,
+        when: Condition::Always,
+        actions: vec![Action::AnswerToLaw { pay }],
+        next: pay.then(|| crate::quest::BACK.to_string()),
+    })
 }
 
 /// What a Kraiark who would teach the litany is asked, offered at every hub

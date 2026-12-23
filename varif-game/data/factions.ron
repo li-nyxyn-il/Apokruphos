@@ -63,6 +63,8 @@
         // A companion who died in the player's company, not by their hand.
         // Their Line alone records it. PLACEHOLDER: a quarter of a murder.
         (key: "lost", name: "Lost companion", severity: 5, half_life_days: 60),
+        // Getting away from the law while it held the player. PLACEHOLDER.
+        (key: "escape", name: "Escape from the law", severity: 4, half_life_days: 14),
     ],
     factions: [
         // ---- Other factions ----
@@ -766,7 +768,7 @@
             role_set: "county",
             roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Sthepenhall.",
-            holders: {"guard": ["haskel"], "magistrate": ["corin-hall"], "senate-voice": ["brannok-orel"]},
+            holders: {"guard": ["guard-sthepenhall-maphlia-eleyna", "guard-sthepenhall-maphlia-randyll", "haskel"], "magistrate": ["corin-hall"], "senate-voice": ["brannok-orel"]},
         ),
         (
             key: "county-hylhani",
@@ -777,7 +779,7 @@
             role_set: "county",
             roles: [(key: "senate-voice", name: "Senate's voice", unique: true, weight: 200, notes: "Maphlian cities keep a senate forum with a senate's voice (Worldbuilding Bible); only counties with a city have one (Casimir, 9 Dec 2026).")],
             notes: "Cities: Hylvynhani Falls.",
-            holders: {"magistrate": ["talia-falls"], "senate-voice": ["gendry-stonebridge"]},
+            holders: {"guard": ["guard-falls-maphlia-leuk", "guard-falls-maphlia-lyle", "guard-falls-maphlia-sali", "guard-falls-maphlia-vandryl"], "magistrate": ["talia-falls"], "senate-voice": ["gendry-stonebridge"]},
         ),
         (
             key: "county-pheo",
@@ -946,7 +948,7 @@
             parent: "province-haimlohk",
             role_set: "county",
             notes: "Cities: Atzhaim.",
-            holders: {"magistrate": ["velyn"]},
+            holders: {"guard": ["guard-atzhaim-shentzlia-araianne", "guard-atzhaim-shentzlia-erynalda", "guard-atzhaim-shentzlia-iyaeli", "guard-atzhaim-shentzlia-railus"], "magistrate": ["velyn"]},
         ),
         (
             key: "county-atzhlys",
@@ -1033,7 +1035,7 @@
             parent: "province-hylhaim",
             role_set: "county",
             notes: "Cities: none. Hylvynhani Falls is Maphlia's in 192, and lies in Hylhani County (Casimir, 21 Dec 2026).",
-            holders: {"magistrate": ["orric"]},
+            holders: {"guard": ["guard-yhlgrym-shentzlia-ceyt", "guard-yhlgrym-shentzlia-jhyn"], "magistrate": ["orric"]},
         ),
         // ---- Ptormia ----
         (

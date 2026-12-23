@@ -95,6 +95,26 @@ pub(super) fn world_tab(
             debug(out, DebugCommand::PardonAllCrimes);
         }
     });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Commit here:");
+        let mut nearby = world.nearby_npcs().into_iter();
+        let victim = nearby.find(|id| world.person(*id).is_some_and(|p| !p.in_party));
+        for kind in ["trespass", "theft", "assault", "murder"] {
+            if let (true, Some(offender)) = (ui.button(kind).clicked(), world.player_id()) {
+                out.push(Command::RecordCrime(varif_core::CrimeReport {
+                    kind: kind.to_string(),
+                    offender,
+                    victim,
+                    place: Some(world.party_at),
+                }));
+            }
+        }
+        let wanted = world.is_wanted_at(world.party_at);
+        let stop = egui::Button::new("Meet the guards at the gate");
+        if ui.add_enabled(wanted, stop).clicked() {
+            debug(out, DebugCommand::MeetGuards);
+        }
+    });
     if !world.crossings.is_empty() {
         ui.separator();
         egui::CollapsingHeader::new(format!("Crossings ({})", world.crossings.len()))
