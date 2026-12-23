@@ -10,12 +10,14 @@ use std::sync::Arc;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::{Bubble, BubbleError, PlaceId, World as VarifWorld, WorldCell, WorldGen};
+use varif_core::{
+    travel_toward, Bubble, BubbleError, PlaceId, World as VarifWorld, WorldCell, WorldGen,
+};
 
 use super::commands::{apply_commands, CommandRefused, CoreEvent};
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
-use super::travel::{perform_actions, HudAction, HudNote, MapOpen};
+use super::travel::{perform_actions, HudAction, HudNote, MapOpen, LONGEST_ORDER};
 use super::world_res::{GameWorld, WorldGeneration};
 use super::GameSet;
 use crate::render::view3d::ground::built_in_ground;
@@ -65,6 +67,12 @@ pub enum LevelAction {
     DropIn,
     /// Pull back out from the active bubble to the strategy view.
     PullOut,
+    /// Leave the ground for the strategy view because the party has travelled
+    /// on: the bubble no longer says where it is.
+    LeaveGround,
+    /// Travel from where the party stands, on a road or off it, by the
+    /// quickest way to `PlaceId` ([`travel_toward`]).
+    TakeRoad(PlaceId),
     /// Set out from the party's current town along the shaped road to `PlaceId`.
     SetOut(PlaceId),
     /// Step the party to an adjacent [`WorldCell`] in the active bubble.
@@ -708,6 +716,29 @@ fn apply_level_actions(
                         if let Some(note) = note.as_mut() {
                             note.0 = Some(format!("Pulled out: {err}."));
                         }
+                    }
+                }
+            }
+            LevelAction::LeaveGround => {
+                bubble.0 = None;
+                if let Some(open) = map_open.as_mut() {
+                    open.set_if_neq(MapOpen(true));
+                }
+            }
+            LevelAction::TakeRoad(dest) => {
+                if busy {
+                    continue;
+                }
+                match travel_toward(&mut game.0, &ground.gen, dest, LONGEST_ORDER) {
+                    Ok(ev) => {
+                        events.write_batch(ev.into_iter().map(CoreEvent));
+                        bubble.0 = None;
+                        if let Some(open) = map_open.as_mut() {
+                            open.set_if_neq(MapOpen(true));
+                        }
+                    }
+                    Err(err) => {
+                        refused.write(CommandRefused(err));
                     }
                 }
             }

@@ -188,6 +188,10 @@ impl Place {
     }
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 /// A walk that is under way. The player orders a span of time. That order
 /// covers the distance walked in it, then stops. The party may camp, sleep,
 /// and pack up before the next order.
@@ -488,6 +492,10 @@ pub struct World {
     /// of a cell. `None` on the road and in a place without a grid.
     #[serde(default)]
     pub party_pos: Option<CellPos>,
+    /// Quarter-seconds walked in a town toward the next whole minute
+    /// ([`crate::Command::StepInTown`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub town_carry: u32,
     /// The walk across the town grid in progress, if any. Time moves the
     /// party along it; see [`World::advance`].
     #[serde(default)]
@@ -687,6 +695,12 @@ impl World {
             .map_or(crate::sun::DEFAULT_LATITUDE_MDEG, |r| r.latitude())
     }
 
+    /// Whether the party is out of any town or place: on a road, or off it
+    /// in open country. `party_at` then still names the last place it was.
+    pub fn away(&self) -> bool {
+        self.journey.is_some() || self.off_road.is_some()
+    }
+
     /// Sets each road's biomes along its line, for the encounter tables.
     pub fn set_road_biomes(&mut self, biomes: crate::encounter::RoadBiomes) {
         self.road_biomes = biomes;
@@ -748,6 +762,7 @@ impl World {
                 .map(|&(_, y)| i64::from(y))
         };
         let y = match &self.journey {
+            None if self.off_road.is_some() => i64::from(self.off_road.as_ref()?.cell.map_cell().y),
             Some(journey) => {
                 let (from, to) = (y_of(journey.from)?, y_of(journey.to)?);
                 let length = i64::from(journey.length.walk_minutes()).max(1);

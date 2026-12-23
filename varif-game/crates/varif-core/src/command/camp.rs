@@ -240,7 +240,7 @@ impl World {
         // On the road the party has left the place, even while `party_at`
         // still names it. A town or temple city only refuses a camp pitched
         // inside it.
-        if self.journey.is_none()
+        if !self.away()
             && self
                 .place(self.party_at)
                 .is_some_and(|place| matches!(place.kind, PlaceKind::Town | PlaceKind::TempleCity))
@@ -252,7 +252,8 @@ impl World {
         self.camped = true;
         self.watcher = None;
         self.fire_until = None;
-        let mut events = if let Some(journey) = self.journey {
+        // Off the road, the camp is told as one beside the road it left.
+        let mut events = if let Some(journey) = self.journey.or(self.off_road.map(|off| off.left)) {
             vec![Event::CampedOnRoad {
                 from: journey.from,
                 to: journey.to,
@@ -282,7 +283,7 @@ impl World {
         let (spent_wood, wood_effects) = self.party_spends(ItemType::Wood, 1);
         let at = self.party_at;
         let on = self.date;
-        let on_road = self.journey.is_some();
+        let on_road = self.away();
         // Without a fire there is no watch to keep, and they sleep.
         self.fire_until = spent_wood.then(|| {
             self.absolute_minute() + u64::from(hours_as_minutes(REST_HOURS + EMBER_HOURS))
@@ -325,7 +326,7 @@ impl World {
         }
         let on = self.date;
         let at = self.party_at;
-        let on_road = self.journey.is_some();
+        let on_road = self.away();
         self.camped = false;
         self.watcher = None;
         self.fire_until = None;

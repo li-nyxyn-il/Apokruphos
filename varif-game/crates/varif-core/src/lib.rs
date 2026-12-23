@@ -77,6 +77,7 @@ pub mod town_fill;
 pub mod trade;
 pub mod trip;
 pub mod units;
+pub mod way;
 pub mod weather;
 pub mod world;
 pub mod world_dir;
@@ -247,6 +248,7 @@ pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, HORSE_LOAD, PERSON_LOAD,
     WAGON_LOAD, WALK_MINUTES_PER_LEAGUE,
 };
+pub use way::{quickest_way, travel_toward, Leg, Way};
 pub use weather::{
     absolute_hour, weather_at, weather_since_epoch, Climate, Climates, Season, SeasonTable,
     SkyState, Visibility, Weather, WeatherError, WeatherRow, DEFAULT_CLIMATE, DOMAIN_WEATHER,

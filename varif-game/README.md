@@ -68,9 +68,15 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
   - In a conversation, tap what to say, or **Leave**.
 - **The map.** **Map** shows the strategic map from inside the town, and **Town** goes back.
 
+**On the ground** (3D view), the party walks freely:
+- Walk through a town, out of its gate, and along whichever road you like, or none. There is no road to choose: the party is on the road it stands on, and at a fork the way you walk decides.
+- Step onto any road from open country, or into a town by its gate. The party can camp where it stands.
+- **M** goes to the map, which shows the party where it really is.
+
 **On the strategic map:**
 - Drag to pan. Pinch or scroll to zoom.
 - Tap a place to select it, then press **Travel**.
+- **Travel** starts from where the party stands. On a road it goes on or turns back, whichever is quicker. In open country it goes on foot to the point of a road that gets you there soonest.
 - Each Travel order covers one road leg, at most 8 game hours. Press Travel again to go on.
 - The journey plays back on the map. **Skip** jumps ahead.
 - An encounter on the road stops on a card. Press **Continue**.
@@ -172,6 +178,7 @@ Inside `varif-core/src`:
 | `maps.rs` | Height map (16-bit greyscale), biome map (indexed PNG), and 12-biome table loaders |
 | `road_shape.rs` | Road polylines, strategic-map tracing, terrain drafting and length checks |
 | `chunk.rs` | The chunk generator: each 32×32 chunk's absolute heights, ramps, cliffs, water and dithered biomes from the maps and a seed |
+| `way.rs` | The quickest way onto a road and on to a place from where the party stands, and travel along it |
 | `road_raster.rs` | Road shapes laid as road cells across chunks, starting at town gates, with stairs on steep pitches and bridges over water |
 | `scatter.rs` | Props scattered on the generated ground from a biome rule table, seeded and evenly spaced, blocking ones in the rule layer |
 | `stamp.rs` | Town grids stamped onto the generated ground, terraced or draped, with the gate check rerun on the ground |
@@ -181,7 +188,7 @@ Inside `varif-core/src`:
 | `trip.rs` | NPC trips that replan when a crossing changes, and dismissed followers travelling home |
 | `crossing.rs` | Bridges, fords, ferries and the other crossings, with their state |
 | `knowledge.rs` | What the player knows: known crossings and explored map cells |
-| `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; not yet wired to off-road travel) |
+| `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; off-road travel to a road searches the same costs) |
 | `stable.rs` | The horses, oxen and wagons the party owns: what each way of travelling takes, where a wagon was left, how much the party can carry, and what an old save is given |
 | `trade.rs` | Goods, prices, merchants and how their stalls refill; `command/trade.rs` closes a deal |
 | `layout.rs` | Where places sit on the strategic map, for the front ends |

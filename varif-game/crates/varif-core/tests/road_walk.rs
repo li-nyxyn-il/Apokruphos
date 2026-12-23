@@ -165,12 +165,9 @@ fn walking_yhlgrym_to_atzhaim_cell_by_cell_matches_fast_travel() {
 
     let mut bubble = Bubble::drop_in(&walking, &gen).unwrap();
     assert_eq!(bubble.party, path[0]);
-    // Both roads out of Yhlgrym leave by its one gate, so the party says
-    // which it takes.
-    assert_eq!(
-        step_alone(&mut bubble, &mut walking, &gen, path[1]),
-        Err(BubbleError::WhichRoad)
-    );
+    // Both roads out of Yhlgrym leave by its one gate. The order names the
+    // one it takes, as the fast travel does (`tests/free_travel.rs` walks out
+    // without naming one).
     bubble.set_out(&mut walking, &gen, atzhaim).unwrap();
     let (mut fast_met, mut walk_met) = (Vec::new(), Vec::new());
     let mut next = 1;
@@ -406,7 +403,7 @@ fn steps_that_cannot_be_taken_change_nothing() {
     assert_eq!(world, before);
     assert_eq!(bubble, kept);
 
-    // In a town, only a gate leads onto the road.
+    // In a town the party walks from cell to cell and stays in the town.
     let mut world = first_leg();
     stand_at(&mut world, "yhlgrym", "market");
     let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
@@ -421,8 +418,8 @@ fn steps_that_cannot_be_taken_change_nothing() {
             cells_join(a, b)
         })
         .expect("the market has a cell beside it");
-    assert_eq!(
-        bubble.step(&mut world, &gen, next),
-        Err(BubbleError::InTown)
-    );
+    bubble.step(&mut world, &gen, next).unwrap();
+    assert_eq!(bubble.party, next);
+    assert_eq!((world.journey, world.off_road), (None, None));
+    assert_eq!(world.party_at, place(&world, "yhlgrym"));
 }

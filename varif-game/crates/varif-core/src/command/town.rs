@@ -45,6 +45,58 @@ impl World {
         self.walk_across(cell, None)
     }
 
+    /// One step to a next-door cell of the town grid:
+    /// [`Command::StepInTown`]. The step is walked at once and paid in
+    /// quarter-seconds, which pass as they add up to whole minutes.
+    pub(super) fn step_in_town(
+        &mut self,
+        cell: (u32, u32),
+        quarters: u32,
+    ) -> Result<Vec<Event>, CommandError> {
+        if self.camped {
+            return Err(CommandError::StillCamped);
+        }
+        let at = self.party_at;
+        let place = self.place(at).ok_or(CommandError::UnknownPlace(at))?;
+        let grid = place.grid.as_ref().ok_or(CommandError::NoTownGrid)?;
+        if cell.0 >= grid.width() || cell.1 >= grid.depth() {
+            return Err(CommandError::OffGrid);
+        }
+        if !grid.walkable(cell.0, cell.1) {
+            return Err(CommandError::NotWalkable);
+        }
+        let here = self.party_cell().ok_or(CommandError::Unreachable)?;
+        if !grid.connects(here, cell) {
+            return Err(CommandError::Unreachable);
+        }
+        let site = place.site_at_cell(cell);
+        let mut events = self.cross_cliff(here, cell)?;
+        let from = std::mem::replace(&mut self.party_site, site);
+        self.town_walk = None;
+        self.party_pos = Some(CellPos::at_cell(cell));
+        let total = self.town_carry + quarters;
+        self.town_carry = total % crate::offroad::QUARTERS_PER_MINUTE;
+        self.activity = Activity::Travel {
+            mode: TravelMode::OnFoot,
+            terrain: Terrain::Road,
+        };
+        let moved = self.advance(
+            total / crate::offroad::QUARTERS_PER_MINUTE,
+            AdvanceKind::Spend,
+        );
+        self.activity = Activity::Idle;
+        events.extend(moved.events);
+        if let Some(to) = site {
+            events.push(Event::Walked {
+                at,
+                from,
+                to,
+                on: self.date,
+            });
+        }
+        Ok(events)
+    }
+
     /// Sets the party walking across the town grid to `cell`. `site` is the
     /// site the walk was ordered to; with none, the site on the cell, if any.
     ///

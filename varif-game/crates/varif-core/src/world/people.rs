@@ -302,7 +302,7 @@ impl World {
         if self.player().is_none() {
             return Vec::new();
         }
-        if self.journey.is_some() {
+        if self.away() {
             return self
                 .people
                 .iter()

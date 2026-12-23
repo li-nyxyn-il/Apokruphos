@@ -33,7 +33,7 @@ pub enum DialogueOverlay {
 }
 
 /// The mode the world calls for: camp when camped; the strategic map on
-/// the road or in a place with no sites; otherwise the place.
+/// the road, off it, or in a place with no sites; otherwise the place.
 pub fn wanted_mode(world: &VarifWorld) -> Mode {
     if world.camped {
         return Mode::Camp;
@@ -41,7 +41,7 @@ pub fn wanted_mode(world: &VarifWorld) -> Mode {
     let has_sites = world
         .place(world.party_at)
         .is_some_and(|place| !place.sites.is_empty());
-    if world.journey.is_some() || !has_sites {
+    if world.away() || !has_sites {
         Mode::Strategic
     } else {
         Mode::Place

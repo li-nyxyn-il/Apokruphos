@@ -187,7 +187,7 @@ pub enum Goal {
 /// so the figure moves smoothly between the clock's seconds and meets the
 /// core at each one.
 pub fn goal_of(world: &VarifWorld, carry_ms: u128) -> Option<Goal> {
-    if world.journey.is_some() {
+    if world.away() {
         return None;
     }
     let place = world.place(world.party_at)?;
@@ -366,7 +366,7 @@ impl Stroll {
     /// Moves toward the party's current core goal without cloning the walk
     /// path when the path has not changed.
     fn follow_world(&mut self, world: &VarifWorld, grid: &TownGrid, carry_ms: u128, step: f32) {
-        if world.journey.is_some() {
+        if world.away() {
             return;
         }
         let target = if let Some(walk) = &world.town_walk {
@@ -423,7 +423,7 @@ pub fn map_shown(view: Option<Res<ShownView>>) -> bool {
 
 /// True when the party stands in a place with a town grid to draw.
 pub fn in_a_town(world: &VarifWorld) -> bool {
-    world.journey.is_none()
+    !world.away()
         && world
             .place(world.party_at)
             .is_some_and(|place| place.grid.is_some())

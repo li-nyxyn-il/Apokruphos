@@ -346,6 +346,7 @@ fn build_world(
         party_at,
         party_site,
         party_pos,
+        town_carry: 0,
         town_walk: None,
         npc_walks: BTreeMap::new(),
         camped: false,

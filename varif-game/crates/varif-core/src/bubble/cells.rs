@@ -1,6 +1,9 @@
 //! Where things stand in a bubble: its chunks, the party, people, places and roads.
 
 use super::*;
+use crate::ids::SiteId;
+use crate::town::TownGrid;
+use crate::world::{Place, SiteKind};
 
 /// The chunks of a bubble whose middle chunk is `centre`.
 pub(super) fn bubble_chunks(centre: ChunkCoord) -> Vec<ChunkCoord> {
@@ -89,7 +92,7 @@ pub(super) fn road_cell(
 }
 
 /// The party's cell, and its spot on the road when it is on one.
-pub(super) fn party_cell(
+pub(crate) fn party_cell(
     world: &World,
     gen: &WorldGen,
 ) -> Result<(WorldCell, Option<RoadSpot>), BubbleError> {
@@ -157,4 +160,67 @@ pub(super) fn person_cell(
             Some(grid.world_cell(world.npc_cell(id)?))
         }
     }
+}
+
+/// The line of the road between two places, as the ground has it.
+pub(super) fn world_line<'a>(
+    world: &World,
+    gen: &'a WorldGen,
+    a: PlaceId,
+    b: PlaceId,
+) -> Result<&'a RoadLine, BubbleError> {
+    let key = |id: PlaceId| world.place(id).map(|p| p.key.as_str()).unwrap_or("");
+    gen.roads
+        .line(key(a), key(b))
+        .ok_or(BubbleError::NoRoadShape { from: a, to: b })
+}
+
+/// The places at the two ends of a road's line, when the world has the road.
+pub(crate) fn line_ends(world: &World, line: &RoadLine) -> Option<(PlaceId, PlaceId)> {
+    let (a, b) = (place_id(world, &line.from)?, place_id(world, &line.to)?);
+    world.road_between(a, b).map(|_| (a, b))
+}
+
+/// The lines of every road of the world that runs through `cell`, in the
+/// order of the road net.
+pub(crate) fn lines_at<'a>(world: &World, gen: &'a WorldGen, cell: WorldCell) -> Vec<&'a RoadLine> {
+    gen.roads
+        .lines
+        .iter()
+        .filter(|line| line.touches(cell) && line_ends(world, line).is_some())
+        .collect()
+}
+
+/// Those of `lines` with no crossing closed to the party's mode. Refused
+/// when that leaves none of several.
+pub(super) fn open_lines<'a>(
+    world: &World,
+    lines: Vec<&'a RoadLine>,
+) -> Result<Vec<&'a RoadLine>, BubbleError> {
+    let mut refused = None;
+    let mut open = Vec::new();
+    for line in lines {
+        match line_ends(world, line).and_then(|(a, b)| world.closed_crossing(a, b)) {
+            Some(closed) => refused = Some(closed),
+            None => open.push(line),
+        }
+    }
+    match refused {
+        Some(closed) if open.is_empty() => Err(BubbleError::Refused(closed)),
+        _ => Ok(open),
+    }
+}
+
+/// The cell (column, row) of a town grid that a world cell is.
+pub(super) fn cell_of_grid(grid: &TownGrid, cell: WorldCell) -> Option<(u32, u32)> {
+    let origin = grid.origin_cell();
+    let x = u32::try_from(cell.x - origin.x).ok()?;
+    let y = u32::try_from(cell.y - origin.y).ok()?;
+    (x < grid.width() && y < grid.depth()).then_some((x, y))
+}
+
+/// The gate standing on a cell of a place's grid.
+pub(super) fn gate_at(place: &Place, cell: (u32, u32)) -> Option<SiteId> {
+    let site = place.site_at_cell(cell)?;
+    (place.site(site)?.kind == SiteKind::Gate).then_some(site)
 }

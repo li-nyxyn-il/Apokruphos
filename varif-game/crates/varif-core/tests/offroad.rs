@@ -215,7 +215,7 @@ fn off_the_road_the_party_drops_in_where_it_stands_and_the_save_keeps_it() {
 }
 
 #[test]
-fn off_the_road_travel_and_camp_wait_until_the_party_is_back() {
+fn off_the_road_the_party_camps_but_joins_a_road_to_travel_it() {
     let mut world = first_leg();
     // In a town there is no road to step off.
     let cell = WorldCell::new(0, 0);
@@ -226,7 +226,9 @@ fn off_the_road_travel_and_camp_wait_until_the_party_is_back() {
     };
     assert_eq!(world.apply(step.clone()), Err(CommandError::NotOnARoad));
     assert_eq!(
-        world.apply(Command::ReturnToRoad {
+        world.apply(Command::JoinRoad {
+            from: place(&world, "yhlgrym"),
+            to: place(&world, "atzhaim"),
             walked: Distance::ZERO
         }),
         Err(CommandError::NotOffRoad)
@@ -235,16 +237,38 @@ fn off_the_road_travel_and_camp_wait_until_the_party_is_back() {
     on_the_road(&mut world, "yhlgrym", "atzhaim", 600);
     world.apply(step).unwrap();
     let atzhaim = place(&world, "atzhaim");
+    let travel = Command::Travel {
+        to: atzhaim,
+        time: GameMinutes::from_hours(1),
+    };
+    assert_eq!(world.apply(travel.clone()), Err(CommandError::OffTheRoad));
     for command in [
-        Command::Travel {
-            to: atzhaim,
-            time: GameMinutes::from_hours(1),
-        },
-        Command::MakeCamp,
         Command::Wait { hours: 1 },
+        Command::MakeCamp,
+        Command::Rest,
+        Command::PackUp,
     ] {
-        assert_eq!(world.apply(command), Err(CommandError::OffTheRoad));
+        world.apply(command).unwrap();
     }
+    assert_eq!(
+        world.off_road.unwrap().cell,
+        cell,
+        "it camped where it stood"
+    );
+    world
+        .apply(Command::JoinRoad {
+            from: place(&world, "yhlgrym"),
+            to: atzhaim,
+            walked: Distance::from_walk_minutes(700),
+        })
+        .unwrap();
+    assert_eq!(world.off_road, None);
+    assert_eq!(
+        world.journey.unwrap().walked,
+        Distance::from_walk_minutes(700)
+    );
+    world.apply(travel).unwrap();
+    on_the_road(&mut world, "yhlgrym", "atzhaim", 600);
     common::travel_by(&mut world, varif_core::TravelMode::Horse);
     assert_eq!(
         world.apply(Command::StepOffRoad {

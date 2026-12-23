@@ -11,15 +11,17 @@ impl World {
         if ordered.is_zero() {
             return Err(CommandError::NoHours);
         }
-        let (journey, starting) = self.journey_toward(to, false)?;
+        let (journey, starting) = self.journey_toward(to)?;
         let left = journey.length - journey.walked;
         let mode = self.travel_mode;
         // The order stops at the destination, so it is never longer than the
         // time the rest of the road takes in this mode.
         let time = ordered.min(mode.time_for(Terrain::Road, left));
-        if time.is_zero() {
+        if time.is_zero() && starting {
             return Err(CommandError::AlreadyThere);
         }
+        // Turned around at the very start of the road, no time passes: the
+        // party is back at the gate.
         self.go_along(journey, starting, time, left)
     }
 
@@ -36,7 +38,7 @@ impl World {
         if self.travel_mode != TravelMode::OnFoot {
             return Err(CommandError::NotOnFoot);
         }
-        let (journey, starting) = self.journey_toward(to, true)?;
+        let (journey, starting) = self.journey_toward(to)?;
         if target > journey.length || target < journey.walked {
             return Err(CommandError::NotAlongRoad);
         }
@@ -116,30 +118,57 @@ impl World {
         Ok(moved.events)
     }
 
-    /// Back onto the road the party stepped off: [`Command::ReturnToRoad`].
-    pub(super) fn return_to_road(&mut self, walked: Distance) -> Result<Vec<Event>, CommandError> {
-        let off = self.off_road.ok_or(CommandError::NotOffRoad)?;
-        if walked >= off.left.length {
+    /// Takes a road from open country, or from the road under way where the
+    /// two meet: [`Command::JoinRoad`]. The day's encounter roll carries
+    /// over, so changing roads never rolls a second one.
+    pub(super) fn join_road(
+        &mut self,
+        from: PlaceId,
+        to: PlaceId,
+        walked: Distance,
+    ) -> Result<Vec<Event>, CommandError> {
+        if self.ride.is_some() {
+            return Err(CommandError::InCaravan);
+        }
+        if self.camped {
+            return Err(CommandError::StillCamped);
+        }
+        let last_encounter_roll = match (self.off_road, self.journey) {
+            (Some(off), _) => off.last_encounter_roll,
+            (None, Some(journey)) => journey.last_encounter_roll,
+            (None, None) => return Err(CommandError::NotOffRoad),
+        };
+        let road = *self
+            .road_between(from, to)
+            .ok_or(CommandError::NoRoad { from, to })?;
+        if walked >= road.length {
             return Err(CommandError::NotAlongRoad);
         }
         self.journey = Some(Journey {
+            from,
+            to,
+            length: road.length,
             walked,
-            last_encounter_roll: off.last_encounter_roll,
-            ..off.left
+            encounter_chance: road.encounter_chance,
+            last_encounter_roll,
         });
         self.off_road = None;
         Ok(Vec::new())
     }
 
+    /// The first crossing on the road between two places that the party's
+    /// mode cannot use now, as a refusal.
+    pub(crate) fn closed_crossing(&self, a: PlaceId, b: PlaceId) -> Option<CommandError> {
+        self.crossings_on(a, b)
+            .find(|crossing| !crossing.open_to(self.travel_mode))
+            .map(|closed| CommandError::CrossingClosed(closed.key.clone()))
+    }
+
     /// The journey an order toward `to` walks: the one under way, or a new
-    /// one from the party's place, and whether it is new. With `turn`, an
-    /// order toward the place the journey set out from turns it around.
-    /// Nothing is changed.
-    pub(super) fn journey_toward(
-        &self,
-        to: PlaceId,
-        turn: bool,
-    ) -> Result<(Journey, bool), CommandError> {
+    /// one from the party's place, and whether it is new. An order toward
+    /// the place the journey set out from turns it around. Nothing is
+    /// changed.
+    pub(super) fn journey_toward(&self, to: PlaceId) -> Result<(Journey, bool), CommandError> {
         if self.camped {
             return Err(CommandError::StillCamped);
         }
@@ -150,7 +179,10 @@ impl World {
             if journey.to == to {
                 return Ok((journey, false));
             }
-            if turn && journey.from == to {
+            if journey.from == to {
+                if self.ride.is_some() {
+                    return Err(CommandError::InCaravan);
+                }
                 return Ok((
                     Journey {
                         from: journey.to,
@@ -176,11 +208,8 @@ impl World {
             .ok_or(CommandError::NoRoad { from: here, to })?;
         // ASSUMPTION: only setting out is checked; a crossing that
         // closes while the party is on the road does not stop it yet.
-        if let Some(closed) = self
-            .crossings_on(here, to)
-            .find(|crossing| !crossing.open_to(self.travel_mode))
-        {
-            return Err(CommandError::CrossingClosed(closed.key.clone()));
+        if let Some(closed) = self.closed_crossing(here, to) {
+            return Err(closed);
         }
         // Only setting out is checked, never a journey under way, so losing
         // a companion or a horse on the road strands nobody.

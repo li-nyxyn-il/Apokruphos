@@ -957,3 +957,118 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
     assert!(hud.contains("At Atzhaim"), "{hud}");
     assert!(hud.contains(&final_time), "{hud}");
 }
+
+/// The world of the app.
+fn core(app: &App) -> &CoreWorld {
+    &app.world().resource::<GameWorld>().0
+}
+
+/// Holds `key` for `frames` frames of a tenth of a second, with no roaming
+/// creatures about.
+fn hold(app: &mut App, key: KeyCode, frames: usize) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(key);
+    for _ in 0..frames {
+        if let Some(bubble) = app.world_mut().resource_mut::<ActiveBubble>().0.as_mut() {
+            bubble.mobs.clear();
+        }
+        app.update();
+    }
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .release(key);
+    app.update();
+}
+
+/// The party stands `walked` minutes along the road to the falls, on the
+/// ground, with every road quiet.
+fn on_the_falls_road(walked: u32) -> (App, PlaceId, PlaceId) {
+    let mut world = first_leg();
+    for road in &mut world.roads {
+        road.encounter_chance = 0;
+    }
+    let (start, falls) = (world.party_at, world.find_place("falls").unwrap());
+    let time = GameMinutes::new(walked);
+    world.apply(Command::Travel { to: falls, time }).unwrap();
+    let mut app = three_d_app_with(world);
+    if !app.world().resource::<ActiveBubble>().is_dropped_in() {
+        press_hud(&mut app, HudAction::ToggleMap);
+    }
+    assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
+    (app, start, falls)
+}
+
+#[test]
+fn the_keys_walk_the_party_through_its_town_and_out_of_the_gate() {
+    // The game starts in Sthepenhall's west gate, where two roads leave.
+    let mut app = three_d_app();
+    let cell = |app: &App| app.world().resource::<ActiveBubble>().party_cell().unwrap();
+    let gate = cell(&app);
+    let home = core(&app).party_at;
+    hold(&mut app, KeyCode::KeyD, 10);
+    let inside = cell(&app);
+    assert!(inside.x > gate.x, "east into the town: {inside:?}");
+    assert!(!core(&app).away());
+    assert_eq!(core(&app).party_at, home);
+    hold(&mut app, KeyCode::KeyA, 40);
+    let outside = cell(&app);
+    assert!(outside.x < gate.x, "west out of the gate: {outside:?}");
+    assert!(core(&app).away());
+    let grid = core(&app).place(home).unwrap().grid.as_ref().unwrap();
+    assert!(outside.x < grid.origin_cell().x);
+}
+
+#[test]
+fn travel_pressed_on_the_ground_keeps_the_road_it_walks() {
+    let (mut app, _, falls) = on_the_falls_road(30);
+    app.world_mut().resource_mut::<SelectedPlace>().0 = Some(falls);
+    let before = core(&app).absolute_minute();
+    press_hud(&mut app, HudAction::Travel);
+    assert!(refused(&app).is_empty());
+    let world = core(&app);
+    let spent = world.absolute_minute() - before;
+    assert!(spent > 60);
+    assert_eq!(
+        u64::from(world.journey.unwrap().walked.walk_minutes()),
+        30 + spent,
+        "the hours spent are hours walked"
+    );
+    assert!(!app.world().resource::<ActiveBubble>().is_dropped_in());
+    assert!(app.world().resource::<MapOpen>().0);
+}
+
+#[test]
+fn travel_off_the_road_starts_where_the_party_stands() {
+    let (mut app, start, falls) = on_the_falls_road(240);
+    // Off the road by the core's own step, and shown there on the map.
+    let cell = app
+        .world()
+        .resource::<ActiveBubble>()
+        .party_cell()
+        .unwrap()
+        .offset(150, 150);
+    press_hud(&mut app, HudAction::ToggleMap);
+    let game = &mut app.world_mut().resource_mut::<GameWorld>().0;
+    game.apply(Command::StepOffRoad {
+        cell,
+        quarters: 900,
+        terrain: varif_core::Terrain::Open,
+    })
+    .unwrap();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(hud_string(&mut app).contains("In open country"));
+    let shown = crate::game::playback::Shown::of(core(&app)).spot;
+    assert_eq!(shown, crate::game::playback::Spot::Field(cell));
+
+    app.world_mut().resource_mut::<SelectedPlace>().0 = Some(falls);
+    press_hud(&mut app, HudAction::Travel);
+    assert!(refused(&app).is_empty(), "{:?}", refused(&app));
+    let journey = core(&app).journey.expect("back on a road");
+    assert_eq!((journey.from, journey.to), (start, falls));
+    // Eight hours at most were spent, and none of them on going back.
+    let walked = journey.walked.walk_minutes();
+    assert!((240 + 400..=240 + 490).contains(&walked), "{walked}");
+}
