@@ -187,6 +187,7 @@ Inside `varif-core/src`:
 | `crime.rs` | Crime ledger, severity, decay and grievance propagation up the faction tree |
 | `npc.rs` | Whether an NPC will talk, and what can be said to them |
 | `dialogue.rs` | Dialogue trees: entries, nodes, topics and choices, with their `Condition`s and `Action`s |
+| `interpret.rs` | Who understands whom: shared tongues, interpreters, and the talk held by pointing |
 | `quest/`, `quest_data.rs` | Branching quest state machines, triggers, dynamic dialogue topics and RON loading |
 | `journal.rs` | What the quest journal shows of each quest the player knows of |
 | `combat/` | Simultaneous 6-sub-step combat resolver, enemy AI planner, reach zones/tactics, fates, wounds, wildlife, spirits/mounts and haunting (C1–C8) |
@@ -304,9 +305,10 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
   - A node has the NPC's line and the player's choices.
 - A choice has a condition, a list of actions, and a next node, or none to end the conversation.
 - A node nothing leads to is a warning.
+- A talk needs a tongue both sides hold at level 3 or better, or someone in the party who holds one with each of them and interprets. Without either, the player can only greet and trade by pointing. A line can ask for the level (`Tongue`) or for an interpreter (`Interpreted`). Someone whose sheet names no tongue can be talked to by anyone.
 - Someone without a tree talks through flat lines (`dialogue` in their file, and `data/world/dialogue.ron` for everyone). A line with the `Farewell` bucket is not offered: it is what they say as the player leaves. Their own come before the general ones, and several take turns by the day.
 
-Conditions: Always, All, Any, Not, Attitude, Hostility, Friendliness, Bucket, FactionHostility, IsFactionHead, HasRole, IsWithin, FactionActive, OpenCrimes, IsFollower, InParty, Recruitable, Dismissed, PlayerHas, NpcHas, CanPay (the party's coins are worth this much copper), AkstadaUp (the sign is one of tonight's four), Flag, HourBetween, PartyAtSite, Knows (the player knows a crossing or has explored an area), QuestAt, QuestRunning, QuestEnded, QuestVisited, ObjectiveDone, HasTopic, PlayerInFaction, PersonDead and About.
+Conditions: Always, All, Any, Not, Attitude, Hostility, Friendliness, Bucket, FactionHostility, IsFactionHead, HasRole, IsWithin, FactionActive, OpenCrimes, IsFollower, InParty, Recruitable, Dismissed, PlayerHas, NpcHas, CanPay (the party's coins are worth this much copper), AkstadaUp (the sign is one of tonight's four), Flag, HourBetween, PartyAtSite, Knows (the player knows a crossing or has explored an area), QuestAt, QuestRunning, QuestEnded, QuestVisited, ObjectiveDone, HasTopic, PlayerInFaction, PersonDead, Tongue (the level the talk is held at), Interpreted (through whom) and About.
 
 Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, Pay (copper, in any coins, with change), GrantItem, Recruit, Dismiss (the follower leaves and travels home), Reveal (tell the player of a crossing or an area), SetRecruitable, SetFlag, ClearFlag, WriteJournal, StartCombat (opens a fight), AssignRole, RemoveRole, RecordCrime, PardonCrimes, StartQuest, SetQuestStage, RevealQuest, FailQuest, Signal, AddTopic, RemoveTopic, JoinFaction, LeaveFaction, TeachLitany (the NPC teaches the player the litany; offered only when the NPC knows it), WaitUntil (time passes to the next time the clock reads this hour), WoundPlayer (leaves the player an open wound) and LiftHaunt (the NPC lifts the player's oldest haunt over an evening; offered only by a Kraiark who knows the litany, while something haunts the player).
 

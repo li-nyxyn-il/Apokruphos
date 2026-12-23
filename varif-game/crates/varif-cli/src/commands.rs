@@ -1047,6 +1047,9 @@ pub(super) fn fight_round(world: &mut World, flee: bool) {
 
 /// Prints the lines the player can say to `person` right now, numbered.
 pub(super) fn show_options(world: &World, person: PersonId) {
+    if let Some(note) = tongue_note(world, person) {
+        println!("({note})");
+    }
     if let Some(line) = world.npc_line() {
         println!("{}: \"{line}\"", person_name(world, person));
     }

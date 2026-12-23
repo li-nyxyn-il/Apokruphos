@@ -484,6 +484,7 @@ impl Bench {
         quest: &str,
     ) -> Result<Bench, String> {
         let mut world = load_world_with(main, factions, people).map_err(|e| e.to_string())?;
+        varif_core::speak_every_tongue(&mut world);
         let files: Vec<(String, String)> = quests
             .iter()
             .map(|q| (q.key.clone(), quest_file_text(q)))

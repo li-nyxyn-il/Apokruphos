@@ -3,6 +3,7 @@
 use super::*;
 use crate::caravan::{caravan_choice, CARAVANS_NODE};
 use crate::dialogue::{lift_haunt_choice, litany_choice, trade_choice};
+use crate::interpret::{pointing_node, POINTING};
 use crate::rites::TEACH_LITANY_ATTITUDE;
 use crate::trade::trade_book;
 
@@ -418,7 +419,15 @@ impl World {
             })
             .collect();
         if self.is_hub(id, &key) {
-            for (topic_id, topic) in self.topics_of(id) {
+            // Without a shared tongue there is trade by pointing, places in a
+            // caravan with it, and that is all.
+            let pointing = key == POINTING;
+            let topics = if pointing {
+                Vec::new()
+            } else {
+                self.topics_of(id)
+            };
+            for (topic_id, topic) in topics {
                 let placed = match &topic.at {
                     TopicPlace::Hubs => true,
                     TopicPlace::Node(at) => at == &key,
@@ -445,14 +454,14 @@ impl World {
                     topic: None,
                 });
             }
-            if self.would_teach_litany(id) {
+            if !pointing && self.would_teach_litany(id) {
                 out.push(Offered {
                     choice: litany_choice(),
                     topic: None,
                 });
             }
             // A companion speaks it in camp instead, for nothing.
-            let hired = self.person(id).is_some_and(|p| !p.in_party);
+            let hired = !pointing && self.person(id).is_some_and(|p| !p.in_party);
             if let Some(haunt) = self.haunts.first().filter(|_| hired) {
                 let choice = lift_haunt_choice(haunt.mob.name());
                 if usable(&choice) {
@@ -507,6 +516,9 @@ impl World {
         if key == CARAVANS_NODE {
             return self.knows_caravans(id).then(|| self.caravan_node());
         }
+        if key == POINTING {
+            return Some(pointing_node());
+        }
         match key.split_once('/') {
             Some((quest, node)) => {
                 let person = self.person(id)?;
@@ -525,6 +537,9 @@ impl World {
         if key.contains('/') {
             return false;
         }
+        if key == POINTING {
+            return true;
+        }
         let Some(tree) = self.tree_of(id) else {
             return false;
         };
@@ -534,8 +549,12 @@ impl World {
     /// Where a conversation with the person would open now: the `next` node
     /// of the latest attached opening topic whose condition holds, or else
     /// the node of the first entry of their tree that holds. The topic, with
-    /// its id, comes back when one opens it.
+    /// its id, comes back when one opens it. Without a shared tongue or an
+    /// interpreter it opens at [`POINTING`], and no topic does.
     pub(crate) fn opening_of(&self, id: PersonId) -> Option<(String, Option<(String, Topic)>)> {
+        if !self.understanding(id).can_talk() {
+            return Some((POINTING.to_string(), None));
+        }
         let openings = self
             .topics_of(id)
             .into_iter()

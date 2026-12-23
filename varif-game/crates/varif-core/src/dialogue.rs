@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::character::{Akstada, Item, ItemType};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
+use crate::interpret::Understanding;
 use crate::knowledge::Knowledge;
 use crate::npc::{Bucket, DialogueLine};
 use crate::quest::Outcome;
@@ -249,6 +250,14 @@ pub enum Condition {
     },
     /// The Akstada is one of the four in tonight's sky.
     AkstadaUp(Akstada),
+    /// The level the player and the NPC understand each other at, from 0 to 7
+    /// ([`World::understanding`]). Lines for the learned ask for 5 or more.
+    Tongue(Compare),
+    /// Someone in the party interprets for the player and the NPC, and so
+    /// hears what is said: this person, by key, or anyone at all.
+    Interpreted {
+        by: Option<String>,
+    },
     /// A flag is set in the world.
     Flag(String),
     /// The world clock is in the hours, ends included. Wraps past midnight
@@ -494,6 +503,9 @@ impl Condition {
             Condition::About { person, cond } if !matches!(**cond, Condition::Not(_)) => {
                 out.insert(person);
             }
+            Condition::Interpreted { by: Some(person) } => {
+                out.insert(person);
+            }
             _ => {}
         }
     }
@@ -545,6 +557,16 @@ impl Condition {
                 .is_some_and(|sheet| held(&sheet.inventory, item) >= *count),
             Condition::CanPay { copper } => world.party_purse() >= *copper,
             Condition::AkstadaUp(akstada) => world.sky.majors().contains(akstada),
+            Condition::Tongue(cmp) => {
+                npc.is_some_and(|npc| cmp.holds(world.understanding(npc).level()))
+            }
+            Condition::Interpreted { by } => npc.is_some_and(|npc| {
+                let Understanding::Through { interpreter, .. } = world.understanding(npc) else {
+                    return false;
+                };
+                by.as_ref()
+                    .is_none_or(|key| world.person_by_key(key) == Some(interpreter))
+            }),
             Condition::Flag(flag) => world.flags.contains(flag),
             Condition::HourBetween { from, to } => {
                 if from <= to {
