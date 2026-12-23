@@ -669,19 +669,38 @@ impl World {
                 let mut loot = Vec::new();
                 if let Some(sheet) = self.people[person.index()].sheet.as_mut() {
                     copper = sheet.purse();
-                    loot = ItemType::COINS
-                        .map(|coin| (coin, sheet.take(coin, u32::MAX)))
-                        .to_vec();
+                    loot.extend(
+                        ItemType::COINS.map(|coin| Item::supply(coin, sheet.take(coin, u32::MAX))),
+                    );
+                    // Worn gear is not in the pack, and food and water are
+                    // left, so nobody is robbed to death.
+                    let (goods, kept) = std::mem::take(&mut sheet.inventory)
+                        .into_iter()
+                        .partition(|item| item.item_type == ItemType::Goods && !item.story);
+                    sheet.inventory = kept;
+                    loot.extend::<Vec<Item>>(goods);
                 }
+                let goods = loot
+                    .iter()
+                    .filter(|item| item.item_type == ItemType::Goods)
+                    .map(|item| (item.name.clone(), item.count))
+                    .collect();
+                let horses = self.lead_off_horses(person, by);
                 if let Some(sheet) = by
                     .and_then(|by| self.people.get_mut(by.index()))
                     .and_then(|p| p.sheet.as_mut())
                 {
-                    for (coin, count) in loot {
-                        sheet.carry(Item::supply(coin, count));
+                    for item in loot {
+                        sheet.carry(item);
                     }
                 }
-                events.push(Event::Robbed { person, by, copper });
+                events.push(Event::Robbed {
+                    person,
+                    by,
+                    copper,
+                    goods,
+                    horses,
+                });
                 if !self.justified(person, None, opened_by) {
                     events.extend(self.combat_crime("theft", person, by));
                 }
@@ -704,6 +723,30 @@ impl World {
             }
         }
         events
+    }
+
+    /// A robber leads off the living horses `person` owns, all but the one
+    /// they ride. Returns their names.
+    fn lead_off_horses(&mut self, person: PersonId, by: Option<PersonId>) -> Vec<String> {
+        let ridden = self.horse_of(person).map(|i| self.animals[i].name.clone());
+        let taken: Vec<String> = self
+            .animals
+            .iter()
+            .filter(|a| a.owner == person && a.mob.as_str() == HORSE && !a.condition.dead)
+            .filter(|a| Some(&a.name) != ridden.as_ref())
+            .map(|a| a.name.clone())
+            .collect();
+        match by {
+            Some(by) => {
+                for animal in &mut self.animals {
+                    if taken.contains(&animal.name) {
+                        animal.owner = by;
+                    }
+                }
+            }
+            None => self.animals.retain(|a| !taken.contains(&a.name)),
+        }
+        taken
     }
 
     /// See [`crate::Command::AutoResolve`]. The planner plays the party

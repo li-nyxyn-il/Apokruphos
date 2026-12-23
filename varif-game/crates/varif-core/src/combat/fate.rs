@@ -31,7 +31,8 @@ use serde::{Deserialize, Serialize};
 pub enum Fate {
     /// Killed where they lie.
     Kill,
-    /// Their coins are taken. PLACEHOLDER: coins only, not goods.
+    /// Their coins and trade goods are taken, and any horse beyond the one
+    /// they ride. Never something with a part in a story, or what they wear.
     Rob,
     /// Taken captive. PLACEHOLDER: nothing holds a captive yet, so this
     /// only raises [`crate::Event::Captured`] for quests and the story.

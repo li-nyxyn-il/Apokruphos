@@ -1,0 +1,46 @@
+// Lukrun Baggon, from Casimir's followers board (21 Dec 2026): a Ptormyk fur
+// trader with short-term memory loss, met at Khoratzh. He trades wherever he
+// is met (data/trade.ron). His memory loss is not in the game yet.
+// PLACEHOLDER: his site, age, Akstada and faction.
+(
+    key: "lukrun",
+    name: "Lukrun Baggon",
+    title: "Fur Trader",
+    at: "khoratzh",
+    site: Some("gate"),
+    in_party: false,
+    recruitable: true,
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 42,
+        sex: Some(Male),
+        blood: Red,
+        heritage: Ptormic,
+        akstada: Fox,
+        health: 100,
+        fatigue: 100,
+        road_rest_debt: false,
+        resilience: 100,
+        resilience_max: 100,
+        vitality_bonus: 0,
+        tongues: [
+            Ptormyk,
+            Shentz,
+        ],
+        background: "Ptormyk fur trader",
+        primary: "pynumbra-ptormia",
+        secondary: [],
+        level: 1,
+        inventory: [],
+        equipped: [],
+    )),
+    dialogue: [],
+    schedule: (
+        spans: [],
+    ),
+    tree: None,
+    sprites: [],
+)
