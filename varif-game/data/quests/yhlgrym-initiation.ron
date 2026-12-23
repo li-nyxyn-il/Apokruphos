@@ -35,6 +35,7 @@
                 (person: "keit-price", topic: "road"),
                 (person: "hylvannus-ohtys", topic: "rite"),
             ],
+            needs: ["elyssa-jhoryll", "keit-price", "hylvannus-ohtys"],
             exits: [
                 (trigger: Signal("asked"), to: "asked"),
                 (trigger: When(PersonDead("hylvannus-ohtys")), to: "empty-seat"),
@@ -54,6 +55,7 @@
                 (person: "keit-price", topic: "join"),
                 (person: "hylvannus-ohtys", topic: "rite"),
             ],
+            needs: ["elyssa-jhoryll", "keit-price", "hylvannus-ohtys"],
             objectives: [
                 (key: "elyssa", text: "Ask Elyssa to join the party.", trigger: When(About(person: "elyssa-jhoryll", cond: InParty)), optional: true),
                 (key: "keit", text: "Ask Keit to join the party.", trigger: When(About(person: "keit-price", cond: InParty)), optional: true),
@@ -85,6 +87,8 @@
                 (person: "elyssa-jhoryll", topic: "after"),
                 (person: "keit-price", topic: "after"),
             ],
+            needs: ["hylvannus-ohtys"],
+            without: ["elyssa-jhoryll", "keit-price"],
             exits: [
                 (trigger: Signal("sat-1"), to: "night-2"),
                 (trigger: Signal("left"), to: "over"),
@@ -104,6 +108,8 @@
                 (person: "elyssa-jhoryll", topic: "after"),
                 (person: "keit-price", topic: "after"),
             ],
+            needs: ["hylvannus-ohtys"],
+            without: ["elyssa-jhoryll", "keit-price"],
             exits: [
                 (trigger: Signal("sat-2"), to: "night-3"),
                 (trigger: Signal("left"), to: "over"),
@@ -124,6 +130,8 @@
                 (person: "elyssa-jhoryll", topic: "after"),
                 (person: "keit-price", topic: "after"),
             ],
+            needs: ["hylvannus-ohtys"],
+            without: ["elyssa-jhoryll", "keit-price"],
             exits: [
                 (trigger: Signal("sat-3"), to: "night-4"),
                 (trigger: Signal("left"), to: "over"),
@@ -144,6 +152,8 @@
                 (person: "elyssa-jhoryll", topic: "after"),
                 (person: "keit-price", topic: "after"),
             ],
+            needs: ["hylvannus-ohtys"],
+            without: ["elyssa-jhoryll", "keit-price"],
             exits: [
                 (trigger: Signal("sat-4"), to: "night-5"),
                 (trigger: Signal("left"), to: "over"),
@@ -163,6 +173,8 @@
                 (person: "elyssa-jhoryll", topic: "after"),
                 (person: "keit-price", topic: "after"),
             ],
+            needs: ["hylvannus-ohtys"],
+            without: ["elyssa-jhoryll", "keit-price"],
             exits: [
                 (trigger: Signal("sat-5"), to: "over"),
                 (trigger: Signal("left"), to: "over"),
