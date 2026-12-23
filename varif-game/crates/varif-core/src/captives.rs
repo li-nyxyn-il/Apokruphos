@@ -235,7 +235,7 @@ impl World {
         Event::CaptiveGone { person: id, how }
     }
 
-    fn regard(&mut self, id: PersonId, by: i64) -> Option<Event> {
+    pub(crate) fn regard(&mut self, id: PersonId, by: i64) -> Option<Event> {
         let sheet = self.people[id.index()].sheet.as_mut()?;
         let Role::Npc { attitude, .. } = &mut sheet.role else {
             return None;
@@ -350,7 +350,11 @@ impl World {
         }
     }
 
-    fn shift_hostility(&mut self, from: FactionId, by: i64) -> Result<Vec<Event>, CommandError> {
+    pub(crate) fn shift_hostility(
+        &mut self,
+        from: FactionId,
+        by: i64,
+    ) -> Result<Vec<Event>, CommandError> {
         let now = self.base_hostility_toward(&from, &FactionId::PLAYER);
         let (least, most) = (
             i64::from(MIN_HOSTILITY),

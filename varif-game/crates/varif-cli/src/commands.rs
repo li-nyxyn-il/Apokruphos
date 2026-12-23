@@ -217,14 +217,18 @@ pub(super) fn pylgrym(world: &World) {
             println!("  {line}");
         }
         for row in section.rows {
-            let raise = if row.raise.is_some() { " [+]" } else { "" };
-            println!("  {}: {}{raise}", row.name, row.value);
+            let acts: String = row
+                .acts
+                .iter()
+                .map(|act| format!(" [{}]", act.label()))
+                .collect();
+            println!("  {}: {}{acts}", row.name, row.value);
             if !row.note.is_empty() {
                 println!("      {}", row.note);
             }
         }
     }
-    println!("Spend a point with skill <name>.");
+    println!("Spend a point with skill <name>. See also adhere, profane and renounce.");
 }
 
 /// Prints how the player stands with each Beyond, and what it gives them.
@@ -237,6 +241,18 @@ pub(super) fn favor(world: &World) {
             amount => format!(" {}", def.gift.replace("{}", &amount.to_string())),
         };
         println!("  {}, {}: {standing}.{gift}", beyond.name(), def.of);
+    }
+}
+
+/// `adhere <beyond>` and `profane <beyond>`: the command for the Beyond
+/// named.
+pub(super) fn with_beyond(world: &mut World, name: &str, command: fn(Beyond) -> Command) {
+    let named = |beyond: &Beyond| beyond.name().eq_ignore_ascii_case(name);
+    match Beyond::ALL.into_iter().find(named) {
+        Some(beyond) => {
+            run(world, command(beyond));
+        }
+        None => println!("Which Beyond? favor lists the nine."),
     }
 }
 
@@ -1108,8 +1124,25 @@ pub(super) fn watch(world: &mut World, rest: &str) {
 /// Shows the party's captives and what can be done with each, or does the
 /// one with that number.
 pub(super) fn captives(world: &mut World, rest: &str) {
-    let Some(page) = world.captives_page() else {
-        println!("You have no captives.");
+    let page = world.captives_page();
+    page_of_people(world, "captives", page, "You have no captives.", rest);
+}
+
+/// The same for the dead near the party.
+pub(super) fn dead(world: &mut World, rest: &str) {
+    let page = world.dead_page();
+    page_of_people(world, "dead", page, "Nobody lies dead here.", rest);
+}
+
+fn page_of_people(
+    world: &mut World,
+    word: &str,
+    page: Option<varif_core::CaptivePage>,
+    none: &str,
+    rest: &str,
+) {
+    let Some(page) = page else {
+        println!("{none}");
         return;
     };
     let number = rest.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
@@ -1121,7 +1154,11 @@ pub(super) fn captives(world: &mut World, rest: &str) {
         println!("{line}");
     }
     for (i, option) in page.choices.iter().enumerate() {
-        println!("  captives {}: {}", i + 1, option.label);
+        let label = &option.label;
+        match &option.why_not {
+            Some(why) => println!("  {word} {}: {label} ({why})", i + 1),
+            None => println!("  {word} {}: {label}", i + 1),
+        }
     }
 }
 

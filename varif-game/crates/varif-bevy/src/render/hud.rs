@@ -85,6 +85,8 @@ pub struct HudState {
     pub riding: bool,
     /// The party has captives.
     pub captives: bool,
+    /// Someone lies dead here, or the party carries them.
+    pub dead: bool,
     /// The other ways of travelling the party owns something for: walking,
     /// riding and driving.
     pub ways: [bool; 3],
@@ -129,6 +131,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         }
         HudAction::ToggleClock | HudAction::Journal | HudAction::Pylgrym | HudAction::Pack => idle,
         HudAction::Captives => idle && state.captives,
+        HudAction::Dead => idle && state.dead,
         HudAction::Watch => idle && state.camped && state.can_watch,
         HudAction::SpeakRite => idle && state.camped && state.can_speak_rite,
         HudAction::Skip => state.busy && !state.card,
@@ -137,7 +140,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::NarrowView | HudAction::WidenView => idle && state.first_person,
         HudAction::Settings => idle && state.three_d,
         // Made on pages of their own.
-        HudAction::Choose(_) | HudAction::RaiseSkill(_) => false,
+        HudAction::Choose(_) | HudAction::OnPage(_) => false,
     }
 }
 
@@ -165,13 +168,14 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::Journal => "Journal",
         HudAction::Pack => "Pack",
         HudAction::Captives => "Captives",
+        HudAction::Dead => "The dead",
         HudAction::Skip => "Skip",
         HudAction::Continue => "Continue",
         HudAction::NarrowView => "Narrower view",
         HudAction::WidenView => "Wider view",
         HudAction::Pylgrym => "Pylgrym",
         HudAction::Settings => "Settings",
-        HudAction::Choose(_) | HudAction::RaiseSkill(_) => "",
+        HudAction::Choose(_) | HudAction::OnPage(_) => "",
     };
     words.into()
 }
@@ -183,7 +187,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 21] = [
+const BAR: [HudAction; 22] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -201,6 +205,7 @@ const BAR: [HudAction; 21] = [
     HudAction::Pylgrym,
     HudAction::Pack,
     HudAction::Captives,
+    HudAction::Dead,
     HudAction::ToggleClock,
     HudAction::NarrowView,
     HudAction::WidenView,
@@ -509,6 +514,7 @@ fn show_buttons(
         talking: world.conversation.is_some() || world.fight.is_some() || pages.any(),
         riding: world.ride.is_some(),
         captives: !world.captives().is_empty(),
+        dead: !world.dead_here().is_empty(),
         ways: ways(world),
     };
     let map_open = map_open.is_some_and(|open| open.0);
@@ -625,6 +631,7 @@ mod tests {
         talking: false,
         riding: false,
         captives: false,
+        dead: false,
         ways: [false; 3],
     };
 

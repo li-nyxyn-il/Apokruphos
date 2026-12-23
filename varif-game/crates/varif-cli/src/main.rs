@@ -108,6 +108,8 @@ Commands:
   watch <name>    set the watcher; watch nobody ends the watch
   captives        list your captives and what you can do with each
   captives <n>    do the one with that number
+  dead            list the dead here and what you can do for each
+  dead <n>        do the one with that number
   pack            pack up the camp; this takes an hour
   wait <hours>    wait from {MIN_WAIT_HOURS} to {MAX_WAIT_HOURS} hours; on the road an encounter
                   stops the wait and the rest of the order is not spent
@@ -133,6 +135,9 @@ Commands:
   pylgrym         your own page: level, skills, tales, standings and tongues
   favor           how you stand with each of the Beyonds
   penance         do penance at the krypt of a Beyond that has forsaken you
+  adhere <beyond> adhere to its Apokruphal teaching, once you have found it
+  profane <beyond> perform a profane rite of a teaching you adhere to
+  renounce        renounce a teaching at its Beyond's krypt
   tales           the tales people tell of you, and where they have got to
   sky             name tonight's constellations; the sky turns at noon
   equip <item> in <slot>
@@ -499,12 +504,18 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             _ if answer.split_whitespace().next() == Some("captives") => {
                 captives(world, answer["captives".len()..].trim())
             }
+            _ if answer.split_whitespace().next() == Some("dead") => {
+                dead(world, answer["dead".len()..].trim())
+            }
             _ => println!("Answer y to sleep or n to pack up. Or type watch or rite."),
         }
     } else {
         match answer {
             "camp" | "c" => {
                 run(world, Command::MakeCamp);
+            }
+            _ if answer.split_whitespace().next() == Some("dead") => {
+                dead(world, answer["dead".len()..].trim())
             }
             _ => match answer.parse::<u32>() {
                 Ok(hours) if hours >= 1 => {
@@ -517,7 +528,7 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
                         },
                     );
                 }
-                _ => println!("Enter the hours to travel, or camp."),
+                _ => println!("Enter the hours to travel, or camp, or dead."),
             },
         }
     }
@@ -647,6 +658,11 @@ fn run_line(
         "penance" => {
             run(world, Command::DoPenance);
         }
+        "adhere" => with_beyond(world, rest, |beyond| Command::Adhere { beyond }),
+        "profane" => with_beyond(world, rest, |beyond| Command::PerformProfaneRite { beyond }),
+        "renounce" => {
+            run(world, Command::Renounce);
+        }
         "sky" => sky(world),
         "map" => map(world),
         "walk" => walk(world, rest),
@@ -662,6 +678,7 @@ fn run_line(
         "study" => study(world, rest),
         "watch" => watch(world, rest),
         "captives" => captives(world, rest),
+        "dead" => dead(world, rest),
         "pack" => {
             run(world, Command::PackUp);
         }

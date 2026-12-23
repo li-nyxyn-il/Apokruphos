@@ -2,10 +2,12 @@
 //! how far they have got, standings with the nine, and tongues. It is worked
 //! out here so that the 3D game's page and the command line say the same.
 //!
-//! It only reads the world. Points are spent with
-//! [`crate::Command::RaiseSkill`].
+//! It only reads the world. What a row offers to do is a [`PageAct`], which
+//! names the command for it.
 
+use crate::apokrupha::RITE_HOURS;
 use crate::character::{Character, Tongue};
+use crate::command::Command;
 use crate::deeds::step_cost;
 use crate::favor::{standing_name, Beyond, FORSAKEN};
 use crate::mythos::{mythos_name, Mythos, Tale};
@@ -33,8 +35,42 @@ pub struct PageRow {
     pub value: String,
     /// More about it. Blank when there is nothing to say.
     pub note: String,
-    /// The skill a point can be spent on here now.
-    pub raise: Option<Skill>,
+    /// What the player can do about it here and now.
+    pub acts: Vec<PageAct>,
+}
+
+/// Something the page has a button for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageAct {
+    /// Spend a point on a skill.
+    Raise(Skill),
+    /// Adhere to an Apokruphal teaching.
+    Adhere(Beyond),
+    /// Perform a profane rite.
+    Rite(Beyond),
+    /// Renounce a teaching at its krypt.
+    Renounce(Beyond),
+}
+
+impl PageAct {
+    /// What its button says.
+    pub fn label(self) -> &'static str {
+        match self {
+            PageAct::Raise(_) => "Raise",
+            PageAct::Adhere(_) => "Adhere",
+            PageAct::Rite(_) => "Profane rite",
+            PageAct::Renounce(_) => "Renounce",
+        }
+    }
+
+    pub fn command(self) -> Command {
+        match self {
+            PageAct::Raise(skill) => Command::RaiseSkill { skill },
+            PageAct::Adhere(beyond) => Command::Adhere { beyond },
+            PageAct::Rite(beyond) => Command::PerformProfaneRite { beyond },
+            PageAct::Renounce(_) => Command::Renounce,
+        }
+    }
 }
 
 /// "1 deed", "3 deeds".
@@ -83,7 +119,11 @@ fn skills(sheet: &Character) -> PageSection {
             name: skill.name().to_string(),
             value: format!("{rank} of {MAX_RANK}"),
             note,
-            raise: raise.is_ok().then_some(skill),
+            acts: raise
+                .is_ok()
+                .then_some(PageAct::Raise(skill))
+                .into_iter()
+                .collect(),
         }
     });
     PageSection {
@@ -112,7 +152,7 @@ fn tongues(sheet: &Character) -> PageSection {
             name: tongue.name().to_string(),
             value: format!("{} ({level})", level_name(level)),
             note,
-            raise: None,
+            acts: Vec::new(),
         }
     });
     let rows: Vec<PageRow> = rows.collect();
@@ -156,7 +196,7 @@ impl World {
             name: format!("You {}.", tale.text),
             value: tale.tone.name().to_string(),
             note: format!("{}. {}", tale.on, self.heard_in(tale)),
-            raise: None,
+            acts: Vec::new(),
         });
         PageSection {
             title: "Tales",
@@ -197,11 +237,12 @@ impl World {
                     _ => format!(" {owed} penances are owed at their krypt."),
                 });
             }
+            let acts = self.teaching_on_page(beyond, &mut note);
             PageRow {
                 name: beyond.name().to_string(),
                 value: standing_name(standing).to_string(),
                 note,
-                raise: None,
+                acts,
             }
         });
         PageSection {
@@ -209,5 +250,44 @@ impl World {
             about: Vec::new(),
             rows: rows.into(),
         }
+    }
+
+    /// Adds to a Beyond's `note` what the player knows of its Apokruphal
+    /// teaching, once they have found it, and gives what they can do.
+    fn teaching_on_page(&self, beyond: Beyond, note: &mut String) -> Vec<PageAct> {
+        if !self.favor.paths.contains_key(&beyond) {
+            return Vec::new();
+        }
+        let name = beyond.teaching_name();
+        if !self.favor.adheres(beyond) {
+            note.push_str(&format!(
+                " You have found {name}. Adhere to it, and nothing you do offends \
+                 {}, but your standing begins again.",
+                beyond.title()
+            ));
+            return vec![PageAct::Adhere(beyond)];
+        }
+        note.push_str(&format!(
+            " You adhere to {name}. Set aside: {}.",
+            standing_name(self.favor.ordinary(beyond))
+        ));
+        let mut acts = Vec::new();
+        if self.profane_rite_here(beyond).is_some() {
+            let near = match self.onlookers().len() {
+                0 => "Nobody is near to see it.".to_string(),
+                1 => format!("1 person is near: {}% to be seen.", self.chance_seen()),
+                near => format!(
+                    "{near} people are near: {}% to be seen.",
+                    self.chance_seen()
+                ),
+            };
+            note.push_str(&format!(" A profane rite takes {RITE_HOURS} hours. {near}"));
+            acts.push(PageAct::Rite(beyond));
+        }
+        if self.renounce_here() == Some(beyond) {
+            note.push_str(" You can renounce it here.");
+            acts.push(PageAct::Renounce(beyond));
+        }
+        acts
     }
 }

@@ -33,7 +33,7 @@ pub struct PylgrymPanel;
 #[require(PageScroll)]
 pub struct PylgrymPage;
 
-/// A button on it: a skill's "Raise", or Close.
+/// A button on it: what a row offers, or Close.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PylgrymButton(pub HudAction);
 
@@ -162,8 +162,8 @@ fn write_section(page: &mut ChildSpawnerCommands, section: &PageSection) {
     }
 }
 
-/// The name, how it stands and the note, with "Raise" beside them when a
-/// point can be spent.
+/// The name, how it stands and the note, with a button beside them for
+/// each thing that can be done.
 fn write_row(page: &mut ChildSpawnerCommands, row: &PageRow) {
     page.spawn(Node {
         width: Val::Percent(100.0),
@@ -207,9 +207,20 @@ fn write_row(page: &mut ChildSpawnerCommands, row: &PageRow) {
                 text.spawn(words(&row.note, 14.0, DIM));
             }
         });
-        if let Some(skill) = row.raise {
-            line.spawn(button(HudAction::RaiseSkill(skill), "Raise"));
+        if row.acts.is_empty() {
+            return;
         }
+        line.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.0,
+            row_gap: Val::Px(8.0),
+            ..default()
+        })
+        .with_children(|acts| {
+            for act in &row.acts {
+                acts.spawn(button(HudAction::OnPage(*act), act.label()));
+            }
+        });
     });
 }
 
@@ -240,7 +251,7 @@ fn press_page_buttons(
         let pressed = buttons.iter().find(|(button, node, transform, visible)| {
             visible.get()
                 && node.contains_point(**transform, at)
-                && in_page == matches!(button.0, HudAction::RaiseSkill(_))
+                && in_page == matches!(button.0, HudAction::OnPage(_))
         });
         if let Some((button, ..)) = pressed {
             actions.write(button.0);
@@ -301,7 +312,9 @@ mod tests {
     use crate::View;
     use bevy::input::keyboard::{Key, KeyboardInput};
     use bevy::input::ButtonState;
-    use varif_core::{Skill, World as VarifWorld};
+    use varif_core::{
+        Beyond, Command, DebugCommand, PageAct, Skill, World as VarifWorld, FAVOURED,
+    };
 
     fn is_open(app: &mut App) -> bool {
         let open = app.world().resource::<PylgrymOpen>().0;
@@ -347,6 +360,19 @@ mod tests {
         for _ in 0..3 {
             app.update();
         }
+    }
+
+    /// Scrolls the page until `action`'s button is in the middle of it.
+    fn scroll_to(app: &mut App, action: HudAction) {
+        let (_, rect) = *buttons(app).iter().find(|(a, _)| *a == action).unwrap();
+        let world = app.world_mut();
+        let (mut scroll, at) = world
+            .query_filtered::<(&mut ScrollPosition, &UiGlobalTransform), With<PylgrymPage>>()
+            .single_mut(world)
+            .unwrap();
+        scroll.0.y += rect.center().y - at.translation.y;
+        app.update();
+        app.update();
     }
 
     /// Everything written on the page, with where it was laid out.
@@ -412,21 +438,42 @@ mod tests {
     /// written over anything else.
     #[test]
     fn it_fits_a_phone() {
-        let mut app = laid_out_app(at_level(12), 360, View::TwoD);
+        let mut world = at_level(12);
+        // Half the teachings taken up, the rest only found.
+        for (i, beyond) in Beyond::ALL.into_iter().enumerate() {
+            let find = DebugCommand::FindTeaching { beyond };
+            world.apply(Command::Debug(find)).unwrap();
+            if i % 2 == 0 {
+                world.apply(Command::Adhere { beyond }).unwrap();
+            }
+            let standing = FAVOURED;
+            let set = DebugCommand::SetFavor { beyond, standing };
+            world.apply(Command::Debug(set)).unwrap();
+        }
+        // Dark, so that a rite is on offer.
+        (world.hour, world.minute) = (0, 0);
+        let offered: usize = world
+            .pylgrym_page()
+            .iter()
+            .flat_map(|section| &section.rows)
+            .map(|row| row.acts.len())
+            .sum();
+        assert_eq!(offered, Skill::ALL.len() + Beyond::ALL.len());
+        let mut app = laid_out_app(world, 360, View::TwoD);
         key(&mut app, PYLGRYM_KEY);
         app.update();
         let mut rects = written(&mut app);
         for title in ["Level and skills", "Tales", "The Beyonds", "Tongues"] {
             assert!(rects.iter().any(|(text, _)| text == title), "no {title}");
         }
-        let raise = |(action, _): &(HudAction, Rect)| matches!(action, HudAction::RaiseSkill(_));
-        let raises: Vec<_> = buttons(&mut app).into_iter().filter(raise).collect();
-        assert_eq!(raises.len(), Skill::ALL.len());
+        let on_page = |(action, _): &(HudAction, Rect)| matches!(action, HudAction::OnPage(_));
+        let raises: Vec<_> = buttons(&mut app).into_iter().filter(on_page).collect();
+        assert_eq!(raises.len(), offered);
         for (action, rect) in &raises {
             assert!(rect.height() >= 36.0, "{action:?} is too small to tap");
         }
         // A button's own words lie on it.
-        rects.retain(|(text, _)| text != "Raise");
+        rects.retain(|(text, _)| !["Raise", "Adhere", "Profane rite"].contains(&text.as_str()));
         rects.extend(raises.iter().map(|(a, rect)| (format!("{a:?}"), *rect)));
         for (i, (text, rect)) in rects.iter().enumerate() {
             assert!(
@@ -450,7 +497,7 @@ mod tests {
         let mut app = laid_out_app(at_level(2), 360, View::TwoD);
         key(&mut app, PYLGRYM_KEY);
         app.update();
-        tap(&mut app, HudAction::RaiseSkill(Skill::Blade));
+        tap(&mut app, HudAction::OnPage(PageAct::Raise(Skill::Blade)));
         assert!(is_open(&mut app));
         let world = &app.world().resource::<GameWorld>().0;
         let sheet = world.player().unwrap().sheet.as_ref().unwrap();
@@ -458,5 +505,30 @@ mod tests {
         let texts = written(&mut app);
         assert!(texts.iter().any(|(text, _)| text == "1 of 5"));
         assert!(!texts.iter().any(|(text, _)| text == "Raise"));
+    }
+
+    /// The page takes up a teaching and performs its rite.
+    #[test]
+    fn a_tap_takes_up_a_teaching() {
+        let beyond = Beyond::Ilys;
+        let mut world = first_leg();
+        let find = DebugCommand::FindTeaching { beyond };
+        world.apply(Command::Debug(find)).unwrap();
+        (world.hour, world.minute) = (0, 0);
+        let mut app = laid_out_app(world, 360, View::TwoD);
+        key(&mut app, PYLGRYM_KEY);
+        app.update();
+        let standing = |app: &App| {
+            let favor = &app.world().resource::<GameWorld>().0.favor;
+            (favor.adheres(beyond), favor.standing(beyond))
+        };
+        let adhere = HudAction::OnPage(PageAct::Adhere(beyond));
+        scroll_to(&mut app, adhere);
+        tap(&mut app, adhere);
+        assert_eq!(standing(&app), (true, 0));
+        let rite = HudAction::OnPage(PageAct::Rite(beyond));
+        scroll_to(&mut app, rite);
+        tap(&mut app, rite);
+        assert_eq!(standing(&app), (true, 1));
     }
 }

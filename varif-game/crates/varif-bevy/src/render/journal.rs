@@ -18,7 +18,7 @@ use varif_core::JournalQuest;
 use super::hud::{BlocksTaps, BUTTON, INK};
 use super::pylgrym::PYLGRYM_KEY;
 use crate::game::travel::{
-    perform_actions, CaptivesOpen, HudAction, JournalOpen, PackOpen, PylgrymOpen, SettingsOpen,
+    perform_actions, HudAction, JournalOpen, PackOpen, PartyPageOpen, PylgrymOpen, SettingsOpen,
 };
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PageGesture;
@@ -294,14 +294,14 @@ struct HeldPages<'w> {
     pylgrym: Res<'w, PylgrymOpen>,
     pack: Res<'w, PackOpen>,
     settings: Res<'w, SettingsOpen>,
-    captives: Option<Res<'w, CaptivesOpen>>,
+    party: Option<Res<'w, PartyPageOpen>>,
 }
 
 /// Reads the keys of the journal, the Pylgrym's page, the packs, the settings
-/// and the captives' page. While one is open, also takes every other key, the
-/// wheel and the right button away from the game, before any system of
-/// the game looks at them: the party does not walk and the camera does not
-/// turn behind the page.
+/// and the pages of the captives and the dead. While one is open, also takes
+/// every other key, the wheel and the right button away from the game, before
+/// any system of the game looks at them: the party does not walk and the
+/// camera does not turn behind the page.
 fn hold_the_input(
     time: Res<Time>,
     held: HeldPages,
@@ -316,7 +316,7 @@ fn hold_the_input(
         pylgrym,
         pack,
         settings,
-        captives,
+        party,
     } = held;
     let HeldInput {
         keys,
@@ -343,11 +343,11 @@ fn hold_the_input(
     if pressed(SETTINGS_KEY) || (settings.0 && pressed(KeyCode::Escape)) {
         actions.write(HudAction::Settings);
     }
-    let captives = captives.is_some_and(|open| open.0);
-    if captives && pressed(KeyCode::Escape) {
+    let party = party.is_some_and(|open| open.0.is_some());
+    if party && pressed(KeyCode::Escape) {
         actions.write(HudAction::Captives);
     }
-    if !open.0 && !pylgrym.0 && pack.0.is_none() && !settings.0 && !captives {
+    if !open.0 && !pylgrym.0 && pack.0.is_none() && !settings.0 && !party {
         return;
     }
     if let Some(mut keys) = keys {

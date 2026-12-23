@@ -169,6 +169,27 @@ pub enum Event {
         beyond: Beyond,
         standing: i32,
     },
+    /// The player found the Apokruphal teaching of a Beyond
+    /// ([`crate::apokrupha`]).
+    TeachingFound {
+        beyond: Beyond,
+    },
+    /// The player adheres to it now.
+    TeachingTakenUp {
+        beyond: Beyond,
+    },
+    /// The player adheres to it no longer.
+    TeachingRenounced {
+        beyond: Beyond,
+    },
+    /// The player performed a profane rite, by its key.
+    ProfaneRitePerformed {
+        rite: String,
+    },
+    /// Someone saw it. `by` people were near.
+    ProfaneRiteSeen {
+        by: u32,
+    },
     /// The player did penance for one grave act. `left` are still owed.
     PenanceDone {
         beyond: Beyond,
@@ -663,6 +684,11 @@ pub enum Event {
     CaptiveGone {
         person: PersonId,
         how: crate::captives::CaptiveEnd,
+    },
+    /// Something happened to one of the dead ([`crate::burial`]).
+    Dead {
+        person: PersonId,
+        deed: crate::burial::DeadDeed,
     },
     /// The player paid the law for their crimes.
     BloodPricePaid {

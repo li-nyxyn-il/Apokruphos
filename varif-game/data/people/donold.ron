@@ -6,6 +6,7 @@
     site: None,
     in_party: true,
     recruitable: false,
+    renowned: true,
     sheet: Some((
         role: Npc(
             follower: true,

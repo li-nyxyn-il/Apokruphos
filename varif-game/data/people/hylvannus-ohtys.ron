@@ -35,6 +35,7 @@
         level: 1,
         inventory: [],
         equipped: [],
+        worships: Some(Grymsiere),
         litany: true,
         spirit_names: ["mahni"],
     )),

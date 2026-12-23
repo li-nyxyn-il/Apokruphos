@@ -1,5 +1,6 @@
 //! Commands go in, events come out. The rules of the world live here.
 
+use crate::apokrupha::RITE_HOURS;
 use crate::calendar::{Date, HOURS_PER_DAY, MINUTES_PER_HOUR};
 use crate::character::{
     Character, EffectKind, EffectPayload, EquipSlot, Equipped, Item, ItemType, Role, Tongue,
@@ -17,6 +18,7 @@ use crate::faction::{Faction, FactionId, FactionKind, RoleId, MAX_HOSTILITY, MIN
 use crate::fatigue::{
     self, recovered, Activity, CAMP_RECOVERY_PER_MINUTE, INN_RECOVERY_PER_MINUTE,
 };
+use crate::favor::Beyond;
 use crate::ids::{PersonId, PlaceId, SiteId};
 use crate::knowledge::{Knowledge, MapCell, RevealSource, MAX_AREA_SIDE};
 use crate::mob::{MobId, Offend, Patron};
@@ -295,6 +297,16 @@ pub enum Command {
     /// it has forsaken them: [`crate::favor::PENANCE_HOURS`] hours for each
     /// grave act ([`crate::favor`]).
     DoPenance,
+    /// The player adheres to the Apokruphal teaching of a Beyond, once they
+    /// have found it ([`crate::apokrupha`]). Takes no time.
+    Adhere { beyond: Beyond },
+    /// The player renounces the teaching they adhere to, at its Beyond's own
+    /// krypt. Takes as long as one penance.
+    Renounce,
+    /// The player performs the next profane rite of a Beyond that they can
+    /// here and now ([`World::profane_rite_here`]), for
+    /// [`crate::RITE_HOURS`] hours. Someone near may see it.
+    PerformProfaneRite { beyond: Beyond },
     /// The player spends a point on the next rank of a skill
     /// ([`crate::skills`]).
     RaiseSkill { skill: Skill },
@@ -508,6 +520,12 @@ pub enum Command {
         person: PersonId,
         deal: crate::captives::CaptiveDeal,
     },
+    /// Lay someone dead to rest, carry them, search them or give them to
+    /// their own people ([`crate::burial`]).
+    TendDead {
+        person: PersonId,
+        tend: crate::burial::Tend,
+    },
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -534,6 +552,7 @@ impl World {
     /// refused ([`crate::ending`]).
     pub fn apply(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
         let today = self.date;
+        let before = (!self.marks.is_empty()).then(|| self.party_spot());
         let outer = !self.in_command;
         self.in_command = true;
         let result = self.apply_command(command);
@@ -545,6 +564,7 @@ impl World {
         self.settle_stop(&mut events);
         self.settle_holdup();
         self.settle_captives(&mut events);
+        self.settle_dead(before, &mut events);
         self.start_journey(today);
         // The quests stop with the Pylgrym.
         if outer && !self.pylgrym_dead() {
@@ -620,6 +640,7 @@ impl World {
                     | Command::Rest
                     | Command::Study { .. }
                     | Command::RaiseSkill { .. }
+                    | Command::Adhere { .. }
                     | Command::PackUp
                     | Command::Wait { .. }
                     | Command::Step
@@ -664,6 +685,7 @@ impl World {
                     | Command::AnswerGuards(..)
                     | Command::AnswerRobbers(..)
                     | Command::Captives { .. }
+                    | Command::TendDead { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -695,6 +717,15 @@ impl World {
             Command::Sleep => self.sleep(),
             Command::Study { tongue } => self.study(tongue),
             Command::DoPenance => self.do_penance(),
+            Command::Adhere { beyond } => self.adhere(beyond),
+            Command::Renounce => {
+                let (events, hours) = self.renounce()?;
+                Ok(self.pass_hours(events, hours))
+            }
+            Command::PerformProfaneRite { beyond } => {
+                let events = self.perform_profane_rite(beyond)?;
+                Ok(self.pass_hours(events, RITE_HOURS))
+            }
             Command::RaiseSkill { skill } => {
                 let raised = self.raise_player_skill(skill);
                 raised
@@ -767,6 +798,7 @@ impl World {
             Command::AnswerGuards(choice) => self.answer_guards(choice),
             Command::AnswerRobbers(choice) => self.answer_robbers(choice),
             Command::Captives { person, deal } => self.deal_with_captive(person, deal),
+            Command::TendDead { person, tend } => self.tend_dead(person, tend),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
