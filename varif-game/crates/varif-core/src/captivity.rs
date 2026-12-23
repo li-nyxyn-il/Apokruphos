@@ -419,7 +419,7 @@ impl World {
             .as_ref()
             .and_then(|sheet| self.head_of(&sheet.primary))
             .and_then(|head| self.person(head))
-            .filter(|head| !head.dead && !head.in_party);
+            .filter(|head| !head.dead && head.sold.is_none() && !head.in_party);
         let home = head.unwrap_or(own);
         Some((home.at, home.site))
     }
@@ -534,7 +534,7 @@ impl World {
 
     fn can_still_pay(&self, lender: &Lender) -> bool {
         match lender {
-            Lender::Person(id) => self.person(*id).is_some_and(|p| !p.dead),
+            Lender::Person(id) => !self.is_lost(*id),
             Lender::Faction(faction) => self.is_active(faction),
         }
     }

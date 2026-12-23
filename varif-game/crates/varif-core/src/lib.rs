@@ -69,6 +69,7 @@ pub mod schedule;
 pub mod sculpt;
 pub mod skills;
 pub mod sky;
+pub mod slaver;
 pub mod space;
 pub mod stable;
 pub mod stamp;

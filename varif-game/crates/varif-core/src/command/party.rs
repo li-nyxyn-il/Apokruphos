@@ -72,7 +72,7 @@ impl World {
     /// followed from the start has nothing set aside, so they stop following
     /// and let go of the player's faction, which following gave them
     /// (Casimir, 21 Dec 2026: Donold goes back to the Audsens).
-    pub(super) fn dismiss(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
+    pub(crate) fn dismiss(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
         let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
         if person.is_player() {
             return Err(CommandError::NotAnNpc);

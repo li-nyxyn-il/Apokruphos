@@ -152,6 +152,28 @@ impl World {
         Ok(events)
     }
 
+    /// Puts back a quest that closed when someone was sold, as it stood
+    /// then. The days between do not count.
+    pub(crate) fn reopen_quest(&mut self, key: &str, mut state: QuestState) -> Vec<Event> {
+        let stage = self.quest(key).and_then(|quest| quest.stage(&state.stage));
+        let Some(topics) = stage.map(|stage| stage.topics.clone()) else {
+            return Vec::new();
+        };
+        state.last_tick = self.absolute_minute();
+        let known = state.known;
+        self.quest_states.insert(key.to_string(), state);
+        let mut events = vec![Event::QuestReopened {
+            quest: key.to_string(),
+            known,
+        }];
+        for topic in topics {
+            if let Some(person) = self.person_by_key(&topic.person) {
+                events.extend(self.attach_topic(person, &format!("{key}/{}", topic.topic)));
+            }
+        }
+        events
+    }
+
     /// Ends a running quest with `outcome`, detaching its topics. `reason`
     /// names the kind rule that ended it, if one did.
     pub(crate) fn end_quest(
