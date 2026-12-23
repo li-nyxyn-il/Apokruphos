@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 
 use bevy::prelude::*;
 use varif_core::{
-    Date, Distance, Event, GameMinutes, PlaceId, World as VarifWorld, MINUTES_PER_HOUR,
+    Date, Distance, Event, GameMinutes, PlaceId, World as VarifWorld, WorldCell, MINUTES_PER_HOUR,
 };
 
 use super::commands::CoreEvent;
@@ -76,6 +76,8 @@ pub enum Spot {
         to: PlaceId,
         fraction: f32,
     },
+    /// Off any road, in open country.
+    Field(WorldCell),
 }
 
 /// What the view shows: where the party is and when it is.
@@ -88,13 +90,14 @@ pub struct Shown {
 impl Shown {
     /// The world as it is.
     pub fn of(world: &VarifWorld) -> Shown {
-        let spot = match world.journey {
-            Some(journey) => Spot::Road {
+        let spot = match (world.journey, world.off_road) {
+            (Some(journey), _) => Spot::Road {
                 from: journey.from,
                 to: journey.to,
                 fraction: fraction(journey.walked, journey.length),
             },
-            None => Spot::Place(world.party_at),
+            (None, Some(off)) => Spot::Field(off.cell),
+            (None, None) => Spot::Place(world.party_at),
         };
         Shown {
             spot,

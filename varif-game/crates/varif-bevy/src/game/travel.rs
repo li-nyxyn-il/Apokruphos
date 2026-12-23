@@ -8,11 +8,12 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    Command, Event, GameMinutes, PersonId, PlaceId, Terrain, Tongue, TravelMode,
-    World as VarifWorld,
+    quickest_way, Command, Distance, Event, GameMinutes, PersonId, PlaceId, Terrain, Tongue,
+    TravelMode, World as VarifWorld, WorldGen,
 };
 
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
+use super::level::LevelAction;
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
 use super::world_res::GameWorld;
@@ -166,23 +167,49 @@ impl TravelProblem {
 
 /// The next travel order toward `selected`, keeping the way in `plan`.
 ///
-/// A journey already on a road continues to its own end. Otherwise the way
-/// is the road straight there, or the shortest of the routes. Each order
-/// walks at most [`LONGEST_ORDER`], and no further than the next stop.
+/// On a road, the party goes on or turns back, whichever way is the shorter
+/// from where it stands; with nowhere to go it walks on to the road's end.
+/// Otherwise the way is the road straight there, or the shortest of the
+/// routes. Each order walks at most [`LONGEST_ORDER`], and no further than
+/// the next stop. In open country the way needs the ground, and is
+/// [`LevelAction::TakeRoad`]'s.
 pub fn next_travel(
     world: &VarifWorld,
     plan: &mut Vec<PlaceId>,
     selected: Option<PlaceId>,
 ) -> Result<Command, TravelProblem> {
     if let Some(journey) = world.journey {
-        if plan.first() != Some(&journey.to) {
-            *plan = vec![journey.to];
-        }
+        let wanted = selected.or(plan.last().copied());
+        // The stops from an end of the road on, and how far it all is.
+        let by = |end: PlaceId, first: Distance| {
+            let wanted = wanted.filter(|_| world.ride.is_none())?;
+            let mut stops = vec![end];
+            let mut length = first;
+            if wanted != end {
+                let route = world.shortest_route(end, wanted)?;
+                stops.extend(route.stops);
+                length += route.length;
+            }
+            Some((length, stops))
+        };
+        let on = by(journey.to, journey.left());
+        let back = by(journey.from, journey.walked);
+        let turns = match (&on, &back) {
+            (Some(on), Some(back)) => back.0 < on.0,
+            (None, Some(_)) => true,
+            _ => false,
+        };
+        let (left, way) = if turns {
+            (journey.walked, back)
+        } else {
+            (journey.left(), on)
+        };
+        *plan = way.map_or(vec![journey.to], |(_, stops)| stops);
         return Ok(Command::Travel {
-            to: journey.to,
+            to: plan[0],
             time: world
                 .travel_mode
-                .time_for(Terrain::Road, journey.left())
+                .time_for(Terrain::Road, left)
                 .min(LONGEST_ORDER),
         });
     }
@@ -199,7 +226,12 @@ pub fn next_travel(
             plan.clear();
             return Err(TravelProblem::AlreadyThere);
         }
-        if plan.last() != Some(&wanted) {
+        // The party may stand somewhere the plan did not go through.
+        let holds = plan
+            .iter()
+            .find(|&&stop| stop != here)
+            .is_some_and(|&next| world.road_between(here, next).is_some());
+        if plan.last() != Some(&wanted) || !holds {
             *plan = if world.road_between(here, wanted).is_some() {
                 vec![wanted]
             } else {
@@ -223,6 +255,46 @@ pub fn next_travel(
             .time_for(Terrain::Road, road.length)
             .min(LONGEST_ORDER),
     })
+}
+
+/// What pressing Travel does.
+#[derive(Clone, Debug, PartialEq)]
+enum TravelOrder {
+    /// Along the road under way, or out of a place: a plain order.
+    Along(Command),
+    /// Over the ground to the road first, or onto another road that runs
+    /// through where the party stands ([`varif_core::travel_toward`]).
+    Across(PlaceId),
+}
+
+/// The order that takes the party the quickest way from where it stands.
+/// The ground is not there yet in a view that has drawn none; on a road
+/// the party then keeps to that road.
+fn travel_order(
+    world: &VarifWorld,
+    gen: Option<&WorldGen>,
+    plan: &mut Vec<PlaceId>,
+    selected: Option<PlaceId>,
+) -> Result<TravelOrder, TravelProblem> {
+    if world.away() && world.ride.is_none() {
+        let wanted = selected.or(plan.last().copied());
+        let across = world.off_road.is_some()
+            || wanted
+                .zip(gen)
+                .and_then(|(wanted, gen)| quickest_way(world, gen, wanted))
+                .is_some_and(|way| {
+                    let ends = [way.from, way.to];
+                    !world
+                        .journey
+                        .is_some_and(|j| ends.contains(&j.from) && ends.contains(&j.to))
+                });
+        if across {
+            let wanted = wanted.ok_or(TravelProblem::NoDestination)?;
+            *plan = vec![wanted];
+            return Ok(TravelOrder::Across(wanted));
+        }
+    }
+    next_travel(world, plan, selected).map(TravelOrder::Along)
 }
 
 /// Reads the HUD's actions, outside the core, as commands or playback
@@ -262,6 +334,7 @@ pub(crate) struct ActionReads<'w> {
     selected: Res<'w, SelectedPlace>,
     view: Option<Res<'w, crate::View>>,
     bubble: Option<Res<'w, super::level::ActiveBubble>>,
+    ground: Option<Res<'w, super::level::WorldGround>>,
     mode: Option<Res<'w, State<Mode>>>,
 }
 
@@ -285,13 +358,14 @@ pub(crate) fn perform_actions(
     reads: ActionReads,
     writes: ActionWrites,
     mut commands: MessageWriter<GameCommand>,
-    mut level_actions: Option<MessageWriter<super::level::LevelAction>>,
+    mut level_actions: Option<MessageWriter<LevelAction>>,
 ) {
     let ActionReads {
         game,
         selected,
         view,
         bubble,
+        ground,
         mode,
     } = reads;
     let ActionWrites {
@@ -348,9 +422,9 @@ pub(crate) fn perform_actions(
                 if is_3d {
                     if let Some(level) = level_actions.as_mut() {
                         if dropped_in {
-                            level.write(super::level::LevelAction::PullOut);
+                            level.write(LevelAction::PullOut);
                         } else {
-                            level.write(super::level::LevelAction::DropIn);
+                            level.write(LevelAction::DropIn);
                         }
                     } else {
                         map_open.0 = !map_open.0;
@@ -360,11 +434,22 @@ pub(crate) fn perform_actions(
                 }
                 continue;
             }
-            HudAction::Travel => match next_travel(&game.0, &mut plan.0, selected.0) {
-                Ok(command) => {
+            HudAction::Travel => match travel_order(
+                &game.0,
+                ground.as_deref().map(|ground| &*ground.gen),
+                &mut plan.0,
+                selected.0,
+            ) {
+                Ok(TravelOrder::Across(dest)) => {
+                    if let Some(level) = level_actions.as_mut() {
+                        level.write(LevelAction::TakeRoad(dest));
+                    }
+                    continue;
+                }
+                Ok(TravelOrder::Along(command)) => {
                     if is_3d && dropped_in {
                         if let Some(level) = level_actions.as_mut() {
-                            level.write(super::level::LevelAction::PullOut);
+                            level.write(LevelAction::LeaveGround);
                         }
                     }
                     command
@@ -570,15 +655,38 @@ mod tests {
         world.apply(order).unwrap();
         let left = world.journey.unwrap().left();
 
-        // Picking another place does not turn the party around mid-road.
-        let order = next_travel(&world, &mut plan, Some(world.party_at)).unwrap();
+        // With nothing picked, or a place further on, the party walks on.
+        for picked in [None, Some(atzhaim)] {
+            let order = next_travel(&world, &mut plan, picked).unwrap();
+            assert_eq!(
+                order,
+                Command::Travel {
+                    to: falls,
+                    time: time_on_foot(left).min(LONGEST_ORDER)
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn a_journey_turns_back_for_a_place_that_is_nearer_behind() {
+        let mut world = first_leg();
+        let (start, falls) = (world.party_at, place(&world, "falls"));
+        let mut plan = Vec::new();
+        let order = next_travel(&world, &mut plan, Some(falls)).unwrap();
+        world.apply(order).unwrap();
+        let walked = world.journey.unwrap().walked;
+        let order = next_travel(&world, &mut plan, Some(start)).unwrap();
+        assert_eq!(plan, vec![start]);
         assert_eq!(
             order,
             Command::Travel {
-                to: falls,
-                time: time_on_foot(left).min(LONGEST_ORDER)
+                to: start,
+                time: time_on_foot(walked).min(LONGEST_ORDER)
             }
         );
+        world.apply(order).unwrap();
+        assert_eq!((world.journey, world.party_at), (None, start));
     }
 
     #[test]

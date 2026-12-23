@@ -601,7 +601,7 @@ impl Bubble {
                     })
                     .map_err(BubbleError::Refused)?;
                 self.road = None;
-                if !world.is_stopped() {
+                if !world.is_barred() {
                     events.extend(self.step_in_town(world, to, quarters)?);
                 }
                 return Ok(events);

@@ -21,6 +21,7 @@ use crate::render::camera::{
 };
 use crate::render::hud::{on_panel, BlocksTaps};
 use crate::render::strategic::*;
+use crate::render::view3d::strategy::world_cell_to_map;
 
 /// Where the strategic view is looking, in world units, before rounding.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -72,23 +73,10 @@ pub struct KeepsSize;
 #[derive(Component)]
 pub struct KeepsWidth;
 
-/// Where the party is on the map: at its place, or along its road by the
-/// fraction walked.
+/// Where the party is on the map: at its place, along its road by the
+/// fraction walked, or where it stands in open country.
 pub fn party_point(world: &VarifWorld, spots: &PlaceSpots) -> Vec2 {
-    match &world.journey {
-        Some(journey) => {
-            let length = journey.length.leagues();
-            let fraction = if length > 0.0 {
-                (journey.walked.leagues() / length) as f32
-            } else {
-                0.0
-            };
-            spots
-                .of(journey.from)
-                .lerp(spots.of(journey.to), fraction.clamp(0.0, 1.0))
-        }
-        None => spots.of(world.party_at),
-    }
+    spot_point(Shown::of(world).spot, spots)
 }
 
 /// Where a shown spot is on the map.
@@ -96,6 +84,7 @@ pub fn spot_point(spot: Spot, spots: &PlaceSpots) -> Vec2 {
     match spot {
         Spot::Place(place) => spots.of(place),
         Spot::Road { from, to, fraction } => spots.of(from).lerp(spots.of(to), fraction),
+        Spot::Field(cell) => map_to_world(world_cell_to_map(cell)),
     }
 }
 
@@ -121,6 +110,7 @@ pub fn hud_text(
     let moment = shown.moment;
     let mut lines = vec![
         match shown.spot {
+            Spot::Field(_) => "In open country".to_string(),
             Spot::Road { from, to, .. } => {
                 format!("On the road from {} to {}", name(from), name(to))
             }
