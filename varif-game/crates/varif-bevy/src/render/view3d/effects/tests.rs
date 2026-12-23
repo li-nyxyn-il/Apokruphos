@@ -1,4 +1,5 @@
 use super::super::lighting::LightLook;
+use super::super::sky_light::haze_bands;
 use super::*;
 use bevy::camera::{CameraProjection, PerspectiveProjection};
 
@@ -94,6 +95,7 @@ fn scene_with(
         sun_pos: 1.0,
         stars: Vec::new(),
         haze_bands: HAZE_BANDS,
+        haze_amounts: HAZE_AMOUNTS,
         smokes: Vec::new(),
         light: LightingState::clear_day(&keys().0),
         star_colours: [keys().0.stars.colour, keys().0.stars.twinkle_colour].map(linear),
@@ -612,4 +614,31 @@ fn a_closed_cloud_deck_hides_what_is_behind_it() {
         }
     }
     assert!(high > 1_000);
+}
+
+/// With all the far terrain drawn the haze is the weather's own. Drawn less
+/// far, it comes in so that the last ground is the colour of the sky behind
+/// it, in clear weather and in fog.
+#[test]
+fn a_short_render_distance_ends_in_haze() {
+    let palette = Palette::bundled();
+    let away_from_the_sun = Vec3::Z;
+    let ground = Vec3::new(0.1, 0.3, 0.05);
+    for visibility in [varif_core::Visibility::Clear, varif_core::Visibility::Fog] {
+        let bands = haze_bands(visibility);
+        assert_eq!(haze_to(bands, FAR_LEVELS), (bands, HAZE_AMOUNTS));
+        for levels in 1..FAR_LEVELS {
+            let (fx, _) = scene_with(&palette, 0.0, true, |frame| {
+                (frame.haze_bands, frame.haze_amounts) = haze_to(bands, levels);
+            });
+            let bands = fx.uniform.haze_bands.to_array();
+            assert!(bands.is_sorted(), "{levels}: {bands:?}");
+            let edge = level_reach(levels);
+            let (seen, _) = fx.haze(ground, 0.95 * edge, away_from_the_sun);
+            let horizon = fx.uniform.sky_horizon.truncate();
+            assert!((seen - horizon).length() < 1e-5, "{visibility:?}, {levels}");
+            let near = fx.haze(ground, 100.0, away_from_the_sun).0;
+            assert_eq!(near, ground, "{levels}: clear close by");
+        }
+    }
 }

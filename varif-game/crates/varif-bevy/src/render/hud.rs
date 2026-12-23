@@ -62,12 +62,14 @@ pub struct HudState {
     pub can_speak_rite: bool,
     /// The party stands in a place the town view draws.
     pub in_town: bool,
+    /// The 3D view draws the world, which the settings page is for.
+    pub three_d: bool,
     /// The 3D view walks the ground in first person.
     pub first_person: bool,
     /// The tongues that can be studied here today, in [`Tongue::ALL`]'s
     /// order.
     pub lessons: [bool; Tongue::ALL.len()],
-    /// A conversation, a fight, the journal or the packs are open. The bar
+    /// A conversation, a fight or a page such as the journal is open. The bar
     /// offers nothing meanwhile: what is open has the buttons.
     pub talking: bool,
     /// The party has places in a caravan.
@@ -94,6 +96,9 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::Continue => state.card,
         HudAction::ToggleMap => idle && state.in_town,
         HudAction::NarrowView | HudAction::WidenView => idle && state.first_person,
+        HudAction::Settings => idle && state.three_d,
+        // Made on the settings page.
+        HudAction::Choose(_) => false,
     }
 }
 
@@ -119,6 +124,8 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::Continue => "Continue",
         HudAction::NarrowView => "Narrower view",
         HudAction::WidenView => "Wider view",
+        HudAction::Settings => "Settings",
+        HudAction::Choose(_) => "",
     };
     words.into()
 }
@@ -130,7 +137,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 13] = [
+const BAR: [HudAction; 14] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -144,6 +151,7 @@ const BAR: [HudAction; 13] = [
     HudAction::ToggleClock,
     HudAction::NarrowView,
     HudAction::WidenView,
+    HudAction::Settings,
 ];
 
 pub(crate) const PANEL: Color = Color::srgba(0.02, 0.02, 0.06, 0.8);
@@ -374,6 +382,7 @@ fn show_buttons(
         } else {
             *mode.get() == Mode::Place && super::view2d::town::in_a_town(world)
         },
+        three_d: is_3d,
         first_person,
         lessons: {
             let lessons = world.lessons();
@@ -484,6 +493,7 @@ mod tests {
         busy: false,
         card: false,
         in_town: false,
+        three_d: false,
         first_person: false,
         lessons: [false; Tongue::ALL.len()],
         talking: false,
@@ -587,9 +597,16 @@ mod tests {
                 }
             ));
         }
+        // The settings are the 3D view's.
+        let in_3d = HudState {
+            three_d: true,
+            ..IDLE
+        };
+        assert!(shows(HudAction::Settings, in_3d) && !shows(HudAction::Settings, IDLE));
         // While talking the bar offers nothing.
         let talking = HudState {
             talking: true,
+            three_d: true,
             first_person: true,
             ..town
         };

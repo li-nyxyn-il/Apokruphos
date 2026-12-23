@@ -45,6 +45,7 @@ use super::surface::{
 use super::terrain::{mesh_chunk, TerrainColours, TerrainMesh, CELL_METRES, STEP_HEIGHT};
 use crate::game::{GameWorld, WorldGeneration};
 use crate::render::palette::Palette;
+use crate::settings::Settings;
 
 const HEIGHT_PNG: &[u8] = include_bytes!("../../../../../data/world/maps/height.png");
 const HEIGHT_RON: &str = include_str!("../../../../../data/world/maps/height.ron");
@@ -121,6 +122,11 @@ pub struct TerrainChunk(pub ChunkCoord);
 #[derive(Resource, Default)]
 pub struct TerrainStream {
     pub streamer: Streamer,
+    /// The radius the far terrain leaves to the near: the player's
+    /// ([`crate::settings::Graphics::near_radius`]), but when that has grown
+    /// only once the wider ring is built, so no gap opens round the old one.
+    /// `None` before the first frame.
+    pub near_radius: Option<i32>,
     generating: Vec<Task<Chunk>>,
     meshing: Vec<(ChunkCoord, Task<(TerrainMesh, PropMeshes)>)>,
     entities: BTreeMap<ChunkCoord, Entity>,
@@ -434,7 +440,8 @@ pub(crate) fn keep_origin_near(
 pub(crate) fn stream_terrain(
     mut commands: Commands,
     ground: Option<Res<Ground>>,
-    focus: Option<Res<ViewFocus>>,
+    // Where the view is, and how far it is drawn.
+    (focus, settings): (Option<Res<ViewFocus>>, Res<Settings>),
     origin: Option<Res<GroundOrigin>>,
     stream: Option<ResMut<TerrainStream>>,
     material: Option<Res<TerrainMaterial>>,
@@ -487,7 +494,14 @@ pub(crate) fn stream_terrain(
         }
     }
 
-    let plan = stream.streamer.plan(focus.cell.chunk());
+    let (centre, radius) = (focus.cell.chunk(), settings.graphics().near_radius);
+    let plan = stream.streamer.plan(centre, radius);
+    if stream.near_radius != Some(radius)
+        && (stream.near_radius.is_none_or(|was| was > radius)
+            || stream.streamer.is_ringed(centre, radius))
+    {
+        stream.near_radius = Some(radius);
+    }
     for coord in plan.unmesh {
         if let Some(entity) = stream.entities.remove(&coord) {
             commands.entity(entity).despawn();

@@ -9,15 +9,16 @@ use bevy::camera::Exposure;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::ecs::system::SystemParam;
-use bevy::light::DirectionalLightShadowMap;
+use bevy::light::{CascadeShadowConfig, DirectionalLightShadowMap};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 
 use crate::render::camera::WorldCamera;
 use crate::render::hud::{INK, PANEL};
-use crate::render::view3d::lighting::{KeyLight, SHADOW_CASCADES, SHADOW_REACH};
+use crate::render::view3d::lighting::KeyLight;
 use crate::render::view3d::local_lights::{shadow_caster, LocalLights, MAX_LOCAL_LIGHTS};
 use crate::render::view3d::sky_light::SkyLight;
+use crate::settings::{Settings, Shadows};
 
 /// The key that shows or hides the readout.
 pub const FPS_KEY: KeyCode = KeyCode::F3;
@@ -61,8 +62,9 @@ pub struct LitScene {
     pub ev100: f32,
     pub bloom: f32,
     pub curve: String,
-    /// The side of the sun's or the moon's shadow maps, while it casts any.
-    pub sun_shadows: Option<usize>,
+    /// The sun's or the moon's shadow maps, while it casts any: how many, the
+    /// side of each in texels, and how far they reach in metres.
+    pub sun_shadows: Option<(usize, usize, f32)>,
     /// How many local lights burn.
     pub local: usize,
     /// The one of them that casts shadows.
@@ -72,9 +74,11 @@ pub struct LitScene {
 /// The readout's lines about the light, short enough to stand beside the HUD
 /// in a small window.
 pub fn lighting_readout(lit: &LitScene) -> String {
-    let shadows = lit.sun_shadows.map_or("off".to_string(), |side| {
-        format!("{SHADOW_CASCADES} of {side} px to {SHADOW_REACH:.0} m")
-    });
+    let shadows = lit
+        .sun_shadows
+        .map_or("off".to_string(), |(maps, side, reach)| {
+            format!("{maps} of {side} px to {reach:.0} m")
+        });
     format!(
         "sun {:.1} deg  light {:.0} lux  ambient {:.0}\n\
          EV {:.1}  bloom {:.2}  {}\n\
@@ -94,7 +98,7 @@ pub fn lighting_readout(lit: &LitScene) -> String {
 /// Where [`LitScene`] is read from; the 2D view has none of it.
 #[derive(SystemParam)]
 struct SceneLights<'w, 's> {
-    key: Query<'w, 's, &'static DirectionalLight, With<KeyLight>>,
+    key: Query<'w, 's, (&'static DirectionalLight, &'static CascadeShadowConfig), With<KeyLight>>,
     camera: Query<
         'w,
         's,
@@ -109,14 +113,19 @@ struct SceneLights<'w, 's> {
     sky: Option<Res<'w, SkyLight>>,
     local: Option<Res<'w, LocalLights>>,
     shadow_map: Option<Res<'w, DirectionalLightShadowMap>>,
+    settings: Option<Res<'w, Settings>>,
 }
 
 impl SceneLights<'_, '_> {
     fn read(&self) -> Option<LitScene> {
-        let key = self.key.single().ok()?;
+        let (key, cascades) = self.key.single().ok()?;
         let (ambient, exposure, bloom, curve) = self.camera.single().ok()?;
         let local = self.local.as_ref()?;
         let shadow_map = self.shadow_map.as_ref().filter(|_| key.shadow_maps_enabled);
+        let fires_cast = self
+            .settings
+            .as_ref()
+            .is_none_or(|settings| settings.graphics().shadows != Shadows::Off);
         Some(LitScene {
             sun_height: self.sky.as_ref()?.sun.elevation_mdeg as f32 / 1000.0,
             illuminance: key.illuminance,
@@ -124,9 +133,18 @@ impl SceneLights<'_, '_> {
             ev100: exposure.ev100,
             bloom: bloom.intensity,
             curve: format!("{curve:?}"),
-            sun_shadows: shadow_map.map(|map| map.size),
+            sun_shadows: shadow_map.map(|map| {
+                let bounds = &cascades.bounds;
+                (
+                    bounds.len(),
+                    map.size,
+                    bounds.last().copied().unwrap_or(0.0),
+                )
+            }),
             local: local.0.len(),
-            caster: shadow_caster(&local.0).map(|key| format!("{:?}", key.kind).to_lowercase()),
+            caster: shadow_caster(&local.0)
+                .filter(|_| fires_cast)
+                .map(|key| format!("{:?}", key.kind).to_lowercase()),
         })
     }
 }
@@ -237,7 +255,7 @@ mod tests {
              shadows off\nlocal lights 3 of 64, shadow campfire"
         );
         let day = LitScene {
-            sun_shadows: Some(2048),
+            sun_shadows: Some((3, 2048, 1_000.0)),
             caster: None,
             ..night
         };

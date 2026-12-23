@@ -1,6 +1,12 @@
 use super::*;
 use crate::render::view3d::ground::tests::slice_ground;
+use crate::render::view3d::stream::VIEW_RADIUS;
 use varif_core::{BiomeMap, HeightMap, RoadTrack};
+
+/// Every level's square, with the near terrain drawn in full.
+fn frames(focus: WorldCell) -> Vec<LevelFrame> {
+    super::frames(focus, VIEW_RADIUS, FAR_LEVELS)
+}
 
 fn foci(gen: &WorldGen) -> Vec<WorldCell> {
     gen.roads
@@ -19,14 +25,17 @@ fn foci(gen: &WorldGen) -> Vec<WorldCell> {
 }
 
 /// Each level's hole is the square inside it, on its own grid, and
-/// well inside its outer square.
+/// well inside its outer square, however much near terrain is drawn.
 #[test]
 fn the_levels_nest_on_each_others_grids() {
     let gen = slice_ground();
-    for focus in foci(&gen) {
-        let frames = frames(focus);
+    let views = foci(&gen)
+        .into_iter()
+        .flat_map(|focus| (1..=VIEW_RADIUS).map(move |radius| (focus, radius)));
+    for (focus, radius) in views {
+        let frames = super::frames(focus, radius, FAR_LEVELS);
         assert_eq!(frames.len(), FAR_LEVELS as usize);
-        let mut inner = near_square(focus);
+        let mut inner = near_square(focus, radius);
         for frame in &frames {
             assert_eq!((frame.hole_min, frame.hole_max), inner);
             let s = frame.spacing;

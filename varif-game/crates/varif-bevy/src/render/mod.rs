@@ -12,7 +12,7 @@
 //! The rest is shared by both: the pixel canvas and screen camera
 //! ([`camera`], with a flat or a perspective world camera as the view
 //! asks), the HUD, the F3 frame-rate readout ([`fps`]), the dialogue
-//! panel, the journal, the trade screen, the fight screen (bevy_ui over
+//! panel, the journal, the settings page, the trade screen, the fight screen (bevy_ui over
 //! whichever view is under it), the parchment map pieces
 //! ([`strategic`]), which the editor reads too, and the locked palette
 //! with its ramp table and LUTs ([`palette`]).
@@ -26,6 +26,7 @@ pub mod fps;
 pub mod hud;
 pub mod journal;
 pub mod palette;
+pub mod settings_page;
 pub mod strategic;
 pub mod trade;
 pub mod view2d;

@@ -16,7 +16,7 @@ cargo test                        # run the core and CLI tests
 cargo test --workspace            # include varif-bevy
 cargo bevy                        # play: the Bevy game
 cargo bevy -- --edit              # the editor: people, factions, the world and quests
-cargo bevy -- --view 3d           # the game with the 3D view (Pixel Vista; W/S walk a road, Shift runs, Tab changes road; right-drag turns the camera, the wheel zooms, V switches first and third person; the HUD sets how wide first person is, kept in settings.ron; F3 shows FPS in either view)
+cargo bevy -- --view 3d           # the game with the 3D view (Pixel Vista; W/S walk a road, Shift runs, Tab changes road; right-drag turns the camera, the wheel zooms, V switches first and third person; the HUD sets how wide first person is, and O how much is drawn, both kept in settings.ron; F3 shows FPS in either view)
 cargo run                         # walk the road at the command line (type `help`)
 cargo run -- check-data           # check the data in data/: errors and warnings
 cargo run -- check-data --strict  # the same, but warnings fail too
@@ -84,6 +84,11 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - **Make camp**, **Rest** and **Pack up** handle the night on the road.
 - **Clock** switches between turn-based time and real time.
 - **Journal**, or **J**, opens the quest journal: open quests, then finished ones, with dated entries, what to do now and which objectives are done. Drag, scroll or use the arrow keys to read on. **J**, **Esc** or **Close** closes it. The real-time clock waits while it is open. A quest shows once you take it up, so a new game says there are none.
+
+**The settings page** (3D view only): **O**, or **Settings** on the bar, sets how much is drawn, for a machine that cannot keep up. A press takes hold at once, beside the page, and is kept in `settings.ron`. It starts with everything drawn. **O**, **Esc** or **Close** closes it.
+- **Render distance**: how far the land is drawn, from 512 m to 524 km. Each step down costs one level of far terrain less. Haze closes in to hide the edge.
+- **Trees and plants**: how far out they are drawn, with the finest ground: 96, 160 or 224 m.
+- **Shadows**: off, near the party only, or full.
 
 **The dev menu** (for testing by hand): **F1**, the backquote key, or the **DEV** button at the top right, under the compass (the one to tap on a phone).
 - **State**: the date, clock, weather, place, journey, fight and party at a glance.
