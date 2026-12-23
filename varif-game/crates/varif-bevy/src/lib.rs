@@ -13,6 +13,7 @@ pub mod game;
 pub mod input;
 pub mod render;
 pub mod settings;
+pub mod storage;
 
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
