@@ -240,13 +240,15 @@ impl World {
             carry: 0,
         };
         let minutes = walk_minutes(walk.steps());
+        let mut events = self.cross_cliff(start, gate_cell)?;
         self.town_walk = Some(walk);
         self.party_site = None;
         self.party_pos = Some(CellPos::at_cell(start));
-        if minutes == 0 {
-            return Ok(self.finish_town_walk());
-        }
-        Ok(self.advance(minutes, AdvanceKind::Spend).events)
+        events.extend(match minutes {
+            0 => self.finish_town_walk(),
+            _ => self.advance(minutes, AdvanceKind::Spend).events,
+        });
+        Ok(events)
     }
 
     /// Moves the party along `journey` for `time`, at most `limit` further:

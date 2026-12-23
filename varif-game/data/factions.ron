@@ -1032,7 +1032,7 @@
             kind: County,
             parent: "province-hylhaim",
             role_set: "county",
-            notes: "Cities: Hylvynhani Falls.",
+            notes: "Cities: none. Hylvynhani Falls is Maphlia's in 192, and lies in Hylhani County (Casimir, 21 Dec 2026).",
             holders: {"magistrate": ["orric"]},
         ),
         // ---- Ptormia ----

@@ -187,9 +187,14 @@ fn road_ends_at_a_town_start_at_its_gate() {
     assert_eq!(falls_yhlgrym.end(), yhlgrym);
     let yhlgrym_atzhaim = roads.line("yhlgrym", "atzhaim").unwrap();
     assert_eq!(yhlgrym_atzhaim.start(), yhlgrym);
-    // The falls and Atzhaim have no town grid yet: their roads end at the
-    // middle of their map cells, and both falls roads meet there.
-    assert_eq!(falls_sthepenhall.start(), falls_yhlgrym.start());
+    // The falls' two roads end apart, at the foot of the cliff and its top.
+    let foot = gate_cell(&file, "falls", "sthepenhall").unwrap();
+    let top = gate_cell(&file, "falls", "yhlgrym").unwrap();
+    assert_ne!(foot, top);
+    assert_eq!(falls_sthepenhall.start(), foot);
+    assert_eq!(falls_yhlgrym.start(), top);
+    // Atzhaim has no town grid yet: its road ends at the middle of its map
+    // cell.
     assert!(gate_cell(&file, "atzhaim", "yhlgrym").is_none());
 }
 
@@ -249,10 +254,17 @@ fn the_slice_route_is_walkable_on_road_cells_from_sthepenhall_to_atzhaim() {
             },
         )
     };
+    // The way between the falls' two gates is through the town, which
+    // `tests/stamps.rs` walks.
+    let foot = gate_cell(&file, "falls", "sthepenhall").unwrap();
+    let top = gate_cell(&file, "falls", "yhlgrym").unwrap();
     let mut seen = BTreeSet::from([start]);
     let mut queue = VecDeque::from([start]);
     while let Some(c) = queue.pop_front() {
         let here = state(c, &mut heights);
+        if c == foot && seen.insert(top) {
+            queue.push_back(top);
+        }
         for n in [
             c.offset(-1, 0),
             c.offset(1, 0),

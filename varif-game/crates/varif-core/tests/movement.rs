@@ -59,6 +59,7 @@ fn open_grid(height: &[&str]) -> TownGrid {
         sites: Default::default(),
         notes: String::new(),
         stamp: Default::default(),
+        cliff: None,
     }
 }
 
@@ -278,11 +279,13 @@ fn travel(world: &mut World, stop: &str) {
 #[test]
 fn leaving_clears_the_position_and_arriving_puts_the_party_on_the_gate() {
     let mut world = first_leg();
-    travel(&mut world, "falls");
-    let falls = world.place(world.party_at).unwrap();
-    assert!(falls.grid.is_none());
+    travel(&mut world, "pheo");
+    let pheo = world.place(world.party_at).unwrap();
+    assert!(pheo.grid.is_none());
     assert_eq!(world.party_pos, None);
 
+    travel(&mut world, "sthepenhall");
+    travel(&mut world, "falls");
     travel(&mut world, "yhlgrym");
     let place = world.place(world.party_at).unwrap();
     let grid = place.grid.as_ref().unwrap();

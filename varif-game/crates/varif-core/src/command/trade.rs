@@ -5,7 +5,8 @@ use crate::mob::{mob, Animal};
 use crate::stable::Wagon;
 use crate::trade::{
     asking_price, is_coin, paying_price, regard_percent, trade_book, Merchant, Offer, PackLine,
-    ShutWhy, StableGood, Stall, TradeView, Ware, DEAL_MINUTES, STALLS_OPEN, STALLS_SHUT,
+    PlacePrice, ShutWhy, StableGood, Stall, TradeView, Ware, DEAL_MINUTES, STALLS_OPEN,
+    STALLS_SHUT,
 };
 
 /// What `animal` brings, when a sound one would bring `price`: less by the
@@ -25,16 +26,23 @@ struct OpenStall {
 }
 
 impl OpenStall {
-    /// What the merchant asks for one, and pays for one. An animal of the party's own brings less the worse it is hurt
+    /// What the merchant asks for one, and pays for one. An
+    /// animal of the party's own brings less the worse it is hurt
     /// ([`hurt_price`]).
     fn prices(&self, good: &str) -> Option<(u32, u32)> {
         let book = trade_book();
         let base = book.good(good)?.base_price();
         let here = book.place_price(&self.place, good);
-        Some((
-            asking_price(base, here, self.friendliness),
-            paying_price(base, here, self.friendliness),
-        ))
+        let pays = match self.merchant.pays {
+            None => paying_price(base, here, self.friendliness),
+            // Half of twice the share.
+            Some(share) => paying_price(
+                base.saturating_mul(share) / 50,
+                PlacePrice::Usual,
+                self.friendliness,
+            ),
+        };
+        Some((asking_price(base, here, self.friendliness), pays))
     }
 }
 

@@ -139,6 +139,7 @@ pub fn blank_grid(place: &Place, origin: (i32, i32)) -> TownGrid {
         sites,
         notes: String::new(),
         stamp: Default::default(),
+        cliff: None,
     }
 }
 

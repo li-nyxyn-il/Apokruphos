@@ -223,9 +223,29 @@ pub struct TownGrid {
     /// when it is not the default, terraced.
     #[serde(default, skip_serializing_if = "StampMode::is_terraced")]
     pub stamp: StampMode,
+    /// Where a cliff cuts the town in two: cells at this height or above
+    /// are at its top, and the rest at its foot. People climb it. Horses,
+    /// oxen and wagons can't ([`crate::stable`]). Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cliff: Option<i16>,
+}
+
+/// One side of the cliff that cuts a town in two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CliffSide {
+    Foot,
+    Top,
 }
 
 impl TownGrid {
+    /// Which side of the town's cliff the cell is on, if it has one.
+    pub fn cliff_side(&self, (x, y): (u32, u32)) -> Option<CliffSide> {
+        Some(match self.height_at(x, y)? >= self.cliff? {
+            true => CliffSide::Top,
+            false => CliffSide::Foot,
+        })
+    }
+
     /// The world cell of the grid's cell `(0, 0)`: its `origin`.
     pub fn origin_cell(&self) -> WorldCell {
         WorldCell::new(self.origin.0, self.origin.1)

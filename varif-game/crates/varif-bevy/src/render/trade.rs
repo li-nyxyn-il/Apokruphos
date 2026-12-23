@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::text::person_name;
 use varif_core::trade::{regard_words, DEAL_MINUTES};
-use varif_core::{trade_book, Command, Event, Offer, TradeView, World as VarifWorld};
+use varif_core::{trade_book, Command, Event, Offer, TradeView, World as VarifWorld, HORSE, OX};
 
 use super::hud::{BlocksTaps, BUTTON, INK};
 use super::journal::{PageScroll, DIM, PAGE};
@@ -201,6 +201,17 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
         weight += " That is too much to set off with.";
     }
     let own = || -> Vec<Row> {
+        let animals = world.party_animals(HORSE).chain(world.party_animals(OX));
+        let animals = animals.map(|animal| Row {
+            name: animal.name.clone(),
+            note: match animal.mob.as_str() {
+                HORSE => "a horse, walks with you".to_string(),
+                _ => "an ox, walks with you".to_string(),
+            },
+            item: animal.name.clone(),
+            deal: None,
+            leave: true,
+        });
         let pack = world.party_pack();
         pack.into_iter()
             .map(|line| Row {
@@ -214,6 +225,7 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
                 deal: None,
                 leave: !line.story,
             })
+            .chain(animals)
             .collect()
     };
     let purse = world.party_purse();

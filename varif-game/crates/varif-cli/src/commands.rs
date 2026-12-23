@@ -378,7 +378,9 @@ pub(super) fn sheet(world: &World) {
     for wagon in &world.wagons {
         let stands = match wagon.stands {
             None => "with the party".to_string(),
-            Some(Spot::In(place)) => format!("standing in {}", world.place_name(place)),
+            Some(Spot::In(place) | Spot::Beside(place, _)) => {
+                format!("standing in {}", world.place_name(place))
+            }
             Some(Spot::Road { from, to, along }) => format!(
                 "standing {along} from {} on the road to {}",
                 world.place_name(from),

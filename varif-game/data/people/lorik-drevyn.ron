@@ -3,7 +3,7 @@
     name: "Lorik Drevyn",
     title: "Prefect of Hylhani",
     at: "falls",
-    site: None,
+    site: Some("court"),
     in_party: false,
     recruitable: false,
     sheet: Some((
@@ -37,7 +37,7 @@
             (
                 hours: 24,
                 place: "falls",
-                site: None,
+                site: Some("court"),
                 road_from: None,
                 road_to: None,
             ),

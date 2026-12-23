@@ -54,6 +54,7 @@ fn neighbours_join_when_the_step_is_one_or_a_ramp_bridges_it() {
         sites: Default::default(),
         notes: String::new(),
         stamp: Default::default(),
+        cliff: None,
     };
     assert!(grid.connects((0, 0), (1, 0)), "a step of one is a slope");
     assert!(!grid.connects((1, 0), (2, 0)), "a step of two is a cliff");
@@ -159,11 +160,11 @@ fn the_checker_refuses_broken_towns() {
         (
             "town for a place with no sites",
             Box::new(|file| {
-                let mut falls = file.towns[0].clone();
-                falls.place = "falls".to_string();
-                file.towns.push(falls);
+                let mut heedhaim = file.towns[0].clone();
+                heedhaim.place = "heedhaim".to_string();
+                file.towns.push(heedhaim);
             }),
-            DataError::TownWithoutSites("falls".to_string()),
+            DataError::TownWithoutSites("heedhaim".to_string()),
         ),
         (
             "two towns for one place",

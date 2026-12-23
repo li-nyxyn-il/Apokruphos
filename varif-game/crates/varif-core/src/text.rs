@@ -587,6 +587,16 @@ pub fn event_line(world: &World, event: &Event) -> String {
             mob.name().to_lowercase(),
             person_name(world, *owner)
         ),
+        Event::TurnedLoose { name, mob } => {
+            format!(
+                "The party lets {name} the {} go.",
+                mob.name().to_lowercase()
+            )
+        }
+        Event::PulleyPaid { copper } => format!(
+            "The party's goods ride the pulley, for {}.",
+            coins_text(*copper)
+        ),
         Event::WagonLeft { on_the_road: false } => "The wagon is left standing here.".to_string(),
         Event::WagonLeft { on_the_road: true } => format!(
             "The wagon is left standing on the road. It will be there for {} days.",

@@ -5,12 +5,13 @@
 //! caravan while it has a wagon and two living oxen to draw it. Stables sell
 //! all three, as merchants sell goods ([`crate::trade::StableGood`]). The
 //! animals themselves are [`crate::mob::Animal`]s and go wherever the party
-//! goes. A wagon that is not being driven stands where it was left.
+//! goes, except up or down a cliff ([`World::cliff_side`]). A wagon that is not being driven stands where it was left.
 
 use crate::character::Item;
-use crate::command::Event;
+use crate::command::{CommandError, Event};
 use crate::ids::{PersonId, PlaceId};
 use crate::mob::{animal_name, mob, Animal, Condition, MobId, HORSE, OX};
+use crate::town::CliffSide;
 use crate::units::{Distance, TravelMode, HORSE_LOAD, PERSON_LOAD, WAGON_LOAD};
 use crate::world::World;
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,8 @@ use serde::{Deserialize, Serialize};
 pub const WAGON_OXEN: u32 = 2;
 /// How long a wagon left on the road is still there.
 pub const WAGON_STANDS_MINUTES: u64 = 10 * 24 * 60;
+/// The weight the pulleys at a cliff take for each copper.
+pub const PULLEY_LOAD: u32 = 100;
 /// How near a wagon on the road the party must be to take it up again.
 /// PLACEHOLDER.
 const WAGON_REACH: Distance = Distance::from_leagues(1);
@@ -27,6 +30,8 @@ const WAGON_REACH: Distance = Distance::from_leagues(1);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Spot {
     In(PlaceId),
+    /// In a town a cliff cuts in two, on one side of it.
+    Beside(PlaceId, CliffSide),
     /// `along` the road from `from`, the end with the lower id.
     Road {
         from: PlaceId,
@@ -123,11 +128,59 @@ impl World {
         })
     }
 
+    /// Which side of the cliff the party is on, in a town that has one.
+    pub fn cliff_side(&self) -> Option<CliffSide> {
+        let grid = self.place(self.party_at)?.grid.as_ref()?;
+        grid.cliff_side(self.party_cell()?)
+    }
+
+    /// What the pulleys take for the party's goods up or down the cliff: a
+    /// copper for every 100 weight or part of it, beyond what its people
+    /// carry up the steps themselves.
+    pub fn pulley_fee(&self) -> u32 {
+        let carried = (self.party().count() as u32).saturating_mul(PERSON_LOAD);
+        let rides = self.party_load().saturating_sub(carried);
+        rides.div_ceil(PULLEY_LOAD)
+    }
+
+    /// Pays for the party's way from `from` to `to` where that crosses the
+    /// cliff of the town it is in. Refused with an animal or a wagon.
+    pub(crate) fn cross_cliff(
+        &mut self,
+        from: (u32, u32),
+        to: (u32, u32),
+    ) -> Result<Vec<Event>, CommandError> {
+        let side = |cell| {
+            let grid = self.place(self.party_at)?.grid.as_ref()?;
+            grid.cliff_side(cell)
+        };
+        if side(from) == side(to) {
+            return Ok(Vec::new());
+        }
+        let animals = self.party_animals(HORSE).chain(self.party_animals(OX));
+        if animals.count() > 0 || self.wagons.iter().any(|wagon| wagon.stands.is_none()) {
+            return Err(CommandError::CliffStopsAnimals);
+        }
+        let copper = self.pulley_fee();
+        if copper == 0 {
+            return Ok(Vec::new());
+        }
+        if self.party_purse() < copper {
+            return Err(CommandError::PulleyCosts { copper });
+        }
+        let (_, mut events) = self.party_pays(copper);
+        events.insert(0, Event::PulleyPaid { copper });
+        Ok(events)
+    }
+
     /// Where the party is, as somewhere to leave a wagon.
     pub fn party_spot(&self) -> Spot {
         let journey = self.journey.or(self.off_road.map(|off| off.left));
         match journey {
-            None => Spot::In(self.party_at),
+            None => match self.cliff_side() {
+                Some(side) => Spot::Beside(self.party_at, side),
+                None => Spot::In(self.party_at),
+            },
             Some(j) if j.from <= j.to => Spot::Road {
                 from: j.from,
                 to: j.to,
@@ -204,7 +257,7 @@ impl World {
         } else {
             let spot = self.party_spot();
             let gone_at = match spot {
-                Spot::In(_) => None,
+                Spot::In(_) | Spot::Beside(..) => None,
                 Spot::Road { .. } => Some(self.absolute_minute() + WAGON_STANDS_MINUTES),
             };
             for wagon in self.wagons.iter_mut().filter(|w| w.stands.is_none()) {

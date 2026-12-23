@@ -199,7 +199,7 @@ pub use space::{
     map_cell_centre, map_cell_origin, on_the_map, ChunkCoord, WorldCell, CELLS_PER_MAP_CELL,
     CHUNK_SIZE, MAP_HEIGHT, MAP_WIDTH,
 };
-pub use stable::{Missing, Spot, Wagon, WAGON_OXEN, WAGON_STANDS_MINUTES};
+pub use stable::{Missing, Spot, Wagon, PULLEY_LOAD, WAGON_OXEN, WAGON_STANDS_MINUTES};
 pub use stamp::{
     generate_chunk_stamped, stamp_problems, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
     CHECK_SEEDS,
@@ -210,7 +210,7 @@ pub use sun::{
 };
 pub use tongues::{level_name, Learning, Lesson, Teacher, FLUENT};
 pub use town::{
-    row_heights, walk_minutes, write_height_row, CellPos, StampMode, TownGrid, TownWalk,
+    row_heights, walk_minutes, write_height_row, CellPos, CliffSide, StampMode, TownGrid, TownWalk,
     INTERACTION_RANGE, MAX_TOWN_HEIGHT, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
     WALK_SUBCELLS_PER_MINUTE,
 };

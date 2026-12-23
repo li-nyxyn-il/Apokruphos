@@ -282,6 +282,13 @@ pub enum CommandError {
     NotOnFoot,
     /// The party does not own what this way of travelling takes.
     CannotTravel(crate::stable::Missing),
+    /// Horses, oxen and wagons can't go up or down a cliff.
+    CliffStopsAnimals,
+    /// The pulleys up and down the cliff take this for the party's goods,
+    /// and it does not have it.
+    PulleyCosts {
+        copper: u32,
+    },
     /// The party rides with a caravan, which goes its own way and keeps to
     /// the road.
     InCaravan,
@@ -561,6 +568,16 @@ impl fmt::Display for CommandError {
             CommandError::BadWait => write!(f, "wait from 1 to 24 hours"),
             CommandError::BadTimeScale => write!(f, "the time scale must be from 1 to 60"),
             CommandError::CannotTravel(missing) => write!(f, "{missing}"),
+            CommandError::CliffStopsAnimals => write!(
+                f,
+                "horses, oxen and wagons can't go up or down the cliff: sell them at the \
+                 stables here, or let them go"
+            ),
+            CommandError::PulleyCosts { copper } => write!(
+                f,
+                "the pulleys take {} for the party's goods, and it does not have that",
+                coins_text(*copper)
+            ),
             CommandError::InCaravan => write!(
                 f,
                 "the caravan keeps to its own road; leave it first, and lose your places"

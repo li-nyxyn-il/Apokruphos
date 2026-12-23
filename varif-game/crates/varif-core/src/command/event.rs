@@ -364,6 +364,15 @@ pub enum Event {
         mob: MobId,
         owner: PersonId,
     },
+    /// The party let one of its animals go for good.
+    TurnedLoose {
+        name: String,
+        mob: MobId,
+    },
+    /// The party's goods went up or down a cliff by pulley.
+    PulleyPaid {
+        copper: u32,
+    },
     /// The party left its wagon standing where it is.
     WagonLeft {
         on_the_road: bool,
