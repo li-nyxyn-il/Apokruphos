@@ -173,6 +173,9 @@ fn note_talks(
                 let name = game.0.person(*person).map_or("?", |p| p.name.as_str());
                 note.0 = Some(format!("{name} will not talk, and attacks."));
             }
+            Event::BloodPricePaid { .. } => {
+                note.0 = Some(varif_core::text::event_line(&game.0, event));
+            }
             Event::FightEnded { outcome, .. } => {
                 let how = match outcome {
                     Outcome::Won(side) if *side == Side::PARTY => "The party wins the fight.",

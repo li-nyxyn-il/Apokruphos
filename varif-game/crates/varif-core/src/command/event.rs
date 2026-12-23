@@ -711,7 +711,7 @@ pub enum Event {
         person: PersonId,
         deed: crate::burial::DeadDeed,
     },
-    /// The player paid the law for their crimes.
+    /// The player paid for their crimes: the law, or the kin of the dead.
     BloodPricePaid {
         copper: u32,
     },

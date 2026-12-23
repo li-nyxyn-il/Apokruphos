@@ -167,6 +167,7 @@ pub fn press_command(
             })
         }
         FightButton::Auto => return Some(Command::AutoResolve),
+        FightButton::Pay => return Some(Command::PayBloodPrice),
         // The words beside the button already say why.
         FightButton::Fate(Fate::Kill) if spared_by_the_story(world) => {}
         FightButton::Fate(fate) => {

@@ -126,6 +126,15 @@ impl FateRule {
         rule
     }
 
+    /// What those whose kin or lord the player murdered do
+    /// ([`crate::vengeance`]).
+    fn vengeful() -> FateRule {
+        FateRule {
+            allowed: vec![Fate::Capture, Fate::Kill, Fate::Leave],
+            default: Fate::Capture,
+        }
+    }
+
     fn non_lethal_default() -> FateRule {
         FateRule {
             allowed: vec![Fate::Rob, Fate::Capture, Fate::Leave],
@@ -153,6 +162,15 @@ impl Default for DefeatTable {
 }
 
 impl DefeatTable {
+    /// Usually Capture, and sometimes Kill, for everyone: someone whose kin
+    /// or lord the player murdered ([`crate::vengeance`]).
+    pub fn vengeful() -> DefeatTable {
+        DefeatTable {
+            player: FateRule::vengeful(),
+            followers: FateRule::vengeful(),
+        }
+    }
+
     /// Leave, and only Leave, for everyone: an animal that drives the party
     /// off (C5).
     pub fn leave_only() -> DefeatTable {

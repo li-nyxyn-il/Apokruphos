@@ -455,8 +455,10 @@ pub fn status_line(world: &VarifWorld, screen: &FightScreen, book: &PlanBook) ->
         .selected
         .and_then(|key| screen.board.as_ref().map(|b| b.name(key).to_string()))
         .unwrap_or_default();
+    let warning = world.kill_warning().map(|warning| warning + " ");
     format!(
-        "Round {}. {who}: tap a cell to move, a foe to strike. Go when all are ready.",
+        "{}Round {}. {who}: tap a cell to move, a foe to strike. Go when all are ready.",
+        warning.unwrap_or_default(),
         active.fight.round
     )
 }

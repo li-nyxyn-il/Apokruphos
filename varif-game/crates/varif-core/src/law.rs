@@ -169,6 +169,14 @@ impl World {
         deeds.into_iter().map(|(deed, ..)| deed).collect()
     }
 
+    /// The blood price of one record, by the victim's office, in copper.
+    /// `None` for what is no matter for the law.
+    pub(crate) fn price_of_record(&self, record: &CrimeRecord) -> Option<u32> {
+        let (_, price, _) = SENTENCES.iter().find(|(kind, ..)| *kind == record.kind)?;
+        let copper = price * ItemType::Silver.coin_value().unwrap_or_default();
+        Some(copper.saturating_mul(self.office_of(record)).div_ceil(100))
+    }
+
     /// What the victim's role in the faction weighs, in percent.
     fn office_of(&self, record: &CrimeRecord) -> u32 {
         let role = record.victim_role.as_ref();
@@ -176,7 +184,7 @@ impl World {
             .unwrap_or(BASE_ROLE_WEIGHT)
     }
 
-    fn was_head(&self, record: &CrimeRecord) -> bool {
+    pub(crate) fn was_head(&self, record: &CrimeRecord) -> bool {
         let faction = self.faction(&record.faction);
         faction.is_some_and(|faction| record.victim_role == Some(faction.head_role()))
     }

@@ -436,6 +436,73 @@ fn nobody_kills_the_one_the_story_spares() {
     assert_eq!(press_command(kill, &world, &mut screen, &mut book), None);
 }
 
+/// Someone whose kin the player murdered says so before the first blow, and
+/// the button that pays them is there only as long as they would take it.
+#[test]
+fn they_mean_to_kill_you_is_said_until_the_first_round() {
+    use varif_core::vengeance::THEY_MEAN_TO_KILL;
+    use varif_core::{CrimeId, CrimeStatus};
+    let (mut app, foe) = fight_app();
+    let begin = |app: &mut App| {
+        app.world_mut()
+            .write_message(GameCommand(Command::BeginFight { person: foe }));
+        app.update();
+        app.update();
+    };
+    let shown = |world: &VarifWorld, app: &App| {
+        let screen = app.world().resource::<FightScreen>();
+        let book = app.world().resource::<PlanBook>();
+        let said = field::status_line(world, screen, book).starts_with(THEY_MEAN_TO_KILL);
+        let pay = FightButton::Pay.shows(Moment::of(world, screen), world);
+        (said, pay)
+    };
+    {
+        // The murder of someone of Bren's own, whose head they were.
+        let mut game = app.world_mut().resource_mut::<GameWorld>();
+        let world = &mut game.0;
+        let faction = world.people[foe.index()].sheet.as_ref().unwrap();
+        let faction = faction.primary.clone();
+        let head = world.faction(&faction).unwrap().head_role();
+        world.crimes.push(varif_core::CrimeRecord {
+            id: CrimeId(world.crimes.len() as u32),
+            kind: "murder".into(),
+            offender: world.player_id().unwrap(),
+            victim: None,
+            victim_role: Some(head),
+            charged_to: None,
+            faction,
+            place: None,
+            at: 0,
+            weight: 1,
+            status: CrimeStatus::Open,
+            served: false,
+        });
+    }
+    begin(&mut app);
+    let world = app.world().resource::<GameWorld>().0.clone();
+    // The player struck first, and it was a lord: no price.
+    assert_eq!(shown(&world, &app), (true, false));
+
+    let mut later = world.clone();
+    later.fight.as_mut().unwrap().fight.round = 2;
+    assert_eq!(shown(&later, &app), (false, false));
+
+    // They came at the player over one of their Line: the price is asked.
+    let mut attacked = world.clone();
+    let line = varif_core::FactionId::new("line-audsen");
+    let crime = attacked.crimes.last_mut().unwrap();
+    (crime.faction, crime.victim_role) = (line.clone(), None);
+    let sheet = attacked.people[foe.index()].sheet.as_mut().unwrap();
+    sheet.secondary.push(line);
+    attacked.fight.as_mut().unwrap().cause =
+        varif_core::combat::FightCause::TooHostileToTalk { person: foe };
+    assert_eq!(shown(&attacked, &app), (true, true));
+    let mut screen = app.world().resource::<FightScreen>().clone();
+    let mut book = app.world().resource::<PlanBook>().clone();
+    let command = press_command(FightButton::Pay, &attacked, &mut screen, &mut book);
+    assert_eq!(command, Some(Command::PayBloodPrice));
+}
+
 #[test]
 fn auto_plays_every_round_back_and_then_the_screen_closes() {
     let (mut app, foe) = fight_app();

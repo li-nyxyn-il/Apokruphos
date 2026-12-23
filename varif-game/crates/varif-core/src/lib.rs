@@ -81,6 +81,7 @@ pub mod town_fill;
 pub mod trade;
 pub mod trip;
 pub mod units;
+pub mod vengeance;
 pub mod way;
 pub mod weather;
 pub mod world;

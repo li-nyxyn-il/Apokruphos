@@ -170,7 +170,10 @@ impl World {
             .and_then(|id| self.person(*id))
             .and_then(|p| p.sheet.as_ref())
         {
-            let table = self.defeat_table(&sheet.primary);
+            let mut table = self.defeat_table(&sheet.primary);
+            if foes.iter().any(|id| !self.murders_held_by(*id).is_empty()) {
+                table = DefeatTable::vengeful();
+            }
             fight.ai.defeat.insert(FOES, table);
         }
         self.fight = Some(ActiveFight {
@@ -603,7 +606,9 @@ impl World {
             if self.perilous_roads && (captor != CaptorKind::Law || sentence.is_some()) {
                 rule = rule.on_perilous_roads(captor);
             }
-            if self.is_essential(person) {
+            // Yielding to a family saves whoever does it ([`crate::vengeance`]).
+            let yielded = active.fight.fighter(key).map(|f| f.standing) == Some(Standing::Yielded);
+            if self.is_essential(person) || (yielded && captor == CaptorKind::Family) {
                 rule = rule.without(Fate::Kill);
             }
             match taken {

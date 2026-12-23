@@ -482,7 +482,11 @@ pub fn event_line(world: &World, event: &Event) -> String {
             | FightCause::Dialogue { person }
             | FightCause::Robbers { person }
             | FightCause::PlayerAttack { person } => {
-                format!("A fight with {} begins.", person_name(world, *person))
+                let begins = format!("A fight with {} begins.", person_name(world, *person));
+                match world.kill_warning() {
+                    Some(warning) => format!("{begins} {warning}"),
+                    None => begins,
+                }
             }
             FightCause::Hunt { mob } => format!("The party closes on the {}.", mob.name()),
             FightCause::Encounter { mob } => format!("The {} come at the party.", mob.name()),
