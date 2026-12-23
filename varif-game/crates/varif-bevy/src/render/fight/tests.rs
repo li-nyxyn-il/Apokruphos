@@ -489,11 +489,11 @@ fn they_mean_to_kill_you_is_said_until_the_first_round() {
 
     // They came at the player over one of their Line: the price is asked.
     let mut attacked = world.clone();
-    let line = varif_core::FactionId::new("line-audsen");
     let crime = attacked.crimes.last_mut().unwrap();
-    (crime.faction, crime.victim_role) = (line.clone(), None);
-    let sheet = attacked.people[foe.index()].sheet.as_mut().unwrap();
-    sheet.secondary.push(line);
+    crime.victim_role = None;
+    let line = crime.faction.clone();
+    let line = attacked.factions.get_mut(&line).unwrap();
+    line.kind = varif_core::FactionKind::Line;
     attacked.fight.as_mut().unwrap().cause =
         varif_core::combat::FightCause::TooHostileToTalk { person: foe };
     assert_eq!(shown(&attacked, &app), (true, true));
