@@ -406,6 +406,36 @@ fn a_fight_waits_for_the_party_s_plans_and_plays_each_round_back() {
     );
 }
 
+/// A foe nobody may kill: the Kill button does nothing, and the words say why.
+#[test]
+fn nobody_kills_the_one_the_story_spares() {
+    let (mut app, foe) = fight_app();
+    {
+        let mut game = app.world_mut().resource_mut::<GameWorld>();
+        let sheet = game.0.people[foe.index()].sheet.as_mut().unwrap();
+        sheet.health = 1;
+    }
+    for command in [Command::BeginFight { person: foe }, Command::AutoResolve] {
+        app.world_mut().write_message(GameCommand(command));
+        app.update();
+        app.update();
+    }
+    let mut world = app.world().resource::<GameWorld>().0.clone();
+    let mut screen = app.world().resource::<FightScreen>().clone();
+    let mut book = app.world().resource::<PlanBook>().clone();
+    screen.skip();
+    let due = fate_due(&world).unwrap();
+    let kill = FightButton::Fate(Fate::Kill);
+    assert!(!spared_by_the_story(&world));
+    assert!(press_command(kill, &world, &mut screen, &mut book).is_some());
+    let person = world.fight.as_ref().unwrap().person_of(due).unwrap();
+    world
+        .essential
+        .insert(world.person(person).unwrap().key.clone());
+    assert!(spared_by_the_story(&world));
+    assert_eq!(press_command(kill, &world, &mut screen, &mut book), None);
+}
+
 #[test]
 fn auto_plays_every_round_back_and_then_the_screen_closes() {
     let (mut app, foe) = fight_app();
@@ -423,23 +453,6 @@ fn auto_plays_every_round_back_and_then_the_screen_closes() {
     app.world_mut()
         .write_message(GameCommand(Command::AutoResolve));
     app.update();
-    // A foe nobody may kill: the button does nothing and the words say why.
-    {
-        let mut world = app.world().resource::<GameWorld>().0.clone();
-        let mut screen = app.world().resource::<FightScreen>().clone();
-        let mut book = app.world().resource::<PlanBook>().clone();
-        screen.skip();
-        let due = fate_due(&world).unwrap();
-        let kill = FightButton::Fate(Fate::Kill);
-        assert!(!spared_by_the_story(&world));
-        assert!(press_command(kill, &world, &mut screen, &mut book).is_some());
-        let person = world.fight.as_ref().unwrap().person_of(due).unwrap();
-        world
-            .essential
-            .insert(world.person(person).unwrap().key.clone());
-        assert!(spared_by_the_story(&world));
-        assert_eq!(press_command(kill, &world, &mut screen, &mut book), None);
-    }
     // A won fight waits for each fallen foe's fate; leave them all.
     while let Some(fighter) = fate_due(&app.world().resource::<GameWorld>().0) {
         let command = {
