@@ -536,6 +536,11 @@ pub struct World {
     /// A unique role holds one person at most.
     #[serde(default)]
     pub role_holders: BTreeMap<FactionId, BTreeMap<RoleId, Vec<PersonId>>>,
+    /// The people nobody may kill, by key: Felydian, until the story has him
+    /// assassinated. They can still be beaten, wounded and captured. A save
+    /// from before this was kept protects him too.
+    #[serde(default = "essential_people")]
+    pub essential: BTreeSet<String>,
     /// Every crime recorded, open or resolved, in the order recorded.
     #[serde(default)]
     pub crimes: Vec<CrimeRecord>,
@@ -946,4 +951,9 @@ impl World {
             }
         }
     }
+}
+
+/// Who a save from before [`World::essential`] protects.
+fn essential_people() -> BTreeSet<String> {
+    BTreeSet::from(["felydian-reilgyn".to_string()])
 }

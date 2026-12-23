@@ -71,6 +71,10 @@ pub struct Person {
     /// cannot be talked to, and leaves the party.
     #[serde(default, skip_serializing_if = "is_false")]
     pub dead: bool,
+    /// The day they died. `None` for the living, and for someone who died
+    /// before a save kept it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub died_on: Option<Date>,
     /// Their own topics, shown while attached or while their flag is set
     /// ([`Topic::while_flag`]). A quest's topics live in its own file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

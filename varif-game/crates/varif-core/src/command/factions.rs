@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// The role whose holder follows a dead head.
+const HEIR: &str = "heir";
+
+/// How many days a death takes to be known, and answered with an heir.
+/// PLACEHOLDER.
+const NEWS_DAYS: u32 = 10;
+
 impl World {
     /// See [`Command::JoinFaction`].
     pub(super) fn join_faction(
@@ -275,6 +282,20 @@ impl World {
     }
 
     pub(super) fn record_crime(&mut self, report: CrimeReport) -> Result<Vec<Event>, CommandError> {
+        let place = report
+            .place
+            .or_else(|| self.person(report.offender).map(|p| p.at));
+        let recorders = self.recording_factions(report.victim, place);
+        self.record_crime_with(report, recorders)
+    }
+
+    /// Records a crime with these factions, each with the victim's role
+    /// there and its weight.
+    pub(super) fn record_crime_with(
+        &mut self,
+        report: CrimeReport,
+        recorders: Vec<(FactionId, Option<RoleId>, u32)>,
+    ) -> Result<Vec<Event>, CommandError> {
         let kind = self
             .crime_kinds
             .iter()
@@ -298,7 +319,7 @@ impl World {
         let charged_to = self.charged_to(report.offender);
         let at = self.absolute_hour();
         let mut events = Vec::new();
-        for (faction, victim_role, role_weight) in self.recording_factions(report.victim, place) {
+        for (faction, victim_role, role_weight) in recorders {
             let id = CrimeId(self.crimes.len() as u32);
             let weight = (u64::from(kind.severity) * u64::from(role_weight) / 100) as u32;
             self.crimes.push(CrimeRecord {
@@ -343,5 +364,53 @@ impl World {
         }
         record.status = status;
         Ok(vec![Event::CrimeResolved { id, status }])
+    }
+
+    /// Fills the seats of the dead, once the news of a death is
+    /// [`NEWS_DAYS`] old: a faction's head is followed by the living holder
+    /// of its [`HEIR`] role, or by nobody, and any other role falls vacant.
+    /// Run each midnight. Until then the dead keep their seats, and a head
+    /// who died before a save kept the day is replaced at the next midnight.
+    pub(super) fn settle_seats(&mut self, events: &mut Vec<Event>) {
+        let heard = |id: PersonId| {
+            self.person(id).is_some_and(|p| {
+                p.dead
+                    && p.died_on
+                        .is_none_or(|day| self.date.days_since(day) >= NEWS_DAYS)
+            })
+        };
+        let heads: Vec<(FactionId, PersonId)> = self
+            .heads
+            .iter()
+            .filter(|(_, head)| heard(**head))
+            .map(|(faction, head)| (faction.clone(), *head))
+            .collect();
+        let vacated: Vec<(FactionId, RoleId, PersonId)> = self
+            .role_holders
+            .iter()
+            .flat_map(|(faction, roles)| {
+                roles.iter().flat_map(move |(role, people)| {
+                    people
+                        .iter()
+                        .map(move |person| (faction.clone(), role.clone(), *person))
+                })
+            })
+            .filter(|(_, _, person)| heard(*person))
+            .collect();
+        for (faction, role, person) in vacated {
+            events.extend(self.remove_role(faction, role, person).unwrap_or_default());
+        }
+        let heir_role = RoleId::new(HEIR);
+        for (faction, _) in heads {
+            let heir = self
+                .holders(&faction, &heir_role)
+                .into_iter()
+                .find(|id| self.person(*id).is_some_and(|p| !p.dead));
+            if let Some(heir) = heir {
+                let gone = self.remove_role(faction.clone(), heir_role.clone(), heir);
+                events.extend(gone.unwrap_or_default());
+            }
+            events.extend(self.set_faction_head(faction, heir).unwrap_or_default());
+        }
     }
 }

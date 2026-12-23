@@ -17,6 +17,27 @@ pub(super) fn stage_pick(
         });
 }
 
+/// A list of people, by key, with a way to add and remove each.
+fn people_list(ui: &mut egui::Ui, id: &str, list: &mut Vec<String>, people: &[(String, String)]) {
+    let mut remove = None;
+    for (i, key) in list.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(key);
+            if ui.small_button("Remove").clicked() {
+                remove = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remove {
+        list.remove(i);
+    }
+    let mut added = None;
+    key_combo(ui, ("people-list", id), &mut added, people);
+    if let Some(key) = added.filter(|key| !list.contains(key)) {
+        list.push(key);
+    }
+}
+
 /// A change to the list of stages, made after drawing.
 enum StageOp {
     Select(String),
@@ -208,6 +229,20 @@ fn stage_editor(
                 let (person, topic) = topics[0].clone();
                 stage.topics.push(TopicRef { person, topic });
             }
+        },
+    );
+
+    ui.collapsing(
+        format!(
+            "If somebody dies ({} needed, {} not)",
+            stage.needs.len(),
+            stage.without.len()
+        ),
+        |ui| {
+            ui.label("Cannot go on without: the quest closes when one of them is dead.");
+            people_list(ui, "needs", &mut stage.needs, &lists.people);
+            ui.label("Named here, but can go on without:");
+            people_list(ui, "without", &mut stage.without, &lists.people);
         },
     );
 

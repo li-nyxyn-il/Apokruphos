@@ -2,6 +2,10 @@
 
 use super::*;
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// One person as a data file writes them, with places and sites named by
 /// key. This is the type an editor reads and writes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -17,6 +21,10 @@ pub struct PersonFile {
     pub in_party: bool,
     #[serde(default)]
     pub recruitable: bool,
+    /// Nobody may kill them ([`crate::World::essential`]). For Felydian
+    /// alone (Casimir, 22 Dec 2026).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub essential: bool,
     #[serde(default)]
     pub sheet: Option<Character>,
     #[serde(default)]
@@ -197,6 +205,7 @@ pub fn person_file_of(world: &World, id: PersonId) -> PersonFile {
         site: person.site.map(|site| site_key(person.at, site)),
         in_party: person.in_party,
         recruitable: person.recruitable,
+        essential: world.essential.contains(&person.key),
         sheet: person.sheet.clone(),
         dialogue: person.dialogue.clone(),
         schedule: ScheduleData { spans },

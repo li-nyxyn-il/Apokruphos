@@ -98,6 +98,20 @@ impl FateRule {
         None
     }
 
+    /// The rule for someone nobody may kill: the same fates but Kill, and
+    /// Leave when nothing else is left or Kill was the one meant.
+    pub fn without_killing(&self) -> FateRule {
+        let mut rule = self.clone();
+        rule.allowed.retain(|fate| !fate.is_lethal());
+        if rule.default.is_lethal() {
+            rule.default = Fate::Leave;
+        }
+        if !rule.allowed.contains(&rule.default) {
+            rule.allowed.push(rule.default);
+        }
+        rule
+    }
+
     fn non_lethal_default() -> FateRule {
         FateRule {
             allowed: vec![Fate::Rob, Fate::Capture, Fate::Leave],

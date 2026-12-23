@@ -11,7 +11,9 @@ use crate::combat::{
     ActorKey, Archetype, CombatEvent, FightCause, Outcome as FightOutcome, ReasonTag, RiteHalf,
     Side, Struck, WhiffReason,
 };
-use crate::command::{MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE};
+use crate::command::{
+    LOST_COMPANION, MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE,
+};
 use crate::deeds::{Deed, FoeKind};
 use crate::tongues::level_name;
 use crate::{Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, World};
@@ -500,6 +502,16 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 format!("The {} fades from play.", world.faction_name(faction))
             }
         }
+        Event::CrimeRecorded {
+            faction,
+            victim: Some(victim),
+            kind,
+            ..
+        } if kind == LOST_COMPANION => format!(
+            "The {} holds the death of {} against you.",
+            world.faction_name(faction),
+            person_name(world, *victim)
+        ),
         Event::CrimeRecorded {
             faction,
             offender,

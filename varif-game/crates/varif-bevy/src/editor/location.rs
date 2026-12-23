@@ -45,6 +45,7 @@ pub fn ui(
     }
     ui.checkbox(&mut file.in_party, "In the party");
     ui.checkbox(&mut file.recruitable, "Recruitable");
+    ui.checkbox(&mut file.essential, "Nobody may kill them");
 
     ui.separator();
     ui.heading("Schedule");

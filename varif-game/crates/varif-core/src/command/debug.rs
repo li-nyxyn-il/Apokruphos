@@ -142,6 +142,8 @@ pub enum DebugCommand {
     /// ([`crate::ending`]): at the hands of the other side when a fight is
     /// on, which ends too. [`DebugCommand::Revive`] undoes it.
     SlayPylgrym,
+    /// Let nobody kill a person, or let anybody ([`crate::World::essential`]).
+    SetEssential { person: PersonId, on: bool },
     /// Set or clear a world flag.
     SetFlag { flag: String, on: bool },
     /// Mark every open crime pardoned.
@@ -308,6 +310,7 @@ impl World {
                     .get_mut(person.index())
                     .ok_or(CommandError::UnknownPerson(person))?;
                 p.dead = false;
+                p.died_on = None;
                 let is_player = p.is_player();
                 if let Some(sheet) = p.sheet.as_mut() {
                     sheet.health = sheet.health.max(1);
@@ -328,10 +331,24 @@ impl World {
                     .and_then(|active| crate::combat::winner_person(active, crate::combat::FOES));
                 self.fallen = Some(self.how_the_pylgrym_fell(by, crate::combat::FOES));
                 self.people[player.index()].dead = true;
+                self.people[player.index()].died_on = Some(self.date);
                 if let Some(active) = self.fight.take() {
                     self.time_mode = active.resume_mode;
                 }
                 vec![Event::Killed { person: player, by }]
+            }
+            DebugCommand::SetEssential { person, on } => {
+                let key = self
+                    .person(person)
+                    .ok_or(CommandError::UnknownPerson(person))?
+                    .key
+                    .clone();
+                if on {
+                    self.essential.insert(key);
+                } else {
+                    self.essential.remove(&key);
+                }
+                Vec::new()
             }
             DebugCommand::SetFlag { flag, on } => {
                 let flag = flag.trim().to_string();
@@ -640,6 +657,12 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::LeaveParty { person } => format!("{} leaves the party", who(person)),
         DebugCommand::Revive { person } => format!("{} revived", who(person)),
         DebugCommand::SlayPylgrym => "the Pylgrym slain".into(),
+        DebugCommand::SetEssential { person, on: true } => {
+            format!("nobody may kill {}", who(person))
+        }
+        DebugCommand::SetEssential { person, on: false } => {
+            format!("anyone may kill {}", who(person))
+        }
         DebugCommand::SetFlag { flag, on: true } => format!("flag {flag} set"),
         DebugCommand::SetFlag { flag, on: false } => format!("flag {flag} cleared"),
         DebugCommand::SetLitany { person, on: true } => {

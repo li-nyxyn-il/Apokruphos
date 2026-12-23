@@ -158,7 +158,7 @@ impl World {
         &mut self,
         key: &str,
         outcome: Outcome,
-        reason: Option<&'static str>,
+        reason: Option<&str>,
     ) -> Vec<Event> {
         let mut events = Vec::new();
         if reason.is_some() {
@@ -274,7 +274,7 @@ impl World {
     }
 
     /// Writes a journal line, ignoring a blank one.
-    pub(super) fn journal_line(&mut self, text: String) -> Vec<Event> {
+    pub(crate) fn journal_line(&mut self, text: String) -> Vec<Event> {
         self.apply_actions(None, &[Action::WriteJournal(text)])
             .unwrap_or_default()
     }

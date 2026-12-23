@@ -126,9 +126,13 @@ impl World {
         let mut deeds = Vec::new();
         for event in events {
             match event {
-                // An unseen quest that ends says nothing.
+                // An unseen quest that ends says nothing, and one closed by a
+                // rule, such as somebody's death, is no deed of the party's.
                 Event::QuestEnded {
-                    quest, known: true, ..
+                    quest,
+                    known: true,
+                    reason: None,
+                    ..
                 } => {
                     let main = self
                         .quest(quest)

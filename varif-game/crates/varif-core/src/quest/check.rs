@@ -108,6 +108,9 @@ impl World {
             if !self.quest_states.contains_key(&key) {
                 let start = self.quest(&key).map(|q| q.start.clone());
                 if let Some(Start::On(trigger)) = start {
+                    if self.first_stage_is_lost(&key) {
+                        continue;
+                    }
                     if self.event_matches(&key, &trigger, events) > 0
                         || self.state_holds(&key, &trigger)
                     {
@@ -119,17 +122,62 @@ impl World {
             if self.quest_states[&key].is_over() {
                 continue;
             }
+            // A death does not wait for a paused quest.
+            let lost = self.lost_to(&key);
             match self.hold_of(&key) {
-                Hold::Paused => continue,
+                Hold::Paused if lost.is_none() => continue,
                 Hold::Fail(reason) => {
                     out.extend(self.end_quest(&key, Outcome::Failed, Some(reason)));
                     continue;
                 }
-                Hold::Running => {}
+                Hold::Paused | Hold::Running => {}
             }
+            // The quest's own way on from a death comes first.
             out.extend(self.step_quest(&key, events));
+            if let Some(person) = self.lost_to(&key) {
+                out.extend(self.close_for_the_dead(&key, person));
+            }
         }
         out
+    }
+
+    /// Whether somebody the quest's first stage needs is dead, so that it
+    /// never starts by itself.
+    fn first_stage_is_lost(&self, key: &str) -> bool {
+        self.quest(key)
+            .and_then(|quest| quest.stage(&quest.first))
+            .is_some_and(|stage| {
+                stage.needed().into_iter().any(|person| {
+                    self.person_by_key(person)
+                        .and_then(|id| self.person(id))
+                        .is_some_and(|p| p.dead)
+                })
+            })
+    }
+
+    /// The dead person a running quest's stage cannot go on without.
+    pub fn lost_to(&self, key: &str) -> Option<PersonId> {
+        let state = self.quest_states.get(key).filter(|s| !s.is_over())?;
+        let stage = self.quest(key)?.stage(&state.stage)?;
+        stage
+            .needed()
+            .into_iter()
+            .filter_map(|person| self.person_by_key(person))
+            .find(|id| self.person(*id).is_some_and(|p| p.dead))
+    }
+
+    /// Ends a quest that somebody's death leaves nothing more to do in, and
+    /// says why in the journal when the player knew of it.
+    fn close_for_the_dead(&mut self, key: &str, person: PersonId) -> Vec<Event> {
+        let name = self.people[person.index()].name.clone();
+        let mut events = self.end_quest(key, Outcome::Failed, Some(&format!("{name} is dead")));
+        let known = self.quest_states.get(key).is_some_and(|s| s.known);
+        if let Some(quest) = self.quest(key).filter(|_| known) {
+            // PLACEHOLDER words.
+            let line = format!("{name} is dead, and {} ends there.", quest.name);
+            events.extend(self.journal_line(line));
+        }
+        events
     }
 
     /// Ticks off objectives, then takes the first exit that fires.

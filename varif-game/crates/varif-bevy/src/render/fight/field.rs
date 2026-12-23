@@ -438,7 +438,12 @@ pub fn status_line(world: &VarifWorld, screen: &FightScreen, book: &PlanBook) ->
     };
     if let Some(due) = fate_due(world) {
         let name = screen.board.as_ref().map_or("?", |b| b.name(due));
-        return format!("The fight is won. What becomes of {name}?");
+        let barred = if spared_by_the_story(world) {
+            format!(" Kill: \u{201c}{NOT_BY_YOU}\u{201d}")
+        } else {
+            String::new()
+        };
+        return format!("The fight is won. What becomes of {name}?{barred}");
     }
     if let Some(note) = &book.note {
         return note.clone();

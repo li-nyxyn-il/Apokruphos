@@ -13,7 +13,9 @@ use crate::command::Event;
 use crate::data::{check_choice, check_condition, check_topics, DataError, TreeProblem};
 use crate::dialogue::{Action, Choice, Condition, Node, TopicPlace};
 use crate::faction::{FactionId, RoleId};
-use crate::quest::{minutes_at, parse_quest_file, QuestDef, Start, Trigger, Who, BACK};
+use crate::quest::{
+    minutes_at, parse_quest_file, QuestDef, QuestDialogue, Start, Trigger, Who, BACK,
+};
 use crate::world::World;
 
 /// Reads every `*.ron` file in `dir` as a quest file: the file name without
@@ -179,6 +181,15 @@ pub fn quest_problems(world: &World, quest: &QuestDef, all: &[QuestDef]) -> Vec<
                 ));
             }
         }
+        for (i, person) in stage.needs.iter().chain(&stage.without).enumerate() {
+            refs.person(person);
+            let mut rest = stage.needs.iter().chain(&stage.without).skip(i + 1);
+            if rest.any(|other| other == person) {
+                out.push(format!(
+                    "{at} lists \"{person}\" twice in needs and without"
+                ));
+            }
+        }
         let mut objective_keys: BTreeSet<&str> = BTreeSet::new();
         for objective in &stage.objectives {
             let at = format!("{at}, objective \"{}\"", objective.key);
@@ -309,6 +320,28 @@ pub fn quest_warnings(world: &World, quest: &QuestDef) -> Vec<String> {
     for key in quest.unreachable_stages() {
         out.push(format!("no exit leads to the stage \"{key}\""));
     }
+    for stage in quest.stages.iter().filter(|s| s.ending.is_none()) {
+        for person in stage.names() {
+            if !stage
+                .needs
+                .iter()
+                .chain(&stage.without)
+                .any(|p| p == person)
+            {
+                out.push(format!(
+                    "the stage \"{}\" does not say whether it can go on when \"{person}\" is \
+                     dead: list them in needs or in without",
+                    stage.key
+                ));
+            }
+        }
+        if !stage.exits.is_empty() && !goes_on_without(quest, stage) {
+            out.push(format!(
+                "the stage \"{}\" has no way out once everyone in its without is dead",
+                stage.key
+            ));
+        }
+    }
     for stage in &quest.stages {
         if stage.ending.is_none() && stage.exits.is_empty() {
             out.push(format!(
@@ -370,6 +403,48 @@ pub fn quest_warnings(world: &World, quest: &QuestDef) -> Vec<String> {
     out
 }
 
+/// Whether some exit of `stage` can still fire when everyone in its
+/// `without` is dead: a signal needs somebody left who can send it.
+fn goes_on_without(quest: &QuestDef, stage: &crate::quest::Stage) -> bool {
+    let gone = |person: &str| stage.without.iter().any(|w| w == person);
+    stage.exits.iter().any(|exit| {
+        let mut names = BTreeSet::new();
+        exit.trigger.names(&mut names);
+        exit.when.names(&mut names);
+        if names.into_iter().any(gone) {
+            return false;
+        }
+        let Trigger::Signal(name) = &exit.trigger else {
+            return true;
+        };
+        let mut senders = quest
+            .dialogue
+            .iter()
+            .filter(|d| {
+                dialogue_actions(d).any(|action| {
+                    matches!(action, Action::Signal { quest: q, name: n }
+                        if q == &quest.key && n == name)
+                })
+            })
+            .peekable();
+        senders.peek().is_none() || senders.any(|d| !gone(&d.person))
+    })
+}
+
+/// Every action in what the quest adds to one person's conversation.
+fn dialogue_actions(dialogue: &QuestDialogue) -> impl Iterator<Item = &Action> {
+    dialogue
+        .topics
+        .iter()
+        .flat_map(|t| &t.choice.actions)
+        .chain(
+            dialogue
+                .nodes
+                .iter()
+                .flat_map(|n| n.choices.iter().flat_map(|c| &c.actions)),
+        )
+}
+
 /// Every action the quest can run: on entering stages, on exits and
 /// objectives, and in its dialogue.
 fn quest_actions(quest: &QuestDef) -> impl Iterator<Item = &Action> {
@@ -380,14 +455,7 @@ fn quest_actions(quest: &QuestDef) -> impl Iterator<Item = &Action> {
             .chain(stage.exits.iter().flat_map(|e| &e.actions))
             .chain(stage.objectives.iter().flat_map(|o| &o.actions))
     });
-    let dialogue = quest.dialogue.iter().flat_map(|d| {
-        d.topics.iter().flat_map(|t| &t.choice.actions).chain(
-            d.nodes
-                .iter()
-                .flat_map(|n| n.choices.iter().flat_map(|c| &c.actions)),
-        )
-    });
-    stages.chain(dialogue)
+    stages.chain(quest.dialogue.iter().flat_map(dialogue_actions))
 }
 
 impl World {
