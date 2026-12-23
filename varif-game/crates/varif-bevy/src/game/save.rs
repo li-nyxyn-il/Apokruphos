@@ -6,16 +6,16 @@
 //! and after every night's sleep, each to a file of its own beside
 //! `save.ron`, so neither ever touches the player's save. Shift+F9 goes back
 //! to the newer of the two, and the closing page
-//! ([`crate::render::closing`]) offers both. Every file is written beside
-//! itself first and then put in place, so a failed write keeps the old one.
+//! ([`crate::render::closing`]) offers both. So does the title
+//! ([`super::title`]), beside the player's own save. A write that fails keeps
+//! the old one.
 //!
 //! The save is the core's [`GameSave`]: the whole world, and the bubble's
 //! own state when the party has dropped in. Loading replaces the world (a
 //! new [`super::WorldGeneration`]); once its ground is built,
 //! [`super::level`] puts the saved bubble back, so a save reloads to the
-//! same state. On the web build there are no files, so both keys only say
-//! that saving is not available there, and the two autosaves last as long as
-//! the page is open.
+//! same state. The web build has no files, so there the browser keeps all
+//! three ([`crate::storage`]).
 
 use std::path::{Path, PathBuf};
 
@@ -24,9 +24,10 @@ use bevy::prelude::*;
 use varif_core::{Event, GameSave, TerrainEdits, World as VarifWorld};
 
 use super::level::{ActiveBubble, LevelAction, WorldGround};
-use super::mode::Mode;
+use super::mode::{wanted_mode, Mode};
 use super::travel::HudNote;
 use super::{CoreEvent, GameCommand, GameWorld, LoadWorld, WorldGeneration};
+use crate::storage;
 
 /// Where F5 writes and F9 reads. `save.ron` in the folder the game runs in,
 /// as the CLI defaults to.
@@ -50,6 +51,32 @@ impl SavePath {
         };
         self.0.with_file_name(format!("{stem}-{kind}.ron"))
     }
+
+    /// The saves there are to go back to, the newest first, each as a button
+    /// for the title.
+    pub fn kept(&self) -> Vec<(&'static str, SaveAction)> {
+        let (fight, night) = (Autosave::BeforeFight, Autosave::LastNight);
+        let mut kept: Vec<_> = [
+            ("Load your save", SaveAction::Load, self.0.clone()),
+            (
+                "Before the last fight",
+                SaveAction::LoadAuto(fight),
+                self.of(fight),
+            ),
+            (
+                "After the last night's sleep",
+                SaveAction::LoadAuto(night),
+                self.of(night),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(label, action, path)| Some((storage::changed(&path)?, label, action)))
+        .collect();
+        kept.sort_by_key(|(changed, ..)| std::cmp::Reverse(*changed));
+        kept.into_iter()
+            .map(|(_, label, action)| (label, action))
+            .collect()
+    }
 }
 
 /// The saves the game makes by itself.
@@ -61,8 +88,8 @@ pub enum Autosave {
     LastNight,
 }
 
-/// Put in the app to have autosaves written to files too. Without it, as on
-/// the web and in tests, they are only kept in memory.
+/// Put in the app to have autosaves written to files too. Without it, as in
+/// most tests, they are only kept in memory.
 #[derive(Resource)]
 pub struct AutosaveFiles;
 
@@ -109,7 +136,7 @@ pub fn keep_the_fresh_world(mut commands: Commands, game: Res<GameWorld>) {
     commands.insert_resource(FreshWorld(Box::new(game.0.clone())));
 }
 
-/// A save or a load, from the keys, the closing page or a test.
+/// A save or a load, from the keys, the title, the closing page or a test.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveAction {
     Save,
@@ -172,52 +199,39 @@ impl SaveSource<'_> {
     }
 }
 
-/// Writes `text` to `path` by way of a file beside it, so that a write that
-/// fails half way leaves what was there.
-pub fn write_in_place(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    let part = PathBuf::from(part);
-    let written = std::fs::write(&part, text).and_then(|()| std::fs::rename(&part, path));
-    if written.is_err() {
-        std::fs::remove_file(&part).ok();
-    }
-    written
-}
-
 fn write_save(path: &Path, save: &GameSave) -> Result<(), String> {
-    let text = save.to_ron()?;
-    write_in_place(path, &text).map_err(|e| e.to_string())
+    storage::write(path, &save.to_ron()?)
 }
 
 fn read_save(path: &Path) -> Result<GameSave, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    GameSave::from_ron(&text)
+    GameSave::from_ron(&storage::read(path)?)
 }
 
 /// The autosave file written last, when there is one.
 fn newest_file(path: &SavePath) -> Option<Autosave> {
     [Autosave::BeforeFight, Autosave::LastNight]
         .into_iter()
-        .filter_map(|which| {
-            let changed = std::fs::metadata(path.of(which)).ok()?.modified().ok()?;
-            Some((changed, which))
-        })
+        .filter_map(|which| Some((storage::changed(&path.of(which))?, which)))
         .max_by_key(|(changed, _)| *changed)
         .map(|(_, which)| which)
 }
 
 /// What a load changes: the world, the bubble waiting for its ground, and
-/// for a new game the mode.
+/// the mode, for a new game or a load from the title.
 #[derive(SystemParam)]
 pub struct LoadInto<'w> {
     pending: ResMut<'w, PendingGround>,
     loads: MessageWriter<'w, LoadWorld>,
+    mode: Res<'w, State<Mode>>,
     next: ResMut<'w, NextState<Mode>>,
 }
 
 impl LoadInto<'_> {
     fn load(&mut self, save: GameSave) {
+        // Only the title has to be left: otherwise the mode follows the world.
+        if *self.mode.get() == Mode::Title {
+            self.next.set(wanted_mode(&save.world));
+        }
         self.loads.write(LoadWorld(Box::new(save.world.clone())));
         self.pending.0 = save.ground.is_some().then_some(save);
     }
@@ -235,7 +249,7 @@ pub fn run_save_actions(
     mut actions: MessageReader<SaveAction>,
 ) {
     for action in actions.read() {
-        let shown = path.0.display();
+        let shown = storage::name(&path.0);
         let auto = match action {
             SaveAction::LoadAuto(which) => Some(*which),
             SaveAction::LoadNewestAuto => autosaves.latest.or_else(|| newest_file(&path)),
@@ -269,10 +283,6 @@ pub fn run_save_actions(
                     }
                 }
             }),
-            // The browser build has no files to write or read.
-            _ if cfg!(target_arch = "wasm32") => {
-                Some("Saving and loading are not available in the browser build.".to_string())
-            }
             // It would only write over a save worth going back to.
             SaveAction::Save if source.game.0.pylgrym_dead() => {
                 Some("The Pylgrym is dead: there is nothing to save.".to_string())
@@ -284,9 +294,9 @@ pub fn run_save_actions(
             SaveAction::Load => Some(match read_save(&path.0) {
                 Ok(save) => {
                     into.load(save);
-                    format!("Loaded {shown}.")
+                    format!("Loaded from {shown}.")
                 }
-                Err(error) => format!("Could not load {shown}: {error}."),
+                Err(error) => format!("Could not load from {shown}: {error}."),
             }),
         };
         if let Some(note) = note.as_mut() {
@@ -366,7 +376,7 @@ pub fn autosave(
         if let Err(error) = write_save(&file, &save) {
             let text = format!(
                 "The game could not save itself to {}: {error}.",
-                file.display()
+                storage::name(&file)
             );
             warn!("{text}");
             if let Some(note) = note.as_mut() {
