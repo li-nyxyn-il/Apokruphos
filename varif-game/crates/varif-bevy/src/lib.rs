@@ -74,6 +74,7 @@ impl PluginGroup for VarifGamePlugins {
             View::ThreeD => group.add(render::view3d::View3dPlugin),
         };
         let group = group
+            .add(render::cursor::CursorPlugin)
             .add(render::hud::HudPlugin)
             .add(render::fps::FpsPlugin)
             .add(render::dialogue::DialoguePlugin)
