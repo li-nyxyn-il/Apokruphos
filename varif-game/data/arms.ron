@@ -1,0 +1,26 @@
+// Who carries which weapon (crates/varif-core/src/arms.rs). Someone with
+// empty hands takes up one of these when a fight with them begins, or when
+// they first join the party, and keeps it: it is on their sheet, and can be
+// taken from their body.
+//
+// The first line that fits is the one that counts, and which of its weapons a
+// person has is drawn once, always the same for the same person in the same
+// game. A weapon named twice is twice as likely. Each is the key of a good in
+// data/trade.ron. Someone no line fits fights with bare hands.
+//
+// PLACEHOLDER: every line. Spears for guards and a dagger for a Kraiark are
+// from the manuscript.
+Arms(
+    carried: [
+        (who: Faction("bandit"), arms: ["club", "club", "hatchet", "dagger", "hunting-spear", "hunting-bow"]),
+        // Anyone who holds a faction's office of guard.
+        (who: Role("guard"), arms: ["war-spear", "war-spear", "war-spear", "sword"]),
+        // Words in someone's title or background, whatever their case. Each
+        // is a whole word.
+        (who: Words(["kraiark"]), arms: ["dagger"]),
+        (who: Words(["soldier", "warden", "gatewarden", "captain", "marshal", "outrider", "scout", "duelist"]), arms: ["sword", "war-spear", "war-bow"]),
+        (who: Words(["nivaer", "nivisi", "hylvaer", "hylvisi", "pretender", "patron", "matron"]), arms: ["sword", "sword", "dagger"]),
+        (who: Words(["merchant", "trader", "trades", "traveller", "courier", "stablehand", "slaver"]), arms: ["staff", "knife", "club"]),
+        (who: Words(["farmer", "farms"]), arms: ["staff", "hatchet"]),
+    ],
+)

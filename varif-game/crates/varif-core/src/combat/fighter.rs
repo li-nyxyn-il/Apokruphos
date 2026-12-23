@@ -3,7 +3,8 @@
 use super::grid::{Cell, RangeBand};
 use super::key::ActorKey;
 use super::wound::Severity;
-use crate::character::{Character, EffectKind, EffectPayload, EquipSlot};
+use crate::arms::HANDS;
+use crate::character::{Character, EffectKind, EffectPayload, Item};
 use crate::mob::{MobId, Spirit};
 use crate::rites::{RiteLore, RiteOdds};
 use crate::skills::Skill;
@@ -76,6 +77,13 @@ impl Weapon {
         kind: DamageKind::Blunt,
         class: WeaponClass::Brawl,
     };
+
+    /// What a screen says of it: "Blade, 10 to 20 damage".
+    pub fn words(&self) -> String {
+        let far = if self.is_ranged() { ", from afar" } else { "" };
+        let skill = self.class.skill().name();
+        format!("{skill}, {} to {} damage{far}", self.min, self.max)
+    }
 
     pub fn is_ranged(&self) -> bool {
         self.reach > RangeBand::Engaged
@@ -361,14 +369,10 @@ impl Combatant {
     /// else bare hands; armour adds every worn armour effect.
     pub fn from_sheet(key: ActorKey, side: Side, cell: Cell, sheet: &Character) -> Combatant {
         let health = sheet.effective_health();
-        let weapon = [EquipSlot::MainHand, EquipSlot::OffHand]
+        let weapon = HANDS
             .into_iter()
             .filter_map(|slot| sheet.in_slot(slot))
-            .flat_map(|item| item.effects.iter())
-            .find_map(|effect| match (&effect.kind, &effect.payload) {
-                (EffectKind::Equipment, EffectPayload::Weapon(weapon)) => Some(*weapon),
-                _ => None,
-            })
+            .find_map(Item::weapon)
             .unwrap_or(Weapon::FISTS);
         let armour = sheet
             .equipped

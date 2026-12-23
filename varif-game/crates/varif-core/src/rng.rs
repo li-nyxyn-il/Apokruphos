@@ -68,6 +68,9 @@ pub const DOMAIN_WORDS: u64 = 0x574F_5244_5300_0001;
 /// The domain of the robbers met on a road ([`crate::robbers`]).
 pub const DOMAIN_ROBBERS: u64 = 0x524F_4242_4552_5301;
 
+/// The domain of the weapon someone goes about with ([`crate::arms`]).
+pub const DOMAIN_ARMS: u64 = 0x4152_4D53_0000_0001;
+
 /// The domain of the rites spoken over a haunt in camp
 /// ([`crate::World::camp_rite`]): one roll for a spirit and a night.
 pub const DOMAIN_CAMP_RITE: u64 = 0x5249_5445_0000_0001;

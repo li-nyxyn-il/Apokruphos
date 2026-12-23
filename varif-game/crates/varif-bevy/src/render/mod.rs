@@ -16,7 +16,7 @@
 //! whichever view is under it), the parchment map pieces
 //! ([`strategic`]), which the editor reads too, and the locked palette
 //! with its ramp table and LUTs ([`palette`]). [`indirect_dx12`] sets up Bevy's
-//! renderer.
+//! renderer, and [`trial`] is how a capture may ask it to draw otherwise.
 
 pub mod camera;
 pub mod captivity;
@@ -34,6 +34,7 @@ pub mod pylgrym;
 pub mod settings_page;
 pub mod strategic;
 pub mod trade;
+pub mod trial;
 pub mod view2d;
 pub mod view3d;
 

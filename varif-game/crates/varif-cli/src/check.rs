@@ -14,10 +14,10 @@ use std::path::Path;
 use varif_core::{
     edits_file_stem, height_base, load_world_with_quests, map_layout_warnings, parse_lighting,
     parse_materials, parse_world_file, quest_warnings, read_factions_file, read_people_dir,
-    read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Climates,
-    IdlePool, ScatterTable, TerrainEdits, TextBook, TradeBook, WorldMaps, CHECK_SEEDS,
-    DEFAULT_LIGHTING, EDITS_DIR, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE,
-    SCATTER_TABLE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
+    read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Arms,
+    Climates, IdlePool, ScatterTable, TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE,
+    CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH,
+    MATERIALS_FILE, SCATTER_TABLE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -158,6 +158,20 @@ pub fn check_data(dir: &Path) -> Report {
         };
         let named = problems.iter().map(|p| format!("{IDLES_FILE}: {p}"));
         report.errors.extend(named);
+    }
+    // Who carries which weapon, where the data says.
+    let arms = dir.join(ARMS_FILE);
+    if arms.exists() {
+        let read = std::fs::read_to_string(&arms).map_err(|e| e.to_string());
+        match read.and_then(|text| Arms::parse(&text)) {
+            Err(error) => report.errors.push(format!("{ARMS_FILE}: {error}")),
+            Ok(arms) => {
+                let problems = arms.problems(&world).into_iter();
+                report
+                    .errors
+                    .extend(problems.map(|p| format!("{ARMS_FILE}: {p}")));
+            }
+        }
     }
     // The texts to read, where the data has them.
     let texts = dir.join(TEXTS_FILE);

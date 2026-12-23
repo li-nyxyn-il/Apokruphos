@@ -1,5 +1,6 @@
 //! What the capture found, as a table to read and the frames to chart.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use varif_core::SurfaceKind;
@@ -115,7 +116,14 @@ impl Measured {
 
 /// The report's text, under `about` (the machine and the settings). `again` is
 /// the first path's frame times when timed once more after the last.
-pub fn report(about: &str, paths: &[(Path, Measured)], again: &[f64]) -> String {
+/// `passes` is what each part of a frame took: the sum, in milliseconds, and
+/// over how many frames.
+pub fn report(
+    about: &str,
+    paths: &[(Path, Measured)],
+    again: &[f64],
+    passes: &BTreeMap<String, (f64, u32)>,
+) -> String {
     let all = Times::of(paths.iter().flat_map(|(_, m)| m.times.iter().copied()));
     let mut text = format!(
         "# 3D view capture\n\n{about}\n\n\
@@ -142,6 +150,20 @@ pub fn report(about: &str, paths: &[(Path, Measured)], again: &[f64]) -> String 
              (heat, power saving), and the paths between are not to be compared.",
             path.id, times.average, times.p99, times.worst
         );
+    }
+    if !passes.is_empty() {
+        text.push_str(
+            "\n## Where a frame's time goes, in milliseconds\n\n\
+             On the graphics card (elapsed_gpu) and in handing it the work (elapsed_cpu). A part \
+             may lie inside another.\n\n| Part | Average |\n| --- | --- |\n",
+        );
+        let mut passes: Vec<(&str, f64)> = (passes.iter())
+            .map(|(part, (sum, frames))| (part.as_str(), sum / f64::from(*frames)))
+            .collect();
+        passes.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+        for (part, ms) in passes {
+            let _ = writeln!(text, "| {part} | {ms:.2} |");
+        }
     }
     text.push_str(
         "\n## Shimmer, in each path's worst frame\n\n\

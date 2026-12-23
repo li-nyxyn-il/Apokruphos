@@ -2,7 +2,7 @@
 //! the law asks for each crime, and what closes one.
 
 use varif_core::captivity::CaptorKind;
-use varif_core::combat::Fate;
+use varif_core::combat::{Fate, Weapon};
 use varif_core::law::{ESCAPED_THE_LAW, WANTED_AT};
 use varif_core::{
     load_world_with, CaptiveChoice, Command, CommandError, CrimeReport, CrimeStatus, DebugCommand,
@@ -270,7 +270,11 @@ fn a_fight_at_the_gate_settles_who_goes_in() {
         person.sheet.as_mut().unwrap().health = 1;
     }
     answer(&mut loses, LawChoice::Fight).unwrap();
-    assert!(loses.fight.is_some());
+    // Bare hands on both sides, so nobody keeps away from a sword.
+    let fight = &mut loses.fight.as_mut().unwrap().fight;
+    for fighter in fight.fighters.values_mut() {
+        fighter.weapon = Weapon::FISTS;
+    }
     loses.apply(Command::AutoResolve).unwrap();
     assert!(loses.fight.is_none() && loses.stop.is_none());
     let held = loses.captivity.as_ref().expect("taken for the law");

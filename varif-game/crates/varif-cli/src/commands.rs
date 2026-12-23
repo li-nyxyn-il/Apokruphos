@@ -572,6 +572,7 @@ pub(super) fn equip(world: &mut World, rest: &str) {
         Command::Equip {
             item: item.to_string(),
             slot,
+            who: None,
         },
     );
 }
@@ -585,7 +586,7 @@ pub(super) fn unequip(world: &mut World, rest: &str) {
         println!("There is no slot called \"{rest}\".");
         return;
     };
-    run(world, Command::Unequip { slot });
+    run(world, Command::Unequip { slot, who: None });
 }
 
 pub(super) fn drop_item(world: &mut World, rest: &str) {
