@@ -22,10 +22,15 @@
 //! The meshes are children of the chunk they stand on, so they stream, move
 //! with the floating origin and hide with it.
 //!
+//! Grass, pebbles and flowers are drawn only near the camera
+//! ([`SMALL_REACH`]) and cast no shadow: farther off, both are thinner than a
+//! pixel and flicker as the camera moves.
+//!
 //! PLACEHOLDER: every shape, size and colour here, until the plant models.
 
 use std::f32::consts::TAU;
 
+use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
 use varif_core::{ChunkCoord, ScatterTable, Season, WorldCell, CHUNK_SIZE};
 
@@ -152,14 +157,19 @@ pub fn look_of(key: &str) -> Option<Look> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PropMeshes {
     pub always: TerrainMesh,
-    /// Flowers, and trees' crowns in blossom.
+    /// Grass and pebbles, drawn only near the camera.
+    pub grass: TerrainMesh,
+    /// Flowers, in bloom, drawn only near the camera.
+    pub flowers: TerrainMesh,
+    /// Trees' crowns in blossom.
     pub in_bloom: TerrainMesh,
     /// The same trees' crowns in leaf.
     pub out_of_bloom: TerrainMesh,
 }
 
 impl PropMeshes {
-    /// Each mesh with something in it, and when it shows.
+    /// Each mesh of what is seen from afar with something in it, and when it
+    /// shows.
     pub fn parts(&self) -> impl Iterator<Item = (Shows, &TerrainMesh)> {
         [
             (Shows::Always, &self.always),
@@ -168,6 +178,33 @@ impl PropMeshes {
         ]
         .into_iter()
         .filter(|(_, mesh)| !mesh.indices.is_empty())
+    }
+
+    /// The small things' meshes, cut into tiles so that they come and go a
+    /// few at a time.
+    pub fn small_parts(&self) -> Vec<(Shows, TerrainMesh)> {
+        [
+            (Shows::Always, &self.grass),
+            (Shows::InBloom, &self.flowers),
+        ]
+        .into_iter()
+        .flat_map(|(shows, mesh)| mesh.tiles(SMALL_TILE).into_iter().map(move |t| (shows, t)))
+        .collect()
+    }
+}
+
+/// How far off the small things are drawn, in metres. Past it a blade is
+/// narrower than a pixel, so it would only flicker. PLACEHOLDER.
+pub const SMALL_REACH: f32 = 56.0;
+
+/// The side of a tile of small things, in metres. PLACEHOLDER.
+const SMALL_TILE: f32 = 16.0;
+
+/// When a tile of small things is drawn.
+pub fn small_range() -> VisibilityRange {
+    VisibilityRange {
+        use_aabb: true,
+        ..VisibilityRange::abrupt(0.0, SMALL_REACH)
     }
 }
 
@@ -272,10 +309,16 @@ fn draw(
     };
     match look {
         Look::Blades { height, colour } => {
+            // Crops stand tall enough to be seen from afar.
+            let mesh = if height > 1.0 {
+                &mut out.always
+            } else {
+                &mut out.grass
+            };
             for i in 0..3 {
                 let at = foot + around(turn + TAU * i as f32 / 3.0) * 0.2;
                 blade(
-                    &mut out.always,
+                    mesh,
                     at,
                     turn + i as f32,
                     height * size,
@@ -289,7 +332,7 @@ fn draw(
                 let at = foot + around(turn + TAU * i as f32 / 4.0) * reach;
                 let height = draws.between(0.25, 0.4);
                 blade(
-                    &mut out.in_bloom,
+                    &mut out.flowers,
                     at,
                     turn + i as f32,
                     height,
@@ -302,7 +345,7 @@ fn draw(
                     id,
                 };
                 head.stack(
-                    &mut out.in_bloom,
+                    &mut out.flowers,
                     3,
                     &[(height - 0.05, 0.16), (height + 0.1, 0.0)],
                 );
@@ -347,7 +390,7 @@ fn draw(
                     foot: foot + around(turn + TAU * i as f32 / 3.0) * 0.35,
                     ..solid("Granite Lit")
                 };
-                pebble.stack(&mut out.always, 4, &[(-0.1, radius), (radius, 0.0)]);
+                pebble.stack(&mut out.grass, 4, &[(-0.1, radius), (radius, 0.0)]);
             }
         }
         Look::Stump => {
@@ -568,9 +611,18 @@ mod tests {
             let mut out = PropMeshes::default();
             let mut draws = Draws::at(WorldCell::new(3, 4));
             draw(look, Vec3::ZERO, 1, &mut draws, &palette, &mut out);
-            assert!(out.parts().next().is_some(), "{} is drawn", prop.key);
+            let small = out.small_parts();
+            let shows: Vec<Shows> = (out.parts().map(|(shows, _)| shows))
+                .chain(small.iter().map(|(shows, _)| *shows))
+                .collect();
+            assert!(!shows.is_empty(), "{} is drawn", prop.key);
             let flower = matches!(look, Look::Flowers { .. });
-            assert_eq!(flower, out.always.indices.is_empty(), "{}", prop.key);
+            assert_eq!(flower, !shows.contains(&Shows::Always), "{}", prop.key);
+            assert!(
+                small.is_empty() || !prop.blocks,
+                "{} is in the way, and seen from afar",
+                prop.key
+            );
             assert!(!(flower && prop.blocks), "{} is in the way", prop.key);
             if matches!(look, Look::Conifer { .. } | Look::Broadleaf { .. }) {
                 assert!(prop.blocks, "{} blocks", prop.key);
@@ -598,8 +650,12 @@ mod tests {
                     }
                 }
             }
-            assert_eq!(cells.is_empty(), props.parts().next().is_none());
-            for (_, mesh) in props.parts() {
+            let small = props.small_parts();
+            let meshes: Vec<&TerrainMesh> = (props.parts().map(|(_, mesh)| mesh))
+                .chain(small.iter().map(|(_, mesh)| mesh))
+                .collect();
+            assert_eq!(cells.is_empty(), meshes.is_empty());
+            for mesh in meshes {
                 for t in mesh.triangles() {
                     let mid = (Vec3::from(t[0]) + Vec3::from(t[1]) + Vec3::from(t[2])) / 3.0;
                     let near = cells.iter().any(|&(x, y)| {
@@ -666,9 +722,9 @@ mod tests {
         for (coord, n) in sample_chunks() {
             let props = mesh_props(table, coord, &n, &palette);
             ids.extend(props.always.surface_ids);
-            for id in props.in_bloom.surface_ids {
-                assert!(id == SURFACE_ID_GROUND || id >= SURFACE_ID_PROP_BASE);
-            }
+            ids.extend(props.grass.surface_ids);
+            ids.extend(props.flowers.surface_ids);
+            ids.extend(props.in_bloom.surface_ids);
         }
         assert!(ids.contains(&SURFACE_ID_GROUND));
         assert!(ids.iter().any(|&id| id >= SURFACE_ID_PROP_BASE));

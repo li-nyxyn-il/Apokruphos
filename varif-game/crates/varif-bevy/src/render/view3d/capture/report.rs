@@ -2,6 +2,9 @@
 
 use std::fmt::Write;
 
+use varif_core::SurfaceKind;
+
+use super::super::surface::{surface_kind, FINISH_ROWS};
 use super::path::{Limits, Path};
 use super::score::Shimmer;
 
@@ -16,6 +19,19 @@ pub struct Measured {
     pub shimmer: Vec<Shimmer>,
     /// The share of the albedo view's surfaces in the palette, in percent.
     pub in_palette: Option<f64>,
+    /// How many flickers were on each kind of surface, by [`flicker_kind`].
+    pub flickers: [u64; FINISH_ROWS + 1],
+}
+
+/// What pixels of surface `id` are counted under: 0 for the sky, then the
+/// places of [`SurfaceKind::ALL`].
+pub fn flicker_kind(id: u16) -> usize {
+    if id == 0 {
+        return 0;
+    }
+    let kind = surface_kind(id);
+    let place = SurfaceKind::ALL.iter().position(|&k| k == kind);
+    1 + place.expect("every kind is in the list")
 }
 
 /// Frame times in milliseconds.
@@ -55,6 +71,28 @@ impl Measured {
             })
     }
 
+    /// What flickers most, and its share of all the flickers.
+    pub fn flickering(&self) -> String {
+        let all: u64 = self.flickers.iter().sum();
+        let mut kinds: Vec<(u64, String)> = (self.flickers.iter().enumerate())
+            .filter(|(_, &count)| count * 20 >= all.max(1))
+            .map(|(kind, &count)| {
+                let name = kind.checked_sub(1).map_or("sky".to_string(), |kind| {
+                    format!("{:?}", SurfaceKind::ALL[kind]).to_lowercase()
+                });
+                (count, name)
+            })
+            .collect();
+        if kinds.is_empty() {
+            return "-".to_string();
+        }
+        kinds.sort_by_key(|(count, _)| std::cmp::Reverse(*count));
+        let shares = kinds
+            .iter()
+            .map(|(count, name)| format!("{name} {} %", (count * 100 + all / 2) / all));
+        shares.collect::<Vec<_>>().join(", ")
+    }
+
     /// The numbers over `limits`, by name.
     pub fn over(&self, limits: &Limits) -> Vec<&'static str> {
         let worst = self.worst_shimmer();
@@ -75,8 +113,9 @@ impl Measured {
     }
 }
 
-/// The report's text, under `about` (the machine and the settings).
-pub fn report(about: &str, paths: &[(Path, Measured)]) -> String {
+/// The report's text, under `about` (the machine and the settings). `again` is
+/// the first path's frame times when timed once more after the last.
+pub fn report(about: &str, paths: &[(Path, Measured)], again: &[f64]) -> String {
     let all = Times::of(paths.iter().flat_map(|(_, m)| m.times.iter().copied()));
     let mut text = format!(
         "# 3D view capture\n\n{about}\n\n\
@@ -94,12 +133,22 @@ pub fn report(about: &str, paths: &[(Path, Measured)]) -> String {
             path.id, path.what, times.average, times.p99, times.worst
         );
     }
+    if let (Some((path, _)), false) = (paths.first(), again.is_empty()) {
+        let times = Times::of(again.iter().copied());
+        let _ = writeln!(
+            text,
+            "| {} | the first path again, after the others | {:.2} | {:.2} | {:.2} |\n\n\
+             If the last row is much slower than the first, the machine slowed down by itself \
+             (heat, power saving), and the paths between are not to be compared.",
+            path.id, times.average, times.p99, times.worst
+        );
+    }
     text.push_str(
         "\n## Shimmer, in each path's worst frame\n\n\
          Percentages of the picture, with the limit in brackets (PLACEHOLDER limits). \
          Water, creatures and the party are left out.\n\n\
-         | Path | Changed | Flicker | Unexplained | Sparkles | In palette | |\n\
-         | --- | --- | --- | --- | --- | --- | --- |\n",
+         | Path | Changed | Flicker | Unexplained | Sparkles | In palette | What flickers | |\n\
+         | --- | --- | --- | --- | --- | --- | --- | --- |\n",
     );
     for (path, measured) in paths {
         let worst = measured.worst_shimmer();
@@ -110,7 +159,7 @@ pub fn report(about: &str, paths: &[(Path, Measured)]) -> String {
         let over = measured.over(&path.limits);
         let _ = writeln!(
             text,
-            "| {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} |",
             path.id,
             cell(worst.changed, path.limits.changed),
             cell(worst.flicker, path.limits.flicker),
@@ -119,6 +168,7 @@ pub fn report(about: &str, paths: &[(Path, Measured)]) -> String {
             measured
                 .in_palette
                 .map_or("-".to_string(), |share| format!("{share:.2} (100)")),
+            measured.flickering(),
             if over.is_empty() {
                 "pass".to_string()
             } else {

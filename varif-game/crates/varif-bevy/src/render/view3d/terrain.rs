@@ -24,6 +24,7 @@
 //! ([`varif_core::STEP_METRES`] a step) and positions are 2 m a cell, from
 //! the chunk's top-left corner: x east, y up, z south.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use varif_core::{
@@ -201,8 +202,8 @@ fn hex_rgb(hex: &str) -> [u8; 3] {
 }
 
 /// A chunk's terrain mesh, ready to hand to the GPU: triangles over
-/// `positions`, with a flat face normal, an unshaded palette colour index, a
-/// surface material ID and surface flags per vertex.
+/// `positions`, with a normal, an unshaded palette colour index, a surface
+/// material ID and surface flags per vertex.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TerrainMesh {
     pub positions: Vec<[f32; 3]>,
@@ -239,10 +240,54 @@ impl TerrainMesh {
         surface_id: u16,
         flags: u8,
     ) {
-        for at in corners {
+        self.curved(corners, [normal; 3], colour, surface_id, flags);
+    }
+
+    /// A triangle with a normal at each corner, so that light runs smoothly
+    /// over it into the next.
+    fn curved(
+        &mut self,
+        corners: [[f32; 3]; 3],
+        normals: [[f32; 3]; 3],
+        colour: u8,
+        surface_id: u16,
+        flags: u8,
+    ) {
+        for (at, normal) in corners.into_iter().zip(normals) {
             let index = self.vertex(at, normal, colour, surface_id, flags);
             self.indices.push(index);
         }
+    }
+
+    /// The mesh cut into square tiles `side` metres across, each triangle
+    /// going to the tile its middle is in, so that the tiles out of sight need
+    /// not be drawn.
+    pub(crate) fn tiles(&self, side: f32) -> Vec<TerrainMesh> {
+        let mut tiles: BTreeMap<(i32, i32), (TerrainMesh, BTreeMap<u32, u32>)> = BTreeMap::new();
+        for triangle in self.indices.as_chunks::<3>().0 {
+            let middle = |axis: usize| {
+                let sum: f32 = triangle
+                    .iter()
+                    .map(|&i| self.positions[i as usize][axis])
+                    .sum();
+                (sum / (3.0 * side)).floor() as i32
+            };
+            let (tile, moved) = tiles.entry((middle(0), middle(2))).or_default();
+            for &i in triangle {
+                let index = *moved.entry(i).or_insert_with(|| {
+                    let i = i as usize;
+                    tile.vertex(
+                        self.positions[i],
+                        self.normals[i],
+                        self.colours[i],
+                        self.surface_ids[i],
+                        self.flags[i],
+                    )
+                });
+                tile.indices.push(index);
+            }
+        }
+        tiles.into_values().map(|(tile, _)| tile).collect()
     }
 
     /// The triangles, as corner positions.
@@ -267,12 +312,9 @@ fn smooth(a: (i16, u8), b: (i16, u8)) -> bool {
     }
 }
 
-/// The height, in steps, of cell `(x, y)` at the corner `(x + kx, y + ky)`.
-fn corner(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> f32 {
-    let me = n.cell(x, y);
-    if me.1 & FLAT != 0 {
-        return f32::from(me.0);
-    }
+/// The cells joined to cell `(x, y)` round the corner `(x + kx, y + ky)` by
+/// smooth links, itself among them.
+fn joined(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> impl Iterator<Item = (i32, i32)> {
     let (px, py) = (x + kx, y + ky);
     // The four cells around the corner, in order round it.
     let ring = [(px - 1, py - 1), (px, py - 1), (px, py), (px - 1, py)];
@@ -281,7 +323,6 @@ fn corner(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> f32 {
         .iter()
         .position(|&c| c == (x, y))
         .expect("a cell is around its own corner");
-    // The cells joined to this one round the corner, by smooth links.
     let mut joined = [false; 4];
     joined[start] = true;
     let mut grew = true;
@@ -296,7 +337,18 @@ fn corner(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> f32 {
             }
         }
     }
-    let group: Vec<(i16, u8)> = (0..4).filter(|&i| joined[i]).map(|i| cells[i]).collect();
+    (0..4).filter(move |&i| joined[i]).map(move |i| ring[i])
+}
+
+/// The height, in steps, of cell `(x, y)` at the corner `(x + kx, y + ky)`.
+fn corner(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> f32 {
+    let me = n.cell(x, y);
+    if me.1 & FLAT != 0 {
+        return f32::from(me.0);
+    }
+    let group: Vec<(i16, u8)> = joined(n, x, y, kx, ky)
+        .map(|(cx, cy)| n.cell(cx, cy))
+        .collect();
     let flats: Vec<i16> = group
         .iter()
         .filter(|cell| cell.1 & FLAT != 0)
@@ -369,29 +421,59 @@ pub fn mesh_chunk(n: &Neighbourhood, _palette: &Palette, colours: &TerrainColour
             y as f32 * CELL_METRES,
         ]
     };
+    // The corners of the chunk's cells and of the ring round them, and the
+    // way each of those cells faces, longer the more ground it covers.
+    let place = |x: i32, y: i32| ((y + 1) * (SIDE + 2) + x + 1) as usize;
+    let ringed = || (-1..=SIDE).flat_map(|y| (-1..=SIDE).map(move |x| (x, y)));
+    let heights: Vec<[f32; 4]> = ringed().map(|(x, y)| corners(n, x, y)).collect();
+    let positions = |x: i32, y: i32| {
+        let [nw, ne, se, sw] = heights[place(x, y)];
+        [
+            at(x, y, nw),
+            at(x + 1, y, ne),
+            at(x + 1, y + 1, se),
+            at(x, y + 1, sw),
+        ]
+    };
+    let facing: Vec<[f32; 3]> = ringed()
+        .map(|(x, y)| {
+            let [nw, ne, se, sw] = positions(x, y);
+            let a = cross(sub(sw, nw), sub(se, nw));
+            let b = cross(sub(se, nw), sub(ne, nw));
+            [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+        })
+        .collect();
+    // The ground's own light: each corner faces the middle way of the cells
+    // joined there, so gentle ground is not a patchwork of lit and dark cells.
+    let normal_at = |x: i32, y: i32, (kx, ky): (i32, i32)| {
+        if n.cell(x, y).1 & FLAT != 0 {
+            return normalise(facing[place(x, y)]);
+        }
+        let sum = joined(n, x, y, kx, ky)
+            .map(|(cx, cy)| facing[place(cx, cy)])
+            .fold([0.0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+        normalise(sum)
+    };
     for y in 0..SIDE {
         for x in 0..SIDE {
-            let [nw, ne, se, sw] = corners(n, x, y);
-            let (pnw, pne, pse, psw) = (
-                at(x, y, nw),
-                at(x + 1, y, ne),
-                at(x + 1, y + 1, se),
-                at(x, y + 1, sw),
-            );
-            let a = cross(sub(psw, pnw), sub(pse, pnw));
-            let b = cross(sub(pse, pnw), sub(pne, pnw));
-            let normal = normalise([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+            let [pnw, pne, pse, psw] = positions(x, y);
+            let [nnw, nne, nse, nsw] =
+                [(0, 0), (1, 0), (1, 1), (0, 1)].map(|corner| normal_at(x, y, corner));
             let (base, surface_id, flags) = colours.top_surface(n.centre(), x as u32, y as u32);
-            mesh.triangle([pnw, psw, pse], normal, base, surface_id, flags);
-            mesh.triangle([pnw, pse, pne], normal, base, surface_id, flags);
+            for (corners, normals) in [
+                ([pnw, psw, pse], [nnw, nsw, nse]),
+                ([pnw, pse, pne], [nnw, nse, nne]),
+            ] {
+                mesh.curved(corners, normals, base, surface_id, flags);
+            }
         }
     }
     // The east and south edge of every cell, the chunk's far borders
     // included: the west and north ones belong to the chunks there.
     for y in 0..SIDE {
         for x in 0..SIDE {
-            let here = corners(n, x, y);
-            let east = corners(n, x + 1, y);
+            let here = heights[place(x, y)];
+            let east = heights[place(x + 1, y)];
             edge_face(
                 &mut mesh,
                 n,
@@ -402,7 +484,7 @@ pub fn mesh_chunk(n: &Neighbourhood, _palette: &Palette, colours: &TerrainColour
                 (east[0], east[3]),
                 [1.0, 0.0, 0.0],
             );
-            let south = corners(n, x, y + 1);
+            let south = heights[place(x, y + 1)];
             edge_face(
                 &mut mesh,
                 n,
@@ -488,6 +570,7 @@ fn edge_face(
 mod tests {
     use super::*;
     use crate::render::view3d::ground::tests::slice_ground;
+    use bevy::math::Vec3;
     use varif_core::{RoadTrack, WorldGen};
 
     /// The triangles of the 2 × 2 chunks whose top-left one is `corner`,
@@ -648,6 +731,91 @@ mod tests {
             }
         }
         assert!(roads > 0, "the chunk at the road's start has road cells");
+    }
+
+    /// Two chunks meshed apart light the gentle ground on their border alike,
+    /// so that no seam shows; flat cells keep one normal.
+    #[test]
+    fn gentle_ground_is_lit_smoothly_over_a_chunks_border() {
+        let palette = Palette::bundled();
+        let gen = slice_ground();
+        let west = gen.roads.lines[0].start().chunk();
+        let east = ChunkCoord {
+            x: west.x + 1,
+            ..west
+        };
+        let [(a, near), (b, far)] = [west, east].map(|coord| {
+            let n = Neighbourhood::gather(coord, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
+            let mesh = mesh_chunk(
+                &n,
+                &palette,
+                &TerrainColours::new(&palette, &gen.maps.table),
+            );
+            (n, mesh)
+        });
+        // A cell's six vertices are its corners nw, sw, se, nw, se, ne.
+        let normal = |mesh: &TerrainMesh, x: i32, y: i32, corner: usize| {
+            Vec3::from(mesh.normals[(y * SIDE + x) as usize * 6 + corner])
+        };
+        let (mut met, mut curved) = (0, 0);
+        for y in 0..SIDE {
+            let (here, there) = (a.cell(SIDE - 1, y), a.cell(SIDE, y));
+            assert_eq!(there, b.cell(0, y));
+            if smooth(here, there) && here.1 & FLAT == 0 && there.1 & FLAT == 0 {
+                met += 1;
+                for (e, w) in [(5, 0), (2, 1)] {
+                    let gap = normal(&near, SIDE - 1, y, e).distance(normal(&far, 0, y, w));
+                    assert!(gap < 1e-4, "row {y}");
+                }
+            }
+            for x in 0..SIDE {
+                let corners = [0, 1, 2, 5].map(|corner| normal(&near, x, y, corner));
+                assert!(corners.iter().all(|n| (n.length() - 1.0).abs() < 1e-3));
+                let is_one = corners.iter().all(|n| *n == corners[0]);
+                assert!(is_one || a.cell(x, y).1 & FLAT == 0, "({x}, {y})");
+                curved += i32::from(!is_one);
+            }
+        }
+        assert!(
+            met > 0 && curved > 0,
+            "{met} rows meet, {curved} cells curve"
+        );
+    }
+
+    /// Cut into tiles, a mesh has the same triangles, each in one tile.
+    #[test]
+    fn tiles_hold_every_triangle_once() {
+        let palette = Palette::bundled();
+        let gen = slice_ground();
+        let coord = gen.roads.lines[0].start().chunk();
+        let n = Neighbourhood::gather(coord, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
+        let mesh = mesh_chunk(
+            &n,
+            &palette,
+            &TerrainColours::new(&palette, &gen.maps.table),
+        );
+        let tiles = mesh.tiles(16.0);
+        assert!(tiles.len() >= 16, "{} tiles", tiles.len());
+        let sorted = |mut all: Vec<[[u32; 3]; 3]>| {
+            all.sort_unstable();
+            all
+        };
+        let bits = |mesh: &TerrainMesh| -> Vec<[[u32; 3]; 3]> {
+            mesh.triangles()
+                .map(|t| t.map(|p| p.map(f32::to_bits)))
+                .collect()
+        };
+        assert_eq!(
+            sorted(tiles.iter().flat_map(bits).collect()),
+            sorted(bits(&mesh))
+        );
+        for tile in &tiles {
+            for axis in [0, 2] {
+                let along = || tile.positions.iter().map(|p| p[axis]);
+                let wide = along().fold(f32::MIN, f32::max) - along().fold(f32::MAX, f32::min);
+                assert!(wide <= 16.0 + 2.0 * CELL_METRES, "{wide} m across");
+            }
+        }
     }
 
     /// Walking across gentle ground, the height stood on meets at each
