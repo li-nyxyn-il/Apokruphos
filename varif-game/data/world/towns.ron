@@ -72,6 +72,7 @@
             "inn": (4, 3),
             "market": (8, 4),
             "palace": (14, 2),
+            "river-road": (10, 8),
             "stables": (2, 7),
         },
         notes: "PLACEHOLDER. Sthepenhall: a walled town entered from the west, with an upper town one step up.\nOrigin: the map position times 744 cells a map pixel (Casimir, 10 Dec 2026).",

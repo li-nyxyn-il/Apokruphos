@@ -99,6 +99,7 @@ impl World {
         person.died_on = Some(today);
         person.recruitable = false;
         person.captive = None;
+        person.sold = None;
         let name = person.name.clone();
         if self.conversation == Some(id) {
             self.conversation = None;

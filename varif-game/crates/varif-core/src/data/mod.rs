@@ -717,6 +717,9 @@ impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
             out_of_sight: false,
             captive: None,
             renowned: person.renowned,
+            slaver: person.slaver,
+            sold: None,
+            leaving: false,
             topics: person.topics,
         })
     }

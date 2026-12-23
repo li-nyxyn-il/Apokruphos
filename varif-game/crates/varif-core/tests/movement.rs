@@ -32,6 +32,7 @@ fn street() -> World {
         ("forum", 30),
         ("dock", 50),
         ("stables", 40),
+        ("river-road", 60),
         ("palace", 100),
     ]
     .into_iter()
