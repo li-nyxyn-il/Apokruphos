@@ -55,6 +55,7 @@ bevy = { version = "0.20", default-features = false, features = [
     "bevy_state",
     "bevy_winit",
     "bevy_window",
+    "custom_cursor",
     # Drawing
     "webgpu",
     "bevy_core_pipeline",
