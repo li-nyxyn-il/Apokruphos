@@ -59,6 +59,7 @@ fn grid(origin: (i32, i32), rows: &[&str], gate: (u32, u32), mode: StampMode) ->
         sites: [("gate".to_string(), gate)].into_iter().collect(),
         notes: String::new(),
         stamp: mode,
+        cliff: None,
     }
 }
 
@@ -317,9 +318,10 @@ fn every_site_reaches_a_gate_and_the_gate_reaches_the_road_on_the_ground() {
     let stamps = Stamps::of(192, &file, &maps);
     let mut ground = Ground::new(&maps, &roads, &stamps);
     for stamp in &stamps.stamps {
-        assert!(["sthepenhall", "yhlgrym"].contains(&stamp.place.as_str()));
+        assert!(["sthepenhall", "yhlgrym", "falls"].contains(&stamp.place.as_str()));
         let (lo, hi) = stamp.reserved_bounds();
-        let reached = ground.reach(&stamp.gate_cells(), (lo, hi));
+        // From the first gate alone, so that every gate joins the others.
+        let reached = ground.reach(&stamp.gate_cells()[..1], (lo, hi));
         for (site, &cell) in &stamp.sites {
             assert!(
                 reached.contains(&stamp.world_cell(cell)),
@@ -329,10 +331,10 @@ fn every_site_reaches_a_gate_and_the_gate_reaches_the_road_on_the_ground() {
         }
         // From the gate, the walk reaches the road's cell just past the
         // apron, where it leaves the town.
-        let other = if stamp.place == "yhlgrym" {
-            "atzhaim"
-        } else {
-            "falls"
+        let other = match stamp.place.as_str() {
+            "yhlgrym" => "atzhaim",
+            "falls" => "yhlgrym",
+            _ => "falls",
         };
         let (_, exit) = gate_exit(&file, &stamp.place, other).unwrap();
         let wide = (lo.offset(-2, -2), hi.offset(2, 2));

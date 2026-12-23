@@ -1416,10 +1416,10 @@ pub(crate) mod view {
         // Away to a place with no town to draw, and back in by the gate, as
         // arriving by road puts the party.
         let home = core(&app).party_at;
-        let falls = core(&app).find_place("falls").unwrap();
+        let pheo = core(&app).find_place("pheo").unwrap();
         {
             let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
-            world.party_at = falls;
+            world.party_at = pheo;
             world.party_site = None;
             world.party_pos = None;
         }

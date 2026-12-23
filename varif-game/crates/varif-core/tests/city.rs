@@ -98,17 +98,17 @@ fn the_party_walks_from_the_gate_to_the_palace_and_back() {
 #[test]
 fn off_a_city_there_is_nowhere_to_walk() {
     let mut world = first_leg();
-    let falls = world.find_place("falls").unwrap();
+    let pheo = world.find_place("pheo").unwrap();
     world
         .apply(Command::Travel {
-            to: falls,
+            to: pheo,
             time: GameMinutes::from_hours(1),
         })
         .unwrap();
     assert_eq!(world.party_site, None);
 
-    travel(&mut world, &["falls"]);
-    assert_eq!(world.party_at, falls);
+    travel(&mut world, &["pheo"]);
+    assert_eq!(world.party_at, pheo);
     assert_eq!(world.party_site, None);
     let before = world.clone();
     assert_eq!(

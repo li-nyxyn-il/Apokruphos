@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::character::fewest_coins;
+use crate::{HORSE, OX};
 
 /// One line of what the party's packs hold ([`World::party_pack`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,6 +118,12 @@ impl World {
         }
         let spares = self.party_carries(spare);
         if spares < count {
+            // An animal goes by its own name.
+            if spares == 0 && count == 1 {
+                if let Some(events) = self.turn_loose(&name) {
+                    return Ok(events);
+                }
+            }
             return Err(if self.party_carries(named) > spares {
                 CommandError::PartOfAStory(name)
             } else {
@@ -130,6 +137,23 @@ impl World {
             count,
             in_wagon,
         }])
+    }
+
+    /// Lets the party's living animal called `name` go for good.
+    fn turn_loose(&mut self, name: &str) -> Option<Vec<Event>> {
+        let mut ours = self
+            .party_animals(HORSE)
+            .chain(self.party_animals(OX))
+            .filter(|animal| animal.name == name);
+        let animal = ours.next()?.clone();
+        drop(ours);
+        self.animals.retain(|other| *other != animal);
+        let mut events = vec![Event::TurnedLoose {
+            name: animal.name,
+            mob: animal.mob,
+        }];
+        events.extend(self.settle_animals());
+        Some(events)
     }
 
     /// Everything in the party's packs but coins, each kind on one line.
@@ -184,7 +208,7 @@ impl World {
     /// is worth more than is still owed, whoever paid it gets the change, in
     /// the fewest coins. Each coin spent is consumed, as in
     /// [`World::party_spends`].
-    pub(super) fn party_pays(&mut self, copper: u32) -> (bool, Vec<Event>) {
+    pub(crate) fn party_pays(&mut self, copper: u32) -> (bool, Vec<Event>) {
         if self.party_purse() < copper {
             return (false, Vec::new());
         }

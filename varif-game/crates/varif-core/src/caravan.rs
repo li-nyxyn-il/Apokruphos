@@ -87,7 +87,21 @@ pub struct CaravanOffer {
 }
 
 impl World {
-    /// The caravans that leave from the town the party is in.
+    /// Whether the road to `to` leaves the party's town on its own side of
+    /// the cliff, where there is one.
+    fn gate_is_on_our_side(&self, to: PlaceId) -> bool {
+        let Some(side) = self.cliff_side() else {
+            return true;
+        };
+        let to_key = self.place(to).map(|place| place.key.as_str());
+        let here = self.place(self.party_at);
+        let gate = here.and_then(|here| here.site_cell(here.gate_for(to_key)?));
+        let grid = here.and_then(|here| here.grid.as_ref());
+        gate.and_then(|cell| grid?.cliff_side(cell)) == Some(side)
+    }
+
+    /// The caravans that leave from the town the party is in, and from its
+    /// side of the cliff where one cuts the town in two.
     pub fn caravans_here(&self) -> Vec<CaravanOffer> {
         let Some(here) = self.place(self.party_at) else {
             return Vec::new();
@@ -99,7 +113,11 @@ impl World {
             .filter(|line| line.from == here.key)
             .filter_map(|line| {
                 let to = self.find_place(&line.to)?;
-                let length = self.shortest_route(self.party_at, to)?.length;
+                let way = self.shortest_route(self.party_at, to)?;
+                if !self.gate_is_on_our_side(*way.stops.first()?) {
+                    return None;
+                }
+                let length = way.length;
                 Some(CaravanOffer {
                     to,
                     length,

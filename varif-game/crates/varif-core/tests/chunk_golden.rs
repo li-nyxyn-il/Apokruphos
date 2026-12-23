@@ -139,7 +139,8 @@ const PINNED_ROADS: [u64; 3] = [
 ];
 
 /// Chunks with the slice towns stamped on them (step 31): the ones holding
-/// each town's gate and each town's far corner.
+/// each town's gate and each town's far corner. The falls fit in one chunk,
+/// so theirs is pinned twice.
 #[test]
 fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
     let maps = placeholder_maps();
@@ -163,16 +164,19 @@ fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
     assert_eq!(digests, PINNED_STAMPS, "got {digests:#018X?}");
 }
 
-const PINNED_STAMPS: [u64; 4] = [
+const PINNED_STAMPS: [u64; 6] = [
     0x19F6_8C25_8A49_99DF,
     0x3B74_8C73_B6C1_6EE9,
     0xB9F0_96EE_0E3E_FA79,
     0xFC5E_2F0A_91D0_5C00,
+    0x74B2_803A_9D99_4748,
+    0x74B2_803A_9D99_4748,
 ];
 
 /// Chunks with props scattered on them (step 32): for each of the first
 /// five pinned chunks, its props and the whole chunk (blocking props show
-/// as blocked cells).
+/// as blocked cells). The second holds the falls, whose digests changed when
+/// they got a town grid (trade plan, Q7).
 #[test]
 fn pinned_scatter_gives_the_same_props_on_every_target() {
     let maps = placeholder_maps();
@@ -198,8 +202,8 @@ fn pinned_scatter_gives_the_same_props_on_every_target() {
 const PINNED_SCATTER: [u64; 10] = [
     0x8C39_3A29_4824_CF4E,
     0xED41_2D38_83AD_77F2,
-    0xC054_0B2D_8434_6229,
-    0x94E2_18EE_CFF6_0294,
+    0xF9D1_4573_8068_C422,
+    0x586F_907F_5A95_392C,
     0x9FC7_0876_722D_C332,
     0x8629_C925_4E0D_9C8D,
     0x3065_0A57_67F7_21EA,

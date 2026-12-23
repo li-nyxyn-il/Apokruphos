@@ -296,17 +296,24 @@ fn a_save_on_the_way_loads() {
     assert_eq!(loaded.ride, None);
 }
 
-/// check-data finds a line with nobody to ask, no road or a wrong day.
+/// check-data finds a line with nobody to ask, no road or a wrong day, or
+/// one that would go past the falls.
 #[test]
 fn a_bad_line_is_a_problem() {
     let world = world();
     let mut book = trade_book().clone();
     assert_eq!(book.problems(&world), Vec::<String>::new());
-    book.caravans[0].from = "falls".into();
+    book.caravans[0].from = "atzhaim".into();
     book.caravans[1].to = "nowhere".into();
     book.caravans[2].day = 3;
+    book.caravans[3].to = "sthepenhall".into();
     let problems = book.problems(&world).join("\n");
-    for words in ["no merchant", "there is none of", "never comes"] {
+    for words in [
+        "no merchant",
+        "there is none of",
+        "never comes",
+        "pass a cliff",
+    ] {
         assert!(problems.contains(words), "{words}: {problems}");
     }
 }

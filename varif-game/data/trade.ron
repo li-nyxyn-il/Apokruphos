@@ -49,7 +49,7 @@
         (place: "sthepenhall", cheap: ["peppers"], dear: ["timber", "metal"]),
         (place: "maphlamar", cheap: ["corn"], dear: ["peppers", "furs"]),
         (place: "yhlgrym", cheap: ["timber", "metal"], dear: ["salt", "peppers"]),
-        (place: "falls", dear: ["ration", "water", "firewood", "corn"]),
+        (place: "falls", dear: ["ration", "water", "firewood", "corn", "horse", "ox", "wagon"]),
         (place: "khoratzh", cheap: ["furs"]),
     ],
 
@@ -68,6 +68,10 @@
         (person: "stablehand-maphlia-leukes", stall: "stables", purse: 600, stock: {"horse": 4, "ox": 4, "wagon": 1}),
         (person: "stablehand-maphlia-mailes", stall: "stables", purse: 600, stock: {"horse": 6, "ox": 4, "wagon": 2}),
         (person: "stablehand-shentzlia-lyllyth", stall: "stables", purse: 600, stock: {"horse": 4, "ox": 4, "wagon": 1}),
+        // The two at the falls ask half as much again and pay a fifth, since
+        // no horse can be taken up or down the cliff to anyone else.
+        (person: "stablehand-maphlia-saemis", stall: "foot-stables", purse: 600, pays: 20, stock: {"horse": 6, "ox": 4, "wagon": 1}),
+        (person: "stablehand-maphlia-heidrian", stall: "top-stables", purse: 600, pays: 20, stock: {"horse": 6, "ox": 4, "wagon": 1}),
         (person: "ishvael", stall: "market", purse: 200, stock: {
             "salt": 12, "peppers": 8, "ration": 20,
         }),
@@ -92,8 +96,8 @@
 
     // The roads merchants' caravans go, one way each. One leaves every third
     // day; `day` says which of the three. Any merchant in `from` can be asked
-    // for places. The falls has nobody to ask until its stables are built
-    // (plan track Q7), so none leaves from there yet.
+    // for places. None passes the falls: one ends there, and another leaves from
+    // the other side of the cliff.
     // PLACEHOLDER: which roads, and which days.
     caravans: [
         (from: "sthepenhall", to: "falls", day: 0),
@@ -101,5 +105,7 @@
         (from: "maphlamar", to: "sthepenhall", day: 0),
         (from: "yhlgrym", to: "falls", day: 0),
         (from: "yhlgrym", to: "atzhaim", day: 1),
+        (from: "falls", to: "sthepenhall", day: 1),
+        (from: "falls", to: "yhlgrym", day: 1),
     ],
 )

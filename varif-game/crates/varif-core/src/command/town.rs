@@ -87,21 +87,21 @@ impl World {
         };
         let cells = walk.steps();
         let minutes = walk_minutes(cells);
+        let mut events = self.cross_cliff(start, cell)?;
         self.town_walk = Some(walk);
         self.party_site = None;
         self.party_pos = Some(CellPos::at_cell(start));
-        if cells == 0 {
-            return Ok(self.finish_town_walk());
-        }
-        match self.time_mode {
-            TimeMode::TurnBased => Ok(self.advance(minutes, AdvanceKind::Spend).events),
-            TimeMode::RealTime => Ok(vec![Event::WalkStarted {
+        events.extend(match self.time_mode {
+            _ if cells == 0 => self.finish_town_walk(),
+            TimeMode::TurnBased => self.advance(minutes, AdvanceKind::Spend).events,
+            TimeMode::RealTime => vec![Event::WalkStarted {
                 at,
                 to: cell,
                 cells,
                 minutes,
-            }]),
-        }
+            }],
+        });
+        Ok(events)
     }
 
     /// Moves the party's town walk and every NPC's `seconds` along, and

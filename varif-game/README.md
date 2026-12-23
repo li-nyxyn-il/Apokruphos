@@ -371,6 +371,7 @@ These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
   - On horseback: 2 on a road, 1.5 on open ground and 2/3 on rough ground.
   - By caravan: 1.25 on a road, 1/2 on open ground and 1/4 on rough ground.
   - Riding takes a horse for each member, and a caravan of the party's own a wagon and two oxen. Stables in Maphlamar, Sthepenhall and Yhlgrym sell all three. The dev menu can set any mode.
+  - Neither horse, ox nor wagon can pass the cliff at the falls. There are stables above and below it. Goods beyond 40 a person go by pulley, a copper for each 100 weight.
 - **Fatigue,** by the game minute.
   - On foot it is half a point an hour, and on horseback or by caravan a quarter.
   - Those are times 100% on a road, 150% on open ground and 200% on rough ground.

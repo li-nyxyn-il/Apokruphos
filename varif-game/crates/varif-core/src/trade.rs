@@ -167,6 +167,10 @@ pub struct Merchant {
     /// What they deal in, and how many a full stall holds. Zero is something
     /// they buy but do not usually have.
     pub stock: BTreeMap<String, u32>,
+    /// What they pay, as a percentage of the base price, when it is not the
+    /// usual half. It is then the same wherever they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pays: Option<u32>,
 }
 
 /// The whole of `data/trade.ron`.
@@ -319,6 +323,14 @@ impl TradeBook {
             };
             if world.shortest_route(from, to).is_none() {
                 problems.push(format!("{name} has no road to go by"));
+            }
+            let cut = |stop: &crate::PlaceId| {
+                let grid = world.place(*stop).and_then(|place| place.grid.as_ref());
+                grid.is_some_and(|grid| grid.cliff.is_some())
+            };
+            let way = world.shortest_route(from, to);
+            if way.is_some_and(|way| way.stops.iter().any(|stop| *stop != to && cut(stop))) {
+                problems.push(format!("{name} would have to pass a cliff"));
             }
             let trades_there = |merchant: &Merchant| {
                 world
