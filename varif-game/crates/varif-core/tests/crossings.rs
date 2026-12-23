@@ -244,21 +244,13 @@ fn the_party_cannot_set_out_over_a_crossing_closed_to_its_mode() {
         })
     };
 
-    world
-        .apply(Command::SetTravelMode {
-            mode: TravelMode::Caravan,
-        })
-        .unwrap();
+    common::travel_by(&mut world, TravelMode::Caravan);
     assert_eq!(
         go(&mut world.clone()),
         Err(CommandError::CrossingClosed("home-ford".into()))
     );
 
-    world
-        .apply(Command::SetTravelMode {
-            mode: TravelMode::OnFoot,
-        })
-        .unwrap();
+    common::travel_by(&mut world, TravelMode::OnFoot);
     assert!(go(&mut world.clone()).is_ok());
 
     set_state(&mut world, "home-ford", CrossingState::Destroyed);

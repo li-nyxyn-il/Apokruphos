@@ -201,8 +201,7 @@ impl World {
 
     /// The horse `id` rides into a fight on (C7): their own, while the party
     /// travels on horseback. Someone without a living horse fights on foot.
-    /// PLACEHOLDER until stables sell horses (trade plan, Q6): the party can
-    /// still travel on horseback without owning any.
+    /// Only the dev menu can have a party ride that has too few.
     pub(crate) fn mount_for(&self, id: PersonId) -> Option<Mount> {
         if self.travel_mode != TravelMode::Horse {
             return None;
@@ -816,11 +815,10 @@ impl World {
 
     /// Writes each party horse back from the fight (C7): its health,
     /// fatigue, resilience and new wounds. A horse that bolted or was led
-    /// off comes back after. A killed one is dead, and if the party was
-    /// riding it goes on foot (combat spec 9).
+    /// off comes back after. A killed one is dead, and a party that was
+    /// riding goes on foot (combat spec 9), unless it has a horse to spare.
     fn write_back_horses(&mut self, active: &ActiveFight) -> Vec<Event> {
         let mut events = Vec::new();
-        let mut any_killed = false;
         for (key, id) in &active.people {
             let Some(mount) = active.fight.fighter(*key).and_then(|f| f.mount.as_ref()) else {
                 continue;
@@ -839,7 +837,6 @@ impl World {
             if mount.state == MountState::Killed {
                 horse.dead = true;
                 horse.health = 0;
-                any_killed = true;
                 events.push(Event::HorseKilled {
                     rider: *id,
                     name: animal.name.clone(),
@@ -848,12 +845,13 @@ impl World {
                 horse.health = mount.health.max(1).min(mount.max_health);
             }
         }
-        if any_killed && self.travel_mode == TravelMode::Horse {
-            self.travel_mode = TravelMode::OnFoot;
-            events.push(Event::TravelModeChanged {
-                mode: TravelMode::OnFoot,
-            });
+        for (key, id) in &active.people {
+            let ours = active.fight.fighter(*key).map(|f| f.side) == Some(Side::PARTY);
+            if ours && self.people.get(id.index()).is_some_and(|p| p.dead) {
+                self.keep_animals_of(*id);
+            }
         }
+        events.extend(self.settle_animals());
         events
     }
 }

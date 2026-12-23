@@ -570,6 +570,19 @@ pub fn event_line(world: &World, event: &Event) -> String {
             "The fight is won. {} fallen wait for your choice: fate kill, rob, capture or leave.",
             fighters.len()
         ),
+        Event::AnimalBought { name, mob, owner } => format!(
+            "The {} is called {name}, and is {}'s.",
+            mob.name().to_lowercase(),
+            person_name(world, *owner)
+        ),
+        Event::WagonLeft { on_the_road: false } => "The wagon is left standing here.".to_string(),
+        Event::WagonLeft { on_the_road: true } => format!(
+            "The wagon is left standing on the road. It will be there for {} days.",
+            crate::WAGON_STANDS_MINUTES / (24 * 60)
+        ),
+        Event::WagonLost => {
+            "  The wagon left on the road is gone, and all that was in it.".to_string()
+        }
         Event::CaravanJoined { to, paid, guard } => {
             let place = world.place_name(*to);
             match guard {
@@ -614,6 +627,10 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 let lines: Vec<String> = side
                     .iter()
                     .map(|(key, count)| {
+                        // One animal of the party's own goes by its name.
+                        if let Some((_, name)) = key.split_once('/') {
+                            return name.to_string();
+                        }
                         let label = crate::trade_book()
                             .good(key)
                             .map_or(key.as_str(), |good| good.label.as_str());
@@ -691,8 +708,13 @@ pub fn event_line(world: &World, event: &Event) -> String {
             "{} takes the {item} off the {slot} and puts it back in the pack.",
             person_name(world, *person)
         ),
-        Event::Dropped { item, count: 1 } => format!("The party leaves the {item} behind."),
-        Event::Dropped { item, count } => format!("The party leaves {item} ×{count} behind."),
+        Event::Dropped {
+            item,
+            count,
+            in_wagon: true,
+        } => format!("The party leaves {item} ×{count} in the wagon."),
+        Event::Dropped { item, count: 1, .. } => format!("The party leaves the {item} behind."),
+        Event::Dropped { item, count, .. } => format!("The party leaves {item} ×{count} behind."),
         Event::Used { person, item } => {
             format!("{} uses the {item}.", person_name(world, *person))
         }

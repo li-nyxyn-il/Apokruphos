@@ -244,9 +244,9 @@ pub enum Command {
     /// where its journey set out (C2 step 36). Takes no time: the step onto
     /// the road cell was paid with [`Command::StepOffRoad`].
     ReturnToRoad { walked: Distance },
-    /// Travel from now on in `mode`: on foot, on horseback or by caravan.
-    /// ASSUMPTION: every mode is open to the party; mounts and wagons are
-    /// not items yet.
+    /// Travel from now on in `mode`: on foot, on horseback, which takes a
+    /// horse for each member, or by caravan, which takes a wagon at hand and
+    /// two oxen ([`World::missing_for`]).
     SetTravelMode { mode: TravelMode },
     /// Give up the party's places in the caravan it rides with, in a town
     /// or on the road ([`crate::caravan`]).
@@ -637,8 +637,10 @@ impl World {
                 if self.ride.is_some() {
                     return Err(CommandError::InCaravan);
                 }
-                self.travel_mode = mode;
-                Ok(vec![Event::TravelModeChanged { mode }])
+                if let Some(missing) = self.missing_for(mode) {
+                    return Err(CommandError::CannotTravel(missing));
+                }
+                Ok(self.change_travel_mode(mode))
             }
             Command::LeaveCaravan => self.leave_caravan(),
             Command::Walk { to } => self.walk(to),

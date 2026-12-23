@@ -1,10 +1,20 @@
 //! Buying and selling ([`crate::trade`]).
 
 use super::*;
+use crate::mob::{mob, Animal};
+use crate::stable::Wagon;
 use crate::trade::{
     asking_price, is_coin, paying_price, regard_percent, trade_book, Merchant, Offer, PackLine,
-    ShutWhy, Stall, TradeView, Ware, DEAL_MINUTES, STALLS_OPEN, STALLS_SHUT,
+    ShutWhy, StableGood, Stall, TradeView, Ware, DEAL_MINUTES, STALLS_OPEN, STALLS_SHUT,
 };
+
+/// What `animal` brings, when a sound one would bring `price`: less by the
+/// share of its health it is short of.
+fn hurt_price(price: u32, animal: &Animal) -> u32 {
+    let full = mob(&animal.mob).map_or(1, |def| def.health.max(1));
+    let left = animal.condition.health.min(full);
+    (u64::from(price) * u64::from(left) / u64::from(full)) as u32
+}
 
 /// A merchant the party can trade with now.
 struct OpenStall {
@@ -15,7 +25,8 @@ struct OpenStall {
 }
 
 impl OpenStall {
-    /// What the merchant asks for one, and pays for one.
+    /// What the merchant asks for one, and pays for one. An animal of the party's own brings less the worse it is hurt
+    /// ([`hurt_price`]).
     fn prices(&self, good: &str) -> Option<(u32, u32)> {
         let book = trade_book();
         let base = book.good(good)?.base_price();
@@ -134,7 +145,46 @@ impl World {
                     name: item.name.clone(),
                     count: item.count,
                     offer,
+                    packed: true,
                 }),
+            }
+        }
+        for good in book.goods.iter().filter(|good| good.stable.is_some()) {
+            if !open.merchant.stock.contains_key(&good.key) {
+                continue;
+            }
+            let (_, pays) = open.prices(&good.key).unwrap_or_default();
+            let mut line = |name: String, count: u32, key: String, price: u32| {
+                pack.push(PackLine {
+                    name,
+                    count,
+                    offer: match price {
+                        0 => Offer::NotWorthACopper,
+                        _ => Offer::Pays { good: key, price },
+                    },
+                    packed: false,
+                });
+            };
+            match good.stable.as_ref() {
+                Some(StableGood::Animal(kind)) => {
+                    for animal in self.party_animals(kind.as_str()) {
+                        line(
+                            format!("{} ({})", animal.name, good.label.to_lowercase()),
+                            1,
+                            format!("{}/{}", good.key, animal.name),
+                            hurt_price(pays, animal),
+                        );
+                    }
+                }
+                Some(StableGood::Wagon) if self.wagons_at_hand() > 0 => {
+                    line(
+                        good.label.clone(),
+                        self.wagons_at_hand(),
+                        good.key.clone(),
+                        pays,
+                    );
+                }
+                _ => {}
             }
         }
         Ok(TradeView {
@@ -144,6 +194,29 @@ impl World {
             merchant_purse: open.stall.copper(),
             party_purse: self.party_purse(),
         })
+    }
+
+    /// Where in [`World::animals`] the party's living animal `name` is, when
+    /// it is what the good `kind` is.
+    fn animal_for_sale(&self, kind: &str, name: &str) -> Option<usize> {
+        let Some(StableGood::Animal(mob)) = &trade_book().good(kind)?.stable else {
+            return None;
+        };
+        let animal = self.party_animals(mob.as_str()).find(|a| a.name == name)?;
+        self.animals.iter().position(|other| other == animal)
+    }
+
+    /// Hands over `count` of the wagons at hand, one being driven last.
+    fn sell_wagons(&mut self, count: u32) {
+        self.unload_wagons();
+        for _ in 0..count {
+            let here = Some(self.party_spot());
+            let standing = self.wagons.iter().position(|wagon| wagon.stands == here);
+            let driven = || self.wagons.iter().position(|wagon| wagon.stands.is_none());
+            if let Some(index) = standing.or_else(driven) {
+                self.wagons.remove(index);
+            }
+        }
     }
 
     /// Closes a deal: everything in `buy` and `sell`, by good key, for the
@@ -169,10 +242,12 @@ impl World {
         // and there are far too few goods for the sum not to.
         let (mut cost, mut worth) = (0u64, 0u64);
         for (key, _) in buy.iter().chain(&sell) {
-            if book.good(key).is_none() {
+            // An animal of the party's own is sold under its name.
+            let kind = key.split_once('/').map_or(key.as_str(), |(kind, _)| kind);
+            if book.good(kind).is_none() {
                 return Err(CommandError::UnknownGood(key.clone()));
             }
-            if !open.merchant.stock.contains_key(key) {
+            if !open.merchant.stock.contains_key(kind) {
                 return Err(CommandError::NotDealtIn {
                     person: id,
                     good: key.clone(),
@@ -180,6 +255,9 @@ impl World {
             }
         }
         for (key, count) in &buy {
+            if book.good(key).is_none() {
+                return Err(CommandError::UnknownGood(key.clone()));
+            }
             let left = open.stall.left(key);
             if left < *count {
                 return Err(CommandError::NotEnoughStock {
@@ -191,8 +269,26 @@ impl World {
             cost += u64::from(*count) * u64::from(price);
         }
         for (key, count) in &sell {
+            if let Some((kind, name)) = key.split_once('/') {
+                let animal = self
+                    .animal_for_sale(kind, name)
+                    .filter(|_| *count == 1)
+                    .ok_or_else(|| CommandError::NotCarrying(name.to_string()))?;
+                let (_, price) = open.prices(kind).expect("the good was checked");
+                let price = hurt_price(price, &self.animals[animal]);
+                if price == 0 {
+                    return Err(CommandError::NotWorthACopper(kind.to_string()));
+                }
+                worth += u64::from(price);
+                continue;
+            }
             let good = book.good(key).expect("the good was checked");
-            if self.party_carries(|item| good.is(item)) < *count {
+            let has = match good.stable {
+                Some(StableGood::Wagon) => self.wagons_at_hand(),
+                Some(StableGood::Animal(_)) => 0,
+                None => self.party_carries(|item| good.is(item)),
+            };
+            if has < *count {
                 return Err(CommandError::NotCarrying(good.label.clone()));
             }
             let (_, price) = open.prices(key).expect("the good was checked");
@@ -215,7 +311,18 @@ impl World {
 
         // Nothing below can be refused.
         for (key, count) in &sell {
+            if let Some((kind, name)) = key.split_once('/') {
+                let animal = self.animal_for_sale(kind, name);
+                self.animals.remove(animal.expect("the animal was checked"));
+                open.stall.add(kind, 1);
+                continue;
+            }
             let good = book.good(key).expect("the good was checked");
+            if good.stable.is_some() {
+                self.sell_wagons(*count);
+                open.stall.add(key, *count);
+                continue;
+            }
             self.take_from_party(*count, |item| good.is(item));
             open.stall.add(key, *count);
         }
@@ -223,8 +330,25 @@ impl World {
         self.give_change(player, earned);
         open.stall.add_copper(paid);
         open.stall.take_copper(earned);
+        let mut animals = Vec::new();
         for (key, count) in &buy {
-            let mut item = book.good(key).expect("the good was checked").item.clone();
+            let good = book.good(key).expect("the good was checked");
+            if let Some(stable) = &good.stable {
+                for _ in 0..*count {
+                    match stable {
+                        StableGood::Animal(kind) => {
+                            animals.extend(self.give_animal(kind, PersonId(player as u32)));
+                        }
+                        StableGood::Wagon => self.wagons.push(Wagon {
+                            stands: Some(self.party_spot()),
+                            ..Wagon::default()
+                        }),
+                    }
+                }
+                open.stall.take(key, *count);
+                continue;
+            }
+            let mut item = good.item.clone();
             item.count = *count;
             self.sheet_mut(player)?.carry(item);
             open.stall.take(key, *count);
@@ -239,6 +363,18 @@ impl World {
             earned,
         }];
         events.extend(consumed);
+        // Shared out first, so that each is said to be its rider's.
+        let settled = self.settle_animals();
+        for name in animals {
+            if let Some(animal) = self.animals.iter().find(|animal| animal.name == name) {
+                events.push(Event::AnimalBought {
+                    name,
+                    mob: animal.mob.clone(),
+                    owner: animal.owner,
+                });
+            }
+        }
+        events.extend(settled);
         events.extend(self.advance(DEAL_MINUTES, AdvanceKind::Spend).events);
         Ok(events)
     }

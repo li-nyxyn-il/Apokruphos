@@ -112,6 +112,18 @@ pub struct Good {
     pub label: String,
     /// One of it. Its value is the base price.
     pub item: Item,
+    /// Set for what a stable sells, which goes in nobody's pack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stable: Option<StableGood>,
+}
+
+/// What a stable sells.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StableGood {
+    /// An animal of this species, full grown and broken in. The party sells
+    /// its own one by one, each under the good's key, `/` and its name.
+    Animal(crate::mob::MobId),
+    Wagon,
 }
 
 impl Good {
@@ -121,7 +133,7 @@ impl Good {
 
     /// True when `item` is this good and may be sold.
     pub fn is(&self, item: &Item) -> bool {
-        !item.story && self.item.stacks_with(item)
+        self.stable.is_none() && !item.story && self.item.stacks_with(item)
     }
 }
 
@@ -231,6 +243,16 @@ impl TradeBook {
             }
             if good.base_price() == 0 {
                 problems.push(format!("the good \"{key}\" has no price"));
+            }
+            match &good.stable {
+                Some(StableGood::Animal(id)) => match crate::mob::mob(id) {
+                    Some(def) if def.family == crate::mob::Family::WorkingAnimal => {}
+                    _ => problems.push(format!("the good \"{key}\" is no working animal")),
+                },
+                Some(StableGood::Wagon) | None => {}
+            }
+            if key.contains('/') {
+                problems.push(format!("the good \"{key}\" has a / in its key"));
             }
             if good.item.count != 1 {
                 problems.push(format!("the good \"{key}\" must be one item"));
@@ -513,6 +535,8 @@ pub struct PackLine {
     pub name: String,
     pub count: u32,
     pub offer: Offer,
+    /// False for an animal or a wagon, which cannot be dropped.
+    pub packed: bool,
 }
 
 /// Everything a trade screen shows.

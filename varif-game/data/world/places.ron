@@ -25,8 +25,9 @@
             (key: "farms", name: "Farms", kind: Landmark),
             (key: "market", name: "Market", kind: Market),
             (key: "palace", name: "Palace", kind: Palace),
+            (key: "stables", name: "Stables", kind: Landmark),
         ],
-        notes: "gate: ASSUMPTION: one gate for both roads.\nnedia: The towers and courtyards on the nedia hyl. ASSUMPTION: the tongues it teaches.\ninn: ASSUMPTION\nfarms: The farms scattered about the Krypt.\nmarket: ASSUMPTION\npalace: ASSUMPTION",
+        notes: "gate: ASSUMPTION: one gate for both roads.\nnedia: The towers and courtyards on the nedia hyl. ASSUMPTION: the tongues it teaches.\ninn: ASSUMPTION\nfarms: The farms scattered about the Krypt.\nmarket: ASSUMPTION\npalace: ASSUMPTION\nstables: ASSUMPTION",
     ),
     (
         key: "falls",
@@ -131,8 +132,9 @@
             (key: "estate", name: "Pentor Palace", kind: Residence),
             (key: "inn", name: "Inn", kind: Inn),
             (key: "market", name: "Market", kind: Market),
+            (key: "stables", name: "Stables", kind: Landmark),
         ],
-        notes: "Seat of Governor of Phorva, and home of the Palace. Its inner district holds a Krypt of Khaska with the Khaskylil's tower. Not a city of the Road.\ngate: ASSUMPTION\nkrypt: In the inner district: towers, a library, a cathedral.\ninn: ASSUMPTION\nmarket: ASSUMPTION",
+        notes: "Seat of Governor of Phorva, and home of the Palace. Its inner district holds a Krypt of Khaska with the Khaskylil's tower. Not a city of the Road.\ngate: ASSUMPTION\nkrypt: In the inner district: towers, a library, a cathedral.\ninn: ASSUMPTION\nmarket: ASSUMPTION\nstables: ASSUMPTION",
     ),
     (
         key: "klate",
@@ -174,8 +176,9 @@
             (key: "forum", name: "Forum", kind: Landmark),
             (key: "dock", name: "Dock", kind: Landmark),
             (key: "inn", name: "Inn", kind: Inn),
+            (key: "stables", name: "Stables", kind: Landmark),
         ],
-        notes: "A town of Yhlmahni, on the southwestern outskirt of Maphlia, and counted in Maphlia (Casimir, 1 Dec 2026).\ngate: ASSUMPTION\npalace: ASSUMPTION\nmarket: ASSUMPTION\nforum: ASSUMPTION\ndock: ASSUMPTION\ninn: ASSUMPTION",
+        notes: "A town of Yhlmahni, on the southwestern outskirt of Maphlia, and counted in Maphlia (Casimir, 1 Dec 2026).\ngate: ASSUMPTION\npalace: ASSUMPTION\nmarket: ASSUMPTION\nforum: ASSUMPTION\ndock: ASSUMPTION\ninn: ASSUMPTION\nstables: ASSUMPTION",
     ),
     (
         key: "atzch-midili",
