@@ -167,7 +167,7 @@ fn waiting_ends_it_within_ten_days_from_every_start() {
     friendless(&mut base);
     let player = base.player_id().unwrap();
     sheet(&mut base, player).inventory.clear();
-    let captor = person(&base, "jonnoj");
+    let captor = person(&base, "jhonnohj");
     for at in 0..base.places.len() as u32 {
         let place = varif_core::PlaceId(at);
         for hour in [0, 5, 6, 13, 23] {
@@ -219,7 +219,7 @@ fn what_is_kept_for_the_party_comes_back_however_it_ends() {
         for how in ["wait", "rescue", "escape", "talk", "ransom", "let go"] {
             let mut world = start();
             let player = world.player_id().unwrap();
-            let captor = person(&world, "jonnoj");
+            let captor = person(&world, "jhonnohj");
             let friend = person(&world, "hest");
             load_up(&mut world);
             let before = sheet(&mut world, player).clone();
@@ -315,7 +315,7 @@ fn the_dead_do_not_come_to_the_rescue() {
 fn a_save_made_while_held_loads() {
     let mut world = start();
     load_up(&mut world);
-    let captor = person(&world, "jonnoj");
+    let captor = person(&world, "jhonnohj");
     capture(&mut world, CaptorKind::Family, Some(captor), vec![]);
     choose(&mut world, CaptiveChoice::Escape).unwrap();
     let text = GameSave::new(&world, None, &TerrainEdits::default())
@@ -382,7 +382,7 @@ fn jumping_the_clock_does_not_skip_the_way_out() {
 #[test]
 fn there_is_one_choice_a_day() {
     let mut world = start();
-    let captor = person(&world, "jonnoj");
+    let captor = person(&world, "jhonnohj");
     set_attitude(&mut world, captor, 20);
     capture(&mut world, CaptorKind::Family, Some(captor), vec![]);
     choose(&mut world, CaptiveChoice::Talk).unwrap();
@@ -530,7 +530,7 @@ fn a_captive_goes_nowhere() {
         Command::MakeCamp,
         Command::Sleep,
         Command::BeginFight {
-            person: person(&world, "jonnoj"),
+            person: person(&world, "jhonnohj"),
         },
     ] {
         let before = world.clone();
@@ -560,11 +560,11 @@ fn a_lost_fight_takes_the_player_and_every_fallen_companion() {
         for id in party.iter().chain([&player]) {
             sheet(&mut world, *id).health = 1;
         }
-        let foe = person(&world, "jonnoj");
+        let foe = person(&world, "jhonnohj");
         let (at, site) = (world.party_at, world.party_site);
-        let jonnoj = &mut world.people[foe.index()];
-        jonnoj.schedule = Default::default();
-        (jonnoj.at, jonnoj.site) = (at, site);
+        let jhonnohj = &mut world.people[foe.index()];
+        jhonnohj.schedule = Default::default();
+        (jhonnohj.at, jhonnohj.site) = (at, site);
         world.apply(Command::BeginFight { person: foe }).unwrap();
         let table = DefeatTable {
             player: only(player_fate),

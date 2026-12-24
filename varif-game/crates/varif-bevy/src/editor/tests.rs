@@ -17,14 +17,14 @@ fn index_of(state: &EditorState, key: &str) -> usize {
 fn saving_a_main_file_person_marks_it_saved_and_says_it_is_shadowed() {
     let dir = scratch_dir();
     let mut state = state_in(&dir);
-    let at = index_of(&state, "jonnoj");
+    let at = index_of(&state, "jhonnohj");
     assert!(state.is_unsaved_main_person(at));
 
     state.select(Some(at));
     state.people[at].sheet.as_mut().unwrap().age += 1;
     state.save();
 
-    assert!(person_path(&dir, "jonnoj").exists(), "{}", state.status);
+    assert!(person_path(&dir, "jhonnohj").exists(), "{}", state.status);
     assert!(state.status.contains("world/cast.ron is now shadowed"));
     assert!(!state.is_unsaved_main_person(at));
     assert!(!state.edited[at]);
@@ -34,11 +34,11 @@ fn saving_a_main_file_person_marks_it_saved_and_says_it_is_shadowed() {
 fn renaming_a_saved_person_moves_the_file() {
     let dir = scratch_dir();
     let mut state = state_in(&dir);
-    let at = index_of(&state, "jonnoj");
+    let at = index_of(&state, "jhonnohj");
     state.select(Some(at));
     state.people[at].name = "Changed".to_string();
     state.save();
-    assert!(person_path(&dir, "jonnoj").exists(), "{}", state.status);
+    assert!(person_path(&dir, "jhonnohj").exists(), "{}", state.status);
 
     state.people[at].key = "jonno-moved".to_string();
     state.dirty = true;
@@ -49,13 +49,13 @@ fn renaming_a_saved_person_moves_the_file() {
         "{}",
         state.status
     );
-    assert!(!person_path(&dir, "jonnoj").exists(), "{}", state.status);
+    assert!(!person_path(&dir, "jhonnohj").exists(), "{}", state.status);
     assert!(
-        state.status.contains("jonnoj.ron was removed"),
+        state.status.contains("jhonnohj.ron was removed"),
         "{}",
         state.status
     );
-    assert!(!is_saved(&state.disk, "jonnoj"));
+    assert!(!is_saved(&state.disk, "jhonnohj"));
     assert!(is_saved(&state.disk, "jonno-moved"));
 }
 
@@ -63,7 +63,7 @@ fn renaming_a_saved_person_moves_the_file() {
 fn renaming_an_unsaved_main_file_person_says_the_main_entry_remains() {
     let dir = scratch_dir();
     let mut state = state_in(&dir);
-    let at = index_of(&state, "jonnoj");
+    let at = index_of(&state, "jhonnohj");
     state.select(Some(at));
     state.people[at].key = "jonno-moved".to_string();
     state.dirty = true;
@@ -74,11 +74,11 @@ fn renaming_an_unsaved_main_file_person_says_the_main_entry_remains() {
         "{}",
         state.status
     );
-    assert!(!person_path(&dir, "jonnoj").exists());
+    assert!(!person_path(&dir, "jhonnohj").exists());
     assert!(
         state
             .status
-            .contains("entry for jonnoj in world/cast.ron still exists"),
+            .contains("entry for jhonnohj in world/cast.ron still exists"),
         "{}",
         state.status
     );
@@ -89,7 +89,7 @@ fn renaming_an_unsaved_main_file_person_says_the_main_entry_remains() {
 fn save_checks_for_itself_and_refuses_an_error() {
     let dir = scratch_dir();
     let mut state = state_in(&dir);
-    let at = index_of(&state, "jonnoj");
+    let at = index_of(&state, "jhonnohj");
     state.select(Some(at));
     state.refresh_problems();
     assert!(!state.has_error);
@@ -100,7 +100,7 @@ fn save_checks_for_itself_and_refuses_an_error() {
     state.save();
 
     assert!(state.has_error);
-    assert!(!person_path(&dir, "jonnoj").exists());
+    assert!(!person_path(&dir, "jhonnohj").exists());
 }
 
 /// Deleting a main file person who was never saved does nothing; once
@@ -109,7 +109,7 @@ fn save_checks_for_itself_and_refuses_an_error() {
 fn deleting_a_main_file_person_restores_the_original_only_once_saved() {
     let dir = scratch_dir();
     let mut state = state_in(&dir);
-    let at = index_of(&state, "jonnoj");
+    let at = index_of(&state, "jhonnohj");
     let original = state.people[at].clone();
     state.select(Some(at));
     let count = state.people.len();
@@ -123,7 +123,7 @@ fn deleting_a_main_file_person_restores_the_original_only_once_saved() {
 
     state.delete();
 
-    assert!(!person_path(&dir, "jonnoj").exists());
+    assert!(!person_path(&dir, "jhonnohj").exists());
     assert_eq!(state.people.len(), count);
     assert_eq!(state.people[at], original);
     assert!(state.is_unsaved_main_person(at));
@@ -157,18 +157,18 @@ fn a_new_person_is_dropped_by_delete_and_the_selection_moves() {
 fn a_duplicate_gets_a_new_key_and_saves_without_a_prior_check() {
     let dir = scratch_dir();
     let mut state = state_in(&dir);
-    let at = index_of(&state, "jonnoj");
+    let at = index_of(&state, "jhonnohj");
     state.select(Some(at));
     state.duplicate();
 
     let copy = state.selected.unwrap();
-    assert_eq!(state.people[copy].key, "jonnoj-copy");
+    assert_eq!(state.people[copy].key, "jhonnohj-copy");
     assert!(!state.from_file[copy]);
     assert!(state.edited[copy]);
 
     state.save();
     assert!(
-        person_path(&dir, "jonnoj-copy").exists(),
+        person_path(&dir, "jhonnohj-copy").exists(),
         "{}",
         state.status
     );
@@ -182,32 +182,35 @@ fn new_and_duplicate_skip_a_set_aside_file_and_save_refuses_its_key() {
     let dir = scratch_dir();
     fs::create_dir_all(logic::people_dir(&dir)).unwrap();
     let new_path = person_path(&dir, "new-npc");
-    let copy_path = person_path(&dir, "jonnoj-copy");
+    let copy_path = person_path(&dir, "jhonnohj-copy");
     fs::write(&new_path, "not ron").unwrap();
     fs::write(&copy_path, "not ron either").unwrap();
     let plain = people_from(TEST_MAIN, None, &[]).unwrap().len();
     let mut state = state_in(&dir);
     let mut broken: Vec<&str> = state.broken.iter().map(|b| b.0.as_str()).collect();
     broken.sort_unstable();
-    assert_eq!(broken, ["jonnoj-copy", "new-npc"]);
+    assert_eq!(broken, ["jhonnohj-copy", "new-npc"]);
     assert_eq!(state.people.len(), plain);
     assert!(state.status.contains("do not load"), "{}", state.status);
 
     state.new_person("yhlgrym", Some("gate"));
     assert_eq!(state.people[state.selected.unwrap()].key, "new-npc-2");
 
-    let at = index_of(&state, "jonnoj");
+    let at = index_of(&state, "jhonnohj");
     state.select(Some(at));
     state.duplicate();
-    assert_eq!(state.people[state.selected.unwrap()].key, "jonnoj-copy-2");
+    assert_eq!(state.people[state.selected.unwrap()].key, "jhonnohj-copy-2");
 
     // Typing a set-aside stem into the key is refused and touches nothing.
     let chosen = state.selected.unwrap();
-    state.people[chosen].key = "jonnoj-copy".to_string();
+    state.people[chosen].key = "jhonnohj-copy".to_string();
     state.dirty = true;
     state.save();
     assert!(state.has_error);
-    assert!(state.problems.iter().any(|p| p.contains("jonnoj-copy.ron")));
+    assert!(state
+        .problems
+        .iter()
+        .any(|p| p.contains("jhonnohj-copy.ron")));
     assert!(state.status.contains("Not saved"));
     assert_eq!(fs::read_to_string(&copy_path).unwrap(), "not ron either");
     assert_eq!(fs::read_to_string(&new_path).unwrap(), "not ron");

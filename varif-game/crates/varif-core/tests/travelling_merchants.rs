@@ -187,25 +187,27 @@ fn sheet_copper(world: &mut World, id: PersonId, copper: u32) {
 
 // ---- robbery -----------------------------------------------------------------
 
-/// Jonnoj beaten, with his fate to be chosen, carrying `pack`.
-fn jonnoj_beaten(pack: Vec<Item>) -> (World, PersonId) {
+/// Jhonnohj beaten, with his fate to be chosen, carrying `pack`.
+fn jhonnohj_beaten(pack: Vec<Item>) -> (World, PersonId) {
     let mut world = world();
-    let jonnoj = person(&world, "jonnoj");
-    stand_before(&mut world, jonnoj);
-    let sheet = world.people[jonnoj.index()].sheet.as_mut().unwrap();
+    let jhonnohj = person(&world, "jhonnohj");
+    stand_before(&mut world, jhonnohj);
+    let sheet = world.people[jhonnohj.index()].sheet.as_mut().unwrap();
     sheet.health = 1;
     for item in pack {
         sheet.carry(item);
     }
-    world.apply(Command::BeginFight { person: jonnoj }).unwrap();
+    world
+        .apply(Command::BeginFight { person: jhonnohj })
+        .unwrap();
     world.apply(Command::AutoResolve).unwrap();
-    (world, jonnoj)
+    (world, jhonnohj)
 }
 
 fn rob(world: &mut World) -> Vec<Event> {
     world
         .apply(Command::ChooseFate {
-            fighter: ActorKey::person("jonnoj"),
+            fighter: ActorKey::person("jhonnohj"),
             fate: Fate::Rob,
         })
         .unwrap()
@@ -225,12 +227,12 @@ fn a_robbery_takes_trade_goods_but_not_food_or_story_items() {
     let ration = goods("ration", 2);
     assert_ne!(ration.item_type, ItemType::Goods);
     let food = ration.name.clone();
-    let (mut world, jonnoj) = jonnoj_beaten(vec![goods("furs", 3), letter, ration]);
+    let (mut world, jhonnohj) = jhonnohj_beaten(vec![goods("furs", 3), letter, ration]);
     let player = world.player_id().unwrap();
     let had = held(&world, player, "Furs");
-    let left = held(&world, jonnoj, &food);
+    let left = held(&world, jhonnohj, &food);
     let worn = world
-        .person(jonnoj)
+        .person(jhonnohj)
         .unwrap()
         .sheet
         .as_ref()
@@ -244,24 +246,24 @@ fn a_robbery_takes_trade_goods_but_not_food_or_story_items() {
         .find(|e| matches!(e, Event::Robbed { .. }))
         .expect("he is robbed");
     assert!(event_line(&world, robbed).contains("Furs ×3"));
-    assert_eq!(held(&world, jonnoj, "Furs"), 0);
+    assert_eq!(held(&world, jhonnohj, "Furs"), 0);
     assert_eq!(held(&world, player, "Furs"), had + 3);
-    assert_eq!(held(&world, jonnoj, "Sealed Letter"), 1);
-    assert_eq!(held(&world, jonnoj, &food), left);
-    let sheet = world.person(jonnoj).unwrap().sheet.as_ref().unwrap();
+    assert_eq!(held(&world, jhonnohj, "Sealed Letter"), 1);
+    assert_eq!(held(&world, jhonnohj, &food), left);
+    let sheet = world.person(jhonnohj).unwrap().sheet.as_ref().unwrap();
     assert_eq!(sheet.equipped, worn);
 }
 
 #[test]
 fn a_robber_leaves_the_last_horse() {
-    let (mut world, jonnoj) = jonnoj_beaten(Vec::new());
+    let (mut world, jhonnohj) = jhonnohj_beaten(Vec::new());
     for name in ["Ash", "Bay", "Cole"] {
         let horse = MobId::new(HORSE);
         world.animals.push(Animal {
             name: name.to_string(),
             condition: AnimalCondition::fresh(mob(&horse).unwrap()),
             mob: horse,
-            owner: jonnoj,
+            owner: jhonnohj,
         });
     }
     let events = rob(&mut world);
@@ -270,7 +272,7 @@ fn a_robber_leaves_the_last_horse() {
         Event::Robbed { horses, .. } if *horses == ["Bay", "Cole"]
     )));
     let owner = |name: &str| world.animals.iter().find(|a| a.name == name).unwrap().owner;
-    assert_eq!(owner("Ash"), jonnoj);
+    assert_eq!(owner("Ash"), jhonnohj);
     assert!(world.party_animals(HORSE).any(|a| a.name == "Bay"));
     assert!(world.party_animals(HORSE).any(|a| a.name == "Cole"));
 }

@@ -129,6 +129,14 @@ pub struct Person {
     /// What moves their regard for the player ([`crate::cares`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cares: Vec<crate::cares::Care>,
+    /// Flags lost each time they sleep, for someone who cannot keep a day in
+    /// mind. Their tree sets one when they meet the player.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forgets: Vec<String>,
+    /// Who thinks less of the player for travelling with them. Emptied when
+    /// the price is paid, the first time they join.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shunned_by: Vec<Shunned>,
     /// How things stand with them while they follow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<crate::staying::Service>,
@@ -144,6 +152,14 @@ pub struct Person {
 /// Travel modes are on foot unless written otherwise.
 pub(crate) fn is_on_foot(mode: &TravelMode) -> bool {
     *mode == TravelMode::OnFoot
+}
+
+/// A faction that will not forgive the player someone's company.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shunned {
+    pub faction: FactionId,
+    /// How far the faction's hostility index toward the player falls.
+    pub by: u32,
 }
 
 /// A dismissed follower's way home: from where they were dismissed to where
@@ -418,6 +434,27 @@ impl World {
             .collect()
     }
 
+    /// What the player says to ask `id` along, for someone who can be asked
+    /// and whose own tree has no line for it. Nobody unfriendly comes, and
+    /// someone who left of their own will comes back when they choose to
+    /// ([`crate::staying`]).
+    fn join_choice(&self, id: PersonId) -> Option<Choice> {
+        let person = self
+            .person(id)
+            .filter(|p| p.recruitable && !p.is_of_company() && p.left.is_none())?;
+        if self.standing(id)?.friendliness <= crate::npc::LOW_BAND_TOP {
+            return None;
+        }
+        let asks = |choice: &Choice| choice.actions.contains(&Action::Recruit);
+        let own = person.tree.iter().flat_map(|tree| &tree.nodes);
+        if own.flat_map(|node| &node.choices).any(asks) {
+            return None;
+        }
+        let names = person.shunned_by.iter();
+        let names: Vec<String> = names.map(|s| self.faction_name(&s.faction)).collect();
+        Some(crate::dialogue::join_choice(&names))
+    }
+
     /// Where an NPC stands toward the player: their attitude, their primary
     /// faction's hostility index toward the player, and the friendliness of
     /// the two. `None` for the player and for someone without a sheet.
@@ -531,6 +568,12 @@ impl World {
                         topic: Some(topic_id),
                     });
                 }
+            }
+            if let Some(choice) = self.join_choice(id).filter(|_| !pointing) {
+                out.push(Offered {
+                    choice,
+                    topic: None,
+                });
             }
             let trades = |person: &Person| trade_book().merchant(&person.key).is_some();
             if self.person(id).is_some_and(trades) {

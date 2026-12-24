@@ -394,7 +394,7 @@ mod tests {
         let mut app = game(first_leg());
         assert_eq!(panels(&mut app), 0);
         let people = &world(&app).people;
-        let captor = people.iter().position(|p| p.key == "jonnoj").unwrap();
+        let captor = people.iter().position(|p| p.key == "jhonnohj").unwrap();
         let capture = DebugCommand::Capture {
             kind: CaptorKind::Family,
             by: Some(varif_core::PersonId(captor as u32)),

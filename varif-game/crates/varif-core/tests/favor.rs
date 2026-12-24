@@ -261,10 +261,10 @@ fn penance_clears_one_act_at_the_right_krypt() {
     assert_eq!(world.apply(Command::DoPenance), refused);
 }
 
-/// A fight with Jonnoj that he has lost, one way or the other.
+/// A fight with Jhonnohj that he has lost, one way or the other.
 fn lost_by(standing: Standing) -> (World, varif_core::combat::ActorKey) {
     let mut world = first_leg();
-    let id = person(&world, "jonnoj");
+    let id = person(&world, "jhonnohj");
     stand_before(&mut world, id);
     world.apply(Command::BeginFight { person: id }).unwrap();
     let active = world.fight.as_mut().unwrap();
@@ -282,7 +282,7 @@ fn lost_by(standing: Standing) -> (World, varif_core::combat::ActorKey) {
 #[test]
 fn killing_someone_who_yielded_warns_and_then_offends_the_phionyx() {
     let (mut world, fighter) = lost_by(Standing::Yielded);
-    let id = person(&world, "jonnoj");
+    let id = person(&world, "jhonnohj");
     let fate = Fate::Kill;
     let kill = Command::ChooseFate { fighter, fate };
     let act = KILL_THE_YIELDED.to_string();
@@ -459,7 +459,7 @@ fn khodos_steadies_the_first_blow() {
     let chances = RISING.map(|standing| {
         let mut world = with(&[(Beyond::Khodos, standing)]);
         player(&mut world).fatigue = 100;
-        let id = person(&world, "jonnoj");
+        let id = person(&world, "jhonnohj");
         stand_before(&mut world, id);
         world.apply(Command::BeginFight { person: id }).unwrap();
         let chance = |world: &World| {
@@ -532,7 +532,7 @@ fn demios_shakes_people_and_beasts() {
             let mob = MobId::new("wolf");
             world.apply(Command::MeetMobs { mob, count: 2 }).unwrap();
         } else {
-            let person = person(&world, "jonnoj");
+            let person = person(&world, "jhonnohj");
             stand_before(&mut world, person);
             world.apply(Command::BeginFight { person }).unwrap();
         }

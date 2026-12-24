@@ -424,7 +424,7 @@
                 ),
                 (
                     key: "alone",
-                    line: "Then you have no place in it, and there is no shame in that. The road north is as open to you as to anyone. If it is the litany you want, ask me again when I know you better, or ask Kraiark Jonnoj.",
+                    line: "Then you have no place in it, and there is no shame in that. The road north is as open to you as to anyone. If it is the litany you want, ask me again when I know you better, or ask Kraiark Jhonnohj.",
                     choices: [(text: "I understand.", next: Some("<back>"))],
                 ),
                 (

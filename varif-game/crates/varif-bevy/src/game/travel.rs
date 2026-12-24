@@ -829,6 +829,7 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::CaptiveGone { .. }
             | Event::Dead { .. }
             | Event::WalkedOut { .. }
+            | Event::Forgot { .. }
             | Event::AsksToSpeak { .. }
             | Event::CompanionAnswered { .. }
             | Event::WagesPaid { .. }

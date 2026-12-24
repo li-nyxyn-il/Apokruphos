@@ -49,7 +49,7 @@ fn the_real_weapons_have_no_problems_and_every_kind_is_there() {
 fn a_foe_takes_up_the_arms_of_their_calling() {
     for (key, wanted) in [
         ("guard-yhlgrym-shentzlia-ceyt", vec!["War Spear", "Sword"]),
-        ("jonnoj", vec!["Dagger"]),
+        ("jhonnohj", vec!["Dagger"]),
         ("bren", vec!["Trail Staff", "Hatchet"]),
         ("mael", vec![]),
     ] {
@@ -90,18 +90,18 @@ fn robbers_come_armed() {
 #[test]
 fn a_recruit_brings_one_weapon() {
     let mut world = world();
-    let jonnoj = world.person_by_key("jonnoj").unwrap();
-    stand_before(&mut world, jonnoj);
-    let join = || Command::Debug(DebugCommand::JoinParty { person: jonnoj });
-    let leave = || Command::Debug(DebugCommand::LeaveParty { person: jonnoj });
+    let jhonnohj = world.person_by_key("jhonnohj").unwrap();
+    stand_before(&mut world, jhonnohj);
+    let join = || Command::Debug(DebugCommand::JoinParty { person: jhonnohj });
+    let leave = || Command::Debug(DebugCommand::LeaveParty { person: jhonnohj });
     world.apply(join()).unwrap();
-    assert_eq!(in_hand(&world, jonnoj).as_deref(), Some("Dagger"));
+    assert_eq!(in_hand(&world, jhonnohj).as_deref(), Some("Dagger"));
     let slot = EquipSlot::MainHand;
-    let who = Some(jonnoj);
+    let who = Some(jhonnohj);
     world.apply(Command::Unequip { slot, who }).unwrap();
     world.apply(leave()).unwrap();
     world.apply(join()).unwrap();
-    assert_eq!(in_hand(&world, jonnoj), None);
+    assert_eq!(in_hand(&world, jhonnohj), None);
 }
 
 /// Anyone in the party can wear what any of them carries.

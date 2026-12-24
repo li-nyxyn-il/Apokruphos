@@ -1,7 +1,9 @@
 // Lukrun Baggon, from Casimir's followers board (21 Dec 2026): a Ptormyk fur
 // trader with short-term memory loss, met at Khoratzh. He trades wherever he
-// is met (data/trade.ron). His memory loss is not in the game yet.
-// PLACEHOLDER: his site, age, Akstada and faction.
+// is met (data/trade.ron). Each sleep takes the day before, and what he thinks
+// of the player stays, though he does not know why (Casimir, 23 Dec 2026).
+// PLACEHOLDER: his site, age, Akstada and faction. Every word he says is a
+// STAND-IN for Casimir to rewrite.
 (
     key: "lukrun",
     name: "Lukrun Baggon",
@@ -18,6 +20,9 @@
         (act: Cheated, by: -5),
         (act: UsedTheirWeakness, by: -10),
     ],
+    // Set when he has spoken with the player today, and gone after he sleeps.
+    // "lukrun-met" is never lost: it is what the player remembers.
+    forgets: ["lukrun-today"],
     sheet: Some((
         role: Npc(
             follower: false,
@@ -45,6 +50,7 @@
         inventory: [
             (name: "Food", type: Food, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic, effects: [(kind: Consumed, payload: RestoreHealth(amount: 10))]),
             (name: "Water", type: Water, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic),
+            (name: "Furs", type: Goods, weight: 5, value: 30, count: 1, durability: 1, rarity: Basic),
         ],
         equipped: [],
     )),
@@ -52,6 +58,121 @@
     schedule: (
         spans: [],
     ),
-    tree: None,
+    tree: Some((
+        entries: [
+            (when: All([IsFollower, Flag("lukrun-today")]), node: "same-day-road"),
+            (when: IsFollower, node: "morning-road"),
+            (when: Flag("lukrun-today"), node: "same-day"),
+            (when: Flag("lukrun-met"), node: "forgotten"),
+            (when: Always, node: "start"),
+        ],
+        nodes: [
+            (
+                key: "start",
+                line: "Furs, friend. Fox, marten, one good bear. Tell me if we have done this already. I would not know.",
+                choices: [
+                    (text: "We haven't met.", actions: [SetFlag("lukrun-today"), SetFlag("lukrun-met")], next: Some("name")),
+                    (text: "Why would you not know?", actions: [SetFlag("lukrun-today"), SetFlag("lukrun-met")], next: Some("sleep")),
+                ],
+            ),
+            (
+                key: "name",
+                line: "Then I am Lukrun Baggon. Say it back to me tomorrow. It will please me to hear a stranger knows it.",
+                choices: [
+                    (text: "Tomorrow?", next: Some("sleep")),
+                    (text: "Well met, Lukrun.", next: None),
+                ],
+            ),
+            (
+                key: "sleep",
+                line: "I sleep, and the day goes. The old days I have. The furs I have. Yesterday, never.",
+                choices: [
+                    (text: "That must be hard.", next: Some("hard")),
+                    (text: "Then I'll say good day while it lasts.", next: None),
+                ],
+            ),
+            (
+                key: "hard",
+                line: "It was, I expect.",
+                choices: [
+                    (text: "(Leave it there.)", next: None),
+                ],
+            ),
+            (
+                key: "same-day",
+                line: "You again. Good. Twice in one day is an old friendship, for me.",
+                hub: true,
+                choices: [
+                    (text: "Good day, Lukrun.", next: None),
+                ],
+            ),
+            (
+                key: "forgotten",
+                line: "Furs, friend. Fox, marten, one good bear. Tell me if we have done this already.",
+                choices: [
+                    (text: "We have. Take your time.", actions: [SetFlag("lukrun-today")], next: Some("patient")),
+                    (text: "You promised me the marten. I paid you yesterday.", when: NpcHas(item: "Furs", count: 1), actions: [SetFlag("lukrun-today"), GiveItem(item: "Furs", count: 1), ChangeAttitude(-10)], next: Some("used")),
+                    (text: "Never seen you before.", actions: [SetFlag("lukrun-today")], next: Some("name")),
+                ],
+            ),
+            (
+                key: "patient",
+                line: "Ah. Then I know you, and you know I don't. Most people find that funny. Thank you.",
+                hub: true,
+                choices: [
+                    (text: "Good day, Lukrun.", next: None),
+                ],
+            ),
+            (
+                key: "used",
+                line: "Did you? Then it is yours. I keep a tally for this. It says nothing about a marten, but it is only a stick.",
+                choices: [
+                    (text: "(Take the fur.)", next: None),
+                ],
+            ),
+            (
+                key: "morning-road",
+                line: "Somebody has packed my furs on your side of the fire, so I must travel with you. I don't know your name. I find I am not worried about it.",
+                choices: [
+                    (text: "Sit. I'll tell you who we are.", actions: [SetFlag("lukrun-today"), Show(WasPatient)], next: Some("told")),
+                    (text: "You owe me a fur, from yesterday.", when: NpcHas(item: "Furs", count: 1), actions: [SetFlag("lukrun-today"), GiveItem(item: "Furs", count: 1), Show(UsedTheirWeakness)], next: Some("used")),
+                    (text: "Not now.", next: None),
+                ],
+            ),
+            (
+                key: "told",
+                line: "Yes. That sounds like people I would go with. Tell me again tomorrow.",
+                hub: true,
+                choices: [
+                    (text: "I will.", next: None),
+                ],
+            ),
+            (
+                key: "same-day-road",
+                line: "I still have you. It is not dark yet.",
+                choices: [
+                    (text: "How are the furs?", next: Some("furs")),
+                    (text: "It's time you went your own way.", next: Some("part")),
+                    (text: "Rest while you can.", next: None),
+                ],
+            ),
+            (
+                key: "furs",
+                line: "Dry. I know furs. Nobody can take a thing from you that your hands learned.",
+                hub: true,
+                choices: [
+                    (text: "Good.", next: None),
+                ],
+            ),
+            (
+                key: "part",
+                line: "Then do it today, while I know it was fairly done.",
+                choices: [
+                    (text: "Go well, Lukrun.", actions: [Dismiss], next: None),
+                    (text: "No. Stay.", next: None),
+                ],
+            ),
+        ],
+    )),
     sprites: [],
 )

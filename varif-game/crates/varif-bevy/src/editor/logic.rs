@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn key_problem_rejects_unsafe_names() {
-        assert!(key_problem("jonnoj").is_none());
+        assert!(key_problem("jhonnohj").is_none());
         assert!(key_problem("new-npc-2").is_none());
         assert!(key_problem("").is_some());
         assert!(key_problem("../evil").is_some());
@@ -376,13 +376,13 @@ mod tests {
     }
 
     #[test]
-    fn main_file_people_exclude_the_player_and_include_jonnoj() {
+    fn main_file_people_exclude_the_player_and_include_jhonnohj() {
         let people = people_from(MAIN, None, &[]).unwrap();
-        assert!(people.iter().any(|p| p.key == "jonnoj"));
+        assert!(people.iter().any(|p| p.key == "jhonnohj"));
         assert!(people
             .iter()
             .all(|p| !matches!(p.sheet.as_ref().map(|s| s.role), Some(Role::Player))));
-        assert!(person_from_main(MAIN, None, "jonnoj").is_some());
+        assert!(person_from_main(MAIN, None, "jhonnohj").is_some());
         assert!(person_from_main(MAIN, None, "nobody").is_none());
     }
 
@@ -396,8 +396,8 @@ mod tests {
             find_problems(MAIN, None, &[], &blank, &[], &[]),
             Problems::default()
         );
-        let jonnoj = person_from_main(MAIN, None, "jonnoj").unwrap();
-        let problems = find_problems(MAIN, None, &[], &jonnoj, &[], &[]);
+        let jhonnohj = person_from_main(MAIN, None, "jhonnohj").unwrap();
+        let problems = find_problems(MAIN, None, &[], &jhonnohj, &[], &[]);
         assert!(problems.errors.is_empty(), "{:?}", problems.errors);
 
         for (name, file, taken, says) in [

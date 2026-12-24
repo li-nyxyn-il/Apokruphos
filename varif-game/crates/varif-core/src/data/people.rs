@@ -37,6 +37,13 @@ pub struct PersonFile {
     /// What moves their regard for the player ([`crate::cares`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cares: Vec<crate::cares::Care>,
+    /// Flags lost each time they sleep ([`crate::world::Person::forgets`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forgets: Vec<String>,
+    /// Who thinks less of the player for travelling with them, and by how
+    /// much ([`crate::world::Person::shunned_by`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shunned_by: Vec<crate::world::Shunned>,
     /// Buys captives ([`crate::slaver`]).
     #[serde(default, skip_serializing_if = "is_false")]
     pub slaver: bool,
@@ -225,6 +232,8 @@ pub fn person_file_of(world: &World, id: PersonId) -> PersonFile {
         renowned: person.renowned,
         follows_for: person.follows_for.clone(),
         cares: person.cares.clone(),
+        forgets: person.forgets.clone(),
+        shunned_by: person.shunned_by.clone(),
         slaver: person.slaver,
         sheet: person.sheet.clone(),
         dialogue: person.dialogue.clone(),

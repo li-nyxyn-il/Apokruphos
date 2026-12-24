@@ -145,9 +145,9 @@ fn someone_who_knows_the_player_is_not_moved_by_tales() {
     assert_eq!(attitude(&world, "donold"), donold, "a companion was there");
 }
 
-/// Fights Jonnoj, made a bandit, and deals with him by `fate`.
+/// Fights Jhonnohj, made a bandit, and deals with him by `fate`.
 fn beat_a_bandit(world: &mut World, fate: Fate) -> Vec<Event> {
-    let id = person(world, "jonnoj");
+    let id = person(world, "jhonnohj");
     let sheet = world.people[id.index()].sheet.as_mut().unwrap();
     sheet.primary = FactionId::BANDIT;
     sheet.secondary.clear();
@@ -174,7 +174,7 @@ fn told(world: &World) -> Vec<(&str, Tone)> {
 /// The player alone, with nobody else in the world to see.
 fn alone(world: &mut World) {
     for person in &mut world.people {
-        if !person.is_player() && person.key != "jonnoj" {
+        if !person.is_player() && person.key != "jhonnohj" {
             person.in_party = false;
             person.dead = true;
         }
@@ -233,7 +233,7 @@ fn feared_tales_take_the_heart_out_of_robbers() {
             tell(&mut world, "t", "yhlgrym", tone, 3);
             tell(&mut world, "u", "yhlgrym", tone, 3);
         }
-        let id = person(&world, "jonnoj");
+        let id = person(&world, "jhonnohj");
         let sheet = world.people[id.index()].sheet.as_mut().unwrap();
         sheet.primary = primary;
         sheet.secondary.clear();

@@ -1,0 +1,148 @@
+// Ythinyx, from Casimir's followers board (21 Dec 2026): a woman of the
+// mountain. That is her only name at this time, and she is secretive (Casimir,
+// 23 Dec 2026), so nothing here may say more of her: the player can read her
+// faction and her background.
+// PLACEHOLDER: she waits at Yhlgrym until the high road is on the map, and her
+// site, age, blood, Akstada, tongues, faction and spear are guesses. Every
+// word she says is a STAND-IN for Casimir to rewrite.
+(
+    key: "ythinyx",
+    name: "Ythinyx",
+    title: "Woman of the Mountain",
+    at: "yhlgrym",
+    site: Some("gate"),
+    in_party: false,
+    recruitable: true,
+    // She will not say where she is bound.
+    follows_for: Some(FarRoad(to: None)),
+    // PLACEHOLDER: what she cares about, from the camp design.
+    cares: [
+        (act: TendedTheHurt, by: 5),
+        (act: LeftItUnasked, by: 5),
+        (act: KilledTheYielded, by: -10),
+        (act: PressedThem, by: -5),
+    ],
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 30,
+        sex: Some(Female),
+        blood: Red,
+        heritage: Shentzi,
+        akstada: Forgotten,
+        tongues: [
+            Shentz,
+            OldShentz,
+        ],
+        background: "Came down from the mountain",
+        primary: "county-yhlvyn",
+        level: 1,
+        equipped: [
+            (
+                slot: MainHand,
+                item: (name: "Hunting Spear", type: Goods, weight: 3, value: 40, count: 1, durability: 1, rarity: Basic, slot: Some(MainHand), effects: [(kind: Equipment, payload: Weapon((min: 8, max: 15, reach: Engaged, kind: Pierce, class: Spear)))]),
+            ),
+        ],
+        inventory: [
+            (name: "Food", type: Food, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic, effects: [(kind: Consumed, payload: RestoreHealth(amount: 10))]),
+            (name: "Water", type: Water, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic),
+        ],
+    )),
+    dialogue: [],
+    tree: Some((
+        entries: [
+            (when: IsFollower, node: "road"),
+            (when: Flag("ythinyx-met"), node: "again"),
+            (when: Always, node: "start"),
+        ],
+        nodes: [
+            (
+                key: "start",
+                line: "You're looking at the mountain. People here have stopped seeing it.",
+                choices: [
+                    (text: "Do you know the way up?", actions: [SetFlag("ythinyx-met")], next: Some("way")),
+                    (text: "Who are you?", actions: [SetFlag("ythinyx-met")], next: Some("name")),
+                    (text: "It's hard not to look.", actions: [SetFlag("ythinyx-met")], next: Some("look")),
+                ],
+            ),
+            (
+                key: "way",
+                line: "I know the way down. I have never needed the other one explained.",
+                hub: true,
+                choices: [
+                    (text: "Who are you?", next: Some("name")),
+                    (text: "Good day to you.", next: None),
+                ],
+            ),
+            (
+                key: "name",
+                line: "Ythinyx.",
+                hub: true,
+                choices: [
+                    (text: "Only that?", next: Some("only")),
+                    (text: "Well met, Ythinyx.", next: None),
+                ],
+            ),
+            (
+                key: "only",
+                line: "It has been enough so far.",
+                hub: true,
+                choices: [
+                    (text: "Then it's enough for me.", next: None),
+                ],
+            ),
+            (
+                key: "look",
+                line: "No. It looks back. You get used to that, or you go and live by the sea.",
+                hub: true,
+                choices: [
+                    (text: "Do you know the way up?", next: Some("way")),
+                    (text: "Good day to you.", next: None),
+                ],
+            ),
+            (
+                key: "again",
+                line: "Still here, pylgrym. So am I.",
+                choices: [
+                    (text: "Do you know the way up?", next: Some("way")),
+                    (text: "Good day to you.", next: None),
+                ],
+            ),
+            (
+                key: "road",
+                line: "I'm listening. I can walk and listen.",
+                choices: [
+                    (text: "Where did you live, before Yhlgrym?", actions: [Show(PressedThem)], next: Some("pressed")),
+                    (text: "You were looking behind us. I won't ask.", actions: [Show(LeftItUnasked)], next: Some("left")),
+                    (text: "We should part here.", next: Some("part")),
+                    (text: "Nothing. Walk on.", next: None),
+                ],
+            ),
+            (
+                key: "pressed",
+                line: "Before Yhlgrym, I was cold. Ask me something else.",
+                choices: [
+                    (text: "(Say nothing.)", next: None),
+                ],
+            ),
+            (
+                key: "left",
+                line: "No. You didn't. I noticed.",
+                choices: [
+                    (text: "(Walk on.)", next: None),
+                ],
+            ),
+            (
+                key: "part",
+                line: "If you like. I have been left in worse places, by better people.",
+                choices: [
+                    (text: "Go well, Ythinyx.", actions: [Dismiss], next: None),
+                    (text: "No. Stay.", next: None),
+                ],
+            ),
+        ],
+    )),
+    sprites: [],
+)

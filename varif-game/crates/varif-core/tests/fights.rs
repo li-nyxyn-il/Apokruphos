@@ -36,20 +36,20 @@ fn walk(world: &mut World, stop: &str) {
     }
 }
 
-/// The party in Yhlgrym, standing with Jonnoj.
-fn with_jonnoj() -> (World, PersonId) {
+/// The party in Yhlgrym, standing with Jhonnohj.
+fn with_jhonnohj() -> (World, PersonId) {
     let mut world = load_world(FIRST_LEG).expect("the first leg data should load");
     walk(&mut world, "falls");
     walk(&mut world, "yhlgrym");
-    let jonnoj = person(&world, "jonnoj");
-    let site = world.person(jonnoj).unwrap().site.unwrap();
+    let jhonnohj = person(&world, "jhonnohj");
+    let site = world.person(jhonnohj).unwrap().site.unwrap();
     if world.party_site != Some(site) {
         world.apply(Command::Walk { to: site }).unwrap();
     }
-    (world, jonnoj)
+    (world, jhonnohj)
 }
 
-/// Jonnoj's faction too hostile to talk, so talking opens a fight.
+/// Jhonnohj's faction too hostile to talk, so talking opens a fight.
 fn make_hostile(world: &mut World) {
     world
         .apply(Command::SetHostility {
@@ -77,7 +77,7 @@ fn assaults(world: &World) -> usize {
 
 #[test]
 fn someone_too_hostile_to_talk_to_opens_a_fight() {
-    let (mut world, jonnoj) = with_jonnoj();
+    let (mut world, jhonnohj) = with_jhonnohj();
     make_hostile(&mut world);
     world
         .apply(Command::SetTimeMode {
@@ -86,21 +86,21 @@ fn someone_too_hostile_to_talk_to_opens_a_fight() {
         .unwrap();
 
     // Hostility 1 and attitude 50: friendliness 7, below 10.
-    let events = world.apply(Command::Interact { person: jonnoj }).unwrap();
+    let events = world.apply(Command::Interact { person: jhonnohj }).unwrap();
     assert!(matches!(
         &events[..],
         [Event::TooHostileToTalk { friendliness: 7, .. }, Event::FightBegan { cause: FightCause::TooHostileToTalk { person }, .. }]
-            if *person == jonnoj
+            if *person == jhonnohj
     ));
     assert_eq!(world.conversation, None, "no conversation opens");
-    // The whole party against Jonnoj.
+    // The whole party against Jhonnohj.
     let active = world.fight.as_ref().unwrap();
     let party = world.party().filter(|p| !p.dead).count().max(1);
     assert_eq!(active.fight.fighters.len(), party + 1);
     assert_eq!(
         active
             .fight
-            .fighter(ActorKey::person("jonnoj"))
+            .fighter(ActorKey::person("jhonnohj"))
             .unwrap()
             .side,
         Side(1)
@@ -110,16 +110,16 @@ fn someone_too_hostile_to_talk_to_opens_a_fight() {
     // While it is on, nothing but the fight is accepted.
     assert_eq!(world.apply(Command::Step), Err(CommandError::InFight));
     assert_eq!(
-        world.apply(Command::Interact { person: jonnoj }),
+        world.apply(Command::Interact { person: jhonnohj }),
         Err(CommandError::InFight)
     );
 }
 
 #[test]
 fn a_fight_is_saved_between_rounds() {
-    let (mut world, jonnoj) = with_jonnoj();
+    let (mut world, jhonnohj) = with_jhonnohj();
     make_hostile(&mut world);
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
     world
         .apply(Command::SubmitPlans {
             plans: BTreeMap::new(),
@@ -132,14 +132,14 @@ fn a_fight_is_saved_between_rounds() {
 
 #[test]
 fn a_fight_played_out_ends_and_writes_back() {
-    let (mut world, jonnoj) = with_jonnoj();
+    let (mut world, jhonnohj) = with_jhonnohj();
     make_hostile(&mut world);
     world
         .apply(Command::SetTimeMode {
             mode: TimeMode::RealTime,
         })
         .unwrap();
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
     let start = minutes(&world);
 
     let events = world.apply(Command::AutoResolve).unwrap();
@@ -151,7 +151,7 @@ fn a_fight_played_out_ends_and_writes_back() {
     // Six seconds a round, on the clock in whole minutes.
     assert_eq!(minutes(&world) - start, rounds(&events) * 6 / 60);
 
-    // Somebody went down and got up at 1 health, or broke and ran. Jonnoj
+    // Somebody went down and got up at 1 health, or broke and ran. Jhonnohj
     // wins or runs here, so no fate waits for the player and nobody dies:
     // the Ecumenci's placeholder table has no Kill.
     let any = |what: fn(&CombatEvent) -> bool| {
@@ -169,7 +169,7 @@ fn a_fight_played_out_ends_and_writes_back() {
         }
     }
     if downed {
-        let healths: Vec<u32> = [world.player_id().unwrap(), jonnoj]
+        let healths: Vec<u32> = [world.player_id().unwrap(), jhonnohj]
             .iter()
             .map(|id| world.person(*id).unwrap().sheet.as_ref().unwrap().health)
             .collect();
@@ -179,9 +179,9 @@ fn a_fight_played_out_ends_and_writes_back() {
 
 #[test]
 fn fighting_back_is_no_crime_but_each_first_strike_is_reported() {
-    let (mut world, jonnoj) = with_jonnoj();
+    let (mut world, jhonnohj) = with_jhonnohj();
     make_hostile(&mut world);
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
     let events = world.apply(Command::AutoResolve).unwrap();
     let player = world.player_id().unwrap();
     let attacked: Vec<_> = events
@@ -191,8 +191,8 @@ fn fighting_back_is_no_crime_but_each_first_strike_is_reported() {
             _ => None,
         })
         .collect();
-    assert!(attacked.contains(&(jonnoj, Some(player))));
-    assert!(attacked.iter().any(|(_, by)| *by == Some(jonnoj)));
+    assert!(attacked.contains(&(jhonnohj, Some(player))));
+    assert!(attacked.iter().any(|(_, by)| *by == Some(jhonnohj)));
     let mut pairs = attacked.clone();
     pairs.sort();
     pairs.dedup();
@@ -206,8 +206,10 @@ fn fighting_back_is_no_crime_but_each_first_strike_is_reported() {
 
 #[test]
 fn attacking_someone_is_an_assault() {
-    let (mut world, jonnoj) = with_jonnoj();
-    let events = world.apply(Command::BeginFight { person: jonnoj }).unwrap();
+    let (mut world, jhonnohj) = with_jhonnohj();
+    let events = world
+        .apply(Command::BeginFight { person: jhonnohj })
+        .unwrap();
     assert!(events.iter().any(|e| matches!(
         e,
         Event::FightBegan {
@@ -223,7 +225,7 @@ fn attacking_someone_is_an_assault() {
 /// fighters, and the player cannot attack themself.
 #[test]
 fn the_party_plans_only_its_own() {
-    let (mut world, jonnoj) = with_jonnoj();
+    let (mut world, jhonnohj) = with_jhonnohj();
     let player = world.player_id().unwrap();
     assert_eq!(
         world.apply(Command::BeginFight { person: player }),
@@ -240,8 +242,10 @@ fn the_party_plans_only_its_own() {
         Err(CommandError::NoFight)
     );
 
-    world.apply(Command::BeginFight { person: jonnoj }).unwrap();
-    let foe = ActorKey::person("jonnoj");
+    world
+        .apply(Command::BeginFight { person: jhonnohj })
+        .unwrap();
+    let foe = ActorKey::person("jhonnohj");
     let before = world.clone();
     assert_eq!(
         world.apply(Command::SubmitPlans {
@@ -254,8 +258,10 @@ fn the_party_plans_only_its_own() {
 
 #[test]
 fn the_party_can_run() {
-    let (mut world, jonnoj) = with_jonnoj();
-    world.apply(Command::BeginFight { person: jonnoj }).unwrap();
+    let (mut world, jhonnohj) = with_jhonnohj();
+    world
+        .apply(Command::BeginFight { person: jhonnohj })
+        .unwrap();
     let party: BTreeMap<ActorKey, Plan> = world
         .fight
         .as_ref()
@@ -274,8 +280,10 @@ fn the_party_can_run() {
 #[test]
 fn the_same_fight_plays_the_same_way() {
     let play = || {
-        let (mut world, jonnoj) = with_jonnoj();
-        world.apply(Command::BeginFight { person: jonnoj }).unwrap();
+        let (mut world, jhonnohj) = with_jhonnohj();
+        world
+            .apply(Command::BeginFight { person: jhonnohj })
+            .unwrap();
         let events = world.apply(Command::AutoResolve).unwrap();
         (world, events)
     };

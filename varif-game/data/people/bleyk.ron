@@ -1,0 +1,149 @@
+// Bleyk the Drake, from Casimir's followers board (21 Dec 2026): a Drakonyk
+// Knight with a list of names, met at Drazihaim. The list has five names, two
+// of them dead (Casimir, 23 Dec 2026). The names are Casimir's to write.
+// PLACEHOLDER: his site, age, Akstada, tongues, level and sword, and what his
+// company costs with the Ecumenci. Every word he says is a STAND-IN for
+// Casimir to rewrite.
+(
+    key: "bleyk",
+    name: "Bleyk the Drake",
+    title: "Drakonyk Knight",
+    at: "drazihaim",
+    site: Some("inn"),
+    in_party: false,
+    recruitable: true,
+    follows_for: Some(Renown),
+    // PLACEHOLDER: what he cares about, from the camp design.
+    cares: [
+        (act: FinishedIt, by: 5),
+        (act: Courage, by: 5),
+        (act: SparedTheirEnemy, by: -10),
+        (act: BowedToTheEcumenci, by: -10),
+    ],
+    // To the Ecumenci his order is heresy, and so is his company (Casimir).
+    shunned_by: [(faction: "ecumenci", by: 15)],
+    sheet: Some((
+        role: Npc(
+            follower: false,
+            attitude: 50,
+        ),
+        age: 35,
+        sex: Some(Male),
+        blood: Red,
+        heritage: Shentzi,
+        akstada: Dragon,
+        tongues: [
+            Shentz,
+        ],
+        background: "Drakonyk Knight",
+        primary: "drakonyk",
+        level: 3,
+        equipped: [
+            (
+                slot: MainHand,
+                item: (name: "Sword", type: Goods, weight: 3, value: 160, count: 1, durability: 1, rarity: Basic, slot: Some(MainHand), effects: [(kind: Equipment, payload: Weapon((min: 10, max: 20, reach: Engaged, kind: Cut, class: Blade)))]),
+            ),
+        ],
+        inventory: [
+            (name: "Food", type: Food, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic, effects: [(kind: Consumed, payload: RestoreHealth(amount: 10))]),
+            (name: "Water", type: Water, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic),
+        ],
+    )),
+    dialogue: [],
+    tree: Some((
+        entries: [
+            (when: IsFollower, node: "road"),
+            (when: Flag("bleyk-met"), node: "again"),
+            (when: Always, node: "start"),
+        ],
+        nodes: [
+            (
+                key: "start",
+                line: "Sit where I can see your hands, or sit somewhere else.",
+                choices: [
+                    (text: "(Sit, with your hands on the table.)", actions: [SetFlag("bleyk-met")], next: Some("sat")),
+                    (text: "Are you expecting trouble?", actions: [SetFlag("bleyk-met")], next: Some("trouble")),
+                    (text: "Somewhere else, then.", next: None),
+                ],
+            ),
+            (
+                key: "sat",
+                line: "A pylgrym with sense. The Krypt is up the hill. They'll tell you I'm a heretic, and they'll be right.",
+                hub: true,
+                choices: [
+                    (text: "You're a Drakonyk Knight.", next: Some("knight")),
+                    (text: "I'll leave you to your cup.", next: None),
+                ],
+            ),
+            (
+                key: "trouble",
+                line: "I'm bringing it. There's a difference, and it's mostly in the sleep you get.",
+                hub: true,
+                choices: [
+                    (text: "Trouble for whom?", next: Some("list")),
+                    (text: "I'll leave you to your cup.", next: None),
+                ],
+            ),
+            (
+                key: "knight",
+                line: "Bleyk. The rest of it is on the warrants.",
+                hub: true,
+                choices: [
+                    (text: "What brings you here?", next: Some("list")),
+                    (text: "Well met, Bleyk.", next: None),
+                ],
+            ),
+            (
+                key: "list",
+                line: "Five names. I wrote them down so I would stop when I was done. Two are done.",
+                hub: true,
+                choices: [
+                    (text: "And the other three?", next: Some("three")),
+                    (text: "I don't want to know.", next: None),
+                ],
+            ),
+            (
+                key: "three",
+                line: "Are still walking about. Do your deeds where people can hear of them, pylgrym, and I might walk your way. A loud road is good cover.",
+                hub: true,
+                choices: [
+                    (text: "I'll think on it.", next: None),
+                ],
+            ),
+            (
+                key: "again",
+                line: "Same chair. You can have the other one.",
+                choices: [
+                    (text: "What brings you here?", next: Some("list")),
+                    (text: "Another time.", next: None),
+                ],
+            ),
+            (
+                key: "road",
+                line: "Say it plainly.",
+                choices: [
+                    (text: "How do you stand it, being hunted by the Krypts?", next: Some("krypts")),
+                    (text: "This is where we part.", next: Some("part")),
+                    (text: "It'll keep.", next: None),
+                ],
+            ),
+            (
+                key: "krypts",
+                line: "They stand it. I only walk about.",
+                hub: true,
+                choices: [
+                    (text: "Fair enough.", next: None),
+                ],
+            ),
+            (
+                key: "part",
+                line: "Their priests won't love you again for it. But say the word.",
+                choices: [
+                    (text: "Go, Bleyk.", actions: [Dismiss], next: None),
+                    (text: "No. Stay.", next: None),
+                ],
+            ),
+        ],
+    )),
+    sprites: [],
+)

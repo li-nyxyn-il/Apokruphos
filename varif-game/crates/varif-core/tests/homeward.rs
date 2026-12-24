@@ -253,7 +253,10 @@ fn a_rider_gets_home_sooner() {
     let (mut world, bren) = recruited_at_yhlgrym(&text, "bren");
     assert_eq!(world.person(bren).unwrap().travel_mode, TravelMode::Horse);
     assert_eq!(
-        world.person(person(&world, "jonnoj")).unwrap().travel_mode,
+        world
+            .person(person(&world, "jhonnohj"))
+            .unwrap()
+            .travel_mode,
         TravelMode::OnFoot
     );
     arrive_at(&mut world, "atzhaim");
@@ -302,19 +305,19 @@ fn a_bridge_down_on_the_way_home_sends_him_the_long_way() {
 
 #[test]
 fn with_no_schedule_a_dismissed_follower_walks_back_to_their_post() {
-    let (mut world, jonnoj) = recruited_at_yhlgrym(FIRST_LEG, "jonnoj");
+    let (mut world, jhonnohj) = recruited_at_yhlgrym(FIRST_LEG, "jhonnohj");
     travel(&mut world, "falls");
-    talk(&mut world, jonnoj);
+    talk(&mut world, jhonnohj);
 
     wait(&mut world, 5);
     assert_eq!(
-        world.npc_position(jonnoj),
+        world.npc_position(jhonnohj),
         Some(on_road(&world, "falls", "yhlgrym", leagues(5)))
     );
 
     wait(&mut world, 10);
     assert_eq!(
-        world.current_site(jonnoj),
+        world.current_site(jhonnohj),
         Some((
             place(&world, "yhlgrym"),
             Some(site(&world, "yhlgrym", "krypt"))

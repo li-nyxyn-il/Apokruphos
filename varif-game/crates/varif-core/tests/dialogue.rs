@@ -154,12 +154,12 @@ fn conditions_read_the_world() {
     world.hour = hour;
 
     let donold = person(&world, "donold");
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
     assert!(Condition::IsFollower.holds(&world, donold));
     assert!(Condition::InParty.holds(&world, donold));
-    assert!(Condition::Recruitable.holds(&world, jonnoj));
-    assert!(!Condition::IsFollower.holds(&world, jonnoj));
-    assert!(!Condition::InParty.holds(&world, jonnoj));
+    assert!(Condition::Recruitable.holds(&world, jhonnohj));
+    assert!(!Condition::IsFollower.holds(&world, jhonnohj));
+    assert!(!Condition::InParty.holds(&world, jhonnohj));
 
     at_yhlgrym(&mut world);
     assert!(Condition::PartyAtSite("gate".into()).holds(&world, hest));

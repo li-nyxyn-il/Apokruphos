@@ -7,11 +7,12 @@ use super::schedule::{
     everyone_at, post_from_schedule, road_legs, scrub_hours, set_road_leg, span_at, span_where,
     start_of_day, Where,
 };
-use super::widgets::{enum_combo, key_combo};
+use super::widgets::{enum_combo, faction_combo, key_combo};
 use super::EditorContext;
 use bevy_egui::egui;
 use varif_core::cares::MOST_CARE;
-use varif_core::{Act, Care, PersonFile, Reason, SpanData, HOURS_PER_DAY};
+use varif_core::faction::MAX_HOSTILITY;
+use varif_core::{Act, Care, FactionId, PersonFile, Reason, Shunned, SpanData, HOURS_PER_DAY};
 
 use crate::reason_combo::reason_combo;
 
@@ -52,6 +53,8 @@ pub fn ui(
     ui.checkbox(&mut file.recruitable, "Recruitable");
     reason_editor(ui, &mut file.follows_for, context);
     cares_editor(ui, &mut file.cares);
+    shunned_editor(ui, &mut file.shunned_by, context);
+    forgets_editor(ui, &mut file.forgets);
     ui.checkbox(&mut file.essential, "Nobody may kill them");
 
     ui.separator();
@@ -362,6 +365,11 @@ fn reason_editor(ui: &mut egui::Ui, reason: &mut Option<Reason>, context: &Edito
         if let Some(Reason::OwnRoad { to }) = reason {
             place_combo(ui, "own_road_to", to, context);
         }
+        if let Some(Reason::FarRoad { to }) = reason {
+            let mut name = to.take().unwrap_or_default();
+            ui.add(egui::TextEdit::singleline(&mut name).hint_text("They won't say where"));
+            *to = Some(name).filter(|name| !name.is_empty());
+        }
     });
 }
 
@@ -385,6 +393,50 @@ fn cares_editor(ui: &mut egui::Ui, cares: &mut Vec<Care>) {
     let next = Act::ALL.into_iter().find(left);
     if let Some(act) = next.filter(|_| ui.small_button("Add one").clicked()) {
         cares.push(Care { act, by: 5 });
+    }
+}
+
+/// Who thinks less of the player for travelling with them, a row for each.
+fn shunned_editor(ui: &mut egui::Ui, shunned: &mut Vec<Shunned>, context: &EditorContext) {
+    ui.label("Travelling with them costs standing with");
+    let mut gone = None;
+    for (row, cost) in shunned.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            faction_combo(ui, ("shunned", row), &mut cost.faction, &context.factions);
+            ui.add(egui::DragValue::new(&mut cost.by).range(1..=MAX_HOSTILITY));
+            if ui.small_button("Remove").clicked() {
+                gone = Some(row);
+            }
+        });
+    }
+    if let Some(row) = gone {
+        shunned.remove(row);
+    }
+    if ui.small_button("Add a faction").clicked() {
+        shunned.push(Shunned {
+            faction: FactionId::ECUMENCI,
+            by: 15,
+        });
+    }
+}
+
+/// The flags they lose each time they sleep.
+fn forgets_editor(ui: &mut egui::Ui, forgets: &mut Vec<String>) {
+    ui.label("Forgets when they sleep (flags)");
+    let mut gone = None;
+    for (row, flag) in forgets.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            ui.text_edit_singleline(flag);
+            if ui.small_button("Remove").clicked() {
+                gone = Some(row);
+            }
+        });
+    }
+    if let Some(row) = gone {
+        forgets.remove(row);
+    }
+    if ui.small_button("Add a flag").clicked() {
+        forgets.push(String::new());
     }
 }
 

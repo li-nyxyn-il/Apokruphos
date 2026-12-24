@@ -1,6 +1,7 @@
 //! Who travels with the player: recruiting, joining and dismissing.
 
 use super::*;
+use crate::world::Shunned;
 
 impl World {
     pub(super) fn recruit(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
@@ -68,7 +69,22 @@ impl World {
             on: self.date,
         }];
         events.extend(self.settle_animals());
+        events.extend(self.pay_for_their_company(id));
         Ok(events)
+    }
+
+    /// Those who shun `id` think less of the player from now on, once.
+    fn pay_for_their_company(&mut self, id: PersonId) -> Vec<Event> {
+        let shunned = std::mem::take(&mut self.people[id.index()].shunned_by);
+        let mut events = Vec::new();
+        for Shunned { faction, by } in shunned {
+            let now = self.base_hostility_toward(&faction, &FactionId::PLAYER);
+            let index = now.saturating_sub(by);
+            if let Ok(changed) = self.set_hostility(faction, FactionId::PLAYER, index) {
+                events.extend(changed);
+            }
+        }
+        events
     }
 
     /// Takes `id` into the party from wherever they are: they are stood

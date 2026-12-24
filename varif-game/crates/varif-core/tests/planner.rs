@@ -175,8 +175,8 @@ fn nobody_down_or_gone_gets_a_plan() {
 
 #[test]
 fn the_foes_plan_the_same_whatever_the_party_orders() {
-    let (mut world, jonnoj) = hostile_jonnoj();
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
+    let (mut world, jhonnohj) = hostile_jhonnohj();
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
     let base = world.clone();
     let party: Vec<ActorKey> = party_keys(&world);
 
@@ -521,13 +521,13 @@ fn walk(world: &mut World, stop: &str) {
     }
 }
 
-/// Jonnoj, too hostile to talk to, at the party's site.
-fn hostile_jonnoj() -> (World, PersonId) {
+/// Jhonnohj, too hostile to talk to, at the party's site.
+fn hostile_jhonnohj() -> (World, PersonId) {
     let mut world = load_world(FIRST_LEG).unwrap();
     walk(&mut world, "falls");
     walk(&mut world, "yhlgrym");
-    let jonnoj = person(&world, "jonnoj");
-    let site = world.person(jonnoj).unwrap().site.unwrap();
+    let jhonnohj = person(&world, "jhonnohj");
+    let site = world.person(jhonnohj).unwrap().site.unwrap();
     if world.party_site != Some(site) {
         world.apply(Command::Walk { to: site }).unwrap();
     }
@@ -538,15 +538,21 @@ fn hostile_jonnoj() -> (World, PersonId) {
             index: 1,
         })
         .unwrap();
-    (world, jonnoj)
+    (world, jhonnohj)
 }
 
 #[test]
 fn a_bandit_fights_as_a_raider() {
-    let (mut world, jonnoj) = hostile_jonnoj();
-    world.people[jonnoj.index()].sheet.as_mut().unwrap().primary = FactionId::BANDIT;
-    world.apply(Command::BeginFight { person: jonnoj }).unwrap();
-    let key = ActorKey::person("jonnoj");
+    let (mut world, jhonnohj) = hostile_jhonnohj();
+    world.people[jhonnohj.index()]
+        .sheet
+        .as_mut()
+        .unwrap()
+        .primary = FactionId::BANDIT;
+    world
+        .apply(Command::BeginFight { person: jhonnohj })
+        .unwrap();
+    let key = ActorKey::person("jhonnohj");
     let fight = &world.fight.as_ref().unwrap().fight;
     assert_eq!(fight.ai.profiles[&key].archetype, Archetype::Raider);
     for k in party_keys(&world) {

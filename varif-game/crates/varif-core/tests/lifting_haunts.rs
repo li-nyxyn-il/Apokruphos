@@ -92,15 +92,15 @@ fn empty_the_purse(world: &mut World) {
     assert_eq!(world.party_purse(), 0);
 }
 
-/// A camp the player, haunted by a mahni, shares with Jonnoj the Kraiark.
-fn camp_with_jonnoj() -> (World, PersonId, PersonId, u32) {
+/// A camp the player, haunted by a mahni, shares with Jhonnohj the Kraiark.
+fn camp_with_jhonnohj() -> (World, PersonId, PersonId, u32) {
     let mut world = shipped_world();
     let player = world.player_id().unwrap();
-    let jonnoj = world.person_by_key("jonnoj").unwrap();
-    world.people[jonnoj.index()].in_party = true;
+    let jhonnohj = world.person_by_key("jhonnohj").unwrap();
+    world.people[jhonnohj.index()].in_party = true;
     let spirit = haunt_by(&mut world, "mahni");
     world.camped = true;
-    (world, player, jonnoj, spirit)
+    (world, player, jhonnohj, spirit)
 }
 
 fn rite(speaker: PersonId, spirit: u32) -> Command {
@@ -147,34 +147,34 @@ fn a_kraiark_lifts_a_haunt_for_a_silver_and_an_evening_and_teaches_the_litany() 
     let first = haunt_by(&mut world, "mahni");
     let second = haunt_by(&mut world, "whyndigo");
     with_coins(&mut world, 40);
-    let jonnoj = beside_the_party(&mut world, "jonnoj");
+    let jhonnohj = beside_the_party(&mut world, "jhonnohj");
     assert!(!sheet(&world, player).litany);
     let (purse, minute) = (world.party_purse(), world.absolute_minute());
 
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
-    let line = the_offer(&world, jonnoj).expect("he offers it");
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
+    let line = the_offer(&world, jhonnohj).expect("he offers it");
     let events = world.apply(Command::Say { line }).unwrap();
     let ended = |s: u32| {
         let is = |e: &Event| matches!(e, Event::HauntEnded { spirit, .. } if *spirit == s);
         events.iter().any(is)
     };
     assert!(ended(first) && !ended(second), "one spirit for a silver");
-    assert!(events.contains(&Event::LitanyTaught { person: jonnoj }));
+    assert!(events.contains(&Event::LitanyTaught { person: jhonnohj }));
     assert!(sheet(&world, player).litany);
     assert_eq!(world.party_purse(), purse - 20);
     assert_eq!(world.absolute_minute(), minute + 3 * 60);
     assert_eq!(world.conversation, None, "the evening has passed");
 
     // A daemon's spirit too, and it always works.
-    beside_the_party(&mut world, "jonnoj");
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
-    let line = the_offer(&world, jonnoj).expect("one is left");
+    beside_the_party(&mut world, "jhonnohj");
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
+    let line = the_offer(&world, jhonnohj).expect("one is left");
     let events = world.apply(Command::Say { line }).unwrap();
-    assert!(!events.contains(&Event::LitanyTaught { person: jonnoj }));
+    assert!(!events.contains(&Event::LitanyTaught { person: jhonnohj }));
     assert!(world.haunts.is_empty());
     assert_eq!(sheet(&world, player).max_resilience(), whole);
-    beside_the_party(&mut world, "jonnoj");
-    assert_eq!(the_offer(&world, jonnoj), None);
+    beside_the_party(&mut world, "jhonnohj");
+    assert_eq!(the_offer(&world, jhonnohj), None);
 }
 
 #[test]
@@ -188,8 +188,8 @@ fn an_empty_purse_or_the_wrong_priest_lifts_nothing() {
         change(&mut world, id);
         the_offer(&world, id).is_some()
     };
-    assert!(offered("jonnoj", &|_, _| ()));
-    assert!(!offered("jonnoj", &|w, _| empty_the_purse(w)), "no coin");
+    assert!(offered("jhonnohj", &|_, _| ()));
+    assert!(!offered("jhonnohj", &|w, _| empty_the_purse(w)), "no coin");
     assert!(!offered("saelis", &|_, _| ()), "never taught the litany");
     let wordless = |w: &mut World, _| {
         for person in w.people.iter_mut().filter(|p| p.in_party) {
@@ -198,7 +198,7 @@ fn an_empty_purse_or_the_wrong_priest_lifts_nothing() {
             sheet.learning.clear();
         }
     };
-    assert!(!offered("jonnoj", &wordless), "no tongue to ask in");
+    assert!(!offered("jhonnohj", &wordless), "no tongue to ask in");
     let unfrocked = |w: &mut World, person| {
         let (faction, role) = (FactionId::ECUMENCI, RoleId::new(RoleId::KRAIARK));
         let command = Command::RemoveRole {
@@ -208,40 +208,40 @@ fn an_empty_purse_or_the_wrong_priest_lifts_nothing() {
         };
         w.apply(command).unwrap();
     };
-    assert!(!offered("jonnoj", &unfrocked), "no longer a Kraiark");
+    assert!(!offered("jhonnohj", &unfrocked), "no longer a Kraiark");
     let joins = |w: &mut World, id: PersonId| w.people[id.index()].in_party = true;
-    assert!(!offered("jonnoj", &joins), "a companion does it in camp");
+    assert!(!offered("jhonnohj", &joins), "a companion does it in camp");
     let unhaunted = |w: &mut World, _| w.haunts.clear();
-    assert!(!offered("jonnoj", &unhaunted), "nothing to lift");
+    assert!(!offered("jhonnohj", &unhaunted), "nothing to lift");
 }
 
 // ---- in camp ----------------------------------------------------------------------
 
 #[test]
 fn a_haunt_from_an_old_save_can_be_lifted_both_ways() {
-    let (world, _, jonnoj, spirit) = camp_with_jonnoj();
+    let (world, _, jhonnohj, spirit) = camp_with_jhonnohj();
     let saved = world.to_ron().unwrap();
     assert!(!saved.contains("rite_night"), "as saves were before");
     let old = World::from_ron(&saved).unwrap();
-    let (after, events) = until(&old, jonnoj, spirit, true);
+    let (after, events) = until(&old, jhonnohj, spirit, true);
     assert!(after.haunts.is_empty());
     assert_eq!(fights_begun(&events), 0);
 
     let mut old = old;
     with_coins(&mut old, 10);
     old.camped = false;
-    old.people[jonnoj.index()].in_party = false;
-    beside_the_party(&mut old, "jonnoj");
-    old.apply(Command::Interact { person: jonnoj }).unwrap();
-    let line = the_offer(&old, jonnoj).unwrap();
+    old.people[jhonnohj.index()].in_party = false;
+    beside_the_party(&mut old, "jhonnohj");
+    old.apply(Command::Interact { person: jhonnohj }).unwrap();
+    let line = the_offer(&old, jhonnohj).unwrap();
     old.apply(Command::Say { line }).unwrap();
     assert!(old.haunts.is_empty());
 }
 
 #[test]
 fn a_rested_kraiark_is_sure_in_camp_and_the_player_is_worse_over_themselves() {
-    let (mut world, player, jonnoj, spirit) = camp_with_jonnoj();
-    for id in [player, jonnoj] {
+    let (mut world, player, jhonnohj, spirit) = camp_with_jhonnohj();
+    for id in [player, jhonnohj] {
         let sheet = sheet_mut(&mut world, id);
         sheet.learn_litany();
         if !sheet.tongues.contains(&Tongue::Yhlgori) {
@@ -251,7 +251,7 @@ fn a_rested_kraiark_is_sure_in_camp_and_the_player_is_worse_over_themselves() {
         sheet.resilience = 100;
         sheet.fatigue = 100;
     }
-    let sure = world.camp_rite(jonnoj, spirit).unwrap();
+    let sure = world.camp_rite(jhonnohj, spirit).unwrap();
     assert_eq!(sure.odds.chance, 100);
     let mine = world.camp_rite(player, spirit).unwrap();
     assert_eq!(mine.odds.chance, 90 - RITE_OVER_SELF);
@@ -265,30 +265,30 @@ fn a_rested_kraiark_is_sure_in_camp_and_the_player_is_worse_over_themselves() {
 
 #[test]
 fn a_correct_rite_in_camp_ends_the_haunt_and_the_player_learns_it_by_hearing() {
-    let (world, player, jonnoj, spirit) = camp_with_jonnoj();
+    let (world, player, jhonnohj, spirit) = camp_with_jhonnohj();
     let hour = world.hour;
-    let (after, events) = until(&world, jonnoj, spirit, true);
+    let (after, events) = until(&world, jhonnohj, spirit, true);
     assert_eq!(after.hour, hour, "it costs no time");
     assert!(after.haunts.is_empty() && after.fight.is_none());
-    assert!(events.contains(&Event::LitanyTaught { person: jonnoj }));
+    assert!(events.contains(&Event::LitanyTaught { person: jhonnohj }));
     assert!(sheet(&after, player).litany);
 }
 
 #[test]
 fn a_mistake_wakes_only_that_spirit_and_opens_one_fight() {
-    let (mut world, _, jonnoj, first) = camp_with_jonnoj();
+    let (mut world, _, jhonnohj, first) = camp_with_jhonnohj();
     world.camped = false;
     let second = haunt_by(&mut world, "mahni");
     world.camped = true;
-    barely_able(&mut world, jonnoj);
-    let (mut after, events) = until(&world, jonnoj, first, false);
+    barely_able(&mut world, jhonnohj);
+    let (mut after, events) = until(&world, jhonnohj, first, false);
     assert_eq!(fights_begun(&events), 1);
     let active = after.fight.as_ref().unwrap();
     assert!(matches!(active.cause, FightCause::Haunt { .. }));
     let awake: Vec<u32> = active.haunters.values().copied().collect();
     assert_eq!(awake, [first]);
     assert_eq!(after.haunt(second).unwrap().state, HauntState::Dormant);
-    let again = after.apply(rite(jonnoj, first));
+    let again = after.apply(rite(jhonnohj, first));
     assert_eq!(again, Err(CommandError::InFight));
 
     // Beaten without a rite, it is quiet again, and time opens no more fights.
@@ -305,29 +305,29 @@ fn a_mistake_wakes_only_that_spirit_and_opens_one_fight() {
 
     // That spirit has heard its one rite tonight, before midnight and after.
     let tired = Err(CommandError::RiteTriedTonight);
-    assert_eq!(after.apply(rite(jonnoj, first)), tired);
+    assert_eq!(after.apply(rite(jhonnohj, first)), tired);
     assert!(after.camp_rites().iter().all(|r| r.spirit == second));
     let events = after.apply(Command::Wait { hours: 2 }).unwrap();
     assert_eq!(fights_begun(&events), 0);
     assert_eq!(after.hour, 1);
-    assert_eq!(after.apply(rite(jonnoj, first)), tired);
+    assert_eq!(after.apply(rite(jhonnohj, first)), tired);
     after.apply(Command::Wait { hours: 12 }).unwrap();
-    assert!(after.camp_rite(jonnoj, first).is_ok(), "a new night");
+    assert!(after.camp_rite(jhonnohj, first).is_ok(), "a new night");
 }
 
 #[test]
 fn the_roll_is_the_same_for_the_same_spirit_and_night() {
-    let (mut world, _, jonnoj, spirit) = camp_with_jonnoj();
-    barely_able(&mut world, jonnoj);
-    let once = world.clone().apply(rite(jonnoj, spirit)).unwrap();
+    let (mut world, _, jhonnohj, spirit) = camp_with_jhonnohj();
+    barely_able(&mut world, jhonnohj);
+    let once = world.clone().apply(rite(jhonnohj, spirit)).unwrap();
     let rng = world.rng.clone();
-    assert_eq!(world.apply(rite(jonnoj, spirit)).unwrap(), once);
+    assert_eq!(world.apply(rite(jhonnohj, spirit)).unwrap(), once);
     assert_eq!(world.rng, rng, "the world's own stream is untouched");
 }
 
 #[test]
 fn a_rite_in_camp_is_refused_with_the_reason_and_changes_nothing() {
-    let (world, player, jonnoj, spirit) = camp_with_jonnoj();
+    let (world, player, jhonnohj, spirit) = camp_with_jhonnohj();
     let refused = |change: &dyn Fn(&mut World), command: Command| {
         let mut world = world.clone();
         change(&mut world);
@@ -337,11 +337,11 @@ fn a_rite_in_camp_is_refused_with_the_reason_and_changes_nothing() {
         error
     };
     assert_eq!(
-        refused(&|w| w.camped = false, rite(jonnoj, spirit)),
+        refused(&|w| w.camped = false, rite(jhonnohj, spirit)),
         CommandError::NotCamped
     );
     assert_eq!(
-        refused(&|_| (), rite(jonnoj, 99)),
+        refused(&|_| (), rite(jhonnohj, 99)),
         CommandError::UnknownHaunt(99)
     );
     assert_eq!(
@@ -364,13 +364,13 @@ fn a_rite_in_camp_is_refused_with_the_reason_and_changes_nothing() {
         world.apply(rite(player, daemon)),
         Err(CommandError::RiteUnheard(RiteUnmoved::NeedsKraiark))
     );
-    assert!(world.camp_rite(jonnoj, daemon).is_ok());
+    assert!(world.camp_rite(jhonnohj, daemon).is_ok());
     assert!(world.camp_rite(player, spirit).is_ok());
 }
 
 #[test]
 fn a_rite_can_be_spoken_in_a_camp_on_the_road() {
-    let (mut world, _, jonnoj, spirit) = camp_with_jonnoj();
+    let (mut world, _, jhonnohj, spirit) = camp_with_jhonnohj();
     world.camped = false;
     world.hour = 8;
     let to = world.find_place("yhlgrym").unwrap();
@@ -381,14 +381,14 @@ fn a_rite_can_be_spoken_in_a_camp_on_the_road() {
     world.fight = None;
     world.apply(Command::MakeCamp).unwrap();
     world.fight = None;
-    assert!(world.apply(rite(jonnoj, spirit)).is_ok());
+    assert!(world.apply(rite(jhonnohj, spirit)).is_ok());
 }
 
 /// Speaking the reversal in earnest is what Yhlgori asks of a Scholar: the
 /// player's own rite, correct, once they are fluent.
 #[test]
 fn the_players_own_rite_in_camp_is_the_task_of_yhlgori() {
-    let (mut world, player, jonnoj, spirit) = camp_with_jonnoj();
+    let (mut world, player, jhonnohj, spirit) = camp_with_jhonnohj();
     let me = sheet_mut(&mut world, player);
     me.learn_litany();
     me.set_tongue_level(Tongue::Yhlgori, 6);
@@ -398,7 +398,7 @@ fn the_players_own_rite_in_camp_is_the_task_of_yhlgori() {
     };
     assert!(done(&world, player, true));
     assert!(!done(&world, player, false));
-    assert!(!done(&world, jonnoj, true));
+    assert!(!done(&world, jhonnohj, true));
     sheet_mut(&mut world, player).set_tongue_level(Tongue::Yhlgori, 5);
     assert!(!done(&world, player, true));
 }

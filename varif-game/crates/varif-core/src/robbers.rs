@@ -357,6 +357,8 @@ impl World {
             leaving: false,
             follows_for: None,
             cares: Vec::new(),
+            forgets: Vec::new(),
+            shunned_by: Vec::new(),
             service: None,
             left: None,
             topics: Vec::new(),

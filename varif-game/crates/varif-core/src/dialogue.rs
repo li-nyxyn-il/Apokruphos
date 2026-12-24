@@ -521,6 +521,21 @@ pub(crate) fn trade_choice() -> Choice {
     }
 }
 
+/// What the player says to ask someone along, with whoever will think less of
+/// the player for it. PLACEHOLDER words.
+pub(crate) fn join_choice(shunned_by: &[String]) -> Choice {
+    let price = match shunned_by {
+        [] => String::new(),
+        names => format!(" (The {} will think less of you.)", names.join(" and the ")),
+    };
+    Choice {
+        text: format!("Travel with me.{price}"),
+        when: Condition::Always,
+        actions: vec![Action::Recruit],
+        next: Some(crate::quest::BACK.to_string()),
+    }
+}
+
 /// What such a Kraiark is asked, for a silver. The conversation ends, as the
 /// evening passes. ASSUMPTION: the player's words are invented.
 pub(crate) fn lift_haunt_choice(spirit: &str) -> Choice {

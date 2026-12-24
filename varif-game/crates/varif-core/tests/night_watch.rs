@@ -104,7 +104,7 @@ fn the_watcher_gets_no_rest_and_the_others_do() {
 #[test]
 fn a_watch_needs_a_camp_a_fire_and_someone_of_the_party() {
     let (mut world, player, _) = camp();
-    let stranger = world.person_by_key("jonnoj").unwrap();
+    let stranger = world.person_by_key("jhonnohj").unwrap();
     let refused = |world: &World, who| {
         let mut after = world.clone();
         let error = watch(&mut after, Some(who)).unwrap_err();

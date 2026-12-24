@@ -56,37 +56,39 @@ fn walk(world: &mut World, stop: &str) {
     }
 }
 
-/// The party in Yhlgrym, standing with Jonnoj.
-fn with_jonnoj() -> (World, PersonId) {
+/// The party in Yhlgrym, standing with Jhonnohj.
+fn with_jhonnohj() -> (World, PersonId) {
     let mut world = load_world(FIRST_LEG).expect("the first leg data should load");
     walk(&mut world, "falls");
     walk(&mut world, "yhlgrym");
-    let jonnoj = person(&world, "jonnoj");
-    let site = world.person(jonnoj).unwrap().site.unwrap();
+    let jhonnohj = person(&world, "jhonnohj");
+    let site = world.person(jhonnohj).unwrap().site.unwrap();
     if world.party_site != Some(site) {
         world.apply(Command::Walk { to: site }).unwrap();
     }
-    (world, jonnoj)
+    (world, jhonnohj)
 }
 
 fn health(world: &mut World, id: PersonId) -> &mut u32 {
     &mut world.people[id.index()].sheet.as_mut().unwrap().health
 }
 
-/// The player attacks a Jonnoj with 1 health and plays the fight out: the
-/// party wins and Jonnoj's fate waits.
-fn jonnoj_beaten() -> (World, PersonId) {
-    let (mut world, jonnoj) = with_jonnoj();
-    *health(&mut world, jonnoj) = 1;
-    world.apply(Command::BeginFight { person: jonnoj }).unwrap();
+/// The player attacks a Jhonnohj with 1 health and plays the fight out: the
+/// party wins and Jhonnohj's fate waits.
+fn jhonnohj_beaten() -> (World, PersonId) {
+    let (mut world, jhonnohj) = with_jhonnohj();
+    *health(&mut world, jhonnohj) = 1;
+    world
+        .apply(Command::BeginFight { person: jhonnohj })
+        .unwrap();
     let events = world.apply(Command::AutoResolve).unwrap();
     assert!(
         events.contains(&Event::FatesDue {
-            fighters: vec![ActorKey::person("jonnoj")]
+            fighters: vec![ActorKey::person("jhonnohj")]
         }),
         "{events:?}"
     );
-    (world, jonnoj)
+    (world, jhonnohj)
 }
 
 fn crimes(world: &World, kind: &str) -> usize {
@@ -95,8 +97,8 @@ fn crimes(world: &World, kind: &str) -> usize {
 
 #[test]
 fn a_won_fight_waits_for_the_fates() {
-    let (mut world, jonnoj) = jonnoj_beaten();
-    let key = ActorKey::person("jonnoj");
+    let (mut world, jhonnohj) = jhonnohj_beaten();
+    let key = ActorKey::person("jhonnohj");
     let active = world.fight.as_ref().expect("the fight waits");
     assert_eq!(active.fight.outcome, Some(Outcome::Won(Side::PARTY)));
     assert!(active.fates_due.contains(&key));
@@ -129,37 +131,37 @@ fn a_won_fight_waits_for_the_fates() {
         })
         .unwrap();
     assert!(events.contains(&Event::Spared {
-        person: jonnoj,
+        person: jhonnohj,
         by: world.player_id()
     }));
     assert!(events.iter().any(|e| matches!(e, Event::FightEnded { .. })));
     assert!(world.fight.is_none());
-    let left = world.person(jonnoj).unwrap();
+    let left = world.person(jhonnohj).unwrap();
     assert!(!left.dead);
     assert_eq!(left.sheet.as_ref().unwrap().health, 1);
 }
 
 #[test]
 fn killing_the_one_you_attacked_is_murder() {
-    let (mut world, jonnoj) = jonnoj_beaten();
+    let (mut world, jhonnohj) = jhonnohj_beaten();
     let events = world
         .apply(Command::ChooseFate {
-            fighter: ActorKey::person("jonnoj"),
+            fighter: ActorKey::person("jhonnohj"),
             fate: Fate::Kill,
         })
         .unwrap();
     assert!(events.contains(&Event::Killed {
-        person: jonnoj,
+        person: jhonnohj,
         by: world.player_id()
     }));
-    assert!(world.person(jonnoj).unwrap().dead);
+    assert!(world.person(jhonnohj).unwrap().dead);
     assert_eq!(crimes(&world, "murder"), 1);
 }
 
 #[test]
 fn killing_the_one_who_attacked_you_is_no_murder() {
-    let (mut world, jonnoj) = with_jonnoj();
-    *health(&mut world, jonnoj) = 1;
+    let (mut world, jhonnohj) = with_jhonnohj();
+    *health(&mut world, jhonnohj) = 1;
     world
         .apply(Command::SetHostility {
             from: FactionId::ECUMENCI,
@@ -167,23 +169,23 @@ fn killing_the_one_who_attacked_you_is_no_murder() {
             index: 1,
         })
         .unwrap();
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
     world.apply(Command::AutoResolve).unwrap();
     world
         .apply(Command::ChooseFate {
-            fighter: ActorKey::person("jonnoj"),
+            fighter: ActorKey::person("jhonnohj"),
             fate: Fate::Kill,
         })
         .unwrap();
-    assert!(world.person(jonnoj).unwrap().dead);
+    assert!(world.person(jhonnohj).unwrap().dead);
     assert_eq!(crimes(&world, "murder"), 0);
 }
 
 #[test]
 fn robbing_takes_the_copper_and_is_theft() {
-    let (mut world, jonnoj) = jonnoj_beaten();
+    let (mut world, jhonnohj) = jhonnohj_beaten();
     let player = world.player_id().unwrap();
-    world.people[jonnoj.index()]
+    world.people[jhonnohj.index()]
         .sheet
         .as_mut()
         .unwrap()
@@ -197,38 +199,44 @@ fn robbing_takes_the_copper_and_is_theft() {
         .holding(ItemType::Copper);
     let events = world
         .apply(Command::ChooseFate {
-            fighter: ActorKey::person("jonnoj"),
+            fighter: ActorKey::person("jhonnohj"),
             fate: Fate::Rob,
         })
         .unwrap();
     assert!(events.contains(&Event::Robbed {
-        person: jonnoj,
+        person: jhonnohj,
         by: Some(player),
         copper: 12,
         goods: Vec::new(),
         horses: Vec::new(),
     }));
     let sheet = |id: PersonId| world.person(id).unwrap().sheet.as_ref().unwrap();
-    assert_eq!(sheet(jonnoj).holding(ItemType::Copper), 0);
+    assert_eq!(sheet(jhonnohj).holding(ItemType::Copper), 0);
     assert_eq!(sheet(player).holding(ItemType::Copper), before + 12);
     assert_eq!(crimes(&world, "theft"), 1);
 }
 
 #[test]
 fn a_bandit_can_be_killed_and_robbed_with_no_crime() {
-    let (mut world, jonnoj) = with_jonnoj();
-    *health(&mut world, jonnoj) = 1;
-    world.people[jonnoj.index()].sheet.as_mut().unwrap().primary = FactionId::BANDIT;
-    world.apply(Command::BeginFight { person: jonnoj }).unwrap();
+    let (mut world, jhonnohj) = with_jhonnohj();
+    *health(&mut world, jhonnohj) = 1;
+    world.people[jhonnohj.index()]
+        .sheet
+        .as_mut()
+        .unwrap()
+        .primary = FactionId::BANDIT;
+    world
+        .apply(Command::BeginFight { person: jhonnohj })
+        .unwrap();
     // A raider would run; this one stands, so the party can beat it.
     let ai = &mut world.fight.as_mut().unwrap().fight.ai;
-    let profile = ai.profiles.get_mut(&ActorKey::person("jonnoj")).unwrap();
+    let profile = ai.profiles.get_mut(&ActorKey::person("jhonnohj")).unwrap();
     profile.archetype = Archetype::Guard;
     profile.morale = 100;
     world.apply(Command::AutoResolve).unwrap();
     world
         .apply(Command::ChooseFate {
-            fighter: ActorKey::person("jonnoj"),
+            fighter: ActorKey::person("jhonnohj"),
             fate: Fate::Kill,
         })
         .unwrap();
@@ -237,7 +245,7 @@ fn a_bandit_can_be_killed_and_robbed_with_no_crime() {
 
 #[test]
 fn a_beaten_party_gets_its_fates_from_the_winner() {
-    let (mut world, jonnoj) = with_jonnoj();
+    let (mut world, jhonnohj) = with_jhonnohj();
     let party: Vec<PersonId> = (0..world.people.len())
         .map(|i| PersonId(i as u32))
         .filter(|id| world.person(*id).unwrap().in_party)
@@ -245,8 +253,10 @@ fn a_beaten_party_gets_its_fates_from_the_winner() {
     for id in &party {
         *health(&mut world, *id) = 1;
     }
-    world.apply(Command::BeginFight { person: jonnoj }).unwrap();
-    // Jonnoj's side may Kill no one: the player is robbed. A companion is
+    world
+        .apply(Command::BeginFight { person: jhonnohj })
+        .unwrap();
+    // Jhonnohj's side may Kill no one: the player is robbed. A companion is
     // never taken without the player, so theirs are left.
     world.fight.as_mut().unwrap().fight.ai.defeat.insert(
         Side(1),
@@ -272,7 +282,7 @@ fn a_beaten_party_gets_its_fates_from_the_winner() {
         match e {
             Event::Robbed { person, by, .. } => {
                 assert_eq!(*person, player);
-                assert_eq!(*by, Some(jonnoj));
+                assert_eq!(*by, Some(jhonnohj));
             }
             Event::Spared { person, .. } => assert_ne!(*person, player),
             Event::Captured { .. } | Event::Killed { .. } => panic!("not theirs to do: {e:?}"),
@@ -548,14 +558,14 @@ fn a_hard_hit_wounds_and_going_down_wounds_again() {
 
 #[test]
 fn a_fight_leaves_its_wounds_on_the_sheet_and_they_heal_over_days() {
-    let (mut world, jonnoj) = jonnoj_beaten();
+    let (mut world, jhonnohj) = jhonnohj_beaten();
     world
         .apply(Command::ChooseFate {
-            fighter: ActorKey::person("jonnoj"),
+            fighter: ActorKey::person("jhonnohj"),
             fate: Fate::Leave,
         })
         .unwrap();
-    let sheet = world.person(jonnoj).unwrap().sheet.clone().unwrap();
+    let sheet = world.person(jhonnohj).unwrap().sheet.clone().unwrap();
     assert!(sheet
         .wounds
         .contains(&Wound::new(DOWNED_SEVERITY, sheet.resilience)));
@@ -569,12 +579,12 @@ fn a_fight_leaves_its_wounds_on_the_sheet_and_they_heal_over_days() {
     for _ in 0..longest {
         let moved = world.advance(24 * 60, varif_core::AdvanceKind::Spend);
         healed.extend(moved.events.into_iter().filter_map(|e| match e {
-            Event::WoundHealed { person, severity } if person == jonnoj => Some(severity),
+            Event::WoundHealed { person, severity } if person == jhonnohj => Some(severity),
             _ => None,
         }));
     }
     assert_eq!(healed.len(), sheet.wounds.len());
-    let after = world.person(jonnoj).unwrap().sheet.as_ref().unwrap();
+    let after = world.person(jhonnohj).unwrap().sheet.as_ref().unwrap();
     assert!(after.wounds.is_empty());
     assert_eq!(after.max_health(), BASE_HEALTH);
 }

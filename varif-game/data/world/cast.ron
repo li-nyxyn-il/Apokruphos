@@ -158,14 +158,15 @@
         ),
     ),
     (
-        // Waits at the Krypt of Grymsiere and asks to join when the party
-        // comes into Yhlgrym.
-        key: "jonnoj",
-        name: "Kraiark Jonnoj",
+        // Waits at the Krypt of Grymsiere, and can be asked along. He carries
+        // a letter to Aldyngrad, which is not on the map yet.
+        key: "jhonnohj",
+        name: "Kraiark Jhonnohj",
         title: "Kraiark",
         at: "yhlgrym",
         site: "krypt",
         recruitable: true,
+        follows_for: FarRoad(to: "Aldyngrad"),
         // PLACEHOLDER: what he cares about, from the camp design.
         cares: [
             (act: BuriedWell, by: 5),
@@ -189,7 +190,7 @@
                 (name: "Water", type: Water, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic),
             ],
         ),
-        // Lines only Jonnoj has, on top of the general dialogue below.
+        // Lines only Jhonnohj has, on top of the general dialogue below.
         dialogue: [
             (
                 bucket: Attitude(Average),

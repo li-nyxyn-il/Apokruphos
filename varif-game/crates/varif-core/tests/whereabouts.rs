@@ -62,17 +62,17 @@ fn at_hour_eighteen_bren_is_at_the_market_not_his_stored_post() {
 #[test]
 fn someone_with_no_schedule_is_at_their_stored_post() {
     let world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
-    assert!(world.person(jonnoj).unwrap().schedule.spans.is_empty());
+    let jhonnohj = person(&world, "jhonnohj");
+    assert!(world.person(jhonnohj).unwrap().schedule.spans.is_empty());
     let yhlgrym = world.find_place("yhlgrym").unwrap();
     let krypt = world.place(yhlgrym).unwrap().find_site("krypt").unwrap();
-    assert_eq!(world.current_site(jonnoj), Some((yhlgrym, Some(krypt))));
+    assert_eq!(world.current_site(jhonnohj), Some((yhlgrym, Some(krypt))));
 }
 
 #[test]
 fn someone_on_the_road_is_in_no_place() {
     let mut world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
     let yhlgrym = world.find_place("yhlgrym").unwrap();
     let atzhaim = world.find_place("atzhaim").unwrap();
     let on_the_road = Schedule {
@@ -90,16 +90,16 @@ fn someone_on_the_road_is_in_no_place() {
     };
     world
         .apply(Command::SetSchedule {
-            person: jonnoj,
+            person: jhonnohj,
             schedule: on_the_road,
         })
         .unwrap();
-    assert_eq!(world.current_site(jonnoj), None);
+    assert_eq!(world.current_site(jhonnohj), None);
     stand_at(&mut world, "yhlgrym", "krypt");
-    assert!(!world.nearby_npcs().contains(&jonnoj));
-    assert!(!world.recruit_offers().contains(&jonnoj));
+    assert!(!world.nearby_npcs().contains(&jhonnohj));
+    assert!(!world.recruit_offers().contains(&jhonnohj));
     assert_eq!(
-        world.apply(Command::Recruit { person: jonnoj }),
+        world.apply(Command::Recruit { person: jhonnohj }),
         Err(CommandError::NotHere)
     );
 }
@@ -107,7 +107,7 @@ fn someone_on_the_road_is_in_no_place() {
 #[test]
 fn a_recruit_is_offered_where_their_schedule_puts_them() {
     let mut world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
     let atzhaim = world.find_place("atzhaim").unwrap();
     let docks = world.place(atzhaim).unwrap().sites[0].key.clone();
     let site = world.place(atzhaim).unwrap().find_site(&docks).unwrap();
@@ -123,14 +123,14 @@ fn a_recruit_is_offered_where_their_schedule_puts_them() {
     };
     world
         .apply(Command::SetSchedule {
-            person: jonnoj,
+            person: jhonnohj,
             schedule: in_atzhaim,
         })
         .unwrap();
     stand_at(&mut world, "atzhaim", &docks);
-    assert!(world.recruit_offers().contains(&jonnoj));
+    assert!(world.recruit_offers().contains(&jhonnohj));
     stand_at(&mut world, "yhlgrym", "krypt");
-    assert!(!world.recruit_offers().contains(&jonnoj));
+    assert!(!world.recruit_offers().contains(&jhonnohj));
 }
 
 #[test]

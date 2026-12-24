@@ -904,7 +904,8 @@ impl World {
 
     /// Reads a world written by [`World::to_ron`].
     pub fn from_ron(text: &str) -> Result<World, String> {
-        let mut world: World = ron::from_str(text).map_err(|e| e.to_string())?;
+        let text = crate::save::respell_people(text);
+        let mut world: World = ron::from_str(&text).map_err(|e| e.to_string())?;
         world.settle_after_reading();
         Ok(world)
     }
