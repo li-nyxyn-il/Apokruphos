@@ -6,9 +6,9 @@ use common::FIRST_LEG;
 use std::collections::BTreeSet;
 use varif_core::chunk::{BLOCKED, CLIFF};
 use varif_core::{
-    lay_camp, load_world, parse_world_file, plan_camp, CampLayout, CampNeeds, CampTrouble, Command,
-    CommandError, Distance, Event, GameSave, Item, ItemType, Journey, NoRoom, RoomAt, ScatterTable,
-    World, WorldCell, WorldGen, WorldMaps, PITCH_REACH, ROAD, WATER,
+    lay_camp, load_world, parse_world_file, plan_camp, plan_camp_toward, CampLayout, CampNeeds,
+    CampTrouble, Command, CommandError, Distance, Event, GameSave, Item, ItemType, Journey, NoRoom,
+    RoomAt, ScatterTable, World, WorldCell, WorldGen, WorldMaps, PITCH_REACH, ROAD, WATER,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
@@ -234,6 +234,28 @@ fn the_party_pitches_on_the_real_ground_and_the_camp_is_saved() {
         world.apply(Command::PackUp).unwrap();
         assert_eq!(world.camp, None);
     }
+}
+
+/// The outline can be shifted before the camp is pitched, and stays within
+/// reach of the party.
+#[test]
+fn a_camp_can_be_laid_a_little_to_one_side() {
+    let mut world = world();
+    let gen = ground(&world);
+    on_the_road(&mut world, 90);
+    let here = plan_camp(&world, &gen, None).unwrap().fires[0].at;
+    let first = |dx, dy| {
+        let toward = Some(here.offset(dx, dy));
+        let camp = plan_camp_toward(&world, &gen, None, toward).unwrap();
+        assert!(camp.holds(&world.camp_needs()));
+        camp.fires[0].at
+    };
+    assert_eq!(first(0, 0), here);
+    let shifts = [(8, 0), (-8, 0), (0, 8), (0, -8)];
+    let moved: BTreeSet<_> = shifts.map(|(dx, dy)| first(dx, dy)).into();
+    assert!(moved.len() > 2, "{moved:?}");
+    let far = first(500, 0);
+    assert!((far.x - here.x).abs() <= 2 * PITCH_REACH);
 }
 
 /// Ground cut by hand into a pass, over the shipped maps: the road runs

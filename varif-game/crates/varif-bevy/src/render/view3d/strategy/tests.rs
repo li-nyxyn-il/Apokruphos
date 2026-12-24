@@ -649,7 +649,7 @@ fn party_token_follows_road_journey_and_new_world_load() {
 
 /// A camp pitched on the ground is seen there, with its fire; M turns to the
 /// map and back; and packing up leaves the party standing on the ground.
-/// A camp pitched from the map stays on the map.
+/// A camp pitched from the map stays on the map until M goes down to it.
 #[test]
 fn a_camp_is_seen_from_where_it_was_pitched() {
     use crate::game::level::ActiveBubble;
@@ -701,7 +701,7 @@ fn a_camp_is_seen_from_where_it_was_pitched() {
     assert!(app.world().resource::<GameWorld>().0.camped);
     assert!(on_map(&app) && !fire(&app));
     press(&mut app, HudAction::ToggleMap);
-    assert!(!on_map(&app), "M shows the camp");
+    assert!(!on_map(&app) && dropped_in(&app), "M goes down to the camp");
     assert!(fire_soon(&mut app));
     press(&mut app, HudAction::ToggleMap);
     assert!(on_map(&app));
@@ -710,6 +710,9 @@ fn a_camp_is_seen_from_where_it_was_pitched() {
 
     press(&mut app, HudAction::ToggleMap);
     assert!(!on_map(&app) && dropped_in(&app));
+    // The outline, and then the camp.
+    press(&mut app, HudAction::MakeCamp);
+    assert!(!app.world().resource::<GameWorld>().0.camped);
     press(&mut app, HudAction::MakeCamp);
     assert!(app.world().resource::<GameWorld>().0.camped);
     assert!(!on_map(&app));

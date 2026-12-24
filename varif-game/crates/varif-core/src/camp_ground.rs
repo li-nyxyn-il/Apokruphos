@@ -67,7 +67,7 @@ impl CampNeeds {
     }
 
     /// How many sit at fire `i`: the company shared out as evenly as it goes.
-    fn seats(&self, i: u32) -> u32 {
+    pub(crate) fn seats(&self, i: u32) -> u32 {
         let fires = self.fires();
         self.people / fires + u32::from(i < self.people % fires)
     }
@@ -218,6 +218,17 @@ pub fn plan_camp(
     gen: &WorldGen,
     stands: Option<WorldCell>,
 ) -> Result<CampLayout, CampTrouble> {
+    plan_camp_toward(world, gen, stands, None)
+}
+
+/// [`plan_camp`], with the first fire as near as it can be to `toward`, still
+/// within the party's [`PITCH_REACH`], in place of nearest the party.
+pub fn plan_camp_toward(
+    world: &World,
+    gen: &WorldGen,
+    stands: Option<WorldCell>,
+    toward: Option<WorldCell>,
+) -> Result<CampLayout, CampTrouble> {
     let party = match stands {
         Some(cell) => cell,
         None => party_cell(world, gen).map_err(CampTrouble::NoGround)?.0,
@@ -230,7 +241,8 @@ pub fn plan_camp(
         let (x, y) = cell.in_chunk();
         Some((chunk.height(x, y), chunk.flags(x, y)))
     };
-    let mut no_room = match lay_camp(&mut ground, party, needs, gen.seed) {
+    let toward = toward.unwrap_or(party);
+    let mut no_room = match lay_toward(&mut ground, party, toward, needs, gen.seed) {
         Ok(layout) => return Ok(layout),
         Err(no_room) => no_room,
     };
@@ -256,7 +268,7 @@ fn room_behind(
             journey_cell(world, gen, walked).is_some_and(|cell| {
                 let window = Window::read(ground, cell, PITCH_REACH + needs.spread());
                 window
-                    .pitch(cell, needs, gen.seed, 0..=PITCH_REACH)
+                    .pitch(cell, cell, needs, gen.seed, 0..=PITCH_REACH)
                     .is_some()
             })
         })
@@ -273,8 +285,18 @@ pub fn lay_camp(
     needs: CampNeeds,
     seed: u64,
 ) -> Result<CampLayout, NoRoom> {
+    lay_toward(ground, party, party, needs, seed)
+}
+
+fn lay_toward(
+    ground: &mut impl FnMut(WorldCell) -> Option<(i16, u8)>,
+    party: WorldCell,
+    toward: WorldCell,
+    needs: CampNeeds,
+    seed: u64,
+) -> Result<CampLayout, NoRoom> {
     let near = Window::read(ground, party, PITCH_REACH + needs.spread());
-    let pitch = |needs| near.pitch(party, needs, seed, 0..=PITCH_REACH);
+    let pitch = |needs| near.pitch(party, toward, needs, seed, 0..=PITCH_REACH);
     if let Some(layout) = pitch(needs) {
         return Ok(layout);
     }
@@ -303,7 +325,7 @@ pub fn lay_camp(
     };
     let far = Window::read(ground, party, ROOM_SIGHT + needs.spread());
     let nearest = far
-        .pitch(party, needs, seed, PITCH_REACH + 1..=ROOM_SIGHT)
+        .pitch(party, party, needs, seed, PITCH_REACH + 1..=ROOM_SIGHT)
         .map(|layout| {
             let fire = layout.fires[0].at;
             let (dx, dy) = (fire.x - party.x, fire.y - party.y);
@@ -438,11 +460,12 @@ impl Window {
         seen
     }
 
-    /// The camp whose first fire is nearest `party`, no nearer and no
-    /// farther than `reach`.
+    /// The camp whose first fire is nearest `toward`, no nearer to `party`
+    /// and no farther from it than `reach`.
     fn pitch(
         &self,
         party: WorldCell,
+        toward: WorldCell,
         needs: CampNeeds,
         seed: u64,
         reach: std::ops::RangeInclusive<i32>,
@@ -455,13 +478,14 @@ impl Window {
             .filter(|&cell| {
                 let off = apart(cell, party);
                 // Every cell close by, and one in nine beyond.
+                let close = off <= 5 || apart(cell, toward) <= 5;
                 off > 0
                     && reach.contains(&off)
-                    && (off <= 5 || cell.x.rem_euclid(3) == 0 && cell.y.rem_euclid(3) == 0)
+                    && (close || cell.x.rem_euclid(3) == 0 && cell.y.rem_euclid(3) == 0)
                     && self.firm(cell)
             })
             .collect();
-        fires.sort_by_key(|&cell| (square_apart(cell, party), cell));
+        fires.sort_by_key(|&cell| (square_apart(cell, toward), cell));
         fires
             .into_iter()
             .find_map(|fire| Pitch::new(self, party, fire, needs, seed).lay())

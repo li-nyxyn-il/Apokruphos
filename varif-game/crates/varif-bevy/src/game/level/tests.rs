@@ -530,7 +530,7 @@ fn can_drop_in_follows_rules() {
     );
 
     world.apply(Command::MakeCamp).unwrap();
-    assert!(!can_drop_in(&world, &gen), "cannot drop in while camped");
+    assert!(can_drop_in(&world, &gen), "a camp stands in the world");
 }
 
 /// Walking goes any way the camera faces, and the core hears one step
@@ -826,6 +826,133 @@ fn make_camp_looks_for_room_and_offers_a_rough_halt() {
     assert!(no_room.here(&core(&app)));
     press_hud(&mut app, HudAction::RoughHalt);
     assert!(core(&app).rough_halt);
+}
+
+/// Plan track T2: on the ground, Make camp shows where the camp would go. It
+/// can be shifted, put away and agreed to. The party stays on the ground, at
+/// the player's own seat, with the company round the fire, and walks about.
+/// Packing up leaves nothing behind.
+#[test]
+fn a_camp_is_outlined_pitched_walked_about_in_and_packed_up() {
+    use super::super::camp_plan::CampPlan;
+    use crate::render::view3d::camp::{CampProp, CampThing};
+    use crate::render::view3d::tests::stream_in;
+    use crate::render::view3d::townsfolk::Townsperson;
+
+    let mut world = first_leg();
+    let donold = world.person_by_key("donold").unwrap();
+    for i in 0..8 {
+        let mut friend = world.person(donold).unwrap().clone();
+        friend.key = format!("friend{i}");
+        friend.in_party = true;
+        world.people.push(friend);
+    }
+    let falls = world.find_place("falls").unwrap();
+    let time = GameMinutes::new(120);
+    world.apply(Command::Travel { to: falls, time }).unwrap();
+    let company = world.party_ids().len();
+    let mut app = three_d_app_with(world);
+    if !app.world().resource::<ActiveBubble>().is_dropped_in() {
+        send_level(&mut app, LevelAction::DropIn);
+    }
+    let core = |app: &App| app.world().resource::<GameWorld>().0.clone();
+    let stands = |app: &App| app.world().resource::<ActiveBubble>().party_cell();
+    let settle = |app: &mut App| {
+        press_hud(app, HudAction::Skip);
+        stream_in(app);
+        for _ in 0..4 {
+            app.update();
+        }
+    };
+    let props = |app: &mut App, thing: CampThing| {
+        let world = app.world_mut();
+        let mut found = world.query::<&CampProp>();
+        let of = |outline| {
+            let same = |prop: &&CampProp| prop.thing == thing && prop.outline == outline;
+            found.iter(world).filter(same).count()
+        };
+        [false, true].map(of)
+    };
+    settle(&mut app);
+    let halted = stands(&app).expect("on the ground");
+    let before = core(&app);
+
+    press_hud(&mut app, HudAction::MakeCamp);
+    settle(&mut app);
+    assert!(!core(&app).camped, "nothing is pitched yet");
+    let camp = |app: &App| app.world().resource::<CampPlan>().layout().cloned();
+    let shown = camp(&app).expect("an outline");
+    assert_eq!(props(&mut app, CampThing::Tent), [0, shown.tents.len()]);
+    assert_eq!(props(&mut app, CampThing::Fire), [0, shown.fires.len()]);
+
+    // The walking keys shift it, and the party stands still.
+    let hold = |app: &mut App, down: bool| {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        if down {
+            keys.press(KeyCode::KeyW);
+        } else {
+            keys.release(KeyCode::KeyW);
+        }
+    };
+    hold(&mut app, true);
+    for _ in 0..30 {
+        app.update();
+    }
+    hold(&mut app, false);
+    app.update();
+    assert_ne!(camp(&app).unwrap(), shown);
+    assert_eq!(stands(&app), Some(halted));
+    press_hud(&mut app, HudAction::NoCamp);
+    settle(&mut app);
+    assert_eq!(camp(&app), None);
+    assert_eq!(props(&mut app, CampThing::Tent), [0, 0]);
+    assert!(
+        but_for_idling(&core(&app)) == but_for_idling(&before),
+        "looking costs nothing"
+    );
+
+    press_hud(&mut app, HudAction::MakeCamp);
+    let agreed = camp(&app);
+    press_hud(&mut app, HudAction::MakeCamp);
+    settle(&mut app);
+    let world = core(&app);
+    assert!(world.camped);
+    assert_eq!(world.camp, agreed);
+    assert_eq!(stands(&app), Some(world.camp_seats()[0].at));
+    let laid = agreed.unwrap();
+    assert_eq!(props(&mut app, CampThing::Tent), [laid.tents.len(), 0]);
+    assert_eq!(props(&mut app, CampThing::Embers), [laid.fires.len(), 0]);
+    assert_eq!(props(&mut app, CampThing::Log), [company, 0]);
+    let seated: std::collections::BTreeSet<_> =
+        world.camp_seats().iter().map(|seat| seat.person).collect();
+    let drawn = |app: &mut App| {
+        let world = app.world_mut();
+        let mut people = world.query::<&Townsperson>();
+        let there = people.iter(world).filter(|who| seated.contains(&who.0));
+        there.count()
+    };
+    assert_eq!(drawn(&mut app), company - 1);
+
+    let seat = stands(&app).unwrap();
+    let step = [(0, -1), (1, 0), (0, 1), (-1, 0)]
+        .into_iter()
+        .any(|(x, y)| {
+            send_level(&mut app, LevelAction::Step(seat.offset(x, y)));
+            stands(&app) != Some(seat)
+        });
+    assert!(step, "the player can get up");
+    assert!(
+        but_for_idling(&core(&app)) == but_for_idling(&world),
+        "and no time passes"
+    );
+
+    press_hud(&mut app, HudAction::PackUp);
+    settle(&mut app);
+    assert!(!core(&app).camped);
+    assert_eq!(stands(&app), Some(halted));
+    let world = app.world_mut();
+    assert_eq!(world.query::<&CampProp>().iter(world).count(), 0);
+    assert_eq!(drawn(&mut app), 0);
 }
 
 /// Done when (Pixel Vista roadmap step 66): A trip from Sthepenhall to

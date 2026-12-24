@@ -51,6 +51,7 @@
 //! read-only views of the world.
 
 #[cfg(not(target_arch = "wasm32"))]
+pub mod camp;
 pub mod capture;
 pub mod clouds;
 pub mod compass;
@@ -168,7 +169,7 @@ impl Plugin for View3dPlugin {
                         ground::build_ground,
                         tactical::steer_tactical,
                         rig::steer_rig,
-                        (ground::walk_the_road, ground::stand_at_camp).chain(),
+                        ground::walk_the_road,
                         ground::keep_origin_near,
                         (
                             sky_light::update_sky_light,
@@ -193,6 +194,7 @@ impl Plugin for View3dPlugin {
                             mob_model::draw_mobs,
                             townsfolk::draw_townsfolk,
                             dead::draw_the_dead,
+                            camp::draw_the_camp,
                         )
                             .chain(),
                         tactical::draw_stand_ins,

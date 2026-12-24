@@ -14,6 +14,7 @@ use bevy::window::PrimaryWindow;
 use varif_core::combat::CampRite;
 use varif_core::{PlaceId, TimeMode, Tongue, TravelMode, World as VarifWorld, HORSE};
 
+use crate::game::camp_plan::CampPlan;
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::{perform_actions, HudAction, MapOpen, NoRoomAt, OpenPages};
 use crate::game::{GameSet, GameWorld, Mode};
@@ -62,6 +63,8 @@ pub struct HudState {
     pub camped: bool,
     /// There was no room for a camp here.
     pub no_room: bool,
+    /// The outline of a camp shows on the ground.
+    pub outlined: bool,
     pub busy: bool,
     pub card: bool,
     /// Someone in camp could speak a rite over a haunt now.
@@ -119,8 +122,10 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
     }
     let idle = !state.busy;
     match action {
-        HudAction::Travel | HudAction::MakeCamp => idle && !state.camped,
-        HudAction::RoughHalt => idle && !state.camped && state.no_room,
+        HudAction::MakeCamp => idle && !state.camped,
+        HudAction::Travel => idle && !state.camped && !state.outlined,
+        HudAction::NoCamp => idle && state.outlined,
+        HudAction::RoughHalt => idle && !state.camped && state.no_room && !state.outlined,
         HudAction::Go(mode) => {
             let way = WAYS.iter().position(|way| *way == mode);
             idle && !state.camped && way.is_some_and(|way| state.ways[way])
@@ -155,6 +160,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::ToggleMap => "Map",
         HudAction::Travel => "Travel",
         HudAction::MakeCamp => "Make camp",
+        HudAction::NoCamp => "Not here",
         HudAction::RoughHalt => "Rough halt",
         HudAction::Rest => "Rest",
         HudAction::PackUp => "Pack up",
@@ -191,10 +197,11 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 23] = [
+const BAR: [HudAction; 24] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
+    HudAction::NoCamp,
     HudAction::RoughHalt,
     HudAction::Rest,
     HudAction::PackUp,
@@ -424,8 +431,8 @@ struct ButtonsState<'w> {
     settings: Option<Res<'w, Settings>>,
     bubble: Option<Res<'w, crate::game::level::ActiveBubble>>,
     ground: Option<Res<'w, crate::game::level::WorldGround>>,
-    strategy: Option<Res<'w, super::view3d::strategy::StrategyView>>,
     no_room: Option<Res<'w, NoRoomAt>>,
+    camp: Option<Res<'w, CampPlan>>,
 }
 
 /// The HUD's buttons and labels, and the encounter card.
@@ -467,15 +474,13 @@ fn show_buttons(
         settings,
         bubble,
         ground,
-        strategy,
         no_room,
+        camp,
     } = buttons_state;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
     let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
-    let on_map = strategy.as_ref().is_some_and(|view| view.active);
-    let on_ground = dropped_in || (game.0.camped && !on_map);
     let first_person =
-        is_3d && on_ground && rig.is_some_and(|rig| rig.mode == RigMode::FirstPerson);
+        is_3d && dropped_in && rig.is_some_and(|rig| rig.mode == RigMode::FirstPerson);
     let changed = first_person != *was_first_person
         || settings.as_ref().is_some_and(|set| set.is_changed())
         || game.is_changed()
@@ -485,8 +490,8 @@ fn show_buttons(
         || pages.changed()
         || bubble.as_ref().is_some_and(|bubble| bubble.is_changed())
         || ground.as_ref().is_some_and(|ground| ground.is_changed())
-        || strategy.as_ref().is_some_and(|view| view.is_changed())
         || no_room.as_ref().is_some_and(|at| at.is_changed())
+        || camp.as_ref().is_some_and(|camp| camp.is_changed())
         || !added.is_empty();
     if !changed {
         return;
@@ -494,15 +499,16 @@ fn show_buttons(
     *was_first_person = first_person;
     let world = &game.0;
     let can_switch_3d = dropped_in
-        || world.camped
         || ground
             .as_deref()
             .is_some_and(|g| crate::game::level::can_drop_in(world, &g.gen));
     let card = queue.as_ref().and_then(|queue| queue.0.card());
     let rite = world.camp_rites().into_iter().next();
+    let outlined = camp.is_some_and(|camp| camp.is_showing());
     let state = HudState {
         camped: world.camped,
         no_room: no_room.as_ref().is_some_and(|at| at.here(world)),
+        outlined,
         can_speak_rite: rite.is_some(),
         can_watch: world.can_burn_a_fire() && !world.at_leaguestone(),
         busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
@@ -542,14 +548,12 @@ fn show_buttons(
                     if dropped_in {
                         "Map".into()
                     } else if world.camped {
-                        if on_map {
-                            "Camp".into()
-                        } else {
-                            "Map".into()
-                        }
+                        "Camp".into()
                     } else {
                         "Drop in".into()
                     }
+                } else if outlined && button.0 == HudAction::MakeCamp {
+                    "Pitch here".into()
                 } else {
                     label(button.0, world.time_mode, map_open)
                 };
@@ -629,6 +633,7 @@ mod tests {
     const IDLE: HudState = HudState {
         camped: false,
         no_room: false,
+        outlined: false,
         can_speak_rite: false,
         can_watch: false,
         busy: false,

@@ -10,8 +10,11 @@
 //!   strengths twelve times a second ([`flicker`]) and never fades between
 //!   them.
 //! - **How many.** At most [`MAX_LOCAL_LIGHTS`], the nearest to the party,
-//!   and always its own lantern and campfire ([`keep_nearest`]). One casts
-//!   shadows: the campfire, or else the lantern ([`shadow_caster`]).
+//!   and always its own lantern and the nearest [`MAX_CAMPFIRES`] of its
+//!   camp's fires ([`keep_nearest`]). The rest only glow ([`super::camp`]).
+//!   One casts
+//!   shadows: the nearest campfire, or else the lantern
+//!   ([`shadow_caster`]).
 //!
 //! The effects pass draws the flames ([`super::effects`]) at the same places,
 //! from [`LocalLights`]. Everything here only reads the world.
@@ -55,6 +58,9 @@ pub const LIGHT_TICKS_PER_SECOND: f64 = 12.0;
 
 /// The most local lights lit at once. PLACEHOLDER.
 pub const MAX_LOCAL_LIGHTS: usize = 64;
+
+/// The most campfires lit at once: those of 64 people. PLACEHOLDER.
+pub const MAX_CAMPFIRES: usize = 8;
 
 /// The side of each of the six faces of a local light's shadow map, in
 /// texels. PLACEHOLDER.
@@ -211,7 +217,7 @@ impl LocalLights {
 }
 
 /// The [`MAX_LOCAL_LIGHTS`] of `lights` nearest to `from`, but always the
-/// lantern and the campfire, which come first.
+/// lantern and the nearest [`MAX_CAMPFIRES`] campfires, which come first.
 pub fn keep_nearest(mut lights: Vec<LocalLight>, from: Vec3) -> Vec<LocalLight> {
     lights.sort_by(|a, b| {
         let rank = |l: &LocalLight| (!l.key.kind.always_lit(), l.at.distance_squared(from));
@@ -223,6 +229,11 @@ pub fn keep_nearest(mut lights: Vec<LocalLight>, from: Vec3) -> Vec<LocalLight> 
     });
     // Two sites can share a wall.
     lights.dedup_by_key(|light| light.key);
+    let mut campfires = 0;
+    lights.retain(|light| {
+        campfires += usize::from(light.key.kind == LightKind::Campfire);
+        light.key.kind != LightKind::Campfire || campfires <= MAX_CAMPFIRES
+    });
     lights.truncate(MAX_LOCAL_LIGHTS);
     lights
 }
@@ -380,8 +391,8 @@ pub(crate) struct Kept {
     generation: Option<u32>,
     towns: TownLights,
     someone_in: BTreeSet<(PlaceId, SiteId)>,
-    /// Where the fire of the camp now pitched was laid.
-    campfire: Option<WorldCell>,
+    /// Where the fires of the camp now pitched were laid.
+    campfires: Vec<WorldCell>,
 }
 
 /// Who is out with the lantern: the party's stand-in, or in a fight the
@@ -475,19 +486,21 @@ pub(crate) fn choose_local_lights(
                     generation: Some(ground.generation),
                     towns: town_lights(&world.0, &ground.gen),
                     someone_in: sites_with_someone_in(&world.0),
-                    campfire: None,
+                    campfires: Vec::new(),
                 };
             } else if world.is_changed() {
                 kept.someone_in = sites_with_someone_in(&world.0);
             }
             if !world.0.camped || world.0.rough_halt {
-                kept.campfire = None;
+                kept.campfires.clear();
             } else if let Some(camp) = &world.0.camp {
-                // Only the first fire is drawn yet (plan track T2).
-                kept.campfire = camp.fires.first().map(|fire| fire.at);
-            } else if kept.campfire.is_none() && stream.streamer.chunk(focus.cell.chunk()).is_some()
+                kept.campfires.clear();
+                kept.campfires.extend(camp.fires.iter().map(|fire| fire.at));
+            } else if kept.campfires.is_empty()
+                && stream.streamer.chunk(focus.cell.chunk()).is_some()
             {
-                kept.campfire = Some(campfire_cell(focus.cell, |c| open_ground(&stream, c)));
+                let laid = campfire_cell(focus.cell, |c| open_ground(&stream, c));
+                kept.campfires.push(laid);
             }
             if on_map {
                 Vec::new()
@@ -499,7 +512,7 @@ pub(crate) fn choose_local_lights(
                     all.extend(bearer.lantern(fighting, &focus, &stream, *origin));
                     all.extend(kept.town_lights_near(&stream, *origin));
                 }
-                all.extend(kept.campfire.and_then(|cell| {
+                all.extend(kept.campfires.iter().filter_map(|&cell| {
                     standing_light(LightKind::Campfire, cell, CAMPFIRE_LIFT, &stream, *origin)
                 }));
                 keep_nearest(all, party_at)
@@ -591,6 +604,17 @@ pub(crate) struct GlowAssets<'w> {
     palette_gpu: Option<Res<'w, SurfacePaletteGpu>>,
     glow: Option<Res<'w, Glow>>,
     debug: Res<'w, LightingDebug>,
+}
+
+impl Glow {
+    /// What a fire's embers are made of, and dimmer, the lines of an outline.
+    pub fn embers(&self) -> &Handle<SurfaceMaterial> {
+        &self.heart
+    }
+
+    pub fn lines(&self) -> &Handle<SurfaceMaterial> {
+        &self.pane
+    }
 }
 
 impl GlowAssets<'_> {
@@ -787,6 +811,17 @@ mod tests {
         assert_eq!(kept[1].key.kind, LightKind::Campfire);
         let farthest = kept.iter().skip(2).map(|l| l.key.cell.x).max();
         assert_eq!(farthest, Some(MAX_LOCAL_LIGHTS as i32 - 2));
+    }
+
+    /// Of a big camp's fires the nearest are lit, and the nearest casts the
+    /// shadows.
+    #[test]
+    fn the_nearest_campfires_are_lit() {
+        let fires = (1..=25).map(|x| light(LightKind::Campfire, x)).collect();
+        let kept = keep_nearest(fires, Vec3::X * 25.0);
+        let lit: BTreeSet<i32> = kept.iter().map(|l| l.key.cell.x).collect();
+        assert_eq!(lit, (26 - MAX_CAMPFIRES as i32..=25).collect());
+        assert_eq!(shadow_caster(&kept).map(|key| key.cell.x), Some(25));
     }
 
     /// Every town has torches, and only a site with a roof a window,

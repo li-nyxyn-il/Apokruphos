@@ -18,6 +18,7 @@ pub mod bundled;
 pub mod burial;
 pub mod calendar;
 pub mod camp_ground;
+pub mod camp_seats;
 pub mod captives;
 pub mod captivity;
 pub mod caravan;
@@ -102,9 +103,10 @@ pub use calendar::{
     Date, DAYS_PER_WEEK, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR,
 };
 pub use camp_ground::{
-    lay_camp, plan_camp, CampFire, CampLayout, CampNeeds, CampTrouble, NoRoom, Pair, RoomAt,
-    PITCH_REACH,
+    lay_camp, plan_camp, plan_camp_toward, CampFire, CampLayout, CampNeeds, CampTrouble, NoRoom,
+    Pair, RoomAt, PITCH_REACH,
 };
+pub use camp_seats::{CampSeat, CAMP_GROUNDS, SITS_APART};
 pub use captives::{Captive, CaptiveDeal, CaptiveEnd};
 pub use captivity::{
     CaptiveChoice, CaptiveOption, CaptivePage, Captivity, CaptorKind, Debt, Freedom, Lender,

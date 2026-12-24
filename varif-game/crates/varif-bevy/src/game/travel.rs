@@ -13,6 +13,7 @@ use varif_core::{
     WorldGen,
 };
 
+use super::camp_plan::{follow_the_outline, CampPlan};
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
 use super::level::LevelAction;
 use super::mode::Mode;
@@ -37,7 +38,11 @@ pub struct TravelPlan(pub Vec<PlaceId>);
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HudAction {
     Travel,
+    /// Look for room for a camp. On the ground its outline shows first, and
+    /// pressed again pitches it there ([`CampPlan`]).
     MakeCamp,
+    /// Put the outline away.
+    NoCamp,
     /// Lie down where the party stands, where there was no room for a camp.
     RoughHalt,
     Rest,
@@ -371,6 +376,7 @@ impl Plugin for TravelPlugin {
             .init_resource::<TravelPlan>()
             .init_resource::<HudNote>()
             .init_resource::<NoRoomAt>()
+            .init_resource::<CampPlan>()
             .init_resource::<MapOpen>()
             .init_resource::<JournalOpen>()
             .init_resource::<PylgrymOpen>()
@@ -386,7 +392,8 @@ impl Plugin for TravelPlugin {
             )
             .add_systems(
                 Update,
-                (note_outcomes, close_pages)
+                (note_outcomes, close_pages, follow_the_outline)
+                    .chain()
                     .in_set(GameSet::Sync)
                     .run_if(resource_exists::<GameWorld>),
             );
@@ -413,6 +420,7 @@ pub(crate) struct ActionWrites<'w> {
     queue: Option<ResMut<'w, PlaybackQueue>>,
     note: ResMut<'w, HudNote>,
     no_room: ResMut<'w, NoRoomAt>,
+    camp: ResMut<'w, CampPlan>,
     map_open: ResMut<'w, MapOpen>,
     journal: ResMut<'w, JournalOpen>,
     pylgrym: ResMut<'w, PylgrymOpen>,
@@ -443,6 +451,7 @@ pub(crate) fn perform_actions(
         mut queue,
         mut note,
         mut no_room,
+        mut camp,
         mut map_open,
         mut journal,
         mut pylgrym,
@@ -509,8 +518,6 @@ pub(crate) fn perform_actions(
             // The settings' own ([`crate::settings`]).
             HudAction::NarrowView | HudAction::WidenView | HudAction::Choose(_) => continue,
             _ if busy => continue,
-            // The 3D view turns between the camp and the map by itself.
-            HudAction::ToggleMap if is_3d && game.0.camped => continue,
             HudAction::ToggleMap => {
                 if is_3d {
                     if let Some(level) = level_actions.as_mut() {
@@ -552,6 +559,14 @@ pub(crate) fn perform_actions(
                     continue;
                 }
             },
+            HudAction::NoCamp => {
+                camp.put_away(&mut note);
+                continue;
+            }
+            HudAction::MakeCamp if camp.is_showing() => match camp.put_away(&mut note) {
+                Some(layout) => Command::PitchCamp { layout },
+                None => continue,
+            },
             HudAction::MakeCamp => {
                 let stands = bubble.as_deref().and_then(|b| b.0.as_ref());
                 let planned = ground
@@ -559,7 +574,13 @@ pub(crate) fn perform_actions(
                     .filter(|_| game.0.may_camp().is_ok())
                     .map(|ground| plan_camp(&game.0, &ground.gen, stands.map(|b| b.party)));
                 match planned {
-                    Some(Ok(layout)) => Command::PitchCamp { layout },
+                    Some(Ok(layout)) => match stands {
+                        Some(bubble) if is_3d => {
+                            camp.show(bubble.party, layout, &mut note);
+                            continue;
+                        }
+                        _ => Command::PitchCamp { layout },
+                    },
                     Some(Err(CampTrouble::NoRoom(why))) => {
                         note.0 = Some(why.to_string());
                         no_room.0 = Some(standing(&game.0));

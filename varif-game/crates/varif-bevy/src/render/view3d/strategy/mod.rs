@@ -47,9 +47,8 @@ use super::surface::{
     pack_surface_vertex, SurfaceObjectId, SURFACE_ID_GROUND, SURFACE_ID_ROAD, SURFACE_ID_WATER,
 };
 use super::terrain::{TerrainColours, TerrainMesh, CELL_METRES};
-use crate::game::level::LevelAction;
 use crate::game::playback::{PlaybackQueue, Shown, Spot};
-use crate::game::travel::{HudAction, HudNote, MapOpen, SelectedPlace};
+use crate::game::travel::{HudNote, MapOpen, SelectedPlace};
 use crate::game::{GameWorld, Mode, WorldGeneration};
 use crate::input::PointerGesture;
 use crate::render::camera::{
