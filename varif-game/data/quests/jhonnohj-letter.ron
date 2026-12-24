@@ -1,0 +1,107 @@
+// The Letter: Jhonnohj's own quest (Companions and the Camp, step T12). From
+// Casimir's yes of 23 Dec 2026: it is sealed and bound for Aldyngrad, he will
+// not say more, the player can break the seal while he sleeps, and he will
+// know. It ends with him trusting the player with it, going north alone, or
+// finding the seal broken.
+//
+// Everything said is in the fireside talks "jhonnohj-letter",
+// "jhonnohj-letter-sorry", "jhonnohj-letter-offer" and
+// "jhonnohj-letter-found" (data/camp/). The first opens it, near Atzhaim, once
+// he thinks well of the player. Each can be told again while its stage lasts.
+//
+// STAND-IN, for Casimir to rewrite: every line. INVENTED, to change freely:
+// what the letter says ("The bearer does not know what he carries. Keep
+// him."), and that nobody yet knows what he carries.
+// PLACEHOLDER: the days, and what each answer does to his regard.
+(
+    key: "jhonnohj-letter",
+    name: "The Letter",
+    kind: Follower("jhonnohj"),
+    summary: "Jhonnohj carries a sealed letter to Aldyngrad, and will not say more.",
+    notes: "Leave it be, and in time he offers it. Press him, and he goes north alone unless it is mended. Break the seal, and he knows in the morning.",
+    start: AtStart,
+    hidden: true,
+    first: "waiting",
+    stages: [
+        (
+            key: "waiting",
+            needs: ["jhonnohj"],
+            exits: [(trigger: When(TalkTold("jhonnohj-letter")), to: "seen")],
+        ),
+        (
+            key: "seen",
+            reveal: true,
+            journal: "Jhonnohj carries a letter for Aldyngrad, sealed, in oilcloth, under his shirt.",
+            objective: "Sit with Jhonnohj and ask about the letter, or let it be.",
+            needs: ["jhonnohj"],
+            evening: [(key: "seal", label: "Break the seal on Jhonnohj's letter while he sleeps", says: "Jhonnohj sleeps on his back with his hands folded, like one of his own dead. The wax gives with a small dry sound. There is one line inside: \"The bearer does not know what he carries. Keep him.\" The seal will not close again.")],
+            exits: [
+                (trigger: Signal("left"), to: "let-be"),
+                (trigger: Signal("pressed"), to: "guarded"),
+                (trigger: Signal("seal"), to: "broken"),
+            ],
+        ),
+        (
+            key: "let-be",
+            journal: "I told Jhonnohj the letter was his own business. He has stopped hiding it from me.",
+            objective: "Travel on with Jhonnohj.",
+            needs: ["jhonnohj"],
+            evening: [(key: "seal", label: "Break the seal on Jhonnohj's letter while he sleeps", says: "He has stopped sleeping on it. The wax gives with a small dry sound. There is one line inside: \"The bearer does not know what he carries. Keep him.\" The seal will not close again.")],
+            exits: [
+                (trigger: Signal("seal"), to: "broken"),
+                (trigger: StageAge(days: 3, hours: 0), when: About(person: "jhonnohj", cond: Attitude(AtLeast(61))), to: "ready"),
+            ],
+        ),
+        (
+            key: "ready",
+            journal: "Jhonnohj has something to ask me, and keeps not asking it.",
+            objective: "Sit with Jhonnohj some evening.",
+            needs: ["jhonnohj"],
+            evening: [(key: "seal", label: "Break the seal on Jhonnohj's letter while he sleeps", says: "He has stopped sleeping on it. The wax gives with a small dry sound. There is one line inside: \"The bearer does not know what he carries. Keep him.\" The seal will not close again.")],
+            exits: [
+                (trigger: Signal("seal"), to: "broken"),
+                (trigger: Signal("taken"), to: "trusted"),
+                (trigger: Signal("refused"), to: "leaving"),
+            ],
+        ),
+        (
+            key: "guarded",
+            journal: "I asked too much about the letter. Jhonnohj sleeps with a hand on it now.",
+            objective: "Sit with Jhonnohj and make it up to him, before he goes his own way.",
+            needs: ["jhonnohj"],
+            evening: [(key: "seal", label: "Break the seal on Jhonnohj's letter while he sleeps", says: "It takes an hour to get it out from under his hand. The wax gives with a small dry sound. There is one line inside: \"The bearer does not know what he carries. Keep him.\" The seal will not close again.")],
+            exits: [
+                (trigger: Signal("left"), to: "let-be"),
+                (trigger: Signal("seal"), to: "broken"),
+                (trigger: StageAge(days: 10, hours: 0), to: "leaving"),
+            ],
+        ),
+        (
+            key: "broken",
+            journal: "I broke the seal on Jhonnohj's letter. It says: \"The bearer does not know what he carries. Keep him.\"",
+            objective: "Wait for the morning.",
+            needs: ["jhonnohj"],
+            exits: [(trigger: StageAge(days: 0, hours: 6), to: "found")],
+        ),
+        (
+            key: "found",
+            journal: "Jhonnohj has the letter in his hand, and has not said good morning.",
+            objective: "Sit with Jhonnohj this evening, and face him.",
+            needs: ["jhonnohj"],
+            exits: [
+                (trigger: Signal("told"), to: "read"),
+                (trigger: Signal("lied"), to: "leaving"),
+                (trigger: StageAge(days: 2, hours: 0), to: "leaving"),
+            ],
+        ),
+        (
+            key: "leaving",
+            journal: "Jhonnohj has rolled his blanket tighter than he needs to.",
+            needs: ["jhonnohj"],
+            exits: [(trigger: StageAge(days: 0, hours: 8), actions: [GoOnAlone(person: Some("jhonnohj"))], to: "alone")],
+        ),
+        (key: "trusted", journal: "I carry the letter to Aldyngrad now, with its seal whole. Jhonnohj walks with me because he wants to.", ending: Some(Succeeded)),
+        (key: "read", journal: "I told Jhonnohj what the letter says. He will not go to Aldyngrad to be kept. He is staying until he knows what it is that he carries.", ending: Some(Other("the letter was read"))),
+        (key: "alone", journal: "Jhonnohj went north in the early light, alone, with the letter.", ending: Some(Other("he went north alone"))),
+    ],
+)

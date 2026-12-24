@@ -30,6 +30,7 @@ use crate::character::ItemType;
 use crate::command::{Command, CommandError, Event};
 use crate::ids::PersonId;
 use crate::provisions::Night;
+use crate::quest::{QuestDef, QuestKind};
 use crate::robbers::robbers;
 use crate::skills::Skill;
 use crate::text::person_name;
@@ -408,6 +409,77 @@ impl World {
         choices.collect()
     }
 
+    /// What the quests under way would let the evening go on.
+    fn night_deeds(&self) -> Vec<CaptiveOption> {
+        if !self.free_for_deeds() {
+            return Vec::new();
+        }
+        let running = self.quests.iter().filter(|quest| self.deeds_offered(quest));
+        let deeds = running.flat_map(|quest| {
+            let at = &self.quest_states[&quest.key].stage;
+            let deeds = quest.stage(at).map_or(&[][..], |stage| &stage.evening);
+            deeds.iter().map(move |deed| (&quest.key, deed))
+        });
+        deeds
+            .filter(|(_, deed)| deed.when.holds_for(self, None))
+            .map(|(quest, deed)| CaptiveOption {
+                label: deed.label.clone(),
+                command: Command::DoAtNight {
+                    quest: quest.clone(),
+                    deed: deed.key.clone(),
+                },
+                why_not: None,
+            })
+            .collect()
+    }
+
+    /// Whether a quest's deeds are open to the player: it goes on, and a
+    /// follower's own quest has them at the fire.
+    fn deeds_offered(&self, quest: &QuestDef) -> bool {
+        let here = match &quest.kind {
+            QuestKind::Follower(key) => self
+                .person_by_key(key)
+                .is_some_and(|id| self.party_members().contains(&id)),
+            _ => true,
+        };
+        here && self.quest_goes_on(&quest.key)
+    }
+
+    /// Whether the evening is still the player's own.
+    fn free_for_deeds(&self) -> bool {
+        self.has_evening() && !self.evening_is_spent() && self.mourned_tonight().is_none()
+    }
+
+    /// See [`Command::DoAtNight`].
+    pub(crate) fn do_at_night(
+        &mut self,
+        quest: &str,
+        deed: &str,
+    ) -> Result<Vec<Event>, CommandError> {
+        if !self.has_evening() {
+            return Err(CommandError::NoEvening);
+        }
+        if self.evening_is_spent() {
+            return Err(CommandError::EveningSpent);
+        }
+        let found = self
+            .quest(quest)
+            .filter(|quest| self.free_for_deeds() && self.deeds_offered(quest))
+            .and_then(|def| def.stage(&self.quest_states[quest].stage))
+            .and_then(|stage| stage.evening.iter().find(|one| one.key == deed))
+            .filter(|deed| deed.when.holds_for(self, None))
+            .ok_or(CommandError::NothingNew)?;
+        let says = found.says.clone();
+        self.spend_evening();
+        Ok(vec![
+            Event::DoneAtNight { says },
+            Event::QuestSignal {
+                quest: quest.to_string(),
+                name: deed.to_string(),
+            },
+        ])
+    }
+
     /// What the screen shows of an evening: how it is spent, and in camp who
     /// does what, and what could be changed.
     pub fn evening_page(&self) -> Option<CaptivePage> {
@@ -441,6 +513,7 @@ impl World {
             })
         });
         choices.extend(lessons);
+        choices.extend(self.night_deeds());
         let jobs = Job::ALL.into_iter().filter(|_| self.camped);
         for job in jobs {
             lines.push(self.job_line(job));

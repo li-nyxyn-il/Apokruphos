@@ -17,6 +17,54 @@ pub(super) fn stage_pick(
         });
 }
 
+/// What the player could spend an evening on.
+fn deeds_editor(
+    ui: &mut egui::Ui,
+    deeds: &mut Vec<varif_core::NightDeed>,
+    conditions: &ConditionContext,
+) {
+    let mut remove = None;
+    for (i, deed) in deeds.iter_mut().enumerate() {
+        ui.push_id(("evening", i), |ui| {
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut deed.key)
+                            .hint_text("the signal it fires")
+                            .desired_width(100.0),
+                    );
+                    ui.add(egui::TextEdit::singleline(&mut deed.label).hint_text("the choice"));
+                    if ui.small_button("Remove").clicked() {
+                        remove = Some(i);
+                    }
+                });
+                ui.add(
+                    egui::TextEdit::multiline(&mut deed.says)
+                        .hint_text("what the player is told")
+                        .desired_rows(2),
+                );
+                ui.horizontal_top(|ui| {
+                    ui.label("only when");
+                    ui.vertical(|ui| condition::ui(ui, "when", &mut deed.when, conditions));
+                });
+            });
+        });
+    }
+    if let Some(i) = remove {
+        deeds.remove(i);
+    }
+    if ui.button("Add a deed").clicked() {
+        let taken: Vec<&str> = deeds.iter().map(|deed| deed.key.as_str()).collect();
+        let key = quest_doc::unique("deed", &taken);
+        deeds.push(varif_core::NightDeed {
+            key,
+            label: String::new(),
+            when: Condition::Always,
+            says: String::new(),
+        });
+    }
+}
+
 /// A list of people, by key, with a way to add and remove each.
 fn people_list(ui: &mut egui::Ui, id: &str, list: &mut Vec<String>, people: &[(String, String)]) {
     let mut remove = None;
@@ -245,6 +293,10 @@ fn stage_editor(
             people_list(ui, "without", &mut stage.without, &lists.people);
         },
     );
+
+    ui.collapsing(format!("In an evening ({})", stage.evening.len()), |ui| {
+        deeds_editor(ui, &mut stage.evening, &lists.conditions)
+    });
 
     ui.separator();
     ui.strong("Objectives, in any order");

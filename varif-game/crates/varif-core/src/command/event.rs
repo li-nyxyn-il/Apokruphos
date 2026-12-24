@@ -736,6 +736,14 @@ pub enum Event {
         from: PersonId,
         copper: u32,
     },
+    /// A companion went on alone, out of the party's sight for good.
+    WentOnAlone {
+        person: PersonId,
+    },
+    /// The evening went on something a quest offered, told in its words.
+    DoneAtNight {
+        says: String,
+    },
     /// Someone who loses each day as they sleep woke without yesterday.
     Forgot {
         person: PersonId,

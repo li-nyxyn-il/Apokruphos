@@ -18,6 +18,7 @@ use crate::mythos::Tone;
 use crate::npc::{Bucket, DialogueLine};
 use crate::quest::Outcome;
 use crate::rites::LIFT_HAUNT_SILVER;
+use crate::staying::Reason;
 use crate::talks::Setting;
 use crate::world::World;
 
@@ -281,6 +282,8 @@ pub enum Condition {
     },
     /// The player holds a text, by its key in `data/texts.ron`.
     HoldsText(String),
+    /// This fireside talk has been told, or begun ([`crate::talks`]).
+    TalkTold(String),
     /// The player adheres to the Apokruphal teaching of a Beyond.
     Adheres(Beyond),
     /// A flag is set in the world.
@@ -392,6 +395,18 @@ pub enum Action {
     /// Sends a follower away: they leave the party, are marked dismissed,
     /// and get back what joining set aside. Fails for anyone not following.
     Dismiss,
+    /// What a companion (by key; `None` for the NPC being talked to) follows
+    /// the player for from now on ([`crate::staying`]).
+    SetReason {
+        person: Option<String>,
+        reason: Reason,
+    },
+    /// A companion goes on alone, on a road that leaves the map, and is not
+    /// seen again. Fails in a fight, while the party is held and far from any
+    /// road, so a quest waits until they can.
+    GoOnAlone {
+        person: Option<String>,
+    },
     /// Tells the player of a crossing or an area of the map. The event
     /// names this NPC as the source.
     Reveal(Knowledge),
@@ -756,6 +771,7 @@ impl Condition {
                 heard.iter().any(|tale| &tale.key == key)
             }
             Condition::HoldsText(key) => world.library.held.contains(key),
+            Condition::TalkTold(key) => world.talks_told.contains(key),
             Condition::Adheres(beyond) => world.favor.adheres(*beyond),
             Condition::Favor { beyond, at_least } => world.favor.standing(*beyond) >= *at_least,
             Condition::Flag(flag) => world.flags.contains(flag),

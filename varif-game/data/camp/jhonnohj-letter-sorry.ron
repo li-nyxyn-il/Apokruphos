@@ -1,0 +1,35 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest "The Letter"
+// (data/quests/jhonnohj-letter.ron). How to write a talk is in
+// donold-awake.ron.
+(
+    key: "jhonnohj-letter-sorry",
+    manner: Sit,
+    with: ["jhonnohj"],
+    when: QuestAt(quest: "jhonnohj-letter", stage: "guarded"),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "I have been thinking how I'd say I was going. You had better talk first.",
+            choices: [
+                (text: "I shouldn't have pressed you about the letter. I won't ask again.", actions: [ChangeAttitude(5), Signal(quest: "jhonnohj-letter", name: "left")], next: Some("mended")),
+                (text: "(Leave him to think.)", next: Some("think")),
+            ],
+        ),
+        (
+            key: "mended",
+            line: "I will hold you to that. I am very good at remembering what people said last.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "think",
+            line: "Then I'll go on thinking.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

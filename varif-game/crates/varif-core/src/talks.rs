@@ -128,6 +128,9 @@ pub struct Talk {
     /// Told before any that is not, whatever fits better.
     #[serde(default)]
     pub pressing: bool,
+    /// Can be told more than once, for as long as `when` holds.
+    #[serde(default)]
+    pub again: bool,
     /// What is said. It opens at the first.
     pub nodes: Vec<Node>,
 }
@@ -446,7 +449,7 @@ impl World {
 
     /// Whether `talk` could be told now.
     pub fn talk_is_ready(&self, talk: &Talk) -> bool {
-        !self.talks_told.contains(&talk.key)
+        (talk.again || !self.talks_told.contains(&talk.key))
             && self
                 .tellers(talk)
                 .is_some_and(|tellers| talk.when.holds(self, tellers[0]))

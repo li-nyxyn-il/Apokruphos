@@ -204,6 +204,22 @@ pub fn quest_problems(world: &World, quest: &QuestDef, all: &[QuestDef]) -> Vec<
                 ));
             }
         }
+        for (i, deed) in stage.evening.iter().enumerate() {
+            let at = format!("{at}, evening \"{}\"", deed.key);
+            let words = [&deed.key, &deed.label, &deed.says];
+            if words.iter().any(|text| text.trim().is_empty()) {
+                out.push(format!("{at}: its key, label or words are blank"));
+            }
+            if stage.evening[..i].iter().any(|d| d.key == deed.key) {
+                out.push(format!("{at}: two share this key"));
+            }
+            check(
+                check_condition(&deed.when, &all_sites, &factions),
+                &mut out,
+                &at,
+            );
+            refs.condition(&deed.when);
+        }
         let mut objective_keys: BTreeSet<&str> = BTreeSet::new();
         for objective in &stage.objectives {
             let at = format!("{at}, objective \"{}\"", objective.key);
@@ -711,6 +727,11 @@ impl<'a> Refs<'a> {
                 self.person(person);
                 self.condition(cond);
             }
+            Condition::TalkTold(key) => {
+                if self.world.talks().talk(key).is_none() {
+                    self.problems.push(format!("there is no talk \"{key}\""));
+                }
+            }
             Condition::Camp(setting) => {
                 if let Some(place) = setting.place() {
                     self.place(place);
@@ -748,6 +769,17 @@ impl<'a> Refs<'a> {
             Action::StartTale {
                 at: Some(place), ..
             } => self.place(place),
+            Action::SetReason { person, reason } => {
+                if let Some(person) = person {
+                    self.person(person);
+                }
+                if let crate::staying::Reason::OwnRoad { to } = reason {
+                    self.place(to);
+                }
+            }
+            Action::GoOnAlone {
+                person: Some(person),
+            } => self.person(person),
             Action::JoinFaction {
                 faction,
                 role: Some(role),

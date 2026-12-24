@@ -249,6 +249,8 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::SetAttitude(_)
         | Action::Recruit
         | Action::Dismiss
+        | Action::SetReason { .. }
+        | Action::GoOnAlone { .. }
         | Action::TeachLitany
         | Action::Show(_)
         | Action::FindTeaching(_)
@@ -300,6 +302,7 @@ pub(crate) fn check_condition(
         }
         Condition::Favor { .. } | Condition::Adheres(_) => Ok(()),
         Condition::HoldsText(key) => known_text(key),
+        Condition::TalkTold(key) => blank(key, "a talk's key"),
         Condition::HeardTale(key) => blank(key, "a tale's key"),
         Condition::Interpreted { by: Some(person) } => blank(person, "a person's key"),
         Condition::PersonDead(person) => blank(person, "a person's key"),

@@ -21,6 +21,8 @@
 //              About(person: "maikah-umbryhelm", cond: Attitude(AtLeast(60)))
 //            Put several in All([ ... ]), and a choice of them in Any([ ... ]).
 //   pressing true for a talk that goes before all others
+//   again    true for a talk that can be told more than once, while `when`
+//            holds. Only for one that is part of a quest.
 //   nodes    what is said, from the first on. `by` names who says it.
 //
 // What is said on the evening after a death is in data/mourning.ron instead.

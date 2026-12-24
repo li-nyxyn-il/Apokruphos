@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use varif_core::{
     load_world_with_quests, quest_warnings, read_quests_dir, stand_before, Action, Akstada,
-    Command, CommandError, Condition, DebugCommand, ItemType, Outcome, PersonId, QuestDef, Tongue,
-    Trigger, World, TALK_LEVEL,
+    Command, CommandError, Condition, DebugCommand, ItemType, Outcome, PersonId, QuestDef,
+    QuestKind, Tongue, Trigger, World, TALK_LEVEL,
 };
 
 mod common;
@@ -250,10 +250,17 @@ fn endings_by_talk(quest: &QuestDef) -> BTreeSet<String> {
         .collect()
 }
 
+/// The quests that go on by talking to people. A companion's own waits on
+/// evenings and miles, and has tests of its own (`tests/jhonnohj_letter.rs`).
+fn by_talk(world: &World) -> impl Iterator<Item = &QuestDef> {
+    let own = |quest: &&QuestDef| matches!(quest.kind, QuestKind::Follower(_));
+    world.quests.iter().filter(move |quest| !own(quest))
+}
+
 #[test]
 fn every_quest_can_be_talked_to_every_ending_and_is_never_stuck() {
     let world = world();
-    for quest in &world.quests {
+    for quest in by_talk(&world) {
         assert_eq!(quest_warnings(&world, quest), Vec::<String>::new());
         assert!(!known(&world, &quest.key), "{} shows too early", quest.key);
         let reached: BTreeSet<String> = play_every_way(&world, &quest.key).into_keys().collect();
@@ -277,7 +284,7 @@ fn losing_an_interpreter_never_leaves_a_quest_with_no_way_out() {
     speaks(&mut start, "pylgrym", &[Tongue::Koloudian]);
     let all = [Tongue::Koloudian, Tongue::Shentz, Tongue::Maphlian];
     speaks(&mut start, "donold", &all);
-    for quest in &start.quests {
+    for quest in by_talk(&start) {
         let reached: BTreeSet<String> = play_every_way(&start, &quest.key).into_keys().collect();
         assert_eq!(reached, endings_by_talk(quest), "{}", quest.key);
 
@@ -320,9 +327,9 @@ fn losing_an_interpreter_never_leaves_a_quest_with_no_way_out() {
 #[test]
 fn no_quest_blocks_another() {
     let world = world();
-    for first in &world.quests {
+    for first in by_talk(&world) {
         for (ending, after) in play_every_way(&world, &first.key) {
-            for second in world.quests.iter().filter(|q| q.key != first.key) {
+            for second in by_talk(&world).filter(|q| q.key != first.key) {
                 let reached: BTreeSet<String> =
                     play_every_way(&after, &second.key).into_keys().collect();
                 assert_eq!(

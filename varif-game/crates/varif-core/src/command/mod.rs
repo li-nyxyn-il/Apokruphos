@@ -548,6 +548,9 @@ pub enum Command {
     /// The evening goes on a talk between companions at the fire, or a story.
     /// A conversation opens.
     ListenAtFire,
+    /// The evening goes on something a quest under way offers for it
+    /// ([`crate::quest::NightDeed`]).
+    DoAtNight { quest: String, deed: String },
     /// Those of the company in `people`, up to [`crate::company::GO_WITH`],
     /// go with the player from now on, and the rest stay with the company.
     /// Only where the whole company is together
@@ -759,6 +762,7 @@ impl World {
                     | Command::SetJob { .. }
                     | Command::SitWith { .. }
                     | Command::ListenAtFire
+                    | Command::DoAtNight { .. }
                     | Command::Say { .. }
                     | Command::EndConversation
                     | Command::GoWith { .. }
@@ -893,6 +897,7 @@ impl World {
             Command::SetJob { person, job } => self.set_job(person, job),
             Command::SitWith { person } => self.spend_on_talk(Some(person)),
             Command::ListenAtFire => self.spend_on_talk(None),
+            Command::DoAtNight { quest, deed } => self.do_at_night(&quest, &deed),
             Command::GoWith { people } => self.choose_who_goes(&people),
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::Captive(choice) => self.captive(choice),

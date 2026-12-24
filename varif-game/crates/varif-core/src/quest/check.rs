@@ -61,6 +61,11 @@ impl World {
         }
     }
 
+    /// Whether the quest is under way and nothing holds it.
+    pub(crate) fn quest_goes_on(&self, key: &str) -> bool {
+        self.quest_running(key) && self.hold_of(key) == Hold::Running
+    }
+
     /// Whether the quest's kind holds it now.
     pub(super) fn hold_of(&self, key: &str) -> Hold {
         let Some(def) = self.quest(key) else {

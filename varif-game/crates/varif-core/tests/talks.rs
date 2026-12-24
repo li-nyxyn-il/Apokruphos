@@ -101,6 +101,12 @@ fn arrange(world: &mut World, condition: &Condition, of: PersonId) {
                 .apply(Command::SetAttitude { person: of, index })
                 .unwrap();
         }
+        Condition::QuestAt { quest, stage } => {
+            let (quest, stage) = (quest.clone(), stage.clone());
+            world
+                .apply(Command::SetQuestStage { quest, stage })
+                .unwrap();
+        }
         Condition::Camp(setting) => arrange_camp(world, setting),
         other => panic!("teach this test how to bring about {other:?}"),
     }
