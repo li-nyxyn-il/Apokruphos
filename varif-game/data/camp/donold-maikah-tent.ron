@@ -1,0 +1,50 @@
+// STAND-IN words, for Casimir to rewrite. Two companions who talk to each
+// other. How to write one is in donold-awake.ron.
+(
+    key: "donold-maikah-tent",
+    manner: Listen,
+    with: ["donold", "maikah-umbryhelm"],
+    nodes: [
+        (
+            key: "start",
+            by: Some("maikah-umbryhelm"),
+            line: "Is it meant to lean like that? The tent, I mean. I only ask because it's leaning at me.",
+            choices: [
+                (text: "(Listen.)", next: Some("pegs")),
+            ],
+        ),
+        (
+            key: "pegs",
+            by: Some("donold"),
+            line: "Where did you put the pegs?",
+            choices: [
+                (text: "(Listen.)", next: Some("there-are-pegs")),
+            ],
+        ),
+        (
+            key: "there-are-pegs",
+            by: Some("maikah-umbryhelm"),
+            line: "There are pegs?",
+            choices: [
+                (text: "I'll help him, Donold. You sit.", next: Some("sit")),
+                (text: "Show him how, Donold.", next: Some("show")),
+            ],
+        ),
+        (
+            key: "sit",
+            by: Some("donold"),
+            line: "I won't argue. My feet are done.",
+            choices: [
+                (text: "(Go and find the pegs.)"),
+            ],
+        ),
+        (
+            key: "show",
+            by: Some("donold"),
+            line: "Come here, then. You hold this end, and don't let go when I pull.",
+            choices: [
+                (text: "(Leave them to it.)"),
+            ],
+        ),
+    ],
+)

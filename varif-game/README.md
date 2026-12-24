@@ -164,6 +164,7 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `data/factions.ron` | Every faction, its kind, parent, role set, head, hostility, crime kinds, surrender policy and defeat table |
 | `data/trade.ron` | What can be traded and its prices, where goods are cheap or dear, the days of rest, and each merchant's stall, if they keep one. Built in, and not kept in a save |
 | `data/idles.ron` | What people do while they stay in one place, and who may do it where: by town, region, kind of site, faction and heritage. Built in; a new idle is a new entry |
+| `data/camp/` | Fireside talks, one to a file: who each needs, what it asks for, and what is said. Built in; how to add one is written at the top of `donold-awake.ron` |
 | `data/arms.ron` | Who carries which weapon: by faction, by office, or by words in their title or background. Each weapon is one of the goods in `data/trade.ron`. Built in |
 | `data/ai/` | Built-in enemy combat AI tables: `archetypes.ron` and `difficulty.ron` |
 | `data/mobs/` | Built-in species definitions (`<key>.ron`) for animals, mounts, wraiths and kryptids in fights |
@@ -212,6 +213,7 @@ Inside `varif-core/src`:
 | `cares.rs` | What each companion cares about, who sees it or hears of it, and how far it moves their regard |
 | `staying.rs` | Why each follower stays: their spirits, their reason, paydays, the warning, the leaving and the one return |
 | `evening.rs` | The evening in camp: what it goes on, and who watches, cooks, tends and scouts |
+| `talks.rs` | Fireside talks: what one can ask of the camp, the night and the last few days, which is told, and who speaks (data in `data/camp/`) |
 | `standing_camp.rs` | The camp left standing: who and what stays in it, how it lives without the player, the way back to it and sending for it |
 | `camp_seats.rs` | Who sits where round the camp's fires, by how they regard the player |
 | `stable.rs` | The horses, oxen and wagons the party owns: what each way of travelling takes, where a wagon was left, how much the party can carry, and what an old save is given |
@@ -467,6 +469,7 @@ These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
 - **Captives:** attitude up 5 for each night kept and 15 for being let go, and 50 to join; the county 2 less hostile for a robber handed over; a captive's people 5 more hostile after a ransom; and every word of it.
 - **The dead:** 2 more hostile for the wrong custom; a body weighs 80 and an urn 5; the shapes and colours of bodies and marks in the 3D view; and every word of it.
 - **What companions care about:** the acts in `cares.rs`, and the lists in the files of Donold, Maikah, Lukrun and Kraiark Jonnoj: 5 for most things, 10 for something grave. A talk says the ones no rule can see with `Show(LaughedAtThem)` and the like.
+- **Fireside talks:** every word of the four in `data/camp/`, and the numbers in `talks.rs`: news stays fresh for three days, near a town is half a day on foot, and the moon counts as full for two days either side.
 - **The evening's work:** a cooked meal gives everyone 2 spirits, tending takes half a day off a wound, a scout loses half the night's rest, and the watch takes one person for each fire.
 - **Staying and leaving:** spirits start at 60; a night with no food or no water costs 10 each, no fire 5, no tent 3, a lost fight 8, a missed payday 15 and a death 15; a full night gives 4, a bed 8 and a victory 5. A bond halves hunger and thirst. They ask to leave under 20 spirits, or named ones under 30 regard. A wage is 1 silver a week for a hand and 2 for a fighter. Renown gives way after 40 quiet days, a feared tale or 3 defeats in a row, and their own road at its end or two days' walk back from it. A promise buys 10 days and any other answer 5; a warning is forgotten after 50. Who comes back does so after 10 days at least. Also who came for what, and every word of it.
 - **Selling a captive:** the slaver, Korvin, and where he waits; a companion under 40 attitude leaving; and every word of it.

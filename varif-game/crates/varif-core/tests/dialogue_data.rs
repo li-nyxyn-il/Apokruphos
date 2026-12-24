@@ -183,6 +183,7 @@ fn node(key: &str, next: Option<&str>) -> Node {
             next: next.map(String::from),
         }],
         hub: false,
+        by: None,
     }
 }
 

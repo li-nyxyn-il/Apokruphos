@@ -162,6 +162,42 @@ fn everyone_can_die_during_the_initiation() {
     sweep("yhlgrym-initiation");
 }
 
+/// Whoever a fireside talk needs can die before it is told, and it is then
+/// not told. Nobody can be killed in the middle of one.
+#[test]
+fn everyone_in_a_talk_can_die() {
+    let mut world = world();
+    let to = world.find_place("falls").unwrap();
+    let time = GameMinutes::from_hours(1);
+    world.apply(Command::Travel { to, time }).unwrap();
+    for talk in world.talks().talks.clone() {
+        let mut world = world.clone();
+        let debug = |world: &mut World, command| world.apply(Command::Debug(command)).unwrap();
+        for key in &talk.with {
+            let person = person(&world, key);
+            if !world.person(person).unwrap().in_party {
+                debug(&mut world, DebugCommand::JoinParty { person });
+            }
+        }
+        let open = DebugCommand::OpenTalk {
+            talk: talk.key.clone(),
+        };
+        for key in &talk.with {
+            for by_player in [false, true] {
+                let after = format!("{key} dies before {}", talk.key);
+                let mut before = world.clone();
+                kill(&mut before, key, by_player);
+                assert!(!before.talk_is_ready(&talk), "{after}");
+                assert!(
+                    before.apply(Command::Debug(open.clone())).is_err(),
+                    "{after}"
+                );
+                the_game_goes_on(&mut before, &after);
+            }
+        }
+    }
+}
+
 /// The five sweeps above are every quest there is.
 #[test]
 fn every_quest_is_swept() {

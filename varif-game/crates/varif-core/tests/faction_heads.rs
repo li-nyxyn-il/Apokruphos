@@ -108,6 +108,7 @@ fn boss_tree() -> DialogueTree {
             sprite: None,
             choices: vec![],
             hub: false,
+            by: None,
         }],
     }
 }

@@ -78,6 +78,9 @@ pub const DOMAIN_CAMP_RITE: u64 = 0x5249_5445_0000_0001;
 /// The domain of where things stand in a camp ([`crate::camp_ground`]).
 pub const DOMAIN_CAMP: u64 = 0x4341_4D50_0000_0001;
 
+/// The domain of which fireside talk is told ([`crate::talks`]).
+pub const DOMAIN_TALKS: u64 = 0x5441_4C4B_5300_0001;
+
 /// A random value from a key, without a stream.
 ///
 /// `h = mix(seed ^ domain)`, then `h = mix(h ^ field)` for each field in

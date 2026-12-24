@@ -1,8 +1,8 @@
-//! DEBUG: the dev menu's quests tab.
+//! DEBUG: the dev menu's quests tab, with the fireside talks.
 
 use bevy::prelude::*;
 use bevy_egui::egui;
-use varif_core::{Command, World};
+use varif_core::{Command, DebugCommand, World};
 
 pub(super) fn quests_tab(ui: &mut egui::Ui, world: &World, out: &mut Vec<Command>) {
     if world.quests.is_empty() {
@@ -43,5 +43,27 @@ pub(super) fn quests_tab(ui: &mut egui::Ui, world: &World, out: &mut Vec<Command
                     }
                 });
             });
+    }
+    ui.separator();
+    ui.strong("Fireside talks");
+    if ui.button("Forget which were told").clicked() {
+        out.push(Command::Debug(DebugCommand::ForgetTalks));
+    }
+    for talk in &world.talks().talks {
+        ui.horizontal(|ui| {
+            if ui.button("Tell").clicked() {
+                out.push(Command::Debug(DebugCommand::OpenTalk {
+                    talk: talk.key.clone(),
+                }));
+            }
+            let state = if world.talks_told.contains(&talk.key) {
+                "told"
+            } else if world.talk_is_ready(talk) {
+                "could be told now"
+            } else {
+                "waits"
+            };
+            ui.label(format!("{} - {state}", talk.key));
+        });
     }
 }

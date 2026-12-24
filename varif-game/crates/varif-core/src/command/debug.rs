@@ -149,12 +149,17 @@ pub enum DebugCommand {
     SetFights { person: PersonId, fights: bool },
     /// Put a follower in these spirits ([`crate::staying`]).
     SetSpirits { person: PersonId, spirits: u32 },
-    /// Give someone another reason to follow, or none.
     /// Do `act` before the company, and to `to` when it is personal.
     ShowAct {
         act: crate::cares::Act,
         to: PersonId,
     },
+    /// Open the fireside talk with this key, whether or not it was told or
+    /// fits the evening. Those it needs must be with the player.
+    OpenTalk { talk: String },
+    /// Every fireside talk can be told again.
+    ForgetTalks,
+    /// Give someone another reason to follow, or none.
     SetReason {
         person: PersonId,
         reason: Option<crate::staying::Reason>,
@@ -344,6 +349,16 @@ impl World {
             DebugCommand::ShowAct { act, to } => vec![Event::ActShown {
                 done: crate::cares::Done { act, to: Some(to) },
             }],
+            DebugCommand::OpenTalk { talk } => {
+                if self.fight.is_some() || self.conversation.is_some() {
+                    return Err(CommandError::DebugRefused("they are busy".into()));
+                }
+                self.open_talk(&talk)?
+            }
+            DebugCommand::ForgetTalks => {
+                self.talks_told.clear();
+                Vec::new()
+            }
             DebugCommand::SetReason { person, reason } => {
                 self.set_reason(person, reason)?;
                 Vec::new()
@@ -867,6 +882,8 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::SetSpirits { person, spirits } => {
             format!("{}'s spirits set to {spirits}", who(person))
         }
+        DebugCommand::OpenTalk { talk } => format!("the talk {talk} opened"),
+        DebugCommand::ForgetTalks => "every talk can be told again".into(),
         DebugCommand::ShowAct { act, to } => format!("{}, before {}", act.name(), who(to)),
         DebugCommand::SetReason { person, reason } => {
             let reason = reason.as_ref().map(|reason| format!("{reason:?}"));

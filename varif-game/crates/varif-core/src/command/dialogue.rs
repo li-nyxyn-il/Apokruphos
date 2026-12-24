@@ -162,8 +162,10 @@ impl World {
             .iter()
             .any(|event| matches!(event, Event::CombatStarted { .. }));
         let next = if fight { None } else { next };
+        // At the fire, somebody else may answer.
+        let replies = next.as_ref().and_then(|node| self.speaker_of(node));
         let mut events = vec![Event::Said {
-            person,
+            person: replies.unwrap_or(person),
             text: choice.text,
             reply: next
                 .as_ref()
@@ -178,6 +180,7 @@ impl World {
         }
         match (next, next_key) {
             (Some(_), Some(key)) => {
+                self.conversation = Some(replies.unwrap_or(person));
                 self.conversation_node = Some(key);
                 self.conversation_hub = hub;
             }
@@ -529,6 +532,7 @@ impl World {
     /// The player leaves. Someone talking through flat lines says their
     /// farewell first, if they have one ([`World::farewell_of`]).
     pub(super) fn end_conversation(&mut self) -> Result<Vec<Event>, CommandError> {
+        let fireside = self.at_fireside();
         let person = self
             .conversation
             .take()
@@ -537,6 +541,7 @@ impl World {
         self.conversation_hub = None;
         let mut events: Vec<Event> = self
             .farewell_of(person)
+            .filter(|_| !fireside)
             .map(|line| Event::Said {
                 person,
                 text: line.text.clone(),

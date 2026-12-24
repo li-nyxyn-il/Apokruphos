@@ -87,6 +87,16 @@ pub fn people_quest_problems(world: &World) -> Vec<(String, String)> {
     out
 }
 
+/// What `talk` names that `world` does not have.
+pub(crate) fn talk_references(world: &World, talk: &crate::talks::Talk) -> Vec<String> {
+    let mut refs = Refs::new(world, &world.quests);
+    refs.condition(&talk.when);
+    for choice in talk.nodes.iter().flat_map(|node| &node.choices) {
+        refs.choice(choice);
+    }
+    refs.problems
+}
+
 fn good_key(key: &str) -> bool {
     !key.is_empty()
         && key
@@ -298,6 +308,7 @@ pub fn quest_problems(world: &World, quest: &QuestDef, all: &[QuestDef]) -> Vec<
             refs.choice(&topic.choice);
         }
         for (i, node) in dialogue.nodes.iter().enumerate() {
+            check(crate::data::check_speaker(node), &mut out, &at);
             if dialogue.nodes[..i].iter().any(|n| n.key == node.key) {
                 out.push(format!("{at}: two nodes share the key \"{}\"", node.key));
             }
@@ -699,6 +710,11 @@ impl<'a> Refs<'a> {
             Condition::About { person, cond } => {
                 self.person(person);
                 self.condition(cond);
+            }
+            Condition::Camp(setting) => {
+                if let Some(place) = setting.place() {
+                    self.place(place);
+                }
             }
             _ => {}
         }

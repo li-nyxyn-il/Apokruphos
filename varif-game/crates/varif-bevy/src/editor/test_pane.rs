@@ -272,6 +272,7 @@ mod tests {
                     choice("Trust me.", Condition::Attitude(Compare::AtLeast(70))),
                 ],
                 hub: false,
+                by: None,
             }],
         });
         file

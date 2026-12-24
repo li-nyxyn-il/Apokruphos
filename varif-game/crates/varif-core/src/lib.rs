@@ -85,6 +85,7 @@ pub mod stamp;
 pub mod standing_camp;
 pub mod staying;
 pub mod sun;
+pub mod talks;
 pub mod text;
 pub mod tongues;
 pub mod town;
@@ -273,6 +274,7 @@ pub use sun::{
     in_dawn_window, is_daylight, sun_at, sunrise, Sun, WorldTime, DAWN_WINDOW_MINUTES,
     DEFAULT_LATITUDE_MDEG, SUNRISE_ELEVATION_MDEG,
 };
+pub use talks::{talk_pool, Happening, Land, Manner, Setting, Talk, TalkPool, TALKS_DIR};
 pub use tongues::{level_name, Learning, Lesson, Teacher, FLUENT, SCHOLAR};
 pub use town::{
     row_heights, walk_minutes, write_height_row, CellPos, CliffSide, StampMode, TownGrid, TownWalk,

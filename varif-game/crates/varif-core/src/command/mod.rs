@@ -542,6 +542,12 @@ pub enum Command {
         person: PersonId,
         job: Option<crate::evening::Job>,
     },
+    /// The evening goes on what `person`, a companion, has to say to the
+    /// player ([`crate::talks`]). A conversation opens.
+    SitWith { person: PersonId },
+    /// The evening goes on a talk between companions at the fire, or a story.
+    /// A conversation opens.
+    ListenAtFire,
     /// Those of the company in `people`, up to [`crate::company::GO_WITH`],
     /// go with the player from now on, and the rest stay with the company.
     /// Only where the whole company is together
@@ -633,6 +639,7 @@ impl World {
             events.extend(deeds);
             let minded = self.mind_acts(&events);
             events.extend(minded);
+            self.note_happenings(&events);
         }
         Ok(events)
     }
@@ -750,6 +757,10 @@ impl World {
                     | Command::SpeakRite { .. }
                     | Command::SetWatch { .. }
                     | Command::SetJob { .. }
+                    | Command::SitWith { .. }
+                    | Command::ListenAtFire
+                    | Command::Say { .. }
+                    | Command::EndConversation
                     | Command::GoWith { .. }
                     | Command::Captive(..)
                     | Command::AnswerGuards(..)
@@ -880,6 +891,8 @@ impl World {
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::SetWatch { watcher } => self.set_watch(watcher),
             Command::SetJob { person, job } => self.set_job(person, job),
+            Command::SitWith { person } => self.spend_on_talk(Some(person)),
+            Command::ListenAtFire => self.spend_on_talk(None),
             Command::GoWith { people } => self.choose_who_goes(&people),
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::Captive(choice) => self.captive(choice),

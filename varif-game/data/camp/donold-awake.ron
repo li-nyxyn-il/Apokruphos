@@ -1,0 +1,64 @@
+// STAND-IN words, for Casimir to rewrite.
+//
+// How to add a talk: copy this file, name it after its key, and change it.
+//   key      the file's name without .ron
+//   manner   Sit: the player sits with the first person named in `with`.
+//            Listen: the player hears it at the fire.
+//   with     the companions it needs, by key. The first speaks wherever a
+//            node does not say `by`.
+//   when     what else it asks for, as in any conversation. Leave it out for
+//            a talk that fits any evening. For the camp and the night:
+//              Camp(Land(Forest))      or Snow, HighRock, Desert, Marsh, Open
+//              Camp(Leaguestone)       at the foot of one
+//              Camp(Near("atzhaim"))   in the town or half a day from it
+//              Camp(RoadTo("falls"))   it is the next place on the road
+//              Camp(UnderRoof)         at an inn, not in camp
+//              Camp(Sky(Fog))          or Clear, Haze, Overcast, Rain, Storm, Snow
+//              Camp(FullMoon)          Camp(NoFire)          Camp(Captive)
+//              Camp(FoodDays(AtMost(1)))
+//              Camp(Lately(Death))     or Robbery, Haunting, QuestEnd, Joined
+//            And of the first person: Attitude(AtLeast(60)). Of someone else:
+//              About(person: "maikah-umbryhelm", cond: Attitude(AtLeast(60)))
+//            Put several in All([ ... ]), and a choice of them in Any([ ... ]).
+//   pressing true for a talk that goes before all others
+//   nodes    what is said, from the first on. `by` names who says it.
+//
+// The talk that asks for the most is told first, and none is told twice.
+// `varif check-data` says what is wrong with a talk.
+(
+    key: "donold-awake",
+    manner: Sit,
+    with: ["donold"],
+    nodes: [
+        (
+            key: "start",
+            line: "You're still up. I can't sleep either. I keep listening for my mother telling me to bank the fire.",
+            choices: [
+                (text: "You miss her.", next: Some("miss")),
+                (text: "It's banked. Go to sleep.", next: Some("sleep")),
+            ],
+        ),
+        (
+            key: "miss",
+            line: "I miss knowing what comes next. At home I always knew. Don't tell anyone I said so.",
+            choices: [
+                (text: "I won't.", actions: [ChangeAttitude(2)]),
+                (text: "Nobody knows what comes next.", next: Some("nobody")),
+            ],
+        ),
+        (
+            key: "nobody",
+            line: "No. But you say it as if it didn't frighten you.",
+            choices: [
+                (text: "Good night, Donold."),
+            ],
+        ),
+        (
+            key: "sleep",
+            line: "Yes. All right. Good night.",
+            choices: [
+                (text: "Good night."),
+            ],
+        ),
+    ],
+)

@@ -122,5 +122,6 @@ pub(crate) fn pointing_node() -> Node {
             next: Some(crate::quest::BACK.to_string()),
         }],
         hub: true,
+        by: None,
     }
 }

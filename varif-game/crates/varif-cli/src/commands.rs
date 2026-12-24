@@ -1228,7 +1228,11 @@ fn page_of_people(
     };
     let number = rest.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
     if let Some(option) = number.and_then(|n| page.choices.get(n)) {
-        run(world, option.command.clone());
+        if run(world, option.command.clone()) {
+            if let Some(person) = world.conversation {
+                show_options(world, person);
+            }
+        }
         return;
     }
     for line in &page.lines {

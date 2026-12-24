@@ -70,7 +70,7 @@ pub struct HudState {
     pub card: bool,
     /// Someone in camp could speak a rite over a haunt now.
     pub can_speak_rite: bool,
-    /// The party is in a camp with an evening to spend.
+    /// The party has an evening to spend, in camp or under a roof.
     pub evening: bool,
     /// The party stands in a place the town view draws.
     pub in_town: bool,
@@ -533,7 +533,7 @@ fn show_buttons(
         no_room: no_room.as_ref().is_some_and(|at| at.here(world)),
         outlined,
         can_speak_rite: rite.is_some(),
-        evening: world.camped && world.has_evening(),
+        evening: world.has_evening(),
         busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
         card: card.is_some(),
         in_town: if is_3d {

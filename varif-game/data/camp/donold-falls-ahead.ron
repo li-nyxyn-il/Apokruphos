@@ -1,0 +1,32 @@
+// STAND-IN words, for Casimir to rewrite. A story about the next place on the
+// road. How to write one is in donold-awake.ron.
+(
+    key: "donold-falls-ahead",
+    manner: Listen,
+    with: ["donold"],
+    when: Camp(RoadTo("falls")),
+    nodes: [
+        (
+            key: "start",
+            line: "They say you hear the falls before you see them. My father told me it was the ground talking, and I believed him for years.",
+            choices: [
+                (text: "What did you think it was saying?", next: Some("saying")),
+                (text: "Perhaps it is.", next: Some("perhaps")),
+            ],
+        ),
+        (
+            key: "saying",
+            line: "My name, mostly. I was small. I thought everything was.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "perhaps",
+            line: "Then we'll hear what it wants soon enough.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

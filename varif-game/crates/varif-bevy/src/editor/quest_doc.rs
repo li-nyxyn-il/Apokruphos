@@ -460,6 +460,7 @@ pub fn add_node(dialogue: &mut QuestDialogue) -> String {
             next: Some(BACK.into()),
         }],
         hub: false,
+        by: None,
     });
     key
 }

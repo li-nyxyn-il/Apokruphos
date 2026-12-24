@@ -18,6 +18,7 @@ use crate::mythos::Tone;
 use crate::npc::{Bucket, DialogueLine};
 use crate::quest::Outcome;
 use crate::rites::LIFT_HAUNT_SILVER;
+use crate::talks::Setting;
 use crate::world::World;
 
 /// A whole conversation an NPC can hold.
@@ -74,6 +75,7 @@ pub fn default_tree(lines: &[DialogueLine]) -> DialogueTree {
         sprite: None,
         choices: choices.clone(),
         hub: true,
+        by: None,
     };
     let mut nodes = vec![node(DEFAULT_START.to_string(), String::new())];
     nodes.extend(
@@ -115,6 +117,10 @@ pub struct Node {
     /// Every node an entry opens at is a hub without saying so.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hub: bool,
+    /// The companion who says it, by key, in a fireside talk
+    /// ([`crate::talks`]), where more than one may speak. Nowhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -324,6 +330,9 @@ pub enum Condition {
         person: String,
         cond: Box<Condition>,
     },
+    /// Asks about the camp, the night or the last few days. Made for
+    /// fireside talks ([`crate::talks`]), and true or false anywhere.
+    Camp(Setting),
 }
 
 /// What a chosen answer does to the world.
@@ -777,6 +786,7 @@ impl Condition {
             Condition::About { person, cond } => world
                 .person_by_key(person)
                 .is_some_and(|id| cond.holds_for(world, Some(id))),
+            Condition::Camp(setting) => setting.holds(world),
         }
     }
 }

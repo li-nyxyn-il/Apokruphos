@@ -2,9 +2,9 @@
 //! T7).
 //!
 //! Making camp opens the evening, and sleeping ends it. It goes on one thing:
-//! a lesson in a tongue ([`crate::tongues`]), or hearing out someone who
-//! would leave ([`crate::staying`]). A night under a roof has an evening too,
-//! and a rough halt has none.
+//! a lesson in a tongue ([`crate::tongues`]), hearing out someone who
+//! would leave ([`crate::staying`]), or a talk ([`crate::talks`]). A night
+//! under a roof has an evening too, and a rough halt has none.
 //!
 //! Four kinds of work ([`Job`]) are done while the rest sit by the fire, one
 //! to a person:
@@ -380,39 +380,62 @@ impl World {
         }
     }
 
-    /// What the screen shows of an evening in camp: how it is spent, who does
-    /// what, and what could be changed.
+    /// The talks the evening could go on.
+    fn talk_choices(&self) -> Vec<CaptiveOption> {
+        if self.evening_is_spent() {
+            return Vec::new();
+        }
+        let sits = self.who_would_talk().into_iter().map(|person| {
+            let name = person_name(self, person);
+            let label = format!("Sit with {name}, who has something to say");
+            (label, Command::SitWith { person })
+        });
+        let listens = self
+            .has_fireside_talk()
+            .then(|| ("Listen at the fire".to_string(), Command::ListenAtFire));
+        let choices = sits.chain(listens).map(|(label, command)| CaptiveOption {
+            label,
+            command,
+            why_not: None,
+        });
+        choices.collect()
+    }
+
+    /// What the screen shows of an evening: how it is spent, and in camp who
+    /// does what, and what could be changed.
     pub fn evening_page(&self) -> Option<CaptivePage> {
-        if !self.camped || self.rough_halt {
+        if !self.has_evening() {
             return None;
         }
+        let mut choices = self.talk_choices();
         let mut lines = vec![if self.evening_is_spent() {
             "The evening is spent. There is only sleep left.".to_string()
         } else {
             "There is time this evening for one thing.".to_string()
         }];
+        if choices.is_empty() && !self.evening_is_spent() {
+            lines.push("Nobody has anything new to say tonight.".to_string());
+        }
         lines.extend(self.stores().lines());
-        let mut choices: Vec<CaptiveOption> = self
-            .lessons()
-            .into_iter()
-            .filter_map(|lesson| {
-                let Teacher::Companion(teacher) = lesson.teacher else {
-                    return None;
-                };
-                Some(CaptiveOption {
-                    label: format!(
-                        "Study {} with {}",
-                        lesson.tongue.name(),
-                        person_name(self, teacher)
-                    ),
-                    command: Command::Study {
-                        tongue: lesson.tongue,
-                    },
-                    why_not: None,
-                })
+        let lessons = self.lessons().into_iter().filter_map(|lesson| {
+            let Teacher::Companion(teacher) = lesson.teacher else {
+                return None;
+            };
+            Some(CaptiveOption {
+                label: format!(
+                    "Study {} with {}",
+                    lesson.tongue.name(),
+                    person_name(self, teacher)
+                ),
+                command: Command::Study {
+                    tongue: lesson.tongue,
+                },
+                why_not: None,
             })
-            .collect();
-        for job in Job::ALL {
+        });
+        choices.extend(lessons);
+        let jobs = Job::ALL.into_iter().filter(|_| self.camped);
+        for job in jobs {
             lines.push(self.job_line(job));
             let Some((person, takes)) = self.next_for(job) else {
                 continue;

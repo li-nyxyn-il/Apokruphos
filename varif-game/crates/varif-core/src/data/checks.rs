@@ -18,6 +18,7 @@ pub fn check_tree(
         return Err(TreeProblem::NoEntries);
     }
     for (i, node) in tree.nodes.iter().enumerate() {
+        check_speaker(node)?;
         if tree.nodes[..i].iter().any(|n| n.key == node.key) {
             return Err(TreeProblem::DuplicateNode(node.key.clone()));
         }
@@ -61,6 +62,14 @@ pub fn check_tree(
         }
     }
     Ok(())
+}
+
+/// Only a fireside talk has more than one speaker.
+pub(crate) fn check_speaker(node: &crate::dialogue::Node) -> Result<(), TreeProblem> {
+    match &node.by {
+        Some(_) => Err(TreeProblem::SpeaksForAnother(node.key.clone())),
+        None => Ok(()),
+    }
 }
 
 /// Checks a list of topics: keys, conditions, actions, flags, and that
@@ -337,6 +346,9 @@ pub(crate) fn check_condition(
             Err(TreeProblem::UnknownSite(key.clone()))
         }
         Condition::Knows(knowledge) => check_knowledge(knowledge),
+        Condition::Camp(setting) => setting
+            .place()
+            .map_or(Ok(()), |place| blank(place, "a place's key")),
         Condition::PartyAtSite(_)
         | Condition::Always
         | Condition::Attitude(_)
