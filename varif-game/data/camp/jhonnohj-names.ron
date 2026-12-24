@@ -1,0 +1,40 @@
+// STAND-IN words, for Casimir to rewrite. What a keeper of the dead does in the evening.
+// How to write one is in donold-awake.ron.
+(
+    key: "jhonnohj-names",
+    manner: Sit,
+    with: ["jhonnohj"],
+    nodes: [
+        (
+            key: "start",
+            line: "Give me a moment. I say their names over in the evening. Those I buried this year, in the order they came. If I stop in the middle I must begin again.",
+            choices: [
+                (text: "(Wait until he is done.)", actions: [ChangeAttitude(3)], next: Some("done")),
+                (text: "How many are there?", next: Some("many")),
+            ],
+        ),
+        (
+            key: "many",
+            line: "Forty-one. Now I must begin again. No, sit. It will do them no harm to be said twice.",
+            choices: [
+                (text: "Do you do this every night?", next: Some("done")),
+            ],
+        ),
+        (
+            key: "done",
+            line: "There. A Krypt has walls to keep the names for it. I am out on a road, so I have to be the wall.",
+            choices: [
+                (text: "And who will say yours?", next: Some("yours")),
+                (text: "I'm glad someone does it."),
+            ],
+        ),
+        (
+            key: "yours",
+            line: "That is a rude question, and a good one. I had supposed the next man at Grymsiere. I am a long way from Grymsiere.",
+            choices: [
+                (text: "Then I will.", actions: [ChangeAttitude(2)]),
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

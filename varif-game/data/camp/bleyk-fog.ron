@@ -1,0 +1,40 @@
+// STAND-IN words, for Casimir to rewrite. A night of fog.
+// How to write one is in donold-awake.ron.
+(
+    key: "bleyk-fog",
+    manner: Listen,
+    with: ["bleyk"],
+    when: Camp(Sky(Fog)),
+    nodes: [
+        (
+            key: "start",
+            line: "Good night for it. Nobody finds a camp in this. Nobody finds their own boots.",
+            choices: [
+                (text: "Then we can all sleep.", next: Some("sleep")),
+                (text: "Doesn't it trouble you, not seeing?", next: Some("seeing")),
+            ],
+        ),
+        (
+            key: "sleep",
+            line: "You can. In my order they told us the Drake walks in it, up on the high ground, and counts who's still awake. I was a boy. I made very sure that he'd count me.",
+            choices: [
+                (text: "And did he?", next: Some("count")),
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "count",
+            line: "I'm still here, and still awake. You tell me.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "seeing",
+            line: "It's the only weather that's fair. Everyone in it is as lost as everyone else.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

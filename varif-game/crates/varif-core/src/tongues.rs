@@ -230,8 +230,10 @@ impl World {
             }
         };
         if self.camped || self.has_evening() {
-            // A rough halt has no evening.
-            let party = if !self.has_evening() || self.evening_is_spent() {
+            // A rough halt has no evening, and nobody teaches on the one
+            // after a death.
+            let taken = self.evening_is_spent() || self.mourned_tonight().is_some();
+            let party = if !self.has_evening() || taken {
                 Vec::new()
             } else if self.camped {
                 self.party_members()

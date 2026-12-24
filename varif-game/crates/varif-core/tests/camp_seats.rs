@@ -82,6 +82,37 @@ fn everyone_has_a_seat_and_the_fondest_sit_by_the_player() {
     assert!(world.standing(coldest).unwrap().attitude < SITS_APART);
 }
 
+/// The dead keep their place by the fire for three nights, where there is
+/// one to spare, and nobody living goes without.
+#[test]
+fn the_dead_keep_their_seat_for_some_nights() {
+    for others in [4, 8] {
+        let (mut world, gen, company) = on_the_road(others);
+        let fallen = company[0];
+        let kill = Command::Kill {
+            person: fallen,
+            by: None,
+        };
+        world.apply(kill).unwrap();
+        pitch(&mut world, &gen);
+        let seats = world.camp_seats();
+        assert_eq!(seats.len(), others, "everyone living sits");
+        assert!(seats.iter().all(|seat| seat.person != fallen));
+        let empty = world.empty_seats();
+        assert!(empty.iter().all(|seat| seat.person == fallen));
+        if others == 4 {
+            assert_eq!(empty.len(), 1);
+        }
+        let cells = seats.iter().chain(&empty).map(|seat| seat.at);
+        let cells: BTreeSet<_> = cells.collect();
+        assert_eq!(cells.len(), seats.len() + empty.len(), "one to a seat");
+        let minutes = varif_core::SEAT_EMPTY_DAYS * varif_core::calendar::MINUTES_PER_DAY;
+        let later = varif_core::DebugCommand::AdvanceMinutes { minutes };
+        world.apply(Command::Debug(later)).unwrap();
+        assert!(world.empty_seats().is_empty());
+    }
+}
+
 #[test]
 fn a_big_company_shares_out_its_fires() {
     let (mut world, gen, company) = on_the_road(19);

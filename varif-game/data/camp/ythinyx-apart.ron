@@ -1,0 +1,47 @@
+// STAND-IN words, for Casimir to rewrite. She keeps her counsel: this may tell nothing of who she is.
+// How to write one is in donold-awake.ron.
+(
+    key: "ythinyx-apart",
+    manner: Sit,
+    with: ["ythinyx"],
+    nodes: [
+        (
+            key: "start",
+            line: "You've come round to the cold side. There's a better seat over there.",
+            choices: [
+                (text: "I know. (Sit down anyway.)", next: Some("sit")),
+                (text: "Why don't you sit nearer the fire?", actions: [Show(PressedThem)], next: Some("why")),
+            ],
+        ),
+        (
+            key: "why",
+            line: "Because I like to see who comes to it. You have your answer. It's even true.",
+            choices: [
+                (text: "(Stay a while longer.)", next: Some("sit")),
+                (text: "Good night, then."),
+            ],
+        ),
+        (
+            key: "sit",
+            line: "Most people talk, when it's quiet. They think it's a hole and they have to fill it.",
+            choices: [
+                (text: "(Say nothing.)", actions: [Show(LeftItUnasked)], next: Some("quiet")),
+                (text: "What do you think it is?", next: Some("hole")),
+            ],
+        ),
+        (
+            key: "hole",
+            line: "Company. The oldest sort.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "quiet",
+            line: "Yes. Like that. There was someone who could sit like that with me. It was a long time ago, and I had nearly forgotten how much room there is in it.",
+            choices: [
+                (text: "(Sit until the fire is low.)"),
+            ],
+        ),
+    ],
+)

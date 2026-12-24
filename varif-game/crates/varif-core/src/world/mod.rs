@@ -563,6 +563,10 @@ pub struct World {
     /// The minute at which each of these last happened to the company.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub lately: BTreeMap<crate::talks::Happening, u64>,
+    /// The minute at which each of the company who died did
+    /// ([`crate::mourning`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lost: BTreeMap<PersonId, u64>,
     /// Talks to draw on in place of the game's ([`World::set_talks`]).
     #[serde(skip)]
     pub(crate) own_talks: Option<std::sync::Arc<crate::talks::TalkPool>>,

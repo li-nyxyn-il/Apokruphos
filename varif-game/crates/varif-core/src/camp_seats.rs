@@ -46,26 +46,57 @@ impl World {
     /// of the player are at the player's own fire, and nearest them. Captives
     /// sit at the last. Empty with no camp, or one with no fires.
     pub fn camp_seats(&self) -> Vec<CampSeat> {
+        let mut seats = self.all_seats();
+        seats.retain(|seat| !self.has_fallen(seat.person));
+        seats
+    }
+
+    /// The places by the fire that would be those of the lately dead, which
+    /// nobody takes for some nights ([`crate::mourning`]). A full fire has
+    /// none to spare.
+    pub fn empty_seats(&self) -> Vec<CampSeat> {
+        let mut seats = self.all_seats();
+        seats.retain(|seat| self.has_fallen(seat.person));
+        seats
+    }
+
+    fn has_fallen(&self, id: PersonId) -> bool {
+        self.person(id).is_some_and(|person| person.dead)
+    }
+
+    fn all_seats(&self) -> Vec<CampSeat> {
         let Some(camp) = self.camp.as_ref().filter(|_| self.camped) else {
             return Vec::new();
         };
         let mut party = self.party_ids();
+        let fallen = self.seats_left_empty();
+        let living = party.len() + self.captives().len();
+        party.extend(&fallen);
         if let Some((_, others)) = party.split_first_mut() {
             others.sort_by_key(|&id| (std::cmp::Reverse(self.regard_of(id)), id));
         }
         let company: Vec<PersonId> = party.into_iter().chain(self.captives()).collect();
         let needs = CampNeeds {
-            people: company.len() as u32,
+            people: living as u32,
             tents: 0,
             wagons: 0,
             beasts: 0,
         };
-        let mut company = company.into_iter();
+        let mut company = company.into_iter().peekable();
         let mut seated = Vec::new();
         for (i, fire) in camp.fires.iter().enumerate() {
             let mut free = fire.seats.clone();
             let mut host = None;
-            for person in company.by_ref().take(needs.seats(i as u32) as usize) {
+            let mut to_sit = needs.seats(i as u32) as usize;
+            while let Some(person) = company.next_if(|person| to_sit > 0 || fallen.contains(person))
+            {
+                if fallen.contains(&person) {
+                    if free.len() <= to_sit {
+                        continue;
+                    }
+                } else {
+                    to_sit -= 1;
+                }
                 let beside = |cell: &WorldCell| (square_apart(*cell, host.unwrap_or(*cell)), *cell);
                 let apart = host.is_some() && self.regard_of(person) < SITS_APART;
                 let seat = if apart {

@@ -365,6 +365,7 @@ fn build_world(
         evening_spent_at: None,
         talks_told: Default::default(),
         lately: Default::default(),
+        lost: Default::default(),
         own_talks: None,
         fire_until: None,
         leaguestones,

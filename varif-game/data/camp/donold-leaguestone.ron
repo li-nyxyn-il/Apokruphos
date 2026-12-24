@@ -1,0 +1,40 @@
+// STAND-IN words, for Casimir to rewrite. At the foot of a leaguestone. The old Shentz word for one is utukrotz, a stone of time.
+// How to write one is in donold-awake.ron.
+(
+    key: "donold-leaguestone",
+    manner: Listen,
+    with: ["donold"],
+    when: Camp(Leaguestone),
+    nodes: [
+        (
+            key: "start",
+            line: "Somebody carried this here. I keep coming back to that. Somebody stood where we're sitting and thought, people will come this way, and they'll want to know how far.",
+            choices: [
+                (text: "What do you think it says?", next: Some("says")),
+                (text: "They call it an utukrotz. A stone of time.", next: Some("time")),
+            ],
+        ),
+        (
+            key: "says",
+            line: "That somebody got this far. I think that's all any of them say, whatever's written on them.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "time",
+            line: "That sounds like something on a grave. It isn't that to me. When I saw it today my feet stopped hurting. It ought to have a kinder name.",
+            choices: [
+                (text: "Think of one, then.", next: Some("think")),
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "think",
+            line: "Me? I'd only get laughed at. But I'll think.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

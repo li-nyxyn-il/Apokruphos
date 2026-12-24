@@ -390,9 +390,16 @@ impl World {
             let label = format!("Sit with {name}, who has something to say");
             (label, Command::SitWith { person })
         });
-        let listens = self
-            .has_fireside_talk()
-            .then(|| ("Listen at the fire".to_string(), Command::ListenAtFire));
+        let listens = self.has_fireside_talk().then(|| {
+            let label = match self.mourned_tonight() {
+                Some(dead) => format!(
+                    "Sit with the others and remember {}",
+                    person_name(self, dead)
+                ),
+                None => "Listen at the fire".to_string(),
+            };
+            (label, Command::ListenAtFire)
+        });
         let choices = sits.chain(listens).map(|(label, command)| CaptiveOption {
             label,
             command,

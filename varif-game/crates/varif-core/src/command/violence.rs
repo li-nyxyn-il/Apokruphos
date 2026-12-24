@@ -121,6 +121,9 @@ impl World {
         if a_crime {
             events.extend(self.combat_crime("murder", id, by));
         }
+        if (companion || in_camp) && !slain {
+            self.lose(id);
+        }
         if in_camp {
             self.keep_animals_of(id, true);
         }

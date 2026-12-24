@@ -104,6 +104,11 @@ fn the_game_goes_on(world: &mut World, after: &str) {
     let time = GameMinutes::from_hours(1);
     ok(world, Command::Travel { to, time });
     ok(world, Command::MakeCamp);
+    // Whoever thinks it shameful says so first.
+    if world.who_asks().is_some() {
+        let answer = varif_core::Answer::LetGo;
+        ok(world, Command::AnswerCompanion(answer));
+    }
     ok(world, Command::Rest);
     no_quest_waits_for_the_dead(world, after);
 }

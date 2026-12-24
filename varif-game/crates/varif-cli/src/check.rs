@@ -4,7 +4,8 @@
 //! The data folder (default `data`) holds the world folder `world/`, and
 //! beside it `factions.ron`, `people/` and `map_layout.ron`, as the game reads
 //! them, `trade.ron` for the goods and merchants, `idles.ron` for what people
-//! do in between, `camp/` for the fireside talks, `gen/npcs.ron` for the NPC
+//! do in between, `camp/` for the fireside talks,
+//! `mourning.ron` for what the company says of its dead, `gen/npcs.ron` for the NPC
 //! generator and `render/` for the view's light and
 //! materials. Errors are what the
 //! loader refuses; warnings are worth a look but do not stop the game. The exit
@@ -15,9 +16,10 @@ use varif_core::{
     edits_file_stem, height_base, load_world_with_quests, map_layout_warnings, parse_lighting,
     parse_materials, parse_world_file, quest_warnings, read_factions_file, read_people_dir,
     read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Arms,
-    Climates, IdlePool, ScatterTable, TalkPool, TerrainEdits, TextBook, TradeBook, WorldMaps,
-    ARMS_FILE, CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT,
-    MAP_WIDTH, MATERIALS_FILE, SCATTER_TABLE, TALKS_DIR, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
+    Climates, IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook, TradeBook,
+    WorldMaps, ARMS_FILE, CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR, IDLES_FILE, LIGHTING_DIR,
+    MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MOURNING_FILE, SCATTER_TABLE, TALKS_DIR, TEXTS_FILE,
+    TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -171,6 +173,17 @@ pub fn check_data(dir: &Path) -> Report {
                 .errors
                 .extend(problems.map(|p| format!("{TALKS_DIR}: {p}")));
         }
+    }
+    // What the company says of its dead, where the data has it.
+    let mourning = dir.join(MOURNING_FILE);
+    if mourning.exists() {
+        let read = std::fs::read_to_string(&mourning).map_err(|e| e.to_string());
+        let problems = match read.and_then(|text| MourningWords::parse(&text)) {
+            Err(error) => vec![error],
+            Ok(words) => words.problems(&world),
+        };
+        let named = problems.iter().map(|p| format!("{MOURNING_FILE}: {p}"));
+        report.errors.extend(named);
     }
     // Who carries which weapon, where the data says.
     let arms = dir.join(ARMS_FILE);
