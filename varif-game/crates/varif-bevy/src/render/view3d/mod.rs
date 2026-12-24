@@ -34,6 +34,8 @@
 //!
 //! The creatures around the party stand in it as capsules ([`mob_model`]),
 //! and the dead and their graves lie where they were left ([`dead`]).
+//! A camp's tents, wagons, animals and fires stand where it was pitched, or
+//! its outline where it could be ([`camp`]).
 //! The people of a town walk about it as capsules the player can talk to
 //! ([`townsfolk`]).
 //! The party stands in the view as a placeholder capsule ([`party_model`]),
@@ -50,8 +52,8 @@
 //! leaning with the visual weather's wind, and glints on the water, both
 //! read-only views of the world.
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod camp;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod capture;
 pub mod clouds;
 pub mod compass;

@@ -603,15 +603,13 @@ impl Bubble {
         self.live(world, quarters)
     }
 
-    /// Time for the creatures, and the fight if they reach the party. What
-    /// comes at a camp comes by night, while it sleeps ([`Command::Rest`]).
+    /// Time for the creatures, and the fight if they reach the party.
     pub(crate) fn live(
         &mut self,
         world: &mut World,
         quarters: u32,
     ) -> Result<Vec<Event>, BubbleError> {
-        let met = self.advance_mobs(world, quarters);
-        match met.filter(|_| !world.camped) {
+        match self.advance_mobs(world, quarters) {
             Some(MobContact { mob, count, home }) => {
                 self.meet(world, home, Command::MeetMobs { mob, count })
             }

@@ -12,8 +12,7 @@
 //! - **How many.** At most [`MAX_LOCAL_LIGHTS`], the nearest to the party,
 //!   and always its own lantern and the nearest [`MAX_CAMPFIRES`] of its
 //!   camp's fires ([`keep_nearest`]). The rest only glow ([`super::camp`]).
-//!   One casts
-//!   shadows: the nearest campfire, or else the lantern
+//!   One casts shadows: the nearest campfire, or else the lantern
 //!   ([`shadow_caster`]).
 //!
 //! The effects pass draws the flames ([`super::effects`]) at the same places,
