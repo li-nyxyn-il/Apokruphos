@@ -412,6 +412,12 @@ impl Bubble {
         }
     }
 
+    /// Puts the people of the bubble where the world has them now. Someone
+    /// idling moves with no minute passing ([`World::let_idle`]).
+    pub fn place_people(&mut self, world: &World, gen: &WorldGen) {
+        self.people = people_in(world, gen, &self.chunks, self.minute);
+    }
+
     /// The chunk holding `cell`, when it is in the bubble.
     pub fn chunk(&self, cell: WorldCell) -> Option<&Chunk> {
         self.chunks.get(&cell.chunk())
@@ -507,6 +513,21 @@ impl Bubble {
     /// does, not the two cells it crosses. Steps along the road are paid by
     /// how far along the road's line they reach, as before.
     pub fn step_paying(
+        &mut self,
+        world: &mut World,
+        gen: &WorldGen,
+        to: WorldCell,
+        quarters: Option<u32>,
+    ) -> Result<Vec<Event>, BubbleError> {
+        // The step's minutes pass for the clock, not for people's legs, or
+        // they would hurry whenever the party walks ([`crate::idle`]).
+        world.stepping = true;
+        let stepped = self.take_step(world, gen, to, quarters);
+        world.stepping = false;
+        stepped
+    }
+
+    fn take_step(
         &mut self,
         world: &mut World,
         gen: &WorldGen,

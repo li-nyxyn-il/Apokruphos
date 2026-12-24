@@ -1,6 +1,6 @@
 use super::*;
 use crate::game::playback::{Beat, Playback, PlaybackQueue};
-use crate::game::testing::first_leg;
+use crate::game::testing::{but_for_idling, first_leg};
 use crate::game::travel::HudAction;
 use crate::game::{InsertWorld, LoadWorld};
 use crate::render::camera::CanvasSprite;
@@ -412,7 +412,8 @@ fn done_when_you_can_pan_the_neck_and_pick_a_place_as_today() {
     assert_eq!(app.world().resource::<StrategyView>().centre, locked_centre);
 
     // Standing rule D11: rendering and strategy view never mutate GameWorld.
-    assert_eq!(app.world().resource::<GameWorld>().0, untouched);
+    let world = but_for_idling(&app.world().resource::<GameWorld>().0);
+    assert_eq!(world, but_for_idling(&untouched));
 }
 
 #[test]

@@ -167,10 +167,7 @@ impl World {
                 events.extend(self.finish_town_walk());
             }
         }
-        self.npc_walks.retain(|_, walk| {
-            walk.walk_seconds(seconds);
-            walk.walked < walk.length()
-        });
+        self.people_move(seconds);
     }
 
     /// The end of a minute counted second by second: the clock, the
@@ -202,18 +199,6 @@ impl World {
             .map_or(0, |walk| (walk.length() - walk.walked).div_ceil(pace))
     }
 
-    /// Moves every NPC walk `minutes` along and drops the walks that arrive.
-    pub(super) fn npcs_walk_for(&mut self, minutes: u32) {
-        let pace = WALK_CELLS_PER_MINUTE * SUBCELLS_PER_CELL as u32;
-        self.npc_walks.retain(|_, walk| {
-            walk.walked = walk
-                .walked
-                .saturating_add(minutes.saturating_mul(pace))
-                .min(walk.length());
-            walk.walked < walk.length()
-        });
-    }
-
     /// On the hour: each NPC whose schedule has just moved them from one site
     /// to another in the same place with a grid walks there from where they
     /// stand. Any other change has no walk; they are simply there.
@@ -232,6 +217,13 @@ impl World {
             let before = self.site_at_hour(person, last_hour);
             let after = self.site_at_hour(person, hour);
             if before == after {
+                if let Some((place, Some(site))) = after {
+                    self.mark_stall_hours(
+                        id,
+                        (place, site),
+                        (last_hour % u64::from(HOURS_PER_DAY)) as u32,
+                    );
+                }
                 continue;
             }
             match self.npc_walk_between(id, before, after) {
@@ -245,8 +237,9 @@ impl World {
         }
     }
 
-    /// The walk for an NPC moved from `before` to `after`, when both are
-    /// sites of one place with a grid and the two cells differ.
+    /// The walk for an NPC moved from `before` to `after` on the hour, when
+    /// both are sites of one place with a grid. They set off from where they
+    /// were idling.
     pub(super) fn npc_walk_between(
         &self,
         id: PersonId,
@@ -263,7 +256,11 @@ impl World {
         let grid = place.grid.as_ref()?;
         let start = match self.npc_walks.get(&id) {
             Some(walk) => walk.position().cell(),
-            None => place.site_cell(from)?,
+            None => {
+                let last_hour = (self.hour + HOURS_PER_DAY - 1) % HOURS_PER_DAY;
+                let idled = self.idle_walk_at(id, (at, from), last_hour)?;
+                idled.position().cell()
+            }
         };
         let path = grid.path(start, place.site_cell(to)?)?;
         (path.len() > 1).then_some(TownWalk {

@@ -322,6 +322,12 @@ impl Stroll {
         self.along < self.steps()
     }
 
+    /// Whether the figure can go on along `path` from where it is: it is on
+    /// that path already, or has finished one that ends where it begins.
+    pub fn joins(&self, path: &[(u32, u32)]) -> bool {
+        self.path == path || (!self.moving() && path.first() == Some(&self.end()))
+    }
+
     /// The last cell of the path.
     fn end(&self) -> (u32, u32) {
         *self.path.last().expect("a stroll has at least one cell")

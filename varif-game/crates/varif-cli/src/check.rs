@@ -3,7 +3,8 @@
 //!
 //! The data folder (default `data`) holds the world folder `world/`, and
 //! beside it `factions.ron`, `people/` and `map_layout.ron`, as the game reads
-//! them, `trade.ron` for the goods and merchants, `gen/npcs.ron` for the NPC
+//! them, `trade.ron` for the goods and merchants, `idles.ron` for what people
+//! do in between, `gen/npcs.ron` for the NPC
 //! generator and `render/` for the view's light and
 //! materials. Errors are what the
 //! loader refuses; warnings are worth a look but do not stop the game. The exit
@@ -14,9 +15,9 @@ use varif_core::{
     edits_file_stem, height_base, load_world_with_quests, map_layout_warnings, parse_lighting,
     parse_materials, parse_world_file, quest_warnings, read_factions_file, read_people_dir,
     read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Arms,
-    Climates, ScatterTable, TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE, CHECK_SEEDS,
-    DEFAULT_LIGHTING, EDITS_DIR, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE,
-    SCATTER_TABLE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
+    Climates, IdlePool, ScatterTable, TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE,
+    CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH,
+    MATERIALS_FILE, SCATTER_TABLE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -146,6 +147,17 @@ pub fn check_data(dir: &Path) -> Report {
                     .map(|problem| format!("{TRADE_FILE}: {problem}")),
             ),
         }
+    }
+    // What people do while they stay in one place, where the data has it.
+    let idles = dir.join(IDLES_FILE);
+    if idles.exists() {
+        let read = std::fs::read_to_string(&idles).map_err(|e| e.to_string());
+        let problems = match read.and_then(|text| IdlePool::parse(&text)) {
+            Err(error) => vec![error],
+            Ok(pool) => pool.problems(&world),
+        };
+        let named = problems.iter().map(|p| format!("{IDLES_FILE}: {p}"));
+        report.errors.extend(named);
     }
     // Who carries which weapon, where the data says.
     let arms = dir.join(ARMS_FILE);

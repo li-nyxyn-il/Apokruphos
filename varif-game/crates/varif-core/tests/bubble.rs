@@ -518,3 +518,33 @@ fn a_fight_begun_dropped_in_moves_onto_the_ground_around_the_party() {
         .as_ref()
         .is_none_or(|f| f.fight.outcome.is_some()));
 }
+
+/// The minutes the party's steps take hurry nobody round it: people idle
+/// only as the seconds pass, and the bubble puts them where that takes them.
+#[test]
+fn the_partys_steps_leave_other_people_to_idle_at_their_own_pace() {
+    let mut world = first_leg();
+    stand_at(&mut world, "yhlgrym", "market");
+    let gen = ground(&world);
+    let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+    let minute = world.absolute_minute();
+    let mut steps = 0;
+    for (x, y) in [(1, 0), (0, 1), (-1, 0), (0, -1)].repeat(20) {
+        let to = bubble.party.offset(x, y);
+        steps += u32::from(bubble.step(&mut world, &gen, to).is_ok());
+    }
+    assert!(steps > 20, "{steps}");
+    assert!(world.absolute_minute() > minute, "the steps took time");
+    assert_eq!(world.idle_clock, 0);
+
+    let people = bubble.people.clone();
+    world.let_idle(60);
+    bubble.place_people(&world, &gen);
+    assert_ne!(bubble.people, people, "a minute on they have moved");
+    let grid = world.place(world.party_at).unwrap().grid.as_ref().unwrap();
+    for (id, cell) in &bubble.people {
+        if let (Some(_), Some(at)) = (world.idle_of(*id), world.npc_cell(*id)) {
+            assert_eq!(*cell, grid.world_cell(at));
+        }
+    }
+}

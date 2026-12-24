@@ -1,5 +1,5 @@
 use super::*;
-use crate::game::testing::first_leg;
+use crate::game::testing::{but_for_idling, first_leg};
 use crate::game::travel::SelectedPlace;
 use crate::game::InsertWorld;
 use crate::render::camera::WorldCamera;
@@ -689,7 +689,7 @@ fn drop_in_from_strategy_view_on_road_and_pull_out_unchanged() {
     assert_eq!(toggle_map_button(&mut app), (true, "Drop in".to_string()));
 
     // Drop in onto the road -> 3D perspective camera at bubble.party.
-    let snapshot = app.world().resource::<GameWorld>().0.clone();
+    let snapshot = but_for_idling(&app.world().resource::<GameWorld>().0);
     press_hud(&mut app, HudAction::ToggleMap);
     app.update();
     assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
@@ -714,7 +714,8 @@ fn drop_in_from_strategy_view_on_road_and_pull_out_unchanged() {
     app.update();
     assert!(!app.world().resource::<ActiveBubble>().is_dropped_in());
     assert!(app.world().resource::<StrategyView>().active);
-    assert_eq!(app.world().resource::<GameWorld>().0, snapshot);
+    let world = but_for_idling(&app.world().resource::<GameWorld>().0);
+    assert_eq!(world, snapshot);
 }
 
 #[test]
@@ -991,7 +992,10 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
     assert!(bevy_world.journey.is_none());
     let seen = &app.world().resource::<SeenEvents>().0;
     assert_eq!(seen, &cli_events, "Bevy events must match CLI events");
-    assert!(bevy_world == &cli, "Bevy final world must match CLI world");
+    assert!(
+        but_for_idling(bevy_world) == but_for_idling(&cli),
+        "Bevy final world must match CLI world"
+    );
 
     let final_time = format!("{}, {:02}:{:02}", cli.date, cli.hour, cli.minute);
     let hud = hud_string(&mut app);

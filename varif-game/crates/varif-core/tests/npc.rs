@@ -137,8 +137,12 @@ fn the_npcs_where_the_player_is_are_nearby() {
     assert_eq!(world.current_site(bren), Some(market));
     assert_eq!(world.nearby_npcs(), [donold, syla, bren]);
 
+    // Bren has sauntered over from the market to the palace beside it.
     stand_with(&mut world, "mael");
-    assert_eq!(world.nearby_npcs(), [donold, mael]);
+    assert_eq!(world.nearby_npcs(), [donold, mael, bren]);
+    let palace = world.party_cell().unwrap();
+    let (x, y) = world.npc_cell(bren).unwrap();
+    assert!(x.abs_diff(palace.0).max(y.abs_diff(palace.1)) <= 2);
 
     // A follower walks with the player. A place with no sites has everyone there.
     walk(&mut world, "falls");

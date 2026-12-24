@@ -131,6 +131,16 @@ pub(crate) mod testing {
         app
     }
 
+    /// `world` without where other people stand, for comparing what was
+    /// done in it: they idle through real time while the game waits.
+    pub fn but_for_idling(world: &VarifWorld) -> VarifWorld {
+        let mut world = world.clone();
+        world.idle_clock = 0;
+        world.npc_stood.clear();
+        world.npc_walks.clear();
+        world
+    }
+
     /// The messages of type `M` written in the last two updates.
     pub fn messages<M: Message + Clone>(app: &App) -> Vec<M> {
         let messages = app.world().resource::<Messages<M>>();

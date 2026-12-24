@@ -10,8 +10,8 @@
 //! - **Easing.** The view glides from wherever it is over [`EASE_SECONDS`]:
 //!   when a talk begins, when the speaker walks to another cell, and when the
 //!   talk ends. Mouse look works during the way back.
-//! - **Where the speaker is** comes from the bubble the party is dropped
-//!   into. A companion walks with the party and has no place of their own
+//! - **Where the speaker is** comes from their model ([`super::townsfolk`]),
+//!   or from the bubble the party is dropped into when they have none. A companion walks with the party and has no place of their own
 //!   there, so for them the view narrows and does not turn.
 //! - **Third person is never framed.** Its two-shot is a later step.
 //!
@@ -19,12 +19,13 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::WorldCell;
+use varif_core::{PersonId, WorldCell};
 
 use super::ground::ViewFocus;
 use super::params::{GroundView, ViewHolders};
 use super::rig::{feet_height, CameraRig, RigMode, FIRST_PERSON_PITCH};
 use super::terrain::CELL_METRES;
+use super::townsfolk::{Townsperson, Walker};
 use crate::game::level::ActiveBubble;
 use crate::game::GameWorld;
 use crate::settings::Settings;
@@ -166,9 +167,27 @@ impl Looking<'_> {
 
 /// Who is speaking, and where people stand.
 #[derive(SystemParam)]
-pub(crate) struct Speakers<'w> {
+pub(crate) struct Speakers<'w, 's> {
     game: Option<Res<'w, GameWorld>>,
     bubble: Option<Res<'w, ActiveBubble>>,
+    models: Query<'w, 's, (&'static Townsperson, &'static Walker)>,
+}
+
+impl Speakers<'_, '_> {
+    /// Where `id` stands: where their model does or is about to, or the
+    /// middle of their cell when they have none.
+    fn place_of(&self, id: PersonId) -> Option<ViewFocus> {
+        let model = self.models.iter().find(|(who, _)| who.0 == id);
+        model.map(|(_, walker)| walker.bound_for()).or_else(|| {
+            let people = &self.bubble.as_deref()?.0.as_ref()?.people;
+            let &(_, cell) = people.iter().find(|(who, _)| *who == id)?;
+            Some(ViewFocus {
+                cell,
+                offset: Vec2::ZERO,
+                walk: None,
+            })
+        })
+    }
 }
 
 /// Frames whoever is speaking while the view is in first person.
@@ -186,27 +205,20 @@ pub(crate) fn frame_talk(
         talk.set_if_neq(TalkFrame::default());
         return;
     }
-    let Speakers { game, bubble } = speakers;
-    let speaker = game.and_then(|game| game.0.conversation);
+    let speaker = speakers.game.as_ref().and_then(|g| g.0.conversation);
     let goal = speaker.map(|id| {
-        let people = bubble.as_deref().and_then(|b| b.0.as_ref());
-        let cell = people.and_then(|b| b.people.iter().find(|(who, _)| *who == id));
         let height = |at: &ViewFocus| feet_height(ground.stream.as_deref()?, at);
-        let toward = ground
-            .focus
-            .as_deref()
-            .zip(cell)
-            .and_then(|(focus, &(_, cell))| {
-                let there = ViewFocus {
-                    cell,
-                    offset: Vec2::ZERO,
-                    walk: None,
-                };
-                let rise = height(&there)
-                    .zip(height(focus))
-                    .map_or(0.0, |(a, b)| a - b);
-                toward(focus.cell, focus.offset, cell, rise)
-            });
+        let toward =
+            ground
+                .focus
+                .as_deref()
+                .zip(speakers.place_of(id))
+                .and_then(|(focus, there)| {
+                    let rise = height(&there)
+                        .zip(height(focus))
+                        .map_or(0.0, |(a, b)| a - b);
+                    toward(focus.cell, focus.offset - there.offset, there.cell, rise)
+                });
         Framing { toward }
     });
     let mut next = *talk;

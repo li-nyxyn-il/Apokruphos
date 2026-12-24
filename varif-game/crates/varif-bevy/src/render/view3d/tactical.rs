@@ -369,8 +369,8 @@ pub(crate) struct FightPlan<'w> {
 /// The window and the panels that keep a tap off the ground.
 #[derive(SystemParam)]
 pub(crate) struct TapScreen<'w, 's> {
-    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
-    panels: Query<
+    pub windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    pub panels: Query<
         'w,
         's,
         (

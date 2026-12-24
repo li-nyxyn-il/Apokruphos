@@ -339,7 +339,12 @@ impl Plugin for LevelPlugin {
             )
             .add_systems(
                 Update,
-                (live_on_the_ground, ground_new_fights, super::save::autosave)
+                (
+                    live_on_the_ground,
+                    place_people_on_the_ground,
+                    ground_new_fights,
+                    super::save::autosave,
+                )
                     .chain()
                     .in_set(GameSet::Command)
                     .after(super::clock::pump_clock)
@@ -377,6 +382,23 @@ fn live_on_the_ground(
             refused.write(CommandRefused(error));
         }
         Err(_) => {}
+    }
+}
+
+/// Puts the people round a party that is dropped in where they are now,
+/// each second they idle through ([`varif_core::idle`]).
+fn place_people_on_the_ground(
+    game: Res<GameWorld>,
+    ground: Option<Res<WorldGround>>,
+    mut bubble: ResMut<ActiveBubble>,
+    mut placed: Local<Option<u64>>,
+) {
+    if !bubble.is_dropped_in() || *placed == Some(game.0.idle_clock) {
+        return;
+    }
+    if let (Some(ground), Some(active)) = (ground, bubble.0.as_mut()) {
+        active.place_people(&game.0, &ground.gen);
+        *placed = Some(game.0.idle_clock);
     }
 }
 

@@ -258,15 +258,21 @@ impl World {
     }
 
     /// Where an NPC stands on the town grid of the place they are in, in
-    /// sixteenths of a cell: along their walk, or else on the cell of the
-    /// site [`World::current_site`] puts them at. `None` in a place with no
-    /// grid, away from any site, and on the road.
+    /// sixteenths of a cell: along their walk, or else idling round the cell
+    /// of the site [`World::current_site`] puts them at ([`crate::idle`]).
+    /// `None` in a place with no grid, away from any site, and on the road.
     pub fn npc_pos(&self, id: PersonId) -> Option<CellPos> {
         if let Some(walk) = self.npc_walks.get(&id) {
             return Some(walk.position());
         }
+        self.idle_pos(id)
+            .or_else(|| self.post_cell(id).map(CellPos::at_cell))
+    }
+
+    /// The cell of the site [`World::current_site`] puts someone at.
+    fn post_cell(&self, id: PersonId) -> Option<(u32, u32)> {
         let (place, site) = self.current_site(id)?;
-        self.place(place)?.site_cell(site?).map(CellPos::at_cell)
+        self.place(place)?.site_cell(site?)
     }
 
     /// The cell an NPC stands on. See [`World::npc_pos`].
@@ -305,7 +311,8 @@ impl World {
     ///
     /// In a place with a grid, the people standing within
     /// [`INTERACTION_RANGE`] cells of the party (counting a diagonal as one),
-    /// by [`World::npc_cell`], are nearby. Someone still walking over to
+    /// by [`World::npc_cell`], are nearby, and so are those idling round a
+    /// site that close, who come when called. Someone still walking over to
     /// their new site is near only once they are close. In a place with
     /// sites but no grid, only the people at the site the party stands at
     /// are: a warden at the gate is not near someone in the palace.
@@ -341,9 +348,12 @@ impl World {
             .filter(|place| place.grid.is_some())
             .and(self.party_cell());
         let near = |id: PersonId, site: Option<SiteId>| match party_cell {
-            Some((px, py)) => self
-                .npc_cell(id)
-                .is_some_and(|(x, y)| x.abs_diff(px).max(y.abs_diff(py)) <= INTERACTION_RANGE),
+            Some((px, py)) => {
+                let close =
+                    |(x, y): (u32, u32)| x.abs_diff(px).max(y.abs_diff(py)) <= INTERACTION_RANGE;
+                self.npc_cell(id).is_some_and(close)
+                    || (!self.npc_walks.contains_key(&id) && self.post_cell(id).is_some_and(close))
+            }
             None => site == standing,
         };
         self.people

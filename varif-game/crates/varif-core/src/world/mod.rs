@@ -517,6 +517,16 @@ pub struct World {
     /// them to, and how far along they are. See [`World::npc_pos`].
     #[serde(default)]
     pub npc_walks: BTreeMap<PersonId, TownWalk>,
+    /// Seconds people have idled through ([`crate::idle`]).
+    #[serde(default)]
+    pub idle_clock: u64,
+    /// Where people last stood still, for those who set out from there.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub npc_stood: BTreeMap<PersonId, crate::idle::Stood>,
+    /// True while the party steps over the ground ([`crate::Bubble::step`]),
+    /// when the minutes it spends do not move other people. Never saved.
+    #[serde(skip)]
+    pub(crate) stepping: bool,
     /// True while a camp is pitched. Making camp does not pass the night, and
     /// the party must pack the camp up before it can travel.
     pub camped: bool,

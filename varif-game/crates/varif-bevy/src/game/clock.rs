@@ -5,6 +5,10 @@
 //! Its events join the [`CoreEvent`] stream. The clock waits while the
 //! playback queue plays, so the world never runs ahead of what is shown, and
 //! while the player reads the journal or trades.
+//!
+//! While the turn-based clock waits for an order, the same seconds let
+//! people idle ([`varif_core::idle`]): they saunter about and the hour stands
+//! still.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -27,6 +31,11 @@ pub struct ClockCarry(pub u128);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GroundSeconds(pub u32);
 
+/// While this is here no time passes by itself, not even for people to idle
+/// in: the view's capture draws the same frames every time.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct ClockHeld;
+
 /// Runs the world clock in real time.
 pub struct ClockPlugin;
 
@@ -40,6 +49,7 @@ impl Plugin for ClockPlugin {
                     .in_set(GameSet::Command)
                     .after(apply_commands)
                     .run_if(resource_exists::<GameWorld>)
+                    .run_if(not(resource_exists::<ClockHeld>))
                     .run_if(not(in_state(Mode::Title)))
                     .run_if(not(in_state(Mode::Editor))),
             );
@@ -70,12 +80,6 @@ pub(crate) fn pump_clock(
     if queue.is_some_and(|queue| queue.0.busy()) || pages.any() {
         return;
     }
-    if !is_running(&game.0) {
-        if carry.0 != 0 {
-            carry.0 = 0;
-        }
-        return;
-    }
     let frame_seconds = time.delta_secs();
     let added = if frame_seconds.is_finite() && frame_seconds > 0.0 {
         (frame_seconds * 1000.0).round() as u128
@@ -83,6 +87,20 @@ pub(crate) fn pump_clock(
         0
     };
     let next_carry = carry.0.saturating_add(added);
+    if !is_running(&game.0) {
+        // The turn-based clock waits for orders, and people idle meanwhile.
+        let (seconds, left) = match game.0.may_idle() {
+            true => ((next_carry / 1000) as u32, next_carry % 1000),
+            false => (0, 0),
+        };
+        if carry.0 != left {
+            carry.0 = left;
+        }
+        if seconds > 0 {
+            log.0.let_idle(&mut game.0, seconds);
+        }
+        return;
+    }
     let (seconds, _) = game_seconds(next_carry, game.0.time_scale);
     if seconds == 0 {
         if carry.0 != next_carry {
@@ -140,6 +158,8 @@ mod tests {
             app.update();
         }
         assert_eq!(minutes(&app), start, "turn-based time waits");
+        let idled = app.world().resource::<GameWorld>().0.idle_clock;
+        assert!(idled >= 300, "people idle meanwhile: {idled}");
         app.world_mut()
             .write_message(GameCommand(Command::SetTimeMode {
                 mode: TimeMode::RealTime,

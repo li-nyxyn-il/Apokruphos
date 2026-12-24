@@ -147,6 +147,7 @@ impl Plugin for CapturePlugin {
             app.add_systems(PostStartup, widen_the_bias);
         }
         app.insert_resource(Capture::new(self.folder.clone(), paths))
+            .insert_resource(crate::game::clock::ClockHeld)
             .insert_resource(shaders.clone())
             .insert_resource(SettingsPath(self.folder.join("settings.ron")))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(

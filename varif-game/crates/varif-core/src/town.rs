@@ -169,6 +169,13 @@ impl TownWalk {
         self.carry = total % 60;
     }
 
+    /// Seconds of walking at [`WALK_CELLS_PER_MINUTE`] still to go.
+    pub fn seconds_left(&self) -> u32 {
+        let left = u64::from(self.length().saturating_sub(self.walked)) * 60;
+        let left = left.saturating_sub(u64::from(self.carry));
+        left.div_ceil(u64::from(WALK_SUBCELLS_PER_MINUTE)) as u32
+    }
+
     /// Steps from one cell to the next.
     pub fn steps(&self) -> u32 {
         self.path.len().saturating_sub(1) as u32
@@ -314,7 +321,7 @@ impl TownGrid {
 
     /// The next-door cells of `cell` that are on the grid, in a fixed order:
     /// west, east, north, south.
-    fn neighbours(&self, (x, y): (u32, u32)) -> impl Iterator<Item = (u32, u32)> {
+    pub(crate) fn neighbours(&self, (x, y): (u32, u32)) -> impl Iterator<Item = (u32, u32)> {
         let (w, d) = (self.width(), self.depth());
         [
             x.checked_sub(1).map(|nx| (nx, y)),

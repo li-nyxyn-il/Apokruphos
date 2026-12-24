@@ -66,13 +66,14 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 **In a town**, the view is the town's walkable grid, with placeholder blocks for now.
 - **Walk.** Tap the ground to walk there.
 - **Talk.** Tap a person to walk over and talk to them.
-  - The townspeople stand where their schedules put them and walk between sites as the hours change.
+  - The townspeople idle near where their schedules put them, a merchant at an open stall aside, and walk between sites as the hours change.
   - In a conversation, tap what to say, or **Leave**.
 - **The map.** **Map** shows the strategic map from inside the town, and **Town** goes back.
 
 **On the ground** (3D view), the party walks freely:
 - Walk through a town, out of its gate, and along whichever road you like, or none. There is no road to choose: the party is on the road it stands on, and at a fork the way you walk decides.
 - Step onto any road from open country, or into a town by its gate. The party can camp where it stands.
+- Walk up to someone in a town and press **E** to talk to whoever is named at the foot of the view, or click or tap them while the cursor shows.
 - **M** goes to the map, which shows the party where it really is.
 
 **On the strategic map:**
@@ -155,6 +156,7 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `data/gen/npcs.ron` | The NPC generator's data: regions, Lines, given names, held-back and reserved names, roles, address titles and dialogue lines, each with a status |
 | `data/factions.ron` | Every faction, its kind, parent, role set, head, hostility, crime kinds, surrender policy and defeat table |
 | `data/trade.ron` | What can be traded and its prices, where goods are cheap or dear, the days of rest, and each merchant's stall, if they keep one. Built in, and not kept in a save |
+| `data/idles.ron` | What people do while they stay in one place, and who may do it where: by town, region, kind of site, faction and heritage. Built in; a new idle is a new entry |
 | `data/arms.ron` | Who carries which weapon: by faction, by office, or by words in their title or background. Each weapon is one of the goods in `data/trade.ron`. Built in |
 | `data/ai/` | Built-in enemy combat AI tables: `archetypes.ron` and `difficulty.ron` |
 | `data/mobs/` | Built-in species definitions (`<key>.ron`) for animals, mounts, wraiths and kryptids in fights |
@@ -211,6 +213,7 @@ Inside `varif-core/src`:
 | `law.rs` | What a town asks for the player's crimes, the stop at its gate, and paying or serving |
 | `vengeance.rs` | Those whose kin or lord the player murdered: who they are, what they say, and paying them |
 | `robbers.rs` | Robbers on the road: when they turn up, what they ask, and each road's band |
+| `idle.rs` | Idling: which idles are open to a person where they are, and how they saunter round the place their schedule names (data in `data/idles.ron`) |
 | `npc.rs` | Whether an NPC will talk, and what can be said to them |
 | `dialogue.rs` | Dialogue trees: entries, nodes, topics and choices, with their `Condition`s and `Action`s |
 | `interpret.rs` | Who understands whom: shared tongues, interpreters, and the talk held by pointing |
@@ -235,7 +238,7 @@ Inside `varif-bevy/src`:
 |---|---|
 | `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, the HUD's actions, and saving and loading (`save.rs`, F5 and F9, and the autosaves) |
 | `storage.rs` | Where the saves and the settings are kept: files on the desktop, the browser's storage on the web |
-| `render/view3d/` | The 3D Pixel Vista view: the canvas, ground and far vista, the surface ID and outline passes, the sky light, the camera rig and compass, the party stand-in, the strategy map and the town kit |
+| `render/view3d/` | The 3D Pixel Vista view: the canvas, ground and far vista, the surface ID and outline passes, the sky light, the camera rig and compass, the party and townspeople stand-ins, the strategy map and the town kit |
 | `render/view2d/` | The 2D view until Pixel Vista step 72: isometric coordinates, the strategic map, the town view, the townspeople and the DX12 sprite shader workaround (`sprite_dx12.rs`) |
 | `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal, the Pylgrym's page (`pylgrym.rs`), character creation (`creation/`), the closing page (`closing.rs`) and the F3 frame-rate readout |
 | `dev_menu/` | The dev menu for testing by hand (the `dev-menu` feature), one file per tab |
@@ -421,7 +424,8 @@ These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
 - **Time spent.** Pitching camp takes an hour, a night's rest eight, and packing up an hour. A wait is from 1 to 24 hours. A travel order or a wait that would pass a road encounter stops there.
 - **In town.**
   - The party and NPCs walk 40 cells a game minute.
-  - Someone within 2 cells, counting a diagonal as one, is near enough to talk to.
+  - People saunter 20 cells a minute while they idle, at most 4 cells from the place their schedule names, and pick a new idle every 45 seconds.
+  - Someone within 2 cells, counting a diagonal as one, is near enough to talk to, as is anyone idling round a site that close.
   - The town grids for Sthepenhall and Yhlgrym in `data/world/towns.ron` are placeholders until the real layouts.
 - **Crossings.** A damaged crossing takes walkers only. An NPC with no open way waits where they are. Tolls and extra minutes are stored but not yet charged.
 - **NPC generator data.** The given names in `data/gen/npcs.ron` are starter stock taken from the Line notes until Casimir supplies the real lists; the roles, their site kinds and most dialogue lines are `Placeholder` or `Assumption`.
