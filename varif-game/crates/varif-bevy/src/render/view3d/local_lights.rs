@@ -480,8 +480,11 @@ pub(crate) fn choose_local_lights(
             } else if world.is_changed() {
                 kept.someone_in = sites_with_someone_in(&world.0);
             }
-            if !world.0.camped {
+            if !world.0.camped || world.0.rough_halt {
                 kept.campfire = None;
+            } else if let Some(camp) = &world.0.camp {
+                // Only the first fire is drawn yet (plan track T2).
+                kept.campfire = camp.fires.first().map(|fire| fire.at);
             } else if kept.campfire.is_none() && stream.streamer.chunk(focus.cell.chunk()).is_some()
             {
                 kept.campfire = Some(campfire_cell(focus.cell, |c| open_ground(&stream, c)));

@@ -102,6 +102,13 @@ pub enum Event {
         at: PlaceId,
         on: Date,
     },
+    /// The party lay down where it stood, with no camp.
+    HaltedRough {
+        at: PlaceId,
+        on: Date,
+        /// As for [`Event::Rested`].
+        on_road: bool,
+    },
     /// The party slept in its pitched camp and the night passed.
     Rested {
         at: PlaceId,
@@ -116,6 +123,8 @@ pub enum Event {
         spent_food: bool,
         spent_water: bool,
         spent_wood: bool,
+        /// True when the night was a rough halt, with no fire.
+        rough: bool,
     },
     /// The pitched camp was taken down.
     PackedUp {

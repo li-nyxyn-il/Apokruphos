@@ -166,6 +166,11 @@ impl World {
     /// `awake`, who keeps the watch.
     pub(super) fn restore_on_road(&mut self, awake: Option<PersonId>) -> Vec<MemberFatigue> {
         let mut fatigue = Vec::new();
+        let rate = if self.rough_halt {
+            CAMP_RECOVERY_PER_MINUTE / 2
+        } else {
+            CAMP_RECOVERY_PER_MINUTE
+        };
         for (index, person) in self.people.iter_mut().enumerate() {
             if !person.in_party || awake == Some(PersonId(index as u32)) {
                 continue;
@@ -174,7 +179,7 @@ impl World {
                 continue;
             };
             let current = sheet.fatigue;
-            let night = recovered(CAMP_RECOVERY_PER_MINUTE, hours_as_minutes(REST_HOURS));
+            let night = recovered(rate, hours_as_minutes(REST_HOURS));
             let restored = current.saturating_add(night).min(BASE_FATIGUE);
             sheet.fatigue = if sheet.road_rest_debt {
                 restored.min(ROAD_REST_CEILING.max(current))
@@ -239,7 +244,8 @@ impl World {
         (!resilience.is_empty()).then_some(Event::ResilienceRestored { resilience })
     }
 
-    pub(super) fn make_camp(&mut self) -> Result<Vec<Event>, CommandError> {
+    /// Why no camp of any kind can be made now, whatever the ground is like.
+    pub fn may_camp(&self) -> Result<(), CommandError> {
         if self.camped {
             return Err(CommandError::AlreadyCamped);
         }
@@ -253,11 +259,52 @@ impl World {
         {
             return Err(CommandError::CannotCampInTown);
         }
-        let on = self.date;
-        let at = self.party_at;
-        self.camped = true;
+        Ok(())
+    }
+
+    /// Nothing is pitched any more.
+    pub(crate) fn strike_camp(&mut self) {
+        self.camped = false;
+        self.camp = None;
+        self.rough_halt = false;
         self.watcher = None;
         self.fire_until = None;
+    }
+
+    /// See [`Command::PitchCamp`].
+    pub(super) fn pitch_camp(&mut self, layout: CampLayout) -> Result<Vec<Event>, CommandError> {
+        self.may_camp()?;
+        if !layout.holds(&self.camp_needs()) {
+            return Err(CommandError::CampTooSmall);
+        }
+        let events = self.make_camp()?;
+        self.camp = Some(layout);
+        Ok(events)
+    }
+
+    /// See [`Command::RoughHalt`].
+    pub(super) fn halt_rough(&mut self) -> Result<Vec<Event>, CommandError> {
+        self.may_camp()?;
+        self.strike_camp();
+        self.camped = true;
+        self.rough_halt = true;
+        let mut events = vec![Event::HaltedRough {
+            at: self.party_at,
+            on: self.date,
+            on_road: self.away(),
+        }];
+        if self.at_leaguestone() {
+            events.push(Event::CampedAtLeaguestone);
+        }
+        Ok(events)
+    }
+
+    pub(super) fn make_camp(&mut self) -> Result<Vec<Event>, CommandError> {
+        self.may_camp()?;
+        let on = self.date;
+        let at = self.party_at;
+        self.strike_camp();
+        self.camped = true;
         // Off the road, the camp is told as one beside the road it left.
         let mut events = if let Some(journey) = self.journey.or(self.off_road.map(|off| off.left)) {
             vec![Event::CampedOnRoad {
@@ -286,7 +333,12 @@ impl World {
         }
         let (spent_food, food_effects) = self.party_spends(ItemType::Food, 1);
         let (spent_water, water_effects) = self.party_spends(ItemType::Water, 1);
-        let (spent_wood, wood_effects) = self.party_spends(ItemType::Wood, 1);
+        // A rough halt lights no fire, so the wood is kept.
+        let (spent_wood, wood_effects) = if self.rough_halt {
+            (false, Vec::new())
+        } else {
+            self.party_spends(ItemType::Wood, 1)
+        };
         let at = self.party_at;
         let on = self.date;
         let on_road = self.away();
@@ -313,6 +365,7 @@ impl World {
             spent_food,
             spent_water,
             spent_wood,
+            rough: self.rough_halt,
         }];
         events.extend(resilience);
         events.extend(self.mend_overnight());
@@ -334,10 +387,13 @@ impl World {
         let on = self.date;
         let at = self.party_at;
         let on_road = self.away();
-        self.camped = false;
-        self.watcher = None;
-        self.fire_until = None;
+        let rough = self.rough_halt;
+        self.strike_camp();
         let mut events = vec![Event::PackedUp { at, on, on_road }];
+        if rough {
+            // There is nothing to pack.
+            return Ok(events);
+        }
         let moved = self.advance(hours_as_minutes(PACK_UP_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
         Ok(events)
@@ -376,7 +432,10 @@ impl World {
                 continue;
             };
             if !spent_food {
-                sheet.fatigue = sheet.fatigue.saturating_sub(MISSING_FOOD_FATIGUE);
+                // Hunger leaves the last point, so that nobody is stuck
+                // where they lie.
+                let left = sheet.fatigue.saturating_sub(MISSING_FOOD_FATIGUE);
+                sheet.fatigue = left.max(sheet.fatigue.min(1));
             }
             if !spent_water {
                 sheet.health = sheet.health.saturating_sub(MISSING_WATER_HEALTH);

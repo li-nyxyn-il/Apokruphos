@@ -655,9 +655,7 @@ impl World {
         self.end_ride(crate::caravan::RideOver::Left);
         self.journey = None;
         self.off_road = None;
-        self.camped = false;
-        self.watcher = None;
-        self.fire_until = None;
+        self.strike_camp();
         self.town_walk = None;
         self.party_at = place;
         for person in self.people.iter_mut().filter(|person| person.in_party) {

@@ -92,7 +92,7 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - After winning, choose a fate (**Kill**, **Rob**, **Capture** or **Leave**) for each fallen foe. **Capture** shows only while a companion is free to watch them.
 
 **The other buttons:**
-- **Make camp**, **Rest** and **Pack up** handle the night on the road. With wood in the packs, **Night watch** in camp says who sits up by the fire; each press passes it to the next of the party, then to nobody.
+- **Make camp**, **Rest** and **Pack up** handle the night on the road. With wood in the packs, **Night watch** in camp says who sits up by the fire; each press passes it to the next of the party, then to nobody. A camp needs level, dry, clear ground off the road, more of it the more of you there are. Where there is too little, the game says how many would fit and where there is room, and **Rough halt** appears: a night with no tents and no fire, for half the rest.
 - **Captives** shows while you have any: who watches each, and letting them go, taking them in or killing them. A guard or a magistrate takes one in a talk, and so do their own people, for a ransom.
 - **The dead** shows while someone lies dead where you are, or you carry them: bury or burn them, raise a tomb or keep an urn, take them with you, bring them home, or take what they carried.
 - **Clock** switches between turn-based time and real time.
@@ -200,6 +200,7 @@ Inside `varif-core/src`:
 | `crossing.rs` | Bridges, fords, ferries and the other crossings, with their state |
 | `knowledge.rs` | What the player knows: known crossings and explored map cells |
 | `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; off-road travel to a road searches the same costs) |
+| `camp_ground.rs` | Room for a camp: where its fires, tents, wagons and animals stand on the generated ground, and what to say when there is no room |
 | `stable.rs` | The horses, oxen and wagons the party owns: what each way of travelling takes, where a wagon was left, how much the party can carry, and what an old save is given |
 | `trade.rs` | Goods, prices, merchants and how their stalls refill; `command/trade.rs` closes a deal |
 | `arms.rs` | What weapon someone takes up when a fight begins or they join the party, from `data/arms.ron` |
@@ -421,6 +422,7 @@ These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
   - On foot it is half a point an hour, and on horseback or by caravan a quarter.
   - Those are times 100% on a road, 150% on open ground and 200% on rough ground.
   - A night in camp recovers 5 points, none for whoever keeps the night watch, and a night at an inn or a residence recovers 15.
+  - A rough halt recovers half of that, with no fire. Hunger never takes the last point, so nobody is stuck where they lie.
 - **Time spent.** Pitching camp takes an hour, a night's rest eight, and packing up an hour. A wait is from 1 to 24 hours. A travel order or a wait that would pass a road encounter stops there.
 - **In town.**
   - The party and NPCs walk 40 cells a game minute.

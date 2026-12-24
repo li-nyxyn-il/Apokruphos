@@ -15,7 +15,7 @@ use varif_core::combat::CampRite;
 use varif_core::{PlaceId, TimeMode, Tongue, TravelMode, World as VarifWorld, HORSE};
 
 use crate::game::playback::PlaybackQueue;
-use crate::game::travel::{perform_actions, HudAction, MapOpen, OpenPages};
+use crate::game::travel::{perform_actions, HudAction, MapOpen, NoRoomAt, OpenPages};
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
 use crate::render::view3d::rig::{CameraRig, RigMode};
@@ -60,6 +60,8 @@ pub fn on_panel(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HudState {
     pub camped: bool,
+    /// There was no room for a camp here.
+    pub no_room: bool,
     pub busy: bool,
     pub card: bool,
     /// Someone in camp could speak a rite over a haunt now.
@@ -118,6 +120,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
     let idle = !state.busy;
     match action {
         HudAction::Travel | HudAction::MakeCamp => idle && !state.camped,
+        HudAction::RoughHalt => idle && !state.camped && state.no_room,
         HudAction::Go(mode) => {
             let way = WAYS.iter().position(|way| *way == mode);
             idle && !state.camped && way.is_some_and(|way| state.ways[way])
@@ -152,6 +155,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::ToggleMap => "Map",
         HudAction::Travel => "Travel",
         HudAction::MakeCamp => "Make camp",
+        HudAction::RoughHalt => "Rough halt",
         HudAction::Rest => "Rest",
         HudAction::PackUp => "Pack up",
         HudAction::Watch => "Night watch",
@@ -187,10 +191,11 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 22] = [
+const BAR: [HudAction; 23] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
+    HudAction::RoughHalt,
     HudAction::Rest,
     HudAction::PackUp,
     HudAction::Watch,
@@ -420,6 +425,7 @@ struct ButtonsState<'w> {
     bubble: Option<Res<'w, crate::game::level::ActiveBubble>>,
     ground: Option<Res<'w, crate::game::level::WorldGround>>,
     strategy: Option<Res<'w, super::view3d::strategy::StrategyView>>,
+    no_room: Option<Res<'w, NoRoomAt>>,
 }
 
 /// The HUD's buttons and labels, and the encounter card.
@@ -462,6 +468,7 @@ fn show_buttons(
         bubble,
         ground,
         strategy,
+        no_room,
     } = buttons_state;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
     let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
@@ -479,6 +486,7 @@ fn show_buttons(
         || bubble.as_ref().is_some_and(|bubble| bubble.is_changed())
         || ground.as_ref().is_some_and(|ground| ground.is_changed())
         || strategy.as_ref().is_some_and(|view| view.is_changed())
+        || no_room.as_ref().is_some_and(|at| at.is_changed())
         || !added.is_empty();
     if !changed {
         return;
@@ -494,6 +502,7 @@ fn show_buttons(
     let rite = world.camp_rites().into_iter().next();
     let state = HudState {
         camped: world.camped,
+        no_room: no_room.as_ref().is_some_and(|at| at.here(world)),
         can_speak_rite: rite.is_some(),
         can_watch: world.can_burn_a_fire() && !world.at_leaguestone(),
         busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
@@ -619,6 +628,7 @@ mod tests {
 
     const IDLE: HudState = HudState {
         camped: false,
+        no_room: false,
         can_speak_rite: false,
         can_watch: false,
         busy: false,
@@ -656,6 +666,11 @@ mod tests {
                 HudAction::ToggleClock
             ]
         );
+        let stuck = HudState {
+            no_room: true,
+            ..IDLE
+        };
+        assert!(shown(stuck).contains(&HudAction::RoughHalt));
         let camped = HudState {
             camped: true,
             ..IDLE

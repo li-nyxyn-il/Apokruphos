@@ -356,6 +356,8 @@ fn build_world(
         npc_stood: BTreeMap::new(),
         stepping: false,
         camped: false,
+        camp: None,
+        rough_halt: false,
         watcher: None,
         fire_until: None,
         leaguestones,

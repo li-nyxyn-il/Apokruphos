@@ -212,6 +212,21 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 world.place_name(*at)
             )
         }
+        Event::HaltedRough { at, on_road, .. } => format!(
+            "The party lies down where it is {}, with no tents and no fire.",
+            camp_spot(world, *at, *on_road)
+        ),
+        Event::Rested {
+            rough: true,
+            spent_food,
+            spent_water,
+            fatigue,
+            ..
+        } => format!(
+            "The party sleeps badly for eight hours.{}{}",
+            night_note(*spent_food, *spent_water, None),
+            fatigue_note(world, fatigue)
+        ),
         Event::Rested {
             at,
             on_road,
@@ -1040,6 +1055,11 @@ fn camp_spot(world: &World, at: PlaceId, on_road: bool) -> String {
 
 /// What a night's camp used, and the penalty for each thing it lacked.
 pub fn camp_note(spent_food: bool, spent_water: bool, spent_wood: bool) -> String {
+    night_note(spent_food, spent_water, Some(spent_wood))
+}
+
+/// [`camp_note`], with no `spent_wood` where there was nowhere to burn any.
+fn night_note(spent_food: bool, spent_water: bool, spent_wood: Option<bool>) -> String {
     let mut note = String::new();
     let mut used = Vec::new();
     if spent_food {
@@ -1048,7 +1068,7 @@ pub fn camp_note(spent_food: bool, spent_water: bool, spent_wood: bool) -> Strin
     if spent_water {
         used.push("water");
     }
-    if spent_wood {
+    if spent_wood == Some(true) {
         used.push("wood");
     }
     if !used.is_empty() {
@@ -1060,10 +1080,12 @@ pub fn camp_note(spent_food: bool, spent_water: bool, spent_wood: bool) -> Strin
     if !spent_water {
         note.push_str(&format!(" No water: {MISSING_WATER_HEALTH} health."));
     }
-    if !spent_wood {
-        note.push_str(&format!(
-            " No wood for a fire: {MISSING_WOOD_RESILIENCE} resilience."
-        ));
+    if spent_wood != Some(true) {
+        let why = match spent_wood {
+            Some(_) => "No wood for a fire",
+            None => "No fire",
+        };
+        note.push_str(&format!(" {why}: {MISSING_WOOD_RESILIENCE} resilience."));
     }
     note
 }
