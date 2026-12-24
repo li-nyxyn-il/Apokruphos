@@ -69,6 +69,7 @@ pub mod plants;
 pub mod post;
 pub mod rainfall;
 pub mod rig;
+pub mod road_band;
 pub mod sky_light;
 pub mod small_life;
 pub mod strategy;

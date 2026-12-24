@@ -405,6 +405,7 @@ mod tests {
     use super::super::effects::linear_to_srgb;
     use super::*;
     use crate::render::view3d::ground::tests::slice_ground;
+    use crate::render::view3d::road_band::RoadBand;
     use crate::render::view3d::surface::{
         surface_albedo, SURFACE_FLAG_GROUND_NOISE, SURFACE_ID_CLIFF, SURFACE_ID_GROUND,
         SURFACE_ID_ROAD, TERRAIN_TEXELS_PER_METRE,
@@ -542,7 +543,7 @@ mod tests {
         let colours = TerrainColours::new(&palette, &gen.maps.table);
         let start = gen.roads.lines[0].start().chunk();
         let n = Neighbourhood::gather(start, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
-        let mesh = mesh_chunk(&n, &palette, &colours);
+        let mesh = mesh_chunk(&n, &colours, &RoadBand::near(&gen.roads, start));
         let triangles = mesh.indices.len() / 3;
         assert!(triangles > 0);
 

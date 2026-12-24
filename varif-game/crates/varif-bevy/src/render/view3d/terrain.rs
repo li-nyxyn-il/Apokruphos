@@ -11,8 +11,10 @@
 //!   values, a face closes the gap between them. Where they cannot be
 //!   walked between (more than a step apart), it is drawn in the rock
 //!   ramp: what you cannot walk across is visibly a ledge.
-//! - **Flat tops.** Road, stairs and town stamp cells keep their own height
+//! - **Flat tops.** Bridge, stairs and town stamp cells keep their own height
 //!   at every corner, so they are flat at their exact step.
+//! - **Roads.** A road lies on the smooth ground and is drawn as one band
+//!   along its line ([`super::road_band`]), not cell by cell.
 //! - **Seams.** A corner's value depends only on the world cells around it,
 //!   never on which chunk is asking, and each chunk closes the gaps on the
 //!   east and south edges of its cells, its far borders included. Two
@@ -28,10 +30,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use varif_core::{
-    cell_walkable, cells_join, BiomeTable, Chunk, ChunkCoord, CHUNK_SIZE, ROAD, STAIRS, STAMP,
+    cell_walkable, cells_join, BiomeTable, Chunk, ChunkCoord, BRIDGE, CHUNK_SIZE, STAIRS, STAMP,
     STEP_METRES, WATER,
 };
 
+use bevy::math::DVec2;
+
+use super::road_band::RoadBand;
 use super::surface::{
     SURFACE_FLAG_GROUND_NOISE, SURFACE_FLAG_SHADE_STEP, SURFACE_ID_BRIDGE, SURFACE_ID_CLIFF,
     SURFACE_ID_GROUND, SURFACE_ID_ROAD, SURFACE_ID_STAIRS, SURFACE_ID_STAMP, SURFACE_ID_WALL,
@@ -51,7 +56,7 @@ pub const STEP_HEIGHT: f32 = STEP_METRES as f32;
 const SIDE: i32 = CHUNK_SIZE;
 
 /// The flags of a cell that is drawn as a flat top at its own height.
-const FLAT: u8 = ROAD | STAIRS | STAMP;
+const FLAT: u8 = BRIDGE | STAIRS | STAMP;
 
 /// A chunk and the eight around it, which its mesh reads along its edges.
 #[derive(Clone)]
@@ -164,22 +169,25 @@ impl TerrainColours {
             .unwrap_or(self.unpainted)
     }
 
-    /// The unshaded swatch, surface material ID, and flags of a cell's top.
-    fn top_surface(&self, chunk: &Chunk, x: u32, y: u32) -> (u8, u16, u8) {
+    /// The unshaded swatch, surface material ID, and flags of a cell's top,
+    /// where the road runs over it (`on_road`) or beside it.
+    fn top_surface(&self, chunk: &Chunk, x: u32, y: u32, on_road: bool) -> (u8, u16, u8) {
         let flags = chunk.flags(x, y);
-        if flags & STAIRS != 0 {
-            (self.stairs, SURFACE_ID_STAIRS, 0)
-        } else if flags & ROAD != 0 {
-            if flags & WATER != 0 {
-                (self.bridge, SURFACE_ID_BRIDGE, 0)
-            } else {
-                (self.road, SURFACE_ID_ROAD, 0)
-            }
-        } else if flags & STAMP != 0 {
-            if cell_walkable(flags) {
+        if flags & STAMP != 0 {
+            if flags & STAIRS != 0 {
+                (self.stairs, SURFACE_ID_STAIRS, 0)
+            } else if cell_walkable(flags) {
                 (self.stamp, SURFACE_ID_STAMP, 0)
             } else {
                 (self.wall, SURFACE_ID_WALL, 0)
+            }
+        } else if on_road {
+            if flags & STAIRS != 0 {
+                (self.stairs, SURFACE_ID_STAIRS, 0)
+            } else if flags & WATER != 0 {
+                (self.bridge, SURFACE_ID_BRIDGE, 0)
+            } else {
+                (self.road, SURFACE_ID_ROAD, 0)
             }
         } else if flags & WATER != 0 {
             (self.water, SURFACE_ID_WATER, 0)
@@ -411,8 +419,16 @@ fn normalise(v: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// Builds the mesh of the middle chunk of `n`.
-pub fn mesh_chunk(n: &Neighbourhood, _palette: &Palette, colours: &TerrainColours) -> TerrainMesh {
+/// The point that is `shares` of each of a triangle's corners.
+fn mix(corners: [[f32; 3]; 3], shares: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|axis| (0..3).map(|i| corners[i][axis] * shares[i]).sum())
+}
+
+/// Builds the mesh of the middle chunk of `n`, with the road `band` over it.
+pub fn mesh_chunk(n: &Neighbourhood, colours: &TerrainColours, band: &RoadBand) -> TerrainMesh {
+    let origin = n.centre().coord.origin();
+    let origin = DVec2::new(f64::from(origin.x), f64::from(origin.y));
+    let in_world = |x: i32, y: i32| origin + DVec2::new(f64::from(x), f64::from(y));
     let mut mesh = TerrainMesh::default();
     let at = |x: i32, y: i32, height: f32| {
         [
@@ -459,12 +475,23 @@ pub fn mesh_chunk(n: &Neighbourhood, _palette: &Palette, colours: &TerrainColour
             let [pnw, pne, pse, psw] = positions(x, y);
             let [nnw, nne, nse, nsw] =
                 [(0, 0), (1, 0), (1, 1), (0, 1)].map(|corner| normal_at(x, y, corner));
-            let (base, surface_id, flags) = colours.top_surface(n.centre(), x as u32, y as u32);
-            for (corners, normals) in [
-                ([pnw, psw, pse], [nnw, nsw, nse]),
-                ([pnw, pse, pne], [nnw, nse, nne]),
+            let [wnw, wne, wse, wsw] =
+                [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(kx, ky)| in_world(x + kx, y + ky));
+            for (corners, normals, places) in [
+                ([pnw, psw, pse], [nnw, nsw, nse], [wnw, wsw, wse]),
+                ([pnw, pse, pne], [nnw, nse, nne], [wnw, wse, wne]),
             ] {
-                mesh.curved(corners, normals, base, surface_id, flags);
+                for (points, on_road) in band.cut(places) {
+                    let (base, surface_id, flags) =
+                        colours.top_surface(n.centre(), x as u32, y as u32, on_road);
+                    mesh.curved(
+                        points.map(|shares| mix(corners, shares)),
+                        points.map(|shares| normalise(mix(normals, shares))),
+                        base,
+                        surface_id,
+                        flags,
+                    );
+                }
             }
         }
     }
@@ -483,6 +510,7 @@ pub fn mesh_chunk(n: &Neighbourhood, _palette: &Palette, colours: &TerrainColour
                 (here[1], here[2]),
                 (east[0], east[3]),
                 [1.0, 0.0, 0.0],
+                band.covers(in_world(x + 1, y) + DVec2::new(0.0, 0.5)),
             );
             let south = heights[place(x, y + 1)];
             edge_face(
@@ -494,6 +522,7 @@ pub fn mesh_chunk(n: &Neighbourhood, _palette: &Palette, colours: &TerrainColour
                 (here[3], here[2]),
                 (south[0], south[1]),
                 [0.0, 0.0, 1.0],
+                band.covers(in_world(x, y + 1) + DVec2::new(0.5, 0.0)),
             );
         }
     }
@@ -502,7 +531,8 @@ pub fn mesh_chunk(n: &Neighbourhood, _palette: &Palette, colours: &TerrainColour
 
 /// Closes the gap between cell `a` and cell `b` along their shared edge,
 /// from `p` to `q` (positions at height 0), where `a` is at `(ap, aq)` and
-/// `b` at `(bp, bq)` steps. `toward_b` points from `a` to `b`.
+/// `b` at `(bp, bq)` steps. `toward_b` points from `a` to `b`, and
+/// `on_road` is whether the road crosses the edge's middle.
 #[allow(clippy::too_many_arguments)]
 fn edge_face(
     mesh: &mut TerrainMesh,
@@ -513,6 +543,7 @@ fn edge_face(
     (ap, aq): (f32, f32),
     (bp, bq): (f32, f32),
     toward_b: [f32; 3],
+    on_road: bool,
 ) {
     if ap == bp && aq == bq {
         return;
@@ -533,7 +564,7 @@ fn edge_face(
         // shaded one extra step darker in the surface shader.
         let (x, y) = if a_higher { b } else { a };
         let (chunk, lx, ly) = n.locate(x, y);
-        let (base, id, _) = colours.top_surface(chunk, lx, ly);
+        let (base, id, _) = colours.top_surface(chunk, lx, ly, on_road);
         (base, id, SURFACE_FLAG_SHADE_STEP)
     };
     let up = |base: [f32; 3], steps: f32| [base[0], steps * STEP_HEIGHT, base[2]];
@@ -593,7 +624,7 @@ mod tests {
                 )
             })
             .unwrap();
-            let mesh = mesh_chunk(&n, &palette, &colours);
+            let mesh = mesh_chunk(&n, &colours, &RoadBand::near(&gen.roads, coord));
             // Faces are the triangles with a level normal.
             ledges += mesh
                 .indices
@@ -647,8 +678,8 @@ mod tests {
     /// of sight from above the ground to below it, slanted as a camera's
     /// is, crosses the surface an odd number of times. Through a hole it
     /// would cross it an even number. The lines cluster on the chunk
-    /// borders, and the blocks hold faces closing steps (at least along
-    /// the road's edges), so those are tested too.
+    /// borders, and the blocks hold faces closing steps (at least round
+    /// the towns the roads start from), so those are tested too.
     #[test]
     fn chunks_meshed_apart_meet_with_no_holes() {
         let gen = slice_ground();
@@ -662,7 +693,7 @@ mod tests {
         };
         for line in &gen.roads.lines {
             let track = RoadTrack::of(line);
-            for share in [1, 4, 7] {
+            for share in [0, 1, 4, 7] {
                 let cell = track.cell_at(track.length() * share / 9);
                 // The 2 × 2 block whose middle corner is nearest the cell.
                 let corner = cell.offset(-CHUNK_SIZE / 2, -CHUNK_SIZE / 2).chunk();
@@ -746,10 +777,11 @@ mod tests {
         };
         let [(a, near), (b, far)] = [west, east].map(|coord| {
             let n = Neighbourhood::gather(coord, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
+            // Without the road, so that a cell is always two triangles.
             let mesh = mesh_chunk(
                 &n,
-                &palette,
                 &TerrainColours::new(&palette, &gen.maps.table),
+                &RoadBand::default(),
             );
             (n, mesh)
         });
@@ -791,8 +823,8 @@ mod tests {
         let n = Neighbourhood::gather(coord, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
         let mesh = mesh_chunk(
             &n,
-            &palette,
             &TerrainColours::new(&palette, &gen.maps.table),
+            &RoadBand::near(&gen.roads, coord),
         );
         let tiles = mesh.tiles(16.0);
         assert!(tiles.len() >= 16, "{} tiles", tiles.len());
