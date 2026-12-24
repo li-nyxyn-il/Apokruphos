@@ -30,7 +30,7 @@ pub(crate) fn spawn_strategy_hud(
     let initial = strategy_hud_text(
         &game.0,
         &Shown::of(&game.0),
-        None,
+        (None, false),
         None,
         strategy.active,
         strategy.parchment,
@@ -84,6 +84,7 @@ pub(crate) struct ParchmentHudState<'w> {
     ground: Option<Res<'w, Ground>>,
     spots: Option<Res<'w, StrategySpots>>,
     selected: Res<'w, SelectedPlace>,
+    trip: Option<Res<'w, CampTrip>>,
     queue: Option<Res<'w, PlaybackQueue>>,
     note: Option<Res<'w, HudNote>>,
 }
@@ -158,6 +159,7 @@ pub(crate) fn update_strategy_parchment_and_hud(
         ground,
         spots,
         selected,
+        trip,
         queue,
         note,
     } = parchment_hud_state;
@@ -242,7 +244,7 @@ pub(crate) fn update_strategy_parchment_and_hud(
         let text = strategy_hud_text(
             &game.0,
             &shown,
-            selected.0,
+            (selected.0, trip.is_some_and(|trip| trip.bound)),
             note_str,
             strategy.active,
             strategy.parchment,

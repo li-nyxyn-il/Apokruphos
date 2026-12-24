@@ -1031,7 +1031,7 @@ impl World {
         for (key, id) in &active.people {
             let ours = active.fight.fighter(*key).map(|f| f.side) == Some(Side::PARTY);
             if ours && self.people.get(id.index()).is_some_and(|p| p.dead) {
-                self.keep_animals_of(*id);
+                self.keep_animals_of(*id, false);
             }
         }
         events.extend(self.settle_animals());

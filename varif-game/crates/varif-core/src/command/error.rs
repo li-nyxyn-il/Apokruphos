@@ -249,6 +249,23 @@ pub enum CommandError {
     NotStopped,
     /// Nobody waits for that answer.
     NobodyAsks,
+    /// Nobody of that name would stay in the camp.
+    NotStaying(PersonId),
+    /// A rough halt is no camp, and nothing can be left standing.
+    NoCampToLeave,
+    /// The party has left one camp standing already.
+    CampStandsElsewhere,
+    /// The party has no camp standing.
+    NoCampStands,
+    /// The standing camp is more than [`crate::CAMP_REACH`] away.
+    CampNotNear,
+    /// The standing camp is too near to pitch another, or to send word to.
+    CampIsNear,
+    /// The company has been sent for already.
+    CampOnItsWay,
+    NobodyInCamp,
+    /// Word goes out from a place, not from the road.
+    NobodyToSend,
     /// Every companion watches a captive already, or there is none.
     NobodyToGuard,
     /// No slaver here would take them.
@@ -712,6 +729,19 @@ impl fmt::Display for CommandError {
             CommandError::TooYoungToHold => write!(f, "you do not take children captive"),
             CommandError::NotACaptive => write!(f, "you do not hold them"),
             CommandError::NobodyAsks => write!(f, "nobody is asking that"),
+            CommandError::NotStaying(id) => write!(f, "person {} would not stay", id.0),
+            CommandError::NoCampToLeave => write!(f, "a rough halt is no camp to leave standing"),
+            CommandError::CampStandsElsewhere => {
+                write!(f, "you have left a camp standing already")
+            }
+            CommandError::NoCampStands => write!(f, "you have no camp standing"),
+            CommandError::CampNotNear => write!(f, "the camp is too far from here"),
+            CommandError::CampIsNear => write!(f, "your camp stands close by"),
+            CommandError::CampOnItsWay => write!(f, "they are on their way already"),
+            CommandError::NobodyInCamp => write!(f, "there is nobody in the camp to come"),
+            CommandError::NobodyToSend => {
+                write!(f, "there is nobody to send from here; it takes a town or a village")
+            }
             CommandError::NotStopped => write!(f, "nobody has stopped you"),
             CommandError::NotWanted => write!(f, "the law here has nothing against you"),
             CommandError::NeedsPardon => write!(f, "no price answers for that; it takes a pardon"),

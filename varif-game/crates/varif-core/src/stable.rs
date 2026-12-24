@@ -351,7 +351,9 @@ impl World {
 
     /// A fresh animal of the species `kind` for `owner`, and its name.
     pub(crate) fn give_animal(&mut self, kind: &MobId, owner: PersonId) -> Option<String> {
-        let name = animal_name(&self.animals);
+        let camp = self.standing_camp.iter().flat_map(|camp| &camp.animals);
+        let known: Vec<Animal> = self.animals.iter().chain(camp).cloned().collect();
+        let name = animal_name(&known);
         self.animals.push(Animal {
             name: name.clone(),
             mob: kind.clone(),
@@ -362,13 +364,21 @@ impl World {
     }
 
     /// The animals of someone who leaves the party, or dies in it, stay with
-    /// the player.
-    pub(crate) fn keep_animals_of(&mut self, id: PersonId) {
+    /// the player, or with the camp for someone who was in it.
+    pub(crate) fn keep_animals_of(&mut self, id: PersonId, in_camp: bool) {
         let Some(player) = self.player_id() else {
             return;
         };
-        for animal in self.animals.iter_mut().filter(|a| a.owner == id) {
+        let all = std::mem::take(&mut self.animals);
+        let (mut theirs, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|a| a.owner == id);
+        self.animals = rest;
+        for animal in &mut theirs {
             animal.owner = player;
+        }
+        if let Some(camp) = self.standing_camp.as_mut().filter(|_| in_camp) {
+            camp.animals.extend(theirs);
+        } else {
+            self.animals.extend(theirs);
         }
     }
 

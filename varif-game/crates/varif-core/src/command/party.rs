@@ -14,7 +14,7 @@ impl World {
     pub(crate) fn join(&mut self, id: PersonId, anyway: bool) -> Result<Vec<Event>, CommandError> {
         let at = self.party_at;
         let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
-        if person.in_party {
+        if person.is_of_company() {
             return Err(CommandError::AlreadyInParty);
         }
         if self.current_site_of(person).map(|(place, _)| place) != Some(at) {
@@ -129,10 +129,11 @@ impl World {
         if person.is_player() {
             return Err(CommandError::NotAnNpc);
         }
-        if !person.in_party {
+        if !person.is_of_company() {
             return Err(CommandError::NotFollowing);
         }
-        let (at, site) = (self.party_at, self.party_site);
+        let from_camp = person.at_camp;
+        let (at, site) = self.where_they_part(id);
 
         let person = &mut self.people[id.index()];
         person.in_party = false;
@@ -173,7 +174,8 @@ impl World {
             }
         }
         let home = self.sent_home(id);
-        self.keep_animals_of(id);
+        self.people[id.index()].at_camp = false;
+        self.keep_animals_of(id, from_camp);
         Ok(vec![Event::Dismissed {
             person: id,
             at,
@@ -182,9 +184,20 @@ impl World {
         }])
     }
 
-    /// `id` sets off home from where the party is. Returns where that is.
+    /// Where someone who goes their own way sets out from: the standing camp
+    /// for those in it, and otherwise where the party is.
+    fn where_they_part(&self, id: PersonId) -> (PlaceId, Option<SiteId>) {
+        let camp = self.standing_camp.as_ref();
+        match camp.filter(|_| self.people[id.index()].at_camp) {
+            Some(camp) => (camp.stands.at, camp.stands.site),
+            None => (self.party_at, self.party_site),
+        }
+    }
+
+    /// `id` sets off home from where they are with the party, or in its camp.
+    /// Returns where home is.
     pub(crate) fn sent_home(&mut self, id: PersonId) -> PlaceId {
-        let (at, site) = (self.party_at, self.party_site);
+        let (at, site) = self.where_they_part(id);
         let (hour, minute) = (self.absolute_hour(), self.absolute_minute());
         let person = &mut self.people[id.index()];
         // Home is where the schedule has them now (the end of the road, if

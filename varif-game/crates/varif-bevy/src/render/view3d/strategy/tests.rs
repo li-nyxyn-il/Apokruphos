@@ -721,3 +721,62 @@ fn a_camp_is_seen_from_where_it_was_pitched() {
     assert!(!app.world().resource::<GameWorld>().0.camped);
     assert!(!on_map(&app) && dropped_in(&app) && !fire(&app));
 }
+
+/// The camp left standing is marked on both maps, says how it does, and can
+/// be picked as a place can (Casimir, 23 Dec 2026).
+#[test]
+fn the_standing_camp_is_marked_and_can_be_picked() {
+    let mut app = strategy_app(1920, 1080);
+    open_strategy(&mut app);
+    assert_eq!(count::<StrategyCampToken>(&mut app), 0);
+
+    let mut world = app.world().resource::<GameWorld>().0.clone();
+    for road in &mut world.roads {
+        road.encounter_chance = 0;
+    }
+    let falls = world.find_place("falls").unwrap();
+    let travel = |hours| Command::Travel {
+        to: falls,
+        time: GameMinutes::from_hours(hours),
+    };
+    let split = varif_core::Split::ByHeads;
+    for command in [travel(6), Command::MakeCamp, Command::LeaveCamp { split }] {
+        world.apply(command).unwrap();
+    }
+    for sheet in world.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
+        sheet.fatigue = 100;
+    }
+    world.apply(travel(8)).unwrap();
+    app.world_mut().resource_mut::<GameWorld>().0 = world.clone();
+    app.update();
+    app.update();
+
+    assert_eq!(count::<StrategyCampToken>(&mut app), 1);
+    assert_eq!(count::<ParchmentCampMark>(&mut app), 1);
+    assert!(hud_string(&mut app).contains("Your camp:"));
+
+    let ground = app.world().resource::<Ground>().gen.clone();
+    let spots = app.world().resource::<StrategySpots>().clone();
+    let camp = camp_map_point(&world, &spots, Some(&ground.roads)).unwrap();
+    let party = party_map_point(&world, &spots, Some(&ground.roads));
+    assert!(camp.distance(party) > 1.0, "{camp} {party}");
+    app.world_mut().resource_mut::<StrategyView>().zoom = StrategyZoom::Close;
+    app.world_mut().resource_mut::<StrategyView>().centre = camp;
+    app.update();
+    let at = window_at(&app, camp);
+    app.world_mut().write_message(PointerGesture::Tap { at });
+    app.update();
+    app.update();
+    assert!(app.world().resource::<CampTrip>().bound);
+    assert_eq!(app.world().resource::<SelectedPlace>().0, None);
+    assert!(hud_string(&mut app).contains("Selected: your camp"));
+
+    // Back together, the marks are gone.
+    let mut together = world;
+    together.standing_camp = None;
+    app.world_mut().resource_mut::<GameWorld>().0 = together;
+    app.update();
+    app.update();
+    assert_eq!(count::<StrategyCampToken>(&mut app), 0);
+    assert_eq!(count::<ParchmentCampMark>(&mut app), 0);
+}

@@ -941,6 +941,34 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 coins_text(*copper)
             )
         }
+        Event::CampLeft { people, minder } => match (people, minder) {
+            (0, _) | (_, None) => "You leave the camp standing, with nobody in it.".to_string(),
+            (_, Some(minder)) => format!(
+                "You leave the camp standing. {} minds it.",
+                person_name(world, *minder)
+            ),
+        },
+        Event::CampJoined { pitched, .. } => {
+            if *pitched {
+                "You are back in your camp.".to_string()
+            } else {
+                "Your company is with you again.".to_string()
+            }
+        }
+        Event::CampSentFor { to, time } => format!(
+            "Word goes to the camp. They will be at {} in {time}.",
+            world.place_name(*to)
+        ),
+        Event::CampArrived { at } => {
+            format!("Your company has come to {}.", world.place_name(*at))
+        }
+        Event::PutInCharge { person } => {
+            format!("{} will mind the camp.", person_name(world, *person))
+        }
+        Event::WarnedAtCamp { person, .. } => format!(
+            "{} has had enough, and has said so. They stay for now.",
+            person_name(world, *person)
+        ),
         Event::QuestReopened { quest, known } => match world.quest(quest).filter(|_| *known) {
             Some(quest) => format!("{} goes on.", quest.name),
             None => String::new(),

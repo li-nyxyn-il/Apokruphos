@@ -110,6 +110,8 @@ Commands:
   watch <name>    set the watcher; watch nobody ends the watch
   company         list who follows you and who goes with you
   company <n>     do the one with that number
+  camped          leave the camp standing, or see how it does without you
+  camped <n>      do the one with that number
   captives        list your captives and what you can do with each
   captives <n>    do the one with that number
   dead            list the dead here and what you can do for each
@@ -518,6 +520,9 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             _ if answer.split_whitespace().next() == Some("company") => {
                 company(world, answer["company".len()..].trim())
             }
+            _ if answer.split_whitespace().next() == Some("camped") => {
+                standing_camp(world, answer["camped".len()..].trim())
+            }
             _ if answer.split_whitespace().next() == Some("captives") => {
                 captives(world, answer["captives".len()..].trim())
             }
@@ -534,6 +539,9 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             _ if answer.split_whitespace().next() == Some("dead") => {
                 dead(world, answer["dead".len()..].trim())
             }
+            _ if answer.split_whitespace().next() == Some("camped") => {
+                standing_camp(world, answer["camped".len()..].trim())
+            }
             _ => match answer.parse::<u32>() {
                 Ok(hours) if hours >= 1 => {
                     let to = world.journey.unwrap().to;
@@ -545,7 +553,7 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
                         },
                     );
                 }
-                _ => println!("Enter the hours to travel, or camp, or dead."),
+                _ => println!("Enter the hours to travel, or camp, camped or dead."),
             },
         }
     }
@@ -702,6 +710,7 @@ fn run_line(
         "study" => study(world, rest),
         "watch" => watch(world, rest),
         "company" => company(world, rest),
+        "camped" => standing_camp(world, rest),
         "captives" => captives(world, rest),
         "dead" => dead(world, rest),
         "pack" => {

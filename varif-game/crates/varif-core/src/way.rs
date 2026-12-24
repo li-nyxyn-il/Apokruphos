@@ -280,6 +280,27 @@ pub fn travel_toward(
     dest: PlaceId,
     time: GameMinutes,
 ) -> Result<Vec<Event>, CommandError> {
+    go_toward(world, gen, dest, time, true)
+}
+
+/// Sends the party from open country onto the road [`travel_toward`] would
+/// take to `dest`, for up to `time`, and no further.
+pub fn back_to_the_road(
+    world: &mut World,
+    gen: &WorldGen,
+    dest: PlaceId,
+    time: GameMinutes,
+) -> Result<Vec<Event>, CommandError> {
+    go_toward(world, gen, dest, time, false)
+}
+
+fn go_toward(
+    world: &mut World,
+    gen: &WorldGen,
+    dest: PlaceId,
+    time: GameMinutes,
+    onward: bool,
+) -> Result<Vec<Event>, CommandError> {
     let way = quickest_way(world, gen, dest).ok_or(CommandError::NoRoad {
         from: world.party_at,
         to: dest,
@@ -325,7 +346,7 @@ pub fn travel_toward(
             walked: way.walked,
         })?);
     }
-    if left(world) == 0 {
+    if left(world) == 0 || !onward {
         return Ok(events);
     }
     let onward = Command::Travel {

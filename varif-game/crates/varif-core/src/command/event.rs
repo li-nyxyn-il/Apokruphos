@@ -751,6 +751,34 @@ pub enum Event {
         people: u32,
         copper: u32,
     },
+    /// The player went on without the camp, and these many stayed in it.
+    CampLeft {
+        people: u32,
+        minder: Option<PersonId>,
+    },
+    /// The player is back with the camp, or with a company that was
+    /// `pitched` no longer.
+    CampJoined {
+        people: u32,
+        pitched: bool,
+    },
+    CampSentFor {
+        to: PlaceId,
+        time: GameMinutes,
+    },
+    /// The company the player sent for is there.
+    CampArrived {
+        at: PlaceId,
+    },
+    PutInCharge {
+        person: PersonId,
+    },
+    /// Told on the player's return: someone in the camp has had enough, and
+    /// was talked round.
+    WarnedAtCamp {
+        person: PersonId,
+        cause: crate::staying::Cause,
+    },
     /// A quest that closed without someone goes on, now that they are back.
     QuestReopened {
         quest: String,

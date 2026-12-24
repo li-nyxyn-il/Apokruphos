@@ -103,7 +103,8 @@ fn things(layout: &CampLayout, outline: bool) -> Vec<Standing> {
     all
 }
 
-/// What the view shows of the camp now: the one pitched, or the outline.
+/// What the view shows of the camp now: the one pitched, or the one left
+/// standing and the outline.
 fn wanted(world: &VarifWorld, plan: Option<&CampPlan>) -> Vec<Standing> {
     let pitched = world.camp.as_ref().filter(|_| world.camped);
     if let Some(layout) = pitched {
@@ -118,8 +119,23 @@ fn wanted(world: &VarifWorld, plan: Option<&CampPlan>) -> Vec<Standing> {
         });
         return things(layout, false).into_iter().chain(logs).collect();
     }
-    let outline = plan.and_then(CampPlan::layout);
-    outline.map_or_else(Vec::new, |layout| things(layout, true))
+    let left = world.camp_left_standing().into_iter().flat_map(|layout| {
+        let logs = layout.fires.iter().flat_map(|fire| {
+            fire.seats.iter().map(|&at| Standing {
+                prop: CampProp {
+                    thing: CampThing::Log,
+                    at,
+                    outline: false,
+                },
+                end: at,
+                heading: toward(at, fire.at),
+            })
+        });
+        things(layout, false).into_iter().chain(logs)
+    });
+    let outline = plan.and_then(CampPlan::layout).into_iter();
+    left.chain(outline.flat_map(|layout| things(layout, true)))
+        .collect()
 }
 
 fn block(size: Vec3, at: Vec3) -> Mesh {

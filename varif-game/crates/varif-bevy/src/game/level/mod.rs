@@ -11,7 +11,8 @@ use std::sync::Arc;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    travel_toward, Bubble, BubbleError, PlaceId, World as VarifWorld, WorldCell, WorldGen,
+    back_to_the_road, travel_toward, Bubble, BubbleError, PlaceId, World as VarifWorld, WorldCell,
+    WorldGen,
 };
 
 use super::camp_plan::CampPlan;
@@ -74,6 +75,9 @@ pub enum LevelAction {
     /// Travel from where the party stands, on a road or off it, by the
     /// quickest way to `PlaceId` ([`travel_toward`]).
     TakeRoad(PlaceId),
+    /// Go from open country to the road on the way to `PlaceId`, and no
+    /// further ([`back_to_the_road`]).
+    FindRoad(PlaceId),
     /// Set out from the party's current town along the shaped road to `PlaceId`.
     SetOut(PlaceId),
     /// Step the party to an adjacent [`WorldCell`] in the active bubble.
@@ -772,11 +776,15 @@ fn apply_level_actions(
                     open.set_if_neq(MapOpen(true));
                 }
             }
-            LevelAction::TakeRoad(dest) => {
+            LevelAction::TakeRoad(dest) | LevelAction::FindRoad(dest) => {
                 if busy {
                     continue;
                 }
-                match travel_toward(&mut game.0, &ground.gen, dest, LONGEST_ORDER) {
+                let go = match *action {
+                    LevelAction::FindRoad(_) => back_to_the_road,
+                    _ => travel_toward,
+                };
+                match go(&mut game.0, &ground.gen, dest, LONGEST_ORDER) {
                     Ok(ev) => {
                         events.write_batch(ev.into_iter().map(CoreEvent));
                         bubble.0 = None;

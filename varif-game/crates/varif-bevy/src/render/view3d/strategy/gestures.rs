@@ -38,6 +38,8 @@ pub(crate) struct StrategyMapState<'w> {
     spots: Option<Res<'w, StrategySpots>>,
     game: Option<Res<'w, GameWorld>>,
     queue: Option<Res<'w, PlaybackQueue>>,
+    ground: Option<Res<'w, Ground>>,
+    trip: Option<ResMut<'w, CampTrip>>,
 }
 
 /// Handles panning, 3-tier zooming, place picking, and the parchment toggle
@@ -51,7 +53,13 @@ pub(crate) fn use_strategy_gestures(
     mut strategy: ResMut<StrategyView>,
     mut selected: ResMut<SelectedPlace>,
 ) {
-    let StrategyMapState { spots, game, queue } = strategy_map_state;
+    let StrategyMapState {
+        spots,
+        game,
+        queue,
+        ground,
+        mut trip,
+    } = strategy_map_state;
     let StrategyTapScreen {
         windows,
         fit,
@@ -129,7 +137,22 @@ pub(crate) fn use_strategy_gestures(
             PointerGesture::Tap { at } => {
                 if let (Some(spots), Some(point)) = (spots.as_deref(), map_at(at)) {
                     let radius = HIT_RADIUS * to_canvas * scale;
-                    let hit = nearest_within(&spots.0, point, radius);
+                    let roads = ground.as_deref().map(|g| &g.gen.roads);
+                    let camp = game
+                        .as_deref()
+                        .and_then(|game| camp_map_point(&game.0, spots, roads))
+                        .map(|at| at.distance(point))
+                        .filter(|&far| far <= radius);
+                    let hit = nearest_within(&spots.0, point, radius).filter(|&place| {
+                        camp.is_none_or(|far| spots.0[place].distance(point) <= far)
+                    });
+                    if let Some(trip) = trip.as_mut() {
+                        if hit.is_none() && camp.is_some() {
+                            trip.go_to_camp();
+                        } else if hit.is_none() && trip.bound {
+                            trip.go_elsewhere();
+                        }
+                    }
                     selected.set_if_neq(SelectedPlace(hit.map(|index| PlaceId(index as u32))));
                 }
             }

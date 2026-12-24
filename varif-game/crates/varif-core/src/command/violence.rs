@@ -95,6 +95,7 @@ impl World {
         let near = self.dies_near(id);
         let person = &mut self.people[id.index()];
         let companion = std::mem::replace(&mut person.in_party, false);
+        let in_camp = std::mem::replace(&mut person.at_camp, false);
         person.dead = true;
         person.stays_back = false;
         person.service = None;
@@ -120,6 +121,9 @@ impl World {
         if a_crime {
             events.extend(self.combat_crime("murder", id, by));
         }
+        if in_camp {
+            self.keep_animals_of(id, true);
+        }
         if companion {
             self.feel_death();
             // PLACEHOLDER words.
@@ -127,7 +131,7 @@ impl World {
             // In a fight their horse is still under them, and is settled
             // when it ends.
             if self.fight.is_none() {
-                self.keep_animals_of(id);
+                self.keep_animals_of(id, false);
                 events.extend(self.settle_animals());
             }
             if by.is_none() || by != self.player_id() {
