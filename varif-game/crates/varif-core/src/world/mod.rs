@@ -530,6 +530,14 @@ pub struct World {
     /// True while a camp is pitched. Making camp does not pass the night, and
     /// the party must pack the camp up before it can travel.
     pub camped: bool,
+    /// Where everything in the camp stands, when it was pitched on ground
+    /// that could be read ([`crate::camp_ground`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camp: Option<crate::camp_ground::CampLayout>,
+    /// True while the camp is only a rough halt: no tents, no fire, and half
+    /// the rest ([`crate::Command::RoughHalt`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rough_halt: bool,
     /// Who sits up by the camp's fire at night, if anyone
     /// ([`World::camp_is_warded`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]

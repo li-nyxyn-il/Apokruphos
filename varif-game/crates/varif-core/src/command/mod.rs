@@ -2,6 +2,7 @@
 
 use crate::apokrupha::RITE_HOURS;
 use crate::calendar::{Date, HOURS_PER_DAY, MINUTES_PER_HOUR};
+use crate::camp_ground::CampLayout;
 use crate::character::{
     Character, EffectKind, EffectPayload, EquipSlot, Equipped, Item, ItemType, Role, Tongue,
     BASE_FATIGUE, MAX_ATTITUDE, MIN_ATTITUDE,
@@ -278,8 +279,17 @@ pub enum Command {
     MoveTo { cell: (u32, u32) },
     /// Pitch camp where the party stands, or beside the road when travelling.
     /// Takes [`MAKE_CAMP_HOURS`]. Refused inside a town. Does not sleep, spend
-    /// supplies, or restore fatigue.
+    /// supplies, or restore fatigue. This is a camp where the ground cannot
+    /// be read; where it can, the view plans one and sends
+    /// [`Command::PitchCamp`].
     MakeCamp,
+    /// [`Command::MakeCamp`] with everything standing where `layout` says
+    /// ([`crate::plan_camp`]). Refused when it has no place for somebody.
+    PitchCamp { layout: CampLayout },
+    /// Lie down where the party stands, when there is no room for a camp. It
+    /// takes no time to make or to leave. It has no fire, so no watch, no
+    /// evening and no resilience, and a night in it gives half the rest.
+    RoughHalt,
     /// Sleep in the pitched camp for [`REST_HOURS`]. Spends one food, one
     /// water and one wood when the party carries them. That spend consumes
     /// the item, so its consumed effects fire. A missing supply is a
@@ -664,6 +674,8 @@ impl World {
                     | Command::StepOffRoad { .. }
                     | Command::JoinRoad { .. }
                     | Command::MakeCamp
+                    | Command::PitchCamp { .. }
+                    | Command::RoughHalt
                     | Command::Rest
                     | Command::Study { .. }
                     | Command::StudyText { .. }
@@ -742,6 +754,8 @@ impl World {
             Command::Walk { to } => self.walk(to),
             Command::MoveTo { cell } => self.move_to(cell),
             Command::MakeCamp => self.make_camp(),
+            Command::PitchCamp { layout } => self.pitch_camp(layout),
+            Command::RoughHalt => self.halt_rough(),
             Command::Rest => self.rest(),
             Command::Sleep => self.sleep(),
             Command::Study { tongue } => self.study(tongue),

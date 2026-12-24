@@ -373,9 +373,9 @@ impl World {
             .is_some_and(|until| self.absolute_minute() <= until)
     }
 
-    /// Whether the party has wood for a camp fire.
+    /// Whether the party has wood for a camp fire, and somewhere to light one.
     pub fn can_burn_a_fire(&self) -> bool {
-        self.party_holding(ItemType::Wood) > 0
+        !self.rough_halt && self.party_holding(ItemType::Wood) > 0
     }
 
     /// The living members of the party, the player first.

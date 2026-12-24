@@ -91,6 +91,14 @@ pub(super) fn road_cell(
     Ok((track.cell_at(on_line), from_start))
 }
 
+/// The cell `walked` along the road the party is on.
+pub(crate) fn journey_cell(world: &World, gen: &WorldGen, walked: Distance) -> Option<WorldCell> {
+    let journey = world.journey?;
+    road_cell(world, gen, journey.from, journey.to, walked, journey.length)
+        .ok()
+        .map(|(cell, _)| cell)
+}
+
 /// The party's cell, and its spot on the road when it is on one.
 pub(crate) fn party_cell(
     world: &World,

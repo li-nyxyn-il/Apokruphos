@@ -17,6 +17,7 @@ pub mod bubble;
 pub mod bundled;
 pub mod burial;
 pub mod calendar;
+pub mod camp_ground;
 pub mod captives;
 pub mod captivity;
 pub mod caravan;
@@ -99,6 +100,10 @@ pub use bubble::{
 pub use burial::{Body, DeadDeed, Mark, Rest, Tend};
 pub use calendar::{
     Date, DAYS_PER_WEEK, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR,
+};
+pub use camp_ground::{
+    lay_camp, plan_camp, CampFire, CampLayout, CampNeeds, CampTrouble, NoRoom, Pair, RoomAt,
+    PITCH_REACH,
 };
 pub use captives::{Captive, CaptiveDeal, CaptiveEnd};
 pub use captivity::{

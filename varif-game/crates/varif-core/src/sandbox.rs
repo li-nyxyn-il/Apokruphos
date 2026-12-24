@@ -115,7 +115,7 @@ pub fn sandbox(
     world.time_mode = TimeMode::TurnBased;
     world.clock_paused = false;
     world.journey = None;
-    world.camped = false;
+    world.strike_camp();
     world.conversation = None;
     world.conversation_node = None;
     Ok((world, id))
@@ -147,7 +147,7 @@ pub fn stand_before(world: &mut World, id: PersonId) {
         return;
     };
     world.journey = None;
-    world.camped = false;
+    world.strike_camp();
     world.town_walk = None;
     world.conversation = None;
     world.conversation_node = None;

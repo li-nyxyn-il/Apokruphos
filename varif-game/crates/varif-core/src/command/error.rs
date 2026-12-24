@@ -164,6 +164,8 @@ pub enum CommandError {
     StillCamped,
     /// The party is inside a town or temple city, and cannot pitch camp there.
     CannotCampInTown,
+    /// The camp has no place for somebody, or for a wagon or an animal.
+    CampTooSmall,
     /// An inn night, or what an NPC asks, costs more than the party's coins are worth.
     CannotAfford,
     /// The person is not one who trades.
@@ -598,6 +600,7 @@ impl fmt::Display for CommandError {
             CommandError::AlreadyStudied => write!(f, "one lesson a day is enough"),
             CommandError::TooTiredToStudy => write!(f, "too tired to study tonight"),
             CommandError::StillCamped => write!(f, "the party must pack up first"),
+            CommandError::CampTooSmall => write!(f, "that camp is too small for the party"),
             CommandError::CannotCampInTown => {
                 write!(f, "the party cannot camp inside a town or temple city")
             }

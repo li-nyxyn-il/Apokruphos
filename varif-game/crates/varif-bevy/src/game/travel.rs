@@ -8,8 +8,9 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    quickest_way, CaptivePage, Command, Distance, Event, GameMinutes, PageAct, PersonId, PlaceId,
-    Terrain, Tongue, TravelMode, World as VarifWorld, WorldGen,
+    plan_camp, quickest_way, CampTrouble, CaptivePage, Command, Distance, Event, GameMinutes,
+    Journey, OffRoad, PageAct, PersonId, PlaceId, Terrain, Tongue, TravelMode, World as VarifWorld,
+    WorldGen,
 };
 
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
@@ -37,6 +38,8 @@ pub struct TravelPlan(pub Vec<PlaceId>);
 pub enum HudAction {
     Travel,
     MakeCamp,
+    /// Lie down where the party stands, where there was no room for a camp.
+    RoughHalt,
     Rest,
     PackUp,
     /// Do penance to the Beyond whose krypt this is.
@@ -185,6 +188,25 @@ fn may_read(world: &VarifWorld, mode: Option<&Mode>, busy: bool) -> bool {
 /// A line for the HUD: why the last thing asked for did not happen.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct HudNote(pub Option<String>);
+
+/// Where the party stood when it found no room for a camp. The way out, a
+/// rough halt, is offered while it still stands there.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NoRoomAt(Option<Standing>);
+
+/// Where the party stands: its place, and how far along or off a road.
+type Standing = (PlaceId, Option<Journey>, Option<OffRoad>);
+
+fn standing(world: &VarifWorld) -> Standing {
+    (world.party_at, world.journey, world.off_road)
+}
+
+impl NoRoomAt {
+    /// Whether the party still stands where it found no room.
+    pub fn here(&self, world: &VarifWorld) -> bool {
+        self.0 == Some(standing(world))
+    }
+}
 
 /// Why there is no travel order to give.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -348,6 +370,7 @@ impl Plugin for TravelPlugin {
         app.init_resource::<SelectedPlace>()
             .init_resource::<TravelPlan>()
             .init_resource::<HudNote>()
+            .init_resource::<NoRoomAt>()
             .init_resource::<MapOpen>()
             .init_resource::<JournalOpen>()
             .init_resource::<PylgrymOpen>()
@@ -389,6 +412,7 @@ pub(crate) struct ActionWrites<'w> {
     plan: ResMut<'w, TravelPlan>,
     queue: Option<ResMut<'w, PlaybackQueue>>,
     note: ResMut<'w, HudNote>,
+    no_room: ResMut<'w, NoRoomAt>,
     map_open: ResMut<'w, MapOpen>,
     journal: ResMut<'w, JournalOpen>,
     pylgrym: ResMut<'w, PylgrymOpen>,
@@ -418,6 +442,7 @@ pub(crate) fn perform_actions(
         mut plan,
         mut queue,
         mut note,
+        mut no_room,
         mut map_open,
         mut journal,
         mut pylgrym,
@@ -527,7 +552,24 @@ pub(crate) fn perform_actions(
                     continue;
                 }
             },
-            HudAction::MakeCamp => Command::MakeCamp,
+            HudAction::MakeCamp => {
+                let stands = bubble.as_deref().and_then(|b| b.0.as_ref());
+                let planned = ground
+                    .as_deref()
+                    .filter(|_| game.0.may_camp().is_ok())
+                    .map(|ground| plan_camp(&game.0, &ground.gen, stands.map(|b| b.party)));
+                match planned {
+                    Some(Ok(layout)) => Command::PitchCamp { layout },
+                    Some(Err(CampTrouble::NoRoom(why))) => {
+                        note.0 = Some(why.to_string());
+                        no_room.0 = Some(standing(&game.0));
+                        continue;
+                    }
+                    // There is no ground to look at.
+                    Some(Err(CampTrouble::NoGround(_))) | None => Command::MakeCamp,
+                }
+            }
+            HudAction::RoughHalt => Command::RoughHalt,
             HudAction::Rest => Command::Rest,
             HudAction::PackUp => Command::PackUp,
             HudAction::Penance => Command::DoPenance,

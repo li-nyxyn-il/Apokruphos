@@ -781,6 +781,53 @@ fn space_skips_playback_and_ground_steps_update_hud_time_without_strategy_tweens
     );
 }
 
+/// Plan track T1: Make camp looks at the ground. Where there is room the camp
+/// is laid out on it. Where there is none it says so, and offers a rough halt
+/// until the party moves.
+#[test]
+fn make_camp_looks_for_room_and_offers_a_rough_halt() {
+    let mut app = three_d_app();
+    let gen = app.world().resource::<WorldGround>().gen.clone();
+    let to = app
+        .world()
+        .resource::<GameWorld>()
+        .0
+        .find_place("falls")
+        .unwrap();
+    app.world_mut().resource_mut::<SelectedPlace>().0 = Some(to);
+    for _ in 0..3 {
+        press_hud(&mut app, HudAction::Travel);
+        press_hud(&mut app, HudAction::Skip);
+        press_hud(&mut app, HudAction::Continue);
+    }
+    let core = |app: &App| app.world().resource::<GameWorld>().0.clone();
+    assert!(core(&app).journey.is_some());
+    press_hud(&mut app, HudAction::MakeCamp);
+    assert!(core(&app).camp.is_some_and(|camp| !camp.fires.is_empty()));
+    press_hud(&mut app, HudAction::Skip);
+    press_hud(&mut app, HudAction::PackUp);
+    press_hud(&mut app, HudAction::Skip);
+    assert!(!core(&app).camped);
+
+    // Walled in on every side, there is no room: a cell inside a house.
+    let mut bubble = Bubble::drop_in(&core(&app), &gen).unwrap();
+    let town = core(&app).places[0].grid.clone().expect("a town");
+    bubble.party = (0..town.depth())
+        .flat_map(|y| (0..town.width()).map(move |x| (x, y)))
+        .find(|&(x, y)| !town.walkable(x, y))
+        .map(|cell| town.world_cell(cell))
+        .expect("a town has walls");
+    app.world_mut().resource_mut::<ActiveBubble>().0 = Some(bubble);
+    press_hud(&mut app, HudAction::MakeCamp);
+    assert!(!core(&app).camped);
+    let note = app.world().resource::<HudNote>().0.clone();
+    assert!(note.is_some_and(|note| note.starts_with("There is no room for a camp here.")));
+    let no_room = *app.world().resource::<crate::game::travel::NoRoomAt>();
+    assert!(no_room.here(&core(&app)));
+    press_hud(&mut app, HudAction::RoughHalt);
+    assert!(core(&app).rough_halt);
+}
+
 /// Done when (Pixel Vista roadmap step 66): A trip from Sthepenhall to
 /// Atzhaim mixing walking and fast travel gives the CLI's events for the
 /// same seed.

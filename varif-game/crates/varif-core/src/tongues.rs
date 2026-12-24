@@ -230,7 +230,13 @@ impl World {
             }
         };
         if self.camped {
-            for id in self.party_members() {
+            // A rough halt has no evening.
+            let party = if self.rough_halt {
+                Vec::new()
+            } else {
+                self.party_members()
+            };
+            for id in party {
                 let Some(person) = self.person(id).filter(|p| !p.is_player() && !p.dead) else {
                     continue;
                 };

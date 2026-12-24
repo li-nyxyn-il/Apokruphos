@@ -443,7 +443,7 @@ impl World {
     fn taken_to(&mut self, place: PlaceId, site: Option<SiteId>) {
         self.journey = None;
         self.off_road = None;
-        self.camped = false;
+        self.strike_camp();
         self.party_at = place;
         for person in self.people.iter_mut().filter(|person| person.in_party) {
             person.at = place;
