@@ -11,6 +11,7 @@ use crate::character::Item;
 use crate::command::{CommandError, Event};
 use crate::ids::{PersonId, PlaceId};
 use crate::mob::{animal_name, mob, Animal, Condition, MobId, HORSE, OX};
+use crate::provisions::{PEOPLE_ON_FOOT, PEOPLE_PER_WAGON};
 use crate::town::CliffSide;
 use crate::units::{Distance, TravelMode, HORSE_LOAD, PERSON_LOAD, WAGON_LOAD};
 use crate::world::World;
@@ -225,15 +226,23 @@ impl World {
     }
 
     /// The most the party can carry and still set off: 40 for each person,
-    /// 80 for each horse, ridden or led, and 1,000 for the wagon it drives.
-    /// In somebody else's caravan each fare has room for 100 in place of a
+    /// 80 for each horse, ridden or led, and 1,000 for each wagon it drives.
+    /// Past [`PEOPLE_ON_FOOT`] of them, only as many can carry as the wagons
+    /// they drive are enough for ([`crate::provisions::wagons_needed`]). In
+    /// somebody else's caravan each fare has room for 100 in place of a
     /// wagon. PLACEHOLDER numbers.
     pub fn party_load_limit(&self) -> u32 {
-        let people = self.party().count() as u32;
+        let mut people = self.party().count() as u32;
+        if self.ride.is_none() {
+            let with_wagons = self.wagons_driven().saturating_mul(PEOPLE_PER_WAGON);
+            people = people.min(PEOPLE_ON_FOOT.saturating_add(with_wagons));
+        }
         let horses = self.party_animals(HORSE).count() as u32;
         let wagon = match self.ride {
             Some(ride) => ride.fares.saturating_mul(crate::caravan::FARE_LOAD),
-            None if self.travel_mode == TravelMode::Caravan => WAGON_LOAD,
+            None if self.travel_mode == TravelMode::Caravan => {
+                WAGON_LOAD.saturating_mul(self.wagons_driven().max(1))
+            }
             None => 0,
         };
         people
@@ -242,33 +251,59 @@ impl World {
             .saturating_add(wagon)
     }
 
-    /// The party travels in `mode` from now on, whatever it owns: it leaves
-    /// its wagon standing, or takes one up.
-    pub(crate) fn change_travel_mode(&mut self, mode: TravelMode) -> Vec<Event> {
-        let mut events = Vec::new();
-        if mode == TravelMode::Caravan {
-            let driven = self.wagons.iter().any(|wagon| wagon.stands.is_none());
-            let at_hand = self.wagons.iter().position(|wagon| self.at_hand(wagon));
-            if let (false, Some(index)) = (driven, at_hand) {
+    /// Leaves the wagon at `index` standing where the party is.
+    fn leave_wagon(&mut self, index: usize) -> Event {
+        let spot = self.party_spot();
+        let gone_at = match spot {
+            Spot::In(_) | Spot::Beside(..) => None,
+            Spot::Road { .. } => Some(self.absolute_minute() + WAGON_STANDS_MINUTES),
+        };
+        self.wagons[index].stands = Some(spot);
+        self.wagons[index].gone_at = gone_at;
+        Event::WagonLeft {
+            on_the_road: gone_at.is_some(),
+        }
+    }
+
+    /// Drives as many of the wagons at hand as there are oxen for, and leaves
+    /// the rest standing. One is always driven: the dev menu can have a
+    /// party go by wagon without oxen.
+    fn hitch_wagons(&mut self) -> Vec<Event> {
+        let teams = self.wagon_teams().max(1) as usize;
+        let mut driven = self.wagons_driven() as usize;
+        for index in 0..self.wagons.len() {
+            let wagon = &self.wagons[index];
+            if driven < teams && wagon.stands.is_some() && self.at_hand(wagon) {
                 self.wagons[index].stands = None;
                 self.wagons[index].gone_at = None;
-            }
-            self.unload_wagons();
-        } else {
-            let spot = self.party_spot();
-            let gone_at = match spot {
-                Spot::In(_) | Spot::Beside(..) => None,
-                Spot::Road { .. } => Some(self.absolute_minute() + WAGON_STANDS_MINUTES),
-            };
-            for wagon in self.wagons.iter_mut().filter(|w| w.stands.is_none()) {
-                wagon.stands = Some(spot);
-                wagon.gone_at = gone_at;
-                events.push(Event::WagonLeft {
-                    on_the_road: gone_at.is_some(),
-                });
+                driven += 1;
             }
         }
+        self.unload_wagons(true);
+        let mut events = Vec::new();
+        for index in (0..self.wagons.len()).rev() {
+            if driven > teams && self.wagons[index].stands.is_none() {
+                events.push(self.leave_wagon(index));
+                driven -= 1;
+            }
+        }
+        events
+    }
+
+    /// The party travels in `mode` from now on, whatever it owns: it leaves
+    /// its wagons standing, or takes them up.
+    pub(crate) fn change_travel_mode(&mut self, mode: TravelMode) -> Vec<Event> {
+        let mut events = Vec::new();
         self.travel_mode = mode;
+        if mode == TravelMode::Caravan {
+            events.extend(self.hitch_wagons());
+        } else {
+            for index in 0..self.wagons.len() {
+                if self.wagons[index].stands.is_none() {
+                    events.push(self.leave_wagon(index));
+                }
+            }
+        }
         events.insert(0, Event::TravelModeChanged { mode });
         events
     }
@@ -278,8 +313,14 @@ impl World {
     /// whenever it has gained or lost an animal, a wagon or a member.
     pub(crate) fn settle_animals(&mut self) -> Vec<Event> {
         self.share_horses();
-        if self.ride.is_some() || self.missing_for(self.travel_mode).is_none() {
+        if self.ride.is_some() {
             return Vec::new();
+        }
+        if self.missing_for(self.travel_mode).is_none() {
+            return match self.travel_mode {
+                TravelMode::Caravan => self.hitch_wagons(),
+                TravelMode::OnFoot | TravelMode::Horse => Vec::new(),
+            };
         }
         self.change_travel_mode(TravelMode::OnFoot)
     }
@@ -345,11 +386,13 @@ impl World {
         }
     }
 
-    /// Everything in the wagons at hand goes back in the player's pack.
-    pub(crate) fn unload_wagons(&mut self) {
+    /// Everything in the wagons at hand, or only in those being `driven`,
+    /// goes back in the player's pack.
+    pub(crate) fn unload_wagons(&mut self, driven: bool) {
         let mut cargo = Vec::new();
         for index in 0..self.wagons.len() {
-            if self.at_hand(&self.wagons[index]) {
+            let wagon = &self.wagons[index];
+            if wagon.stands.is_none() || !driven && self.at_hand(wagon) {
                 cargo.append(&mut self.wagons[index].cargo);
             }
         }

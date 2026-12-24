@@ -426,7 +426,12 @@ fn prompt(world: &World, asking: &Asking) {
         }
         // On the road the order is a number of hours, or camp. Once camped,
         // the question is whether to sleep.
-        _ if world.journey.is_some() && world.camped => print!("Sleep in camp? (y/n) "),
+        _ if world.journey.is_some() && world.camped => {
+            for line in world.stores().lines() {
+                println!("{line}");
+            }
+            print!("Sleep in camp? (y/n) ")
+        }
         _ if world.journey.is_some() => {
             let left = world.journey.unwrap().left();
             print!("On the road, {left} left. Hours to travel, camp, or wait? ")

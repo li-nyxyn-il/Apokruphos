@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::character::fewest_coins;
+use crate::provisions::Portion;
 use crate::{HORSE, OX};
 
 /// One line of what the party's packs hold ([`World::party_pack`]).
@@ -29,47 +30,53 @@ impl World {
             .fold(0, |sum, sheet| sum.saturating_add(sheet.holding(item_type)))
     }
 
-    /// Spends `count` of `item_type` from the party. False, and nothing is
-    /// taken, when the party does not carry that many. A count of zero spends
-    /// nothing and succeeds. Each item taken is consumed: its consumed
-    /// effects fire on the person who carried it. Worn items are not spent.
-    pub(super) fn party_spends(&mut self, item_type: ItemType, count: u32) -> (bool, Vec<Event>) {
-        if count == 0 {
-            return (true, Vec::new());
+    /// Spends up to `need` of `item_type` from the party's packs, and shares
+    /// it out among `users`, one each, those worst hurt first. What is spent
+    /// is consumed: its consumed effects fire on whoever it went to. For
+    /// anyone but the player, that is told only when it did something. Worn
+    /// items are not spent.
+    pub(super) fn party_spends(
+        &mut self,
+        item_type: ItemType,
+        need: u32,
+        users: &[PersonId],
+    ) -> (Portion, Vec<Event>) {
+        let share = Portion::of(self.party_holding(item_type), need);
+        let mut left = share.had;
+        let mut spent = Vec::new();
+        for person in self.people.iter_mut().filter(|person| person.in_party) {
+            let Some(sheet) = person.sheet.as_mut() else {
+                continue;
+            };
+            while let Some(items) = sheet.take_up_to(item_type, left) {
+                left -= items.count;
+                spent.push(items);
+            }
         }
-        if self.party_holding(item_type) < count {
-            return (false, Vec::new());
-        }
-        let mut left = count;
+        let mut users = users.to_vec();
+        let health = |world: &World, id: &PersonId| {
+            let sheet = world.people[id.index()].sheet.as_ref();
+            sheet.map_or(u32::MAX, |sheet| sheet.health)
+        };
+        users.sort_by_key(|id| health(self, id));
+        let mut users = users.into_iter();
         let mut events = Vec::new();
-        for index in 0..self.people.len() {
-            if !self.people[index].in_party || left == 0 {
-                continue;
-            }
-            if self.people[index].sheet.is_none() {
-                continue;
-            }
-            while left > 0 {
-                let taken = {
-                    let sheet = self.people[index]
-                        .sheet
-                        .as_mut()
-                        .expect("the sheet was checked");
-                    match sheet.take_one(item_type) {
-                        Some(item) => item,
-                        None => break,
-                    }
-                };
-                left -= 1;
-                events.extend(self.fire_consumed(index, &taken));
+        for item in &spent {
+            for user in users.by_ref().take(item.count as usize) {
+                let index = user.index();
+                let before = self.people[index].sheet.clone();
+                let fired = self.fire_consumed(index, item);
+                if self.people[index].is_player() || self.people[index].sheet != before {
+                    events.extend(fired);
+                }
             }
         }
-        (left == 0, events)
+        (share, events)
     }
 
     /// How many items like this are in the party's packs. Worn items are not
     /// counted.
-    pub(super) fn party_carries(&self, wanted: impl Fn(&Item) -> bool) -> u32 {
+    pub(crate) fn party_carries(&self, wanted: impl Fn(&Item) -> bool) -> u32 {
         self.party()
             .filter_map(|person| person.sheet.as_ref())
             .flat_map(|sheet| &sheet.inventory)

@@ -134,6 +134,11 @@
             // An Audsen who already follows the player. Attitude stays at its base.
             primary: Audsen,
             secondary: [Player],
+            // Five days on the road, as the player carries for one.
+            inventory: [
+                (name: "Food", type: Food, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic, effects: [(kind: Consumed, payload: RestoreHealth(amount: 10))]),
+                (name: "Water", type: Water, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic),
+            ],
             equipped: [
                 (
                     slot: MainHand,
@@ -172,6 +177,10 @@
             primary: Ecumenci,
             litany: true,
             spirit_names: ["mahni"],
+            inventory: [
+                (name: "Food", type: Food, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic, effects: [(kind: Consumed, payload: RestoreHealth(amount: 10))]),
+                (name: "Water", type: Water, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic),
+            ],
         ),
         // Lines only Jonnoj has, on top of the general dialogue below.
         dialogue: [

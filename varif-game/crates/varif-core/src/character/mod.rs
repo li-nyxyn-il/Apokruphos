@@ -862,16 +862,6 @@ impl Character {
         Some(self.split_off(pos, count))
     }
 
-    /// Removes one of `item_type` from the pack. The returned item has a
-    /// count of 1 and the stack's effects. Worn items are not taken.
-    pub(crate) fn take_one(&mut self, item_type: ItemType) -> Option<Item> {
-        let pos = self
-            .inventory
-            .iter()
-            .position(|item| item.item_type == item_type && item.count > 0)?;
-        Some(self.split_off(pos, 1))
-    }
-
     /// Removes one item of this name from the pack. Worn items are not taken.
     pub(crate) fn take_named(&mut self, name: &str) -> Option<Item> {
         let pos = self

@@ -153,6 +153,8 @@ pub struct DevMenu {
     stats_of: Option<PersonId>,
     supply: ItemType,
     supply_count: u32,
+    /// Days of stores to give the whole company.
+    store_days: u32,
     goods_name: String,
     goods_count: u32,
     // World.
@@ -188,6 +190,7 @@ impl Default for DevMenu {
             stats_of: None,
             supply: ItemType::Copper,
             supply_count: 10,
+            store_days: 5,
             goods_name: String::new(),
             goods_count: 1,
             new_flag: String::new(),

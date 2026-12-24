@@ -3,6 +3,7 @@
 use super::*;
 use crate::favor::Beyond;
 use crate::mythos::Tone;
+use crate::provisions::Night;
 use crate::trade::ShutWhy;
 
 /// Something that happened in the world as the result of a command.
@@ -118,13 +119,16 @@ pub enum Event {
         on_road: bool,
         /// Fatigue of each party member who has a sheet, after the night.
         fatigue: Vec<MemberFatigue>,
-        /// True when the party spent one of that supply. False means it was
-        /// missing, and the penalty for it was applied.
-        spent_food: bool,
-        spent_water: bool,
-        spent_wood: bool,
+        /// What the night took from the stores. What ran short cost them
+        /// ([`crate::provisions`]).
+        night: Night,
         /// True when the night was a rough halt, with no fire.
         rough: bool,
+    },
+    /// Those of the company the inn had no bed for camped outside the town.
+    SleptOutside {
+        people: u32,
+        night: Night,
     },
     /// The pitched camp was taken down.
     PackedUp {

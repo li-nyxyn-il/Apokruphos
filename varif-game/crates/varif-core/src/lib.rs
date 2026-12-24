@@ -56,6 +56,7 @@ pub mod mythos;
 pub mod nav;
 pub mod npc;
 pub mod offroad;
+pub mod provisions;
 pub mod pump;
 pub mod pylgrym;
 pub mod quest;
@@ -206,6 +207,9 @@ pub use npc::{friendliness, Band, Bucket, DialogueLine, Standing, MIN_FRIENDLINE
 pub use offroad::{
     biome_terrain, step_quarters, step_terrain, travel_route, MacroField, MacroRoute,
     OFF_ROAD_ENCOUNTER_CHANCE, QUARTERS_PER_MINUTE,
+};
+pub use provisions::{
+    wagons_needed, Night, Portion, Stores, PEOPLE_ON_FOOT, PEOPLE_PER_WAGON, TENT,
 };
 pub use pump::{apply_elapsed_frame, elapsed_game_seconds, is_running, until_next_minute};
 pub use pylgrym::{mythos_words, PageAct, PageRow, PageSection};

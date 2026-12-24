@@ -448,7 +448,10 @@ fn the_party_s_pack_lists_each_thing_once_with_its_weight() {
         pack,
         [
             ("Metal Bar".to_string(), 2, 20, false),
-            ("Metal Bar".to_string(), 1, 0, true)
+            ("Metal Bar".to_string(), 1, 0, true),
+            // What Donold set out with.
+            ("Food".to_string(), 5, 5, false),
+            ("Water".to_string(), 5, 5, false),
         ]
     );
 }

@@ -1,7 +1,9 @@
 //! Camp, rest, sleep and pack-up, with the fatigue they restore or cost.
 
 use super::*;
+use crate::camp_ground::fires_for;
 use crate::favor::{Beyond, PENANCE_HOURS};
+use crate::provisions::{Night, Portion};
 use crate::sun::WorldTime;
 use crate::world::Person;
 
@@ -40,9 +42,21 @@ impl World {
         let outside = outside.into_iter().filter(|id| !indoors.contains(id));
         let outside: Vec<PersonId> = outside.collect();
         let mut fatigue = self.restore_at_inn(&indoors);
-        // Those the inn has no bed for camp outside the town.
-        fatigue.extend(self.restore_on_road(&outside));
         let resilience = self.restore_resilience(BED_RESILIENCE);
+        // Those the inn has no bed for camp outside the town, on their own
+        // stores. The inn feeds the rest.
+        let mut camped = Vec::new();
+        if !outside.is_empty() {
+            let (night, effects) = self.spend_stores(&outside);
+            self.restore_on_road(&outside, night.shelter);
+            self.penalize_missing_supplies(&outside, night);
+            fatigue = self.member_fatigue();
+            camped.push(Event::SleptOutside {
+                people: outside.len() as u32,
+                night,
+            });
+            camped.extend(effects);
+        }
         let mut events = vec![Event::Slept {
             at,
             site,
@@ -50,6 +64,7 @@ impl World {
             fatigue,
             copper,
         }];
+        events.extend(camped);
         events.extend(resilience);
         events.extend(spent);
         events.extend(self.mend_overnight());
@@ -168,8 +183,39 @@ impl World {
         Ok(vec![Event::WatchSet { watcher }])
     }
 
-    /// A night on the road's worth of fatigue for `sleepers`.
-    pub(super) fn restore_on_road(&mut self, sleepers: &[PersonId]) -> Vec<MemberFatigue> {
+    /// What the night takes from the stores for `people`, and what comes of
+    /// their using it.
+    fn spend_stores(&mut self, people: &[PersonId]) -> (Night, Vec<Event>) {
+        let count = people.len() as u32;
+        // A rough halt lights no fire, so the wood is kept, and puts up no
+        // tents.
+        let (fires, shelter) = if self.rough_halt {
+            (0, Portion::default())
+        } else {
+            (fires_for(count), self.shelter_for(count))
+        };
+        let player = Vec::from_iter(self.player_id());
+        let (food, mut events) = self.party_spends(ItemType::Food, count, people);
+        let (water, more) = self.party_spends(ItemType::Water, count, people);
+        events.extend(more);
+        let (wood, more) = self.party_spends(ItemType::Wood, fires, &player);
+        events.extend(more);
+        let night = Night {
+            food,
+            water,
+            wood,
+            shelter,
+        };
+        (night, events)
+    }
+
+    /// A night on the road's worth of fatigue for `sleepers`, up to half of
+    /// it lost where some of the company sleep in the open for want of tents.
+    pub(super) fn restore_on_road(
+        &mut self,
+        sleepers: &[PersonId],
+        shelter: Portion,
+    ) -> Vec<MemberFatigue> {
         let mut fatigue = Vec::new();
         let rate = if self.rough_halt {
             CAMP_RECOVERY_PER_MINUTE / 2
@@ -185,6 +231,7 @@ impl World {
             };
             let current = sheet.fatigue;
             let night = recovered(rate, hours_as_minutes(REST_HOURS));
+            let night = night - shelter.cost(night.div_ceil(2));
             let restored = current.saturating_add(night).min(BASE_FATIGUE);
             sheet.fatigue = if sheet.road_rest_debt {
                 restored.min(ROAD_REST_CEILING.max(current))
@@ -336,29 +383,28 @@ impl World {
         if !self.camped {
             return Err(CommandError::NotCamped);
         }
-        let (spent_food, food_effects) = self.party_spends(ItemType::Food, 1);
-        let (spent_water, water_effects) = self.party_spends(ItemType::Water, 1);
-        // A rough halt lights no fire, so the wood is kept.
-        let (spent_wood, wood_effects) = if self.rough_halt {
-            (false, Vec::new())
-        } else {
-            self.party_spends(ItemType::Wood, 1)
-        };
+        let mut everyone = self.party_members();
+        everyone.extend(self.captives());
+        let (night, effects) = self.spend_stores(&everyone);
+        // One fire is enough to watch by.
+        let fire = night.wood.had > 0;
         let at = self.party_at;
         let on = self.date;
         let on_road = self.away();
         // Without a fire there is no watch to keep, and they sleep.
-        self.fire_until = spent_wood.then(|| {
+        self.fire_until = fire.then(|| {
             self.absolute_minute() + u64::from(hours_as_minutes(REST_HOURS + EMBER_HOURS))
         });
-        let awake = self.watching().filter(|_| spent_wood);
+        let awake = self.watching().filter(|_| fire);
         let mut sleepers = self.party_members();
         sleepers.retain(|id| awake != Some(*id));
-        self.restore_on_road(&sleepers);
-        self.penalize_missing_supplies(spent_food, spent_water, spent_wood);
+        self.restore_on_road(&sleepers, night.shelter);
+        let party = self.party_members();
+        self.penalize_missing_supplies(&party, night);
         let fatigue = self.member_fatigue();
-        // The fire is what restores resilience: without wood there is none.
-        let resilience = if spent_wood {
+        // The fire is what restores resilience: where some sit without one
+        // there is none.
+        let resilience = if fire && night.wood.is_full() {
             self.restore_resilience(CAMP_FIRE_RESILIENCE)
         } else {
             None
@@ -369,16 +415,12 @@ impl World {
             on,
             on_road,
             fatigue,
-            spent_food,
-            spent_water,
-            spent_wood,
+            night,
             rough: self.rough_halt,
         }];
         events.extend(resilience);
         events.extend(self.mend_overnight());
-        events.extend(food_effects);
-        events.extend(water_effects);
-        events.extend(wood_effects);
+        events.extend(effects);
         let moved = self.advance(hours_as_minutes(REST_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
         self.captives_night(awake.is_some(), &mut events);
@@ -423,33 +465,28 @@ impl World {
             .collect()
     }
 
-    /// Each missing supply hits every party member who has a sheet. A member
+    /// Each supply that ran short costs everyone in `people` who has a sheet
+    /// their share of what going without costs ([`Portion::cost`]). A member
     /// without a sheet is skipped. The date and the sleepless streak stay put.
-    pub(super) fn penalize_missing_supplies(
-        &mut self,
-        spent_food: bool,
-        spent_water: bool,
-        spent_wood: bool,
-    ) {
-        if spent_food && spent_water && spent_wood {
-            return;
-        }
-        for person in self.people.iter_mut().filter(|person| person.in_party) {
-            let Some(sheet) = person.sheet.as_mut() else {
+    /// On a rough halt there is no fire at all.
+    pub(super) fn penalize_missing_supplies(&mut self, people: &[PersonId], night: Night) {
+        let hunger = night.food.cost(MISSING_FOOD_FATIGUE);
+        let thirst = night.water.cost(MISSING_WATER_HEALTH);
+        let cold = if self.rough_halt {
+            MISSING_WOOD_RESILIENCE
+        } else {
+            night.wood.cost(MISSING_WOOD_RESILIENCE)
+        };
+        for id in people {
+            let Some(sheet) = self.people[id.index()].sheet.as_mut() else {
                 continue;
             };
-            if !spent_food {
-                // Hunger leaves the last point, so that nobody is stuck
-                // where they lie.
-                let left = sheet.fatigue.saturating_sub(MISSING_FOOD_FATIGUE);
-                sheet.fatigue = left.max(sheet.fatigue.min(1));
-            }
-            if !spent_water {
-                sheet.health = sheet.health.saturating_sub(MISSING_WATER_HEALTH);
-            }
-            if !spent_wood {
-                sheet.resilience = sheet.resilience.saturating_sub(MISSING_WOOD_RESILIENCE);
-            }
+            // Hunger leaves the last point, so that nobody is stuck where
+            // they lie.
+            let left = sheet.fatigue.saturating_sub(hunger);
+            sheet.fatigue = left.max(sheet.fatigue.min(1));
+            sheet.health = sheet.health.saturating_sub(thirst);
+            sheet.resilience = sheet.resilience.saturating_sub(cold);
         }
     }
 }

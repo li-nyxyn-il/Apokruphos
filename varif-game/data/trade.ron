@@ -16,6 +16,7 @@
         (key: "ration", label: "Ration", item: (name: "Food", type: Food, weight: 1, value: 1, count: 1, effects: [(kind: Consumed, payload: RestoreHealth(amount: 10))])),
         (key: "water", label: "Flask of water", item: (name: "Water", type: Water, weight: 1, value: 1, count: 1)),
         (key: "firewood", label: "Bundle of firewood", item: (name: "Wood", type: Wood, weight: 1, value: 1, count: 1)),
+        (key: "tent", label: "Tent for two", item: (name: "Tent", type: Goods, weight: 8, value: 40, count: 1)),
         (key: "salt", label: "Measure of salt", item: (name: "Salt", type: Goods, weight: 1, value: 2, count: 1)),
         (key: "peppers", label: "Dried peppers", item: (name: "Dried Peppers", type: Goods, weight: 1, value: 8, count: 1)),
         (key: "timber", label: "Timber log", item: (name: "Timber Log", type: Goods, weight: 100, value: 200, count: 1)),
@@ -77,7 +78,10 @@
     // Who trades. `stall` is the key of the site they sell at, in whatever
     // place they are; without one they sell wherever they are met. `stock` is what they deal in, with how many a full
     // stall holds; 0 is something they buy and do not usually have. `purse`
-    // is the copper a full purse holds.
+    // is the copper a full purse holds. Food, water, wood and tents are
+    // stocked for a company of four, and wagons and oxen for one that needs a
+    // single wagon; there is more of them for a larger one
+    // (Merchant::stocked_for).
     merchants: [
         // Stables. PLACEHOLDER: the stablehands, their stock and purses.
         (person: "stablehand-maphlia-leukes", stall: "stables", purse: 600, stock: {"horse": 4, "ox": 4, "wagon": 1}),
@@ -103,20 +107,20 @@
         }),
         // PLACEHOLDER: made with gen-npcs, until Casimir names who trades here.
         (person: "merchant-maphlia-landyn", stall: "market", purse: 200, stock: {
-            "ration": 20, "water": 20, "firewood": 20, "corn": 10, "metal": 2, "timber": 0,
+            "ration": 20, "water": 20, "firewood": 20, "tent": 4, "corn": 10, "metal": 2, "timber": 0,
             "club": 1, "dagger": 1, "hatchet": 1, "hunting-spear": 1, "hunting-bow": 1, "sword": 0, "war-spear": 0, "war-bow": 0,
             "shoes": 2, "breeches": 2, "gloves": 2, "hood": 2, "roll": 2, "cloak": 1, "tunic": 1,
             "bracers": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0,
         }),
         // PLACEHOLDER: made with gen-npcs, until Casimir names who trades here.
         (person: "merchant-maphlia-vylynel", stall: "market", purse: 200, stock: {
-            "ration": 20, "water": 20, "firewood": 20, "corn": 20, "furs": 2, "peppers": 2, "salt": 6,
+            "ration": 20, "water": 20, "firewood": 20, "tent": 4, "corn": 20, "furs": 2, "peppers": 2, "salt": 6,
             "club": 2, "dagger": 1, "hatchet": 2, "hunting-spear": 2, "hunting-bow": 1, "sword": 1, "war-spear": 0, "war-bow": 0,
             "shoes": 2, "gloves": 2, "staff": 2, "knife": 2, "cloak": 1, "tunic": 1,
             "breeches": 0, "bracers": 0, "hood": 0, "roll": 0, "torc": 0, "coat": 0, "robes": 0,
         }),
         (person: "syla", stall: "market", purse: 200, stock: {
-            "ration": 20, "water": 20, "firewood": 20, "timber": 2, "metal": 6, "furs": 2, "salt": 4, "peppers": 1,
+            "ration": 20, "water": 20, "firewood": 20, "tent": 4, "timber": 2, "metal": 6, "furs": 2, "salt": 4, "peppers": 1,
             "club": 1, "dagger": 2, "hatchet": 2, "hunting-spear": 1, "hunting-bow": 1, "sword": 2, "war-spear": 2, "war-bow": 1,
             "shoes": 2, "hood": 2, "gloves": 2, "cloak": 2,
             "breeches": 0, "bracers": 0, "roll": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0, "tunic": 0,

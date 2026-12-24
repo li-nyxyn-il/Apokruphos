@@ -175,6 +175,38 @@ pub struct Merchant {
     pub pays: Option<u32>,
 }
 
+/// The size of company the stock in the data is for. PLACEHOLDER.
+pub const STOCKED_FOR: u32 = 4;
+
+impl Merchant {
+    /// The merchant with what a company of `people` needs of them: word goes
+    /// ahead of a large one, and there is more food, water, wood and tents to
+    /// be had by as many times as it is larger than [`STOCKED_FOR`], and more
+    /// wagons and oxen for each wagon it needs.
+    pub fn stocked_for(&self, people: u32) -> Merchant {
+        let stores = people.div_ceil(STOCKED_FOR).max(1);
+        let train = crate::provisions::wagons_needed(people).max(1);
+        let mut merchant = self.clone();
+        for (key, full) in &mut merchant.stock {
+            let Some(good) = trade_book().good(key) else {
+                continue;
+            };
+            let times = match &good.stable {
+                Some(StableGood::Wagon) => train,
+                Some(StableGood::Animal(kind)) if kind.as_str() == crate::mob::OX => train,
+                Some(StableGood::Animal(_)) => 1,
+                None if key == crate::provisions::TENT => stores,
+                None => match good.item.item_type {
+                    ItemType::Food | ItemType::Water | ItemType::Wood => stores,
+                    _ => 1,
+                },
+            };
+            *full = full.saturating_mul(times);
+        }
+        merchant
+    }
+}
+
 /// The whole of `data/trade.ron`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TradeBook {

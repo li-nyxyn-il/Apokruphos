@@ -236,7 +236,8 @@ fn camp_rest_pack_travel_and_wait_move_the_same_clock() {
 
     world.apply(Command::Rest).unwrap();
     assert_eq!((world.hour, world.minute), (10, 30));
-    assert_eq!(holding(&world, "pylgrym", ItemType::Food), food - 1);
+    // One for the player and one for Donold, out of the player's pack first.
+    assert_eq!(holding(&world, "pylgrym", ItemType::Food), food - 2);
 
     world.apply(Command::PackUp).unwrap();
     assert!(!world.camped);

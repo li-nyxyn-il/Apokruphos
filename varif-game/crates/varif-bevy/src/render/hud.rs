@@ -34,7 +34,8 @@ pub struct HudButton(pub HudAction);
 #[derive(Component)]
 pub struct ButtonLabel;
 
-/// The line that says something is stalking the party.
+/// The line that says something is stalking the party, and in camp how long
+/// its stores last.
 #[derive(Component)]
 pub struct StalkerLine;
 
@@ -368,11 +369,16 @@ fn show_stalker(
 ) {
     let world = &game.0;
     let quiet = world.fight.is_some() || world.conversation.is_some();
-    let words = bubble
+    let stalker = bubble
         .as_ref()
         .and_then(|bubble| bubble.0.as_ref())
-        .filter(|_| !quiet)
         .and_then(|bubble| stalker_words(bubble, world));
+    let stores = world.camped.then(|| world.stores().lines().join("\n"));
+    let words = match (stalker, stores) {
+        _ if quiet => None,
+        (Some(stalker), Some(stores)) => Some(format!("{stalker}\n{stores}")),
+        (stalker, stores) => stalker.or(stores),
+    };
     for (mut node, children) in &mut lines {
         let display = if words.is_some() {
             Display::Flex
@@ -635,6 +641,7 @@ mod tests {
     use crate::game::travel::TravelPlugin;
     use crate::game::{GamePlugin, InsertWorld};
     use bevy::window::WindowResolution;
+    use varif_core::DebugCommand;
 
     const IDLE: HudState = HudState {
         camped: false,
@@ -908,6 +915,31 @@ mod tests {
             let words = &world.get::<Text>(label).unwrap().0;
             assert!(words.contains(&format!("Night watch: {who}")), "{words}");
         }
+    }
+
+    /// In camp, a line says how long the stores last. On the road there is
+    /// none.
+    #[test]
+    fn a_camp_says_how_long_its_stores_last() {
+        let mut app = hud_app();
+        let line = |app: &mut App| {
+            let world = app.world_mut();
+            let (node, children) = world
+                .query_filtered::<(&Node, &Children), With<StalkerLine>>()
+                .single(world)
+                .unwrap();
+            let text = world.get::<Text>(children[0]).unwrap().0.clone();
+            (node.display != Display::None).then_some(text)
+        };
+        app.update();
+        assert_eq!(line(&mut app), None);
+        let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
+        let days = DebugCommand::Provision { days: 4 };
+        world.apply(varif_core::Command::Debug(days)).unwrap();
+        world.camped = true;
+        app.update();
+        let words = "Food for 4 days. Water for 4 days. Wood for 4 nights.";
+        assert_eq!(line(&mut app).as_deref(), Some(words));
     }
 
     /// In camp, the rite's button gives the speaker, the spirit and the odds,

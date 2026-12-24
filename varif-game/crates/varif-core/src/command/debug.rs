@@ -11,9 +11,13 @@ use super::*;
 use crate::calendar::DAYS_PER_YEAR;
 use crate::combat::Wound;
 use crate::favor::Beyond;
+use crate::mob::OX;
 use crate::mythos::Tone;
+use crate::provisions::{wagons_needed, TENT};
 use crate::skills::MAX_RANK;
+use crate::stable::{Wagon, WAGON_OXEN};
 use crate::tongues::{FLUENT, SCHOLAR};
+use crate::trade::trade_book;
 use crate::weather::SkyState;
 
 /// A stat on a character sheet that [`DebugCommand::SetStat`] can set.
@@ -137,6 +141,10 @@ pub enum DebugCommand {
     },
     /// Bring someone into the party from wherever they are.
     JoinParty { person: PersonId },
+    /// The player's own packs hold what the company eats, drinks and burns
+    /// in `days`, and nobody else's any of it; and it has the tents, wagons
+    /// and oxen it needs.
+    Provision { days: u32 },
     /// Someone fights beside the player from now on, or never does.
     SetFights { person: PersonId, fights: bool },
     /// Send a follower away.
@@ -310,6 +318,7 @@ impl World {
                 }
                 Vec::new()
             }
+            DebugCommand::Provision { days } => self.debug_provision(days)?,
             DebugCommand::SetFights { person, fights } => {
                 self.person(person)
                     .ok_or(CommandError::UnknownPerson(person))?;
@@ -597,6 +606,53 @@ impl World {
         Ok(events)
     }
 
+    fn debug_provision(&mut self, days: u32) -> Result<Vec<Event>, CommandError> {
+        let player = self.player_id().ok_or(CommandError::NoPlayer)?;
+        let mut needs = self.camp_needs();
+        needs.tents = u32::MAX;
+        let supplies = [
+            (ItemType::Food, needs.people, "ration"),
+            (ItemType::Water, needs.people, "water"),
+            (ItemType::Wood, needs.fires(), "firewood"),
+        ];
+        let goods = |key: &str, count: u32| {
+            let mut item = trade_book().good(key)?.item.clone();
+            item.count = count;
+            (count > 0).then_some(item)
+        };
+        let mut given = Vec::new();
+        for (kind, each, key) in supplies {
+            for sheet in (self.people.iter_mut())
+                .filter(|person| person.in_party)
+                .filter_map(|person| person.sheet.as_mut())
+            {
+                sheet.take(kind, u32::MAX);
+            }
+            given.extend(goods(key, each.saturating_mul(days)));
+        }
+        given.extend(goods(
+            TENT,
+            needs.tents().saturating_sub(self.tents_carried()),
+        ));
+        for item in given {
+            self.debug_sheet(player)?.carry(item);
+        }
+        let wagons = wagons_needed(needs.people);
+        if wagons == 0 || self.ride.is_some() {
+            return Ok(Vec::new());
+        }
+        for _ in self.wagons_at_hand()..wagons {
+            self.wagons.push(Wagon {
+                stands: Some(self.party_spot()),
+                ..Wagon::default()
+            });
+        }
+        for _ in self.party_animals(OX).count() as u32..wagons * WAGON_OXEN {
+            self.give_animal(&MobId::new(OX), player);
+        }
+        Ok(self.change_travel_mode(TravelMode::Caravan))
+    }
+
     fn debug_sheet(&mut self, id: PersonId) -> Result<&mut Character, CommandError> {
         self.people
             .get_mut(id.index())
@@ -816,6 +872,7 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
             name,
             count,
         } => format!("{count} {name} taken from {}", who(person)),
+        DebugCommand::Provision { days } => format!("the company has stores for {days} days"),
         DebugCommand::SetFights { person, fights } => {
             let verb = if *fights { "fights" } else { "never fights" };
             format!("{} {verb}", who(person))

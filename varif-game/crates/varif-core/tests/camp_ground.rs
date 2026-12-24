@@ -18,6 +18,7 @@ const HERE: WorldCell = WorldCell { x: 100, y: 100 };
 fn people(people: u32) -> CampNeeds {
     CampNeeds {
         people,
+        tents: people.div_ceil(2),
         wagons: 0,
         beasts: 0,
     }
@@ -106,12 +107,27 @@ fn a_camp_grows_with_the_company() {
     }
     let train = CampNeeds {
         people: 20,
+        tents: 10,
         wagons: 2,
         beasts: 11,
     };
     let layout = lay_camp(&mut flat, HERE, train, 7).unwrap();
     check(flat, &layout, train, HERE);
     assert!(lay_camp(&mut flat, HERE, people(200), 7).is_ok());
+}
+
+/// Whoever the tents don't cover has a bed by a fire.
+#[test]
+fn a_camp_short_of_tents_has_beds_in_the_open() {
+    for (company, tents, beds) in [(6, 0, 6), (6, 2, 2), (20, 4, 12), (5, 9, 0)] {
+        let needs = CampNeeds {
+            tents,
+            ..people(company)
+        };
+        let layout = lay_camp(&mut flat, HERE, needs, 7).unwrap();
+        check(flat, &layout, needs, HERE);
+        assert_eq!(layout.bedrolls.len(), beds, "{company} with {tents}");
+    }
 }
 
 #[test]
@@ -159,6 +175,7 @@ fn a_narrow_pass_holds_two_and_refuses_nine() {
 fn a_wagon_can_be_what_does_not_fit() {
     let needs = CampNeeds {
         people: 2,
+        tents: 0,
         wagons: 1,
         beasts: 2,
     };
@@ -388,15 +405,11 @@ fn a_rough_halt_gives_half_the_rest_and_burns_nothing() {
     let events = rough.apply(Command::Rest).unwrap();
     assert!(matches!(
         events.first(),
-        Some(Event::Rested {
-            rough: true,
-            spent_wood: false,
-            ..
-        })
+        Some(Event::Rested { rough: true, .. })
     ));
     let line = varif_core::text::event_line(&rough, &events[0]);
     assert!(
-        line.starts_with("The party sleeps badly for eight hours. Uses food, water. No fire:"),
+        line.starts_with("The party sleeps badly for eight hours. Uses 2 food, 2 water. No fire:"),
         "{line}"
     );
     assert_eq!(player_fatigue(&camp), 65);

@@ -93,7 +93,8 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 
 **The other buttons:**
 - **Make camp**, **Rest** and **Pack up** handle the night on the road. With wood in the packs, **Night watch** in camp says who sits up by the fire; each press passes it to the next of the party, then to nobody. A camp needs level, dry, clear ground off the road, more of it the more of you there are. Where there is too little, the game says how many would fit and where there is room, and **Rough halt** appears: a night with no tents and no fire, for half the rest. On the ground in the 3D view, **Make camp** first shows an outline of where the camp would stand. The walking keys shift it while you stand still, **Pitch here** agrees to it and **Not here** drops it. The camp then stands in the world, its fires, tents, wagons and animals growing with the company, who sit round the fires. You can walk about in it and talk to them, but not past its edge: **Pack up** first.
-- **Company** shows while anyone follows you: everyone who does, and which of them go with you. There is no limit on followers, but no more than five go with you at a time, and only they and you fight, earn deeds and are taken if you lose. Someone who never fights, such as Maikah, can be one of the five and hangs back. You choose in camp, on the road, at a gate or at an inn. In a town the rest wait outside, unless the inn has room for you all (eight).
+- **Stores.** Each of you, captives too, takes a ration and a flask of water a day, counted at the night's rest, and each fire (one for every eight) a bundle of wood. More than two of you need tents, one for two, or some sleep in the open and rest badly. Past eight, more of you carry no more until a wagon goes with you, one for every twelve beyond the eighth, each with two oxen. The camp, your packs and the **Company** page say how long it all lasts.
+- **Company** shows while anyone follows you: everyone who does, how long your stores last, and which of them go with you. There is no limit on followers, but no more than five go with you at a time, and only they and you fight, earn deeds and are taken if you lose. Someone who never fights, such as Maikah, can be one of the five and hangs back. You choose in camp, on the road, at a gate or at an inn. In a town the rest wait outside, unless the inn has room for you all (eight).
 - **Captives** shows while you have any: who watches each, and letting them go, taking them in or killing them. A guard or a magistrate takes one in a talk, and so do their own people, for a ransom.
 - **The dead** shows while someone lies dead where you are, or you carry them: bury or burn them, raise a tomb or keep an urn, take them with you, bring them home, or take what they carried.
 - **Clock** switches between turn-based time and real time.
@@ -111,7 +112,7 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - **Time**: run the clock on (10 minutes to 30 days), jump to the next dawn, noon, dusk or midnight, or set any date and time. With *Simulate* on, a later time is reached by running the clock there, so schedules, wounds, quests and the sky move. Off, or going back, the clock is set outright. Also the clock mode and speed.
 - **Travel**: teleport to any place and site, or onto any town cell; travel mode; camp; reveal the whole map or every crossing.
 - **People**: anyone's stats, heal, wounds, attitude; join or leave the party, take captive, sell to a slaver, kill or revive, leave their body here, talk or attack.
-- **Items**: give or take supplies and goods (any item someone in the world holds can be copied), give a weapon, wear, take off, use.
+- **Items**: give or take supplies and goods (any item someone in the world holds can be copied), stock the whole company for a number of days with the tents, wagons and oxen it needs, give a weapon, wear, take off, use.
 - **World**: pin the weather, set and clear flags, faction hostility toward the player, commit or pardon crimes, be stopped by the guards at a gate, crossing states.
 - **Quests**: start, abandon, or jump any quest to any stage.
 - **Combat**: force a road encounter, meet or hunt any beast, end a fight at once, auto-resolve, lift haunts, have robbers stop the party on the road, turn perilous roads on or off, have the party taken captive or let go.
@@ -202,6 +203,7 @@ Inside `varif-core/src`:
 | `knowledge.rs` | What the player knows: known crossings and explored map cells |
 | `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; off-road travel to a road searches the same costs) |
 | `camp_ground.rs` | Room for a camp: where its fires, tents, wagons and animals stand on the generated ground, and what to say when there is no room |
+| `provisions.rs` | What the company eats, drinks, burns and sleeps under, how long its stores last, and how many wagons it needs |
 | `camp_seats.rs` | Who sits where round the camp's fires, by how they regard the player |
 | `stable.rs` | The horses, oxen and wagons the party owns: what each way of travelling takes, where a wagon was left, how much the party can carry, and what an old save is given |
 | `trade.rs` | Goods, prices, merchants and how their stalls refill; `command/trade.rs` closes a deal |
@@ -419,12 +421,12 @@ These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
   - On foot: a league an hour on a road, 2/3 of that on open ground and 1/2 on rough ground. Casimir set these.
   - On horseback: 2 on a road, 1.5 on open ground and 2/3 on rough ground.
   - By caravan: 1.25 on a road, 1/2 on open ground and 1/4 on rough ground.
-  - Riding takes a horse for each member, and a caravan of the party's own a wagon and two oxen. Stables in Maphlamar, Sthepenhall and Yhlgrym sell all three. The dev menu can set any mode.
+  - Riding takes a horse for each member, and a caravan of the party's own a wagon and two oxen. It drives as many wagons as it has pairs of oxen, and leaves the rest standing. Stables in Maphlamar, Sthepenhall and Yhlgrym sell all three. The dev menu can set any mode.
   - Neither horse, ox nor wagon can pass the cliff at the falls. There are stables above and below it. Goods beyond 40 a person go by pulley, a copper for each 100 weight.
 - **Fatigue,** by the game minute.
   - On foot it is half a point an hour, and on horseback or by caravan a quarter.
   - Those are times 100% on a road, 150% on open ground and 200% on rough ground.
-  - A night in camp recovers 5 points, none for whoever keeps the night watch, and a night at an inn or a residence recovers 15.
+  - A night in camp recovers 5 points, none for whoever keeps the night watch, and a night at an inn or a residence recovers 15. Where some lack a tent, up to half of the 5 is lost. What runs short is shared out: food for half the company costs everyone half of what no food does. An inn feeds those it has beds for; the rest eat from the stores.
   - A rough halt recovers half of that, with no fire. Hunger never takes the last point, so nobody is stuck where they lie.
 - **Time spent.** Pitching camp takes an hour, a night's rest eight, and packing up an hour. A wait is from 1 to 24 hours. A travel order or a wait that would pass a road encounter stops there.
 - **In town.**

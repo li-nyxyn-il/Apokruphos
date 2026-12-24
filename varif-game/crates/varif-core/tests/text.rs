@@ -6,6 +6,7 @@ use common::FIRST_LEG;
 use varif_core::combat::{ActorKey, CombatEvent, Struck};
 use varif_core::text::{camp_note, combat_line, event_line};
 use varif_core::{load_world, Command, GameMinutes, TimeMode, World};
+use varif_core::{Night, Portion};
 
 fn first_leg() -> World {
     load_world(FIRST_LEG).expect("the first leg data should load")
@@ -64,7 +65,7 @@ fn a_session_on_the_first_leg_reads_as_pinned() {
         "  2 Jackalope on the road, keeping their distance.",
         "The party travels 1 league in 1 hour. It stops with 44 leagues left to Hylvynhani Falls. Fatigue: The Pylgrym 100, Donold Audsen 100.",
         "The party makes camp beside the road. An hour passes.",
-        "The party sleeps eight hours in camp beside the road. Uses food, water, wood. Fatigue: The Pylgrym 100, Donold Audsen 100.",
+        "The party sleeps eight hours in camp beside the road. Uses 2 food, 2 water, 1 wood. Fatigue: The Pylgrym 100, Donold Audsen 100.",
         "The night's rest restores resilience: The Pylgrym 105.",
         "The Pylgrym's Food, consumed, restores 10 health.",
         "The party packs up the camp beside the road. An hour passes.",
@@ -112,11 +113,28 @@ fn camp_lines_name_the_place_and_each_penalty() {
         "The party packs up the camp at Hylvynhani Falls. An hour passes."
     );
     // The camp note names each penalty from the rules.
+    let all = Portion { had: 4, need: 4 };
+    let some = Portion { had: 2, need: 4 };
+    let none = Portion { had: 0, need: 4 };
+    let one = Portion { had: 1, need: 1 };
+    let night = Night {
+        food: all,
+        water: all,
+        wood: one,
+        shelter: all,
+    };
+    assert_eq!(camp_note(&night), " Uses 4 food, 4 water, 1 wood.");
+    let night = Night {
+        food: some,
+        water: none,
+        wood: Portion { had: 0, need: 1 },
+        shelter: some,
+    };
     assert_eq!(
-        camp_note(true, false, false),
-        " Uses food. No water: 5 health. No wood for a fire: 5 resilience."
+        camp_note(&night),
+        " Uses 2 food. Food for 2 of 4: 3 fatigue. No water: 5 health. \
+         No wood for a fire: 5 resilience. Tents for 2 of 4: a poor night's rest."
     );
-    assert_eq!(camp_note(true, true, true), " Uses food, water, wood.");
 }
 
 /// An encounter forced in a town has the town at both ends.

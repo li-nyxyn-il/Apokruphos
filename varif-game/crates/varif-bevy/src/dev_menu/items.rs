@@ -100,6 +100,15 @@ pub(super) fn items_tab(
             );
         }
     });
+    ui.strong("Stock the company");
+    ui.horizontal(|ui| {
+        ui.add(egui::DragValue::new(&mut menu.store_days).range(0..=365));
+        let button = ui.button("days of stores, with tents and wagons");
+        if button.clicked() {
+            let days = menu.store_days;
+            debug(out, DebugCommand::Provision { days });
+        }
+    });
     ui.strong("Give a weapon");
     ui.horizontal_wrapped(|ui| {
         for good in &trade_book().goods {
