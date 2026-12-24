@@ -1,0 +1,47 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "What Kinds Are There?" (data/quests/maikah-kinds.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "maikah-kind-robbed",
+    manner: Sit,
+    with: ["maikah-umbryhelm"],
+    when: All([
+        Any([QuestAt(quest: "maikah-kinds", stage: "first"), QuestAt(quest: "maikah-kinds", stage: "second"), QuestAt(quest: "maikah-kinds", stage: "third")]),
+        Camp(Lately(Robbery)),
+        Not(Flag("maikah-kind-robbed")),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "I've been robbed three times now, counting this one. The other two I was by myself. So is it a kind? Or is it only bad luck?",
+            choices: [
+                (text: "It's a kind. Robbers are in all the best stories.", actions: [SetFlag("maikah-kind-robbed"), Signal(quest: "maikah-kinds", name: "kind")], next: Some("tell")),
+                (text: "It's the kind where nobody was by himself.", actions: [SetFlag("maikah-kind-robbed"), SetFlag("maikah-kinds-us"), ChangeAttitude(2), Signal(quest: "maikah-kinds", name: "kind")], next: Some("us")),
+                (text: "It's the kind that happens to people like you.", actions: [SetFlag("maikah-kind-robbed"), Show(LaughedAtThem), Signal(quest: "maikah-kinds", name: "kind")], next: Some("mock")),
+            ],
+        ),
+        (
+            key: "tell",
+            line: "They are, aren't they! I never thought of it from the other end. I'd have looked at them harder.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "us",
+            line: "No. I noticed that. I was scared, and then I looked along, and you were all there being scared in a row.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "mock",
+            line: "Oh. Yes. I suppose it does. I'll write that one small.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

@@ -1,0 +1,70 @@
+// What Kinds Are There?: Maikah's own quest (Companions and the Camp, step
+// T12). From the design Casimir approved on 23 Dec 2026: he collects kinds of
+// adventure and asks the player to name each one, and he goes home with
+// stories or finds something worth staying for. The question is his own, from
+// Casimir's first talk with him (data/people/maikah-umbryhelm.ron).
+//
+// Everything said is in the fireside talks "maikah-kinds", "maikah-kind-*"
+// and "maikah-kinds-list" (data/camp/). There are seven things to name, each
+// asked about when it comes about, and any three will do. To add another, copy
+// one of the "maikah-kind-*" files.
+//
+// STAND-IN, for Casimir to rewrite: every line. INVENTED, to change freely:
+// his list, his eleven stones, and what the seven kinds are.
+(
+    key: "maikah-kinds",
+    name: "What Kinds Are There?",
+    kind: Follower("maikah-umbryhelm"),
+    summary: "Maikah is making a list of the kinds of adventure, and wants them named.",
+    notes: "Any three of the seven kinds will do. If one was named for the company, there is a better answer at the end.",
+    start: AtStart,
+    hidden: true,
+    first: "waiting",
+    stages: [
+        (
+            key: "waiting",
+            needs: ["maikah-umbryhelm"],
+            exits: [(trigger: Signal("asked"), to: "first")],
+        ),
+        (
+            key: "first",
+            reveal: true,
+            journal: "Maikah is making a list of the kinds of adventure. When something happens to us, I am to tell him what kind it was. Three will do, he says. Three is a list.",
+            objective: "Name a kind of adventure for Maikah, some evening after something has happened.",
+            needs: ["maikah-umbryhelm"],
+            exits: [(trigger: Signal("kind"), to: "second")],
+        ),
+        (
+            key: "second",
+            journal: "One kind named. Maikah wrote it down with his tongue between his teeth.",
+            objective: "Name a second kind of adventure for Maikah.",
+            needs: ["maikah-umbryhelm"],
+            exits: [(trigger: Signal("kind"), to: "third")],
+        ),
+        (
+            key: "third",
+            journal: "Two kinds named. He has left room for a good many more than three.",
+            objective: "Name a third kind of adventure for Maikah.",
+            needs: ["maikah-umbryhelm"],
+            exits: [(trigger: Signal("kind"), to: "list")],
+        ),
+        (
+            key: "list",
+            journal: "Maikah has his three. He keeps going back to the top of the list, and frowning at it.",
+            objective: "Sit with Maikah.",
+            needs: ["maikah-umbryhelm"],
+            exits: [
+                (trigger: Signal("home"), to: "going"),
+                (trigger: Signal("stay"), to: "stayed"),
+            ],
+        ),
+        (
+            key: "going",
+            journal: "Maikah goes home in the morning.",
+            needs: ["maikah-umbryhelm"],
+            exits: [(trigger: StageAge(days: 0, hours: 8), actions: [GoOnAlone(person: Some("maikah-umbryhelm"))], to: "home")],
+        ),
+        (key: "home", journal: "Maikah went home this morning, with three stories and eleven stones. He turned round to wave until I couldn't tell which way he was facing.", ending: Some(Other("he went home with stories"))),
+        (key: "stayed", journal: "Maikah has left a space on his list. He says it is for the rest of this one.", ending: Some(Succeeded)),
+    ],
+)

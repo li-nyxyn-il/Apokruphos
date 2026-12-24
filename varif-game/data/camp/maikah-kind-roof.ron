@@ -1,0 +1,47 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "What Kinds Are There?" (data/quests/maikah-kinds.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "maikah-kind-roof",
+    manner: Sit,
+    with: ["maikah-umbryhelm"],
+    when: All([
+        Any([QuestAt(quest: "maikah-kinds", stage: "first"), QuestAt(quest: "maikah-kinds", stage: "second"), QuestAt(quest: "maikah-kinds", stage: "third")]),
+        Camp(UnderRoof),
+        Not(Flag("maikah-kind-roof")),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "There's a door. And a wall, and another wall. I've been lying here thinking it's over, and then I thought, no, there's tomorrow. So what's this?",
+            choices: [
+                (text: "The rest between two good parts.", actions: [SetFlag("maikah-kind-roof"), Signal(quest: "maikah-kinds", name: "kind")], next: Some("tell")),
+                (text: "The kind where everybody is in and the door is shut.", actions: [SetFlag("maikah-kind-roof"), SetFlag("maikah-kinds-us"), ChangeAttitude(2), Signal(quest: "maikah-kinds", name: "kind")], next: Some("us")),
+                (text: "It's called an inn, Maikah.", actions: [SetFlag("maikah-kind-roof"), Show(LaughedAtThem), Signal(quest: "maikah-kinds", name: "kind")], next: Some("mock")),
+            ],
+        ),
+        (
+            key: "tell",
+            line: "Like when the man stops to have a drink, and everybody shouts at him to go on. I like that bit.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "us",
+            line: "At home that was just called evening. I didn't know you could take it with you.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "mock",
+            line: "I know what an inn is. I've been thrown out of two.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

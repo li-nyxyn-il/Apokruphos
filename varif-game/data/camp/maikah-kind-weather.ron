@@ -1,0 +1,47 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "What Kinds Are There?" (data/quests/maikah-kinds.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "maikah-kind-weather",
+    manner: Sit,
+    with: ["maikah-umbryhelm"],
+    when: All([
+        Any([QuestAt(quest: "maikah-kinds", stage: "first"), QuestAt(quest: "maikah-kinds", stage: "second"), QuestAt(quest: "maikah-kinds", stage: "third")]),
+        Any([Camp(Sky(Storm)), Camp(Sky(Fog))]),
+        Not(Flag("maikah-kind-weather")),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "I can't see my own feet, and one of them's in a puddle. This has got to be one. What is it?",
+            choices: [
+                (text: "The kind where nobody will believe how bad it was.", actions: [SetFlag("maikah-kind-weather"), Signal(quest: "maikah-kinds", name: "kind")], next: Some("tell")),
+                (text: "The kind where you count heads every hour.", actions: [SetFlag("maikah-kind-weather"), SetFlag("maikah-kinds-us"), ChangeAttitude(2), Signal(quest: "maikah-kinds", name: "kind")], next: Some("us")),
+                (text: "The kind that sensible people miss by staying home.", actions: [SetFlag("maikah-kind-weather"), Show(LaughedAtThem), Signal(quest: "maikah-kinds", name: "kind")], next: Some("mock")),
+            ],
+        ),
+        (
+            key: "tell",
+            line: "I'll have to do it with my arms. Like this. No, bigger.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "us",
+            line: "I've been doing that! I thought I was the only one. I keep getting one too many, and it's me.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "mock",
+            line: "I know. I know they do. I could have been one.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

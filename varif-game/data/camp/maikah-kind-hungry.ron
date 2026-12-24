@@ -1,0 +1,47 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "What Kinds Are There?" (data/quests/maikah-kinds.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "maikah-kind-hungry",
+    manner: Sit,
+    with: ["maikah-umbryhelm"],
+    when: All([
+        Any([QuestAt(quest: "maikah-kinds", stage: "first"), QuestAt(quest: "maikah-kinds", stage: "second"), QuestAt(quest: "maikah-kinds", stage: "third")]),
+        Any([Camp(NoFire), Camp(FoodDays(AtMost(1)))]),
+        Not(Flag("maikah-kind-hungry")),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "So. We're cold, or we're nearly out of supper, or it might be both. What kind is this?",
+            choices: [
+                (text: "The kind that gets better the further off it is.", actions: [SetFlag("maikah-kind-hungry"), Signal(quest: "maikah-kinds", name: "kind")], next: Some("tell")),
+                (text: "The kind where we share the last of it.", actions: [SetFlag("maikah-kind-hungry"), SetFlag("maikah-kinds-us"), ChangeAttitude(2), Signal(quest: "maikah-kinds", name: "kind")], next: Some("us")),
+                (text: "The kind where we eat the boy.", actions: [SetFlag("maikah-kind-hungry"), Show(LaughedAtThem), Signal(quest: "maikah-kinds", name: "kind")], next: Some("mock")),
+            ],
+        ),
+        (
+            key: "tell",
+            line: "Then it'll be very good by the time I'm old. I'll write that. \"Gets better further off.\"",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "us",
+            line: "That's a kind? I thought that was just what you did. All right. It can be both.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "mock",
+            line: "Ha. That's... I'll put down \"cold\". I'll just put down \"cold\".",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)
