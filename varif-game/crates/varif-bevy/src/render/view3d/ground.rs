@@ -381,26 +381,6 @@ pub(crate) fn walk_the_road(
     focus.set_if_neq(next);
 }
 
-/// Puts [`ViewFocus`] where the party is camped while the map is over it, for
-/// a camp pitched from the map: the view may be wherever it last was.
-pub(crate) fn stand_at_camp(
-    world: Option<Res<GameWorld>>,
-    ground: Option<Res<Ground>>,
-    strategy: Res<super::strategy::StrategyView>,
-    focus: Option<ResMut<ViewFocus>>,
-) {
-    let (Some(world), Some(ground), Some(mut focus)) = (world, ground, focus) else {
-        return;
-    };
-    if !world.0.camped || !strategy.active {
-        return;
-    }
-    if let Some(cell) = party_focus(&world.0, &ground.gen).filter(|&cell| cell != focus.cell) {
-        focus.cell = cell;
-        focus.offset = Vec2::ZERO;
-    }
-}
-
 /// Where the free walk stands, from the centre of the party's `cell`, in
 /// cells. On the frame the core takes a step the walk still measures from
 /// the cell it left (it catches up on the next frame), so its place is

@@ -36,6 +36,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::OnceLock;
 
+use crate::camp_seats::CAMP_GROUNDS;
 use crate::chunk::{cells_join, Chunk, BLOCKED, ROAD, STAMP};
 use crate::command::{Command, CommandError, Event};
 use crate::data::WorldFile;
@@ -318,6 +319,8 @@ pub enum BubbleError {
     /// A step goes to a cell the party cannot step to: blocked, too steep,
     /// or in or out of a town anywhere but at a gate.
     CannotStep(WorldCell),
+    /// A step out of the camp the party has pitched.
+    LeavesCamp,
     /// The creature to hunt is not in the bubble, or too far off to see.
     OutOfSight,
     /// The world refused the walk.
@@ -349,6 +352,9 @@ impl fmt::Display for BubbleError {
             BubbleError::CannotStep(cell) => {
                 write!(f, "the party cannot step to cell ({}, {})", cell.x, cell.y)
             }
+            BubbleError::LeavesCamp => {
+                write!(f, "the camp is still standing: pack up to go farther")
+            }
             BubbleError::OutOfSight => write!(f, "there is no such creature in sight"),
             BubbleError::Refused(error) => write!(f, "{error}"),
         }
@@ -358,8 +364,8 @@ impl fmt::Display for BubbleError {
 impl std::error::Error for BubbleError {}
 
 impl Bubble {
-    /// Drops in: the bubble around the party at the world's current minute.
-    /// The world is not changed.
+    /// Drops in: the bubble around the party at the world's current minute,
+    /// at the player's seat when it is camped. The world is not changed.
     pub fn drop_in(world: &World, gen: &WorldGen) -> Result<Bubble, BubbleError> {
         if gen.seed != world.game_seed() {
             return Err(BubbleError::SeedMismatch {
@@ -367,7 +373,8 @@ impl Bubble {
                 ground: gen.seed,
             });
         }
-        let (party, road) = party_cell(world, gen)?;
+        let (halted, road) = party_cell(world, gen)?;
+        let party = world.camp_seat().unwrap_or(halted);
         let centre = party.chunk();
         let chunks: BTreeMap<ChunkCoord, Chunk> = bubble_chunks(centre)
             .into_iter()
@@ -446,7 +453,8 @@ impl Bubble {
     /// How far along the road the party's cell is, as the journey counts it:
     /// the nearest point of the road's line to the cell, as a share of the
     /// line, times the road's length, rounded to the nearest walk-minute and
-    /// held short of the road's end. `None` off the road.
+    /// held short of the road's end. `None` off the road. A camped party is
+    /// where it left the road, wherever in its camp the player walks.
     pub fn walked(&self, world: &World, gen: &WorldGen) -> Result<Option<Distance>, BubbleError> {
         let Some(spot) = &self.road else {
             return Ok(None);
@@ -454,6 +462,9 @@ impl Bubble {
         let journey = world.journey.ok_or(BubbleError::Stale)?;
         if journey.from != spot.from || journey.to != spot.to {
             return Err(BubbleError::Stale);
+        }
+        if world.camped {
+            return Ok(Some(journey.walked));
         }
         let (track, reversed) = journey_track(world, gen, spot.from, spot.to)?;
         let line_length = track.length();
@@ -492,6 +503,8 @@ impl Bubble {
     ///   [`Command::StepOffRoad`], and a step onto any road takes it.
     /// - **In a town**, a step is a [`Command::StepInTown`]. A town is
     ///   entered and left by its gates.
+    /// - **In a camp** the party has pitched, a step goes anywhere in it that
+    ///   nothing stands. The world hears nothing of it and no time passes.
     ///
     /// Then the bubble follows the party: when it steps into another chunk,
     /// that chunk becomes the middle, the chunks still in reach are kept and
@@ -534,6 +547,9 @@ impl Bubble {
         to: WorldCell,
         quarters: Option<u32>,
     ) -> Result<Vec<Event>, BubbleError> {
+        if world.camped {
+            return self.step_in_camp(world, gen, to, quarters);
+        }
         if self.catch_up(world, gen)? {
             return Ok(Vec::new());
         }
@@ -583,6 +599,45 @@ impl Bubble {
             events.extend(self.live(world, passed).unwrap_or_default());
         }
         Ok(events)
+    }
+
+    fn step_in_camp(
+        &mut self,
+        world: &mut World,
+        gen: &WorldGen,
+        to: WorldCell,
+        quarters: Option<u32>,
+    ) -> Result<Vec<Event>, BubbleError> {
+        let here = self.party;
+        if here.x.abs_diff(to.x) + here.y.abs_diff(to.y) != 1 {
+            return Err(BubbleError::NotNextDoor);
+        }
+        let (Some(from_cell), Some(to_cell)) = (self.cell(here), self.cell(to)) else {
+            return Err(BubbleError::CannotStep(to));
+        };
+        let camp = world.camp.as_ref();
+        let taken = camp.is_some_and(|camp| camp.solid().any(|cell| cell == to));
+        if taken || !cells_join(self.stood_on(here, from_cell), to_cell) {
+            return Err(BubbleError::CannotStep(to));
+        }
+        let inside = match camp {
+            Some(camp) => camp.in_its_grounds(to),
+            // A rough halt, or a camp from before camps were laid out.
+            None => {
+                let (halted, _) = party_cell(world, gen)?;
+                let (x, y) = (to.x - halted.x, to.y - halted.y);
+                x.pow(2) + y.pow(2) <= CAMP_GROUNDS.pow(2)
+            }
+        };
+        if !inside {
+            return Err(BubbleError::LeavesCamp);
+        }
+        let passed = quarters
+            .or_else(|| self.step_cost(gen, to))
+            .unwrap_or_default();
+        self.party = to;
+        self.follow(world, gen);
+        self.live(world, passed)
     }
 
     /// The party's own cell as it stands on it. Travel across country and

@@ -11,6 +11,9 @@
 //!   turns the way it goes. Whoever the party is talking to turns to it.
 //! - **Apart.** Several people may stand on one cell. Each keeps a little to
 //!   one side of it ([`keeps_to`]), always the same one.
+//! - **In camp** the company sits by its fires, each in the seat the core
+//!   gives them ([`varif_core::World::camp_seats`]), sunk to a sitter's
+//!   height and facing the flames.
 //! - **Talking.** Someone within [`TALK_REACH`] is offered on a line at the
 //!   foot of the view: [`TALK_KEY`], or a click or tap on them, begins the
 //!   talk. The core still has the last word on who is near enough.
@@ -22,7 +25,9 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::{CellPos, Command, PersonId, World as VarifWorld, WorldCell, SUBCELLS_PER_CELL};
+use varif_core::{
+    CampSeat, CellPos, Command, PersonId, World as VarifWorld, WorldCell, SUBCELLS_PER_CELL,
+};
 
 use super::ground::{GroundOrigin, ViewFocus};
 use super::look::{LookGate, PointerMode};
@@ -63,6 +68,10 @@ pub const JUMP_CELLS: f32 = 8.0;
 /// How far to one side of their cell people keep, in cells. PLACEHOLDER.
 pub const KEEP_APART: f32 = 0.3;
 
+/// How much lower someone's feet are when they sit by a fire, in metres: a
+/// capsule cannot bend. PLACEHOLDER.
+pub const SEAT_DROP: f32 = 0.6;
+
 /// Outline IDs, between the creatures' and the lights' and party's.
 const PERSON_ID_BASE: u16 = 384;
 const PERSON_IDS: u32 = 125;
@@ -84,6 +93,8 @@ pub struct Walker {
     /// Clockwise from north, in radians.
     heading: f32,
     height: f32,
+    /// The way they face while they sit, or `None` for someone on their feet.
+    sits: Option<f32>,
 }
 
 /// From `(a, at)` to `(b, to)` in cells, x east and y south.
@@ -100,6 +111,7 @@ impl Walker {
             left: 0.0,
             heading,
             height: 0.0,
+            sits: None,
         }
     }
 
@@ -164,6 +176,7 @@ pub fn keeps_to(id: PersonId) -> Vec2 {
 pub(crate) struct Spots {
     read_at: Option<(u64, u64)>,
     people: Vec<(PersonId, WorldCell)>,
+    seats: Vec<CampSeat>,
     spots: Vec<(PersonId, (WorldCell, Vec2))>,
 }
 
@@ -184,6 +197,17 @@ impl Spots {
             Some((id, (cell, offset)))
         };
         self.spots = people.iter().filter_map(spot).collect();
+    }
+
+    /// Where `id` is and, for someone by a fire, the way they face.
+    fn of(&self, id: PersonId) -> Option<((WorldCell, Vec2), Option<f32>)> {
+        let seat = self.seats.iter().find(|seat| seat.person == id);
+        if let Some(seat) = seat {
+            let to = way(seat.at, Vec2::ZERO, seat.fire, Vec2::ZERO);
+            return Some(((seat.at, Vec2::ZERO), Some(to.x.atan2(-to.y))));
+        }
+        let found = self.spots.iter().find(|(other, _)| *other == id);
+        found.map(|&(_, at)| (at, None))
     }
 }
 
@@ -227,28 +251,39 @@ pub(crate) fn draw_townsfolk(
     };
     let world = &game.0;
     let on_map = holders.strategy.is_some_and(|s| s.active);
-    let people = match bubble.as_deref().and_then(|b| b.0.as_ref()) {
-        Some(bubble) if !on_map && world.fight.is_none() => bubble.people.as_slice(),
-        _ => &[],
-    };
-    spots.read(world, people);
+    let bubble = bubble.as_deref().and_then(|b| b.0.as_ref());
+    let bubble = bubble.filter(|_| !on_map && world.fight.is_none());
+    spots.read(world, bubble.map_or(&[], |bubble| &bubble.people));
+    if bubble.is_none() {
+        spots.seats.clear();
+    } else if game.is_changed() || spots.seats.is_empty() {
+        // The player has the party's own model.
+        spots.seats = world.camp_seats();
+        spots.seats.retain(|s| Some(s.person) != world.player_id());
+    }
+    let sits = |id: PersonId| spots.seats.iter().any(|seat| seat.person == id);
     let shown = |id: PersonId| {
         world
             .person(id)
-            .is_some_and(|p| !p.dead && !p.in_party && p.captive.is_none())
+            .is_some_and(|p| !p.dead && (sits(id) || !p.in_party && p.captive.is_none()))
     };
     let stream = view.stream.as_deref();
-    let height_under = |walker: &Walker| feet_height(stream?, &walker.place());
+    let height_under = |walker: &Walker| {
+        let sunk = walker.sits.map_or(0.0, |_| SEAT_DROP);
+        Some(feet_height(stream?, &walker.place())? - sunk)
+    };
     let mut drawn = Vec::new();
     for (entity, person, mut walker, mut transform) in &mut models {
-        let spot = spots.spots.iter().find(|(id, _)| *id == person.0);
-        let Some(&(id, spot)) = spot.filter(|(id, _)| shown(*id)) else {
+        let id = person.0;
+        let Some((spot, sits)) = spots.of(id).filter(|_| shown(id)) else {
             commands.entity(entity).despawn();
             continue;
         };
         drawn.push(id);
         let mut now = *walker;
         now.follow(spot, time.delta_secs());
+        now.sits = sits;
+        now.heading = sits.unwrap_or(now.heading);
         if let (true, Some(focus)) = (world.conversation == Some(id), view.focus.as_deref()) {
             let to_party = -now.cells_from(focus);
             if to_party != Vec2::ZERO {
@@ -259,12 +294,18 @@ pub(crate) fn draw_townsfolk(
         walker.set_if_neq(now);
         transform.set_if_neq(now.standing(*origin));
     }
-    for &(id, spot) in &spots.spots {
+    let seated = spots.seats.iter().map(|seat| seat.person);
+    for id in seated.chain(spots.spots.iter().map(|&(id, _)| id)) {
         if drawn.contains(&id) || !shown(id) {
             continue;
         }
+        let Some((spot, sits)) = spots.of(id) else {
+            continue;
+        };
+        drawn.push(id);
         let heading = (id.0 % 8) as f32 * std::f32::consts::FRAC_PI_4;
-        let mut walker = Walker::at(spot, heading);
+        let mut walker = Walker::at(spot, sits.unwrap_or(heading));
+        walker.sits = sits;
         // Nobody stands on ground that is not drawn yet.
         let Some(height) = height_under(&walker) else {
             continue;

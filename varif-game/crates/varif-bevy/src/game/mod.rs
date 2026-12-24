@@ -6,6 +6,7 @@
 //! the sync stage brings the ECS in line with the world, and
 //! presentation draws it (design, "The sync layer").
 
+pub mod camp_plan;
 pub mod clock;
 pub mod commands;
 pub mod index;

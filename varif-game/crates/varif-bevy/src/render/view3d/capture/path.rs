@@ -44,6 +44,8 @@ pub struct Path {
     pub look: f32,
     pub turn: f32,
     pub pitch: f32,
+    /// How many are camped there, or 0 for no camp.
+    pub camp: u32,
     pub limits: Limits,
 }
 
@@ -87,12 +89,13 @@ const STANDING: Path = Path {
     look: 0.0,
     turn: 0.0,
     pitch: 12.0,
+    camp: 0,
     limits: STILL,
 };
 
 /// Every path, in the order they are played. The speeds, turns and the
 /// still paths' length are the spec's; the other lengths are PLACEHOLDER.
-pub const PATHS: [Path; 10] = [
+pub const PATHS: [Path; 11] = [
     Path {
         id: "S0-third",
         what: "still, third person",
@@ -134,6 +137,16 @@ pub const PATHS: [Path; 10] = [
         what: "orbit at 30 deg/s",
         seconds: 12.0,
         turn: 30.0,
+        limits: BRISK,
+        ..STANDING
+    },
+    // To set beside R1, which is the same view without the camp.
+    Path {
+        id: "C1",
+        what: "orbit a camp of 50 at 30 deg/s",
+        seconds: 12.0,
+        turn: 30.0,
+        camp: 50,
         limits: BRISK,
         ..STANDING
     },

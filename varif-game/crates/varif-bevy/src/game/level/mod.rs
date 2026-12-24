@@ -14,6 +14,7 @@ use varif_core::{
     travel_toward, Bubble, BubbleError, PlaceId, World as VarifWorld, WorldCell, WorldGen,
 };
 
+use super::camp_plan::CampPlan;
 use super::commands::{apply_commands, CommandRefused, CoreEvent};
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
@@ -99,9 +100,9 @@ fn nearest_game(bubble: &Bubble) -> Option<varif_core::MobUid> {
 }
 
 /// True when [`Bubble::drop_in`] can succeed for `world` on `gen` without
-/// blocking on camp, conversation, or combat.
+/// blocking on conversation or combat.
 pub fn can_drop_in(world: &VarifWorld, gen: &WorldGen) -> bool {
-    if world.camped || world.conversation.is_some() || world.fight.is_some() {
+    if world.conversation.is_some() || world.fight.is_some() {
         return false;
     }
     if world.off_road.is_some() {
@@ -434,13 +435,14 @@ struct LevelState<'w> {
 /// - `H` (while dropped in): hunt the nearest animal in sight ([`LevelAction::Hunt`]).
 /// - `Space`: skip playback (`HudAction::Skip`) while playback is busy without a card.
 /// - `WASD` / arrows (while dropped in): walk freely along the camera heading
-///   ([`FreeWalk`]), sending the core a step at each cell crossed.
+///   ([`FreeWalk`]), sending the core a step at each cell crossed. While a
+///   camp's outline shows, they shift it instead ([`CampPlan`]).
 fn read_level_keys(
     state: LevelState,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     time: Res<Time>,
     rig: Option<Res<CameraRig>>,
-    mut walk: ResMut<FreeWalk>,
+    (mut walk, plan): (ResMut<FreeWalk>, Option<ResMut<CampPlan>>),
     mut hud_actions: MessageWriter<HudAction>,
     mut level_actions: MessageWriter<LevelAction>,
 ) {
@@ -507,16 +509,21 @@ fn read_level_keys(
     let Some(way) = walk_direction(forward, right, yaw) else {
         return;
     };
-    walk.way = Some(way);
     let sprint = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let rate = WALK_CELLS_PER_SECOND * if sprint { WALK_SPRINT } else { 1.0 };
+    let motion = way * rate * time.delta_secs();
+    if let Some(mut plan) = plan.filter(|plan| plan.is_showing()) {
+        plan.shift(motion);
+        return;
+    }
+    walk.way = Some(way);
     let active = bubble.0.as_ref();
     let cost = |cell| {
         active
             .zip(ground.as_deref())
             .and_then(|(active, ground)| active.step_cost(&ground.gen, cell))
     };
-    match walk.advance(way * rate * time.delta_secs(), cost) {
+    match walk.advance(motion, cost) {
         Some((to, Some(quarters))) => {
             level_actions.write(LevelAction::StepPaying(to, quarters));
         }
@@ -593,7 +600,8 @@ struct LevelOutcome<'w> {
 }
 
 /// Applies [`LevelAction`]s to [`ActiveBubble`] and [`GameWorld`], and keeps
-/// [`ActiveBubble`] consistent with world loads, title exits, and camping.
+/// [`ActiveBubble`] consistent with world loads, title exits, and camping: a
+/// party that pitches camp on the ground stays there, at its own fire.
 fn apply_level_actions(
     reads: LevelReads,
     writes: LevelWrites,
@@ -601,6 +609,7 @@ fn apply_level_actions(
     outcome: LevelOutcome,
     mut seen_generation: Local<Option<u32>>,
     mut auto_dropped_for_mode: Local<bool>,
+    mut was_camped: Local<bool>,
 ) {
     let LevelReads {
         view,
@@ -625,6 +634,7 @@ fn apply_level_actions(
         *seen_generation = Some(current_gen);
         bubble.0 = None;
         *auto_dropped_for_mode = false;
+        *was_camped = game.0.camped;
     }
 
     // A loaded save's bubble (step 70), once the loaded world's ground is
@@ -656,9 +666,18 @@ fn apply_level_actions(
         }
     }
 
-    // Pull out automatically if the party camped or entered the title/editor.
+    // Pitching a camp puts the player at their seat in it, and packing up
+    // puts the party back where it halted.
+    let pitched_or_packed = std::mem::replace(&mut *was_camped, game.0.camped) != game.0.camped;
+    if let (true, Some(active), Some(ground)) = (pitched_or_packed, bubble.0.as_mut(), ready) {
+        if let Ok(there) = Bubble::drop_in(&game.0, &ground.gen) {
+            *active = there;
+        }
+    }
+
+    // Pull out automatically if the party entered the title/editor.
     let mode_val = mode.as_deref().map(|m| *m.get());
-    if game.0.camped || matches!(mode_val, Some(Mode::Title | Mode::Editor)) {
+    if matches!(mode_val, Some(Mode::Title | Mode::Editor)) {
         if bubble.0.is_some() {
             bubble.0 = None;
         }
@@ -668,10 +687,11 @@ fn apply_level_actions(
     }
 
     // In 3D view, automatically drop into a town with a grid when first leaving
-    // the title screen so the player starts standing in Sthepenhall.
+    // the title screen so the player starts standing in Sthepenhall, or into a
+    // camp that a save was made in.
     if view.as_deref() == Some(&View::ThreeD)
         && !*auto_dropped_for_mode
-        && mode_val == Some(Mode::Place)
+        && matches!(mode_val, Some(Mode::Place | Mode::Camp))
         && !map_open.as_deref().is_some_and(|m| m.0)
         && bubble.0.is_none()
     {
@@ -697,7 +717,7 @@ fn apply_level_actions(
                 if busy || bubble.0.is_some() {
                     continue;
                 }
-                if game.0.camped || game.0.conversation.is_some() || game.0.fight.is_some() {
+                if game.0.conversation.is_some() || game.0.fight.is_some() {
                     if let Some(note) = note.as_mut() {
                         note.0 = Some("Cannot drop in right now.".to_string());
                     }

@@ -92,7 +92,7 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - After winning, choose a fate (**Kill**, **Rob**, **Capture** or **Leave**) for each fallen foe. **Capture** shows only while a companion is free to watch them.
 
 **The other buttons:**
-- **Make camp**, **Rest** and **Pack up** handle the night on the road. With wood in the packs, **Night watch** in camp says who sits up by the fire; each press passes it to the next of the party, then to nobody. A camp needs level, dry, clear ground off the road, more of it the more of you there are. Where there is too little, the game says how many would fit and where there is room, and **Rough halt** appears: a night with no tents and no fire, for half the rest.
+- **Make camp**, **Rest** and **Pack up** handle the night on the road. With wood in the packs, **Night watch** in camp says who sits up by the fire; each press passes it to the next of the party, then to nobody. A camp needs level, dry, clear ground off the road, more of it the more of you there are. Where there is too little, the game says how many would fit and where there is room, and **Rough halt** appears: a night with no tents and no fire, for half the rest. On the ground in the 3D view, **Make camp** first shows an outline of where the camp would stand. The walking keys shift it while you stand still, **Pitch here** agrees to it and **Not here** drops it. The camp then stands in the world, its fires, tents, wagons and animals growing with the company, who sit round the fires. You can walk about in it and talk to them, but not past its edge: **Pack up** first.
 - **Captives** shows while you have any: who watches each, and letting them go, taking them in or killing them. A guard or a magistrate takes one in a talk, and so do their own people, for a ransom.
 - **The dead** shows while someone lies dead where you are, or you carry them: bury or burn them, raise a tomb or keep an urn, take them with you, bring them home, or take what they carried.
 - **Clock** switches between turn-based time and real time.
@@ -201,6 +201,7 @@ Inside `varif-core/src`:
 | `knowledge.rs` | What the player knows: known crossings and explored map cells |
 | `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; off-road travel to a road searches the same costs) |
 | `camp_ground.rs` | Room for a camp: where its fires, tents, wagons and animals stand on the generated ground, and what to say when there is no room |
+| `camp_seats.rs` | Who sits where round the camp's fires, by how they regard the player |
 | `stable.rs` | The horses, oxen and wagons the party owns: what each way of travelling takes, where a wagon was left, how much the party can carry, and what an old save is given |
 | `trade.rs` | Goods, prices, merchants and how their stalls refill; `command/trade.rs` closes a deal |
 | `arms.rs` | What weapon someone takes up when a fight begins or they join the party, from `data/arms.ron` |

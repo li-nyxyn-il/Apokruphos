@@ -2,48 +2,6 @@
 
 use super::*;
 
-/// How the party's camp is seen: on the ground where it was pitched, or on
-/// the map, whichever it was pitched from, until the map is toggled.
-#[derive(SystemParam)]
-pub(crate) struct CampView<'w, 's> {
-    bubble: Option<Res<'w, crate::game::level::ActiveBubble>>,
-    toggles: MessageReader<'w, 's, HudAction>,
-    level: Option<MessageWriter<'w, LevelAction>>,
-    was_camped: Local<'s, bool>,
-    /// Packed up on the ground, and not yet dropped back in there.
-    leaving: Local<'s, bool>,
-}
-
-impl CampView<'_, '_> {
-    /// Whether the map shows, given that it `showed` last frame, or `None`
-    /// when the camp has no say in it.
-    fn map_shows(&mut self, showed: bool, camped: bool, busy: bool) -> Option<bool> {
-        let dropped_in = self.bubble.as_ref().is_some_and(|b| b.is_dropped_in());
-        let toggles = self
-            .toggles
-            .read()
-            .filter(|action| **action == HudAction::ToggleMap)
-            .count();
-        let packed_up = std::mem::replace(&mut *self.was_camped, camped) && !camped;
-        if camped {
-            *self.leaving = false;
-            return Some(showed != (toggles % 2 == 1));
-        }
-        *self.leaving = (*self.leaving || (packed_up && !showed)) && !dropped_in;
-        if !*self.leaving {
-            return None;
-        }
-        // Drop back in once packing up has played.
-        if !busy {
-            *self.leaving = false;
-            if let Some(level) = self.level.as_mut() {
-                level.write(LevelAction::DropIn);
-            }
-        }
-        Some(false)
-    }
-}
-
 /// Updates [`StrategyView::active`] from [`ActiveBubble`] (when [`LevelPlugin`]
 /// is present) or `Mode`, `MapOpen`, `PlaybackQueue` and `M` in standalone
 /// harnesses.
@@ -54,7 +12,7 @@ pub(crate) fn sync_strategy_active(
     queue: Option<Res<PlaybackQueue>>,
     mut map_open: Option<ResMut<MapOpen>>,
     mut strategy: ResMut<StrategyView>,
-    mut camp: CampView,
+    bubble: Option<Res<crate::game::level::ActiveBubble>>,
 ) {
     let mode_val = mode.as_deref().map(|m| *m.get());
     let talking = world
@@ -63,14 +21,10 @@ pub(crate) fn sync_strategy_active(
     let card_open = queue.as_deref().is_some_and(|q| q.0.card().is_some());
     let busy = queue.as_deref().is_some_and(|q| q.0.busy());
 
-    if let Some(dropped_in) = camp.bubble.as_ref().map(|b| b.is_dropped_in()) {
+    if let Some(dropped_in) = bubble.map(|b| b.is_dropped_in()) {
         let active = match mode_val {
             Some(Mode::Title | Mode::Editor) => false,
-            Some(_) => {
-                let camped = world.as_deref().is_some_and(|w| w.0.camped);
-                camp.map_shows(strategy.active, camped, busy)
-                    .unwrap_or(!dropped_in)
-            }
+            Some(_) => !dropped_in,
             None => !dropped_in && strategy.manual_open,
         };
         if strategy.active != active {

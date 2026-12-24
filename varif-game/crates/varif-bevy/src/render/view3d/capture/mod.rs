@@ -56,7 +56,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{PresentMode, PrimaryWindow};
 use bevy::winit::WinitSettings;
-use varif_core::{SkyState, TimeMode, World as VarifWorld, WorldCell};
+use varif_core::{plan_camp, SkyState, TimeMode, World as VarifWorld, WorldCell, WorldGen};
 
 use self::path::{stand, trial_paths, Path, Spot, Stand, PATHS};
 use self::report::{flicker_kind, frames_csv, report, Measured};
@@ -167,7 +167,7 @@ impl Plugin for CapturePlugin {
                     .chain()
                     .in_set(GameSet::Presentation)
                     .after(super::rig::steer_rig)
-                    .after(super::ground::stand_at_camp)
+                    .after(super::ground::walk_the_road)
                     .before(super::ground::keep_origin_near)
                     .run_if(resource_exists::<GameWorld>),
             )
@@ -524,6 +524,32 @@ impl PlayedOn<'_, '_> {
     }
 }
 
+/// Pitches a camp round the party at `cell`, for the player and as many more
+/// like the first of the others as make `people`, or takes it away again.
+fn pitch_for(world: &mut VarifWorld, gen: &WorldGen, cell: WorldCell, people: u32) {
+    let extra = |key: &str| key.starts_with(CAMPER);
+    world.people.retain(|person| !extra(&person.key));
+    (world.camped, world.camp) = (false, None);
+    let like = world.people.iter().find(|person| !person.is_player());
+    let (Some(like), true) = (like.cloned(), people > 0) else {
+        return;
+    };
+    while (world.party_ids().len() as u32) < people {
+        let mut camper = like.clone();
+        camper.key = format!("{CAMPER}{}", world.people.len());
+        camper.in_party = true;
+        world.people.push(camper);
+    }
+    if let Ok(layout) = plan_camp(world, gen, Some(cell)) {
+        (world.camped, world.camp) = (true, Some(layout));
+    } else {
+        warn!("There is no room for a camp of {people} to capture.");
+    }
+}
+
+/// How the keys of the people who are only there to be captured begin.
+const CAMPER: &str = "capture camper ";
+
 /// Puts the party and the camera where the path has them this frame, and
 /// goes on to the next.
 fn play(
@@ -554,6 +580,9 @@ fn play(
         Spot::Road => road,
         Spot::Wall => wall,
     };
+    if *started != Some(index) {
+        pitch_for(&mut game.0, &ground.gen, at.cell, path.camp);
+    }
     if game.0.hour != path.hour {
         game.0.hour = path.hour;
     }
