@@ -2,24 +2,21 @@
 //! to each of its endings, and what a quest can do in an evening.
 
 mod common;
+use common::own_quest::{self, debug, nights, who};
 use varif_core::{
-    load_world_with_quests, read_quests_dir, Answer, Command, CommandError, DebugCommand, Event,
-    GameMinutes, GameSave, ItemType, Outcome, PersonId, Reason, TerrainEdits, World,
+    Command, CommandError, DebugCommand, Event, GameSave, ItemType, Outcome, PersonId, Reason,
+    TerrainEdits, World,
 };
 
 const QUEST: &str = "jhonnohj-letter";
 const LETTER: &str = "Jhonnohj's Letter";
 
-fn debug(world: &mut World, command: DebugCommand) -> Vec<Event> {
-    world.apply(Command::Debug(command)).unwrap()
-}
-
 fn jhonnohj(world: &World) -> PersonId {
-    world.person_by_key("jhonnohj").unwrap()
+    who(world, "jhonnohj")
 }
 
 fn stage(world: &World) -> &str {
-    &world.quest_state(QUEST).unwrap().stage
+    own_quest::stage(world, QUEST)
 }
 
 fn regard(world: &World) -> u32 {
@@ -27,75 +24,15 @@ fn regard(world: &World) -> u32 {
 }
 
 fn like(world: &mut World, index: u32) {
-    let person = jhonnohj(world);
-    let command = Command::SetAttitude { person, index };
-    world.apply(command).unwrap();
+    own_quest::like(world, "jhonnohj", index);
 }
 
-/// A camp just out of Atzhaim with Jhonnohj, who thinks well of the player.
 fn camp() -> World {
-    let factions = include_str!("../../../data/factions.ron");
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/quests");
-    let quests = read_quests_dir(&dir).unwrap();
-    let people = common::people();
-    let mut world =
-        load_world_with_quests(common::FIRST_LEG, Some(factions), &people, &quests).unwrap();
-    common::without_encounters(&mut world);
-    let person = jhonnohj(&world);
-    if !world.person(person).unwrap().in_party {
-        debug(&mut world, DebugCommand::JoinParty { person });
-    }
-    let to = world.find_place("falls").unwrap();
-    let time = GameMinutes::from_hours(1);
-    world.apply(Command::Travel { to, time }).unwrap();
-    let near = world.find_place("atzhaim").unwrap();
-    let road = world.journey.as_mut().unwrap();
-    road.from = near;
-    road.walked = Default::default();
-    debug(&mut world, DebugCommand::Provision { days: 60 });
-    like(&mut world, 70);
-    world.apply(Command::MakeCamp).unwrap();
-    world
+    own_quest::camp_with("jhonnohj", "atzhaim")
 }
 
-fn sit(world: &mut World) {
-    let person = jhonnohj(world);
-    world.apply(Command::SitWith { person }).unwrap();
-}
-
-/// Gives these answers, in turn, and leaves the talk.
-fn say(world: &mut World, answers: &[&str]) {
-    for answer in answers {
-        let options = world.dialogue_options(world.conversation.unwrap());
-        let line = options
-            .iter()
-            .position(|o| o.text.contains(answer))
-            .unwrap_or_else(|| panic!("no answer has {answer:?}: {options:?}"));
-        world.apply(Command::Say { line }).unwrap();
-    }
-    if world.conversation.is_some() {
-        world.apply(Command::EndConversation).unwrap();
-    }
-}
-
-/// Sleeps this many nights in camp, with an evening to spend after the last.
-/// Whoever asks to leave is let go.
-fn nights(world: &mut World, nights: u32) -> Vec<Event> {
-    let mut events = Vec::new();
-    for _ in 0..nights {
-        if world.asking.is_some() {
-            let answer = Command::AnswerCompanion(Answer::LetGo);
-            events.extend(world.apply(answer).unwrap());
-        }
-        let before = world.absolute_minute();
-        events.extend(world.apply(Command::Rest).unwrap());
-        assert!(world.absolute_minute() > before, "nobody slept: {events:?}");
-        world.apply(Command::Wait { hours: 14 }).unwrap();
-        if !world.camped {
-            events.extend(world.apply(Command::MakeCamp).unwrap());
-        }
-    }
-    events
+fn sit(world: &mut World, answers: &[&str]) {
+    own_quest::sit(world, "jhonnohj", answers);
 }
 
 fn seal() -> Command {
@@ -121,16 +58,14 @@ fn alone(world: &World) {
 /// Shown the letter and left to himself.
 fn let_be() -> World {
     let mut world = camp();
-    sit(&mut world);
-    say(&mut world, &["your own business"]);
+    sit(&mut world, &["your own business"]);
     assert_eq!(stage(&world), "let-be");
     world
 }
 
 fn pressed() -> World {
     let mut world = camp();
-    sit(&mut world);
-    say(&mut world, &["Who is it for?", "Who gave it to you?"]);
+    sit(&mut world, &["Who is it for?", "Who gave it to you?"]);
     assert_eq!(stage(&world), "guarded");
     world
 }
@@ -175,8 +110,7 @@ fn left_alone_he_asks_the_player_to_carry_it() {
     assert!(!world.quest_state(QUEST).unwrap().stage.is_empty());
     nights(&mut world, 4);
     assert_eq!(stage(&world), "ready");
-    sit(&mut world);
-    say(&mut world, &["What do you want", "I'll carry it."]);
+    sit(&mut world, &["What do you want", "I'll carry it."]);
     assert_eq!(stage(&world), "trusted");
     assert_eq!(
         world.quest_state(QUEST).unwrap().outcome,
@@ -197,12 +131,10 @@ fn left_alone_he_asks_the_player_to_carry_it() {
 fn the_offer_can_wait_and_be_refused() {
     let mut world = let_be();
     nights(&mut world, 4);
-    sit(&mut world);
-    say(&mut world, &["What do you want", "Let me think"]);
+    sit(&mut world, &["What do you want", "Let me think"]);
     assert_eq!(stage(&world), "ready");
     nights(&mut world, 1);
-    sit(&mut world);
-    say(&mut world, &["What do you want", "it's your road"]);
+    sit(&mut world, &["What do you want", "it's your road"]);
     assert_eq!(stage(&world), "leaving");
     let events = nights(&mut world, 1);
     let gone = |e: &Event| matches!(e, Event::WentOnAlone { .. });
@@ -215,8 +147,7 @@ fn pressed_he_goes_north_unless_it_is_mended() {
     let mut world = pressed();
     let mut mended = world.clone();
     nights(&mut mended, 1);
-    sit(&mut mended);
-    say(&mut mended, &["shouldn't have pressed"]);
+    sit(&mut mended, &["shouldn't have pressed"]);
     assert_eq!(stage(&mended), "let-be");
 
     nights(&mut world, 12);
@@ -227,8 +158,7 @@ fn pressed_he_goes_north_unless_it_is_mended() {
 fn he_knows_when_the_seal_is_broken_and_stays_if_told() {
     let mut world = found_out();
     let before = regard(&world);
-    sit(&mut world);
-    say(&mut world, &["I broke it.", "The bearer does not know"]);
+    sit(&mut world, &["I broke it.", "The bearer does not know"]);
     assert_eq!(stage(&world), "read");
     assert!(regard(&world) < before);
     let person = world.person(jhonnohj(&world)).unwrap();
@@ -246,8 +176,7 @@ fn lied_to_or_ignored_he_goes_north() {
     ] {
         let mut world = world.clone();
         if !answers.is_empty() {
-            sit(&mut world);
-            say(&mut world, &answers);
+            sit(&mut world, &answers);
             assert_eq!(stage(&world), "leaving");
         }
         nights(&mut world, 4);

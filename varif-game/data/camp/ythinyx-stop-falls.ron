@@ -1,0 +1,48 @@
+// STAND-IN words, for Casimir to rewrite. She keeps her counsel: this may tell
+// nothing of who she is, nor why they stop. Part of the quest "The Mountain"
+// (data/quests/ythinyx-mountain.ron). How to write a talk is in
+// donold-awake.ron.
+(
+    key: "ythinyx-stop-falls",
+    manner: Sit,
+    with: ["ythinyx"],
+    when: All([
+        QuestAt(quest: "ythinyx-mountain", stage: "stops"),
+        Camp(Near("falls")),
+        Not(ObjectiveDone(quest: "ythinyx-mountain", objective: "falls")),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "This is one of them. You needn't come down to the water. You can, though.",
+            choices: [
+                (text: "(Wait with her, and say nothing.)", actions: [Show(LeftItUnasked), Signal(quest: "ythinyx-mountain", name: "falls")], next: Some("wait")),
+                (text: "Why here?", when: Not(Flag("ythinyx-asked")), actions: [Show(PressedThem), SetFlag("ythinyx-asked"), Signal(quest: "ythinyx-mountain", name: "falls")], next: Some("once")),
+                (text: "Tell me why we stop, Ythinyx.", when: Flag("ythinyx-asked"), actions: [Show(PressedThem), SetFlag("ythinyx-asked-twice"), Signal(quest: "ythinyx-mountain", name: "falls")], next: Some("twice")),
+            ],
+        ),
+        (
+            key: "wait",
+            line: "There. It's as loud as I remembered. That's all I wanted to know of it.",
+            choices: [
+                (text: "(Go back to the others.)"),
+            ],
+        ),
+        (
+            key: "once",
+            line: "Because it's loud. Nobody can hear what you say here. Not even the one saying it. Don't ask me at the next one.",
+            choices: [
+                (text: "(Say nothing.)"),
+            ],
+        ),
+        (
+            key: "twice",
+            line: "You asked me before. I said a true thing, and it wasn't enough. So I haven't got another.",
+            choices: [
+                (text: "(Say nothing.)"),
+            ],
+        ),
+    ],
+)

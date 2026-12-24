@@ -1,0 +1,55 @@
+// STAND-IN words, for Casimir to rewrite. She keeps her counsel: this may tell
+// nothing of who she is, nor why they stop. Part of the quest "The Mountain"
+// (data/quests/ythinyx-mountain.ron). How to write a talk is in
+// donold-awake.ron.
+(
+    key: "ythinyx-mountain",
+    manner: Sit,
+    with: ["ythinyx"],
+    when: All([
+        Attitude(AtLeast(61)),
+        QuestAt(quest: "ythinyx-mountain", stage: "waiting"),
+        Any([Camp(Near("yhlgrym")), Camp(Land(HighRock)), Camp(Land(Snow))]),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "You can see it from here, if you know which dark part is mountain. I want to ask you for something, and I'd like you not to be curious about it.",
+            choices: [
+                (text: "Ask.", next: Some("ask")),
+                (text: "I can't promise that.", next: Some("promise")),
+            ],
+        ),
+        (
+            key: "promise",
+            line: "No. But you said so, and most don't. I'll ask anyway.",
+            choices: [
+                (text: "Ask, then.", next: Some("ask")),
+            ],
+        ),
+        (
+            key: "ask",
+            line: "Three nights. One by the falls, one at the foot of a leaguestone, whichever you like, and one at Atzhaim. We go that way or we don't. If we do, I'd like to stop.",
+            choices: [
+                (text: "We'll stop.", actions: [Signal(quest: "ythinyx-mountain", name: "agreed")], next: Some("yes")),
+                (text: "Not now, Ythinyx.", next: Some("no")),
+            ],
+        ),
+        (
+            key: "yes",
+            line: "Thank you. You didn't say \"why\". I saw you not say it.",
+            choices: [
+                (text: "(Look at the mountain.)"),
+            ],
+        ),
+        (
+            key: "no",
+            line: "All right. It has waited. It will go on being good at that.",
+            choices: [
+                (text: "(Look at the mountain.)"),
+            ],
+        ),
+    ],
+)

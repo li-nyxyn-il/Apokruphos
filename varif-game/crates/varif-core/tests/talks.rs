@@ -101,6 +101,8 @@ fn arrange(world: &mut World, condition: &Condition, of: PersonId) {
                 .apply(Command::SetAttitude { person: of, index })
                 .unwrap();
         }
+        // Not come about yet, on a new game.
+        Condition::Not(_) => {}
         Condition::QuestAt { quest, stage } => {
             let (quest, stage) = (quest.clone(), stage.clone());
             world
@@ -201,6 +203,8 @@ fn no_talk_gives_ythinyx_away() {
     said.extend(answers.map(|choice| choice.text.as_str()));
     let words = &varif_core::mourning_words().words;
     said.extend(words.iter().map(|word| word.says.as_str()));
+    let quest = include_str!("../../../data/quests/ythinyx-mountain.ron");
+    said.push(quest);
     for line in said {
         let line = line.to_lowercase();
         for name in ["dane", "alynare", "mehania", "phionyx", "cold flame"] {

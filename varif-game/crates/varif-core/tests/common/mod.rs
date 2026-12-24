@@ -1,6 +1,9 @@
 //! The real world data, joined from the files in `data/world` at compile time,
 //! for the tests that play it.
 
+#[allow(dead_code)]
+pub mod own_quest;
+
 /// The world file of `data/world`, as the game reads it.
 pub const FIRST_LEG: &str = varif_core::world_text!(
     include_str!("../../../../data/world/start.ron"),

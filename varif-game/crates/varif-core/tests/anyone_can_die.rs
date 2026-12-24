@@ -172,6 +172,11 @@ fn everyone_can_die_during_the_letter() {
     sweep("jhonnohj-letter");
 }
 
+#[test]
+fn everyone_can_die_during_the_mountain() {
+    sweep("ythinyx-mountain");
+}
+
 /// Whoever a fireside talk needs can die before it is told, and it is then
 /// not told. Nobody can be killed in the middle of one.
 #[test]
@@ -208,7 +213,7 @@ fn everyone_in_a_talk_can_die() {
     }
 }
 
-/// The six sweeps above are every quest there is.
+/// The sweeps above are every quest there is.
 #[test]
 fn every_quest_is_swept() {
     let keys: Vec<String> = world().quests.iter().map(|q| q.key.clone()).collect();
@@ -220,7 +225,8 @@ fn every_quest_is_swept() {
             "sthepenhall-first-augury",
             SALT,
             SEAL,
-            "yhlgrym-initiation"
+            "yhlgrym-initiation",
+            "ythinyx-mountain"
         ],
         "add a sweep for the new quest"
     );

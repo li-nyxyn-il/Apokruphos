@@ -1,0 +1,73 @@
+// The Mountain: Ythinyx's own quest (Companions and the Camp, step T12).
+// From the design Casimir approved on 23 Dec 2026: she asks to stop at three
+// places and never says why, and she stays, or she is gone one morning and
+// has left something behind.
+//
+// She is secretive (Casimir, 23 Dec 2026): nothing here, or in its talks, may
+// tell who she is or what the stops are for. Everything said is in the
+// fireside talks "ythinyx-mountain", "ythinyx-stop-falls",
+// "ythinyx-stop-stone", "ythinyx-stop-atzhaim" and "ythinyx-mountain-last"
+// (data/camp/).
+//
+// STAND-IN, for Casimir to rewrite: every line. INVENTED, to change freely:
+// which three places, what she does at each, and the stone she leaves.
+// PLACEHOLDER: the thirty days she waits, and that asking twice is too often.
+(
+    key: "ythinyx-mountain",
+    name: "The Mountain",
+    kind: Follower("ythinyx"),
+    summary: "Ythinyx asks to stop at three places, and will not say why.",
+    notes: "Asking her why once is forgiven. Asked twice, she is gone after the third stop. Otherwise it is settled by what is said the last evening.",
+    start: AtStart,
+    hidden: true,
+    first: "waiting",
+    stages: [
+        (
+            key: "waiting",
+            needs: ["ythinyx"],
+            exits: [(trigger: Signal("agreed"), to: "stops")],
+        ),
+        (
+            key: "stops",
+            reveal: true,
+            journal: "Ythinyx wants to stop a night at three places: by the falls, at the foot of a leaguestone, and at Atzhaim. She did not say why, and I said yes.",
+            objective: "Sit with Ythinyx on a night at each place.",
+            needs: ["ythinyx"],
+            objectives: [
+                (key: "falls", text: "Stop by the falls", trigger: Signal("falls")),
+                (key: "stone", text: "Stop at the foot of a leaguestone", trigger: Signal("stone")),
+                (key: "atzhaim", text: "Stop at Atzhaim", trigger: Signal("atzhaim")),
+            ],
+            exits: [
+                (trigger: ObjectivesDone, when: Flag("ythinyx-asked-twice"), to: "leaving"),
+                (trigger: ObjectivesDone, to: "after"),
+                (trigger: StageAge(days: 30, hours: 0), to: "leaving"),
+            ],
+        ),
+        (
+            key: "after",
+            journal: "That was the third place. Ythinyx has rolled her blanket, and sits looking at it.",
+            objective: "Sit with Ythinyx.",
+            needs: ["ythinyx"],
+            exits: [
+                (trigger: Signal("stay"), to: "stayed"),
+                (trigger: Signal("go"), to: "leaving"),
+                (trigger: StageAge(days: 5, hours: 0), to: "leaving"),
+            ],
+        ),
+        (
+            key: "leaving",
+            needs: ["ythinyx"],
+            exits: [(
+                trigger: StageAge(days: 0, hours: 8),
+                actions: [
+                    GoOnAlone(person: Some("ythinyx")),
+                    GrantItem((name: "Ythinyx's Stone", type: Goods, weight: 0, value: 0, count: 1, durability: 1, rarity: Basic)),
+                ],
+                to: "gone",
+            )],
+        ),
+        (key: "stayed", journal: "I asked Ythinyx to stay, and gave no reason. She said that was the right number of reasons.", ending: Some(Succeeded)),
+        (key: "gone", journal: "Ythinyx was gone this morning. Nobody heard her go. Where she slept there was a grey stone with a hole worn through it, set on my folded coat so that I would not miss it.", ending: Some(Other("she was gone one morning"))),
+    ],
+)

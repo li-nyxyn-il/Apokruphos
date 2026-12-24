@@ -1,0 +1,48 @@
+// STAND-IN words, for Casimir to rewrite. She keeps her counsel: this may tell
+// nothing of who she is, nor why they stop. Part of the quest "The Mountain"
+// (data/quests/ythinyx-mountain.ron). How to write a talk is in
+// donold-awake.ron.
+(
+    key: "ythinyx-stop-stone",
+    manner: Sit,
+    with: ["ythinyx"],
+    when: All([
+        QuestAt(quest: "ythinyx-mountain", stage: "stops"),
+        Camp(Leaguestone),
+        Not(ObjectiveDone(quest: "ythinyx-mountain", objective: "stone")),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "Put your hand on it. No, flat. It's only a stone. I just didn't want to be the only one doing it.",
+            choices: [
+                (text: "(Wait with her, and say nothing.)", actions: [Show(LeftItUnasked), Signal(quest: "ythinyx-mountain", name: "stone")], next: Some("wait")),
+                (text: "Why here?", when: Not(Flag("ythinyx-asked")), actions: [Show(PressedThem), SetFlag("ythinyx-asked"), Signal(quest: "ythinyx-mountain", name: "stone")], next: Some("once")),
+                (text: "Tell me why we stop, Ythinyx.", when: Flag("ythinyx-asked"), actions: [Show(PressedThem), SetFlag("ythinyx-asked-twice"), Signal(quest: "ythinyx-mountain", name: "stone")], next: Some("twice")),
+            ],
+        ),
+        (
+            key: "wait",
+            line: "Someone carried that here, and stood it up, and went home. I think about the going home.",
+            choices: [
+                (text: "(Go back to the others.)"),
+            ],
+        ),
+        (
+            key: "once",
+            line: "It says how far it is. I wanted to see if the number had changed. It hasn't. Leave it at that, will you?",
+            choices: [
+                (text: "(Say nothing.)"),
+            ],
+        ),
+        (
+            key: "twice",
+            line: "I told you one lie so far on this road, and it was a small one. Ask me again and there will be more.",
+            choices: [
+                (text: "(Say nothing.)"),
+            ],
+        ),
+    ],
+)
