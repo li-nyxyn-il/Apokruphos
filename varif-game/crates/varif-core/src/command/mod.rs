@@ -533,7 +533,15 @@ pub enum Command {
     /// In camp, someone in the party sits up by the fire each night, or
     /// nobody does. Roaming wraiths stay away from a watched camp, and the
     /// watcher recovers no fatigue. It lasts until the camp is packed up.
+    /// `None` ends the watch.
     SetWatch { watcher: Option<PersonId> },
+    /// In camp, `person` takes up `job`, or lays down the one they have. Each
+    /// has one at a time, and whoever has it too many gives it up
+    /// ([`crate::evening`]).
+    SetJob {
+        person: PersonId,
+        job: Option<crate::evening::Job>,
+    },
     /// Those of the company in `people`, up to [`crate::company::GO_WITH`],
     /// go with the player from now on, and the rest stay with the company.
     /// Only where the whole company is together
@@ -739,6 +747,7 @@ impl World {
                     | Command::LiftHaunt { .. }
                     | Command::SpeakRite { .. }
                     | Command::SetWatch { .. }
+                    | Command::SetJob { .. }
                     | Command::GoWith { .. }
                     | Command::Captive(..)
                     | Command::AnswerGuards(..)
@@ -868,6 +877,7 @@ impl World {
             Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::SetWatch { watcher } => self.set_watch(watcher),
+            Command::SetJob { person, job } => self.set_job(person, job),
             Command::GoWith { people } => self.choose_who_goes(&people),
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::Captive(choice) => self.captive(choice),

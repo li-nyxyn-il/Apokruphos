@@ -444,6 +444,7 @@ fn khaska_adds_a_fifth_to_study_and_nothing_to_talk() {
             sheet.set_tongue_level(tongue, 4);
             (sheet.studied_on, sheet.fatigue) = (None, 100);
             let had = sheet.tongue_learned(tongue);
+            world.evening_spent_at = None;
             world.apply(Command::Study { tongue }).unwrap();
             learned += player(&mut world).tongue_learned(tongue) - had;
         }

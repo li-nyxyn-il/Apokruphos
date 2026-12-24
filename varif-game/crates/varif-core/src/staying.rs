@@ -8,7 +8,7 @@
 //! - **A reason** ([`Reason`]) is what a named companion came for. It decides
 //!   what they put up with, and what drives them off. Someone with none feels
 //!   only spirits.
-//! - **Leaving** takes two steps. The morning after something gives way
+//! - **Leaving** takes two steps. The evening after something gives way
 //!   ([`Cause`]) they ask to speak with the player, whose answer
 //!   ([`Answer`]) buys time. If it still holds when that time is up, or
 //!   something gives way again, they are gone in the morning. Whoever thinks
@@ -29,6 +29,7 @@ use crate::calendar::{Date, DAYS_PER_WEEK};
 use crate::captivity::{CaptiveOption, CaptivePage};
 use crate::character::ItemType;
 use crate::command::{Command, CommandError, Event};
+use crate::evening::COOKED_MEAL;
 use crate::ids::PersonId;
 use crate::mythos::Tone;
 use crate::provisions::Night;
@@ -320,6 +321,15 @@ impl World {
         }
     }
 
+    /// Someone cooked for `people`.
+    pub(crate) fn feel_meal(&mut self, people: &[PersonId]) {
+        for id in self.whole_company() {
+            if people.contains(&id) {
+                self.move_spirits(id, COOKED_MEAL, 0);
+            }
+        }
+    }
+
     /// `people` slept in beds, and were fed.
     pub(crate) fn feel_beds(&mut self, people: &[PersonId]) {
         for id in self.followers_now() {
@@ -539,8 +549,8 @@ impl World {
     }
 
     /// The morning after a night's sleep: those who had warned the player are
-    /// gone if it came to nothing, and the next with something to say asks to
-    /// speak.
+    /// gone if it came to nothing. Whoever has something to say keeps it for
+    /// the evening ([`World::evening_word`]).
     pub(crate) fn morning_partings(&mut self, events: &mut Vec<Event>) {
         for id in self.followers_now() {
             self.measure_road(id);
@@ -552,7 +562,6 @@ impl World {
                 }
             }
         }
-        self.someone_asks(events);
     }
 
     /// Whether `id` is gone this morning, and over what: `Some(None)` for
@@ -644,14 +653,15 @@ impl World {
     /// The next person with something to say asks to speak with the player:
     /// a follower who has not warned them yet, or else someone who would come
     /// back.
-    fn someone_asks(&mut self, events: &mut Vec<Event>) {
+    pub(crate) fn someone_asks(&mut self, events: &mut Vec<Event>) {
         self.asking = None;
         if self.fight.is_some() || self.is_held() {
             return;
         }
         let warns = self.followers_now().into_iter().find_map(|person| {
-            let warned = self.has_warned(person);
-            let cause = self.why_leave(person).filter(|_| !warned)?;
+            // Someone who goes without a word tonight has none to say.
+            let silent = self.has_warned(person) || self.people[person.index()].leaving;
+            let cause = self.why_leave(person).filter(|_| !silent)?;
             Some(Asking {
                 person,
                 cause,
@@ -693,6 +703,7 @@ impl World {
             return Err(CommandError::NobodyAsks);
         }
         let today = self.date;
+        self.spend_evening();
         let mut events = vec![Event::CompanionAnswered { person: id, answer }];
         match answer {
             Answer::LetGo => events.extend(self.dismiss(id)?),

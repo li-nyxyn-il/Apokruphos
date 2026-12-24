@@ -25,6 +25,9 @@ impl World {
             return Err(CommandError::NothingToLearn(tongue));
         }
         let fatigue = sheet.fatigue;
+        if self.has_evening() && self.evening_is_spent() {
+            return Err(CommandError::EveningSpent);
+        }
         let lesson = self
             .lessons()
             .into_iter()
@@ -37,6 +40,9 @@ impl World {
             Teacher::Companion(id) => (Some(id), EVENING_HOURS, EVENING_TEACHES),
             Teacher::Nedia => (None, NEDIA_HOURS, NEDIA_TEACHES),
         };
+        if teacher.is_some() {
+            self.spend_evening();
+        }
         if let Some(sheet) = self.people[player.index()].sheet.as_mut() {
             sheet.studied_on = Some(on);
         }

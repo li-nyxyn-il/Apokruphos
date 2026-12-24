@@ -138,6 +138,7 @@ impl World {
         let person = &mut self.people[id.index()];
         person.in_party = false;
         person.stays_back = false;
+        person.camp_job = None;
         person.service = None;
         person.leaving = false;
         person.dismissed = true;

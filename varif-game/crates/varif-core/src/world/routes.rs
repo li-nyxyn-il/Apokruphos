@@ -359,12 +359,12 @@ impl World {
     }
 
     /// Whether wraiths keep out of the camp: it lies at a leaguestone, or
-    /// someone watches by a fire. The fire is the night's wood burning, or
+    /// someone watches by every fire. The fire is the night's wood burning, or
     /// wood the party still has to burn.
     pub fn camp_is_warded(&self) -> bool {
         self.camped
             && (self.at_leaguestone()
-                || self.watching().is_some() && (self.fire_burns() || self.can_burn_a_fire()))
+                || self.watch_is_kept() && (self.fire_burns() || self.can_burn_a_fire()))
     }
 
     /// Whether the camp's fire is still alight.
@@ -381,11 +381,5 @@ impl World {
     /// The living members of the party, the player first.
     pub fn party_ids(&self) -> Vec<PersonId> {
         self.party_members()
-    }
-
-    /// Who keeps the watch, if they are still there to keep it.
-    pub fn watching(&self) -> Option<PersonId> {
-        self.watcher
-            .filter(|id| self.camped && self.party_members().contains(id))
     }
 }

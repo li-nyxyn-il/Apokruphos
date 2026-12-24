@@ -589,6 +589,33 @@ mod tests {
         assert_eq!(panels(&mut app), 0);
     }
 
+    /// The evening in camp has a page too, where the player says who does
+    /// what. It stays up from one choice to the next.
+    #[test]
+    fn the_work_of_a_camp_is_given_out_on_the_evening_page() {
+        let mut world = first_leg();
+        world.camped = true;
+        let mut app = game(world);
+        app.world_mut().write_message(HudAction::Evening);
+        run(&mut app, 3);
+        assert_eq!(panels(&mut app), 1);
+        for job in varif_core::Job::ALL {
+            let gives = |command: &Command| matches!(command, Command::SetJob { job: Some(takes), .. } if *takes == job);
+            let offered = open(&mut app).into_iter().find(gives).unwrap();
+            tap(&mut app, |button| button.0 == offered);
+            assert_eq!(self::world(&app).working(job).len(), 1, "{job:?}");
+            assert_eq!(panels(&mut app), 1);
+            // Free again for the next of them.
+            let Command::SetJob { person, .. } = offered else {
+                unreachable!()
+            };
+            send(&mut app, Command::SetJob { person, job: None });
+        }
+        app.world_mut().write_message(HudAction::Evening);
+        run(&mut app, 3);
+        assert_eq!(panels(&mut app), 0);
+    }
+
     /// A companion who has had enough asks on the same page, which waits for
     /// the player's answer.
     #[test]

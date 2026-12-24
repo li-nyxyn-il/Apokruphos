@@ -178,10 +178,14 @@ impl World {
     /// How many out of 100 of the encounters on this road, at this hour, are
     /// with robbers.
     pub fn robber_share(&self, from: PlaceId, to: PlaceId) -> u32 {
+        self.robber_share_at(from, to, self.hour)
+    }
+
+    fn robber_share_at(&self, from: PlaceId, to: PlaceId, hour: u32) -> u32 {
         let rules = robbers();
         let region = |id| self.place(id).map(|place| place.region.clone());
         let mut share = rules.share;
-        if rules.is_dark(self.hour) {
+        if rules.is_dark(hour) {
             share = share.saturating_mul(rules.night_times);
         }
         if region(from) != region(to) {
@@ -193,21 +197,24 @@ impl World {
     /// Whether what turned up on the road from `from` to `to` today is
     /// robbers, who then stop the party. Nothing when it is animals.
     pub(crate) fn robbers_turn_up(&mut self, from: PlaceId, to: PlaceId) -> Option<Vec<Event>> {
-        // ASSUMPTION: they keep to the roads, leave caravans and their guards alone,
-        // and do not rob their own.
-        if self.journey.is_none() || self.ride.is_some() || self.player_is_a_bandit() {
-            return None;
-        }
-        let road = ordered(from, to);
-        let quiet = |band: &Band| band.road == road && self.date < band.back_on;
-        if self.bands.iter().any(quiet) {
-            return None;
-        }
-        let share = self.robber_share(from, to);
-        if !roll_chance(self.robber_draw(road, &[DRAW_SHARE]), share) {
+        if !self.robbers_wait(from, to, self.hour) {
             return None;
         }
         self.hold_up(from, to)
+    }
+
+    /// Whether, if something turns up on the road from `from` to `to` today
+    /// at `hour`, it is robbers.
+    pub(crate) fn robbers_wait(&self, from: PlaceId, to: PlaceId, hour: u32) -> bool {
+        // ASSUMPTION: they keep to the roads, leave caravans and their guards alone,
+        // and do not rob their own.
+        if self.journey.is_none() || self.ride.is_some() || self.player_is_a_bandit() {
+            return false;
+        }
+        let road = ordered(from, to);
+        let quiet = |band: &Band| band.road == road && self.date < band.back_on;
+        let share = self.robber_share_at(from, to, hour);
+        !self.bands.iter().any(quiet) && roll_chance(self.robber_draw(road, &[DRAW_SHARE]), share)
     }
 
     fn player_is_a_bandit(&self) -> bool {
@@ -325,6 +332,7 @@ impl World {
             in_party: false,
             at_camp: false,
             stays_back: false,
+            camp_job: None,
             noncombatant: false,
             recruitable: false,
             site: None,

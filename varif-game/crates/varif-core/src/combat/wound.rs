@@ -104,8 +104,14 @@ impl Wound {
     /// `days` of healing, each with `tenths` more of a day from tending.
     /// True while the wound is still open.
     pub fn heal(&mut self, days: u32, tenths: u32) -> bool {
-        self.tended += days * tenths;
-        let days = days + self.tended / 10;
+        self.days_left = self.days_left.saturating_sub(days);
+        self.tend(days * tenths)
+    }
+
+    /// Takes `tenths` of a day off it. True while the wound is still open.
+    pub fn tend(&mut self, tenths: u32) -> bool {
+        self.tended += tenths;
+        let days = self.tended / 10;
         self.tended %= 10;
         self.days_left = self.days_left.saturating_sub(days);
         self.days_left > 0

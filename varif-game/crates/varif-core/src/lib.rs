@@ -36,6 +36,7 @@ pub mod dialogue;
 pub mod edits;
 pub mod encounter;
 pub mod ending;
+pub mod evening;
 pub mod faction;
 pub mod fatigue;
 pub mod favor;
@@ -161,6 +162,7 @@ pub use edits::{
     EDITS_DIR, EDITS_FORMAT,
 };
 pub use ending::{ClosingPage, Fallen, Slayer};
+pub use evening::{Job, RoadAhead};
 pub use faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind, FactionRole,
     Hostility, RoleId, Share, BASE_ROLE_WEIGHT, DEFAULT_CHILD_SHARE, DEFAULT_PARENT_SHARE,

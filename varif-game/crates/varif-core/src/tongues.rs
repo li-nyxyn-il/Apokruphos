@@ -209,9 +209,9 @@ impl Character {
 }
 
 impl World {
-    /// The tongues the player could study here and now: in camp from each
-    /// companion fluent in one, and at a nedia those it teaches. Empty once
-    /// the day's lesson is had.
+    /// The tongues the player could study here and now: in camp and at an inn
+    /// from each companion fluent in one while the evening is free, and at a nedia
+    /// those it teaches. Empty once the day's lesson is had.
     pub fn lessons(&self) -> Vec<Lesson> {
         let Some(sheet) = self
             .player_id()
@@ -229,12 +229,14 @@ impl World {
                 lessons.push(Lesson { tongue, teacher });
             }
         };
-        if self.camped {
+        if self.camped || self.has_evening() {
             // A rough halt has no evening.
-            let party = if self.rough_halt {
+            let party = if !self.has_evening() || self.evening_is_spent() {
                 Vec::new()
-            } else {
+            } else if self.camped {
                 self.party_members()
+            } else {
+                self.company_indoors()
             };
             for id in party {
                 let Some(person) = self.person(id).filter(|p| !p.is_player() && !p.dead) else {
