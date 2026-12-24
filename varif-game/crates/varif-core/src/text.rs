@@ -18,6 +18,7 @@ use crate::command::{
 use crate::deeds::{Deed, FoeKind};
 use crate::favor::{beyond_book, standing_name};
 use crate::library::{text_book, TEXT_HOURS};
+use crate::provisions::{Night, Portion};
 use crate::tongues::level_name;
 use crate::{
     Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, Tongue, Understanding, World,
@@ -218,27 +219,24 @@ pub fn event_line(world: &World, event: &Event) -> String {
         ),
         Event::Rested {
             rough: true,
-            spent_food,
-            spent_water,
+            night,
             fatigue,
             ..
         } => format!(
             "The party sleeps badly for eight hours.{}{}",
-            night_note(*spent_food, *spent_water, None),
+            night_note(night, true),
             fatigue_note(world, fatigue)
         ),
         Event::Rested {
             at,
             on_road,
             fatigue,
-            spent_food,
-            spent_water,
-            spent_wood,
+            night,
             ..
         } => format!(
             "The party sleeps eight hours in camp {}.{}{}",
             camp_spot(world, *at, *on_road),
-            camp_note(*spent_food, *spent_water, *spent_wood),
+            camp_note(night),
             fatigue_note(world, fatigue)
         ),
         Event::TaleStarted { text, tone, .. } => {
@@ -407,6 +405,10 @@ pub fn event_line(world: &World, event: &Event) -> String {
                 camp_spot(world, *at, *on_road)
             )
         }
+        Event::SleptOutside { people, night } => format!(
+            "There are no beds for {people} of the company, who camp outside the town.{}",
+            camp_note(night)
+        ),
         Event::Slept {
             at,
             site,
@@ -1060,38 +1062,67 @@ fn camp_spot(world: &World, at: PlaceId, on_road: bool) -> String {
 }
 
 /// What a night's camp used, and the penalty for each thing it lacked.
-pub fn camp_note(spent_food: bool, spent_water: bool, spent_wood: bool) -> String {
-    night_note(spent_food, spent_water, Some(spent_wood))
+pub fn camp_note(night: &Night) -> String {
+    night_note(night, false)
 }
 
-/// [`camp_note`], with no `spent_wood` where there was nowhere to burn any.
-fn night_note(spent_food: bool, spent_water: bool, spent_wood: Option<bool>) -> String {
+/// [`camp_note`], or the same for a `rough` halt, which burns nothing.
+fn night_note(night: &Night, rough: bool) -> String {
     let mut note = String::new();
-    let mut used = Vec::new();
-    if spent_food {
-        used.push("food");
-    }
-    if spent_water {
-        used.push("water");
-    }
-    if spent_wood == Some(true) {
-        used.push("wood");
-    }
+    let used: Vec<String> = [
+        (night.food, "food"),
+        (night.water, "water"),
+        (night.wood, "wood"),
+    ]
+    .into_iter()
+    .filter(|(share, _)| share.had > 0)
+    .map(|(share, what)| format!("{} {what}", share.had))
+    .collect();
     if !used.is_empty() {
         note.push_str(&format!(" Uses {}.", used.join(", ")));
     }
-    if !spent_food {
-        note.push_str(&format!(" No food: {MISSING_FOOD_FATIGUE} fatigue."));
+    let mut lacks = |share: Portion, what: &str, none: &str, whole: u32, of: &str| {
+        let cost = share.cost(whole);
+        match share {
+            share if share.is_full() => {}
+            Portion { had: 0, .. } => note.push_str(&format!(" {none}: {cost} {of}.")),
+            Portion { had, need } => {
+                note.push_str(&format!(" {what} for {had} of {need}: {cost} {of}."));
+            }
+        }
+    };
+    lacks(
+        night.food,
+        "Food",
+        "No food",
+        MISSING_FOOD_FATIGUE,
+        "fatigue",
+    );
+    lacks(
+        night.water,
+        "Water",
+        "No water",
+        MISSING_WATER_HEALTH,
+        "health",
+    );
+    if rough {
+        note.push_str(&format!(" No fire: {MISSING_WOOD_RESILIENCE} resilience."));
+    } else {
+        let (what, none) = ("Fires", "No wood for a fire");
+        lacks(
+            night.wood,
+            what,
+            none,
+            MISSING_WOOD_RESILIENCE,
+            "resilience",
+        );
     }
-    if !spent_water {
-        note.push_str(&format!(" No water: {MISSING_WATER_HEALTH} health."));
-    }
-    if spent_wood != Some(true) {
-        let why = match spent_wood {
-            Some(_) => "No wood for a fire",
-            None => "No fire",
-        };
-        note.push_str(&format!(" {why}: {MISSING_WOOD_RESILIENCE} resilience."));
+    match night.shelter {
+        share if share.is_full() => {}
+        Portion { had: 0, .. } => note.push_str(" No tents: a poor night's rest."),
+        Portion { had, need } => {
+            note.push_str(&format!(" Tents for {had} of {need}: a poor night's rest."));
+        }
     }
     note
 }

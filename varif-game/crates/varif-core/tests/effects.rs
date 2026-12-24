@@ -63,8 +63,8 @@ fn holding(world: &World, name: &str) -> u32 {
         .map_or(0, |item| item.count)
 }
 
-/// The starting food restores ten health when camp sleep consumes it, and
-/// only the sleeper who ate it gains.
+/// The starting food restores ten health when camp sleep consumes it. Each
+/// sleeper eats one, and it is told only of the player and of those it healed.
 #[test]
 fn the_consumed_sample_restores_ten_health() {
     let mut world = first_leg();
@@ -91,14 +91,9 @@ fn the_consumed_sample_restores_ten_health() {
 
     assert!(matches!(
         events.first(),
-        Some(Event::Rested {
-            spent_food: true,
-            spent_water: true,
-            spent_wood: true,
-            ..
-        })
+        Some(Event::Rested { night, .. }) if common::lacked_nothing(night)
     ));
-    // Sleep consumes one food, and its consumed effect is the only one fired.
+    // Donold is unhurt, so the player's meal is the only one told of.
     let fired: Vec<_> = events
         .iter()
         .filter_map(|event| match event {
@@ -120,8 +115,8 @@ fn the_consumed_sample_restores_ten_health() {
         )]
     );
     assert_eq!(player_sheet(&world).health, 50);
-    assert_eq!(holding(&world, "Food"), 4);
-    assert_eq!(holding(&world, "Water"), 4);
+    assert_eq!(holding(&world, "Food"), 3);
+    assert_eq!(holding(&world, "Water"), 3);
     assert_eq!(holding(&world, "Wood"), 4);
     let donold = world
         .people
@@ -305,12 +300,7 @@ fn an_item_can_carry_two_effects_and_use_does_not_consume() {
     let events = world.apply(Command::Rest).unwrap();
     assert!(events.iter().any(|event| matches!(
         event,
-        Event::Rested {
-            spent_food: true,
-            spent_water: true,
-            spent_wood: true,
-            ..
-        }
+        Event::Rested { night, .. } if common::lacked_nothing(night)
     )));
     assert!(events.iter().any(|event| matches!(
         event,

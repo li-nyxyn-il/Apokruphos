@@ -519,6 +519,9 @@ pub(super) fn sheet(world: &World) {
         world.party_load(),
         world.party_load_limit()
     );
+    for line in world.stores().lines() {
+        println!("  {line}");
+    }
     for animal in &world.animals {
         let owner = person_name(world, animal.owner);
         let state = match animal.condition.dead {

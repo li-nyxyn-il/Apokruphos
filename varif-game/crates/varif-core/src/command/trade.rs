@@ -19,7 +19,8 @@ fn hurt_price(price: u32, animal: &Animal) -> u32 {
 
 /// A merchant the party can trade with now.
 struct OpenStall {
-    merchant: &'static Merchant,
+    /// The merchant, stocked for a company the size of the party's.
+    merchant: Merchant,
     stall: Stall,
     place: String,
     /// Where their goods are from: the town a travelling merchant was in
@@ -77,7 +78,8 @@ impl World {
         let book = trade_book();
         let merchant = book
             .merchant(&person.key)
-            .ok_or(CommandError::NotAMerchant(id))?;
+            .ok_or(CommandError::NotAMerchant(id))?
+            .stocked_for(self.mouths());
         let standing = self.standing(id).ok_or(CommandError::NotAnNpc)?;
         if !self.nearby_npcs().contains(&id) {
             return Err(CommandError::NotHere);
@@ -110,8 +112,8 @@ impl World {
         }
         let day = self.absolute_day();
         let stall = match self.stalls.get(&id) {
-            Some(stall) => stall.on(merchant, day),
-            None => Stall::full(merchant, day),
+            Some(stall) => stall.on(&merchant, day),
+            None => Stall::full(&merchant, day),
         };
         Ok(OpenStall {
             merchant,
@@ -239,7 +241,7 @@ impl World {
 
     /// Hands over `count` of the wagons at hand, one being driven last.
     fn sell_wagons(&mut self, count: u32) {
-        self.unload_wagons();
+        self.unload_wagons(false);
         for _ in 0..count {
             let here = Some(self.party_spot());
             let standing = self.wagons.iter().position(|wagon| wagon.stands == here);

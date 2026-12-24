@@ -37,7 +37,10 @@
             Player,
         ],
         level: 1,
-        inventory: [],
+        inventory: [
+            (name: "Food", type: Food, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic, effects: [(kind: Consumed, payload: RestoreHealth(amount: 10))]),
+            (name: "Water", type: Water, weight: 1, value: 1, count: 5, durability: 1, rarity: Basic),
+        ],
         equipped: [
             (
                 slot: MainHand,

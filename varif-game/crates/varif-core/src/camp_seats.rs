@@ -56,6 +56,7 @@ impl World {
         let company: Vec<PersonId> = party.into_iter().chain(self.captives()).collect();
         let needs = CampNeeds {
             people: company.len() as u32,
+            tents: 0,
             wagons: 0,
             beasts: 0,
         };

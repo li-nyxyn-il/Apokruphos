@@ -15,7 +15,7 @@ use crate::bubble::{journey_cell, party_cell, BubbleError, WorldGen};
 use crate::chunk::{cell_walkable, cells_join, Chunk, CLIFF, ROAD, STAIRS, STAMP, WATER};
 use crate::rng::{derive, DOMAIN_CAMP};
 use crate::space::{ChunkCoord, WorldCell};
-use crate::units::{Distance, TravelMode};
+use crate::units::Distance;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -37,6 +37,8 @@ pub const REMEMBERED_MINUTES: u32 = 60;
 const LOOK_EVERY_MINUTES: u32 = 5;
 /// How far apart fires are, in cells.
 const FIRE_GAP: i32 = 7;
+/// How far from its fire a bed may lie, in cells.
+const BED_REACH: i32 = 3;
 /// How far from its fire a tent may stand, in cells.
 const TENT_REACH: i32 = 6;
 /// How far from every fire the wagons and animals keep, in cells.
@@ -48,22 +50,41 @@ const PICKET: u32 = 8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CampNeeds {
     pub people: u32,
+    /// The tents there are to pitch. Those who find no place in one sleep in
+    /// the open.
+    pub tents: u32,
     pub wagons: u32,
     /// Horses and oxen, each tied up in its own place.
     pub beasts: u32,
 }
 
+/// How many fires `people` sit round.
+pub fn fires_for(people: u32) -> u32 {
+    people.div_ceil(PEOPLE_PER_FIRE).max(1)
+}
+
+/// How many tents it takes for all of `people` to sleep under one.
+pub fn tents_for(people: u32) -> u32 {
+    if people <= BEDROLLS_FOR {
+        0
+    } else {
+        people.div_ceil(PEOPLE_PER_TENT)
+    }
+}
+
 impl CampNeeds {
     pub fn fires(&self) -> u32 {
-        self.people.div_ceil(PEOPLE_PER_FIRE).max(1)
+        fires_for(self.people)
     }
 
+    /// The tents that are pitched: no more than they need.
     pub fn tents(&self) -> u32 {
-        if self.people <= BEDROLLS_FOR {
-            0
-        } else {
-            self.people.div_ceil(PEOPLE_PER_TENT)
-        }
+        self.tents.min(tents_for(self.people))
+    }
+
+    /// How many sleep in the open.
+    pub fn bedrolls(&self) -> u32 {
+        self.people.saturating_sub(self.tents() * PEOPLE_PER_TENT)
     }
 
     /// How many sit at fire `i`: the company shared out as evenly as it goes.
@@ -189,19 +210,12 @@ pub enum CampTrouble {
 
 impl World {
     /// What the party's camp must hold: everyone in the party and their
-    /// captives, the wagon they drive, and their living animals.
+    /// captives, their tents, the wagons they drive, and their living animals.
     pub fn camp_needs(&self) -> CampNeeds {
-        let drives = self.travel_mode == TravelMode::Caravan && self.ride.is_none();
         CampNeeds {
-            people: (self.party_ids().len() + self.captives().len()) as u32,
-            wagons: if drives {
-                self.wagons
-                    .iter()
-                    .filter(|wagon| wagon.stands.is_none())
-                    .count() as u32
-            } else {
-                0
-            },
+            people: self.mouths(),
+            tents: self.tents_carried(),
+            wagons: self.wagons_driven(),
             beasts: (self.animals.iter())
                 .filter(|animal| !animal.condition.dead)
                 .filter(|animal| self.person(animal.owner).is_some_and(|p| p.in_party))
@@ -547,9 +561,7 @@ impl<'a> Pitch<'a> {
                 .iter()
                 .find(|&&cell| far_enough(&self, cell) && self.light(cell, seats))?;
         }
-        if self.needs.people <= BEDROLLS_FOR {
-            self.unroll_beds()?;
-        }
+        self.unroll_beds()?;
         for i in 0..self.needs.tents() {
             let fire = self.layout.fires[i as usize % self.layout.fires.len()].at;
             let tent = self.best_near(fire)?;
@@ -643,15 +655,16 @@ impl<'a> Pitch<'a> {
         true
     }
 
-    /// A bed for each, just behind the seats of the first fire.
+    /// A bed for each who has no tent, just behind the seats of the fires.
     fn unroll_beds(&mut self) -> Option<()> {
-        for _ in 0..self.needs.people {
-            let bed = (-2..=2)
-                .flat_map(|y| (-2..=2).map(move |x| (x, y)))
-                .map(|(x, y)| self.first.offset(x, y))
-                .filter(|&cell| apart(cell, self.first) == 2)
-                .filter(|&cell| self.free(cell) && self.window.level(cell, self.first))
-                .min_by_key(|&cell| self.liking(cell, self.first))?;
+        for i in 0..self.needs.bedrolls() {
+            let fire = self.layout.fires[i as usize % self.layout.fires.len()].at;
+            let bed = (-BED_REACH..=BED_REACH)
+                .flat_map(|y| (-BED_REACH..=BED_REACH).map(move |x| (x, y)))
+                .map(|(x, y)| fire.offset(x, y))
+                .filter(|&cell| apart(cell, fire) >= 2)
+                .filter(|&cell| self.free(cell) && self.window.level(cell, fire))
+                .min_by_key(|&cell| (apart(cell, fire), self.liking(cell, fire)))?;
             self.keep(bed);
             self.layout.bedrolls.push(bed);
         }

@@ -96,3 +96,11 @@ pub fn travel_by(world: &mut varif_core::World, mode: varif_core::TravelMode) {
     let command = varif_core::Command::SetTravelMode { mode };
     world.apply(command).unwrap();
 }
+
+/// Whether the night had all it needed of everything.
+#[allow(dead_code)]
+pub fn lacked_nothing(night: &varif_core::Night) -> bool {
+    [night.food, night.water, night.wood, night.shelter]
+        .iter()
+        .all(|share| share.is_full())
+}

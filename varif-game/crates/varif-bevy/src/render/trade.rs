@@ -260,7 +260,10 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
     let PackPage::Stall(person) = open else {
         return Page {
             title: "Your packs".to_string(),
-            notes: vec![format!("Your purse: {purse} copper."), weight],
+            notes: [format!("Your purse: {purse} copper."), weight]
+                .into_iter()
+                .chain(world.stores().lines())
+                .collect(),
             wares: None,
             worn: worn(world, deal.wearer),
             pack: own(),
@@ -925,7 +928,7 @@ pub(crate) mod tests {
                     view.merchant_purse
                 ),
                 format!(
-                    "Your packs weigh 20 of {}, and 110 after this deal. \
+                    "Your packs weigh 30 of {}, and 120 after this deal. \
                      That is too much to set off with.",
                     world.party_load_limit()
                 ),

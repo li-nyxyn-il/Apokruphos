@@ -56,7 +56,11 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{PresentMode, PrimaryWindow};
 use bevy::winit::WinitSettings;
-use varif_core::{plan_camp, SkyState, TimeMode, World as VarifWorld, WorldCell, WorldGen};
+use varif_core::camp_ground::tents_for;
+use varif_core::trade::trade_book;
+use varif_core::{
+    plan_camp, Item, SkyState, TimeMode, World as VarifWorld, WorldCell, WorldGen, TENT,
+};
 
 use self::path::{stand, trial_paths, Path, Spot, Stand, PATHS};
 use self::report::{flicker_kind, frames_csv, report, Measured};
@@ -539,6 +543,18 @@ fn pitch_for(world: &mut VarifWorld, gen: &WorldGen, cell: WorldCell, people: u3
         camper.key = format!("{CAMPER}{}", world.people.len());
         camper.in_party = true;
         world.people.push(camper);
+    }
+    let missing = tents_for(people).saturating_sub(world.tents_carried());
+    let player = (world.people.iter_mut()).find(|person| person.is_player());
+    if let (1.., Some(sheet), Some(tent)) = (
+        missing,
+        player.and_then(|player| player.sheet.as_mut()),
+        trade_book().good(TENT),
+    ) {
+        sheet.inventory.push(Item {
+            count: missing,
+            ..tent.item.clone()
+        });
     }
     if let Ok(layout) = plan_camp(world, gen, Some(cell)) {
         (world.camped, world.camp) = (true, Some(layout));

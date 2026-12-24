@@ -81,8 +81,8 @@ fn supplies_are_spent_when_the_party_sleeps() {
     let mut world = first_leg();
     clear_packs(&mut world);
     // Water is on the second member, so the spend is the party's, not one pack.
-    carry(&mut world, "pylgrym", ItemType::Food, 2);
-    carry(&mut world, "donold", ItemType::Water, 1);
+    carry(&mut world, "pylgrym", ItemType::Food, 3);
+    carry(&mut world, "donold", ItemType::Water, 2);
     carry(&mut world, "pylgrym", ItemType::Wood, 1);
     leave_town(&mut world);
     let date = world.date;
@@ -92,19 +92,14 @@ fn supplies_are_spent_when_the_party_sleeps() {
     assert!(world.camped);
     assert_eq!(world.date, date);
     assert_eq!(world.hour, 2);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Food), 2);
-    assert_eq!(holding(&world, "donold", ItemType::Water), 1);
+    assert_eq!(holding(&world, "pylgrym", ItemType::Food), 3);
+    assert_eq!(holding(&world, "donold", ItemType::Water), 2);
     assert_eq!(holding(&world, "pylgrym", ItemType::Wood), 1);
 
     let events = world.apply(Command::Rest).unwrap();
     assert!(matches!(
         events.first(),
-        Some(Event::Rested {
-            spent_food: true,
-            spent_water: true,
-            spent_wood: true,
-            ..
-        })
+        Some(Event::Rested { night, .. }) if common::lacked_nothing(night)
     ));
     assert_eq!(world.date, date);
     assert_eq!(world.hour, 10);
@@ -137,7 +132,7 @@ fn each_missing_supply_applies_only_its_penalty() {
             .unwrap()
             .in_party
     );
-    carry(&mut hungry, "pylgrym", ItemType::Water, 2);
+    carry(&mut hungry, "pylgrym", ItemType::Water, 3);
     carry(&mut hungry, "pylgrym", ItemType::Wood, 2);
     camp_missing(&mut hungry, false, true, true);
     assert_eq!(party_vitals(&hungry), vec![(95, 100, 100), (95, 100, 100)]);
@@ -147,7 +142,7 @@ fn each_missing_supply_applies_only_its_penalty() {
 
     let mut dry = first_leg();
     clear_packs(&mut dry);
-    carry(&mut dry, "pylgrym", ItemType::Food, 2);
+    carry(&mut dry, "pylgrym", ItemType::Food, 3);
     carry(&mut dry, "pylgrym", ItemType::Wood, 2);
     camp_missing(&mut dry, true, false, true);
     assert_eq!(party_vitals(&dry), vec![(100, 95, 100), (100, 95, 100)]);
@@ -156,8 +151,8 @@ fn each_missing_supply_applies_only_its_penalty() {
 
     let mut cold = first_leg();
     clear_packs(&mut cold);
-    carry(&mut cold, "pylgrym", ItemType::Food, 2);
-    carry(&mut cold, "pylgrym", ItemType::Water, 2);
+    carry(&mut cold, "pylgrym", ItemType::Food, 3);
+    carry(&mut cold, "pylgrym", ItemType::Water, 3);
     camp_missing(&mut cold, true, true, false);
     assert_eq!(party_vitals(&cold), vec![(100, 100, 95), (100, 100, 95)]);
     assert_eq!(holding(&cold, "pylgrym", ItemType::Food), 1);
@@ -180,12 +175,9 @@ fn camp_missing(world: &mut World, spent_food: bool, spent_water: bool, spent_wo
     let events = world.apply(Command::Rest).unwrap();
     assert!(matches!(
         events.first(),
-        Some(Event::Rested {
-            spent_food: food,
-            spent_water: water,
-            spent_wood: wood,
-            ..
-        }) if *food == spent_food && *water == spent_water && *wood == spent_wood
+        Some(Event::Rested { night, .. })
+            if [night.food, night.water, night.wood].map(|share| share.is_full())
+                == [spent_food, spent_water, spent_wood]
     ));
     assert!(world.camped);
     assert_eq!(world.date, date);
@@ -204,14 +196,14 @@ fn a_second_night_in_the_same_camp_spends_supplies_again() {
 
     world.apply(Command::Rest).unwrap();
     assert!(world.camped);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Food), 4);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Water), 4);
+    assert_eq!(holding(&world, "pylgrym", ItemType::Food), 3);
+    assert_eq!(holding(&world, "pylgrym", ItemType::Water), 3);
     assert_eq!(holding(&world, "pylgrym", ItemType::Wood), 4);
 
     world.apply(Command::Rest).unwrap();
     assert!(world.camped);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Food), 3);
-    assert_eq!(holding(&world, "pylgrym", ItemType::Water), 3);
+    assert_eq!(holding(&world, "pylgrym", ItemType::Food), 1);
+    assert_eq!(holding(&world, "pylgrym", ItemType::Water), 1);
     assert_eq!(holding(&world, "pylgrym", ItemType::Wood), 3);
     assert_eq!(holding(&world, "pylgrym", ItemType::Copper), 10);
 }
@@ -295,8 +287,7 @@ fn sleeping_in_camp_restores_fatigue_like_a_road_camp() {
     assert_eq!(world.date, date);
     assert_eq!(world.hour, 10);
     // The starting food restores 10 health when the camp consumes it, and
-    // never past 100. Donold carries none, so only the Pylgrym would gain,
-    // and both are already at the health cap. The Pylgrym's Hearth Stone lets
+    // never past 100. Each eats one, and both are already at the health cap. The Pylgrym's Hearth Stone lets
     // resilience go to 110, and the fire restores 5 of it.
     assert_eq!(party_vitals(&world), vec![(50, 100, 105), (85, 100, 100)]);
 
