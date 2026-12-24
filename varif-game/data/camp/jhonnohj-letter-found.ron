@@ -1,0 +1,50 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest "The Letter"
+// (data/quests/jhonnohj-letter.ron). How to write a talk is in
+// donold-awake.ron.
+(
+    key: "jhonnohj-letter-found",
+    manner: Sit,
+    with: ["jhonnohj"],
+    when: QuestAt(quest: "jhonnohj-letter", stage: "found"),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "It was whole when I lay down.",
+            choices: [
+                (text: "I broke it. I know what it says.", actions: [ChangeAttitude(-10)], next: Some("owned")),
+                (text: "The cold must have cracked the wax.", actions: [ChangeAttitude(-20), Signal(quest: "jhonnohj-letter", name: "lied")], next: Some("lied")),
+            ],
+        ),
+        (
+            key: "owned",
+            line: "I have wanted to know for a hundred leagues, and I was proud of not knowing. You have cost me that. So you had better tell me.",
+            choices: [
+                (text: "\"The bearer does not know what he carries. Keep him.\"", actions: [SetReason(person: None, reason: Bond), Signal(quest: "jhonnohj-letter", name: "told")], next: Some("told")),
+                (text: "It's better that you don't know.", actions: [ChangeAttitude(-10), Signal(quest: "jhonnohj-letter", name: "lied")], next: Some("better")),
+            ],
+        ),
+        (
+            key: "told",
+            line: "Keep him. That is what you say of a dog. And it isn't the letter that I carry, is it? They'd have written \"keep this\". No. I am not going to Aldyngrad to be kept. I'll stay by you until I know what it is. I haven't forgiven you.",
+            choices: [
+                (text: "I know."),
+            ],
+        ),
+        (
+            key: "better",
+            line: "Then there are two of you who think so, and I have only met one.",
+            choices: [
+                (text: "(Say nothing.)"),
+            ],
+        ),
+        (
+            key: "lied",
+            line: "It was under my shirt.",
+            choices: [
+                (text: "(Say nothing.)"),
+            ],
+        ),
+    ],
+)

@@ -223,9 +223,9 @@ pub use provisions::{
 pub use pump::{apply_elapsed_frame, elapsed_game_seconds, is_running, until_next_minute};
 pub use pylgrym::{mythos_words, PageAct, PageRow, PageSection};
 pub use quest::{
-    minutes_at, parse_quest_file, quest_file_text, Objective, Outcome, QuestDef, QuestDialogue,
-    QuestKind, QuestRules, QuestState, Stage, Start, TopicRef, Transition, Trigger, Who, BACK,
-    MAX_QUEST_ROUNDS,
+    minutes_at, parse_quest_file, quest_file_text, NightDeed, Objective, Outcome, QuestDef,
+    QuestDialogue, QuestKind, QuestRules, QuestState, Stage, Start, TopicRef, Transition, Trigger,
+    Who, BACK, MAX_QUEST_ROUNDS,
 };
 pub use quest_data::{
     load_quests, people_quest_problems, quest_nodes, quest_problems, quest_warnings,

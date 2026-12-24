@@ -1,0 +1,44 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest "The Letter"
+// (data/quests/jhonnohj-letter.ron). How to write a talk is in
+// donold-awake.ron.
+(
+    key: "jhonnohj-letter-offer",
+    manner: Sit,
+    with: ["jhonnohj"],
+    when: QuestAt(quest: "jhonnohj-letter", stage: "ready"),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "If I am put in the ground on this road, it goes in with me. I have buried people with their letters still on them. It is an ill end for a letter.",
+            choices: [
+                (text: "What do you want me to do?", next: Some("ask")),
+            ],
+        ),
+        (
+            key: "ask",
+            line: "Have it. Not to read. Only to have, so that there is somebody who would go on.",
+            choices: [
+                (text: "I'll carry it.", actions: [ChangeAttitude(5), SetReason(person: None, reason: Bond), GrantItem((name: "Jhonnohj's Letter", type: Goods, weight: 0, value: 0, count: 1, durability: 1, rarity: Basic)), Signal(quest: "jhonnohj-letter", name: "taken")], next: Some("taken")),
+                (text: "No. It was given to you, and it's your road.", actions: [Signal(quest: "jhonnohj-letter", name: "refused")], next: Some("refused")),
+                (text: "Let me think on it.", next: Some("think")),
+            ],
+        ),
+        (
+            key: "taken",
+            line: "Inside the coat, not in the pack. There. I had not known how heavy it was. It weighs nothing at all.",
+            choices: [(text: "(Button your coat.)")],
+        ),
+        (
+            key: "refused",
+            line: "Yes. That is what I would have said. Then I have dawdled on it long enough, for the sake of the company.",
+            choices: [(text: "(Watch the fire.)")],
+        ),
+        (
+            key: "think",
+            line: "Do. It has waited this long.",
+            choices: [(text: "(Watch the fire.)")],
+        ),
+    ],
+)

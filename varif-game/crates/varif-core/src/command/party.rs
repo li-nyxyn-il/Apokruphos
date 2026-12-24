@@ -201,6 +201,24 @@ impl World {
         }])
     }
 
+    /// See [`crate::Action::GoOnAlone`].
+    pub(crate) fn go_on_alone(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
+        if !self.can_part() {
+            return Err(CommandError::CannotPart);
+        }
+        self.dismiss(id)?;
+        if self.conversation == Some(id) {
+            self.conversation = None;
+            self.conversation_node = None;
+            self.conversation_hub = None;
+        }
+        let person = &mut self.people[id.index()];
+        person.out_of_sight = true;
+        person.homeward = None;
+        person.recruitable = false;
+        Ok(vec![Event::WentOnAlone { person: id }])
+    }
+
     /// Where someone who goes their own way sets out from: the standing camp
     /// for those in it, and otherwise where the party is.
     fn where_they_part(&self, id: PersonId) -> (PlaceId, Option<SiteId>) {

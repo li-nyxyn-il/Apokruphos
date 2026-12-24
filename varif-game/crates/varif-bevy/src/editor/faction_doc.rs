@@ -96,6 +96,7 @@ fn condition_names(condition: &Condition, key: &str) -> bool {
         | Condition::Favor { .. }
         | Condition::Adheres(_)
         | Condition::HoldsText(_)
+        | Condition::TalkTold(_)
         | Condition::Interpreted { .. }
         | Condition::Flag(_)
         | Condition::HourBetween { .. }
@@ -130,6 +131,8 @@ fn action_names(action: &Action, key: &str) -> bool {
         | Action::GrantItem(_)
         | Action::Recruit
         | Action::Dismiss
+        | Action::SetReason { .. }
+        | Action::GoOnAlone { .. }
         | Action::TeachLitany
         | Action::ShowWares
         | Action::LiftHaunt
@@ -210,6 +213,7 @@ fn rename_in_condition(condition: &mut Condition, old: &str, new: &str) -> bool 
         | Condition::Favor { .. }
         | Condition::Adheres(_)
         | Condition::HoldsText(_)
+        | Condition::TalkTold(_)
         | Condition::Interpreted { .. }
         | Condition::Flag(_)
         | Condition::HourBetween { .. }
@@ -253,6 +257,8 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 | Action::GrantItem(_)
                 | Action::Recruit
                 | Action::Dismiss
+                | Action::SetReason { .. }
+                | Action::GoOnAlone { .. }
                 | Action::TeachLitany
                 | Action::ShowWares
                 | Action::LiftHaunt

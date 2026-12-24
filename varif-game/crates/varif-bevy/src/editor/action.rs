@@ -5,12 +5,13 @@ use super::widgets::{
     enum_combo, faction_combo, item_editor, knowledge_editor, new_item, new_knowledge, role_combo,
     ItemEditorOptions,
 };
+use crate::reason_combo::reason_combo;
 use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::combat::Severity;
-use varif_core::{Action, Faction, FactionId, RoleId, Tone, MAX_TALE_SIZE};
+use varif_core::{Action, Faction, FactionId, Reason, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 46] = [
+const NAMES: [&str; 48] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -57,6 +58,8 @@ const NAMES: [&str; 46] = [
     "Find a text",
     "Do the Scholar's task of a tongue",
     "Do what companions care about",
+    "Change why a companion follows",
+    "A companion goes on alone",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -108,6 +111,8 @@ fn variant_index(action: &Action) -> usize {
         Action::FindText(_) => 43,
         Action::ScholarTask(_) => 44,
         Action::Show(_) => 45,
+        Action::SetReason { .. } => 46,
+        Action::GoOnAlone { .. } => 47,
     }
 }
 
@@ -208,6 +213,11 @@ pub fn default_of(index: usize) -> Action {
         43 => Action::FindText(String::new()),
         44 => Action::ScholarTask(varif_core::Tongue::Yhlgori),
         45 => Action::Show(varif_core::Act::KeptWord),
+        46 => Action::SetReason {
+            person: None,
+            reason: varif_core::Reason::Bond,
+        },
+        47 => Action::GoOnAlone { person: None },
         _ => Action::StartCombat,
     }
 }
@@ -262,6 +272,13 @@ pub fn ui(
 
 fn name_field(ui: &mut egui::Ui, text: &mut String, hint: &str) {
     ui.add(egui::TextEdit::singleline(text).hint_text(hint));
+}
+
+/// Someone by key, or whoever is being talked to when blank.
+fn speaker_field(ui: &mut egui::Ui, person: &mut Option<String>) {
+    let mut key = person.take().unwrap_or_default();
+    name_field(ui, &mut key, "who (blank: the speaker)");
+    *person = Some(key).filter(|key| !key.is_empty());
 }
 
 fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
@@ -357,6 +374,16 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         Action::Show(act) => {
             enum_combo(ui, "act", act, &varif_core::Act::ALL, varif_core::Act::name);
         }
+        Action::SetReason { person, reason } => {
+            speaker_field(ui, person);
+            let mut picked = Some(reason.clone());
+            reason_combo(ui, &mut picked, String::new);
+            if let Some(Reason::OwnRoad { to }) = &mut picked {
+                name_field(ui, to, "place key");
+            }
+            *reason = picked.unwrap_or(Reason::Bond);
+        }
+        Action::GoOnAlone { person } => speaker_field(ui, person),
         Action::FindText(key) => {
             name_field(ui, key, "text key, from texts.ron");
         }

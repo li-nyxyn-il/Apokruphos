@@ -367,6 +367,16 @@ impl World {
             // talked to, so only `recruitable` needs setting aside.
             Action::Recruit => self.join(npc()?, true),
             Action::Dismiss => self.dismiss(npc()?),
+            Action::SetReason { person, reason } => {
+                let id = someone(self, person)?;
+                self.people[id.index()].follows_for = Some(reason.clone());
+                self.measure_road(id);
+                Ok(Vec::new())
+            }
+            Action::GoOnAlone { person } => {
+                let id = someone(self, person)?;
+                self.go_on_alone(id)
+            }
             Action::SetRecruitable(recruitable) => {
                 let npc = npc()?;
                 self.people

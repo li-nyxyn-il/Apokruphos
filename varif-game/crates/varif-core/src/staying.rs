@@ -501,7 +501,7 @@ impl World {
     }
 
     /// Notes how near the company is to where `id` is bound.
-    fn measure_road(&mut self, id: PersonId) {
+    pub(crate) fn measure_road(&mut self, id: PersonId) {
         let Some(Reason::OwnRoad { to }) = &self.people[id.index()].follows_for else {
             return;
         };

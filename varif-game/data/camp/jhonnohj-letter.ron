@@ -1,0 +1,42 @@
+// STAND-IN words, for Casimir to rewrite. It opens the quest "The Letter"
+// (data/quests/jhonnohj-letter.ron), which goes on from here whatever is
+// said. How to write a talk is in donold-awake.ron.
+(
+    key: "jhonnohj-letter",
+    manner: Sit,
+    with: ["jhonnohj"],
+    when: Any([
+        All([Attitude(AtLeast(61)), Camp(Near("atzhaim")), QuestAt(quest: "jhonnohj-letter", stage: "waiting")]),
+        QuestAt(quest: "jhonnohj-letter", stage: "seen"),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "You have seen it now, so I may as well stop pretending to scratch. It's a letter. It goes to Aldyngrad.",
+            choices: [
+                (text: "Who is it for?", next: Some("who")),
+                (text: "That's your own business.", actions: [ChangeAttitude(5), Signal(quest: "jhonnohj-letter", name: "left")], next: Some("left")),
+            ],
+        ),
+        (
+            key: "who",
+            line: "It doesn't say so on the outside. I was told that the gate would know. I was also told not to tell anyone that, and now I have.",
+            choices: [
+                (text: "Who gave it to you?", actions: [ChangeAttitude(-5), Signal(quest: "jhonnohj-letter", name: "pressed")], next: Some("pressed")),
+                (text: "Then I won't ask any more.", actions: [ChangeAttitude(5), Signal(quest: "jhonnohj-letter", name: "left")], next: Some("left")),
+            ],
+        ),
+        (
+            key: "pressed",
+            line: "No. Ask me about the dead. I am free with the dead.",
+            choices: [(text: "(Watch the fire.)")],
+        ),
+        (
+            key: "left",
+            line: "Thank you. You are the first on this road who hasn't held out a hand for it.",
+            choices: [(text: "(Watch the fire.)")],
+        ),
+    ],
+)

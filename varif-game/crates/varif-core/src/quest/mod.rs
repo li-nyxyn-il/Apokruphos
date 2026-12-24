@@ -212,6 +212,9 @@ pub struct Stage {
     /// The people the stage names but can go on without.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub without: Vec<String>,
+    /// What the player could spend an evening on while the quest is here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evening: Vec<NightDeed>,
     /// Things to do here, in any order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objectives: Vec<Objective>,
@@ -237,6 +240,7 @@ impl Stage {
             topics: Vec::new(),
             needs: Vec::new(),
             without: Vec::new(),
+            evening: Vec::new(),
             objectives: Vec::new(),
             reveal: false,
             exits: Vec::new(),
@@ -271,6 +275,23 @@ impl Stage {
         out.extend(self.needs.iter().map(String::as_str));
         out
     }
+}
+
+/// Something a quest lets the player spend an evening on
+/// ([`crate::evening`]), once each.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NightDeed {
+    /// Unique within the stage, and the name of the [`Trigger::Signal`] it
+    /// fires.
+    pub key: String,
+    /// The choice on the evening's page.
+    pub label: String,
+    /// Offered only while this holds, read with no NPC.
+    #[serde(default)]
+    pub when: Condition,
+    /// What the player is told of it when it is done.
+    pub says: String,
 }
 
 /// A topic of this quest, attached to an NPC while a stage lasts.

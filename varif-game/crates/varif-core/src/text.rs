@@ -940,6 +940,10 @@ pub fn event_line(world: &World, event: &Event) -> String {
             "{} wakes and looks round the camp as if for the first time.",
             person_name(world, *person)
         ),
+        Event::WentOnAlone { person } => {
+            format!("{} has gone on alone.", person_name(world, *person))
+        }
+        Event::DoneAtNight { says } => says.clone(),
         Event::WalkedOut { person, cause } => format!(
             "{} is gone in the morning. {}",
             person_name(world, *person),

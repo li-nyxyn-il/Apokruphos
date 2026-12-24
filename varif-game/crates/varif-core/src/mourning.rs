@@ -236,6 +236,7 @@ impl World {
             with: said.iter().map(|&(_, by, _)| by.to_string()).collect(),
             when: Condition::Always,
             pressing: true,
+            again: false,
             nodes: nodes.collect(),
         })
     }
