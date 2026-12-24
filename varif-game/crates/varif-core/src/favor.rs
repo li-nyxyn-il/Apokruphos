@@ -311,6 +311,7 @@ pub(crate) fn doubt_node() -> Node {
         sprite: None,
         choices: vec![choice("(Do it anyway.)"), choice("(Think better of it.)")],
         hub: false,
+        by: None,
     }
 }
 

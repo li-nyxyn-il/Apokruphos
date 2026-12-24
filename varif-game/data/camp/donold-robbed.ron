@@ -1,0 +1,32 @@
+// STAND-IN words, for Casimir to rewrite. About something that has just
+// happened. How to write one is in donold-awake.ron.
+(
+    key: "donold-robbed",
+    manner: Listen,
+    with: ["donold"],
+    when: Camp(Lately(Robbery)),
+    nodes: [
+        (
+            key: "start",
+            line: "I keep counting what they took. It comes out the same every time.",
+            choices: [
+                (text: "We still have each other.", next: Some("each-other")),
+                (text: "We'll make it back.", next: Some("back")),
+            ],
+        ),
+        (
+            key: "each-other",
+            line: "That's what people say when the purse is empty. It's true, though.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "back",
+            line: "I know. I only wish one of them had looked sorry.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

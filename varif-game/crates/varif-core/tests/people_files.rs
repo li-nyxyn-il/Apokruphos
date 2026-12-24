@@ -150,6 +150,7 @@ fn gated_tree() -> DialogueTree {
                 choice("gated", Condition::Attitude(Compare::AtLeast(90))),
             ],
             hub: false,
+            by: None,
         }],
     }
 }

@@ -107,6 +107,7 @@ fn condition_names(condition: &Condition, key: &str) -> bool {
         | Condition::ObjectiveDone { .. }
         | Condition::HasTopic(_)
         | Condition::PersonDead(_)
+        | Condition::Camp(_)
         | Condition::Knows(_) => false,
     }
 }
@@ -220,6 +221,7 @@ fn rename_in_condition(condition: &mut Condition, old: &str, new: &str) -> bool 
         | Condition::ObjectiveDone { .. }
         | Condition::HasTopic(_)
         | Condition::PersonDead(_)
+        | Condition::Camp(_)
         | Condition::Knows(_) => false,
     }
 }
@@ -760,6 +762,7 @@ mod tests {
                         next: None,
                     }],
                     hub: false,
+                    by: None,
                 }],
             }),
             ..PersonFile::default()

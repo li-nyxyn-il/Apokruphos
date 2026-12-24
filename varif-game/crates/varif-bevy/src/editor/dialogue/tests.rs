@@ -9,6 +9,7 @@ fn node(key: &str, choices: Vec<Choice>) -> Node {
         sprite: None,
         choices,
         hub: false,
+        by: None,
     }
 }
 

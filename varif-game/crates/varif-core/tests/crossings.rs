@@ -325,6 +325,7 @@ fn check_data_warns_of_dialogue_and_items_that_name_no_crossing() {
                 next: None,
             }],
             hub: false,
+            by: None,
         }],
     });
     let mut chart = Item::goods("Chart", 1);

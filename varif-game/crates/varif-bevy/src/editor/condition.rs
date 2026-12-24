@@ -8,6 +8,7 @@ use varif_core::{
     Akstada, Band, Beyond, Bucket, Compare, Condition, Faction, FactionId, RoleId, Tone, CHOSEN,
     FORSAKEN,
 };
+use varif_core::{Happening, Land, Setting, SkyState};
 
 /// What the condition editor needs to know beyond the condition itself.
 pub struct ConditionContext {
@@ -17,7 +18,7 @@ pub struct ConditionContext {
     pub factions: Vec<Faction>,
 }
 
-const NAMES: [&str; 43] = [
+const NAMES: [&str; 44] = [
     "Always",
     "All of",
     "Any of",
@@ -61,6 +62,7 @@ const NAMES: [&str; 43] = [
     "Standing with a Beyond",
     "Adheres to a teaching",
     "Holds a text",
+    "The camp and the night",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -109,6 +111,7 @@ fn variant_index(condition: &Condition) -> usize {
         Condition::Favor { .. } => 40,
         Condition::Adheres(_) => 41,
         Condition::HoldsText(_) => 42,
+        Condition::Camp(_) => 43,
     }
 }
 
@@ -191,6 +194,7 @@ fn default_of(index: usize) -> Condition {
         },
         41 => Condition::Adheres(Beyond::Grymsiere),
         42 => Condition::HoldsText(String::new()),
+        43 => Condition::Camp(default_setting(0)),
         _ => Condition::IsFactionHead(FactionId::ECUMENCI),
     }
 }
@@ -560,6 +564,7 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
             }
         }
         Condition::PersonDead(person) => name_field(ui, person, "person key"),
+        Condition::Camp(setting) => setting_editor(ui, setting),
         Condition::About { person, .. } => name_field(ui, person, "person key"),
         Condition::Always
         | Condition::All(_)
@@ -569,6 +574,88 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
         | Condition::InParty
         | Condition::Recruitable
         | Condition::Dismissed => {}
+    }
+}
+
+const SETTING_NAMES: [&str; 11] = [
+    "Lies in",
+    "At a leaguestone",
+    "Near the town",
+    "On the road to",
+    "Under a roof",
+    "The sky is",
+    "Full moon",
+    "No fire",
+    "Days of food",
+    "With a captive",
+    "Lately",
+];
+
+fn setting_index(setting: &Setting) -> usize {
+    match setting {
+        Setting::Land(_) => 0,
+        Setting::Leaguestone => 1,
+        Setting::Near(_) => 2,
+        Setting::RoadTo(_) => 3,
+        Setting::UnderRoof => 4,
+        Setting::Sky(_) => 5,
+        Setting::FullMoon => 6,
+        Setting::NoFire => 7,
+        Setting::FoodDays(_) => 8,
+        Setting::Captive => 9,
+        Setting::Lately(_) => 10,
+    }
+}
+
+/// A fresh setting of kind `index`.
+fn default_setting(index: usize) -> Setting {
+    match index {
+        0 => Setting::Land(Land::Forest),
+        1 => Setting::Leaguestone,
+        2 => Setting::Near(String::new()),
+        3 => Setting::RoadTo(String::new()),
+        4 => Setting::UnderRoof,
+        5 => Setting::Sky(SkyState::Fog),
+        6 => Setting::FullMoon,
+        7 => Setting::NoFire,
+        8 => Setting::FoodDays(Compare::AtMost(1)),
+        9 => Setting::Captive,
+        _ => Setting::Lately(Happening::Death),
+    }
+}
+
+fn setting_editor(ui: &mut egui::Ui, setting: &mut Setting) {
+    let was = setting_index(setting);
+    let mut kind = was;
+    egui::ComboBox::from_id_salt("setting")
+        .selected_text(SETTING_NAMES[kind])
+        .show_ui(ui, |ui| {
+            for (index, name) in SETTING_NAMES.iter().enumerate() {
+                ui.selectable_value(&mut kind, index, *name);
+            }
+        });
+    if kind != was {
+        *setting = default_setting(kind);
+    }
+    match setting {
+        Setting::Land(land) => enum_combo(ui, "land", land, &Land::ALL, Land::name),
+        Setting::Near(place) | Setting::RoadTo(place) => name_field(ui, place, "place key"),
+        Setting::Sky(sky) => {
+            egui::ComboBox::from_id_salt("sky")
+                .selected_text(format!("{sky:?}"))
+                .show_ui(ui, |ui| {
+                    for option in SkyState::ALL {
+                        ui.selectable_value(sky, option, format!("{option:?}"));
+                    }
+                });
+        }
+        Setting::FoodDays(cmp) => compare_editor(ui, "food_days", cmp),
+        Setting::Lately(what) => enum_combo(ui, "lately", what, &Happening::ALL, Happening::name),
+        Setting::Leaguestone
+        | Setting::UnderRoof
+        | Setting::FullMoon
+        | Setting::NoFire
+        | Setting::Captive => {}
     }
 }
 
@@ -584,6 +671,9 @@ mod tests {
     fn every_variant_index_round_trips_through_its_default() {
         for index in 0..NAMES.len() {
             assert_eq!(variant_index(&default_of(index)), index);
+        }
+        for index in 0..SETTING_NAMES.len() {
+            assert_eq!(setting_index(&default_setting(index)), index);
         }
     }
 

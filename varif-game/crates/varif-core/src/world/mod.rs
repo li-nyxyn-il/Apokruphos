@@ -557,6 +557,15 @@ pub struct World {
     /// sleeps or moves on ([`World::evening_is_spent`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evening_spent_at: Option<u64>,
+    /// The fireside talks already told, by key ([`crate::talks`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub talks_told: BTreeSet<String>,
+    /// The minute at which each of these last happened to the company.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lately: BTreeMap<crate::talks::Happening, u64>,
+    /// Talks to draw on in place of the game's ([`World::set_talks`]).
+    #[serde(skip)]
+    pub(crate) own_talks: Option<std::sync::Arc<crate::talks::TalkPool>>,
     /// The minute ([`World::absolute_minute`]) the camp's last fire goes
     /// out, if one was lit.
     #[serde(default, skip_serializing_if = "Option::is_none")]

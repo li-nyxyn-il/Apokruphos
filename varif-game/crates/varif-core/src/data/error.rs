@@ -53,6 +53,8 @@ pub enum TreeProblem {
     Blank(&'static str),
     /// A node key with a `/` (kept for quest nodes) or the reserved `<back>`.
     ReservedNodeKey(String),
+    /// A node names its speaker outside a fireside talk.
+    SpeaksForAnother(String),
     /// Two topics share this key.
     DuplicateTopic(String),
 }
@@ -94,6 +96,10 @@ impl fmt::Display for TreeProblem {
             }
             TreeProblem::UnknownFaction(key) => write!(f, "there is no faction \"{key}\""),
             TreeProblem::Blank(what) => write!(f, "{what} is blank"),
+            TreeProblem::SpeaksForAnother(key) => write!(
+                f,
+                "the node \"{key}\" names who speaks, which only a fireside talk can"
+            ),
             TreeProblem::ReservedNodeKey(key) => write!(
                 f,
                 "the node key \"{key}\" may not hold a / or be \"{}\"",

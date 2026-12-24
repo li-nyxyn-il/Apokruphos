@@ -52,6 +52,7 @@ fn hest_with(when: Condition, actions: Vec<Action>) -> PersonFile {
                 next: None,
             }],
             hub: false,
+            by: None,
         }],
     });
     hest

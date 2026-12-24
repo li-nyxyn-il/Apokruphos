@@ -371,6 +371,7 @@ impl World {
 
     /// One of the company has died.
     pub(crate) fn feel_death(&mut self) {
+        self.note_happening(crate::talks::Happening::Death);
         for id in self.followers_now() {
             self.move_spirits(id, 0, GRIEF);
         }

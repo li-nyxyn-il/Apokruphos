@@ -50,6 +50,7 @@ fn node(key: &str, actions: Vec<Action>) -> Node {
             next: None,
         }],
         hub: false,
+        by: None,
     }
 }
 

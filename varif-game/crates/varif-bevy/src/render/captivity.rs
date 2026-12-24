@@ -616,6 +616,31 @@ mod tests {
         assert_eq!(panels(&mut app), 0);
     }
 
+    /// The evening can go on a talk by the fire, which opens as any
+    /// conversation does and puts the page away.
+    #[test]
+    fn a_talk_by_the_fire_opens_from_the_evening_page() {
+        let mut world = first_leg();
+        world.camped = true;
+        let donold = world.person_by_key("donold").unwrap();
+        let mut app = game(world);
+        app.world_mut().write_message(HudAction::Evening);
+        run(&mut app, 3);
+        let sit = Command::SitWith { person: donold };
+        assert!(open(&mut app).contains(&sit));
+        tap(&mut app, |button| button.0 == sit);
+        assert_eq!(panels(&mut app), 0);
+        let (name, line, choices) = crate::render::dialogue::talk_view(self::world(&app)).unwrap();
+        assert_eq!(name, self::world(&app).person(donold).unwrap().name);
+        assert!(!line.is_empty() && !choices.is_empty());
+        send(&mut app, Command::EndConversation);
+        assert_eq!(panels(&mut app), 0);
+        app.world_mut().write_message(HudAction::Evening);
+        run(&mut app, 3);
+        assert_eq!(panels(&mut app), 1);
+        assert!(!open(&mut app).contains(&sit), "not a second time");
+    }
+
     /// A companion who has had enough asks on the same page, which waits for
     /// the player's answer.
     #[test]

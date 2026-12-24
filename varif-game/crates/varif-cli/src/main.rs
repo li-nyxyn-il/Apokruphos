@@ -478,7 +478,10 @@ fn answer_in_conversation(world: &mut World, person: PersonId, line: &str) {
             Ok(n) if n >= 1 && n <= world.dialogue_options(person).len() => {
                 // The reply was just printed, so only the choices follow.
                 if run(world, Command::Say { line: n - 1 }) {
-                    show_choices(world, person);
+                    // At a fireside somebody else may have answered.
+                    if let Some(speaker) = world.conversation {
+                        show_choices(world, speaker);
+                    }
                 }
             }
             _ => println!("Answer with the number of a line, or bye to leave."),

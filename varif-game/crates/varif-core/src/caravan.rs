@@ -205,6 +205,7 @@ impl World {
             sprite: None,
             choices,
             hub: false,
+            by: None,
         }
     }
 }

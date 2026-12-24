@@ -649,7 +649,8 @@ impl World {
     }
 
     /// The node with this key in the person's conversation: a node of their
-    /// tree, or `quest/node` of a quest's dialogue for them.
+    /// tree, `quest/node` of a quest's dialogue for them, or a node of a
+    /// fireside talk ([`crate::talks`]).
     pub fn node_of(&self, id: PersonId, key: &str) -> Option<Node> {
         if key == CARAVANS_NODE {
             return self.knows_caravans(id).then(|| self.caravan_node());
@@ -659,6 +660,9 @@ impl World {
         }
         if key == DOUBT {
             return Some(doubt_node());
+        }
+        if let Some(node) = self.talk_node(key) {
+            return Some(node);
         }
         match key.split_once('/') {
             Some((quest, node)) => {

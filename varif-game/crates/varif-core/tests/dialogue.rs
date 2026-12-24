@@ -213,6 +213,7 @@ fn node(key: &str, line: &str, choices: Vec<Choice>) -> Node {
         sprite: None,
         choices,
         hub: false,
+        by: None,
     }
 }
 
