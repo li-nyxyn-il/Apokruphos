@@ -534,6 +534,11 @@ pub enum Command {
     /// nobody does. Roaming wraiths stay away from a watched camp, and the
     /// watcher recovers no fatigue. It lasts until the camp is packed up.
     SetWatch { watcher: Option<PersonId> },
+    /// Those of the company in `people`, up to [`crate::company::GO_WITH`],
+    /// go with the player from now on, and the rest stay with the company.
+    /// Only where the whole company is together
+    /// ([`World::company_together`]).
+    GoWith { people: Vec<PersonId> },
     /// In camp, `speaker` from the party speaks the rite over the spirit
     /// that haunts the player, at the odds [`World::camp_rite`] gives. One
     /// try a night for each spirit. A correct rite ends the haunt; a wrong
@@ -722,6 +727,7 @@ impl World {
                     | Command::LiftHaunt { .. }
                     | Command::SpeakRite { .. }
                     | Command::SetWatch { .. }
+                    | Command::GoWith { .. }
                     | Command::Captive(..)
                     | Command::AnswerGuards(..)
                     | Command::AnswerRobbers(..)
@@ -845,6 +851,7 @@ impl World {
             Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::SetWatch { watcher } => self.set_watch(watcher),
+            Command::GoWith { people } => self.choose_who_goes(&people),
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::Captive(choice) => self.captive(choice),
             Command::AnswerGuards(choice) => self.answer_guards(choice),

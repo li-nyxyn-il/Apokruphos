@@ -19,9 +19,17 @@ pub struct Person {
     /// NPC and follower distinction lives on the sheet's [`crate::character::Role`].
     pub title: String,
     pub at: PlaceId,
-    /// True for the player and for followers travelling with the party.
+    /// True for the player and for everyone who follows them: the company
+    /// ([`crate::company`]).
     #[serde(default)]
     pub in_party: bool,
+    /// True for a follower who was told to stay with the company when the
+    /// player goes off with a few ([`World::going`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stays_back: bool,
+    /// True for someone who never fights ([`World::fighting`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub noncombatant: bool,
     /// True for someone who can be asked to join the party. When the party
     /// arrives where they are, an [`crate::Event::RecruitOffered`] asks.
     #[serde(default)]
@@ -316,13 +324,15 @@ impl World {
     /// their new site is near only once they are close. In a place with
     /// sites but no grid, only the people at the site the party stands at
     /// are: a warden at the gate is not near someone in the palace.
-    /// Followers travel with the party, so they are nearby everywhere. A
-    /// place with no sites has everyone there nearby.
+    /// Followers are nearby everywhere, but for those who wait outside a town
+    /// ([`World::company_here`]). A place with no sites has everyone there nearby.
     pub fn nearby_npcs(&self) -> Vec<PersonId> {
         // With no player there is no one to be near.
         if self.player().is_none() {
             return Vec::new();
         }
+        // In a town the rest of the company may be outside it.
+        let company = self.company_here();
         if self.away() {
             return self
                 .people
@@ -370,7 +380,10 @@ impl World {
                         .sheet
                         .as_ref()
                         .is_some_and(|sheet| !sheet.role.is_player())
-                    && (!sited || person.in_party || near(PersonId(*i as u32), site))
+                    && match person.in_party {
+                        true => company.contains(&PersonId(*i as u32)),
+                        false => !sited || near(PersonId(*i as u32), site),
+                    }
             })
             .map(|(i, _)| PersonId(i as u32))
             .collect()

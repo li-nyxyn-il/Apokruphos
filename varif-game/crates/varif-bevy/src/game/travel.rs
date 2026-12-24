@@ -80,6 +80,9 @@ pub enum HudAction {
     Pack,
     /// Open the page of the party's captives, or close it.
     Captives,
+    /// Open the page of the company, where the player picks who goes with
+    /// them, or close it.
+    Company,
     /// Open the page of the dead near the party, or close it.
     Dead,
     /// Make the first-person view narrower, or wider ([`crate::settings`]).
@@ -120,14 +123,15 @@ pub struct PackOpen(pub Option<PackPage>);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SettingsOpen(pub bool);
 
-/// The page of the party's captives or of the dead, while one is open
+/// The page of the company, of its captives or of the dead, while one is open
 /// ([`crate::render::captivity`]).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PartyPageOpen(pub Option<PartyPage>);
 
-/// A page about people the party has with it who are not of it.
+/// A page about people the player has with them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PartyPage {
+    Company,
     Captives,
     Dead,
 }
@@ -136,6 +140,7 @@ impl PartyPage {
     /// What it says now. `None` when there is nobody it is about.
     pub fn of(self, world: &VarifWorld) -> Option<CaptivePage> {
         match self {
+            PartyPage::Company => world.company_page(),
             PartyPage::Captives => world.captives_page(),
             PartyPage::Dead => world.dead_page(),
         }
@@ -480,6 +485,7 @@ pub(crate) fn perform_actions(
             HudAction::Journal
             | HudAction::Pylgrym
             | HudAction::Pack
+            | HudAction::Company
             | HudAction::Captives
             | HudAction::Dead
             | HudAction::Settings => {
@@ -498,9 +504,10 @@ pub(crate) fn perform_actions(
                     HudAction::Pack => {
                         pack.set_if_neq(PackOpen(open.then_some(PackPage::Own)));
                     }
-                    HudAction::Captives | HudAction::Dead => {
+                    HudAction::Company | HudAction::Captives | HudAction::Dead => {
                         if let Some(party) = party.as_mut() {
                             let page = match action {
+                                HudAction::Company => PartyPage::Company,
                                 HudAction::Dead => PartyPage::Dead,
                                 _ => PartyPage::Captives,
                             };
@@ -682,6 +689,7 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::HauntEnded { .. }
             | Event::LitanyTaught { .. }
             | Event::WatchSet { .. }
+            | Event::GoingChosen { .. }
             | Event::LeaguestoneReached { .. }
             | Event::CampedAtLeaguestone
             | Event::RansomSent { .. }

@@ -5,6 +5,7 @@
     at: "heedhaim",
     site: None,
     in_party: false,
+    noncombatant: true,
     recruitable: false,
     sheet: Some((
         role: Npc(

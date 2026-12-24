@@ -108,6 +108,8 @@ Commands:
   watch           in camp, show who sits up by the fire; wraiths keep away
                   from a watched camp, but the watcher gets no rest
   watch <name>    set the watcher; watch nobody ends the watch
+  company         list who follows you and who goes with you
+  company <n>     do the one with that number
   captives        list your captives and what you can do with each
   captives <n>    do the one with that number
   dead            list the dead here and what you can do for each
@@ -508,6 +510,9 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             _ if answer.split_whitespace().next() == Some("watch") => {
                 watch(world, answer["watch".len()..].trim())
             }
+            _ if answer.split_whitespace().next() == Some("company") => {
+                company(world, answer["company".len()..].trim())
+            }
             _ if answer.split_whitespace().next() == Some("captives") => {
                 captives(world, answer["captives".len()..].trim())
             }
@@ -691,6 +696,7 @@ fn run_line(
         "skill" => skill(world, rest),
         "study" => study(world, rest),
         "watch" => watch(world, rest),
+        "company" => company(world, rest),
         "captives" => captives(world, rest),
         "dead" => dead(world, rest),
         "pack" => {

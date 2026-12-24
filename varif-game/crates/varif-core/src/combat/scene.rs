@@ -138,7 +138,7 @@ impl World {
         for &foe in foes {
             self.take_up_arms(foe);
         }
-        let party = self.party_members();
+        let party = self.fighting();
         let grid = open_field();
         let mut people = BTreeMap::new();
         let mut fighters = Vec::new();
@@ -982,6 +982,13 @@ impl World {
                 kinds.insert(FoeKind::Person(profile.archetype));
             }
         }
+        // Those who hung back came through it too.
+        if won {
+            let hung_back = self.going();
+            through.extend(hung_back.iter().filter(|id| {
+                self.people[id.index()].noncombatant && !active.people.values().any(|p| p == *id)
+            }));
+        }
         kinds
             .into_iter()
             .filter_map(|kind| self.do_deed(&through, Deed::Foe(kind), 1))
@@ -1094,17 +1101,23 @@ pub(crate) fn every_row() -> Vec<i32> {
 }
 
 impl World {
-    /// Takes `days` off every open wound, of the party's members only when
-    /// `party_only` is set, and closes those that reach 0 (combat spec 7).
+    /// Takes `days` off every open wound, of those in `only` when that is
+    /// given, and closes those that reach 0 (combat spec 7).
     /// Each midnight takes a day off everyone's; a night at an inn or a
-    /// residence takes one more off the party's. PLACEHOLDER rest rule.
-    pub(crate) fn heal_wounds(&mut self, days: u32, party_only: bool, events: &mut Vec<Event>) {
+    /// residence takes one more off those who had a bed. PLACEHOLDER rest rule.
+    pub(crate) fn heal_wounds(
+        &mut self,
+        days: u32,
+        only: Option<&[PersonId]>,
+        events: &mut Vec<Event>,
+    ) {
+        let left_out = |id: PersonId| only.is_some_and(|only| !only.contains(&id));
         // Whoever tends best tends the whole party, horses too.
         let tending = self.party_tending() * TENDING_TENTHS;
         // The Grymsiere's gift, in percent, is the player's own.
         let blood = self.favor.gift(Beyond::Grymsiere);
         for (index, person) in self.people.iter_mut().enumerate() {
-            if person.dead || (party_only && !person.in_party) {
+            if person.dead || left_out(PersonId(index as u32)) {
                 continue;
             }
             let mut tended = if person.in_party { tending } else { 0 };
@@ -1128,7 +1141,7 @@ impl World {
         // Animals heal the same way (C7), and rest while they do.
         for animal in &mut self.animals {
             let owner = self.people.get(animal.owner.index());
-            if party_only && !owner.is_some_and(|p| p.in_party) {
+            if left_out(animal.owner) {
                 continue;
             }
             let tended = if owner.is_some_and(|p| p.in_party) {

@@ -240,7 +240,7 @@ impl World {
 
     /// A Kraiark with the party, or standing by.
     fn kraiark_here(&self) -> Option<PersonId> {
-        let party = self.party_members().into_iter();
+        let party = self.company_here().into_iter();
         let mut near = party.chain(self.nearby_npcs());
         near.find(|id| self.is_kraiark(*id))
     }
@@ -444,9 +444,10 @@ impl World {
         Ok(events)
     }
 
+    /// Those of the company who see what is done with the dead.
     fn companions(&self) -> Vec<PersonId> {
         let player = self.player_id();
-        let mut party = self.party_members();
+        let mut party = self.company_here();
         party.retain(|id| Some(*id) != player);
         party
     }

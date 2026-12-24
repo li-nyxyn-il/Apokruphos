@@ -44,6 +44,7 @@ pub fn ui(
         ui.weak("This place has no sites.");
     }
     ui.checkbox(&mut file.in_party, "In the party");
+    ui.checkbox(&mut file.noncombatant, "Never fights");
     ui.checkbox(&mut file.recruitable, "Recruitable");
     ui.checkbox(&mut file.essential, "Nobody may kill them");
 

@@ -1178,6 +1178,13 @@ pub(super) fn watch(world: &mut World, rest: &str) {
     run(world, Command::SetWatch { watcher });
 }
 
+/// Shows the company and who of it goes with the player, or changes the one
+/// with that number.
+pub(super) fn company(world: &mut World, rest: &str) {
+    let page = world.company_page();
+    page_of_people(world, "company", page, "Nobody follows you.", rest);
+}
+
 /// Shows the party's captives and what can be done with each, or does the
 /// one with that number.
 pub(super) fn captives(world: &mut World, rest: &str) {

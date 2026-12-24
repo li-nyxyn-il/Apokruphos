@@ -9,7 +9,8 @@ impl World {
 
     /// Takes `id` into the party. `anyway` skips the check that they are
     /// recruitable, for the dialogue action. What joining overwrites is set
-    /// aside for [`World::dismiss`], and a dismissed mark is cleared.
+    /// aside for [`World::dismiss`], and a dismissed mark is cleared. With no
+    /// room among those who go with the player, they stay with the company.
     pub(crate) fn join(&mut self, id: PersonId, anyway: bool) -> Result<Vec<Event>, CommandError> {
         let at = self.party_at;
         let person = self.person(id).ok_or(CommandError::UnknownPerson(id))?;
@@ -28,7 +29,9 @@ impl World {
         if brings_arms {
             self.take_up_arms(id);
         }
+        let stays_back = !self.room_to_go();
         let person = &mut self.people[id.index()];
+        person.stays_back = stays_back;
         person.captive = None;
         person.before_joining = Some(BeforeJoining {
             role: person.sheet.as_ref().map(|sheet| sheet.role),
@@ -89,6 +92,7 @@ impl World {
 
         let person = &mut self.people[id.index()];
         person.in_party = false;
+        person.stays_back = false;
         person.dismissed = true;
         let before = person.before_joining.take();
         if let Some(sheet) = &mut person.sheet {

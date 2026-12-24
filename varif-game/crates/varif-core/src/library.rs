@@ -358,7 +358,7 @@ impl World {
     /// A Scholar of `tongue` near the player who would teach them: one who
     /// travels with them, or thinks well enough of them.
     fn scholar_here(&self, tongue: Tongue) -> Option<PersonId> {
-        let near = self.party_members().into_iter().chain(self.nearby_npcs());
+        let near = self.company_here().into_iter().chain(self.nearby_npcs());
         near.into_iter().find(|id| {
             let Some(person) = self.person(*id) else {
                 return false;

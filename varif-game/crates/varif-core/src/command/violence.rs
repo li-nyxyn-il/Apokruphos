@@ -96,6 +96,7 @@ impl World {
         let person = &mut self.people[id.index()];
         let companion = std::mem::replace(&mut person.in_party, false);
         person.dead = true;
+        person.stays_back = false;
         person.died_on = Some(today);
         person.recruitable = false;
         person.captive = None;
