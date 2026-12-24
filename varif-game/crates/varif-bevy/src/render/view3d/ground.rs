@@ -543,7 +543,11 @@ pub(crate) fn stream_terrain(
                 stream.meshing.push((
                     coord,
                     pool.spawn(async move {
-                        let mut mesh = mesh_chunk(&neighbourhood, &palette, &colours);
+                        let mut mesh = mesh_chunk(
+                            &neighbourhood,
+                            &colours,
+                            &super::road_band::RoadBand::near(&gen.roads, coord),
+                        );
                         super::town_kit::add_town_blocks(
                             &gen,
                             coord,
