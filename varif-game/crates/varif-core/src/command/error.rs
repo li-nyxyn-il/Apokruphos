@@ -82,6 +82,11 @@ pub enum CommandError {
     NotInParty(PersonId),
     /// The person is not following the party, so cannot be dismissed.
     NotFollowing,
+    /// More than [`crate::company::GO_WITH`] were asked to go with the player.
+    TooManyToGo,
+    /// Who goes with the player can only be chosen where the whole company
+    /// is.
+    CompanyApart,
     /// A crossing to reveal has a blank key.
     BlankCrossing,
     /// An area to reveal is wider or taller than [`MAX_AREA_SIDE`] cells.
@@ -451,6 +456,15 @@ impl fmt::Display for CommandError {
             ),
             CommandError::NotInParty(id) => write!(f, "person {} is not in the party", id.0),
             CommandError::AlreadyInParty => write!(f, "they are already in the party"),
+            CommandError::TooManyToGo => write!(
+                f,
+                "no more than {} can go with you",
+                crate::company::GO_WITH
+            ),
+            CommandError::CompanyApart => write!(
+                f,
+                "you can choose who goes with you in camp, on the road, at a gate or at an inn with room for you all"
+            ),
             CommandError::NotFollowing => write!(f, "they are not following the party"),
             CommandError::BlankCrossing => write!(f, "a crossing to reveal needs a key"),
             CommandError::UnknownCrossing(key) => write!(f, "there is no crossing \"{key}\""),

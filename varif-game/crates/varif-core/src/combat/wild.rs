@@ -158,7 +158,7 @@ impl World {
         let mut people = BTreeMap::new();
         let mut fighters = Vec::new();
         let mut profiles = BTreeMap::new();
-        for (i, &person_id) in self.party_members().iter().enumerate() {
+        for (i, &person_id) in self.fighting().iter().enumerate() {
             let cell = formation_cell(i, party_x, -1);
             let mut fighter = self.fighter_for(person_id, Side::PARTY, cell)?;
             let key = fighter.key;

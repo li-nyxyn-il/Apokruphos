@@ -212,7 +212,7 @@ impl World {
         let text = format!("sold {name} to a slaver");
         let tale = format!("sold-{}", self.people[id.index()].key);
         events.extend(self.start_tale(&tale, &text, self.party_at, Tone::Feared, size));
-        for companion in self.party_members() {
+        for companion in self.company_here() {
             let standing = self.standing(companion).map(|s| s.attitude);
             if standing.is_some_and(|attitude| attitude < LEAVES_UNDER) {
                 self.people[companion.index()].leaving = true;

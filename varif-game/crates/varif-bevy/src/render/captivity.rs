@@ -8,7 +8,8 @@
 //!
 //! The guards at a gate use the same page to ask for an answer
 //! ([`varif_core::law`]), and so do robbers on the road
-//! ([`varif_core::robbers`]). The pages of the party's own captives and of
+//! ([`varif_core::robbers`]). The pages of the company, where the player
+//! picks who goes with them ([`varif_core::company`]), of its captives and of
 //! the dead ([`varif_core::burial`]) look the same, but open from the bar and
 //! close again.
 //!
@@ -41,7 +42,7 @@ struct Shown {
     closes: bool,
 }
 
-/// Closes the page of the party's captives or of the dead.
+/// Closes a page that was opened from the bar.
 #[derive(Component)]
 struct CloseButton;
 
@@ -425,6 +426,34 @@ mod tests {
         assert!(open(&mut app).contains(&release));
         tap(&mut app, |button| button.0 == release);
         assert!(world(&app).captives().is_empty());
+        assert_eq!(panels(&mut app), 0);
+    }
+
+    /// The player picks who goes with them on the same kind of page, which
+    /// stays up for the next choice.
+    #[test]
+    fn who_goes_is_chosen_on_the_company_page() {
+        let mut world = first_leg();
+        world.party_site = None;
+        let donold = world.person_by_key("donold").unwrap();
+        assert!(world.going().contains(&donold));
+        let gate = world.place(world.party_at).unwrap().sites.iter();
+        let gate = { gate }.position(|site| site.kind == varif_core::SiteKind::Gate);
+        world.party_site = gate.map(|at| varif_core::SiteId(at as u32));
+        let mut app = game(world);
+        app.world_mut().write_message(HudAction::Company);
+        run(&mut app, 3);
+        assert_eq!(panels(&mut app), 1);
+        let left = Command::GoWith { people: vec![] };
+        tap(&mut app, |button| button.0 == left);
+        assert!(!self::world(&app).going().contains(&donold));
+        assert_eq!(panels(&mut app), 1);
+        let taken = Command::GoWith {
+            people: vec![donold],
+        };
+        assert_eq!(open(&mut app), [taken]);
+        app.world_mut().write_message(HudAction::Company);
+        run(&mut app, 3);
         assert_eq!(panels(&mut app), 0);
     }
 

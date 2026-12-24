@@ -27,6 +27,7 @@ pub mod checks;
 pub mod chunk;
 pub mod combat;
 pub mod command;
+pub mod company;
 pub mod crime;
 pub mod crossing;
 pub mod data;
@@ -136,6 +137,7 @@ pub use command::{
     MemberResilience, Packed, PlayerSetup, Stat, MAKE_CAMP_HOURS, MAX_TIME_SCALE, MIN_TIME_SCALE,
     NOT_BY_YOU, PACK_UP_HOURS, REST_HOURS, SECONDS_PER_MINUTE,
 };
+pub use company::{Company, GO_WITH, INN_BEDS};
 pub use crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 pub use crossing::{Crossing, CrossingChange, CrossingData, CrossingKind, CrossingState};
 pub use data::{

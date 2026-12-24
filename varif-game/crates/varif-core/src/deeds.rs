@@ -121,7 +121,8 @@ impl Character {
 }
 
 impl World {
-    /// Reads the deeds in what just happened, for everyone in the party now.
+    /// Reads the deeds in what just happened, for everyone who goes
+    /// with the player now ([`World::going`]).
     /// The tales in it come after ([`crate::mythos`]).
     pub(crate) fn record_deeds(&mut self, events: &[Event]) -> Vec<Event> {
         let mut done = self.deeds_in(events);
@@ -164,7 +165,7 @@ impl World {
         if deeds.is_empty() {
             return Vec::new();
         }
-        let party = self.party_members();
+        let party = self.going();
         deeds
             .into_iter()
             .filter_map(|(deed, worth)| self.do_deed(&party, deed, worth))

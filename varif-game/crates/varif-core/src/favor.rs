@@ -428,7 +428,7 @@ impl World {
             });
             (!down).then_some(person)
         };
-        let speaker = self.party_members().into_iter().find_map(able);
+        let speaker = self.company_here().into_iter().find_map(able);
         Some(match speaker {
             Some(person) => format!("{}: \"{}\"", person.name, act.warning),
             None => format!("You think: \"{}\"", act.warning),

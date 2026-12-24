@@ -705,6 +705,8 @@ impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
             title: person.title,
             at,
             in_party: person.in_party,
+            stays_back: false,
+            noncombatant: person.noncombatant,
             recruitable: person.recruitable,
             sheet: person.sheet,
             dialogue: person.dialogue,

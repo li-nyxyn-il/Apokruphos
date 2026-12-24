@@ -35,7 +35,13 @@ impl World {
             return Err(CommandError::CannotAfford);
         }
         let on = self.date;
-        let fatigue = self.restore_at_inn();
+        let indoors = self.company_indoors();
+        let outside = self.party_members();
+        let outside = outside.into_iter().filter(|id| !indoors.contains(id));
+        let outside: Vec<PersonId> = outside.collect();
+        let mut fatigue = self.restore_at_inn(&indoors);
+        // Those the inn has no bed for camp outside the town.
+        fatigue.extend(self.restore_on_road(&outside));
         let resilience = self.restore_resilience(BED_RESILIENCE);
         let mut events = vec![Event::Slept {
             at,
@@ -48,7 +54,7 @@ impl World {
         events.extend(spent);
         events.extend(self.mend_overnight());
         // A night in a bed heals wounds a day faster (combat spec 7).
-        self.heal_wounds(1, true, &mut events);
+        self.heal_wounds(1, Some(&indoors), &mut events);
         let moved = self.advance(hours_as_minutes(INN_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
         // Nobody keeps a watch at an inn.
@@ -162,9 +168,8 @@ impl World {
         Ok(vec![Event::WatchSet { watcher }])
     }
 
-    /// A night on the road's worth of fatigue for everyone in the party but
-    /// `awake`, who keeps the watch.
-    pub(super) fn restore_on_road(&mut self, awake: Option<PersonId>) -> Vec<MemberFatigue> {
+    /// A night on the road's worth of fatigue for `sleepers`.
+    pub(super) fn restore_on_road(&mut self, sleepers: &[PersonId]) -> Vec<MemberFatigue> {
         let mut fatigue = Vec::new();
         let rate = if self.rough_halt {
             CAMP_RECOVERY_PER_MINUTE / 2
@@ -172,7 +177,7 @@ impl World {
             CAMP_RECOVERY_PER_MINUTE
         };
         for (index, person) in self.people.iter_mut().enumerate() {
-            if !person.in_party || awake == Some(PersonId(index as u32)) {
+            if !sleepers.contains(&PersonId(index as u32)) {
                 continue;
             }
             let Some(sheet) = person.sheet.as_mut() else {
@@ -194,10 +199,10 @@ impl World {
         fatigue
     }
 
-    pub(super) fn restore_at_inn(&mut self) -> Vec<MemberFatigue> {
+    pub(super) fn restore_at_inn(&mut self, sleepers: &[PersonId]) -> Vec<MemberFatigue> {
         let mut fatigue = Vec::new();
         for (index, person) in self.people.iter_mut().enumerate() {
-            if !person.in_party {
+            if !sleepers.contains(&PersonId(index as u32)) {
                 continue;
             }
             let Some(sheet) = person.sheet.as_mut() else {
@@ -347,7 +352,9 @@ impl World {
             self.absolute_minute() + u64::from(hours_as_minutes(REST_HOURS + EMBER_HOURS))
         });
         let awake = self.watching().filter(|_| spent_wood);
-        self.restore_on_road(awake);
+        let mut sleepers = self.party_members();
+        sleepers.retain(|id| awake != Some(*id));
+        self.restore_on_road(&sleepers);
         self.penalize_missing_supplies(spent_food, spent_water, spent_wood);
         let fatigue = self.member_fatigue();
         // The fire is what restores resilience: without wood there is none.

@@ -814,6 +814,11 @@ pub enum Event {
     WatchSet {
         watcher: Option<PersonId>,
     },
+    /// Who of the company goes with the player changed. `going` is all of
+    /// them now, without the player.
+    GoingChosen {
+        going: Vec<PersonId>,
+    },
     /// The party came to a leaguestone by the road, or passed one, which is
     /// now `back` behind it.
     LeaguestoneReached {

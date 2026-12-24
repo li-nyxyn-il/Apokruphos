@@ -237,6 +237,17 @@ pub(super) fn people_tab(
             });
         }
         ui.horizontal_wrapped(|ui| {
+            let fights = !person.noncombatant;
+            let label = if fights { "Never fights" } else { "Fights" };
+            if !person.is_player() && ui.button(label).clicked() {
+                debug(
+                    out,
+                    DebugCommand::SetFights {
+                        person: id,
+                        fights: !fights,
+                    },
+                );
+            }
             if person.in_party {
                 if ui.button("Leave the party").clicked() {
                     debug(out, DebugCommand::LeaveParty { person: id });

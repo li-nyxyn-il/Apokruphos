@@ -93,6 +93,7 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 
 **The other buttons:**
 - **Make camp**, **Rest** and **Pack up** handle the night on the road. With wood in the packs, **Night watch** in camp says who sits up by the fire; each press passes it to the next of the party, then to nobody. A camp needs level, dry, clear ground off the road, more of it the more of you there are. Where there is too little, the game says how many would fit and where there is room, and **Rough halt** appears: a night with no tents and no fire, for half the rest. On the ground in the 3D view, **Make camp** first shows an outline of where the camp would stand. The walking keys shift it while you stand still, **Pitch here** agrees to it and **Not here** drops it. The camp then stands in the world, its fires, tents, wagons and animals growing with the company, who sit round the fires. You can walk about in it and talk to them, but not past its edge: **Pack up** first.
+- **Company** shows while anyone follows you: everyone who does, and which of them go with you. There is no limit on followers, but no more than five go with you at a time, and only they and you fight, earn deeds and are taken if you lose. Someone who never fights, such as Maikah, can be one of the five and hangs back. You choose in camp, on the road, at a gate or at an inn. In a town the rest wait outside, unless the inn has room for you all (eight).
 - **Captives** shows while you have any: who watches each, and letting them go, taking them in or killing them. A guard or a magistrate takes one in a talk, and so do their own people, for a ransom.
 - **The dead** shows while someone lies dead where you are, or you carry them: bury or burn them, raise a tomb or keep an urn, take them with you, bring them home, or take what they carried.
 - **Clock** switches between turn-based time and real time.
@@ -209,6 +210,7 @@ Inside `varif-core/src`:
 | `character/` | The shared sheet: role, factions, attitude, sex (when known), blood, heritage, akstada, tongues, vitals, wounds, inventory |
 | `faction.rs` | Faction hierarchy (Umbara, Pynumbri, provinces, counties, Lines, orders), roles, heads, hostility, surrender and defeat tables |
 | `crime.rs` | Crime ledger, severity, decay and grievance propagation up the faction tree |
+| `company.rs` | Everyone who follows the player, the five who go with them, and who of those fights |
 | `captives.rs` | The party's own captives: who watches them, how they get away, and what can be done with one |
 | `burial.rs` | The dead near the party: each people's custom, carrying them, bringing them home, and the marks they leave |
 | `slaver.rs` | Selling a captive to a slaver, what it costs, and having them back |

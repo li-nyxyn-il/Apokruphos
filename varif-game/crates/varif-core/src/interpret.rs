@@ -88,7 +88,7 @@ impl World {
             };
         }
         let mut best: Option<(PersonId, u32)> = None;
-        for helper in self.party_members() {
+        for helper in self.company_here() {
             if Some(helper) == player || helper == id {
                 continue;
             }

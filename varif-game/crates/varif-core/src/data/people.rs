@@ -19,6 +19,9 @@ pub struct PersonFile {
     pub site: Option<String>,
     #[serde(default)]
     pub in_party: bool,
+    /// Never fights ([`crate::world::Person::noncombatant`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub noncombatant: bool,
     #[serde(default)]
     pub recruitable: bool,
     /// Nobody may kill them ([`crate::World::essential`]). For Felydian
@@ -210,6 +213,7 @@ pub fn person_file_of(world: &World, id: PersonId) -> PersonFile {
         at: place_key(person.at),
         site: person.site.map(|site| site_key(person.at, site)),
         in_party: person.in_party,
+        noncombatant: person.noncombatant,
         recruitable: person.recruitable,
         essential: world.essential.contains(&person.key),
         renowned: person.renowned,

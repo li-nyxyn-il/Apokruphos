@@ -137,6 +137,8 @@ pub enum DebugCommand {
     },
     /// Bring someone into the party from wherever they are.
     JoinParty { person: PersonId },
+    /// Someone fights beside the player from now on, or never does.
+    SetFights { person: PersonId, fights: bool },
     /// Send a follower away.
     LeaveParty { person: PersonId },
     /// Bring a dead person back, at 1 health or more.
@@ -308,6 +310,12 @@ impl World {
                 }
                 Vec::new()
             }
+            DebugCommand::SetFights { person, fights } => {
+                self.person(person)
+                    .ok_or(CommandError::UnknownPerson(person))?;
+                self.people[person.index()].noncombatant = !fights;
+                Vec::new()
+            }
             DebugCommand::JoinParty { person } => {
                 let p = self
                     .person(person)
@@ -404,7 +412,7 @@ impl World {
                     return Err(CommandError::Held);
                 }
                 let player = self.player_id();
-                let with = self.party_members().into_iter();
+                let with = self.going().into_iter();
                 let with = with.filter(|id| Some(*id) != player && !away.contains(id));
                 let with = with.collect();
                 let sentence = self
@@ -808,6 +816,10 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
             name,
             count,
         } => format!("{count} {name} taken from {}", who(person)),
+        DebugCommand::SetFights { person, fights } => {
+            let verb = if *fights { "fights" } else { "never fights" };
+            format!("{} {verb}", who(person))
+        }
         DebugCommand::JoinParty { person } => format!("{} joins the party", who(person)),
         DebugCommand::LeaveParty { person } => format!("{} leaves the party", who(person)),
         DebugCommand::Revive { person } => format!("{} revived", who(person)),

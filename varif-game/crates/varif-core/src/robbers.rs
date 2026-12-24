@@ -323,6 +323,8 @@ impl World {
             title: "Robber".to_string(),
             at: road.0,
             in_party: false,
+            stays_back: false,
+            noncombatant: false,
             recruitable: false,
             site: None,
             sheet: Some(sheet),

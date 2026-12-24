@@ -387,6 +387,7 @@ pub fn event_line(world: &World, event: &Event) -> String {
             ),
             None => "Nobody will keep watch tonight.".to_string(),
         },
+        Event::GoingChosen { going } => crate::company::going_line(world, going),
         Event::LeaguestoneReached { back, .. } => {
             if back.is_zero() {
                 "A leaguestone stands by the road here.".to_string()
@@ -432,7 +433,12 @@ pub fn event_line(world: &World, event: &Event) -> String {
             person_name(world, *person)
         ),
         Event::Recruited { person, .. } => {
-            format!("{} joins the party.", person_name(world, *person))
+            let name = person_name(world, *person);
+            if world.person(*person).is_some_and(|p| p.stays_back) {
+                format!("{name} joins, and stays with the company: enough go with you already.")
+            } else {
+                format!("{name} joins the party.")
+            }
         }
         Event::TravelModeChanged { mode } => format!("The party travels {}.", mode.name()),
         Event::CrossingStateChanged { crossing, state } => format!(

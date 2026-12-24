@@ -88,6 +88,8 @@ pub struct HudState {
     pub talking: bool,
     /// The party has places in a caravan.
     pub riding: bool,
+    /// Somebody follows the player.
+    pub company: bool,
     /// The party has captives.
     pub captives: bool,
     /// Someone lies dead here, or the party carries them.
@@ -138,6 +140,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
             idle && at.is_some_and(|at| state.lessons[at])
         }
         HudAction::ToggleClock | HudAction::Journal | HudAction::Pylgrym | HudAction::Pack => idle,
+        HudAction::Company => idle && state.company,
         HudAction::Captives => idle && state.captives,
         HudAction::Dead => idle && state.dead,
         HudAction::Watch => idle && state.camped && state.can_watch,
@@ -177,6 +180,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         },
         HudAction::Journal => "Journal",
         HudAction::Pack => "Pack",
+        HudAction::Company => "Company",
         HudAction::Captives => "Captives",
         HudAction::Dead => "The dead",
         HudAction::Skip => "Skip",
@@ -197,7 +201,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 24] = [
+const BAR: [HudAction; 25] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -216,6 +220,7 @@ const BAR: [HudAction; 24] = [
     HudAction::Journal,
     HudAction::Pylgrym,
     HudAction::Pack,
+    HudAction::Company,
     HudAction::Captives,
     HudAction::Dead,
     HudAction::ToggleClock,
@@ -528,6 +533,7 @@ fn show_buttons(
         // A fight takes only its own orders, like a conversation.
         talking: world.conversation.is_some() || world.fight.is_some() || pages.any(),
         riding: world.ride.is_some(),
+        company: world.company().people > 1,
         captives: !world.captives().is_empty(),
         dead: !world.dead_here().is_empty(),
         ways: ways(world),
@@ -645,6 +651,7 @@ mod tests {
         lessons: [false; Tongue::ALL.len()],
         talking: false,
         riding: false,
+        company: false,
         captives: false,
         dead: false,
         ways: [false; 3],
@@ -828,7 +835,8 @@ mod tests {
         let mut app = hud_app();
         let mut shown = displayed(&mut app);
         shown.sort_by_key(|action| BAR.iter().position(|bar| bar == action));
-        // The party starts in Sthepenhall, a town: the Map button shows.
+        // The party starts in Sthepenhall, a town: the Map button shows,
+        // and Donold follows.
         assert_eq!(
             shown,
             vec![
@@ -838,6 +846,7 @@ mod tests {
                 HudAction::Journal,
                 HudAction::Pylgrym,
                 HudAction::Pack,
+                HudAction::Company,
                 HudAction::ToggleClock
             ]
         );
