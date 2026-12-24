@@ -60,39 +60,41 @@ Open the repository root as a vault in [Obsidian](https://obsidian.md). The note
 
 ## Status
 
-Active work in progress. This section was last brought up to date on 21 Dec 2026, with `main` at PR #196.
+Active work in progress. This section was last brought up to date on 23 Dec 2026, with `main` at PR #272.
 
-The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains the rules tester. All rules stay in the engine-free `varif-core`; Bevy only renders the world and sends commands. Everything runs on placeholder art: stand-in blocks for towns, capsules for people and placeholder maps.
+The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains the rules tester. All rules stay in the engine-free `varif-core`; Bevy only renders the world and sends commands. Everything runs on placeholder art: stand-in blocks for towns, simple shapes for people and animals, and placeholder maps.
 
 ### Where it stands
 
-- **Engine:** the game is drawn with the Pixel Vista 3D renderer (chosen 13 Dec). The old 2D view still runs beside it until step 62 and is deleted at step 72.
-- **Moving around:** overworld walking is free, not cell by cell. The grid is only for fights.
+- **Engine:** the game is drawn with the Pixel Vista 3D renderer (chosen 13 Dec). The old 2D view still runs beside it, and is deleted at step 72. It is what opens unless you add `--view 3d`.
+- **Moving around:** walking is free, on roads and off, not cell by cell. The grid is only for fights.
 - **Pixel Vista roadmap (steps 40 to 72):**
   - Done: 40 to 48, 51, 52 (with capsule fighters), 56 to 61, 63 (with stand-in blocks) and 65 to 70.
-  - Waiting on art or Casimir's sign-off: 49, 50, 53, 54, 55, 62 and 64, plus the golden-hour sign-off on step 59, which will use the new lighting.
+  - Waiting on art or Casimir's sign-off: 49, 50, 53, 54, 55, 62 and 64. The golden-hour look of step 59 is accepted for now, with a second pass later.
   - Still to build: 71 (the slice route) and 72 (remove the 2D view).
 
 ### Built on `main`
 
-- **The world:** strategic travel across the Neck, towns with scheduled NPCs and branching dialogue, chunk-generated ground with roads and town stamps, free walking, a compass, save and load (F5 and F9), and the sun's height following each place's latitude.
-- **Roads:** the slice roads and 30 more traced to their drawn lengths.
-- **Fights:** simultaneous 6-sub-step rounds fought on the 3D ground with a tactical camera, a predictive AI planner, fates after a fight, wounds, wraiths and haunting. Fights against foes holding a post now end, and the party wins 50% to 67% against each kind of foe over 1,000 simulated fights.
-- **Creatures:** encounter tables for 10 biomes, off-road encounters from the biome underfoot, animals that wander, notice the party, flee or hunt, and mountain wraiths on foggy nights.
-- **Your Pylgrym:** character creation in the 3D game, the quest journal (J), and the full coin ladder of copper, silver, gold and white gold.
-- **People and factions:** the full 192 zdy faction hierarchy with Lines, roles and a crime ledger, the governors, prefects and magistrates, an NPC generator that never repeats a name (also in the editor), and Sthepenhall's five residents.
+- **The world:** strategic travel across the Neck, towns with scheduled NPCs and branching dialogue, chunk-generated ground with roads and town stamps, free walking, a compass, save and load (F5 and F9, on the desktop and in the browser), autosaves, and the sun's height following each place's latitude.
+- **Roads:** the slice roads and 30 more traced to their drawn lengths, and drawn as one band on the ground.
+- **Fights:** simultaneous 6-sub-step rounds fought on the 3D ground with a tactical camera, a predictive AI planner, fates after a fight, wounds, wraiths and haunting. Fights against foes holding a post now end, and the party wins 50% to 67% against each kind of foe over 1,000 simulated fights. There are ten weapons.
+- **Creatures:** encounter tables for 10 biomes, off-road encounters from the biome underfoot, animals that wander, notice the party, flee or hunt, and mountain wraiths on foggy nights, drawn in 3D as stand-ins.
+- **Your Pylgrym:** character creation in the 3D game, the quest journal (J), and levelling by first-time deeds, with skills, languages, Mythos and Divine Favor.
+- **Trade:** the full coin ladder of copper, silver, gold and white gold, prices by place, travelling merchants, caravans, and stables that sell horses, oxen and wagons.
+- **Rites and wards:** rites at temples, wards, and the rites used in fights.
+- **Death and the law:** anyone can die, the Pylgrym included, with burial, vengeance, robbers, captives, arrest and courts.
+- **Quests:** five so far, four in Sthepenhall and the initiation at Yhlgrym.
+- **People and factions:** the full 192 zdy faction hierarchy with Lines, roles and a crime ledger, the governors, prefects and magistrates, an NPC generator that never repeats a name (also in the editor), Sthepenhall's five residents, and townspeople who wander near their posts while they idle.
 - **Tools:** the Bevy editor (people, factions, world, map, schedules, town painter, quests, terrain sculpting, stamps and roads), a dev menu for testing by hand (F1), and an F3 frame-rate readout.
-- **Light:** the moon and the lighting data are in the core; the new lights aren't drawn yet.
+- **Light and weather:** sun, moon, lanterns and campfires with shadows, clouds, rain and snow, plants by biome, a first-person view, and a capture tool that measures the 3D view.
 - **Web:** the browser build is about a third smaller (13 MB gzipped).
 - **Art pipeline:** the locked v2.3 palette (99 colours) and the Python tools in [`varif-art/tools/`](varif-art/tools/). There are no in-game sprites or models yet.
 
 ### Next
 
-- **Lighting:** real lights over the pixel base, sun and moon shadows, lanterns and campfires, then drawn weather, a capture tool and a first-person view setting.
-- **Creatures on screen:** drawing the roaming animals, once the new lighting lands.
-- **Act I content:** Sthepenhall's first four quests (no quests ship yet), and small rulings such as Donold's faction, farewells, loading a save in the CLI and sex on the character sheet.
-- **Code health:** the structural cleanups from the 18 Dec code review.
-- **Design drafts first:** rites and wards, trade, levelling, and death and capture are drafted for Casimir before they are built.
+- **Pixel Vista:** step 71 (the slice route) and step 72 (remove the 2D view).
 - **Waiting on art:** the CC0 humanoid, NPC kit and horse, the Blender height sculpt, the real biome map and true-scale town layouts.
+- **Waiting on writing:** the Act I main quests, the cold flame, and the real Divine Insights, Apokruphal teachings and scholars' texts, which are stand-ins for now.
+- **Later:** a second pass on the golden-hour look.
 
 The plan and findings of each step are in [`varif-game/docs/superpowers/plans/`](varif-game/docs/superpowers/plans/), and design specs are in [`varif-game/docs/superpowers/specs/`](varif-game/docs/superpowers/specs/).
