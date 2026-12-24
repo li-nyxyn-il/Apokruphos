@@ -1,0 +1,44 @@
+// STAND-IN words, for Casimir to rewrite. She keeps her counsel: this may tell
+// nothing of who she is, nor why they stop. Part of the quest "The Mountain"
+// (data/quests/ythinyx-mountain.ron). How to write a talk is in
+// donold-awake.ron.
+(
+    key: "ythinyx-mountain-last",
+    manner: Sit,
+    with: ["ythinyx"],
+    when: QuestAt(quest: "ythinyx-mountain", stage: "after"),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "I'd meant to be gone by now. I had it all rolled up. I've been looking at that blanket for an hour.",
+            choices: [
+                (text: "Stay.", actions: [SetReason(person: None, reason: Bond), Signal(quest: "ythinyx-mountain", name: "stay")], next: Some("stay")),
+                (text: "Go, if you need to.", actions: [Signal(quest: "ythinyx-mountain", name: "go")], next: Some("go")),
+                (text: "What did we stop for?", actions: [Show(PressedThem), Signal(quest: "ythinyx-mountain", name: "go")], next: Some("asked")),
+            ],
+        ),
+        (
+            key: "stay",
+            line: "Is that all? You haven't got a reason? Good. That's the right number of reasons. Everyone who ever asked me had such good ones.",
+            choices: [
+                (text: "(Unroll her blanket for her.)"),
+            ],
+        ),
+        (
+            key: "go",
+            line: "That's kindly said. I'd rather you hadn't been kind. It would have been simpler. Go to sleep, pylgrym.",
+            choices: [
+                (text: "Good night, Ythinyx."),
+            ],
+        ),
+        (
+            key: "asked",
+            line: "You nearly got all the way. Go to sleep, pylgrym.",
+            choices: [
+                (text: "Good night, Ythinyx."),
+            ],
+        ),
+    ],
+)
