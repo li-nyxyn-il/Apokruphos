@@ -32,6 +32,9 @@ pub struct Person {
     /// player goes off with a few ([`World::going`]).
     #[serde(default, skip_serializing_if = "is_false")]
     pub stays_back: bool,
+    /// The work they do in camp ([`crate::evening`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camp_job: Option<crate::evening::Job>,
     /// True for someone who never fights ([`World::fighting`]).
     #[serde(default, skip_serializing_if = "is_false")]
     pub noncombatant: bool,

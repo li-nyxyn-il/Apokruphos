@@ -59,9 +59,9 @@ pub enum HudAction {
     Go(TravelMode),
     /// Give up the places in a caravan.
     LeaveCaravan,
-    /// In camp, pass the night watch to the next of the party, then to
-    /// nobody.
-    Watch,
+    /// Open the page of the evening in camp, where the player says who does
+    /// its work, or close it.
+    Evening,
     /// Switch between turn-based and real time.
     ToggleClock,
     /// Play the queue at once.
@@ -144,6 +144,8 @@ pub enum PartyPage {
     Company,
     /// The camp the party is in, or the one it left standing.
     Camp,
+    /// The evening in camp and who does its work.
+    Evening,
     /// Whether to pack the camp up before setting out.
     PackFirst,
     Captives,
@@ -156,6 +158,7 @@ impl PartyPage {
         match self {
             PartyPage::Company => world.company_page(),
             PartyPage::Camp => world.camp_page(),
+            PartyPage::Evening => world.evening_page(),
             PartyPage::PackFirst => camp_trip::question(world),
             PartyPage::Captives => world.captives_page(),
             PartyPage::Dead => world.dead_page(),
@@ -564,6 +567,7 @@ pub(crate) fn perform_actions(
             | HudAction::Pack
             | HudAction::Company
             | HudAction::Camp
+            | HudAction::Evening
             | HudAction::Captives
             | HudAction::Dead
             | HudAction::Settings => {
@@ -584,12 +588,14 @@ pub(crate) fn perform_actions(
                     }
                     HudAction::Company
                     | HudAction::Camp
+                    | HudAction::Evening
                     | HudAction::Captives
                     | HudAction::Dead => {
                         if let Some(party) = party.as_mut() {
                             let page = match action {
                                 HudAction::Company => PartyPage::Company,
                                 HudAction::Camp => PartyPage::Camp,
+                                HudAction::Evening => PartyPage::Evening,
                                 HudAction::Dead => PartyPage::Dead,
                                 _ => PartyPage::Captives,
                             };
@@ -747,9 +753,6 @@ pub(crate) fn perform_actions(
             },
             HudAction::LeaveCaravan => Command::LeaveCaravan,
             HudAction::Go(mode) => Command::SetTravelMode { mode: *mode },
-            HudAction::Watch => Command::SetWatch {
-                watcher: next_watcher(&game.0),
-            },
             HudAction::ToggleClock => Command::SetTimeMode {
                 mode: game.0.time_mode.other(),
             },
@@ -799,19 +802,8 @@ fn close_pages(
     }
 }
 
-/// Who the watch passes to: the next of the party after whoever has it, and
-/// after the last of them nobody.
-fn next_watcher(world: &VarifWorld) -> Option<PersonId> {
-    let party = world.party_ids();
-    let next = world
-        .watching()
-        .and_then(|now| party.iter().position(|&id| id == now))
-        .map_or(0, |at| at + 1);
-    party.get(next).copied()
-}
-
 /// What the note says of an event, for the few that nothing else on the
-/// screen shows: how a rite over a haunt went, the night watch,
+/// screen shows: how a rite over a haunt went, the work of a camp,
 /// leaguestones, a captive's luck, the dead, and who is paid, leaves or asks
 /// to.
 fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
@@ -821,6 +813,10 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::HauntEnded { .. }
             | Event::LitanyTaught { .. }
             | Event::WatchSet { .. }
+            | Event::JobSet { .. }
+            | Event::Cooked { .. }
+            | Event::Tended { .. }
+            | Event::Scouted { .. }
             | Event::GoingChosen { .. }
             | Event::LeaguestoneReached { .. }
             | Event::CampedAtLeaguestone

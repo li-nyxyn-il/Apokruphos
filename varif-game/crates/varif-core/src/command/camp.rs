@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::camp_ground::fires_for;
+use crate::evening::Job;
 use crate::favor::{Beyond, PENANCE_HOURS};
 use crate::provisions::{Night, Portion};
 use crate::sun::WorldTime;
@@ -32,6 +33,11 @@ impl World {
             | SiteKind::Market
             | SiteKind::Landmark => return Err(CommandError::NotAtAnInn),
         };
+        if self.party_purse() >= copper {
+            if let Some(word) = self.evening_word() {
+                return Ok(word);
+            }
+        }
         let (paid, spent) = self.party_pays(copper);
         if !paid {
             return Err(CommandError::CannotAfford);
@@ -76,6 +82,7 @@ impl World {
         events.extend(moved.events);
         // Nobody keeps a watch at an inn.
         self.captives_night(false, &mut events);
+        self.evening_spent_at = None;
         self.morning_partings(&mut events);
         events.extend(self.take_levels());
         Ok(events)
@@ -165,26 +172,6 @@ impl World {
         }
     }
 
-    /// See [`Command::SetWatch`].
-    pub(super) fn set_watch(
-        &mut self,
-        watcher: Option<PersonId>,
-    ) -> Result<Vec<Event>, CommandError> {
-        if !self.camped {
-            return Err(CommandError::NotCamped);
-        }
-        if let Some(id) = watcher {
-            if !self.party_members().contains(&id) {
-                return Err(CommandError::NotInParty(id));
-            }
-            if !self.can_burn_a_fire() {
-                return Err(CommandError::WatchNeedsFire);
-            }
-        }
-        self.watcher = watcher;
-        Ok(vec![Event::WatchSet { watcher }])
-    }
-
     /// What the night takes from the stores for `people`, and what comes of
     /// their using it.
     fn spend_stores(&mut self, people: &[PersonId]) -> (Night, Vec<Event>) {
@@ -234,6 +221,11 @@ impl World {
             let current = sheet.fatigue;
             let night = recovered(rate, hours_as_minutes(REST_HOURS));
             let night = night - shelter.cost(night.div_ceil(2));
+            // A scout is out for half of it.
+            let night = match person.camp_job {
+                Some(Job::Scout) if !self.rough_halt => night / 2,
+                _ => night,
+            };
             let restored = current.saturating_add(night).min(BASE_FATIGUE);
             sheet.fatigue = if sheet.road_rest_debt {
                 restored.min(ROAD_REST_CEILING.max(current))
@@ -325,7 +317,7 @@ impl World {
         self.camped = false;
         self.camp = None;
         self.rough_halt = false;
-        self.watcher = None;
+        self.end_work();
         self.fire_until = None;
     }
 
@@ -378,6 +370,7 @@ impl World {
         }
         let moved = self.advance(hours_as_minutes(MAKE_CAMP_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
+        events.extend(self.evening_word().unwrap_or_default());
         Ok(events)
     }
 
@@ -389,10 +382,13 @@ impl World {
         if !self.camped {
             return Err(CommandError::NotCamped);
         }
+        if let Some(word) = self.evening_word() {
+            return Ok(word);
+        }
+        let kept = self.watch_is_kept();
         let mut everyone = self.party_members();
         everyone.extend(self.captives());
         let (night, effects) = self.spend_stores(&everyone);
-        // One fire is enough to watch by.
         let fire = night.wood.had > 0;
         let at = self.party_at;
         let on = self.date;
@@ -401,9 +397,9 @@ impl World {
         self.fire_until = fire.then(|| {
             self.absolute_minute() + u64::from(hours_as_minutes(REST_HOURS + EMBER_HOURS))
         });
-        let awake = self.watching().filter(|_| fire);
+        let awake = if fire { self.watchers() } else { Vec::new() };
         let mut sleepers = self.party_members();
-        sleepers.retain(|id| awake != Some(*id));
+        sleepers.retain(|id| !awake.contains(id));
         self.restore_on_road(&sleepers, night.shelter);
         let party = self.party_members();
         self.penalize_missing_supplies(&party, night);
@@ -428,9 +424,12 @@ impl World {
         events.extend(resilience);
         events.extend(self.mend_overnight());
         events.extend(effects);
+        self.work_the_night(night, &mut events);
         let moved = self.advance(hours_as_minutes(REST_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
-        self.captives_night(awake.is_some(), &mut events);
+        self.captives_night(fire && kept, &mut events);
+        self.evening_spent_at = None;
+        events.extend(self.scout_reports());
         self.morning_partings(&mut events);
         events.extend(self.take_levels());
         Ok(events)

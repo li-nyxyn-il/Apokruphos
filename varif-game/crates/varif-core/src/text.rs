@@ -386,6 +386,29 @@ pub fn event_line(world: &World, event: &Event) -> String {
             ),
             None => "Nobody will keep watch tonight.".to_string(),
         },
+        Event::JobSet {
+            person,
+            job: Some(job),
+        } => format!(
+            "{} {} from tonight.",
+            person_name(world, *person),
+            job.does()
+        ),
+        Event::JobSet { person, job: None } => {
+            format!("{} has the evening free.", person_name(world, *person))
+        }
+        Event::Cooked { by } => format!(
+            "{} cooks a hot meal, and everyone is the better for it.",
+            person_name(world, *by)
+        ),
+        Event::Tended { by, person } => format!(
+            "{} tends the wounds of {}.",
+            person_name(world, *by),
+            person_name(world, *person)
+        ),
+        Event::Scouted { by, skies, road } => {
+            crate::evening::scout_words(person_name(world, *by), *skies, *road)
+        }
         Event::GoingChosen { going } => crate::company::going_line(world, going),
         Event::LeaguestoneReached { back, .. } => {
             if back.is_zero() {

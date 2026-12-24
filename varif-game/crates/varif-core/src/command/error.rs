@@ -307,6 +307,10 @@ pub enum CommandError {
     /// Only a spirit gives [`Fate::Haunt`]; the player never chooses it
     /// (C8).
     HauntIsNotAChoice,
+    /// The evening has gone on something else.
+    EveningSpent,
+    /// A rough halt has no evening.
+    NoEvening,
     /// A night watch needs wood for a fire.
     WatchNeedsFire,
     /// A rite was already spoken over this spirit tonight.
@@ -530,6 +534,8 @@ impl fmt::Display for CommandError {
                     "only a spirit can haunt; choose kill, rob, capture or leave"
                 )
             }
+            CommandError::EveningSpent => write!(f, "the evening is spent"),
+            CommandError::NoEvening => write!(f, "there is no evening on a rough halt"),
             CommandError::WatchNeedsFire => {
                 write!(f, "a night watch needs a fire, and the party has no wood")
             }

@@ -94,7 +94,7 @@ fn the_watcher_gets_no_rest_and_the_others_do() {
     assert_eq!(world.watching(), Some(other), "for the next night too");
 
     world.apply(Command::PackUp).unwrap();
-    assert_eq!(world.watcher, None);
+    assert_eq!(world.watching(), None);
     assert!(!world.camp_is_warded());
     on_the_road(&mut world, false, 60);
     world.apply(Command::MakeCamp).unwrap();

@@ -78,8 +78,11 @@ fn night(world: &mut World) -> Vec<Event> {
         let time = GameMinutes::from_hours(1);
         world.apply(Command::Travel { to, time }).unwrap();
     }
-    world.apply(Command::MakeCamp).unwrap();
-    let events = world.apply(Command::Rest).unwrap();
+    let mut events = world.apply(Command::MakeCamp).unwrap();
+    // Whoever has something to say says it before anyone sleeps.
+    if world.who_asks().is_none() {
+        events.extend(world.apply(Command::Rest).unwrap());
+    }
     // Not by the command, which waits for an answer when somebody asks.
     world.camped = false;
     events

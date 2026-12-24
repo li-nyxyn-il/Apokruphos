@@ -553,10 +553,10 @@ pub struct World {
     /// the rest ([`crate::Command::RoughHalt`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rough_halt: bool,
-    /// Who sits up by the camp's fire at night, if anyone
-    /// ([`World::camp_is_warded`]).
+    /// The minute at which the evening went on something, until the party
+    /// sleeps or moves on ([`World::evening_is_spent`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub watcher: Option<PersonId>,
+    pub evening_spent_at: Option<u64>,
     /// The minute ([`World::absolute_minute`]) the camp's last fire goes
     /// out, if one was lit.
     #[serde(default, skip_serializing_if = "Option::is_none")]

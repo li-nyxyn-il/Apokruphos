@@ -110,6 +110,8 @@ Commands:
   watch <name>    set the watcher; watch nobody ends the watch
   company         list who follows you and who goes with you
   company <n>     do the one with that number
+  evening         in camp, how the evening is spent and who does its work
+  evening <n>     make the change with that number
   camped          leave the camp standing, or see how it does without you
   camped <n>      do the one with that number
   captives        list your captives and what you can do with each
@@ -517,6 +519,9 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             _ if answer.split_whitespace().next() == Some("watch") => {
                 watch(world, answer["watch".len()..].trim())
             }
+            _ if answer.split_whitespace().next() == Some("evening") => {
+                evening(world, answer["evening".len()..].trim())
+            }
             _ if answer.split_whitespace().next() == Some("company") => {
                 company(world, answer["company".len()..].trim())
             }
@@ -529,7 +534,7 @@ fn answer_on_the_road(world: &mut World, answer: &str) {
             _ if answer.split_whitespace().next() == Some("dead") => {
                 dead(world, answer["dead".len()..].trim())
             }
-            _ => println!("Answer y to sleep or n to pack up. Or type watch or rite."),
+            _ => println!("Answer y to sleep or n to pack up. Or type evening, watch or rite."),
         }
     } else {
         match answer {
@@ -710,6 +715,7 @@ fn run_line(
         "study" => study(world, rest),
         "watch" => watch(world, rest),
         "company" => company(world, rest),
+        "evening" => evening(world, rest),
         "camped" => standing_camp(world, rest),
         "captives" => captives(world, rest),
         "dead" => dead(world, rest),

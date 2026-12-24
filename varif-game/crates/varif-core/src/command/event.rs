@@ -870,6 +870,27 @@ pub enum Event {
     WatchSet {
         watcher: Option<PersonId>,
     },
+    /// Someone took up a camp's work, or laid theirs down.
+    JobSet {
+        person: PersonId,
+        job: Option<crate::evening::Job>,
+    },
+    /// `by` cooked for everyone.
+    Cooked {
+        by: PersonId,
+    },
+    /// `by` tended the wounds of `person` through the night.
+    Tended {
+        by: PersonId,
+        person: PersonId,
+    },
+    /// What the scout says in the morning: the sky soon and later, and the
+    /// day's road if the party is on one.
+    Scouted {
+        by: PersonId,
+        skies: [crate::weather::SkyState; 2],
+        road: Option<crate::evening::RoadAhead>,
+    },
     /// Who of the company goes with the player changed. `going` is all of
     /// them now, without the player.
     GoingChosen {

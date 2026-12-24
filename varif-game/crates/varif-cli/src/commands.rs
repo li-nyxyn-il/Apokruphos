@@ -1188,6 +1188,13 @@ pub(super) fn standing_camp(world: &mut World, rest: &str) {
     page_of_people(world, "camped", page, "No camp to leave standing.", rest);
 }
 
+/// Shows how the evening in camp is spent and who does its work, or makes the
+/// change with that number.
+pub(super) fn evening(world: &mut World, rest: &str) {
+    let page = world.evening_page();
+    page_of_people(world, "evening", page, "No camp to spend it in.", rest);
+}
+
 /// Shows the company and who of it goes with the player, or changes the one
 /// with that number.
 pub(super) fn company(world: &mut World, rest: &str) {
