@@ -17,6 +17,7 @@ pub(crate) fn reason_combo(
         Some(Reason::Renown) => "Your renown",
         Some(Reason::Wage) => "A wage",
         Some(Reason::OwnRoad { .. }) => "Their own road",
+        Some(Reason::FarRoad { .. }) => "A road off the map",
     };
     egui::ComboBox::from_id_salt("follows_for")
         .selected_text(shown)
@@ -28,6 +29,10 @@ pub(crate) fn reason_combo(
             let own = matches!(reason, Some(Reason::OwnRoad { .. }));
             if ui.selectable_label(own, "Their own road").clicked() && !own {
                 *reason = Some(Reason::OwnRoad { to: first_place() });
+            }
+            let far = matches!(reason, Some(Reason::FarRoad { .. }));
+            if ui.selectable_label(far, "A road off the map").clicked() && !far {
+                *reason = Some(Reason::FarRoad { to: None });
             }
         });
 }

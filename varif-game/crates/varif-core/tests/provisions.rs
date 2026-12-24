@@ -137,7 +137,7 @@ fn what_is_short_is_shared_out() {
 fn a_captive_eats_too() {
     let mut world = company_of(2);
     set_out(&mut world).unwrap();
-    let person = world.person_by_key("jonnoj").unwrap();
+    let person = world.person_by_key("jhonnohj").unwrap();
     let take = DebugCommand::TakeCaptive { person };
     world.apply(Command::Debug(take)).unwrap();
     provision(&mut world, 1);

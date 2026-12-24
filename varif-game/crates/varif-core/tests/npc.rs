@@ -111,7 +111,7 @@ fn the_npcs_where_the_player_is_are_nearby() {
     let mut world = first_leg();
     let donold = person(&world, "donold");
     let hest = person(&world, "hest");
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
     let syla = person(&world, "syla");
     let mael = person(&world, "mael");
 
@@ -123,8 +123,8 @@ fn the_npcs_where_the_player_is_are_nearby() {
     at_yhlgrym(&mut world);
     assert_eq!(world.nearby_npcs(), [donold, hest]);
 
-    stand_with(&mut world, "jonnoj");
-    assert_eq!(world.nearby_npcs(), [donold, jonnoj]);
+    stand_with(&mut world, "jhonnohj");
+    assert_eq!(world.nearby_npcs(), [donold, jhonnohj]);
 
     // The walk to Yhlgrym ends at noon, when Bren's schedule has him at the
     // inn. Four hours on it has him at the market, so he is there with the
@@ -152,11 +152,11 @@ fn the_npcs_where_the_player_is_are_nearby() {
 #[test]
 fn standing_comes_from_attitude_and_faction_hostility() {
     let world = first_leg();
-    // Jonnoj: attitude 50, Ecumenci hostility toward the player 50.
-    let jonnoj = world.standing(person(&world, "jonnoj")).unwrap();
-    assert_eq!((jonnoj.attitude, jonnoj.hostility), (50, 50));
-    assert_eq!(jonnoj.friendliness, 50);
-    assert!(!jonnoj.follower);
+    // Jhonnohj: attitude 50, Ecumenci hostility toward the player 50.
+    let jhonnohj = world.standing(person(&world, "jhonnohj")).unwrap();
+    assert_eq!((jhonnohj.attitude, jhonnohj.hostility), (50, 50));
+    assert_eq!(jhonnohj.friendliness, 50);
+    assert!(!jhonnohj.follower);
 
     // Donold: attitude 50, Audsen hostility toward the player 70.
     let donold = world.standing(person(&world, "donold")).unwrap();
@@ -172,33 +172,35 @@ fn standing_comes_from_attitude_and_faction_hostility() {
 fn interacting_opens_a_conversation_with_the_lines_on_offer() {
     let mut world = first_leg();
     at_yhlgrym(&mut world);
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
     // Someone at another site cannot be talked to.
     let before = world.clone();
     assert_eq!(
-        world.apply(Command::Interact { person: jonnoj }),
+        world.apply(Command::Interact { person: jhonnohj }),
         Err(CommandError::NotHere)
     );
     assert_eq!(world, before);
-    stand_with(&mut world, "jonnoj");
+    stand_with(&mut world, "jhonnohj");
 
-    let events = world.apply(Command::Interact { person: jonnoj }).unwrap();
+    let events = world.apply(Command::Interact { person: jhonnohj }).unwrap();
     assert!(matches!(
         events[..],
         // He speaks Yhlgori, and the first talk of a day teaches a little.
         [Event::ConversationOpened { person, standing, .. }, Event::TongueLearned { .. }]
-            if person == jonnoj && standing.friendliness == 50
+            if person == jhonnohj && standing.friendliness == 50
     ));
-    assert_eq!(world.conversation, Some(jonnoj));
+    assert_eq!(world.conversation, Some(jhonnohj));
 
-    // Average friendliness, hostility and attitude, then his own line.
+    // Average friendliness, hostility and attitude, then his own line, and
+    // asking him along.
     assert_eq!(
-        texts(&world, jonnoj),
+        texts(&world, jhonnohj),
         [
             "Good day to you.",
             "What news from your people?",
             "Do you know the road ahead?",
             "What does a Kraiark do in Yhlgrym?",
+            "Travel with me.",
         ]
     );
 
@@ -206,7 +208,7 @@ fn interacting_opens_a_conversation_with_the_lines_on_offer() {
     assert_eq!(
         events,
         [Event::Said {
-            person: jonnoj,
+            person: jhonnohj,
             text: "What does a Kraiark do in Yhlgrym?".to_string(),
             reply: "Keeps the Krypt, and keeps an eye on pylgryms like you.".to_string(),
         }]
@@ -223,7 +225,7 @@ fn interacting_opens_a_conversation_with_the_lines_on_offer() {
         Err(CommandError::InConversation)
     );
     assert_eq!(
-        world.apply(Command::Interact { person: jonnoj }),
+        world.apply(Command::Interact { person: jhonnohj }),
         Err(CommandError::InConversation)
     );
     assert_eq!(
@@ -233,7 +235,7 @@ fn interacting_opens_a_conversation_with_the_lines_on_offer() {
     assert_eq!(world, before, "a refused command must change nothing");
 
     // The general farewell of the data, as he has none of his own.
-    assert_eq!(parting(&mut world, jonnoj), "Farewell, pylgrym.");
+    assert_eq!(parting(&mut world, jhonnohj), "Farewell, pylgrym.");
     world
         .apply(Command::Travel {
             to: falls,
@@ -250,23 +252,23 @@ fn farewell(reply: &str) -> DialogueLine {
     }
 }
 
-/// The party talking to Jonnoj, who has flat lines only, with these
+/// The party talking to Jhonnohj, who has flat lines only, with these
 /// farewells of the world's and of his own.
-fn talking_to_jonnoj(general: &[&str], own: &[&str]) -> (World, PersonId) {
+fn talking_to_jhonnohj(general: &[&str], own: &[&str]) -> (World, PersonId) {
     let mut world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
     world.dialogue.retain(|l| l.bucket != Bucket::Farewell);
     world.dialogue.extend(general.iter().map(|r| farewell(r)));
-    let his = &mut world.people[jonnoj.index()].dialogue;
+    let his = &mut world.people[jhonnohj.index()].dialogue;
     his.extend(own.iter().map(|r| farewell(r)));
     at_yhlgrym(&mut world);
-    stand_with(&mut world, "jonnoj");
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
-    (world, jonnoj)
+    stand_with(&mut world, "jhonnohj");
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
+    (world, jhonnohj)
 }
 
-/// What Jonnoj says as the player leaves.
-fn parting(world: &mut World, jonnoj: PersonId) -> String {
+/// What Jhonnohj says as the player leaves.
+fn parting(world: &mut World, jhonnohj: PersonId) -> String {
     let events = world.apply(Command::EndConversation).unwrap();
     assert_eq!(world.conversation, None);
     match &events[..] {
@@ -275,7 +277,7 @@ fn parting(world: &mut World, jonnoj: PersonId) -> String {
             text,
             reply,
         }, Event::ConversationEnded { person: left }] => {
-            assert_eq!((*person, *left), (jonnoj, jonnoj));
+            assert_eq!((*person, *left), (jhonnohj, jhonnohj));
             assert_eq!(text, "Farewell.");
             reply.clone()
         }
@@ -285,65 +287,65 @@ fn parting(world: &mut World, jonnoj: PersonId) -> String {
 
 #[test]
 fn leaving_draws_a_farewell_which_is_never_offered_as_a_line() {
-    let (mut world, jonnoj) = talking_to_jonnoj(&["Go well."], &[]);
-    assert!(!texts(&world, jonnoj).contains(&"Farewell.".to_string()));
-    assert_eq!(parting(&mut world, jonnoj), "Go well.");
+    let (mut world, jhonnohj) = talking_to_jhonnohj(&["Go well."], &[]);
+    assert!(!texts(&world, jhonnohj).contains(&"Farewell.".to_string()));
+    assert_eq!(parting(&mut world, jhonnohj), "Go well.");
 }
 
 #[test]
 fn a_farewell_of_their_own_comes_before_the_general_ones() {
-    let (mut world, jonnoj) = talking_to_jonnoj(&["Go well."], &["The Krypt keeps you."]);
-    assert_eq!(parting(&mut world, jonnoj), "The Krypt keeps you.");
+    let (mut world, jhonnohj) = talking_to_jhonnohj(&["Go well."], &["The Krypt keeps you."]);
+    assert_eq!(parting(&mut world, jhonnohj), "The Krypt keeps you.");
 }
 
 #[test]
 fn several_farewells_take_turns_by_the_day() {
-    let (mut world, jonnoj) = talking_to_jonnoj(&[], &["One.", "Two."]);
-    let today = parting(&mut world, jonnoj);
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
-    assert_eq!(parting(&mut world, jonnoj), today, "the same all day");
+    let (mut world, jhonnohj) = talking_to_jhonnohj(&[], &["One.", "Two."]);
+    let today = parting(&mut world, jhonnohj);
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
+    assert_eq!(parting(&mut world, jhonnohj), today, "the same all day");
     world.date = world.date.plus_days(1);
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
-    assert_ne!(parting(&mut world, jonnoj), today);
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
+    assert_ne!(parting(&mut world, jhonnohj), today);
 }
 
 #[test]
 fn someone_with_no_farewell_just_ends_the_talk() {
     // A farewell with no words from them is no farewell.
-    let (mut world, jonnoj) = talking_to_jonnoj(&[], &[" "]);
+    let (mut world, jhonnohj) = talking_to_jhonnohj(&[], &[" "]);
     assert_eq!(
         world.apply(Command::EndConversation).unwrap(),
-        [Event::ConversationEnded { person: jonnoj }]
+        [Event::ConversationEnded { person: jhonnohj }]
     );
 }
 
 #[test]
 fn someone_with_a_tree_of_their_own_says_no_farewell() {
-    let (mut world, jonnoj) = talking_to_jonnoj(&["Go well."], &["The Krypt keeps you."]);
-    world.people[jonnoj.index()].tree = Some(default_tree(&world.dialogue));
+    let (mut world, jhonnohj) = talking_to_jhonnohj(&["Go well."], &["The Krypt keeps you."]);
+    world.people[jhonnohj.index()].tree = Some(default_tree(&world.dialogue));
     assert_eq!(
         world.apply(Command::EndConversation).unwrap(),
-        [Event::ConversationEnded { person: jonnoj }]
+        [Event::ConversationEnded { person: jhonnohj }]
     );
 }
 
 #[test]
 fn a_change_of_attitude_changes_what_can_be_said() {
     let mut world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
     // Only a follower is offered follower lines.
     let follower_line = "How are you holding up?".to_string();
     assert!(texts(&world, person(&world, "donold")).contains(&follower_line));
-    assert!(!texts(&world, jonnoj).contains(&follower_line));
+    assert!(!texts(&world, jhonnohj).contains(&follower_line));
 
     world
         .apply(Command::SetAttitude {
-            person: jonnoj,
+            person: jhonnohj,
             index: 90,
         })
         .unwrap();
     // Attitude 90 and hostility 50: friendliness 67, still average.
-    let lines = texts(&world, jonnoj);
+    let lines = texts(&world, jhonnohj);
     assert!(lines.contains(&"Will you tell me about yourself?".to_string()));
     assert!(!lines.contains(&"Do you know the road ahead?".to_string()));
     assert!(lines.contains(&"Good day to you.".to_string()));
@@ -353,8 +355,8 @@ fn a_change_of_attitude_changes_what_can_be_said() {
 fn friendliness_of_exactly_ten_is_enough_to_talk() {
     let mut world = first_leg();
     at_yhlgrym(&mut world);
-    let jonnoj = person(&world, "jonnoj");
-    stand_with(&mut world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
+    stand_with(&mut world, "jhonnohj");
     world
         .apply(Command::SetHostility {
             from: FactionId::ECUMENCI,
@@ -362,11 +364,12 @@ fn friendliness_of_exactly_ten_is_enough_to_talk() {
             index: 2,
         })
         .unwrap();
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
-    assert_eq!(world.conversation, Some(jonnoj));
-    // Low friendliness and a low hostility index, average attitude.
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
+    assert_eq!(world.conversation, Some(jhonnohj));
+    // Low friendliness and a low hostility index, average attitude. He would
+    // not come along with someone he likes this little.
     assert_eq!(
-        texts(&world, jonnoj),
+        texts(&world, jhonnohj),
         [
             "I mean you no harm.",
             "Your people and mine need not quarrel.",
@@ -379,13 +382,13 @@ fn friendliness_of_exactly_ten_is_enough_to_talk() {
 #[test]
 fn a_bad_interaction_is_refused() {
     let mut world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
     let player = PersonId(world.people.iter().position(|p| p.is_player()).unwrap() as u32);
     walk(&mut world, "falls");
     let before = world.clone();
 
     assert_eq!(
-        world.apply(Command::Interact { person: jonnoj }),
+        world.apply(Command::Interact { person: jhonnohj }),
         Err(CommandError::NotHere)
     );
     assert_eq!(

@@ -15,6 +15,8 @@
 //! A save written before this format (a bare world, as `varif-cli save`
 //! writes) still loads, with no bubble.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use crate::bubble::{Bubble, RoadSpot, WorldGen};
@@ -35,6 +37,27 @@ pub const RENAMED_PLACES: &[(&str, &str, &str)] = &[
     ("danon", "dannon", "Dannon"),
     ("corvus", "korvus", "Korvus"),
 ];
+
+/// People whose spelling changed after saves were written: the old key and
+/// name, then the new ones (Casimir's spelling, 21 Dec 2026).
+pub const RENAMED_PEOPLE: &[(&str, &str, &str, &str)] =
+    &[("jonnoj", "Kraiark Jonnoj", "jhonnohj", "Kraiark Jhonnohj")];
+
+/// A save's text with today's spelling of everyone. A person's key is written
+/// in many parts of a save besides their own entry (offices, quests, talks
+/// told), so the text is mended before it is read.
+pub(crate) fn respell_people(text: &str) -> Cow<'_, str> {
+    let mut text = Cow::Borrowed(text);
+    for (old_key, old_name, key, name) in RENAMED_PEOPLE {
+        let quoted = format!("\"{old_key}\"");
+        for (old, new) in [(&*quoted, &*format!("\"{key}\"")), (old_name, name)] {
+            if text.contains(old) {
+                text = Cow::Owned(text.replace(old, new));
+            }
+        }
+    }
+    text
+}
 
 /// Gives the places of `world` their current spellings.
 fn respell_places(world: &mut World) {
@@ -103,6 +126,7 @@ impl GameSave {
 
     /// Reads a save, or a bare world from before this format.
     pub fn from_ron(text: &str) -> Result<GameSave, String> {
+        let text = &*respell_people(text);
         match ron::from_str::<GameSave>(text) {
             Ok(mut save) => {
                 if save.format != SAVE_FORMAT {

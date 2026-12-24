@@ -123,12 +123,12 @@ fn each_missing_supply_applies_only_its_penalty() {
     // Food is also sitting on someone outside the party. It is not the party's.
     let mut hungry = first_leg();
     clear_packs(&mut hungry);
-    carry(&mut hungry, "jonnoj", ItemType::Food, 1);
+    carry(&mut hungry, "jhonnohj", ItemType::Food, 1);
     assert!(
         !hungry
             .people
             .iter()
-            .find(|person| person.key == "jonnoj")
+            .find(|person| person.key == "jhonnohj")
             .unwrap()
             .in_party
     );
@@ -136,7 +136,7 @@ fn each_missing_supply_applies_only_its_penalty() {
     carry(&mut hungry, "pylgrym", ItemType::Wood, 2);
     camp_missing(&mut hungry, false, true, true);
     assert_eq!(party_vitals(&hungry), vec![(95, 100, 100), (95, 100, 100)]);
-    assert_eq!(holding(&hungry, "jonnoj", ItemType::Food), 1);
+    assert_eq!(holding(&hungry, "jhonnohj", ItemType::Food), 1);
     assert_eq!(holding(&hungry, "pylgrym", ItemType::Water), 1);
     assert_eq!(holding(&hungry, "pylgrym", ItemType::Wood), 1);
 

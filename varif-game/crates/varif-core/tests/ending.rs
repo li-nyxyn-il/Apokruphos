@@ -46,11 +46,11 @@ fn slain_by_a_person() -> (World, PersonId, Vec<Event>) {
     for _ in 0..2 {
         world.apply(Command::Wait { hours: 24 }).unwrap();
     }
-    let foe = person(&world, "jonnoj");
+    let foe = person(&world, "jhonnohj");
     let (at, site) = (world.party_at, world.party_site);
-    let jonnoj = &mut world.people[foe.index()];
-    jonnoj.schedule = Default::default();
-    (jonnoj.at, jonnoj.site) = (at, site);
+    let jhonnohj = &mut world.people[foe.index()];
+    jhonnohj.schedule = Default::default();
+    (jhonnohj.at, jhonnohj.site) = (at, site);
     weaken_the_party(&mut world);
     world.apply(Command::BeginFight { person: foe }).unwrap();
     make_foes_lethal(&mut world);
@@ -84,7 +84,7 @@ fn the_closing_page_says_where_who_when_and_with_whom() {
 #[test]
 fn a_companion_who_stood_there_is_named_even_if_they_fell_too() {
     let mut world = load_world(FIRST_LEG).unwrap();
-    let friend = person(&world, "jonnoj");
+    let friend = person(&world, "jhonnohj");
     world
         .apply(Command::Debug(DebugCommand::JoinParty { person: friend }))
         .unwrap();

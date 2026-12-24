@@ -164,16 +164,16 @@ fn set_attitude(world: &mut World, person: PersonId, index: u32) {
 fn a_kraiark_who_knows_the_litany_teaches_it_and_the_player_can_speak_it() {
     let mut world = shipped_world();
     let player = world.player_id().unwrap();
-    let jonnoj = beside_the_party(&mut world, "jonnoj");
-    set_attitude(&mut world, jonnoj, 71);
-    world.apply(Command::Interact { person: jonnoj }).unwrap();
-    let line = the_offer(&world, jonnoj).expect("he offers it");
+    let jhonnohj = beside_the_party(&mut world, "jhonnohj");
+    set_attitude(&mut world, jhonnohj, 71);
+    world.apply(Command::Interact { person: jhonnohj }).unwrap();
+    let line = the_offer(&world, jhonnohj).expect("he offers it");
     let events = world.apply(Command::Say { line }).unwrap();
-    assert!(events.contains(&Event::LitanyTaught { person: jonnoj }));
+    assert!(events.contains(&Event::LitanyTaught { person: jhonnohj }));
     let sheet = world.people[player.index()].sheet.as_ref().unwrap();
     assert!(sheet.litany);
     assert_eq!(sheet.spirit_names, [mahni()]);
-    assert_eq!(the_offer(&world, jonnoj), None, "once is enough");
+    assert_eq!(the_offer(&world, jhonnohj), None, "once is enough");
     world.apply(Command::EndConversation).unwrap();
 
     let (me, spirit) = meet_a_wraith(&mut world);
@@ -208,15 +208,15 @@ fn only_a_willing_kraiark_who_knows_it_offers_the_litany() {
     for (case, key, expected, change) in [
         (
             "at 70",
-            "jonnoj",
+            "jhonnohj",
             false,
             &(|w: &mut World, id| set_attitude(w, id, 70)) as &dyn Fn(&mut World, PersonId),
         ),
-        ("at 71", "jonnoj", true, &|w, id| set_attitude(w, id, 71)),
+        ("at 71", "jhonnohj", true, &|w, id| set_attitude(w, id, 71)),
         ("Drazihaim's own", "drakos", true, &|w, id| {
             set_attitude(w, id, 71)
         }),
-        ("a follower at 50", "jonnoj", true, &|w, id| {
+        ("a follower at 50", "jhonnohj", true, &|w, id| {
             sheet_mut(w, id).role = Role::Npc {
                 follower: true,
                 attitude: 50,
@@ -225,7 +225,7 @@ fn only_a_willing_kraiark_who_knows_it_offers_the_litany() {
         ("a Kraiark never taught it", "saelis", false, &|w, id| {
             set_attitude(w, id, 100)
         }),
-        ("no longer a Kraiark", "jonnoj", false, &|w, id| {
+        ("no longer a Kraiark", "jhonnohj", false, &|w, id| {
             set_attitude(w, id, 100);
             w.apply(Command::RemoveRole {
                 faction: FactionId::ECUMENCI,
@@ -234,7 +234,7 @@ fn only_a_willing_kraiark_who_knows_it_offers_the_litany() {
             })
             .unwrap();
         }),
-        ("a player who knows it", "jonnoj", false, &|w, id| {
+        ("a player who knows it", "jhonnohj", false, &|w, id| {
             set_attitude(w, id, 100);
             let player = w.player_id().unwrap();
             sheet_mut(w, player).learn_litany();
@@ -260,7 +260,7 @@ fn only_a_willing_kraiark_who_knows_it_offers_the_litany() {
         }
     }
     knows.sort_unstable();
-    assert_eq!(knows, ["drakos", "hylvannus-ohtys", "jonnoj"]);
+    assert_eq!(knows, ["drakos", "hylvannus-ohtys", "jhonnohj"]);
 }
 
 /// A Kraiark in the party brings the office into the fight, and the sheet
@@ -268,13 +268,17 @@ fn only_a_willing_kraiark_who_knows_it_offers_the_litany() {
 #[test]
 fn the_fight_knows_what_each_speaker_brings() {
     let mut world = shipped_world();
-    let jonnoj = beside_the_party(&mut world, "jonnoj");
+    let jhonnohj = beside_the_party(&mut world, "jhonnohj");
     world
-        .apply(Command::Debug(DebugCommand::JoinParty { person: jonnoj }))
+        .apply(Command::Debug(DebugCommand::JoinParty { person: jhonnohj }))
         .unwrap();
     let (me, spirit) = meet_a_wraith(&mut world);
     let active = world.fight.as_ref().unwrap();
-    let his = active.people.iter().find(|(_, id)| **id == jonnoj).unwrap();
+    let his = active
+        .people
+        .iter()
+        .find(|(_, id)| **id == jhonnohj)
+        .unwrap();
     let him = &active.fight.fighters[his.0];
     assert_eq!(
         him.rites,
@@ -781,12 +785,12 @@ fn a_speaker_finishes_their_own_naming_and_leaves_anothers_alone() {
     assert_eq!(speakers, 1);
 }
 
-/// Jonnoj beside the player, and a wraith near.
-fn jonnoj_and_a_wraith() -> World {
+/// Jhonnohj beside the player, and a wraith near.
+fn jhonnohj_and_a_wraith() -> World {
     let mut world = shipped_world();
-    let jonnoj = beside_the_party(&mut world, "jonnoj");
+    let jhonnohj = beside_the_party(&mut world, "jhonnohj");
     world
-        .apply(Command::Debug(DebugCommand::JoinParty { person: jonnoj }))
+        .apply(Command::Debug(DebugCommand::JoinParty { person: jhonnohj }))
         .unwrap();
     meet_a_wraith(&mut world);
     world
@@ -804,7 +808,7 @@ fn rites_in(events: &[Event]) -> usize {
 
 #[test]
 fn a_kraiark_in_the_party_banishes_a_wraith_when_the_fight_plays_itself() {
-    let mut world = jonnoj_and_a_wraith();
+    let mut world = jhonnohj_and_a_wraith();
     let events = world.apply(Command::AutoResolve).unwrap();
     assert!(world.fight.is_none());
     assert!(events
@@ -822,7 +826,7 @@ fn a_kraiark_in_the_party_banishes_a_wraith_when_the_fight_plays_itself() {
 /// told: with no plan they hold.
 #[test]
 fn a_companion_speaks_no_rite_the_player_did_not_order() {
-    let mut world = jonnoj_and_a_wraith();
+    let mut world = jhonnohj_and_a_wraith();
     let events = world
         .apply(Command::SubmitPlans {
             plans: BTreeMap::new(),

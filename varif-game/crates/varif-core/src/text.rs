@@ -936,6 +936,10 @@ pub fn event_line(world: &World, event: &Event) -> String {
             coins_text(*copper),
             person_name(world, *person)
         ),
+        Event::Forgot { person } => format!(
+            "{} wakes and looks round the camp as if for the first time.",
+            person_name(world, *person)
+        ),
         Event::WalkedOut { person, cause } => format!(
             "{} is gone in the morning. {}",
             person_name(world, *person),

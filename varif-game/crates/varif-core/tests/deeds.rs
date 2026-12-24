@@ -225,15 +225,17 @@ fn a_person_is_a_kind_of_foe_by_how_they_fight() {
         (FactionId::PLAYER, 1),
         (FactionId::BANDIT, 2),
     ] {
-        let jonnoj = person(&world, "jonnoj");
-        let site = world.person(jonnoj).unwrap().site.unwrap();
+        let jhonnohj = person(&world, "jhonnohj");
+        let site = world.person(jhonnohj).unwrap().site.unwrap();
         if world.party_site != Some(site) {
             world.apply(Command::Walk { to: site }).unwrap();
         }
-        let sheet = world.people[jonnoj.0 as usize].sheet.as_mut().unwrap();
+        let sheet = world.people[jhonnohj.0 as usize].sheet.as_mut().unwrap();
         sheet.primary = primary;
         sheet.secondary.clear();
-        world.apply(Command::BeginFight { person: jonnoj }).unwrap();
+        world
+            .apply(Command::BeginFight { person: jhonnohj })
+            .unwrap();
         stand(&mut world, FOES, Standing::Downed);
         finish(&mut world);
         let foes = deeds(&world, "pylgrym")

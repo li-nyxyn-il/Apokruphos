@@ -85,11 +85,11 @@ fn donold_audsen_travels_with_the_party_from_the_start() {
 }
 
 #[test]
-fn kraiark_jonnoj_waits_in_yhlgrym() {
+fn kraiark_jhonnohj_waits_in_yhlgrym() {
     let world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
-    let him = world.person(jonnoj).unwrap();
-    assert_eq!(him.name, "Kraiark Jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
+    let him = world.person(jhonnohj).unwrap();
+    assert_eq!(him.name, "Kraiark Jhonnohj");
     assert!(!him.in_party);
     assert!(him.recruitable);
     assert_eq!(him.at, world.find_place("yhlgrym").unwrap());
@@ -99,9 +99,9 @@ fn kraiark_jonnoj_waits_in_yhlgrym() {
 }
 
 #[test]
-fn entering_yhlgrym_asks_about_jonnoj_each_time() {
+fn entering_yhlgrym_asks_about_jhonnohj_each_time() {
     let mut world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
 
     // Nobody at the falls can join.
     let events = walk(&mut world, &["falls"]);
@@ -110,7 +110,7 @@ fn entering_yhlgrym_asks_about_jonnoj_each_time() {
     // Coming back into Yhlgrym, the offer comes after the gate, and only
     // the deed of reaching the city after it.
     let events = walk(&mut world, &["yhlgrym"]);
-    assert_eq!(offers(&events), [jonnoj]);
+    assert_eq!(offers(&events), [jhonnohj]);
     assert!(matches!(
         events[events.len() - 3..],
         [
@@ -122,26 +122,26 @@ fn entering_yhlgrym_asks_about_jonnoj_each_time() {
 
     // Answering no needs no command: he stays, and is asked again next time.
     let events = walk(&mut world, &["falls", "yhlgrym"]);
-    assert_eq!(offers(&events), [jonnoj]);
-    assert!(!world.person(jonnoj).unwrap().in_party);
+    assert_eq!(offers(&events), [jhonnohj]);
+    assert!(!world.person(jhonnohj).unwrap().in_party);
 }
 
 #[test]
-fn recruiting_jonnoj_makes_him_a_follower() {
+fn recruiting_jhonnohj_makes_him_a_follower() {
     let mut world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
     walk(&mut world, &["falls", "yhlgrym"]);
 
-    let events = world.apply(Command::Recruit { person: jonnoj }).unwrap();
+    let events = world.apply(Command::Recruit { person: jhonnohj }).unwrap();
     assert_eq!(
         events,
         [Event::Recruited {
-            person: jonnoj,
+            person: jhonnohj,
             at: world.party_at,
             on: world.date
         }]
     );
-    let him = world.person(jonnoj).unwrap();
+    let him = world.person(jhonnohj).unwrap();
     assert!(him.in_party);
     assert!(!him.recruitable);
     let sheet = him.sheet.as_ref().unwrap();
@@ -153,7 +153,7 @@ fn recruiting_jonnoj_makes_him_a_follower() {
     // He walks with the party, and is not offered again.
     let events = walk(&mut world, &["falls", "yhlgrym"]);
     assert!(offers(&events).is_empty());
-    assert_eq!(world.person(jonnoj).unwrap().at, world.party_at);
+    assert_eq!(world.person(jhonnohj).unwrap().at, world.party_at);
 
     // A save keeps him in the party.
     let loaded = World::from_ron(&world.to_ron().unwrap()).unwrap();
@@ -163,13 +163,13 @@ fn recruiting_jonnoj_makes_him_a_follower() {
 #[test]
 fn a_bad_recruit_is_refused() {
     let mut world = first_leg();
-    let jonnoj = person(&world, "jonnoj");
+    let jhonnohj = person(&world, "jhonnohj");
     let donold = person(&world, "donold");
 
     walk(&mut world, &["falls"]);
     let before = world.clone();
     assert_eq!(
-        world.apply(Command::Recruit { person: jonnoj }),
+        world.apply(Command::Recruit { person: jhonnohj }),
         Err(CommandError::NotHere)
     );
     assert_eq!(

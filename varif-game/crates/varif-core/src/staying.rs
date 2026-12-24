@@ -117,6 +117,13 @@ pub enum Reason {
         /// The key of the place they are bound for.
         to: String,
     },
+    /// Their own road too, to somewhere that is not on the map yet, or that
+    /// they will not name. The company can neither reach it nor turn back
+    /// from it.
+    FarRoad {
+        /// The name of the place, when they say it.
+        to: Option<String>,
+    },
 }
 
 /// What has given way for someone who wants to leave.
@@ -524,7 +531,7 @@ impl World {
         let service = person.service.as_ref();
         let gone = service.and_then(|service| match reason {
             // Their regard is all that holds them, and is asked of everyone.
-            Reason::Bond => None,
+            Reason::Bond | Reason::FarRoad { .. } => None,
             Reason::Wage => service.unpaid.then_some(Cause::Unpaid),
             Reason::Renown => self.name_fades(service),
             // In the camp they wait where they are.
@@ -571,6 +578,11 @@ impl World {
     /// the evening ([`World::evening_word`]).
     pub(crate) fn morning_partings(&mut self, events: &mut Vec<Event>) {
         for id in self.followers_now() {
+            if self.forget_yesterday(id) {
+                events.push(Event::Forgot { person: id });
+            }
+        }
+        for id in self.followers_now() {
             self.measure_road(id);
         }
         if self.can_part() {
@@ -582,6 +594,27 @@ impl World {
         }
         for id in self.followers_now() {
             events.extend(self.promise_kept(id));
+        }
+    }
+
+    /// `id` loses the day before, if they are someone who does
+    /// ([`crate::world::Person::forgets`]), and says whether there was
+    /// anything to lose. What they think of the player stays.
+    fn forget_yesterday(&mut self, id: PersonId) -> bool {
+        let mut lost = false;
+        for flag in &self.people[id.index()].forgets {
+            lost |= self.flags.remove(flag);
+        }
+        lost
+    }
+
+    /// The day has turned for those who are not with the player: the
+    /// forgetful among them have slept.
+    pub(crate) fn strangers_forget(&mut self) {
+        for at in 0..self.people.len() {
+            if !self.people[at].in_party {
+                self.forget_yesterday(PersonId(at as u32));
+            }
         }
     }
 
@@ -883,6 +916,8 @@ impl World {
                 Some(to) => format!(", bound for {}", self.place_name(to)),
                 None => ", on a road of their own".to_string(),
             },
+            Some(Reason::FarRoad { to: Some(to) }) => format!(", bound for {to}"),
+            Some(Reason::FarRoad { to: None }) => ", on a road of their own".to_string(),
         };
         let warned = if self.has_warned(id) {
             " They have warned you."

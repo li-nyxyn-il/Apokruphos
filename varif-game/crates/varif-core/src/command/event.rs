@@ -736,6 +736,10 @@ pub enum Event {
         from: PersonId,
         copper: u32,
     },
+    /// Someone who loses each day as they sleep woke without yesterday.
+    Forgot {
+        person: PersonId,
+    },
     /// A companion left in the night ([`crate::staying`]). Without a
     /// `cause`, it was over someone the player sold.
     WalkedOut {

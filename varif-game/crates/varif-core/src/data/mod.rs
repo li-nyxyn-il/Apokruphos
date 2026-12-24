@@ -685,6 +685,14 @@ impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
                 act: act.name(),
             });
         }
+        for shunned in &person.shunned_by {
+            if !self.faction_ids.contains(&shunned.faction) {
+                return Err(DataError::BadTree {
+                    person: person.key.clone(),
+                    problem: TreeProblem::UnknownFaction(shunned.faction.key().to_string()),
+                });
+            }
+        }
         for (i, sprite) in person.sprites.iter().enumerate() {
             if person.sprites[..i].iter().any(|s| s.name == sprite.name) {
                 return Err(DataError::DuplicateSprite {
@@ -748,6 +756,8 @@ impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
             leaving: false,
             follows_for: person.follows_for,
             cares: person.cares,
+            forgets: person.forgets,
+            shunned_by: person.shunned_by,
             service: None,
             left: None,
             topics: person.topics,

@@ -256,7 +256,7 @@ mod tests {
         let mut file = people_from(TEST_MAIN, None, &[])
             .unwrap()
             .into_iter()
-            .find(|p| p.key == "jonnoj")
+            .find(|p| p.key == "jhonnohj")
             .unwrap();
         file.tree = Some(DialogueTree {
             entries: vec![Entry {
@@ -295,12 +295,14 @@ mod tests {
         let file = person_with(Condition::Always);
         let low = start(TEST_MAIN, None, &[], &file, &setup(40)).unwrap();
         assert_eq!(low.line().as_deref(), Some("Well met."));
-        assert_eq!(low.options(), vec!["Hello.".to_string()]);
+        // Jhonnohj can be asked along, which every hub offers.
+        let along = "Travel with me.".to_string();
+        assert_eq!(low.options(), vec!["Hello.".to_string(), along]);
         assert!(!low.log.is_empty());
         assert!(low.log.iter().all(|l| !l.error));
 
         let mut high = start(TEST_MAIN, None, &[], &file, &setup(80)).unwrap();
-        assert_eq!(high.options().len(), 2);
+        assert_eq!(high.options().len(), 3);
 
         // Saying a choice logs its events and ends the conversation.
         let before = high.log.len();

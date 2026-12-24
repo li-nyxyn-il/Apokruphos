@@ -76,7 +76,7 @@
                 (key: "kraiark", name: "Kraiark", weight: 100, notes: "A priest of the Ecumenci. The office steadies a rite."),
             ],
             holders: {
-                "kraiark": ["demor", "drakos", "hylvannus-ohtys", "jhasyr", "jonnoj", "khodryn", "saelis", "velyn"],
+                "kraiark": ["demor", "drakos", "hylvannus-ohtys", "jhasyr", "jhonnohj", "khodryn", "saelis", "velyn"],
             },
             hostility: {
                 "bandit": 0,

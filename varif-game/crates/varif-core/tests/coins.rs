@@ -87,7 +87,7 @@ fn a_purse_of_four_copper_is_refused_and_unchanged() {
 fn the_purse_adds_up_every_coin_of_the_party_and_nobody_else() {
     let mut world = at_the_inn(&[(ItemType::Copper, 3), (ItemType::Silver, 2)]);
     set_coins(&mut world, "donold", &[(ItemType::WhiteGold, 1)]);
-    set_coins(&mut world, "jonnoj", &[(ItemType::Gold, 9)]);
+    set_coins(&mut world, "jhonnohj", &[(ItemType::Gold, 9)]);
     assert_eq!(world.party_purse(), 1_643);
 }
 
@@ -115,13 +115,19 @@ fn robbery_takes_every_coin_and_reports_the_full_value() {
             world.apply(Command::Travel { to, time }).unwrap();
         }
     }
-    let jonnoj = person(&world, "jonnoj");
-    let site = world.person(jonnoj).unwrap().site.unwrap();
+    let jhonnohj = person(&world, "jhonnohj");
+    let site = world.person(jhonnohj).unwrap().site.unwrap();
     if world.party_site != Some(site) {
         world.apply(Command::Walk { to: site }).unwrap();
     }
-    world.people[jonnoj.index()].sheet.as_mut().unwrap().health = 1;
-    world.apply(Command::BeginFight { person: jonnoj }).unwrap();
+    world.people[jhonnohj.index()]
+        .sheet
+        .as_mut()
+        .unwrap()
+        .health = 1;
+    world
+        .apply(Command::BeginFight { person: jhonnohj })
+        .unwrap();
     world.apply(Command::AutoResolve).unwrap();
     set_coins(&mut world, "pylgrym", &[(ItemType::Copper, 10)]);
     // So many coppers that taking them one at a time would never end.
@@ -131,16 +137,16 @@ fn robbery_takes_every_coin_and_reports_the_full_value() {
         (ItemType::Gold, 2),
         (ItemType::WhiteGold, 1),
     ];
-    set_coins(&mut world, "jonnoj", &loot);
+    set_coins(&mut world, "jhonnohj", &loot);
 
     let events = world
         .apply(Command::ChooseFate {
-            fighter: ActorKey::person("jonnoj"),
+            fighter: ActorKey::person("jhonnohj"),
             fate: Fate::Rob,
         })
         .unwrap();
     let robbed = Event::Robbed {
-        person: jonnoj,
+        person: jhonnohj,
         by: world.player_id(),
         copper: 2_000_002_060,
         goods: Vec::new(),
@@ -148,7 +154,7 @@ fn robbery_takes_every_coin_and_reports_the_full_value() {
     };
     assert!(events.contains(&robbed), "{events:?}");
     for (coin, count) in loot {
-        assert_eq!(holding(&world, "jonnoj", coin), 0);
+        assert_eq!(holding(&world, "jhonnohj", coin), 0);
         let had = if coin == ItemType::Copper { 10 } else { 0 };
         assert_eq!(holding(&world, "pylgrym", coin), count + had);
     }
@@ -171,7 +177,7 @@ fn coins_read_as_the_fewest_coins_from_the_top_down() {
 fn a_robbery_is_told_in_coins() {
     let world = load_world(FIRST_LEG).unwrap();
     let event = Event::Robbed {
-        person: person(&world, "jonnoj"),
+        person: person(&world, "jhonnohj"),
         by: None,
         copper: 465,
         goods: Vec::new(),
@@ -179,7 +185,7 @@ fn a_robbery_is_told_in_coins() {
     };
     assert_eq!(
         event_line(&world, &event),
-        "Kraiark Jonnoj is robbed of 2 gold, 3 silver and 5 copper."
+        "Kraiark Jhonnohj is robbed of 2 gold, 3 silver and 5 copper."
     );
 }
 

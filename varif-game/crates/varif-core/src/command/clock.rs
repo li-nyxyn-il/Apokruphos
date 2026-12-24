@@ -165,6 +165,7 @@ impl World {
             events.push(Event::DayPassed { date: self.date });
             self.payday(events);
             self.camp_day();
+            self.strangers_forget();
             self.heal_wounds(1, None, events);
             self.settle_seats(events);
             self.count_mountain_night();

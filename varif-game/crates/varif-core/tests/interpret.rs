@@ -228,7 +228,7 @@ fn conditions_ask_how_well_and_through_whom() {
     assert!(learned.holds(&world, hest));
     assert!(heard(None).holds(&world, hest));
     assert!(heard(Some("donold")).holds(&world, hest));
-    assert!(!heard(Some("jonnoj")).holds(&world, hest));
+    assert!(!heard(Some("jhonnohj")).holds(&world, hest));
     // Nobody is there to ask in a quest's own guard.
     assert!(!learned.holds_for(&world, None));
 }

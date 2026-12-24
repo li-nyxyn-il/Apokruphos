@@ -303,7 +303,7 @@ pub use weather::{
 };
 pub use world::{
     BeforeJoining, DialogueOption, Homeward, Itinerary, JournalEntry, Journey, OffRoad, Person,
-    Place, PlaceKind, Road, Route, Site, SiteKind, Stay, Temple, TimeMode, World,
+    Place, PlaceKind, Road, Route, Shunned, Site, SiteKind, Stay, Temple, TimeMode, World,
 };
 pub use world_dir::{
     read_world_dir, read_world_text, save_world_dir, world_part_texts, world_text_from_parts,
