@@ -22,6 +22,7 @@ pub mod camp_seats;
 pub mod captives;
 pub mod captivity;
 pub mod caravan;
+pub mod cares;
 pub mod character;
 pub mod checks;
 pub mod chunk;
@@ -121,6 +122,7 @@ pub use caravan::{
     fare, CaravanLine, CaravanOffer, Ride, RideOver, CARAVAN_DAYS, CARAVAN_WAITS_MINUTES,
     FARE_LOAD, LEAGUES_PER_COPPER,
 };
+pub use cares::{Act, Care};
 pub use character::{
     Akstada, Blood, Character, Effect, EffectKind, EffectPayload, EquipSlot, Equipped, Heritage,
     Item, ItemType, NewCharacter, Rarity, Role, Sex, SheetError, Tongue, BASE_ATTITUDE,

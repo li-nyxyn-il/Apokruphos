@@ -11,6 +11,13 @@
     in_party: false,
     recruitable: true,
     follows_for: Some(Wage),
+    // PLACEHOLDER: what he cares about, from the camp design.
+    cares: [
+        (act: TradedFairly, by: 5),
+        (act: WasPatient, by: 5),
+        (act: Cheated, by: -5),
+        (act: UsedTheirWeakness, by: -10),
+    ],
     sheet: Some((
         role: Npc(
             follower: false,

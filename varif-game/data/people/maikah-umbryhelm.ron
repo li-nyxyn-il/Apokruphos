@@ -8,6 +8,13 @@
     noncombatant: true,
     recruitable: false,
     follows_for: Some(Bond),
+    // PLACEHOLDER: what he cares about, from the camp design.
+    cares: [
+        (act: SawSomewhereNew, by: 5),
+        (act: TrustedThem, by: 5),
+        (act: Cruelty, by: -10),
+        (act: LaughedAtThem, by: -5),
+    ],
     sheet: Some((
         role: Npc(
             follower: false,

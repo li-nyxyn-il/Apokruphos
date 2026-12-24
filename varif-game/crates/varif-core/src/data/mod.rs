@@ -676,6 +676,12 @@ impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
         if let Some(Reason::OwnRoad { to }) = &person.follows_for {
             (self.lookup)(to, &format!("{}'s own road", person.name))?;
         }
+        if let Some(act) = crate::cares::bad_care(&person.cares) {
+            return Err(DataError::BadCare {
+                person: person.key.clone(),
+                act: act.name(),
+            });
+        }
         for (i, sprite) in person.sprites.iter().enumerate() {
             if person.sprites[..i].iter().any(|s| s.name == sprite.name) {
                 return Err(DataError::DuplicateSprite {
@@ -738,6 +744,7 @@ impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
             sold: None,
             leaving: false,
             follows_for: person.follows_for,
+            cares: person.cares,
             service: None,
             left: None,
             topics: person.topics,

@@ -962,6 +962,11 @@ impl World {
                 .filter_map(|(key, id)| Some((*id, active.fight.ai.profiles.get(key)?.archetype)))
                 .collect();
             events.extend(self.tales_of_fight(&foes));
+            if crate::cares::took_courage(&active.fight) {
+                events.push(Event::ActShown {
+                    done: crate::cares::Act::Courage.into(),
+                });
+            }
         }
         events
     }

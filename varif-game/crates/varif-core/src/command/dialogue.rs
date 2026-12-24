@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::calendar::MINUTES_PER_DAY;
+use crate::cares::Done;
 use crate::combat::Wound;
 use crate::dialogue::DEFAULT_START;
 use crate::favor::{grave_act_in, Doubt, DOUBT};
@@ -461,6 +462,12 @@ impl World {
                 };
                 Ok(Vec::from_iter(self.start_tale(key, text, at, *tone, *size)))
             }
+            Action::Show(act) => Ok(vec![Event::ActShown {
+                done: Done {
+                    act: *act,
+                    to: npc().ok(),
+                },
+            }]),
             Action::GraveAct(act) => self.offend(act),
             Action::Insight(insight) => self.understand(insight),
             Action::FindText(text) => self.find_text(text),

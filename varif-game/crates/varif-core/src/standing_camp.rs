@@ -751,6 +751,7 @@ impl World {
                     cause,
                     on,
                     answer: Answer::Explain,
+                    kept: false,
                 },
             );
             news.push(News {

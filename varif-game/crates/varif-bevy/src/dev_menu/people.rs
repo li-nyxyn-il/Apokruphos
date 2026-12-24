@@ -264,6 +264,16 @@ pub(super) fn people_tab(
         if reason != person.follows_for {
             debug(out, DebugCommand::SetReason { person: id, reason });
         }
+        if world.spirits(id).is_some() {
+            ui.menu_button("Do before them", |ui| {
+                for act in varif_core::Act::ALL {
+                    if ui.button(act.name()).clicked() {
+                        debug(out, DebugCommand::ShowAct { act, to: id });
+                        ui.close();
+                    }
+                }
+            });
+        }
         ui.horizontal_wrapped(|ui| {
             let fights = !person.noncombatant;
             let label = if fights { "Never fights" } else { "Fights" };

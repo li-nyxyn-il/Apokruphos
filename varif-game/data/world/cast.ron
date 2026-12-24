@@ -166,6 +166,13 @@
         at: "yhlgrym",
         site: "krypt",
         recruitable: true,
+        // PLACEHOLDER: what he cares about, from the camp design.
+        cares: [
+            (act: BuriedWell, by: 5),
+            (act: LiftedAHaunt, by: 5),
+            (act: ProfaneRite, by: -10),
+            (act: RobbedTheDead, by: -10),
+        ],
         sheet: (
             role: Npc(follower: false),
             age: 51,

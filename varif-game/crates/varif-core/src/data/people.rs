@@ -34,6 +34,9 @@ pub struct PersonFile {
     /// What they follow the player for ([`crate::staying`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follows_for: Option<Reason>,
+    /// What moves their regard for the player ([`crate::cares`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cares: Vec<crate::cares::Care>,
     /// Buys captives ([`crate::slaver`]).
     #[serde(default, skip_serializing_if = "is_false")]
     pub slaver: bool,
@@ -221,6 +224,7 @@ pub fn person_file_of(world: &World, id: PersonId) -> PersonFile {
         essential: world.essential.contains(&person.key),
         renowned: person.renowned,
         follows_for: person.follows_for.clone(),
+        cares: person.cares.clone(),
         slaver: person.slaver,
         sheet: person.sheet.clone(),
         dialogue: person.dialogue.clone(),

@@ -356,6 +356,7 @@ impl World {
             sold: None,
             leaving: false,
             follows_for: None,
+            cares: Vec::new(),
             service: None,
             left: None,
             topics: Vec::new(),

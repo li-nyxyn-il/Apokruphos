@@ -150,6 +150,11 @@ pub enum DebugCommand {
     /// Put a follower in these spirits ([`crate::staying`]).
     SetSpirits { person: PersonId, spirits: u32 },
     /// Give someone another reason to follow, or none.
+    /// Do `act` before the company, and to `to` when it is personal.
+    ShowAct {
+        act: crate::cares::Act,
+        to: PersonId,
+    },
     SetReason {
         person: PersonId,
         reason: Option<crate::staying::Reason>,
@@ -336,6 +341,9 @@ impl World {
                 self.set_spirits(person, spirits)?;
                 Vec::new()
             }
+            DebugCommand::ShowAct { act, to } => vec![Event::ActShown {
+                done: crate::cares::Done { act, to: Some(to) },
+            }],
             DebugCommand::SetReason { person, reason } => {
                 self.set_reason(person, reason)?;
                 Vec::new()
@@ -859,6 +867,7 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::SetSpirits { person, spirits } => {
             format!("{}'s spirits set to {spirits}", who(person))
         }
+        DebugCommand::ShowAct { act, to } => format!("{}, before {}", act.name(), who(to)),
         DebugCommand::SetReason { person, reason } => {
             let reason = reason.as_ref().map(|reason| format!("{reason:?}"));
             let reason = reason.unwrap_or_else(|| "nothing".to_string());
