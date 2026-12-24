@@ -97,6 +97,7 @@ impl World {
         let companion = std::mem::replace(&mut person.in_party, false);
         person.dead = true;
         person.stays_back = false;
+        person.service = None;
         person.died_on = Some(today);
         person.recruitable = false;
         person.captive = None;
@@ -120,6 +121,7 @@ impl World {
             events.extend(self.combat_crime("murder", id, by));
         }
         if companion {
+            self.feel_death();
             // PLACEHOLDER words.
             events.extend(self.journal_line(format!("{name} is dead.")));
             // In a fight their horse is still under them, and is settled

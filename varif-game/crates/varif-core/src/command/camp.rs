@@ -45,11 +45,13 @@ impl World {
         let resilience = self.restore_resilience(BED_RESILIENCE);
         // Those the inn has no bed for camp outside the town, on their own
         // stores. The inn feeds the rest.
+        self.feel_beds(&indoors);
         let mut camped = Vec::new();
         if !outside.is_empty() {
             let (night, effects) = self.spend_stores(&outside);
             self.restore_on_road(&outside, night.shelter);
             self.penalize_missing_supplies(&outside, night);
+            self.feel_night(&outside, night, false);
             fatigue = self.member_fatigue();
             camped.push(Event::SleptOutside {
                 people: outside.len() as u32,
@@ -74,7 +76,7 @@ impl World {
         events.extend(moved.events);
         // Nobody keeps a watch at an inn.
         self.captives_night(false, &mut events);
-        self.walk_out(&mut events);
+        self.morning_partings(&mut events);
         events.extend(self.take_levels());
         Ok(events)
     }
@@ -401,6 +403,7 @@ impl World {
         self.restore_on_road(&sleepers, night.shelter);
         let party = self.party_members();
         self.penalize_missing_supplies(&party, night);
+        self.feel_night(&party, night, self.rough_halt);
         let fatigue = self.member_fatigue();
         // The fire is what restores resilience: where some sit without one
         // there is none.
@@ -424,7 +427,7 @@ impl World {
         let moved = self.advance(hours_as_minutes(REST_HOURS), AdvanceKind::Spend);
         events.extend(moved.events);
         self.captives_night(awake.is_some(), &mut events);
-        self.walk_out(&mut events);
+        self.morning_partings(&mut events);
         events.extend(self.take_levels());
         Ok(events)
     }

@@ -61,6 +61,7 @@ impl World {
             };
             sheet.adopt_player_faction();
         }
+        self.begin_service(id);
         let mut events = vec![Event::Recruited {
             person: id,
             at,
@@ -68,6 +69,49 @@ impl World {
         }];
         events.extend(self.settle_animals());
         Ok(events)
+    }
+
+    /// Takes `id` into the party from wherever they are: they are stood
+    /// beside it first, so that joining finds them here. Their post and
+    /// schedule are put back afterwards, so a dismissal sends them home, and
+    /// a refusal changes nothing.
+    pub(crate) fn join_from_afar(&mut self, id: PersonId) -> Result<Vec<Event>, CommandError> {
+        let (at, site) = (self.party_at, self.party_site);
+        let p = &mut self.people[id.index()];
+        let (was_at, was_site) = (p.at, p.site);
+        let schedule = std::mem::take(&mut p.schedule);
+        let (stay, homeward) = (p.stay.take(), p.homeward.take());
+        p.at = at;
+        p.site = site;
+        // Someone sold is nowhere to be met until they are had back.
+        let (sold, was_hidden) = (p.sold.take(), p.out_of_sight);
+        if let Some(sold) = &sold {
+            p.out_of_sight = sold.from_the_road;
+        }
+        let walk = self.npc_walks.remove(&id);
+        let joined = self.join(id, true);
+        let p = &mut self.people[id.index()];
+        p.schedule = schedule;
+        match &joined {
+            Ok(_) => {
+                if let Some(before) = p.before_joining.as_mut() {
+                    before.at = was_at;
+                    before.site = was_site;
+                }
+            }
+            Err(_) => {
+                p.at = was_at;
+                p.site = was_site;
+                p.stay = stay;
+                p.homeward = homeward;
+                p.sold = sold;
+                p.out_of_sight = was_hidden;
+                if let Some(walk) = walk {
+                    self.npc_walks.insert(id, walk);
+                }
+            }
+        }
+        joined
     }
 
     /// Sends the follower `id` away, through the dialogue action only.
@@ -93,6 +137,8 @@ impl World {
         let person = &mut self.people[id.index()];
         person.in_party = false;
         person.stays_back = false;
+        person.service = None;
+        person.leaving = false;
         person.dismissed = true;
         let before = person.before_joining.take();
         if let Some(sheet) = &mut person.sheet {

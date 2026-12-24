@@ -114,6 +114,16 @@ pub struct Person {
     /// A companion who will be gone after the next night's sleep.
     #[serde(default, skip_serializing_if = "is_false")]
     pub leaving: bool,
+    /// Why they follow the player, or would ([`crate::staying`]). `None` for
+    /// someone who only minds how they are treated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows_for: Option<crate::staying::Reason>,
+    /// How things stand with them while they follow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<crate::staying::Service>,
+    /// When and why they left the player of their own will.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<crate::staying::Left>,
     /// Their own topics, shown while attached or while their flag is set
     /// ([`Topic::while_flag`]). A quest's topics live in its own file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -723,9 +723,33 @@ pub enum Event {
         from: PersonId,
         copper: u32,
     },
-    /// A companion left in the night, over someone the player sold.
+    /// A companion left in the night ([`crate::staying`]). Without a
+    /// `cause`, it was over someone the player sold.
     WalkedOut {
         person: PersonId,
+        #[serde(default)]
+        cause: Option<crate::staying::Cause>,
+    },
+    /// A companion wants to leave, or with `back` one who left would come
+    /// back, and waits for the player's answer.
+    AsksToSpeak {
+        person: PersonId,
+        cause: crate::staying::Cause,
+        back: bool,
+    },
+    CompanionAnswered {
+        person: PersonId,
+        answer: crate::staying::Answer,
+    },
+    /// Payday: these many of the company were paid this much copper.
+    WagesPaid {
+        people: u32,
+        copper: u32,
+    },
+    /// Payday, and the party did not have the wages of these many.
+    WagesMissed {
+        people: u32,
+        copper: u32,
     },
     /// A quest that closed without someone goes on, now that they are back.
     QuestReopened {

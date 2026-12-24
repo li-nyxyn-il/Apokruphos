@@ -76,6 +76,7 @@ fn off_the_road(world: &mut World, from: &str, to: &str, cell: WorldCell) {
     on_the_road(world, from, to, 1);
     let left = world.journey.take().unwrap();
     world.off_road = Some(OffRoad {
+        stepped_off: None,
         cell,
         left,
         carry: 0,

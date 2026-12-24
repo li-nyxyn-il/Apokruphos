@@ -80,6 +80,7 @@ pub mod slaver;
 pub mod space;
 pub mod stable;
 pub mod stamp;
+pub mod staying;
 pub mod sun;
 pub mod text;
 pub mod tongues;
@@ -258,6 +259,9 @@ pub use stable::{Missing, Spot, Wagon, PULLEY_LOAD, WAGON_OXEN, WAGON_STANDS_MIN
 pub use stamp::{
     generate_chunk_stamped, stamp_problems, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
     CHECK_SEEDS,
+};
+pub use staying::{
+    spirits_word, week_wages, Answer, Asking, Cause, Left, Reason, Service, Warning, MAX_SPIRITS,
 };
 pub use sun::{
     in_dawn_window, is_daylight, sun_at, sunrise, Sun, WorldTime, DAWN_WINDOW_MINUTES,

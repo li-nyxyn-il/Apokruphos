@@ -9,8 +9,8 @@ use common::FIRST_LEG;
 use varif_core::chunk::cells_join;
 use varif_core::{
     load_world, parse_world_file, Bubble, BubbleError, Chunk, ChunkCoord, Command, CommandError,
-    Event, GameMinutes, PlaceId, RoadNet, TravelMode, World, WorldCell, WorldGen, WorldMaps,
-    BUBBLE_SIDE,
+    DebugCommand, Event, GameMinutes, PlaceId, RoadNet, TravelMode, World, WorldCell, WorldGen,
+    WorldMaps, BUBBLE_SIDE,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
@@ -119,9 +119,12 @@ fn road_path(gen: &WorldGen, from: &str, to: &str) -> Vec<WorldCell> {
     path
 }
 
-/// Pitches camp, rests and packs up, the same in both worlds.
+/// Pitches camp, rests and packs up, the same in both worlds. They have what
+/// the night takes, or their companion would stop them to say so.
 fn camp(worlds: [&mut World; 2]) {
     for world in worlds {
+        let provision = DebugCommand::Provision { days: 1 };
+        world.apply(Command::Debug(provision)).unwrap();
         for command in [Command::MakeCamp, Command::Rest, Command::PackUp] {
             world.apply(command).unwrap();
         }

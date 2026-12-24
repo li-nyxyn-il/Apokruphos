@@ -942,6 +942,7 @@ impl World {
                 .insert(chunk, crate::roam::day_number(self.date));
         }
         let won = outcome == Outcome::Won(Side::PARTY);
+        self.feel_fight(won);
         if !won {
             self.lose_captives(&mut events);
         }

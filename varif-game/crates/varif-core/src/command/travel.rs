@@ -93,6 +93,7 @@ impl World {
             (Some(off), _) => off,
             (None, Some(journey)) => crate::world::OffRoad {
                 cell,
+                stepped_off: Some(cell),
                 left: journey,
                 carry: 0,
                 last_encounter_roll: journey.last_encounter_roll,

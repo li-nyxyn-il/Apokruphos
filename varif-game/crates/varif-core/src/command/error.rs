@@ -247,6 +247,8 @@ pub enum CommandError {
     Stopped,
     /// Nobody has stopped the party.
     NotStopped,
+    /// Nobody waits for that answer.
+    NobodyAsks,
     /// Every companion watches a captive already, or there is none.
     NobodyToGuard,
     /// No slaver here would take them.
@@ -709,6 +711,7 @@ impl fmt::Display for CommandError {
             CommandError::NothingToTake => write!(f, "they carried nothing"),
             CommandError::TooYoungToHold => write!(f, "you do not take children captive"),
             CommandError::NotACaptive => write!(f, "you do not hold them"),
+            CommandError::NobodyAsks => write!(f, "nobody is asking that"),
             CommandError::NotStopped => write!(f, "nobody has stopped you"),
             CommandError::NotWanted => write!(f, "the law here has nothing against you"),
             CommandError::NeedsPardon => write!(f, "no price answers for that; it takes a pardon"),

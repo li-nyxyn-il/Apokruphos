@@ -21,6 +21,7 @@ use crate::rng::Rng;
 use crate::schedule::{RoadLeg, Schedule, Span, Whereabouts};
 use crate::sky::Sky;
 use crate::space::{MAP_HEIGHT, MAP_WIDTH};
+use crate::staying::Reason;
 use crate::town::{check_town, CellPos, TownGrid};
 use crate::units::{Distance, GameMinutes, TravelMode};
 use crate::world::{Leaguestone, Person, Place, Road, SiteKind, TimeMode, World};
@@ -320,6 +321,7 @@ fn build_world(
         perilous_roads: false,
         bands: Vec::new(),
         holdup: None,
+        asking: None,
         bodies: Vec::new(),
         marks: Vec::new(),
         debts: Vec::new(),
@@ -669,6 +671,9 @@ impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
             }
             None => None,
         };
+        if let Some(Reason::OwnRoad { to }) = &person.follows_for {
+            (self.lookup)(to, &format!("{}'s own road", person.name))?;
+        }
         for (i, sprite) in person.sprites.iter().enumerate() {
             if person.sprites[..i].iter().any(|s| s.name == sprite.name) {
                 return Err(DataError::DuplicateSprite {
@@ -728,6 +733,9 @@ impl<L: Fn(&str, &str) -> Result<PlaceId, DataError>> PersonCheck<'_, L> {
             slaver: person.slaver,
             sold: None,
             leaving: false,
+            follows_for: person.follows_for,
+            service: None,
+            left: None,
             topics: person.topics,
         })
     }

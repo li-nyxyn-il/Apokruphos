@@ -11,6 +11,8 @@ pub mod dev_menu;
 pub mod editor;
 pub mod game;
 pub mod input;
+#[cfg(any(feature = "editor", feature = "dev-menu"))]
+mod reason_combo;
 pub mod render;
 pub mod settings;
 pub mod storage;
