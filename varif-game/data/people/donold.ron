@@ -7,6 +7,13 @@
     in_party: true,
     recruitable: false,
     follows_for: Some(Bond),
+    // PLACEHOLDER: what he cares about, from the camp design.
+    cares: [
+        (act: KeptWord, by: 5),
+        (act: Spared, by: 5),
+        (act: BrokeWord, by: -10),
+        (act: WrongedTheirKin, by: -10),
+    ],
     renowned: true,
     sheet: Some((
         role: Npc(

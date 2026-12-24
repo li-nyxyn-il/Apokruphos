@@ -10,7 +10,7 @@ use std::hash::Hash;
 use varif_core::combat::Severity;
 use varif_core::{Action, Faction, FactionId, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 45] = [
+const NAMES: [&str; 46] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -56,6 +56,7 @@ const NAMES: [&str; 45] = [
     "Buy back someone sold",
     "Find a text",
     "Do the Scholar's task of a tongue",
+    "Do what companions care about",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -106,6 +107,7 @@ fn variant_index(action: &Action) -> usize {
         Action::BuyBack { .. } => 42,
         Action::FindText(_) => 43,
         Action::ScholarTask(_) => 44,
+        Action::Show(_) => 45,
     }
 }
 
@@ -205,6 +207,7 @@ pub fn default_of(index: usize) -> Action {
         },
         43 => Action::FindText(String::new()),
         44 => Action::ScholarTask(varif_core::Tongue::Yhlgori),
+        45 => Action::Show(varif_core::Act::KeptWord),
         _ => Action::StartCombat,
     }
 }
@@ -350,6 +353,9 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
                 &varif_core::Beyond::ALL,
                 varif_core::Beyond::name,
             );
+        }
+        Action::Show(act) => {
+            enum_combo(ui, "act", act, &varif_core::Act::ALL, varif_core::Act::name);
         }
         Action::FindText(key) => {
             name_field(ui, key, "text key, from texts.ron");

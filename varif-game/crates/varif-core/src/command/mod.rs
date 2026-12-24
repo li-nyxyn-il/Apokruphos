@@ -631,6 +631,8 @@ impl World {
             events.extend(more);
             let deeds = self.record_deeds(&events);
             events.extend(deeds);
+            let minded = self.mind_acts(&events);
+            events.extend(minded);
         }
         Ok(events)
     }

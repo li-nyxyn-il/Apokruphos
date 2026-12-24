@@ -481,6 +481,9 @@ pub enum Action {
         /// From 1 to 3.
         size: u32,
     },
+    /// The player does something that whoever sees it may care about
+    /// ([`crate::cares`]). One done to a companion is done to the NPC.
+    Show(crate::cares::Act),
     /// The player does something that offends a Beyond, by its key in
     /// `data/beyonds.ron` ([`crate::favor`]). The choice it is on asks the
     /// player again, with a warning, before anything on it is done.

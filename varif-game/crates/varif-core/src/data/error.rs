@@ -107,6 +107,12 @@ impl fmt::Display for TreeProblem {
 /// What is wrong with a data file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DataError {
+    /// Someone cares about an act twice over, not at all or too much
+    /// ([`crate::cares::bad_care`]).
+    BadCare {
+        person: String,
+        act: &'static str,
+    },
     Parse(String),
     BadStartDate {
         year: u32,
@@ -401,6 +407,11 @@ impl fmt::Display for DataError {
             DataError::MissingSite { person, place } => {
                 write!(f, "{person} is in {place} but names no site")
             }
+            DataError::BadCare { person, act } => write!(
+                f,
+                "{person} cares about \"{act}\" twice, or by 0, or by more than {}",
+                crate::cares::MOST_CARE
+            ),
             DataError::EmptySpan { person } => {
                 write!(f, "a span in {person}'s schedule lasts no hours")
             }

@@ -163,6 +163,19 @@ pub enum Event {
         tone: Tone,
         size: u32,
     },
+    /// The player did something that a companion may care about, and that no
+    /// other event tells of ([`crate::cares`]).
+    ActShown {
+        done: crate::cares::Done,
+    },
+    /// It moved what a companion thinks of the player by this much. `seen` is
+    /// false when they only heard of it.
+    ActMinded {
+        person: PersonId,
+        act: crate::cares::Act,
+        by: i32,
+        seen: bool,
+    },
     /// The player is about to do something grave, by its key, and is warned.
     /// Nothing has been done yet: choosing it again does it
     /// ([`crate::favor`]).
@@ -961,9 +974,10 @@ impl Event {
             | Event::QuestStageChanged { known, .. }
             | Event::ObjectiveDone { known, .. }
             | Event::QuestEnded { known, .. } => !known,
-            Event::QuestSignal { .. } | Event::TopicAdded { .. } | Event::TopicRemoved { .. } => {
-                true
-            }
+            Event::ActShown { .. }
+            | Event::QuestSignal { .. }
+            | Event::TopicAdded { .. }
+            | Event::TopicRemoved { .. } => true,
             _ => false,
         }
     }

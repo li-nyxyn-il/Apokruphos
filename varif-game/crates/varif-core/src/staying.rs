@@ -27,10 +27,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::calendar::{Date, DAYS_PER_WEEK};
 use crate::captivity::{CaptiveOption, CaptivePage};
+use crate::cares::{Act, Done};
 use crate::character::ItemType;
 use crate::command::{Command, CommandError, Event};
 use crate::evening::COOKED_MEAL;
-use crate::ids::PersonId;
+use crate::ids::{PersonId, PlaceId};
 use crate::mythos::Tone;
 use crate::provisions::Night;
 use crate::space::WorldCell;
@@ -161,11 +162,14 @@ pub struct Warning {
     pub cause: Cause,
     pub on: Date,
     pub answer: Answer,
+    /// The player's promise held until its time was up.
+    #[serde(default)]
+    pub kept: bool,
 }
 
 impl Warning {
     /// How many days the player's answer bought.
-    fn days(self) -> u32 {
+    pub(crate) fn days(self) -> u32 {
         match self.answer {
             Answer::Promise => PROMISE_DAYS,
             _ => ANSWER_DAYS,
@@ -199,6 +203,16 @@ pub struct Service {
     pub nearest: Option<Distance>,
     #[serde(default)]
     pub warning: Option<Warning>,
+    /// What pleased them this week ([`crate::cares`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pleased: Vec<(Act, Date)>,
+    /// What the player did while they were in the standing camp, and will be
+    /// told of.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_hear: Vec<Done>,
+    /// Where they have been with the player.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub been: Vec<PlaceId>,
 }
 
 /// Someone who left of their own will.
@@ -253,14 +267,14 @@ impl World {
     }
 
     /// Everyone who follows the player, and those in their standing camp too.
-    fn whole_company(&self) -> Vec<PersonId> {
+    pub(crate) fn whole_company(&self) -> Vec<PersonId> {
         let mut company = self.followers_now();
         company.extend(self.camp_people());
         company
     }
 
     /// Everyone who follows the player and is with them.
-    fn followers_now(&self) -> Vec<PersonId> {
+    pub(crate) fn followers_now(&self) -> Vec<PersonId> {
         let player = self.player_id();
         let mut company = self.party_members();
         company.retain(|id| Some(*id) != player);
@@ -269,7 +283,7 @@ impl World {
 
     /// How things stand with the follower `id`, from now on if nothing was
     /// kept of it before.
-    fn service_of(&mut self, id: PersonId) -> &mut Service {
+    pub(crate) fn service_of(&mut self, id: PersonId) -> &mut Service {
         if self.people[id.index()].service.is_none() {
             let new = Service {
                 spirits: FIRST_SPIRITS,
@@ -281,6 +295,9 @@ impl World {
                 arrived: false,
                 nearest: None,
                 warning: None,
+                pleased: Vec::new(),
+                to_hear: Vec::new(),
+                been: vec![self.party_at],
             };
             self.people[id.index()].service = Some(new);
         }
@@ -562,6 +579,9 @@ impl World {
                 }
             }
         }
+        for id in self.followers_now() {
+            events.extend(self.promise_kept(id));
+        }
     }
 
     /// Whether `id` is gone this morning, and over what: `Some(None)` for
@@ -595,6 +615,9 @@ impl World {
         let warning = service.and_then(|service| service.warning);
         if warning.is_some_and(|warning| warning.answer == Answer::Promise) {
             events.extend(self.regard(id, BROKEN_PROMISE));
+            events.push(Event::ActShown {
+                done: Act::BrokeWord.into(),
+            });
         }
         let on = self.date;
         let person = &mut self.people[id.index()];
@@ -718,6 +741,7 @@ impl World {
                     cause: asking.cause,
                     on: today,
                     answer,
+                    kept: false,
                 },
             ),
         }

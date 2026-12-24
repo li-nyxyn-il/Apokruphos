@@ -814,6 +814,7 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::LitanyTaught { .. }
             | Event::WatchSet { .. }
             | Event::JobSet { .. }
+            | Event::ActMinded { .. }
             | Event::Cooked { .. }
             | Event::Tended { .. }
             | Event::Scouted { .. }

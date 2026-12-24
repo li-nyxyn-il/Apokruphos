@@ -243,6 +243,22 @@ pub fn event_line(world: &World, event: &Event) -> String {
         Event::TaleStarted { text, tone, .. } => {
             format!("People will tell of it: you {text} ({}).", tone.name())
         }
+        Event::ActShown { done } => format!("{}.", done.act.name()),
+        Event::ActMinded {
+            person, by, seen, ..
+        } => {
+            let much = if by.abs() >= crate::cares::GRAVE_CARE {
+                "much "
+            } else {
+                ""
+            };
+            let more = if *by > 0 { "better" } else { "less" };
+            let how = if *seen { "saw that" } else { "has heard of it" };
+            format!(
+                "{} {how}, and thinks {much}{more} of you.",
+                person_name(world, *person)
+            )
+        }
         Event::GraveActWarned { act } => format!(
             "{} Choose it again if you mean it.",
             world.conscience(act).unwrap_or_default()

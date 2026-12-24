@@ -126,6 +126,9 @@ pub struct Person {
     /// someone who only minds how they are treated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follows_for: Option<crate::staying::Reason>,
+    /// What moves their regard for the player ([`crate::cares`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cares: Vec<crate::cares::Care>,
     /// How things stand with them while they follow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<crate::staying::Service>,
