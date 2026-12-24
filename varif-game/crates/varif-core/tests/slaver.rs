@@ -161,7 +161,10 @@ fn a_companion_who_thinks_little_of_it_leaves_that_night() {
         world.apply(Command::Walk { to: inn }).unwrap();
         let events = world.apply(Command::Sleep).unwrap();
         assert_eq!(world.person(donold).unwrap().in_party, stays);
-        let left = Event::WalkedOut { person: donold };
+        let left = Event::WalkedOut {
+            person: donold,
+            cause: None,
+        };
         assert_eq!(events.contains(&left), !stays);
         // Once, and not every night after.
         assert!(!world.person(donold).unwrap().leaving);

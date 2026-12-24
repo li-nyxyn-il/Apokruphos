@@ -617,11 +617,13 @@ impl World {
     }
 
     /// The page the player must answer before anything else, if there is
-    /// one: held captive, stopped by the guards, or held up by robbers.
+    /// one: held captive, stopped by the guards, held up by robbers, or
+    /// asked to speak with one of the company.
     pub fn pressing_page(&self) -> Option<CaptivePage> {
         self.captive_page()
             .or_else(|| self.stop_page())
             .or_else(|| self.holdup_page())
+            .or_else(|| self.asking_page())
     }
 }
 

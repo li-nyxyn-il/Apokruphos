@@ -218,6 +218,9 @@ pub struct Journey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OffRoad {
     pub cell: crate::space::WorldCell,
+    /// Where it left the road. `None` in a save from before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stepped_off: Option<crate::space::WorldCell>,
     /// The journey the party stepped off, as it was then. Coming back onto
     /// that road takes it up again.
     pub left: Journey,
@@ -409,6 +412,10 @@ pub struct World {
     /// The robbers who have stopped the party, while they do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holdup: Option<crate::robbers::Holdup>,
+    /// One of the company who waits for the player's answer, or someone who
+    /// left it ([`crate::staying`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asking: Option<crate::staying::Asking>,
     /// What the player owes for ransoms others paid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub debts: Vec<crate::captivity::Debt>,

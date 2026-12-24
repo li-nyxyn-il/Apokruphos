@@ -7,6 +7,7 @@
     in_party: false,
     noncombatant: true,
     recruitable: false,
+    follows_for: Some(Bond),
     sheet: Some((
         role: Npc(
             follower: false,

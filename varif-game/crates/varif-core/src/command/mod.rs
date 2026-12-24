@@ -565,6 +565,9 @@ pub enum Command {
         person: PersonId,
         tend: crate::burial::Tend,
     },
+    /// Answer the companion who asks to leave, or to come back
+    /// ([`crate::staying`]).
+    AnswerCompanion(crate::staying::Answer),
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -731,6 +734,7 @@ impl World {
                     | Command::Captive(..)
                     | Command::AnswerGuards(..)
                     | Command::AnswerRobbers(..)
+                    | Command::AnswerCompanion(..)
                     | Command::Captives { .. }
                     | Command::TendDead { .. }
             )
@@ -856,6 +860,7 @@ impl World {
             Command::Captive(choice) => self.captive(choice),
             Command::AnswerGuards(choice) => self.answer_guards(choice),
             Command::AnswerRobbers(choice) => self.answer_robbers(choice),
+            Command::AnswerCompanion(answer) => self.answer_companion(answer),
             Command::Captives { person, deal } => self.deal_with_captive(person, deal),
             Command::TendDead { person, tend } => self.tend_dead(person, tend),
             Command::StartQuest { quest } => self.start_quest(&quest),
@@ -872,7 +877,9 @@ impl World {
 /// answer: answer them, or what a captive could but talk and wait.
 fn open_while_barred(command: &Command) -> bool {
     match command {
-        Command::AnswerGuards(..) | Command::AnswerRobbers(..) => true,
+        Command::AnswerGuards(..) | Command::AnswerRobbers(..) | Command::AnswerCompanion(..) => {
+            true
+        }
         Command::Captive(..) => false,
         other => open_to_a_captive(other),
     }

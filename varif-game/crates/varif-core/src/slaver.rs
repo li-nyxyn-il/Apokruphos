@@ -266,18 +266,4 @@ impl World {
         }
         Ok(events)
     }
-
-    /// Companions who would not stay with someone who sells people are gone
-    /// in the morning.
-    pub(crate) fn walk_out(&mut self, events: &mut Vec<Event>) {
-        for id in self.party_members() {
-            if !std::mem::take(&mut self.people[id.index()].leaving) {
-                continue;
-            }
-            if let Ok(gone) = self.dismiss(id) {
-                events.push(Event::WalkedOut { person: id });
-                events.extend(gone);
-            }
-        }
-    }
 }

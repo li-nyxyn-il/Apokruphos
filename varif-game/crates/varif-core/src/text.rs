@@ -19,6 +19,7 @@ use crate::deeds::{Deed, FoeKind};
 use crate::favor::{beyond_book, standing_name};
 use crate::library::{text_book, TEXT_HOURS};
 use crate::provisions::{Night, Portion};
+use crate::staying::Answer;
 use crate::tongues::level_name;
 use crate::{
     Event, MemberFatigue, PersonId, Place, PlaceId, RevealSource, Tongue, Understanding, World,
@@ -436,11 +437,19 @@ pub fn event_line(world: &World, event: &Event) -> String {
         ),
         Event::Recruited { person, .. } => {
             let name = person_name(world, *person);
-            if world.person(*person).is_some_and(|p| p.stays_back) {
+            let mut line = if world.person(*person).is_some_and(|p| p.stays_back) {
                 format!("{name} joins, and stays with the company: enough go with you already.")
             } else {
                 format!("{name} joins the party.")
+            };
+            if let Some(wage) = world.wage_of(*person) {
+                line.push_str(&format!(
+                    " They want {} a week, on {}.",
+                    coins_text(wage),
+                    crate::staying::PAYDAY
+                ));
             }
+            line
         }
         Event::TravelModeChanged { mode } => format!("The party travels {}.", mode.name()),
         Event::CrossingStateChanged { crossing, state } => format!(
@@ -888,10 +897,50 @@ pub fn event_line(world: &World, event: &Event) -> String {
             coins_text(*copper),
             person_name(world, *person)
         ),
-        Event::WalkedOut { person } => format!(
-            "{} is gone in the morning. They would not walk with someone who sells people.",
-            person_name(world, *person)
+        Event::WalkedOut { person, cause } => format!(
+            "{} is gone in the morning. {}",
+            person_name(world, *person),
+            match cause {
+                None => "They would not walk with someone who sells people.",
+                Some(cause) => cause.gone_words(),
+            }
         ),
+        Event::AsksToSpeak { person, back, .. } => {
+            let name = person_name(world, *person);
+            if *back {
+                format!("{name} has found you again, and wants a word.")
+            } else {
+                format!("{name} asks to speak with you.")
+            }
+        }
+        Event::CompanionAnswered { person, answer } => {
+            let name = person_name(world, *person);
+            match answer {
+                Answer::Promise => format!("{name} will hold you to that."),
+                Answer::Explain => format!("{name} hears you out, and stays for now."),
+                Answer::Pay => format!("{name} is paid, and stays."),
+                Answer::LetGo => format!("{name} thanks you, and goes."),
+                Answer::TakeBack => format!("{name} is with you again."),
+                Answer::TurnAway => format!("{name} goes back the way they came."),
+            }
+        }
+        Event::WagesPaid { people, copper } => {
+            let whom = match people {
+                1 => "one of the company".to_string(),
+                many => format!("{many} of the company"),
+            };
+            format!("Payday. {} to {whom}.", coins_text(*copper))
+        }
+        Event::WagesMissed { people, copper } => {
+            let whom = match people {
+                1 => "One of the company is".to_string(),
+                many => format!("{many} of the company are"),
+            };
+            format!(
+                "Payday, and no coin for it. {whom} owed {}.",
+                coins_text(*copper)
+            )
+        }
         Event::QuestReopened { quest, known } => match world.quest(quest).filter(|_| *known) {
             Some(quest) => format!("{} goes on.", quest.name),
             None => String::new(),

@@ -346,6 +346,9 @@ impl World {
             slaver: false,
             sold: None,
             leaving: false,
+            follows_for: None,
+            service: None,
+            left: None,
             topics: Vec::new(),
         });
         Some(id)
@@ -357,9 +360,10 @@ impl World {
     }
 
     /// Whether somebody bars the way and nothing else happens until they
-    /// have an answer: the guards at a gate, or robbers.
+    /// have an answer: the guards at a gate, robbers, or one of the company
+    /// ([`World::who_asks`]).
     pub fn is_barred(&self) -> bool {
-        self.is_stopped() || self.is_held_up()
+        self.is_stopped() || self.is_held_up() || self.who_asks().is_some()
     }
 
     /// See [`Command::AnswerRobbers`].

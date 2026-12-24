@@ -147,6 +147,13 @@ pub enum DebugCommand {
     Provision { days: u32 },
     /// Someone fights beside the player from now on, or never does.
     SetFights { person: PersonId, fights: bool },
+    /// Put a follower in these spirits ([`crate::staying`]).
+    SetSpirits { person: PersonId, spirits: u32 },
+    /// Give someone another reason to follow, or none.
+    SetReason {
+        person: PersonId,
+        reason: Option<crate::staying::Reason>,
+    },
     /// Send a follower away.
     LeaveParty { person: PersonId },
     /// Bring a dead person back, at 1 health or more.
@@ -325,6 +332,14 @@ impl World {
                 self.people[person.index()].noncombatant = !fights;
                 Vec::new()
             }
+            DebugCommand::SetSpirits { person, spirits } => {
+                self.set_spirits(person, spirits)?;
+                Vec::new()
+            }
+            DebugCommand::SetReason { person, reason } => {
+                self.set_reason(person, reason)?;
+                Vec::new()
+            }
             DebugCommand::JoinParty { person } => {
                 let p = self
                     .person(person)
@@ -338,43 +353,7 @@ impl World {
                 if p.in_party {
                     return Err(CommandError::AlreadyInParty);
                 }
-                // Stand them beside the party first, so joining finds them
-                // here. Their post and schedule are put back afterwards, so
-                // a dismissal sends them home, and a refusal changes nothing.
-                let (at, site) = (self.party_at, self.party_site);
-                let p = &mut self.people[person.index()];
-                let (was_at, was_site) = (p.at, p.site);
-                let schedule = std::mem::take(&mut p.schedule);
-                p.at = at;
-                p.site = site;
-                // Someone sold is nowhere to be met until they are had back.
-                let (sold, was_hidden) = (p.sold.take(), p.out_of_sight);
-                if let Some(sold) = &sold {
-                    p.out_of_sight = sold.from_the_road;
-                }
-                let walk = self.npc_walks.remove(&person);
-                let joined = self.join(person, true);
-                let p = &mut self.people[person.index()];
-                p.schedule = schedule;
-                match joined {
-                    Ok(events) => {
-                        if let Some(before) = p.before_joining.as_mut() {
-                            before.at = was_at;
-                            before.site = was_site;
-                        }
-                        events
-                    }
-                    Err(error) => {
-                        p.at = was_at;
-                        p.site = was_site;
-                        p.sold = sold;
-                        p.out_of_sight = was_hidden;
-                        if let Some(walk) = walk {
-                            self.npc_walks.insert(person, walk);
-                        }
-                        return Err(error);
-                    }
-                }
+                self.join_from_afar(person)?
             }
             DebugCommand::LeaveParty { person } => self.dismiss(person)?,
             DebugCommand::Revive { person } => {
@@ -876,6 +855,14 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::SetFights { person, fights } => {
             let verb = if *fights { "fights" } else { "never fights" };
             format!("{} {verb}", who(person))
+        }
+        DebugCommand::SetSpirits { person, spirits } => {
+            format!("{}'s spirits set to {spirits}", who(person))
+        }
+        DebugCommand::SetReason { person, reason } => {
+            let reason = reason.as_ref().map(|reason| format!("{reason:?}"));
+            let reason = reason.unwrap_or_else(|| "nothing".to_string());
+            format!("{} follows for {reason}", who(person))
         }
         DebugCommand::JoinParty { person } => format!("{} joins the party", who(person)),
         DebugCommand::LeaveParty { person } => format!("{} leaves the party", who(person)),

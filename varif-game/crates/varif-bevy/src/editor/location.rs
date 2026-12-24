@@ -9,7 +9,9 @@ use super::schedule::{
 };
 use super::{widgets::key_combo, EditorContext};
 use bevy_egui::egui;
-use varif_core::{PersonFile, SpanData, HOURS_PER_DAY};
+use varif_core::{PersonFile, Reason, SpanData, HOURS_PER_DAY};
+
+use crate::reason_combo::reason_combo;
 
 /// Draws the tab. `scrub` is the scrubber, in hours from the start of the
 /// day a new game starts on; `others` is everyone else in the list. Gives
@@ -46,6 +48,7 @@ pub fn ui(
     ui.checkbox(&mut file.in_party, "In the party");
     ui.checkbox(&mut file.noncombatant, "Never fights");
     ui.checkbox(&mut file.recruitable, "Recruitable");
+    reason_editor(ui, &mut file.follows_for, context);
     ui.checkbox(&mut file.essential, "Nobody may kill them");
 
     ui.separator();
@@ -341,6 +344,22 @@ fn span_fields(ui: &mut egui::Ui, span: &mut SpanData, context: &EditorContext) 
             road_combo(ui, span, context);
             ui.end_row();
         });
+}
+
+/// What they follow the player for, and where to when it is their own road.
+fn reason_editor(ui: &mut egui::Ui, reason: &mut Option<Reason>, context: &EditorContext) {
+    ui.horizontal(|ui| {
+        ui.label("Follows for");
+        reason_combo(ui, reason, || {
+            context
+                .places
+                .first()
+                .map_or_else(String::new, |p| p.0.clone())
+        });
+        if let Some(Reason::OwnRoad { to }) = reason {
+            place_combo(ui, "own_road_to", to, context);
+        }
+    });
 }
 
 /// A dropdown over the world's places. True when the choice changed.

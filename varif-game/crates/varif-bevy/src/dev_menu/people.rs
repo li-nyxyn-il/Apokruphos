@@ -8,6 +8,7 @@ use varif_core::{
 };
 
 use super::{debug, DevMenu};
+use crate::reason_combo::reason_combo;
 
 /// The person picker shared by the people and items tabs: party first,
 /// then everyone with a sheet.
@@ -235,6 +236,33 @@ pub(super) fn people_tab(
                     });
                 }
             });
+        }
+        if let Some(spirits) = world.spirits(id) {
+            let mut value = spirits;
+            ui.horizontal(|ui| {
+                ui.label("Spirits");
+                let slider = egui::Slider::new(&mut value, 0..=varif_core::MAX_SPIRITS);
+                if ui.add(slider).drag_stopped() {
+                    let command = DebugCommand::SetSpirits {
+                        person: id,
+                        spirits: value,
+                    };
+                    debug(out, command);
+                }
+            });
+        }
+        // Their own road is offered to the place the party is in, or stays
+        // as their file has it.
+        let mut reason = person.follows_for.clone();
+        ui.horizontal(|ui| {
+            ui.label("Follows for");
+            reason_combo(ui, &mut reason, || {
+                let here = world.place(world.party_at);
+                here.map_or_else(String::new, |place| place.key.clone())
+            });
+        });
+        if reason != person.follows_for {
+            debug(out, DebugCommand::SetReason { person: id, reason });
         }
         ui.horizontal_wrapped(|ui| {
             let fights = !person.noncombatant;

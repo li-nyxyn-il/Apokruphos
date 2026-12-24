@@ -8,7 +8,8 @@
 //!
 //! The guards at a gate use the same page to ask for an answer
 //! ([`varif_core::law`]), and so do robbers on the road
-//! ([`varif_core::robbers`]). The pages of the company, where the player
+//! ([`varif_core::robbers`]), and a companion who would leave
+//! ([`varif_core::staying`]). The pages of the company, where the player
 //! picks who goes with them ([`varif_core::company`]), of its captives and of
 //! the dead ([`varif_core::burial`]) look the same, but open from the bar and
 //! close again.
@@ -455,6 +456,27 @@ mod tests {
         app.world_mut().write_message(HudAction::Company);
         run(&mut app, 3);
         assert_eq!(panels(&mut app), 0);
+    }
+
+    /// A companion who has had enough asks on the same page, which waits for
+    /// the player's answer.
+    #[test]
+    fn a_companion_who_would_leave_waits_for_an_answer() {
+        let mut world = first_leg();
+        let person = world.person_by_key("donold").unwrap();
+        world.asking = Some(varif_core::Asking {
+            person,
+            cause: varif_core::Cause::Spirits,
+            back: false,
+        });
+        let mut app = game(world);
+        run(&mut app, 3);
+        assert_eq!(panels(&mut app), 1);
+        let promise = Command::AnswerCompanion(varif_core::Answer::Promise);
+        assert!(open(&mut app).contains(&promise));
+        tap(&mut app, |button| button.0 == promise);
+        assert_eq!(panels(&mut app), 0);
+        assert!(self::world(&app).party_ids().contains(&person));
     }
 
     /// The dead have a page of their own, opened the same way.

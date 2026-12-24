@@ -10,6 +10,7 @@
     site: Some("gate"),
     in_party: false,
     recruitable: true,
+    follows_for: Some(Wage),
     sheet: Some((
         role: Npc(
             follower: false,

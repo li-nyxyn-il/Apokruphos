@@ -165,6 +165,7 @@ impl World {
         if !together && going.len() < company.len() {
             lines.push("The rest are waiting outside the town.".to_string());
         }
+        lines.extend(self.staying_lines());
         lines.extend(self.stores().lines());
         let choices = (company.iter())
             .map(|id| {
