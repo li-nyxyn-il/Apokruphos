@@ -11,11 +11,14 @@
 //!
 //! Every number here is a PLACEHOLDER.
 
-use crate::bubble::{journey_cell, party_cell, BubbleError, WorldGen};
+use crate::bubble::{journey_cell, party_cell, road_cell, BubbleError, WorldGen};
+use crate::calendar::MINUTES_PER_DAY;
 use crate::chunk::{cell_walkable, cells_join, Chunk, CLIFF, ROAD, STAIRS, STAMP, WATER};
+use crate::ids::PlaceId;
 use crate::rng::{derive, DOMAIN_CAMP};
 use crate::space::{ChunkCoord, WorldCell};
-use crate::units::Distance;
+use crate::sun::{is_daylight, WorldTime};
+use crate::units::{Distance, GameMinutes, Terrain};
 use crate::world::World;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -248,13 +251,7 @@ pub fn plan_camp_toward(
         None => party_cell(world, gen).map_err(CampTrouble::NoGround)?.0,
     };
     let needs = world.camp_needs();
-    let mut chunks: BTreeMap<ChunkCoord, Chunk> = BTreeMap::new();
-    let mut ground = |cell: WorldCell| {
-        let coord = cell.chunk();
-        let chunk = chunks.entry(coord).or_insert_with(|| gen.chunk(coord));
-        let (x, y) = cell.in_chunk();
-        Some((chunk.height(x, y), chunk.flags(x, y)))
-    };
+    let mut ground = reader(gen);
     let toward = toward.unwrap_or(party);
     let mut no_room = match lay_toward(&mut ground, party, toward, needs, gen.seed) {
         Ok(layout) => return Ok(layout),
@@ -264,6 +261,74 @@ pub fn plan_camp_toward(
         no_room.nearest = room_behind(world, gen, needs, &mut ground);
     }
     Err(CampTrouble::NoRoom(no_room))
+}
+
+/// When to stop on an order to walk toward `to` for `time` that would go on
+/// past nightfall: the last light with room for the camp by the
+/// road, if there is one within the hour before. `None` when the order ends in
+/// daylight, begins in the dark, or finds no such ground, and it goes on.
+pub fn good_ground_before_dark(
+    world: &World,
+    gen: &WorldGen,
+    to: PlaceId,
+    time: GameMinutes,
+) -> Option<GameMinutes> {
+    let latitude = world.party_latitude();
+    let now = world.world_time();
+    let light = |minute: u32| is_daylight(WorldTime { minute, ..now }, latitude);
+    if !light(now.minute) {
+        return None;
+    }
+    let dark = (now.minute..MINUTES_PER_DAY).find(|&minute| !light(minute))? - now.minute;
+    if time.minutes() <= dark {
+        return None;
+    }
+    let (from, to, walked, length) = match world.journey {
+        Some(j) if j.to == to => (j.from, j.to, j.walked, j.length),
+        Some(j) => (j.to, j.from, j.left(), j.length),
+        None => {
+            let road = world.road_between(world.party_at, to)?;
+            (world.party_at, to, Distance::ZERO, road.length)
+        }
+    };
+    let needs = world.camp_needs();
+    let mut ground = reader(gen);
+    // The nearest to dark first, and never where the party stands already.
+    (0..=REMEMBERED_MINUTES / LOOK_EVERY_MINUTES)
+        .filter_map(|i| dark.checked_sub(1 + i * LOOK_EVERY_MINUTES))
+        .filter(|&minutes| minutes > 0)
+        .map(GameMinutes::new)
+        .find(|&minutes| {
+            let on = world.travel_mode.distance_in(Terrain::Road, minutes);
+            let at = walked + on;
+            at < length
+                && road_cell(world, gen, from, to, at, length)
+                    .is_ok_and(|(cell, _)| has_room(&mut ground, cell, needs, gen.seed))
+        })
+}
+
+/// Reads the ground of `gen`, a chunk at a time.
+fn reader(gen: &WorldGen) -> impl FnMut(WorldCell) -> Option<(i16, u8)> + '_ {
+    let mut chunks: BTreeMap<ChunkCoord, Chunk> = BTreeMap::new();
+    move |cell: WorldCell| {
+        let coord = cell.chunk();
+        let chunk = chunks.entry(coord).or_insert_with(|| gen.chunk(coord));
+        let (x, y) = cell.in_chunk();
+        Some((chunk.height(x, y), chunk.flags(x, y)))
+    }
+}
+
+/// Whether a party at `cell` could pitch a camp for `needs`.
+fn has_room(
+    ground: &mut impl FnMut(WorldCell) -> Option<(i16, u8)>,
+    cell: WorldCell,
+    needs: CampNeeds,
+    seed: u64,
+) -> bool {
+    let window = Window::read(ground, cell, PITCH_REACH + needs.spread());
+    window
+        .pitch(cell, cell, needs, seed, 0..=PITCH_REACH)
+        .is_some()
 }
 
 /// The last ground with room the party passed on this road.
@@ -279,12 +344,8 @@ fn room_behind(
         .map(|i| i * LOOK_EVERY_MINUTES)
         .find(|&minutes| {
             let walked = journey.walked - Distance::from_walk_minutes(minutes);
-            journey_cell(world, gen, walked).is_some_and(|cell| {
-                let window = Window::read(ground, cell, PITCH_REACH + needs.spread());
-                window
-                    .pitch(cell, cell, needs, gen.seed, 0..=PITCH_REACH)
-                    .is_some()
-            })
+            journey_cell(world, gen, walked)
+                .is_some_and(|cell| has_room(ground, cell, needs, gen.seed))
         })
         .map(|minutes| RoomAt::Back { minutes })
 }

@@ -47,6 +47,7 @@ use super::surface::{
     pack_surface_vertex, SurfaceObjectId, SURFACE_ID_GROUND, SURFACE_ID_ROAD, SURFACE_ID_WATER,
 };
 use super::terrain::{TerrainColours, TerrainMesh, CELL_METRES};
+use crate::game::camp_trip::CampTrip;
 use crate::game::playback::{PlaybackQueue, Shown, Spot};
 use crate::game::travel::{HudNote, MapOpen, SelectedPlace};
 use crate::game::{GameWorld, Mode, WorldGeneration};
@@ -63,6 +64,7 @@ use crate::render::strategic::{
 };
 
 mod camera;
+mod camp_mark;
 mod gestures;
 mod hud;
 mod marks;
@@ -70,6 +72,7 @@ mod meshes;
 mod overlays;
 mod parchment;
 pub(crate) use camera::*;
+pub(crate) use camp_mark::*;
 pub(crate) use gestures::*;
 pub(crate) use hud::*;
 pub(crate) use marks::*;
@@ -112,6 +115,7 @@ pub const STRATEGY_CAMERA_FAR: f32 = 20_000.0;
 /// (no perspective parallax, guaranteed draw order above 8,000 m terrain).
 pub const STRATEGY_ROAD_Y: f32 = 8_200.0;
 pub const STRATEGY_PLACE_Y: f32 = 8_400.0;
+pub const STRATEGY_CAMP_Y: f32 = 8_500.0;
 pub const STRATEGY_PARTY_Y: f32 = 8_600.0;
 
 /// Road ribbon width in art canvas pixels across all 3 zoom tiers. PLACEHOLDER.
@@ -125,12 +129,19 @@ pub const PLACE_TOKEN_RADIUS_PX: f32 = 3.0;
 /// PLACEHOLDER.
 pub const PARTY_TOKEN_RADIUS_PX: f32 = 4.5;
 
+/// The standing camp's token footprint radius in art canvas pixels.
+/// PLACEHOLDER.
+pub const CAMP_TOKEN_RADIUS_PX: f32 = 4.0;
+
 /// Vertical scale of the 3D token meshes, in metres (fits cleanly between
 /// overlay planes without z-fighting).
 const TOKEN_HEIGHT_METRES: f32 = 40.0;
 
 /// Surface object ID for the party token (`SURFACE_ID_OBJECT_BASE = 256`).
 pub const SURFACE_ID_STRATEGY_PARTY: u16 = 511;
+
+/// Surface object ID for the standing camp's token.
+pub const SURFACE_ID_STRATEGY_CAMP: u16 = 508;
 
 /// First surface object ID for place tokens (`base + place.index()`).
 pub const SURFACE_ID_STRATEGY_PLACE_BASE: u16 = 512;
@@ -309,6 +320,7 @@ pub struct ParchmentToggleLabel;
 pub(crate) struct StrategyTokenMeshes {
     place_normal: Handle<Mesh>,
     place_selected: Handle<Mesh>,
+    camp: Handle<Mesh>,
     party: Handle<Mesh>,
 }
 
@@ -528,7 +540,7 @@ pub fn strategy_should_be_active(
 pub fn strategy_hud_text(
     world: &VarifWorld,
     shown: &Shown,
-    selected: Option<PlaceId>,
+    (selected, to_camp): (Option<PlaceId>, bool),
     note: Option<&str>,
     strategy_active: bool,
     parchment: bool,
@@ -569,6 +581,8 @@ pub fn strategy_hud_text(
             .unwrap_or_default();
         lines.push(format!("Selected: {}{region}", place.name));
     }
+    let camp = world.standing_camp.as_ref().filter(|_| strategy_active);
+    lines.extend(camp.map(|camp| camp_line(world, camp, to_camp)));
     lines.extend(note.map(str::to_string));
     let hint = if strategy_active {
         if parchment {

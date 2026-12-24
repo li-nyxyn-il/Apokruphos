@@ -568,6 +568,15 @@ pub enum Command {
     /// Answer the companion who asks to leave, or to come back
     /// ([`crate::staying`]).
     AnswerCompanion(crate::staying::Answer),
+    /// Leave the camp standing and go on without it, with those who go
+    /// ([`crate::standing_camp`]).
+    LeaveCamp { split: crate::standing_camp::Split },
+    /// Walk back to the standing camp, or to the company waiting here.
+    JoinCamp,
+    /// Send word to the camp to pack up and come to this place.
+    SendForCamp,
+    /// Say who minds the camp while the player is away.
+    PutInCharge { person: PersonId },
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -737,6 +746,10 @@ impl World {
                     | Command::AnswerCompanion(..)
                     | Command::Captives { .. }
                     | Command::TendDead { .. }
+                    | Command::LeaveCamp { .. }
+                    | Command::JoinCamp
+                    | Command::SendForCamp
+                    | Command::PutInCharge { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -863,6 +876,10 @@ impl World {
             Command::AnswerCompanion(answer) => self.answer_companion(answer),
             Command::Captives { person, deal } => self.deal_with_captive(person, deal),
             Command::TendDead { person, tend } => self.tend_dead(person, tend),
+            Command::LeaveCamp { split } => self.leave_camp(split),
+            Command::JoinCamp => self.join_camp(),
+            Command::SendForCamp => self.send_for_camp(),
+            Command::PutInCharge { person } => self.put_in_charge(person),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),

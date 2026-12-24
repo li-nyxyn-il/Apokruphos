@@ -213,7 +213,7 @@ impl World {
 
     /// A night on the road's worth of fatigue for `sleepers`, up to half of
     /// it lost where some of the company sleep in the open for want of tents.
-    pub(super) fn restore_on_road(
+    pub(crate) fn restore_on_road(
         &mut self,
         sleepers: &[PersonId],
         shelter: Portion,
@@ -312,6 +312,10 @@ impl World {
                 .is_some_and(|place| matches!(place.kind, PlaceKind::Town | PlaceKind::TempleCity))
         {
             return Err(CommandError::CannotCampInTown);
+        }
+        let stands = self.standing_camp.as_ref().is_some_and(|c| c.pitched);
+        if stands && self.camp_is_near().is_some() {
+            return Err(CommandError::CampIsNear);
         }
         Ok(())
     }
@@ -472,7 +476,7 @@ impl World {
     /// their share of what going without costs ([`Portion::cost`]). A member
     /// without a sheet is skipped. The date and the sleepless streak stay put.
     /// On a rough halt there is no fire at all.
-    pub(super) fn penalize_missing_supplies(&mut self, people: &[PersonId], night: Night) {
+    pub(crate) fn penalize_missing_supplies(&mut self, people: &[PersonId], night: Night) {
         let hunger = night.food.cost(MISSING_FOOD_FATIGUE);
         let thirst = night.water.cost(MISSING_WATER_HEALTH);
         let cold = if self.rough_halt {

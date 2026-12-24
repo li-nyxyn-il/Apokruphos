@@ -1181,6 +1181,13 @@ pub(super) fn watch(world: &mut World, rest: &str) {
     run(world, Command::SetWatch { watcher });
 }
 
+/// Shows how the camp could be left standing, or how the one that stands does
+/// without the player, or takes the choice numbered `rest`.
+pub(super) fn standing_camp(world: &mut World, rest: &str) {
+    let page = world.camp_page();
+    page_of_people(world, "camped", page, "No camp to leave standing.", rest);
+}
+
 /// Shows the company and who of it goes with the player, or changes the one
 /// with that number.
 pub(super) fn company(world: &mut World, rest: &str) {

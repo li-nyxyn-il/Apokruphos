@@ -80,6 +80,7 @@ pub mod slaver;
 pub mod space;
 pub mod stable;
 pub mod stamp;
+pub mod standing_camp;
 pub mod staying;
 pub mod sun;
 pub mod text;
@@ -106,8 +107,8 @@ pub use calendar::{
     Date, DAYS_PER_WEEK, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY, MINUTES_PER_HOUR,
 };
 pub use camp_ground::{
-    lay_camp, plan_camp, plan_camp_toward, CampFire, CampLayout, CampNeeds, CampTrouble, NoRoom,
-    Pair, RoomAt, PITCH_REACH,
+    good_ground_before_dark, lay_camp, plan_camp, plan_camp_toward, CampFire, CampLayout,
+    CampNeeds, CampTrouble, NoRoom, Pair, RoomAt, PITCH_REACH,
 };
 pub use camp_seats::{CampSeat, CAMP_GROUNDS, SITS_APART};
 pub use captives::{Captive, CaptiveDeal, CaptiveEnd};
@@ -260,6 +261,7 @@ pub use stamp::{
     generate_chunk_stamped, stamp_problems, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
     CHECK_SEEDS,
 };
+pub use standing_camp::{CampLeg, CampStores, Coming, Split, StandingCamp, Standpoint, CAMP_REACH};
 pub use staying::{
     spirits_word, week_wages, Answer, Asking, Cause, Left, Reason, Service, Warning, MAX_SPIRITS,
 };
@@ -287,7 +289,7 @@ pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, HORSE_LOAD, PERSON_LOAD,
     WAGON_LOAD, WALK_MINUTES_PER_LEAGUE,
 };
-pub use way::{quickest_way, travel_toward, Leg, Way};
+pub use way::{back_to_the_road, quickest_way, travel_toward, Leg, Way};
 pub use weather::{
     absolute_hour, weather_at, weather_since_epoch, Climate, Climates, Season, SeasonTable,
     SkyState, Visibility, Weather, WeatherError, WeatherRow, DEFAULT_CLIMATE, DOMAIN_WEATHER,

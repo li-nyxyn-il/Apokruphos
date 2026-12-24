@@ -244,12 +244,21 @@ impl World {
     /// How life in the company is treating `id`. `None` for the player and
     /// for anyone who does not follow them.
     pub fn spirits(&self, id: PersonId) -> Option<u32> {
-        let person = self.person(id).filter(|p| p.in_party && !p.is_player())?;
+        let person = self
+            .person(id)
+            .filter(|p| p.is_of_company() && !p.is_player())?;
         let service = person.service.as_ref();
         Some(service.map_or(FIRST_SPIRITS, |service| service.spirits))
     }
 
-    /// Everyone who follows the player.
+    /// Everyone who follows the player, and those in their standing camp too.
+    fn whole_company(&self) -> Vec<PersonId> {
+        let mut company = self.followers_now();
+        company.extend(self.camp_people());
+        company
+    }
+
+    /// Everyone who follows the player and is with them.
     fn followers_now(&self) -> Vec<PersonId> {
         let player = self.player_id();
         let mut company = self.party_members();
@@ -297,7 +306,7 @@ impl World {
         let cold = if rough { COLD } else { night.wood.cost(COLD) };
         let hardship = cold + night.shelter.cost(EXPOSURE);
         let want = night.food.cost(HUNGER) + night.water.cost(THIRST);
-        for id in self.followers_now() {
+        for id in self.whole_company() {
             if !people.contains(&id) {
                 continue;
             }
@@ -343,13 +352,13 @@ impl World {
     /// What `id` is paid a week, in copper. `None` unless they follow for a
     /// wage.
     pub fn wage_of(&self, id: PersonId) -> Option<u32> {
-        let person = self.person(id).filter(|p| p.in_party)?;
+        let person = self.person(id).filter(|p| p.is_of_company())?;
         (person.follows_for == Some(Reason::Wage)).then(|| wage_for(person.noncombatant))
     }
 
     /// What the company is paid each week, in copper.
     pub fn wages(&self) -> u32 {
-        let company = self.followers_now();
+        let company = self.whole_company();
         company.iter().filter_map(|id| self.wage_of(*id)).sum()
     }
 
@@ -369,8 +378,23 @@ impl World {
         if self.date.weekday_name() != PAYDAY || self.is_held() {
             return;
         }
+        self.pay_everyone(&self.followers_now(), events);
+        self.camp_payday();
+    }
+
+    /// `id` was in the camp with no purse to pay them from, for the second
+    /// payday running.
+    pub(crate) fn miss_wages(&mut self, id: PersonId) {
+        if self.wages_owed(id) > 0 {
+            self.service_of(id).unpaid = true;
+            self.move_spirits(id, 0, UNPAID);
+        }
+    }
+
+    /// Pays each of `people` what they are owed, or says who could not be.
+    pub(crate) fn pay_everyone(&mut self, people: &[PersonId], events: &mut Vec<Event>) {
         let (mut paid, mut copper, mut missed, mut owing) = (0, 0, 0, 0);
-        for id in self.followers_now() {
+        for &id in people {
             if self.wage_of(id).is_none() {
                 continue;
             }
@@ -433,7 +457,7 @@ impl World {
         if person.is_player() {
             return Err(CommandError::NotAnNpc);
         }
-        let follows = person.in_party;
+        let follows = person.is_of_company();
         self.people[id.index()].follows_for = reason;
         if follows {
             self.begin_service(id);
@@ -461,7 +485,9 @@ impl World {
 
     /// What would make the follower `id` leave now, if anything.
     pub fn why_leave(&self, id: PersonId) -> Option<Cause> {
-        let person = self.person(id).filter(|p| p.in_party && !p.is_player())?;
+        let person = self
+            .person(id)
+            .filter(|p| p.is_of_company() && !p.is_player())?;
         let spirits = self.spirits(id)?;
         let worn = (spirits < LOW_SPIRITS).then_some(Cause::Spirits);
         let Some(reason) = &person.follows_for else {
@@ -473,6 +499,8 @@ impl World {
             Reason::Bond => None,
             Reason::Wage => service.unpaid.then_some(Cause::Unpaid),
             Reason::Renown => self.name_fades(service),
+            // In the camp they wait where they are.
+            Reason::OwnRoad { .. } if person.at_camp => service.arrived.then_some(Cause::Arrived),
             Reason::OwnRoad { to } => self.road_parts(service, to),
         });
         let attitude = person.sheet.as_ref().and_then(|s| s.role.attitude());
@@ -507,11 +535,7 @@ impl World {
     /// Whether anyone could go their own way from here: not in a fight, nor
     /// while the party is held, nor far from any road.
     pub fn can_part(&self) -> bool {
-        let far = |off: crate::world::OffRoad| {
-            let from = off.stepped_off.unwrap_or(off.cell);
-            cells_apart(from, off.cell) >= FAR_FROM_ROAD
-        };
-        self.fight.is_none() && !self.is_held() && !self.off_road.is_some_and(far)
+        self.fight.is_none() && !self.is_held() && !self.off_road.is_some_and(is_far)
     }
 
     /// The morning after a night's sleep: those who had warned the player are
@@ -533,7 +557,7 @@ impl World {
 
     /// Whether `id` is gone this morning, and over what: `Some(None)` for
     /// someone the player sold.
-    fn goes_now(&mut self, id: PersonId) -> Option<Option<Cause>> {
+    pub(crate) fn goes_now(&mut self, id: PersonId) -> Option<Option<Cause>> {
         if std::mem::take(&mut self.people[id.index()].leaving) {
             return Some(None);
         }
@@ -548,7 +572,7 @@ impl World {
     }
 
     /// `id` is gone, over `cause`, or over someone the player sold.
-    fn walk_out(&mut self, id: PersonId, cause: Option<Cause>, events: &mut Vec<Event>) {
+    pub(crate) fn walk_out(&mut self, id: PersonId, cause: Option<Cause>, events: &mut Vec<Event>) {
         let service = self.people[id.index()].service.clone();
         let owed = self.wages_owed(id);
         let Ok(gone) = self.dismiss(id) else {
@@ -626,8 +650,7 @@ impl World {
             return;
         }
         let warns = self.followers_now().into_iter().find_map(|person| {
-            let service = self.people[person.index()].service.as_ref();
-            let warned = service.is_some_and(|service| service.warning.is_some());
+            let warned = self.has_warned(person);
             let cause = self.why_leave(person).filter(|_| !warned)?;
             Some(Asking {
                 person,
@@ -669,6 +692,7 @@ impl World {
         if !answers_to(asking).contains(&answer) {
             return Err(CommandError::NobodyAsks);
         }
+        let today = self.date;
         let mut events = vec![Event::CompanionAnswered { person: id, answer }];
         match answer {
             Answer::LetGo => events.extend(self.dismiss(id)?),
@@ -677,23 +701,35 @@ impl World {
             Answer::Pay if !self.pay_wages(id, &mut events) => {
                 return Err(CommandError::CannotAfford);
             }
-            Answer::Promise | Answer::Explain | Answer::Pay => {
-                let (today, tales) = (self.date, self.tales.len());
-                let service = self.service_of(id);
-                service.warning = Some(Warning {
+            Answer::Promise | Answer::Explain | Answer::Pay => self.set_warning(
+                id,
+                Warning {
                     cause: asking.cause,
                     on: today,
                     answer,
-                });
-                if answer == Answer::Explain {
-                    service.tales_from = tales;
-                    service.quiet_from = today;
-                    service.defeats = 0;
-                }
-            }
+                },
+            ),
         }
         self.someone_asks(&mut events);
         Ok(events)
+    }
+
+    /// Whether `id` has said they have had enough.
+    pub(crate) fn has_warned(&self, id: PersonId) -> bool {
+        let service = self.people[id.index()].service.as_ref();
+        service.is_some_and(|service| service.warning.is_some())
+    }
+
+    /// `id` has had their answer. An explanation settles what is done.
+    pub(crate) fn set_warning(&mut self, id: PersonId, warning: Warning) {
+        let tales = self.tales.len();
+        let service = self.service_of(id);
+        if warning.answer == Answer::Explain {
+            service.tales_from = tales;
+            service.quiet_from = warning.on;
+            service.defeats = 0;
+        }
+        service.warning = Some(warning);
     }
 
     fn has_asked(&mut self, id: PersonId) {
@@ -812,9 +848,11 @@ impl World {
                 None => ", on a road of their own".to_string(),
             },
         };
-        let service = person.service.as_ref();
-        let warned = service.is_some_and(|service| service.warning.is_some());
-        let warned = if warned { " They have warned you." } else { "" };
+        let warned = if self.has_warned(id) {
+            " They have warned you."
+        } else {
+            ""
+        };
         format!("{}{here}: {spirits} spirits.{warned}", person.name)
     }
 }
@@ -822,6 +860,12 @@ impl World {
 /// A week's wage in copper.
 pub(crate) fn wage_for(noncombatant: bool) -> u32 {
     week_wages(u32::from(noncombatant), u32::from(!noncombatant))
+}
+
+/// Whether this is too far from any road to go off alone.
+pub(crate) fn is_far(off: crate::world::OffRoad) -> bool {
+    let from = off.stepped_off.unwrap_or(off.cell);
+    cells_apart(from, off.cell) >= FAR_FROM_ROAD
 }
 
 fn cells_apart(a: WorldCell, b: WorldCell) -> u32 {

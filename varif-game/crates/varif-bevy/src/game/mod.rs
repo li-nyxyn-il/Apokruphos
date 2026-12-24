@@ -7,6 +7,7 @@
 //! presentation draws it (design, "The sync layer").
 
 pub mod camp_plan;
+pub mod camp_trip;
 pub mod clock;
 pub mod commands;
 pub mod index;

@@ -541,6 +541,14 @@ pub struct World {
     /// that could be read ([`crate::camp_ground`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camp: Option<crate::camp_ground::CampLayout>,
+    /// The camp that stands while the player is away from it, or the company
+    /// waiting for them ([`crate::standing_camp`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing_camp: Option<crate::standing_camp::StandingCamp>,
+    /// Who the player put in charge of the camp while they are away
+    /// ([`World::who_minds_camp`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camp_minder: Option<PersonId>,
     /// True while the camp is only a rough halt: no tents, no fire, and half
     /// the rest ([`crate::Command::RoughHalt`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

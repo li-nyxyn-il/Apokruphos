@@ -53,6 +53,12 @@ impl World {
                 spent.push(items);
             }
         }
+        (share, self.use_up(&spent, users))
+    }
+
+    /// Shares `spent` out among `users`, one each, those worst hurt first,
+    /// and what it does to them is done.
+    pub(crate) fn use_up(&mut self, spent: &[Item], users: &[PersonId]) -> Vec<Event> {
         let mut users = users.to_vec();
         let health = |world: &World, id: &PersonId| {
             let sheet = world.people[id.index()].sheet.as_ref();
@@ -61,7 +67,7 @@ impl World {
         users.sort_by_key(|id| health(self, id));
         let mut users = users.into_iter();
         let mut events = Vec::new();
-        for item in &spent {
+        for item in spent {
             for user in users.by_ref().take(item.count as usize) {
                 let index = user.index();
                 let before = self.people[index].sheet.clone();
@@ -71,7 +77,7 @@ impl World {
                 }
             }
         }
-        (share, events)
+        events
     }
 
     /// How many items like this are in the party's packs. Worn items are not
@@ -87,7 +93,7 @@ impl World {
     /// Takes `count` items like this out of the party's packs, the player's
     /// first. Nothing they do when spent happens. The caller has checked
     /// that they are there ([`World::party_carries`]). Returns what it took.
-    pub(super) fn take_from_party(
+    pub(crate) fn take_from_party(
         &mut self,
         count: u32,
         wanted: impl Fn(&Item) -> bool,

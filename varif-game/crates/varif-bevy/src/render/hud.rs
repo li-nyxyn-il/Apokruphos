@@ -91,6 +91,10 @@ pub struct HudState {
     pub riding: bool,
     /// Somebody follows the player.
     pub company: bool,
+    /// The party is in a camp it could leave standing.
+    pub can_leave_camp: bool,
+    /// The party has left a camp standing.
+    pub camp_stands: bool,
     /// The party has captives.
     pub captives: bool,
     /// Someone lies dead here, or the party carries them.
@@ -126,7 +130,8 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
     let idle = !state.busy;
     match action {
         HudAction::MakeCamp => idle && !state.camped,
-        HudAction::Travel => idle && !state.camped && !state.outlined,
+        HudAction::Travel => idle && (!state.camped || state.can_leave_camp) && !state.outlined,
+        HudAction::Camp => idle && (state.can_leave_camp || state.camp_stands),
         HudAction::NoCamp => idle && state.outlined,
         HudAction::RoughHalt => idle && !state.camped && state.no_room && !state.outlined,
         HudAction::Go(mode) => {
@@ -152,7 +157,11 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::NarrowView | HudAction::WidenView => idle && state.first_person,
         HudAction::Settings => idle && state.three_d,
         // Made on pages of their own.
-        HudAction::Choose(_) | HudAction::OnPage(_) => false,
+        HudAction::Choose(_)
+        | HudAction::OnPage(_)
+        | HudAction::ToCamp
+        | HudAction::PackFirst
+        | HudAction::LeaveStanding => false,
     }
 }
 
@@ -182,6 +191,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::Journal => "Journal",
         HudAction::Pack => "Pack",
         HudAction::Company => "Company",
+        HudAction::Camp => "Your camp",
         HudAction::Captives => "Captives",
         HudAction::Dead => "The dead",
         HudAction::Skip => "Skip",
@@ -190,6 +200,8 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::WidenView => "Wider view",
         HudAction::Pylgrym => "Pylgrym",
         HudAction::Settings => "Settings",
+        // Worded on the pages that have them.
+        HudAction::ToCamp | HudAction::PackFirst | HudAction::LeaveStanding => "",
         HudAction::Choose(_) | HudAction::OnPage(_) => "",
     };
     words.into()
@@ -202,7 +214,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 25] = [
+const BAR: [HudAction; 26] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -210,6 +222,7 @@ const BAR: [HudAction; 25] = [
     HudAction::RoughHalt,
     HudAction::Rest,
     HudAction::PackUp,
+    HudAction::Camp,
     HudAction::Watch,
     HudAction::SpeakRite,
     HudAction::Go(TravelMode::OnFoot),
@@ -540,6 +553,8 @@ fn show_buttons(
         talking: world.conversation.is_some() || world.fight.is_some() || pages.any(),
         riding: world.ride.is_some(),
         company: world.company().people > 1,
+        can_leave_camp: crate::game::camp_trip::can_leave(world),
+        camp_stands: world.standing_camp.is_some(),
         captives: !world.captives().is_empty(),
         dead: !world.dead_here().is_empty(),
         ways: ways(world),
@@ -564,6 +579,8 @@ fn show_buttons(
                     } else {
                         "Drop in".into()
                     }
+                } else if button.0 == HudAction::Camp && world.standing_camp.is_none() {
+                    "Leave camp".into()
                 } else if outlined && button.0 == HudAction::MakeCamp {
                     "Pitch here".into()
                 } else {
@@ -659,6 +676,8 @@ mod tests {
         talking: false,
         riding: false,
         company: false,
+        can_leave_camp: false,
+        camp_stands: false,
         captives: false,
         dead: false,
         ways: [false; 3],

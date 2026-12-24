@@ -23,6 +23,7 @@ use varif_core::{CaptivePage, Command};
 use super::fight::FightScreen;
 use super::hud::{BlocksTaps, BUTTON, INK};
 use super::journal::{PageScroll, DIM, PAGE};
+use crate::game::camp_trip;
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::{perform_actions, HudAction, HudNote, PartyPageOpen};
 use crate::game::{GameCommand, GameSet, GameWorld, Mode};
@@ -40,16 +41,18 @@ pub struct CaptivePanel(Shown);
 #[derive(Clone, Debug, PartialEq)]
 struct Shown {
     page: CaptivePage,
+    /// What it offers beside its choices: things the front end does.
+    acts: Vec<(HudAction, &'static str)>,
     closes: bool,
 }
-
-/// Closes a page that was opened from the bar.
-#[derive(Component)]
-struct CloseButton;
 
 /// A choice that can be made now.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct CaptiveButton(pub Command);
+
+/// Something the front end does ([`camp_trip::acts`]).
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActButton(pub HudAction);
 
 /// Where what just happened is told.
 #[derive(Component)]
@@ -100,11 +103,16 @@ fn show_captive_page(
         || matches!(mode.get(), Mode::Title | Mode::Editor);
     let pressing = world.pressing_page().map(|page| Shown {
         page,
+        acts: Vec::new(),
         closes: false,
     });
     let looked_at = || {
-        let page = party?.0?.of(world)?;
-        Some(Shown { page, closes: true })
+        let open = party?.0?;
+        Some(Shown {
+            page: open.of(world)?,
+            acts: camp_trip::acts(open, world),
+            closes: true,
+        })
     };
     let page = pressing.or_else(looked_at).filter(|_| !hidden);
     let mut up = false;
@@ -166,6 +174,18 @@ fn spawn_page(commands: &mut Commands, shown: Shown) {
         .insert(CaptivePanel(shown));
 }
 
+/// A plain button of a page.
+fn plain(label: &'static str) -> impl Bundle {
+    (
+        Node {
+            padding: UiRect::axes(Val::Px(18.0), Val::Px(9.0)),
+            ..default()
+        },
+        BackgroundColor(BUTTON),
+        children![words(label, 16.0, INK)],
+    )
+}
+
 fn spawn_column(panel: &mut ChildSpawnerCommands, shown: &Shown) {
     let page = &shown.page;
     panel.spawn(words(page.title.clone(), 32.0, INK));
@@ -205,16 +225,12 @@ fn spawn_column(panel: &mut ChildSpawnerCommands, shown: &Shown) {
             }
         }
     }
+    for (act, label) in &shown.acts {
+        panel.spawn((plain(label), ActButton(*act)));
+    }
     if shown.closes {
-        panel.spawn((
-            Node {
-                padding: UiRect::axes(Val::Px(18.0), Val::Px(9.0)),
-                ..default()
-            },
-            BackgroundColor(BUTTON),
-            CloseButton,
-            children![words("Close", 16.0, INK)],
-        ));
+        // Pressed with a page open, it closes the page.
+        panel.spawn((plain("Close"), ActButton(HudAction::Captives)));
     }
     panel.spawn((words("", 14.0, DIM), CaptiveNote));
 }
@@ -226,7 +242,7 @@ fn press_captive_buttons(
     mut page_gestures: MessageReader<PageGesture>,
     windows: Query<&Window, With<PrimaryWindow>>,
     buttons: Query<(&CaptiveButton, &ComputedNode, &UiGlobalTransform)>,
-    close: Query<(&ComputedNode, &UiGlobalTransform), With<CloseButton>>,
+    acts: Query<(&ActButton, &ComputedNode, &UiGlobalTransform)>,
     mut orders: MessageWriter<GameCommand>,
     mut actions: MessageWriter<HudAction>,
 ) {
@@ -247,8 +263,11 @@ fn press_captive_buttons(
         if let Some((button, ..)) = pressed {
             orders.write(GameCommand(button.0.clone()));
         }
-        if close.iter().any(|(node, to)| node.contains_point(*to, at)) {
-            actions.write(HudAction::Captives);
+        let act = acts
+            .iter()
+            .find(|(_, node, to)| node.contains_point(**to, at));
+        if let Some((act, ..)) = act {
+            actions.write(act.0);
         }
     }
 }
@@ -267,6 +286,7 @@ fn show_note(note: Option<Res<HudNote>>, mut shown: Query<&mut Text, With<Captiv
 mod tests {
     use super::*;
     use crate::game::testing::first_leg;
+    use crate::game::travel::SelectedPlace;
     use crate::{InsertWorld, VarifGamePlugins, View};
     use bevy::input::mouse::MouseWheel;
     use bevy::time::TimeUpdateStrategy;
@@ -428,6 +448,117 @@ mod tests {
         tap(&mut app, |button| button.0 == release);
         assert!(world(&app).captives().is_empty());
         assert_eq!(panels(&mut app), 0);
+    }
+
+    fn act(app: &mut App, action: HudAction) {
+        app.world_mut().write_message(action);
+        run(app, 4);
+    }
+
+    /// What the open page offers that is no command.
+    fn offered(app: &mut App) -> Vec<HudAction> {
+        let world = app.world_mut();
+        let mut acts = world.query::<&ActButton>();
+        let acts = acts.iter(world).map(|act| act.0);
+        acts.filter(|act| *act != HudAction::Captives).collect()
+    }
+
+    /// Setting out by the map with a camp standing asks once whether to pack
+    /// it up. Left, it can be made for like a place; packed, the party goes
+    /// back to it by itself and on from there.
+    #[test]
+    fn setting_out_asks_about_the_camp() {
+        let mut world = first_leg();
+        for road in &mut world.roads {
+            road.encounter_chance = 0;
+        }
+        let falls = world.find_place("falls").unwrap();
+        let atzhaim = world.find_place("atzhaim").unwrap();
+        world
+            .apply(Command::Debug(DebugCommand::Provision { days: 8 }))
+            .unwrap();
+        let time = varif_core::GameMinutes::from_hours(1);
+        world.apply(Command::Travel { to: falls, time }).unwrap();
+        world.apply(Command::MakeCamp).unwrap();
+        let mut app = game(world);
+        app.world_mut().resource_mut::<SelectedPlace>().0 = Some(atzhaim);
+        run(&mut app, 2);
+
+        act(&mut app, HudAction::Travel);
+        assert!(
+            self::world(&app).camped,
+            "nothing happens before the answer"
+        );
+        assert_eq!(
+            offered(&mut app),
+            [HudAction::PackFirst, HudAction::LeaveStanding]
+        );
+        act(&mut app, HudAction::LeaveStanding);
+        assert_eq!(panels(&mut app), 0);
+        let stands = self::world(&app)
+            .standing_camp
+            .clone()
+            .expect("a camp stands");
+        let far = |app: &App| self::world(app).journey.map(|j| j.walked);
+        assert!(far(&app) > stands.stands.journey.map(|j| j.walked));
+
+        // Not asked again until the company has met.
+        refresh(&mut app);
+        let before = far(&app);
+        act(&mut app, HudAction::Travel);
+        assert_eq!(panels(&mut app), 0);
+        assert!(far(&app) != before);
+
+        // The camp's own page makes it the destination.
+        act(&mut app, HudAction::Camp);
+        assert_eq!(offered(&mut app), [HudAction::ToCamp]);
+        act(&mut app, HudAction::ToCamp);
+        for _ in 0..12 {
+            refresh(&mut app);
+            if !self::world(&app).camped {
+                act(&mut app, HudAction::Travel);
+            }
+        }
+        assert!(self::world(&app).camped, "back in the camp");
+        assert_eq!(self::world(&app).standing_camp, None);
+
+        // Away on foot, then the map: the question is asked once more.
+        let split = varif_core::Split::ByHeads;
+        send(&mut app, Command::LeaveCamp { split });
+        refresh(&mut app);
+        send(
+            &mut app,
+            Command::Travel {
+                to: falls,
+                time: varif_core::GameMinutes::from_hours(4),
+            },
+        );
+        app.world_mut().resource_mut::<SelectedPlace>().0 = Some(atzhaim);
+        run(&mut app, 2);
+        act(&mut app, HudAction::Travel);
+        act(&mut app, HudAction::PackFirst);
+        for _ in 0..12 {
+            refresh(&mut app);
+            if self::world(&app).standing_camp.is_some() {
+                act(&mut app, HudAction::Travel);
+            }
+        }
+        let after = self::world(&app);
+        assert!(after.standing_camp.is_none() && !after.camped);
+        assert!(after.away() && far(&app) > stands.stands.journey.map(|j| j.walked));
+        assert_eq!(
+            app.world().resource::<SelectedPlace>().0,
+            Some(atzhaim),
+            "and on to where it was going"
+        );
+    }
+
+    /// Rests everyone, so that a long walk is not refused.
+    fn refresh(app: &mut App) {
+        let mut game = app.world_mut().resource_mut::<GameWorld>();
+        for sheet in game.0.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
+            (sheet.health, sheet.fatigue) = (100, 100);
+        }
     }
 
     /// The player picks who goes with them on the same kind of page, which

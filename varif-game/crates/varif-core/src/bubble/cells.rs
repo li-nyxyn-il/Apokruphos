@@ -70,7 +70,7 @@ pub(super) fn journey_track(
 /// The cell `along` (a distance from `from`, out of the road's `length`)
 /// puts someone at on the road from `from` to `to`, and how far along the
 /// line that is from `from`, in half cells.
-pub(super) fn road_cell(
+pub(crate) fn road_cell(
     world: &World,
     gen: &WorldGen,
     from: PlaceId,

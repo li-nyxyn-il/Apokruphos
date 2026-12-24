@@ -8,12 +8,13 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    plan_camp, quickest_way, CampTrouble, CaptivePage, Command, Distance, Event, GameMinutes,
-    Journey, OffRoad, PageAct, PersonId, PlaceId, Terrain, Tongue, TravelMode, World as VarifWorld,
-    WorldGen,
+    good_ground_before_dark, plan_camp, quickest_way, CampLeg, CampTrouble, CaptivePage, Command,
+    Distance, Event, GameMinutes, Journey, OffRoad, PageAct, PersonId, PlaceId, Terrain, Tongue,
+    TravelMode, World as VarifWorld, WorldGen, WorldTime,
 };
 
 use super::camp_plan::{follow_the_outline, CampPlan};
+use super::camp_trip::{self, CampTrip};
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
 use super::level::LevelAction;
 use super::mode::Mode;
@@ -83,6 +84,15 @@ pub enum HudAction {
     /// Open the page of the company, where the player picks who goes with
     /// them, or close it.
     Company,
+    /// Open the page of the camp, to leave it standing or to see how it does
+    /// without the party, or close it.
+    Camp,
+    /// Make for the standing camp when the party next travels.
+    ToCamp,
+    /// Pack the camp up before setting out, going back to it if need be.
+    PackFirst,
+    /// Set out and leave the camp standing.
+    LeaveStanding,
     /// Open the page of the dead near the party, or close it.
     Dead,
     /// Make the first-person view narrower, or wider ([`crate::settings`]).
@@ -132,6 +142,10 @@ pub struct PartyPageOpen(pub Option<PartyPage>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PartyPage {
     Company,
+    /// The camp the party is in, or the one it left standing.
+    Camp,
+    /// Whether to pack the camp up before setting out.
+    PackFirst,
     Captives,
     Dead,
 }
@@ -141,6 +155,8 @@ impl PartyPage {
     pub fn of(self, world: &VarifWorld) -> Option<CaptivePage> {
         match self {
             PartyPage::Company => world.company_page(),
+            PartyPage::Camp => world.camp_page(),
+            PartyPage::PackFirst => camp_trip::question(world),
             PartyPage::Captives => world.captives_page(),
             PartyPage::Dead => world.dead_page(),
         }
@@ -187,7 +203,7 @@ impl OpenPages<'_> {
 
 /// Whether one of those pages may be open: the game is on, nobody is talking
 /// or fighting, and nothing is playing out.
-fn may_read(world: &VarifWorld, mode: Option<&Mode>, busy: bool) -> bool {
+pub(super) fn may_read(world: &VarifWorld, mode: Option<&Mode>, busy: bool) -> bool {
     !busy
         && world.conversation.is_none()
         && world.fight.is_none()
@@ -331,6 +347,55 @@ pub fn next_travel(
     })
 }
 
+/// When the party last meant to stop for good ground before dark. Once it has
+/// stopped there it goes on when told to.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DuskHalt {
+    at: Option<WorldTime>,
+    /// It is still to be told.
+    news: bool,
+}
+
+impl DuskHalt {
+    /// Whether the party has come as far as that today.
+    fn reached(&self, now: WorldTime) -> bool {
+        self.at
+            .is_some_and(|at| at.date == now.date && now.minute >= at.minute)
+    }
+}
+
+/// What the HUD says of it. PLACEHOLDER words.
+pub const DUSK_NOTE: &str = "The light is going, and there is good ground for a camp here.";
+
+/// A travel order cut short at the last good ground before dark, once a day.
+pub(super) fn stop_before_dark(
+    world: &VarifWorld,
+    gen: Option<&WorldGen>,
+    order: Command,
+    halt: &mut DuskHalt,
+) -> Command {
+    let (Command::Travel { to, time }, Some(gen)) = (&order, gen) else {
+        return order;
+    };
+    let now = world.world_time();
+    if halt.reached(now) || world.ride.is_some() {
+        return order;
+    }
+    match good_ground_before_dark(world, gen, *to, *time) {
+        Some(time) => {
+            *halt = DuskHalt {
+                at: Some(WorldTime {
+                    minute: now.minute + time.minutes(),
+                    ..now
+                }),
+                news: true,
+            };
+            Command::Travel { to: *to, time }
+        }
+        None => order,
+    }
+}
+
 /// What pressing Travel does.
 #[derive(Clone, Debug, PartialEq)]
 enum TravelOrder {
@@ -382,6 +447,8 @@ impl Plugin for TravelPlugin {
             .init_resource::<HudNote>()
             .init_resource::<NoRoomAt>()
             .init_resource::<CampPlan>()
+            .init_resource::<CampTrip>()
+            .init_resource::<DuskHalt>()
             .init_resource::<MapOpen>()
             .init_resource::<JournalOpen>()
             .init_resource::<PylgrymOpen>()
@@ -391,13 +458,19 @@ impl Plugin for TravelPlugin {
             .add_message::<HudAction>()
             .add_systems(
                 Update,
-                perform_actions
+                (camp_trip::go_on, perform_actions)
+                    .chain()
                     .in_set(GameSet::Input)
                     .run_if(resource_exists::<GameWorld>),
             )
             .add_systems(
                 Update,
-                (note_outcomes, close_pages, follow_the_outline)
+                (
+                    note_outcomes,
+                    camp_trip::follow_the_camp,
+                    close_pages,
+                    follow_the_outline,
+                )
                     .chain()
                     .in_set(GameSet::Sync)
                     .run_if(resource_exists::<GameWorld>),
@@ -426,6 +499,8 @@ pub(crate) struct ActionWrites<'w> {
     note: ResMut<'w, HudNote>,
     no_room: ResMut<'w, NoRoomAt>,
     camp: ResMut<'w, CampPlan>,
+    trip: ResMut<'w, CampTrip>,
+    dusk: ResMut<'w, DuskHalt>,
     map_open: ResMut<'w, MapOpen>,
     journal: ResMut<'w, JournalOpen>,
     pylgrym: ResMut<'w, PylgrymOpen>,
@@ -457,6 +532,8 @@ pub(crate) fn perform_actions(
         mut note,
         mut no_room,
         mut camp,
+        mut trip,
+        mut dusk,
         mut map_open,
         mut journal,
         mut pylgrym,
@@ -486,6 +563,7 @@ pub(crate) fn perform_actions(
             | HudAction::Pylgrym
             | HudAction::Pack
             | HudAction::Company
+            | HudAction::Camp
             | HudAction::Captives
             | HudAction::Dead
             | HudAction::Settings => {
@@ -504,10 +582,14 @@ pub(crate) fn perform_actions(
                     HudAction::Pack => {
                         pack.set_if_neq(PackOpen(open.then_some(PackPage::Own)));
                     }
-                    HudAction::Company | HudAction::Captives | HudAction::Dead => {
+                    HudAction::Company
+                    | HudAction::Camp
+                    | HudAction::Captives
+                    | HudAction::Dead => {
                         if let Some(party) = party.as_mut() {
                             let page = match action {
                                 HudAction::Company => PartyPage::Company,
+                                HudAction::Camp => PartyPage::Camp,
                                 HudAction::Dead => PartyPage::Dead,
                                 _ => PartyPage::Captives,
                             };
@@ -541,6 +623,54 @@ pub(crate) fn perform_actions(
                 }
                 continue;
             }
+            HudAction::Travel
+                if trip.must_ask(&game.0)
+                    && (selected.0.is_some() || !plan.0.is_empty() || game.0.journey.is_some()) =>
+            {
+                if let Some(party) = party.as_mut() {
+                    party.0 = Some(PartyPage::PackFirst);
+                }
+                continue;
+            }
+            HudAction::PackFirst | HudAction::LeaveStanding | HudAction::ToCamp => {
+                if let Some(party) = party.as_mut() {
+                    party.0 = None;
+                }
+                let command = match action {
+                    HudAction::PackFirst => trip.pack_first(&game.0),
+                    HudAction::LeaveStanding => trip.leave_standing(&game.0),
+                    _ => {
+                        trip.go_to_camp();
+                        None
+                    }
+                };
+                match command {
+                    Some(command) => command,
+                    None => continue,
+                }
+            }
+            HudAction::Travel if trip.bound => match game.0.camp_leg(LONGEST_ORDER) {
+                Ok(CampLeg::Join) => Command::JoinCamp,
+                Ok(CampLeg::Across(road)) => {
+                    if let Some(level) = level_actions.as_mut() {
+                        level.write(LevelAction::FindRoad(road));
+                    }
+                    continue;
+                }
+                Ok(CampLeg::Order(order)) => {
+                    if is_3d && dropped_in {
+                        if let Some(level) = level_actions.as_mut() {
+                            level.write(LevelAction::LeaveGround);
+                        }
+                    }
+                    let gen = ground.as_deref().map(|ground| &*ground.gen);
+                    stop_before_dark(&game.0, gen, order, &mut dusk)
+                }
+                Err(error) => {
+                    note.0 = Some(format!("Refused: {error}."));
+                    continue;
+                }
+            },
             HudAction::Travel => match travel_order(
                 &game.0,
                 ground.as_deref().map(|ground| &*ground.gen),
@@ -559,7 +689,8 @@ pub(crate) fn perform_actions(
                             level.write(LevelAction::LeaveGround);
                         }
                     }
-                    command
+                    let gen = ground.as_deref().map(|ground| &*ground.gen);
+                    stop_before_dark(&game.0, gen, command, &mut dusk)
                 }
                 Err(problem) => {
                     note.0 = Some(problem.note().to_string());
@@ -705,6 +836,12 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::CompanionAnswered { .. }
             | Event::WagesPaid { .. }
             | Event::WagesMissed { .. }
+            | Event::CampLeft { .. }
+            | Event::CampJoined { .. }
+            | Event::CampSentFor { .. }
+            | Event::CampArrived { .. }
+            | Event::PutInCharge { .. }
+            | Event::WarnedAtCamp { .. }
     )
     .then(|| varif_core::text::event_line(world, event))
 }
@@ -715,12 +852,17 @@ pub(crate) fn note_outcomes(
     mut refused: MessageReader<CommandRefused>,
     mut events: MessageReader<CoreEvent>,
     mut note: ResMut<HudNote>,
+    mut dusk: ResMut<DuskHalt>,
 ) {
     if !events.is_empty() {
-        let words: Vec<String> = events
+        let mut words: Vec<String> = events
             .read()
             .filter_map(|event| outcome_words(&game.0, &event.0))
             .collect();
+        if dusk.news && dusk.reached(game.0.world_time()) {
+            dusk.news = false;
+            words.push(DUSK_NOTE.to_string());
+        }
         note.set_if_neq(HudNote((!words.is_empty()).then(|| words.join(" "))));
     }
     if let Some(CommandRefused(error)) = refused.read().last() {
@@ -973,6 +1115,34 @@ mod route {
         }
         assert_eq!(&direct_events, seen);
         assert!(&direct == world(&app));
+    }
+
+    /// A walk that would end in the dark stops at good ground before it, once:
+    /// told to go on, the party goes on.
+    #[test]
+    fn the_party_stops_before_dark_once() {
+        let mut world = first_leg();
+        let gen = crate::render::view3d::ground::built_in_ground(world.game_seed());
+        let to = world.find_place("falls").unwrap();
+        world.hour = 12;
+        let time = LONGEST_ORDER;
+        let order = Command::Travel { to, time };
+        let mut halt = DuskHalt::default();
+        let cut = stop_before_dark(&world, Some(&gen), order.clone(), &mut halt);
+        let Command::Travel { time: short, .. } = cut else {
+            panic!("still a walk");
+        };
+        assert!(short < time);
+        // Held up on the way, it still means to stop there.
+        world.minute += 30;
+        let again = stop_before_dark(&world, Some(&gen), order.clone(), &mut halt);
+        let left = GameMinutes::new(short.minutes() - 30);
+        assert_eq!(again, Command::Travel { to, time: left });
+        // There, it goes on.
+        let at = 12 * 60 + short.minutes();
+        (world.hour, world.minute) = (at / 60, at % 60);
+        let on = stop_before_dark(&world, Some(&gen), order.clone(), &mut halt);
+        assert_eq!(on, order);
     }
 
     #[test]

@@ -23,6 +23,11 @@ pub struct Person {
     /// ([`crate::company`]).
     #[serde(default)]
     pub in_party: bool,
+    /// True for a follower who stayed with the camp the player left standing
+    /// ([`crate::standing_camp`]). They are out of the party until the two
+    /// meet.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub at_camp: bool,
     /// True for a follower who was told to stay with the company when the
     /// player goes off with a few ([`World::going`]).
     #[serde(default, skip_serializing_if = "is_false")]
@@ -179,6 +184,11 @@ impl Person {
             .is_some_and(|sheet| sheet.role.is_player())
     }
 
+    /// Whether they are of the player's company, with them or in the camp.
+    pub fn is_of_company(&self) -> bool {
+        self.in_party || self.at_camp
+    }
+
     pub fn is_follower(&self) -> bool {
         self.sheet
             .as_ref()
@@ -249,6 +259,9 @@ impl World {
         let absolute_hour = minute / 60;
         if person.in_party {
             return Some((person.at, person.site));
+        }
+        if person.at_camp {
+            return None;
         }
         // Their own post is kept, to go back to.
         if person.captive.is_some() {

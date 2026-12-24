@@ -164,6 +164,7 @@ impl World {
             self.date = self.date.next_day();
             events.push(Event::DayPassed { date: self.date });
             self.payday(events);
+            self.camp_day();
             self.heal_wounds(1, None, events);
             self.settle_seats(events);
             self.count_mountain_night();
@@ -175,6 +176,7 @@ impl World {
         }
         events.extend(self.lose_wagons());
         self.captivity_tick(events);
+        self.camp_tick(events);
     }
 
     /// Moves the clock `minutes`, at most to the next hour at a time, and

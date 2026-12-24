@@ -514,6 +514,7 @@ impl World {
         }
         if nights >= RESCUE_NIGHT {
             if let Some(by) = self.friend_outside() {
+                self.come_from_camp(by);
                 return self.go_free(Freedom::Rescued { by }, events);
             }
         }
@@ -522,10 +523,13 @@ impl World {
         }
     }
 
-    /// A living companion who got away.
+    /// A living companion who got away, or was in the camp all along.
     fn friend_outside(&self) -> Option<PersonId> {
         let held = self.captivity.as_ref()?;
-        held.away.iter().copied().find(|id| self.still_with_us(*id))
+        let away = held.away.iter().copied();
+        away.filter(|id| self.still_with_us(*id))
+            .chain(self.camp_people())
+            .next()
     }
 
     fn still_with_us(&self, id: PersonId) -> bool {
@@ -916,6 +920,9 @@ impl World {
         }
         if let Some(away) = names(&held.away) {
             lines.push(format!("Got away: {away}."));
+        }
+        if !self.camp_people().is_empty() {
+            lines.push("Your people in the camp will be looking for you.".to_string());
         }
         if held.kind == CaptorKind::Robbers {
             lines.push("They have kept your coins and trade goods.".to_string());

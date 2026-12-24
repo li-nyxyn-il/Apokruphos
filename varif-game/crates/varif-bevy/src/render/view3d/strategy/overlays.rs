@@ -295,6 +295,7 @@ pub(super) fn token_meshes_for(ground: &Ground, meshes: &mut Assets<Mesh>) -> St
     StrategyTokenMeshes {
         place_normal: meshes.add(token("Sun Stone", PLACE_TOKEN_RADIUS_PX, 1.0)),
         place_selected: meshes.add(token("Star Gold", PLACE_TOKEN_RADIUS_PX * 1.25, 1.2)),
+        camp: meshes.add(token("Sunset Orange", CAMP_TOKEN_RADIUS_PX, 1.3)),
         party: meshes.add(token("Cloak Bright", PARTY_TOKEN_RADIUS_PX, 1.5)),
     }
 }

@@ -57,7 +57,7 @@ use crate::world::World;
 mod cells;
 pub use cells::spot_cell;
 use cells::*;
-pub(crate) use cells::{journey_cell, line_ends, lines_at, party_cell};
+pub(crate) use cells::{journey_cell, line_ends, lines_at, party_cell, road_cell};
 
 /// The side of the active bubble, in chunks. `ASSUMPTION` (Bevy world page,
 /// step 34): 3 x 3 chunks, the party's chunk in the middle.

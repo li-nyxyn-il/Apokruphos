@@ -201,7 +201,11 @@ impl Plugin for View3dPlugin {
                             .chain(),
                         tactical::draw_stand_ins,
                         strategy::place_strategy_camera,
-                        strategy::update_strategy_3d_visuals,
+                        (
+                            strategy::update_strategy_3d_visuals,
+                            strategy::mark_the_camp,
+                        )
+                            .chain(),
                         strategy::update_strategy_parchment_and_hud,
                         (lighting::fit_the_shadows, lighting::light_the_scene).chain(),
                         (

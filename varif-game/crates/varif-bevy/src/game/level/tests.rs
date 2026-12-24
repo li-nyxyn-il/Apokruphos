@@ -1,6 +1,6 @@
 use super::*;
 use crate::game::testing::{but_for_idling, first_leg};
-use crate::game::travel::SelectedPlace;
+use crate::game::travel::{stop_before_dark, DuskHalt, SelectedPlace};
 use crate::game::InsertWorld;
 use crate::render::camera::WorldCamera;
 use crate::render::hud::{ButtonLabel, HudButton};
@@ -1002,17 +1002,21 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
     };
 
     // Helper: issue one fast-travel order toward `dest` in both Bevy and CLI.
-    let fast_travel_once =
+    // The game stops at good ground before dark, and so must the CLI.
+    let mut halt = DuskHalt::default();
+    let mut fast_travel_once =
         |app: &mut App, cli: &mut CoreWorld, cli_events: &mut Vec<Event>, dest: PlaceId| {
             app.world_mut().resource_mut::<SelectedPlace>().0 = Some(dest);
             let mut plan = Vec::new();
             let cmd = crate::game::travel::next_travel(cli, &mut plan, Some(dest)).unwrap();
+            let cmd = stop_before_dark(cli, Some(&gen), cmd, &mut halt);
             press_hud(app, HudAction::Travel);
             if refused(app).contains(&CommandError::TooTired) {
                 assert_eq!(cli.apply(cmd.clone()), Err(CommandError::TooTired));
                 camp_both(app, cli, cli_events);
                 let mut plan2 = Vec::new();
                 let cmd2 = crate::game::travel::next_travel(cli, &mut plan2, Some(dest)).unwrap();
+                let cmd2 = stop_before_dark(cli, Some(&gen), cmd2, &mut halt);
                 press_hud(app, HudAction::Travel);
                 assert!(refused(app).is_empty());
                 cli_events.extend(cli.apply(cmd2).unwrap());
