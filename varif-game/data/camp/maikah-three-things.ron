@@ -1,0 +1,47 @@
+// STAND-IN words, for Casimir to rewrite. Maikah tells his adventure over to himself.
+// How to write one is in donold-awake.ron.
+(
+    key: "maikah-three-things",
+    manner: Sit,
+    with: ["maikah-umbryhelm"],
+    nodes: [
+        (
+            key: "start",
+            line: "Can I tell you my three things? I do three things every night. Things that happened that I'd tell somebody about, if I was home. Otherwise I'd forget and I'd just say \"it was good\", and that's no use to anyone.",
+            choices: [
+                (text: "Go on, then.", actions: [ChangeAttitude(2)], next: Some("three")),
+                (text: "Three? It took you all day to put on your boots.", actions: [Show(LaughedAtThem)], next: Some("laughed")),
+            ],
+        ),
+        (
+            key: "laughed",
+            line: "That was... they were on the wrong feet. It doesn't matter. It wasn't one of the three.",
+            choices: [
+                (text: "I'm sorry. Tell me.", next: Some("three")),
+                (text: "Good night, Maikah."),
+            ],
+        ),
+        (
+            key: "three",
+            line: "One, there was a bird that walked beside us for a whole mile and didn't seem to know it could fly. Two, I wasn't robbed. Three... I only had two. I was hoping you'd have one.",
+            choices: [
+                (text: "You kept up all day and never complained.", actions: [ChangeAttitude(3)], next: Some("kept")),
+                (text: "This. Sitting here.", next: Some("this")),
+            ],
+        ),
+        (
+            key: "kept",
+            line: "I did complain! I did it at the back, so you wouldn't hear. But I'll take it. That's three.",
+            choices: [
+                (text: "Good night, Maikah."),
+            ],
+        ),
+        (
+            key: "this",
+            line: "Oh. That's a good one. I'd have walked right past that one.",
+            choices: [
+                (text: "Good night, Maikah."),
+            ],
+        ),
+    ],
+)

@@ -1,0 +1,48 @@
+// STAND-IN words, for Casimir to rewrite. A night when Ilys is full. Her Law demands the firstborn.
+// How to write one is in donold-awake.ron.
+(
+    key: "maikah-full-moon",
+    manner: Listen,
+    with: ["maikah-umbryhelm"],
+    when: Camp(FullMoon),
+    nodes: [
+        (
+            key: "start",
+            line: "She's very full, isn't she. Ilys. I'm not worried. It's only firstborns she asks for, and I've got a sister. Are you a firstborn? You don't have to say.",
+            choices: [
+                (text: "Yes.", next: Some("yes")),
+                (text: "No.", next: Some("no")),
+                (text: "I'd rather not say it out loud, tonight.", next: Some("quiet")),
+            ],
+        ),
+        (
+            key: "yes",
+            line: "Oh. All right. Then you sit here, under the tree, and I'll sit on the outside. She'd have to come past me, and I'm no use to her at all.",
+            choices: [
+                (text: "Thank you, Maikah.", actions: [ChangeAttitude(3)]),
+                (text: "It's only a moon.", next: Some("only")),
+            ],
+        ),
+        (
+            key: "no",
+            line: "Good! Then it's only a big light, and we can look at it. I never got to look at home. They closed the shutters.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "quiet",
+            line: "That's what my sister does. She just goes in and shuts the door, and she never says why. I pretend that I don't know.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "only",
+            line: "That's what everybody says in the daytime.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

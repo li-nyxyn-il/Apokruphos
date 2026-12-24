@@ -1,0 +1,58 @@
+// STAND-IN words, for Casimir to rewrite. A friendship that begins again each day.
+// How to write one is in donold-awake.ron.
+(
+    key: "maikah-lukrun-morning",
+    manner: Listen,
+    with: ["maikah-umbryhelm", "lukrun"],
+    nodes: [
+        (
+            key: "start",
+            by: Some("maikah-umbryhelm"),
+            line: "Hello! I'm Maikah. We're friends. You taught me how to tell marten from polecat.",
+            choices: [
+                (text: "(Listen.)", next: Some("which")),
+            ],
+        ),
+        (
+            key: "which",
+            by: Some("lukrun"),
+            line: "Did I? Then tell me which this is.",
+            choices: [
+                (text: "(Listen.)", next: Some("marten")),
+            ],
+        ),
+        (
+            key: "marten",
+            by: Some("maikah-umbryhelm"),
+            line: "That's... marten. No. Yes. Marten, because of the feet.",
+            choices: [
+                (text: "(Listen.)", next: Some("good")),
+            ],
+        ),
+        (
+            key: "good",
+            by: Some("lukrun"),
+            line: "Because of the feet! Somebody has taught this boy well. Who was it?",
+            choices: [
+                (text: "You did, Lukrun.", next: Some("proud")),
+                (text: "(Let Maikah answer.)", next: Some("you")),
+            ],
+        ),
+        (
+            key: "you",
+            by: Some("maikah-umbryhelm"),
+            line: "It was you. You do it every time, you know. You're always just as pleased.",
+            choices: [
+                (text: "(Listen.)", next: Some("proud")),
+            ],
+        ),
+        (
+            key: "proud",
+            by: Some("lukrun"),
+            line: "Every time? Then I have been proud of you more often than any father in Ptormia. Sit. I will show you fox.",
+            choices: [
+                (text: "(Leave them to the furs.)"),
+            ],
+        ),
+    ],
+)

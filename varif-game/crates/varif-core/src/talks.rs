@@ -14,10 +14,13 @@
 //! - **Which one.** Of those that could be told now, the one that asks for
 //!   most ([`Talk::fit`]) is told, and a tie goes by the game's seed and the
 //!   day. A pressing one goes before all others. None is told twice.
+//!   On the evening after a death there is only the talk about the one who
+//!   died ([`crate::mourning`]).
 //!
 //! A talk is held as a conversation at a node `camp:<talk>/<node>`, so it is
 //! saved and answered like any other.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
@@ -451,7 +454,10 @@ impl World {
 
     /// The talk the player would hear by sitting down with `person`, or by
     /// listening at the fire.
-    fn next_talk(&self, person: Option<PersonId>) -> Option<&Talk> {
+    fn next_talk(&self, person: Option<PersonId>) -> Option<Cow<'_, Talk>> {
+        if let Some((_, talk)) = self.mourning() {
+            return person.is_none().then_some(Cow::Owned(talk));
+        }
         let manner = person.map_or(Manner::Listen, |_| Manner::Sit);
         let first = person.and_then(|id| self.person(id)).map(|p| &p.key);
         let ready = |talk: &&Talk| {
@@ -470,7 +476,8 @@ impl World {
             / u64::from(MINUTES_PER_DAY);
         let whose = person.map_or(0, |id| u64::from(id.0) + 1);
         let draw = derive(self.game_seed(), DOMAIN_TALKS, &[day, whose]);
-        ready.get((draw % ready.len() as u64) as usize).copied()
+        let talk = ready.get((draw % ready.len() as u64) as usize)?;
+        Some(Cow::Borrowed(*talk))
     }
 
     /// The companions with something new to say to the player tonight.
@@ -506,11 +513,17 @@ impl World {
         self.open_talk(&key)
     }
 
+    /// The talk with this key: one of the pool, or one about the dead.
+    fn find_talk(&self, key: &str) -> Option<Cow<'_, Talk>> {
+        let pooled = self.talks().talk(key).map(Cow::Borrowed);
+        pooled.or_else(|| self.mourning_talk(key).map(Cow::Owned))
+    }
+
     /// Opens the talk with this key, whatever it asks for besides those it
     /// needs.
     pub(crate) fn open_talk(&mut self, key: &str) -> Result<Vec<Event>, CommandError> {
-        let talk = self.talks().talk(key).ok_or(CommandError::NothingNew)?;
-        let tellers = self.tellers(talk).ok_or(CommandError::NothingNew)?;
+        let talk = self.find_talk(key).ok_or(CommandError::NothingNew)?;
+        let tellers = self.tellers(&talk).ok_or(CommandError::NothingNew)?;
         let first = talk.nodes.first().ok_or(CommandError::NothingNew)?;
         let at = format!("{TALK_NODE}{key}/{}", first.key);
         let node = self.talk_node(&at).ok_or(CommandError::NothingNew)?;
@@ -530,7 +543,7 @@ impl World {
     /// The node of a talk that a conversation is at when at `key`.
     pub(crate) fn talk_node(&self, key: &str) -> Option<Node> {
         let (talk, node) = key.strip_prefix(TALK_NODE)?.split_once('/')?;
-        let talk = self.talks().talk(talk)?;
+        let talk = self.find_talk(talk)?;
         let mut node = talk.node(node)?.clone();
         node.by = node.by.or_else(|| talk.with.first().cloned());
         Some(node)

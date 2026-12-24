@@ -1,0 +1,46 @@
+// STAND-IN words, for Casimir to rewrite. He says nothing here of who is on his list.
+// How to write one is in donold-awake.ron.
+(
+    key: "bleyk-whetstone",
+    manner: Sit,
+    with: ["bleyk"],
+    nodes: [
+        (
+            key: "start",
+            line: "If you've come to ask whether it hurts them, sit somewhere else.",
+            choices: [
+                (text: "I came to ask if you'd eaten.", next: Some("eaten")),
+                (text: "Does it hurt you?", next: Some("you")),
+            ],
+        ),
+        (
+            key: "eaten",
+            line: "Hm. No. I forget, when I'm working at the edge. Hand me that, then.",
+            choices: [
+                (text: "(Hand him the bread, and stay.)", actions: [ChangeAttitude(3)], next: Some("stay")),
+            ],
+        ),
+        (
+            key: "you",
+            line: "It did the first time. The second time it didn't, and I sat up all night waiting for it. That was worse.",
+            choices: [
+                (text: "Then why go on?", next: Some("stay")),
+            ],
+        ),
+        (
+            key: "stay",
+            line: "They swore an oath, and so did I. Mine was to see it finished. People think the hard part of an oath is the swearing. It's the third year, when nobody's looking.",
+            choices: [
+                (text: "I'm looking.", actions: [ChangeAttitude(2)]),
+                (text: "And when it's finished?", next: Some("after")),
+            ],
+        ),
+        (
+            key: "after",
+            line: "I've not been asked that before. Ask me when it is.",
+            choices: [
+                (text: "(Leave him to the whetstone.)"),
+            ],
+        ),
+    ],
+)

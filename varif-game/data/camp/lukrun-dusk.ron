@@ -1,0 +1,46 @@
+// STAND-IN words, for Casimir to rewrite. The last hour of the only day he has.
+// How to write one is in donold-awake.ron.
+(
+    key: "lukrun-dusk",
+    manner: Sit,
+    with: ["lukrun"],
+    nodes: [
+        (
+            key: "start",
+            line: "Sit, sit. It is a good hour, this. I still have all of it, from the morning on. After I sleep it goes to somebody else.",
+            choices: [
+                (text: "What will you be sorry to lose?", actions: [Show(WasPatient)], next: Some("sorry")),
+                (text: "Then you won't remember what you owe me.", actions: [Show(UsedTheirWeakness)], next: Some("owe")),
+            ],
+        ),
+        (
+            key: "owe",
+            line: "No. I will not. So it is you who must decide what sort of man you say that to.",
+            choices: [
+                (text: "(Leave him be.)"),
+            ],
+        ),
+        (
+            key: "sorry",
+            line: "A small thing. Somebody laughed today, on the road, and I knew why. I was inside of it, and not at the door. I would keep that, if I could keep one.",
+            choices: [
+                (text: "I'll tell you about it tomorrow.", next: Some("tomorrow")),
+                (text: "You'll laugh again tomorrow.", next: Some("again")),
+            ],
+        ),
+        (
+            key: "tomorrow",
+            line: "Do. I will not believe you. But I will like that you say it.",
+            choices: [
+                (text: "Good night, Lukrun.", actions: [ChangeAttitude(2)]),
+            ],
+        ),
+        (
+            key: "again",
+            line: "Yes. That is so. A man can be rich that way, a little at a time, and never know it.",
+            choices: [
+                (text: "Good night, Lukrun."),
+            ],
+        ),
+    ],
+)

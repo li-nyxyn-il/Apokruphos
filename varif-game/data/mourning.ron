@@ -1,0 +1,61 @@
+// What the company says at the fire on the first evening after one of them
+// dies. STAND-IN words, for Casimir to rewrite.
+//
+//   names    what they call someone, where it is not their whole name
+//   words    `by` says it. With `of`, only of that one, and then they speak
+//            last, as the one who was close. Without it, of anybody.
+//   anyone   for those with no words of their own, one each in turn
+//   listen   the player's way on to the next who speaks
+//   ends     the player's ways to end it
+//   bury     said last, while the body still lies close by, and how the
+//            player can answer
+//
+// {name} stands for the one who died. The rules are in
+// crates/varif-core/src/mourning.rs, and `varif check-data` says what is
+// wrong with this file.
+(
+    names: {
+        "donold": "Donold",
+        "maikah-umbryhelm": "Maikah",
+        "jhonnohj": "Jhonnohj",
+        "lukrun": "Lukrun",
+        "bleyk": "Bleyk",
+    },
+    words: [
+        (by: "donold", says: "I set out one bowl too many. I didn't know what to do with it, so it's there, by the pot. That's {name}'s. Leave it."),
+        (by: "donold", of: Some("maikah-umbryhelm"), says: "He asked me how far it was, every hour, every day. I told him to stop asking. This afternoon it was so quiet that I said it out loud myself. Six leagues, Maikah."),
+        (by: "donold", of: Some("bleyk"), says: "I was afraid of him. I never told him that I also slept better, knowing he was awake."),
+
+        (by: "maikah-umbryhelm", says: "I keep thinking {name} is only behind us on the road. I looked back a lot today. I'm going to stop. Tomorrow I'll stop."),
+        (by: "maikah-umbryhelm", of: Some("donold"), says: "He showed me how to put up the tent. He did it four times and he never sighed once. It's up now. Look. It doesn't lean at all."),
+        (by: "maikah-umbryhelm", of: Some("lukrun"), says: "I told him who I was every morning. I had got really good at it. I don't know who to tell now."),
+
+        (by: "jhonnohj", says: "I have said the words over a great many people. It is easier when you didn't eat with them. {name}. There. That is all of it that matters, the rest is grammar."),
+        (by: "jhonnohj", of: Some("bleyk"), says: "By my Krypt's law I may not speak for a Drakonyk Knight. So I'll sit here and not speak, and if anyone asks, that is what I did."),
+        (by: "jhonnohj", of: Some("ythinyx"), says: "I asked her once which rite she would want. She said none had managed it so far. I took it for a joke. I would like to know what it was."),
+
+        (by: "ythinyx", says: "I won't tell you it gets lighter. You get used to the weight, and one day you notice you have been carrying {name} without your hands."),
+        (by: "ythinyx", of: Some("maikah-umbryhelm"), says: "He asked me everything, and he never minded when I didn't answer. He would only nod, as if I had said something. I should have answered one of them."),
+
+        (by: "lukrun", says: "You have told me twice today who it is we lost. Tell me again in the morning. I don't want to be the only one here who isn't sad."),
+        (by: "lukrun", of: Some("maikah-umbryhelm"), says: "There is a boy's name cut in my tally, on the good side. I don't remember cutting it. I pressed hard."),
+
+        (by: "bleyk", says: "I've put people in the ground and gone to supper. Not tonight. {name} gets the evening."),
+        (by: "bleyk", of: Some("donold"), says: "He let men go who would have killed him. I told him it would be the end of him. I wanted very badly to be wrong about that."),
+    ],
+    anyone: [
+        "I didn't know {name} long. I'd have liked to.",
+        "{name} was decent to me. That's all I've got. It isn't nothing.",
+        "I'll take their turn at the wood tonight.",
+    ],
+    listen: "(Listen.)",
+    ends: [
+        "(Say what you will remember of {name}.)",
+        "(Say nothing, and stay until the fire is low.)",
+    ],
+    bury: "{name} is still lying out there. I'd like it done before we go on, and done the way their own people would do it.",
+    bury_answers: [
+        "So would I.",
+        "(Look out into the dark, and nod.)",
+    ],
+)

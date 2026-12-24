@@ -108,7 +108,9 @@ fn things(layout: &CampLayout, outline: bool) -> Vec<Standing> {
 fn wanted(world: &VarifWorld, plan: Option<&CampPlan>) -> Vec<Standing> {
     let pitched = world.camp.as_ref().filter(|_| world.camped);
     if let Some(layout) = pitched {
-        let logs = world.camp_seats().into_iter().map(|seat| Standing {
+        let seats = world.camp_seats().into_iter();
+        // The dead keep theirs for some nights.
+        let logs = seats.chain(world.empty_seats()).map(|seat| Standing {
             prop: CampProp {
                 thing: CampThing::Log,
                 at: seat.at,

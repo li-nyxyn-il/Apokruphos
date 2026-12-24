@@ -184,6 +184,25 @@ fn the_talks_are_sound() {
     assert_eq!(world.talks(), &pool);
 }
 
+/// Ythinyx is secretive (Casimir, 23 Dec 2026): nothing said at a fire may
+/// tell who she is.
+#[test]
+fn no_talk_gives_ythinyx_away() {
+    let talks = &varif_core::talk_pool().talks;
+    let nodes = talks.iter().flat_map(|talk| &talk.nodes);
+    let answers = nodes.clone().flat_map(|node| &node.choices);
+    let mut said: Vec<&str> = nodes.map(|node| node.line.as_str()).collect();
+    said.extend(answers.map(|choice| choice.text.as_str()));
+    let words = &varif_core::mourning_words().words;
+    said.extend(words.iter().map(|word| word.says.as_str()));
+    for line in said {
+        let line = line.to_lowercase();
+        for name in ["dane", "alynare", "mehania", "phionyx", "cold flame"] {
+            assert!(!line.contains(name), "{line}");
+        }
+    }
+}
+
 /// Every talk is told when what it asks for comes about, and each way
 /// through it comes to an end.
 #[test]
@@ -391,7 +410,9 @@ fn a_talk_needs_everyone_it_names() {
     let mut world = camp();
     let pair = ["donold", "maikah-umbryhelm"];
     let pair = talk("pair", Manner::Listen, &pair, Condition::Always);
-    world.set_talks(TalkPool { talks: vec![pair] });
+    world.set_talks(TalkPool {
+        talks: vec![pair.clone()],
+    });
     assert!(world.has_fireside_talk());
     let maikah = who(&world, "maikah-umbryhelm");
     let mut gone = world.clone();
@@ -407,7 +428,9 @@ fn a_talk_needs_everyone_it_names() {
             by: None,
         })
         .unwrap();
-    assert!(!world.has_fireside_talk());
+    // What is told instead is about him.
+    assert!(!world.talk_is_ready(&pair));
+    assert_eq!(world.mourned_tonight(), Some(maikah));
     assert!(Setting::Lately(Happening::Death).holds(&world));
 }
 

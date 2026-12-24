@@ -1,0 +1,75 @@
+// STAND-IN words, for Casimir to rewrite. The one who spares, and the one who finishes.
+// How to write one is in donold-awake.ron.
+(
+    key: "donold-bleyk-mercy",
+    manner: Listen,
+    with: ["donold", "bleyk"],
+    nodes: [
+        (
+            key: "start",
+            by: Some("donold"),
+            line: "When a man yields to you. What do you do?",
+            choices: [
+                (text: "(Listen.)", next: Some("depends")),
+            ],
+        ),
+        (
+            key: "depends",
+            by: Some("bleyk"),
+            line: "Depends who he is.",
+            choices: [
+                (text: "(Listen.)", next: Some("shouldnt")),
+            ],
+        ),
+        (
+            key: "shouldnt",
+            by: Some("donold"),
+            line: "It shouldn't. That's what yielding is for. He puts it down, and then it's over, whoever he was.",
+            choices: [
+                (text: "(Listen.)", next: Some("over")),
+            ],
+        ),
+        (
+            key: "over",
+            by: Some("bleyk"),
+            line: "For him. Then he goes home and tells his brothers where you sleep. You're Aphlian. You'll have brothers of your own to think about one day, or people who are as good as brothers.",
+            choices: [
+                (text: "Donold is right. It has to end somewhere.", next: Some("ends")),
+                (text: "Bleyk is right. It doesn't end because you want it to.", next: Some("wants")),
+                (text: "(Say nothing.)", next: Some("both")),
+            ],
+        ),
+        (
+            key: "ends",
+            by: Some("bleyk"),
+            line: "Then let it end with someone who can afford it. I'll hold your cloak, boy, and I'll watch the road behind him.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "wants",
+            by: Some("donold"),
+            line: "No. But somebody has to want it first. I'd rather it was me, and I was wrong.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "both",
+            by: Some("donold"),
+            line: "I'd still let him go.",
+            choices: [
+                (text: "(Listen.)", next: Some("know")),
+            ],
+        ),
+        (
+            key: "know",
+            by: Some("bleyk"),
+            line: "I know you would. It's why I'm sitting on this side of the fire, where I can see past you.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

@@ -1,0 +1,32 @@
+// STAND-IN words, for Casimir to rewrite. Near the ruins of Atzhaim.
+// How to write one is in donold-awake.ron.
+(
+    key: "jhonnohj-atzhaim",
+    manner: Listen,
+    with: ["jhonnohj"],
+    when: Camp(Near("atzhaim")),
+    nodes: [
+        (
+            key: "start",
+            line: "You can smell it when the ground is wet. I thought they had told me that to frighten me. The whole of a city, and it comes down to what is left in a wet hearth.",
+            choices: [
+                (text: "Did you know it, before?", next: Some("knew")),
+                (text: "Will it be rebuilt?", next: Some("rebuilt")),
+            ],
+        ),
+        (
+            key: "knew",
+            line: "I came once, as a boy, to see the nedia floor. I remember that I was told not to run on it, and that I ran. Nobody will ever be told not to run on it again. That is what I find I mind.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "rebuilt",
+            line: "Oh, certainly. Somebody will want his name on it. The stones will go back up. It is the people who knew which stones that we will not get again.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

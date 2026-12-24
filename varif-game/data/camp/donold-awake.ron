@@ -23,6 +23,8 @@
 //   pressing true for a talk that goes before all others
 //   nodes    what is said, from the first on. `by` names who says it.
 //
+// What is said on the evening after a death is in data/mourning.ron instead.
+//
 // The talk that asks for the most is told first, and none is told twice.
 // `varif check-data` says what is wrong with a talk.
 (

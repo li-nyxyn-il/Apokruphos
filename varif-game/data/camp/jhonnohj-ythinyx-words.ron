@@ -1,0 +1,66 @@
+// STAND-IN words, for Casimir to rewrite. She knows an older wording than he does, and says no more than that.
+// How to write one is in donold-awake.ron.
+(
+    key: "jhonnohj-ythinyx-words",
+    manner: Listen,
+    with: ["jhonnohj", "ythinyx"],
+    nodes: [
+        (
+            key: "start",
+            by: Some("jhonnohj"),
+            line: "\"And the road shall be a light to them.\" That is how the evening office ends.",
+            choices: [
+                (text: "(Listen.)", next: Some("wrong")),
+            ],
+        ),
+        (
+            key: "wrong",
+            by: Some("ythinyx"),
+            line: "\"The road shall be lit for them.\" By somebody. You've lost the somebody.",
+            choices: [
+                (text: "(Listen.)", next: Some("where")),
+            ],
+        ),
+        (
+            key: "where",
+            by: Some("jhonnohj"),
+            line: "That is Old Shentz. Nobody has said it that way since before there were books to correct. Where did you learn it?",
+            choices: [
+                (text: "(Listen.)", next: Some("late")),
+            ],
+        ),
+        (
+            key: "late",
+            by: Some("ythinyx"),
+            line: "It's late, Kraiark.",
+            choices: [
+                (text: "Let her be, Jhonnohj.", actions: [Show(LeftItUnasked)], next: Some("left")),
+                (text: "(Listen.)", next: Some("cold")),
+            ],
+        ),
+        (
+            key: "cold",
+            by: Some("ythinyx"),
+            line: "From a woman who said it every night. She wasn't a scholar. She was only cold, and wanted someone to come.",
+            choices: [
+                (text: "(Listen.)", next: Some("said")),
+            ],
+        ),
+        (
+            key: "left",
+            by: Some("ythinyx"),
+            line: "It's all right. He may have the words. He'll look after them.",
+            choices: [
+                (text: "(Listen.)", next: Some("said")),
+            ],
+        ),
+        (
+            key: "said",
+            by: Some("jhonnohj"),
+            line: "\"Lit for them.\" It is a better prayer. I have been saying it wrongly for thirty years, and to a great many people who couldn't complain.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)
