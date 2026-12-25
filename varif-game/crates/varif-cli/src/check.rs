@@ -219,10 +219,10 @@ pub fn check_data(dir: &Path) -> Report {
         {
             Err(error) => report.errors.push(format!("{where_}: {error}")),
             Ok(data) => {
-                let problems = data.problems().into_iter().chain(data.world_problems(
-                    |key| world.regions.iter().any(|r| r.key.key() == key),
-                    |key| world.faction(&varif_core::FactionId::new(key)).is_some(),
-                ));
+                let problems = data
+                    .problems()
+                    .into_iter()
+                    .chain(data.world_problems(&world));
                 report
                     .errors
                     .extend(problems.map(|p| format!("{where_}: {p}")));

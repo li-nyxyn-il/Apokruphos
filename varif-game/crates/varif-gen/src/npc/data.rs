@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fmt;
-use varif_core::{Bucket, Heritage, Sex, SiteKind, Tongue};
+use varif_core::{Bucket, FactionId, Heritage, Sex, SiteKind, Tongue, World};
 
 /// Where the generator's data file sits, from the data folder.
 pub const NPC_DATA_FILE: &str = "gen/npcs.ron";
@@ -177,6 +177,15 @@ pub struct RoleDef {
     /// sites and the command names none. Empty: any site.
     #[serde(default)]
     pub sites: Vec<SiteKind>,
+    /// Sites by key, tried before `sites`: a farmer goes to "farms" where a
+    /// place has one. A role that names sites, by key or kind, is drawn only
+    /// where the place has one of them.
+    #[serde(default)]
+    pub site_keys: Vec<String>,
+    /// Never drawn, only made when the command names the role: for work that
+    /// needs something set up by hand, such as a guard.
+    #[serde(default)]
+    pub only_if_asked: bool,
     pub status: Status,
 }
 
@@ -254,6 +263,9 @@ pub struct Gate {
     pub heritage: Vec<Heritage>,
     #[serde(default)]
     pub region: Vec<String>,
+    /// The key of the place they live at.
+    #[serde(default)]
+    pub place: Vec<String>,
     #[serde(default)]
     pub standing: Option<Standing>,
     #[serde(default)]
@@ -345,6 +357,14 @@ impl NpcData {
             say("there are no roles".to_string());
         }
         for line in &self.dialogue {
+            for role in &line.when.role {
+                if self.role(role).is_none() {
+                    say(format!(
+                        "the line {:?} is for the role {role}, which the roles list lacks",
+                        line.text
+                    ));
+                }
+            }
             let farewell = line.kind == LineKind::Farewell;
             if farewell != (line.bucket == Bucket::Farewell) {
                 say(format!(
@@ -370,12 +390,17 @@ impl NpcData {
     }
 
     /// Keys the file names that the world lacks: regions not in
-    /// `regions.ron`, and Line and role factions not in `factions.ron`.
-    pub fn world_problems(
-        &self,
-        region_known: impl Fn(&str) -> bool,
-        faction_known: impl Fn(&str) -> bool,
-    ) -> Vec<DataProblem> {
+    /// `regions.ron`, Line and role factions not in `factions.ron`, places a
+    /// dialogue line names and sites a role names that are not in
+    /// `places.ron`.
+    pub fn world_problems(&self, world: &World) -> Vec<DataProblem> {
+        let region_known = |key: &str| world.regions.iter().any(|r| r.key.key() == key);
+        let faction_known = |key: &str| world.faction(&FactionId::new(key)).is_some();
+        let place_known = |key: &str| world.places.iter().any(|p| p.key == key);
+        let site_known = |key: &str| {
+            let mut sites = world.places.iter().flat_map(|p| &p.sites);
+            sites.any(|s| s.key == key)
+        };
         let mut problems = Vec::new();
         for region in &self.regions {
             if !region_known(&region.key) {
@@ -398,6 +423,20 @@ impl NpcData {
                 problems.push(DataProblem(format!(
                     "role {} names the faction {}, which factions.ron lacks",
                     role.key, role.faction
+                )));
+            }
+            for site in role.site_keys.iter().filter(|s| !site_known(s)) {
+                problems.push(DataProblem(format!(
+                    "role {} names the site {site}, which no place has",
+                    role.key
+                )));
+            }
+        }
+        for line in &self.dialogue {
+            for place in line.when.place.iter().filter(|p| !place_known(p)) {
+                problems.push(DataProblem(format!(
+                    "the line {:?} names the place {place}, which places.ron lacks",
+                    line.text
                 )));
             }
         }
