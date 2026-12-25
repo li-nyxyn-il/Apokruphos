@@ -87,6 +87,7 @@ pub mod standing_camp;
 pub mod staying;
 pub mod sun;
 pub mod talks;
+pub mod terrain_textures;
 pub mod text;
 pub mod tongues;
 pub mod town;
@@ -200,6 +201,10 @@ pub use maps::{
 pub use materials::{
     parse_materials, Finish, Materials, MaterialsError, SurfaceKind, MATERIALS_FILE,
     MATERIALS_FORMAT, MIN_ROUGHNESS,
+};
+pub use terrain_textures::{
+    parse_terrain_textures, TerrainTextures, TerrainTexturesError, TextureDefaults, TextureSpec,
+    TERRAIN_TEXTURES_FILE, TERRAIN_TEXTURES_FORMAT, TERRAIN_TEXTURE_SIDE,
 };
 pub use mob::{
     is_spirit, mob, mobs, Animal, Carcass, Condition as AnimalCondition, Family, MobDef, MobId,

@@ -14,12 +14,12 @@
 use std::path::Path;
 use varif_core::{
     edits_file_stem, height_base, load_world_with_quests, map_layout_warnings, parse_lighting,
-    parse_materials, parse_world_file, quest_warnings, read_factions_file, read_people_dir,
-    read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Arms,
-    Climates, IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook, TradeBook,
-    WorldMaps, ARMS_FILE, CHECK_SEEDS, DEFAULT_LIGHTING, EDITS_DIR, IDLES_FILE, LIGHTING_DIR,
-    MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MOURNING_FILE, SCATTER_TABLE, TALKS_DIR, TEXTS_FILE,
-    TRADE_FILE, WEATHER_FILE,
+    parse_materials, parse_terrain_textures, parse_world_file, quest_warnings, read_factions_file,
+    read_people_dir, read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems,
+    world_warnings, Arms, BiomeTable, Climates, IdlePool, MourningWords, ScatterTable, TalkPool,
+    TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE, CHECK_SEEDS, DEFAULT_LIGHTING,
+    EDITS_DIR, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MOURNING_FILE,
+    SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -242,10 +242,12 @@ pub fn check_data(dir: &Path) -> Report {
     // stamps on the ground they generate (C2 step 31): the gate check rerun
     // on a few seeds.
     let maps_dir = world_dir.join("maps");
+    let mut biome_table: Option<BiomeTable> = None;
     if maps_dir.is_dir() {
         match WorldMaps::read(&maps_dir) {
             Err(error) => report.errors.push(format!("world/maps: {error}")),
             Ok(maps) => {
+                biome_table = Some(maps.table.clone());
                 // The scatter table (C2 step 32), where the maps have one.
                 if maps_dir.join(SCATTER_TABLE).exists() {
                     if let Err(error) = ScatterTable::read(&maps_dir, &maps.table) {
@@ -283,6 +285,16 @@ pub fn check_data(dir: &Path) -> Report {
             }
         }
     }
+    let assets_dir = dir
+        .parent()
+        .map(|parent| parent.join("assets"))
+        .filter(|assets| assets.is_dir())
+        .map(|assets| assets.join("textures"));
+    report.errors.extend(terrain_textures_problems(
+        &dir.join(TERRAIN_TEXTURES_FILE),
+        biome_table.as_ref(),
+        assets_dir.as_deref(),
+    ));
     report
 }
 
@@ -336,6 +348,44 @@ fn materials_problem(path: &Path) -> Option<String> {
         .and_then(|text| parse_materials(&text).map_err(|e| e.to_string()))
         .err()?;
     Some(format!("{MATERIALS_FILE}: {error}"))
+}
+
+/// What is wrong with `render/terrain_textures.ron` at `path`; nothing when
+/// there is no such file.
+fn terrain_textures_problems(
+    path: &Path,
+    table: Option<&BiomeTable>,
+    textures_dir: Option<&Path>,
+) -> Vec<String> {
+    if !path.exists() {
+        return Vec::new();
+    }
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) => return vec![format!("{TERRAIN_TEXTURES_FILE}: {error}")],
+    };
+    let textures = match parse_terrain_textures(&text) {
+        Ok(textures) => textures,
+        Err(error) => return vec![format!("{TERRAIN_TEXTURES_FILE}: {error}")],
+    };
+    let mut problems = Vec::new();
+    if let Some(table) = table {
+        problems.extend(
+            textures
+                .biome_problems(table)
+                .into_iter()
+                .map(|p| format!("{TERRAIN_TEXTURES_FILE}: {p}")),
+        );
+    }
+    if let Some(textures_dir) = textures_dir {
+        problems.extend(
+            textures
+                .asset_problems(textures_dir)
+                .into_iter()
+                .map(|p| format!("{TERRAIN_TEXTURES_FILE}: {p}")),
+        );
+    }
+    problems
 }
 
 /// A warning for each edited chunk whose `base` is not the height map in
@@ -497,6 +547,54 @@ mod tests {
             found.as_deref(),
             Some("render/materials.ron: water.roughness must be from 0.35 to 1")
         );
+    }
+
+    #[test]
+    fn a_broken_terrain_textures_file_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("varif-terrain-tex-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("terrain_textures.ron");
+        assert!(terrain_textures_problems(&path, None, None).is_empty());
+
+        let good = std::fs::read_to_string(data().join(TERRAIN_TEXTURES_FILE)).unwrap();
+        let table = BiomeTable::from_text(
+            &std::fs::read_to_string(data().join("world/maps/biome_table.ron")).unwrap(),
+        )
+        .unwrap();
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/textures");
+
+        std::fs::write(&path, &good).unwrap();
+        assert!(terrain_textures_problems(&path, Some(&table), Some(&assets)).is_empty());
+
+        // Unknown biome key
+        std::fs::write(&path, good.replacen("\"shentzlia\":", "\"nowhere\":", 1)).unwrap();
+        let found = terrain_textures_problems(&path, Some(&table), Some(&assets));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("no biome is called \"nowhere\""), "{found:?}");
+
+        // Non-positive tile_size_m
+        std::fs::write(
+            &path,
+            good.replacen(
+                "\"withered_grass\": (tile_size_m: 3.0)",
+                "\"withered_grass\": (tile_size_m: 0.0)",
+                1,
+            ),
+        )
+        .unwrap();
+        let found = terrain_textures_problems(&path, Some(&table), Some(&assets));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("tile_size_m"), "{found:?}");
+
+        // Missing texture folder on disk
+        let empty_assets = dir.join("empty_assets");
+        std::fs::create_dir_all(&empty_assets).unwrap();
+        std::fs::write(&path, &good).unwrap();
+        let found = terrain_textures_problems(&path, Some(&table), Some(&empty_assets));
+        assert_eq!(found.len(), 32, "{found:?}");
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Each lighting file must read, a region's must carry the name of a
