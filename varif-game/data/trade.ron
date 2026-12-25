@@ -99,9 +99,11 @@
         // their rounds and their stock.
         (person: "trader-maphlia-robert", stall: "market", purse: 200, stock: {
             "salt": 8, "peppers": 6, "metal": 4, "furs": 3, "timber": 0, "cloak": 1,
+            "star-chart": 1,
         }),
         (person: "trader-maphlia-elyssa", stall: "market", purse: 200, stock: {
             "corn": 10, "peppers": 6, "salt": 8, "furs": 2, "metal": 2, "tunic": 1, "cloak": 1,
+            "star-chart": 1,
         }),
         // Trades wherever he is met (Casimir, 21 Dec 2026).
         (person: "lukrun", purse: 200, stock: {"furs": 8, "salt": 0, "metal": 0}),
@@ -114,6 +116,7 @@
             "club": 1, "dagger": 1, "hatchet": 1, "hunting-spear": 1, "hunting-bow": 1, "sword": 0, "war-spear": 0, "war-bow": 0,
             "shoes": 2, "breeches": 2, "gloves": 2, "hood": 2, "roll": 2, "cloak": 1, "tunic": 1,
             "bracers": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0,
+            "star-chart": 1,
         }),
         // PLACEHOLDER: made with gen-npcs, until Casimir names who trades here.
         (person: "merchant-maphlia-vylynel", stall: "market", purse: 200, stock: {
@@ -121,12 +124,14 @@
             "club": 2, "dagger": 1, "hatchet": 2, "hunting-spear": 2, "hunting-bow": 1, "sword": 1, "war-spear": 0, "war-bow": 0,
             "shoes": 2, "gloves": 2, "staff": 2, "knife": 2, "cloak": 1, "tunic": 1,
             "breeches": 0, "bracers": 0, "hood": 0, "roll": 0, "torc": 0, "coat": 0, "robes": 0,
+            "star-chart": 1,
         }),
         (person: "syla", stall: "market", purse: 200, stock: {
             "ration": 20, "water": 20, "firewood": 20, "tent": 4, "timber": 2, "metal": 6, "furs": 2, "salt": 4, "peppers": 1,
             "club": 1, "dagger": 2, "hatchet": 2, "hunting-spear": 1, "hunting-bow": 1, "sword": 2, "war-spear": 2, "war-bow": 1,
             "shoes": 2, "hood": 2, "gloves": 2, "cloak": 2,
             "breeches": 0, "bracers": 0, "roll": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0, "tunic": 0,
+            "star-chart": 1,
         }),
     ],
 

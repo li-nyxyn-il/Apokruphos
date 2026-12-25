@@ -24,7 +24,7 @@ use varif_core::{
     World, WorldTime, MINUTES_PER_DAY, SKY_TURNS_AT_HOUR,
 };
 
-use super::sky_light::{dome_vector, sidereal_degrees, sky_turn, Brightness, Star};
+use super::sky_light::{dome_vector, height, sidereal_degrees, sky_turn, Brightness, Star};
 use crate::game::GameWorld;
 
 /// The constellations file, built into the program.
@@ -82,7 +82,11 @@ pub enum StarSign {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
     pub sign: StarSign,
+    /// What the constellations file calls it.
+    pub title: String,
     pub centre: Vec3,
+    /// How far it reaches from its middle, in degrees.
+    pub radius: f32,
     pub stars: Vec<Star>,
     /// Lines between stars, by their places in `stars`.
     pub edges: Vec<(usize, usize)>,
@@ -107,6 +111,19 @@ struct LaidFrom {
 impl NightLayout {
     pub fn stars(&self) -> impl Iterator<Item = &Star> {
         self.placed.iter().flat_map(|placed| &placed.stars)
+    }
+
+    /// The place in [`NightLayout::placed`] of the constellation that `toward`,
+    /// a direction on the celestial sphere, points at: the nearest of those
+    /// that reach that far from their middles.
+    pub fn aimed_at(&self, toward: Vec3) -> Option<usize> {
+        let away = |placed: &Placed| degrees_between(placed.centre, toward);
+        let placed = self.placed.iter().enumerate();
+        placed
+            .map(|(i, placed)| (i, away(placed), placed.radius))
+            .filter(|(_, away, radius)| away <= radius)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, ..)| i)
     }
 }
 
@@ -141,11 +158,6 @@ fn best_of<T>(mut draw: impl FnMut() -> T, slack: impl Fn(&T) -> f32) -> T {
 
 fn degrees_between(a: Vec3, b: Vec3) -> f32 {
     a.dot(b).clamp(-1.0, 1.0).acos().to_degrees()
-}
-
-/// How far up a direction in the view's frame is, in degrees.
-fn height(dir: Vec3) -> f32 {
-    dir.y.clamp(-1.0, 1.0).asin().to_degrees()
 }
 
 /// The night of `sky` laid out for `midnight`, in a game of `seed`.
@@ -262,7 +274,9 @@ fn place(sign: StarSign, number: u32, figure: &Figure, at: Vec3, turn: Mat3) -> 
     });
     Placed {
         sign,
+        title: figure.title.clone(),
         centre: to_sphere * at,
+        radius: figure.angular_radius_deg,
         stars: stars.collect(),
         edges: figure.edges.clone(),
     }
@@ -286,7 +300,8 @@ fn stand_in_for(minor: Minor) -> Figure {
         }
     });
     Figure {
-        title: minor.name().to_string(),
+        // "the Lantern", with a capital as the drawn figures have.
+        title: minor.name().replacen("the ", "The ", 1),
         note: String::new(),
         angular_radius_deg: STAND_IN_RADIUS,
         stars: stars.collect(),

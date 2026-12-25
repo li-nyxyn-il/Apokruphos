@@ -76,9 +76,10 @@ pub mod rig;
 pub mod road_band;
 pub mod sky_light;
 pub mod small_life;
-pub mod strategy;
+pub mod star_chart;
 pub mod star_pass;
 pub mod stargaze;
+pub mod strategy;
 pub mod stream;
 pub mod surface;
 pub mod tactical;
@@ -101,6 +102,7 @@ use crate::input::PointerGesture;
 use crate::render::camera::{
     shift_canvas, spawn_canvas, CanvasGuard, CanvasSize, WorldCamera, WorldCameraKind,
 };
+use crate::render::stargaze_page;
 use crate::render::strategic::GameLayout;
 use id_pass::PixelVistaSurfacePass;
 use surface::{SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu};
@@ -231,7 +233,14 @@ impl Plugin for View3dPlugin {
                             effects::update_effects_frame,
                             rainfall::update_rainfall,
                             constellations::update_night_layout,
+                            star_chart::aim_the_chart,
                             star_pass::update_stars,
+                            (
+                                stargaze_page::frame_the_sky,
+                                stargaze_page::name_the_figures,
+                                stargaze_page::tell_of_the_picked,
+                            )
+                                .chain(),
                         )
                             .chain(),
                     )
@@ -261,6 +270,8 @@ impl Plugin for View3dPlugin {
 
         look::build_look(app);
         stargaze::build_stargaze(app);
+        star_chart::build_star_chart(app);
+        stargaze_page::build_stargaze_page(app);
         compass::build_compass(app);
         townsfolk::build_talking(app);
         id_pass::build_id_pass(app);

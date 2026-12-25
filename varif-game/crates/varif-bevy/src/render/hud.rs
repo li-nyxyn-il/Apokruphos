@@ -83,7 +83,8 @@ pub struct HudState {
     pub first_person: bool,
     /// It is night, and the party on the ground has a Star Chart.
     pub stars: bool,
-    /// The view is up at the stars. Only the button down shows.
+    /// The view is up at the stars. Only the button down and the one that
+    /// lets an hour pass show.
     pub gazing: bool,
     /// The party is at the krypt of a Beyond that has forsaken the player.
     pub penance: bool,
@@ -135,7 +136,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
     }
     let idle = !state.busy;
     if state.gazing {
-        return idle && action == HudAction::Stargaze;
+        return idle && matches!(action, HudAction::Stargaze | HudAction::PassHour);
     }
     match action {
         HudAction::MakeCamp => idle && !state.camped,
@@ -171,7 +172,9 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         | HudAction::OnPage(_)
         | HudAction::ToCamp
         | HudAction::PackFirst
-        | HudAction::LeaveStanding => false,
+        | HudAction::LeaveStanding
+        // Only while looking at the stars.
+        | HudAction::PassHour => false,
     }
 }
 
@@ -209,6 +212,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::NarrowView => "Narrower view",
         HudAction::WidenView => "Wider view",
         HudAction::Stargaze => "Stargaze",
+        HudAction::PassHour => "Let an hour pass",
         HudAction::Pylgrym => "Pylgrym",
         HudAction::Settings => "Settings",
         // Worded on the pages that have them.
@@ -225,7 +229,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 27] = [
+const BAR: [HudAction; 28] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -252,6 +256,7 @@ const BAR: [HudAction; 27] = [
     HudAction::NarrowView,
     HudAction::WidenView,
     HudAction::Stargaze,
+    HudAction::PassHour,
     HudAction::Settings,
 ];
 
@@ -785,7 +790,7 @@ mod tests {
         };
         assert_eq!(shown(card), vec![HudAction::Continue]);
 
-        // Looking up at the stars, only the way down shows.
+        // Looking up at the stars, only the way down and an hour's wait show.
         let night = HudState {
             stars: true,
             ..IDLE
@@ -795,7 +800,10 @@ mod tests {
             gazing: true,
             ..night
         };
-        assert_eq!(shown(gazing), vec![HudAction::Stargaze]);
+        assert_eq!(
+            shown(gazing),
+            vec![HudAction::Stargaze, HudAction::PassHour]
+        );
 
         // In a town the Map button shows, first on the bar, unless busy.
         let town = HudState {

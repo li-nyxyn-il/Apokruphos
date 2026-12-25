@@ -7,6 +7,8 @@
 //!   [`Stargaze`] is laid over [`CameraRig`] and any talk framing, and once
 //!   it has eased away the view is exactly the one it began from. Read the
 //!   view as drawn from [`super::talk::Looking`].
+//! - **The chart** draws its lines and names once the view is up
+//!   ([`super::star_chart`]).
 //! - **It stands still.** The walking keys, V and the wheel do nothing
 //!   meanwhile. Mouse look, a right drag or a finger looks round.
 //! - **It ends by itself** as soon as it could not be begun: at dawn, under
@@ -17,7 +19,7 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::World as VarifWorld;
+use varif_core::{Command, World as VarifWorld};
 
 use super::look::{LookGate, PointerMode};
 use super::params::MouseAndKeys;
@@ -25,7 +27,7 @@ use super::rig::{CameraRig, RigMode, TURN_PER_PIXEL};
 use super::sky_light::{clouded, SkyLight};
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::{HudAction, HudNote};
-use crate::game::{GameSet, GameWorld};
+use crate::game::{GameCommand, GameSet, GameWorld};
 use crate::input::PointerGesture;
 use crate::render::palette::LightMode;
 
@@ -45,6 +47,13 @@ pub const FIRST_HEIGHT: f32 = 45.0;
 /// How long the view takes to go up, or to come back, in seconds.
 /// PLACEHOLDER.
 pub const EASE_SECONDS: f32 = 0.6;
+
+/// The key that lets an hour pass while looking up.
+pub const HOUR_KEY: KeyCode = KeyCode::KeyT;
+
+/// How long the chart's lines and names take to show once the view is up, or
+/// to go, in seconds. PLACEHOLDER.
+pub const CHART_SECONDS: f32 = 0.5;
 
 /// Why the party cannot look at the stars now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +104,8 @@ pub struct Stargaze {
     height: f32,
     /// How far up the view has gone, 0 to 1.
     share: f32,
+    /// How much of the chart's lines and names shows, 0 to 1.
+    chart: f32,
 }
 
 impl Stargaze {
@@ -120,6 +131,15 @@ impl Stargaze {
     pub fn ease(&mut self, seconds: f32) {
         let way = if self.open { seconds } else { -seconds };
         self.share = (self.share + way / EASE_SECONDS).clamp(0.0, 1.0);
+        if self.share == 1.0 || !self.open {
+            self.chart = (self.chart + way / CHART_SECONDS).clamp(0.0, 1.0);
+        }
+    }
+
+    /// How much of the chart's lines and names shows, 0 to 1
+    /// ([`super::star_chart`]).
+    pub fn chart(&self) -> f32 {
+        self.chart
     }
 
     /// Looks right and down by `by` screen pixels, as [`CameraRig::turn`].
@@ -127,6 +147,11 @@ impl Stargaze {
         let (low, high) = STARGAZE_HEIGHT;
         self.yaw = (self.yaw + by.x * TURN_PER_PIXEL).rem_euclid(360.0);
         self.height = (self.height - by.y * TURN_PER_PIXEL).clamp(low, high);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn look_at(&mut self, yaw: f32, height: f32) {
+        (self.yaw, self.height) = (yaw.rem_euclid(360.0), height);
     }
 
     /// The rig that looks at the sky, and how far the view has come to it
@@ -184,16 +209,18 @@ impl StarGate<'_> {
 
 /// Adds looking up to the 3D view.
 pub(crate) fn build_stargaze(app: &mut App) {
-    app.init_resource::<Stargaze>().add_systems(
-        Update,
-        press_stargaze
-            .in_set(GameSet::Input)
-            // Esc ends the look and leaves the pointer as it was.
-            .after(super::look::switch_pointer_mode),
-    );
+    app.init_resource::<Stargaze>()
+        .add_message::<GameCommand>()
+        .add_systems(
+            Update,
+            press_stargaze
+                .in_set(GameSet::Input)
+                // Esc ends the look and leaves the pointer as it was.
+                .after(super::look::switch_pointer_mode),
+        );
 }
 
-/// Looks up or down again when the player asks.
+/// Looks up or down again when the player asks, or lets an hour pass.
 fn press_stargaze(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut actions: MessageReader<HudAction>,
@@ -201,15 +228,19 @@ fn press_stargaze(
     rig: Option<Res<CameraRig>>,
     mut gaze: ResMut<Stargaze>,
     mut note: Option<ResMut<HudNote>>,
+    mut commands: MessageWriter<GameCommand>,
 ) {
     let pressed = |key| keys.as_ref().is_some_and(|keys| keys.just_pressed(key));
-    let mut button = false;
+    let (mut button, mut hour) = (false, pressed(HOUR_KEY));
     for action in actions.read() {
         button |= *action == HudAction::Stargaze;
+        hour |= *action == HudAction::PassHour;
     }
     if gaze.open {
         if button || pressed(STARGAZE_KEY) || pressed(KeyCode::Escape) {
             gaze.close();
+        } else if hour {
+            commands.write(GameCommand(Command::Wait { hours: 1 }));
         }
         return;
     }
@@ -274,7 +305,7 @@ pub(crate) fn follow_the_sky(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::party_model::PartyModel;
     use super::super::rig::EYE_HEIGHT;
     use super::super::strategy::StrategyHud;
@@ -286,10 +317,10 @@ mod tests {
     use crate::game::travel::JournalOpen;
     use crate::render::camera::WorldCamera;
     use bevy::input::mouse::AccumulatedMouseMotion;
-    use varif_core::{trade_book, Climates, Command, SkyState, WorldCell, STAR_CHART};
+    use varif_core::{trade_book, Climates, SkyState, WorldCell, STAR_CHART};
 
     /// Midnight in Sthepenhall under `sky`, with a Star Chart.
-    fn midnight(sky: SkyState) -> VarifWorld {
+    pub(crate) fn midnight(sky: SkyState) -> VarifWorld {
         let mut world = first_leg();
         world.minute = 0;
         world.weather_override = Some(sky);
@@ -351,7 +382,7 @@ mod tests {
         (camera, fov.unwrap())
     }
 
-    fn press(app: &mut App, key: KeyCode) {
+    pub(crate) fn press(app: &mut App, key: KeyCode) {
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.press(key);
         app.update();
@@ -359,14 +390,14 @@ mod tests {
         keys.reset_all();
     }
 
-    /// Long enough for the view to come to rest.
-    fn settle(app: &mut App) {
-        for _ in 0..12 {
+    /// Long enough for the view to come to rest, and the chart to show.
+    pub(crate) fn settle(app: &mut App) {
+        for _ in 0..20 {
             app.update();
         }
     }
 
-    fn open(app: &App) -> bool {
+    pub(crate) fn open(app: &App) -> bool {
         app.world().resource::<Stargaze>().is_open()
     }
 
@@ -559,7 +590,7 @@ mod tests {
         settle(&mut app);
         assert!(open(&app));
         app.world_mut()
-            .write_message(crate::game::GameCommand(Command::BeginFight { person }));
+            .write_message(GameCommand(Command::BeginFight { person }));
         settle(&mut app);
         assert!(app.world().resource::<GameWorld>().0.fight.is_some());
         assert!(!open(&app));

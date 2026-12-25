@@ -99,6 +99,10 @@
         ),
         // The outer edge of a constellation star's halo: Crimson Dusk.
         fringe: "#680A0A",
+        // A star chart's lines: Crimson Dusk, and Signal Red for the
+        // constellation looked at.
+        chart_line: "#680A0A",
+        chart_aimed: "#A61313",
     ),
     // Lamp Gold, shaded with Sunset Mid.
     moon: (disc: "#BE8B54", shade: "#BB6222"),

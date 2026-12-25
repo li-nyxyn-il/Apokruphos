@@ -116,6 +116,10 @@ pub struct StarLook {
     pub twinkle_colour: Rgb,
     /// How many of the secondary stars twinkle, 0 to 1.
     pub twinkle_share: f32,
+    /// A star chart's lines between the stars of a figure, and those of the
+    /// figure the player looks at.
+    pub chart_line: Rgb,
+    pub chart_aimed: Rgb,
 }
 
 /// The moon's disc.
@@ -287,6 +291,8 @@ struct RawStars {
     fringe: String,
     twinkle_color: String,
     twinkle_share: f32,
+    chart_line: String,
+    chart_aimed: String,
 }
 
 #[derive(Deserialize)]
@@ -338,6 +344,8 @@ pub fn parse_lighting(text: &str) -> Result<LightingFile, LightingError> {
             fringe: colour("stars.fringe", &raw.stars.fringe)?,
             twinkle_colour: colour("stars.twinkle_color", &raw.stars.twinkle_color)?,
             twinkle_share: share("stars.twinkle_share", raw.stars.twinkle_share)?,
+            chart_line: colour("stars.chart_line", &raw.stars.chart_line)?,
+            chart_aimed: colour("stars.chart_aimed", &raw.stars.chart_aimed)?,
         },
         moon: MoonLook {
             disc: colour("moon.disc", &raw.moon.disc)?,

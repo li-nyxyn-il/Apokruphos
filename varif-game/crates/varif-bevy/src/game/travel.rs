@@ -101,6 +101,8 @@ pub enum HudAction {
     /// Look up at the stars, or down again
     /// ([`crate::render::view3d::stargaze`]).
     Stargaze,
+    /// Let an hour pass while looking at them.
+    PassHour,
     /// Open the settings page, or close it
     /// ([`crate::render::settings_page`]).
     Settings,
@@ -616,7 +618,7 @@ pub(crate) fn perform_actions(
             // The settings' own ([`crate::settings`]).
             HudAction::NarrowView | HudAction::WidenView | HudAction::Choose(_) => continue,
             // The 3D view's own.
-            HudAction::Stargaze => continue,
+            HudAction::Stargaze | HudAction::PassHour => continue,
             _ if busy => continue,
             HudAction::ToggleMap => {
                 if is_3d {
