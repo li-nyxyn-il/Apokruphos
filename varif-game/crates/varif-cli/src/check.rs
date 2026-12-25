@@ -577,7 +577,7 @@ mod tests {
         std::fs::write(
             &path,
             good.replacen(
-                "\"withered_grass\": (tile_size_m: 3.0)",
+                "\"withered_grass\": (tile_size_m: 8.0)",
                 "\"withered_grass\": (tile_size_m: 0.0)",
                 1,
             ),
