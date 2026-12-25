@@ -177,6 +177,11 @@ fn everyone_can_die_during_the_mountain() {
     sweep("ythinyx-mountain");
 }
 
+#[test]
+fn everyone_can_die_during_the_kinds() {
+    sweep("maikah-kinds");
+}
+
 /// Whoever a fireside talk needs can die before it is told, and it is then
 /// not told. Nobody can be killed in the middle of one.
 #[test]
@@ -221,6 +226,7 @@ fn every_quest_is_swept() {
         keys,
         [
             "jhonnohj-letter",
+            "maikah-kinds",
             MANIFESTS,
             "sthepenhall-first-augury",
             SALT,

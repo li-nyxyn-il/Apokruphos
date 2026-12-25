@@ -1,0 +1,59 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "What Kinds Are There?" (data/quests/maikah-kinds.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "maikah-kinds-list",
+    manner: Sit,
+    with: ["maikah-umbryhelm"],
+    when: QuestAt(quest: "maikah-kinds", stage: "list"),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "That's three. I read it over, and it's all in your words, and it's good. Then I got to the top again. \"Left home.\" I still don't know what kind that one is.",
+            choices: [
+                (text: "The kind you go home from, and tell.", actions: [Signal(quest: "maikah-kinds", name: "home")], next: Some("home")),
+                (text: "The kind that isn't over yet.", actions: [Signal(quest: "maikah-kinds", name: "stay")], next: Some("stay")),
+                (text: "The same kind as the others. The kind with us in it.", when: Flag("maikah-kinds-us"), actions: [ChangeAttitude(5), Signal(quest: "maikah-kinds", name: "stay")], next: Some("us")),
+                (text: "I want to think about that one.", next: Some("think")),
+            ],
+        ),
+        (
+            key: "home",
+            line: "I thought you'd say that. I think I wanted you to. My sister's going to sit on the step and say \"well?\", and for once I'll have something. I'll go in the morning, before I can talk about it too much.",
+            choices: [
+                (text: "They'll be good stories, Maikah.", actions: [ChangeAttitude(2)], next: Some("well")),
+                (text: "Mind the road.", next: Some("well")),
+            ],
+        ),
+        (
+            key: "well",
+            line: "I'm going to do your voice. I've been practising. It isn't very good.",
+            choices: [
+                (text: "(Shake his hand.)"),
+            ],
+        ),
+        (
+            key: "stay",
+            line: "Oh! Then I don't have to write anything. I can just leave a space. I'll leave a big one.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "us",
+            line: "That's what I had. I'd put it down already, in small, in case you said something else. I'll go over it now. I'll make it dark.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "think",
+            line: "Take as long as you like. I've had ages, and I didn't get anywhere.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

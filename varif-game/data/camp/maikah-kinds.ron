@@ -1,0 +1,54 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "What Kinds Are There?" (data/quests/maikah-kinds.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "maikah-kinds",
+    manner: Sit,
+    with: ["maikah-umbryhelm"],
+    when: All([
+        Attitude(AtLeast(61)),
+        QuestAt(quest: "maikah-kinds", stage: "waiting"),
+        Any([Camp(Near("heedhaim")), Camp(Leaguestone)]),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "Can I ask you something? You'll say it's a stupid question. It's about adventures. I still don't know what kinds there are.",
+            choices: [
+                (text: "It isn't a stupid question.", actions: [ChangeAttitude(2)], next: Some("list")),
+                (text: "What have you got so far?", next: Some("list")),
+            ],
+        ),
+        (
+            key: "list",
+            line: "I've been keeping a list. It's got one thing on it. It says \"left home\". Only I don't know if that's a kind, or just how you get to the kinds.",
+            choices: [
+                (text: "What do you want from me?", next: Some("ask")),
+            ],
+        ),
+        (
+            key: "ask",
+            line: "You name them. When something happens, I'll come and ask you what kind it was, and I'll put down whatever you say. I'd do it myself, but I think I'd get it wrong. Three would do. Three's a list.",
+            choices: [
+                (text: "All right. I'll name them.", actions: [Signal(quest: "maikah-kinds", name: "asked")], next: Some("yes")),
+                (text: "Not tonight, Maikah.", next: Some("no")),
+            ],
+        ),
+        (
+            key: "yes",
+            line: "Really? Good! Oh, that's good. I'll do my best to have something happen to us. Not a bad thing. Well. I'll leave it open.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "no",
+            line: "No, that's fair. It's late. I'll have thought of a better way to ask, by next time.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

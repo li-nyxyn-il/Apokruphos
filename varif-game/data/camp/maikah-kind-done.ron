@@ -1,0 +1,47 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "What Kinds Are There?" (data/quests/maikah-kinds.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "maikah-kind-done",
+    manner: Sit,
+    with: ["maikah-umbryhelm"],
+    when: All([
+        Any([QuestAt(quest: "maikah-kinds", stage: "first"), QuestAt(quest: "maikah-kinds", stage: "second"), QuestAt(quest: "maikah-kinds", stage: "third")]),
+        Camp(Lately(QuestEnd)),
+        Not(Flag("maikah-kind-done")),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "We finished something. We did, didn't we? I keep waiting for someone to tell us. What kind was that one?",
+            choices: [
+                (text: "The kind with an end. They're rare.", actions: [SetFlag("maikah-kind-done"), Signal(quest: "maikah-kinds", name: "kind")], next: Some("tell")),
+                (text: "The kind that only got done because we were all in it.", actions: [SetFlag("maikah-kind-done"), SetFlag("maikah-kinds-us"), ChangeAttitude(2), Signal(quest: "maikah-kinds", name: "kind")], next: Some("us")),
+                (text: "The kind where you stayed out of the way.", actions: [SetFlag("maikah-kind-done"), Show(LaughedAtThem), Signal(quest: "maikah-kinds", name: "kind")], next: Some("mock")),
+            ],
+        ),
+        (
+            key: "tell",
+            line: "I'll put a line under it, then. I've never had anything to put a line under.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "us",
+            line: "Even me? I held the... I was there. I was holding things the whole time.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "mock",
+            line: "I did try to. I thought that was the helpful part.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

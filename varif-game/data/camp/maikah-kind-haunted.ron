@@ -1,0 +1,47 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "What Kinds Are There?" (data/quests/maikah-kinds.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "maikah-kind-haunted",
+    manner: Sit,
+    with: ["maikah-umbryhelm"],
+    when: All([
+        Any([QuestAt(quest: "maikah-kinds", stage: "first"), QuestAt(quest: "maikah-kinds", stage: "second"), QuestAt(quest: "maikah-kinds", stage: "third")]),
+        Camp(Lately(Haunting)),
+        Not(Flag("maikah-kind-haunted")),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "I'm not asking because I'm frightened. I'm asking because it's for the list. The thing that's following you. What kind is that?",
+            choices: [
+                (text: "The kind you tell with the shutters closed.", actions: [SetFlag("maikah-kind-haunted"), Signal(quest: "maikah-kinds", name: "kind")], next: Some("tell")),
+                (text: "The kind you don't leave somebody alone with.", actions: [SetFlag("maikah-kind-haunted"), SetFlag("maikah-kinds-us"), ChangeAttitude(2), Signal(quest: "maikah-kinds", name: "kind")], next: Some("us")),
+                (text: "The kind that eats boys who ask questions.", actions: [SetFlag("maikah-kind-haunted"), Show(LaughedAtThem), Signal(quest: "maikah-kinds", name: "kind")], next: Some("mock")),
+            ],
+        ),
+        (
+            key: "tell",
+            line: "My sister would hate it. I'll tell her twice.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "us",
+            line: "I wasn't going to. I was going to sit here until you slept. I hadn't told you, because I thought you'd say no.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "mock",
+            line: "Does it? It doesn't. You're only... you had a face on like it was true.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)
