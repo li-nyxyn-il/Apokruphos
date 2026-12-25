@@ -1,0 +1,47 @@
+// STAND-IN words, for Casimir to rewrite. He never says the
+// names: they are Casimir's to write. Part of the quest "The List"
+// (data/quests/bleyk-list.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "bleyk-list",
+    manner: Sit,
+    with: ["bleyk"],
+    when: All([
+        Attitude(AtLeast(61)),
+        QuestAt(quest: "bleyk-list", stage: "waiting"),
+        Any([Camp(Near("drazihaim")), Camp(Near("atzhaim")), Camp(Near("khoratzh"))]),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "You've been decent, so you get to see it. Five lines. Two have a stroke through them. Don't read the other three aloud.",
+            choices: [
+                (text: "Who are they?", next: Some("who")),
+                (text: "Put it away, Bleyk.", next: Some("away")),
+            ],
+        ),
+        (
+            key: "who",
+            line: "Five who swore the same oath I did, and sold it. I don't say the names. When I say them they sound like people I ate with.",
+            choices: [
+                (text: "Why show me now?", actions: [Signal(quest: "bleyk-list", name: "shown")], next: Some("now")),
+            ],
+        ),
+        (
+            key: "now",
+            line: "Because the third is on this road, and near enough that I can smell his supper. I go tomorrow night. You can come, or you can say something about it, or you can sleep. I'd not hold any of them against you for long.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "away",
+            line: "That's an answer too. Better than most.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

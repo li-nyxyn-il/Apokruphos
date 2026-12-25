@@ -187,6 +187,11 @@ fn everyone_can_die_during_the_tally() {
     sweep("lukrun-tally");
 }
 
+#[test]
+fn everyone_can_die_during_the_list() {
+    sweep("bleyk-list");
+}
+
 /// Whoever a fireside talk needs can die before it is told, and it is then
 /// not told. Nobody can be killed in the middle of one.
 #[test]
@@ -230,6 +235,7 @@ fn every_quest_is_swept() {
     assert_eq!(
         keys,
         [
+            "bleyk-list",
             "jhonnohj-letter",
             "lukrun-tally",
             "maikah-kinds",

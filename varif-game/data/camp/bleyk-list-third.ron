@@ -1,0 +1,44 @@
+// STAND-IN words, for Casimir to rewrite. He never says the
+// names: they are Casimir's to write. Part of the quest "The List"
+// (data/quests/bleyk-list.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "bleyk-list-third",
+    manner: Sit,
+    with: ["bleyk"],
+    when: QuestAt(quest: "bleyk-list", stage: "third"),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "If you've come to look at my face while I put my boots on, it's the usual one.",
+            choices: [
+                (text: "Let this one go.", next: Some("go")),
+                (text: "I won't stop you.", next: Some("wont")),
+            ],
+        ),
+        (
+            key: "go",
+            line: "He's had nine years. That's more than he let some have. Do you know what you're asking for?",
+            choices: [
+                (text: "I'm asking anyway.", actions: [SetFlag("bleyk-list-held"), Show(SparedTheirEnemy), Signal(quest: "bleyk-list", name: "held")], next: Some("held")),
+                (text: "No. I suppose not.", next: Some("wont")),
+            ],
+        ),
+        (
+            key: "held",
+            line: "Then he gets to be an old man, and he'll never know who to thank. Neither of us is going to like this tomorrow.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "wont",
+            line: "No. Go to bed. You'll want to have been asleep.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

@@ -1,0 +1,60 @@
+// STAND-IN words, for Casimir to rewrite. He never says the
+// names: they are Casimir's to write. Part of the quest "The List"
+// (data/quests/bleyk-list.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "bleyk-list-last",
+    manner: Sit,
+    with: ["bleyk"],
+    when: QuestAt(quest: "bleyk-list", stage: "last"),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "The fifth has sent to me. He's tired of listening for me on the stair. He says he'll be at the crossing tomorrow, by himself, and will I please come. Nobody ever said please before.",
+            choices: [
+                (text: "Then finish it.", actions: [Signal(quest: "bleyk-list", name: "finish")], next: Some("finish")),
+                (text: "Burn it, Bleyk.", when: Any([Flag("bleyk-list-held"), Attitude(AtLeast(75))]), actions: [Signal(quest: "bleyk-list", name: "burn")], next: Some("burn")),
+                (text: "Burn it, Bleyk.", when: Not(Any([Flag("bleyk-list-held"), Attitude(AtLeast(75))])), next: Some("cannot")),
+                (text: "If you go to that crossing, you'll find me on it.", actions: [ChangeAttitude(-20), Signal(quest: "bleyk-list", name: "stand")], next: Some("stand")),
+            ],
+        ),
+        (
+            key: "finish",
+            line: "Yes. You asked me once what I'd do when it was finished, or somebody did. I still haven't got anything. Don't wait up.",
+            choices: [
+                (text: "(Wait up.)"),
+            ],
+        ),
+        (
+            key: "burn",
+            line: "I wrote it so that I would stop. I never thought there was more than one way to do that. Here. You do it. My hand has been told to hold on to it for nine years.",
+            choices: [
+                (text: "(Put it in the fire.)", actions: [SetReason(person: None, reason: Bond), ChangeAttitude(5)], next: Some("ash")),
+            ],
+        ),
+        (
+            key: "ash",
+            line: "Hm. It's a very small fire, for all that.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "cannot",
+            line: "You've stood by for all of it, and now you want me to be somebody else, on the last night. No. I've never once put it down. I don't know how it's done.",
+            choices: [
+                (text: "Then finish it.", actions: [Signal(quest: "bleyk-list", name: "finish")], next: Some("finish")),
+                (text: "Then you'll find me on that crossing.", actions: [ChangeAttitude(-20), Signal(quest: "bleyk-list", name: "stand")], next: Some("stand")),
+            ],
+        ),
+        (
+            key: "stand",
+            line: "Don't say that. You've said it. Now I have to write it down, and I liked you. Go to sleep. I don't do it to people who are asleep.",
+            choices: [
+                (text: "(Lie down, and don't sleep.)"),
+            ],
+        ),
+    ],
+)

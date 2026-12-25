@@ -1,0 +1,44 @@
+// STAND-IN words, for Casimir to rewrite. He never says the
+// names: they are Casimir's to write. Part of the quest "The List"
+// (data/quests/bleyk-list.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "bleyk-list-fourth",
+    manner: Sit,
+    with: ["bleyk"],
+    when: QuestAt(quest: "bleyk-list", stage: "fourth"),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "The fourth, then. This one has a wife. I tell you so that you needn't find it out and come to me with it.",
+            choices: [
+                (text: "Let this one go.", next: Some("go")),
+                (text: "I won't stop you.", next: Some("wont")),
+            ],
+        ),
+        (
+            key: "go",
+            line: "Everyone on it was somebody's. So were the ones they sold. Is it the wife? If I'd kept my mouth shut, would you be asking?",
+            choices: [
+                (text: "I'm asking anyway.", actions: [SetFlag("bleyk-list-held"), Show(SparedTheirEnemy), Signal(quest: "bleyk-list", name: "held")], next: Some("held")),
+                (text: "No. I suppose not.", next: Some("wont")),
+            ],
+        ),
+        (
+            key: "held",
+            line: "Then he gets to be an old man, and he'll never know who to thank. Neither of us is going to like this tomorrow.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "wont",
+            line: "No. Go to bed. You'll want to have been asleep.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

@@ -1,0 +1,43 @@
+// STAND-IN words, for Casimir to rewrite. He never says the
+// names: they are Casimir's to write. Part of the quest "The List"
+// (data/quests/bleyk-list.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "bleyk-list-caught",
+    manner: Sit,
+    with: ["bleyk"],
+    when: QuestAt(quest: "bleyk-list", stage: "caught"),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "The fourth's house is empty, and there's bread in the oven. Someone sent word. There are not many of us, and I've gone through the rest.",
+            choices: [
+                (text: "It was me.", actions: [ChangeAttitude(-10), Signal(quest: "bleyk-list", name: "owned")], next: Some("owned")),
+                (text: "He must have heard you were near.", actions: [ChangeAttitude(-20), Signal(quest: "bleyk-list", name: "lied")], next: Some("lied")),
+            ],
+        ),
+        (
+            key: "owned",
+            line: "Hm. To my face. I've known men in armour who couldn't. It goes on, all the same. Sixth line. How is it spelled?",
+            choices: [
+                (text: "(Tell him.)", next: Some("sixth")),
+            ],
+        ),
+        (
+            key: "sixth",
+            line: "I take them in order, and you've just seen to it that I won't get past four. So I'd better stay where I can see you. Pass the bread.",
+            choices: [
+                (text: "(Pass him the bread.)"),
+            ],
+        ),
+        (
+            key: "lied",
+            line: "He must have. Good hearing, for a man who's deaf on that side.",
+            choices: [
+                (text: "(Say nothing.)"),
+            ],
+        ),
+    ],
+)
