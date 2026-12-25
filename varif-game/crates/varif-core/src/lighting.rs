@@ -94,16 +94,25 @@ pub struct LightingKey {
     pub sky_horizon: Rgb,
 }
 
+/// A star's colours: its body, and the halo round it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StarTone {
+    pub body: Rgb,
+    pub halo: Rgb,
+}
+
 /// The stars' colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StarLook {
-    /// The heart of a figure's main stars.
-    pub primary: Rgb,
-    /// The rest of a figure's stars, and the points of its main ones.
-    pub secondary: Rgb,
+    /// A figure's main stars.
+    pub primary: StarTone,
+    /// The rest of a figure's stars.
+    pub secondary: StarTone,
     /// The stars that belong to no figure, from the commonest to the rarest.
-    pub field: [Rgb; 3],
-    /// The colour a twinkling star turns to and from.
+    pub field: [StarTone; 3],
+    /// The outer edge of the halo of a figure's stars.
+    pub fringe: Rgb,
+    /// The colour a twinkling star's body turns to and from.
     pub twinkle_colour: Rgb,
     /// How many of the secondary stars twinkle, 0 to 1.
     pub twinkle_share: f32,
@@ -264,10 +273,18 @@ struct RawMoonless {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawTone {
+    body: String,
+    halo: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawStars {
-    primary: String,
-    secondary: String,
-    field: [String; 3],
+    primary: RawTone,
+    secondary: RawTone,
+    field: [RawTone; 3],
+    fringe: String,
     twinkle_color: String,
     twinkle_share: f32,
 }
@@ -277,6 +294,13 @@ struct RawStars {
 struct RawMoon {
     disc: String,
     shade: String,
+}
+
+fn star_tone(field: &'static str, tone: &RawTone) -> Result<StarTone, LightingError> {
+    Ok(StarTone {
+        body: colour(field, &tone.body)?,
+        halo: colour(field, &tone.halo)?,
+    })
 }
 
 /// Reads and checks the text of a lighting file.
@@ -304,13 +328,14 @@ pub fn parse_lighting(text: &str) -> Result<LightingFile, LightingError> {
         keys,
         moonless_illuminance: at_least_0("moonless.sun_illuminance", raw.moonless.sun_illuminance)?,
         stars: StarLook {
-            primary: colour("stars.primary", &raw.stars.primary)?,
-            secondary: colour("stars.secondary", &raw.stars.secondary)?,
+            primary: star_tone("stars.primary", &raw.stars.primary)?,
+            secondary: star_tone("stars.secondary", &raw.stars.secondary)?,
             field: {
                 let [common, some, rare] = &raw.stars.field;
-                let field = |rgb: &str| colour("stars.field", rgb);
+                let field = |tone| star_tone("stars.field", tone);
                 [field(common)?, field(some)?, field(rare)?]
             },
+            fringe: colour("stars.fringe", &raw.stars.fringe)?,
             twinkle_colour: colour("stars.twinkle_color", &raw.stars.twinkle_color)?,
             twinkle_share: share("stars.twinkle_share", raw.stars.twinkle_share)?,
         },

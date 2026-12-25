@@ -894,9 +894,13 @@ mod tests {
     fn stars_never_bloom() {
         let file = file();
         let starts = BLOOM_THRESHOLD * (1.0 - BLOOM_SOFTNESS);
-        for rgb in [file.stars.primary, file.stars.secondary, file.moon.disc] {
+        for rgb in [file.stars.secondary.body, file.moon.disc] {
             assert!(linear(rgb).max_element() < starts, "{rgb:?}");
         }
+        // The main stars' white is only just on the soft edge.
+        let main = linear(file.stars.primary.body).max_element();
+        let (over, soft) = (main - starts, BLOOM_THRESHOLD * BLOOM_SOFTNESS);
+        assert!(over * over / (4.0 * soft) < 0.005, "{main}");
     }
 
     /// The albedo view turns off the bloom and the tone curve, and the lit

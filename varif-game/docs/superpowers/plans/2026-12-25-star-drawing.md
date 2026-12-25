@@ -6,8 +6,10 @@ Notion, "Night Sky and Stargazing: Implementation Plan (Track U)".
 ## Steps
 
 1. `view3d/star_pass.rs` and `star_pass.wesl`: each star is drawn once, as
-   whole pixels, into a STARS target of the canvas's size. A main star is a
-   plus of five pixels, and every other star is one.
+   whole pixels, into a STARS target of the canvas's size. A main star's
+   body is a plus of five pixels, and every other star's is one. Each has a
+   near-white body in a red halo, to look like a bright red light (Casimir,
+   25 Dec).
 2. The composite in `effects.wesl` reads one texel of it, after the sky and
    before the moon and the clouds. Its loop over 36 stars is gone.
 3. `sky_light.rs`: stars are kept on the celestial sphere and turned as one,

@@ -4,9 +4,10 @@
 //!
 //! - **Which stars.** The field ([`background_stars`]), the same all through a
 //!   game, and over it the night's constellations ([`SkyLight::stars`]).
-//! - **How they look.** Three brightnesses, in the lighting file's colours: a
-//!   main star is a plus of five pixels, and every other star is one. A few
-//!   of the secondary stars twinkle, on the flames' clock.
+//! - **How they look.** As bright red lights: a near-white body in a red
+//!   halo (Casimir, 25 Dec), in the lighting file's colours. A main star's
+//!   body is a plus of five pixels, and every other star's is one. A few of
+//!   the secondary stars twinkle, on the flames' clock.
 //! - **How they move.** They are kept as they are on the celestial sphere and
 //!   turned as one ([`SkyLight::sky_turn`]), so they go to the graphics card
 //!   again only when the night's constellations change.
@@ -21,11 +22,11 @@ use bevy::prelude::*;
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::render_resource::binding_types::uniform_buffer;
 use bevy::render::render_resource::{
-    BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BufferUsages,
-    CachedRenderPipelineId, ColorTargetState, ColorWrites, FragmentState, LoadOp, Operations,
-    PipelineCache, RawBufferVec, RenderPassColorAttachment, RenderPassDescriptor,
-    RenderPipelineDescriptor, ShaderStages, ShaderType, StoreOp, UniformBuffer, VertexFormat,
-    VertexState, VertexStepMode,
+    BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
+    BlendFactor, BlendOperation, BlendState, BufferUsages, CachedRenderPipelineId,
+    ColorTargetState, ColorWrites, FragmentState, LoadOp, Operations, PipelineCache, RawBufferVec,
+    RenderPassColorAttachment, RenderPassDescriptor, RenderPipelineDescriptor, ShaderStages,
+    ShaderType, StoreOp, UniformBuffer, VertexFormat, VertexState, VertexStepMode,
 };
 use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::view::ExtractedView;
@@ -65,7 +66,14 @@ pub const TWINKLE_STEPS: u32 = 12;
 /// how many that or the next. PLACEHOLDER.
 pub const FIELD_SHARES: [u32; 2] = [55, 95];
 
-/// A star's tone: its colour's place in [`StarsUniform::tones`].
+/// Where two stars overlap, the brighter shows.
+const BRIGHTER: BlendComponent = BlendComponent {
+    src_factor: BlendFactor::One,
+    dst_factor: BlendFactor::One,
+    operation: BlendOperation::Max,
+};
+
+/// A star's tone: its colours' place in [`StarsUniform::bodies`].
 const SECONDARY: u32 = 3;
 const PRIMARY: u32 = 4;
 
@@ -116,15 +124,14 @@ fn tone(star: &Star) -> u32 {
     }
 }
 
-/// The stars to draw, the faintest first so that a brighter one lies over
-/// them: as much of `field` as there is room for beside `figures`.
+/// The stars to draw: as much of `field` as there is room for beside
+/// `figures`.
 pub fn star_points(field: &[Star], figures: &[Star], twinkle_share: f32) -> Vec<StarPoint> {
     let figures = &figures[..figures.len().min(MAX_STARS)];
     let field = &field[..field.len().min(MAX_STARS - figures.len())];
-    let mut stars: Vec<&Star> = field.iter().chain(figures).collect();
-    stars.sort_by_key(|star| star.brightness);
-    stars
-        .into_iter()
+    field
+        .iter()
+        .chain(figures)
         .map(|star| {
             let [x, y, z] = star.dir.to_array().map(f32::to_bits);
             [x, y, z, tone(star) | beat(star, twinkle_share) << 8]
@@ -209,7 +216,10 @@ pub struct StarsUniform {
     pub clip_from_sky: Mat4,
     /// The field's three colours, the secondary stars' and the primary
     /// stars', linear.
-    pub tones: [Vec4; 5],
+    pub bodies: [Vec4; 5],
+    pub halos: [Vec4; 5],
+    /// The outer edge of a constellation star's halo.
+    pub fringe: Vec4,
     pub twinkle: Vec4,
     /// The target's size, in pixels.
     pub size: Vec2,
@@ -226,11 +236,13 @@ impl StarsUniform {
     ) -> StarsUniform {
         let look = &frame.look;
         let [common, some, rare] = look.field;
+        let tones = [common, some, rare, look.secondary, look.primary];
         let view_from_world = Mat3::from_mat4(world_from_view).transpose();
         StarsUniform {
             clip_from_sky: clip_from_view * Mat4::from_mat3(view_from_world * frame.turn),
-            tones: [common, some, rare, look.secondary, look.primary]
-                .map(|rgb| linear(rgb).extend(1.0)),
+            bodies: tones.map(|tone| linear(tone.body).extend(1.0)),
+            halos: tones.map(|tone| linear(tone.halo).extend(1.0)),
+            fringe: linear(look.fringe).extend(1.0),
             twinkle: linear(look.twinkle_colour).extend(1.0),
             size: size.as_vec2(),
             time_step: frame.time_step,
@@ -252,18 +264,22 @@ impl StarsUniform {
             let at = (Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * self.size).floor();
             let tone = (kind & 0xff).min(PRIMARY);
             let turned = twinkle(kind >> 8, self.time_step);
-            let heart = self.tones[tone as usize].lerp(self.twinkle, turned);
-            let reach = i32::from(tone == PRIMARY);
+            let body = self.bodies[tone as usize].lerp(self.twinkle, turned);
+            let main = i32::from(tone == PRIMARY);
+            let reach = 1 + main;
             for dy in -reach..=reach {
                 for dx in -reach..=reach {
-                    let away = dx.abs() + dy.abs();
+                    let colour = match dx.abs() + dy.abs() - main {
+                        ..=0 => body,
+                        1 => self.halos[tone as usize],
+                        2 if tone >= SECONDARY => self.fringe,
+                        _ => continue,
+                    };
                     let pixel = at.as_ivec2() + IVec2::new(dx, dy);
                     let on_target = pixel.cmpge(IVec2::ZERO).all() && pixel.cmplt(size).all();
-                    if away <= 1 && on_target {
-                        let points = self.tones[SECONDARY as usize];
-                        let colour = if away == 0 { heart } else { points };
-                        target[(pixel.y * size.x + pixel.x) as usize] =
-                            colour.truncate().extend(1.0);
+                    if on_target {
+                        let there = &mut target[(pixel.y * size.x + pixel.x) as usize];
+                        *there = there.max(colour);
                     }
                 }
             }
@@ -351,7 +367,10 @@ fn init_star_pipeline(
             entry_point: Some("star_fragment".into()),
             targets: vec![Some(ColorTargetState {
                 format: STARS_FORMAT,
-                blend: None,
+                blend: Some(BlendState {
+                    color: BRIGHTER,
+                    alpha: BRIGHTER,
+                }),
                 write_mask: ColorWrites::ALL,
             })],
             ..default()
@@ -484,26 +503,43 @@ mod tests {
         Vec3::new(0.5 * across, 0.5 * across, -1.0).normalize()
     }
 
-    /// A main star is a plus of five pixels, Star Red at its heart with
-    /// Signal Red points; every other star is one pixel.
+    /// The pixels of `drawn` in `rgb`, from `heart`.
+    fn in_colour(drawn: &[(IVec2, Vec3)], heart: IVec2, rgb: varif_core::Rgb) -> Vec<IVec2> {
+        let of = drawn.iter().filter(|(_, c)| *c == linear(rgb));
+        of.map(|(at, _)| (*at - heart).abs()).collect()
+    }
+
+    /// A main star's body is a plus of five pixels and every other star's is
+    /// one, whatever halo is round it.
     #[test]
-    fn a_main_star_is_a_plus_and_the_rest_are_one_pixel() {
+    fn a_star_is_a_pale_body_in_a_red_halo() {
         let look = LightingKeys::default().0.stars;
-        let plus = lit(&seen(&[star(ahead(), Brightness::Primary, 1)], 0.0, 0.0, 0));
-        assert_eq!(plus.len(), 5);
-        let heart = plus.iter().find(|(_, c)| *c == linear(look.primary));
-        let (heart, _) = *heart.expect("a heart");
-        assert_eq!(heart, IVec2::new(320, 179));
-        for (at, colour) in plus.iter().filter(|(at, _)| *at != heart) {
-            let off = (*at - heart).abs();
-            assert_eq!(off.x + off.y, 1);
-            assert_eq!(*colour, linear(look.secondary));
-        }
-        for brightness in [Brightness::Field, Brightness::Secondary] {
-            let one = lit(&seen(&[star(ahead(), brightness, 1)], 0.0, 0.0, 0));
-            assert_eq!(one.len(), 1, "{brightness:?}");
-            assert_eq!(one[0].0, heart);
-        }
+        let heart = IVec2::new(320, 179);
+        let drawn = |brightness| lit(&seen(&[star(ahead(), brightness, 1)], 0.0, 0.0, 0));
+
+        let main = drawn(Brightness::Primary);
+        let body = in_colour(&main, heart, look.primary.body);
+        assert_eq!(body.len(), 5);
+        assert!(body.iter().all(|off| off.x + off.y <= 1));
+        let halo = in_colour(&main, heart, look.primary.halo);
+        assert_eq!(halo.len(), 8);
+        assert!(halo.iter().all(|off| off.x + off.y == 2));
+        assert_eq!(in_colour(&main, heart, look.fringe).len(), 8);
+        assert_eq!(main.len(), 21);
+
+        let other = drawn(Brightness::Secondary);
+        assert_eq!(in_colour(&other, heart, look.secondary.body), [IVec2::ZERO]);
+        assert_eq!(in_colour(&other, heart, look.secondary.halo).len(), 4);
+        assert_eq!(in_colour(&other, heart, look.fringe), [IVec2::ONE; 4]);
+        assert_eq!(other.len(), 9);
+
+        let field = drawn(Brightness::Field);
+        let is_field = |tone: &&varif_core::StarTone| {
+            in_colour(&field, heart, tone.body) == [IVec2::ZERO]
+                && in_colour(&field, heart, tone.halo).len() == 4
+        };
+        assert_eq!(look.field.iter().filter(is_field).count(), 1);
+        assert_eq!(field.len(), 5);
     }
 
     /// One behind the camera is not drawn, and one at the edge of the view
@@ -514,22 +550,20 @@ mod tests {
         assert_eq!(at(-ahead()), 0);
         assert_eq!(at(Vec3::X), 0);
         let half = 30f32.to_radians().tan();
-        assert_eq!(at(Vec3::new(half * 0.9999, 0.001, -1.0)), 4);
+        // The three columns of its 21 pixels that are left of the edge.
+        assert_eq!(at(Vec3::new(half * 0.9999, 0.001, -1.0)), 3 + 5 + 5);
         assert_eq!(at(Vec3::new(half * 1.02, 0.001, -1.0)), 0);
     }
 
-    /// Where two fall on one pixel, the brighter shows.
+    /// Where two fall on one pixel, the brighter shows, whichever is drawn
+    /// first: a halo never dims a body.
     #[test]
     fn a_brighter_star_lies_over_a_fainter() {
-        let look = LightingKeys::default().0.stars;
-        let stars = [
-            star(ahead(), Brightness::Primary, 1),
-            star(ahead(), Brightness::Field, 2),
-            star(ahead(), Brightness::Secondary, 3),
-        ];
-        let drawn = lit(&seen(&stars, 0.0, 0.0, 0));
-        assert_eq!(drawn.len(), 5);
-        assert!(drawn.iter().any(|(_, c)| *c == linear(look.primary)));
+        let main = star(ahead(), Brightness::Primary, 1);
+        let field = star(ahead(), Brightness::Field, 2);
+        let alone = seen(&[main], 0.0, 0.0, 0);
+        assert_eq!(seen(&[main, field], 0.0, 0.0, 0), alone);
+        assert_eq!(seen(&[field, main], 0.0, 0.0, 0), alone);
     }
 
     /// About a tenth of the secondary stars twinkle, in twelve steps a second
@@ -567,18 +601,19 @@ mod tests {
         let count = StarFigures::default().0.background_stars;
         let field = background_stars(7, count);
         let look = LightingKeys::default().0.stars;
-        let (mut all, mut by_tone) = (0, [0; 3]);
+        let mut by_tone = [0; 3];
         for yaw in [0.0, 60.0, 120.0, 180.0, 240.0, 300.0] {
             for up in [-40.0, 10.0, 60.0] {
                 let drawn = lit(&seen(&field, yaw, up, 0));
-                assert!((100..=200).contains(&drawn.len()), "{yaw} {up}");
-                all += drawn.len();
-                for (tone, rgb) in look.field.iter().enumerate() {
-                    by_tone[tone] += drawn.iter().filter(|(_, c)| *c == linear(*rgb)).count();
+                let of = |rgb| drawn.iter().filter(|(_, c)| *c == linear(rgb)).count();
+                let bodies = look.field.map(|tone| of(tone.body));
+                let count = bodies.iter().sum::<usize>();
+                assert!((100..=200).contains(&count), "{yaw} {up}: {count}");
+                for (sum, here) in by_tone.iter_mut().zip(bodies) {
+                    *sum += here;
                 }
             }
         }
-        assert_eq!(by_tone.iter().sum::<usize>(), all);
         assert!(by_tone[0] > by_tone[1] && by_tone[1] > 3 * by_tone[2] && by_tone[2] > 0);
     }
 

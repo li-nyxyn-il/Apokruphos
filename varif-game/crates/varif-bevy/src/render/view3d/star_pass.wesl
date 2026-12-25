@@ -1,13 +1,17 @@
 // The night's stars (night sky plan, step U2): each is drawn once, as whole
 // pixels, into the STARS target, which the composite in `effects.wesl` lays
-// over the sky. A main star of a constellation is a plus of five pixels, and
-// every other star is one. `star_pass.rs` mirrors this file on the CPU.
+// over the sky. A star is a near-white body in a red halo: a main star of a
+// constellation has a body of five pixels, a plus, and every other star one.
+// Stars are blended by the brighter of the two, so a halo never dims a body.
+// `star_pass.rs` mirrors this file on the CPU.
 
 struct StarsUniform {
     clip_from_sky: mat4x4<f32>,
     // Linear colours, by a star's tone: three for the field, then the
     // secondary stars' and the primary stars'.
-    tones: array<vec4<f32>, 5>,
+    bodies: array<vec4<f32>, 5>,
+    halos: array<vec4<f32>, 5>,
+    fringe: vec4<f32>,
     twinkle: vec4<f32>,
     // The target's size, in pixels.
     size: vec2<f32>,
@@ -25,7 +29,8 @@ struct StarPixel {
     @builtin(position) position: vec4<f32>,
     // The pixel the star is in.
     @location(0) @interpolate(flat) at: vec2<f32>,
-    @location(1) @interpolate(flat) heart: vec3<f32>,
+    @location(1) @interpolate(flat) body: vec3<f32>,
+    @location(2) @interpolate(flat) tone: u32,
 }
 
 // How far a star of beat `beat` is turned to the twinkle colour, 0 to 1. A
@@ -56,9 +61,10 @@ fn star_vertex(
     let ndc = clip.xy / clip.w;
     out.at = floor(vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * sky.size);
     let tone = min(kind & 0xffu, PRIMARY);
-    out.heart = mix(sky.tones[tone].rgb, sky.twinkle.rgb, twinkle(kind >> 8u));
+    out.tone = tone;
+    out.body = mix(sky.bodies[tone].rgb, sky.twinkle.rgb, twinkle(kind >> 8u));
     // Two triangles over the star's pixels.
-    let reach = select(0.0, 1.0, tone == PRIMARY);
+    let reach = select(1.0, 2.0, tone == PRIMARY);
     let far = vec2<f32>(
         select(0.0, 1.0, corner == 1u || corner == 2u || corner == 4u),
         select(0.0, 1.0, corner == 2u || corner == 4u || corner == 5u),
@@ -71,12 +77,18 @@ fn star_vertex(
 
 @fragment
 fn star_fragment(in: StarPixel) -> @location(0) vec4<f32> {
-    let off = abs(floor(in.position.xy) - in.at);
-    let away = off.x + off.y;
-    if away > 1.5 {
+    let off = abs(vec2<i32>(floor(in.position.xy)) - vec2<i32>(in.at));
+    // Steps out from the body: the halo is the first, and its fringe, which
+    // the field's stars lack, the second.
+    let out = off.x + off.y - select(0, 1, in.tone == PRIMARY);
+    if out <= 0 {
+        return vec4<f32>(in.body, 1.0);
+    }
+    if out == 1 {
+        return vec4<f32>(sky.halos[in.tone].rgb, 1.0);
+    }
+    if out > 2 || in.tone < SECONDARY {
         discard;
     }
-    // A plus is brightest at its heart.
-    let colour = select(in.heart, sky.tones[SECONDARY].rgb, away > 0.5);
-    return vec4<f32>(colour, 1.0);
+    return vec4<f32>(sky.fringe.rgb, 1.0);
 }
