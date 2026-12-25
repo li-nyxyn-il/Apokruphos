@@ -30,6 +30,7 @@ pub mod chunk;
 pub mod combat;
 pub mod command;
 pub mod company;
+pub mod constellations;
 pub mod crime;
 pub mod crossing;
 pub mod data;
@@ -149,6 +150,10 @@ pub use command::{
     NOT_BY_YOU, PACK_UP_HOURS, REST_HOURS, SECONDS_PER_MINUTE,
 };
 pub use company::{Company, GO_WITH, INN_BEDS};
+pub use constellations::{
+    parse_constellations, Constellations, ConstellationsError, Figure, FigureStar, Tier,
+    CONSTELLATIONS_FILE, CONSTELLATIONS_FORMAT,
+};
 pub use crime::{CrimeId, CrimeRecord, CrimeReport, CrimeStatus};
 pub use crossing::{Crossing, CrossingChange, CrossingData, CrossingKind, CrossingState};
 pub use data::{

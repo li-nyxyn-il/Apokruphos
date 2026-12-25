@@ -253,7 +253,8 @@ fn draw_weighted(rng: &mut Rng, mut weights: Vec<u64>, count: usize) -> Vec<usiz
     picked
 }
 
-fn akstada_index(akstada: Akstada) -> usize {
+/// Its place in [`Akstada::ALL`].
+pub(crate) fn akstada_index(akstada: Akstada) -> usize {
     Akstada::ALL
         .iter()
         .position(|&a| a == akstada)
