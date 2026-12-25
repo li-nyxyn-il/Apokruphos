@@ -1,0 +1,2803 @@
+{
+  "palette": "palette-v2.4.json (100 colours, includes Alpine Scree #83888E)",
+  "palette_file": "palette-v2.3.json",
+  "palette_colour_count": 99,
+  "recipe": "A - crisp ramp-locked to palette v2.3, no dither",
+  "resolution": "128x128",
+  "normal_convention": "OpenGL tangent space (+Y up), 8-bit RGB, re-normalised per pixel after downscale",
+  "count": 27,
+  "all_palette_compliant": true,
+  "textures": [
+    {
+      "slug": "bark_brown_02",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/bark_brown_02_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Granite greys",
+        "Warm stone / sand",
+        "Dry grass / straw",
+        "Meadow and grass"
+      ],
+      "locked_ramp_colour_count": 14,
+      "unique_colour_count": 11,
+      "colours_used": [
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 6106,
+          "share": 0.3727
+        },
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 2469,
+          "share": 0.1507
+        },
+        {
+          "hex": "#56593B",
+          "name": "Grass Mid",
+          "ramp": "Meadow and grass",
+          "pixels": 2080,
+          "share": 0.127
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 1904,
+          "share": 0.1162
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 1639,
+          "share": 0.1
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 1009,
+          "share": 0.0616
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 433,
+          "share": 0.0264
+        },
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 311,
+          "share": 0.019
+        },
+        {
+          "hex": "#3A3F31",
+          "name": "Grass Shade",
+          "ramp": "Meadow and grass",
+          "pixels": 230,
+          "share": 0.014
+        },
+        {
+          "hex": "#2E2117",
+          "name": "Canyon Shade",
+          "ramp": "Warm stone / sand",
+          "pixels": 201,
+          "share": 0.0123
+        },
+        {
+          "hex": "#BD9B68",
+          "name": "Straw Lit",
+          "ramp": "Dry grass / straw",
+          "pixels": 2,
+          "share": 0.0001
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "bark_brown_02_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0055,
+      "roughness_source": "bark_brown_02_rough_1k.jpg",
+      "files": {
+        "albedo": "bark_brown_02/bark_brown_02_albedo_128.png",
+        "normal_gl": "bark_brown_02/bark_brown_02_normal_gl_128.png",
+        "roughness": "bark_brown_02/bark_brown_02_roughness_128.png",
+        "displacement": "bark_brown_02/bark_brown_02_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.25,
+          1.25
+        ],
+        "albedo_128": [
+          1.09,
+          0.83
+        ],
+        "normal_128": [
+          1.01,
+          0.87
+        ]
+      }
+    },
+    {
+      "slug": "bronze_hammered_008",
+      "source_provider": "ambientcg",
+      "source_asset_id": "Metal008",
+      "source_zip": "3d-baselines/textures/gap_5_1k/Metal008_1K-PNG.zip",
+      "palette_version": "2.4",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Gold / bronze",
+        "Old Yhlgori spire gold",
+        "Warm stone / sand",
+        "Night black / void"
+      ],
+      "locked_ramp_colour_count": 13,
+      "unique_colour_count": 5,
+      "palette_compliant": true,
+      "seam_ratio_xy": [
+        0.68,
+        1.16
+      ],
+      "normal_source": "Metal008_1K-PNG_NormalGL.png",
+      "normal_max_unit_err": 0.00296,
+      "roughness_source": "Metal008_1K-PNG_Roughness.png",
+      "roughness_mean": 0.236,
+      "biome_note": "Hammered / aged bronze trim for temple & Yhlgori hardware",
+      "files": {
+        "albedo": "bronze_hammered_008/bronze_hammered_008_albedo_128.png",
+        "normal_gl": "bronze_hammered_008/bronze_hammered_008_normal_gl_128.png",
+        "roughness": "bronze_hammered_008/bronze_hammered_008_roughness_128.png",
+        "displacement": "bronze_hammered_008/bronze_hammered_008_disp_128.png",
+        "metallic": "bronze_hammered_008/bronze_hammered_008_metallic_128.png"
+      },
+      "colours": [
+        {
+          "hex": "#AA885C",
+          "name": "Spire Gold",
+          "ramp": "Old Yhlgori spire gold",
+          "pixels": 11168
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 3149
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 2046
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 20
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 1
+        }
+      ]
+    },
+    {
+      "slug": "brown_mud_03",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/brown_mud_03_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Granite greys",
+        "Warm stone / sand",
+        "Dry grass / straw",
+        "Night black / void"
+      ],
+      "locked_ramp_colour_count": 14,
+      "unique_colour_count": 10,
+      "colours_used": [
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 4612,
+          "share": 0.2815
+        },
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 3902,
+          "share": 0.2382
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 3759,
+          "share": 0.2294
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 3469,
+          "share": 0.2117
+        },
+        {
+          "hex": "#2E2117",
+          "name": "Canyon Shade",
+          "ramp": "Warm stone / sand",
+          "pixels": 416,
+          "share": 0.0254
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 191,
+          "share": 0.0117
+        },
+        {
+          "hex": "#1D1C1D",
+          "name": "Charcoal",
+          "ramp": "Night black / void",
+          "pixels": 19,
+          "share": 0.0012
+        },
+        {
+          "hex": "#171718",
+          "name": "Lace Black",
+          "ramp": "Night black / void",
+          "pixels": 9,
+          "share": 0.0005
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 4,
+          "share": 0.0002
+        },
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 3,
+          "share": 0.0002
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "brown_mud_03_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0063,
+      "roughness_source": "1 - brown_mud_03_spec_1k.png (no roughness map in pack)",
+      "files": {
+        "albedo": "brown_mud_03/brown_mud_03_albedo_128.png",
+        "normal_gl": "brown_mud_03/brown_mud_03_normal_gl_128.png",
+        "roughness": "brown_mud_03/brown_mud_03_roughness_128.png",
+        "displacement": "brown_mud_03/brown_mud_03_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.28,
+          1.13
+        ],
+        "albedo_128": [
+          1.0,
+          0.85
+        ],
+        "normal_128": [
+          0.93,
+          0.89
+        ]
+      }
+    },
+    {
+      "slug": "clay_plaster",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/clay_plaster_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Warm stone / sand",
+        "Old Yhlgori sandstone",
+        "Dry grass / straw",
+        "Gold / bronze"
+      ],
+      "locked_ramp_colour_count": 13,
+      "unique_colour_count": 2,
+      "colours_used": [
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 16075,
+          "share": 0.9811
+        },
+        {
+          "hex": "#7C6954",
+          "name": "Yhlgori Sandstone",
+          "ramp": "Old Yhlgori sandstone",
+          "pixels": 309,
+          "share": 0.0189
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "clay_plaster_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0044,
+      "roughness_source": "clay_plaster_rough_1k.exr",
+      "files": {
+        "albedo": "clay_plaster/clay_plaster_albedo_128.png",
+        "normal_gl": "clay_plaster/clay_plaster_normal_gl_128.png",
+        "roughness": "clay_plaster/clay_plaster_roughness_128.png",
+        "displacement": "clay_plaster/clay_plaster_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.07,
+          1.01
+        ],
+        "albedo_128": [
+          0.0,
+          0.0
+        ],
+        "normal_128": [
+          0.84,
+          0.85
+        ]
+      }
+    },
+    {
+      "slug": "cliff_side",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/cliff_side_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Warm stone / sand",
+        "Gold / bronze",
+        "Autumn / sunset oranges",
+        "Dry grass / straw"
+      ],
+      "locked_ramp_colour_count": 16,
+      "unique_colour_count": 10,
+      "colours_used": [
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 6580,
+          "share": 0.4016
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 4237,
+          "share": 0.2586
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 4124,
+          "share": 0.2517
+        },
+        {
+          "hex": "#563B1D",
+          "name": "Sunset Shade",
+          "ramp": "Autumn / sunset oranges",
+          "pixels": 703,
+          "share": 0.0429
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 500,
+          "share": 0.0305
+        },
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 103,
+          "share": 0.0063
+        },
+        {
+          "hex": "#BB6222",
+          "name": "Sunset Mid",
+          "ramp": "Autumn / sunset oranges",
+          "pixels": 79,
+          "share": 0.0048
+        },
+        {
+          "hex": "#3F2517",
+          "name": "Bronze Dark",
+          "ramp": "Gold / bronze",
+          "pixels": 25,
+          "share": 0.0015
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 22,
+          "share": 0.0013
+        },
+        {
+          "hex": "#BD9B68",
+          "name": "Straw Lit",
+          "ramp": "Dry grass / straw",
+          "pixels": 11,
+          "share": 0.0007
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "cliff_side_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0054,
+      "roughness_source": "cliff_side_rough_1k.exr",
+      "files": {
+        "albedo": "cliff_side/cliff_side_albedo_128.png",
+        "normal_gl": "cliff_side/cliff_side_normal_gl_128.png",
+        "roughness": "cliff_side/cliff_side_roughness_128.png",
+        "displacement": "cliff_side/cliff_side_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.99,
+          1.44
+        ],
+        "albedo_128": [
+          1.29,
+          1.62
+        ],
+        "normal_128": [
+          1.43,
+          1.38
+        ]
+      }
+    },
+    {
+      "slug": "dark_rock_02",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/dark_rock_02_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Night black / void",
+        "Granite greys",
+        "Warm stone / sand",
+        "Cut stone"
+      ],
+      "locked_ramp_colour_count": 12,
+      "unique_colour_count": 4,
+      "colours_used": [
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 14508,
+          "share": 0.8855
+        },
+        {
+          "hex": "#2E2117",
+          "name": "Canyon Shade",
+          "ramp": "Warm stone / sand",
+          "pixels": 1688,
+          "share": 0.103
+        },
+        {
+          "hex": "#1D2729",
+          "name": "Cliff Teal",
+          "ramp": "Cut stone",
+          "pixels": 180,
+          "share": 0.011
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 8,
+          "share": 0.0005
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "dark_rock_02_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0057,
+      "roughness_source": "dark_rock_02_rough_1k.exr",
+      "files": {
+        "albedo": "dark_rock_02/dark_rock_02_albedo_128.png",
+        "normal_gl": "dark_rock_02/dark_rock_02_normal_gl_128.png",
+        "roughness": "dark_rock_02/dark_rock_02_roughness_128.png",
+        "displacement": "dark_rock_02/dark_rock_02_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.04,
+          1.03
+        ],
+        "albedo_128": [
+          0.1,
+          1.95
+        ],
+        "normal_128": [
+          0.67,
+          0.84
+        ]
+      }
+    },
+    {
+      "slug": "farm_furrows",
+      "source_zip": "3d-baselines/textures/casimir_1k/farm_furrows_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Dry grass / straw",
+        "Warm stone / sand",
+        "Gold / bronze",
+        "Granite greys"
+      ],
+      "locked_ramp_colour_count": 15,
+      "unique_colour_count": 7,
+      "colours_used": [
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 6233,
+          "share": 0.3804
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 4062,
+          "share": 0.2479
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 2341,
+          "share": 0.1429
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 1920,
+          "share": 0.1172
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 1764,
+          "share": 0.1077
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 63,
+          "share": 0.0038
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 1,
+          "share": 0.0001
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "farm_furrows_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0059,
+      "roughness_source": "farm_furrows_rough_1k.exr",
+      "files": {
+        "albedo": "farm_furrows/farm_furrows_albedo_128.png",
+        "normal_gl": "farm_furrows/farm_furrows_normal_gl_128.png",
+        "roughness": "farm_furrows/farm_furrows_roughness_128.png",
+        "displacement": "farm_furrows/farm_furrows_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.17,
+          0.9
+        ],
+        "albedo_128": [
+          2.05,
+          0.67
+        ],
+        "normal_128": [
+          0.95,
+          0.98
+        ]
+      }
+    },
+    {
+      "slug": "forest_ground_06",
+      "source_zip": "3d-baselines/textures/casimir_1k/forest_ground_06_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Dry grass / straw",
+        "Warm stone / sand",
+        "Gold / bronze",
+        "Autumn / sunset oranges"
+      ],
+      "locked_ramp_colour_count": 16,
+      "unique_colour_count": 7,
+      "colours_used": [
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 8961,
+          "share": 0.5469
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 7060,
+          "share": 0.4309
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 298,
+          "share": 0.0182
+        },
+        {
+          "hex": "#563B1D",
+          "name": "Sunset Shade",
+          "ramp": "Autumn / sunset oranges",
+          "pixels": 52,
+          "share": 0.0032
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 8,
+          "share": 0.0005
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 3,
+          "share": 0.0002
+        },
+        {
+          "hex": "#3F2517",
+          "name": "Bronze Dark",
+          "ramp": "Gold / bronze",
+          "pixels": 2,
+          "share": 0.0001
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "forest_ground_06_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.005,
+      "roughness_source": "forest_ground_06_rough_1k.exr",
+      "files": {
+        "albedo": "forest_ground_06/forest_ground_06_albedo_128.png",
+        "normal_gl": "forest_ground_06/forest_ground_06_normal_gl_128.png",
+        "roughness": "forest_ground_06/forest_ground_06_roughness_128.png",
+        "displacement": "forest_ground_06/forest_ground_06_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.95,
+          0.97
+        ],
+        "albedo_128": [
+          0.97,
+          0.78
+        ],
+        "normal_128": [
+          0.91,
+          0.83
+        ]
+      }
+    },
+    {
+      "slug": "ganges_river_pebbles",
+      "source_provider": "polyhaven",
+      "source_asset_id": "ganges_river_pebbles",
+      "source_zip": "3d-baselines/textures/gap_5_1k/ganges_river_pebbles_1k.blend.zip",
+      "palette_version": "2.4",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Granite greys",
+        "Cut stone",
+        "Warm stone / sand",
+        "Night black / void"
+      ],
+      "locked_ramp_colour_count": 13,
+      "unique_colour_count": 7,
+      "palette_compliant": true,
+      "seam_ratio_xy": [
+        1.05,
+        0.99
+      ],
+      "normal_source": "ganges_river_pebbles_nor_gl_1k.exr",
+      "normal_max_unit_err": 0.00609,
+      "roughness_source": "ganges_river_pebbles_rough_1k.exr",
+      "roughness_mean": 0.808,
+      "biome_note": "Wet river pebbles / shoreline for yhlvyn_gorge & Atzh Lake",
+      "files": {
+        "albedo": "ganges_river_pebbles/ganges_river_pebbles_albedo_128.png",
+        "normal_gl": "ganges_river_pebbles/ganges_river_pebbles_normal_gl_128.png",
+        "roughness": "ganges_river_pebbles/ganges_river_pebbles_roughness_128.png",
+        "displacement": "ganges_river_pebbles/ganges_river_pebbles_disp_128.png"
+      },
+      "colours": [
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 5488
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 4982
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 4169
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 1416
+        },
+        {
+          "hex": "#83888E",
+          "name": "Alpine Scree",
+          "ramp": "Cut stone",
+          "pixels": 170
+        },
+        {
+          "hex": "#404C53",
+          "name": "Cold Ashlar",
+          "ramp": "Cut stone",
+          "pixels": 109
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 50
+        }
+      ]
+    },
+    {
+      "slug": "grass_meadow_004",
+      "source_provider": "ambientcg",
+      "source_asset_id": "Grass004",
+      "source_zip": "3d-baselines/textures/gap_5_1k/Grass004_1K-PNG.zip",
+      "palette_version": "2.4",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Basin greens (river-basin grass)",
+        "Meadow and grass",
+        "Conifer greens",
+        "Dry grass / straw"
+      ],
+      "locked_ramp_colour_count": 16,
+      "unique_colour_count": 7,
+      "palette_compliant": true,
+      "seam_ratio_xy": [
+        0.88,
+        0.95
+      ],
+      "normal_source": "Grass004_1K-PNG_NormalGL.png",
+      "normal_max_unit_err": 0.0048,
+      "roughness_source": "Grass004_1K-PNG_Roughness.png",
+      "roughness_mean": 0.263,
+      "biome_note": "Lush meadow grass for shentz_ptormia_belt / Shentz Valley",
+      "files": {
+        "albedo": "grass_meadow_004/grass_meadow_004_albedo_128.png",
+        "normal_gl": "grass_meadow_004/grass_meadow_004_normal_gl_128.png",
+        "roughness": "grass_meadow_004/grass_meadow_004_roughness_128.png",
+        "displacement": "grass_meadow_004/grass_meadow_004_disp_128.png"
+      },
+      "colours": [
+        {
+          "hex": "#4F681E",
+          "name": "Basin Green Mid",
+          "ramp": "Basin greens (river-basin grass)",
+          "pixels": 9065
+        },
+        {
+          "hex": "#74852C",
+          "name": "Basin Green Lit",
+          "ramp": "Basin greens (river-basin grass)",
+          "pixels": 4362
+        },
+        {
+          "hex": "#545B35",
+          "name": "Needle Lit",
+          "ramp": "Conifer greens",
+          "pixels": 2349
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 494
+        },
+        {
+          "hex": "#404629",
+          "name": "Needle Mid",
+          "ramp": "Conifer greens",
+          "pixels": 79
+        },
+        {
+          "hex": "#2D4C19",
+          "name": "Basin Green Shade",
+          "ramp": "Basin greens (river-basin grass)",
+          "pixels": 33
+        },
+        {
+          "hex": "#929B2E",
+          "name": "Basin Green Highlight",
+          "ramp": "Basin greens (river-basin grass)",
+          "pixels": 2
+        }
+      ]
+    },
+    {
+      "slug": "gravelly_sand",
+      "source_zip": "3d-baselines/textures/casimir_1k/gravelly_sand_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Dry grass / straw",
+        "Warm stone / sand",
+        "Gold / bronze",
+        "Old Yhlgori sandstone"
+      ],
+      "locked_ramp_colour_count": 13,
+      "unique_colour_count": 5,
+      "colours_used": [
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 12042,
+          "share": 0.735
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 3463,
+          "share": 0.2114
+        },
+        {
+          "hex": "#7C6954",
+          "name": "Yhlgori Sandstone",
+          "ramp": "Old Yhlgori sandstone",
+          "pixels": 821,
+          "share": 0.0501
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 42,
+          "share": 0.0026
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 16,
+          "share": 0.001
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "gravelly_sand_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0049,
+      "roughness_source": "gravelly_sand_rough_1k.exr",
+      "files": {
+        "albedo": "gravelly_sand/gravelly_sand_albedo_128.png",
+        "normal_gl": "gravelly_sand/gravelly_sand_normal_gl_128.png",
+        "roughness": "gravelly_sand/gravelly_sand_roughness_128.png",
+        "displacement": "gravelly_sand/gravelly_sand_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.93,
+          1.03
+        ],
+        "albedo_128": [
+          1.07,
+          0.81
+        ],
+        "normal_128": [
+          0.98,
+          1.13
+        ]
+      }
+    },
+    {
+      "slug": "gray_rocks",
+      "source_provider": "polyhaven",
+      "source_asset_id": "gray_rocks",
+      "source_zip": "3d-baselines/textures/gap_5_1k/gray_rocks_1k.blend.zip",
+      "palette_version": "2.4",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Cut stone",
+        "Granite greys",
+        "Night black / void",
+        "Snow"
+      ],
+      "locked_ramp_colour_count": 12,
+      "unique_colour_count": 6,
+      "palette_compliant": true,
+      "seam_ratio_xy": [
+        0.83,
+        1.07
+      ],
+      "normal_source": "gray_rocks_nor_gl_1k.exr",
+      "normal_max_unit_err": 0.00609,
+      "roughness_source": "gray_rocks_rough_1k.exr",
+      "roughness_mean": 0.811,
+      "biome_note": "Pale alpine scree / stone for yhlmahn (uses Alpine Scree #83888E)",
+      "files": {
+        "albedo": "gray_rocks/gray_rocks_albedo_128.png",
+        "normal_gl": "gray_rocks/gray_rocks_normal_gl_128.png",
+        "roughness": "gray_rocks/gray_rocks_roughness_128.png",
+        "displacement": "gray_rocks/gray_rocks_disp_128.png"
+      },
+      "colours": [
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 9430
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 5755
+        },
+        {
+          "hex": "#83888E",
+          "name": "Alpine Scree",
+          "ramp": "Cut stone",
+          "pixels": 1158
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 25
+        },
+        {
+          "hex": "#404C53",
+          "name": "Cold Ashlar",
+          "ramp": "Cut stone",
+          "pixels": 9
+        },
+        {
+          "hex": "#B8BCC5",
+          "name": "Snow Mid",
+          "ramp": "Snow",
+          "pixels": 7
+        }
+      ]
+    },
+    {
+      "slug": "hessian_230",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/hessian_230_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Dry grass / straw",
+        "Warm stone / sand",
+        "Gold / bronze",
+        "Old Yhlgori sandstone"
+      ],
+      "locked_ramp_colour_count": 13,
+      "unique_colour_count": 5,
+      "colours_used": [
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 11729,
+          "share": 0.7159
+        },
+        {
+          "hex": "#7C6954",
+          "name": "Yhlgori Sandstone",
+          "ramp": "Old Yhlgori sandstone",
+          "pixels": 2366,
+          "share": 0.1444
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 1964,
+          "share": 0.1199
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 171,
+          "share": 0.0104
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 154,
+          "share": 0.0094
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "hessian_230_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0044,
+      "roughness_source": "hessian_230_rough_1k.exr",
+      "files": {
+        "albedo": "hessian_230/hessian_230_albedo_128.png",
+        "normal_gl": "hessian_230/hessian_230_normal_gl_128.png",
+        "roughness": "hessian_230/hessian_230_roughness_128.png",
+        "displacement": "hessian_230/hessian_230_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.14,
+          0.8
+        ],
+        "albedo_128": [
+          1.05,
+          0.77
+        ],
+        "normal_128": [
+          0.97,
+          0.86
+        ]
+      }
+    },
+    {
+      "slug": "japanese_stone_wall",
+      "source_zip": "3d-baselines/textures/casimir_1k/japanese_stone_wall_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Granite greys",
+        "Black-blood silver",
+        "White / linen / hair",
+        "Cut stone"
+      ],
+      "locked_ramp_colour_count": 12,
+      "unique_colour_count": 6,
+      "colours_used": [
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 13142,
+          "share": 0.8021
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 2588,
+          "share": 0.158
+        },
+        {
+          "hex": "#9B9B93",
+          "name": "Hair Mid",
+          "ramp": "White / linen / hair",
+          "pixels": 570,
+          "share": 0.0348
+        },
+        {
+          "hex": "#A7A391",
+          "name": "Warm Silver",
+          "ramp": "Black-blood silver",
+          "pixels": 76,
+          "share": 0.0046
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 6,
+          "share": 0.0004
+        },
+        {
+          "hex": "#404C53",
+          "name": "Cold Ashlar",
+          "ramp": "Cut stone",
+          "pixels": 2,
+          "share": 0.0001
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "japanese_stone_wall_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0061,
+      "roughness_source": "japanese_stone_wall_rough_1k.exr",
+      "files": {
+        "albedo": "japanese_stone_wall/japanese_stone_wall_albedo_128.png",
+        "normal_gl": "japanese_stone_wall/japanese_stone_wall_normal_gl_128.png",
+        "roughness": "japanese_stone_wall/japanese_stone_wall_roughness_128.png",
+        "displacement": "japanese_stone_wall/japanese_stone_wall_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.94,
+          0.91
+        ],
+        "albedo_128": [
+          1.59,
+          0.55
+        ],
+        "normal_128": [
+          1.27,
+          0.66
+        ]
+      }
+    },
+    {
+      "slug": "leaves_forest_ground",
+      "source_zip": "3d-baselines/textures/casimir_1k/leaves_forest_ground_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Autumn / sunset oranges",
+        "Dry grass / straw",
+        "Gold / bronze",
+        "Warm stone / sand"
+      ],
+      "locked_ramp_colour_count": 16,
+      "unique_colour_count": 14,
+      "colours_used": [
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 3193,
+          "share": 0.1949
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 2786,
+          "share": 0.17
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 2757,
+          "share": 0.1683
+        },
+        {
+          "hex": "#563B1D",
+          "name": "Sunset Shade",
+          "ramp": "Autumn / sunset oranges",
+          "pixels": 2655,
+          "share": 0.162
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 1754,
+          "share": 0.1071
+        },
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 864,
+          "share": 0.0527
+        },
+        {
+          "hex": "#3F2517",
+          "name": "Bronze Dark",
+          "ramp": "Gold / bronze",
+          "pixels": 831,
+          "share": 0.0507
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 788,
+          "share": 0.0481
+        },
+        {
+          "hex": "#BB6222",
+          "name": "Sunset Mid",
+          "ramp": "Autumn / sunset oranges",
+          "pixels": 411,
+          "share": 0.0251
+        },
+        {
+          "hex": "#BD9B68",
+          "name": "Straw Lit",
+          "ramp": "Dry grass / straw",
+          "pixels": 197,
+          "share": 0.012
+        },
+        {
+          "hex": "#2E2117",
+          "name": "Canyon Shade",
+          "ramp": "Warm stone / sand",
+          "pixels": 84,
+          "share": 0.0051
+        },
+        {
+          "hex": "#D6AA5C",
+          "name": "Star Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 34,
+          "share": 0.0021
+        },
+        {
+          "hex": "#E5C695",
+          "name": "Sunset Gold",
+          "ramp": "Autumn / sunset oranges",
+          "pixels": 17,
+          "share": 0.001
+        },
+        {
+          "hex": "#E58334",
+          "name": "Sunset Orange",
+          "ramp": "Autumn / sunset oranges",
+          "pixels": 13,
+          "share": 0.0008
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "leaves_forest_ground_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0059,
+      "roughness_source": "leaves_forest_ground_rough_1k.exr",
+      "files": {
+        "albedo": "leaves_forest_ground/leaves_forest_ground_albedo_128.png",
+        "normal_gl": "leaves_forest_ground/leaves_forest_ground_normal_gl_128.png",
+        "roughness": "leaves_forest_ground/leaves_forest_ground_roughness_128.png",
+        "displacement": "leaves_forest_ground/leaves_forest_ground_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.89,
+          0.9
+        ],
+        "albedo_128": [
+          0.78,
+          0.92
+        ],
+        "normal_128": [
+          0.96,
+          0.94
+        ]
+      }
+    },
+    {
+      "slug": "lichen_rock",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/lichen_rock_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Granite greys",
+        "Night black / void",
+        "Meadow and grass",
+        "Warm stone / sand"
+      ],
+      "locked_ramp_colour_count": 14,
+      "unique_colour_count": 10,
+      "colours_used": [
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 6033,
+          "share": 0.3682
+        },
+        {
+          "hex": "#2E2117",
+          "name": "Canyon Shade",
+          "ramp": "Warm stone / sand",
+          "pixels": 5915,
+          "share": 0.361
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 2153,
+          "share": 0.1314
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 1369,
+          "share": 0.0836
+        },
+        {
+          "hex": "#1D1C1D",
+          "name": "Charcoal",
+          "ramp": "Night black / void",
+          "pixels": 442,
+          "share": 0.027
+        },
+        {
+          "hex": "#3A3F31",
+          "name": "Grass Shade",
+          "ramp": "Meadow and grass",
+          "pixels": 203,
+          "share": 0.0124
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 150,
+          "share": 0.0092
+        },
+        {
+          "hex": "#171718",
+          "name": "Lace Black",
+          "ramp": "Night black / void",
+          "pixels": 112,
+          "share": 0.0068
+        },
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 6,
+          "share": 0.0004
+        },
+        {
+          "hex": "#0D0A0B",
+          "name": "Warm Black",
+          "ramp": "Night black / void",
+          "pixels": 1,
+          "share": 0.0001
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "lichen_rock_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0055,
+      "roughness_source": "lichen_rock_rough_1k.exr",
+      "files": {
+        "albedo": "lichen_rock/lichen_rock_albedo_128.png",
+        "normal_gl": "lichen_rock/lichen_rock_normal_gl_128.png",
+        "roughness": "lichen_rock/lichen_rock_roughness_128.png",
+        "displacement": "lichen_rock/lichen_rock_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.95,
+          1.07
+        ],
+        "albedo_128": [
+          0.91,
+          1.07
+        ],
+        "normal_128": [
+          0.9,
+          1.21
+        ]
+      }
+    },
+    {
+      "slug": "medieval_wood",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/medieval_wood_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Granite greys",
+        "Old Yhlgori sandstone",
+        "Warm stone / sand",
+        "Black-blood silver"
+      ],
+      "locked_ramp_colour_count": 11,
+      "unique_colour_count": 9,
+      "colours_used": [
+        {
+          "hex": "#7C6954",
+          "name": "Yhlgori Sandstone",
+          "ramp": "Old Yhlgori sandstone",
+          "pixels": 6290,
+          "share": 0.3839
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 2492,
+          "share": 0.1521
+        },
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 2422,
+          "share": 0.1478
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 2164,
+          "share": 0.1321
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 2093,
+          "share": 0.1277
+        },
+        {
+          "hex": "#2E2117",
+          "name": "Canyon Shade",
+          "ramp": "Warm stone / sand",
+          "pixels": 420,
+          "share": 0.0256
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 393,
+          "share": 0.024
+        },
+        {
+          "hex": "#2E383E",
+          "name": "Silver Shade",
+          "ramp": "Black-blood silver",
+          "pixels": 104,
+          "share": 0.0063
+        },
+        {
+          "hex": "#A7A391",
+          "name": "Warm Silver",
+          "ramp": "Black-blood silver",
+          "pixels": 6,
+          "share": 0.0004
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "medieval_wood_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0058,
+      "roughness_source": "medieval_wood_rough_1k.jpg",
+      "files": {
+        "albedo": "medieval_wood/medieval_wood_albedo_128.png",
+        "normal_gl": "medieval_wood/medieval_wood_normal_gl_128.png",
+        "roughness": "medieval_wood/medieval_wood_roughness_128.png",
+        "displacement": "medieval_wood/medieval_wood_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.72,
+          1.01
+        ],
+        "albedo_128": [
+          1.32,
+          0.86
+        ],
+        "normal_128": [
+          2.0,
+          0.62
+        ]
+      }
+    },
+    {
+      "slug": "monastery_stone_floor",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/monastery_stone_floor_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Granite greys",
+        "Warm stone / sand",
+        "Old Yhlgori sandstone",
+        "Cut stone"
+      ],
+      "locked_ramp_colour_count": 9,
+      "unique_colour_count": 7,
+      "colours_used": [
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 7238,
+          "share": 0.4418
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 6215,
+          "share": 0.3793
+        },
+        {
+          "hex": "#7C6954",
+          "name": "Yhlgori Sandstone",
+          "ramp": "Old Yhlgori sandstone",
+          "pixels": 2087,
+          "share": 0.1274
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 479,
+          "share": 0.0292
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 254,
+          "share": 0.0155
+        },
+        {
+          "hex": "#404C53",
+          "name": "Cold Ashlar",
+          "ramp": "Cut stone",
+          "pixels": 74,
+          "share": 0.0045
+        },
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 37,
+          "share": 0.0023
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "monastery_stone_floor_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0057,
+      "roughness_source": "monastery_stone_floor_rough_1k.exr",
+      "files": {
+        "albedo": "monastery_stone_floor/monastery_stone_floor_albedo_128.png",
+        "normal_gl": "monastery_stone_floor/monastery_stone_floor_normal_gl_128.png",
+        "roughness": "monastery_stone_floor/monastery_stone_floor_roughness_128.png",
+        "displacement": "monastery_stone_floor/monastery_stone_floor_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.99,
+          0.9
+        ],
+        "albedo_128": [
+          0.86,
+          0.86
+        ],
+        "normal_128": [
+          0.98,
+          0.85
+        ]
+      }
+    },
+    {
+      "slug": "mud_cracked_dry_riverbed_002",
+      "source_zip": "3d-baselines/textures/casimir_1k/mud_cracked_dry_riverbed_002_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Warm stone / sand",
+        "Dry grass / straw",
+        "Old Yhlgori sandstone",
+        "Gold / bronze"
+      ],
+      "locked_ramp_colour_count": 13,
+      "unique_colour_count": 4,
+      "colours_used": [
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 13873,
+          "share": 0.8467
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 1506,
+          "share": 0.0919
+        },
+        {
+          "hex": "#7C6954",
+          "name": "Yhlgori Sandstone",
+          "ramp": "Old Yhlgori sandstone",
+          "pixels": 1000,
+          "share": 0.061
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 5,
+          "share": 0.0003
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "mud_cracked_dry_riverbed_002_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0063,
+      "roughness_source": "mud_cracked_dry_riverbed_002_rough_1k.exr",
+      "files": {
+        "albedo": "mud_cracked_dry_riverbed_002/mud_cracked_dry_riverbed_002_albedo_128.png",
+        "normal_gl": "mud_cracked_dry_riverbed_002/mud_cracked_dry_riverbed_002_normal_gl_128.png",
+        "roughness": "mud_cracked_dry_riverbed_002/mud_cracked_dry_riverbed_002_roughness_128.png",
+        "displacement": "mud_cracked_dry_riverbed_002/mud_cracked_dry_riverbed_002_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.06,
+          1.0
+        ],
+        "albedo_128": [
+          1.0,
+          1.02
+        ],
+        "normal_128": [
+          1.08,
+          1.12
+        ]
+      }
+    },
+    {
+      "slug": "park_dirt",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/park_dirt_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Dry grass / straw",
+        "Warm stone / sand",
+        "Gold / bronze",
+        "Meadow and grass"
+      ],
+      "locked_ramp_colour_count": 16,
+      "unique_colour_count": 8,
+      "colours_used": [
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 9569,
+          "share": 0.584
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 6198,
+          "share": 0.3783
+        },
+        {
+          "hex": "#56593B",
+          "name": "Grass Mid",
+          "ramp": "Meadow and grass",
+          "pixels": 224,
+          "share": 0.0137
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 211,
+          "share": 0.0129
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 157,
+          "share": 0.0096
+        },
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 17,
+          "share": 0.001
+        },
+        {
+          "hex": "#3A3F31",
+          "name": "Grass Shade",
+          "ramp": "Meadow and grass",
+          "pixels": 5,
+          "share": 0.0003
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 3,
+          "share": 0.0002
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "park_dirt_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0044,
+      "roughness_source": "park_dirt_rough_1k.exr",
+      "files": {
+        "albedo": "park_dirt/park_dirt_albedo_128.png",
+        "normal_gl": "park_dirt/park_dirt_normal_gl_128.png",
+        "roughness": "park_dirt/park_dirt_roughness_128.png",
+        "displacement": "park_dirt/park_dirt_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.01,
+          1.07
+        ],
+        "albedo_128": [
+          0.67,
+          1.07
+        ],
+        "normal_128": [
+          1.0,
+          1.15
+        ]
+      }
+    },
+    {
+      "slug": "reed_roof_03",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/reed_roof_03_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Dry grass / straw",
+        "Warm stone / sand",
+        "Gold / bronze",
+        "Limestone / sandstone (extension)"
+      ],
+      "locked_ramp_colour_count": 14,
+      "unique_colour_count": 8,
+      "colours_used": [
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 6957,
+          "share": 0.4246
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 6381,
+          "share": 0.3895
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 1511,
+          "share": 0.0922
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 1278,
+          "share": 0.078
+        },
+        {
+          "hex": "#BFA991",
+          "name": "Lime Lit",
+          "ramp": "Limestone / sandstone (extension)",
+          "pixels": 240,
+          "share": 0.0146
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 11,
+          "share": 0.0007
+        },
+        {
+          "hex": "#E6D2B6",
+          "name": "Lime Pale",
+          "ramp": "Limestone / sandstone (extension)",
+          "pixels": 5,
+          "share": 0.0003
+        },
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 1,
+          "share": 0.0001
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "reed_roof_03_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0052,
+      "roughness_source": "reed_roof_03_rough_1k.jpg",
+      "files": {
+        "albedo": "reed_roof_03/reed_roof_03_albedo_128.png",
+        "normal_gl": "reed_roof_03/reed_roof_03_normal_gl_128.png",
+        "roughness": "reed_roof_03/reed_roof_03_roughness_128.png",
+        "displacement": "reed_roof_03/reed_roof_03_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.75,
+          6.3
+        ],
+        "albedo_128": [
+          0.77,
+          7.96
+        ],
+        "normal_128": [
+          0.93,
+          1.98
+        ]
+      }
+    },
+    {
+      "slug": "rock_embedded_floor",
+      "source_zip": "3d-baselines/textures/casimir_1k/rock_embedded_floor_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Granite greys",
+        "Warm stone / sand",
+        "Gold / bronze",
+        "Night black / void"
+      ],
+      "locked_ramp_colour_count": 15,
+      "unique_colour_count": 6,
+      "colours_used": [
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 9309,
+          "share": 0.5682
+        },
+        {
+          "hex": "#3F2517",
+          "name": "Bronze Dark",
+          "ramp": "Gold / bronze",
+          "pixels": 5166,
+          "share": 0.3153
+        },
+        {
+          "hex": "#2E2117",
+          "name": "Canyon Shade",
+          "ramp": "Warm stone / sand",
+          "pixels": 1742,
+          "share": 0.1063
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 143,
+          "share": 0.0087
+        },
+        {
+          "hex": "#1D1C1D",
+          "name": "Charcoal",
+          "ramp": "Night black / void",
+          "pixels": 23,
+          "share": 0.0014
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 1,
+          "share": 0.0001
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "rock_embedded_floor_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.005,
+      "roughness_source": "rock_embedded_floor_rough_1k.exr",
+      "files": {
+        "albedo": "rock_embedded_floor/rock_embedded_floor_albedo_128.png",
+        "normal_gl": "rock_embedded_floor/rock_embedded_floor_normal_gl_128.png",
+        "roughness": "rock_embedded_floor/rock_embedded_floor_roughness_128.png",
+        "displacement": "rock_embedded_floor/rock_embedded_floor_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.98,
+          0.96
+        ],
+        "albedo_128": [
+          0.65,
+          0.33
+        ],
+        "normal_128": [
+          0.92,
+          0.81
+        ]
+      }
+    },
+    {
+      "slug": "rocky_terrain_02",
+      "source_zip": "3d-baselines/textures/casimir_1k/rocky_terrain_02_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Meadow and grass",
+        "Conifer greens",
+        "Basin greens (river-basin grass)",
+        "Dry grass / straw"
+      ],
+      "locked_ramp_colour_count": 16,
+      "unique_colour_count": 6,
+      "colours_used": [
+        {
+          "hex": "#404629",
+          "name": "Needle Mid",
+          "ramp": "Conifer greens",
+          "pixels": 8679,
+          "share": 0.5297
+        },
+        {
+          "hex": "#545B35",
+          "name": "Needle Lit",
+          "ramp": "Conifer greens",
+          "pixels": 4641,
+          "share": 0.2833
+        },
+        {
+          "hex": "#56593B",
+          "name": "Grass Mid",
+          "ramp": "Meadow and grass",
+          "pixels": 1717,
+          "share": 0.1048
+        },
+        {
+          "hex": "#2D4C19",
+          "name": "Basin Green Shade",
+          "ramp": "Basin greens (river-basin grass)",
+          "pixels": 1162,
+          "share": 0.0709
+        },
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 134,
+          "share": 0.0082
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 51,
+          "share": 0.0031
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "rocky_terrain_02_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0048,
+      "roughness_source": "rocky_terrain_02_rough_1k.exr",
+      "files": {
+        "albedo": "rocky_terrain_02/rocky_terrain_02_albedo_128.png",
+        "normal_gl": "rocky_terrain_02/rocky_terrain_02_normal_gl_128.png",
+        "roughness": "rocky_terrain_02/rocky_terrain_02_roughness_128.png",
+        "displacement": "rocky_terrain_02/rocky_terrain_02_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.97,
+          1.0
+        ],
+        "albedo_128": [
+          1.05,
+          1.01
+        ],
+        "normal_128": [
+          0.9,
+          1.16
+        ]
+      }
+    },
+    {
+      "slug": "rocky_trail_02",
+      "source_zip": "3d-baselines/textures/casimir_1k/rocky_trail_02_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Warm stone / sand",
+        "Dry grass / straw",
+        "Old Yhlgori sandstone",
+        "Gold / bronze"
+      ],
+      "locked_ramp_colour_count": 13,
+      "unique_colour_count": 5,
+      "colours_used": [
+        {
+          "hex": "#7C6954",
+          "name": "Yhlgori Sandstone",
+          "ramp": "Old Yhlgori sandstone",
+          "pixels": 8985,
+          "share": 0.5484
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 6066,
+          "share": 0.3702
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 1281,
+          "share": 0.0782
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 47,
+          "share": 0.0029
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 5,
+          "share": 0.0003
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "rocky_trail_02_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0052,
+      "roughness_source": "rocky_trail_02_rough_1k.exr",
+      "files": {
+        "albedo": "rocky_trail_02/rocky_trail_02_albedo_128.png",
+        "normal_gl": "rocky_trail_02/rocky_trail_02_normal_gl_128.png",
+        "roughness": "rocky_trail_02/rocky_trail_02_roughness_128.png",
+        "displacement": "rocky_trail_02/rocky_trail_02_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.92,
+          0.94
+        ],
+        "albedo_128": [
+          1.17,
+          0.95
+        ],
+        "normal_128": [
+          0.85,
+          0.89
+        ]
+      }
+    },
+    {
+      "slug": "rust_coarse_01",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/rust_coarse_01_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Gold / bronze",
+        "Autumn / sunset oranges",
+        "Torchlight",
+        "Warm stone / sand"
+      ],
+      "locked_ramp_colour_count": 15,
+      "unique_colour_count": 6,
+      "colours_used": [
+        {
+          "hex": "#563B1D",
+          "name": "Sunset Shade",
+          "ramp": "Autumn / sunset oranges",
+          "pixels": 8268,
+          "share": 0.5046
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 6428,
+          "share": 0.3923
+        },
+        {
+          "hex": "#803518",
+          "name": "Flame Mid",
+          "ramp": "Torchlight",
+          "pixels": 720,
+          "share": 0.0439
+        },
+        {
+          "hex": "#3F2517",
+          "name": "Bronze Dark",
+          "ramp": "Gold / bronze",
+          "pixels": 509,
+          "share": 0.0311
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 456,
+          "share": 0.0278
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 3,
+          "share": 0.0002
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "rust_coarse_01_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0039,
+      "roughness_source": "rust_coarse_01_rough_1k.exr",
+      "files": {
+        "albedo": "rust_coarse_01/rust_coarse_01_albedo_128.png",
+        "normal_gl": "rust_coarse_01/rust_coarse_01_normal_gl_128.png",
+        "roughness": "rust_coarse_01/rust_coarse_01_roughness_128.png",
+        "displacement": "rust_coarse_01/rust_coarse_01_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.9,
+          0.97
+        ],
+        "albedo_128": [
+          0.36,
+          1.44
+        ],
+        "normal_128": [
+          0.73,
+          0.86
+        ]
+      }
+    },
+    {
+      "slug": "rustic_stone_wall",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/rustic_stone_wall_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Granite greys",
+        "Warm stone / sand",
+        "Old Yhlgori sandstone",
+        "Cut stone"
+      ],
+      "locked_ramp_colour_count": 9,
+      "unique_colour_count": 6,
+      "colours_used": [
+        {
+          "hex": "#7C6954",
+          "name": "Yhlgori Sandstone",
+          "ramp": "Old Yhlgori sandstone",
+          "pixels": 9668,
+          "share": 0.5901
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 4176,
+          "share": 0.2549
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 1917,
+          "share": 0.117
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 390,
+          "share": 0.0238
+        },
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 189,
+          "share": 0.0115
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 44,
+          "share": 0.0027
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "rustic_stone_wall_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0057,
+      "roughness_source": "rustic_stone_wall_rough_1k.exr",
+      "files": {
+        "albedo": "rustic_stone_wall/rustic_stone_wall_albedo_128.png",
+        "normal_gl": "rustic_stone_wall/rustic_stone_wall_normal_gl_128.png",
+        "roughness": "rustic_stone_wall/rustic_stone_wall_roughness_128.png",
+        "displacement": "rustic_stone_wall/rustic_stone_wall_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.88,
+          0.86
+        ],
+        "albedo_128": [
+          0.63,
+          0.81
+        ],
+        "normal_128": [
+          0.88,
+          0.78
+        ]
+      }
+    },
+    {
+      "slug": "sand_01",
+      "source_zip": "3d-baselines/textures/casimir_1k/sand_01_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Dry grass / straw",
+        "Gold / bronze",
+        "Limestone / sandstone (extension)",
+        "Warm stone / sand"
+      ],
+      "locked_ramp_colour_count": 14,
+      "unique_colour_count": 8,
+      "colours_used": [
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 12367,
+          "share": 0.7548
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 2860,
+          "share": 0.1746
+        },
+        {
+          "hex": "#BFA991",
+          "name": "Lime Lit",
+          "ramp": "Limestone / sandstone (extension)",
+          "pixels": 916,
+          "share": 0.0559
+        },
+        {
+          "hex": "#BD9B68",
+          "name": "Straw Lit",
+          "ramp": "Dry grass / straw",
+          "pixels": 140,
+          "share": 0.0085
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 78,
+          "share": 0.0048
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 15,
+          "share": 0.0009
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 5,
+          "share": 0.0003
+        },
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 3,
+          "share": 0.0002
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "sand_01_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0055,
+      "roughness_source": "sand_01_rough_1k.jpg",
+      "files": {
+        "albedo": "sand_01/sand_01_albedo_128.png",
+        "normal_gl": "sand_01/sand_01_normal_gl_128.png",
+        "roughness": "sand_01/sand_01_roughness_128.png",
+        "displacement": "sand_01/sand_01_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.51,
+          1.43
+        ],
+        "albedo_128": [
+          1.4,
+          1.12
+        ],
+        "normal_128": [
+          1.12,
+          1.29
+        ]
+      }
+    },
+    {
+      "slug": "sandstone_blocks_05",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/sandstone_blocks_05_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Warm stone / sand",
+        "Limestone / sandstone (extension)",
+        "Old Yhlgori sandstone",
+        "Gold / bronze"
+      ],
+      "locked_ramp_colour_count": 11,
+      "unique_colour_count": 10,
+      "colours_used": [
+        {
+          "hex": "#BFA991",
+          "name": "Lime Lit",
+          "ramp": "Limestone / sandstone (extension)",
+          "pixels": 7041,
+          "share": 0.4297
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 4974,
+          "share": 0.3036
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 2455,
+          "share": 0.1498
+        },
+        {
+          "hex": "#E6D2B6",
+          "name": "Lime Pale",
+          "ramp": "Limestone / sandstone (extension)",
+          "pixels": 850,
+          "share": 0.0519
+        },
+        {
+          "hex": "#7C6954",
+          "name": "Yhlgori Sandstone",
+          "ramp": "Old Yhlgori sandstone",
+          "pixels": 731,
+          "share": 0.0446
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 239,
+          "share": 0.0146
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 70,
+          "share": 0.0043
+        },
+        {
+          "hex": "#3F2517",
+          "name": "Bronze Dark",
+          "ramp": "Gold / bronze",
+          "pixels": 16,
+          "share": 0.001
+        },
+        {
+          "hex": "#2E2117",
+          "name": "Canyon Shade",
+          "ramp": "Warm stone / sand",
+          "pixels": 5,
+          "share": 0.0003
+        },
+        {
+          "hex": "#D6AA5C",
+          "name": "Star Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 3,
+          "share": 0.0002
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "sandstone_blocks_05_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0058,
+      "roughness_source": "sandstone_blocks_05_rough_1k.jpg",
+      "files": {
+        "albedo": "sandstone_blocks_05/sandstone_blocks_05_albedo_128.png",
+        "normal_gl": "sandstone_blocks_05/sandstone_blocks_05_normal_gl_128.png",
+        "roughness": "sandstone_blocks_05/sandstone_blocks_05_roughness_128.png",
+        "displacement": "sandstone_blocks_05/sandstone_blocks_05_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.1,
+          0.82
+        ],
+        "albedo_128": [
+          0.7,
+          1.03
+        ],
+        "normal_128": [
+          0.87,
+          0.89
+        ]
+      }
+    },
+    {
+      "slug": "snow_02",
+      "source_zip": "3d-baselines/textures/casimir_1k/snow_02_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Snow",
+        "White / linen / hair",
+        "Atmospheric haze / distance"
+      ],
+      "locked_ramp_colour_count": 9,
+      "unique_colour_count": 4,
+      "colours_used": [
+        {
+          "hex": "#9B9B93",
+          "name": "Hair Mid",
+          "ramp": "White / linen / hair",
+          "pixels": 14378,
+          "share": 0.8776
+        },
+        {
+          "hex": "#B8BCC5",
+          "name": "Snow Mid",
+          "ramp": "Snow",
+          "pixels": 1843,
+          "share": 0.1125
+        },
+        {
+          "hex": "#61829D",
+          "name": "Distance Blue",
+          "ramp": "Atmospheric haze / distance",
+          "pixels": 133,
+          "share": 0.0081
+        },
+        {
+          "hex": "#555862",
+          "name": "Mid Ridge",
+          "ramp": "Atmospheric haze / distance",
+          "pixels": 30,
+          "share": 0.0018
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "snow_02_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0054,
+      "roughness_source": "snow_02_rough_1k.jpg",
+      "files": {
+        "albedo": "snow_02/snow_02_albedo_128.png",
+        "normal_gl": "snow_02/snow_02_normal_gl_128.png",
+        "roughness": "snow_02/snow_02_roughness_128.png",
+        "displacement": "snow_02/snow_02_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.27,
+          1.12
+        ],
+        "albedo_128": [
+          1.18,
+          0.87
+        ],
+        "normal_128": [
+          1.11,
+          1.06
+        ]
+      }
+    },
+    {
+      "slug": "snow_rock_012",
+      "source_provider": "ambientcg",
+      "source_asset_id": "Snow012",
+      "source_zip": "3d-baselines/textures/gap_5_1k/Snow012_1K-PNG.zip",
+      "palette_version": "2.4",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Snow",
+        "Cut stone",
+        "Granite greys",
+        "White / linen / hair"
+      ],
+      "locked_ramp_colour_count": 11,
+      "unique_colour_count": 11,
+      "palette_compliant": true,
+      "seam_ratio_xy": [
+        1.13,
+        1.07
+      ],
+      "normal_source": "Snow012_1K-PNG_NormalGL.png",
+      "normal_max_unit_err": 0.00486,
+      "roughness_source": "Snow012_1K-PNG_Roughness.png",
+      "roughness_mean": 0.446,
+      "biome_note": "Snow-and-rock transition for vin_vonelhyl (uses Alpine Scree #83888E)",
+      "files": {
+        "albedo": "snow_rock_012/snow_rock_012_albedo_128.png",
+        "normal_gl": "snow_rock_012/snow_rock_012_normal_gl_128.png",
+        "roughness": "snow_rock_012/snow_rock_012_roughness_128.png",
+        "displacement": "snow_rock_012/snow_rock_012_disp_128.png"
+      },
+      "colours": [
+        {
+          "hex": "#B8BCC5",
+          "name": "Snow Mid",
+          "ramp": "Snow",
+          "pixels": 3831
+        },
+        {
+          "hex": "#9B9B93",
+          "name": "Hair Mid",
+          "ramp": "White / linen / hair",
+          "pixels": 2251
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 2141
+        },
+        {
+          "hex": "#C9D0DE",
+          "name": "Snow Lit",
+          "ramp": "Snow",
+          "pixels": 2040
+        },
+        {
+          "hex": "#1D2729",
+          "name": "Cliff Teal",
+          "ramp": "Cut stone",
+          "pixels": 1814
+        },
+        {
+          "hex": "#83888E",
+          "name": "Alpine Scree",
+          "ramp": "Cut stone",
+          "pixels": 1340
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 1231
+        },
+        {
+          "hex": "#BDCECC",
+          "name": "Pale Silver",
+          "ramp": "White / linen / hair",
+          "pixels": 1196
+        },
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 311
+        },
+        {
+          "hex": "#404C53",
+          "name": "Cold Ashlar",
+          "ramp": "Cut stone",
+          "pixels": 172
+        },
+        {
+          "hex": "#EBEADC",
+          "name": "Ivory",
+          "ramp": "White / linen / hair",
+          "pixels": 57
+        }
+      ]
+    },
+    {
+      "slug": "stone_brick_wall_001",
+      "source_zip": "3d-baselines/textures/casimir_1k/stone_brick_wall_001_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Warm stone / sand",
+        "Gold / bronze",
+        "Dry grass / straw",
+        "Granite greys"
+      ],
+      "locked_ramp_colour_count": 15,
+      "unique_colour_count": 10,
+      "colours_used": [
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 8968,
+          "share": 0.5474
+        },
+        {
+          "hex": "#3F3C2F",
+          "name": "Granite Shade",
+          "ramp": "Granite greys",
+          "pixels": 4205,
+          "share": 0.2567
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 1414,
+          "share": 0.0863
+        },
+        {
+          "hex": "#644329",
+          "name": "Antique Bronze",
+          "ramp": "Gold / bronze",
+          "pixels": 1015,
+          "share": 0.062
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 370,
+          "share": 0.0226
+        },
+        {
+          "hex": "#3F2517",
+          "name": "Bronze Dark",
+          "ramp": "Gold / bronze",
+          "pixels": 337,
+          "share": 0.0206
+        },
+        {
+          "hex": "#2E2117",
+          "name": "Canyon Shade",
+          "ramp": "Warm stone / sand",
+          "pixels": 68,
+          "share": 0.0042
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 4,
+          "share": 0.0002
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 2,
+          "share": 0.0001
+        },
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 1,
+          "share": 0.0001
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "stone_brick_wall_001_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0055,
+      "roughness_source": "stone_brick_wall_001_rough_1k.jpg",
+      "files": {
+        "albedo": "stone_brick_wall_001/stone_brick_wall_001_albedo_128.png",
+        "normal_gl": "stone_brick_wall_001/stone_brick_wall_001_normal_gl_128.png",
+        "roughness": "stone_brick_wall_001/stone_brick_wall_001_roughness_128.png",
+        "displacement": "stone_brick_wall_001/stone_brick_wall_001_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          1.16,
+          0.98
+        ],
+        "albedo_128": [
+          0.82,
+          1.58
+        ],
+        "normal_128": [
+          0.84,
+          1.42
+        ]
+      }
+    },
+    {
+      "slug": "withered_grass",
+      "source_zip": "3d-baselines/textures/polyhaven_1k/withered_grass_1k.blend.zip",
+      "recipe": "A - crisp ramp-locked, no dither, 128x128",
+      "locked_ramps": [
+        "Dry grass / straw",
+        "Warm stone / sand",
+        "Gold / bronze",
+        "Limestone / sandstone (extension)"
+      ],
+      "locked_ramp_colour_count": 14,
+      "unique_colour_count": 5,
+      "colours_used": [
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 11659,
+          "share": 0.7116
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 2570,
+          "share": 0.1569
+        },
+        {
+          "hex": "#BFA991",
+          "name": "Lime Lit",
+          "ramp": "Limestone / sandstone (extension)",
+          "pixels": 1932,
+          "share": 0.1179
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 204,
+          "share": 0.0125
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 19,
+          "share": 0.0012
+        }
+      ],
+      "palette_v2_3_compliant": true,
+      "normal_source": "withered_grass_nor_gl_1k.exr",
+      "normal_max_unit_length_error_8bit": 0.0046,
+      "roughness_source": "withered_grass_rough_1k.exr",
+      "files": {
+        "albedo": "withered_grass/withered_grass_albedo_128.png",
+        "normal_gl": "withered_grass/withered_grass_normal_gl_128.png",
+        "roughness": "withered_grass/withered_grass_roughness_128.png",
+        "displacement": "withered_grass/withered_grass_disp_128.png"
+      },
+      "tiling_seam_ratio": {
+        "source_1k_albedo": [
+          0.98,
+          0.93
+        ],
+        "albedo_128": [
+          1.0,
+          0.7
+        ],
+        "normal_128": [
+          1.01,
+          1.08
+        ]
+      }
+    }
+  ],
+  "texture_count": 32
+}
