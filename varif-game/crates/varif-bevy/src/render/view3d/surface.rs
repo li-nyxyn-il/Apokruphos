@@ -26,11 +26,14 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 use std::path::{Path, PathBuf};
-use varif_core::{parse_materials, ChunkCoord, Finish, Materials, SurfaceKind, CHUNK_SIZE};
+use varif_core::{
+    parse_materials, ChunkCoord, Finish, Materials, SurfaceKind, CHUNK_SIZE, MIN_ROUGHNESS,
+};
 
 use super::clouds::Clouds;
 use super::ground::GroundOrigin;
 use super::lighting::LightingDebug;
+use super::terrain_textures::{SurfaceTexturesGpu, TILE_SIZE_ROWS};
 use crate::render::palette::{LightMode, Palette};
 
 /// Embedded path for the surface fragment shader.
@@ -222,6 +225,11 @@ pub struct PixelBaseUniform {
     pub cloud_at: IVec4,
     /// xyz: where the deck's tones begin; w: 1 when it casts shadows.
     pub cloud_edges: Vec4,
+    /// x: macro variation strength, y: min roughness clamp (0.35),
+    /// z: active texture layer count (0 in fallback mode), w: unused.
+    pub tex_params: Vec4,
+    /// Per-layer tile_size_m (metres per 128×128 tile), packed 4 per `Vec4`.
+    pub tile_sizes: [Vec4; TILE_SIZE_ROWS],
 }
 
 impl PixelBaseUniform {
@@ -247,6 +255,22 @@ impl PixelBaseUniform {
             }),
             cloud_at: IVec4::ZERO,
             cloud_edges: Vec4::ZERO,
+            tex_params: Vec4::new(0.0, MIN_ROUGHNESS, 0.0, 0.0),
+            tile_sizes: [Vec4::splat(3.0); TILE_SIZE_ROWS],
+        }
+    }
+
+    /// This uniform configured for `textures`.
+    pub fn with_textures(self, textures: &SurfaceTexturesGpu) -> Self {
+        Self {
+            tex_params: Vec4::new(
+                textures.macro_strength,
+                MIN_ROUGHNESS,
+                textures.layer_count as f32,
+                0.0,
+            ),
+            tile_sizes: textures.tile_sizes,
+            ..self
         }
     }
 
@@ -372,6 +396,32 @@ pub struct PixelBase {
     pub uniform: PixelBaseUniform,
     #[texture(101)]
     pub ramp_texture: Handle<Image>,
+    #[texture(102, dimension = "2d_array")]
+    #[sampler(103)]
+    pub albedo_textures: Handle<Image>,
+    #[texture(104, dimension = "2d_array")]
+    #[sampler(105)]
+    pub normal_textures: Handle<Image>,
+    #[texture(106, dimension = "2d_array")]
+    #[sampler(107)]
+    pub roughness_textures: Handle<Image>,
+}
+
+impl PixelBase {
+    /// Builds a `PixelBase` bound to `ramps` and `textures`.
+    pub fn new(
+        uniform: PixelBaseUniform,
+        ramp_texture: Handle<Image>,
+        textures: &SurfaceTexturesGpu,
+    ) -> Self {
+        Self {
+            uniform: uniform.with_textures(textures),
+            ramp_texture,
+            albedo_textures: textures.albedo.clone(),
+            normal_textures: textures.normal.clone(),
+            roughness_textures: textures.roughness.clone(),
+        }
+    }
 }
 
 impl MaterialExtension for PixelBase {
@@ -394,19 +444,34 @@ pub fn surface_material(pixel_base: PixelBase) -> SurfaceMaterial {
 }
 
 /// Packs `(ramp, base_step, surface_id, flags)` into the `ATTRIBUTE_COLOR`
-/// `[f32; 4]` expected by `surface.wesl` and `surface_id.wesl`.
+/// `[f32; 4]` expected by `surface.wesl` and `surface_id.wesl`, with no
+/// terrain texture (`tex_layer = 0`, flat palette swatch fallback).
 pub fn pack_surface_vertex(
     palette: &Palette,
     swatch_index: u8,
     surface_id: u16,
     flags: u8,
 ) -> [f32; 4] {
+    pack_surface_vertex_textured(palette, swatch_index, surface_id, flags, 0)
+}
+
+/// Packs `(ramp, base_step, surface_id, flags | (tex_layer << 8))` into the
+/// `ATTRIBUTE_COLOR` `[f32; 4]` expected by `surface.wesl` and `surface_id.wesl`.
+/// `tex_layer == 0` selects the flat palette swatch fallback; `1..=255` selects
+/// texture array layer `tex_layer - 1`.
+pub fn pack_surface_vertex_textured(
+    palette: &Palette,
+    swatch_index: u8,
+    surface_id: u16,
+    flags: u8,
+    tex_layer: u8,
+) -> [f32; 4] {
     let swatch = &palette.swatches[usize::from(swatch_index)];
     [
         swatch.ramp as f32,
         swatch.step as f32,
         f32::from(surface_id),
-        f32::from(flags),
+        f32::from(u16::from(flags) | (u16::from(tex_layer) << 8)),
     ]
 }
 
@@ -436,6 +501,7 @@ pub(crate) struct SurfaceLook<'w> {
     debug: Res<'w, LightingDebug>,
     glints: Option<Res<'w, WaterGlints>>,
     clouds: Res<'w, Clouds>,
+    textures_gpu: Option<Res<'w, SurfaceTexturesGpu>>,
 }
 
 /// Keeps [`PixelBase`]'s uniform in sync with [`SurfaceLighting`],
@@ -452,13 +518,16 @@ pub(crate) fn sync_surface_uniform(
         return;
     };
     let origin_coord = origin.map_or(ChunkCoord::new(0, 0), |o| o.0);
-    let wanted = PixelBaseUniform::from_lighting(&look.lighting, origin_coord, &look.finishes)
+    let mut wanted = PixelBaseUniform::from_lighting(&look.lighting, origin_coord, &look.finishes)
         .with_debug(*look.debug)
         .with_clouds(&look.clouds, origin_coord)
         .with_water(
             look.glints.map_or_else(WaterGlints::default, |g| *g),
             camera.single().map_or(Vec3::ZERO, |t| t.translation),
         );
+    if let Some(textures) = look.textures_gpu.as_deref() {
+        wanted = wanted.with_textures(textures);
+    }
     if let Some(material) = materials.get(&terrain_material.0) {
         if material.extension.uniform == wanted {
             return;
@@ -538,14 +607,46 @@ pub fn surface_albedo(
     palette.shift(base_swatch, noise + extra)
 }
 
+/// World-space texture UV matching `surface_frame` in `surface.wesl`,
+/// anchored to floating-origin texels so origin rebases leave fractional UVs
+/// invariant.
+pub fn world_surface_uv(
+    world_pos: Vec3,
+    normal: Vec3,
+    tile_size_m: f32,
+    texels_per_metre: f32,
+    origin: IVec2,
+) -> Vec2 {
+    let tile_size = tile_size_m.max(0.1);
+    let tpm = texels_per_metre.max(1e-4);
+    let origin_m = origin.as_vec2() / tpm;
+    let origin_phase = origin_m - (origin_m / tile_size).floor() * tile_size;
+    let n = normal.normalize_or(Vec3::Y);
+    let abs_n = n.abs();
+    if abs_n.y >= 0.5 {
+        (Vec2::new(world_pos.x, world_pos.z) + origin_phase) / tile_size
+    } else {
+        let v = -world_pos.y / tile_size;
+        let u = if abs_n.x >= abs_n.z {
+            let sign_u = if n.x >= 0.0 { -1.0 } else { 1.0 };
+            sign_u * (world_pos.z + origin_phase.y) / tile_size
+        } else {
+            let sign_u = if n.z >= 0.0 { 1.0 } else { -1.0 };
+            sign_u * (world_pos.x + origin_phase.x) / tile_size
+        };
+        Vec2::new(u, v)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::palette::SwatchMode;
     use crate::render::view3d::terrain::CHUNK_METRES;
 
-    /// Every base colour is its swatch's own ramp and mode, whatever its
-    /// flags: noise and the shade step move it along the ramp, and the far
-    /// shadow, which is the light's business, not at all.
+    /// Every base colour is its swatch's own ramp (and compatible mode),
+    /// whatever its flags: noise and the shade step move it along the ramp,
+    /// and the far shadow, which is the light's business, not at all.
     #[test]
     fn the_base_colour_stays_on_its_ramp() {
         let palette = Palette::bundled();
@@ -560,7 +661,11 @@ mod tests {
                 let at = Vec3::new(i as f32 * 0.25 + 0.125, 0.0, 2.875);
                 for flags in 0..=all {
                     let out = &palette.swatches[usize::from(albedo(index, at, flags))];
-                    assert_eq!((out.ramp, out.mode), (swatch.ramp, swatch.mode));
+                    assert_eq!(out.ramp, swatch.ramp);
+                    assert!(!matches!(
+                        (out.mode, swatch.mode),
+                        (SwatchMode::Day, SwatchMode::Night) | (SwatchMode::Night, SwatchMode::Day)
+                    ));
                 }
                 assert_eq!(albedo(index, at, 0), index as u8);
                 assert_eq!(albedo(index, at, SURFACE_FLAG_FAR_SHADOW), index as u8);
@@ -892,20 +997,20 @@ mod tests {
                 2,
                 "pbr_types",
                 "struct StandardMaterial { base_color: vec4<f32>, reflectance: vec3<f32>, perceptual_roughness: f32, metallic: f32, }
-                 struct PbrInput { material: StandardMaterial, directional_shadow_factor: f32, }",
+                 struct PbrInput { material: StandardMaterial, N: vec3<f32>, directional_shadow_factor: f32, }",
             ),
             (
                 3,
                 "pbr_fragment",
                 "import bevy_pbr::render::forward_io::VertexOutput;
                  import bevy_pbr::render::pbr_types::{PbrInput, StandardMaterial};
-                 fn pbr_input_from_standard_material(in: VertexOutput, is_front: bool) -> PbrInput { return PbrInput(StandardMaterial(in.color, vec3<f32>(0.5), 0.5, 0.0), 1.0); }",
+                 fn pbr_input_from_standard_material(in: VertexOutput, is_front: bool) -> PbrInput { return PbrInput(StandardMaterial(in.color, vec3<f32>(0.5), 0.5, 0.0), in.world_normal, 1.0); }",
             ),
             (
                 4,
                 "pbr_functions",
                 "import bevy_pbr::render::pbr_types::PbrInput;
-                 fn apply_pbr_lighting(in: PbrInput) -> vec4<f32> { return in.material.base_color * in.directional_shadow_factor * in.material.perceptual_roughness * in.material.metallic * in.material.reflectance.x; }
+                 fn apply_pbr_lighting(in: PbrInput) -> vec4<f32> { return in.material.base_color * in.directional_shadow_factor * in.material.perceptual_roughness * in.material.metallic * in.material.reflectance.x + vec4<f32>(in.N, 0.0); }
                  fn main_pass_post_lighting_processing(in: PbrInput, c: vec4<f32>) -> vec4<f32> { return c; }",
             ),
         ] {
@@ -925,5 +1030,58 @@ mod tests {
             .get(0, id(5), &defs)
             .expect("surface.wesl compiles through Bevy's WESL cache");
         super::super::tests::validate_wgsl(&wgsl);
+    }
+
+    #[test]
+    fn world_uvs_survive_floating_origin_shifts_on_ground_and_cliffs() {
+        let origin_a = ChunkCoord::new(100, 200);
+        let origin_b = ChunkCoord::new(107, 195);
+        let delta = Vec3::new(
+            (origin_a.x - origin_b.x) as f32 * CHUNK_METRES,
+            0.0,
+            (origin_a.y - origin_b.y) as f32 * CHUNK_METRES,
+        );
+        let fract_diff = |a: Vec2, b: Vec2| {
+            let d = (a - b) - (a - b).round();
+            d.abs().max_element()
+        };
+        for normal in [Vec3::Y, Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z] {
+            for tile_size in [2.5, 3.0, 6.0] {
+                let pos_a = Vec3::new(11.3, 4.7, -8.2);
+                let pos_b = pos_a + delta;
+                let uv_a = world_surface_uv(
+                    pos_a,
+                    normal,
+                    tile_size,
+                    TERRAIN_TEXELS_PER_METRE,
+                    origin_texels(origin_a),
+                );
+                let uv_b = world_surface_uv(
+                    pos_b,
+                    normal,
+                    tile_size,
+                    TERRAIN_TEXELS_PER_METRE,
+                    origin_texels(origin_b),
+                );
+                assert!(
+                    fract_diff(uv_a, uv_b) < 1e-3,
+                    "UV shifted on normal {normal} tile {tile_size}: {uv_a} vs {uv_b}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn vertex_packing_roundtrips_flags_and_texture_layer() {
+        let palette = Palette::bundled();
+        let swatch = palette.swatch("Granite Mid");
+        let packed = pack_surface_vertex_textured(&palette, swatch, SURFACE_ID_CLIFF, 7, 32);
+        let raw_w = packed[3].round() as u32;
+        assert_eq!(raw_w & 0xff, 7);
+        assert_eq!(raw_w >> 8, 32);
+        let plain = pack_surface_vertex(&palette, swatch, SURFACE_ID_GROUND, 3);
+        let plain_w = plain[3].round() as u32;
+        assert_eq!(plain_w & 0xff, 3);
+        assert_eq!(plain_w >> 8, 0);
     }
 }

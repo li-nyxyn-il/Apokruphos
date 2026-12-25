@@ -42,7 +42,13 @@ use super::surface::{
     SURFACE_ID_GROUND, SURFACE_ID_ROAD, SURFACE_ID_STAIRS, SURFACE_ID_STAMP, SURFACE_ID_WALL,
     SURFACE_ID_WATER,
 };
+use super::terrain_textures::{bundled_terrain_textures, TerrainTextureLookup};
 use crate::render::palette::Palette;
+
+/// Triangles with average `normal.y` below this threshold (~32° slope) use
+/// their biome's `biome_slopes` texture when one is configured (e.g.
+/// `snow_rock_012` on `vin_vonelhyl` slopes).
+const SLOPE_NORMAL_Y: f32 = 0.85;
 
 /// Metres along one side of a cell (spec §2.1: 2 m per cell).
 pub const CELL_METRES: f32 = 2.0;
@@ -124,6 +130,8 @@ pub struct TerrainColours {
     /// building kit of step 63 stands on them).
     pub wall: u8,
     pub water: u8,
+    /// Per-biome, overlay and surface 1-based texture-array layer indices.
+    pub textures: TerrainTextureLookup,
 }
 
 impl TerrainColours {
@@ -145,6 +153,7 @@ impl TerrainColours {
             crate::render::palette::SwatchMode::Night,
         ];
         let swatch = |colour: &String| palette.nearest(hex_rgb(colour), all);
+        let textures = TerrainTextureLookup::new(&bundled_terrain_textures(), table);
         TerrainColours {
             biomes: table.biomes.iter().map(|b| swatch(&b.colour)).collect(),
             overlays: table.overlays.iter().map(|o| swatch(&o.colour)).collect(),
@@ -156,6 +165,7 @@ impl TerrainColours {
             stamp: named("Cold Ashlar"),
             wall: named("Cliff Teal"),
             water: named("River Teal"),
+            textures,
         }
     }
 
@@ -169,31 +179,42 @@ impl TerrainColours {
             .unwrap_or(self.unpainted)
     }
 
-    /// The unshaded swatch, surface material ID, and flags of a cell's top,
-    /// where the road runs over it (`on_road`) or beside it.
-    fn top_surface(&self, chunk: &Chunk, x: u32, y: u32, on_road: bool) -> (u8, u16, u8) {
+    /// The unshaded swatch, surface material ID, flags, and 1-based texture
+    /// layer of a cell's top, where the road runs over it (`on_road`) or
+    /// beside it. `steep` selects the biome's slope texture when configured.
+    fn top_surface(
+        &self,
+        chunk: &Chunk,
+        x: u32,
+        y: u32,
+        on_road: bool,
+        steep: bool,
+    ) -> (u8, u16, u8, u8) {
         let flags = chunk.flags(x, y);
         if flags & STAMP != 0 {
             if flags & STAIRS != 0 {
-                (self.stairs, SURFACE_ID_STAIRS, 0)
+                (self.stairs, SURFACE_ID_STAIRS, 0, self.textures.stairs)
             } else if cell_walkable(flags) {
-                (self.stamp, SURFACE_ID_STAMP, 0)
+                (self.stamp, SURFACE_ID_STAMP, 0, self.textures.town_ground)
             } else {
-                (self.wall, SURFACE_ID_WALL, 0)
+                (self.wall, SURFACE_ID_WALL, 0, self.textures.wall)
             }
         } else if on_road {
             if flags & STAIRS != 0 {
-                (self.stairs, SURFACE_ID_STAIRS, 0)
+                (self.stairs, SURFACE_ID_STAIRS, 0, self.textures.stairs)
             } else if flags & WATER != 0 {
-                (self.bridge, SURFACE_ID_BRIDGE, 0)
+                (self.bridge, SURFACE_ID_BRIDGE, 0, self.textures.bridge)
             } else {
-                (self.road, SURFACE_ID_ROAD, 0)
+                (self.road, SURFACE_ID_ROAD, 0, self.textures.road)
             }
         } else if flags & WATER != 0 {
-            (self.water, SURFACE_ID_WATER, 0)
+            (self.water, SURFACE_ID_WATER, 0, 0)
         } else {
-            let colour = self.ground(chunk.biome(x, y), chunk.overlay(x, y));
-            (colour, SURFACE_ID_GROUND, SURFACE_FLAG_GROUND_NOISE)
+            let biome = chunk.biome(x, y);
+            let overlay = chunk.overlay(x, y);
+            let colour = self.ground(biome, overlay);
+            let layer = self.textures.ground(biome, overlay, steep);
+            (colour, SURFACE_ID_GROUND, SURFACE_FLAG_GROUND_NOISE, layer)
         }
     }
 }
@@ -219,6 +240,8 @@ pub struct TerrainMesh {
     pub colours: Vec<u8>,
     pub surface_ids: Vec<u16>,
     pub flags: Vec<u8>,
+    /// 1-based texture-array layer per vertex (`0` = flat palette swatch fallback).
+    pub tex_layers: Vec<u8>,
     pub indices: Vec<u32>,
 }
 
@@ -230,6 +253,7 @@ impl TerrainMesh {
         colour: u8,
         surface_id: u16,
         flags: u8,
+        tex_layer: u8,
     ) -> u32 {
         let index = self.positions.len() as u32;
         self.positions.push(at);
@@ -237,6 +261,7 @@ impl TerrainMesh {
         self.colours.push(colour);
         self.surface_ids.push(surface_id);
         self.flags.push(flags);
+        self.tex_layers.push(tex_layer);
         index
     }
 
@@ -248,21 +273,34 @@ impl TerrainMesh {
         surface_id: u16,
         flags: u8,
     ) {
-        self.curved(corners, [normal; 3], colour, surface_id, flags);
+        self.curved_textured(corners, [normal; 3], colour, surface_id, flags, 0);
+    }
+
+    fn triangle_textured(
+        &mut self,
+        corners: [[f32; 3]; 3],
+        normal: [f32; 3],
+        colour: u8,
+        surface_id: u16,
+        flags: u8,
+        tex_layer: u8,
+    ) {
+        self.curved_textured(corners, [normal; 3], colour, surface_id, flags, tex_layer);
     }
 
     /// A triangle with a normal at each corner, so that light runs smoothly
     /// over it into the next.
-    fn curved(
+    fn curved_textured(
         &mut self,
         corners: [[f32; 3]; 3],
         normals: [[f32; 3]; 3],
         colour: u8,
         surface_id: u16,
         flags: u8,
+        tex_layer: u8,
     ) {
         for (at, normal) in corners.into_iter().zip(normals) {
-            let index = self.vertex(at, normal, colour, surface_id, flags);
+            let index = self.vertex(at, normal, colour, surface_id, flags, tex_layer);
             self.indices.push(index);
         }
     }
@@ -290,6 +328,7 @@ impl TerrainMesh {
                         self.colours[i],
                         self.surface_ids[i],
                         self.flags[i],
+                        self.tex_layers.get(i).copied().unwrap_or(0),
                     )
                 });
                 tile.indices.push(index);
@@ -482,14 +521,19 @@ pub fn mesh_chunk(n: &Neighbourhood, colours: &TerrainColours, band: &RoadBand) 
                 ([pnw, pse, pne], [nnw, nse, nne], [wnw, wse, wne]),
             ] {
                 for (points, on_road) in band.cut(places) {
-                    let (base, surface_id, flags) =
-                        colours.top_surface(n.centre(), x as u32, y as u32, on_road);
-                    mesh.curved(
+                    let tri_normals = points.map(|shares| normalise(mix(normals, shares)));
+                    let avg_ny =
+                        (tri_normals[0][1] + tri_normals[1][1] + tri_normals[2][1]) / 3.0;
+                    let steep = avg_ny < SLOPE_NORMAL_Y;
+                    let (base, surface_id, flags, tex_layer) =
+                        colours.top_surface(n.centre(), x as u32, y as u32, on_road, steep);
+                    mesh.curved_textured(
                         points.map(|shares| mix(corners, shares)),
-                        points.map(|shares| normalise(mix(normals, shares))),
+                        tri_normals,
                         base,
                         surface_id,
                         flags,
+                        tex_layer,
                     );
                 }
             }
@@ -557,15 +601,15 @@ fn edge_face(
         [-toward_b[0], -toward_b[1], -toward_b[2]]
     };
     let ledge = !cells_join(ca, cb) && ca.0.abs_diff(cb.0) > 1;
-    let (colour, surface_id, flags) = if ledge {
-        (colours.rock, SURFACE_ID_CLIFF, 0)
+    let (colour, surface_id, flags, tex_layer) = if ledge {
+        (colours.rock, SURFACE_ID_CLIFF, 0, colours.textures.cliff)
     } else {
         // A small step between ground that joins: the lower cell's colour,
         // shaded one extra step darker in the surface shader.
         let (x, y) = if a_higher { b } else { a };
         let (chunk, lx, ly) = n.locate(x, y);
-        let (base, id, _) = colours.top_surface(chunk, lx, ly, on_road);
-        (base, id, SURFACE_FLAG_SHADE_STEP)
+        let (base, id, _, layer) = colours.top_surface(chunk, lx, ly, on_road, true);
+        (base, id, SURFACE_FLAG_SHADE_STEP, layer)
     };
     let up = |base: [f32; 3], steps: f32| [base[0], steps * STEP_HEIGHT, base[2]];
     let (dp, dq) = (ap - bp, aq - bq);
@@ -577,22 +621,38 @@ fn edge_face(
             (ap + (aq - ap) * t) * STEP_HEIGHT,
             p[2] + (q[2] - p[2]) * t,
         ];
-        mesh.triangle([up(p, ap), up(p, bp), x], normal, colour, surface_id, flags);
-        mesh.triangle([x, up(q, aq), up(q, bq)], normal, colour, surface_id, flags);
+        mesh.triangle_textured(
+            [up(p, ap), up(p, bp), x],
+            normal,
+            colour,
+            surface_id,
+            flags,
+            tex_layer,
+        );
+        mesh.triangle_textured(
+            [x, up(q, aq), up(q, bq)],
+            normal,
+            colour,
+            surface_id,
+            flags,
+            tex_layer,
+        );
     } else {
-        mesh.triangle(
+        mesh.triangle_textured(
             [up(p, ap), up(q, aq), up(q, bq)],
             normal,
             colour,
             surface_id,
             flags,
+            tex_layer,
         );
-        mesh.triangle(
+        mesh.triangle_textured(
             [up(p, ap), up(q, bq), up(p, bp)],
             normal,
             colour,
             surface_id,
             flags,
+            tex_layer,
         );
     }
 }

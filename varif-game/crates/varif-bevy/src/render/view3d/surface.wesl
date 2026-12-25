@@ -1,12 +1,18 @@
-// The palette pixel base under Bevy's lighting (Lighting System Spec B1).
+// The palette pixel base under Bevy's lighting (Lighting System Spec B1;
+// Terrain & Biome Texture Pipeline, Palette v2.4).
 //
 // `PixelBase` extends Bevy's StandardMaterial. Each vertex carries its palette
-// ramp, base step, surface material id and surface flags in vertex colour
-// (r = ramp, g = base_step, b = material_id, a = flags). This works out the
-// texel's palette colour, moved along its ramp by ground noise anchored to
-// world texels, a shade step and the water's sky and glints, and hands it to
-// Bevy's PBR lighting as the base colour. The lit result is not put back on
-// the palette; the albedo view (VIEW_ALBEDO) shows the base alone.
+// ramp, base step, surface material id and packed (flags | (tex_layer << 8))
+// in vertex colour (r = ramp, g = base_step, b = material_id, a = packed_w).
+//
+// When `tex_layer > 0` (1-based index into the 2D texture arrays), the shader
+// computes floating-origin-anchored world-space UVs (horizontal on ground tops,
+// face-projected down cliffs and walls), builds a tangent frame from world
+// axes, and samples the palette-exact sRGB albedo (nearest), OpenGL +Y normal
+// (linear), and greyscale roughness (linear, clamped to >= 0.35), plus subtle
+// world-space macro variation. When `tex_layer == 0` (or no textures are
+// active), it falls back to the flat palette swatch and world-anchored ramp
+// noise. Bevy's PBR lighting stays layered on top (D12/D19).
 
 import bevy_pbr::render::forward_io::{FragmentOutput, VertexOutput};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
@@ -33,12 +39,29 @@ struct PixelBaseUniform {
     cloud_at: vec4<i32>,
     // xyz: where the deck's three tones begin; w: 1 when it casts shadows.
     cloud_edges: vec4<f32>,
+    // Terrain texture parameters: x = macro_strength, y = min_roughness (0.35),
+    // z = active texture layer count (0 in fallback mode), w unused.
+    tex_params: vec4<f32>,
+    // Per-layer tile_size_m (metres per 128x128 tile), packed 4 per vec4.
+    tile_sizes: array<vec4<f32>, 16>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
 var<uniform> surface: PixelBaseUniform;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101)
 var ramp_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102)
+var albedo_textures: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103)
+var albedo_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104)
+var normal_textures: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(105)
+var normal_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(106)
+var roughness_textures: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(107)
+var roughness_sampler: sampler;
 
 // The debug view of the base colour alone.
 const VIEW_ALBEDO: u32 = 1u;
@@ -82,6 +105,21 @@ fn finish_row(surface_id: u32) -> u32 {
         return CLIFF_ROW;
     }
     return clamp(surface_id, 1u, WATER_ID) - 1u;
+}
+
+fn tile_size_for(layer: u32) -> f32 {
+    let row = surface.tile_sizes[min(layer >> 2u, 15u)];
+    let lane = layer & 3u;
+    if lane == 0u {
+        return row.x;
+    }
+    if lane == 1u {
+        return row.y;
+    }
+    if lane == 2u {
+        return row.z;
+    }
+    return row.w;
 }
 
 fn hash_u32(v_in: u32) -> u32 {
@@ -160,6 +198,57 @@ fn cloud_level(at: vec2<i32>, seed: u32, edges: vec3<f32>) -> u32 {
 
 // --- End of clouds. ---
 
+// Low-frequency world-anchored variation in [-1, 1] to hide tiling repetition.
+fn macro_variation(world_pos: vec3<f32>) -> f32 {
+    let at = vec2<i32>(floor(world_pos.xz * surface.texels_per_metre)) + surface.origin_texels;
+    let broad = cloud_octave(at, 7u, 0x51a7c3u);
+    let mid = cloud_octave(at, 5u, 0x9b3e17u);
+    return (broad * 0.65 + mid * 0.35) * 2.0 - 1.0;
+}
+
+struct SurfaceFrame {
+    uv: vec2<f32>,
+    tangent: vec3<f32>,
+    bitangent: vec3<f32>,
+}
+
+// World-space UVs anchored to floating-origin texels, plus an orthonormal
+// OpenGL-convention (+Y up) tangent frame derived from world axes.
+fn surface_frame(world_pos: vec3<f32>, normal: vec3<f32>, tile_size: f32) -> SurfaceFrame {
+    let tpm = max(surface.texels_per_metre, 1e-4);
+    let origin_m = vec2<f32>(surface.origin_texels) / tpm;
+    // Wrap origin offset by tile_size so f32 stays precise far from the world origin.
+    let origin_phase = origin_m - floor(origin_m / tile_size) * tile_size;
+    let abs_n = abs(normal);
+
+    var frame: SurfaceFrame;
+    if abs_n.y >= 0.5 {
+        // Ground / horizontal-ish top face: tile across XZ.
+        frame.uv = (world_pos.xz + origin_phase) / tile_size;
+        let t_raw = vec3<f32>(1.0, 0.0, 0.0) - normal * normal.x;
+        let t_len = length(t_raw);
+        frame.tangent = select(vec3<f32>(1.0, 0.0, 0.0), t_raw / t_len, t_len > 1e-4);
+        frame.bitangent = normalize(cross(normal, frame.tangent));
+    } else {
+        // Cliff / wall face: project across the horizontal axis and down world Y.
+        let b_raw = vec3<f32>(0.0, 1.0, 0.0) - normal * normal.y;
+        let b_len = length(b_raw);
+        frame.bitangent = select(vec3<f32>(0.0, 1.0, 0.0), b_raw / b_len, b_len > 1e-4);
+        frame.tangent = normalize(cross(frame.bitangent, normal));
+        let v = -world_pos.y / tile_size;
+        if abs_n.x >= abs_n.z {
+            let sign_u = select(1.0, -1.0, normal.x >= 0.0);
+            let u = sign_u * (world_pos.z + origin_phase.y) / tile_size;
+            frame.uv = vec2<f32>(u, v);
+        } else {
+            let sign_u = select(-1.0, 1.0, normal.z >= 0.0);
+            let u = sign_u * (world_pos.x + origin_phase.x) / tile_size;
+            frame.uv = vec2<f32>(u, v);
+        }
+    }
+    return frame;
+}
+
 // How much of the sun or moon comes through the clouds to the world texel at
 // `position`.
 fn cloud_light(position: vec3<f32>) -> f32 {
@@ -171,7 +260,7 @@ fn cloud_light(position: vec3<f32>) -> f32 {
     return through[cloud_level(at, bitcast<u32>(surface.cloud_at.z), surface.cloud_edges.xyz)];
 }
 
-// The palette colour of the surface at `in`.
+// The flat palette swatch colour of the surface at `in` (fallback path).
 fn pixel_base(in: VertexOutput, surf_flags: u32) -> vec3<f32> {
 @if(VERTEX_COLORS)
     let ramp = i32(round(in.color.x));
@@ -238,26 +327,67 @@ fn pixel_base(in: VertexOutput, surf_flags: u32) -> vec3<f32> {
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
 @if(VERTEX_COLORS)
-    let surf_flags = u32(round(in.color.w));
+    let raw_w = u32(round(in.color.w));
 @else
-    let surf_flags = 0u;
+    let raw_w = 0u;
+    let surf_flags = raw_w & 0xffu;
+    let tex_layer_plus_1 = raw_w >> 8u;
 
-    let albedo = vec4<f32>(pixel_base(in, surf_flags), 1.0);
+    let active_layers = u32(round(surface.tex_params.z));
+    let has_texture = tex_layer_plus_1 > 0u && (tex_layer_plus_1 - 1u) < active_layers;
+
+    var base_rgb: vec3<f32>;
+    var sampled_normal_ts = vec3<f32>(0.0, 0.0, 1.0);
+    var sampled_roughness = 0.0;
+    var frame: SurfaceFrame;
+
+    if has_texture {
+        let layer_u = tex_layer_plus_1 - 1u;
+        let layer = i32(layer_u);
+        let tile_size = max(tile_size_for(layer_u), 0.1);
+        let geom_n = normalize(select(-in.world_normal, in.world_normal, is_front));
+        frame = surface_frame(in.world_position.xyz, geom_n, tile_size);
+
+        base_rgb = textureSampleLevel(albedo_textures, albedo_sampler, frame.uv, layer, 0.0).rgb;
+        let n_tex = textureSampleLevel(normal_textures, normal_sampler, frame.uv, layer, 0.0).xyz;
+        sampled_normal_ts = n_tex * 2.0 - vec3<f32>(1.0);
+        sampled_roughness = textureSampleLevel(roughness_textures, roughness_sampler, frame.uv, layer, 0.0).r;
+    } else {
+        base_rgb = pixel_base(in, surf_flags);
+    }
+
     var out: FragmentOutput;
     if (surface.flags & VIEW_ALBEDO) != 0u {
-        out.color = albedo;
+        out.color = vec4<f32>(base_rgb, 1.0);
         return out;
     }
+
     // Bevy tints the base colour by the vertex colour, which here holds the
-    // palette numbers, so the palette colour replaces it afterwards.
+    // palette numbers, so the base colour replaces it afterwards.
     var pbr_input = pbr_input_from_standard_material(in, is_front);
-    pbr_input.material.base_color = albedo;
 @if(VERTEX_COLORS)
     let surface_id = u32(round(in.color.z));
 @else
     let surface_id = 0u;
     let finish = surface.finishes[finish_row(surface_id)];
-    pbr_input.material.perceptual_roughness = finish.x;
+
+    if has_texture {
+        let macro_mul = 1.0 + macro_variation(in.world_position.xyz) * surface.tex_params.x;
+        let shaded_rgb = clamp(base_rgb * macro_mul, vec3<f32>(0.0), vec3<f32>(1.0));
+        pbr_input.material.base_color = vec4<f32>(shaded_rgb, 1.0);
+        let geom_n = normalize(select(-in.world_normal, in.world_normal, is_front));
+        let world_n = normalize(
+            frame.tangent * sampled_normal_ts.x
+                + frame.bitangent * sampled_normal_ts.y
+                + geom_n * sampled_normal_ts.z,
+        );
+        pbr_input.N = world_n;
+        pbr_input.material.perceptual_roughness = max(sampled_roughness, surface.tex_params.y);
+    } else {
+        pbr_input.material.base_color = vec4<f32>(base_rgb, 1.0);
+        pbr_input.material.perceptual_roughness = finish.x;
+    }
+
     pbr_input.material.metallic = finish.y;
     pbr_input.material.reflectance = vec3<f32>(finish.z);
     pbr_input.directional_shadow_factor = cloud_light(in.world_position.xyz);
