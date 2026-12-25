@@ -104,6 +104,32 @@
         chart_line: "#680A0A",
         chart_aimed: "#A61313",
     ),
-    // Lamp Gold, shaded with Sunset Mid.
-    moon: (disc: "#BE8B54", shade: "#BB6222"),
+    // The moon Ilys, in Iyve's colours. `face` runs from where the sun lights
+    // it most to the edge of the dark; `halo_strength` is the halo's at a full
+    // moon's edge; `rim` is a line one pixel wide. PLACEHOLDER strengths.
+    moon: (
+        // Highlight Gold, Star Gold, Sunset Orange and Antique Bronze, over
+        // Warm Black.
+        ordinary: (
+            face: ("#EFD7A5", "#D6AA5C", "#E58334", "#644329"),
+            shadow: "#0D0A0B",
+            halo: "#E58334",
+            halo_strength: 0.12,
+        ),
+        // Signal Red and Crimson Dusk, in an Ember Void halo.
+        blood: (
+            face: ("#A61313", "#A61313", "#680A0A", "#680A0A"),
+            shadow: "#0D0A0B",
+            halo: "#1C0101",
+            halo_strength: 1.0,
+        ),
+        // Void Ink, unlit, in an Antique Bronze rim.
+        dead: (
+            face: ("#07080E", "#07080E", "#07080E", "#07080E"),
+            shadow: "#07080E",
+            halo: "#07080E",
+            halo_strength: 0.0,
+            rim: Some("#644329"),
+        ),
+    ),
 )

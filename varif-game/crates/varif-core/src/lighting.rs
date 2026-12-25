@@ -122,11 +122,51 @@ pub struct StarLook {
     pub chart_aimed: Rgb,
 }
 
-/// The moon's disc.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Which moon hangs in the sky. No rule sets the omens yet: what they do in
+/// play has no design.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MoonMode {
+    #[default]
+    Ordinary,
+    Blood,
+    Dead,
+}
+
+impl MoonMode {
+    pub const ALL: [MoonMode; 3] = [MoonMode::Ordinary, MoonMode::Blood, MoonMode::Dead];
+}
+
+/// The moon's look, ordinary and as an omen.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MoonLook {
-    pub disc: Rgb,
-    pub shade: Rgb,
+    pub ordinary: MoonFace,
+    pub blood: MoonFace,
+    pub dead: MoonFace,
+}
+
+impl MoonLook {
+    pub fn face(&self, mode: MoonMode) -> &MoonFace {
+        match mode {
+            MoonMode::Ordinary => &self.ordinary,
+            MoonMode::Blood => &self.blood,
+            MoonMode::Dead => &self.dead,
+        }
+    }
+}
+
+/// The colours of one moon.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MoonFace {
+    /// The lit part, from where the sun lights it most to the edge of the
+    /// dark.
+    pub face: [Rgb; 4],
+    /// The dark part.
+    pub shadow: Rgb,
+    pub halo: Rgb,
+    /// The halo's strength at the edge of a full moon, 0 to 1.
+    pub halo_strength: f32,
+    /// A line round the edge, one pixel wide.
+    pub rim: Option<Rgb>,
 }
 
 /// A lighting file, read and checked.
@@ -298,8 +338,36 @@ struct RawStars {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawMoon {
-    disc: String,
-    shade: String,
+    ordinary: RawMoonFace,
+    blood: RawMoonFace,
+    dead: RawMoonFace,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMoonFace {
+    face: [String; 4],
+    shadow: String,
+    halo: String,
+    halo_strength: f32,
+    #[serde(default)]
+    rim: Option<String>,
+}
+
+fn moon_face(name: &str, raw: &RawMoonFace) -> Result<MoonFace, LightingError> {
+    let field = |part: &str| format!("moon.{name}.{part}");
+    let [a, b, c, d] = &raw.face;
+    let step = |text| colour(&field("face"), text);
+    Ok(MoonFace {
+        face: [step(a)?, step(b)?, step(c)?, step(d)?],
+        shadow: colour(&field("shadow"), &raw.shadow)?,
+        halo: colour(&field("halo"), &raw.halo)?,
+        halo_strength: share(&field("halo_strength"), raw.halo_strength)?,
+        rim: match &raw.rim {
+            Some(rim) => Some(colour(&field("rim"), rim)?),
+            None => None,
+        },
+    })
 }
 
 fn star_tone(field: &'static str, tone: &RawTone) -> Result<StarTone, LightingError> {
@@ -348,8 +416,9 @@ pub fn parse_lighting(text: &str) -> Result<LightingFile, LightingError> {
             chart_aimed: colour("stars.chart_aimed", &raw.stars.chart_aimed)?,
         },
         moon: MoonLook {
-            disc: colour("moon.disc", &raw.moon.disc)?,
-            shade: colour("moon.shade", &raw.moon.shade)?,
+            ordinary: moon_face("ordinary", &raw.moon.ordinary)?,
+            blood: moon_face("blood", &raw.moon.blood)?,
+            dead: moon_face("dead", &raw.moon.dead)?,
         },
     })
 }

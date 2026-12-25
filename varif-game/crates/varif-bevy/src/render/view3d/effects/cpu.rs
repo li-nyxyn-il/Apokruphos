@@ -131,8 +131,7 @@ impl EffectsCpu {
     /// over it, and whether there is one.
     pub fn stars_over(&self, base: Vec3, star: Vec4, dir: Vec3) -> (Vec3, bool) {
         let u = &self.uniform;
-        let toward_moon = dir.dot(u.moon_dir.truncate());
-        if u.star_show <= 0.0 || toward_moon > MOON_RADIUS_DEGREES.to_radians().cos() {
+        if u.star_show <= 0.0 || self.on_moon(dir) {
             return (base, false);
         }
         let cover = star.w * u.star_show;
@@ -140,7 +139,7 @@ impl EffectsCpu {
     }
 
     /// The sky `base` along `dir` with the moon over it, and whether the
-    /// moon or its glow is there.
+    /// moon or its halo is there.
     fn moon_over(&self, base: Vec3, dir: Vec3) -> (Vec3, bool) {
         let u = &self.uniform;
         let (moon, show) = (u.moon_dir.truncate(), u.moon_dir.w);
@@ -152,26 +151,47 @@ impl EffectsCpu {
             return (base, false);
         }
         let to_sun = moon.dot(sun).clamp(-1.0, 1.0);
-        let disc = u.moon_disc.truncate();
-        let full = (1.0 - to_sun) * 0.5;
-        let glow = posterise(1.0 - away / reach) * MOON_GLOW_STRENGTH * full;
-        let around = (base.lerp(disc, glow * show), glow > 0.0);
         if away >= radius {
-            return around;
+            let full = (1.0 - to_sun) * 0.5;
+            // Squared, the steps look even: the eye sees dark tones apart.
+            let fall = posterise(1.0 - (away - radius) / (reach - radius));
+            let glow = fall * fall * u.moon_halo.w * full;
+            let lit = base.lerp(u.moon_halo.truncate(), glow * show);
+            return (lit, glow > 0.0);
         }
         let across = (dir - moon * dir.dot(moon)) / radius.sin();
         let out = (1.0 - across.dot(across)).max(0.0).sqrt();
         let side = across.dot(sun - moon * to_sun);
         let light = side - out * to_sun;
         if light <= 0.0 {
-            return around;
+            return (
+                base.lerp(u.moon_shadow.truncate(), u.star_show),
+                u.star_show > 0.0,
+            );
         }
-        let colour = if light < MOON_SHADE {
-            u.moon_shade.truncate()
-        } else {
-            disc
-        };
-        (around.0.lerp(colour, show), true)
+        let step = MOON_STEPS.iter().filter(|&&edge| light < edge).count();
+        (base.lerp(u.moon_face[step].truncate(), show), true)
+    }
+
+    fn on_moon(&self, dir: Vec3) -> bool {
+        dir.dot(self.uniform.moon_dir.truncate()) > MOON_RADIUS_DEGREES.to_radians().cos()
+    }
+
+    /// The sky `base` at pixel `(x, y)`, seen along `dir`, with the moon's
+    /// rim over it: the disc's pixels with one beside them off it.
+    fn moon_rim_over(&self, base: Vec3, [x, y]: [i32; 2], size: [u32; 2], dir: Vec3) -> Vec3 {
+        let u = &self.uniform;
+        if u.moon_rim.w < 0.5 || !self.on_moon(dir) {
+            return base;
+        }
+        let beside = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        let inside = beside
+            .iter()
+            .all(|(dx, dy)| self.on_moon(self.pixel_dir([x + dx, y + dy], size)));
+        if inside {
+            return base;
+        }
+        base.lerp(u.moon_rim.truncate(), u.moon_dir.w)
     }
 
     fn linear_distance(&self, ndc_depth: f32) -> f32 {
@@ -185,15 +205,24 @@ impl EffectsCpu {
         (-v.z / v.w).max(0.0)
     }
 
-    /// The ray through pixel `(x, y)` of a `width × height` target.
-    pub fn pixel_ray(&self, x: u32, y: u32, width: u32, height: u32, depth: f32) -> PixelRay {
+    fn view_dir(&self, [x, y]: [i32; 2], [width, height]: [u32; 2]) -> Vec3 {
         let uv = (Vec2::new(x as f32, y as f32) + 0.5) / Vec2::new(width as f32, height as f32);
         let ndc = Vec2::new(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
         let near = self.uniform.view_from_clip * Vec4::new(ndc.x, ndc.y, 1.0, 1.0);
-        let view_dir = (near.truncate() / near.w).normalize();
-        let dir = (self.uniform.world_from_view * view_dir.extend(0.0))
+        (near.truncate() / near.w).normalize()
+    }
+
+    /// Where pixel `at` of a target of `size` looks.
+    fn pixel_dir(&self, at: [i32; 2], size: [u32; 2]) -> Vec3 {
+        (self.uniform.world_from_view * self.view_dir(at, size).extend(0.0))
             .truncate()
-            .normalize();
+            .normalize()
+    }
+
+    /// The ray through pixel `(x, y)` of a `width × height` target.
+    pub fn pixel_ray(&self, x: u32, y: u32, width: u32, height: u32, depth: f32) -> PixelRay {
+        let view_dir = self.view_dir([x as i32, y as i32], [width, height]);
+        let dir = self.pixel_dir([x as i32, y as i32], [width, height]);
         let origin = self.uniform.world_from_view.w_axis.truncate();
         let z = self.linear_distance(depth);
         let surface = if z < NO_SURFACE {
@@ -498,6 +527,7 @@ impl EffectsCpu {
                 let (base, base_sources) = if input.id[i] == 0 {
                     let (sky, sources) = self.sky(ray.dir);
                     let (sky, star) = self.stars_over(sky, input.stars[i], ray.dir);
+                    let sky = self.moon_rim_over(sky, [x, y], [w, h], ray.dir);
                     let (sky, cloud) = self.clouds_over(sky, ray);
                     let star = if star { source::STAR } else { 0 };
                     let cloud = if cloud { source::CLOUD } else { 0 };

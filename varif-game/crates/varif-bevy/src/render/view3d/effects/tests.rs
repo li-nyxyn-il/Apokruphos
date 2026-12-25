@@ -97,7 +97,7 @@ fn scene_with(
         haze_amounts: HAZE_AMOUNTS,
         smokes: Vec::new(),
         light: LightingState::clear_day(&keys().0),
-        moon_colours: [keys().0.moon.disc, keys().0.moon.shade].map(linear),
+        moon: keys().0.moon.ordinary,
         smoke_lean: Vec3::ZERO,
         clouds: None,
     };
@@ -275,45 +275,107 @@ fn stars_lie_behind_the_moon_the_clouds_and_the_ground() {
 }
 
 /// The moon's lit side faces the sun: all of it when full, half at the
-/// quarter, none when new, with the copper shade along the edge of the dark.
+/// quarter, none when new. It steps through its four colours down to the edge
+/// of the dark, and the rest is its shadow colour.
 #[test]
 fn the_moon_shows_its_phase() {
     let palette = Palette::bundled();
     let moon = up(0.0, 20.0);
+    let ilys = keys().0.moon.ordinary;
+    // How many samples are each lit colour, how many the shadow, and how many
+    // of the lit are east.
     let lit = |sun: Vec3| {
         let (fx, _) = scene_with(&palette, 0.0, true, |frame| {
             frame.light = night(moon);
             frame.sun_dir = sun;
         });
-        let (mut disc, mut shade, mut east) = (0, 0, 0);
+        let (mut face, mut shadow, mut east) = ([0u32; 4], 0u32, 0u32);
         for i in -10..=10 {
             for j in -10..=10 {
-                let (x, y) = (i as f32 * 0.05, j as f32 * 0.05);
-                if x.hypot(y) > 0.55 {
+                let (x, y) = (i as f32 * 0.15, j as f32 * 0.15);
+                if x.hypot(y) > 1.65 {
                     continue;
                 }
                 let at = fx.sky(up(x / 20f32.to_radians().cos(), 20.0 + y)).0;
                 let is = |rgb| (at - linear(rgb)).length() < 1e-4;
-                let (d, s) = (is([0xBE, 0x8B, 0x54]), is([0xBB, 0x62, 0x22]));
-                disc += u32::from(d);
-                shade += u32::from(s);
-                east += u32::from((d || s) && i > 0);
+                match ilys.face.iter().position(|&rgb| is(rgb)) {
+                    Some(step) => {
+                        face[step] += 1;
+                        east += u32::from(i > 0);
+                    }
+                    None => {
+                        assert!(is(ilys.shadow), "{at}");
+                        shadow += 1;
+                    }
+                }
             }
         }
-        (disc, shade, east)
+        (face, shadow, east)
     };
-    let (disc, shade, _) = lit(-moon);
-    let whole = disc + shade;
-    assert!(disc > 3 * shade && whole > 300, "{disc} {shade}");
-    let (disc, shade, east) = lit(Vec3::X);
-    let half = disc + shade;
-    assert!(shade > 0 && disc > 0);
+    let (face, shadow, _) = lit(-moon);
+    let whole: u32 = face.iter().sum();
+    assert!(face[0] > whole / 2 && whole > 300, "{face:?}");
+    assert_eq!(shadow, 0);
+    let (face, _, east) = lit(Vec3::X);
+    let half: u32 = face.iter().sum();
+    assert!(face.iter().all(|&step| step > 0), "{face:?}");
     assert!(
         (half as f32 / whole as f32 - 0.5).abs() < 0.1,
         "{half} {whole}"
     );
     assert!(east as f32 > 0.9 * half as f32, "lit from the east");
-    assert_eq!(lit(moon), (0, 0, 0));
+    let (face, shadow, _) = lit(moon);
+    assert_eq!((face, shadow), ([0; 4], whole));
+}
+
+/// The Dead Moon is a dark disc that hides the stars, whatever its phase, in
+/// a closed rim one pixel wide. The ordinary moon has no rim.
+#[test]
+fn the_dead_moon_hides_the_stars_in_a_thin_rim() {
+    let palette = Palette::bundled();
+    let look = keys().0.moon;
+    let moon = up(0.0, 10.0);
+    let draw = |face, sun| {
+        let (fx, mut input) = scene_with(&palette, 0.0, true, |frame| {
+            frame.light = night(moon);
+            frame.sun_dir = sun;
+            frame.moon = face;
+            frame.fires.clear();
+            frame.fog = None;
+        });
+        input.stars.fill(linear([0xE8, 0x1F, 0x1F]).extend(1.0));
+        let output = fx.composite(&input);
+        (fx, output)
+    };
+    let rim = look.dead.rim.unwrap();
+    for sun in [up(200.0, -10.0), up(90.0, -10.0), moon] {
+        let (fx, output) = draw(look.dead, sun);
+        let on = |x: i32, y: i32| {
+            let ray = fx.pixel_ray(x as u32, y as u32, W, H, 0.0);
+            ray.dir.angle_between(moon) < MOON_RADIUS_DEGREES.to_radians()
+        };
+        let (mut rims, mut dark) = (0, 0);
+        for (i, pixel) in output.iter().enumerate() {
+            let (x, y) = (i as i32 % W as i32, i as i32 / W as i32);
+            if !on(x, y) {
+                assert_ne!(pixel.rgb, rim);
+                continue;
+            }
+            assert_eq!(pixel.sources & source::STAR, 0);
+            let beside = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+            if beside.iter().all(|(dx, dy)| on(x + dx, y + dy)) {
+                assert_eq!(pixel.rgb, look.dead.shadow);
+                dark += 1;
+            } else {
+                assert_eq!(pixel.rgb, rim);
+                rims += 1;
+            }
+        }
+        assert!(rims > 8 && dark > 8, "{rims} {dark}");
+    }
+    let (_, output) = draw(look.ordinary, moon);
+    assert!(output.iter().any(|p| p.rgb == look.ordinary.shadow));
+    assert!(output.iter().all(|p| p.rgb != rim));
 }
 
 /// Step 61: a chimney 30 m ahead, its top 1 m up, smoking.
@@ -440,14 +502,17 @@ fn the_shader_holds_every_smoke_and_the_cpus_numbers() {
         ("SMOKE_DENSITY", SMOKE_DENSITY),
         ("SMOKE_SHADE", SMOKE_SHADE),
         ("SKY_LEVELS", SKY_LEVELS),
-        ("MOON_GLOW_STRENGTH", MOON_GLOW_STRENGTH),
-        ("MOON_SHADE", MOON_SHADE),
+        ("MOON_RADIUS", MOON_RADIUS_DEGREES.to_radians()),
+        ("MOON_GLOW", MOON_GLOW_DEGREES.to_radians()),
+        ("MOON_STEP_1", MOON_STEPS[0]),
+        ("MOON_STEP_2", MOON_STEPS[1]),
+        ("MOON_STEP_3", MOON_STEPS[2]),
     ] {
         let line = format!("const {name}: f32 = ");
         let at = EFFECTS_SHADER_SOURCE.find(&line).expect(name) + line.len();
         let text = &EFFECTS_SHADER_SOURCE[at..];
         let shader: f32 = text[..text.find(';').unwrap()].parse().unwrap();
-        assert_eq!(shader, value, "{name}");
+        assert!((shader - value).abs() < 1e-6, "{name}: {shader} {value}");
     }
 }
 

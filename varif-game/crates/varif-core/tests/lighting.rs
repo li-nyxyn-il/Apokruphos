@@ -1,6 +1,6 @@
 //! The lighting files (Lighting System Spec B7).
 
-use varif_core::{parse_lighting, KeyLight, LightingError, TimeKey};
+use varif_core::{parse_lighting, KeyLight, LightingError, MoonMode, TimeKey};
 
 const DEFAULT: &str = include_str!("../../../data/render/lighting/default.ron");
 
@@ -24,8 +24,13 @@ fn the_default_file_keeps_the_night_casimir_chose() {
     assert_eq!(file.stars.secondary.halo, [0xE8, 0x1F, 0x1F]);
     assert_eq!(file.stars.field[0].halo, [0x3A, 0x05, 0x04]);
     assert_eq!(file.stars.twinkle_colour, [0xE8, 0x1F, 0x1F]);
-    assert_eq!(file.moon.disc, [0xBE, 0x8B, 0x54]);
-    assert_eq!(file.moon.shade, [0xBB, 0x62, 0x22]);
+    let ilys = file.moon.face(MoonMode::Ordinary);
+    assert_eq!(ilys.face[0], [0xEF, 0xD7, 0xA5]);
+    assert_eq!(ilys.face[3], [0x64, 0x43, 0x29]);
+    // Only the Dead Moon has a rim, and it has no halo.
+    let rims = MoonMode::ALL.map(|mode| file.moon.face(mode).rim);
+    assert_eq!(rims, [None, None, Some([0x64, 0x43, 0x29])]);
+    assert_eq!(file.moon.dead.halo_strength, 0.0);
 }
 
 #[test]

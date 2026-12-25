@@ -211,7 +211,8 @@ pub fn lay_out(data: &Constellations, sky: &Sky, seed: u64, midnight: WorldTime)
                 let from_minors = minors
                     .iter()
                     .map(|&minor| degrees_between(at, minor) - MINOR_GAP);
-                from_majors.chain(from_minors).fold(f32::INFINITY, f32::min)
+                let from_moon = degrees_between(at, moon) - MOON_GAP;
+                from_majors.chain(from_minors).fold(from_moon, f32::min)
             },
         );
         minors.push(next);
@@ -397,11 +398,14 @@ mod tests {
     fn the_minor_constellations_fill_the_gaps() {
         for (laid, midnight) in nights(11, 1_000) {
             let turn = sky_turn(sidereal_degrees(midnight), LAYOUT_LATITUDE_MDEG);
+            let moon = moon_at(midnight, LAYOUT_LATITUDE_MDEG);
+            let moon = dome_vector(moon.azimuth_mdeg, moon.elevation_mdeg);
             assert_eq!(laid.placed.len(), 14);
             for (i, minor) in laid.placed.iter().enumerate().skip(4) {
                 assert!(matches!(minor.sign, StarSign::Minor(_)));
                 assert!((3..=5).contains(&minor.stars.len()));
                 assert!(height(turn * minor.centre) >= MINOR_HEIGHT - 0.01);
+                assert!(degrees_between(turn * minor.centre, moon) >= MOON_GAP - 0.01);
                 for other in &laid.placed[..i] {
                     let least = if is_major(&other) {
                         MINOR_TO_MAJOR_GAP

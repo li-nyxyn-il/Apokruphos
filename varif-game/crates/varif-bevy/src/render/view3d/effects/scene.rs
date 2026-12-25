@@ -38,6 +38,7 @@ pub(crate) struct FrameSetting<'w> {
     lighting: Res<'w, SurfaceLighting>,
     light: Res<'w, LightingState>,
     keys: Res<'w, LightingKeys>,
+    moon: Res<'w, MoonShown>,
     sky: Option<Res<'w, SkyLight>>,
     looking: Looking<'w>,
     time: Res<'w, Time>,
@@ -67,6 +68,7 @@ pub(crate) fn update_effects_frame(
         lighting,
         light,
         keys,
+        moon,
         sky,
         looking,
         time,
@@ -142,7 +144,7 @@ pub(crate) fn update_effects_frame(
         smokes,
         light: drawn_by,
         clouds: origin.and_then(|origin| CloudDeck::of(&clouds, origin, &drawn_by)),
-        moon_colours: [file.moon.disc, file.moon.shade].map(linear),
+        moon: *file.moon.face(moon.0),
         smoke_lean: smoke_lean(sky.as_ref().and_then(|sky| sky.weather)),
     };
     match frame {
