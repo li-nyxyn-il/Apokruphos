@@ -1,0 +1,47 @@
+// STAND-IN words, for Casimir to rewrite. He has lost every
+// day but this one, so he never remembers asking. Part of the quest "The
+// Tally" (data/quests/lukrun-tally.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "lukrun-tally-boy",
+    manner: Sit,
+    with: ["lukrun"],
+    when: All([
+        QuestAt(quest: "lukrun-tally", stage: "counting"),
+        Not(ObjectiveDone(quest: "lukrun-tally", objective: "boy")),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "You are good company for a stranger. Sit. Ask me about the old days. Those I have, and nobody ever wants them.",
+            choices: [
+                (text: "Who did you trap with?", next: Some("who")),
+                (text: "Is there anyone at home?", next: Some("who")),
+            ],
+        ),
+        (
+            key: "who",
+            line: "My boy. He minds the near line while I sell. Thirteen, and he sets a better snare than I do, but you do not tell a boy that. I have it ready to tell him. I am waiting until he is insufferable about something else.",
+            choices: [
+                (text: "When did you last see him?", actions: [Signal(quest: "lukrun-tally", name: "boy")], next: Some("when")),
+            ],
+        ),
+        (
+            key: "when",
+            line: "When? There was snow. He had one mitten. He always has one mitten. I said, where is the other, and he... It was this winter. Or it was a winter.",
+            choices: [
+                (text: "(Let it be.)", actions: [Show(WasPatient)]),
+                (text: "He'll be glad of the furs.", next: Some("glad")),
+            ],
+        ),
+        (
+            key: "glad",
+            line: "He will. I have a good marten put by for his collar. He grows, so I have not cut it.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

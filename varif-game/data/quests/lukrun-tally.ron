@@ -1,0 +1,69 @@
+// The Tally: Lukrun's own quest (Companions and the Camp, step T12). From the
+// design Casimir approved on 23 Dec 2026: he keeps a notched stick and can't
+// remember what it counts, and he learns what he lost, or the player decides
+// not to tell him.
+//
+// Everything said is in the fireside talks "lukrun-tally", "lukrun-tally-boy"
+// and "lukrun-tally-known" (data/camp/). Two of the three things to find out
+// are done in an evening while he sleeps.
+//
+// STAND-IN, for Casimir to rewrite: every line. INVENTED, to change freely:
+// what he lost (a son of thirteen, dead one winter), and that each notch is a
+// time he was told of it, and forgot. Nothing says how the boy died, or why
+// Lukrun forgets.
+(
+    key: "lukrun-tally",
+    name: "The Tally",
+    kind: Follower("lukrun"),
+    summary: "Lukrun carries a notched stick, and can't remember what it counts.",
+    notes: "Three things to find out, in any order. Then he is told, or he is not.",
+    start: AtStart,
+    hidden: true,
+    first: "waiting",
+    stages: [
+        (
+            key: "waiting",
+            needs: ["lukrun"],
+            exits: [(trigger: Signal("asked"), to: "counting")],
+        ),
+        (
+            key: "counting",
+            reveal: true,
+            journal: "Lukrun carries a stick with forty-one notches, cut with his own knife. He asked me to find out what they count, and to keep the answer, since he can't.",
+            objective: "Find out what Lukrun's tally counts.",
+            needs: ["lukrun"],
+            evening: [
+                (
+                    key: "notches",
+                    label: "Study Lukrun's tally by the fire while he sleeps",
+                    when: Not(ObjectiveDone(quest: "lukrun-tally", objective: "notches")),
+                    says: "They are not days. Some are black with years of handling, and some are still pale. There are five close together, cut hard, and then a long smooth space, and then one. None of them is neat. Whatever he was counting, his hand was not steady when he counted it.",
+                ),
+                (
+                    key: "cord",
+                    label: "Unwind the cord from the end of Lukrun's tally while he sleeps",
+                    when: Not(ObjectiveDone(quest: "lukrun-tally", objective: "cord")),
+                    says: "Under the cord there is writing, burned in small with a hot wire, where he would never think to look. \"One for each time they told me.\" Wound in with the cord is a scrap of knitting: the thumb of a child's mitten.",
+                ),
+            ],
+            objectives: [
+                (key: "notches", text: "Study the notches", trigger: Signal("notches")),
+                (key: "cord", text: "See what the cord hides", trigger: Signal("cord")),
+                (key: "boy", text: "Ask Lukrun about the old days", trigger: Signal("boy")),
+            ],
+            exits: [(trigger: ObjectivesDone, to: "known")],
+        ),
+        (
+            key: "known",
+            journal: "The tally counts the times Lukrun has been told that his son is dead. Each time he cut a notch, and slept, and lost it. He thinks the boy is at home, minding the traps.",
+            objective: "Sit with Lukrun, and tell him or don't.",
+            needs: ["lukrun"],
+            exits: [
+                (trigger: Signal("told"), to: "told"),
+                (trigger: Signal("kept"), to: "kept"),
+            ],
+        ),
+        (key: "told", journal: "I told Lukrun what the tally counts. He cut the forty-second notch himself. In the morning he asked me whether we had met.", ending: Some(Succeeded)),
+        (key: "kept", journal: "I did not tell Lukrun what the tally counts. There are forty-one notches in it, and I mean to keep it so.", ending: Some(Other("he was not told"))),
+    ],
+)

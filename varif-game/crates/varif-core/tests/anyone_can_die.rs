@@ -182,6 +182,11 @@ fn everyone_can_die_during_the_kinds() {
     sweep("maikah-kinds");
 }
 
+#[test]
+fn everyone_can_die_during_the_tally() {
+    sweep("lukrun-tally");
+}
+
 /// Whoever a fireside talk needs can die before it is told, and it is then
 /// not told. Nobody can be killed in the middle of one.
 #[test]
@@ -226,6 +231,7 @@ fn every_quest_is_swept() {
         keys,
         [
             "jhonnohj-letter",
+            "lukrun-tally",
             "maikah-kinds",
             MANIFESTS,
             "sthepenhall-first-augury",

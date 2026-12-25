@@ -1,0 +1,68 @@
+// STAND-IN words, for Casimir to rewrite. He has lost every
+// day but this one, so he never remembers asking. Part of the quest "The
+// Tally" (data/quests/lukrun-tally.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "lukrun-tally-known",
+    manner: Sit,
+    with: ["lukrun"],
+    when: QuestAt(quest: "lukrun-tally", stage: "known"),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "You are looking at my stick, and not at me. I have seen people look like that over a sick horse. You know what it counts.",
+            choices: [
+                (text: "It counts the times you have been told that your boy is dead.", next: Some("told")),
+                (text: "I know. And I don't want to tell you.", next: Some("ask")),
+                (text: "Furs. It's only furs.", actions: [Signal(quest: "lukrun-tally", name: "kept")], next: Some("furs")),
+                (text: "(Say nothing yet.)"),
+            ],
+        ),
+        (
+            key: "told",
+            line: "No. He is minding the line. He has one... Ah. Ah, no. So that is why there is only one.",
+            choices: [
+                (text: "(Stay with him.)", next: Some("knife")),
+            ],
+        ),
+        (
+            key: "knife",
+            line: "I am not going to remember this. That is the worst of it, and in the morning it will be the best of it. Give me the knife. No, I will do it. It is forty-two, and somebody ought to cut it who loved him.",
+            choices: [
+                (text: "I'll be here in the morning.", actions: [SetReason(person: None, reason: Bond), ChangeAttitude(5), Signal(quest: "lukrun-tally", name: "told")], next: Some("morning")),
+                (text: "I'm sorry, Lukrun.", actions: [SetReason(person: None, reason: Bond), Signal(quest: "lukrun-tally", name: "told")], next: Some("morning")),
+            ],
+        ),
+        (
+            key: "morning",
+            line: "Then I will like you, and not know why. If I ask you about the stick, you must decide it again. I am sorry for that. It is a great deal to ask of a stranger.",
+            choices: [
+                (text: "(Sit with him until he sleeps.)"),
+            ],
+        ),
+        (
+            key: "ask",
+            line: "So it is that sort of thing. Would I thank you, if you told me?",
+            choices: [
+                (text: "Tonight you wouldn't. Tomorrow you wouldn't know.", next: Some("tonight")),
+                (text: "You asked me to find out. You should have it. It counts the times you have been told that your boy is dead.", next: Some("told")),
+            ],
+        ),
+        (
+            key: "tonight",
+            line: "Then keep it. Somebody should have it, and I have no place to put it. You will be my place.",
+            choices: [
+                (text: "I'll keep it.", actions: [SetReason(person: None, reason: Bond), Show(WasPatient), Signal(quest: "lukrun-tally", name: "kept")]),
+            ],
+        ),
+        (
+            key: "furs",
+            line: "Forty-one furs! Then I have been a rich man at least once. You are a poor liar. It is all right. I am going to believe you until morning.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

@@ -3,7 +3,7 @@
 
 use varif_core::{
     load_world_with_quests, read_quests_dir, Answer, Command, DebugCommand, Event, GameMinutes,
-    PersonId, World,
+    Item, ItemType, PersonId, World,
 };
 
 pub fn debug(world: &mut World, command: DebugCommand) -> Vec<Event> {
@@ -43,6 +43,10 @@ pub fn camp_with(key: &str, near: &str) -> World {
     world.apply(Command::Travel { to, time }).unwrap();
     move_near(&mut world, near);
     debug(&mut world, DebugCommand::Provision { days: 60 });
+    // Enough for every payday of whoever follows for a wage.
+    let person = world.player_id().unwrap();
+    let item = Item::supply(ItemType::Copper, 1000);
+    debug(&mut world, DebugCommand::GiveItem { person, item });
     like(&mut world, key, 70);
     world.apply(Command::MakeCamp).unwrap();
     world
