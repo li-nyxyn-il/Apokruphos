@@ -42,13 +42,13 @@ use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::view::{ExtractedView, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use std::path::{Path, PathBuf};
-use varif_core::{SkyState, Weather, WorldCell};
+use varif_core::{MoonFace, SkyState, Weather, WorldCell};
 
 use super::clouds::{cloud_level, cloud_reach, cloud_tones, Clouds, CLOUD_FADE, CLOUD_THIN};
 use super::far::{level_reach, FAR_LEVELS};
 use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
-use super::lighting::{linear, LightingDebug, LightingKeys, LightingState};
+use super::lighting::{linear, LightingDebug, LightingKeys, LightingState, MoonShown};
 use super::local_lights::{light_tick, LocalLights};
 use super::params::{GroundView, PassInputs, ViewHolders};
 use super::post::SurfacePostSet;
@@ -90,15 +90,15 @@ pub const SUN_GLOW_STRENGTH: f32 = 0.6;
 pub const HAZE_SUN_TINT: f32 = 0.3;
 /// How far fog turns toward the sun colour.
 pub const FOG_SUN_TINT: f32 = 0.2;
-/// The moon disc's angular radius, in degrees: the sun's. PLACEHOLDER.
-pub const MOON_RADIUS_DEGREES: f32 = 0.6;
-/// How far the moon's glow reaches, in degrees, and how strong it is when
-/// the moon is full. PLACEHOLDERs.
-pub const MOON_GLOW_DEGREES: f32 = 3.0;
-pub const MOON_GLOW_STRENGTH: f32 = 0.15;
-/// The moon is in its shade colour where the sun lights it less than this,
-/// 0 at the edge of the dark to 1 facing the sun. PLACEHOLDER.
-pub const MOON_SHADE: f32 = 0.45;
+/// The moon disc's angular radius, in degrees: about 34 pixels across, as in
+/// Iyve's proof. PLACEHOLDER.
+pub const MOON_RADIUS_DEGREES: f32 = 1.75;
+/// How far the moon's halo reaches from its middle, in degrees. PLACEHOLDER.
+pub const MOON_GLOW_DEGREES: f32 = 4.0;
+/// Where each of the moon's lit colours gives way to the next, by how much
+/// the sun lights it: 0 at the edge of the dark to 1 facing the sun. Taken
+/// from Iyve's proof. PLACEHOLDERs.
+pub const MOON_STEPS: [f32; 3] = [0.55, 0.3, 0.1];
 /// Effect alpha, but for the fog's, is posterised to this many steps (spec §1.2, Proposed).
 pub const ALPHA_STEPS: f32 = 6.0;
 /// Samples along a ray through each volume.
@@ -261,8 +261,8 @@ pub struct EffectsFrame {
     pub smokes: Vec<Vec3>,
     /// The colours of the sky and the air, and what shows in the sky.
     pub light: LightingState,
-    /// The moon's disc and its shade, linear.
-    pub moon_colours: [Vec3; 2],
+    /// The colours of the moon that is up.
+    pub moon: MoonFace,
     /// How far the smoke drifts across for each metre up (step 61).
     pub smoke_lean: Vec3,
     /// The cloud deck, if the sky shows one (step H1).
@@ -323,8 +323,13 @@ pub struct EffectsUniform {
     pub fog_colour: Vec4,
     /// xyz: toward the moon; w: how much of its disc shows.
     pub moon_dir: Vec4,
-    pub moon_disc: Vec4,
-    pub moon_shade: Vec4,
+    /// Its lit colours, from the brightest to the edge of the dark.
+    pub moon_face: [Vec4; 4],
+    pub moon_shadow: Vec4,
+    /// w: the halo's strength at the edge of a full moon.
+    pub moon_halo: Vec4,
+    /// w: 1 when the moon has a rim.
+    pub moon_rim: Vec4,
     /// xy: added to a texel from the view's origin, the cloud deck's texel
     /// over it; z: the deck's seed.
     pub cloud_at: IVec4,
@@ -374,8 +379,13 @@ impl EffectsUniform {
             sky_horizon: light.look.sky_horizon.extend(1.0),
             fog_colour: light.look.fog.extend(light.sun_show),
             moon_dir: light.moon_dir.extend(light.moon_show),
-            moon_disc: frame.moon_colours[0].extend(1.0),
-            moon_shade: frame.moon_colours[1].extend(1.0),
+            moon_face: frame.moon.face.map(|rgb| linear(rgb).extend(1.0)),
+            moon_shadow: linear(frame.moon.shadow).extend(1.0),
+            moon_halo: linear(frame.moon.halo).extend(frame.moon.halo_strength),
+            moon_rim: frame
+                .moon
+                .rim
+                .map_or(Vec4::ZERO, |rgb| linear(rgb).extend(1.0)),
             cloud_at: frame
                 .clouds
                 .map_or(IVec4::ZERO, |c| c.overhead.extend(c.seed as i32).extend(0)),

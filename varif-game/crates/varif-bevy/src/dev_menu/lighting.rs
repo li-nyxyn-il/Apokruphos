@@ -5,9 +5,9 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_egui::egui;
 
-use varif_core::{SurfaceKind, MIN_ROUGHNESS};
+use varif_core::{MoonMode, SurfaceKind, MIN_ROUGHNESS};
 
-use crate::render::view3d::lighting::{LightingDebug, ToneCurve};
+use crate::render::view3d::lighting::{LightingDebug, MoonShown, ToneCurve};
 use crate::render::view3d::surface::SurfaceFinishes;
 
 /// The 3D view's lighting switches; `None` in the 2D view.
@@ -15,6 +15,7 @@ use crate::render::view3d::surface::SurfaceFinishes;
 pub(super) struct LightingSwitches<'w> {
     curve: Option<ResMut<'w, ToneCurve>>,
     debug: Option<ResMut<'w, LightingDebug>>,
+    moon: Option<ResMut<'w, MoonShown>>,
     finishes: Option<ResMut<'w, SurfaceFinishes>>,
 }
 
@@ -38,6 +39,20 @@ pub(super) fn lighting_switches(ui: &mut egui::Ui, switches: &mut LightingSwitch
             }
         }
     });
+    if let Some(moon) = &mut switches.moon {
+        ui.horizontal_wrapped(|ui| {
+            for wanted in MoonMode::ALL {
+                let label = match wanted {
+                    MoonMode::Ordinary => "Ilys",
+                    MoonMode::Blood => "Blood Moon",
+                    MoonMode::Dead => "Dead Moon",
+                };
+                if ui.selectable_label(moon.0 == wanted, label).clicked() {
+                    moon.set_if_neq(MoonShown(wanted));
+                }
+            }
+        });
+    }
     if let Some(finishes) = &mut switches.finishes {
         finish_sliders(ui, finishes);
     }

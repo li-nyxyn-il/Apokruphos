@@ -53,8 +53,13 @@ struct EffectsUniform {
     fog_colour: vec4<f32>,
     // xyz: toward the moon; w: how much of its disc shows.
     moon_dir: vec4<f32>,
-    moon_disc: vec4<f32>,
-    moon_shade: vec4<f32>,
+    // Its lit colours, from the brightest to the edge of the dark.
+    moon_face: array<vec4<f32>, 4>,
+    moon_shadow: vec4<f32>,
+    // w: the halo's strength at the edge of a full moon.
+    moon_halo: vec4<f32>,
+    // w: 1 when the moon has a rim.
+    moon_rim: vec4<f32>,
     // The cloud deck (step H1). xy: added to a texel from the view's origin,
     // the deck's texel over it; z: its seed's bits.
     cloud_at: vec4<i32>,
@@ -88,10 +93,11 @@ const SUN_GLOW: f32 = 0.1396263; // 8 degrees.
 const SUN_GLOW_STRENGTH: f32 = 0.6;
 const HAZE_SUN_TINT: f32 = 0.3;
 const FOG_SUN_TINT: f32 = 0.2;
-const MOON_RADIUS: f32 = 0.0104720; // 0.6 degrees.
-const MOON_GLOW: f32 = 0.0523599; // 3 degrees.
-const MOON_GLOW_STRENGTH: f32 = 0.15;
-const MOON_SHADE: f32 = 0.45;
+const MOON_RADIUS: f32 = 0.0305433; // 1.75 degrees.
+const MOON_GLOW: f32 = 0.0698132; // 4 degrees.
+const MOON_STEP_1: f32 = 0.55;
+const MOON_STEP_2: f32 = 0.3;
+const MOON_STEP_3: f32 = 0.1;
 const ALPHA_STEPS: f32 = 6.0;
 const MARCH_STEPS: u32 = 8u;
 const FIRE_GRID: f32 = 10.0;
@@ -142,10 +148,14 @@ fn sun_colour() -> vec3<f32> {
     return ramp_colour(fx.sun_row, fx.sun_pos);
 }
 
+fn on_moon(dir: vec3<f32>) -> bool {
+    return dot(dir, fx.moon_dir.xyz) > cos(MOON_RADIUS);
+}
+
 // The sky `base` with the star drawn at `pixel`, if any, over it. None shows
 // over the moon's disc, lit or dark.
 fn stars_over(base: vec3<f32>, pixel: vec2<i32>, dir: vec3<f32>) -> vec3<f32> {
-    if fx.star_show <= 0.0 || dot(dir, fx.moon_dir.xyz) > cos(MOON_RADIUS) {
+    if fx.star_show <= 0.0 || on_moon(dir) {
         return base;
     }
     let star = textureLoad(stars_tex, pixel, 0);
@@ -153,8 +163,8 @@ fn stars_over(base: vec3<f32>, pixel: vec2<i32>, dir: vec3<f32>) -> vec3<f32> {
 }
 
 // The sky `base` along `dir` with the moon over it: a ball lit from where the
-// sun is, in its shade colour toward the edge of the dark, and a small glow
-// that wanes with it. The dark part shows only the glow.
+// sun is, in four steps down to the edge of the dark, and a halo round it that
+// wanes with it. The dark part comes in with the stars it hides.
 fn moon_over(base: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     let moon = fx.moon_dir.xyz;
     let away = acos(clamp(dot(dir, moon), -1.0, 1.0));
@@ -162,11 +172,12 @@ fn moon_over(base: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
         return base;
     }
     let to_sun = clamp(dot(moon, fx.sun_dir.xyz), -1.0, 1.0);
-    let full = (1.0 - to_sun) * 0.5;
-    let glow = posterise(1.0 - away / MOON_GLOW) * MOON_GLOW_STRENGTH * full;
-    let around = mix(base, fx.moon_disc.rgb, glow * fx.moon_dir.w);
     if away >= MOON_RADIUS {
-        return around;
+        let full = (1.0 - to_sun) * 0.5;
+        // Squared, the steps look even: the eye sees dark tones apart.
+        let fall = posterise(1.0 - (away - MOON_RADIUS) / (MOON_GLOW - MOON_RADIUS));
+        let glow = fall * fall * fx.moon_halo.w * full;
+        return mix(base, fx.moon_halo.rgb, glow * fx.moon_dir.w);
     }
     // The point of the ball seen here: `out` toward the eye, `side` toward
     // the sun across the disc.
@@ -175,10 +186,11 @@ fn moon_over(base: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     let side = dot(across, fx.sun_dir.xyz - moon * to_sun);
     let light = side - out * to_sun;
     if light <= 0.0 {
-        return around;
+        return mix(base, fx.moon_shadow.rgb, fx.star_show);
     }
-    let colour = select(fx.moon_disc.rgb, fx.moon_shade.rgb, light < MOON_SHADE);
-    return mix(around, colour, fx.moon_dir.w);
+    let step = select(0u, 1u, light < MOON_STEP_1) + select(0u, 1u, light < MOON_STEP_2)
+        + select(0u, 1u, light < MOON_STEP_3);
+    return mix(base, fx.moon_face[step].rgb, fx.moon_dir.w);
 }
 
 fn linear_distance(ndc_depth: f32) -> f32 {
@@ -199,12 +211,37 @@ struct Ray {
     surface: f32,
 }
 
-fn pixel_ray(pixel: vec2<i32>, dims: vec2<i32>, depth: f32) -> Ray {
+fn pixel_view_dir(pixel: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
     let uv = (vec2<f32>(pixel) + vec2<f32>(0.5)) / vec2<f32>(dims);
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     let near = fx.view_from_clip * vec4<f32>(ndc, 1.0, 1.0);
-    let view_dir = normalize(near.xyz / near.w);
-    let dir = normalize((fx.world_from_view * vec4<f32>(view_dir, 0.0)).xyz);
+    return normalize(near.xyz / near.w);
+}
+
+// Where `pixel` looks.
+fn pixel_dir(pixel: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
+    return normalize((fx.world_from_view * vec4<f32>(pixel_view_dir(pixel, dims), 0.0)).xyz);
+}
+
+// The sky `base` at `pixel`, seen along `dir`, with the moon's rim over it:
+// the disc's pixels with one beside them off it.
+fn moon_rim_over(base: vec3<f32>, pixel: vec2<i32>, dims: vec2<i32>, dir: vec3<f32>) -> vec3<f32> {
+    if fx.moon_rim.w < 0.5 || !on_moon(dir) {
+        return base;
+    }
+    let inside = on_moon(pixel_dir(pixel + vec2<i32>(1, 0), dims))
+        && on_moon(pixel_dir(pixel + vec2<i32>(-1, 0), dims))
+        && on_moon(pixel_dir(pixel + vec2<i32>(0, 1), dims))
+        && on_moon(pixel_dir(pixel + vec2<i32>(0, -1), dims));
+    if inside {
+        return base;
+    }
+    return mix(base, fx.moon_rim.rgb, fx.moon_dir.w);
+}
+
+fn pixel_ray(pixel: vec2<i32>, dims: vec2<i32>, depth: f32) -> Ray {
+    let view_dir = pixel_view_dir(pixel, dims);
+    let dir = pixel_dir(pixel, dims);
     let origin = fx.world_from_view[3].xyz;
     let z = linear_distance(depth);
     var surface = NO_SURFACE;
@@ -503,7 +540,8 @@ fn composite_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let ray = pixel_ray(p, dims, textureLoad(depth_tex, p, 0));
     var base: vec3<f32>;
     if id == 0u {
-        base = clouds_over(stars_over(sky(ray.dir), p, ray.dir), ray);
+        let stars = stars_over(sky(ray.dir), p, ray.dir);
+        base = clouds_over(moon_rim_over(stars, p, dims, ray.dir), ray);
     } else {
         base = haze(textureLoad(surface_tex, p, 0).rgb, ray.surface, ray.dir);
     }

@@ -27,7 +27,7 @@ use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::prelude::*;
 use bevy::render::extract_resource::ExtractResource;
 use varif_core::{
-    parse_lighting, KeyLight as Body, LightingFile, LightingKey, Moon, Rgb, Sun, TimeKey,
+    parse_lighting, KeyLight as Body, LightingFile, LightingKey, Moon, MoonMode, Rgb, Sun, TimeKey,
 };
 
 use super::sky_light::{clouded, dome_vector, SkyLight};
@@ -76,6 +76,11 @@ pub enum LightingDebug {
 impl LightingDebug {
     pub const ALL: [LightingDebug; 2] = [LightingDebug::Lit, LightingDebug::Albedo];
 }
+
+/// Which moon is drawn. Only the dev menu changes it, and it changes only
+/// the disc, not the moon's light.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MoonShown(pub MoonMode);
 
 /// The lighting file the view reads, built into the program. No region has a
 /// file of its own yet.
@@ -893,7 +898,12 @@ mod tests {
     fn stars_never_bloom() {
         let file = file();
         let starts = BLOOM_THRESHOLD * (1.0 - BLOOM_SOFTNESS);
-        for rgb in [file.stars.secondary.body, file.moon.disc] {
+        let moons = MoonMode::ALL.map(|mode| *file.moon.face(mode));
+        let moons = moons.iter().flat_map(|moon| {
+            let rest = [moon.shadow, moon.halo, moon.rim.unwrap_or_default()];
+            moon.face.into_iter().chain(rest)
+        });
+        for rgb in moons.chain([file.stars.secondary.body]) {
             assert!(linear(rgb).max_element() < starts, "{rgb:?}");
         }
         // The main stars' white is only just on the soft edge.

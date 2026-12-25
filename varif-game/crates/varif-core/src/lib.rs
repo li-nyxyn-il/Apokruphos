@@ -198,8 +198,8 @@ pub use library::{
     SCHOLAR_HOURS, TEXTS_FILE, TEXT_HOURS, TRANSLATION_TEACHES,
 };
 pub use lighting::{
-    parse_lighting, KeyLight, LightingError, LightingFile, LightingKey, MoonLook, Rgb, StarLook,
-    StarTone, TimeKey, DEFAULT_LIGHTING, LIGHTING_DIR, LIGHTING_FORMAT,
+    parse_lighting, KeyLight, LightingError, LightingFile, LightingKey, MoonFace, MoonLook,
+    MoonMode, Rgb, StarLook, StarTone, TimeKey, DEFAULT_LIGHTING, LIGHTING_DIR, LIGHTING_FORMAT,
 };
 pub use maps::{
     Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,

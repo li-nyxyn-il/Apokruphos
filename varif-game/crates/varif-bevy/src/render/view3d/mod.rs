@@ -135,6 +135,7 @@ impl Plugin for View3dPlugin {
             .init_resource::<lighting::LightingState>()
             .init_resource::<lighting::ToneCurve>()
             .init_resource::<lighting::LightingDebug>()
+            .init_resource::<lighting::MoonShown>()
             .init_resource::<local_lights::LocalLights>()
             .init_resource::<clouds::Clouds>()
             .insert_resource(PointLightShadowMap {
