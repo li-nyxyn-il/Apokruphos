@@ -116,30 +116,41 @@ fn taken_and_reserved_names_are_never_drawn() {
 
 #[test]
 fn a_pool_that_runs_out_is_reported_and_flagged() {
-    // Aphlian women of the Line of Audsen: four names, all reserved as canon
-    // members, so the pool is out from the start.
+    // Shrink the Aphlian female pool to two names so a batch of six runs out
+    // regardless of how large `npcs.ron` grows.
+    let mut small = data();
+    let mut kept = 0;
+    small.names.retain(|n| {
+        if n.heritage == Heritage::Aphlian && n.sex.fits(Sex::Female) {
+            kept += 1;
+            kept <= 2
+        } else {
+            true
+        }
+    });
+
     let params = Params {
         count: 6,
         sex: Some(Sex::Female),
         standing: Some(Standing::Line),
         ..Params::new("aphlora", "sthepenhall")
     };
-    let batch = batch(&params);
+    let batch = generate(&small, &params, &Registry::default()).unwrap();
     assert_eq!(batch.report.generated, 6);
     assert!(!batch.report.exhausted_pools.is_empty());
     assert_eq!(
         batch.report.duplicates,
         batch.npcs.iter().filter(|n| n.meta.name_duplicate).count() as u32
     );
-    assert!(batch.report.duplicates > 0);
+    assert_eq!(batch.report.duplicates, 4);
 
     let stop = Params {
         on_exhaust: OnExhaust::Stop,
         ..params
     };
-    let stopped = generate(&data(), &stop, &Registry::default()).unwrap();
+    let stopped = generate(&small, &stop, &Registry::default()).unwrap();
     assert!(stopped.report.stopped_early);
-    assert!(stopped.report.generated < 6);
+    assert_eq!(stopped.report.generated, 2);
 }
 
 #[test]
