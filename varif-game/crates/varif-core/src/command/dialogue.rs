@@ -377,6 +377,13 @@ impl World {
                 let id = someone(self, person)?;
                 self.go_on_alone(id)
             }
+            Action::GoHome { person } => {
+                let id = someone(self, person)?;
+                if !self.can_part() {
+                    return Err(CommandError::CannotPart);
+                }
+                self.dismiss(id)
+            }
             Action::SetRecruitable(recruitable) => {
                 let npc = npc()?;
                 self.people

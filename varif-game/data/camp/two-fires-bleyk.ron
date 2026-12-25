@@ -1,0 +1,51 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "Two Fires" (data/quests/two-fires.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "two-fires-bleyk",
+    manner: Sit,
+    with: ["bleyk", "jhonnohj"],
+    when: All([Any([QuestAt(quest: "two-fires", stage: "apart"), QuestAt(quest: "two-fires", stage: "wearing")]), Not(Flag("two-fires-bleyk"))]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "Upwind of the priest. Suits us both. He can't smell a heretic from there, and I can't hear him being sorry for me.",
+            choices: [
+                (text: "What have you got against him?", next: Some("him")),
+                (text: "He's one of my company, and so are you. Make it up.", actions: [Show(PressedThem)], next: Some("pressed")),
+                (text: "I'll leave you to it.", actions: [Show(LeftItUnasked)]),
+            ],
+        ),
+        (
+            key: "pressed",
+            line: "I eat your bread and I kill what comes at you. You didn't say anything about friends.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "him",
+            line: "Him? Nothing. He keeps his boots clean and he gets up in the night to see to the horses. It's the coat. Men in that coat stood on the wall and watched eleven of mine go into a ditch, and read out that nobody was to touch them.",
+            choices: [
+                (text: "What happened to them?", next: Some("ditch")),
+            ],
+        ),
+        (
+            key: "ditch",
+            line: "That's the thing. I went back for them. Four nights, it took me, to get past the watch. And they weren't in the ditch. They were in the ground beside it, in a row, heads to the east, hands crossed. Somebody had closed their eyes. I counted the mounds and I sat down in the road.",
+            choices: [
+                (text: "Who did it?", actions: [SetFlag("two-fires-bleyk")], next: Some("who")),
+                (text: "(Say nothing.)", actions: [SetFlag("two-fires-bleyk"), Show(WasPatient)], next: Some("who")),
+            ],
+        ),
+        (
+            key: "who",
+            line: "Never found out. It was a hanging matter to do it, so nobody would own to it. A farmer, I suppose. I've been civil to farmers ever since. If I ever met the one, there's not much I wouldn't give him.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

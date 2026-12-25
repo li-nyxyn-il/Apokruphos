@@ -83,6 +83,18 @@ impl World {
                     return Hold::Paused;
                 }
             }
+            QuestKind::Between(one, other) => {
+                let pair = [one, other].map(|key| {
+                    let id = self.person_by_key(key);
+                    id.and_then(|id| self.person(id))
+                });
+                if rules.fail && pair.iter().flatten().any(|p| p.dead) {
+                    return Hold::Fail("follower died");
+                }
+                if rules.pause && !pair.iter().all(|p| p.is_some_and(|p| p.in_party)) {
+                    return Hold::Paused;
+                }
+            }
             QuestKind::Faction(faction) => {
                 if rules.fail
                     && rules.members_only
@@ -130,7 +142,7 @@ impl World {
             // A death does not wait for a paused quest.
             let lost = self.lost_to(&key);
             match self.hold_of(&key) {
-                Hold::Paused if lost.is_none() => continue,
+                Hold::Paused if lost.is_none() && !self.parts_a_pair(&key, events) => continue,
                 Hold::Fail(reason) => {
                     out.extend(self.end_quest(&key, Outcome::Failed, Some(reason)));
                     continue;
@@ -168,6 +180,18 @@ impl World {
             .into_iter()
             .filter_map(|person| self.person_by_key(person))
             .find(|id| self.is_lost(*id))
+    }
+
+    /// Whether one of the two a [`QuestKind::Between`] is about has just left
+    /// the party, which pauses the quest and is also something it answers.
+    fn parts_a_pair(&self, key: &str, events: &[Event]) -> bool {
+        let Some(QuestKind::Between(one, other)) = self.quest(key).map(|quest| &quest.kind) else {
+            return false;
+        };
+        let left = |who: &String| Trigger::Dismissed(who.clone());
+        [one, other]
+            .iter()
+            .any(|who| self.event_matches(key, &left(who), events) > 0)
     }
 
     /// Ends a quest that somebody's death, or sale, leaves nothing more to do in, and
@@ -327,9 +351,10 @@ impl World {
             Trigger::Recruited(who) => count(
                 &|e| matches!(e, Event::Recruited { person, .. } if person_key(*person) == Some(who)),
             ),
-            Trigger::Dismissed(who) => count(
-                &|e| matches!(e, Event::Dismissed { person, .. } if person_key(*person) == Some(who)),
-            ),
+            Trigger::Dismissed(who) => count(&|e| {
+                matches!(e, Event::Dismissed { person, .. } | Event::WentOnAlone { person }
+                    if person_key(*person) == Some(who))
+            }),
             Trigger::Acquired(item) => count(&|e| match e {
                 Event::ItemGiven { item: i, .. } | Event::ItemGranted { item: i, .. } => i == item,
                 _ => false,

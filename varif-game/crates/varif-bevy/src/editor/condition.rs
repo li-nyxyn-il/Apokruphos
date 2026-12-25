@@ -581,7 +581,7 @@ fn leaf_fields(ui: &mut egui::Ui, condition: &mut Condition, context: &Condition
     }
 }
 
-const SETTING_NAMES: [&str; 11] = [
+const SETTING_NAMES: [&str; 12] = [
     "Lies in",
     "At a leaguestone",
     "Near the town",
@@ -593,6 +593,7 @@ const SETTING_NAMES: [&str; 11] = [
     "Days of food",
     "With a captive",
     "Lately",
+    "In a pitched camp",
 ];
 
 fn setting_index(setting: &Setting) -> usize {
@@ -608,6 +609,7 @@ fn setting_index(setting: &Setting) -> usize {
         Setting::FoodDays(_) => 8,
         Setting::Captive => 9,
         Setting::Lately(_) => 10,
+        Setting::Pitched => 11,
     }
 }
 
@@ -624,6 +626,7 @@ fn default_setting(index: usize) -> Setting {
         7 => Setting::NoFire,
         8 => Setting::FoodDays(Compare::AtMost(1)),
         9 => Setting::Captive,
+        11 => Setting::Pitched,
         _ => Setting::Lately(Happening::Death),
     }
 }
@@ -656,6 +659,7 @@ fn setting_editor(ui: &mut egui::Ui, setting: &mut Setting) {
         Setting::FoodDays(cmp) => compare_editor(ui, "food_days", cmp),
         Setting::Lately(what) => enum_combo(ui, "lately", what, &Happening::ALL, Happening::name),
         Setting::Leaguestone
+        | Setting::Pitched
         | Setting::UnderRoof
         | Setting::FullMoon
         | Setting::NoFire

@@ -97,6 +97,8 @@ pub enum Setting {
     Near(String),
     /// On a road, and this is the next place on it.
     RoadTo(String),
+    /// In a camp with its fires lit, and not at a rough halt.
+    Pitched,
     /// Under a roof, and not in a camp.
     UnderRoof,
     Sky(SkyState),
@@ -229,6 +231,7 @@ impl Setting {
                 let next = to.and_then(|to| world.place(to));
                 next.is_some_and(|next| &next.key == place)
             }
+            Setting::Pitched => world.camped && !world.rough_halt,
             Setting::UnderRoof => !world.camped && world.has_evening(),
             Setting::Sky(sky) => world
                 .party_weather(climates())

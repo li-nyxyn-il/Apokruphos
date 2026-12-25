@@ -121,6 +121,11 @@ pub enum QuestKind {
     /// A follower's own story, by person key. Paused while they are out of
     /// the party; failed if they die.
     Follower(String),
+    /// A story between two followers, by person key. Paused while either is
+    /// out of the party, but for a [`Trigger::Dismissed`] at their parting;
+    /// failed if either dies. Until it has succeeded, the two never sit at
+    /// one fire ([`crate::camp_seats`]).
+    Between(String, String),
     /// About a region.
     Region(RegionId),
     /// Anything else. The player may abandon it.
@@ -133,6 +138,7 @@ impl QuestKind {
             QuestKind::Main => "Main",
             QuestKind::Faction(_) => "Faction",
             QuestKind::Follower(_) => "Follower",
+            QuestKind::Between(..) => "Between two",
             QuestKind::Region(_) => "Region",
             QuestKind::Side => "Side",
         }
@@ -407,7 +413,7 @@ pub enum Trigger {
     Attacked { who: Who, count: u32 },
     /// Event: the person joined the party.
     Recruited(String),
-    /// Event: the person was sent away from the party.
+    /// Event: the person was sent away from the party, or left it.
     Dismissed(String),
 
     // ---- items

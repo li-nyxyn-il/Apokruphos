@@ -1,0 +1,96 @@
+// Two Fires: the quest between Jhonnohj and Bleyk (Companions and the Camp,
+// step T12). From the design Casimir approved on 23 Dec 2026: a Kraiark and a
+// Drakonyk Knight in one camp. It begins the night they first share one, and
+// they sit at one fire, one of them leaves, or the player sends one away.
+//
+// Until it ends with the two at one fire, the camp keeps them at different
+// ones, whatever else happens ([`QuestKind::Between`]), which costs the wood
+// of a second fire while the company is small.
+//
+// Everything said is in the fireside talks "two-fires-jhonnohj",
+// "two-fires-bleyk", "two-fires-asked", "two-fires-told" and
+// "two-fires-after" (data/camp/).
+//
+// STAND-IN, for Casimir to rewrite: every line. INVENTED, to change freely:
+// that eleven of Bleyk's order were left in a ditch below a Krypt when the
+// oath of "The List" was sold, that burying them was forbidden, and that it
+// was Jhonnohj who buried them and never said so.
+// PLACEHOLDER: the days, and the regard at which Jhonnohj will own to it (65)
+// and at which Bleyk is the one who stays (61).
+(
+    key: "two-fires",
+    name: "Two Fires",
+    kind: Between("jhonnohj", "bleyk"),
+    summary: "A priest of the Ecumenci and a knight it calls a heretic follow the same Pylgrym, and won't share a fire.",
+    notes: "Each tells the player half of one story. With both halves, the player can ask Jhonnohj to tell Bleyk, or tell him in his place. Left alone for a week, one of them goes.",
+    start: AtStart,
+    hidden: true,
+    first: "waiting",
+    stages: [
+        (
+            key: "waiting",
+            needs: ["jhonnohj", "bleyk"],
+            exits: [(trigger: When(Camp(Pitched)), to: "apart")],
+        ),
+        (
+            key: "apart",
+            reveal: true,
+            journal: "Tonight was the first that Jhonnohj and Bleyk were in one camp. By the time I had seen to the packs there were two fires lit, and a good deal of dark between them.",
+            objective: "Sit with each of them, send one of them away, or leave it be.",
+            needs: ["jhonnohj", "bleyk"],
+            evening: [
+                (
+                    key: "jhonnohj-goes",
+                    label: "Tell Jhonnohj that he must be the one to go",
+                    says: "He hears you out with his hands in his sleeves. Then he asks whether he might finish the evening office first, as he has begun it. You wait. It is not a short one.",
+                ),
+                (
+                    key: "bleyk-goes",
+                    label: "Tell Bleyk that he must be the one to go",
+                    says: "He is on his feet before you have finished, and most of it is packed already. He looks past you at the other fire. The Kraiark is watching, and doesn't look pleased. He looks like a man who has lost something down a well.",
+                ),
+            ],
+            exits: [
+                (trigger: Signal("one-fire"), to: "one-fire"),
+                (trigger: Signal("jhonnohj-goes"), actions: [GoHome(person: Some("jhonnohj"))], to: "jhonnohj-sent"),
+                (trigger: Signal("bleyk-goes"), actions: [GoHome(person: Some("bleyk"))], to: "bleyk-sent"),
+                (trigger: Dismissed("jhonnohj"), to: "parted"),
+                (trigger: Dismissed("bleyk"), to: "parted"),
+                (trigger: StageAge(days: 5, hours: 0), to: "wearing"),
+            ],
+        ),
+        (
+            key: "wearing",
+            journal: "Jhonnohj and Bleyk have each told me the same thing, an hour apart: that it can't go on like this, and that if nothing is done, one of them will go. They gave it three more nights. It is the only thing I have known them to agree on.",
+            objective: "Settle it between Jhonnohj and Bleyk within three nights, or one of them goes.",
+            needs: ["jhonnohj", "bleyk"],
+            evening: [
+                (
+                    key: "jhonnohj-goes",
+                    label: "Tell Jhonnohj that he must be the one to go",
+                    says: "He hears you out with his hands in his sleeves. Then he asks whether he might finish the evening office first, as he has begun it. You wait. It is not a short one.",
+                ),
+                (
+                    key: "bleyk-goes",
+                    label: "Tell Bleyk that he must be the one to go",
+                    says: "He is on his feet before you have finished, and most of it is packed already. He looks past you at the other fire. The Kraiark is watching, and doesn't look pleased. He looks like a man who has lost something down a well.",
+                ),
+            ],
+            exits: [
+                (trigger: Signal("one-fire"), to: "one-fire"),
+                (trigger: Signal("jhonnohj-goes"), actions: [GoHome(person: Some("jhonnohj"))], to: "jhonnohj-sent"),
+                (trigger: Signal("bleyk-goes"), actions: [GoHome(person: Some("bleyk"))], to: "bleyk-sent"),
+                (trigger: Dismissed("jhonnohj"), to: "parted"),
+                (trigger: Dismissed("bleyk"), to: "parted"),
+                (trigger: StageAge(days: 3, hours: 0), when: About(person: "bleyk", cond: Attitude(AtLeast(61))), actions: [GoHome(person: Some("jhonnohj"))], to: "jhonnohj-left"),
+                (trigger: StageAge(days: 3, hours: 0), when: Not(About(person: "bleyk", cond: Attitude(AtLeast(61)))), actions: [GoHome(person: Some("bleyk"))], to: "bleyk-left"),
+            ],
+        ),
+        (key: "one-fire", journal: "Only one fire was lit tonight. Bleyk sat down at it last, and he sat down next to Jhonnohj.", ending: Some(Succeeded)),
+        (key: "jhonnohj-sent", journal: "I sent Jhonnohj away. He folded his blanket as if it belonged to somebody else, and thanked me for the road.", ending: Some(Other("you sent one of them away"))),
+        (key: "bleyk-sent", journal: "I sent Bleyk away. He said he had been wondering which it would be, and that he'd have chosen the same.", ending: Some(Other("you sent one of them away"))),
+        (key: "jhonnohj-left", journal: "Jhonnohj has gone home to his Krypt. He said Bleyk had fewer places to go to, and more need of a fire.", ending: Some(Other("one of them left"))),
+        (key: "bleyk-left", journal: "Bleyk has gone. His fire was still warm, and he had stacked what was left of his wood beside Jhonnohj's.", ending: Some(Other("one of them left"))),
+        (key: "parted", journal: "Jhonnohj and Bleyk are no longer both with me, and it was never settled between them.", ending: Some(Other("one of them left"))),
+    ],
+)

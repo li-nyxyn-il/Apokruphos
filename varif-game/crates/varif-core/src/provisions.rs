@@ -11,7 +11,7 @@
 //! Every rule here goes by numbers, so that a band can one day stand for any
 //! number of people.
 
-use crate::camp_ground::{fires_for, tents_for, PEOPLE_PER_TENT};
+use crate::camp_ground::{tents_for, PEOPLE_PER_TENT};
 use crate::character::ItemType;
 use crate::mob::OX;
 use crate::stable::WAGON_OXEN;
@@ -136,7 +136,7 @@ impl World {
     /// How long what the party carries lasts it.
     pub fn stores(&self) -> Stores {
         let people = self.mouths();
-        let fires = fires_for(people);
+        let fires = self.fires_lit();
         let wagons = match self.ride {
             Some(_) => 0,
             None => wagons_needed(people),

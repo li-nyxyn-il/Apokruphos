@@ -21,6 +21,7 @@ fn people(people: u32) -> CampNeeds {
         tents: people.div_ceil(2),
         wagons: 0,
         beasts: 0,
+        apart: false,
     }
 }
 
@@ -110,6 +111,7 @@ fn a_camp_grows_with_the_company() {
         tents: 10,
         wagons: 2,
         beasts: 11,
+        apart: false,
     };
     let layout = lay_camp(&mut flat, HERE, train, 7).unwrap();
     check(flat, &layout, train, HERE);
@@ -178,6 +180,7 @@ fn a_wagon_can_be_what_does_not_fit() {
         tents: 0,
         wagons: 1,
         beasts: 2,
+        apart: false,
     };
     // Room for two by a fire, and nothing else.
     let glade = |cell: WorldCell| {

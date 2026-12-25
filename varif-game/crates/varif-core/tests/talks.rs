@@ -109,6 +109,18 @@ fn arrange(world: &mut World, condition: &Condition, of: PersonId) {
                 .apply(Command::SetQuestStage { quest, stage })
                 .unwrap();
         }
+        Condition::QuestEnded {
+            quest,
+            outcome: Some(outcome),
+        } => {
+            let quest = quest.clone();
+            let mut stages = world.quest(&quest).unwrap().stages.iter();
+            let ends_so = stages.find(|stage| stage.ending.as_ref() == Some(outcome));
+            let stage = ends_so.unwrap().key.clone();
+            world
+                .apply(Command::SetQuestStage { quest, stage })
+                .unwrap();
+        }
         Condition::Camp(setting) => arrange_camp(world, setting),
         other => panic!("teach this test how to bring about {other:?}"),
     }
@@ -134,6 +146,7 @@ fn arrange_camp(world: &mut World, setting: &Setting) {
                 .leaguestones
                 .push(varif_core::world::Leaguestone { a, b, at });
         }
+        Setting::Pitched => assert!(world.camped && !world.rough_halt),
         Setting::UnderRoof => {
             let place = world.find_place("falls").unwrap();
             let site = world.place(place).unwrap().find_site("inn");

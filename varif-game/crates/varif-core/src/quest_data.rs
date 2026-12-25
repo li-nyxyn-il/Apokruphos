@@ -131,6 +131,10 @@ pub fn quest_problems(world: &World, quest: &QuestDef, all: &[QuestDef]) -> Vec<
     match &quest.kind {
         crate::quest::QuestKind::Faction(f) => refs.faction(f),
         crate::quest::QuestKind::Follower(p) => refs.person(p),
+        crate::quest::QuestKind::Between(one, other) => {
+            refs.person(one);
+            refs.person(other);
+        }
         crate::quest::QuestKind::Region(r) => {
             if world.region(r).is_none() {
                 refs.problems
@@ -778,6 +782,9 @@ impl<'a> Refs<'a> {
                 }
             }
             Action::GoOnAlone {
+                person: Some(person),
+            }
+            | Action::GoHome {
                 person: Some(person),
             } => self.person(person),
             Action::JoinFaction {

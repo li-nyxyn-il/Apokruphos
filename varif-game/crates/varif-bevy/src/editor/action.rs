@@ -11,7 +11,7 @@ use std::hash::Hash;
 use varif_core::combat::Severity;
 use varif_core::{Action, Faction, FactionId, Reason, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 48] = [
+const NAMES: [&str; 49] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -60,6 +60,7 @@ const NAMES: [&str; 48] = [
     "Do what companions care about",
     "Change why a companion follows",
     "A companion goes on alone",
+    "A companion goes home",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -113,6 +114,7 @@ fn variant_index(action: &Action) -> usize {
         Action::Show(_) => 45,
         Action::SetReason { .. } => 46,
         Action::GoOnAlone { .. } => 47,
+        Action::GoHome { .. } => 48,
     }
 }
 
@@ -218,6 +220,7 @@ pub fn default_of(index: usize) -> Action {
             reason: varif_core::Reason::Bond,
         },
         47 => Action::GoOnAlone { person: None },
+        48 => Action::GoHome { person: None },
         _ => Action::StartCombat,
     }
 }
@@ -383,7 +386,7 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
             }
             *reason = picked.unwrap_or(Reason::Bond);
         }
-        Action::GoOnAlone { person } => speaker_field(ui, person),
+        Action::GoOnAlone { person } | Action::GoHome { person } => speaker_field(ui, person),
         Action::FindText(key) => {
             name_field(ui, key, "text key, from texts.ron");
         }
