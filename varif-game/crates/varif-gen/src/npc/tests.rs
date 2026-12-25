@@ -400,6 +400,8 @@ fn batches_load_into_the_real_world() {
     ] {
         let params = Params {
             count: 8,
+            // The game has generated people of its own under `gen`.
+            key_prefix: "test".to_string(),
             sites: sites_of(place),
             ..Params::new(region, place)
         };
@@ -413,11 +415,11 @@ fn batches_load_into_the_real_world() {
     let generated = world
         .people
         .iter()
-        .filter(|p| p.key.starts_with("gen-"))
+        .filter(|p| p.key.starts_with("test-"))
         .count();
     assert_eq!(generated, people.len() - before);
     // Every faction a generated person names is one the world knows.
-    for person in world.people.iter().filter(|p| p.key.starts_with("gen-")) {
+    for person in world.people.iter().filter(|p| p.key.starts_with("test-")) {
         let sheet = person.sheet.as_ref().unwrap();
         assert!(
             world.faction(&sheet.primary).is_some(),
@@ -435,10 +437,7 @@ fn the_data_file_names_only_keys_the_world_has() {
     let factions = read_factions_file(&world_dir).unwrap();
     let people = read_people_dir(&dir.join("people")).unwrap();
     let world = load_world_with_quests(&text, factions.as_deref(), &people, &[]).unwrap();
-    let problems = data().world_problems(
-        |key| world.regions.iter().any(|r| r.key.key() == key),
-        |key| world.faction(&varif_core::FactionId::new(key)).is_some(),
-    );
+    let problems = data().world_problems(&world);
     assert_eq!(problems, Vec::new());
 }
 
@@ -508,4 +507,127 @@ fn the_registry_reads_a_people_folder() {
     let error = Registry::read(&dir).unwrap_err();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(error.contains("bad.ron"), "{error}");
+}
+
+fn commoners(count: u32, sites: &[(&str, varif_core::SiteKind)]) -> Params {
+    Params {
+        standing: Some(Standing::Commoner),
+        sites: sites.iter().map(|(k, s)| (k.to_string(), *s)).collect(),
+        ..shentzlia(count)
+    }
+}
+
+#[test]
+fn a_job_is_drawn_only_where_there_is_a_site_for_it() {
+    use varif_core::SiteKind;
+    let sites = [("inn", SiteKind::Inn), ("farms", SiteKind::Landmark)];
+    let batch = batch(&commoners(60, &sites));
+    let data = data();
+    for npc in &batch.npcs {
+        let role = data.role(npc.meta.role.as_deref().unwrap()).unwrap();
+        let site = npc.person.site.as_deref().unwrap();
+        assert_eq!(site == "farms", role.key == "farmer", "{}", role.key);
+        assert!(site == "farms" || role.sites.contains(&SiteKind::Inn));
+    }
+}
+
+#[test]
+fn a_job_repeats_only_once_every_other_is_given_out() {
+    let open = data().roles.iter().filter(|r| !r.only_if_asked).count();
+    let batch = batch(&commoners(open as u32 + 1, &[]));
+    let mut roles: Vec<_> = batch.npcs.iter().map(|n| &n.meta.role).collect();
+    let last = roles.pop().unwrap();
+    assert!(roles.contains(&last));
+    roles.sort();
+    roles.dedup();
+    assert_eq!(roles.len(), open);
+}
+
+#[test]
+fn a_guard_is_made_only_when_asked_for() {
+    let is_guard = |n: &Npc| n.meta.role.as_deref() == Some("guard");
+    assert!(!batch(&commoners(100, &[])).npcs.iter().any(is_guard));
+    let asked = Params {
+        role: Some("guard".into()),
+        ..commoners(3, &[])
+    };
+    assert!(batch(&asked).npcs.iter().all(is_guard));
+}
+
+/// Everyone with a trade can say something about it, and nobody answers one
+/// question two ways.
+#[test]
+fn the_first_topic_is_the_trades_and_no_question_repeats() {
+    let data = data();
+    let batch = batch(&Params {
+        topics: 4,
+        ..commoners(80, &[])
+    });
+    for npc in &batch.npcs {
+        let role = npc.meta.role.clone().unwrap();
+        let first = &npc.person.dialogue[1];
+        assert!(
+            data.dialogue.iter().any(|l| l.kind == LineKind::Topic
+                && l.when.role.contains(&role)
+                && l.text == first.text),
+            "{role}: {}",
+            first.text
+        );
+        let mut asked: Vec<_> = npc.person.dialogue.iter().map(|l| &l.text).collect();
+        let count = asked.len();
+        asked.sort();
+        asked.dedup();
+        assert_eq!(asked.len(), count, "{}", npc.person.key);
+    }
+}
+
+#[test]
+fn a_line_for_one_town_is_heard_only_there() {
+    let mut data = data();
+    for line in data.dialogue.iter_mut() {
+        if line.kind == LineKind::Topic {
+            line.when.place = vec!["falls".to_string()];
+        }
+    }
+    let topics = |place: &str| {
+        let params = Params {
+            place: place.to_string(),
+            ..commoners(10, &[])
+        };
+        let batch = generate(&data, &params, &Registry::default()).unwrap();
+        // Everyone has a greeting and a farewell.
+        batch
+            .npcs
+            .iter()
+            .map(|n| n.person.dialogue.len() - 2)
+            .sum::<usize>()
+    };
+    assert_eq!(topics("yhlgrym"), 0);
+    assert!(topics("falls") > 0);
+}
+
+#[test]
+fn a_line_for_a_job_that_is_not_listed_is_a_problem() {
+    let mut data = data();
+    data.dialogue[0].when.role = vec!["juggler".to_string()];
+    assert_eq!(data.problems().len(), 1);
+}
+
+#[test]
+fn a_line_members_first_topic_is_about_the_lines() {
+    let data = data();
+    let members = batch(&Params {
+        standing: Some(Standing::Line),
+        ..shentzlia(30)
+    });
+    for npc in &members.npcs {
+        let first = &npc.person.dialogue[1].text;
+        assert!(data
+            .dialogue
+            .iter()
+            .any(|l| l.when.standing == Some(Standing::Line)
+                && l.text
+                    .replace("{line}", npc.person.name.split(' ').nth(1).unwrap())
+                    == *first));
+    }
 }

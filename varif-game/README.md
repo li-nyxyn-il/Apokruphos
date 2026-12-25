@@ -421,6 +421,8 @@ No new person takes the key or full name of someone in the cast, `data/people` o
 - Names, Lines and dialogue come from `data/gen/npcs.ron`. Line members are a given name and their Line (Erynalda Plukur), addressed Nivaer or Nivisi, or Hylvaer or Hylvisi when married. Commoners are a given name alone, with their role as title and a trade by-name kept apart from the name.
 - No generated name repeats one already in the batch, the cast, the people files, the reserved canon names or the held-back names. When a pool runs out, the run says so and each repeat is flagged `DUPLICATE NAME` in its file.
 - In a place with sites, each NPC goes to a site that suits their role (an innkeeper to the inn), since the game refuses anyone in such a place without a site.
+- A role is drawn only where the place has a site for it (`sites` by kind, `site_keys` by key), and repeats in a batch only once every other role has been given out. Roles marked `only_if_asked` (guard, merchant, stablehand) need something set up by hand, so only `--role` makes them.
+- Everyone's first topic is about their trade, or their Line, when a line for it exists. A dialogue line can be kept to one town with `when: (place: ["falls"])`.
 - Each file starts with a comment saying how the NPC was made and which statuses (Source, Verify, Placeholder...) went into them.
 - The generator keeps its own random stream and never touches the world's, so making a batch cannot change a save. `check-data` checks the data file against the world.
 

@@ -2,12 +2,12 @@
 //!
 //! **Same seed, same batch.** `Rng::new(seed)` is the master stream, and NPC
 //! *i* draws from its own `Rng::new(master.next_u64())`, so an NPC never
-//! depends on how many draws an earlier one used: a batch of 5 is the first
-//! 5 of a batch of 20.
+//! depends on how many draws an earlier one used, only on the names and
+//! roles they took: a batch of 5 is the first 5 of a batch of 20.
 //!
 //! **Fixed draw order, every draw always made.** Sex, standing, age, blood,
-//! Akstada, attitude, marital, role, Line, suffix chance, suffix pick,
-//! name, greeting, one draw per topic, site, then farewell. Pinning a trait with a
+//! Akstada, attitude, marital, role, Line, suffix chance, suffix pick, name,
+//! greeting, one draw per topic, site, then farewell. Pinning a trait with a
 //! parameter overrides its draw but does not shift the next one.
 //!
 //! **No repeated names** inside a batch, nor any reserved or held-back name,
@@ -21,11 +21,12 @@ use super::data::{
 };
 use super::params::{OnExhaust, Params, MAX_COUNT};
 use super::registry::Registry;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use varif_core::rng::{roll_chance, roll_range, Rng};
 use varif_core::{
-    Akstada, Blood, Character, DialogueLine, FactionId, NewCharacter, PersonFile, Role, Sex, Tongue,
+    Akstada, Blood, Character, DialogueLine, FactionId, NewCharacter, PersonFile, Role, Sex,
+    SiteKind, Tongue,
 };
 
 /// Why a batch could not be made.
@@ -203,9 +204,11 @@ struct Maker<'a> {
 
 /// The names and keys given out so far in the batch.
 #[derive(Default)]
-struct Used {
+struct Used<'a> {
     names: BTreeSet<String>,
     keys: BTreeSet<String>,
+    /// How many commoners took each role, by role key.
+    roles: BTreeMap<&'a str, u32>,
 }
 
 /// What came of one NPC's turn.
@@ -227,7 +230,7 @@ struct Draws<'a> {
     akstada: Akstada,
     attitude: u32,
     marital: Marital,
-    role: &'a RoleDef,
+    role_draw: u64,
     line: Option<&'a LineDef>,
     suffix_roll: bool,
     suffix_draw: u64,
@@ -258,10 +261,6 @@ impl<'a> Maker<'a> {
         let attitude = roll_range(d(), params.attitude.0, params.attitude.1);
         let marital = pick_or(params.marital, d(), &Marital::ALL);
         let role_draw = d();
-        let role = match self.pinned_role {
-            Some(role) => role,
-            None => &data.roles[index_of(role_draw, data.roles.len())],
-        };
         let line_draw = d();
         let line = match standing {
             Standing::Line => Some(self.lines[index_of(line_draw, self.lines.len())]),
@@ -282,7 +281,7 @@ impl<'a> Maker<'a> {
             akstada,
             attitude,
             marital,
-            role,
+            role_draw,
             line,
             suffix_roll,
             suffix_draw,
@@ -300,7 +299,7 @@ impl<'a> Maker<'a> {
         index: u32,
         seed: u64,
         draws: Draws<'a>,
-        used: &mut Used,
+        used: &mut Used<'a>,
         report: &mut Report,
     ) -> Result<Made, GenError> {
         let (data, params, region) = (self.data, self.params, self.region);
@@ -312,7 +311,7 @@ impl<'a> Maker<'a> {
             akstada,
             attitude,
             marital,
-            role,
+            role_draw,
             line,
             suffix_roll,
             suffix_draw,
@@ -322,6 +321,7 @@ impl<'a> Maker<'a> {
             site_draw,
             farewell_draw,
         } = draws;
+        let role = self.pick_role(role_draw, &used.roles);
 
         let mut statuses = BTreeSet::from([region.status]);
 
@@ -372,6 +372,7 @@ impl<'a> Maker<'a> {
                 )
             }
             None => {
+                *used.roles.entry(role.key.as_str()).or_default() += 1;
                 statuses.insert(role.status);
                 (
                     role.title.clone(),
@@ -407,6 +408,7 @@ impl<'a> Maker<'a> {
         // Dialogue.
         let who = Who {
             region,
+            place: &params.place,
             tongues: self.tongues,
             standing,
             sex,
@@ -459,6 +461,49 @@ impl<'a> Maker<'a> {
             person,
             meta: NpcMeta { statuses, ..meta },
         })))
+    }
+
+    /// The role asked for, else one drawn from those the place has a site
+    /// for, leaving out the ones kept for asking. A role comes round again
+    /// only once every other has been given out, so a town gets one innkeeper
+    /// before it gets two.
+    fn pick_role(&self, role_draw: u64, given_out: &BTreeMap<&str, u32>) -> &'a RoleDef {
+        if let Some(role) = self.pinned_role {
+            return role;
+        }
+        let roles = &self.data.roles;
+        let drawn: Vec<_> = roles.iter().filter(|r| !r.only_if_asked).collect();
+        let suits: Vec<_> = drawn
+            .iter()
+            .copied()
+            .filter(|r| self.params.sites.is_empty() || self.role_sites(r).next().is_some())
+            .collect();
+        let open = [suits, drawn, roles.iter().collect()]
+            .into_iter()
+            .find(|open| !open.is_empty())
+            .expect("the check refuses a data file without roles");
+        let times = |r: &RoleDef| given_out.get(r.key.as_str()).copied().unwrap_or(0);
+        let fewest = open.iter().map(|r| times(r)).min().unwrap_or(0);
+        let fresh: Vec<_> = open.into_iter().filter(|r| times(r) == fewest).collect();
+        fresh[index_of(role_draw, fresh.len())]
+    }
+
+    /// The place's sites that suit a role: those it names by key, else those
+    /// of its kinds. Every site suits a role that names neither.
+    fn role_sites<'s>(
+        &'s self,
+        role: &'s RoleDef,
+    ) -> impl Iterator<Item = &'s (String, SiteKind)> + 's {
+        let sites = &self.params.sites;
+        let by_key = sites.iter().any(|(key, _)| role.site_keys.contains(key));
+        let any = role.site_keys.is_empty() && role.sites.is_empty();
+        sites.iter().filter(move |(key, kind)| {
+            any || if by_key {
+                role.site_keys.contains(key)
+            } else {
+                role.sites.contains(kind)
+            }
+        })
     }
 
     /// Picks a given name from the region's pool for this sex, standing and
@@ -561,12 +606,26 @@ impl<'a> Maker<'a> {
         if !greetings.is_empty() {
             give(greetings[index_of(draws.greeting, greetings.len())]);
         }
+        // The first topic is one of their trade's, or of the Lines' for a Line
+        // member, if there is any. Nobody has two answers to one question.
         let mut topics = suited(&self.data.dialogue, LineKind::Topic, who);
-        for draw in draws.topics {
-            if topics.is_empty() {
+        for (nth, draw) in draws.topics.into_iter().enumerate() {
+            let own: Vec<_> = topics
+                .iter()
+                .copied()
+                .filter(|l| !l.when.role.is_empty() || l.when.standing == Some(Standing::Line))
+                .collect();
+            let from = if nth == 0 && !own.is_empty() {
+                &own
+            } else {
+                &topics
+            };
+            if from.is_empty() {
                 break;
             }
-            give(topics.remove(index_of(draw, topics.len())));
+            let line = from[index_of(draw, from.len())];
+            give(line);
+            topics.retain(|l| l.text != line.text);
         }
         let farewells = suited(&self.data.dialogue, LineKind::Farewell, who);
         if !farewells.is_empty() {
@@ -580,15 +639,14 @@ impl<'a> Maker<'a> {
     fn site(&self, line: Option<&LineDef>, role: &RoleDef, site_draw: u64) -> Option<String> {
         let params = self.params;
         params.site.clone().or_else(|| {
-            let kinds = match line {
-                Some(_) => &self.data.line_sites,
-                None => &role.sites,
+            let suits: Vec<_> = match line {
+                Some(_) => params
+                    .sites
+                    .iter()
+                    .filter(|(_, kind)| self.data.line_sites.contains(kind))
+                    .collect(),
+                None => self.role_sites(role).collect(),
             };
-            let suits: Vec<_> = params
-                .sites
-                .iter()
-                .filter(|(_, kind)| kinds.contains(kind))
-                .collect();
             let from: Vec<_> = if suits.is_empty() {
                 params.sites.iter().collect()
             } else {
@@ -690,6 +748,7 @@ fn unique_key(base: &str, used: &BTreeSet<String>, registry: &Registry) -> Strin
 /// What a gate looks at.
 struct Who<'a> {
     region: &'a RegionDef,
+    place: &'a str,
     tongues: &'a [Tongue],
     standing: Standing,
     sex: Sex,
@@ -710,6 +769,7 @@ fn fits(gate: &Gate, who: &Who) -> bool {
         && any(&gate.speaks, &|t| who.tongues.contains(t))
         && (gate.heritage.is_empty() || gate.heritage.contains(&who.region.heritage))
         && (gate.region.is_empty() || gate.region.contains(&who.region.key))
+        && (gate.place.is_empty() || gate.place.iter().any(|p| p == who.place))
         && gate.standing.is_none_or(|s| s == who.standing)
         && gate.sex.is_none_or(|s| s == who.sex)
         && (gate.role.is_empty() || who.role.is_some_and(|r| gate.role.contains(&r.key)))

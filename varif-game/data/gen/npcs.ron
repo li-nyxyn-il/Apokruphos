@@ -576,17 +576,42 @@
     // fills their sheet, `faction` is their primary faction unless the
     // command names one, and `byname` is the trade by-name that can follow
     // a commoner's given name ("Syla the miller"), kept apart from the
-    // name (NPC-02). `sites` are the kinds of site they are placed at.
+    // name (NPC-02). `sites` are the kinds of site they are placed at, and
+    // `site_keys`, tried first, are sites by their own key. A job is drawn
+    // only in a place with a site for it, and `only_if_asked` keeps one from
+    // being drawn at all (`--role` still makes it). A job repeats in a batch
+    // only once every other job has been given out.
     roles: [
         (key: "gatewarden", title: "Gatewarden", background: "Keeps a gate", faction: "ecumenci", byname: Some("the gatewarden"), sites: [Gate], status: Assumption),
-        (key: "merchant", title: "Merchant", background: "Trades along the road", faction: "ecumenci", byname: Some("the merchant"), sites: [Market], status: Assumption),
+        // Needs a stall and stock in data/trade.ron before anyone can buy.
+        (key: "merchant", title: "Merchant", background: "Trades along the road", faction: "ecumenci", byname: Some("the merchant"), sites: [Market], only_if_asked: true, status: Assumption),
         (key: "steward", title: "Steward", background: "Keeps a household", faction: "ecumenci", byname: Some("the steward"), sites: [Residence, Palace, Court], status: Assumption),
-        (key: "farmer", title: "Farmer", background: "Works the fields", faction: "ecumenci", byname: Some("the farmer"), sites: [Landmark], status: Assumption),
+        (key: "farmer", title: "Farmer", background: "Works the fields", faction: "ecumenci", byname: Some("the farmer"), site_keys: ["farms"], sites: [Market], status: Assumption),
         (key: "courier", title: "Courier", background: "Carries word between towns", faction: "ecumenci", byname: Some("the courier"), sites: [Gate, Market], status: Assumption),
         // Stands at a gate and stops whoever the law wants. Give the town's
         // county as the faction, and add them to its guards there.
-        (key: "guard", title: "Guard", background: "Soldier", faction: "ecumenci", byname: Some("the guard"), sites: [Gate, Court], status: Placeholder),
+        (key: "guard", title: "Guard", background: "Soldier", faction: "ecumenci", byname: Some("the guard"), sites: [Gate, Court], only_if_asked: true, status: Placeholder),
         (key: "innkeeper", title: "Innkeeper", background: "Keeps an inn", faction: "ecumenci", byname: Some("the innkeeper"), sites: [Inn], status: Placeholder),
+        // Drafted for Casimir to edit (25 Dec 2026).
+        (key: "acolyte", title: "Acolyte", background: "Serves a Krypt", faction: "ecumenci", byname: Some("the acolyte"), sites: [Temple, Nedia], status: Assumption),
+        (key: "scribe", title: "Scribe", background: "Copies ledgers and letters", faction: "ecumenci", byname: Some("the scribe"), sites: [Court, Nedia], status: Assumption),
+        (key: "cook", title: "Cook", background: "Cooks for an inn or a great house", faction: "ecumenci", byname: Some("the cook"), sites: [Inn, Palace], status: Assumption),
+        (key: "baker", title: "Baker", background: "Bakes for the town", faction: "ecumenci", byname: Some("the baker"), sites: [Market], status: Assumption),
+        (key: "smith", title: "Smith", background: "Works iron", faction: "ecumenci", byname: Some("the smith"), sites: [Market], status: Assumption),
+        (key: "weaver", title: "Weaver", background: "Weaves wool and linen", faction: "ecumenci", byname: Some("the weaver"), sites: [Market], status: Assumption),
+        // The stablehands who sell horses are in data/trade.ron too.
+        (key: "stablehand", title: "Stablehand", background: "Tends other people's horses", faction: "ecumenci", byname: Some("the stablehand"), site_keys: ["stables", "foot-stables", "top-stables"], only_if_asked: true, status: Assumption),
+        (key: "carter", title: "Carter", background: "Drives an ox-wagon", faction: "ecumenci", byname: Some("the carter"), site_keys: ["stables", "foot-stables", "top-stables"], sites: [Market], status: Assumption),
+        (key: "pulley-hand", title: "Pulley hand", background: "Works the pulleys at the cliff", faction: "ecumenci", byname: Some("the pulley hand"), site_keys: ["foot"], status: Assumption),
+        (key: "fisher", title: "Fisher", background: "Fishes the river and the lake", faction: "ecumenci", byname: Some("the fisher"), site_keys: ["dock", "docks", "foot"], status: Assumption),
+        (key: "herder", title: "Herder", background: "Keeps goats on the hyls", faction: "ecumenci", byname: Some("the herder"), sites: [Gate], status: Assumption),
+        (key: "healer", title: "Healer", background: "Sets bones and mixes simples", faction: "ecumenci", byname: Some("the healer"), site_keys: ["hospital"], sites: [Temple], status: Assumption),
+        (key: "gravedigger", title: "Gravedigger", background: "Digs graves for a Krypt", faction: "ecumenci", byname: Some("the gravedigger"), sites: [Temple], status: Assumption),
+        (key: "washer", title: "Washer", background: "Washes linen", faction: "ecumenci", byname: Some("the washer"), sites: [Inn], status: Assumption),
+        (key: "lamplighter", title: "Lamplighter", background: "Lights a town's torches at dusk", faction: "ecumenci", byname: Some("the lamplighter"), sites: [Gate, Court], status: Assumption),
+        (key: "musician", title: "Musician", background: "Plays for coppers", faction: "ecumenci", byname: Some("the musician"), sites: [Inn, Market], status: Assumption),
+        (key: "beggar", title: "Beggar", background: "Asks alms of pylgryms", faction: "ecumenci", byname: Some("the beggar"), sites: [Gate, Temple, Market], status: Assumption),
+        (key: "mason", title: "Mason", background: "Mends walls and stairs", faction: "ecumenci", byname: Some("the mason"), sites: [Gate, Palace, Court], status: Assumption),
     ],
 
     // The kinds of site a Line member is placed at, when the place has
@@ -613,15 +638,23 @@
     // the command's `topics` Topic lines follow, then one Farewell, whose reply
     // they give as the player leaves. `when` limits a line to
     // NPCs it matches: every field given must match, and any value in a
-    // list may. In `text` and `reply`, {given}, {name}, {address}, {line}
-    // and {title} are filled in.
+    // list may: `language`, `speaks`, `heritage`, `region`, `place`,
+    // `standing`, `sex`, `role`, `age_min` and `age_max`. Someone's first
+    // topic is one of their trade's, or of the Lines', when there is one, and
+    // nobody gets two topics with the same `text`. In `text` and `reply`,
+    // {given}, {name}, {address}, {line} and {title} are filled in, all of
+    // them the NPC's own.
+    //
+    // A new game holds everyone near 50, so Friendliness(Average) lines are
+    // heard at once, Attitude(High) lines once the NPC likes the player, and
+    // Friendliness(High) lines only when their faction does too.
     dialogue: [
         (kind: Greeting, bucket: Friendliness(Average), text: "Greetings, {address}.", reply: "Varigrotz, pylgrym.", status: Placeholder, source: "Varigrotz (a formal welcoming) is in the Dictionary; the sentence is filler"),
         (kind: Greeting, bucket: Friendliness(Average), when: (language: [Ptormyk]), text: "It is good to meet you.", reply: "Du ubvuaer, diyo hjetiots dibun'ptue ilumo.", status: Verify, source: "Dictionary (Ptormyk phrase list)"),
-        (kind: Greeting, bucket: Friendliness(Low), text: "A word, {address}?", reply: "Be quick about it.", status: Placeholder),
+        (kind: Greeting, bucket: Friendliness(Average), text: "A word, {address}?", reply: "Be quick about it.", status: Placeholder),
         (kind: Topic, bucket: Attitude(Average), when: (standing: Some(Line)), text: "What is the Line of {line}?", reply: "A Line of the Neck. Ask my elders for the rest.", status: Placeholder, source: "Line descriptions wait for the era check (NPC-01)"),
         (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Commoner)), text: "What do you do here?", reply: "What my mother did before me.", status: Placeholder),
-        (kind: Topic, bucket: Friendliness(High), text: "Any news from the road?", reply: "Pylgryms pass every day. Fewer come back.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), text: "Any news from the road?", reply: "Pylgryms pass every day. Fewer come back.", status: Placeholder),
         (kind: Topic, bucket: Attitude(High), when: (role: ["merchant"]), text: "What are you selling?", reply: "Whatever the road has not taken from me.", status: Placeholder),
         (kind: Topic, bucket: Friendliness(Average), when: (role: ["gatewarden"]), text: "Is the gate open?", reply: "From first light to the last bell.", status: Placeholder),
         (kind: Topic, bucket: Friendliness(Average), when: (role: ["guard"]), text: "Who do you stop here?", reply: "Whoever the magistrate has written down. Are you in the book?", status: Placeholder),
@@ -630,5 +663,126 @@
         (kind: Farewell, bucket: Farewell, text: "Farewell.", reply: "Variztorg, pylgrym.", status: Placeholder, source: "Variztorg (a formal departure) is in the Dictionary; the sentence is filler"),
         (kind: Farewell, bucket: Farewell, when: (standing: Some(Line)), text: "Farewell.", reply: "The Line of {line} wishes you a safe road.", status: Placeholder),
         (kind: Farewell, bucket: Farewell, when: (standing: Some(Commoner)), text: "Farewell.", reply: "Go well. Keep to the road.", status: Placeholder),
+
+        // Drafted for Casimir to edit (25 Dec 2026): everything from here down.
+
+        // Greetings.
+        (kind: Greeting, bucket: Friendliness(Average), text: "Good day, {address}.", reply: "And to you. Have you walked far?", status: Placeholder),
+        (kind: Greeting, bucket: Friendliness(Average), text: "Good day, {address}.", reply: "It is a day. We will see if it is good.", status: Placeholder),
+        (kind: Greeting, bucket: Friendliness(Average), text: "Varigrotz, {address}.", reply: "Varigrotz. You say it like a pylgrym.", status: Placeholder),
+        (kind: Greeting, bucket: Friendliness(Average), text: "Varigrotz, {address}.", reply: "Varigrotz, varigrotz. Mind the mud.", status: Placeholder),
+        (kind: Greeting, bucket: Friendliness(Average), when: (standing: Some(Commoner)), text: "May I speak with you, {address}?", reply: "You are already doing it.", status: Placeholder),
+        (kind: Greeting, bucket: Friendliness(Average), when: (standing: Some(Line)), text: "May I speak with you, {address}?", reply: "Briefly. I am expected elsewhere.", status: Placeholder),
+        (kind: Greeting, bucket: Friendliness(Average), when: (age_min: Some(50)), text: "Good day, {address}.", reply: "Is it still day? At my age they run together.", status: Placeholder),
+
+        // Anyone, anywhere.
+        (kind: Topic, bucket: Friendliness(Average), text: "Is it safe to walk at night?", reply: "In the town, yes. Past the last torch, that is between you and the fog.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), text: "What do people say about the mahni?", reply: "That they were high once. That is all anyone says before looking behind them.", status: Placeholder, source: "Dictionary: mahni, a daemon or wraith come down from the hyls"),
+        (kind: Topic, bucket: Friendliness(Average), text: "What are the standing stones along the road?", reply: "Leaguestones. Older than the road, my mother said. Sleep near one if you can.", status: Placeholder, source: "Dictionary: leaguestone; wraiths stay out of a camp near one"),
+        (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Commoner)), text: "Do many pylgryms come through?", reply: "Enough that we sell shoes. Not enough that we remember names.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Commoner)), text: "Have you walked the Path yourself?", reply: "Me? I have walked to the river and back every day of my life. That must add up to it.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (age_min: Some(45)), text: "Have you walked the Path yourself?", reply: "My knees have. The rest of me stayed for the food.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Commoner)), text: "Were you born here?", reply: "In a house that is a stable now. The horses keep it better.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Commoner)), text: "Were you born here?", reply: "No. I came for a season, and nobody has told me it is over.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), text: "What sign were you born under?", reply: "The wrong one, the way I hear it told. Ask me on a better day.", status: Placeholder, source: "Akstada"),
+        (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Commoner)), text: "Who rules here?", reply: "Whoever collects. The name changes, the hand does not.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), text: "What should a stranger know about this place?", reply: "That we knew you were one before you spoke.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Commoner)), text: "What should a stranger know about this place?", reply: "Pay what you owe, and do not whistle after dark.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (standing: Some(Commoner)), text: "What would you do if you could leave?", reply: "Come back, I expect. But I would like to have left.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (standing: Some(Commoner)), text: "Is something troubling you?", reply: "I dreamed the river ran up the mountain. My neighbour dreamed it too. We have not spoken of it since.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (standing: Some(Commoner)), text: "Do you pray?", reply: "To whoever is listening. I do not ask for the name. It seems rude.", status: Placeholder),
+
+        // One region or one town.
+        (kind: Topic, bucket: Friendliness(Average), when: (region: ["shentzlia"]), text: "What of Atzhaim?", reply: "It burned. People still walk there. I suppose ash is as holy as stone.", status: Placeholder, source: "places.ron: burned by Felydian and not yet restored"),
+        (kind: Topic, bucket: Friendliness(Average), when: (region: ["shentzlia"]), text: "What grows in this valley?", reply: "Whatever the snow forgives.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (region: ["maphlia"]), text: "When is market day?", reply: "Any day but Seldyn. On Seldyn even the thieves rest.", status: Placeholder, source: "trade.ron: Maphlian towns rest on Seldyn (Casimir, 21 Dec 2026)"),
+        (kind: Topic, bucket: Friendliness(Average), when: (place: ["yhlgrym"]), text: "What is the Krypt like inside?", reply: "Cold, and full of names. They keep every Line there, born and wed and buried.", status: Placeholder, source: "The Khronologies are kept at the Krypt of Grymsiere"),
+        (kind: Topic, bucket: Friendliness(Average), when: (place: ["yhlgrym"]), text: "Do you see many weddings?", reply: "I see many betrothed. They come in clean and go north bloody, and they thank us for it.", status: Placeholder, source: "The rite at Yhlgrym: palms cut, earth in the wounds"),
+        (kind: Topic, bucket: Friendliness(Average), when: (place: ["yhlgrym"]), text: "What lies north of here?", reply: "Peaks, and higher peaks behind them. After that you would have to ask someone who came back.", status: Placeholder, source: "A Pylgrym's Plight"),
+        (kind: Topic, bucket: Friendliness(Average), when: (place: ["falls"]), text: "Can I get a horse up the cliff?", reply: "Not a horse, not an ox, not a wagon. Sell below, buy above, and try not to do the sum.", status: Placeholder, source: "The cliff at the Falls; A Pylgrym's Plight"),
+        (kind: Topic, bucket: Friendliness(Average), when: (place: ["falls"]), text: "Does the noise of the falls ever stop?", reply: "What noise?", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (place: ["falls"]), text: "What is the best thing to see here?", reply: "The Balcony, before sunrise. All the flats in the dark, and you above them like something that matters.", status: Placeholder, source: "A Pylgrym's Plight: the Balcony of the World"),
+
+        // Members of a Line.
+        (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Line)), text: "What brings one of your Line here?", reply: "A cousin's wedding, a cousin's debt, or a cousin. It is always one of the three.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Line), age_max: Some(30)), text: "What does your Line expect of you?", reply: "A marriage. After that, I believe, very little.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Line), age_min: Some(45)), text: "What does your Line expect of you?", reply: "That I outlive my brothers and forgive them. I have managed the first part.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (standing: Some(Line)), text: "Is your name written at Yhlgrym?", reply: "Every {line} is, birth and marriage. They leave a space for the last entry. One tries not to look at it.", status: Placeholder, source: "The Khronologies hold births, marriages and deaths"),
+        (kind: Topic, bucket: Attitude(High), when: (standing: Some(Line)), text: "Would you give up your name for a marriage?", reply: "People ask that as if a name were a coat. I am {given} of the Line of {line}. Take the second half and see who answers.", status: Placeholder, source: "One party to a pylgrymage forsakes their name"),
+
+        // Trades: at least two topics each.
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["gatewarden"]), text: "What do you do here?", reply: "I open the gate and I close it. In between I am asked what I do here.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["gatewarden"]), text: "Who has come through lately?", reply: "Two carters, a goat, and a man who would not give his name. I liked the goat.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["merchant"]), text: "How is trade?", reply: "Ask me in a town where nobody can hear.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["merchant"]), text: "Is the road safe for goods?", reply: "Goods are safe anywhere. It is the person beside them who gets hurt.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["steward"]), text: "What do you do here?", reply: "I keep a house for people who do not know where the spoons are.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["steward"]), text: "Who do you serve?", reply: "The house. The people in it come and go.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["steward"]), text: "What do you hear in the house?", reply: "Doors. You learn who is quarrelling by which ones.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["farmer"]), text: "What do you do here?", reply: "I put seed in the ground and argue with the sky.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["farmer"]), text: "How is the harvest?", reply: "Never ask that. If it is good, it hears you.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["farmer"]), text: "Do you own the land you work?", reply: "My father is buried in it. I do not know what else owning would be.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["courier"]), text: "What do you do here?", reply: "I carry letters. I do not read them, and I walk faster when I wish I had not.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["courier"]), text: "What is the quickest road north?", reply: "The one you do not stop on.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["courier"]), text: "What was the worst news you carried?", reply: "It was one line long. She gave me supper before she opened it.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["innkeeper"]), text: "What is there to eat?", reply: "Stew. Tomorrow, the same stew, but wiser.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["innkeeper"]), text: "Do you remember your guests?", reply: "I remember who left without paying and who left without waking. The rest are beds.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["guard"]), text: "Is there trouble here?", reply: "There is now and then. Mostly then.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["acolyte"]), text: "What do you do here?", reply: "I sweep, I carry, I trim the candles. The Kraiarks do the holy part.", status: Placeholder, source: "A Pylgrym's Plight: acolytes in grey, Kraiarks in white and gold"),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["acolyte"]), text: "What do they teach you?", reply: "Yhlgori. I can now be wrong in the tongue of the conquerors.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["acolyte"]), text: "Will you become a Kraiark?", reply: "They say the Beyonds will make it known. I have been listening for six years.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["scribe"]), text: "What do you do here?", reply: "I copy what is written before it fades. Then I fade, and someone copies me.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["scribe"]), text: "Do you ever find mistakes?", reply: "Often. If a mistake is old enough, we copy it and call it a tradition.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["scribe"]), text: "Has anyone asked you to change a record?", reply: "Yes. You notice I did not say what I answered.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["cook"]), text: "What do you do here?", reply: "I feed people who tell me how their mothers made it.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["cook"]), text: "What is in the pot?", reply: "Rabbit, if anyone asks. Do not ask twice.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["baker"]), text: "What do you do here?", reply: "I am asleep, mostly. The bread is made before you people wake.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["baker"]), text: "Is there any bread left?", reply: "Sold out by first light. Come earlier, or be someone I like.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["smith"]), text: "What do you do here?", reply: "Nails. Everyone wants to hear swords. It is nails.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["smith"]), text: "Can you mend a blade?", reply: "I can. Not before I have shod every horse ahead of you, and there are a great many horses.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["smith"]), text: "Have you ever made a sword?", reply: "One. I think about it more than I think about the nails.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["weaver"]), text: "What do you do here?", reply: "I weave wool in winter and flax in summer. My hands no longer notice which.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["weaver"]), text: "What do the colours mean?", reply: "That somebody paid for dye.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["stablehand"]), text: "What do you do here?", reply: "I shovel. Sometimes a horse looks grateful.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["stablehand"]), text: "What makes a good horse?", reply: "One that has decided to put up with you.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["stablehand"]), text: "Can you tell a rider by the horse?", reply: "Always. Look at the mouth. A cruel hand is written there.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["carter"]), text: "What do you do here?", reply: "I drive oxen. They know the way. I am there for the conversation.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["carter"]), text: "How far do you travel in a day?", reply: "As far as the slower ox.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["pulley-hand"]), text: "What do you do here?", reply: "I pull on a rope so that you need not climb. Most people climb anyway. They think it means something.", status: Placeholder, source: "A Pylgrym's Plight: the pulleys and the stairs"),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["pulley-hand"]), text: "Has the pulley ever broken?", reply: "Not the pulley.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["pulley-hand"]), text: "Do you ever ride up yourself?", reply: "After all this time looking at the rope? No.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["fisher"]), text: "What do you do here?", reply: "I sit very still and call it work.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["fisher"]), text: "What do you catch here?", reply: "Less than my father, and he said the same of his.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["fisher"]), text: "Have you seen anything strange in the water?", reply: "Lights, once, a long way down. I moved the boat. I did not move it far, because the fish were good.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["herder"]), text: "What do you do here?", reply: "I keep goats. They keep me fit.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["herder"]), text: "What is it like up on the hyls?", reply: "Quiet. Then not quiet. You bring the animals down before the second part.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["healer"]), text: "What do you do here?", reply: "I set bones and tell people to rest. They listen to the first half.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["healer"]), text: "What ails people here?", reply: "Feet, from the road. Lungs, from the cold. The rest is grief, and I have no leaf for that.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["gravedigger"]), text: "What do you do here?", reply: "I make room.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["gravedigger"]), text: "Is it hard work?", reply: "In winter. The ground does not want them any more than we want to give them.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["gravedigger"]), text: "Do the dead stay where you put them?", reply: "Mine do. I dig deep, and I say the name aloud. People skip the name.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["washer"]), text: "What do you do here?", reply: "I wash what other people would rather not explain.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["washer"]), text: "What is the hardest stain?", reply: "Wine from a wedding. Blood comes out, if you are quick and the water is cold.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["lamplighter"]), text: "What do you do here?", reply: "I light the torches at dusk and put them out at dawn. The dark does the rest without any help.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["lamplighter"]), text: "Do you ever miss a torch?", reply: "Once. They still tell me about it.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["musician"]), text: "What do you do here?", reply: "I play the cymbaeli. At weddings they thank me, and at inns they throw things. I prefer inns. You can eat some of it.", status: Placeholder, source: "Dictionary: cymbaeli, percussion for celebrations"),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["musician"]), text: "Will you play something?", reply: "For a copper I will start. For two I will stop.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["beggar"]), text: "What do you do here?", reply: "I give pylgryms the chance to be good. It is steady work.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["beggar"]), text: "How did you come to this?", reply: "One step at a time, like you. Mine went the other way.", status: Placeholder),
+        (kind: Topic, bucket: Attitude(High), when: (role: ["beggar"]), text: "What do you see from here?", reply: "Shoes. You can tell who will reach the end of the road by the shoes. Yours are not bad.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["mason"]), text: "What do you do here?", reply: "I put back the stones that the winter takes out.", status: Placeholder),
+        (kind: Topic, bucket: Friendliness(Average), when: (role: ["mason"]), text: "Who built these walls?", reply: "Better masons than I am. I find their marks inside, where nobody was meant to look.", status: Placeholder),
+
+        // Farewells.
+        (kind: Farewell, bucket: Farewell, text: "Farewell.", reply: "Variztorg. Watch the fog.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (standing: Some(Commoner)), text: "Farewell.", reply: "Off with you, then. The road does not get shorter.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (standing: Some(Commoner)), text: "Farewell.", reply: "Come back by daylight, if you come back.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (standing: Some(Commoner), age_min: Some(50)), text: "Farewell.", reply: "Go on, child. I will be here. I am always here.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (standing: Some(Line)), text: "Farewell.", reply: "Variztorg. You may say you spoke with a {line}.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (place: ["falls"]), text: "Farewell.", reply: "The stairs are wet. Hold the rope.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (place: ["yhlgrym"]), text: "Farewell.", reply: "Go under the names, pylgrym.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (role: ["innkeeper"]), text: "Farewell.", reply: "Leave the key. They always take the key.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (role: ["acolyte"]), text: "Farewell.", reply: "Variztorg. I believe I said that the right way round.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (role: ["gravedigger"]), text: "Farewell.", reply: "No hurry, pylgrym.", status: Placeholder),
+        (kind: Farewell, bucket: Farewell, when: (role: ["beggar"]), text: "Farewell.", reply: "Good road. Good shoes.", status: Placeholder),
     ],
 )
