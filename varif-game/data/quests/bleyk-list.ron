@@ -1,0 +1,128 @@
+// The List: Bleyk's own quest (Companions and the Camp, step T12). From the
+// design Casimir approved on 23 Dec 2026: five names, two of them dead and
+// three still to come, and the list is finished, burned, or has the player's
+// name on it.
+//
+// The names are Casimir's to write, so Bleyk won't say them. The three are
+// told of and never met. Once they have names they can be people of the world,
+// and each stage here can wait on their deaths instead of on an evening.
+//
+// Everything said is in the fireside talks "bleyk-list", "bleyk-list-third",
+// "bleyk-list-fourth", "bleyk-list-caught" and "bleyk-list-last" (data/camp/).
+//
+// STAND-IN, for Casimir to rewrite: every line. INVENTED, to change freely:
+// that the five sold an oath he shared, that it was nine years ago, the
+// fourth's wife, and that the fifth gives himself up.
+// PLACEHOLDER: the days, and the regard of 75 at which he will burn it for
+// somebody who never held him back.
+(
+    key: "bleyk-list",
+    name: "The List",
+    kind: Follower("bleyk"),
+    summary: "Bleyk has a list of five names, and two are struck out.",
+    notes: "Left to himself he finishes it. Held back once, or fond enough of the player, he can be talked into burning it. Warn the fourth, or stand in his way at the end, and the player's name goes on it.",
+    start: AtStart,
+    hidden: true,
+    first: "waiting",
+    stages: [
+        (
+            key: "waiting",
+            needs: ["bleyk"],
+            exits: [(trigger: Signal("shown"), to: "third")],
+        ),
+        (
+            key: "third",
+            reveal: true,
+            journal: "Bleyk showed me his list. Five names, and two struck out. The third is close by, and he means to go tomorrow night.",
+            objective: "Go with Bleyk, talk him out of it, or let him go alone.",
+            needs: ["bleyk"],
+            evening: [(
+                key: "went",
+                label: "Go with Bleyk to find the third name",
+                says: "You hold the horses. There is a light in an upper window, and then there isn't. Bleyk comes back wiping his hands with grass, a long time after they are clean, and strikes the line out against his saddle. He doesn't thank you for coming. He gives you the better blanket.",
+            )],
+            exits: [
+                (trigger: Signal("went"), to: "after-third"),
+                (trigger: Signal("held"), to: "after-third"),
+                (trigger: StageAge(days: 1, hours: 12), to: "after-third"),
+            ],
+        ),
+        (
+            key: "after-third",
+            journal: "The night of the third name is past. Bleyk hasn't spoken of it, and he hasn't put the list away either.",
+            objective: "Travel on with Bleyk.",
+            needs: ["bleyk"],
+            exits: [(trigger: StageAge(days: 3, hours: 0), to: "fourth")],
+        ),
+        (
+            key: "fourth",
+            journal: "Bleyk has word of the fourth. He means to go tomorrow night.",
+            objective: "Go with Bleyk, talk him out of it, let him go alone, or see that the fourth hears of it first.",
+            needs: ["bleyk"],
+            evening: [
+                (
+                    key: "went",
+                    label: "Go with Bleyk to find the fourth name",
+                    says: "It is a small house with a good roof. A man comes out to the woodpile in his shirt, and sees who is standing there, and nods. They talk for longer than you expected. You are too far off to hear. When it is over Bleyk carries the wood in, and stacks it, and only then comes away.",
+                ),
+                (
+                    key: "warned",
+                    label: "Send a warning to the fourth name while Bleyk sleeps",
+                    says: "There is a carter at the next fire along who will go anywhere for silver. You copy the fourth line of the list for him, and nothing else. Bleyk doesn't stir. It is only as you lie down again that you see how he has gone to sleep: with his face to the wall of the tent, and his back to you.",
+                ),
+            ],
+            exits: [
+                (trigger: Signal("warned"), to: "warned"),
+                (trigger: Signal("went"), to: "after-fourth"),
+                (trigger: Signal("held"), to: "after-fourth"),
+                (trigger: StageAge(days: 1, hours: 12), to: "after-fourth"),
+            ],
+        ),
+        (
+            key: "after-fourth",
+            journal: "The night of the fourth name is past. There is one more.",
+            objective: "Travel on with Bleyk.",
+            needs: ["bleyk"],
+            exits: [(trigger: StageAge(days: 4, hours: 0), to: "last")],
+        ),
+        (
+            key: "warned",
+            journal: "I sent word to the fourth name on Bleyk's list.",
+            objective: "Wait for Bleyk to find out.",
+            needs: ["bleyk"],
+            exits: [(trigger: StageAge(days: 0, hours: 12), to: "caught")],
+        ),
+        (
+            key: "caught",
+            journal: "The fourth has gone, and Bleyk knows that somebody warned him.",
+            objective: "Sit with Bleyk, and face him.",
+            needs: ["bleyk"],
+            exits: [
+                (trigger: Signal("owned"), to: "sixth"),
+                (trigger: Signal("lied"), to: "leaving"),
+                (trigger: StageAge(days: 2, hours: 0), to: "leaving"),
+            ],
+        ),
+        (
+            key: "last",
+            journal: "The fifth has sent word to Bleyk himself.",
+            objective: "Sit with Bleyk.",
+            needs: ["bleyk"],
+            exits: [
+                (trigger: Signal("finish"), to: "finished"),
+                (trigger: Signal("burn"), to: "burned"),
+                (trigger: Signal("stand"), to: "leaving"),
+                (trigger: StageAge(days: 5, hours: 0), to: "finished"),
+            ],
+        ),
+        (
+            key: "leaving",
+            needs: ["bleyk"],
+            exits: [(trigger: StageAge(days: 0, hours: 8), actions: [GoOnAlone(person: Some("bleyk"))], to: "named")],
+        ),
+        (key: "finished", journal: "Bleyk's list is finished. He sat up afterwards with the whetstone in his hand, and nothing to use it on.", ending: Some(Succeeded)),
+        (key: "burned", journal: "Bleyk's list is ash. He keeps touching the pocket where it was.", ending: Some(Other("the list was burned"))),
+        (key: "sixth", journal: "Bleyk has written my name on the sixth line of his list. He takes them in order. He says he had better stay where he can see me.", ending: Some(Other("your name is on the list"))),
+        (key: "named", journal: "Bleyk was gone this morning. He had torn a strip from the bottom of his list and left it under my cup, to be fair to me. It had my name on it.", ending: Some(Other("your name is on the list"))),
+    ],
+)
