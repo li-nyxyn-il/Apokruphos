@@ -17,6 +17,8 @@ const IDLE: HudState = HudState {
     in_town: false,
     three_d: false,
     first_person: false,
+    stars: false,
+    gazing: false,
     penance: false,
     lessons: [false; Tongue::ALL.len()],
     talking: false,
@@ -110,6 +112,18 @@ fn the_buttons_follow_the_state() {
         ..IDLE
     };
     assert_eq!(shown(card), vec![HudAction::Continue]);
+
+    // Looking up at the stars, only the way down shows.
+    let night = HudState {
+        stars: true,
+        ..IDLE
+    };
+    assert!(shown(night).contains(&HudAction::Stargaze));
+    let gazing = HudState {
+        gazing: true,
+        ..night
+    };
+    assert_eq!(shown(gazing), vec![HudAction::Stargaze]);
 
     // In a town the Map button shows, first on the bar, unless busy.
     let town = HudState {

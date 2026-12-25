@@ -98,6 +98,9 @@ pub enum HudAction {
     /// Make the first-person view narrower, or wider ([`crate::settings`]).
     NarrowView,
     WidenView,
+    /// Look up at the stars, or down again
+    /// ([`crate::render::view3d::stargaze`]).
+    Stargaze,
     /// Open the settings page, or close it
     /// ([`crate::render::settings_page`]).
     Settings,
@@ -612,6 +615,8 @@ pub(crate) fn perform_actions(
             }
             // The settings' own ([`crate::settings`]).
             HudAction::NarrowView | HudAction::WidenView | HudAction::Choose(_) => continue,
+            // The 3D view's own.
+            HudAction::Stargaze => continue,
             _ if busy => continue,
             HudAction::ToggleMap => {
                 if is_3d {

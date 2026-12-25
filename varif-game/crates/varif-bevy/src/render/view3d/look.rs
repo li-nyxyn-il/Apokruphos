@@ -128,6 +128,7 @@ pub(crate) fn switch_pointer_mode(
     windows: Query<(&Window, &CursorOptions), With<PrimaryWindow>>,
     panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
     gate: LookGate,
+    gaze: Option<Res<super::stargaze::Stargaze>>,
     mut held: Local<(u32, Option<Vec2>)>,
     mut pointer: ResMut<PointerMode>,
 ) {
@@ -162,7 +163,8 @@ pub(crate) fn switch_pointer_mode(
     let refused = looking && frames > 0 && options.grab_mode == CursorGrabMode::None;
     let input = LookInput {
         click_on_world: click && !on_hud,
-        escape: pressed(KeyCode::Escape),
+        // Esc ends a look at the stars first ([`super::stargaze`]).
+        escape: pressed(KeyCode::Escape) && !gaze.is_some_and(|gaze| gaze.is_open()),
         switch: pressed(SWITCH_KEY),
         may_look: gate.may_look(),
         lost: !window.focused || let_go || refused,
