@@ -1,0 +1,62 @@
+// STAND-IN words, for Casimir to rewrite. He has lost every
+// day but this one, so he never remembers asking. Part of the quest "The
+// Tally" (data/quests/lukrun-tally.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "lukrun-tally",
+    manner: Sit,
+    with: ["lukrun"],
+    when: All([
+        Attitude(AtLeast(61)),
+        QuestAt(quest: "lukrun-tally", stage: "waiting"),
+        Any([Camp(Near("khoratzh")), Camp(Land(Forest)), Camp(Land(Snow))]),
+    ]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "Look at this. I carry it, and it is my own knife that cut it. Forty-one. What does a man have forty-one of?",
+            choices: [
+                (text: "Furs?", next: Some("furs")),
+                (text: "You don't remember?", next: Some("remember")),
+            ],
+        ),
+        (
+            key: "furs",
+            line: "No. Furs I count on a cord, with knots. A stick is for something else, or I would have used a cord.",
+            choices: [
+                (text: "What, then?", next: Some("ask")),
+            ],
+        ),
+        (
+            key: "remember",
+            line: "No. And I ask, I think. There is grease on it from other people's hands.",
+            choices: [
+                (text: "What did they tell you?", next: Some("ask")),
+            ],
+        ),
+        (
+            key: "ask",
+            line: "That is it, you see. If I found out, I slept on it. So it cannot be me who finds out. It must be somebody who keeps what they are given.",
+            choices: [
+                (text: "I'll find out what it counts.", actions: [Signal(quest: "lukrun-tally", name: "asked"), Show(WasPatient)], next: Some("yes")),
+                (text: "It's only a stick, Lukrun.", next: Some("no")),
+            ],
+        ),
+        (
+            key: "yes",
+            line: "Good. Tomorrow I will not know that you are doing it. Do it all the same. That is the best kind of honest there is.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "no",
+            line: "Yes. It is only a stick. That is what I tell myself, and then I do not burn it.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)
