@@ -277,6 +277,7 @@ pub(crate) fn follow_the_sky(
 mod tests {
     use super::super::party_model::PartyModel;
     use super::super::rig::EYE_HEIGHT;
+    use super::super::strategy::StrategyHud;
     use super::super::tests::stream_in;
     use super::*;
     use crate::game::level::tests::{press_hud, three_d_app_with};
@@ -438,6 +439,10 @@ mod tests {
         press(&mut app, KeyCode::KeyN);
         settle(&mut app);
         let (before, stood) = (seen(&mut app), place(&app));
+        let world = app.world_mut();
+        let mut huds = world.query_filtered::<&Text, With<StrategyHud>>();
+        let hint = &huds.single(world).unwrap().0;
+        assert!(hint.contains("N to look down"), "{hint}");
         let rig = *app.world().resource::<CameraRig>();
         for key in [KeyCode::KeyW, KeyCode::ArrowLeft, KeyCode::KeyV] {
             for _ in 0..5 {

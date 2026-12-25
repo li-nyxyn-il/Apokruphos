@@ -544,6 +544,7 @@ pub fn strategy_hud_text(
     note: Option<&str>,
     strategy_active: bool,
     parchment: bool,
+    gazing: bool,
 ) -> String {
     let name = |place: PlaceId| world.place(place).map_or("?", |p| p.name.as_str());
     let site = |place: PlaceId| {
@@ -590,6 +591,8 @@ pub fn strategy_hud_text(
         } else {
             "Drag to pan. Scroll or pinch to zoom. Tap a place. P for parchment."
         }
+    } else if gazing {
+        "Looking at the stars. Click to look round. N to look down. M for map."
     } else if world.camped {
         "At camp. Click to look round, Esc for the cursor. V for view. M for map."
     } else {
