@@ -8,7 +8,7 @@ sample and writes one line per colour:
 
     RRGGBB day night all
 
-each a palette index (the colour's position in palette-v2.3.json). "day" is
+each a palette index (the colour's position in palette-v2.4.json). "day" is
 core + day (the day, golden and overcast modes), "night" is core + night +
 day, and "all" is every colour. The samples are an 8-step grid of the RGB
 cube, every palette colour, and 256 colours from a fixed generator.
@@ -26,8 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import palette_check as pc  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-PALETTE = ROOT / "varif-art" / "style" / "palette-v2.3.json"
-OUT = ROOT / "varif-game" / "crates" / "varif-bevy" / "tests" / "data" / "palette-v2.3-nearest.txt"
+PALETTE = ROOT / "varif-art" / "style" / "palette-v2.4.json"
+OUT = ROOT / "varif-game" / "crates" / "varif-bevy" / "tests" / "data" / "palette-v2.4-nearest.txt"
 
 GRID = [0, 37, 73, 110, 146, 183, 219, 255]
 SETS = {"day": {"core", "day"}, "night": {"core", "night", "day"}, "all": None}

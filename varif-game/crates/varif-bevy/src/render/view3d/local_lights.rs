@@ -37,6 +37,7 @@ use super::surface::{
     surface_material, PixelBase, PixelBaseUniform, SurfaceFinishes, SurfaceLighting,
     SurfaceMaterial, SurfaceObjectId, SurfacePaletteGpu,
 };
+use super::terrain_textures::SurfaceTexturesGpu;
 use super::tactical::{painted, FighterShape};
 use super::talk::Looking;
 use super::terrain::CELL_METRES;
@@ -606,7 +607,9 @@ pub(crate) struct Glow {
 pub(crate) struct GlowAssets<'w> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<SurfaceMaterial>>,
+    images: ResMut<'w, Assets<Image>>,
     palette_gpu: Option<Res<'w, SurfacePaletteGpu>>,
+    textures_gpu: Option<Res<'w, SurfaceTexturesGpu>>,
     glow: Option<Res<'w, Glow>>,
     debug: Res<'w, LightingDebug>,
 }
@@ -633,15 +636,24 @@ impl GlowAssets<'_> {
             LightKind::Torch,
             LightKind::Window,
         ];
+        let fallback_textures;
+        let textures = match self.textures_gpu.as_deref() {
+            Some(gpu) => gpu,
+            None => {
+                fallback_textures = SurfaceTexturesGpu::fallback(&mut self.images);
+                &fallback_textures
+            }
+        };
         let mut material = |glow: f32| {
-            let mut made = surface_material(PixelBase {
-                uniform: PixelBaseUniform::from_lighting(
+            let mut made = surface_material(PixelBase::new(
+                PixelBaseUniform::from_lighting(
                     &SurfaceLighting::default(),
                     ChunkCoord::new(0, 0),
                     &SurfaceFinishes::default(),
                 ),
-                ramp_texture: ramps.clone(),
-            });
+                ramps.clone(),
+                textures,
+            ));
             let c = linear(rgb("Lamp Gold")) * glow;
             made.base.emissive = LinearRgba::rgb(c.x, c.y, c.z);
             self.materials.add(made)

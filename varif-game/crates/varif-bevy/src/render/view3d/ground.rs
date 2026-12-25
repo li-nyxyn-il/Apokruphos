@@ -40,10 +40,11 @@ use varif_core::{
 use super::plants::{mesh_props, small_range, PropMeshes, Shows};
 use super::stream::{Job, Streamer};
 use super::surface::{
-    pack_surface_vertex, surface_material, PixelBase, PixelBaseUniform, SurfaceFinishes,
+    pack_surface_vertex_textured, surface_material, PixelBase, PixelBaseUniform, SurfaceFinishes,
     SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu,
 };
 use super::terrain::{mesh_chunk, TerrainColours, TerrainMesh, CELL_METRES, STEP_HEIGHT};
+use super::terrain_textures::SurfaceTexturesGpu;
 use crate::game::{GameWorld, WorldGeneration};
 use crate::render::palette::Palette;
 use crate::settings::Settings;
@@ -245,8 +246,10 @@ pub(crate) struct GroundSource<'w> {
 #[derive(SystemParam)]
 pub(crate) struct SurfaceArt<'w> {
     materials: ResMut<'w, Assets<SurfaceMaterial>>,
+    images: ResMut<'w, Assets<Image>>,
     material: Option<Res<'w, TerrainMaterial>>,
     palette_gpu: Option<Res<'w, SurfacePaletteGpu>>,
+    textures_gpu: Option<Res<'w, SurfaceTexturesGpu>>,
     lighting: Res<'w, SurfaceLighting>,
     finishes: Res<'w, SurfaceFinishes>,
 }
@@ -268,8 +271,10 @@ pub(crate) fn build_ground(
     } = source;
     let SurfaceArt {
         mut materials,
+        mut images,
         material,
         palette_gpu,
+        textures_gpu,
         lighting,
         finishes,
     } = art;
@@ -305,10 +310,19 @@ pub(crate) fn build_ground(
     commands.insert_resource(super::far::FarTerrain::default());
     if material.is_none() {
         let origin = initial_origin.unwrap_or(ChunkCoord::new(0, 0));
-        let handle = materials.add(surface_material(PixelBase {
-            uniform: PixelBaseUniform::from_lighting(&lighting, origin, &finishes),
-            ramp_texture: palette_gpu.ramps.clone(),
-        }));
+        let fallback_textures;
+        let textures = match textures_gpu.as_deref() {
+            Some(gpu) => gpu,
+            None => {
+                fallback_textures = SurfaceTexturesGpu::fallback(&mut images);
+                &fallback_textures
+            }
+        };
+        let handle = materials.add(surface_material(PixelBase::new(
+            PixelBaseUniform::from_lighting(&lighting, origin, &finishes),
+            palette_gpu.ramps.clone(),
+            textures,
+        )));
         commands.insert_resource(TerrainMaterial(handle));
     }
     commands.insert_resource(Ground {
@@ -559,8 +573,10 @@ pub fn to_bevy_mesh(mesh: &TerrainMesh, palette: &Palette) -> Mesh {
         .iter()
         .zip(&mesh.surface_ids)
         .zip(&mesh.flags)
-        .map(|((&index, &surface_id), &flags)| {
-            pack_surface_vertex(palette, index, surface_id, flags)
+        .enumerate()
+        .map(|(i, ((&index, &surface_id), &flags))| {
+            let tex_layer = mesh.tex_layers.get(i).copied().unwrap_or(0);
+            pack_surface_vertex_textured(palette, index, surface_id, flags, tex_layer)
         })
         .collect();
     Mesh::new(

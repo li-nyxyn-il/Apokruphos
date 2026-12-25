@@ -82,6 +82,7 @@ pub mod tactical;
 pub mod talk;
 pub mod targets;
 pub mod terrain;
+pub mod terrain_textures;
 pub mod town_kit;
 pub mod townsfolk;
 
@@ -101,6 +102,7 @@ use crate::render::strategic::GameLayout;
 use id_pass::PixelVistaSurfacePass;
 use surface::{SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu};
 use targets::PixelVistaTargets;
+use terrain_textures::SurfaceTexturesGpu;
 
 /// The 3D view's shown canvas, in art pixels (spec §1.3, D6): whole-number
 /// scales ×2 at 720p, ×3 at 1080p, ×4 at 1440p and ×6 at 4K.
@@ -148,6 +150,7 @@ impl Plugin for View3dPlugin {
                 MaterialPlugin::<SurfaceMaterial>::default(),
                 ExtractResourcePlugin::<PixelVistaTargets>::default(),
                 ExtractResourcePlugin::<SurfacePaletteGpu>::default(),
+                ExtractResourcePlugin::<SurfaceTexturesGpu>::default(),
                 ExtractResourcePlugin::<SurfaceLighting>::default(),
                 ExtractResourcePlugin::<lighting::LightingDebug>::default(),
                 ExtractResourcePlugin::<effects::EffectsFrame>::default(),
@@ -158,6 +161,7 @@ impl Plugin for View3dPlugin {
                 (
                     targets::spawn_targets,
                     surface::init_palette_gpu,
+                    terrain_textures::init_textures_gpu,
                     attach_surface_pass,
                     lighting::spawn_lights,
                 )

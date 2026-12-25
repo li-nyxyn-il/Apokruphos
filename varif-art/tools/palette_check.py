@@ -67,7 +67,7 @@ def default_palette_path() -> Path:
 
 def resolve_palette_path(palette_path: Path | None = None, version: str | None = None) -> Path:
     """Resolve a palette path from an explicit file, a version string (e.g. '2.2' or 'v2.2'),
-    or the default newest palette in varif-art/style (currently v2.3).
+    or the default newest palette in varif-art/style (currently v2.4).
     """
     if palette_path is not None:
         return Path(palette_path)

@@ -3,7 +3,7 @@
 //! The 3D view draws surfaces in exact palette colours. This module holds
 //! what the GPU side will need for that, as plain data:
 //!
-//! - [`Palette`]: the 99 colours of `palette-v2.3.json`, read from
+//! - [`Palette`]: the 100 colours of `palette-v2.4.json`, read from
 //!   `varif-art/style` and built into the program, with each colour's
 //!   OKLab value, mode (core, day or night) and ramp.
 //! - [`RampTable`]: the named ramps, dark to light, for index-space
@@ -13,15 +13,15 @@
 //!   laid out as one 512 × 512 R8 texture. It picks colours with the same
 //!   OKLab metric as `varif-art/tools/palette_check.py`, and the test
 //!   checks both pick the same colour for a fixed sample set
-//!   (`tests/data/palette-v2.3-nearest.txt`, written by
+//!   (`tests/data/palette-v2.4-nearest.txt`, written by
 //!   `varif-art/tools/palette_fixture.py`).
 //!
 //! Nothing draws with these yet: step 46 binds them to the surface pass.
 
 use serde::Deserialize;
 
-/// `palette-v2.3.json`, built into the program.
-pub const PALETTE_JSON: &str = include_str!("../../../../../varif-art/style/palette-v2.3.json");
+/// `palette-v2.4.json`, built into the program.
+pub const PALETTE_JSON: &str = include_str!("../../../../../varif-art/style/palette-v2.4.json");
 
 /// Which palette mode a colour belongs to (the file's `mode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -93,7 +93,7 @@ pub struct RampTable {
 }
 
 /// The locked palette: its colours in file order, so a colour's index is its
-/// position in `palette-v2.3.json` (and `palette_check.py`'s `index`).
+/// position in `palette-v2.4.json` (and `palette_check.py`'s `index`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Palette {
     pub version: String,
@@ -106,6 +106,7 @@ struct PaletteFile {
     version: String,
     count: usize,
     cap: usize,
+    #[serde(alias = "colors")]
     colours: Vec<ColourEntry>,
 }
 
@@ -193,7 +194,11 @@ impl Palette {
             let oklab = oklab(rgb);
             if let Some(&darker) = ramps[ramp].steps.last() {
                 let darker = &swatches[usize::from(darker)];
-                if darker.mode != mode {
+                let modes_clash = matches!(
+                    (darker.mode, mode),
+                    (SwatchMode::Day, SwatchMode::Night) | (SwatchMode::Night, SwatchMode::Day)
+                );
+                if modes_clash {
                     return Err(format!("palette: ramp {} mixes modes", entry.ramp));
                 }
                 if darker.oklab[0] >= oklab[0] {
@@ -403,7 +408,7 @@ fn distance_squared(a: [f64; 3], b: [f64; 3]) -> f64 {
 mod tests {
     use super::*;
 
-    const NEAREST: &str = include_str!("../../tests/data/palette-v2.3-nearest.txt");
+    const NEAREST: &str = include_str!("../../tests/data/palette-v2.4-nearest.txt");
 
     /// The fixture's samples: colour, then the index `palette_check.py`
     /// picks for day, night and every colour.
@@ -421,16 +426,20 @@ mod tests {
     }
 
     #[test]
-    fn the_bundled_palette_is_v2_3() {
+    fn the_bundled_palette_is_v2_4() {
         let palette = Palette::bundled();
-        assert_eq!(palette.version, "2.3");
-        assert_eq!(palette.swatches.len(), 99);
+        assert_eq!(palette.version, "2.4");
+        assert_eq!(palette.swatches.len(), 100);
         let count = |mode| palette.swatches.iter().filter(|s| s.mode == mode).count();
         assert_eq!(count(SwatchMode::Core), 42);
-        assert_eq!(count(SwatchMode::Day), 52);
+        assert_eq!(count(SwatchMode::Day), 53);
         assert_eq!(count(SwatchMode::Night), 5);
         assert_eq!(palette.swatches[0].name, "Void Ink");
         assert_eq!(palette.swatches[0].rgb, [0x07, 0x08, 0x0E]);
+        let scree = &palette.swatches[usize::from(palette.swatch("Alpine Scree"))];
+        assert_eq!(scree.rgb, [0x83, 0x88, 0x8E]);
+        assert_eq!(scree.mode, SwatchMode::Day);
+        assert_eq!(palette.ramps.ramps[scree.ramp].name, "Cut stone");
     }
 
     /// Done when (Pixel Vista roadmap step 42): Rust and `palette_check.py`
@@ -440,7 +449,7 @@ mod tests {
     fn rust_and_palette_check_pick_the_same_colours() {
         let palette = Palette::bundled();
         let samples = samples();
-        assert_eq!(samples.len(), 867);
+        assert_eq!(samples.len(), 868);
         for (rgb, [day, night, all]) in samples {
             let day_modes = LightMode::Day.swatch_modes();
             let night_modes = LightMode::Night.swatch_modes();
@@ -615,9 +624,15 @@ mod tests {
         ]
         .join(",");
         assert!(Palette::parse(&file(&split, 3)).is_err());
-        let mixed = [
+        let core_and_day = [
             colour("#000000", "core", "a"),
             colour("#FFFFFF", "day", "a"),
+        ]
+        .join(",");
+        assert!(Palette::parse(&file(&core_and_day, 2)).is_ok());
+        let mixed = [
+            colour("#000000", "day", "a"),
+            colour("#FFFFFF", "night", "a"),
         ]
         .join(",");
         assert!(Palette::parse(&file(&mixed, 2)).is_err());

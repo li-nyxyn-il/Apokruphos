@@ -516,7 +516,8 @@ pub fn mesh_level(
                 normals: [[f32; 3]; 4],
                 colour: u8,
                 surface_id: u16,
-                flags: u8| {
+                flags: u8,
+                tex_layer: u8| {
         let base = mesh.positions.len() as u32;
         for (corner, normal) in corners.into_iter().zip(normals) {
             mesh.positions.push(corner);
@@ -524,6 +525,7 @@ pub fn mesh_level(
             mesh.colours.push(colour);
             mesh.surface_ids.push(surface_id);
             mesh.flags.push(flags);
+            mesh.tex_layers.push(tex_layer);
         }
         mesh.indices
             .extend([base, base + 3, base + 2, base, base + 2, base + 1]);
@@ -553,16 +555,22 @@ pub fn mesh_level(
             }
             let corners = corners_of(i, j).map(|(ci, cj)| at(ci, cj, h(ci, cj)));
             let middle = WorldCell::new(x + s / 2, y + s / 2);
-            let (base, surface_id) =
-                if ground_height_coarse(gen.seed, &gen.maps, middle, frame.level) <= 0 {
-                    (colours.water, SURFACE_ID_WATER)
-                } else {
-                    let colour = colours.ground(
-                        biome_of(gen.seed, middle, &gen.maps),
-                        overlay_of(gen.seed, middle, &gen.maps),
-                    );
-                    (colour, SURFACE_ID_GROUND)
-                };
+            let is_water = ground_height_coarse(gen.seed, &gen.maps, middle, frame.level) <= 0;
+            let normals = if is_water {
+                [[0.0, 1.0, 0.0]; 4]
+            } else {
+                corners_of(i, j).map(normal_at)
+            };
+            let (base, surface_id, tex_layer) = if is_water {
+                (colours.water, SURFACE_ID_WATER, 0)
+            } else {
+                let biome = biome_of(gen.seed, middle, &gen.maps);
+                let overlay = overlay_of(gen.seed, middle, &gen.maps);
+                let avg_ny = (normals[0][1] + normals[1][1] + normals[2][1] + normals[3][1]) * 0.25;
+                let colour = colours.ground(biome, overlay);
+                let layer = colours.textures.ground(biome, overlay, avg_ny < 0.85);
+                (colour, SURFACE_ID_GROUND, layer)
+            };
             let dark = corners_of(i, j)
                 .iter()
                 .filter(|&&(ci, cj)| shadowed[cj as usize * n + ci as usize])
@@ -572,12 +580,7 @@ pub fn mesh_level(
             } else {
                 0
             };
-            let normals = if surface_id == SURFACE_ID_WATER {
-                [[0.0, 1.0, 0.0]; 4]
-            } else {
-                corners_of(i, j).map(normal_at)
-            };
-            quad(&mut mesh, corners, normals, base, surface_id, flags);
+            quad(&mut mesh, corners, normals, base, surface_id, flags, tex_layer);
         }
     }
     // The skirt round the hole: along each grid edge on the hole's border.
@@ -601,6 +604,7 @@ pub fn mesh_level(
             colours.rock,
             SURFACE_ID_SKIRT,
             SURFACE_FLAG_SHADE_STEP,
+            colours.textures.cliff,
         );
     };
     let mut x = hx0;

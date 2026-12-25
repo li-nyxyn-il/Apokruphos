@@ -1,0 +1,80 @@
+// Which stylized 128x128 texture each biome, overlay and fixed surface is drawn
+// with in the 3D view (Terrain & Biome Texture Pipeline, Palette v2.4).
+// Only the view reads this file; the rules in varif-core never do.
+//
+// tile_size_m: metres one 128x128 tile covers (default ~2-4 m, larger for cliffs
+// and macro rock). PLACEHOLDER values, tuned by eye.
+(
+    format: 1,
+    defaults: (
+        tile_size_m: 3.0,
+        macro_strength: 0.08,
+    ),
+    textures: {
+        "bark_brown_02": (tile_size_m: 2.0),
+        "bronze_hammered_008": (tile_size_m: 2.0),
+        "brown_mud_03": (tile_size_m: 3.0),
+        "clay_plaster": (tile_size_m: 3.0),
+        "cliff_side": (tile_size_m: 6.0),
+        "dark_rock_02": (tile_size_m: 4.0),
+        "farm_furrows": (tile_size_m: 3.0),
+        "forest_ground_06": (tile_size_m: 3.0),
+        "ganges_river_pebbles": (tile_size_m: 2.5),
+        "grass_meadow_004": (tile_size_m: 3.0),
+        "gravelly_sand": (tile_size_m: 3.0),
+        "gray_rocks": (tile_size_m: 4.0),
+        "hessian_230": (tile_size_m: 1.5),
+        "japanese_stone_wall": (tile_size_m: 3.0),
+        "leaves_forest_ground": (tile_size_m: 3.0),
+        "lichen_rock": (tile_size_m: 4.0),
+        "medieval_wood": (tile_size_m: 2.5),
+        "monastery_stone_floor": (tile_size_m: 3.0),
+        "mud_cracked_dry_riverbed_002": (tile_size_m: 3.0),
+        "park_dirt": (tile_size_m: 3.0),
+        "reed_roof_03": (tile_size_m: 2.5),
+        "rock_embedded_floor": (tile_size_m: 3.0),
+        "rocky_terrain_02": (tile_size_m: 4.0),
+        "rocky_trail_02": (tile_size_m: 3.0),
+        "rust_coarse_01": (tile_size_m: 2.0),
+        "rustic_stone_wall": (tile_size_m: 3.5),
+        "sand_01": (tile_size_m: 3.5),
+        "sandstone_blocks_05": (tile_size_m: 3.5),
+        "snow_02": (tile_size_m: 4.0),
+        "snow_rock_012": (tile_size_m: 4.0),
+        "stone_brick_wall_001": (tile_size_m: 3.5),
+        "withered_grass": (tile_size_m: 3.0),
+    },
+    biomes: {
+        "shentzlia": "withered_grass",
+        "upper_shentz": "rocky_trail_02",
+        "yhlvyn_gorge": "ganges_river_pebbles",
+        "maphlia_piedmont": "park_dirt",
+        "greenwood": "leaves_forest_ground",
+        "ptormyk_valley": "grass_meadow_004",
+        "shentz_ptormia_belt": "rocky_terrain_02",
+        "vin_vonelhyl": "snow_02",
+        "koloudian_desert": "sand_01",
+        "aphlora_lowlands": "grass_meadow_004",
+        "yhlmahn": "gray_rocks",
+        "kamlor": "dark_rock_02",
+    },
+    biome_slopes: {
+        "vin_vonelhyl": "snow_rock_012",
+        "yhlvyn_gorge": "lichen_rock",
+    },
+    overlays: {
+        "farmland": "farm_furrows",
+        "marsh": "brown_mud_03",
+    },
+    surfaces: {
+        "cliff": "cliff_side",
+        "road": "rocky_trail_02",
+        "bridge": "medieval_wood",
+        "stairs": "monastery_stone_floor",
+        "town_ground": "monastery_stone_floor",
+        "wall": "rustic_stone_wall",
+        // "water" is omitted: water keeps its shader and glints.
+        // "ground" is omitted: ground picks its texture by biome/overlay.
+        // "character", "building", "prop" keep their flat palette swatches.
+    },
+)
