@@ -6,7 +6,7 @@ Reads a TOML prompt sheet, calls xAI's Grok Imagine image generation API
 reproducibility sidecar JSONs under a gitignored folder, then post-processes
 each image (chroma key + magenta despill, opaque-bbox content fit with
 bottom anchoring, alpha-weighted area-average downscale, binary alpha
-quantisation, optional 2:1 diamond mask, OKLab palette snap to v2.3) and
+quantisation, optional 2:1 diamond mask, OKLab palette snap to v2.4) and
 validates it with palette_check.py before writing accepted candidates and a
 timestamped pass/fail report to a review folder.
 
@@ -3492,8 +3492,8 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--endpoint", default=XAI_IMAGES_ENDPOINT, help="xAI image generation endpoint URL")
     gen.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR, help="gitignored folder for raw outputs + sidecars")
     gen.add_argument("--review-dir", type=Path, default=DEFAULT_REVIEW_DIR, help="folder for accepted candidates + report")
-    gen.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.3)")
-    gen.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.2 or 2.3)")
+    gen.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.4)")
+    gen.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.3 or 2.4)")
     gen.add_argument("--chroma-key", help="override chroma-key hex colour (e.g. #FF00FF) or 'none' to disable")
     gen.add_argument("--chroma-key-mode", choices=sorted(SUPPORTED_CHROMA_KEY_MODES), help="override chroma-key mode: corners (default) or exact")
     gen.add_argument("--chroma-key-tolerance", type=float, help="override RGB distance tolerance for chroma key")
@@ -3528,8 +3528,8 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--palette-mode", choices=sorted(pc.MODE_TOKENS), help="palette mode subset override (e.g. core, day, night)")
     pp.add_argument("--diamond-mask", action="store_true", default=None, help="mask corners outside 2:1 isometric diamond to transparent")
     pp.add_argument("--review-dir", type=Path, default=DEFAULT_REVIEW_DIR, help="folder for accepted candidates + report")
-    pp.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.3)")
-    pp.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.2 or 2.3)")
+    pp.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.4)")
+    pp.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.3 or 2.4)")
     pp.add_argument("--chroma-key", default=None, help="chroma-key hex colour override (default from sidecar or #FF00FF, or 'none')")
     pp.add_argument("--chroma-key-mode", choices=sorted(SUPPORTED_CHROMA_KEY_MODES), default=None, help="chroma-key mode override: corners or exact")
     pp.add_argument("--chroma-key-tolerance", type=float, default=None, help="RGB distance tolerance override for chroma key")

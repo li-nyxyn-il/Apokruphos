@@ -521,14 +521,19 @@ fn commoners(count: u32, sites: &[(&str, varif_core::SiteKind)]) -> Params {
 fn a_job_is_drawn_only_where_there_is_a_site_for_it() {
     use varif_core::SiteKind;
     let sites = [("inn", SiteKind::Inn), ("farms", SiteKind::Landmark)];
-    let batch = batch(&commoners(60, &sites));
+    let drawn = batch(&commoners(60, &sites));
     let data = data();
-    for npc in &batch.npcs {
+    for npc in &drawn.npcs {
         let role = data.role(npc.meta.role.as_deref().unwrap()).unwrap();
         let site = npc.person.site.as_deref().unwrap();
         assert_eq!(site == "farms", role.key == "farmer", "{}", role.key);
         assert!(site == "farms" || role.sites.contains(&SiteKind::Inn));
     }
+    // Where no role has a site, commoners are left out, never given one
+    // that cannot stand there.
+    let none = batch(&commoners(5, &[("well", SiteKind::Landmark)]));
+    assert!(none.npcs.is_empty());
+    assert_eq!(none.report.no_role, 5);
 }
 
 #[test]

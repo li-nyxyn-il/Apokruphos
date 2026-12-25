@@ -74,6 +74,12 @@ pub fn report_text(report: &Report) -> String {
             report.left_out
         ));
     }
+    if report.no_role > 0 {
+        text.push_str(&format!(
+            "Left out {} commoners: no role they could have has a site here; --role picks one.\n",
+            report.no_role
+        ));
+    }
     if report.stopped_early {
         text.push_str("Stopped early, as asked, when a pool ran out.\n");
     }

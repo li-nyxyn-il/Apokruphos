@@ -55,6 +55,8 @@ mod tests {
         ));
         let material = StandardMaterial::default();
         assert!(!material.unlit);
+        // The web build leaves glTF out on purpose.
+        #[cfg(not(target_arch = "wasm32"))]
         let _ = std::any::type_name::<bevy::gltf::Gltf>();
     }
 }

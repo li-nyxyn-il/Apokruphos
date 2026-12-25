@@ -44,7 +44,7 @@ because the committed Niaviopti items have no mode token but use Sunset Mid
 **Exit codes.** 0 all pass, 1 a file fails, 2 a file can't be read or a usage error.
 
 **Palette file.** By default it uses the newest `palette-v*.json` (or `.hex`) in
-`varif-art/style` (currently **v2.3**, 99 colours); pass `--palette FILE` or
+`varif-art/style` (currently **v2.4**, 100 colours); pass `--palette FILE` or
 `--palette-version 2.2` to choose an earlier version. To produce the compact JSON
 when a new palette version lands:
 
@@ -72,7 +72,7 @@ Files that are already clean are not rewritten.
 
 ## The game's palette (`palette_fixture.py`)
 
-The 3D view loads palette v2.3 in Rust (`varif-game/crates/varif-bevy/src/render/palette.rs`)
+The 3D view loads palette v2.4 in Rust (`varif-game/crates/varif-bevy/src/render/palette.rs`)
 and must pick the same nearest colour as `palette_check.py`. Its test checks
 867 sample colours against the picks this script writes with the checker's own
 `nearest`. After any change to the palette, run it and commit what it writes:
@@ -124,7 +124,7 @@ without interlacing.
 
 Drives xAI's Grok Imagine image generation API from a TOML prompt sheet, saves
 raw outputs with reproducibility sidecars, post-processes candidates onto the
-locked v2.3 palette (pass `--palette-version 2.2` or `--palette FILE`, or set `palette_version` in `[defaults]`, to use v2.2), and runs `palette_check.py` before writing accepted
+locked v2.4 palette (pass `--palette-version 2.3` or `--palette FILE`, or set `palette_version` in `[defaults]`, to use an earlier one), and runs `palette_check.py` before writing accepted
 candidates to a review folder. It never writes into `varif-game/assets/sprites/`;
 humans inspect the review folder and promote keepers.
 
@@ -168,7 +168,7 @@ covering `SL-001` (Kaenyn Audsen idle, 4 facings × 4 frames, 32×32) and
 1. **Chroma key & border-only despill.** Default mode `corners` samples the four corners plus edge strips for the median background colour, accepts pixels near that colour or inside the magenta HSV band (H 290°–345°, S ≥ 0.5, V ≥ 0.3), and flood-fills from image borders so interior pinks inside the subject stay intact. Mode `exact` keeps the global RGB-distance check against `chroma_key`. Despill runs only when pixels were actually keyed and only on pixels within 1–2 px of a keyed region. If fewer than 5% of pixels are keyed on a sprite shot — or fewer than 20% on a floor tile — a warning is recorded in the report.
 2. **Contrast boost, content fit & downscale.** Both sprites and diamond floor tiles default to `downscale_mode = "dominant"` (opaque source pixels are palette/ramp-snapped first and each target cell picks the most frequent palette colour, tie-breaking toward higher local contrast against neighbouring cells so grass clumps and sprite accents survive). Mode `area` (alpha-weighted area averaging) remains opt-in (`--downscale-mode area`). Sprites default to a mild `contrast_boost` pre-pass (`0.35`); floor tiles default to `0.0` (no contrast boost unless set). Character/object shots crop to the opaque bounding box, preserve aspect ratio inside `margin` (default 1 px top/sides, 0 px bottom), bottom-anchor feet to the bottom row, and centre horizontally; floor tiles fit the bounding box to the full tile canvas before masking.
 3. **Binary alpha quantisation, diamond mask, ramp constraints, tile warnings & sprite outline.** Alpha snaps to `0` or `255` (`--alpha-threshold`, default `128`). Floor tiles (`diamond_mask = true`) clip to the standard 2:1 isometric diamond (2 px north/south tips at `x = 15..16`, growing by 4 px per row) and default to `tile_texture = "flat"` (opt in to Bayer 4×4 dithering with `tile_texture = "dither"`). Floor tiles with fewer than `min_tile_colours` distinct colours (default `3`) or > 85% one colour emit a low-colour warning in the report. Shots and variations may declare a `ramp` constraint (e.g. `ramp = ["basin_green", "golden_grass"]` or `ramp = ["night_greens"]`) restricting snapping/dither to those ramps plus core darks; if > 10% (`off_ramp_warn_share`) of opaque pixels fall outside the declared ramp(s) + core darks, a report warning lists the off-ramp colours and pixel counts. Sprites at ≤ 32 px default to `outline = "selective"` (`full` and `off` remain available).
-4. **Sidecar-driven `postprocess`, character-only references, mirroring & validation.** `art_gen.py postprocess` reads each raw's adjacent `.json` sidecar for `target_canvas`, `palette_mode`, `diamond_mask`, `outline`, `ramp`, `category`, etc., so mixed sprite/tile batches run without flags (CLI flags still override) and produce **one aggregated report pair** (`report-<ts>.json` and `.md`) per invocation. Reference copies (`128×128`, `64×64`) are generated **only for character shots** (skipped for floor tiles and non-char categories unless explicitly set on that shot); legacy sidecars missing `category` infer `"char"` for 32×32 non-diamond canvases (or via `--sheet` shot-id lookup). Snaps opaque pixels onto the selected palette (default OKLab v2.3; pass `--palette-version 2.2` or `--palette FILE` to override) and validates every candidate with `palette_check.py`. Optional `mirror_of` / `mirror_facings` horizontally flips the processed source PNG with no extra API call, marks outputs `review_only = true` in sidecar and report, and adds a warning that mirroring flips upper-left key light and handedness (regenerate for keepers).
+4. **Sidecar-driven `postprocess`, character-only references, mirroring & validation.** `art_gen.py postprocess` reads each raw's adjacent `.json` sidecar for `target_canvas`, `palette_mode`, `diamond_mask`, `outline`, `ramp`, `category`, etc., so mixed sprite/tile batches run without flags (CLI flags still override) and produce **one aggregated report pair** (`report-<ts>.json` and `.md`) per invocation. Reference copies (`128×128`, `64×64`) are generated **only for character shots** (skipped for floor tiles and non-char categories unless explicitly set on that shot); legacy sidecars missing `category` infer `"char"` for 32×32 non-diamond canvases (or via `--sheet` shot-id lookup). Snaps opaque pixels onto the selected palette (default OKLab v2.4; pass `--palette-version 2.3` or `--palette FILE` to override) and validates every candidate with `palette_check.py`. Optional `mirror_of` / `mirror_facings` horizontally flips the processed source PNG with no extra API call, marks outputs `review_only = true` in sidecar and report, and adds a warning that mirroring flips upper-left key light and handedness (regenerate for keepers).
 5. **Per-request cost accounting.** Usage and USD cost are recorded once per API request in `report-<ts>.json` and `.md` (with `totals.api_requests` and `totals.total_cost_usd`). Each image sidecar records `request_id`, `request_cost`, and `cost_share_usd` (`request_cost / batch_size`) so summing sidecars never double-counts.
 
 ### Usage

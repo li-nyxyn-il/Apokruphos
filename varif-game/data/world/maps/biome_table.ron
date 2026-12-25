@@ -17,7 +17,7 @@
 // PNG of biome.png's size, in the same place, painted in these colours, and in
 // "unpainted" wherever there is no overlay. An overlay's colour is also the
 // colour its ground is drawn in, so it must be a palette colour. PLACEHOLDER:
-// both colours (palette v2.3's Straw Mid and Grass Shade).
+// both colours (the palette's Straw Mid and Grass Shade).
 (
     unpainted: "#07080E",
     biomes: [

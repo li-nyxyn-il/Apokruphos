@@ -3,7 +3,7 @@
 //! them. Only the view reads it. Which constellations are up on a night is
 //! the rules' business, in [`crate::sky`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::Deserialize;
@@ -177,12 +177,16 @@ impl RawFigure {
             let (u, v) = (star.u, star.v);
             stars.push(FigureStar { u, v, tier });
         }
+        let mut joined = BTreeSet::new();
         for &(a, b) in &self.edges {
             if a >= stars.len() || b >= stars.len() {
                 return Err(format!("edge ({a}, {b}) needs a star it does not have"));
             }
             if a == b {
                 return Err(format!("edge ({a}, {b}) joins a star to itself"));
+            }
+            if !joined.insert((a.min(b), a.max(b))) {
+                return Err(format!("edge ({a}, {b}) joins two stars already joined"));
             }
         }
         Ok(Figure {
@@ -209,9 +213,9 @@ pub fn parse_constellations(text: &str) -> Result<Constellations, Constellations
             .checked()
             .map_err(|problem| ConstellationsError::Figure { name, problem })
     };
-    // An Akstada's name in the file is its name in the code. An unknown name
-    // comes first: it is most often the reason that one is missing.
-    let key = |akstada: Akstada| format!("{akstada:?}");
+    // An unknown name comes first: it is most often the reason that one is
+    // missing.
+    let key = Akstada::key;
     if let Some(name) = raw
         .majors
         .keys()
@@ -223,7 +227,7 @@ pub fn parse_constellations(text: &str) -> Result<Constellations, Constellations
     for akstada in Akstada::ALL {
         let (name, figure) = raw
             .majors
-            .remove_entry(&key(akstada))
+            .remove_entry(key(akstada))
             .ok_or(ConstellationsError::MissingMajor(akstada))?;
         majors.push(checked(name, figure)?);
     }

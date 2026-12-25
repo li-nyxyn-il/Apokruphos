@@ -130,6 +130,10 @@ fn a_figure_that_cannot_be_drawn_is_refused_by_name() {
         refused(TWO_STARS, "(1, 1)"),
         "the Lantern: edge (1, 1) joins a star to itself"
     );
+    assert_eq!(
+        refused(TWO_STARS, "(0, 1), (1, 0)"),
+        "the Lantern: edge (1, 0) joins two stars already joined"
+    );
     assert_eq!(refused("", ""), "the Lantern: has no stars");
     assert_eq!(
         error("angular_radius_deg: 7.0", "angular_radius_deg: 0.0"),

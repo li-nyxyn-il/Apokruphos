@@ -28,6 +28,7 @@ use super::party_model::facing_rotation;
 use super::rig::{feet_height, feet_position};
 use super::surface::{SurfaceObjectId, SURFACE_ID_OBJECT_BASE};
 use super::tactical::painted;
+use super::townsfolk::{CREATURE_IDS, PERSON_ID_BASE};
 use crate::game::level::ActiveBubble;
 use crate::game::GameWorld;
 use crate::render::palette::Palette;
@@ -224,9 +225,10 @@ pub(crate) fn draw_mobs(
             continue;
         };
         glide.height = height;
-        let id = (SURFACE_ID_OBJECT_BASE..)
+        // Creatures keep below the townsfolk's IDs; past that many they share.
+        let id = (SURFACE_ID_OBJECT_BASE..PERSON_ID_BASE)
             .find(|id| drawn.iter().all(|&(_, taken)| taken != *id))
-            .expect("far fewer creatures than IDs");
+            .unwrap_or(SURFACE_ID_OBJECT_BASE + (drawn.len() as u16 % CREATURE_IDS));
         drawn.push((creature.uid, id));
         let mesh = made
             .entry(creature.def.as_str().to_string())

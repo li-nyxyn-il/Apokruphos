@@ -36,6 +36,7 @@ use super::params::GroundView;
 use super::rig::{CameraRig, RigPose, PIXELS_PER_LINE};
 use super::surface::{pack_surface_vertex, SurfaceObjectId, SURFACE_ID_OBJECT_BASE};
 use super::terrain::{CELL_METRES, STEP_HEIGHT};
+use super::townsfolk::CREATURE_IDS;
 use crate::game::GameWorld;
 use crate::input::PointerGesture;
 use crate::render::camera::{
@@ -557,8 +558,9 @@ pub(crate) fn draw_stand_ins(
                 Mesh3d(mesh),
                 MeshMaterial3d(material.0.clone()),
                 Transform::default(),
-                // One each, below the party's own, so each is outlined.
-                SurfaceObjectId(SURFACE_ID_OBJECT_BASE + (n % 254) as u16),
+                // One each, in the creatures' IDs, so each is outlined and
+                // none takes a light's or the party's.
+                SurfaceObjectId(SURFACE_ID_OBJECT_BASE + (n as u16 % CREATURE_IDS)),
                 FighterShape(token.key),
                 Name::new("Stand-in fighter"),
             ));

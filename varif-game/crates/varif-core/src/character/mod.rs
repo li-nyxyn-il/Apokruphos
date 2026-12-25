@@ -185,6 +185,33 @@ impl Akstada {
         Akstada::Hare,
     ];
 
+    /// The Akstada's name in data files, such as the constellations file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Akstada::Thief => "Thief",
+            Akstada::Forgotten => "Forgotten",
+            Akstada::Harbinger => "Harbinger",
+            Akstada::Raven => "Raven",
+            Akstada::Crow => "Crow",
+            Akstada::BloodSage => "BloodSage",
+            Akstada::Chisel => "Chisel",
+            Akstada::Dragon => "Dragon",
+            Akstada::Lamb => "Lamb",
+            Akstada::Wretched => "Wretched",
+            Akstada::Vagybonde => "Vagybonde",
+            Akstada::Pylgrym => "Pylgrym",
+            Akstada::Wraith => "Wraith",
+            Akstada::WillowMan => "WillowMan",
+            Akstada::Wall => "Wall",
+            Akstada::Flame => "Flame",
+            Akstada::Sprait => "Sprait",
+            Akstada::Bastion => "Bastion",
+            Akstada::Acolyte => "Acolyte",
+            Akstada::Fox => "Fox",
+            Akstada::Hare => "Hare",
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Akstada::Thief => "the Thief",
