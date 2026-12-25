@@ -494,7 +494,7 @@ pub(crate) fn choose_local_lights(
             if !world.0.camped || world.0.rough_halt {
                 kept.campfires.clear();
                 // Only those who stayed keep the fires in.
-                if !world.0.camp_people().is_empty() {
+                if world.0.camp_heads() > 0 {
                     let left = world.0.camp_left_standing();
                     let fires = left.iter().flat_map(|camp| &camp.fires);
                     kept.campfires.extend(fires.map(|fire| fire.at));

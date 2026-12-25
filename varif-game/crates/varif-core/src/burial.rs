@@ -227,7 +227,7 @@ impl World {
         }
         let horses = self.party_animals(HORSE).count();
         let ridden = match self.travel_mode {
-            TravelMode::Horse => self.party_members().len(),
+            TravelMode::Horse => self.company().people as usize,
             _ => 0,
         };
         horses.saturating_sub(ridden)

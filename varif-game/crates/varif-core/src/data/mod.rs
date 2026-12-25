@@ -361,6 +361,8 @@ fn build_world(
         camp: None,
         standing_camp: None,
         camp_minder: None,
+        hired_bands: Vec::new(),
+        hirings: Vec::new(),
         rough_halt: false,
         evening_spent_at: None,
         talks_told: Default::default(),

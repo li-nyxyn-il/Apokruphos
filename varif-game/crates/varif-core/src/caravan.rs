@@ -150,7 +150,7 @@ impl World {
     /// player can ask for: places or guard duty on those leaving today.
     /// ASSUMPTION: the words are invented.
     pub(crate) fn caravan_node(&self) -> Node {
-        let people = self.party().count() as u32;
+        let people = self.company().people;
         let mut line = Vec::new();
         let mut choices = Vec::new();
         for offer in self.caravans_here() {

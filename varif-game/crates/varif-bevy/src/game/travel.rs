@@ -842,6 +842,10 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::CampArrived { .. }
             | Event::PutInCharge { .. }
             | Event::WarnedAtCamp { .. }
+            | Event::Hired { .. }
+            | Event::BandLetGo { .. }
+            | Event::BandHandedOver { .. }
+            | Event::BandLeaves(_)
     )
     .then(|| varif_core::text::event_line(world, event))
 }

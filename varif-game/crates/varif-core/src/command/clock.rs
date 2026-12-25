@@ -178,6 +178,7 @@ impl World {
         events.extend(self.lose_wagons());
         self.captivity_tick(events);
         self.camp_tick(events);
+        self.settle_bands(events);
     }
 
     /// Moves the clock `minutes`, at most to the next hour at a time, and

@@ -594,6 +594,17 @@ pub enum Command {
     SendForCamp,
     /// Say who minds the camp while the player is away.
     PutInCharge { person: PersonId },
+    /// Hire these many of those looking for work at the inn the party is in,
+    /// under a companion ([`crate::bands`]).
+    Hire {
+        captain: PersonId,
+        hands: u32,
+        fighters: u32,
+    },
+    /// Send away everyone hired under this companion.
+    LetBandGo { captain: PersonId },
+    /// Those hired under one companion answer to another.
+    HandBandOver { from: PersonId, to: PersonId },
     /// Start a quest at its first stage.
     StartQuest { quest: String },
     /// Move a quest to a stage at once, starting it if need be. For the
@@ -633,6 +644,7 @@ impl World {
         self.settle_holdup();
         self.settle_captives(&mut events);
         self.settle_dead(before, &mut events);
+        self.settle_bands(&mut events);
         self.start_journey(today);
         // The quests stop with the Pylgrym.
         if outer && !self.pylgrym_dead() {
@@ -766,6 +778,8 @@ impl World {
                     | Command::Say { .. }
                     | Command::EndConversation
                     | Command::GoWith { .. }
+                    | Command::LetBandGo { .. }
+                    | Command::HandBandOver { .. }
                     | Command::Captive(..)
                     | Command::AnswerGuards(..)
                     | Command::AnswerRobbers(..)
@@ -910,6 +924,13 @@ impl World {
             Command::JoinCamp => self.join_camp(),
             Command::SendForCamp => self.send_for_camp(),
             Command::PutInCharge { person } => self.put_in_charge(person),
+            Command::Hire {
+                captain,
+                hands,
+                fighters,
+            } => self.hire(captain, hands, fighters),
+            Command::LetBandGo { captain } => self.let_band_go(captain),
+            Command::HandBandOver { from, to } => self.hand_band_over(from, to),
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),

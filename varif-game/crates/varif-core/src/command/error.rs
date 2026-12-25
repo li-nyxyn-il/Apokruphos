@@ -315,6 +315,12 @@ pub enum CommandError {
     NothingNew,
     /// Nobody goes off alone from here ([`crate::World::can_part`]).
     CannotPart,
+    /// Nobody here is looking for work ([`crate::World::for_hire`]).
+    NobodyToHire,
+    /// Nobody was hired under this person ([`crate::bands`]).
+    NoBand,
+    /// One captain can't have people both here and in the standing camp.
+    BandElsewhere,
     /// A night watch needs wood for a fire.
     WatchNeedsFire,
     /// A rite was already spoken over this spirit tonight.
@@ -541,6 +547,13 @@ impl fmt::Display for CommandError {
             CommandError::EveningSpent => write!(f, "the evening is spent"),
             CommandError::NoEvening => write!(f, "there is no evening on a rough halt"),
             CommandError::CannotPart => write!(f, "nobody can go off alone from here"),
+            CommandError::NobodyToHire => {
+                write!(f, "there is nobody here looking for work")
+            }
+            CommandError::NoBand => write!(f, "nobody was hired under them"),
+            CommandError::BandElsewhere => {
+                write!(f, "their people are not where these are")
+            }
             CommandError::NothingNew => write!(f, "nobody has anything new to say tonight"),
             CommandError::WatchNeedsFire => {
                 write!(f, "a night watch needs a fire, and the party has no wood")

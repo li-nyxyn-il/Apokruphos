@@ -23,6 +23,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::bands::BandNews;
 use crate::calendar::MINUTES_PER_HOUR;
 use crate::camp_ground::{fires_with, tents_for, CampLayout, PEOPLE_PER_TENT};
 use crate::captivity::{CaptiveOption, CaptivePage};
@@ -202,6 +203,9 @@ pub struct StandingCamp {
     payday_passed: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     news: Vec<News>,
+    /// What became of the bands in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    band_news: Vec<BandNews>,
 }
 
 impl StandingCamp {
@@ -285,6 +289,11 @@ impl World {
             .collect()
     }
 
+    /// How many are in the standing camp, those in bands too.
+    pub fn camp_heads(&self) -> u32 {
+        (self.camp_people().len() as u32).saturating_add(self.banded(true))
+    }
+
     /// Those of the company who would stay if the player left the camp now.
     pub fn would_stay(&self) -> Vec<PersonId> {
         let going = self.going();
@@ -343,7 +352,9 @@ impl World {
         self.may_leave_camp()?;
         let staying = self.would_stay();
         let minder = self.who_minds_camp();
-        let (stay, go) = (staying.len() as u32, self.mouths() - staying.len() as u32);
+        // The bands stay with the camp, whoever leads them.
+        let stay = staying.len() as u32 + self.banded(false);
+        let go = self.mouths() - stay;
 
         // The stores are the whole company's, whoever's pack they are in.
         let mut stores = Vec::new();
@@ -379,6 +390,9 @@ impl World {
             person.in_party = false;
             person.at_camp = true;
         }
+        for band in &mut self.hired_bands {
+            band.at_camp = true;
+        }
         let animals = self.spare_animals(stay > 0);
         self.standing_camp = Some(StandingCamp {
             stands: self.standpoint(),
@@ -391,6 +405,7 @@ impl World {
             coming: None,
             payday_passed: false,
             news: Vec::new(),
+            band_news: Vec::new(),
         });
         self.strike_camp();
         if self.travel_mode != TravelMode::Horse || self.missing_for(TravelMode::Horse).is_some() {
@@ -516,10 +531,13 @@ impl World {
             person.in_party = !person.dead;
             person.at = camp.stands.at;
         }
+        for band in &mut self.hired_bands {
+            band.at_camp = false;
+        }
         self.animals.extend(camp.animals);
         self.give_to_player(camp.stores);
         events.push(Event::CampJoined {
-            people: people.len() as u32,
+            people: people.len() as u32 + self.banded(false),
             pitched: camp.pitched,
         });
         for News {
@@ -533,6 +551,7 @@ impl World {
                 _ => Event::WalkedOut { person, cause },
             });
         }
+        events.extend(camp.band_news.into_iter().map(Event::BandLeaves));
         if camp.payday_passed {
             self.pay_everyone(&people, events);
         }
@@ -598,7 +617,7 @@ impl World {
         if camp.coming.is_some() {
             return Err(CommandError::CampOnItsWay);
         }
-        if self.camp_people().is_empty() {
+        if self.camp_heads() == 0 {
             return Err(CommandError::NobodyInCamp);
         }
         if self.camp_is_near().is_some() {
@@ -682,7 +701,7 @@ impl World {
         let Some(mut camp) = self.standing_camp.take() else {
             return;
         };
-        let count = people.len() as u32;
+        let count = self.camp_heads();
         if count > 0 {
             let food = camp.take(ItemType::Food, count);
             let water = camp.take(ItemType::Water, count);
@@ -717,6 +736,7 @@ impl World {
                 }
             }
             self.feel_night(&people, night, false);
+            self.bands_feel_night(true, night, false);
         }
         self.standing_camp = Some(camp);
         self.camp_partings(&people);
@@ -761,7 +781,17 @@ impl World {
                 gone: false,
             });
         }
+        let bands = self.band_partings(true);
         if let Some(camp) = &mut self.standing_camp {
+            // Told of once for each band: what it came to.
+            for new in bands {
+                let old = camp.band_news.iter().position(|o| o.captain == new.captain);
+                let before = old.map_or(0, |at| camp.band_news.remove(at).gone);
+                camp.band_news.push(BandNews {
+                    gone: before + new.gone,
+                    ..new
+                });
+            }
             // Someone who has gone is told of once, not as warned first.
             let gone = |person| news.iter().any(|new| new.gone && new.person == person);
             camp.news.retain(|old| !gone(old.person));
@@ -780,6 +810,7 @@ impl World {
             for id in people {
                 self.miss_wages(id);
             }
+            self.camp_bands_miss_wages();
         }
     }
 
@@ -798,7 +829,7 @@ impl World {
     pub fn camp_stores(&self) -> Option<CampStores> {
         let camp = self.standing_camp.as_ref()?;
         let company = self.camp_people();
-        let people = company.len() as u32;
+        let people = self.camp_heads();
         let fires = fires_with(people, self.apart_at_the_fire(&company));
         Some(CampStores {
             food_days: camp.holding(ItemType::Food) / people.max(1),
@@ -956,9 +987,15 @@ impl World {
                 lines.push(format!("Staying: {}.", self.names_text(&staying)));
                 lines.push(format!("{} is in charge.", person_name(self, minder)));
             }
+            None if self.banded(false) > 0 => {}
             None => lines.push("Nobody would stay in it.".to_string()),
         }
-        let (stay, go) = (staying.len() as u32, self.mouths() - staying.len() as u32);
+        let banded = self.banded(false);
+        let stay = staying.len() as u32 + banded;
+        let go = self.mouths() - stay;
+        if banded > 0 {
+            lines.push(format!("The {banded} you have hired stay with it."));
+        }
         let food = self.party_holding(ItemType::Food);
         let mut choices: Vec<CaptiveOption> = Split::ALL
             .into_iter()
@@ -1030,20 +1067,24 @@ impl World {
                 let with = self.names_text(&people);
                 let minder = person_name(self, minder);
                 lines.push(format!("In it: {with}. {minder} is in charge."));
-                if let Some(stores) = self.camp_stores() {
-                    let counted = |count: u32, thing: &str| match count {
-                        1 => format!("1 {thing}"),
-                        _ => format!("{count} {thing}s"),
-                    };
-                    lines.push(format!(
-                        "You left them enough food for {} more, water for {} and wood for {}.",
-                        counted(stores.food_days, "day"),
-                        counted(stores.water_days, "day"),
-                        counted(stores.fire_nights, "night"),
-                    ));
-                }
             }
+            None if self.banded(true) > 0 => {}
             None => lines.push("Nobody is in it.".to_string()),
+        }
+        if self.banded(true) > 0 {
+            lines.push(format!("{} hired people are in it.", self.banded(true)));
+        }
+        if let Some(stores) = self.camp_stores().filter(|_| self.camp_heads() > 0) {
+            let counted = |count: u32, thing: &str| match count {
+                1 => format!("1 {thing}"),
+                _ => format!("{count} {thing}s"),
+            };
+            lines.push(format!(
+                "You left them enough food for {} more, water for {} and wood for {}.",
+                counted(stores.food_days, "day"),
+                counted(stores.water_days, "day"),
+                counted(stores.fire_nights, "night"),
+            ));
         }
         let near = self.camp_is_near();
         let join = CaptiveOption {

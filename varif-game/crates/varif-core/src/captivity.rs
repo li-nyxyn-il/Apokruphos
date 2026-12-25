@@ -921,7 +921,7 @@ impl World {
         if let Some(away) = names(&held.away) {
             lines.push(format!("Got away: {away}."));
         }
-        if !self.camp_people().is_empty() {
+        if self.camp_heads() > 0 {
             lines.push("Your people in the camp will be looking for you.".to_string());
         }
         if held.kind == CaptorKind::Robbers {

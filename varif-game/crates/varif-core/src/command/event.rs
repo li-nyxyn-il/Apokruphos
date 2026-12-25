@@ -798,6 +798,24 @@ pub enum Event {
     PutInCharge {
         person: PersonId,
     },
+    /// These many joined the company under a companion
+    /// ([`crate::bands`]).
+    Hired {
+        captain: PersonId,
+        hands: u32,
+        fighters: u32,
+    },
+    BandLetGo {
+        captain: PersonId,
+        people: u32,
+    },
+    /// They answer to `to` from now on.
+    BandHandedOver {
+        to: PersonId,
+        people: u32,
+    },
+    /// Hired people had enough, or have gone.
+    BandLeaves(crate::bands::BandNews),
     /// Told on the player's return: someone in the camp has had enough, and
     /// was talked round.
     WarnedAtCamp {
