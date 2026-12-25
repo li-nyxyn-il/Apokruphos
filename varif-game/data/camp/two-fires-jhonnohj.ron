@@ -1,0 +1,66 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "Two Fires" (data/quests/two-fires.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "two-fires-jhonnohj",
+    manner: Sit,
+    with: ["jhonnohj", "bleyk"],
+    when: All([Any([QuestAt(quest: "two-fires", stage: "apart"), QuestAt(quest: "two-fires", stage: "wearing")]), Not(Flag("two-fires-jhonnohj"))]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "You needn't have carried a coal over for me. I would have managed. He was here first, or I was. It is hard to be sure, with two fires.",
+            choices: [
+                (text: "What is it between you and Bleyk?", next: Some("order")),
+                (text: "You'll sit with him, and that's the end of it.", actions: [Show(PressedThem)], next: Some("pressed")),
+                (text: "Good night, Jhonnohj.", actions: [Show(LeftItUnasked)]),
+            ],
+        ),
+        (
+            key: "pressed",
+            line: "I have sat with murderers, and been glad to. That is not the difficulty. Go and get warm.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "order",
+            line: "His order is condemned. I read the paper out myself, from the step at Grymsiere, and I have a good voice. No fire, no bread, no roof. No grave. It is that last one.",
+            choices: [
+                (text: "What about it?", next: Some("grave")),
+                (text: "Do you believe it?", next: Some("believe")),
+            ],
+        ),
+        (
+            key: "believe",
+            line: "I believe the hand that sealed it had the right to. You will notice that this is a different answer.",
+            choices: [
+                (text: "You said no grave.", next: Some("grave")),
+            ],
+        ),
+        (
+            key: "grave",
+            line: "There were eleven of them, nine years ago, in a ditch below a Krypt that I shan't name. The paper said to leave them. I was sent to see that they were left. I had a spade with me. I can't tell you why I had a spade.",
+            choices: [
+                (text: "You buried them.", actions: [SetFlag("two-fires-jhonnohj")], next: Some("buried")),
+                (text: "(Wait.)", actions: [SetFlag("two-fires-jhonnohj"), Show(WasPatient)], next: Some("buried")),
+            ],
+        ),
+        (
+            key: "buried",
+            line: "It took until morning. I said the office over them, all of it, and then I went home and was asked if they had been left, and I said yes. I have not worn that well. If he looks at me for long enough he will see it, so I sit over here.",
+            choices: [
+                (text: "Does he know?", next: Some("know")),
+            ],
+        ),
+        (
+            key: "know",
+            line: "No, and don't you be the one. It would sound as though I wanted thanking.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

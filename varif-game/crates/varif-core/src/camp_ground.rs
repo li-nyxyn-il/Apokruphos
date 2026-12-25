@@ -59,11 +59,20 @@ pub struct CampNeeds {
     pub wagons: u32,
     /// Horses and oxen, each tied up in its own place.
     pub beasts: u32,
+    /// Two of the people won't share a fire ([`QuestKind::Between`]), so
+    /// there are two at the least.
+    pub apart: bool,
 }
 
 /// How many fires `people` sit round.
 pub fn fires_for(people: u32) -> u32 {
     people.div_ceil(PEOPLE_PER_FIRE).max(1)
+}
+
+/// How many fires `people` light when, with `apart`, two of them won't share
+/// one.
+pub(crate) fn fires_with(people: u32, apart: bool) -> u32 {
+    fires_for(people).max(if apart { people.min(2) } else { 1 })
 }
 
 /// How many tents it takes for all of `people` to sleep under one.
@@ -77,7 +86,7 @@ pub fn tents_for(people: u32) -> u32 {
 
 impl CampNeeds {
     pub fn fires(&self) -> u32 {
-        fires_for(self.people)
+        fires_with(self.people, self.apart)
     }
 
     /// The tents that are pitched: no more than they need.
@@ -94,6 +103,16 @@ impl CampNeeds {
     pub(crate) fn seats(&self, i: u32) -> u32 {
         let fires = self.fires();
         self.people / fires + u32::from(i < self.people % fires)
+    }
+
+    /// How many places are kept at fire `i`. Where two people are why there is
+    /// a second fire, the first has room for everyone, should they make it up.
+    fn places(&self, i: u32) -> u32 {
+        if i == 0 && self.fires() > fires_for(self.people) {
+            self.people
+        } else {
+            self.seats(i)
+        }
     }
 
     /// How far from the first fire the camp may spread, in cells.
@@ -223,6 +242,7 @@ impl World {
                 .filter(|animal| !animal.condition.dead)
                 .filter(|animal| self.person(animal.owner).is_some_and(|p| p.in_party))
                 .count() as u32,
+            apart: self.apart_at_the_fire(&self.party_members()),
         }
     }
 }
@@ -603,7 +623,7 @@ impl<'a> Pitch<'a> {
     }
 
     fn lay(mut self) -> Option<CampLayout> {
-        if !self.light(self.first, self.needs.seats(0)) {
+        if !self.light(self.first, self.needs.places(0)) {
             return None;
         }
         let nothing = vec![false; self.window.cells.len()];

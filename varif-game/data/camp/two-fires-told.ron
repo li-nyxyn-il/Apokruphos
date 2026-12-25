@@ -1,0 +1,57 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "Two Fires" (data/quests/two-fires.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "two-fires-told",
+    manner: Sit,
+    with: ["bleyk", "jhonnohj"],
+    when: All([Any([QuestAt(quest: "two-fires", stage: "apart"), QuestAt(quest: "two-fires", stage: "wearing")]), Flag("two-fires-jhonnohj"), Flag("two-fires-bleyk")]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "You've been sitting over there, and now you're standing over here. Say it.",
+            choices: [
+                (text: "It was Jhonnohj who buried them.", next: Some("what")),
+                (text: "It isn't mine to say.", actions: [Show(LeftItUnasked)], next: Some("mine")),
+            ],
+        ),
+        (
+            key: "mine",
+            line: "Then don't stand in my light with it.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "what",
+            line: "No.",
+            choices: [
+                (text: "He had been sent to see that they were left. He brought a spade.", next: Some("walk")),
+            ],
+        ),
+        (
+            key: "walk",
+            line: "Priest! What did you put over the youngest?",
+            choices: [
+                (text: "(Wait.)", next: Some("answer")),
+            ],
+        ),
+        (
+            key: "answer",
+            by: Some("jhonnohj"),
+            line: "My cloak. It was cold. I know that it makes no sense. And I asked you, Pylgrym, for one thing.",
+            choices: [
+                (text: "I know you did.", actions: [ChangeAttitude(-10)], next: Some("bring")),
+            ],
+        ),
+        (
+            key: "bring",
+            line: "Leave the Pylgrym be. I'd have gone on hating you till one of us was dead, and then I'd have had to bury you, and I'd have done it badly. Bring your wood over.",
+            choices: [
+                (text: "(Sit down between them.)", actions: [ChangeAttitude(5), Signal(quest: "two-fires", name: "one-fire")]),
+            ],
+        ),
+    ],
+)

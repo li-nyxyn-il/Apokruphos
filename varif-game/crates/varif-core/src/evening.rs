@@ -24,7 +24,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::calendar::HOURS_PER_DAY;
-use crate::camp_ground::fires_for;
 use crate::captivity::{CaptiveOption, CaptivePage};
 use crate::character::ItemType;
 use crate::command::{Command, CommandError, Event};
@@ -148,7 +147,7 @@ impl World {
     /// for.
     pub fn watchers_needed(&self) -> u32 {
         let wood = self.party_holding(ItemType::Wood);
-        fires_for(self.mouths()).min(wood.max(1))
+        self.fires_lit().min(wood.max(1))
     }
 
     /// Whether every fire has someone by it.
@@ -437,12 +436,16 @@ impl World {
     /// follower's own quest has them at the fire.
     fn deeds_offered(&self, quest: &QuestDef) -> bool {
         let here = match &quest.kind {
-            QuestKind::Follower(key) => self
-                .person_by_key(key)
-                .is_some_and(|id| self.party_members().contains(&id)),
+            QuestKind::Follower(key) => self.is_with_us(key),
+            QuestKind::Between(one, other) => self.is_with_us(one) && self.is_with_us(other),
             _ => true,
         };
         here && self.quest_goes_on(&quest.key)
+    }
+
+    fn is_with_us(&self, key: &str) -> bool {
+        self.person_by_key(key)
+            .is_some_and(|id| self.party_members().contains(&id))
     }
 
     /// Whether the evening is still the player's own.

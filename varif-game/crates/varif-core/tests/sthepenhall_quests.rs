@@ -253,7 +253,8 @@ fn endings_by_talk(quest: &QuestDef) -> BTreeSet<String> {
 /// The quests that go on by talking to people. A companion's own waits on
 /// evenings and miles, and has tests of its own (`tests/jhonnohj_letter.rs`).
 fn by_talk(world: &World) -> impl Iterator<Item = &QuestDef> {
-    let own = |quest: &&QuestDef| matches!(quest.kind, QuestKind::Follower(_));
+    let own =
+        |quest: &&QuestDef| matches!(quest.kind, QuestKind::Follower(_) | QuestKind::Between(..));
     world.quests.iter().filter(move |quest| !own(quest))
 }
 

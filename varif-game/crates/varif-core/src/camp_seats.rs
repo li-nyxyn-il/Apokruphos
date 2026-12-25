@@ -6,8 +6,9 @@
 //!
 //! Every number here is a PLACEHOLDER.
 
-use crate::camp_ground::{CampLayout, CampNeeds};
+use crate::camp_ground::{fires_with, CampLayout, CampNeeds};
 use crate::ids::PersonId;
+use crate::quest::{Outcome, QuestKind};
 use crate::space::WorldCell;
 use crate::world::World;
 
@@ -44,7 +45,8 @@ impl World {
     /// Where everyone sits in the camp the party has pitched, the player
     /// first. The company is shared out among the fires: those who think best
     /// of the player are at the player's own fire, and nearest them. Captives
-    /// sit at the last. Empty with no camp, or one with no fires.
+    /// sit at the last. Two who won't share a fire don't, where there are two
+    /// to sit at. Empty with no camp, or one with no fires.
     pub fn camp_seats(&self) -> Vec<CampSeat> {
         let mut seats = self.all_seats();
         seats.retain(|seat| !self.has_fallen(seat.person));
@@ -75,13 +77,17 @@ impl World {
         if let Some((_, others)) = party.split_first_mut() {
             others.sort_by_key(|&id| (std::cmp::Reverse(self.regard_of(id)), id));
         }
-        let company: Vec<PersonId> = party.into_iter().chain(self.captives()).collect();
+        let mut company: Vec<PersonId> = party.into_iter().chain(self.captives()).collect();
         let needs = CampNeeds {
             people: living as u32,
             tents: 0,
             wagons: 0,
             beasts: 0,
+            apart: camp.fires.len() > 1 && self.apart_at_the_fire(&company),
         };
+        for (one, other) in self.quarrels() {
+            part(&mut company, &needs, &fallen, one, other);
+        }
         let mut company = company.into_iter().peekable();
         let mut seated = Vec::new();
         for (i, fire) in camp.fires.iter().enumerate() {
@@ -117,6 +123,35 @@ impl World {
         seated
     }
 
+    /// The pairs who never sit at one fire: those a [`QuestKind::Between`] is
+    /// about, until it ends well.
+    fn quarrels(&self) -> Vec<(PersonId, PersonId)> {
+        let unsettled = self.quests.iter().filter(|quest| {
+            let state = self.quest_state(&quest.key);
+            state.and_then(|state| state.outcome.as_ref()) != Some(&Outcome::Succeeded)
+        });
+        let pairs = unsettled.filter_map(|quest| match &quest.kind {
+            QuestKind::Between(one, other) => {
+                Some((self.person_by_key(one)?, self.person_by_key(other)?))
+            }
+            _ => None,
+        });
+        pairs.collect()
+    }
+
+    /// Whether two of `people` won't share a fire.
+    pub(crate) fn apart_at_the_fire(&self, people: &[PersonId]) -> bool {
+        let there = |id: &PersonId| people.contains(id) && !self.has_fallen(*id);
+        self.quarrels()
+            .iter()
+            .any(|(one, other)| there(one) && there(other))
+    }
+
+    /// How many fires the company lights for a night, captives and all.
+    pub fn fires_lit(&self) -> u32 {
+        fires_with(self.mouths(), self.apart_at_the_fire(&self.party_members()))
+    }
+
     /// What `id` thinks of the player, 0 to 100: 0 without a sheet.
     fn regard_of(&self, id: PersonId) -> u32 {
         let sheet = self.person(id).and_then(|person| person.sheet.as_ref());
@@ -131,4 +166,43 @@ impl World {
         let seats = self.camp_seats();
         seats.iter().find(|s| s.person == player).map(|s| s.at)
     }
+}
+
+/// Where `one` and `other` would sit at the same fire, has whichever thinks
+/// less of the player change places with somebody at the next fire, or at the
+/// one before when theirs is the last.
+fn part(
+    company: &mut [PersonId],
+    needs: &CampNeeds,
+    fallen: &[PersonId],
+    one: PersonId,
+    other: PersonId,
+) {
+    // Those who take a seat, and the last place in the order at each fire.
+    let sit: Vec<usize> = (0..company.len())
+        .filter(|&i| !fallen.contains(&company[i]))
+        .collect();
+    let ends: Vec<usize> = (0..needs.fires())
+        .scan(0, |end, i| {
+            *end += needs.seats(i) as usize;
+            Some(*end)
+        })
+        .collect();
+    let place = |id| sit.iter().position(|&i| company[i] == id);
+    let (Some(one), Some(other)) = (place(one), place(other)) else {
+        return;
+    };
+    let fire_of = |place: usize| ends.iter().position(|&end| place < end);
+    let (Some(fire), true) = (fire_of(one), fire_of(one) == fire_of(other)) else {
+        return;
+    };
+    let goes = one.max(other);
+    let to = if fire + 1 < ends.len() {
+        ends[fire]
+    } else if fire > 0 {
+        ends[fire - 1] - 1
+    } else {
+        return;
+    };
+    company.swap(sit[goes], sit[to]);
 }

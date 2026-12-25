@@ -1,0 +1,49 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "Two Fires" (data/quests/two-fires.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "two-fires-after",
+    manner: Listen,
+    with: ["jhonnohj", "bleyk"],
+    when: QuestEnded(quest: "two-fires", outcome: Some(Succeeded)),
+    pressing: true,
+    nodes: [
+        (
+            key: "start",
+            line: "I say their names over in the evening, those I have buried. For eleven of them I have had to say 'one', and 'one', and 'one'. You could mend that.",
+            choices: [
+                (text: "(Listen.)", next: Some("gives")),
+            ],
+        ),
+        (
+            key: "gives",
+            by: Some("bleyk"),
+            line: "Slowly, then. I haven't said them out loud since. You'll want to write it down.",
+            choices: [
+                (text: "(Listen.)", next: Some("no")),
+            ],
+        ),
+        (
+            key: "no",
+            line: "No. I will want to know it.",
+            choices: [
+                (text: "(Listen.)", next: Some("last")),
+            ],
+        ),
+        (
+            key: "last",
+            by: Some("bleyk"),
+            line: "The youngest was called Button. That wasn't his name. It's what he answered to.",
+            choices: [
+                (text: "(Listen.)", next: Some("then")),
+            ],
+        ),
+        (
+            key: "then",
+            line: "Then it is what he shall be called. Begin again from the first, please. If I stop in the middle I must go back to the start.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+    ],
+)

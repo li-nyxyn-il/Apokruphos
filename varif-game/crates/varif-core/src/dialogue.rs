@@ -407,6 +407,12 @@ pub enum Action {
     GoOnAlone {
         person: Option<String>,
     },
+    /// A companion leaves the party for home, as [`Action::Dismiss`] sends
+    /// one, and can be asked along again. Fails when [`Action::GoOnAlone`]
+    /// does.
+    GoHome {
+        person: Option<String>,
+    },
     /// Tells the player of a crossing or an area of the map. The event
     /// names this NPC as the source.
     Reveal(Knowledge),

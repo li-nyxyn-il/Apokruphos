@@ -251,6 +251,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
         | Action::Dismiss
         | Action::SetReason { .. }
         | Action::GoOnAlone { .. }
+        | Action::GoHome { .. }
         | Action::TeachLitany
         | Action::Show(_)
         | Action::FindTeaching(_)

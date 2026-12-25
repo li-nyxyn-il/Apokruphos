@@ -1,7 +1,7 @@
 //! Camp, rest, sleep and pack-up, with the fatigue they restore or cost.
 
 use super::*;
-use crate::camp_ground::fires_for;
+use crate::camp_ground::fires_with;
 use crate::evening::Job;
 use crate::favor::{Beyond, PENANCE_HOURS};
 use crate::provisions::{Night, Portion};
@@ -181,7 +181,8 @@ impl World {
         let (fires, shelter) = if self.rough_halt {
             (0, Portion::default())
         } else {
-            (fires_for(count), self.shelter_for(count))
+            let fires = fires_with(count, self.apart_at_the_fire(people));
+            (fires, self.shelter_for(count))
         };
         let player = Vec::from_iter(self.player_id());
         let (food, mut events) = self.party_spends(ItemType::Food, count, people);

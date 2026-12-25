@@ -24,7 +24,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::calendar::MINUTES_PER_HOUR;
-use crate::camp_ground::{fires_for, tents_for, CampLayout, PEOPLE_PER_TENT};
+use crate::camp_ground::{fires_with, tents_for, CampLayout, PEOPLE_PER_TENT};
 use crate::captivity::{CaptiveOption, CaptivePage};
 use crate::character::{Item, ItemType};
 use crate::command::{
@@ -686,7 +686,8 @@ impl World {
         if count > 0 {
             let food = camp.take(ItemType::Food, count);
             let water = camp.take(ItemType::Water, count);
-            let wood = camp.take(ItemType::Wood, fires_for(count));
+            let fires = fires_with(count, self.apart_at_the_fire(&people));
+            let wood = camp.take(ItemType::Wood, fires);
             let had = |items: &[Item]| items.iter().map(|item| item.count).sum();
             let shelter = if tents_for(count) == 0 {
                 Portion::default()
@@ -696,7 +697,7 @@ impl World {
             let night = Night {
                 food: Portion::of(had(&food), count),
                 water: Portion::of(had(&water), count),
-                wood: Portion::of(had(&wood), fires_for(count)),
+                wood: Portion::of(had(&wood), fires),
                 shelter,
             };
             self.use_up(&food, &people);
@@ -796,11 +797,13 @@ impl World {
     /// How long what the camp has lasts those in it.
     pub fn camp_stores(&self) -> Option<CampStores> {
         let camp = self.standing_camp.as_ref()?;
-        let people = self.camp_people().len() as u32;
+        let company = self.camp_people();
+        let people = company.len() as u32;
+        let fires = fires_with(people, self.apart_at_the_fire(&company));
         Some(CampStores {
             food_days: camp.holding(ItemType::Food) / people.max(1),
             water_days: camp.holding(ItemType::Water) / people.max(1),
-            fire_nights: camp.holding(ItemType::Wood) / fires_for(people),
+            fire_nights: camp.holding(ItemType::Wood) / fires,
         })
     }
 

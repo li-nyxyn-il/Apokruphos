@@ -1,0 +1,73 @@
+// STAND-IN words, for Casimir to rewrite. Part of the quest
+// "Two Fires" (data/quests/two-fires.ron).
+// How to write a talk is in donold-awake.ron.
+(
+    key: "two-fires-asked",
+    manner: Sit,
+    with: ["jhonnohj", "bleyk"],
+    when: All([Any([QuestAt(quest: "two-fires", stage: "apart"), QuestAt(quest: "two-fires", stage: "wearing")]), Flag("two-fires-jhonnohj"), Flag("two-fires-bleyk")]),
+    pressing: true,
+    again: true,
+    nodes: [
+        (
+            key: "start",
+            line: "You have been to the other fire. You have the look of somebody carrying a full cup across a room.",
+            choices: [
+                (text: "Bleyk went back for them. He found the graves. Tell him whose they are.", next: Some("tell")),
+                (text: "It's nothing."),
+            ],
+        ),
+        (
+            key: "tell",
+            line: "He went back? No. I had not known that. I had thought that nobody would ever see it. Nine years I have been wondering if I had the hands right.",
+            choices: [
+                (text: "You had them right. Go over there.", when: Attitude(AtLeast(65)), next: Some("go")),
+                (text: "You had them right. Go over there.", when: Not(Attitude(AtLeast(65))), next: Some("cannot")),
+            ],
+        ),
+        (
+            key: "cannot",
+            line: "I can't. I should have to say what I did, and then what I said I did. Ask me when I am braver. Or fonder of you. I expect that it comes to the same thing.",
+            choices: [
+                (text: "(Watch the fire.)"),
+            ],
+        ),
+        (
+            key: "go",
+            line: "Come with me, then. I would like there to be somebody who can say that I got as far as his fire.",
+            choices: [
+                (text: "(Go with him.)", next: Some("says")),
+            ],
+        ),
+        (
+            key: "says",
+            line: "Sir Knight. They had a cloak each except for the youngest, so I put mine on him. It was a good cloak. I told them at Grymsiere that I had lost it on the road.",
+            choices: [
+                (text: "(Wait.)", actions: [ChangeAttitude(5)], next: Some("cloak")),
+            ],
+        ),
+        (
+            key: "cloak",
+            by: Some("bleyk"),
+            line: "Grey. With a mended corner.",
+            choices: [
+                (text: "(Wait.)", next: Some("corner")),
+            ],
+        ),
+        (
+            key: "corner",
+            line: "I am no hand with a needle.",
+            choices: [
+                (text: "(Wait.)", next: Some("sit")),
+            ],
+        ),
+        (
+            key: "sit",
+            by: Some("bleyk"),
+            line: "Nine years I've been polite to farmers. Bring your wood over here, priest. It's stupid, two fires. Anybody would think we had an army.",
+            choices: [
+                (text: "(Sit down between them.)", actions: [ChangeAttitude(5), Signal(quest: "two-fires", name: "one-fire")]),
+            ],
+        ),
+    ],
+)

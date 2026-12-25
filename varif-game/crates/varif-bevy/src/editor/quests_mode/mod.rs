@@ -575,6 +575,14 @@ fn overview_tab(ui: &mut egui::Ui, quest: &mut QuestDef, tctx: &TriggerContext) 
             );
             ui.checkbox(&mut rules.fail, "fail if the follower dies");
         }
+        QuestKind::Between(..) => {
+            ui.checkbox(
+                &mut rules.pause,
+                "pause while either of them is out of the party",
+            );
+            ui.checkbox(&mut rules.fail, "fail if either of them dies");
+            ui.label("Until it has succeeded, the two never sit at one fire.");
+        }
         QuestKind::Faction(_) => {
             ui.checkbox(&mut rules.pause, "pause while the faction is out of play");
             ui.checkbox(&mut rules.members_only, "only for members");
@@ -606,7 +614,14 @@ fn overview_tab(ui: &mut egui::Ui, quest: &mut QuestDef, tctx: &TriggerContext) 
 }
 
 fn kind_editor(ui: &mut egui::Ui, kind: &mut QuestKind, tctx: &TriggerContext) {
-    const NAMES: [&str; 5] = ["Main", "Faction", "Follower", "Region", "Side"];
+    const NAMES: [&str; 6] = [
+        "Main",
+        "Faction",
+        "Follower",
+        "Region",
+        "Side",
+        "Between two",
+    ];
     let mut index = NAMES.iter().position(|n| *n == kind.name()).unwrap_or(4);
     let before = index;
     egui::ComboBox::from_id_salt("kind")
@@ -629,6 +644,7 @@ fn kind_editor(ui: &mut egui::Ui, kind: &mut QuestKind, tctx: &TriggerContext) {
             3 => QuestKind::Region(RegionId::new(
                 tctx.regions.first().map_or("", |(k, _)| k.as_str()),
             )),
+            5 => QuestKind::Between(String::new(), String::new()),
             _ => QuestKind::Side,
         };
     }
@@ -637,6 +653,10 @@ fn kind_editor(ui: &mut egui::Ui, kind: &mut QuestKind, tctx: &TriggerContext) {
             faction_combo(ui, "kind_faction", faction, &tctx.conditions.factions)
         }
         QuestKind::Follower(person) => key_pick(ui, "kind_person", person, tctx.people, "one"),
+        QuestKind::Between(one, other) => {
+            key_pick(ui, "kind_one", one, tctx.people, "one");
+            key_pick(ui, "kind_other", other, tctx.people, "the other");
+        }
         QuestKind::Region(region) => {
             let mut key = region.key().to_string();
             key_pick(ui, "kind_region", &mut key, tctx.regions, "one");
