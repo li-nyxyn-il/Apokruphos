@@ -144,10 +144,11 @@ impl World {
     }
 
     /// How many it takes to watch the camp: one for each fire there is wood
-    /// for.
+    /// for. A band watches by its own fires.
     pub fn watchers_needed(&self) -> u32 {
         let wood = self.party_holding(ItemType::Wood);
-        self.fires_lit().min(wood.max(1))
+        self.fires_lit_by(self.mouths().saturating_sub(self.banded(false)))
+            .min(wood.max(1))
     }
 
     /// Whether every fire has someone by it.
@@ -254,6 +255,7 @@ impl World {
         if let Some(cook) = self.working(Job::Cook).first().filter(|_| hot) {
             let party = self.party_members();
             self.feel_meal(&party);
+            self.bands_feel(false, COOKED_MEAL, 0);
             events.push(Event::Cooked { by: *cook });
         }
         if let Some(by) = self.working(Job::Tend).first().copied() {

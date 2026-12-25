@@ -27,13 +27,13 @@ pub fn camp_map_point(
 /// What the map says of the camp, picked as the destination or not.
 /// PLACEHOLDER words.
 pub(super) fn camp_line(world: &VarifWorld, camp: &StandingCamp, picked: bool) -> String {
-    let people = match world.camp_people().len() {
+    let people = match world.camp_heads() {
         0 => "nobody in it".to_string(),
         1 => "1 person".to_string(),
         n => format!("{n} people"),
     };
     let food = match world.camp_stores().map(|stores| stores.food_days) {
-        Some(days) if !world.camp_people().is_empty() => {
+        Some(days) if world.camp_heads() > 0 => {
             let s = if days == 1 { "" } else { "s" };
             format!(", food for {days} day{s}")
         }

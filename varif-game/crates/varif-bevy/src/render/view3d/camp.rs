@@ -7,7 +7,8 @@
 //!
 //! The flames and the light are [`super::local_lights`]', for the nearest
 //! fires. The embers are here and burn at every one, so that a far fire can
-//! still be seen. The people are [`super::townsfolk`]'s.
+//! still be seen. The people are [`super::townsfolk`]'s, but for those in a
+//! band ([`varif_core::bands`]).
 //!
 //! PLACEHOLDER: shapes and colours, until there are models. Everything here
 //! only reads the world.
@@ -42,6 +43,9 @@ pub enum CampThing {
     /// A fire's burning heart, which glows by itself.
     Embers,
     Log,
+    /// One of a band, on a log. They are nobody in particular, so they are
+    /// drawn with the camp and not as people.
+    Sitter,
     Tent,
     Bedroll,
     Wagon,
@@ -110,16 +114,23 @@ fn wanted(world: &VarifWorld, plan: Option<&CampPlan>) -> Vec<Standing> {
     if let Some(layout) = pitched {
         let seats = world.camp_seats().into_iter();
         // The dead keep theirs for some nights.
-        let logs = seats.chain(world.empty_seats()).map(|seat| Standing {
+        let named = seats.chain(world.empty_seats());
+        let banded = world.band_seats();
+        let logs = named
+            .map(|seat| (seat.at, seat.fire))
+            .chain(banded.iter().copied())
+            .map(|seat| (CampThing::Log, seat));
+        let sitters = banded.iter().map(|&seat| (CampThing::Sitter, seat));
+        let sat = logs.chain(sitters).map(|(thing, (at, fire))| Standing {
             prop: CampProp {
-                thing: CampThing::Log,
-                at: seat.at,
+                thing,
+                at,
                 outline: false,
             },
-            end: seat.at,
-            heading: toward(seat.at, seat.fire),
+            end: at,
+            heading: toward(at, fire),
         });
-        return things(layout, false).into_iter().chain(logs).collect();
+        return things(layout, false).into_iter().chain(sat).collect();
     }
     let left = world.camp_left_standing().into_iter().flat_map(|layout| {
         let logs = layout.fires.iter().flat_map(|fire| {
@@ -183,6 +194,19 @@ fn parts(thing: CampThing) -> Vec<(Mesh, &'static str)> {
         }
         CampThing::Embers => vec![(block(v(0.45, 0.14, 0.45), Vec3::Y * 0.17), "Star Gold")],
         CampThing::Log => vec![(round(0.4, 1.1, Vec3::Y * 0.16), "Straw Shade")],
+        CampThing::Sitter => vec![
+            (block(v(0.42, 0.6, 0.28), Vec3::Y * 0.66), "Cloak Mid"),
+            (block(v(0.24, 0.26, 0.24), Vec3::Y * 1.12), "Skin Light"),
+            // Knees up, and feet to the fire.
+            (
+                block(v(0.36, 0.16, 0.45), v(0.0, 0.44, -0.3)),
+                "Hearth Dark",
+            ),
+            (
+                block(v(0.34, 0.44, 0.15), v(0.0, 0.22, -0.48)),
+                "Hearth Dark",
+            ),
+        ],
         CampThing::Tent => vec![
             (ridge(2.0, 1.7, 3.2, Vec3::ZERO), "Straw Mid"),
             // The mouth, and the poles crossed over each end.
@@ -319,19 +343,19 @@ pub(crate) fn draw_the_camp(
     mut kept: Local<Vec<Standing>>,
     mut models: Query<(Entity, &CampProp, &mut Transform)>,
 ) {
-    let (Some(game), Some(ground), Some(material), Some(origin), Some(stream), Some(glow)) = (
-        game,
-        view.ground,
-        view.material,
-        view.origin,
-        view.stream,
-        glow,
-    ) else {
+    let Some(game) = game else {
         return;
     };
+    // Before the rest is asked for: a change seen while the scene is still
+    // being made would not be seen again.
     if game.is_changed() || plan.as_ref().is_some_and(|plan| plan.is_changed()) {
         *kept = wanted(&game.0, plan.as_deref());
     }
+    let (Some(ground), Some(material), Some(origin), Some(stream), Some(glow)) =
+        (view.ground, view.material, view.origin, view.stream, glow)
+    else {
+        return;
+    };
     let on_map = holders.strategy.is_some_and(|s| s.active);
     let shown = if on_map { &[][..] } else { kept.as_slice() };
     let mut standing: BTreeMap<CampProp, (usize, Transform)> = shown
@@ -384,10 +408,11 @@ mod tests {
     use super::*;
     use bevy::camera::primitives::MeshAabb;
 
-    const THINGS: [CampThing; 7] = [
+    const THINGS: [CampThing; 8] = [
         CampThing::Fire,
         CampThing::Embers,
         CampThing::Log,
+        CampThing::Sitter,
         CampThing::Tent,
         CampThing::Bedroll,
         CampThing::Wagon,

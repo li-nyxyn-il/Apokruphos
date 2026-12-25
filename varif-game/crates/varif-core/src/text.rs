@@ -1009,6 +1009,36 @@ pub fn event_line(world: &World, event: &Event) -> String {
         Event::CampArrived { at } => {
             format!("Your company has come to {}.", world.place_name(*at))
         }
+        Event::Hired {
+            captain,
+            hands,
+            fighters,
+        } => format!(
+            "{} will answer to {}.",
+            crate::bands::hired_words(*hands, *fighters),
+            person_name(world, *captain)
+        ),
+        Event::BandLetGo { captain, people } => match people {
+            1 => format!(
+                "You let the one hired under {} go.",
+                person_name(world, *captain)
+            ),
+            many => format!(
+                "You let the {many} hired under {} go.",
+                person_name(world, *captain)
+            ),
+        },
+        Event::BandHandedOver { to, people } => match people {
+            1 => format!(
+                "The one who was hired answers to {} now.",
+                person_name(world, *to)
+            ),
+            many => format!(
+                "The {many} who were hired answer to {} now.",
+                person_name(world, *to)
+            ),
+        },
+        Event::BandLeaves(news) => news.line(world),
         Event::PutInCharge { person } => {
             format!("{} will mind the camp.", person_name(world, *person))
         }

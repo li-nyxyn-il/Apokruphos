@@ -149,6 +149,13 @@ pub enum DebugCommand {
     SetFights { person: PersonId, fights: bool },
     /// Put a follower in these spirits ([`crate::staying`]).
     SetSpirits { person: PersonId, spirits: u32 },
+    /// Put this many hired people under a follower, in place of any already
+    /// ([`crate::bands`]).
+    SetBand {
+        captain: PersonId,
+        hands: u32,
+        fighters: u32,
+    },
     /// Do `act` before the company, and to `to` when it is personal.
     ShowAct {
         act: crate::cares::Act,
@@ -344,6 +351,14 @@ impl World {
             }
             DebugCommand::SetSpirits { person, spirits } => {
                 self.set_spirits(person, spirits)?;
+                Vec::new()
+            }
+            DebugCommand::SetBand {
+                captain,
+                hands,
+                fighters,
+            } => {
+                self.set_band(captain, hands, fighters)?;
                 Vec::new()
             }
             DebugCommand::ShowAct { act, to } => vec![Event::ActShown {
@@ -882,6 +897,11 @@ fn debug_note(world: &World, debug: &DebugCommand) -> String {
         DebugCommand::SetSpirits { person, spirits } => {
             format!("{}'s spirits set to {spirits}", who(person))
         }
+        DebugCommand::SetBand {
+            captain,
+            hands,
+            fighters,
+        } => format!("{hands} hands and {fighters} guards under {}", who(captain)),
         DebugCommand::OpenTalk { talk } => format!("the talk {talk} opened"),
         DebugCommand::ForgetTalks => "every talk can be told again".into(),
         DebugCommand::ShowAct { act, to } => format!("{}, before {}", act.name(), who(to)),

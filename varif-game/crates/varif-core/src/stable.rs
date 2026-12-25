@@ -139,7 +139,7 @@ impl World {
     /// copper for every 100 weight or part of it, beyond what its people
     /// carry up the steps themselves.
     pub fn pulley_fee(&self) -> u32 {
-        let carried = (self.party().count() as u32).saturating_mul(PERSON_LOAD);
+        let carried = self.company().people.saturating_mul(PERSON_LOAD);
         let rides = self.party_load().saturating_sub(carried);
         rides.div_ceil(PULLEY_LOAD)
     }
@@ -214,7 +214,7 @@ impl World {
             TravelMode::OnFoot => None,
             TravelMode::Horse => {
                 let have = self.party_animals(HORSE).count() as u32;
-                let need = self.party_members().len() as u32;
+                let need = self.company().people;
                 (have < need).then_some(Missing::Horses { have, need })
             }
             TravelMode::Caravan => {
@@ -232,7 +232,7 @@ impl World {
     /// somebody else's caravan each fare has room for 100 in place of a
     /// wagon. PLACEHOLDER numbers.
     pub fn party_load_limit(&self) -> u32 {
-        let mut people = self.party().count() as u32;
+        let mut people = self.company().people;
         if self.ride.is_none() {
             let with_wagons = self.wagons_driven().saturating_mul(PEOPLE_PER_WAGON);
             people = people.min(PEOPLE_ON_FOOT.saturating_add(with_wagons));

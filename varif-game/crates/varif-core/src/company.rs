@@ -14,8 +14,8 @@
 //! is small, at an inn ([`World::company_together`]). Anywhere else in a
 //! town only those who go are with the player, and the rest wait outside.
 //!
-//! A rule that only needs to know how many asks [`World::company`], so that
-//! a band can one day stand for any number of people.
+//! A rule that only needs to know how many asks [`World::company`], since a
+//! band ([`crate::bands`]) stands for any number of people.
 
 use crate::captivity::{CaptiveOption, CaptivePage};
 use crate::command::{Command, CommandError, Event};
@@ -32,7 +32,7 @@ pub const INN_BEDS: u32 = 8;
 /// How many there are, the player among them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Company {
-    /// Everyone who eats and sleeps.
+    /// Everyone who eats and sleeps, those in bands too ([`crate::bands`]).
     pub people: u32,
     /// Those who go with the player.
     pub going: u32,
@@ -44,7 +44,7 @@ impl World {
     /// The company in numbers.
     pub fn company(&self) -> Company {
         Company {
-            people: self.party_members().len() as u32,
+            people: (self.party_members().len() as u32).saturating_add(self.banded(false)),
             going: self.going().len() as u32,
             fighting: self.fighting().len() as u32,
         }
@@ -166,12 +166,13 @@ impl World {
             lines.push("The rest are waiting outside the town.".to_string());
         }
         if self.standing_camp.is_some() {
-            let more = self.camp_people().len();
+            let more = self.camp_heads();
             lines.push(format!("{more} more are with your camp."));
         }
         lines.extend(self.staying_lines());
+        lines.extend(self.band_lines());
         lines.extend(self.stores().lines());
-        let choices = (company.iter())
+        let mut choices: Vec<CaptiveOption> = (company.iter())
             .map(|id| {
                 let name = person_name(self, *id);
                 let goes = going.contains(id);
@@ -205,6 +206,7 @@ impl World {
                 }
             })
             .collect();
+        choices.extend(self.band_choices());
         Some(CaptivePage {
             title: "Your company".to_string(),
             lines,

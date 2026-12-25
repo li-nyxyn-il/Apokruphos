@@ -4,8 +4,8 @@ mod common;
 use common::FIRST_LEG;
 use varif_core::combat::{Fate, Side, Standing};
 use varif_core::{
-    load_world, CaptorKind, Command, CommandError, DebugCommand, Event, GameMinutes, MobId,
-    PersonId, SiteKind, World, GO_WITH,
+    load_world, CaptiveOption, CaptorKind, Command, CommandError, DebugCommand, Event, GameMinutes,
+    MobId, PersonId, SiteKind, World, GO_WITH,
 };
 
 /// The first leg, with as many followers like Donold as make `others`, in
@@ -219,7 +219,9 @@ fn in_a_town_the_rest_are_out_of_reach() {
     assert!(!rest.iter().any(|id| world.nearby_npcs().contains(id)));
     assert_eq!(go_with(&mut world, rest), Err(CommandError::CompanyApart));
     let page = world.company_page().unwrap();
-    assert!(page.choices.iter().all(|choice| choice.why_not.is_some()));
+    let who_goes = |choice: &&CaptiveOption| matches!(choice.command, Command::GoWith { .. });
+    let mut going = page.choices.iter().filter(who_goes);
+    assert!(going.all(|choice| choice.why_not.is_some()));
 }
 
 #[test]

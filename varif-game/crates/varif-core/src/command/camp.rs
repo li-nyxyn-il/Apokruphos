@@ -2,9 +2,11 @@
 
 use super::*;
 use crate::camp_ground::fires_with;
+use crate::company::INN_BEDS;
 use crate::evening::Job;
 use crate::favor::{Beyond, PENANCE_HOURS};
 use crate::provisions::{Night, Portion};
+use crate::staying::BED_NIGHT;
 use crate::sun::WorldTime;
 use crate::world::Person;
 
@@ -47,20 +49,29 @@ impl World {
         let outside = self.party_members();
         let outside = outside.into_iter().filter(|id| !indoors.contains(id));
         let outside: Vec<PersonId> = outside.collect();
+        // A band has beds when the whole company does.
+        let banded = self.banded(false);
+        let abed = self.company().people <= INN_BEDS;
+        let banded_out = if abed { 0 } else { banded };
         let mut fatigue = self.restore_at_inn(&indoors);
         let resilience = self.restore_resilience(BED_RESILIENCE);
         // Those the inn has no bed for camp outside the town, on their own
         // stores. The inn feeds the rest.
         self.feel_beds(&indoors);
+        if abed {
+            self.bands_feel(false, BED_NIGHT, 0);
+        }
         let mut camped = Vec::new();
-        if !outside.is_empty() {
-            let (night, effects) = self.spend_stores(&outside);
+        let sleep_out = outside.len() as u32 + banded_out;
+        if sleep_out > 0 {
+            let (night, effects) = self.spend_stores(&outside, banded_out);
             self.restore_on_road(&outside, night.shelter);
             self.penalize_missing_supplies(&outside, night);
             self.feel_night(&outside, night, false);
+            self.bands_feel_night(false, night, false);
             fatigue = self.member_fatigue();
             camped.push(Event::SleptOutside {
-                people: outside.len() as u32,
+                people: sleep_out,
                 night,
             });
             camped.extend(effects);
@@ -172,10 +183,10 @@ impl World {
         }
     }
 
-    /// What the night takes from the stores for `people`, and what comes of
-    /// their using it.
-    fn spend_stores(&mut self, people: &[PersonId]) -> (Night, Vec<Event>) {
-        let count = people.len() as u32;
+    /// What the night takes from the stores for `people`, and for so many
+    /// `banded` ones besides, and what comes of their using it.
+    fn spend_stores(&mut self, people: &[PersonId], banded: u32) -> (Night, Vec<Event>) {
+        let count = (people.len() as u32).saturating_add(banded);
         // A rough halt lights no fire, so the wood is kept, and puts up no
         // tents.
         let (fires, shelter) = if self.rough_halt {
@@ -389,7 +400,7 @@ impl World {
         let kept = self.watch_is_kept();
         let mut everyone = self.party_members();
         everyone.extend(self.captives());
-        let (night, effects) = self.spend_stores(&everyone);
+        let (night, effects) = self.spend_stores(&everyone, self.banded(false));
         let fire = night.wood.had > 0;
         let at = self.party_at;
         let on = self.date;
@@ -405,6 +416,7 @@ impl World {
         let party = self.party_members();
         self.penalize_missing_supplies(&party, night);
         self.feel_night(&party, night, self.rough_halt);
+        self.bands_feel_night(false, night, self.rough_halt);
         let fatigue = self.member_fatigue();
         // The fire is what restores resilience: where some sit without one
         // there is none.

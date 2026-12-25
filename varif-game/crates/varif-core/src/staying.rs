@@ -328,20 +328,14 @@ impl World {
 
     /// What a night on their own stores does to the spirits of `people`.
     pub(crate) fn feel_night(&mut self, people: &[PersonId], night: Night, rough: bool) {
-        let cold = if rough { COLD } else { night.wood.cost(COLD) };
-        let hardship = cold + night.shelter.cost(EXPOSURE);
-        let want = night.food.cost(HUNGER) + night.water.cost(THIRST);
         for id in self.whole_company() {
             if !people.contains(&id) {
                 continue;
             }
-            // Someone who came for the player bears want longest.
-            let bond = self.people[id.index()].follows_for == Some(Reason::Bond);
-            let want = if bond { want.div_ceil(2) } else { want };
-            match hardship + want {
-                0 => self.move_spirits(id, GOOD_NIGHT, 0),
-                down => self.move_spirits(id, 0, down),
-            }
+            let reason = self.people[id.index()].follows_for.clone();
+            let reason = reason.unwrap_or(Reason::Renown);
+            let (up, down) = night_felt(night, rough, &reason);
+            self.move_spirits(id, up, down);
         }
     }
 
@@ -374,6 +368,8 @@ impl World {
                 self.move_spirits(id, 0, DEFEAT);
             }
         }
+        let (up, down) = if won { (VICTORY, 0) } else { (0, DEFEAT) };
+        self.bands_feel(false, up, down);
     }
 
     /// One of the company has died.
@@ -382,6 +378,7 @@ impl World {
         for id in self.followers_now() {
             self.move_spirits(id, 0, GRIEF);
         }
+        self.bands_feel(false, 0, GRIEF);
     }
 
     /// What `id` is paid a week, in copper. `None` unless they follow for a
@@ -394,7 +391,9 @@ impl World {
     /// What the company is paid each week, in copper.
     pub fn wages(&self) -> u32 {
         let company = self.whole_company();
-        company.iter().filter_map(|id| self.wage_of(*id)).sum()
+        let named: u32 = company.iter().filter_map(|id| self.wage_of(*id)).sum();
+        let bands = self.hired_bands.iter().map(crate::bands::Band::wages);
+        bands.fold(named, u32::saturating_add)
     }
 
     /// What `id` has earned and not been paid, in copper.
@@ -428,7 +427,8 @@ impl World {
 
     /// Pays each of `people` what they are owed, or says who could not be.
     pub(crate) fn pay_everyone(&mut self, people: &[PersonId], events: &mut Vec<Event>) {
-        let (mut paid, mut copper, mut missed, mut owing) = (0, 0, 0, 0);
+        // How many, and the copper.
+        let (mut paid, mut missed) = ((0, 0), (0, 0));
         for &id in people {
             if self.wage_of(id).is_none() {
                 continue;
@@ -439,26 +439,19 @@ impl World {
                 continue;
             }
             if self.pay_wages(id, events) {
-                paid += 1;
-                copper += owed;
+                paid = (paid.0 + 1, paid.1 + owed);
             } else {
-                missed += 1;
-                owing += owed;
+                missed = (missed.0 + 1, missed.1 + owed);
                 self.service_of(id).unpaid = true;
                 self.move_spirits(id, 0, UNPAID);
             }
         }
-        if paid > 0 {
-            events.push(Event::WagesPaid {
-                people: paid,
-                copper,
-            });
+        self.pay_bands(&mut paid, &mut missed, events);
+        if let (people @ 1.., copper) = paid {
+            events.push(Event::WagesPaid { people, copper });
         }
-        if missed > 0 {
-            events.push(Event::WagesMissed {
-                people: missed,
-                copper: owing,
-            });
+        if let (people @ 1.., copper) = missed {
+            events.push(Event::WagesMissed { people, copper });
         }
     }
 
@@ -594,6 +587,10 @@ impl World {
         }
         for id in self.followers_now() {
             events.extend(self.promise_kept(id));
+        }
+        if self.can_part() {
+            let news = self.band_partings(false);
+            events.extend(news.into_iter().map(Event::BandLeaves));
         }
     }
 
@@ -925,6 +922,23 @@ impl World {
             ""
         };
         format!("{}{here}: {spirits} spirits.{warned}", person.name)
+    }
+}
+
+/// What a night on their own stores does to the spirits of someone who came
+/// for `reason`: how much they rise, and fall.
+pub(crate) fn night_felt(night: Night, rough: bool, reason: &Reason) -> (u32, u32) {
+    let cold = if rough { COLD } else { night.wood.cost(COLD) };
+    let hardship = cold + night.shelter.cost(EXPOSURE);
+    let want = night.food.cost(HUNGER) + night.water.cost(THIRST);
+    // Someone who came for the player bears want longest.
+    let want = match reason {
+        Reason::Bond => want.div_ceil(2),
+        _ => want,
+    };
+    match hardship + want {
+        0 => (GOOD_NIGHT, 0),
+        down => (0, down),
     }
 }
 

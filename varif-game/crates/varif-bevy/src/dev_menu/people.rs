@@ -10,6 +10,9 @@ use varif_core::{
 use super::{debug, DevMenu};
 use crate::reason_combo::reason_combo;
 
+/// The most hands, and guards, the menu puts under one person.
+const MOST_HIRED: u32 = 1000;
+
 /// The person picker shared by the people and items tabs: party first,
 /// then everyone with a sheet.
 pub(super) fn pick_person(ui: &mut egui::Ui, menu: &mut DevMenu, world: &World) {
@@ -246,6 +249,26 @@ pub(super) fn people_tab(
                     let command = DebugCommand::SetSpirits {
                         person: id,
                         spirits: value,
+                    };
+                    debug(out, command);
+                }
+            });
+        }
+        if person.is_of_company() {
+            let theirs = world.hired_bands.iter().find(|band| band.captain == id);
+            let (mut hands, mut fighters) = theirs.map_or((0, 0), |b| (b.hands, b.fighters));
+            ui.horizontal(|ui| {
+                ui.label("Hired under them");
+                let mut number = |value: &mut u32, name: &str| {
+                    let field = egui::DragValue::new(value).range(0..=MOST_HIRED);
+                    ui.add(field.update_while_editing(false).suffix(name))
+                        .changed()
+                };
+                if number(&mut hands, " hands") | number(&mut fighters, " guards") {
+                    let command = DebugCommand::SetBand {
+                        captain: id,
+                        hands,
+                        fighters,
                     };
                     debug(out, command);
                 }

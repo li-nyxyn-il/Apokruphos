@@ -12,6 +12,7 @@
 pub mod apokrupha;
 pub mod arms;
 pub mod authoring;
+pub mod bands;
 pub mod bubble;
 #[cfg(feature = "bundled")]
 pub mod bundled;
@@ -103,6 +104,7 @@ pub mod world_dir;
 pub use apokrupha::{ProfaneRite, RiteNeeds, Teaching, RITE_HOURS};
 pub use arms::{Arms, ARMS_FILE};
 pub use authoring::{AuthoringDoc, EditError, EditOp, History, ListOp};
+pub use bands::{BandNews, Hiring, BAND_WAITS_DAYS, LOOKING_FOR_WORK, TAKES_A_CAPTAIN};
 pub use bubble::{
     spot_cell, Bubble, BubbleError, RoadSpot, RoadTrack, WorldGen, BUBBLE_SIDE, TRACK_WINDOW,
 };

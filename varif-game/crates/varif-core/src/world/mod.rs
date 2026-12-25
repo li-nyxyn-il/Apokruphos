@@ -549,6 +549,13 @@ pub struct World {
     /// ([`World::who_minds_camp`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camp_minder: Option<PersonId>,
+    /// The unnamed people who follow the player, each lot under a captain
+    /// ([`crate::bands`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hired_bands: Vec<crate::bands::Band>,
+    /// Who was hired where, in the last week.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hirings: Vec<crate::bands::Hiring>,
     /// True while the camp is only a rough halt: no tents, no fire, and half
     /// the rest ([`crate::Command::RoughHalt`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

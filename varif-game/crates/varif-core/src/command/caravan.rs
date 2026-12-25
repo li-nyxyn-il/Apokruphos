@@ -21,7 +21,7 @@ impl World {
             .find(|offer| self.place(offer.to).is_some_and(|place| place.key == to))
             .filter(|offer| offer.days == 0)
             .ok_or_else(|| CommandError::NoCaravan(to.to_string()))?;
-        let people = self.party().count() as u32;
+        let people = self.company().people;
         let fares = if guard { 0 } else { people };
         let paid = offer.fare.saturating_mul(fares);
         if self.party_purse() < paid {
