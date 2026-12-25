@@ -136,8 +136,8 @@ pub struct TerrainColours {
 
 impl TerrainColours {
     /// The colours for `table`'s biomes. Every biome map colour is a
-    /// palette colour (palette v2.2 and on); one that is not is drawn in
-    /// its nearest.
+    /// colour in the loaded palette; one that is not is drawn in its
+    /// nearest.
     pub fn new(palette: &Palette, table: &BiomeTable) -> TerrainColours {
         let named = |name: &str| {
             palette

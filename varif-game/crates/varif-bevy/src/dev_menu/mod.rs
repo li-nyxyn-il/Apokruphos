@@ -288,8 +288,8 @@ fn dev_menu_ui(
     let in_title = mode.is_some_and(|m| matches!(m.get(), Mode::Title | Mode::Editor));
 
     let button = egui::Area::new(egui::Id::new("dev_toggle"))
-        // Under the compass (or the strategy map's Parchment button) and the
-        // F3 readout, which share the top right corner.
+        // Under the compass (or the strategy map's Parchment button) and above
+        // the F3 readout, which share the top right corner.
         .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-6.0, 84.0))
         .show(&ctx, |ui| {
             let label = if menu.open { "DEV x" } else { "DEV" };

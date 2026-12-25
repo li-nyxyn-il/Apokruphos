@@ -16,7 +16,8 @@
 //!   (`tests/data/palette-v2.4-nearest.txt`, written by
 //!   `varif-art/tools/palette_fixture.py`).
 //!
-//! Nothing draws with these yet: step 46 binds them to the surface pass.
+//! The surface pass draws with these: every 3D surface is a palette index
+//! into a [`RampTable`].
 
 use serde::Deserialize;
 

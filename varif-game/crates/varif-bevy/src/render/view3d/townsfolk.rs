@@ -34,7 +34,7 @@ use super::look::{LookGate, PointerMode};
 use super::params::{CanvasLayout, GroundView, ViewHolders};
 use super::party_model::{facing_rotation, BODY_HEIGHT, BODY_RADIUS, FACE_HEIGHT, FACE_SIZE};
 use super::rig::{feet_height, feet_position};
-use super::surface::SurfaceObjectId;
+use super::surface::{SurfaceObjectId, SURFACE_ID_OBJECT_BASE};
 use super::tactical::{canvas_ray, painted, TapScreen};
 use super::talk::Looking;
 use crate::game::level::ActiveBubble;
@@ -73,8 +73,11 @@ pub const KEEP_APART: f32 = 0.3;
 pub const SEAT_DROP: f32 = 0.6;
 
 /// Outline IDs, between the creatures' and the lights' and party's.
-const PERSON_ID_BASE: u16 = 384;
-const PERSON_IDS: u32 = 125;
+pub(crate) const PERSON_ID_BASE: u16 = 384;
+const PERSON_IDS: u16 = 125;
+/// How many outline IDs the creatures (and a fight's stand-ins) have,
+/// from [`SURFACE_ID_OBJECT_BASE`] up to the townsfolk's.
+pub(crate) const CREATURE_IDS: u16 = PERSON_ID_BASE - SURFACE_ID_OBJECT_BASE;
 
 /// Marks the model of a person.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,7 +245,13 @@ pub(crate) fn draw_townsfolk(
     mut meshes: ResMut<Assets<Mesh>>,
     mut made: Local<Option<Handle<Mesh>>>,
     mut spots: Local<Spots>,
-    mut models: Query<(Entity, &Townsperson, &mut Walker, &mut Transform)>,
+    mut models: Query<(
+        Entity,
+        &Townsperson,
+        &mut Walker,
+        &mut Transform,
+        &SurfaceObjectId,
+    )>,
 ) {
     let (Some(ground), Some(material), Some(origin), Some(game)) =
         (view.ground, view.material, view.origin, game)
@@ -273,13 +282,15 @@ pub(crate) fn draw_townsfolk(
         Some(feet_height(stream?, &walker.place())? - sunk)
     };
     let mut drawn = Vec::new();
-    for (entity, person, mut walker, mut transform) in &mut models {
+    let mut taken = Vec::new();
+    for (entity, person, mut walker, mut transform, outline) in &mut models {
         let id = person.0;
         let Some((spot, sits)) = spots.of(id).filter(|_| shown(id)) else {
             commands.entity(entity).despawn();
             continue;
         };
         drawn.push(id);
+        taken.push(outline.0);
         let mut now = *walker;
         now.follow(spot, time.delta_secs());
         now.sits = sits;
@@ -312,11 +323,17 @@ pub(crate) fn draw_townsfolk(
         };
         walker.height = height;
         let mesh = made.get_or_insert_with(|| meshes.add(model_mesh(&ground.palette)));
+        // The first outline ID nobody in the bubble has; past that many,
+        // people share.
+        let outline = (PERSON_ID_BASE..PERSON_ID_BASE + PERSON_IDS)
+            .find(|o| !taken.contains(o))
+            .unwrap_or(PERSON_ID_BASE + (id.0 % u32::from(PERSON_IDS)) as u16);
+        taken.push(outline);
         commands.spawn((
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material.0.clone()),
             walker.standing(*origin),
-            SurfaceObjectId(PERSON_ID_BASE + (id.0 % PERSON_IDS) as u16),
+            SurfaceObjectId(outline),
             walker,
             Townsperson(id),
             Name::new(format!("Townsperson: {}", world.people[id.0 as usize].name)),

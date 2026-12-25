@@ -117,6 +117,9 @@ pub struct Report {
     pub duplicates: u32,
     /// NPCs left out because every name that fits them is in the registry.
     pub left_out: u32,
+    /// Commoners left out because no role they could be given has a site
+    /// at the place.
+    pub no_role: u32,
     pub stopped_early: bool,
     pub warnings: Vec<String>,
 }
@@ -321,7 +324,10 @@ impl<'a> Maker<'a> {
             site_draw,
             farewell_draw,
         } = draws;
-        let role = self.pick_role(role_draw, &used.roles);
+        let Some(role) = self.pick_role(role_draw, &used.roles, line.is_none()) else {
+            report.no_role += 1;
+            return Ok(Made::LeftOut);
+        };
 
         let mut statuses = BTreeSet::from([region.status]);
 
@@ -466,10 +472,16 @@ impl<'a> Maker<'a> {
     /// The role asked for, else one drawn from those the place has a site
     /// for, leaving out the ones kept for asking. A role comes round again
     /// only once every other has been given out, so a town gets one innkeeper
-    /// before it gets two.
-    fn pick_role(&self, role_draw: u64, given_out: &BTreeMap<&str, u32>) -> &'a RoleDef {
+    /// before it gets two. A commoner gets none when no such role has a site
+    /// there. A Line member's role is never shown, so theirs may be any.
+    fn pick_role(
+        &self,
+        role_draw: u64,
+        given_out: &BTreeMap<&str, u32>,
+        commoner: bool,
+    ) -> Option<&'a RoleDef> {
         if let Some(role) = self.pinned_role {
-            return role;
+            return Some(role);
         }
         let roles = &self.data.roles;
         let drawn: Vec<_> = roles.iter().filter(|r| !r.only_if_asked).collect();
@@ -478,6 +490,9 @@ impl<'a> Maker<'a> {
             .copied()
             .filter(|r| self.params.sites.is_empty() || self.role_sites(r).next().is_some())
             .collect();
+        if suits.is_empty() && commoner {
+            return None;
+        }
         let open = [suits, drawn, roles.iter().collect()]
             .into_iter()
             .find(|open| !open.is_empty())
@@ -485,7 +500,7 @@ impl<'a> Maker<'a> {
         let times = |r: &RoleDef| given_out.get(r.key.as_str()).copied().unwrap_or(0);
         let fewest = open.iter().map(|r| times(r)).min().unwrap_or(0);
         let fresh: Vec<_> = open.into_iter().filter(|r| times(r) == fewest).collect();
-        fresh[index_of(role_draw, fresh.len())]
+        Some(fresh[index_of(role_draw, fresh.len())])
     }
 
     /// The place's sites that suit a role: those it names by key, else those

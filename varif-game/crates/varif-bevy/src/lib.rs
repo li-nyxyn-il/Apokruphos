@@ -40,8 +40,7 @@ pub enum View {
     /// Today's isometric map and town views ([`render::view2d`]).
     #[default]
     TwoD,
-    /// The Pixel Vista 3D view ([`render::view3d`]): so far the near
-    /// terrain on its 640 × 360 canvas.
+    /// The Pixel Vista 3D view ([`render::view3d`]).
     ThreeD,
 }
 

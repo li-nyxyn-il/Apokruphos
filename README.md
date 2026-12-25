@@ -18,7 +18,7 @@ Act 1 is being built first, since it brings in most of the world, characters and
 |---|---|
 | [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions, the world and quests), a command-line rules tester (`varif-cli`), and authoring generators such as the NPC generator (`varif-gen`). See its [README](varif-game/README.md). |
 | [`varif-master/`](varif-master/) | The lore of Varif as an Obsidian vault: the Ecumency, the Phionyx, peoples, regions, cities, eras, and every character grouped by Line. Start at [`Variff Home.md`](varif-master/Variff%20Home.md). |
-| [`varif-art/`](varif-art/) | Visual reference and art pipeline: the style guide and locked v2.3 palette (`style/`), concept art and references (`references/`), mythic item icons (`items/`), the whiteboard script alphabet (`language/`), and Python validation, generation and atlas-packing tools (`tools/`). |
+| [`varif-art/`](varif-art/) | Visual reference and art pipeline: the style guide and locked v2.4 palette (`style/`), concept art and references (`references/`), mythic item icons (`items/`), the whiteboard script alphabet (`language/`), and Python validation, generation and atlas-packing tools (`tools/`). |
 
 ### Key lore documents
 
@@ -83,12 +83,12 @@ The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains 
 - **Trade:** the full coin ladder of copper, silver, gold and white gold, prices by place, travelling merchants, caravans, and stables that sell horses, oxen and wagons.
 - **Rites and wards:** rites at temples, wards, and the rites used in fights.
 - **Death and the law:** anyone can die, the Pylgrym included, with burial, vengeance, robbers, captives, arrest and courts.
-- **Quests:** five so far, four in Sthepenhall and the initiation at Yhlgrym.
+- **Quests:** eleven so far: four in Sthepenhall, the initiation at Yhlgrym, Two Fires, and one each for five followers.
 - **People and factions:** the full 192 zdy faction hierarchy with Lines, roles and a crime ledger, the governors, prefects and magistrates, an NPC generator that never repeats a name (also in the editor), Sthepenhall's five residents, and townspeople who wander near their posts while they idle.
 - **Tools:** the Bevy editor (people, factions, world, map, schedules, town painter, quests, terrain sculpting, stamps and roads), a dev menu for testing by hand (F1), and an F3 frame-rate readout.
 - **Light and weather:** sun, moon, lanterns and campfires with shadows, clouds, rain and snow, plants by biome, a first-person view, and a capture tool that measures the 3D view.
 - **Web:** the browser build is about a third smaller (13 MB gzipped).
-- **Art pipeline:** the locked v2.3 palette (99 colours) and the Python tools in [`varif-art/tools/`](varif-art/tools/). There are no in-game sprites or models yet.
+- **Art pipeline:** the locked v2.4 palette (100 colours) and the Python tools in [`varif-art/tools/`](varif-art/tools/). There are no in-game sprites or models yet.
 
 ### Next
 
