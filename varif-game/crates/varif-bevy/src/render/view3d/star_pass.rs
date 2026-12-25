@@ -164,10 +164,8 @@ pub(crate) struct MadeFrom {
 /// Works out this frame's [`StarsFrame`].
 pub(crate) fn update_stars(
     mut commands: Commands,
-    world: Option<Res<GameWorld>>,
-    sky: Option<Res<SkyLight>>,
-    (light, keys): (Res<LightingState>, Res<LightingKeys>),
-    figures: Res<StarFigures>,
+    (world, sky): (Option<Res<GameWorld>>, Option<Res<SkyLight>>),
+    (light, keys, figures): (Res<LightingState>, Res<LightingKeys>, Res<StarFigures>),
     strategy: Option<Res<StrategyView>>,
     time: Res<Time>,
     frame: Option<ResMut<StarsFrame>>,
