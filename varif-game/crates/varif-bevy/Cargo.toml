@@ -23,7 +23,7 @@ varif-core = { path = "../varif-core", features = ["bundled"] }
 bevy_egui = { workspace = true, optional = true }
 # The NPC generator, for the editor's Generate window.
 varif-gen = { path = "../varif-gen", optional = true }
-# Reads the locked palette, varif-art/style/palette-v2.3.json (render::palette).
+# Reads the locked palette, varif-art/style/palette-v2.4.json (render::palette).
 serde.workspace = true
 # Reads and writes the player's settings (settings.ron).
 ron.workspace = true
