@@ -592,7 +592,7 @@ pub fn strategy_hud_text(
             "Drag to pan. Scroll or pinch to zoom. Tap a place. P for parchment."
         }
     } else if gazing {
-        "Looking at the stars. Click to look round. N to look down. M for map."
+        "Click a constellation to pick it, or the sky to look round. T lets an hour pass. N to look down."
     } else if world.camped {
         "At camp. Click to look round, Esc for the cursor. V for view. M for map."
     } else {

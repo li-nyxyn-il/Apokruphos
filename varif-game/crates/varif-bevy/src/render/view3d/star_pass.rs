@@ -12,6 +12,10 @@
 //!   turned as one ([`SkyLight::sky_turn`]), so they go to the graphics card
 //!   again only when the night's constellations change.
 //!
+//! - **The chart's lines** (step U5), while the party looks up
+//!   ([`super::stargaze`]): dotted, a pixel in three, from star to star of
+//!   each constellation, and stopping short of both.
+//!
 //! [`StarsUniform::draw`] is the pass on the CPU, line for line with
 //! `star_pass.wesl`, so it can be tested headless.
 
@@ -29,7 +33,7 @@ use bevy::render::render_resource::{
     RenderPassColorAttachment, RenderPassDescriptor, RenderPipelineDescriptor, ShaderStages,
     ShaderType, StoreOp, UniformBuffer, VertexFormat, VertexState, VertexStepMode,
 };
-use bevy::render::renderer::{RenderContext, ViewQuery};
+use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::view::ExtractedView;
 use bevy::render::{RenderApp, RenderStartup};
 use std::path::{Path, PathBuf};
@@ -43,6 +47,8 @@ use super::lighting::{linear, LightingKeys, LightingState};
 use super::local_lights::light_tick;
 use super::params::PassInputs;
 use super::sky_light::{background_stars, Brightness, SkyLight, Star};
+use super::star_chart::StarChart;
+use super::stargaze::Stargaze;
 use super::strategy::StrategyView;
 use super::surface::hash_u32;
 use super::targets::STARS_FORMAT;
@@ -60,6 +66,19 @@ pub const MAX_STARS: usize = 4_096;
 /// Flicker steps a twinkling star takes to its twinkle colour and back: a
 /// second. PLACEHOLDER.
 pub const TWINKLE_STEPS: u32 = 12;
+
+/// The pixels a line of the chart leaves free at each star, past the star's
+/// own, and its dots: one in this many. PLACEHOLDER.
+pub const LINE_GAP: i32 = 3;
+pub const LINE_STEP: i32 = 3;
+
+/// A line is drawn only with both ends this far ahead of the camera, as the
+/// cosine of the angle from the middle of the view. Nothing past it is near
+/// enough to the view for a line from there to reach it.
+const LINE_AHEAD: f32 = 0.1;
+
+/// The number of no figure, in [`StarsUniform::aimed`].
+const NO_FIGURE: u32 = u32::MAX;
 
 /// Of a hundred stars of the field, how many have the commonest colour, and
 /// how many that or the next. PLACEHOLDER.
@@ -79,6 +98,23 @@ const PRIMARY: u32 = 4;
 /// A star as it goes to the graphics card: its direction's three floats, as
 /// bits, then its tone in the low eight bits and its beat above them.
 pub type StarPoint = [u32; 4];
+
+/// An end of a line of the chart as it goes to the graphics card: the
+/// direction of its star, as bits, then the place of its figure in
+/// [`NightLayout::placed`].
+pub type LineEnd = [u32; 4];
+
+/// Every line of the night's figures, two ends for each.
+pub fn line_ends(layout: &NightLayout) -> Vec<LineEnd> {
+    let mut ends = Vec::new();
+    for (figure, number) in layout.placed.iter().zip(0..) {
+        for star in figure.edges.iter().flat_map(|&(a, b)| [a, b]) {
+            let [x, y, z] = figure.stars[star].dir.to_array().map(f32::to_bits);
+            ends.push([x, y, z, number]);
+        }
+    }
+    ends
+}
 
 /// The step of the second a star's twinkle begins on, from 1, or 0 if it
 /// never does. Only the secondary stars twinkle, `share` of them.
@@ -133,6 +169,12 @@ pub fn star_points(field: &[Star], figures: &[Star], twinkle_share: f32) -> Vec<
 pub struct StarsFrame {
     /// Shared with the render world, and a new list only when they change.
     pub points: Arc<Vec<StarPoint>>,
+    /// The two ends of each of the chart's lines, shared the same way.
+    pub lines: Arc<Vec<LineEnd>>,
+    /// How much of the lines shows, 0 to 1. At 0 they are not drawn.
+    pub chart: f32,
+    /// The place in [`NightLayout::placed`] of the constellation looked at.
+    pub aimed: Option<usize>,
     /// The turn of the celestial sphere, into the view's frame.
     pub turn: Mat3,
     /// How much of the stars shows, 0 to 1. At 0 the pass is not run.
@@ -158,6 +200,8 @@ pub(crate) struct NightInputs<'w> {
     light: Res<'w, LightingState>,
     keys: Res<'w, LightingKeys>,
     strategy: Option<Res<'w, StrategyView>>,
+    gaze: Option<Res<'w, Stargaze>>,
+    aim: Option<Res<'w, StarChart>>,
     time: Res<'w, Time>,
 }
 
@@ -186,9 +230,16 @@ pub(crate) fn update_stars(
             Arc::new(star_points(&made_from.field, &figures, look.twinkle_share))
         }
     };
+    let lines = match &frame {
+        Some(frame) if !has_turned => frame.lines.clone(),
+        _ => Arc::new(line_ends(&layout)),
+    };
     let on_the_map = night.strategy.is_some_and(|s| s.active);
     let wanted = StarsFrame {
         points,
+        lines,
+        chart: night.gaze.map_or(0.0, |gaze| gaze.chart()),
+        aimed: night.aim.and_then(|aim| aim.lit()),
         turn: sky.sky_turn,
         show: if on_the_map {
             0.0
@@ -215,9 +266,15 @@ pub struct StarsUniform {
     /// The outer edge of a constellation star's halo.
     pub fringe: Vec4,
     pub twinkle: Vec4,
+    /// The chart's lines, and those of the figure looked at.
+    pub line: Vec4,
+    pub aimed_line: Vec4,
     /// The target's size, in pixels.
     pub size: Vec2,
     pub time_step: u32,
+    /// The number of the figure looked at, or [`NO_FIGURE`].
+    pub aimed: u32,
+    pub chart: f32,
 }
 
 impl StarsUniform {
@@ -238,8 +295,68 @@ impl StarsUniform {
             halos: tones.map(|tone| linear(tone.halo).extend(1.0)),
             fringe: linear(look.fringe).extend(1.0),
             twinkle: linear(look.twinkle_colour).extend(1.0),
+            line: linear(look.chart_line).extend(1.0),
+            aimed_line: linear(look.chart_aimed).extend(1.0),
             size: size.as_vec2(),
             time_step: frame.time_step,
+            aimed: frame.aimed.map_or(NO_FIGURE, |number| number as u32),
+            chart: frame.chart,
+        }
+    }
+
+    /// The pixel a point ahead of the camera is in.
+    fn pixel_of(&self, clip: Vec4) -> IVec2 {
+        let ndc = Vec2::new(clip.x, clip.y) / clip.w;
+        (Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * self.size)
+            .floor()
+            .as_ivec2()
+    }
+
+    /// Where the pixel `at` is in the target, if it is on it.
+    fn index(&self, at: IVec2) -> Option<usize> {
+        let size = self.size.as_ivec2();
+        let on_target = at.cmpge(IVec2::ZERO).all() && at.cmplt(size).all();
+        on_target.then(|| (at.y * size.x + at.x) as usize)
+    }
+
+    /// Draws the chart's `lines` into `target`, after [`StarsUniform::draw`].
+    pub fn draw_lines(&self, lines: &[LineEnd], target: &mut [Vec4]) {
+        for ends in lines.as_chunks::<2>().0 {
+            let number = ends[0][3];
+            let clip = |[x, y, z, _]: LineEnd| {
+                self.clip_from_sky * Vec3::from_array([x, y, z].map(f32::from_bits)).extend(0.0)
+            };
+            let (a, b) = (clip(ends[0]), clip(ends[1]));
+            if a.w.min(b.w) < LINE_AHEAD {
+                continue;
+            }
+            let colour = if number == self.aimed {
+                self.aimed_line
+            } else {
+                self.line
+            };
+            let start = self.pixel_of(a);
+            let way = self.pixel_of(b) - start;
+            // One pixel for each step along the longer way.
+            let steep = way.y.abs() > way.x.abs();
+            let (long, short) = if steep {
+                (way.y, way.x)
+            } else {
+                (way.x, way.y)
+            };
+            let steps = long.abs();
+            for along in (LINE_GAP + 1..steps - LINE_GAP).step_by(LINE_STEP as usize) {
+                let aside = short.signum() * ((2 * short.abs() * along + steps) / (2 * steps));
+                let ahead = long.signum() * along;
+                let off = if steep {
+                    IVec2::new(aside, ahead)
+                } else {
+                    IVec2::new(ahead, aside)
+                };
+                if let Some(i) = self.index(start + off) {
+                    target[i] = target[i].max(colour.truncate().extend(self.chart));
+                }
+            }
         }
     }
 
@@ -254,8 +371,7 @@ impl StarsUniform {
             if clip.w <= 1e-4 {
                 continue;
             }
-            let ndc = Vec2::new(clip.x, clip.y) / clip.w;
-            let at = (Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * self.size).floor();
+            let at = self.pixel_of(clip);
             let tone = (kind & 0xff).min(PRIMARY);
             let turned = twinkle(kind >> 8, self.time_step);
             let body = self.bodies[tone as usize].lerp(self.twinkle, turned);
@@ -269,11 +385,8 @@ impl StarsUniform {
                         2 if tone >= SECONDARY => self.fringe,
                         _ => continue,
                     };
-                    let pixel = at.as_ivec2() + IVec2::new(dx, dy);
-                    let on_target = pixel.cmpge(IVec2::ZERO).all() && pixel.cmplt(size).all();
-                    if on_target {
-                        let there = &mut target[(pixel.y * size.x + pixel.x) as usize];
-                        *there = there.max(colour);
+                    if let Some(i) = self.index(at + IVec2::new(dx, dy)) {
+                        target[i] = target[i].max(colour);
                     }
                 }
             }
@@ -313,22 +426,45 @@ pub(crate) fn build_star_pass(app: &mut App) {
 struct StarPipeline {
     layout: BindGroupLayoutDescriptor,
     pipeline: CachedRenderPipelineId,
+    line_pipeline: CachedRenderPipelineId,
 }
 
-/// The stars on the graphics card, and the list they were copied from.
-#[derive(Resource)]
-struct StarBuffer {
-    from: Option<Arc<Vec<StarPoint>>>,
-    buffer: RawBufferVec<StarPoint>,
+/// A list on the graphics card, and the one it was copied from.
+struct OnCard {
+    from: Option<Arc<Vec<[u32; 4]>>>,
+    buffer: RawBufferVec<[u32; 4]>,
 }
 
-impl Default for StarBuffer {
+impl Default for OnCard {
     fn default() -> Self {
-        StarBuffer {
+        OnCard {
             from: None,
             buffer: RawBufferVec::new(BufferUsages::VERTEX),
         }
     }
+}
+
+impl OnCard {
+    /// Copies `list` to the card, unless it is the one there.
+    fn keep(&mut self, list: &Arc<Vec<[u32; 4]>>, device: &RenderDevice, queue: &RenderQueue) {
+        if self
+            .from
+            .as_ref()
+            .is_some_and(|from| Arc::ptr_eq(from, list))
+        {
+            return;
+        }
+        self.buffer.values_mut().clone_from(list);
+        self.buffer.write_buffer(device, queue);
+        self.from = Some(list.clone());
+    }
+}
+
+/// The stars and the chart's lines on the graphics card.
+#[derive(Resource, Default)]
+struct StarBuffer {
+    stars: OnCard,
+    lines: OnCard,
 }
 
 fn init_star_pipeline(
@@ -344,21 +480,21 @@ fn init_star_pipeline(
             uniform_buffer::<StarsUniform>(false),
         ),
     );
-    let pipeline = pipeline_cache.queue_render_pipeline(RenderPipelineDescriptor {
-        label: Some("pixel_vista_star_pipeline".into()),
+    let drawing = |what: &str, formats: &[VertexFormat]| RenderPipelineDescriptor {
+        label: Some(format!("pixel_vista_{what}_pipeline").into()),
         layout: vec![layout.clone()],
         vertex: VertexState {
             shader: shader.clone(),
-            entry_point: Some("star_vertex".into()),
+            entry_point: Some(format!("{what}_vertex").into()),
             buffers: vec![VertexBufferLayout::from_vertex_formats(
                 VertexStepMode::Instance,
-                [VertexFormat::Float32x3, VertexFormat::Uint32],
+                formats.iter().copied(),
             )],
             ..default()
         },
         fragment: Some(FragmentState {
-            shader,
-            entry_point: Some("star_fragment".into()),
+            shader: shader.clone(),
+            entry_point: Some(format!("{what}_fragment").into()),
             targets: vec![Some(ColorTargetState {
                 format: STARS_FORMAT,
                 blend: Some(BlendState {
@@ -370,17 +506,26 @@ fn init_star_pipeline(
             ..default()
         }),
         ..default()
+    };
+    let (float, whole) = (VertexFormat::Float32x3, VertexFormat::Uint32);
+    let pipeline = pipeline_cache.queue_render_pipeline(drawing("star", &[float, whole]));
+    let line = drawing("line", &[float, whole, float, whole]);
+    let line_pipeline = pipeline_cache.queue_render_pipeline(line);
+    commands.insert_resource(StarPipeline {
+        layout,
+        pipeline,
+        line_pipeline,
     });
-    commands.insert_resource(StarPipeline { layout, pipeline });
 }
 
-/// Draws the stars into the STARS target, while any show.
+/// Draws the stars into the STARS target, while any show, and over them the
+/// chart's lines.
 fn star_pass(
     view: ViewQuery<&ExtractedView, With<PixelVistaSurfacePass>>,
     pass: PassInputs,
     frame: Option<Res<StarsFrame>>,
     pipeline: Option<Res<StarPipeline>>,
-    mut stars: ResMut<StarBuffer>,
+    mut on_card: ResMut<StarBuffer>,
     mut ctx: RenderContext,
 ) {
     let view = view.into_inner();
@@ -396,14 +541,9 @@ fn star_pass(
     ) else {
         return;
     };
-    let is_on_card = |from: &Arc<_>| Arc::ptr_eq(from, &frame.points);
-    if !stars.from.as_ref().is_some_and(is_on_card) {
-        stars.buffer.values_mut().clone_from(&frame.points);
-        stars
-            .buffer
-            .write_buffer(ctx.render_device(), &pass.render_queue);
-        stars.from = Some(frame.points.clone());
-    }
+    let StarBuffer { stars, lines } = &mut *on_card;
+    stars.keep(&frame.points, ctx.render_device(), &pass.render_queue);
+    lines.keep(&frame.lines, ctx.render_device(), &pass.render_queue);
     let size = target.texture.size();
     let mut uniform = UniformBuffer::from(StarsUniform::new(
         &frame,
@@ -442,6 +582,14 @@ fn star_pass(
     draw.set_bind_group(0, &bind_group, &[]);
     draw.set_vertex_buffer(0, *points.slice(..));
     draw.draw(0..6, 0..frame.points.len() as u32);
+    let line_pipeline = pass.pipeline_cache.get_render_pipeline(ours.line_pipeline);
+    if let (true, Some(pipeline), Some(ends)) =
+        (frame.chart > 0.0, line_pipeline, lines.buffer.buffer())
+    {
+        draw.set_pipeline(pipeline);
+        draw.set_vertex_buffer(0, *ends.slice(..));
+        draw.draw(0..6, 0..frame.lines.len() as u32 / 2);
+    }
 }
 
 #[cfg(test)]
@@ -465,6 +613,12 @@ mod tests {
     /// `stars` seen at 60 degrees across, `yaw` degrees right of toward
     /// `NEG_Z` and `up` degrees up, at flicker step `step`.
     fn seen(stars: &[Star], yaw: f32, up: f32, step: u32) -> Vec<Vec4> {
+        seen_with(stars, &[], yaw, up, step)
+    }
+
+    /// The same with the chart's `lines` over them, the figure numbered 1
+    /// looked at.
+    fn seen_with(stars: &[Star], lines: &[LineEnd], yaw: f32, up: f32, step: u32) -> Vec<Vec4> {
         let aspect = SIZE.x as f32 / SIZE.y as f32;
         let projection = PerspectiveProjection {
             fov: 2.0 * (30f32.to_radians().tan() / aspect).atan(),
@@ -479,9 +633,15 @@ mod tests {
             show: 1.0,
             time_step: step,
             look,
+            lines: Arc::new(lines.to_vec()),
+            chart: 1.0,
+            aimed: Some(1),
         };
         let camera = Mat4::from_rotation_translation(looking, Vec3::new(40.0, 3.0, -9.0));
-        StarsUniform::new(&frame, projection.get_clip_from_view(), camera, SIZE).draw(&frame.points)
+        let sky = StarsUniform::new(&frame, projection.get_clip_from_view(), camera, SIZE);
+        let mut target = sky.draw(&frame.points);
+        sky.draw_lines(&frame.lines, &mut target);
+        target
     }
 
     /// The pixels with a star on them, and their colours.
@@ -558,6 +718,98 @@ mod tests {
         let alone = seen(&[main], 0.0, 0.0, 0);
         assert_eq!(seen(&[main, field], 0.0, 0.0, 0), alone);
         assert_eq!(seen(&[field, main], 0.0, 0.0, 0), alone);
+    }
+
+    fn line(a: Vec3, b: Vec3, figure: u32) -> [LineEnd; 2] {
+        [a, b].map(|dir| {
+            let [x, y, z] = dir.normalize().to_array().map(f32::to_bits);
+            [x, y, z, figure]
+        })
+    }
+
+    /// The direction through the middle of the pixel `at` from the middle of
+    /// the view.
+    fn through(x: i32, y: i32) -> Vec3 {
+        let across = 30f32.to_radians().tan() * 2.0 / SIZE.x as f32;
+        Vec3::new((x as f32 + 0.5) * across, -(y as f32 + 0.5) * across, -1.0)
+    }
+
+    /// A line is one pixel in three, begins and ends three pixels clear of
+    /// its stars, and is brighter for the figure looked at.
+    #[test]
+    fn a_line_is_dotted_and_stops_short_of_both_stars() {
+        let look = LightingKeys::default().0.stars;
+        let middle = IVec2::new(320, 180);
+        for (to, figure, colour) in [
+            (IVec2::new(30, 0), 0, look.chart_line),
+            (IVec2::new(-31, 12), 1, look.chart_aimed),
+            (IVec2::new(7, -40), 0, look.chart_line),
+            (IVec2::new(-20, -20), 1, look.chart_aimed),
+        ] {
+            let ends = line(through(0, 0), through(to.x, to.y), figure);
+            let drawn = lit(&seen_with(&[], &ends, 0.0, 0.0, 0));
+            let steps = to.abs().max_element();
+            assert_eq!(drawn.len() as i32, (steps - 7 + 2) / 3, "{to}");
+            for (at, rgb) in drawn {
+                assert_eq!(rgb, linear(colour));
+                let off = at - middle;
+                let along = off.abs().max_element();
+                assert!(along > 3 && along < steps - 3, "{off} toward {to}");
+                assert_eq!((along - 4) % 3, 0);
+                // Never half a pixel or more to the side.
+                let aside = (off.x * to.y - off.y * to.x).abs();
+                assert!(2 * aside <= steps, "{off} toward {to}");
+            }
+        }
+        // Two stars too close for a line have none.
+        let ends = line(through(0, 0), through(7, 3), 0);
+        assert!(lit(&seen_with(&[], &ends, 0.0, 0.0, 0)).is_empty());
+    }
+
+    /// One with an end behind the camera is not drawn across the view, and
+    /// one with an end out of view is drawn up to the edge.
+    #[test]
+    fn no_line_strays_from_behind_the_camera() {
+        for behind in [Vec3::Z, Vec3::new(1.0, 0.2, 0.5), Vec3::new(-1.0, 0.0, 0.0)] {
+            let ends = line(through(0, 0), behind, 0);
+            assert!(lit(&seen_with(&[], &ends, 0.0, 0.0, 0)).is_empty());
+        }
+        let ends = line(through(300, 0), through(360, 0), 0);
+        let drawn = lit(&seen_with(&[], &ends, 0.0, 0.0, 0));
+        assert_eq!(drawn.iter().map(|(at, _)| at.x).max(), Some(639));
+        assert!(drawn.iter().all(|(at, _)| at.y == 180));
+        // Nothing the night's figures reach is cut off for being near the
+        // side: the corner of the view is 35 degrees out, and the camera's
+        // side past which no line begins is more than any line from it.
+        let side = LINE_AHEAD.acos().to_degrees();
+        for number in 0..200u64 {
+            let sky = varif_core::Sky::new(number);
+            let midnight = varif_core::WorldTime::new(
+                varif_core::Date {
+                    year: 1,
+                    day_of_year: number as u32,
+                },
+                0,
+                0,
+            );
+            let laid = super::super::constellations::lay_out(
+                &StarFigures::default().0,
+                &sky,
+                number,
+                midnight,
+            );
+            let ends = line_ends(&laid);
+            assert_eq!(
+                ends.len() / 2,
+                laid.placed.iter().map(|p| p.edges.len()).sum::<usize>()
+            );
+            for pair in ends.as_chunks::<2>().0 {
+                let [a, b] =
+                    pair.map(|[x, y, z, _]| Vec3::from_array([x, y, z].map(f32::from_bits)));
+                assert!(a.angle_between(b).to_degrees() < side - 35.0);
+                assert_eq!(pair[0][3], pair[1][3]);
+            }
+        }
     }
 
     /// About a tenth of the secondary stars twinkle, in twelve steps a second
@@ -664,6 +916,9 @@ mod tests {
             format!("SECONDARY: u32 = {SECONDARY}u;"),
             format!("PRIMARY: u32 = {PRIMARY}u;"),
             format!("TWINKLE_STEPS: u32 = {TWINKLE_STEPS}u;"),
+            format!("LINE_GAP: i32 = {LINE_GAP};"),
+            format!("LINE_STEP: i32 = {LINE_STEP};"),
+            format!("LINE_AHEAD: f32 = {LINE_AHEAD:?};"),
         ] {
             assert!(STAR_SHADER_SOURCE.contains(&line), "{line}");
         }

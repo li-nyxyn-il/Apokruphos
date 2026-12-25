@@ -32,6 +32,7 @@ pub mod journal;
 pub mod palette;
 pub mod pylgrym;
 pub mod settings_page;
+pub mod stargaze_page;
 pub mod strategic;
 pub mod trade;
 pub mod trial;

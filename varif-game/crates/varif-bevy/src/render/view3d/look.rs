@@ -22,6 +22,8 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use super::params::MouseAndKeys;
+use super::star_chart::StarChart;
+use super::stargaze::Stargaze;
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::OpenPages;
 use crate::game::{GameWorld, Mode};
@@ -128,7 +130,7 @@ pub(crate) fn switch_pointer_mode(
     windows: Query<(&Window, &CursorOptions), With<PrimaryWindow>>,
     panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
     gate: LookGate,
-    gaze: Option<Res<super::stargaze::Stargaze>>,
+    (gaze, chart): (Option<Res<Stargaze>>, Option<Res<StarChart>>),
     mut held: Local<(u32, Option<Vec2>)>,
     mut pointer: ResMut<PointerMode>,
 ) {
@@ -161,8 +163,10 @@ pub(crate) fn switch_pointer_mode(
     };
     // The window refused the lock and put the pointer back.
     let refused = looking && frames > 0 && options.grab_mode == CursorGrabMode::None;
+    // On the star chart, a click on a constellation picks it.
+    let on_figure = chart.is_some_and(|chart| chart.is_pointed_at());
     let input = LookInput {
-        click_on_world: click && !on_hud,
+        click_on_world: click && !on_hud && !on_figure,
         // Esc ends a look at the stars first ([`super::stargaze`]).
         escape: pressed(KeyCode::Escape) && !gaze.is_some_and(|gaze| gaze.is_open()),
         switch: pressed(SWITCH_KEY),

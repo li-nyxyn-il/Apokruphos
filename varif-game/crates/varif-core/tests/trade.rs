@@ -512,3 +512,16 @@ fn a_replay_and_a_save_keep_the_stalls_and_an_old_save_has_them_full() {
     let old = World::from_ron(&text).unwrap();
     assert_eq!(left(&old, ishvael, "salt"), 12);
 }
+
+/// A Star Chart can be bought at a market, for about forty copper.
+#[test]
+fn a_market_sells_a_star_chart() {
+    let (mut world, syla) = at_stall("syla", 200);
+    assert_eq!(left(&world, syla, "star-chart"), 1);
+    let price = price(&world, syla, "star-chart");
+    assert!((30..=60).contains(&price), "{price}");
+    assert!(!world.carries_star_chart());
+    world.apply(deal(syla, &[("star-chart", 1)], &[])).unwrap();
+    assert!(world.carries_star_chart());
+    assert_eq!(world.party_purse(), 200 - price);
+}

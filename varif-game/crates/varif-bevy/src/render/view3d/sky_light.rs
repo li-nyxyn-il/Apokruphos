@@ -38,6 +38,8 @@ use varif_core::{
 };
 
 use super::clouds::{cloud_seed, wind_run};
+use super::star_chart::SkyGlide;
+use super::stargaze::Stargaze;
 use super::surface::SurfaceLighting;
 use crate::game::GameWorld;
 use crate::render::palette::{LightMode, Palette};
@@ -172,6 +174,23 @@ impl SkyLight {
         self
     }
 
+    /// This light with its stars and moon where they stood `minutes` ago
+    /// ([`super::star_chart::SkyGlide`]).
+    pub fn with_sky_behind(mut self, minutes: f32) -> SkyLight {
+        if minutes == 0.0 {
+            return self;
+        }
+        let since = minutes / MINUTES_PER_DAY as f32 * (1.0 + 1.0 / DAYS_PER_YEAR as f32) * 360.0;
+        let turn = sky_turn(sidereal_degrees(self.time) - since, self.latitude_mdeg);
+        let back = turn * self.sky_turn.transpose();
+        let moon = back * dome_vector(self.moon.azimuth_mdeg, self.moon.elevation_mdeg);
+        self.moon.azimuth_mdeg =
+            (moon.x.atan2(-moon.z).to_degrees().rem_euclid(360.0) * 1000.0) as i32;
+        self.moon.elevation_mdeg = (height(moon) * 1000.0) as i32;
+        self.sky_turn = turn;
+        self
+    }
+
     /// The light at `time` and `latitude_mdeg`, with the region's
     /// `sun_colour`.
     pub fn at(time: WorldTime, latitude_mdeg: i32, sun_colour: &str) -> SkyLight {
@@ -224,6 +243,11 @@ pub fn dome_vector(azimuth_mdeg: i32, elevation_mdeg: i32) -> Vec3 {
     let az = (azimuth_mdeg as f32 / 1000.0).to_radians();
     let el = (elevation_mdeg as f32 / 1000.0).to_radians();
     Vec3::new(az.sin() * el.cos(), el.sin(), -az.cos() * el.cos())
+}
+
+/// How far up a direction in the view's frame is, in degrees.
+pub fn height(dir: Vec3) -> f32 {
+    dir.y.clamp(-1.0, 1.0).asin().to_degrees()
 }
 
 /// Toward `sun`.
@@ -314,6 +338,8 @@ pub(crate) fn update_sky_light(
     sky_light: Option<ResMut<SkyLight>>,
     mut lighting: ResMut<SurfaceLighting>,
     mut climates: Local<Option<Option<Climates>>>,
+    (time, gaze): (Option<Res<Time>>, Option<Res<Stargaze>>),
+    glide: Option<ResMut<SkyGlide>>,
 ) {
     let Some(world) = world else {
         return;
@@ -325,7 +351,13 @@ pub(crate) fn update_sky_light(
             None
         }
     });
-    let wanted = SkyLight::of(&world.0, climates.as_ref());
+    let mut wanted = SkyLight::of(&world.0, climates.as_ref());
+    if let Some(mut glide) = glide {
+        let up = gaze.is_some_and(|gaze| gaze.is_open()) && wanted.mode == LightMode::Night;
+        let seconds = time.map_or(0.0, |time| time.delta_secs());
+        let behind = glide.follow(wanted.time, up, seconds);
+        wanted = wanted.with_sky_behind(behind);
+    }
     let surfaces = SurfaceLighting {
         mode: wanted.mode,
         sun_dir: wanted.light_dir,

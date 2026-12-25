@@ -597,6 +597,45 @@ fn mother_wenna_reads_tonights_four_signs_for_two_copper() {
     assert_eq!(world.party_purse(), purse - 2);
 }
 
+/// Whichever reading the player keeps, she gives them one Star Chart, and no
+/// second one however often they come back.
+#[test]
+fn mother_wenna_gives_one_star_chart() {
+    let charts = |world: &World| -> u32 {
+        let sheets = world.people.iter().filter(|p| p.in_party);
+        let items = sheets
+            .filter_map(|p| p.sheet.as_ref())
+            .flat_map(|s| &s.inventory);
+        items
+            .filter(|i| i.name == "Star Chart")
+            .map(|i| i.count)
+            .sum()
+    };
+    for answer in ["I will take your reading.", "I will keep to the priest's."] {
+        let mut world = world();
+        assert_eq!(charts(&world), 0);
+        meet(&mut world, "mother-wenna");
+        say(
+            &mut world,
+            &["What does a reading cost?", "Here are two coppers."],
+        );
+        assert_eq!(charts(&world), 0, "not before she has read");
+        let sign = offered(&world)
+            .into_iter()
+            .find(|text| text.starts_with("What do you make of"))
+            .unwrap();
+        say(&mut world, &[&sign, answer]);
+        assert_eq!(charts(&world), 1, "{answer}");
+        assert!(world.carries_star_chart());
+        meet(&mut world, "mother-wenna");
+        assert!(!offered(&world).contains(&"What does a reading cost?".to_string()));
+        assert!(!offered(&world).contains(&"I would have my reading now.".to_string()));
+        world.apply(Command::EndConversation).unwrap();
+        world.apply(Command::Wait { hours: 24 }).unwrap();
+        assert_eq!(charts(&world), 1);
+    }
+}
+
 /// She can read any sign that comes up.
 #[test]
 fn mother_wenna_has_a_reading_for_every_sign() {

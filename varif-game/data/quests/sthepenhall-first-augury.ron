@@ -6,6 +6,9 @@
 // INVENTED, to change freely: every line below, the endings, and all 21
 // pairs of readings. The notes give no meanings for the Akstada, so none of
 // these is canon. PLACEHOLDER: attitude moves by 5.
+//
+// Whichever reading the player keeps, she gives them a Star Chart, which
+// lets them look at the constellations (night sky plan, step U5).
 (
     key: "sthepenhall-first-augury",
     name: "Mother Wenna's Reading",
@@ -34,8 +37,8 @@
                 (trigger: Signal("priests"), to: "priests"),
             ],
         ),
-        (key: "hers", journal: "I took the old woman's reading. It was the less comfortable one.", on_enter: [Insight("the-old-reading")], ending: Some(Succeeded)),
-        (key: "priests", journal: "I kept to the priests' reading. Mother Wenna kept the coppers.", ending: Some(Other("kept the priests' reading"))),
+        (key: "hers", journal: "I took the old woman's reading. It was the less comfortable one. She gave me a chart of the stars.", on_enter: [Insight("the-old-reading"), GrantItem((name: "Star Chart", type: Goods, weight: 1, value: 40, count: 1, durability: 1, rarity: Basic))], ending: Some(Succeeded)),
+        (key: "priests", journal: "I kept to the priests' reading. Mother Wenna kept the coppers, and gave me a chart of the stars.", on_enter: [GrantItem((name: "Star Chart", type: Goods, weight: 1, value: 40, count: 1, durability: 1, rarity: Basic))], ending: Some(Other("kept the priests' reading"))),
     ],
     dialogue: [
         (
@@ -277,12 +280,12 @@
                 ),
                 (
                     key: "hers",
-                    line: "Then it's yours. Don't come back and tell me it was wrong. They're never wrong, only early.",
+                    line: "Then it's yours. Don't come back and tell me it was wrong. They're never wrong, only early. And take this chart. It has them all, and I've no more need to look.",
                     choices: [(text: "Thank you, Mother.", next: Some("<back>"))],
                 ),
                 (
                     key: "priests",
-                    line: "Most do. It's a warmer coat, and it's the same cold.",
+                    line: "Most do. It's a warmer coat, and it's the same cold. Take this chart all the same. It has them all, and it gives no advice.",
                     choices: [(text: "Thank you, Mother.", next: Some("<back>"))],
                 ),
             ],
