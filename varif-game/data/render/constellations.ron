@@ -1,0 +1,457 @@
+// The constellations as star figures: which stars each has, and which are
+// joined on a star chart. Only the view reads this; the rules know the
+// constellations by name alone (varif-core, sky.rs).
+//
+// Drawn by Iyve (akstada_21.json, 24 Dec 2026). A star's `u` runs left to
+// right and `v` bottom to top, each -1 to 1, as the figure looks from the
+// ground. `tier: 2` is one of a figure's main stars, `tier: 1` one of the
+// rest. An edge joins two stars by their places in the list, from 0. A star
+// may have no edge, as the Forgotten's lost crown star has none.
+//
+// `rest_deg` turns a figure from the way it is drawn to the way it hangs on
+// an ordinary night, in degrees. `variants` are ways it can hang by name.
+(
+    format: 1,
+    // Faint stars that belong to no figure, over the whole sky. PLACEHOLDER.
+    background_stars: 3000,
+    majors: {
+        "Thief": (
+            title: "The Thief",
+            note: "Hooded crouching figure with curved dagger",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: -0.25, v: 0.75, tier: 2),
+                (u: 0.05, v: 0.85, tier: 1),
+                (u: 0.2, v: 0.55, tier: 1),
+                (u: -0.1, v: 0.4, tier: 1),
+                (u: -0.45, v: 0.15, tier: 1),
+                (u: 0.25, v: 0.05, tier: 2),
+                (u: 0.6, v: -0.05, tier: 1),
+                (u: 0.8, v: 0.2, tier: 1),
+                (u: -0.3, v: -0.35, tier: 1),
+                (u: -0.65, v: -0.75, tier: 1),
+                (u: 0.1, v: -0.65, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (3, 5), (5, 6),
+                (6, 7), (4, 8), (8, 9), (5, 10),
+            ],
+        ),
+        "Forgotten": (
+            title: "The Forgotten",
+            note: "Broken open ring / missing crown star",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: -0.65, v: 0.4, tier: 1),
+                (u: -0.35, v: 0.75, tier: 2),
+                (u: 0.15, v: 0.8, tier: 1),
+                (u: 0.6, v: 0.45, tier: 1),
+                (u: 0.7, v: -0.05, tier: 2),
+                (u: 0.45, v: -0.55, tier: 1),
+                (u: -0.05, v: -0.75, tier: 1),
+                (u: -0.55, v: -0.5, tier: 1),
+                (u: -0.1, v: 0.05, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7),
+            ],
+        ),
+        "Harbinger": (
+            title: "The Harbinger",
+            note: "Sweeping comet-spear / pointing herald",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.75, v: 0.7, tier: 2),
+                (u: 0.35, v: 0.45, tier: 1),
+                (u: 0.0, v: 0.15, tier: 2),
+                (u: -0.35, v: -0.15, tier: 1),
+                (u: -0.75, v: -0.55, tier: 1),
+                (u: 0.15, v: 0.65, tier: 1),
+                (u: 0.55, v: 0.2, tier: 1),
+                (u: -0.45, v: -0.7, tier: 1),
+                (u: -0.75, v: -0.2, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 3), (3, 4), (5, 0), (6, 0), (3, 7),
+                (3, 8),
+            ],
+        ),
+        "Raven": (
+            title: "The Raven",
+            note: "Heavy-winged gliding bird, broad wedge tail",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.75, v: 0.3, tier: 2),
+                (u: 0.4, v: 0.25, tier: 1),
+                (u: 0.05, v: 0.1, tier: 2),
+                (u: -0.35, v: -0.15, tier: 1),
+                (u: -0.75, v: -0.45, tier: 1),
+                (u: -0.55, v: -0.65, tier: 1),
+                (u: 0.15, v: 0.75, tier: 2),
+                (u: -0.2, v: 0.55, tier: 1),
+                (u: -0.15, v: -0.45, tier: 1),
+                (u: 0.25, v: -0.65, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 3), (2, 6),
+                (6, 7), (7, 2), (2, 8), (8, 9),
+            ],
+        ),
+        "Crow": (
+            title: "The Crow",
+            note: "Perched sharp-beaked corvid in profile",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.65, v: 0.65, tier: 1),
+                (u: 0.35, v: 0.75, tier: 2),
+                (u: 0.15, v: 0.45, tier: 1),
+                (u: -0.15, v: 0.25, tier: 2),
+                (u: -0.55, v: 0.0, tier: 1),
+                (u: -0.8, v: -0.35, tier: 1),
+                (u: -0.35, v: -0.35, tier: 1),
+                (u: 0.1, v: -0.2, tier: 1),
+                (u: 0.2, v: -0.65, tier: 1),
+                (u: 0.45, v: -0.75, tier: 1),
+                (u: -0.05, v: -0.7, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7),
+                (7, 2), (7, 8), (8, 9), (8, 10),
+            ],
+        ),
+        "BloodSage": (
+            title: "The Blood Sage",
+            note: "Starry robed figure with right hand raised (Grymsiere icon)",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.0, v: 0.85, tier: 2),
+                (u: -0.25, v: 0.45, tier: 1),
+                (u: 0.25, v: 0.45, tier: 1),
+                (u: 0.6, v: 0.8, tier: 2),
+                (u: 0.7, v: 0.92, tier: 1),
+                (u: -0.55, v: 0.15, tier: 1),
+                (u: 0.0, v: 0.1, tier: 2),
+                (u: -0.25, v: -0.45, tier: 1),
+                (u: 0.25, v: -0.45, tier: 1),
+                (u: -0.4, v: -0.85, tier: 1),
+                (u: 0.4, v: -0.85, tier: 1),
+            ],
+            edges: [
+                (0, 1), (0, 2), (1, 2), (2, 3), (3, 4), (1, 5), (1, 6),
+                (2, 6), (6, 7), (6, 8), (7, 9), (8, 10), (9, 10),
+            ],
+        ),
+        "Chisel": (
+            title: "Creation's Chisel",
+            note: "Red dagger; blade-up orientation = war omen",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            // Blade up is a war omen, and only a story sets it off.
+            rest_deg: 180.0,
+            variants: {"blade_up": 0.0, "blade_down": 180.0},
+            stars: [
+                (u: 0.0, v: 0.9, tier: 2),
+                (u: -0.18, v: 0.35, tier: 1),
+                (u: 0.18, v: 0.35, tier: 1),
+                (u: 0.0, v: -0.15, tier: 2),
+                (u: -0.5, v: -0.2, tier: 1),
+                (u: 0.5, v: -0.2, tier: 1),
+                (u: 0.0, v: -0.55, tier: 1),
+                (u: 0.0, v: -0.88, tier: 2),
+            ],
+            edges: [
+                (0, 1), (0, 2), (1, 3), (2, 3), (4, 3), (3, 5), (3, 6),
+                (6, 7),
+            ],
+        ),
+        "Dragon": (
+            title: "The Dragon",
+            note: "Horned serpent body with high swept wing",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: -0.82, v: 0.55, tier: 2),
+                (u: -0.6, v: 0.75, tier: 1),
+                (u: -0.5, v: 0.35, tier: 1),
+                (u: -0.15, v: 0.15, tier: 2),
+                (u: 0.25, v: 0.25, tier: 1),
+                (u: 0.6, v: 0.0, tier: 1),
+                (u: 0.85, v: -0.35, tier: 2),
+                (u: 0.55, v: -0.65, tier: 1),
+                (u: -0.1, v: 0.8, tier: 2),
+                (u: 0.35, v: 0.7, tier: 1),
+                (u: -0.3, v: -0.35, tier: 1),
+            ],
+            edges: [
+                (0, 1), (0, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7),
+                (3, 8), (8, 9), (9, 4), (3, 10),
+            ],
+        ),
+        "Lamb": (
+            title: "The Lamb",
+            note: "Small kneeling quadruped with curled head",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.65, v: 0.45, tier: 2),
+                (u: 0.45, v: 0.65, tier: 1),
+                (u: 0.3, v: 0.25, tier: 1),
+                (u: -0.1, v: 0.25, tier: 2),
+                (u: -0.55, v: 0.15, tier: 1),
+                (u: -0.75, v: -0.05, tier: 1),
+                (u: -0.5, v: -0.45, tier: 1),
+                (u: -0.15, v: -0.35, tier: 1),
+                (u: 0.25, v: -0.45, tier: 1),
+                (u: 0.45, v: -0.65, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 0), (2, 3), (3, 4), (4, 5), (4, 6),
+                (6, 7), (7, 8), (8, 2), (8, 9),
+            ],
+        ),
+        "Wretched": (
+            title: "The Wretched",
+            note: "Bent, burdened figure stooping under weight",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.45, v: 0.35, tier: 2),
+                (u: 0.15, v: 0.55, tier: 1),
+                (u: -0.25, v: 0.5, tier: 2),
+                (u: -0.55, v: 0.15, tier: 1),
+                (u: -0.35, v: -0.3, tier: 1),
+                (u: -0.6, v: -0.8, tier: 1),
+                (u: 0.05, v: -0.3, tier: 1),
+                (u: 0.2, v: -0.8, tier: 1),
+                (u: 0.5, v: -0.1, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (4, 6), (6, 7),
+                (0, 8),
+            ],
+        ),
+        "Vagybonde": (
+            title: "The Vagybonde",
+            note: "Wanderer with slung pack and crooked trail",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.0, v: 0.8, tier: 2),
+                (u: -0.2, v: 0.4, tier: 1),
+                (u: 0.15, v: 0.35, tier: 1),
+                (u: -0.45, v: 0.3, tier: 1),
+                (u: -0.5, v: 0.0, tier: 1),
+                (u: 0.0, v: -0.1, tier: 2),
+                (u: -0.3, v: -0.7, tier: 1),
+                (u: 0.35, v: -0.7, tier: 1),
+                (u: 0.55, v: 0.05, tier: 1),
+                (u: 0.7, v: -0.45, tier: 1),
+            ],
+            edges: [
+                (0, 1), (0, 2), (1, 3), (3, 4), (4, 5), (1, 5), (2, 5),
+                (5, 6), (5, 7), (2, 8), (8, 9),
+            ],
+        ),
+        "Pylgrym": (
+            title: "The Pylgrym",
+            note: "Striding cloaked figure with tall walking staff",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: -0.05, v: 0.82, tier: 2),
+                (u: -0.25, v: 0.45, tier: 1),
+                (u: 0.15, v: 0.45, tier: 1),
+                (u: -0.15, v: -0.05, tier: 2),
+                (u: 0.1, v: -0.05, tier: 1),
+                (u: -0.35, v: -0.78, tier: 1),
+                (u: 0.2, v: -0.78, tier: 1),
+                (u: 0.55, v: 0.85, tier: 2),
+                (u: 0.5, v: 0.15, tier: 1),
+                (u: 0.45, v: -0.8, tier: 1),
+            ],
+            edges: [
+                (0, 1), (0, 2), (1, 3), (2, 4), (3, 4), (3, 5), (4, 6),
+                (2, 8), (7, 8), (8, 9),
+            ],
+        ),
+        "Wraith": (
+            title: "The Wraith",
+            note: "Hollow cowl and three trailing wisps",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.0, v: 0.85, tier: 2),
+                (u: -0.35, v: 0.5, tier: 1),
+                (u: 0.35, v: 0.5, tier: 1),
+                (u: 0.0, v: 0.3, tier: 1),
+                (u: -0.6, v: 0.1, tier: 1),
+                (u: 0.6, v: 0.1, tier: 1),
+                (u: -0.4, v: -0.65, tier: 1),
+                (u: 0.0, v: -0.8, tier: 2),
+                (u: 0.4, v: -0.65, tier: 1),
+            ],
+            edges: [
+                (0, 1), (0, 2), (1, 3), (2, 3), (1, 4), (2, 5), (4, 6),
+                (3, 7), (5, 8),
+            ],
+        ),
+        "WillowMan": (
+            title: "The Willow Man",
+            note: "Tall gnarled trunk with drooping weeping boughs",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.0, v: 0.85, tier: 2),
+                (u: -0.45, v: 0.65, tier: 1),
+                (u: 0.45, v: 0.65, tier: 1),
+                (u: -0.75, v: 0.2, tier: 1),
+                (u: -0.65, v: -0.3, tier: 1),
+                (u: 0.75, v: 0.2, tier: 1),
+                (u: 0.65, v: -0.3, tier: 1),
+                (u: 0.0, v: 0.35, tier: 2),
+                (u: 0.0, v: -0.25, tier: 1),
+                (u: -0.25, v: -0.8, tier: 1),
+                (u: 0.25, v: -0.8, tier: 1),
+            ],
+            edges: [
+                (0, 1), (0, 2), (1, 3), (3, 4), (2, 5), (5, 6), (0, 7),
+                (1, 7), (2, 7), (7, 8), (8, 9), (8, 10),
+            ],
+        ),
+        "Wall": (
+            title: "The Wall",
+            note: "Crenelated stone rampart spanning the horizon",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: -0.85, v: -0.45, tier: 1),
+                (u: -0.85, v: 0.35, tier: 2),
+                (u: -0.45, v: 0.35, tier: 1),
+                (u: -0.45, v: 0.05, tier: 1),
+                (u: -0.15, v: 0.05, tier: 1),
+                (u: -0.15, v: 0.35, tier: 2),
+                (u: 0.15, v: 0.35, tier: 2),
+                (u: 0.15, v: 0.05, tier: 1),
+                (u: 0.45, v: 0.05, tier: 1),
+                (u: 0.45, v: 0.35, tier: 1),
+                (u: 0.85, v: 0.35, tier: 2),
+                (u: 0.85, v: -0.45, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7),
+                (7, 8), (8, 9), (9, 10), (10, 11), (11, 0),
+            ],
+        ),
+        "Flame": (
+            title: "The Flame",
+            note: "Rising three-tongued fire over a hearth base",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.0, v: 0.9, tier: 2),
+                (u: -0.35, v: 0.35, tier: 1),
+                (u: 0.35, v: 0.4, tier: 1),
+                (u: -0.55, v: -0.15, tier: 1),
+                (u: 0.55, v: -0.15, tier: 1),
+                (u: -0.25, v: -0.75, tier: 2),
+                (u: 0.25, v: -0.75, tier: 2),
+                (u: 0.0, v: -0.15, tier: 1),
+            ],
+            edges: [
+                (0, 1), (0, 2), (1, 3), (2, 4), (3, 5), (4, 6), (5, 6),
+                (5, 7), (6, 7), (7, 0),
+            ],
+        ),
+        "Sprait": (
+            title: "The Sprait",
+            note: "Darting twin-winged sprite / willow spark",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.0, v: 0.45, tier: 2),
+                (u: -0.65, v: 0.65, tier: 1),
+                (u: -0.45, v: 0.1, tier: 1),
+                (u: 0.65, v: 0.65, tier: 1),
+                (u: 0.45, v: 0.1, tier: 1),
+                (u: 0.0, v: -0.05, tier: 2),
+                (u: -0.35, v: -0.55, tier: 1),
+                (u: 0.35, v: -0.55, tier: 1),
+                (u: 0.0, v: -0.8, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 0), (0, 3), (3, 4), (4, 0), (0, 5),
+                (5, 6), (5, 7), (5, 8),
+            ],
+        ),
+        "Bastion": (
+            title: "The Bastion",
+            note: "Five-pointed star fortress / shield keep",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.0, v: 0.85, tier: 2),
+                (u: 0.75, v: 0.3, tier: 2),
+                (u: 0.5, v: -0.7, tier: 1),
+                (u: -0.5, v: -0.7, tier: 1),
+                (u: -0.75, v: 0.3, tier: 2),
+                (u: 0.0, v: 0.1, tier: 2),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 3), (3, 4), (4, 0), (0, 5), (1, 5),
+                (4, 5),
+            ],
+        ),
+        "Acolyte": (
+            title: "The Acolyte",
+            note: "Kneeling figure holding an elevated chalice/lantern",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: -0.25, v: 0.75, tier: 2),
+                (u: -0.35, v: 0.3, tier: 1),
+                (u: 0.05, v: 0.25, tier: 1),
+                (u: 0.45, v: 0.55, tier: 2),
+                (u: 0.3, v: 0.78, tier: 1),
+                (u: 0.62, v: 0.75, tier: 1),
+                (u: -0.4, v: -0.25, tier: 1),
+                (u: 0.0, v: -0.35, tier: 1),
+                (u: -0.6, v: -0.75, tier: 1),
+                (u: 0.2, v: -0.75, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 3), (4, 3), (3, 5), (1, 6), (6, 7),
+                (6, 8), (7, 9),
+            ],
+        ),
+        "Fox": (
+            title: "The Fox",
+            note: "Sharp ears, pointed snout, long sweeping brush tail",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.78, v: 0.25, tier: 2),
+                (u: 0.45, v: 0.55, tier: 1),
+                (u: 0.35, v: 0.8, tier: 1),
+                (u: 0.2, v: 0.45, tier: 1),
+                (u: -0.15, v: 0.2, tier: 2),
+                (u: -0.55, v: 0.15, tier: 1),
+                (u: -0.85, v: 0.35, tier: 2),
+                (u: -0.7, v: -0.05, tier: 1),
+                (u: -0.4, v: -0.55, tier: 1),
+                (u: 0.25, v: -0.5, tier: 1),
+            ],
+            edges: [
+                (0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6),
+                (6, 7), (7, 5), (4, 9), (5, 8),
+            ],
+        ),
+        "Hare": (
+            title: "The Hare",
+            note: "Twin tall ears and long leaping hind legs",
+            angular_radius_deg: 7.0, // PLACEHOLDER
+            stars: [
+                (u: 0.35, v: 0.9, tier: 1),
+                (u: 0.55, v: 0.82, tier: 1),
+                (u: 0.35, v: 0.4, tier: 2),
+                (u: 0.65, v: 0.25, tier: 1),
+                (u: 0.05, v: 0.1, tier: 2),
+                (u: -0.35, v: -0.1, tier: 1),
+                (u: -0.75, v: -0.55, tier: 2),
+                (u: -0.25, v: -0.6, tier: 1),
+                (u: 0.3, v: -0.45, tier: 1),
+            ],
+            edges: [
+                (0, 2), (1, 2), (2, 3), (2, 4), (4, 5), (5, 6), (5, 7),
+                (4, 8),
+            ],
+        ),
+    },
+    // By their names in sky.rs. None is drawn yet.
+    minors: {},
+)
