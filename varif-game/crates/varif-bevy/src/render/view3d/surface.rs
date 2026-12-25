@@ -325,6 +325,22 @@ pub const GLITTER_COS: f32 = 0.9;
 /// How many times likelier a glint is on the glitter path. PLACEHOLDER.
 pub const GLITTER_BOOST: u32 = 8;
 
+/// Distance (metres) at which textured terrain starts calming toward its
+/// flat swatch. PLACEHOLDER, mirrored in `surface.wesl`.
+pub const CALM_NEAR_M: f32 = 14.0;
+/// Distance (metres) at which the calm-down reaches [`CALM_STRENGTH`].
+pub const CALM_FAR_M: f32 = 45.0;
+/// Peak blend of sampled albedo toward the flat swatch, and of the
+/// tangent-space normal toward `(0, 0, 1)`.
+pub const CALM_STRENGTH: f32 = 0.65;
+
+/// `distance_calm` in `surface.wesl`: 0 inside [`CALM_NEAR_M`], then a
+/// smoothstep up to [`CALM_STRENGTH`] at [`CALM_FAR_M`].
+pub fn distance_calm(dist: f32) -> f32 {
+    let t = ((dist - CALM_NEAR_M) / (CALM_FAR_M - CALM_NEAR_M)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t) * CALM_STRENGTH
+}
+
 /// The water's glints this frame: each water texel's chance in 256 to glint
 /// at each step, and the step (12 a second). Set by
 /// the small-life system (`small_life::update_small_life`).
@@ -906,6 +922,31 @@ mod tests {
         assert_eq!(grazing, palette.shift(plain, 1));
     }
 
+    /// Close-up textured ground stays uncalmed; past 45 m the blend is 0.65.
+    #[test]
+    fn distance_calm_is_off_close_up_and_peaks_past_45m() {
+        assert_eq!(distance_calm(0.0), 0.0);
+        assert_eq!(distance_calm(CALM_NEAR_M), 0.0);
+        assert!((distance_calm(CALM_FAR_M) - CALM_STRENGTH).abs() < 1e-6);
+        assert!((distance_calm(80.0) - CALM_STRENGTH).abs() < 1e-6);
+        let mid = distance_calm(0.5 * (CALM_NEAR_M + CALM_FAR_M));
+        assert!(mid > 0.0 && mid < CALM_STRENGTH, "{mid}");
+        let src = SURFACE_SHADER_SOURCE;
+        for (name, value) in [
+            ("CALM_NEAR_M", CALM_NEAR_M),
+            ("CALM_FAR_M", CALM_FAR_M),
+            ("CALM_STRENGTH", CALM_STRENGTH),
+        ] {
+            let line = format!("const {name}: f32 = ");
+            let at = src.find(&line).expect(name) + line.len();
+            let text = &src[at..];
+            let shader: f32 = text[..text.find(';').unwrap()].parse().unwrap();
+            assert_eq!(shader, value, "{name}");
+        }
+        assert!(src.contains("smoothstep(CALM_NEAR_M, CALM_FAR_M, dist) * CALM_STRENGTH"));
+        assert!(src.contains("mix(sampled_normal_ts, vec3<f32>(0.0, 0.0, 1.0), calm)"));
+    }
+
     /// The shader's water constants are the CPU's.
     #[test]
     fn the_shader_has_the_water_constants() {
@@ -1046,7 +1087,7 @@ mod tests {
             d.abs().max_element()
         };
         for normal in [Vec3::Y, Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z] {
-            for tile_size in [2.5, 3.0, 6.0] {
+            for tile_size in [2.5, 3.0, 6.0, 8.0] {
                 let pos_a = Vec3::new(11.3, 4.7, -8.2);
                 let pos_b = pos_a + delta;
                 let uv_a = world_surface_uv(

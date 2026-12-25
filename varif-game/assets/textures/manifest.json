@@ -2735,47 +2735,40 @@
         "Limestone / sandstone (extension)"
       ],
       "locked_ramp_colour_count": 14,
-      "unique_colour_count": 5,
+      "unique_colour_count": 4,
       "colours_used": [
         {
           "hex": "#BA9974",
           "name": "Ornament Gold",
           "ramp": "Gold / bronze",
-          "pixels": 11659,
-          "share": 0.7116
+          "pixels": 14642,
+          "share": 0.8937
         },
         {
           "hex": "#927955",
           "name": "Sun Stone",
           "ramp": "Warm stone / sand",
-          "pixels": 2570,
-          "share": 0.1569
+          "pixels": 1393,
+          "share": 0.0850
         },
         {
           "hex": "#BFA991",
           "name": "Lime Lit",
           "ramp": "Limestone / sandstone (extension)",
-          "pixels": 1932,
-          "share": 0.1179
+          "pixels": 310,
+          "share": 0.0189
         },
         {
           "hex": "#8C6F45",
           "name": "Straw Mid",
           "ramp": "Dry grass / straw",
-          "pixels": 204,
-          "share": 0.0125
-        },
-        {
-          "hex": "#665741",
-          "name": "Sandstone",
-          "ramp": "Warm stone / sand",
-          "pixels": 19,
-          "share": 0.0012
+          "pixels": 39,
+          "share": 0.0024
         }
       ],
       "palette_v2_3_compliant": true,
       "normal_source": "withered_grass_nor_gl_1k.exr",
-      "normal_max_unit_length_error_8bit": 0.0046,
+      "normal_max_unit_length_error_8bit": 0.0044,
       "roughness_source": "withered_grass_rough_1k.exr",
       "files": {
         "albedo": "withered_grass/withered_grass_albedo_128.png",
@@ -2789,12 +2782,12 @@
           0.93
         ],
         "albedo_128": [
-          1.0,
-          0.7
+          0.93,
+          0.94
         ],
         "normal_128": [
           1.01,
-          1.08
+          1.07
         ]
       }
     }
