@@ -10,9 +10,12 @@
 // face-projected down cliffs and walls), builds a tangent frame from world
 // axes, and samples the palette-exact sRGB albedo (nearest), OpenGL +Y normal
 // (linear), and greyscale roughness (linear, clamped to >= 0.35), plus subtle
-// world-space macro variation. When `tex_layer == 0` (or no textures are
-// active), it falls back to the flat palette swatch and world-anchored ramp
-// noise. Bevy's PBR lighting stays layered on top (D12/D19).
+// world-space macro variation. From 14 m to 45 m the sampled albedo blends
+// toward the surface's flat palette swatch and the tangent-space normal
+// toward (0, 0, 1), so mid-distance nearest-neighbour texels stop shimmering
+// while close-up ground stays sharp. When `tex_layer == 0` (or no textures
+// are active), it falls back to the flat palette swatch and world-anchored
+// ramp noise. Bevy's PBR lighting stays layered on top (D12/D19).
 
 import bevy_pbr::render::forward_io::{FragmentOutput, VertexOutput};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
@@ -79,6 +82,13 @@ const GRAZING_SIN: f32 = 0.2;
 const GLINT_REACH: f32 = 150.0;
 const GLITTER_COS: f32 = 0.9;
 const GLITTER_BOOST: u32 = 8u;
+
+// Distance calm-down for textured terrain: none inside CALM_NEAR_M, then
+// smoothstep up to CALM_STRENGTH at CALM_FAR_M. PLACEHOLDERs, mirrored in
+// surface.rs.
+const CALM_NEAR_M: f32 = 14.0;
+const CALM_FAR_M: f32 = 45.0;
+const CALM_STRENGTH: f32 = 0.65;
 
 // The rows of `finishes`, mirrored in surface.rs. The terrain's surface ids,
 // 1 to 8, are the first rows; its skirt, 9, is cliff.
@@ -197,6 +207,12 @@ fn cloud_level(at: vec2<i32>, seed: u32, edges: vec3<f32>) -> u32 {
 }
 
 // --- End of clouds. ---
+
+// How far a textured fragment calms toward its flat swatch and a +Z normal.
+fn distance_calm(world_pos: vec3<f32>) -> f32 {
+    let dist = length(surface.eye.xyz - world_pos);
+    return smoothstep(CALM_NEAR_M, CALM_FAR_M, dist) * CALM_STRENGTH;
+}
 
 // Low-frequency world-anchored variation in [-1, 1] to hide tiling repetition.
 fn macro_variation(world_pos: vec3<f32>) -> f32 {
@@ -352,6 +368,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let n_tex = textureSampleLevel(normal_textures, normal_sampler, frame.uv, layer, 0.0).xyz;
         sampled_normal_ts = n_tex * 2.0 - vec3<f32>(1.0);
         sampled_roughness = textureSampleLevel(roughness_textures, roughness_sampler, frame.uv, layer, 0.0).r;
+
+        // Mid-distance: fold nearest-neighbour texels into the flat swatch
+        // and flatten the normal so 640x360 ground stops shimmering.
+        let calm = distance_calm(in.world_position.xyz);
+        if calm > 0.0 {
+            let swatch = pixel_base(in, surf_flags & ~FLAG_GROUND_NOISE);
+            base_rgb = mix(base_rgb, swatch, calm);
+            sampled_normal_ts = normalize(mix(sampled_normal_ts, vec3<f32>(0.0, 0.0, 1.0), calm));
+        }
     } else {
         base_rgb = pixel_base(in, surf_flags);
     }

@@ -375,6 +375,8 @@ impl TerrainTextureLookup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::palette::Palette;
+    use std::collections::BTreeSet;
 
     #[test]
     fn built_in_textures_build_32_layer_gpu_arrays_with_expected_formats_and_samplers() {
@@ -384,6 +386,18 @@ mod tests {
 
         assert_eq!(gpu.layer_count, 32);
         assert!((gpu.macro_strength - 0.08).abs() < 1e-6);
+        assert_eq!(
+            mapping.tile_sizes_m[mapping.layer_of("withered_grass").unwrap()],
+            8.0
+        );
+        assert_eq!(
+            mapping.tile_sizes_m[mapping.layer_of("cliff_side").unwrap()],
+            8.0
+        );
+        assert_eq!(
+            mapping.tile_sizes_m[mapping.layer_of("rocky_trail_02").unwrap()],
+            3.0
+        );
 
         let albedo = images.get(&gpu.albedo).unwrap();
         assert_eq!(albedo.texture_descriptor.size.width, 128);
@@ -431,6 +445,27 @@ mod tests {
             }
             other => panic!("expected explicit descriptor sampler, got {other:?}"),
         }
+    }
+
+    /// The swapped withered-grass albedo is the despeckled 4-colour map.
+    #[test]
+    fn withered_grass_albedo_is_four_palette_v24_colours() {
+        let palette = Palette::bundled();
+        let &(_, albedo_png, _, _) = EMBEDDED_TEXTURES
+            .iter()
+            .find(|(slug, _, _, _)| *slug == "withered_grass")
+            .expect("withered_grass is embedded");
+        let rgba = decode_rgba8(albedo_png, true, TERRAIN_TEXTURE_SIDE);
+        let mut unique = BTreeSet::new();
+        for px in rgba.as_chunks::<4>().0 {
+            let rgb = [px[0], px[1], px[2]];
+            assert!(
+                palette.swatches.iter().any(|s| s.rgb == rgb),
+                "off-palette {rgb:?}"
+            );
+            unique.insert(rgb);
+        }
+        assert_eq!(unique.len(), 4, "{unique:?}");
     }
 
     #[test]
