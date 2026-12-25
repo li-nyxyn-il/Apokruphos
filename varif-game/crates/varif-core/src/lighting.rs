@@ -97,10 +97,15 @@ pub struct LightingKey {
 /// The stars' colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StarLook {
-    pub colour: Rgb,
+    /// The heart of a figure's main stars.
+    pub primary: Rgb,
+    /// The rest of a figure's stars, and the points of its main ones.
+    pub secondary: Rgb,
+    /// The stars that belong to no figure, from the commonest to the rarest.
+    pub field: [Rgb; 3],
     /// The colour a twinkling star turns to and from.
     pub twinkle_colour: Rgb,
-    /// How many of the stars twinkle, 0 to 1.
+    /// How many of the secondary stars twinkle, 0 to 1.
     pub twinkle_share: f32,
 }
 
@@ -260,7 +265,9 @@ struct RawMoonless {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawStars {
-    color: String,
+    primary: String,
+    secondary: String,
+    field: [String; 3],
     twinkle_color: String,
     twinkle_share: f32,
 }
@@ -297,7 +304,13 @@ pub fn parse_lighting(text: &str) -> Result<LightingFile, LightingError> {
         keys,
         moonless_illuminance: at_least_0("moonless.sun_illuminance", raw.moonless.sun_illuminance)?,
         stars: StarLook {
-            colour: colour("stars.color", &raw.stars.color)?,
+            primary: colour("stars.primary", &raw.stars.primary)?,
+            secondary: colour("stars.secondary", &raw.stars.secondary)?,
+            field: {
+                let [common, some, rare] = &raw.stars.field;
+                let field = |rgb: &str| colour("stars.field", rgb);
+                [field(common)?, field(some)?, field(rare)?]
+            },
             twinkle_colour: colour("stars.twinkle_color", &raw.stars.twinkle_color)?,
             twinkle_share: share("stars.twinkle_share", raw.stars.twinkle_share)?,
         },

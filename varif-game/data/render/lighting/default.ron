@@ -81,8 +81,17 @@
     },
     // A night with no moon up has only the party's own lights.
     moonless: (sun_illuminance: 0.0),
-    // Star Red, turning to Signal Red and back.
-    stars: (color: "#E81F1F", twinkle_color: "#A61313", twinkle_share: 0.1),
+    stars: (
+        // A constellation's main stars: Star Red, with Signal Red points.
+        primary: "#E81F1F",
+        // Its other stars: Signal Red. A few turn to Crimson Dusk and back.
+        secondary: "#A61313",
+        twinkle_color: "#680A0A",
+        twinkle_share: 0.1,
+        // The stars between, from the commonest to the rarest: Dried Blood,
+        // Crimson Dusk and Signal Red.
+        field: ("#3A0504", "#680A0A", "#A61313"),
+    ),
     // Lamp Gold, shaded with Sunset Mid.
     moon: (disc: "#BE8B54", shade: "#BB6222"),
 )

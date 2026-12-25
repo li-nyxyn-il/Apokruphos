@@ -894,7 +894,7 @@ mod tests {
     fn stars_never_bloom() {
         let file = file();
         let starts = BLOOM_THRESHOLD * (1.0 - BLOOM_SOFTNESS);
-        for rgb in [file.stars.colour, file.stars.twinkle_colour, file.moon.disc] {
+        for rgb in [file.stars.primary, file.stars.secondary, file.moon.disc] {
             assert!(linear(rgb).max_element() < starts, "{rgb:?}");
         }
     }

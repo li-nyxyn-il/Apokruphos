@@ -41,9 +41,8 @@ struct EffectsUniform {
     // The region's sun colour (step 59): its ramp row and place along it.
     sun_row: u32,
     sun_pos: f32,
-    star_count: u32,
-    // xyz: a star's direction; w: how far it is turned to `star_twinkle`.
-    stars: array<vec4<f32>, 36>,
+    // How much of the stars shows, 0 to 1.
+    star_show: f32,
     // Chimney smoke (step 61). xyz: a smoking chimney's top.
     smokes: array<vec4<f32>, 3>,
     // xyz: the smoke's drift across a metre up; w: how high it rises.
@@ -56,9 +55,6 @@ struct EffectsUniform {
     moon_dir: vec4<f32>,
     moon_disc: vec4<f32>,
     moon_shade: vec4<f32>,
-    // w: how much of the stars shows.
-    star_colour: vec4<f32>,
-    star_twinkle: vec4<f32>,
     // The cloud deck (step H1). xy: added to a texel from the view's origin,
     // the deck's texel over it; z: its seed's bits.
     cloud_at: vec4<i32>,
@@ -81,6 +77,9 @@ var id_tex: texture_2d<u32>;
 var surface_tex: texture_2d<f32>;
 @group(0) @binding(5)
 var effects_tex: texture_2d<f32>;
+// The night's stars, drawn by `star_pass.wesl`: 1 in alpha where one is.
+@group(0) @binding(6)
+var stars_tex: texture_2d<f32>;
 
 const SKY_TOP: f32 = 1.0471976; // 60 degrees: the zenith colour is reached here.
 const SKY_LEVELS: f32 = 16.0;
@@ -143,26 +142,14 @@ fn sun_colour() -> vec3<f32> {
     return ramp_colour(fx.sun_row, fx.sun_pos);
 }
 
-// The sky `base` at `pixel` with the star there, if any, over it. A star is
-// the one pixel its direction falls in, never more, and the moon hides it.
-fn stars_over(base: vec3<f32>, pixel: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
-    if fx.star_colour.w <= 0.0 {
+// The sky `base` with the star drawn at `pixel`, if any, over it. None shows
+// over the moon's disc, lit or dark.
+fn stars_over(base: vec3<f32>, pixel: vec2<i32>, dir: vec3<f32>) -> vec3<f32> {
+    if fx.star_show <= 0.0 || dot(dir, fx.moon_dir.xyz) > cos(MOON_RADIUS) {
         return base;
     }
-    for (var i = 0u; i < min(fx.star_count, 36u); i = i + 1u) {
-        let s = fx.stars[i];
-        let v = (vec4<f32>(s.xyz, 0.0) * fx.world_from_view).xyz;
-        if v.z > -1e-4 || dot(s.xyz, fx.moon_dir.xyz) > cos(MOON_RADIUS) {
-            continue;
-        }
-        let ndc = vec2<f32>(v.x / fx.view_from_clip[0][0], v.y / fx.view_from_clip[1][1]) / -v.z;
-        let at = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * vec2<f32>(dims);
-        if all(vec2<i32>(floor(at)) == pixel) {
-            let star = mix(fx.star_colour.rgb, fx.star_twinkle.rgb, s.w);
-            return mix(base, star, fx.star_colour.w);
-        }
-    }
-    return base;
+    let star = textureLoad(stars_tex, pixel, 0);
+    return mix(base, star.rgb, star.a * fx.star_show);
 }
 
 // The sky `base` along `dir` with the moon over it: a ball lit from where the
@@ -516,7 +503,7 @@ fn composite_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let ray = pixel_ray(p, dims, textureLoad(depth_tex, p, 0));
     var base: vec3<f32>;
     if id == 0u {
-        base = clouds_over(stars_over(sky(ray.dir), p, dims), ray);
+        base = clouds_over(stars_over(sky(ray.dir), p, ray.dir), ray);
     } else {
         base = haze(textureLoad(surface_tex, p, 0).rgb, ray.surface, ray.dir);
     }

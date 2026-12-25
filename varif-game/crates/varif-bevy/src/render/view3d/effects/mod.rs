@@ -10,8 +10,8 @@
 //! - **Composite.** After the outline pass: the sky dome where
 //!   ID is 0 (the lighting key's two sky colours in bands, 2 × 2 ordered
 //!   dither anchored to the dome (D13), then the moon by its phase, the stars
-//!   a pixel each, or the sun disc and glow, then the cloud deck
-//!   ([`super::clouds`]) in front of them all), 4 undithered distance-haze
+//!   ([`super::star_pass`] draws them), or the sun disc and glow, then the
+//!   cloud deck ([`super::clouds`]) in front of them all), 4 undithered haze
 //!   bands on surfaces, and the EFFECTS target over that. The result stays
 //!   HDR: Bevy's bloom and tone curve run after it ([`super::lighting`]).
 //! - **Colours.** The sky, the air, the moon and the stars take the lighting
@@ -53,7 +53,7 @@ use super::local_lights::{light_tick, LocalLights};
 use super::params::{GroundView, PassInputs, ViewHolders};
 use super::post::SurfacePostSet;
 use super::rig::{feet_height, feet_position};
-use super::sky_light::{SkyLight, Star, MAX_STARS};
+use super::sky_light::SkyLight;
 use super::small_life::{smoke_lean, town_chimneys, Chimney, CHIMNEY_LIFT, MAX_SMOKES};
 use super::surface::{SurfaceLighting, TERRAIN_TEXELS_PER_METRE};
 use super::talk::Looking;
@@ -99,9 +99,6 @@ pub const MOON_GLOW_STRENGTH: f32 = 0.15;
 /// The moon is in its shade colour where the sun lights it less than this,
 /// 0 at the edge of the dark to 1 facing the sun. PLACEHOLDER.
 pub const MOON_SHADE: f32 = 0.45;
-/// Flicker steps a twinkling star takes to its twinkle colour and back: a
-/// second. PLACEHOLDER.
-pub const TWINKLE_STEPS: u32 = 12;
 /// Effect alpha, but for the fog's, is posterised to this many steps (spec §1.2, Proposed).
 pub const ALPHA_STEPS: f32 = 6.0;
 /// Samples along a ray through each volume.
@@ -139,19 +136,6 @@ pub const SMOKE_RISE_PER_STEP: f32 = 0.1;
 pub const SMOKE_DENSITY: f32 = 1.5;
 /// Smoke's colour as a share of the fog's. PLACEHOLDER.
 pub const SMOKE_SHADE: f32 = 0.6;
-
-/// How far `star` is turned to its twinkle colour at flicker step `step`, 0
-/// to 1: always 0 but for the `share` of the stars that twinkle, each with a
-/// beat of its own.
-pub fn twinkle(star: &Star, step: u32, share: f32) -> f32 {
-    let hash = hash_u32(star.seed.wrapping_mul(0x9e37_79b1) ^ 0x5bd1_e995);
-    if (hash % 1_000) as f32 >= share * 1_000.0 {
-        return 0.0;
-    }
-    let at = step.wrapping_add(hash / 1_000) % TWINKLE_STEPS;
-    let half = TWINKLE_STEPS / 2;
-    1.0 - at.abs_diff(half) as f32 / half as f32
-}
 
 /// The haze's edges and amounts with `far_levels` of far terrain drawn: the
 /// weather's own `bands` when that is all of them, or else drawn in to hide
@@ -269,9 +253,6 @@ pub struct EffectsFrame {
     pub rows: EffectRows,
     /// The sun colour's place along its ramp ([`EffectRows::sun_pos`]).
     pub sun_pos: f32,
-    /// The night's stars (step 59); none by day. Each with how far it is
-    /// turned to its twinkle colour ([`twinkle`]).
-    pub stars: Vec<(Vec3, f32)>,
     /// The haze band edges in metres, by the weather's visibility (step 60)
     /// and the render distance ([`haze_to`]).
     pub haze_bands: [f32; 4],
@@ -280,8 +261,6 @@ pub struct EffectsFrame {
     pub smokes: Vec<Vec3>,
     /// The colours of the sky and the air, and what shows in the sky.
     pub light: LightingState,
-    /// The stars' colour and their twinkle colour, linear.
-    pub star_colours: [Vec3; 2],
     /// The moon's disc and its shade, linear.
     pub moon_colours: [Vec3; 2],
     /// How far the smoke drifts across for each metre up (step 61).
@@ -332,9 +311,8 @@ pub struct EffectsUniform {
     pub torch_row: u32,
     pub sun_row: u32,
     pub sun_pos: f32,
-    pub star_count: u32,
-    /// xyz: a star's direction; w: how far it is turned to `star_twinkle`.
-    pub stars: [Vec4; MAX_STARS],
+    /// How much of the stars shows, 0 to 1.
+    pub star_show: f32,
     /// xyz: a smoking chimney's top; w unused.
     pub smokes: [Vec4; MAX_SMOKES],
     /// xyz: the smoke's drift across a metre up; w: how high it rises.
@@ -347,9 +325,6 @@ pub struct EffectsUniform {
     pub moon_dir: Vec4,
     pub moon_disc: Vec4,
     pub moon_shade: Vec4,
-    /// w: how much of the stars shows.
-    pub star_colour: Vec4,
-    pub star_twinkle: Vec4,
     /// xy: added to a texel from the view's origin, the cloud deck's texel
     /// over it; z: the deck's seed.
     pub cloud_at: IVec4,
@@ -365,10 +340,6 @@ impl EffectsUniform {
             Some((lo, hi, density)) => (lo.extend(density), hi.extend(1.0)),
             None => (Vec4::ZERO, Vec4::ZERO),
         };
-        let mut stars = [Vec4::ZERO; MAX_STARS];
-        for (slot, star) in stars.iter_mut().zip(&frame.stars) {
-            *slot = star.0.extend(star.1);
-        }
         let mut smokes = [Vec4::ZERO; MAX_SMOKES];
         for (slot, top) in smokes.iter_mut().zip(&frame.smokes) {
             *slot = top.extend(1.0);
@@ -396,8 +367,7 @@ impl EffectsUniform {
             torch_row: frame.rows.torch,
             sun_row: frame.rows.sun,
             sun_pos: frame.sun_pos,
-            star_count: frame.stars.len().min(MAX_STARS) as u32,
-            stars,
+            star_show: light.star_show,
             smokes,
             smoke_lean: frame.smoke_lean.extend(SMOKE_HEIGHT),
             sky_zenith: light.look.sky_zenith.extend(1.0),
@@ -406,8 +376,6 @@ impl EffectsUniform {
             moon_dir: light.moon_dir.extend(light.moon_show),
             moon_disc: frame.moon_colours[0].extend(1.0),
             moon_shade: frame.moon_colours[1].extend(1.0),
-            star_colour: frame.star_colours[0].extend(light.star_show),
-            star_twinkle: frame.star_colours[1].extend(1.0),
             cloud_at: frame
                 .clouds
                 .map_or(IVec4::ZERO, |c| c.overhead.extend(c.seed as i32).extend(0)),

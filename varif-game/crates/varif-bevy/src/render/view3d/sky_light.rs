@@ -17,8 +17,9 @@
 //!   ([`Region::sun_colour`](varif_core::Region::sun_colour)), as a ramp
 //!   and a step, for the sun disc and for the haze and fog tint (D19).
 //! - **Stars**: at night, the core's [`Sky`] for the night (its four
-//!   Akstada and ten minors), each a few fixed points on the dome, turning
-//!   with sidereal time.
+//!   Akstada and ten minors), each a few fixed points on the celestial
+//!   sphere, which turns with sidereal time ([`sky_turn`]). The field of
+//!   stars behind them is [`background_stars`].
 //! - **Torches** light below [`TORCHES_BELOW_MDEG`], from dusk to dawn.
 //!
 //! - **Weather** (step 60): the core's visual weather for the party's
@@ -32,7 +33,7 @@
 
 use bevy::prelude::*;
 use varif_core::{
-    absolute_hour, moon_at, sun_at, Akstada, Climates, Moon, Sky, SkyState, Sun, Visibility,
+    absolute_hour, moon_at, sun_at, Akstada, Climates, Moon, Rng, Sky, SkyState, Sun, Visibility,
     Weather, World, WorldTime, DAYS_PER_YEAR, DEFAULT_LATITUDE_MDEG, DEFAULT_SUN_COLOUR,
     MINUTES_PER_DAY,
 };
@@ -87,17 +88,27 @@ pub const MAJOR_POINTS: u32 = 4;
 /// Points a minor constellation is drawn with (PLACEHOLDER).
 pub const MINOR_POINTS: u32 = 2;
 
-/// Stars on the dome at most: four Akstada and ten minors.
-pub const MAX_STARS: usize = (varif_core::MAJORS_PER_NIGHT as u32 * MAJOR_POINTS
-    + varif_core::MINORS_PER_NIGHT as u32 * MINOR_POINTS) as usize;
+/// Mixed into the game's seed, so the field is no other stream of its.
+const FIELD_SALT: u64 = 0xF1E1_D57A_2500_0001;
 
-/// A star on the dome: its direction in the view's frame (x east, y up,
-/// z south) and whether it is an Akstada's.
+/// How bright a star is, from the faintest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Brightness {
+    /// One that belongs to no constellation.
+    Field,
+    Secondary,
+    /// One of the main stars of an Akstada.
+    Primary,
+}
+
+/// A star: its place on the celestial sphere ([`celestial`]), which
+/// [`sky_turn`] brings into the view's frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Star {
     pub dir: Vec3,
-    pub major: bool,
-    /// A number of its own, the same every night, for its twinkle.
+    pub brightness: Brightness,
+    /// A number of its own, the same every night, for its twinkle and, in
+    /// the field, its colour.
     pub seed: u32,
 }
 
@@ -123,8 +134,10 @@ pub struct SkyLight {
     /// The region's sun colour, by palette colour name.
     pub sun_colour: String,
     pub torches_lit: bool,
-    /// The night's stars; none by day or under cloud.
+    /// The stars of the night's constellations; none by day or under cloud.
     pub stars: Vec<Star>,
+    /// The turn of the celestial sphere, into the view's frame.
+    pub sky_turn: Mat3,
     /// The hour's weather, when the climates are known.
     pub weather: Option<Weather>,
     /// The haze band edges for the weather's visibility, in metres.
@@ -179,7 +192,7 @@ impl SkyLight {
         let step = stepped(time);
         let mode = light_mode(sun);
         let stars = if mode == LightMode::Night {
-            stars(sky, time, latitude_mdeg)
+            stars(sky)
         } else {
             Vec::new()
         };
@@ -195,6 +208,7 @@ impl SkyLight {
             sun_colour: sun_colour.to_string(),
             torches_lit: sun.elevation_mdeg < TORCHES_BELOW_MDEG,
             stars,
+            sky_turn: sky_turn(sidereal_degrees(time), latitude_mdeg),
             weather: None,
             haze_bands: haze_bands(Visibility::Clear),
             cloud_seed: 0,
@@ -284,47 +298,78 @@ pub fn constellation_points(id: u32, points: u32) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// Where a point of the celestial sphere stands, as a direction in the
-/// view's frame, with the sky turned to `sidereal` degrees at
-/// `latitude_mdeg`.
-pub fn star_vector(ra: f32, dec: f32, sidereal: f32, latitude_mdeg: i32) -> Vec3 {
+/// A point of the celestial sphere: `x` toward right ascension 0 on the
+/// equator, `y` toward 90 and `z` toward the pole. Both in degrees.
+pub fn celestial(ra: f32, dec: f32) -> Vec3 {
+    let ((ra_sin, ra_cos), (sin, cos)) = (ra.to_radians().sin_cos(), dec.to_radians().sin_cos());
+    Vec3::new(ra_cos * cos, ra_sin * cos, sin)
+}
+
+/// From the celestial sphere to the view's frame (x east, y up, z south),
+/// with the sky turned to `sidereal` degrees at `latitude_mdeg`.
+pub fn sky_turn(sidereal: f32, latitude_mdeg: i32) -> Mat3 {
     let lat = (latitude_mdeg as f32 / 1000.0).to_radians();
     let (east, north, up) = (Vec3::X, Vec3::NEG_Z, Vec3::Y);
     // The pole, and the equator's point on the meridian.
     let pole = north * lat.cos() + up * lat.sin();
     let meridian = -north * lat.sin() + up * lat.cos();
-    let hour = (sidereal - ra).to_radians();
-    let dec = dec.to_radians();
-    (pole * dec.sin() + (meridian * hour.cos() - east * hour.sin()) * dec.cos()).normalize()
+    let (sin, cos) = sidereal.to_radians().sin_cos();
+    Mat3::from_cols(
+        meridian * cos - east * sin,
+        meridian * sin + east * cos,
+        pole,
+    )
 }
 
-/// The night's stars at `time` and `latitude_mdeg`: each of `sky`'s
-/// Akstada as [`MAJOR_POINTS`] points and each minor as [`MINOR_POINTS`].
-pub fn stars(sky: &Sky, time: WorldTime, latitude_mdeg: i32) -> Vec<Star> {
-    let sidereal = sidereal_degrees(time);
+/// The `count` stars behind the constellations, spread evenly over the whole
+/// sphere: the same every night of a game.
+pub fn background_stars(seed: u64, count: u32) -> Vec<Star> {
+    let mut rng = Rng::new(seed ^ FIELD_SALT);
+    // 0 to 1, and never 1.
+    let mut unit = || (rng.next_u64() >> 40) as f32 / (1u32 << 24) as f32;
+    (0..count)
+        .map(|i| {
+            // Even in height is even over a sphere.
+            let (up, around) = (unit() * 2.0 - 1.0, unit() * std::f32::consts::TAU);
+            let out = (1.0 - up * up).sqrt();
+            Star {
+                dir: Vec3::new(out * around.cos(), out * around.sin(), up),
+                brightness: Brightness::Field,
+                seed: i,
+            }
+        })
+        .collect()
+}
+
+/// The stars of `sky`'s constellations: each Akstada as [`MAJOR_POINTS`]
+/// points, the first of them a main star, and each minor as [`MINOR_POINTS`].
+pub fn stars(sky: &Sky) -> Vec<Star> {
     let majors = sky.majors().iter().filter_map(|a| {
         Akstada::ALL
             .iter()
             .position(|b| b == a)
-            .map(|i| (i as u32, MAJOR_POINTS, true))
+            .map(|i| (i as u32, MAJOR_POINTS, Brightness::Primary))
     });
-    let minors = sky
-        .minors()
-        .iter()
-        .map(|m| (100 + u32::from(m.0), MINOR_POINTS, false));
+    let minors = sky.minors().iter().map(|m| {
+        let id = 100 + u32::from(m.0);
+        (id, MINOR_POINTS, Brightness::Secondary)
+    });
     majors
         .chain(minors)
-        .flat_map(|(id, points, major)| {
+        .flat_map(|(id, points, first)| {
             constellation_points(id, points)
                 .into_iter()
                 .zip(0..)
                 .map(move |((ra, dec), point)| Star {
-                    dir: star_vector(ra, dec, sidereal, latitude_mdeg),
-                    major,
+                    dir: celestial(ra, dec),
+                    brightness: if point == 0 {
+                        first
+                    } else {
+                        Brightness::Secondary
+                    },
                     seed: id * MAJOR_POINTS + point,
                 })
         })
-        .take(MAX_STARS)
         .collect()
 }
 
@@ -473,25 +518,50 @@ mod tests {
         let lat = DEFAULT_LATITUDE_MDEG;
         let sky = Sky::new(7);
         let night = SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky);
-        assert_eq!(night.stars.len(), MAX_STARS);
-        assert_eq!(night.stars.iter().filter(|s| s.major).count(), 16);
+        assert_eq!(night.stars.len(), 4 * 4 + 10 * 2);
+        let main = |s: &&Star| s.brightness == Brightness::Primary;
+        assert_eq!(night.stars.iter().filter(main).count(), 4);
         assert_eq!(
             night.stars,
             SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky).stars
         );
         // An hour on, a star on the meridian has moved west (toward -x).
-        let on_meridian = star_vector(30.0, 20.0, 30.0, lat);
-        let later = star_vector(30.0, 20.0, 45.0, lat);
+        let at_sidereal = |ra, dec, sidereal| sky_turn(sidereal, lat) * celestial(ra, dec);
+        let on_meridian = at_sidereal(30.0, 20.0, 30.0);
+        let later = at_sidereal(30.0, 20.0, 45.0);
         assert!(on_meridian.x.abs() < 1e-5 && later.x < -0.1);
         // The pole star stays put.
-        let pole = star_vector(0.0, 90.0, 0.0, lat);
-        assert!((pole - star_vector(0.0, 90.0, 200.0, lat)).length() < 1e-5);
+        let pole = at_sidereal(0.0, 90.0, 0.0);
+        assert!((pole - at_sidereal(0.0, 90.0, 200.0)).length() < 1e-5);
         assert!((pole.y - (45f32).to_radians().sin()).abs() < 1e-4 && pole.z < 0.0);
         // Another night shows another set.
         let mut next = sky.clone();
         next.turn();
         let other = SkyLight::at(at(101, 0, 0), lat, DEFAULT_SUN_COLOUR, &next);
         assert_ne!(night.stars, other.stars);
+    }
+
+    /// The field is the game's own, the same each time it is asked for, and
+    /// as thick in one part of the sky as in another.
+    #[test]
+    fn the_field_of_stars_is_even_and_the_games_own() {
+        let field = background_stars(7, 3_000);
+        assert_eq!(field.len(), 3_000);
+        assert_eq!(field, background_stars(7, 3_000));
+        assert_ne!(field, background_stars(8, 3_000));
+        for star in &field {
+            assert!((star.dir.length() - 1.0).abs() < 1e-4);
+            assert_eq!(star.brightness, Brightness::Field);
+        }
+        // Within 30 degrees of anywhere is 6.7% of the sphere: 201 stars.
+        for ra in [0.0, 90.0, 180.0, 270.0] {
+            for dec in [-90.0, -40.0, 0.0, 40.0, 90.0] {
+                let near = 30f32.to_radians().cos();
+                let here = celestial(ra, dec);
+                let count = field.iter().filter(|s| s.dir.dot(here) > near).count();
+                assert!((150..=255).contains(&count), "{ra} {dec}: {count}");
+            }
+        }
     }
 
     /// The world's clock sets the surfaces' mode and light: night at

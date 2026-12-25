@@ -93,12 +93,10 @@ fn scene_with(
         time_step: 7,
         rows: EffectRows::new(palette),
         sun_pos: 1.0,
-        stars: Vec::new(),
         haze_bands: HAZE_BANDS,
         haze_amounts: HAZE_AMOUNTS,
         smokes: Vec::new(),
         light: LightingState::clear_day(&keys().0),
-        star_colours: [keys().0.stars.colour, keys().0.stars.twinkle_colour].map(linear),
         moon_colours: [keys().0.moon.disc, keys().0.moon.shade].map(linear),
         smoke_lean: Vec3::ZERO,
         clouds: None,
@@ -120,6 +118,7 @@ fn scene_with(
         surface: vec![[0, 0, 0]; (W * H) as usize],
         id: vec![0; (W * H) as usize],
         depth: vec![0.0; (W * H) as usize],
+        stars: vec![Vec4::ZERO; (W * H) as usize],
     };
     for y in 0..H {
         for x in 0..W {
@@ -215,65 +214,64 @@ fn the_sun_disc_is_the_regions_colour() {
     assert_eq!(plain.sun_pos(&palette), 1.0);
 }
 
-/// Every star is one pixel, near the zenith as at the horizon, in Star Red
-/// or on its way to Signal Red, never brighter.
+/// A star shows in its own colour over the open sky, and not over a
+/// surface, the moon's disc or a cloud, nor where the stars are not out.
 #[test]
-fn each_star_is_one_red_pixel() {
+fn stars_lie_behind_the_moon_the_clouds_and_the_ground() {
     let palette = Palette::bundled();
-    let stars = vec![
-        (up(5.0, 12.0), 0.0),
-        (up(-8.0, 9.0), 1.0),
-        (up(-20.0, 5.0), 0.5),
-        // Behind the camera.
-        (up(180.0, 12.0), 0.0),
-        // Behind the moon.
-        (up(20.0, 10.0), 0.0),
-    ];
-    let (fx, input) = scene_with(&palette, 0.0, true, |frame| {
-        frame.light = night(up(20.0, 10.0));
-        frame.sun_dir = up(200.0, -10.0);
-        frame.stars = stars.clone();
-        frame.fires.clear();
-        frame.fog = None;
-    });
-    let output = fx.composite(&input);
-    let drawn: Vec<[u8; 3]> = output
-        .iter()
-        .filter(|p| p.sources & source::STAR != 0)
-        .map(|p| p.rgb)
-        .collect();
-    assert_eq!(drawn.len(), 3, "{drawn:?}");
-    assert!(drawn.contains(&[0xE8, 0x1F, 0x1F]));
-    assert!(drawn.contains(&[0xA6, 0x13, 0x13]));
-    assert!(drawn.iter().all(|c| c[0] <= 0xE8 && c[1] <= 0x1F));
-}
-
-/// About a tenth of the stars twinkle, in twelve steps a second to the other
-/// colour and back, and not all together; the rest never change.
-#[test]
-fn a_tenth_of_the_stars_twinkle() {
-    let star = |seed| Star {
-        dir: Vec3::Y,
-        major: false,
-        seed,
+    let red = linear([0xE8, 0x1F, 0x1F]);
+    let moon = up(0.0, 10.0);
+    // Every pixel of the target a star, so what hides them shows.
+    let drawn = |edit: &dyn Fn(&mut EffectsFrame)| {
+        let (fx, mut input) = scene_with(&palette, 0.0, true, |frame| {
+            frame.light = night(moon);
+            frame.sun_dir = up(200.0, -10.0);
+            frame.fires.clear();
+            frame.fog = None;
+            edit(frame);
+        });
+        input.stars.fill(red.extend(1.0));
+        let output = fx.composite(&input);
+        (fx, input, output)
     };
-    let beats: Vec<Vec<f32>> = (0..2_000)
-        .map(|seed| {
-            (0..24)
-                .map(|step| twinkle(&star(seed), step, 0.1))
-                .collect()
-        })
-        .collect();
-    let moving: Vec<_> = beats
-        .iter()
-        .filter(|b| b.iter().any(|&t| t > 0.0))
-        .collect();
-    assert!((150..250).contains(&moving.len()), "{}", moving.len());
-    for beat in &moving {
-        assert!(beat.contains(&0.0) && beat.contains(&1.0));
-        assert_eq!(beat[..12], beat[12..], "it repeats every second");
+    let (fx, input, output) = drawn(&|_| {});
+    let (mut open, mut behind) = (0, 0);
+    for (i, pixel) in output.iter().enumerate() {
+        let (x, y) = (i as u32 % W, i as u32 / W);
+        let away = fx.pixel_ray(x, y, W, H, 0.0).dir.angle_between(moon);
+        let is_star = pixel.sources & source::STAR != 0;
+        if input.id[i] != 0 {
+            assert!(!is_star, "over the ground");
+        } else if away < MOON_RADIUS_DEGREES.to_radians() * 0.99 {
+            assert!(!is_star, "over the moon");
+            behind += 1;
+        } else if away > MOON_RADIUS_DEGREES.to_radians() * 1.01 {
+            assert!(is_star);
+            assert_eq!(pixel.rgb, [0xE8, 0x1F, 0x1F]);
+            open += 1;
+        }
     }
-    assert!(moving.iter().any(|b| b[0] != moving[0][0]));
+    assert!(open > 1_000 && behind > 3, "{open} {behind}");
+
+    let (_, _, output) = drawn(&|frame| frame.light.star_show = 0.0);
+    assert!(output.iter().all(|p| p.sources & source::STAR == 0));
+
+    // A deck with no gaps hides them all but where it fades by the horizon.
+    let grey = Vec3::splat(0.1);
+    let (fx, _, output) = drawn(&|frame| {
+        frame.clouds = Some(CloudDeck {
+            overhead: IVec2::ZERO,
+            seed: 1,
+            edges: Vec4::new(-1.0, -1.0, -1.0, 1.0),
+            tones: [grey; 3],
+        });
+    });
+    for (i, pixel) in output.iter().enumerate() {
+        let (x, y) = (i as u32 % W, i as u32 / W);
+        if fx.pixel_ray(x, y, W, H, 0.0).dir.y > CLOUD_FADE[1] {
+            assert_eq!(pixel.rgb, grey.to_array().map(linear_to_srgb));
+        }
+    }
 }
 
 /// The moon's lit side faces the sun: all of it when full, half at the
@@ -428,12 +426,10 @@ fn the_smoke_moves_in_steps() {
     assert_ne!(draw(40), draw(43));
 }
 
-/// The shader's star and smoke arrays are as long as the CPU's, and
-/// its smoke constants are the CPU's.
+/// The shader's smoke array is as long as the CPU's, and its constants are
+/// the CPU's.
 #[test]
-fn the_shader_holds_every_star_and_smoke() {
-    assert!(EFFECTS_SHADER_SOURCE.contains(&format!("array<vec4<f32>, {MAX_STARS}>")));
-    assert!(EFFECTS_SHADER_SOURCE.contains(&format!("min(fx.star_count, {MAX_STARS}u)")));
+fn the_shader_holds_every_smoke_and_the_cpus_numbers() {
     assert!(EFFECTS_SHADER_SOURCE.contains(&format!("smokes: array<vec4<f32>, {MAX_SMOKES}>")));
     assert!(EFFECTS_SHADER_SOURCE.contains(&format!("min(fx.smoke_count, {MAX_SMOKES}u)")));
     for (name, value) in [
