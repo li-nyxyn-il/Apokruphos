@@ -318,6 +318,7 @@ pub(crate) fn steer_rig(
     holders: ViewHolders,
     world: Option<Res<GameWorld>>,
     pointer: Option<Res<super::look::PointerMode>>,
+    gaze: Option<Res<super::stargaze::Stargaze>>,
     mut rig: ResMut<CameraRig>,
 ) {
     let MouseAndKeys {
@@ -332,6 +333,10 @@ pub(crate) fn steer_rig(
     }
     // The fight camera has the keys and the wheel.
     if tactical.is_some_and(|view| view.engaged()) {
+        return;
+    }
+    // So does the look at the stars, and it leaves the rig alone.
+    if gaze.is_some_and(|gaze| gaze.is_open()) {
         return;
     }
     let fighting = world.as_ref().is_some_and(|world| world.0.fight.is_some());
@@ -424,10 +429,17 @@ pub(crate) fn place_camera(
         .or(*last_height);
     *last_height = height;
     let feet = feet_position(&focus, height.unwrap_or(0.0), *origin);
-    let (rig, mut fov) = looking.look();
-    let mut pose = pose(&rig, feet, |at| {
-        stream.and_then(|stream| ground_height(stream, *origin, at))
-    });
+    let (_, mut fov) = looking.look();
+    let pose_of = |rig: &CameraRig| {
+        pose(rig, feet, |at| {
+            stream.and_then(|stream| ground_height(stream, *origin, at))
+        })
+    };
+    let mut pose = pose_of(&looking.below().0);
+    // The look at the stars is from the party's own eyes.
+    if let Some((sky, share)) = looking.gaze().sight() {
+        pose = super::tactical::blend_pose(pose, pose_of(&sky), share);
+    }
     // A fight on the ground eases the camera to the fight view (step 52).
     if let Some(view) = tactical.as_deref().filter(|view| view.engaged()) {
         let centre = view.centre.unwrap_or(feet);

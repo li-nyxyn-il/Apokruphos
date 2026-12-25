@@ -17,6 +17,9 @@
         (key: "water", label: "Flask of water", item: (name: "Water", type: Water, weight: 1, value: 1, count: 1)),
         (key: "firewood", label: "Bundle of firewood", item: (name: "Wood", type: Wood, weight: 1, value: 1, count: 1)),
         (key: "tent", label: "Tent for two", item: (name: "Tent", type: Goods, weight: 8, value: 40, count: 1)),
+        // What the stars are read by (World::carries_star_chart). No stall
+        // has one yet. PLACEHOLDER: the price.
+        (key: "star-chart", label: "Star chart", item: (name: "Star Chart", type: Goods, weight: 1, value: 40, count: 1)),
         (key: "salt", label: "Measure of salt", item: (name: "Salt", type: Goods, weight: 1, value: 2, count: 1)),
         (key: "peppers", label: "Dried peppers", item: (name: "Dried Peppers", type: Goods, weight: 1, value: 8, count: 1)),
         (key: "timber", label: "Timber log", item: (name: "Timber Log", type: Goods, weight: 100, value: 200, count: 1)),

@@ -14,7 +14,7 @@
 //!   ([`FreeWalk::way`]), or, moved some other way, the way it last moved,
 //!   and keeps that heading when it stops. Jumps of more than [`TURN_REACH`] cells (a new
 //!   world, a road switched to) do not turn it.
-//! - **Hidden** in first person, on the strategy map, and while the fight
+//! - **Hidden** in first person, looking up at the stars, on the strategy map, and while the fight
 //!   camera has the view, where the fighters' capsules take over.
 //!
 //! PLACEHOLDER: the CC0 humanoid (step 49) replaces it. Everything here
@@ -27,6 +27,7 @@ use super::params::{GroundView, ViewHolders};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode};
 use super::surface::SurfaceObjectId;
 use super::tactical::painted;
+use super::talk::Looking;
 use crate::game::level::FreeWalk;
 
 /// The capsule's radius and full height, in metres. PLACEHOLDER until the
@@ -119,7 +120,7 @@ pub(crate) fn place_party_model(
     view: GroundView,
     holders: ViewHolders,
     // How the camera sees the party, and how the player walks it.
-    (rig, walk): (Res<CameraRig>, Option<Res<FreeWalk>>),
+    (looking, walk): (Looking, Option<Res<FreeWalk>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut models: Query<(&mut Transform, &mut Visibility), With<PartyModel>>,
     mut facing: Local<Facing>,
@@ -176,7 +177,7 @@ pub(crate) fn place_party_model(
     let fighting = tactical.is_some_and(|view| view.engaged());
     let on_map = strategy.is_some_and(|s| s.active);
     let wanted = match (focus, origin) {
-        (Some(focus), Some(origin)) if shown(&rig, on_map, fighting) => {
+        (Some(focus), Some(origin)) if shown(&looking.look().0, on_map, fighting) => {
             let way = walk.as_deref().and_then(|walk| walk.way);
             facing.turn(way, (focus.cell, focus.offset));
             let height = stream

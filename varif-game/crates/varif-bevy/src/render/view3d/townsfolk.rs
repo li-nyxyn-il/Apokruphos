@@ -480,7 +480,7 @@ fn offer_talks(
     let (rig, fov) = looking.look();
     let rays = tapped.rays(fov);
     let busy = queue.is_some_and(|queue| queue.0.busy());
-    let free = gate.may_look() && !busy;
+    let free = gate.may_look() && !busy && !looking.gaze().is_open();
     let mut offered = None;
     if let (Some(game), Some(focus), true) = (&game, focus, free && !models.is_empty()) {
         let world = &game.0;

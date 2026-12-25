@@ -78,6 +78,7 @@ pub mod sky_light;
 pub mod small_life;
 pub mod strategy;
 pub mod star_pass;
+pub mod stargaze;
 pub mod stream;
 pub mod surface;
 pub mod tactical;
@@ -196,7 +197,12 @@ impl Plugin for View3dPlugin {
                         strategy::spawn_strategy_hud,
                         strategy::use_strategy_gestures,
                         strategy::sync_parchment_layer,
-                        (talk::frame_talk, rig::place_camera).chain(),
+                        (
+                            talk::frame_talk,
+                            stargaze::follow_the_sky,
+                            rig::place_camera,
+                        )
+                            .chain(),
                         (
                             party_model::place_party_model,
                             mob_model::draw_mobs,
@@ -254,6 +260,7 @@ impl Plugin for View3dPlugin {
         );
 
         look::build_look(app);
+        stargaze::build_stargaze(app);
         compass::build_compass(app);
         townsfolk::build_talking(app);
         id_pass::build_id_pass(app);

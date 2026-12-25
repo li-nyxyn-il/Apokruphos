@@ -19,7 +19,10 @@ use crate::game::playback::PlaybackQueue;
 use crate::game::travel::{perform_actions, HudAction, MapOpen, NoRoomAt, OpenPages};
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
+use crate::render::palette::LightMode;
 use crate::render::view3d::rig::{CameraRig, RigMode};
+use crate::render::view3d::sky_light::SkyLight;
+use crate::render::view3d::stargaze::Stargaze;
 use crate::settings::Settings;
 
 /// A HUD box that a tap on the map should not go through.
@@ -78,6 +81,10 @@ pub struct HudState {
     pub three_d: bool,
     /// The 3D view walks the ground in first person.
     pub first_person: bool,
+    /// It is night, and the party on the ground has a Star Chart.
+    pub stars: bool,
+    /// The view is up at the stars. Only the button down shows.
+    pub gazing: bool,
     /// The party is at the krypt of a Beyond that has forsaken the player.
     pub penance: bool,
     /// The tongues that can be studied here today, in [`Tongue::ALL`]'s
@@ -127,6 +134,9 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         return false;
     }
     let idle = !state.busy;
+    if state.gazing {
+        return idle && action == HudAction::Stargaze;
+    }
     match action {
         HudAction::MakeCamp => idle && !state.camped,
         HudAction::Travel => idle && (!state.camped || state.can_leave_camp) && !state.outlined,
@@ -154,6 +164,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::Continue => state.card,
         HudAction::ToggleMap => idle && state.in_town,
         HudAction::NarrowView | HudAction::WidenView => idle && state.first_person,
+        HudAction::Stargaze => idle && state.stars,
         HudAction::Settings => idle && state.three_d,
         // Made on pages of their own.
         HudAction::Choose(_)
@@ -197,6 +208,7 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::Continue => "Continue",
         HudAction::NarrowView => "Narrower view",
         HudAction::WidenView => "Wider view",
+        HudAction::Stargaze => "Stargaze",
         HudAction::Pylgrym => "Pylgrym",
         HudAction::Settings => "Settings",
         // Worded on the pages that have them.
@@ -213,7 +225,7 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 26] = [
+const BAR: [HudAction; 27] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::MakeCamp,
@@ -239,6 +251,7 @@ const BAR: [HudAction; 26] = [
     HudAction::ToggleClock,
     HudAction::NarrowView,
     HudAction::WidenView,
+    HudAction::Stargaze,
     HudAction::Settings,
 ];
 
@@ -451,6 +464,8 @@ struct ButtonsState<'w> {
     pages: OpenPages<'w>,
     view: Option<Res<'w, crate::View>>,
     rig: Option<Res<'w, CameraRig>>,
+    sky: Option<Res<'w, SkyLight>>,
+    gaze: Option<Res<'w, Stargaze>>,
     settings: Option<Res<'w, Settings>>,
     bubble: Option<Res<'w, crate::game::level::ActiveBubble>>,
     ground: Option<Res<'w, crate::game::level::WorldGround>>,
@@ -477,7 +492,7 @@ struct HudNodes<'w, 's> {
 fn show_buttons(
     buttons_state: ButtonsState,
     hud_nodes: HudNodes,
-    mut was_first_person: Local<bool>,
+    mut was: Local<(bool, bool, bool)>,
 ) {
     let HudNodes {
         added,
@@ -494,6 +509,8 @@ fn show_buttons(
         pages,
         view,
         rig,
+        sky,
+        gaze,
         settings,
         bubble,
         ground,
@@ -504,7 +521,10 @@ fn show_buttons(
     let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
     let first_person =
         is_3d && dropped_in && rig.is_some_and(|rig| rig.mode == RigMode::FirstPerson);
-    let changed = first_person != *was_first_person
+    let gazing = gaze.is_some_and(|gaze| gaze.is_open());
+    let night = sky.is_some_and(|sky| sky.mode == LightMode::Night);
+    let now = (first_person, night, gazing);
+    let changed = now != *was
         || settings.as_ref().is_some_and(|set| set.is_changed())
         || game.is_changed()
         || mode.is_changed()
@@ -519,7 +539,7 @@ fn show_buttons(
     if !changed {
         return;
     }
-    *was_first_person = first_person;
+    *was = now;
     let world = &game.0;
     let can_switch_3d = dropped_in
         || ground
@@ -543,6 +563,8 @@ fn show_buttons(
         },
         three_d: is_3d,
         first_person,
+        stars: is_3d && dropped_in && night && world.carries_star_chart(),
+        gazing,
         penance: world.penance_here().is_some(),
         lessons: {
             let lessons = world.lessons();
@@ -580,6 +602,8 @@ fn show_buttons(
                     }
                 } else if button.0 == HudAction::Camp && world.standing_camp.is_none() {
                     "Leave camp".into()
+                } else if gazing && button.0 == HudAction::Stargaze {
+                    "Look down".into()
                 } else if outlined && button.0 == HudAction::MakeCamp {
                     "Pitch here".into()
                 } else {
@@ -665,6 +689,8 @@ mod tests {
         in_town: false,
         three_d: false,
         first_person: false,
+        stars: false,
+        gazing: false,
         penance: false,
         lessons: [false; Tongue::ALL.len()],
         talking: false,
@@ -758,6 +784,18 @@ mod tests {
             ..IDLE
         };
         assert_eq!(shown(card), vec![HudAction::Continue]);
+
+        // Looking up at the stars, only the way down shows.
+        let night = HudState {
+            stars: true,
+            ..IDLE
+        };
+        assert!(shown(night).contains(&HudAction::Stargaze));
+        let gazing = HudState {
+            gazing: true,
+            ..night
+        };
+        assert_eq!(shown(gazing), vec![HudAction::Stargaze]);
 
         // In a town the Map button shows, first on the bar, unless busy.
         let town = HudState {
