@@ -16,10 +16,10 @@
 //! - **The sun colour**: the region's palette colour by name
 //!   ([`Region::sun_colour`](varif_core::Region::sun_colour)), as a ramp
 //!   and a step, for the sun disc and for the haze and fog tint (D19).
-//! - **Stars**: at night, the core's [`Sky`] for the night (its four
-//!   Akstada and ten minors), each a few fixed points on the celestial
-//!   sphere, which turns with sidereal time ([`sky_turn`]). The field of
-//!   stars behind them is [`background_stars`].
+//! - **Stars**: fixed points on the celestial sphere, which turns with
+//!   sidereal time ([`sky_turn`]). The night's constellations are laid out
+//!   on it in [`super::constellations`], and the field of stars behind them
+//!   is [`background_stars`].
 //! - **Torches** light below [`TORCHES_BELOW_MDEG`], from dusk to dawn.
 //!
 //! - **Weather** (step 60): the core's visual weather for the party's
@@ -33,9 +33,8 @@
 
 use bevy::prelude::*;
 use varif_core::{
-    absolute_hour, moon_at, sun_at, Akstada, Climates, Moon, Rng, Sky, SkyState, Sun, Visibility,
-    Weather, World, WorldTime, DAYS_PER_YEAR, DEFAULT_LATITUDE_MDEG, DEFAULT_SUN_COLOUR,
-    MINUTES_PER_DAY,
+    absolute_hour, moon_at, sun_at, Climates, Moon, Rng, SkyState, Sun, Visibility, Weather, World,
+    WorldTime, DAYS_PER_YEAR, DEFAULT_SUN_COLOUR, MINUTES_PER_DAY,
 };
 
 use super::clouds::{cloud_seed, wind_run};
@@ -82,12 +81,6 @@ pub const LOWEST_LIGHT_MDEG: i32 = 2_000;
 /// Below this sun height torches and windows are lit (PLACEHOLDER).
 pub const TORCHES_BELOW_MDEG: i32 = 3_000;
 
-/// Points a major constellation (an Akstada) is drawn with (PLACEHOLDER).
-pub const MAJOR_POINTS: u32 = 4;
-
-/// Points a minor constellation is drawn with (PLACEHOLDER).
-pub const MINOR_POINTS: u32 = 2;
-
 /// Mixed into the game's seed, so the field is no other stream of its.
 const FIELD_SALT: u64 = 0xF1E1_D57A_2500_0001;
 
@@ -117,7 +110,7 @@ pub struct Star {
 pub struct SkyLight {
     /// The world's clock, at its whole minute.
     pub time: WorldTime,
-    /// The latitude of the party's region.
+    /// The party's latitude, the one the rules use.
     pub latitude_mdeg: i32,
     /// The sun at [`SkyLight::time`].
     pub sun: Sun,
@@ -134,8 +127,6 @@ pub struct SkyLight {
     /// The region's sun colour, by palette colour name.
     pub sun_colour: String,
     pub torches_lit: bool,
-    /// The stars of the night's constellations; none by day or under cloud.
-    pub stars: Vec<Star>,
     /// The turn of the celestial sphere, into the view's frame.
     pub sky_turn: Mat3,
     /// The hour's weather, when the climates are known.
@@ -152,7 +143,7 @@ impl SkyLight {
     /// The light for `world`'s clock and the party's region.
     pub fn of(world: &World, climates: Option<&Climates>) -> SkyLight {
         let region = world.party_region();
-        let latitude = region.map_or(DEFAULT_LATITUDE_MDEG, |r| r.latitude());
+        let latitude = world.party_latitude();
         let sun_colour = region.map_or(DEFAULT_SUN_COLOUR, |r| r.sun_colour());
         let time = world.world_time();
         let winds = climates.and_then(|c| world.party_weather_since_epoch(c));
@@ -163,20 +154,17 @@ impl SkyLight {
                 absolute_hour(time),
             ),
             wind_run: wind_run(winds.as_deref().unwrap_or_default(), time),
-            ..SkyLight::at(time, latitude, sun_colour, &world.sky)
+            ..SkyLight::at(time, latitude, sun_colour)
                 .with_weather(climates.and_then(|c| world.party_weather(c)))
         }
     }
 
-    /// This light under `weather`: overcast by day under cloud, no stars
-    /// under cloud, and the haze bands of its visibility.
+    /// This light under `weather`: overcast by day under cloud, and the
+    /// haze bands of its visibility.
     pub fn with_weather(mut self, weather: Option<Weather>) -> SkyLight {
         if let Some(w) = weather {
-            if clouded(w.sky) {
-                if self.mode != LightMode::Night {
-                    self.mode = LightMode::Overcast;
-                }
-                self.stars.clear();
+            if clouded(w.sky) && self.mode != LightMode::Night {
+                self.mode = LightMode::Overcast;
             }
             self.haze_bands = haze_bands(w.visibility);
         }
@@ -185,17 +173,12 @@ impl SkyLight {
     }
 
     /// The light at `time` and `latitude_mdeg`, with the region's
-    /// `sun_colour` and the night's `sky`.
-    pub fn at(time: WorldTime, latitude_mdeg: i32, sun_colour: &str, sky: &Sky) -> SkyLight {
+    /// `sun_colour`.
+    pub fn at(time: WorldTime, latitude_mdeg: i32, sun_colour: &str) -> SkyLight {
         let sun = sun_at(time, latitude_mdeg);
         let moon = moon_at(time, latitude_mdeg);
         let step = stepped(time);
         let mode = light_mode(sun);
-        let stars = if mode == LightMode::Night {
-            stars(sky)
-        } else {
-            Vec::new()
-        };
         SkyLight {
             time,
             latitude_mdeg,
@@ -207,7 +190,6 @@ impl SkyLight {
             light_dir: light_dir(sun_at(step, latitude_mdeg), moon_at(step, latitude_mdeg)),
             sun_colour: sun_colour.to_string(),
             torches_lit: sun.elevation_mdeg < TORCHES_BELOW_MDEG,
-            stars,
             sky_turn: sky_turn(sidereal_degrees(time), latitude_mdeg),
             weather: None,
             haze_bands: haze_bands(Visibility::Clear),
@@ -264,38 +246,12 @@ pub fn light_dir(sun: Sun, moon: Moon) -> Vec3 {
 }
 
 /// The sky's turn at `time`, in degrees: the hour angle of the point of
-/// right ascension 0. It turns once a day and once more a year.
+/// right ascension 0. It turns once a day and once more a year, evenly, so
+/// the stars do not jump at midnight.
 pub fn sidereal_degrees(time: WorldTime) -> f32 {
     let day = time.minute as f32 / MINUTES_PER_DAY as f32;
-    let year = time.date.day_of_year as f32 / DAYS_PER_YEAR as f32;
+    let year = (time.date.day_of_year as f32 + day) / DAYS_PER_YEAR as f32;
     ((day + year) * 360.0).rem_euclid(360.0)
-}
-
-/// A constellation's points on the celestial sphere, as right ascension and
-/// declination in degrees. PLACEHOLDER: hashed from the constellation's
-/// number until the star chart is drawn: each is a cluster within about
-/// 6° of a centre between declinations −20° and 70°.
-pub fn constellation_points(id: u32, points: u32) -> Vec<(f32, f32)> {
-    let hash = |v: u32| -> u32 {
-        let mut x = v.wrapping_mul(0x9E37_79B9) ^ 0x5bd1_e995;
-        x ^= x >> 16;
-        x = x.wrapping_mul(0x7feb_352d);
-        x ^= x >> 15;
-        x = x.wrapping_mul(0x846c_a68b);
-        x ^ (x >> 16)
-    };
-    let unit = |v: u32| (hash(v) % 10_000) as f32 / 10_000.0;
-    let ra = unit(id * 7 + 1) * 360.0;
-    let dec = -20.0 + unit(id * 7 + 2) * 90.0;
-    (0..points)
-        .map(|p| {
-            let key = id * 7 + 3 + p * 101;
-            (
-                ra + (unit(key) - 0.5) * 12.0,
-                (dec + (unit(key + 50) - 0.5) * 12.0).min(89.0),
-            )
-        })
-        .collect()
 }
 
 /// A point of the celestial sphere: `x` toward right ascension 0 on the
@@ -337,38 +293,6 @@ pub fn background_stars(seed: u64, count: u32) -> Vec<Star> {
                 brightness: Brightness::Field,
                 seed: i,
             }
-        })
-        .collect()
-}
-
-/// The stars of `sky`'s constellations: each Akstada as [`MAJOR_POINTS`]
-/// points, the first of them a main star, and each minor as [`MINOR_POINTS`].
-pub fn stars(sky: &Sky) -> Vec<Star> {
-    let majors = sky.majors().iter().filter_map(|a| {
-        Akstada::ALL
-            .iter()
-            .position(|b| b == a)
-            .map(|i| (i as u32, MAJOR_POINTS, Brightness::Primary))
-    });
-    let minors = sky.minors().iter().map(|m| {
-        let id = 100 + u32::from(m.0);
-        (id, MINOR_POINTS, Brightness::Secondary)
-    });
-    majors
-        .chain(minors)
-        .flat_map(|(id, points, first)| {
-            constellation_points(id, points)
-                .into_iter()
-                .zip(0..)
-                .map(move |((ra, dec), point)| Star {
-                    dir: celestial(ra, dec),
-                    brightness: if point == 0 {
-                        first
-                    } else {
-                        Brightness::Secondary
-                    },
-                    seed: id * MAJOR_POINTS + point,
-                })
         })
         .collect()
 }
@@ -419,7 +343,7 @@ pub(crate) fn update_sky_light(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use varif_core::{Date, SUNRISE_ELEVATION_MDEG};
+    use varif_core::{Date, DEFAULT_LATITUDE_MDEG, SUNRISE_ELEVATION_MDEG};
 
     fn at(day: u32, hour: u32, minute: u32) -> WorldTime {
         WorldTime::new(
@@ -456,14 +380,13 @@ mod tests {
     #[test]
     fn the_mode_goes_day_golden_night_and_the_light_steps() {
         let lat = DEFAULT_LATITUDE_MDEG;
-        let sky = Sky::new(7);
         let mut modes = Vec::new();
         for minute in (12 * 60)..(24 * 60) {
-            let light = SkyLight::at(at(100, 0, minute), lat, DEFAULT_SUN_COLOUR, &sky);
+            let light = SkyLight::at(at(100, 0, minute), lat, DEFAULT_SUN_COLOUR);
             if modes.last() != Some(&light.mode) {
                 modes.push(light.mode);
             }
-            let step = SkyLight::at(stepped(light.time), lat, DEFAULT_SUN_COLOUR, &sky);
+            let step = SkyLight::at(stepped(light.time), lat, DEFAULT_SUN_COLOUR);
             assert_eq!(light.light_dir, step.light_dir);
         }
         assert_eq!(modes, [LightMode::Day, LightMode::Golden, LightMode::Night]);
@@ -497,34 +420,23 @@ mod tests {
     #[test]
     fn torches_light_at_dusk() {
         let lat = DEFAULT_LATITUDE_MDEG;
-        let sky = Sky::new(7);
-        let noon = SkyLight::at(at(100, 12, 0), lat, DEFAULT_SUN_COLOUR, &sky);
-        let midnight = SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky);
+        let noon = SkyLight::at(at(100, 12, 0), lat, DEFAULT_SUN_COLOUR);
+        let midnight = SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR);
         assert!(!noon.torches_lit && midnight.torches_lit);
-        assert!(noon.stars.is_empty());
         // Lit before the sun is down, as golden light begins.
         let dusk = (12 * 60..24 * 60)
-            .map(|m| SkyLight::at(at(100, 0, m), lat, DEFAULT_SUN_COLOUR, &sky))
+            .map(|m| SkyLight::at(at(100, 0, m), lat, DEFAULT_SUN_COLOUR))
             .find(|l| l.torches_lit)
             .unwrap();
         assert!(dusk.sun.elevation_mdeg > SUNRISE_ELEVATION_MDEG);
         assert_eq!(dusk.mode, LightMode::Golden);
     }
 
-    /// The night's stars are the sky's: four Akstada and ten minors, each
-    /// a cluster of points, fixed for a moment and turning westward.
+    /// The sky turns westward about the pole, without a jump at midnight or
+    /// at New Year.
     #[test]
-    fn the_nights_stars_turn_with_the_sky() {
+    fn the_sky_turns_about_the_pole() {
         let lat = DEFAULT_LATITUDE_MDEG;
-        let sky = Sky::new(7);
-        let night = SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky);
-        assert_eq!(night.stars.len(), 4 * 4 + 10 * 2);
-        let main = |s: &&Star| s.brightness == Brightness::Primary;
-        assert_eq!(night.stars.iter().filter(main).count(), 4);
-        assert_eq!(
-            night.stars,
-            SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky).stars
-        );
         // An hour on, a star on the meridian has moved west (toward -x).
         let at_sidereal = |ra, dec, sidereal| sky_turn(sidereal, lat) * celestial(ra, dec);
         let on_meridian = at_sidereal(30.0, 20.0, 30.0);
@@ -534,11 +446,33 @@ mod tests {
         let pole = at_sidereal(0.0, 90.0, 0.0);
         assert!((pole - at_sidereal(0.0, 90.0, 200.0)).length() < 1e-5);
         assert!((pole.y - (45f32).to_radians().sin()).abs() < 1e-4 && pole.z < 0.0);
-        // Another night shows another set.
-        let mut next = sky.clone();
-        next.turn();
-        let other = SkyLight::at(at(101, 0, 0), lat, DEFAULT_SUN_COLOUR, &next);
-        assert_ne!(night.stars, other.stars);
+        for day in [100, DAYS_PER_YEAR - 1] {
+            let before = at(day, 23, 59);
+            let after = WorldTime::new(before.date.next_day(), 0, 0);
+            let turned = sidereal_degrees(after) - sidereal_degrees(before);
+            let turned = turned.rem_euclid(360.0);
+            assert!((0.2..0.3).contains(&turned), "{day}: {turned}");
+        }
+    }
+
+    /// The sun and moon are drawn where the rules have them, by the party's
+    /// place on the map and not its region's one latitude.
+    #[test]
+    fn the_sky_is_drawn_for_the_partys_latitude() {
+        let mut world = crate::load_built_in_world().unwrap();
+        world.set_map_layout(&crate::render::strategic::GameLayout::default().0);
+        (world.hour, world.minute) = (17, 0);
+        let (time, latitude) = (world.world_time(), world.party_latitude());
+        let region = world.party_region().map(|region| region.latitude());
+        assert_ne!(
+            Some(latitude),
+            region,
+            "the map says better than the region"
+        );
+        let light = SkyLight::of(&world, None);
+        assert_eq!(light.latitude_mdeg, latitude);
+        assert_eq!(light.sun, sun_at(time, latitude));
+        assert_eq!(light.moon, moon_at(time, latitude));
     }
 
     /// The field is the game's own, the same each time it is asked for, and
@@ -582,8 +516,6 @@ mod tests {
         assert_eq!(lighting.mode, LightMode::Night);
         assert_eq!(lighting.sun_dir, light.light_dir);
         assert!(light.torches_lit);
-        let clear = light.weather.is_none_or(|w| !clouded(w.sky));
-        assert_eq!(light.stars.is_empty(), !clear);
         app.world_mut().resource_mut::<GameWorld>().0.hour = 12;
         app.update();
         let lighting = *app.world().resource::<SurfaceLighting>();
@@ -595,11 +527,10 @@ mod tests {
         };
         assert_eq!(lighting.mode, day);
         assert!(lighting.sun_dir.y > 0.3);
-        assert!(app.world().resource::<SkyLight>().stars.is_empty());
     }
 
-    /// The bundled climates load, and under cloud the day is overcast and
-    /// the night starless, with the haze closing in as visibility drops.
+    /// The bundled climates load, and under cloud the day is overcast,
+    /// with the haze closing in as visibility drops.
     #[test]
     fn the_weather_sets_overcast_and_the_haze() {
         let climates = Climates::parse(WEATHER_RON).unwrap();
@@ -608,15 +539,14 @@ mod tests {
         let light = SkyLight::of(&world, Some(&climates));
         assert_eq!(light.weather, world.party_weather(&climates));
         let lat = DEFAULT_LATITUDE_MDEG;
-        let sky = Sky::new(7);
         let w = |sky: SkyState| Weather {
             sky,
             wind_from_deg: 270,
             wind_force: 2,
             visibility: sky.visibility(),
         };
-        let noon = SkyLight::at(at(100, 12, 0), lat, DEFAULT_SUN_COLOUR, &sky);
-        let night = SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR, &sky);
+        let noon = SkyLight::at(at(100, 12, 0), lat, DEFAULT_SUN_COLOUR);
+        let night = SkyLight::at(at(100, 0, 0), lat, DEFAULT_SUN_COLOUR);
         assert_eq!(
             noon.clone().with_weather(Some(w(SkyState::Clear))).mode,
             LightMode::Day
@@ -627,12 +557,6 @@ mod tests {
         );
         let cloudy_night = night.clone().with_weather(Some(w(SkyState::Overcast)));
         assert_eq!(cloudy_night.mode, LightMode::Night);
-        assert!(cloudy_night.stars.is_empty());
-        assert!(!night
-            .clone()
-            .with_weather(Some(w(SkyState::Haze)))
-            .stars
-            .is_empty());
         let fog = noon.clone().with_weather(Some(w(SkyState::Fog)));
         assert_eq!(fog.haze_bands, [300.0, 1_000.0, 3_000.0, 8_000.0]);
         assert_eq!(

@@ -57,6 +57,7 @@ pub mod camp;
 pub mod capture;
 pub mod clouds;
 pub mod compass;
+pub mod constellations;
 pub mod dead;
 pub mod effects;
 pub mod far;
@@ -223,6 +224,7 @@ impl Plugin for View3dPlugin {
                         (
                             effects::update_effects_frame,
                             rainfall::update_rainfall,
+                            constellations::update_night_layout,
                             star_pass::update_stars,
                         )
                             .chain(),

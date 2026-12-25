@@ -542,7 +542,7 @@ mod tests {
     use super::super::tests::view3d_app;
     use super::*;
     use varif_core::{
-        Date, Sky, SkyState, Weather, WorldTime, DEFAULT_LATITUDE_MDEG, DEFAULT_SUN_COLOUR,
+        Date, SkyState, Weather, WorldTime, DEFAULT_LATITUDE_MDEG, DEFAULT_SUN_COLOUR,
     };
 
     fn file() -> LightingFile {
@@ -559,7 +559,6 @@ mod tests {
             WorldTime::new(date, 0, minute),
             DEFAULT_LATITUDE_MDEG,
             DEFAULT_SUN_COLOUR,
-            &Sky::new(7),
         )
     }
 

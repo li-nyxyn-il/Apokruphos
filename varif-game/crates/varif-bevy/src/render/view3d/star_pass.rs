@@ -3,7 +3,7 @@
 //! that over the sky with one read a pixel ([`super::effects`]).
 //!
 //! - **Which stars.** The field ([`background_stars`]), the same all through a
-//!   game, and over it the night's constellations ([`SkyLight::stars`]).
+//!   game, and over it the night's constellations ([`NightLayout`]).
 //! - **How they look.** As bright red lights: a near-white body in a red
 //!   halo (Casimir, 25 Dec), in the lighting file's colours. A main star's
 //!   body is a plus of five pixels, and every other star's is one. A few of
@@ -17,6 +17,7 @@
 
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
+use bevy::ecs::system::SystemParam;
 use bevy::mesh::VertexBufferLayout;
 use bevy::prelude::*;
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
@@ -33,8 +34,9 @@ use bevy::render::view::ExtractedView;
 use bevy::render::{RenderApp, RenderStartup};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use varif_core::{parse_constellations, Constellations, StarLook};
+use varif_core::StarLook;
 
+use super::constellations::{NightLayout, StarFigures};
 use super::effects::EffectsStep;
 use super::id_pass::PixelVistaSurfacePass;
 use super::lighting::{linear, LightingKeys, LightingState};
@@ -51,9 +53,6 @@ pub const STAR_SHADER_PATH: &str = "varif_bevy/view3d/star_pass.wesl";
 
 /// The stars' shader source.
 pub const STAR_SHADER_SOURCE: &str = include_str!("star_pass.wesl");
-
-/// The constellations file, built into the program.
-pub const CONSTELLATIONS_RON: &str = include_str!("../../../../../data/render/constellations.ron");
 
 /// The most stars drawn at once, the constellations' before the field's.
 pub const MAX_STARS: usize = 4_096;
@@ -76,17 +75,6 @@ const BRIGHTER: BlendComponent = BlendComponent {
 /// A star's tone: its colours' place in [`StarsUniform::bodies`].
 const SECONDARY: u32 = 3;
 const PRIMARY: u32 = 4;
-
-/// The constellations file, read.
-#[derive(Resource, Clone, Debug, PartialEq)]
-pub struct StarFigures(pub Constellations);
-
-impl Default for StarFigures {
-    fn default() -> Self {
-        let read = parse_constellations(CONSTELLATIONS_RON);
-        StarFigures(read.expect("the built-in constellations file reads"))
-    }
-}
 
 /// A star as it goes to the graphics card: its direction's three floats, as
 /// bits, then its tone in the low eight bits and its beat above them.
@@ -158,48 +146,56 @@ pub struct StarsFrame {
 pub(crate) struct MadeFrom {
     seed: Option<u64>,
     field: Vec<Star>,
-    figures: Vec<Star>,
+}
+
+/// What the night's stars are worked out from.
+#[derive(SystemParam)]
+pub(crate) struct NightInputs<'w> {
+    world: Option<Res<'w, GameWorld>>,
+    sky: Option<Res<'w, SkyLight>>,
+    layout: Option<Res<'w, NightLayout>>,
+    figures: Res<'w, StarFigures>,
+    light: Res<'w, LightingState>,
+    keys: Res<'w, LightingKeys>,
+    strategy: Option<Res<'w, StrategyView>>,
+    time: Res<'w, Time>,
 }
 
 /// Works out this frame's [`StarsFrame`].
 pub(crate) fn update_stars(
     mut commands: Commands,
-    (world, sky): (Option<Res<GameWorld>>, Option<Res<SkyLight>>),
-    (light, keys, figures): (Res<LightingState>, Res<LightingKeys>, Res<StarFigures>),
-    strategy: Option<Res<StrategyView>>,
-    time: Res<Time>,
+    night: NightInputs,
     frame: Option<ResMut<StarsFrame>>,
     mut made_from: Local<MadeFrom>,
 ) {
-    let (Some(world), Some(sky)) = (world, sky) else {
+    let (Some(world), Some(sky), Some(layout)) = (night.world, night.sky, night.layout) else {
         return;
     };
-    let look = keys.0.stars;
+    let look = night.keys.0.stars;
     let seed = world.0.game_seed();
     let is_new_game = made_from.seed != Some(seed);
     if is_new_game {
         made_from.seed = Some(seed);
-        made_from.field = background_stars(seed, figures.0.background_stars);
+        made_from.field = background_stars(seed, night.figures.0.background_stars);
     }
-    // By day and under cloud none show, and last night's do no harm.
-    let has_turned = !sky.stars.is_empty() && sky.stars != made_from.figures;
-    if has_turned {
-        made_from.figures.clone_from(&sky.stars);
-    }
+    let has_turned = layout.is_changed();
     let points = match &frame {
         Some(frame) if !is_new_game && !has_turned && frame.look == look => frame.points.clone(),
-        _ => Arc::new(star_points(
-            &made_from.field,
-            &made_from.figures,
-            look.twinkle_share,
-        )),
+        _ => {
+            let figures: Vec<Star> = layout.stars().copied().collect();
+            Arc::new(star_points(&made_from.field, &figures, look.twinkle_share))
+        }
     };
-    let on_the_map = strategy.is_some_and(|s| s.active);
+    let on_the_map = night.strategy.is_some_and(|s| s.active);
     let wanted = StarsFrame {
         points,
         turn: sky.sky_turn,
-        show: if on_the_map { 0.0 } else { light.star_show },
-        time_step: light_tick(time.elapsed_secs_f64()) as u32,
+        show: if on_the_map {
+            0.0
+        } else {
+            night.light.star_show
+        },
+        time_step: light_tick(night.time.elapsed_secs_f64()) as u32,
         look,
     };
     match frame {
