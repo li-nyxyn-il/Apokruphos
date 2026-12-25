@@ -76,6 +76,9 @@ const FAST: Limits = Limits {
     unexplained: None,
 };
 
+/// The stars are out, with no moon up on the first day of the year.
+const MIDNIGHT: u32 = 0;
+
 /// A path that stands still in third person on the road.
 const STANDING: Path = Path {
     id: "",
@@ -95,7 +98,7 @@ const STANDING: Path = Path {
 
 /// Every path, in the order they are played. The speeds, turns and the
 /// still paths' length are the spec's; the other lengths are PLACEHOLDER.
-pub const PATHS: [Path; 11] = [
+pub const PATHS: [Path; 12] = [
     Path {
         id: "S0-third",
         what: "still, third person",
@@ -191,6 +194,21 @@ pub const PATHS: [Path; 11] = [
         turn: 10.0,
         pitch: 0.0,
         limits: SLOW,
+        ..STANDING
+    },
+    Path {
+        id: "N1",
+        what: "pan the night sky",
+        hour: MIDNIGHT,
+        mode: RigMode::FirstPerson,
+        seconds: 9.0,
+        turn: 10.0,
+        pitch: -20.0,
+        limits: Limits {
+            changed: None,
+            flicker: None,
+            unexplained: None,
+        },
         ..STANDING
     },
 ];

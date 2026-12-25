@@ -74,6 +74,9 @@ pub struct CompositeInput {
     pub surface: Vec<[u8; 3]>,
     pub id: Vec<u16>,
     pub depth: Vec<f32>,
+    /// The STARS target, linear
+    /// ([`super::super::star_pass::StarsUniform::draw`]).
+    pub stars: Vec<Vec4>,
 }
 
 /// One composited pixel: its sRGB colour, whether any effect covered it,
@@ -124,35 +127,16 @@ impl EffectsCpu {
         self.ramp_colour(self.uniform.sun_row, self.uniform.sun_pos)
     }
 
-    /// The sky `base` at pixel `(x, y)` with the star there, if any, over
-    /// it, and whether there is one.
-    pub fn stars_over(&self, base: Vec3, x: u32, y: u32, width: u32, height: u32) -> (Vec3, bool) {
+    /// The sky `base` along `dir` with `star`, its pixel of the STARS target,
+    /// over it, and whether there is one.
+    pub fn stars_over(&self, base: Vec3, star: Vec4, dir: Vec3) -> (Vec3, bool) {
         let u = &self.uniform;
-        if u.star_colour.w <= 0.0 {
+        let toward_moon = dir.dot(u.moon_dir.truncate());
+        if u.star_show <= 0.0 || toward_moon > MOON_RADIUS_DEGREES.to_radians().cos() {
             return (base, false);
         }
-        let pixel = IVec2::new(x as i32, y as i32);
-        for s in &u.stars[..(u.star_count as usize).min(MAX_STARS)] {
-            let v = (u.world_from_view.transpose() * s.truncate().extend(0.0)).truncate();
-            let moon = s.truncate().dot(u.moon_dir.truncate());
-            if v.z > -1e-4 || moon > MOON_RADIUS_DEGREES.to_radians().cos() {
-                continue;
-            }
-            let ndc = Vec2::new(
-                v.x / u.view_from_clip.x_axis.x,
-                v.y / u.view_from_clip.y_axis.y,
-            ) / -v.z;
-            let at = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
-                * Vec2::new(width as f32, height as f32);
-            if at.floor().as_ivec2() == pixel {
-                let star = u
-                    .star_colour
-                    .truncate()
-                    .lerp(u.star_twinkle.truncate(), s.w);
-                return (base.lerp(star, u.star_colour.w), true);
-            }
-        }
-        (base, false)
+        let cover = star.w * u.star_show;
+        (base.lerp(star.truncate(), cover), cover > 0.0)
     }
 
     /// The sky `base` along `dir` with the moon over it, and whether the
@@ -513,7 +497,7 @@ impl EffectsCpu {
                 let surface_rgb = input.surface[i];
                 let (base, base_sources) = if input.id[i] == 0 {
                     let (sky, sources) = self.sky(ray.dir);
-                    let (sky, star) = self.stars_over(sky, x as u32, y as u32, w, h);
+                    let (sky, star) = self.stars_over(sky, input.stars[i], ray.dir);
                     let (sky, cloud) = self.clouds_over(sky, ray);
                     let star = if star { source::STAR } else { 0 };
                     let cloud = if cloud { source::CLOUD } else { 0 };

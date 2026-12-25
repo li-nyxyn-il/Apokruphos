@@ -126,6 +126,7 @@ pub(super) fn init_effects_pipelines(
                 texture_2d(TextureSampleType::Uint),
                 texture_2d(TextureSampleType::Float { filterable: false }),
                 texture_2d(TextureSampleType::Float { filterable: false }),
+                texture_2d(TextureSampleType::Float { filterable: false }),
             ),
         ),
     );
@@ -281,9 +282,10 @@ pub(super) fn composite_pass(
     let Some(depth) = prepass.depth_only_view() else {
         return;
     };
-    let (Some(id), Some(effects), Some(ramps)) = (
+    let (Some(id), Some(effects), Some(stars), Some(ramps)) = (
         gpu_images.get(&targets.id),
         gpu_images.get(&targets.effects),
+        gpu_images.get(&targets.stars),
         gpu_images.get(&palette_gpu.ramps),
     ) else {
         return;
@@ -308,6 +310,7 @@ pub(super) fn composite_pass(
             &id.texture_view,
             post_process.source,
             &effects.texture_view,
+            &stars.texture_view,
         )),
     );
     let mut pass = ctx

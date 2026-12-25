@@ -76,6 +76,7 @@ pub mod road_band;
 pub mod sky_light;
 pub mod small_life;
 pub mod strategy;
+pub mod star_pass;
 pub mod stream;
 pub mod surface;
 pub mod tactical;
@@ -219,7 +220,12 @@ impl Plugin for View3dPlugin {
                             .chain(),
                         surface::sync_surface_uniform,
                         effects::place_effects_scene,
-                        (effects::update_effects_frame, rainfall::update_rainfall).chain(),
+                        (
+                            effects::update_effects_frame,
+                            rainfall::update_rainfall,
+                            star_pass::update_stars,
+                        )
+                            .chain(),
                     )
                         .chain(),
                 )
@@ -252,6 +258,7 @@ impl Plugin for View3dPlugin {
         post::build_post_pass(app);
         effects::build_effects_passes(app);
         rainfall::build_rainfall(app);
+        star_pass::build_star_pass(app);
     }
 }
 
@@ -264,7 +271,7 @@ fn attach_surface_pass(mut commands: Commands, cameras: Query<Entity, With<World
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::targets::{PixelVistaTargets, EFFECTS_FORMAT, ID_FORMAT};
+    use super::targets::{PixelVistaTargets, EFFECTS_FORMAT, ID_FORMAT, STARS_FORMAT};
     use super::*;
     use crate::render::camera::{
         fit_canvas, CanvasFit, CanvasSprite, PixelCanvas, PixelCanvasPlugin, WorldCamera,
@@ -356,7 +363,12 @@ pub(crate) mod tests {
         let targets = app.world().resource::<PixelVistaTargets>().clone();
         let id = image(&app, &targets.id);
         let effects = image(&app, &targets.effects);
-        for (target, format) in [(&id, ID_FORMAT), (&effects, EFFECTS_FORMAT)] {
+        let stars = image(&app, &targets.stars);
+        for (target, format) in [
+            (&id, ID_FORMAT),
+            (&effects, EFFECTS_FORMAT),
+            (&stars, STARS_FORMAT),
+        ] {
             assert_eq!(target.size(), UVec2::new(644, 364));
             assert_eq!(target.texture_descriptor.format, format);
             assert_nearest(target);

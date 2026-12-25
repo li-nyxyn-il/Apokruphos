@@ -137,16 +137,11 @@ pub(crate) fn update_effects_frame(
         time_step,
         sun_pos: rows.sun_pos(palette),
         rows,
-        stars: sky.as_ref().map_or_else(Vec::new, |sky| {
-            let turned = |star| twinkle(star, time_step, file.stars.twinkle_share);
-            sky.stars.iter().map(|s| (s.dir, turned(s))).collect()
-        }),
         haze_bands,
         haze_amounts,
         smokes,
         light: drawn_by,
         clouds: origin.and_then(|origin| CloudDeck::of(&clouds, origin, &drawn_by)),
-        star_colours: [file.stars.colour, file.stars.twinkle_colour].map(linear),
         moon_colours: [file.moon.disc, file.moon.shade].map(linear),
         smoke_lean: smoke_lean(sky.as_ref().and_then(|sky| sky.weather)),
     };

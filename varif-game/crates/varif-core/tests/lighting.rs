@@ -20,8 +20,10 @@ fn the_default_file_keeps_the_night_casimir_chose() {
     assert_eq!(night.sky_zenith, [0x07, 0x08, 0x0E]);
     assert_eq!(night.sky_horizon, [0x1C, 0x01, 0x01]);
     assert_eq!(file.moonless_illuminance, 0.0);
-    assert_eq!(file.stars.colour, [0xE8, 0x1F, 0x1F]);
-    assert_eq!(file.stars.twinkle_colour, [0xA6, 0x13, 0x13]);
+    assert_eq!(file.stars.primary.body, [0xFE, 0xFE, 0xFD]);
+    assert_eq!(file.stars.secondary.halo, [0xE8, 0x1F, 0x1F]);
+    assert_eq!(file.stars.field[0].halo, [0x3A, 0x05, 0x04]);
+    assert_eq!(file.stars.twinkle_colour, [0xE8, 0x1F, 0x1F]);
     assert_eq!(file.moon.disc, [0xBE, 0x8B, 0x54]);
     assert_eq!(file.moon.shade, [0xBB, 0x62, 0x22]);
 }

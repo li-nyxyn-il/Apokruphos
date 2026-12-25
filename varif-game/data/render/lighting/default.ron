@@ -81,8 +81,25 @@
     },
     // A night with no moon up has only the party's own lights.
     moonless: (sun_illuminance: 0.0),
-    // Star Red, turning to Signal Red and back.
-    stars: (color: "#E81F1F", twinkle_color: "#A61313", twinkle_share: 0.1),
+    stars: (
+        // Each is a near-white body in a red halo, as a bright red light is
+        // seen. A constellation's main stars: Pearl White in Star Red.
+        primary: (body: "#FEFEFD", halo: "#E81F1F"),
+        // Its other stars: Ivory in Star Red. A few turn to Star Red and back.
+        secondary: (body: "#EBEADC", halo: "#E81F1F"),
+        twinkle_color: "#E81F1F",
+        twinkle_share: 0.1,
+        // The stars between, from the commonest to the rarest, fainter so the
+        // constellations stand out: Alpenglow Rose Lit in Dried Blood,
+        // Alpenglow Snow in Crimson Dusk, Skin Highlight in Signal Red.
+        field: (
+            (body: "#AD6A6E", halo: "#3A0504"),
+            (body: "#B9A0AD", halo: "#680A0A"),
+            (body: "#E5CEB9", halo: "#A61313"),
+        ),
+        // The outer edge of a constellation star's halo: Crimson Dusk.
+        fringe: "#680A0A",
+    ),
     // Lamp Gold, shaded with Sunset Mid.
     moon: (disc: "#BE8B54", shade: "#BB6222"),
 )
