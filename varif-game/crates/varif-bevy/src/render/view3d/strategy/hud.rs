@@ -34,6 +34,7 @@ pub(crate) fn spawn_strategy_hud(
         None,
         strategy.active,
         strategy.parchment,
+        false,
     );
     commands.spawn((
         Text::new(initial),
@@ -87,6 +88,7 @@ pub(crate) struct ParchmentHudState<'w> {
     trip: Option<Res<'w, CampTrip>>,
     queue: Option<Res<'w, PlaybackQueue>>,
     note: Option<Res<'w, HudNote>>,
+    gaze: Option<Res<'w, crate::render::view3d::stargaze::Stargaze>>,
 }
 
 /// Which entities `parchment_pieces` reads.
@@ -162,6 +164,7 @@ pub(crate) fn update_strategy_parchment_and_hud(
         trip,
         queue,
         note,
+        gaze,
     } = parchment_hud_state;
     let roads = ground.as_deref().map(|g| &g.gen.roads);
 
@@ -248,6 +251,7 @@ pub(crate) fn update_strategy_parchment_and_hud(
             note_str,
             strategy.active,
             strategy.parchment,
+            gaze.is_some_and(|gaze| gaze.is_open()),
         );
         for mut hud in &mut huds {
             if hud.0 != text {

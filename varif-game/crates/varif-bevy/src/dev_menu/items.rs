@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use bevy_egui::egui;
-use varif_core::{trade_book, Command, DebugCommand, Item, ItemType, World};
+use varif_core::{trade_book, Command, DebugCommand, Item, ItemType, World, STAR_CHART};
 
 use super::people::pick_person;
 use super::{debug, DevMenu};
@@ -109,6 +109,12 @@ pub(super) fn items_tab(
             debug(out, DebugCommand::Provision { days });
         }
     });
+    if let Some(chart) = trade_book().good(STAR_CHART) {
+        if ui.button("Give a Star Chart").clicked() {
+            let item = chart.item.clone();
+            debug(out, DebugCommand::GiveItem { person: id, item });
+        }
+    }
     ui.strong("Give a weapon");
     ui.horizontal_wrapped(|ui| {
         for good in &trade_book().goods {

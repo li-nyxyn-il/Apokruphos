@@ -29,7 +29,7 @@ fn three_d_app() -> App {
     three_d_app_with(first_leg())
 }
 
-fn three_d_app_with(world: VarifWorld) -> App {
+pub(crate) fn three_d_app_with(world: VarifWorld) -> App {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -65,7 +65,7 @@ fn three_d_app_with(world: VarifWorld) -> App {
     app
 }
 
-fn press_hud(app: &mut App, action: HudAction) {
+pub(crate) fn press_hud(app: &mut App, action: HudAction) {
     app.world_mut().write_message(action);
     app.update();
 }

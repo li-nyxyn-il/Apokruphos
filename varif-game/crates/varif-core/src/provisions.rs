@@ -28,6 +28,9 @@ pub const PEOPLE_PER_WAGON: u32 = 12;
 /// The key of a tent among the goods.
 pub const TENT: &str = "tent";
 
+/// The key of the chart the stars are read by among the goods.
+pub const STAR_CHART: &str = "star-chart";
+
 /// How many wagons a company of `people` needs.
 pub fn wagons_needed(people: u32) -> u32 {
     people
@@ -110,6 +113,13 @@ impl World {
         trade_book()
             .good(TENT)
             .map_or(0, |tent| self.party_carries(|item| tent.is(item)))
+    }
+
+    /// Whether anyone in the party has a Star Chart.
+    pub fn carries_star_chart(&self) -> bool {
+        trade_book()
+            .good(STAR_CHART)
+            .is_some_and(|chart| self.party_carries(|item| chart.is(item)) > 0)
     }
 
     /// Of `people`, how many have a tent over them.

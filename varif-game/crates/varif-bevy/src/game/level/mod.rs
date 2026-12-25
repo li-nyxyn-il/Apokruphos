@@ -24,6 +24,7 @@ use super::world_res::{GameWorld, WorldGeneration};
 use super::GameSet;
 use crate::render::view3d::ground::built_in_ground;
 use crate::render::view3d::rig::CameraRig;
+use crate::render::view3d::stargaze::Stargaze;
 use crate::View;
 
 /// Walking speed on the generated ground with the keyboard, in cells per
@@ -445,7 +446,7 @@ fn read_level_keys(
     state: LevelState,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     time: Res<Time>,
-    rig: Option<Res<CameraRig>>,
+    (rig, gaze): (Option<Res<CameraRig>>, Option<Res<Stargaze>>),
     (mut walk, plan): (ResMut<FreeWalk>, Option<ResMut<CampPlan>>),
     mut hud_actions: MessageWriter<HudAction>,
     mut level_actions: MessageWriter<LevelAction>,
@@ -492,7 +493,8 @@ fn read_level_keys(
         return;
     }
 
-    if !bubble.is_dropped_in() {
+    // A party looking up at the stars stands still.
+    if !bubble.is_dropped_in() || gaze.is_some_and(|gaze| gaze.is_open()) {
         return;
     }
 
@@ -878,4 +880,4 @@ fn apply_level_actions(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

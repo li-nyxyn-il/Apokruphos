@@ -3,8 +3,8 @@
 mod common;
 use common::FIRST_LEG;
 use varif_core::{
-    load_world, Command, CommandError, DebugCommand, Event, GameMinutes, Item, ItemType, Night,
-    PersonId, Portion, SiteKind, TravelMode, World, OX, TENT, WAGON_OXEN,
+    load_world, trade_book, Command, CommandError, DebugCommand, Event, GameMinutes, Item, ItemType, Night,
+    PersonId, Portion, SiteKind, TravelMode, World, OX, STAR_CHART, TENT, WAGON_OXEN,
 };
 
 /// The first leg with `people` in the company, those past Donold like him, in
@@ -270,4 +270,21 @@ fn a_new_company_can_reach_the_falls_on_what_it_brings() {
         assert_eq!(nights, 5);
         assert_eq!(world.party_purse(), purse);
     }
+}
+
+/// Anyone who goes with the player may carry the Star Chart, and it counts
+/// only while they do.
+#[test]
+fn a_star_chart_in_anyone_s_pack_is_the_party_s() {
+    let mut world = company_of(2);
+    assert!(!world.carries_star_chart());
+    let chart = trade_book().good(STAR_CHART).unwrap().item.clone();
+    let friend = world.person_by_key("donold").unwrap();
+    let sheet = world.people[friend.index()].sheet.as_mut().unwrap();
+    sheet.carry(chart.clone());
+    assert!(world.carries_star_chart());
+    world.people[friend.index()].in_party = false;
+    assert!(!world.carries_star_chart());
+    give(&mut world, chart);
+    assert!(world.carries_star_chart());
 }
