@@ -2,6 +2,7 @@
 name = "varif-cli"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "A command-line front end for the Varif world model."
 
 [[bin]]

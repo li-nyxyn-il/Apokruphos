@@ -2,6 +2,7 @@
 name = "varif-bevy"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "A Bevy front end for the Varif world model."
 
 [[bin]]

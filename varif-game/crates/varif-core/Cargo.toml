@@ -2,6 +2,7 @@
 name = "varif-core"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "The world model of Varif: state, rules, commands and events. No engine dependencies."
 
 [features]

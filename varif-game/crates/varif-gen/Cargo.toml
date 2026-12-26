@@ -2,6 +2,7 @@
 name = "varif-gen"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Authoring tools that generate world data for Varif, starting with NPCs. The game never calls them."
 
 [dependencies]
