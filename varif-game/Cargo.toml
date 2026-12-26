@@ -13,6 +13,8 @@ default-members = ["crates/varif-core", "crates/varif-cli", "crates/varif-gen"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+# The code only. ../LICENSES.md says what is not covered.
+license = "Apache-2.0"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

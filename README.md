@@ -98,3 +98,7 @@ The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains 
 - **Later:** a second pass on the golden-hour look.
 
 The plan and findings of each step are in [`varif-game/docs/superpowers/plans/`](varif-game/docs/superpowers/plans/), and design specs are in [`varif-game/docs/superpowers/specs/`](varif-game/docs/superpowers/specs/).
+
+## License
+
+The code is open source under the [Apache License 2.0](LICENSE): you may use, change and share it, as long as you keep the credit in [`NOTICE`](NOTICE). The lore, story, art, music and game data are not covered, and all rights to them are reserved. [`LICENSES.md`](LICENSES.md) says what falls on each side.
