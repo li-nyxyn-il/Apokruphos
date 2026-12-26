@@ -8,6 +8,8 @@
 //!   (Casimir, 22 Dec 2026). The settings page
 //!   ([`crate::render::settings_page`]) changes it, and the 3D view follows at
 //!   once. The defaults draw everything.
+//! - **How loud each bus is** ([`AudioSettings`]). The same page changes it,
+//!   and playing sinks follow at once.
 //!
 //! The file is written each time a setting changes and read once as the
 //! game starts. A missing file means the defaults, and so does one that
@@ -35,6 +37,12 @@ pub const FIRST_PERSON_FOV_START: u32 = 75;
 
 /// How much one press of a HUD button changes it, in degrees. PLACEHOLDER.
 pub const FIRST_PERSON_FOV_STEP: u32 = 5;
+
+/// How much one press of a volume button changes a bus, 0 to 100.
+pub const AUDIO_STEP: u8 = 5;
+
+/// The loudest a bus may be set.
+pub const AUDIO_MAX: u8 = 100;
 
 /// The shadows of the sun, the moon and the fires.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +117,106 @@ impl GraphicsChoice {
     }
 }
 
+/// How loud each bus is, each 0 to 100. Missing from an older `settings.ron`,
+/// the defaults stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioSettings {
+    pub master: u8,
+    pub music: u8,
+    pub ambience: u8,
+    pub sfx: u8,
+    pub muted: bool,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        AudioSettings {
+            master: 80,
+            music: 70,
+            ambience: 80,
+            sfx: 85,
+            muted: false,
+        }
+    }
+}
+
+impl AudioSettings {
+    /// These, each slider held to `0..=100`.
+    pub fn held(self) -> AudioSettings {
+        AudioSettings {
+            master: self.master.min(AUDIO_MAX),
+            music: self.music.min(AUDIO_MAX),
+            ambience: self.ambience.min(AUDIO_MAX),
+            sfx: self.sfx.min(AUDIO_MAX),
+            muted: self.muted,
+        }
+    }
+}
+
+/// One audio choice on the settings page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioChoice {
+    MasterDown,
+    MasterUp,
+    MusicDown,
+    MusicUp,
+    AmbienceDown,
+    AmbienceUp,
+    SfxDown,
+    SfxUp,
+    Mute(bool),
+}
+
+impl AudioChoice {
+    /// `audio` with this chosen, held to `0..=100`.
+    pub fn applied(self, audio: AudioSettings) -> AudioSettings {
+        let step = |level: u8, up: bool| {
+            if up {
+                level.saturating_add(AUDIO_STEP).min(AUDIO_MAX)
+            } else {
+                level.saturating_sub(AUDIO_STEP)
+            }
+        };
+        match self {
+            AudioChoice::MasterDown => AudioSettings {
+                master: step(audio.master, false),
+                ..audio
+            },
+            AudioChoice::MasterUp => AudioSettings {
+                master: step(audio.master, true),
+                ..audio
+            },
+            AudioChoice::MusicDown => AudioSettings {
+                music: step(audio.music, false),
+                ..audio
+            },
+            AudioChoice::MusicUp => AudioSettings {
+                music: step(audio.music, true),
+                ..audio
+            },
+            AudioChoice::AmbienceDown => AudioSettings {
+                ambience: step(audio.ambience, false),
+                ..audio
+            },
+            AudioChoice::AmbienceUp => AudioSettings {
+                ambience: step(audio.ambience, true),
+                ..audio
+            },
+            AudioChoice::SfxDown => AudioSettings {
+                sfx: step(audio.sfx, false),
+                ..audio
+            },
+            AudioChoice::SfxUp => AudioSettings {
+                sfx: step(audio.sfx, true),
+                ..audio
+            },
+            AudioChoice::Mute(muted) => AudioSettings { muted, ..audio },
+        }
+        .held()
+    }
+}
+
 /// What the player has set.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -117,6 +225,7 @@ pub struct Settings {
     /// [`Settings::set_first_person_fov`].
     first_person_fov: u32,
     graphics: Graphics,
+    audio: AudioSettings,
 }
 
 impl Default for Settings {
@@ -124,6 +233,7 @@ impl Default for Settings {
         Settings {
             first_person_fov: FIRST_PERSON_FOV_START,
             graphics: Graphics::default(),
+            audio: AudioSettings::default(),
         }
     }
 }
@@ -149,12 +259,23 @@ impl Settings {
         self.graphics = choice.applied(self.graphics);
     }
 
+    /// How loud each bus is.
+    pub fn audio(&self) -> AudioSettings {
+        self.audio
+    }
+
+    /// Takes one audio choice of the settings page, held to `0..=100`.
+    pub fn choose_audio(&mut self, choice: AudioChoice) {
+        self.audio = choice.applied(self.audio);
+    }
+
     /// The settings in a file's text, each held to its range.
     pub fn from_ron(text: &str) -> Result<Settings, String> {
         let read: Settings = ron::from_str(text).map_err(|error| error.to_string())?;
         let mut settings = read;
         settings.set_first_person_fov(read.first_person_fov);
         settings.graphics = read.graphics.held();
+        settings.audio = read.audio.held();
         Ok(settings)
     }
 
@@ -226,6 +347,7 @@ fn change_settings(
             HudAction::NarrowView => next.set_first_person_fov(fov - FIRST_PERSON_FOV_STEP),
             HudAction::WidenView => next.set_first_person_fov(fov + FIRST_PERSON_FOV_STEP),
             HudAction::Choose(choice) => next.choose(*choice),
+            HudAction::Audio(choice) => next.choose_audio(*choice),
             _ => {}
         }
     }
@@ -313,6 +435,39 @@ mod tests {
             shadows: Shadows::Near,
         };
         assert_eq!(settings.graphics(), chosen);
+        let kept = Settings::from_ron(&settings.to_ron().unwrap());
+        assert_eq!(kept, Ok(settings));
+    }
+
+    /// Older files have no audio block, so the defaults stand. Levels over
+    /// 100 are held, and a round trip keeps what was set.
+    #[test]
+    fn audio_settings_are_held_and_round_trip() {
+        let defaults = AudioSettings::default();
+        assert_eq!(defaults.master, 80);
+        assert_eq!(defaults.music, 70);
+        assert_eq!(defaults.ambience, 80);
+        assert_eq!(defaults.sfx, 85);
+        assert!(!defaults.muted);
+
+        let read = |text: &str| Settings::from_ron(text).map(|s| s.audio());
+        assert_eq!(read("(first_person_fov: 80)"), Ok(defaults));
+        assert_eq!(
+            read("(audio: (master: 200, music: 0, ambience: 101, sfx: 85, muted: true))"),
+            Ok(AudioSettings {
+                master: 100,
+                music: 0,
+                ambience: 100,
+                sfx: 85,
+                muted: true,
+            })
+        );
+
+        let mut settings = Settings::default();
+        settings.choose_audio(AudioChoice::MusicDown);
+        settings.choose_audio(AudioChoice::Mute(true));
+        assert_eq!(settings.audio().music, 65);
+        assert!(settings.audio().muted);
         let kept = Settings::from_ron(&settings.to_ron().unwrap());
         assert_eq!(kept, Ok(settings));
     }

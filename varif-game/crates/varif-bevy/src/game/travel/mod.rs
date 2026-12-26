@@ -21,7 +21,7 @@ use super::mode::Mode;
 use super::playback::PlaybackQueue;
 use super::world_res::GameWorld;
 use super::GameSet;
-use crate::settings::GraphicsChoice;
+use crate::settings::{AudioChoice, GraphicsChoice};
 
 /// The longest single travel order, as the first-leg test walks: a party
 /// too tired for it camps and rests. ASSUMPTION.
@@ -108,6 +108,8 @@ pub enum HudAction {
     Settings,
     /// Make one of its choices.
     Choose(GraphicsChoice),
+    /// Change a volume or mute, on the settings page.
+    Audio(AudioChoice),
 }
 
 /// True while the player looks at the map from inside a town. The view
@@ -616,7 +618,10 @@ pub(crate) fn perform_actions(
                 continue;
             }
             // The settings' own ([`crate::settings`]).
-            HudAction::NarrowView | HudAction::WidenView | HudAction::Choose(_) => continue,
+            HudAction::NarrowView
+            | HudAction::WidenView
+            | HudAction::Choose(_)
+            | HudAction::Audio(_) => continue,
             // The 3D view's own.
             HudAction::Stargaze | HudAction::PassHour => continue,
             _ if busy => continue,

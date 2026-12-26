@@ -32,11 +32,11 @@ serde_json = "1"
 # named here. The features each build takes are in the two tables below.
 bevy = { version = "0.20", default-features = false }
 
-# The desktop game takes Bevy's 2D, 3D and UI groups whole, and leaves audio
-# (including ALSA on Linux) out. `image` and `winit` match Bevy 0.20 for the
-# Ecumenci Golden Tree window / taskbar icon (`window_icon`).
+# The desktop game takes Bevy's 2D, 3D and UI groups whole, with audio
+# (ALSA on Linux; CI installs `libasound2-dev`). `image` and `winit` match
+# Bevy 0.20 for the Ecumenci Golden Tree window / taskbar icon (`window_icon`).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui", "png", "default_font"] }
+bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui", "png", "default_font", "bevy_audio", "vorbis", "mp3"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 winit = { version = "0.30", default-features = false }
 
@@ -72,6 +72,10 @@ bevy = { version = "0.20", default-features = false, features = [
     "bevy_ui_render",
     "bevy_input_focus",
     "default_font",
+    # Music and effects. Tracks stay files beside the page, not in the wasm.
+    "bevy_audio",
+    "vorbis",
+    "mp3",
 ] }
 # Asks for typed words on a phone, whose browser shows no keyboard for a canvas.
 # Its storage keeps the saves and the settings (storage.rs).

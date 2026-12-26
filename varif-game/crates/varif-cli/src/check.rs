@@ -6,21 +6,22 @@
 //! them, `trade.ron` for the goods and merchants, `idles.ron` for what people
 //! do in between, `camp/` for the fireside talks,
 //! `mourning.ron` for what the company says of its dead, `gen/npcs.ron` for the NPC
-//! generator and `render/` for the view's light, materials and
-//! constellations. Errors are what the loader refuses; warnings are worth a
+//! generator and `render/` for the view's light, materials, constellations
+//! and audio. Errors are what the loader refuses; warnings are worth a
 //! look but do not stop the game. The exit code is 1 on any error, and with
 //! `--strict` on any warning too.
 
 use std::path::Path;
 use varif_core::{
-    edits_file_stem, height_base, load_world_with_quests, map_layout_warnings,
-    parse_constellations, parse_lighting, parse_materials, parse_terrain_textures,
-    parse_world_file, quest_warnings, read_factions_file, read_people_dir, read_quests_dir,
-    read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Arms, BiomeTable,
-    Climates, IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook, TradeBook,
-    WorldMaps, ARMS_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR,
-    IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MOURNING_FILE, SCATTER_TABLE,
-    TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
+    audio_asset_problems, edits_file_stem, height_base, load_world_with_quests,
+    map_layout_warnings, parse_audio, parse_constellations, parse_lighting, parse_materials,
+    parse_terrain_textures, parse_world_file, quest_warnings, read_factions_file, read_people_dir,
+    read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Arms,
+    BiomeTable, Climates, IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook,
+    TradeBook, WorldMaps, ARMS_FILE, AUDIO_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE,
+    DEFAULT_LIGHTING, EDITS_DIR, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE,
+    MOURNING_FILE, SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE,
+    WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -289,15 +290,19 @@ pub fn check_data(dir: &Path) -> Report {
             }
         }
     }
-    let assets_dir = dir
+    let assets_root = dir
         .parent()
         .map(|parent| parent.join("assets"))
-        .filter(|assets| assets.is_dir())
-        .map(|assets| assets.join("textures"));
+        .filter(|assets| assets.is_dir());
+    let textures_dir = assets_root.as_ref().map(|assets| assets.join("textures"));
     report.errors.extend(terrain_textures_problems(
         &dir.join(TERRAIN_TEXTURES_FILE),
         biome_table.as_ref(),
-        assets_dir.as_deref(),
+        textures_dir.as_deref(),
+    ));
+    report.errors.extend(audio_problems(
+        &dir.join(AUDIO_FILE),
+        assets_root.as_deref(),
     ));
     report
 }
@@ -365,6 +370,29 @@ fn constellations_problem(path: &Path) -> Option<String> {
         .and_then(|text| parse_constellations(&text).map_err(|e| e.to_string()))
         .err()?;
     Some(format!("{CONSTELLATIONS_FILE}: {error}"))
+}
+
+/// What is wrong with `render/audio.ron` at `path`; nothing when there is no
+/// such file. When `assets_dir` is given, each track's file must be there.
+fn audio_problems(path: &Path, assets_dir: Option<&Path>) -> Vec<String> {
+    if !path.exists() {
+        return Vec::new();
+    }
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) => return vec![format!("{AUDIO_FILE}: {error}")],
+    };
+    let audio = match parse_audio(&text) {
+        Ok(audio) => audio,
+        Err(error) => return vec![format!("{AUDIO_FILE}: {error}")],
+    };
+    let Some(assets_dir) = assets_dir else {
+        return Vec::new();
+    };
+    audio_asset_problems(&audio, assets_dir)
+        .into_iter()
+        .map(|problem| format!("{AUDIO_FILE}: {problem}"))
+        .collect()
 }
 
 /// What is wrong with `render/terrain_textures.ron` at `path`; nothing when
@@ -585,6 +613,38 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_audio_file_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("varif-audio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("audio.ron");
+        assert!(audio_problems(&path, None).is_empty());
+
+        let good = std::fs::read_to_string(data().join(AUDIO_FILE)).unwrap();
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        std::fs::write(&path, &good).unwrap();
+        assert!(audio_problems(&path, Some(&assets)).is_empty());
+
+        std::fs::write(&path, good.replacen("gain: 1.0", "gain: 3.0", 1)).unwrap();
+        let found = audio_problems(&path, Some(&assets));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("main_theme.gain 3 must be from 0 to 2"),
+            "{found:?}"
+        );
+
+        std::fs::write(
+            &path,
+            good.replacen("audio/music/main_theme.ogg", "audio/music/missing.ogg", 1),
+        )
+        .unwrap();
+        let found = audio_problems(&path, Some(&assets));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("missing.ogg"), "{found:?}");
+    }
+
+    #[test]
     fn a_broken_terrain_textures_file_is_an_error() {
         let dir = std::env::temp_dir().join(format!("varif-terrain-tex-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -606,7 +666,10 @@ mod tests {
         std::fs::write(&path, good.replacen("\"shentzlia\":", "\"nowhere\":", 1)).unwrap();
         let found = terrain_textures_problems(&path, Some(&table), Some(&assets));
         assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].contains("no biome is called \"nowhere\""), "{found:?}");
+        assert!(
+            found[0].contains("no biome is called \"nowhere\""),
+            "{found:?}"
+        );
 
         // Non-positive tile_size_m
         std::fs::write(

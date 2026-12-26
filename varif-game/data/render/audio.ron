@@ -1,0 +1,17 @@
+// The audio the view plays: tracks, buses, and which music each mode uses.
+// Paths are under assets/. Gains are 0 to 2. A mode with None is silent.
+(
+    format: 1,
+    crossfade_secs: 1.5,
+    tracks: {
+        "main_theme": (
+            path: "audio/music/main_theme.ogg",
+            bus: Music,
+            looping: true,
+            gain: 1.0,
+        ),
+    },
+    modes: {
+        "Title": Some("main_theme"),
+    },
+)
