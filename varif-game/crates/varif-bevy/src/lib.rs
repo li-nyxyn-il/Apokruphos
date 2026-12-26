@@ -5,6 +5,7 @@
 //! editor that `--edit` opens (the `editor` feature, left out of the web
 //! build).
 
+pub mod audio;
 #[cfg(feature = "dev-menu")]
 pub mod dev_menu;
 #[cfg(feature = "editor")]
@@ -71,6 +72,7 @@ impl PluginGroup for VarifGamePlugins {
             .add(game::level::LevelPlugin)
             .add(game::clock::ClockPlugin)
             .add(settings::SettingsPlugin)
+            .add(audio::AudioPlugin)
             .add(input::PointerPlugin)
             .add(render::camera::PixelCanvasPlugin);
         let group = match self.view {

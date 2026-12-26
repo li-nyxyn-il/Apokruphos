@@ -1,7 +1,8 @@
 //! The settings page of the 3D view: how much of it is drawn
 //! ([`crate::settings::Graphics`]), for a machine that cannot keep up with
-//! all of it (Casimir, 22 Dec 2026). O or the HUD's Settings button opens it;
-//! O, Esc or its Close button closes it.
+//! all of it (Casimir, 22 Dec 2026), and how loud each audio bus is
+//! ([`crate::settings::AudioSettings`]). O or the HUD's Settings button opens
+//! it; O, Esc or its Close button closes it.
 //!
 //! Each setting is a row of buttons, the chosen one lit. A press takes hold
 //! at once, and the page covers only the left of the screen, so the player
@@ -21,7 +22,7 @@ use super::view3d::terrain::CELL_METRES;
 use crate::game::travel::{perform_actions, HudAction, SettingsOpen};
 use crate::game::{GameSet, Mode};
 use crate::input::PageGesture;
-use crate::settings::{GraphicsChoice, Settings, Shadows};
+use crate::settings::{AudioChoice, GraphicsChoice, Settings, Shadows};
 use crate::View;
 
 /// The page's width, in logical pixels. PLACEHOLDER.
@@ -40,6 +41,10 @@ pub struct SettingsPanel;
 /// A button on it: a choice, or Close.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingsButton(pub HudAction);
+
+/// The number shown for one bus.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+struct AudioLevel(&'static str);
 
 /// A distance in words: in metres under a kilometre, else in kilometres.
 fn distance(metres: f32) -> String {
@@ -142,6 +147,78 @@ fn button(action: HudAction, text: impl Into<String>) -> impl Bundle {
     )
 }
 
+/// Master, Music, Ambience, SFX and Mute, under the graphics rows.
+fn spawn_audio_rows(page: &mut ChildSpawnerCommands, column: &Node) {
+    let buses = [
+        (
+            "Master",
+            "How loud everything is.",
+            AudioChoice::MasterDown,
+            AudioChoice::MasterUp,
+        ),
+        (
+            "Music",
+            "The title theme, and later other music.",
+            AudioChoice::MusicDown,
+            AudioChoice::MusicUp,
+        ),
+        (
+            "Ambience",
+            "Weather, crowds and the land.",
+            AudioChoice::AmbienceDown,
+            AudioChoice::AmbienceUp,
+        ),
+        (
+            "SFX",
+            "Clicks, blows and other effects.",
+            AudioChoice::SfxDown,
+            AudioChoice::SfxUp,
+        ),
+    ];
+    for (name, about, down, up) in buses {
+        page.spawn(column.clone()).with_children(|row| {
+            row.spawn(words(name, 18.0, INK));
+            row.spawn(words(about, 14.0, DIM));
+            row.spawn(Node {
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(6.0),
+                ..default()
+            })
+            .with_children(|bar| {
+                bar.spawn(button(HudAction::Audio(down), "Quieter"));
+                bar.spawn((
+                    words("0", 16.0, INK),
+                    AudioLevel(name),
+                    Node {
+                        min_width: Val::Px(36.0),
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                ));
+                bar.spawn(button(HudAction::Audio(up), "Louder"));
+            });
+        });
+    }
+    page.spawn(column.clone()).with_children(|row| {
+        row.spawn(words("Mute", 18.0, INK));
+        row.spawn(words(
+            "Silence every bus, or let them play again.",
+            14.0,
+            DIM,
+        ));
+        row.spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: Val::Px(6.0),
+            row_gap: Val::Px(6.0),
+            ..default()
+        })
+        .with_children(|bar| {
+            bar.spawn(button(HudAction::Audio(AudioChoice::Mute(false)), "Off"));
+            bar.spawn(button(HudAction::Audio(AudioChoice::Mute(true)), "On"));
+        });
+    });
+}
+
 fn spawn_page(mut commands: Commands) {
     let column = Node {
         flex_direction: FlexDirection::Column,
@@ -204,6 +281,7 @@ fn spawn_page(mut commands: Commands) {
                     });
                 });
             }
+            spawn_audio_rows(page, &column);
             page.spawn(words(FOOT, 14.0, DIM));
         });
 }
@@ -242,6 +320,7 @@ fn show_page(
     added: Query<(), Added<SettingsPanel>>,
     mut panels: Query<&mut Node, With<SettingsPanel>>,
     mut buttons: Query<(&SettingsButton, &mut BackgroundColor)>,
+    mut levels: Query<(&AudioLevel, &mut Text)>,
 ) {
     if !(open.is_changed() || settings.is_changed() || !added.is_empty()) {
         return;
@@ -251,10 +330,27 @@ fn show_page(
         node.display = display;
     }
     let graphics = settings.graphics();
+    let audio = settings.audio();
     for (button, mut colour) in &mut buttons {
-        let set = matches!(button.0, HudAction::Choose(choice)
-            if choice.applied(graphics) == graphics);
+        let set = match button.0 {
+            HudAction::Choose(choice) => choice.applied(graphics) == graphics,
+            HudAction::Audio(AudioChoice::Mute(muted)) => muted == audio.muted,
+            _ => false,
+        };
         colour.set_if_neq(BackgroundColor(if set { CHOSEN } else { BUTTON }));
+    }
+    for (level, mut text) in &mut levels {
+        let value = match level.0 {
+            "Master" => audio.master,
+            "Music" => audio.music,
+            "Ambience" => audio.ambience,
+            "SFX" => audio.sfx,
+            _ => 0,
+        };
+        let shown = value.to_string();
+        if text.0 != shown {
+            text.0 = shown;
+        }
     }
 }
 
@@ -323,7 +419,7 @@ mod tests {
 
     /// In the 3D view O opens and closes the page, Esc and Close close it, and
     /// a tap on a choice sets it and lights it. Every button fits beside the
-    /// others in a small window.
+    /// others; the page itself may scroll in a small window.
     #[test]
     fn a_tap_sets_a_choice_and_lights_it() {
         let mut app = laid_out_app(first_leg(), 640, View::ThreeD);
@@ -338,10 +434,13 @@ mod tests {
         assert!(is_open(&mut app), "one page at a time");
 
         let laid_out = buttons(&mut app);
-        let window = Rect::new(0.0, 0.0, 640.0, 640.0);
         for (i, (action, rect, _)) in laid_out.iter().enumerate() {
             assert!(
-                rect.width() > 0.0 && window.union(*rect) == window,
+                rect.width() > 0.0 && rect.height() > 0.0,
+                "{action:?} at {rect:?}"
+            );
+            assert!(
+                rect.min.x >= 0.0 && rect.max.x <= 640.0,
                 "{action:?} at {rect:?}"
             );
             for (other, over, _) in &laid_out[i + 1..] {
@@ -368,7 +467,28 @@ mod tests {
             .into_iter()
             .filter_map(|(action, _, lit)| lit.then_some(action))
             .collect();
-        assert_eq!(lit, chosen);
+        for choice in chosen {
+            assert!(lit.contains(&choice), "{choice:?} lit in {lit:?}");
+        }
+        assert!(lit.contains(&HudAction::Audio(crate::settings::AudioChoice::Mute(false))));
+        assert!(!lit.contains(&HudAction::Audio(crate::settings::AudioChoice::Mute(true))));
+
+        tap(
+            &mut app,
+            HudAction::Audio(crate::settings::AudioChoice::MusicDown),
+        );
+        assert_eq!(app.world().resource::<Settings>().audio().music, 65);
+        tap(
+            &mut app,
+            HudAction::Audio(crate::settings::AudioChoice::Mute(true)),
+        );
+        assert!(app.world().resource::<Settings>().audio().muted);
+        let lit: Vec<HudAction> = buttons(&mut app)
+            .into_iter()
+            .filter_map(|(action, _, lit)| lit.then_some(action))
+            .collect();
+        assert!(lit.contains(&HudAction::Audio(crate::settings::AudioChoice::Mute(true))));
+        assert!(!lit.contains(&HudAction::Audio(crate::settings::AudioChoice::Mute(false))));
         std::fs::remove_file(&file).unwrap();
 
         tap(&mut app, HudAction::Settings);

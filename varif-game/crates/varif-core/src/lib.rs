@@ -11,6 +11,7 @@
 
 pub mod apokrupha;
 pub mod arms;
+pub mod audio;
 pub mod authoring;
 pub mod bands;
 pub mod bubble;
@@ -105,6 +106,10 @@ pub mod world_dir;
 
 pub use apokrupha::{ProfaneRite, RiteNeeds, Teaching, RITE_HOURS};
 pub use arms::{Arms, ARMS_FILE};
+pub use audio::{
+    audio_asset_problems, parse_audio, AudioBus, AudioConfig, AudioError, AudioTrack, AUDIO_FILE,
+    AUDIO_FORMAT, MAX_GAIN,
+};
 pub use authoring::{AuthoringDoc, EditError, EditOp, History, ListOp};
 pub use bands::{BandNews, Hiring, BAND_WAITS_DAYS, LOOKING_FOR_WORK, TAKES_A_CAPTAIN};
 pub use bubble::{
@@ -209,10 +214,6 @@ pub use materials::{
     parse_materials, Finish, Materials, MaterialsError, SurfaceKind, MATERIALS_FILE,
     MATERIALS_FORMAT, MIN_ROUGHNESS,
 };
-pub use terrain_textures::{
-    parse_terrain_textures, TerrainTextures, TerrainTexturesError, TextureDefaults, TextureSpec,
-    TERRAIN_TEXTURES_FILE, TERRAIN_TEXTURES_FORMAT, TERRAIN_TEXTURE_SIDE,
-};
 pub use mob::{
     is_spirit, mob, mobs, Animal, Carcass, Condition as AnimalCondition, Family, MobDef, MobId,
     Offend, Patron, Protection, Spirit, Temperament, HORSE, OX,
@@ -289,6 +290,10 @@ pub use sun::{
     DEFAULT_LATITUDE_MDEG, SUNRISE_ELEVATION_MDEG,
 };
 pub use talks::{talk_pool, Happening, Land, Manner, Setting, Talk, TalkPool, TALKS_DIR};
+pub use terrain_textures::{
+    parse_terrain_textures, TerrainTextures, TerrainTexturesError, TextureDefaults, TextureSpec,
+    TERRAIN_TEXTURES_FILE, TERRAIN_TEXTURES_FORMAT, TERRAIN_TEXTURE_SIDE,
+};
 pub use tongues::{level_name, Learning, Lesson, Teacher, FLUENT, SCHOLAR};
 pub use town::{
     row_heights, walk_minutes, write_height_row, CellPos, CliffSide, StampMode, TownGrid, TownWalk,
