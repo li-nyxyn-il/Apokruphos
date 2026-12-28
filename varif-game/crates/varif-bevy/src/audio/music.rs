@@ -71,7 +71,7 @@ pub struct MusicChoice {
 impl MusicChoice {
     /// The track to play when `wanted` suits the moment. Out in the world a
     /// new one must suit for `settle_secs` on end first; a screen, like the
-    /// title or the closing page, has its music at once.
+    /// title or a fight, has its music at once.
     pub fn settle(
         &mut self,
         wanted: Option<&str>,

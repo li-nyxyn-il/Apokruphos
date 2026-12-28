@@ -27,12 +27,25 @@ pub fn mode_key(mode: Mode) -> &'static str {
     }
 }
 
+/// What takes over from wherever the party is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scene {
+    /// The page after the Pylgrym's death.
+    Closing,
+    /// A fight, until its last round has played.
+    Fight,
+}
+
 /// What holds now, the most particular first. The first of these with a
-/// track is what plays. `closing` is whether the closing page is up.
-pub fn situations(mode: Mode, world: Option<&World>, closing: bool) -> Vec<&str> {
+/// track is what plays. `scene` is what the screen is given over to, if to
+/// anything ([`Scene`]).
+pub fn situations(mode: Mode, world: Option<&World>, scene: Option<Scene>) -> Vec<&str> {
     let mut now = Vec::new();
-    if !matches!(mode, Mode::Title | Mode::Editor) && closing {
-        now.push("Closing");
+    if !matches!(mode, Mode::Title | Mode::Editor) {
+        now.extend(scene.map(|scene| match scene {
+            Scene::Closing => "Closing",
+            Scene::Fight => "Fight",
+        }));
     }
     if let (Mode::Camp | Mode::Strategic, Some(world)) = (mode, world) {
         if mode == Mode::Camp && !world.empty_seats().is_empty() {
@@ -68,10 +81,10 @@ mod tests {
     use varif_core::{parse_audio, Command, GameMinutes};
 
     /// What plays in `world`, by the game's own audio file.
-    fn plays(mode: Mode, world: &World, closing: bool) -> Option<String> {
+    fn plays(mode: Mode, world: &World, scene: Option<Scene>) -> Option<String> {
         let audio = parse_audio(AUDIO_RON).unwrap();
         audio
-            .first_track(&situations(mode, Some(world), closing))
+            .first_track(&situations(mode, Some(world), scene))
             .map(str::to_string)
     }
 
@@ -92,32 +105,35 @@ mod tests {
         let road = Mode::Strategic;
         let day = on_the_road(12, SkyState::Clear);
         let wild = Some("the_wilderness_is_no_home");
-        assert_eq!(plays(road, &day, false).as_deref(), wild);
-        assert_eq!(plays(Mode::Camp, &day, false).as_deref(), wild);
+        assert_eq!(plays(road, &day, None).as_deref(), wild);
+        assert_eq!(plays(Mode::Camp, &day, None).as_deref(), wild);
 
         let night = on_the_road(0, SkyState::Clear);
         assert_eq!(
-            plays(road, &night, false).as_deref(),
+            plays(road, &night, None).as_deref(),
             Some("the_red_celestia")
         );
         let clouded = on_the_road(0, SkyState::Overcast);
-        assert_eq!(plays(road, &clouded, false).as_deref(), wild);
+        assert_eq!(plays(road, &clouded, None).as_deref(), wild);
     }
 
     #[test]
     fn snow_leaguestones_and_the_closing_page_have_their_own_music() {
         let mut world = on_the_road(0, SkyState::Snow);
         let road = Mode::Strategic;
-        assert_eq!(plays(road, &world, false).as_deref(), Some("hyls_too_high"));
+        assert_eq!(plays(road, &world, None).as_deref(), Some("hyls_too_high"));
 
         let journey = world.journey.unwrap();
         let mut stone = first_leg().leaguestones[0];
         (stone.a, stone.b, stone.at) = (journey.from, journey.to, journey.walked);
         world.leaguestones = vec![stone];
-        assert_eq!(plays(road, &world, false).as_deref(), Some("utukrotz"));
+        assert_eq!(plays(road, &world, None).as_deref(), Some("utukrotz"));
         let memory = Some("in_memory_of_who");
-        assert_eq!(plays(road, &world, true).as_deref(), memory);
-        assert_eq!(plays(Mode::Place, &world, true).as_deref(), memory);
+        assert_eq!(plays(road, &world, Some(Scene::Closing)).as_deref(), memory);
+        assert_eq!(
+            plays(Mode::Place, &world, Some(Scene::Closing)).as_deref(),
+            memory
+        );
     }
 
     #[test]
@@ -128,7 +144,7 @@ mod tests {
         let road = (key(journey.from), key(journey.to));
         world.set_road_biomes([(road, vec![Some("vin_vonelhyl".to_string())])].into());
         assert_eq!(
-            plays(Mode::Strategic, &world, false).as_deref(),
+            plays(Mode::Strategic, &world, None).as_deref(),
             Some("hyls_too_high")
         );
     }
@@ -136,6 +152,17 @@ mod tests {
     #[test]
     fn a_town_is_silent_whatever_the_sky() {
         let world = on_the_road(0, SkyState::Snow);
-        assert_eq!(plays(Mode::Place, &world, false), None);
+        assert_eq!(plays(Mode::Place, &world, None), None);
+    }
+
+    #[test]
+    fn a_fight_has_its_own_music_in_town_and_out() {
+        let world = on_the_road(0, SkyState::Snow);
+        for mode in [Mode::Place, Mode::Strategic, Mode::Camp] {
+            assert_eq!(
+                plays(mode, &world, Some(Scene::Fight)).as_deref(),
+                Some("darkest_sun")
+            );
+        }
     }
 }
