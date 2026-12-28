@@ -254,27 +254,29 @@ fn meat_is_cut_from_a_carcass_as_far_as_it_can_be_carried() {
 /// its flasks at a spring, and is out of reach of the rest.
 #[test]
 fn on_the_ground_the_party_uses_what_it_stands_by() {
+    let side = varif_core::CHUNK_SIZE as u32;
+    let find = |world: &World, gen: &WorldGen, bubble: &Bubble, water: bool| {
+        let coords = bubble.chunks.keys();
+        let mut cells =
+            coords.flat_map(|coord| (0..side * side).map(|i| coord.cell(i % side, i / side)));
+        cells.find(|&cell| {
+            let find = bubble.find_on(world, gen, cell);
+            find.is_some_and(|find| (find == Find::Water) == water)
+        })
+    };
     let mut world = on_the_road(210);
     use_up(&mut world);
     let gen = ground(&world);
-    let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+    // Springs are far apart, so this walks up the road until one is near.
+    let near = (10..200).step_by(10).find_map(|minutes| {
+        world.journey.as_mut().unwrap().walked = Distance::from_walk_minutes(minutes);
+        let bubble = Bubble::drop_in(&world, &gen).unwrap();
+        let plant = find(&world, &gen, &bubble, false)?;
+        let spring = find(&world, &gen, &bubble, true)?;
+        Some((bubble, plant, spring))
+    });
+    let (mut bubble, plant, spring) = near.expect("a spring and a plant by the road");
     bubble.mobs.clear();
-    let side = varif_core::CHUNK_SIZE as u32;
-    let coords: Vec<_> = bubble.chunks.keys().copied().collect();
-    let in_chunk = |i: u32| (i % side, i / side);
-    let cells: Vec<WorldCell> = coords
-        .iter()
-        .flat_map(|coord| (0..side * side).map(move |i| (coord, in_chunk(i))))
-        .map(|(coord, (x, y))| coord.cell(x, y))
-        .collect();
-    let find = |world: &World, bubble: &Bubble, water: bool| {
-        let found = cells.iter().copied().find(|&cell| {
-            let find = bubble.find_on(world, &gen, cell);
-            find.is_some_and(|find| (find == Find::Water) == water)
-        });
-        found.unwrap()
-    };
-    let plant = find(&world, &bubble, false);
     let too_far = bubble.gather(&mut world, &gen, plant);
     assert_eq!(too_far, Err(BubbleError::OutOfReach));
 
@@ -283,7 +285,6 @@ fn on_the_ground_the_party_uses_what_it_stands_by() {
     assert!(matches!(events[0], Event::Gathered { .. }), "{events:?}");
     assert_eq!(bubble.minute, world.absolute_minute(), "it kept up");
 
-    let spring = find(&world, &bubble, true);
     bubble.party = spring;
     let events = bubble.gather(&mut world, &gen, spring).unwrap();
     assert!(matches!(events[0], Event::FlasksFilled { rain: false, .. }));
