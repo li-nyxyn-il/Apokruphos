@@ -138,6 +138,25 @@ impl EffectsCpu {
         (base.lerp(star.truncate(), cover), cover > 0.0)
     }
 
+    /// How much of a full moon's halo is seen at `at`, beside the disc, as
+    /// `moon_halo_share` in the shader.
+    pub(super) fn moon_halo_share(at: Vec2, edge: f32) -> f32 {
+        let (mut lit, mut whole) = (0.0, 0.0);
+        for i in 0..MOON_GLOW_CHORDS {
+            let y = (2.0 * i as f32 + 1.0) / MOON_GLOW_CHORDS as f32 - 1.0;
+            let half_chord = (1.0 - y * y).sqrt();
+            let off = (at.y - y) * (at.y - y) + MOON_GLOW_SOFTNESS * MOON_GLOW_SOFTNESS;
+            let sum = |end: f32| {
+                let end = end - at.x;
+                end / (off * (end * end + off).sqrt())
+            };
+            lit += sum(half_chord) - sum(edge * half_chord);
+            whole += sum(half_chord) - sum(-half_chord);
+        }
+        let share = (lit / whole).clamp(0.0, 1.0);
+        share * share * (3.0 - 2.0 * share)
+    }
+
     /// The sky `base` along `dir` with the moon over it, and whether the
     /// moon or its halo is there.
     fn moon_over(&self, base: Vec3, dir: Vec3) -> (Vec3, bool) {
@@ -151,17 +170,19 @@ impl EffectsCpu {
             return (base, false);
         }
         let to_sun = moon.dot(sun).clamp(-1.0, 1.0);
+        let across = (dir - moon * dir.dot(moon)) / radius.sin();
+        let sunward = sun - moon * to_sun;
         if away >= radius {
-            let full = (1.0 - to_sun) * 0.5;
-            // Squared, the steps look even: the eye sees dark tones apart.
-            let fall = posterise(1.0 - (away - radius) / (reach - radius));
-            let glow = fall * fall * u.moon_halo.w * full;
+            let x = across.dot(sunward) / sunward.length().max(1e-4);
+            let y = (across.dot(across) - x * x).max(0.0).sqrt();
+            let fall = 1.0 - (away - radius) / (reach - radius);
+            let share = Self::moon_halo_share(Vec2::new(x, y), to_sun);
+            let glow = fall * fall * u.moon_halo.w * share;
             let lit = base.lerp(u.moon_halo.truncate(), glow * show);
             return (lit, glow > 0.0);
         }
-        let across = (dir - moon * dir.dot(moon)) / radius.sin();
         let out = (1.0 - across.dot(across)).max(0.0).sqrt();
-        let side = across.dot(sun - moon * to_sun);
+        let side = across.dot(sunward);
         let light = side - out * to_sun;
         if light <= 0.0 {
             return (
@@ -439,22 +460,36 @@ impl EffectsCpu {
             .sky_zenith
             .truncate()
             .lerp(u.sky_horizon.truncate(), level.min(SKY_LEVELS) / SKY_LEVELS);
-        let (mut colour, moon) = self.moon_over(colour, dir);
-        let mut sources = source::SKY | if moon { source::MOON } else { 0 };
+        let (colour, moon) = self.moon_over(colour, dir);
+        let (colour, sun) = self.sun_over(colour, dir);
+        let moon = if moon { source::MOON } else { 0 };
+        let sun = if sun { source::SUN } else { 0 };
+        (colour, source::SKY | moon | sun)
+    }
+
+    /// The sky `base` along `dir` with the sun and its corona over it, and
+    /// whether either is there.
+    fn sun_over(&self, base: Vec3, dir: Vec3) -> (Vec3, bool) {
+        let u = &self.uniform;
         let shows = u.fog_colour.w;
-        let to_sun = dir.dot(u.sun_dir.truncate()).clamp(-1.0, 1.0).acos();
-        if to_sun < SUN_RADIUS_DEGREES.to_radians() {
-            return (colour.lerp(self.sun_colour(), shows), sources | source::SUN);
+        let radius = SUN_RADIUS_DEGREES.to_radians();
+        let limb = SUN_LIMB_DEGREES.to_radians();
+        let reach = SUN_GLOW_DEGREES.to_radians();
+        let away = dir.dot(u.sun_dir.truncate()).clamp(-1.0, 1.0).acos();
+        if shows <= 0.0 || away >= reach {
+            return (base, false);
         }
-        let glow_reach = SUN_GLOW_DEGREES.to_radians();
-        if to_sun < glow_reach {
-            let glow = posterise(1.0 - to_sun / glow_reach) * SUN_GLOW_STRENGTH * shows;
-            if glow > 0.0 {
-                colour = colour.lerp(self.sun_colour(), glow);
-                sources |= source::SUN;
-            }
-        }
-        (colour, sources)
+        let colour = self.sun_colour();
+        let tint = colour / max3(colour).max(1e-4);
+        // Out from the disc's edge, in its radii.
+        let out = (away - radius).max(0.0) / radius;
+        let near = 1.0 / (1.0 + out * SUN_GLOW_FALL);
+        let fall = 1.0 - away / reach;
+        let lit = base + tint * (near * near * fall * fall * SUN_GLOW_STRENGTH * shows);
+        let disc = tint.lerp(Vec3::ONE, SUN_WHITE) * SUN_BRIGHTNESS;
+        let edge = ((away - radius + limb) / (2.0 * limb)).clamp(0.0, 1.0);
+        let cover = 1.0 - edge * edge * (3.0 - 2.0 * edge);
+        (lit.lerp(disc, cover * shows), true)
     }
 
     /// The sky `base` with the cloud deck in front of it along `ray`, and

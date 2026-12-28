@@ -88,13 +88,19 @@ var stars_tex: texture_2d<f32>;
 
 const SKY_TOP: f32 = 1.0471976; // 60 degrees: the zenith colour is reached here.
 const SKY_LEVELS: f32 = 16.0;
-const SUN_RADIUS: f32 = 0.0104720; // 0.6 degrees.
-const SUN_GLOW: f32 = 0.1396263; // 8 degrees.
-const SUN_GLOW_STRENGTH: f32 = 0.6;
+const SUN_RADIUS: f32 = 0.0157080; // 0.9 degrees.
+const SUN_LIMB: f32 = 0.0026180; // 0.15 degrees.
+const SUN_BRIGHTNESS: f32 = 16.0;
+const SUN_WHITE: f32 = 0.7;
+const SUN_GLOW: f32 = 0.3490659; // 20 degrees.
+const SUN_GLOW_STRENGTH: f32 = 2.0;
+const SUN_GLOW_FALL: f32 = 0.35;
 const HAZE_SUN_TINT: f32 = 0.3;
 const FOG_SUN_TINT: f32 = 0.2;
 const MOON_RADIUS: f32 = 0.0305433; // 1.75 degrees.
 const MOON_GLOW: f32 = 0.0698132; // 4 degrees.
+const MOON_GLOW_SOFTNESS: f32 = 0.35;
+const MOON_GLOW_CHORDS: u32 = 8u;
 const MOON_STEP_1: f32 = 0.55;
 const MOON_STEP_2: f32 = 0.3;
 const MOON_STEP_3: f32 = 0.1;
@@ -162,9 +168,31 @@ fn stars_over(base: vec3<f32>, pixel: vec2<i32>, dir: vec3<f32>) -> vec3<f32> {
     return mix(base, star.rgb, star.a * fx.star_show);
 }
 
+// How much of a full moon's halo is seen at `at`, beside the disc, in its
+// radii from its middle: x toward the sun, y along the edge of the dark, which
+// crosses the middle at x = `edge` (-1 when full, 1 when new). The disc is cut
+// into chords along x; each point of one that is lit glows by the inverse cube
+// of how far off it is, summed over the chord exactly. The share is then
+// sharpened, to keep the dark side dark.
+fn moon_halo_share(at: vec2<f32>, edge: f32) -> f32 {
+    var lit = 0.0;
+    var whole = 0.0;
+    for (var i = 0u; i < MOON_GLOW_CHORDS; i = i + 1u) {
+        let y = (2.0 * f32(i) + 1.0) / f32(MOON_GLOW_CHORDS) - 1.0;
+        let half_chord = sqrt(1.0 - y * y);
+        let off = (at.y - y) * (at.y - y) + MOON_GLOW_SOFTNESS * MOON_GLOW_SOFTNESS;
+        let ends = vec3<f32>(-half_chord, edge * half_chord, half_chord) - at.x;
+        let sums = ends / (off * sqrt(ends * ends + off));
+        lit = lit + sums.z - sums.y;
+        whole = whole + sums.z - sums.x;
+    }
+    return smoothstep(0.0, 1.0, lit / whole);
+}
+
 // The sky `base` along `dir` with the moon over it: a ball lit from where the
-// sun is, in four steps down to the edge of the dark, and a halo round it that
-// wanes with it. The dark part comes in with the stars it hides.
+// sun is, in four steps down to the edge of the dark, and a smooth halo round
+// it that comes from the lit part alone. The dark part comes in with the stars
+// it hides.
 fn moon_over(base: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     let moon = fx.moon_dir.xyz;
     let away = acos(clamp(dot(dir, moon), -1.0, 1.0));
@@ -172,18 +200,19 @@ fn moon_over(base: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
         return base;
     }
     let to_sun = clamp(dot(moon, fx.sun_dir.xyz), -1.0, 1.0);
+    let across = (dir - moon * dot(dir, moon)) / sin(MOON_RADIUS);
+    let sunward = fx.sun_dir.xyz - moon * to_sun;
     if away >= MOON_RADIUS {
-        let full = (1.0 - to_sun) * 0.5;
-        // Squared, the steps look even: the eye sees dark tones apart.
-        let fall = posterise(1.0 - (away - MOON_RADIUS) / (MOON_GLOW - MOON_RADIUS));
-        let glow = fall * fall * fx.moon_halo.w * full;
+        let x = dot(across, sunward) / max(length(sunward), 1e-4);
+        let y = sqrt(max(dot(across, across) - x * x, 0.0));
+        let fall = 1.0 - (away - MOON_RADIUS) / (MOON_GLOW - MOON_RADIUS);
+        let glow = fall * fall * fx.moon_halo.w * moon_halo_share(vec2<f32>(x, y), to_sun);
         return mix(base, fx.moon_halo.rgb, glow * fx.moon_dir.w);
     }
     // The point of the ball seen here: `out` toward the eye, `side` toward
     // the sun across the disc.
-    let across = (dir - moon * dot(dir, moon)) / sin(MOON_RADIUS);
     let out = sqrt(max(1.0 - dot(across, across), 0.0));
-    let side = dot(across, fx.sun_dir.xyz - moon * to_sun);
+    let side = dot(across, sunward);
     let light = side - out * to_sun;
     if light <= 0.0 {
         return mix(base, fx.moon_shadow.rgb, fx.star_show);
@@ -430,7 +459,7 @@ fn effects_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
 // The sky dome along `dir`: from the horizon's colour to the zenith's at
 // SKY_TOP in SKY_LEVELS bands, turning fastest near the horizon, 2x2 ordered
-// dither on dome cells, then the moon, or the sun disc and its glow.
+// dither on dome cells, then the moon and the sun.
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     let elevation = asin(clamp(dir.y, -1.0, 1.0));
     let azimuth = atan2(dir.x, -dir.z);
@@ -441,17 +470,27 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
     let threshold = bayer[u32(cell.x & 1) + 2u * u32(cell.y & 1)];
     let level = floor(x) + select(0.0, 1.0, fract(x) > threshold);
     var colour = mix(fx.sky_zenith.rgb, fx.sky_horizon.rgb, min(level, SKY_LEVELS) / SKY_LEVELS);
-    colour = moon_over(colour, dir);
+    return sun_over(moon_over(colour, dir), dir);
+}
+
+// The sky `base` along `dir` with the sun over it: a disc far brighter than
+// white, soft at its edge, and a smooth corona in its colour added to the sky.
+fn sun_over(base: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     let shows = fx.fog_colour.w;
-    let to_sun = acos(clamp(dot(dir, fx.sun_dir.xyz), -1.0, 1.0));
-    if to_sun < SUN_RADIUS {
-        return mix(colour, sun_colour(), shows);
+    let away = acos(clamp(dot(dir, fx.sun_dir.xyz), -1.0, 1.0));
+    if shows <= 0.0 || away >= SUN_GLOW {
+        return base;
     }
-    if to_sun < SUN_GLOW {
-        let glow = posterise(1.0 - to_sun / SUN_GLOW) * SUN_GLOW_STRENGTH;
-        colour = mix(colour, sun_colour(), glow * shows);
-    }
-    return colour;
+    let colour = sun_colour();
+    let tint = colour / max(max(max(colour.r, colour.g), colour.b), 1e-4);
+    // Out from the disc's edge, in its radii.
+    let out = max(away - SUN_RADIUS, 0.0) / SUN_RADIUS;
+    let near = 1.0 / (1.0 + out * SUN_GLOW_FALL);
+    let fall = 1.0 - away / SUN_GLOW;
+    let lit = base + tint * (near * near * fall * fall * SUN_GLOW_STRENGTH * shows);
+    let disc = mix(tint, vec3<f32>(1.0), SUN_WHITE) * SUN_BRIGHTNESS;
+    let cover = 1.0 - smoothstep(SUN_RADIUS - SUN_LIMB, SUN_RADIUS + SUN_LIMB, away);
+    return mix(lit, disc, cover * shows);
 }
 
 // --- Clouds (step H1): the same in effects.wesl and surface.wesl, and

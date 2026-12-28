@@ -10,14 +10,15 @@
 //! - **Composite.** After the outline pass: the sky dome where
 //!   ID is 0 (the lighting key's two sky colours in bands, 2 × 2 ordered
 //!   dither anchored to the dome (D13), then the moon by its phase, the stars
-//!   ([`super::star_pass`] draws them), or the sun disc and glow, then the
+//!   ([`super::star_pass`] draws them), or the sun and its corona, then the
 //!   cloud deck ([`super::clouds`]) in front of them all), 4 undithered haze
 //!   bands on surfaces, and the EFFECTS target over that. The result stays
 //!   HDR: Bevy's bloom and tone curve run after it ([`super::lighting`]).
 //! - **Colours.** The sky, the air, the moon and the stars take the lighting
 //!   file's ([`super::lighting::LightingState`]), which may be off the
 //!   palette (D19 as revised on 15 Dec). Fire is the "Torchlight" ramp and
-//!   the sun disc the region's sun colour, both off the ramp table.
+//!   the sun's corona the region's sun colour, both off the ramp table; the
+//!   sun's disc is that colour turned most of the way to white.
 //!
 //! [`EffectsCpu`] runs both passes on the CPU, line for line with
 //! `effects.wesl`, so they can be tested headless.
@@ -82,10 +83,23 @@ pub const SKY_TOP_DEGREES: f32 = 60.0;
 pub const SKY_LEVELS: f32 = 16.0;
 /// The sun disc's angular radius, in degrees. PLACEHOLDER (larger than the
 /// real sun's, so it reads at 640 px).
-pub const SUN_RADIUS_DEGREES: f32 = 0.6;
-/// How far the sun's glow reaches, in degrees. PLACEHOLDER.
-pub const SUN_GLOW_DEGREES: f32 = 8.0;
-pub const SUN_GLOW_STRENGTH: f32 = 0.6;
+pub const SUN_RADIUS_DEGREES: f32 = 0.9;
+/// How far each side of that its edge softens, in degrees: a pixel and a half,
+/// so that it doesn't crawl as the view turns.
+pub const SUN_LIMB_DEGREES: f32 = 0.15;
+/// The disc's brightness, where 1 is a white surface's: the tone curve takes
+/// it to white, and it blooms. Only the picture of the sun has it, not the
+/// light the sun gives. PLACEHOLDER.
+pub const SUN_BRIGHTNESS: f32 = 16.0;
+/// How far the disc turns from the region's sun colour to white. PLACEHOLDER.
+pub const SUN_WHITE: f32 = 0.7;
+/// How far the corona reaches from the sun's middle, in degrees, how bright it
+/// is at the disc's edge, and how fast it falls off in each of the disc's radii
+/// out from there. It is smooth, not posterised, and off the palette (Casimir,
+/// 28 Dec 2026). PLACEHOLDERs.
+pub const SUN_GLOW_DEGREES: f32 = 20.0;
+pub const SUN_GLOW_STRENGTH: f32 = 2.0;
+pub const SUN_GLOW_FALL: f32 = 0.35;
 /// How far haze turns toward the sun colour looking into the sun.
 pub const HAZE_SUN_TINT: f32 = 0.3;
 /// How far fog turns toward the sun colour.
@@ -95,6 +109,10 @@ pub const FOG_SUN_TINT: f32 = 0.2;
 pub const MOON_RADIUS_DEGREES: f32 = 1.75;
 /// How far the moon's halo reaches from its middle, in degrees. PLACEHOLDER.
 pub const MOON_GLOW_DEGREES: f32 = 4.0;
+/// How softly the halo follows the shape of the moon's lit part, in the disc's
+/// radii, and how many chords that part is summed over. PLACEHOLDER.
+pub const MOON_GLOW_SOFTNESS: f32 = 0.35;
+pub const MOON_GLOW_CHORDS: u32 = 8;
 /// Where each of the moon's lit colours gives way to the next, by how much
 /// the sun lights it: 0 at the edge of the dark to 1 facing the sun. Taken
 /// from Iyve's proof. PLACEHOLDERs.
