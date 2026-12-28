@@ -25,12 +25,13 @@ use varif_core::{parse_audio, AudioConfig, AUDIO_FILE};
 
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::render::closing::ClosingPanel;
+use crate::render::fight::FightScreen;
 use crate::settings::Settings;
 
 pub use bus::{bus_volume, perceptual, Bus};
 pub use looping::LoopingTrack;
 pub use music::{MusicChoice, MusicFade, MusicPhase};
-pub use situation::{mode_key, situations};
+pub use situation::{mode_key, situations, Scene};
 
 /// The built-in audio file, so desktop and web read the same data.
 pub const AUDIO_RON: &str = include_str!("../../../../data/render/audio.ron");
@@ -60,7 +61,7 @@ impl Default for LoadedAudio {
 pub struct MusicPlayback(pub MusicFade);
 
 /// How often the situation is looked at again, in seconds. A change of mode
-/// or the closing page is seen at once.
+/// or of [`Scene`] is seen at once.
 const LOOK_SECS: f32 = 0.5;
 
 /// Whether playback may start. Desktop starts allowed; the browser waits
@@ -141,15 +142,38 @@ struct Listening {
     choice: MusicChoice,
     /// The track for the situation when it was last looked at.
     wanted: Option<String>,
-    /// The mode then, whether the closing page was up, and the seconds since.
-    last: Option<(Mode, bool, f32)>,
+    /// The mode and scene then, and the seconds since.
+    last: Option<(Mode, Option<Scene>, f32)>,
+}
+
+/// What tells a [`Scene`] is on.
+#[derive(SystemParam)]
+struct Scenes<'w, 's> {
+    closing: Query<'w, 's, (), With<ClosingPanel>>,
+    fight: Option<Res<'w, FightScreen>>,
+}
+
+impl Scenes<'_, '_> {
+    /// The scene now. The field stays up while a fight's last round plays,
+    /// after the rules are done with it.
+    fn now(&self, world: Option<&GameWorld>) -> Option<Scene> {
+        if !self.closing.is_empty() {
+            return Some(Scene::Closing);
+        }
+        let fighting = world.is_some_and(|world| world.0.fight.is_some())
+            || self
+                .fight
+                .as_ref()
+                .is_some_and(|fight| fight.board.is_some());
+        fighting.then_some(Scene::Fight)
+    }
 }
 
 /// Picks the track for where the party is from the audio file.
 fn follow_situation(
     mode: Option<Res<State<Mode>>>,
     world: Option<Res<GameWorld>>,
-    closing: Query<(), With<ClosingPanel>>,
+    scenes: Scenes,
     audio: Res<LoadedAudio>,
     time: Res<Time>,
     mut playback: ResMut<MusicPlayback>,
@@ -164,19 +188,19 @@ fn follow_situation(
         last,
     } = &mut *listening;
     let mode = *mode.get();
-    let closing = !closing.is_empty();
+    let scene = scenes.now(world.as_deref());
     let dt = time.delta_secs();
     let since = last
-        .filter(|&(was, page, _)| (was, page) == (mode, closing))
+        .filter(|&(was, then, _)| (was, then) == (mode, scene))
         .map(|(.., since)| since + dt);
     if since.is_none_or(|since| since >= LOOK_SECS) {
-        let now = situations(mode, world.as_deref().map(|world| &world.0), closing);
+        let now = situations(mode, world.as_deref().map(|world| &world.0), scene);
         *wanted = audio.0.first_track(&now).map(str::to_string);
-        *last = Some((mode, closing, 0.0));
+        *last = Some((mode, scene, 0.0));
     } else {
-        *last = since.map(|since| (mode, closing, since));
+        *last = since.map(|since| (mode, scene, since));
     }
-    let in_world = !closing && !matches!(mode, Mode::Title | Mode::Editor);
+    let in_world = scene.is_none() && !matches!(mode, Mode::Title | Mode::Editor);
     let settled = choice.settle(wanted.as_deref(), in_world, dt, audio.0.settle_secs);
     playback.0.want(settled);
 }
@@ -364,5 +388,32 @@ mod tests {
         }
         assert_eq!(phase(&app), MusicPhase::Silent);
         assert_eq!(track(&app), None);
+    }
+
+    /// A fight's music takes over as soon as the last has faded, with no
+    /// wait for it to settle, and gives way as soon when the field is gone.
+    #[test]
+    fn a_fight_takes_over_the_music_and_gives_it_back() {
+        let mut app = audio_app();
+        app.world_mut()
+            .resource_mut::<NextState<Mode>>()
+            .set(Mode::Strategic);
+        let settle = |app: &mut App| {
+            for _ in 0..10 {
+                app.update();
+            }
+            track(app)
+        };
+        let road = Some("the_wilderness_is_no_home");
+        assert_eq!(settle(&mut app).as_deref(), road);
+
+        app.insert_resource(FightScreen {
+            board: Some(Default::default()),
+            ..Default::default()
+        });
+        assert_eq!(settle(&mut app).as_deref(), Some("darkest_sun"));
+
+        app.world_mut().resource_mut::<FightScreen>().board = None;
+        assert_eq!(settle(&mut app).as_deref(), road);
     }
 }

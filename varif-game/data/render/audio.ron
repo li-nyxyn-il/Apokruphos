@@ -10,6 +10,7 @@
 // The situations, the first that holds winning:
 //   Title, Editor   those screens
 //   Closing         the page after the Pylgrym's death
+//   Fight           a fight, wherever it is, until its last round has played
 //   Place           a town. Nothing below is asked there
 //   Mourning        a camp where a dead companion's seat is still empty
 //   Leaguestone     by a leaguestone
@@ -54,6 +55,12 @@
             looping: true,
             gain: 1.0,
         ),
+        "darkest_sun": (
+            path: "audio/music/darkest_sun.ogg",
+            bus: Music,
+            looping: true,
+            gain: 1.0,
+        ),
         "in_memory_of_who": (
             path: "audio/music/in_memory_of_who.ogg",
             bus: Music,
@@ -64,6 +71,9 @@
     modes: {
         "Title": Some("main_theme"),
         "Closing": Some("in_memory_of_who"),
+        // For the time being, until there is music made for fights (Casimir,
+        // 28 Dec 2026).
+        "Fight": Some("darkest_sun"),
         "Mourning": Some("in_memory_of_who"),
         "Leaguestone": Some("utukrotz"),
         "Snow": Some("hyls_too_high"),
