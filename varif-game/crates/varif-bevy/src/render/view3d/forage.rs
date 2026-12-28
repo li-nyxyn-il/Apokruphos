@@ -31,6 +31,10 @@ use crate::game::GameWorld;
 const OBJECT_ID_LAST: u16 = 1023;
 const OBJECT_IDS: u32 = 64;
 
+/// How high the middle of a carcass lies, against that of the creature on
+/// its feet. PLACEHOLDER.
+const SAG: f32 = 0.75;
+
 /// Adds the offers to the 3D view.
 pub(crate) fn build_foraging(app: &mut App) {
     app.add_systems(
@@ -52,8 +56,8 @@ fn size_of(look: Option<Look>) -> (f32, f32) {
     }
 }
 
-/// What there is to gather round `party`: the carcasses and the water, and
-/// what grows there when the party stands `still`.
+/// What there is to gather round `party`: the carcasses, the water while there
+/// are flasks to fill, and what grows there when the party stands `still`.
 fn finds(
     world: &VarifWorld,
     gen: &WorldGen,
@@ -72,6 +76,7 @@ fn finds(
         words,
         does: Use::Level(does),
     };
+    let thirsty = world.empty_flasks() > 0;
     let around = -GATHER_REACH..=GATHER_REACH;
     let cells = around
         .clone()
@@ -95,9 +100,9 @@ fn finds(
         let key = prop.and_then(|prop| Some(&gen.scatter.as_ref()?.props.get(prop)?.key));
         let size = size_of(key.and_then(|key| look_of(key)));
         let words = match find {
-            Find::Water => "fill the flasks".to_string(),
+            Find::Water if thirsty => "fill the flasks".to_string(),
             Find::Source(source) if still => source.words.clone(),
-            Find::Source(_) => return None,
+            Find::Water | Find::Source(_) => return None,
         };
         Some(thing(cell, size, words, LevelAction::Gather(cell)))
     });
@@ -188,11 +193,11 @@ pub(crate) fn draw_carcasses(
             walk: None,
         };
         if let Some(height) = feet_height(&stream, &foot) {
-            // On its side, turned about its own middle.
+            // On its side, turned about its own middle and sagging a little.
             let side = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
             let turned = Quat::from_rotation_y(carcass.id as f32 * 0.9) * side;
             let middle = Vec3::Y * ANIMAL_RADIUS * super::mob_model::scale_of(def);
-            let at = feet_position(&foot, height, *origin) + middle - turned * middle;
+            let at = feet_position(&foot, height, *origin) + middle * SAG - turned * middle;
             let at = Transform::from_translation(at).with_rotation(turned);
             lying.insert(carcass.id, (def, at));
         }
@@ -217,5 +222,81 @@ pub(crate) fn draw_carcasses(
             CarcassModel(id),
             Name::new(format!("Carcass: {}", def.name)),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::testing::first_leg;
+    use crate::render::view3d::ground::tests::slice_ground;
+    use varif_core::mob::Carcass;
+    use varif_core::{Distance, Journey, MobId, CHUNK_SIZE};
+
+    /// Water is offered to a party with flasks to fill and a carcass while it
+    /// has meat, walking or not; what grows is offered only standing still.
+    /// A town offers nothing.
+    #[test]
+    fn what_the_party_stands_by_is_offered() {
+        let mut world = first_leg();
+        let gen = slice_ground();
+        let town = Bubble::drop_in(&world, &gen).unwrap();
+        assert!(finds(&world, &gen, &town, town.party, true).is_empty());
+
+        let at = |key| world.find_place(key).unwrap();
+        let (from, to) = (at("yhlgrym"), at("atzhaim"));
+        let length = world.road_between(from, to).unwrap().length;
+        (world.party_at, world.party_site, world.party_pos) = (from, None, None);
+        world.journey = Some(Journey {
+            from,
+            to,
+            length,
+            walked: Distance::from_walk_minutes(40),
+            encounter_chance: 0,
+            last_encounter_roll: None,
+        });
+        let bubble = Bubble::drop_in(&world, &gen).unwrap();
+        for sheet in world.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
+            sheet.inventory.clear();
+        }
+        let side = CHUNK_SIZE as u32;
+        let cells = bubble
+            .chunks
+            .keys()
+            .flat_map(|coord| (0..side * side).map(|i| coord.cell(i % side, i / side)));
+        let (mut spring, mut plant) = (None, None);
+        for cell in cells {
+            match bubble.find_on(&world, &gen, cell) {
+                Some(Find::Water) => spring = Some(cell),
+                Some(Find::Source(_)) => plant = Some(cell),
+                None => {}
+            }
+        }
+        let (spring, plant) = (spring.unwrap(), plant.unwrap());
+        let offered = |world: &VarifWorld, cell, still| {
+            let things = finds(world, &gen, &bubble, cell, still).into_iter();
+            let here = things.filter(|thing| thing.cell == cell);
+            here.map(|thing| thing.does).collect::<Vec<_>>()
+        };
+        let gather = |cell| vec![Use::Level(LevelAction::Gather(cell))];
+        assert_eq!(offered(&world, spring, false), gather(spring));
+        assert_eq!(offered(&world, plant, true), gather(plant));
+        assert!(offered(&world, plant, false).is_empty());
+
+        world.apply(varif_core::Command::FillFlasks).unwrap();
+        assert!(offered(&world, spring, true).is_empty(), "flasks full");
+
+        world.carcasses = vec![Carcass {
+            id: 7,
+            mob: MobId::new("deer"),
+            place: from,
+            spoils_at: u64::MAX,
+            cell: Some(plant),
+            taken: 0,
+        }];
+        let meat = vec![Use::Level(LevelAction::Harvest(7))];
+        assert_eq!(offered(&world, plant, false), meat);
+        world.carcasses[0].taken = u32::MAX;
+        assert!(offered(&world, plant, false).is_empty(), "cut clean");
     }
 }

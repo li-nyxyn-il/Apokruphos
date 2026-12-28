@@ -65,7 +65,10 @@ pub(super) fn road_line(world: &World, event: &Event) -> String {
                 0 => String::new(),
                 left => format!(" There is enough left for {left} more."),
             };
-            format!("You cut {rations} from the {}.{rest}", mob.name())
+            format!(
+                "You cut {rations} from the {}.{rest}",
+                mob.name().to_lowercase()
+            )
         }
         Event::CarcassSpoiled { mob, .. } => format!("The {} carcass has spoiled.", mob.name()),
         Event::SpiritBanished { mob, .. } => format!("The {} is banished.", mob.name()),

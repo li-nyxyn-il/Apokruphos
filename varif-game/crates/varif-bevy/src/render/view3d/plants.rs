@@ -420,7 +420,8 @@ fn draw(
                     foot: foot + around(turn + TAU * i as f32 / 7.0) * 0.9,
                     ..solid("Granite Mid")
                 };
-                stone.stack(&mut out.always, 5, &[(-SUNK, radius), (radius, 0.0)]);
+                let rings = [(-SUNK, radius), (radius * 0.7, radius * 0.7)];
+                stone.stack(&mut out.always, 6, &rings);
             }
             // Tall enough to be made out from a way off.
             for i in 0..9 {
