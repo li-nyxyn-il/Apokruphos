@@ -447,19 +447,11 @@ impl EffectsCpu {
     pub fn sky(&self, dir: Vec3) -> (Vec3, u8) {
         let u = &self.uniform;
         let elevation = dir.y.clamp(-1.0, 1.0).asin();
-        let azimuth = dir.x.atan2(-dir.z);
         let low = 1.0 - (elevation / SKY_TOP_DEGREES.to_radians()).clamp(0.0, 1.0);
-        let x = low * low * low * SKY_LEVELS;
-        let cell = (Vec2::new(azimuth, elevation) / u.dome_cell)
-            .floor()
-            .as_ivec2();
-        let bayer = [0.125, 0.625, 0.875, 0.375];
-        let threshold = bayer[(cell.x & 1) as usize + 2 * (cell.y & 1) as usize];
-        let level = x.floor() + if x.fract() > threshold { 1.0 } else { 0.0 };
         let colour = u
             .sky_zenith
             .truncate()
-            .lerp(u.sky_horizon.truncate(), level.min(SKY_LEVELS) / SKY_LEVELS);
+            .lerp(u.sky_horizon.truncate(), low * low * low);
         let (colour, moon) = self.moon_over(colour, dir);
         let (colour, sun) = self.sun_over(colour, dir);
         let moon = if moon { source::MOON } else { 0 };

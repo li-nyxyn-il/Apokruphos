@@ -89,7 +89,6 @@ fn scene_with(
             0.15,
         )),
         fires: vec![(Vec3::new(0.5, 0.0, -6.0), 0.5, 1.4)],
-        dome_cell: 60f32.to_radians() / W as f32,
         time_step: 7,
         rows: EffectRows::new(palette),
         sun_pos: 1.0,
@@ -234,7 +233,7 @@ fn the_sun_is_brighter_than_white_in_a_smooth_corona() {
         last = here;
     }
     assert!(last.max_element() < 0.001, "it fades out: {last}");
-    assert_eq!(added(SUN_GLOW_DEGREES + 0.1), Vec3::ZERO);
+    assert!(added(SUN_GLOW_DEGREES + 0.1).length() < 1e-6);
 
     assert_eq!(plain.with_sun(&palette, "No Such Colour"), plain);
     assert_eq!(plain.sun_pos(&palette), 1.0);
@@ -572,7 +571,6 @@ fn the_shader_holds_every_smoke_and_the_cpus_numbers() {
         ("SMOKE_RISE_PER_STEP", SMOKE_RISE_PER_STEP),
         ("SMOKE_DENSITY", SMOKE_DENSITY),
         ("SMOKE_SHADE", SMOKE_SHADE),
-        ("SKY_LEVELS", SKY_LEVELS),
         ("SUN_RADIUS", SUN_RADIUS_DEGREES.to_radians()),
         ("SUN_LIMB", SUN_LIMB_DEGREES.to_radians()),
         ("SUN_BRIGHTNESS", SUN_BRIGHTNESS),
@@ -619,32 +617,28 @@ fn effect_colours_are_blends_of_adjacent_ramp_steps() {
     }
 }
 
+/// The sky is a smooth gradient up the dome, the same all round it and
+/// whichever way the camera turns, so nothing in it can shimmer.
 #[test]
-fn the_sky_is_banded_and_dithered_on_the_dome_not_the_screen() {
+fn the_sky_is_smooth_and_fixed_to_the_dome() {
     let palette = Palette::bundled();
-    let (ahead, _) = scene(&palette, 0.0, false);
-    let (turned, _) = scene(&palette, 37.0, false);
-    // A dome direction has one colour whichever way the camera turns.
-    for (az, el) in [(10.0f32, 3.0f32), (-50.0, 20.0), (120.0, 45.0), (0.0, 80.0)] {
-        let (az, el) = (az.to_radians(), el.to_radians());
-        let dir = Vec3::new(az.sin() * el.cos(), el.sin(), -az.cos() * el.cos());
-        assert_eq!(ahead.sky(dir), turned.sky(dir));
+    let sunless = |yaw: f32| {
+        let (fx, _) = scene_with(&palette, yaw, false, |frame| frame.light.sun_show = 0.0);
+        fx
+    };
+    let (ahead, turned) = (sunless(0.0), sunless(37.0));
+    let mut last = ahead.sky(up(0.0, 0.0)).0;
+    assert_eq!(last, ahead.uniform.sky_horizon.truncate());
+    for k in 1..=700 {
+        let el = k as f32 * 0.1;
+        let here = ahead.sky(up(0.0, el)).0;
+        assert_eq!(here, turned.sky(up(0.0, el)).0);
+        assert!((here - ahead.sky(up(120.3, el)).0).length() < 1e-4);
+        assert!((here - last).length() < 0.01, "{el}: {last} {here}");
+        last = here;
     }
-    // Going up the dome, the sky takes only its band colours, the dither
-    // choosing between neighbouring bands.
-    let mut colours = Vec::new();
-    for k in 0..400 {
-        let el = (k as f32 / 400.0) * 70f32.to_radians();
-        let dir = Vec3::new(-0.7 * el.cos(), el.sin(), -0.7 * el.cos()).normalize();
-        colours.push(ahead.sky(dir).0);
-    }
-    let mut distinct: Vec<[u32; 3]> = colours
-        .iter()
-        .map(|c| c.to_array().map(f32::to_bits))
-        .collect();
-    distinct.sort_unstable();
-    distinct.dedup();
-    assert_eq!(distinct.len(), SKY_LEVELS as usize + 1);
+    let zenith = ahead.uniform.sky_zenith.truncate();
+    assert!((last - zenith).length() < 1e-6);
 }
 
 #[test]

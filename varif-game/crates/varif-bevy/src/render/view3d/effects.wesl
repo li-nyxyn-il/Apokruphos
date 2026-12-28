@@ -8,10 +8,10 @@
 //   along the pixel's ray and cut off at the surface depth, so they are
 //   depth-tested against the ground.
 // - `composite_fragment` runs after the outline pass: the sky
-//   dome where ID == 0 (the lighting key's two sky colours in bands, 2x2
-//   ordered dither anchored to the dome, sun, moon and stars), distance haze in 4 undithered bands on surfaces, the
-//   EFFECTS target over that. The result stays HDR: Bevy's bloom and tone
-//   curve run after it.
+//   dome where ID == 0 (the lighting key's two sky colours in a smooth
+//   gradient, sun, moon and stars), distance haze in 4 undithered bands on
+//   surfaces, the EFFECTS target over that. The result stays HDR: Bevy's
+//   bloom and tone curve run after it.
 //
 // The sky's, the air's, the moon's and the stars' colours come from the
 // lighting file (Lighting System Spec B7) and may be off the palette (D19 as
@@ -34,7 +34,6 @@ struct EffectsUniform {
     fire_heights: vec4<f32>,
     haze_bands: vec4<f32>,
     haze_amounts: vec4<f32>,
-    dome_cell: f32,
     fire_count: u32,
     time_step: u32,
     torch_row: u32,
@@ -87,7 +86,6 @@ var effects_tex: texture_2d<f32>;
 var stars_tex: texture_2d<f32>;
 
 const SKY_TOP: f32 = 1.0471976; // 60 degrees: the zenith colour is reached here.
-const SKY_LEVELS: f32 = 16.0;
 const SUN_RADIUS: f32 = 0.0157080; // 0.9 degrees.
 const SUN_LIMB: f32 = 0.0026180; // 0.15 degrees.
 const SUN_BRIGHTNESS: f32 = 16.0;
@@ -458,18 +456,13 @@ fn effects_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 // --- Composite ---------------------------------------------------------------
 
 // The sky dome along `dir`: from the horizon's colour to the zenith's at
-// SKY_TOP in SKY_LEVELS bands, turning fastest near the horizon, 2x2 ordered
-// dither on dome cells, then the moon and the sun.
+// SKY_TOP, turning fastest near the horizon, then the moon and the sun.
+// Smooth: a dither's dots don't keep to the pixels as the view turns, and
+// shimmer.
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     let elevation = asin(clamp(dir.y, -1.0, 1.0));
-    let azimuth = atan2(dir.x, -dir.z);
     let low = 1.0 - clamp(elevation / SKY_TOP, 0.0, 1.0);
-    let x = low * low * low * SKY_LEVELS;
-    let cell = vec2<i32>(floor(vec2<f32>(azimuth, elevation) / fx.dome_cell));
-    var bayer = array<f32, 4>(0.125, 0.625, 0.875, 0.375);
-    let threshold = bayer[u32(cell.x & 1) + 2u * u32(cell.y & 1)];
-    let level = floor(x) + select(0.0, 1.0, fract(x) > threshold);
-    var colour = mix(fx.sky_zenith.rgb, fx.sky_horizon.rgb, min(level, SKY_LEVELS) / SKY_LEVELS);
+    let colour = mix(fx.sky_zenith.rgb, fx.sky_horizon.rgb, low * low * low);
     return sun_over(moon_over(colour, dir), dir);
 }
 

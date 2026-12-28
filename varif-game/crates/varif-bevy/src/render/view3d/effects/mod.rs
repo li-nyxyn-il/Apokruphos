@@ -8,8 +8,8 @@
 //!   campfire and the nearest torches ([`super::local_lights`]). The fog
 //!   lies round the party, in foggy weather alone ([`low_fog`]).
 //! - **Composite.** After the outline pass: the sky dome where
-//!   ID is 0 (the lighting key's two sky colours in bands, 2 × 2 ordered
-//!   dither anchored to the dome (D13), then the moon by its phase, the stars
+//!   ID is 0 (the lighting key's two sky colours in a smooth gradient, where
+//!   D13 had a dither, which shimmered; then the moon by its phase, the stars
 //!   ([`super::star_pass`] draws them), or the sun and its corona, then the
 //!   cloud deck ([`super::clouds`]) in front of them all), 4 undithered haze
 //!   bands on surfaces, and the EFFECTS target over that. The result stays
@@ -57,7 +57,6 @@ use super::rig::{feet_height, feet_position};
 use super::sky_light::SkyLight;
 use super::small_life::{smoke_lean, town_chimneys, Chimney, CHIMNEY_LIFT, MAX_SMOKES};
 use super::surface::{SurfaceLighting, TERRAIN_TEXELS_PER_METRE};
-use super::talk::Looking;
 use super::targets::EFFECTS_FORMAT;
 use super::terrain::STEP_HEIGHT;
 use crate::render::palette::Palette;
@@ -78,9 +77,6 @@ pub const EFFECTS_SHADER_SOURCE: &str = include_str!("../effects.wesl");
 
 /// Where the zenith colour is reached, in degrees of elevation. PLACEHOLDER.
 pub const SKY_TOP_DEGREES: f32 = 60.0;
-/// Bands from the zenith's colour to the horizon's, dithered 2 × 2 between
-/// neighbours. PLACEHOLDER.
-pub const SKY_LEVELS: f32 = 16.0;
 /// The sun disc's angular radius, in degrees. PLACEHOLDER (larger than the
 /// real sun's, so it reads at 640 px).
 pub const SUN_RADIUS_DEGREES: f32 = 0.9;
@@ -265,8 +261,6 @@ pub struct EffectsFrame {
     pub fog: Option<(Vec3, Vec3, f32)>,
     /// Each fire's base, radius and height.
     pub fires: Vec<(Vec3, f32, f32)>,
-    /// Radians a dome dither cell spans: one canvas pixel.
-    pub dome_cell: f32,
     pub time_step: u32,
     pub rows: EffectRows,
     /// The sun colour's place along its ramp ([`EffectRows::sun_pos`]).
@@ -323,7 +317,6 @@ pub struct EffectsUniform {
     pub fire_heights: Vec4,
     pub haze_bands: Vec4,
     pub haze_amounts: Vec4,
-    pub dome_cell: f32,
     pub fire_count: u32,
     pub time_step: u32,
     pub torch_row: u32,
@@ -384,7 +377,6 @@ impl EffectsUniform {
             fire_heights: Vec4::from_array(heights),
             haze_bands: Vec4::from_array(frame.haze_bands),
             haze_amounts: Vec4::from_array(frame.haze_amounts),
-            dome_cell: frame.dome_cell,
             fire_count: frame.fires.len().min(MAX_FIRES) as u32,
             time_step: frame.time_step,
             torch_row: frame.rows.torch,
