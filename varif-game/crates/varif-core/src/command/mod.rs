@@ -534,7 +534,7 @@ pub enum Command {
     /// Fill the party's flasks at a spring or other water, in the wild. A
     /// front end goes by [`crate::Bubble::gather`].
     FillFlasks,
-    /// Spend an hour catching the rain that falls on the party in the wild.
+    /// Fill the party's flasks with the rain that falls on it in the wild.
     CatchRain,
     /// Cut the meat from this carcass, as much as the party can carry. A
     /// front end goes by [`crate::Bubble::harvest`].

@@ -98,8 +98,6 @@ pub enum LevelAction {
     /// Gather what stands on this cell, or fill the flasks there
     /// ([`Bubble::gather`]).
     Gather(WorldCell),
-    /// Spend an hour catching rain ([`Bubble::catch_rain`]).
-    CatchRain,
     /// Cut up the carcass with this id ([`Bubble::harvest`]).
     Harvest(u32),
 }
@@ -876,7 +874,7 @@ fn apply_level_actions(
                     }
                 }
             }
-            LevelAction::Gather(_) | LevelAction::CatchRain | LevelAction::Harvest(_) => {
+            LevelAction::Gather(_) | LevelAction::Harvest(_) => {
                 if busy {
                     continue;
                 }
@@ -885,8 +883,8 @@ fn apply_level_actions(
                 };
                 let gathered = match *action {
                     LevelAction::Gather(cell) => active.gather(&mut game.0, &ground.gen, cell),
-                    LevelAction::Harvest(id) => active.harvest(&mut game.0, &ground.gen, id),
-                    _ => active.catch_rain(&mut game.0, &ground.gen),
+                    LevelAction::Harvest(id) => active.harvest(&mut game.0, id),
+                    _ => continue,
                 };
                 match gathered {
                     Ok(ev) => {
