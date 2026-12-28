@@ -8,6 +8,7 @@
 //! chunk of the world changes with it: say so in the pull request.
 //! Replacing the placeholder slice maps with the whole-world sculpt
 //! (December 2026) moved every pin.
+//! The springs then moved the props of two scatter pins, but no cells.
 
 mod common;
 use varif_core::{
@@ -202,7 +203,7 @@ fn pinned_scatter_gives_the_same_props_on_every_target() {
 }
 
 const PINNED_SCATTER: [u64; 10] = [
-    0x66BB_8CD7_9FCF_F970,
+    0x531D_BA9C_0602_2B50,
     0xF567_7E78_1E74_0384,
     0x33AD_C5AD_7EFC_EC2A,
     0xC014_97E5_A62C_6C55,
@@ -210,6 +211,6 @@ const PINNED_SCATTER: [u64; 10] = [
     0x9C20_50D6_D25A_DCB6,
     0x6D7F_A846_08B6_0BC0,
     0x6BDD_02B0_D016_CADA,
-    0x5BA9_7630_1021_E11C,
+    0x23DE_D481_DEDE_B8FC,
     0xA6C6_E58F_680B_5BD3,
 ];

@@ -249,32 +249,36 @@ mod tests {
         let (from, to) = (at("yhlgrym"), at("atzhaim"));
         let length = world.road_between(from, to).unwrap().length;
         (world.party_at, world.party_site, world.party_pos) = (from, None, None);
-        world.journey = Some(Journey {
-            from,
-            to,
-            length,
-            walked: Distance::from_walk_minutes(40),
-            encounter_chance: 0,
-            last_encounter_roll: None,
-        });
-        let bubble = Bubble::drop_in(&world, &gen).unwrap();
         for sheet in world.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
             sheet.inventory.clear();
         }
+        // Springs are far apart, so this walks up the road until one is near.
         let side = CHUNK_SIZE as u32;
-        let cells = bubble
-            .chunks
-            .keys()
-            .flat_map(|coord| (0..side * side).map(|i| coord.cell(i % side, i / side)));
-        let (mut spring, mut plant) = (None, None);
-        for cell in cells {
-            match bubble.find_on(&world, &gen, cell) {
-                Some(Find::Water) => spring = Some(cell),
-                Some(Find::Source(_)) => plant = Some(cell),
-                None => {}
+        let near = (10..200).step_by(10).find_map(|minutes| {
+            world.journey = Some(Journey {
+                from,
+                to,
+                length,
+                walked: Distance::from_walk_minutes(minutes),
+                encounter_chance: 0,
+                last_encounter_roll: None,
+            });
+            let bubble = Bubble::drop_in(&world, &gen).unwrap();
+            let cells = bubble
+                .chunks
+                .keys()
+                .flat_map(|coord| (0..side * side).map(|i| coord.cell(i % side, i / side)));
+            let (mut spring, mut plant) = (None, None);
+            for cell in cells {
+                match bubble.find_on(&world, &gen, cell) {
+                    Some(Find::Water) => spring = Some(cell),
+                    Some(Find::Source(_)) => plant = Some(cell),
+                    None => {}
+                }
             }
-        }
-        let (spring, plant) = (spring.unwrap(), plant.unwrap());
+            Some((bubble, spring?, plant?))
+        });
+        let (bubble, spring, plant) = near.expect("a spring and a plant by the road");
         let offered = |world: &VarifWorld, cell, still| {
             let things = finds(world, &gen, &bubble, cell, still).into_iter();
             let here = things.filter(|thing| thing.cell == cell);
