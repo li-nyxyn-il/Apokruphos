@@ -816,7 +816,7 @@ fn close_pages(
 
 /// What the note says of an event, for the few that nothing else on the
 /// screen shows: how a rite over a haunt went, the work of a camp,
-/// leaguestones, a captive's luck, the dead, and who is paid, leaves or asks
+/// what was gathered, leaguestones, a captive's luck, the dead, and who is paid, leaves or asks
 /// to.
 fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
     matches!(
@@ -858,6 +858,9 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::BandLetGo { .. }
             | Event::BandHandedOver { .. }
             | Event::BandLeaves(_)
+            | Event::Gathered { .. }
+            | Event::FlasksFilled { .. }
+            | Event::Harvested { .. }
     )
     .then(|| varif_core::text::event_line(world, event))
 }

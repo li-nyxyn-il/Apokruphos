@@ -443,6 +443,10 @@ pub struct World {
     /// Dead animals lying where they fell until they spoil (C5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carcasses: Vec<crate::mob::Carcass>,
+    /// The plants and other props the party gathered from, until they give
+    /// again ([`crate::gather`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gathered: Vec<crate::gather::Gathered>,
     /// The chunks whose roaming animals the party has killed or driven off,
     /// and the day it did ([`crate::roam::CLEARED_DAYS`]).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]

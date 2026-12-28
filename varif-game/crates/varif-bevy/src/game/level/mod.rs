@@ -88,6 +88,13 @@ pub enum LevelAction {
     StepPaying(WorldCell, u32),
     /// Hunt the nearest animal the party can see ([`Bubble::hunt`]).
     Hunt,
+    /// Gather what stands on this cell, or fill the flasks there
+    /// ([`Bubble::gather`]).
+    Gather(WorldCell),
+    /// Spend an hour catching rain ([`Bubble::catch_rain`]).
+    CatchRain,
+    /// Cut up the carcass with this id ([`Bubble::harvest`]).
+    Harvest(u32),
 }
 
 /// The creature nearest the party that may be hunted, however far off:
@@ -845,6 +852,32 @@ fn apply_level_actions(
                             } else {
                                 format!("{err}.")
                             });
+                        }
+                    }
+                }
+            }
+            LevelAction::Gather(_) | LevelAction::CatchRain | LevelAction::Harvest(_) => {
+                if busy {
+                    continue;
+                }
+                let Some(active) = bubble.0.as_mut() else {
+                    continue;
+                };
+                let gathered = match *action {
+                    LevelAction::Gather(cell) => active.gather(&mut game.0, &ground.gen, cell),
+                    LevelAction::Harvest(id) => active.harvest(&mut game.0, &ground.gen, id),
+                    _ => active.catch_rain(&mut game.0, &ground.gen),
+                };
+                match gathered {
+                    Ok(ev) => {
+                        events.write_batch(ev.into_iter().map(CoreEvent));
+                    }
+                    Err(BubbleError::Refused(err)) => {
+                        refused.write(CommandRefused(err));
+                    }
+                    Err(err) => {
+                        if let Some(note) = note.as_mut() {
+                            note.0 = Some(format!("{err}."));
                         }
                     }
                 }

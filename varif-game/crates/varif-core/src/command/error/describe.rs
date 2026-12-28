@@ -91,6 +91,13 @@ pub(super) fn describe_world_and_travel(
             "the party carries {} too much to set off ({load} of {limit}); sell or drop something first",
             load.saturating_sub(*limit)
         ),
+        CommandError::NotInTheWild => write!(f, "there is nothing to gather in town"),
+        CommandError::NothingToGather => write!(f, "there is nothing to gather there now"),
+        CommandError::NoRoomInPacks => write!(f, "the party can carry no more"),
+        CommandError::FlasksFull => write!(f, "every flask is full"),
+        CommandError::NoRain => write!(f, "there is no rain to catch"),
+        CommandError::NoCarcass => write!(f, "the carcass is gone"),
+        CommandError::NoMeat => write!(f, "there is no meat to take from it"),
         CommandError::PartOfAStory(name) => {
             write!(f, "\"{name}\" may matter later, so the party keeps it")
         }

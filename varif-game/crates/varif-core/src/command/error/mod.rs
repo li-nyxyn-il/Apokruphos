@@ -104,6 +104,20 @@ pub enum CommandError {
         load: u32,
         limit: u32,
     },
+    /// Supplies are gathered in the wild, not in a town.
+    NotInTheWild,
+    /// Nothing there gives that now.
+    NothingToGather,
+    /// The party carries all it can.
+    NoRoomInPacks,
+    /// Every flask is full ([`crate::World::empty_flasks`]).
+    FlasksFull,
+    /// It is not raining on the party.
+    NoRain,
+    /// The carcass is gone.
+    NoCarcass,
+    /// There is nothing to eat on the carcass, or nothing left.
+    NoMeat,
     /// The item has a part in a story and cannot be left behind.
     PartOfAStory(String),
     /// The person is somewhere other than where the party stands.
@@ -465,6 +479,13 @@ impl fmt::Display for CommandError {
             | CommandError::UnknownCrossing { .. }
             | CommandError::CrossingClosed { .. }
             | CommandError::Overloaded { .. }
+            | CommandError::NotInTheWild
+            | CommandError::NothingToGather
+            | CommandError::NoRoomInPacks
+            | CommandError::FlasksFull
+            | CommandError::NoRain
+            | CommandError::NoCarcass
+            | CommandError::NoMeat
             | CommandError::PartOfAStory { .. }
             | CommandError::AreaTooLarge
             | CommandError::NotHere) => describe_world_and_travel(error, f),

@@ -61,6 +61,7 @@ pub mod constellations;
 pub mod dead;
 pub mod effects;
 pub mod far;
+pub mod forage;
 pub mod ground;
 pub mod id_pass;
 pub mod lighting;
@@ -212,6 +213,7 @@ impl Plugin for View3dPlugin {
                             mob_model::draw_mobs,
                             townsfolk::draw_townsfolk,
                             dead::draw_the_dead,
+                            forage::draw_carcasses,
                             camp::draw_the_camp,
                         )
                             .chain(),
@@ -277,6 +279,7 @@ impl Plugin for View3dPlugin {
         compass::build_compass(app);
         reach::build_reach(app);
         townsfolk::build_talking(app);
+        forage::build_foraging(app);
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
         effects::build_effects_passes(app);

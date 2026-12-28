@@ -100,6 +100,9 @@ pub fn event_line(world: &World, event: &Event) -> String {
         | Event::MobSpared { .. }
         | Event::Offence { .. }
         | Event::CarcassSpoiled { .. }
+        | Event::Gathered { .. }
+        | Event::FlasksFilled { .. }
+        | Event::Harvested { .. }
         | Event::SpiritBanished { .. }
         | Event::KryptidBodySlain { .. }
         | Event::HauntStarted { .. }

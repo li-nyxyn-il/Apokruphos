@@ -1,6 +1,7 @@
 //! The event lines for the journey: the road, growth and camp.
 
 use super::*;
+use crate::gather::Supply;
 
 /// The line for setting out, the road, encounters, haunts, walking and camping.
 pub(super) fn road_line(world: &World, event: &Event) -> String {
@@ -45,6 +46,26 @@ pub(super) fn road_line(world: &World, event: &Event) -> String {
                     .map_or_else(|| id.key().to_string(), |f| f.name.clone()),
             };
             format!("Killing the {} offends {who}.", mob.name())
+        }
+        Event::Gathered {
+            supply,
+            what,
+            count,
+        } => format!("You gather {} of {what}.", supply.counted(*count)),
+        Event::FlasksFilled { count, rain } => {
+            let flasks = Supply::Water.counted(*count);
+            let how = if *rain { "with rain" } else { "with water" };
+            format!("You fill {flasks} {how}.")
+        }
+        Event::Harvested {
+            mob, count, left, ..
+        } => {
+            let rations = Supply::Food.counted(*count);
+            let rest = match left {
+                0 => String::new(),
+                left => format!(" There is enough left for {left} more."),
+            };
+            format!("You cut {rations} from the {}.{rest}", mob.name())
         }
         Event::CarcassSpoiled { mob, .. } => format!("The {} carcass has spoiled.", mob.name()),
         Event::SpiritBanished { mob, .. } => format!("The {} is banished.", mob.name()),

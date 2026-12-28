@@ -72,6 +72,9 @@ pub struct WithinReach(pub Vec<Thing>);
 pub enum ReachSet {
     /// Systems that push onto [`WithinReach`].
     Offer,
+    /// Systems that push only where nothing in reach was offered
+    /// ([`is_in_reach`]).
+    Otherwise,
     /// The thing worth naming is picked.
     Pick,
     /// The talk prompt gives way to it or not.
@@ -137,6 +140,7 @@ pub(crate) fn build_reach(app: &mut App) {
             Update,
             (
                 ReachSet::Offer,
+                ReachSet::Otherwise,
                 ReachSet::Pick,
                 ReachSet::Talk,
                 ReachSet::Use,
@@ -163,14 +167,22 @@ pub(crate) fn build_reach(app: &mut App) {
         );
 }
 
+/// Whether the party at `focus` is near enough to use `thing`.
+pub fn is_in_reach(thing: &Thing, focus: &ViewFocus) -> bool {
+    way(focus.cell, focus.offset, thing.cell, thing.offset).length() <= REACH
+}
+
 /// The things of `offered` in reach of `focus`, each with its way there in
 /// cells.
 fn in_reach(offered: Vec<Thing>, focus: &ViewFocus) -> Vec<(Vec2, Thing)> {
-    let ways = offered.into_iter().map(|thing| {
+    let near = offered
+        .into_iter()
+        .filter(|thing| is_in_reach(thing, focus));
+    near.map(|thing| {
         let way = way(focus.cell, focus.offset, thing.cell, thing.offset);
         (way, thing)
-    });
-    ways.filter(|(way, _)| way.length() <= REACH).collect()
+    })
+    .collect()
 }
 
 /// Picks the thing in reach with the best claim, and what a tap fell on, and

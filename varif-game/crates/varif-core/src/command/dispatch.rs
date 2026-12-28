@@ -104,6 +104,10 @@ impl World {
                     | Command::ChooseFate { .. }
                     | Command::Hunt { .. }
                     | Command::MeetMobs { .. }
+                    | Command::Gather { .. }
+                    | Command::FillFlasks
+                    | Command::CatchRain
+                    | Command::Harvest { .. }
                     | Command::LiftHaunt { .. }
                     | Command::SpeakRite { .. }
                     | Command::SetWatch { .. }
@@ -242,6 +246,10 @@ impl World {
             Command::PayBloodPrice => self.pay_blood_price(),
             Command::Hunt { mob, count } => self.hunt(&mob, count),
             Command::MeetMobs { mob, count } => self.meet_mobs(&mob, count),
+            Command::Gather { cell, prop, supply } => self.gather(cell, &prop, supply),
+            Command::FillFlasks => self.fill_flasks(),
+            Command::CatchRain => self.catch_rain(),
+            Command::Harvest { carcass } => self.harvest(carcass),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::SetWatch { watcher } => self.set_watch(watcher),
             Command::SetJob { person, job } => self.set_job(person, job),

@@ -44,6 +44,7 @@ pub mod evening;
 pub mod faction;
 pub mod fatigue;
 pub mod favor;
+pub mod gather;
 pub mod idle;
 pub mod ids;
 pub mod interpret;
@@ -189,6 +190,7 @@ pub use fatigue::{
     Activity, CAMP_RECOVERY_PER_MINUTE, FATIGUE_UNITS_PER_POINT, INN_RECOVERY_PER_MINUTE,
 };
 pub use favor::{beyond_book, standing_name, Beyond, Favor, CHOSEN, DOUBT, FAVOURED, FORSAKEN};
+pub use gather::{gather_book, Find, GatherBook, Gathered, Supply, GATHER_FILE, GATHER_REACH};
 pub use idle::{
     idle_pool, Idle, IdlePool, IdleWhen, Stood, BOUT_SECONDS, IDLES_FILE, MAX_IDLE_RADIUS,
     SAUNTER_CELLS_PER_MINUTE,

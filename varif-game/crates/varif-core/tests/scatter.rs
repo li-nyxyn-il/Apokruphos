@@ -70,7 +70,11 @@ fn the_table_reads_and_refuses_what_it_should() {
         // is the density.
         let s = rule.spacing as u32;
         assert!(rule.keep <= 1000);
-        assert_eq!(rule.keep, (rule.per_thousand * s * s).min(1000));
+        match rule.per_thousand {
+            // A rule that gives its tiles' side fills every tile.
+            0 => assert_eq!(rule.keep, 1000),
+            density => assert_eq!(rule.keep, (density * s * s).min(1000)),
+        }
     }
     // The real file has a rule list for every biome of the biome table, and
     // the slice's biomes are not bare.
@@ -90,6 +94,10 @@ fn the_table_reads_and_refuses_what_it_should() {
         (
             r#"(props: [(key: "a", name: "A", blocks: true)], biomes: [(biome: "shentzlia", scatter: [(prop: "a", per_thousand: 0)])])"#,
             "1 to 1000",
+        ),
+        (
+            r#"(props: [(key: "a", name: "A", blocks: true)], biomes: [(biome: "shentzlia", scatter: [(prop: "a", per_thousand: 3, every_cells: 90)])])"#,
+            "give one of them",
         ),
         (
             r#"(props: [], biomes: [(biome: "shentzlia", scatter: []), (biome: "shentzlia", scatter: [])])"#,
@@ -127,7 +135,7 @@ const TREES: [&str; 11] = [
 ];
 
 /// Each biome grows its canon plants (Flora 6.1, with the rulings of 21 Dec
-/// 2026) and a biome with none grows nothing. Trees block, flowers do not.
+/// 2026) and a biome with none grows none. Trees block, flowers do not.
 #[test]
 fn each_biome_grows_its_canon_plants() {
     let biomes = BiomeTable::from_text(TABLE).unwrap();
@@ -169,14 +177,15 @@ fn each_biome_grows_its_canon_plants() {
             );
         }
     }
-    for bare in [
-        "shentz_ptormia_belt",
-        "koloudian_desert",
-        "aphlora_lowlands",
-        "yhlmahn",
-        "kamlor",
-    ] {
+    for bare in ["koloudian_desert", "yhlmahn", "kamlor"] {
         assert_eq!(grown(bare), Vec::<&str>::new(), "{bare}");
+    }
+    // Everywhere else has springs, and these two nothing more.
+    for spring in ["shentz_ptormia_belt", "aphlora_lowlands"] {
+        assert_eq!(grown(spring), ["spring"], "{spring}");
+    }
+    for (biome, _) in canon {
+        assert!(grown(biome).contains(&"spring"), "{biome}");
     }
     for tree in TREES {
         assert!(t.props[t.find(tree).unwrap()].blocks, "{tree} blocks");

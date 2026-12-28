@@ -68,6 +68,8 @@ pub enum Look {
     Stump,
     /// Stones piled up.
     Cairn,
+    /// A pool ringed with stones, with reeds at its edge.
+    Spring,
     /// A needle-leaved tree: cones stacked from `bare` metres up.
     Conifer {
         height: f32,
@@ -134,6 +136,7 @@ pub fn look_of(key: &str) -> Option<Look> {
         "small_stones" => Look::Pebbles,
         "stump" => Look::Stump,
         "cairn" => Look::Cairn,
+        "spring" => Look::Spring,
         "koniphyr" => conifer(24.0, 6.0, 3.0, "Needle Mid"),
         "willow_branch_pine" => conifer(12.0, 2.0, 2.6, "Needle Lit"),
         "southern_pine" => conifer(16.0, 8.0, 2.4, "Needle Lit"),
@@ -407,6 +410,24 @@ fn draw(
                     SIDES,
                     &[(bottom, radius), (bottom.max(0.0) + 0.38, radius * 0.8)],
                 );
+            }
+        }
+        Look::Spring => {
+            solid("Lake").stack(&mut out.always, 9, &[(-SUNK, 0.8), (0.06, 0.8)]);
+            for i in 0..7 {
+                let radius = draws.between(0.18, 0.32);
+                let stone = Solid {
+                    foot: foot + around(turn + TAU * i as f32 / 7.0) * 0.9,
+                    ..solid("Granite Mid")
+                };
+                stone.stack(&mut out.always, 5, &[(-SUNK, radius), (radius, 0.0)]);
+            }
+            // Tall enough to be made out from a way off.
+            for i in 0..9 {
+                let at = foot + around(turn + 0.2 * i as f32) * draws.between(0.9, 1.2);
+                let height = draws.between(1.4, 2.4);
+                let leaf = palette.swatch("Basin Green Lit");
+                blade(&mut out.always, at, turn + i as f32, height, leaf);
             }
         }
         Look::Conifer {

@@ -136,7 +136,7 @@ pub fn scale_of(def: &MobDef) -> f32 {
 }
 
 /// The model of a species, standing on its origin and facing north (−Z).
-fn model_mesh(def: &MobDef, palette: &Palette) -> Mesh {
+pub(super) fn model_mesh(def: &MobDef, palette: &Palette) -> Mesh {
     let scale = scale_of(def);
     let mesh = if def.spirit.is_some() {
         let (radius, height) = (SPIRIT_RADIUS * scale, SPIRIT_HEIGHT * scale);

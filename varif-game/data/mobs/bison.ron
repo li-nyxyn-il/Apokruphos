@@ -18,5 +18,6 @@ MobDef(
     size: 2,
     hostile: false,
     spoil_hours: 72,
+    meat: 40,
     road_weight: 12,
 )

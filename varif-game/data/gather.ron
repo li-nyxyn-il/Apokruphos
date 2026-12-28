@@ -1,0 +1,87 @@
+// What a party can gather for its camp in the wild (Casimir, 27 Dec 2026:
+// water needs a source of water nearby or rain, food is gathered from plants
+// or harvested from animals that were hunted, and wood just needs a fuel
+// source). Read by crates/varif-core/src/gather.rs and built into the game.
+//
+// `sources`: what one standing prop of data/world/maps/scatter.ron gives.
+//   prop      the prop's key.
+//   supply    Food (rations), Water (flasks) or Wood (bundles).
+//   what      what is gathered, for the message: "2 rations of bleja berries".
+//   words     what the prompt says after "E: ".
+//   count     how many one prop gives.
+//   minutes   how long it takes one pair of hands. Everyone who goes with the
+//             player shares it.
+//   seasons   when there is any. Left out: all year.
+//   regrows   days until the same prop gives again.
+// A prop with several sources offers the one the party holds the least of.
+//
+// `water`: flasks are filled at an "open" prop or beside open water, up to
+// `days` of water for everyone the party feeds, `minutes_each` a flask.
+//
+// `rain`: an hour of catching rain gives each of them so many flasks, up to
+// the same number of days.
+//
+// `butcher`: cutting up a carcass takes `minutes`, and `minutes_each` more a
+// ration. How many rations an animal gives is `meat` in its file in
+// data/mobs.
+//
+// Nobody's crops are here: corn, vines and orchards belong to someone.
+//
+// ASSUMPTION: every number is a PLACEHOLDER, and so is which canon plant can
+// be eaten. Bleja is a berry on the Flora page; the rest is a reading.
+(
+    sources: [
+        // Food.
+        (prop: "bleja", supply: Food, what: "bleja berries", words: "pick bleja berries",
+         count: 2, minutes: 30, seasons: [Summer, Autumn], regrows: 100),
+        (prop: "small_bush", supply: Food, what: "berries", words: "pick berries",
+         count: 1, minutes: 20, seasons: [Summer, Autumn], regrows: 100),
+        (prop: "saltbush", supply: Food, what: "saltbush leaves", words: "pick saltbush leaves",
+         count: 1, minutes: 40, regrows: 50),
+        (prop: "sage", supply: Food, what: "sage seeds", words: "beat the sage for seeds",
+         count: 1, minutes: 60, seasons: [Autumn, Winter], regrows: 100),
+        (prop: "willow_branch_pine", supply: Food, what: "pine nuts", words: "gather pine nuts",
+         count: 2, minutes: 50, seasons: [Autumn, Winter], regrows: 200),
+        (prop: "southern_pine", supply: Food, what: "pine nuts", words: "gather pine nuts",
+         count: 2, minutes: 50, seasons: [Autumn, Winter], regrows: 200),
+        (prop: "pine", supply: Food, what: "pine nuts", words: "gather pine nuts",
+         count: 2, minutes: 50, seasons: [Autumn, Winter], regrows: 200),
+        (prop: "laezyryn", supply: Food, what: "laezyryn nuts", words: "gather laezyryn nuts",
+         count: 2, minutes: 50, seasons: [Autumn, Winter], regrows: 200),
+        (prop: "oak", supply: Food, what: "acorns", words: "gather acorns",
+         count: 3, minutes: 80, seasons: [Autumn, Winter], regrows: 200),
+
+        // Wood: whatever burns.
+        (prop: "stump", supply: Wood, what: "stump wood", words: "split the stump for firewood",
+         count: 4, minutes: 60, regrows: 400),
+        (prop: "dense_bush", supply: Wood, what: "brushwood", words: "cut brushwood",
+         count: 2, minutes: 20, regrows: 100),
+        (prop: "small_bush", supply: Wood, what: "brushwood", words: "cut brushwood",
+         count: 1, minutes: 15, regrows: 100),
+        (prop: "koniphyr", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 3, minutes: 20, regrows: 50),
+        (prop: "willow_branch_pine", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 2, minutes: 20, regrows: 50),
+        (prop: "bahklia", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 1, minutes: 15, regrows: 50),
+        (prop: "merrywood", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 2, minutes: 20, regrows: 50),
+        (prop: "skhok", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 2, minutes: 20, regrows: 50),
+        (prop: "ebynwood", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 2, minutes: 20, regrows: 50),
+        (prop: "oak", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 3, minutes: 20, regrows: 50),
+        (prop: "maple", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 2, minutes: 20, regrows: 50),
+        (prop: "southern_pine", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 2, minutes: 20, regrows: 50),
+        (prop: "laezyryn", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 2, minutes: 20, regrows: 50),
+        (prop: "pine", supply: Wood, what: "fallen branches", words: "gather fallen branches",
+         count: 2, minutes: 20, regrows: 50),
+    ],
+    water: (open: ["spring"], days: 5, minutes_each: 1),
+    rain: (rain: 1, storm: 2),
+    butcher: (minutes: 20, minutes_each: 5),
+)

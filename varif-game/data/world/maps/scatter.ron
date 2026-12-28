@@ -12,8 +12,8 @@
 // The plants are the canon ones of Flora (Design) 6.1 with Casimir's rulings
 // of 21 Dec 2026: the koniphyr is needle-leaved, laezyryn and pine grow in the
 // Ptormyk valley, and pine in the Vin. A biome with no canon plants (the
-// mountain belt, the desert, Aphlora, Yhlmahn, Kamlor) is not listed and gets
-// nothing. Trees block and flowers do not. Crops, orchards and marshes belong
+// mountain belt, the desert, Aphlora, Yhlmahn, Kamlor) gets
+// none. Trees block and flowers do not. Crops, orchards and marshes belong
 // to the farmland and marsh overlays, at the end. "koniphyr_flower" is the
 // crimson field flower the manuscript spells konyphyr: one word with the tree
 // (Casimir, 16 Dec 2026), two plants on the Flora page.
@@ -24,6 +24,13 @@
 //
 // New rules go at the end of a biome's list: a rule's place in the list is
 // part of its draw, so an earlier one would move every prop after it.
+//
+// "spring" is where flasks are filled (Casimir, 27 Dec 2026: water needs a
+// source nearby; data/gather.ron). It gives every_cells in place of
+// per_thousand: one spring in each square of that many cells a side, 2 m a
+// cell. The mountain belt and Aphlora have springs and nothing else; the
+// desert, Yhlmahn and Kamlor have none, so there it takes rain. PLACEHOLDER,
+// until the maps have rivers.
 //
 // "overlays" is what grows where overlay.png lays farmland or marsh, in place
 // of the biome's own list. An entry holds in the biomes it names, and one that
@@ -73,6 +80,8 @@
         (key: "cotton", name: "Cotton", blocks: false),
         (key: "vine", name: "Grape vine", blocks: false),
         (key: "orchard_tree", name: "Orchard tree", blocks: true),
+        // Water.
+        (key: "spring", name: "Spring", blocks: false),
     ],
     biomes: [
         (
@@ -90,6 +99,7 @@
                 (prop: "koniphyr", per_thousand: 2, below_metres: 1250),
                 (prop: "koniphyr", per_thousand: 20, from_metres: 1250, below_metres: 1600),
                 (prop: "willow_branch_pine", per_thousand: 8, from_metres: 1250, below_metres: 1600),
+                (prop: "spring", every_cells: 96),
             ],
         ),
         (
@@ -102,6 +112,7 @@
                 (prop: "tufts", per_thousand: 40),
                 (prop: "sage", per_thousand: 60),
                 (prop: "redweed", per_thousand: 12),
+                (prop: "spring", every_cells: 128),
             ],
         ),
         (
@@ -114,6 +125,7 @@
                 (prop: "skhok", per_thousand: 5),
                 (prop: "small_bush", per_thousand: 10),
                 (prop: "koniphyr_flower", per_thousand: 80),
+                (prop: "spring", every_cells: 96),
             ],
         ),
         (
@@ -129,6 +141,7 @@
                 (prop: "merrywood", per_thousand: 2),
                 (prop: "niaphyr", per_thousand: 25),
                 (prop: "zeiphyr", per_thousand: 20),
+                (prop: "spring", every_cells: 96),
             ],
         ),
         (
@@ -138,6 +151,7 @@
                 (prop: "oak", per_thousand: 10),
                 (prop: "maple", per_thousand: 8),
                 (prop: "southern_pine", per_thousand: 8),
+                (prop: "spring", every_cells: 80),
             ],
         ),
         (
@@ -147,12 +161,26 @@
                 (prop: "laezyryn", per_thousand: 5),
                 (prop: "pine", per_thousand: 3),
                 (prop: "bleja", per_thousand: 6),
+                (prop: "spring", every_cells: 96),
             ],
         ),
         (
             biome: "vin_vonelhyl",
             scatter: [
                 (prop: "pine", per_thousand: 12),
+                (prop: "spring", every_cells: 96),
+            ],
+        ),
+        (
+            biome: "shentz_ptormia_belt",
+            scatter: [
+                (prop: "spring", every_cells: 128),
+            ],
+        ),
+        (
+            biome: "aphlora_lowlands",
+            scatter: [
+                (prop: "spring", every_cells: 96),
             ],
         ),
     ],
@@ -183,6 +211,7 @@
                 (prop: "tufts", per_thousand: 250),
                 (prop: "dry_grass", per_thousand: 100),
                 (prop: "small_bush", per_thousand: 8),
+                (prop: "spring", every_cells: 40),
             ],
         ),
     ],
