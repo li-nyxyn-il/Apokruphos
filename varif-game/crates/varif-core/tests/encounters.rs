@@ -60,8 +60,8 @@ fn a_road_encounter_meets_the_species_of_the_biome_walked_through() {
     );
     let road = *world.road_between(yhlgrym, atzhaim).unwrap();
 
-    // The road runs from the gorge into Shentzlia, and the party reads it
-    // the same way round from either end.
+    // The temporary biome map paints by elevation: the road leaves Yhlgrym
+    // in Upper Shentz. The party reads the same profile from either end.
     let profile = &world.road_biomes[&("yhlgrym".to_string(), "atzhaim".to_string())];
     assert_eq!(profile.len(), PROFILE_STEPS);
     let at = |world: &mut varif_core::World, from, to, share: u32| {
@@ -78,16 +78,17 @@ fn a_road_encounter_meets_the_species_of_the_biome_walked_through() {
     };
     assert_eq!(
         at(&mut world, yhlgrym, atzhaim, 1).as_deref(),
-        Some("yhlvyn_gorge")
+        Some("upper_shentz")
     );
-    assert_eq!(
-        at(&mut world, yhlgrym, atzhaim, 99).as_deref(),
-        Some("shentzlia")
+    let atzhaim_end = at(&mut world, yhlgrym, atzhaim, 99);
+    assert!(
+        matches!(
+            atzhaim_end.as_deref(),
+            Some("shentzlia" | "upper_shentz" | "vin_vonelhyl")
+        ),
+        "{atzhaim_end:?}"
     );
-    assert_eq!(
-        at(&mut world, atzhaim, yhlgrym, 1).as_deref(),
-        Some("shentzlia")
-    );
+    assert_eq!(at(&mut world, atzhaim, yhlgrym, 1), atzhaim_end);
 
     // On many days and at many points, a sure encounter meets a species of
     // the table there; the slice's new species turn up.

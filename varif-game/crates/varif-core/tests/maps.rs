@@ -296,6 +296,43 @@ fn a_bad_biome_table_is_refused() {
     assert!(BiomeTable::from_text(not_hex).is_err());
 }
 
+/// The committed sculpt covers the whole world, and its highest pixel is
+/// 40,000 feet (12,192 m) after the unused 16-bit range is taken into
+/// account. white_metres is the height of white, not of that peak.
+#[test]
+fn the_sculpt_peak_is_forty_thousand_feet() {
+    let maps = WorldMaps::from_parts(
+        include_bytes!("../../../data/world/maps/height.png"),
+        include_str!("../../../data/world/maps/height.ron"),
+        include_bytes!("../../../data/world/maps/biome.png"),
+        include_str!("../../../data/world/maps/biome.ron"),
+        TABLE,
+    )
+    .unwrap();
+    assert_eq!(maps.height.grid.scale, 4);
+    assert_eq!(maps.height.grid.offset, (0, 0));
+    assert_eq!(
+        (maps.height.grid.width, maps.height.grid.height),
+        (MAP_WIDTH * 4, MAP_HEIGHT * 4)
+    );
+    assert_eq!(maps.height.sea_level, 0);
+    let mut peak = 0u16;
+    let mut at = (0, 0);
+    for y in 0..maps.height.grid.height {
+        for x in 0..maps.height.grid.width {
+            let grey = maps.height.grey(x, y);
+            if grey > peak {
+                peak = grey;
+                at = (x, y);
+            }
+        }
+    }
+    assert_eq!(peak, 25_596);
+    assert_eq!(at, (5119, 5031));
+    assert_eq!(maps.height.metres(at.0, at.1), 12_192);
+    assert_eq!(maps.height.white_metres, 31_216);
+}
+
 #[test]
 fn the_two_maps_must_be_on_one_grid() {
     let height = grey16(2, 2, |_, _| 0);

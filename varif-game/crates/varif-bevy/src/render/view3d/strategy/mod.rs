@@ -105,18 +105,21 @@ pub const STRATEGY_HEIGHT_LEVEL: u32 = 11;
 pub const STRATEGY_RELIEF_NORMAL_SCALE: f32 = 3.0;
 
 /// Orthographic camera altitude above sea level, in metres: safely above the
-/// 8,000 m peak height and all strategy overlays.
-pub const STRATEGY_CAMERA_Y: f32 = 10_000.0;
+/// 12,192 m (40,000 ft) map peak, the macro relief that can raise a crest
+/// about 173 m further, and all strategy overlays.
+pub const STRATEGY_CAMERA_Y: f32 = 16_000.0;
 
-/// Orthographic camera far clip distance, in metres.
-pub const STRATEGY_CAMERA_FAR: f32 = 20_000.0;
+/// Orthographic camera far clip distance, in metres. From
+/// [`STRATEGY_CAMERA_Y`] this still reaches well below sea level.
+pub const STRATEGY_CAMERA_FAR: f32 = 32_000.0;
 
 /// Layer elevations for 3D overlays under the top-down orthographic camera
-/// (no perspective parallax, guaranteed draw order above 8,000 m terrain).
-pub const STRATEGY_ROAD_Y: f32 = 8_200.0;
-pub const STRATEGY_PLACE_Y: f32 = 8_400.0;
-pub const STRATEGY_CAMP_Y: f32 = 8_500.0;
-pub const STRATEGY_PARTY_Y: f32 = 8_600.0;
+/// (no perspective parallax, guaranteed draw order above 12,192 m terrain
+/// and the macro relief on its peaks).
+pub const STRATEGY_ROAD_Y: f32 = 13_200.0;
+pub const STRATEGY_PLACE_Y: f32 = 13_400.0;
+pub const STRATEGY_CAMP_Y: f32 = 13_500.0;
+pub const STRATEGY_PARTY_Y: f32 = 13_600.0;
 
 /// Road ribbon width in art canvas pixels across all 3 zoom tiers. PLACEHOLDER.
 pub const STRATEGY_ROAD_WIDTH_PX: f32 = 2.0;

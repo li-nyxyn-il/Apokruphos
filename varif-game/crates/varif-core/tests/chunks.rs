@@ -1,13 +1,13 @@
 //! The chunk generator (C2 step 29): each chunk's height and biome.
 
 use varif_core::{
-    generate_chunk, ground_height, BiomeMap, BiomeTable, ChunkCoord, HeightMap, MapCell, MapGrid,
-    WorldCell, WorldMaps, CHUNK_SIZE, CLIFF, RAMP,
+    generate_chunk, ground_height, ground_height_coarse, BiomeMap, BiomeTable, ChunkCoord, HeightMap,
+    MapCell, MapGrid, WorldCell, WorldMaps, CHUNK_SIZE, CLIFF, RAMP, SUB_STEPS,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
 
-/// The committed placeholder maps of the slice route (step 27).
+/// The committed whole-world sculpt and temporary biome map.
 fn placeholder_maps() -> WorldMaps {
     WorldMaps::from_parts(
         include_bytes!("../../../data/world/maps/height.png"),
@@ -83,8 +83,9 @@ fn another_seed_gives_other_relief_on_the_same_painted_ground() {
 #[test]
 fn heights_are_absolute_steps_above_sea_level() {
     let maps = placeholder_maps();
-    // Atzhaim's butte stands near 1,620 m and Sthepenhall near 380 m on the
-    // placeholder maps: far past the 0 to 7 of a town stamp.
+    // The sculpt's heights at the slice places, far past the 0 to 7 of a
+    // town stamp. Macro relief is off below 1,500 m unless the slope is
+    // steep, so the chunk stays near the painted height.
     let atzhaim = generate_chunk(3, chunk_at(ATZHAIM), &maps);
     let sthepenhall = generate_chunk(3, chunk_at(STHEPENHALL), &maps);
     let painted = |place: (i32, i32)| {
@@ -98,9 +99,8 @@ fn heights_are_absolute_steps_above_sea_level() {
             "{h} against {}",
             painted(place)
         );
+        assert!(h > 7, "{h} is still in a town stamp's 0 to 7");
     }
-    assert!(atzhaim.height(0, 0) > 1000);
-    assert!(sthepenhall.height(0, 0) < 500);
 }
 
 #[test]
@@ -263,6 +263,57 @@ fn off_the_maps_and_unpainted_land_have_no_biome() {
     assert_eq!(
         varif_core::biome_of(1, WorldCell::new(31 + 15, 40), &maps),
         Some(1)
+    );
+}
+
+/// The sculpt peak is 12,192 m. Local relief is at most 4 m, and mountain
+/// macro relief can raise a crest by about 173 m. The generated height
+/// stays well inside `i16` and is not clamped. High country is a mountain
+/// biome, so that macro relief is on at the peak.
+#[test]
+fn the_generated_peak_stays_near_forty_thousand_feet() {
+    let maps = placeholder_maps();
+    let peak = maps.height.grid.pixel_origin(5119, 5031).offset(
+        maps.height.grid.cells_per_pixel() / 2,
+        maps.height.grid.cells_per_pixel() / 2,
+    );
+    assert_eq!(maps.metres_at(peak), Some(12_192));
+    assert_eq!(maps.biome_at(peak), Some("vin_vonelhyl"));
+    let generated = i32::from(ground_height(192, peak, &maps));
+    assert!(
+        (12_192 - 90..=12_192 + 180).contains(&generated),
+        "generated {generated} m at the peak"
+    );
+    assert!(generated < i32::from(i16::MAX));
+    let coarse = ground_height_coarse(192, &maps, peak, 0) / SUB_STEPS;
+    assert!(
+        (12_192 - 90..=12_192 + 180).contains(&coarse),
+        "coarse {coarse} m at the peak"
+    );
+    // The peak pixel and its neighbours: relief may raise a crest above
+    // the painted 12,192 m, but nothing here may hit the i16 ceiling.
+    let per = maps.height.grid.cells_per_pixel();
+    let origin = maps.height.grid.pixel_origin(5118, 5030);
+    let mut highest = i16::MIN;
+    let mut lowest = i16::MAX;
+    for y in 0..(per * 3) {
+        for x in 0..(per * 3) {
+            let h = ground_height(192, origin.offset(x, y), &maps);
+            highest = highest.max(h);
+            lowest = lowest.min(h);
+        }
+    }
+    assert!(
+        highest >= 12_192,
+        "generated ground round the peak only reached {highest} m"
+    );
+    assert!(
+        highest < i16::MAX - 1000,
+        "generated peak {highest} m is near the i16 ceiling"
+    );
+    assert!(
+        lowest > 12_192 - 200,
+        "generated ground round the peak fell to {lowest} m"
     );
 }
 

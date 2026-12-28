@@ -135,12 +135,13 @@ fn it_is_the_generated_ground_without_its_relief() {
     assert!(differ > 0, "the relief is left out");
 }
 
-/// Low, gentle ground (the slice route by Yhlgrym, at 760 m) has no macro
-/// relief, so neither the seed nor the level changes it.
+/// Low, gentle ground (by Sthepenhall, about 585 m on the sculpt) has no
+/// macro relief, so neither the seed nor the level changes it. Yhlgrym now
+/// stands near 1,523 m, where the elevation mask is already on.
 #[test]
 fn low_gentle_ground_has_no_macro_relief() {
     let maps = placeholder_maps();
-    let cell = centre(YHLGRYM).offset(57, -91);
+    let cell = centre(STHEPENHALL).offset(57, -91);
     let base = ground_height_coarse(0, &maps, cell, 0);
     for seed in [1, 7, u64::MAX] {
         for lod in [0, 1, 6, 11] {
@@ -272,7 +273,7 @@ fn the_coarse_heights_are_pinned() {
     assert_eq!(fnv1a(&bytes), PINNED);
 }
 
-const PINNED: u64 = 16_448_730_276_919_992_493;
+const PINNED: u64 = 15_147_995_952_630_228_186;
 
 /// FNV-1a, as the chunk digests use it.
 fn fnv1a(bytes: &[u8]) -> u64 {

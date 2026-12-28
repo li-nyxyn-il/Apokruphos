@@ -74,9 +74,11 @@ fn the_macro_field_charges_each_map_cell_a_straight_crossing_at_its_pace() {
     let field = gen.field();
     let line = gen.roads.line("yhlgrym", "atzhaim").unwrap();
     let mut seen = BTreeSet::new();
-    for y in 0..360 {
-        for x in 0..380 {
-            let m = varif_core::MapCell::new(field.origin.x + x, field.origin.y + y);
+    // The slice route, which the old placeholder maps covered alone. The
+    // sculpt covers the whole world, so the field's origin is (0, 0).
+    for y in 1000..1360 {
+        for x in 1060..1440 {
+            let m = varif_core::MapCell::new(x, y);
             if let Some(terrain) = field.terrain(m) {
                 assert_eq!(
                     field.cost(m),

@@ -1,12 +1,10 @@
-// PLACEHOLDER (C2 step 27). Written by `varif placeholder-maps`: rough maps
-// of the slice route, Sthepenhall to Atzhaim, from a few simple shapes (see
-// crates/varif-cli/src/placeholder.rs). Casimir's Blender sculpt and painted
-// biome map replace them. They can be repainted in any image editor, keeping
-// the size and the colour kind; running the command again writes the shapes
-// back over them.
-//
-// The biome map: indexed colour, a biome per colour of biome_table.ron.
+// TEMPORARY full-world biome map by Iyve (27 Dec 2026), on the same 4x
+// grid as height.png. Assigned by elevation from the approved biome
+// colours: sea and unpainted land #07080E, Shentzlia #D7CB75, Upper
+// Shentz #A7A391, and Vin and Vonelhyl high country #B8BCC5. The high
+// country is a mountain biome, so the generator lays full macro relief
+// over it. Casimir's painted biome map replaces this file.
 (
-    scale: Some(2),
-    offset: (2120, 2000),
+    scale: Some(4),
+    offset: (0, 0),
 )

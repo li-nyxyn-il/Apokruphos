@@ -1,16 +1,12 @@
 //! `varif placeholder-maps [maps folder]`: writes rough height and biome maps
-//! of the slice route (C2 step 27), for the chunk generator to run on until
-//! Casimir's Blender sculpt and painted biome map are ready (Casimir, 7 Dec
-//! 2026: generator first, on placeholder maps of the slice route only).
+//! of the slice route (C2 step 27). The committed maps in `data/world/maps`
+//! are Casimir's sculpt; do not run this command on that folder.
 //!
 //! Everything here is PLACEHOLDER: a few simple shapes, not the real land.
 //! The maps cover the rectangle around Sthepenhall, the falls, Yhlgrym and
 //! Atzhaim at 2x the strategic map (372 cells a pixel), which keeps the
-//! height map near half a megabyte; the loader takes the real 4x sculpt as
-//! it is, with no code change. Casimir
-//! can repaint `height.png` and `biome.png` in any image editor, keeping the
-//! size and the 16-bit grey or indexed colour; running this command again
-//! writes these shapes back over them.
+//! height map near half a megabyte. Running this command writes these
+//! shapes over whatever `height.png` and `biome.png` are in the folder.
 //!
 //! The shapes, in strategic-map pixels and metres above sea level:
 //! - the land rises from about 420 m by Sthepenhall to about 1,900 m of
@@ -309,38 +305,49 @@ mod tests {
             .unwrap()
     }
 
-    fn committed() -> WorldMaps {
-        WorldMaps::read(&maps_dir()).unwrap()
+    fn generated() -> WorldMaps {
+        let table = table();
+        let written = files(&table);
+        let bytes = |name: &str| {
+            written
+                .iter()
+                .find(|(file, _)| *file == name)
+                .map(|(_, bytes)| bytes.as_slice())
+                .unwrap()
+        };
+        let text = |name: &str| std::str::from_utf8(bytes(name)).unwrap();
+        WorldMaps::from_parts(
+            bytes(HEIGHT_PNG),
+            text(HEIGHT_SIDECAR),
+            bytes(BIOME_PNG),
+            text(BIOME_SIDECAR),
+            &std::fs::read_to_string(maps_dir().join(BIOME_TABLE)).unwrap(),
+        )
+        .unwrap()
     }
 
     fn cell_of(place: (i64, i64)) -> varif_core::WorldCell {
         map_cell_origin(MapCell::new(place.0 as i32, place.1 as i32))
     }
 
-    /// The command gives the same bytes every run and the committed files,
-    /// which pass the loader's checks on the expected grid.
+    /// The command gives the same bytes every run, and those files pass the
+    /// loader's checks on the expected grid. The committed maps are the
+    /// sculpt, not these placeholders.
     #[test]
-    fn the_command_gives_the_same_bytes_every_run_and_the_committed_files() {
-        let maps = committed();
+    fn the_command_gives_the_same_bytes_every_run() {
+        let maps = generated();
         assert_eq!(maps.height.grid, grid());
         assert_eq!(maps.height.grid.cells_per_pixel(), 372);
         let table = table();
         let first = files(&table);
         assert_eq!(first, files(&table));
-        for (name, bytes) in first {
-            let on_disk = std::fs::read(maps_dir().join(name)).unwrap();
-            assert!(
-                on_disk == bytes,
-                "{name} differs from what `varif placeholder-maps` writes; run it again"
-            );
-        }
     }
 
     /// Atzhaim stands well above the canyon floor, and the slice places are
     /// in their biomes.
     #[test]
     fn atzhaim_stands_well_above_the_canyon_floor() {
-        let maps = committed();
+        let maps = generated();
         let atzhaim = maps.metres_at(cell_of(ATZHAIM)).unwrap();
         let yhlgrym = maps.metres_at(cell_of(YHLGRYM)).unwrap();
         let falls = maps.metres_at(cell_of(FALLS)).unwrap();

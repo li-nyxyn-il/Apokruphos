@@ -1,14 +1,20 @@
-// PLACEHOLDER (C2 step 27). Written by `varif placeholder-maps`: rough maps
-// of the slice route, Sthepenhall to Atzhaim, from a few simple shapes (see
-// crates/varif-cli/src/placeholder.rs). Casimir's Blender sculpt and painted
-// biome map replace them. They can be repainted in any image editor, keeping
-// the size and the colour kind; running the command again writes the shapes
-// back over them.
+// Casimir's rough first-pass Blender height map of the whole world
+// (27 Dec 2026), exported from the sculpt. 16-bit grey, black at sea level.
 //
-// The height map: 16-bit grey, black at sea level, white at 8000 m.
+// The export sidecar said white_metres: 8000, but the highest pixel is
+// 25,596 of 65,535 (about 3,125 m at that scale). white_metres is 31,216 so
+// that pixel stands at 12,192 m (40,000 feet). Sea level stays 0. The
+// unused grey above 25,596 is left unused: white would be 31,216 m.
+//
+// Scale 4 is the whole strategic map (11,080 x 9,264). Horizontal world
+// scale is unchanged: 186 cells a pixel, 1 league = 3 miles.
+//
+// Importing a later export: see README.md in this folder. Do not run
+// `varif placeholder-maps` here; that writes the old slice placeholders
+// back over these files.
 (
-    scale: Some(2),
-    offset: (2120, 2000),
+    scale: Some(4),
+    offset: (0, 0),
     sea_level: 0,
-    white_metres: 8000,
+    white_metres: 31216,
 )

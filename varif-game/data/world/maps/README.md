@@ -1,0 +1,91 @@
+# Height and biome maps
+
+The ground is generated from the files in this folder. The Blender source
+stays in Casimir's synced Google Drive folders, which are the master. Only
+exported maps go into GitHub. Do not commit `.blend` files.
+
+## What is here now
+
+| File | What it is |
+|---|---|
+| `height.png` / `height.ron` | Casimir's rough first-pass sculpt of the whole world (27 Dec 2026): 16-bit grey, 11,080 x 9,264, scale 4, offset `(0, 0)`, black at sea level. |
+| `biome.png` / `biome.ron` | **Temporary.** Iyve's full-world biome map on the same grid, painted by elevation in three approved colours plus sea. Casimir's painted biome map replaces it. |
+| `biome_table.ron` | The 12 biomes and their map colours. |
+| `scatter.ron` | What grows on each biome. |
+
+The slice export (760 x 720, scale 2, offset `(2120, 2000)`) is a regional
+cut of the same sculpt. The game uses the full map.
+
+## Vertical scale: 40,000 feet
+
+Casimir asked that the highest point of the map stand at 40,000 feet.
+With real-world units that is 12,192 m (`40,000 * 0.3048`). Sea level
+stays 0. Horizontal scale is unchanged.
+
+`white_metres` in `height.ron` is the height of **white** (grey 65,535),
+not the height of the highest painted pixel. The loader converts a grey
+value `g` with sea level 0 as
+
+```
+metres = round(g * white_metres / 65535)
+```
+
+The rough sculpt does not use the full 16-bit range. On the 27 Dec full
+export the highest pixel is 25,596. Setting `white_metres` to 12,192
+would put that peak at about 4,762 m. The sidecar therefore uses
+
+```
+white_metres = 31,216
+```
+
+which is the integer nearest `12192 * 65535 / 25596` that still rounds
+grey 25,596 to 12,192 m.
+
+A later export will have its own highest pixel. Keep 40,000 feet like
+this:
+
+1. Export a 16-bit greyscale PNG, black at sea level, covering the whole
+   world at 4x (11,080 x 9,264) or another scale that divides 744.
+2. Measure the highest grey value `peak` in that PNG. Do not trust a
+   sidecar that still says `white_metres: 8000`.
+3. Choose the integer `white_metres` nearest `12192 * 65535 / peak` for
+   which `round(peak * white_metres / 65535) == 12192`.
+4. Copy the PNG to `height.png` and write `height.ron` with `sea_level: 0`
+   and that `white_metres`. For a whole-world map, `scale` may be left
+   out (it is then read from the size) or given as `Some(4)` with offset
+   `(0, 0)`.
+5. Run `cargo run -- check-data --strict data` from `varif-game/`.
+6. Confirm the peak: load the maps and read `HeightMap::metres` at the
+   peak pixel. Then generate the ground there: local relief is at most
+   4 m, and mountain macro relief can raise a crest by about 173 m or
+   carve about 87 m. Chunk heights are `i16` steps (1 m), so 12,192 m
+   plus that relief still fits. The strategy camera and its overlays
+   must stay above the generated peaks.
+
+If a later sculpt uses the full range and the peak really is white,
+`white_metres` becomes 12,192.
+
+Hand-made corrections live in `data/world/edits/heights/` as offsets on
+top of whatever `height.png` generates. Replacing the height map does
+not wipe those edits. An edit's optional `base` hash is only a warning
+when it no longer matches.
+
+## Temporary biome map
+
+Until Casimir paints the real biome map, `biome.png` is Iyve's temporary
+elevation assignment:
+
+- `#07080E` sea and unpainted land, where the height is 0
+- `#D7CB75` Shentzlia, lower land
+- `#A7A391` Upper Shentz, middle elevations
+- `#B8BCC5` Vin and Vonelhyl high country (`mountain: true`)
+
+The gorge, piedmont and the other biomes are not on this temporary map.
+When the painted map arrives, copy it to `biome.png`, keep `biome.ron`
+on the same grid as the height map, and drop the TEMPORARY note.
+
+## Placeholder command
+
+`cargo run -- placeholder-maps` still writes the old slice-route shapes,
+for tests of that generator. Do not run it on this folder: it would
+overwrite the sculpt.
