@@ -328,7 +328,7 @@ pub(crate) fn steer_rig(
         scroll,
     } = input;
     let ViewHolders { strategy, tactical } = holders;
-    if strategy.is_some_and(|s| s.active) {
+    if strategy.is_some_and(|s| s.open()) {
         return;
     }
     // The fight camera has the keys and the wheel.

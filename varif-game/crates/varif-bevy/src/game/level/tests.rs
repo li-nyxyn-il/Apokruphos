@@ -367,10 +367,11 @@ fn a_save_reloads_to_the_same_world_and_bubble() {
         .write_message(super::super::save::SaveAction::Save);
     app.update();
 
-    // Pull out, so the state differs, then load.
+    // Off the ground with the map up, so the state differs, then load.
     press_hud(&mut app, HudAction::ToggleMap);
+    app.world_mut().resource_mut::<ActiveBubble>().0 = None;
     app.update();
-    assert!(!app.world().resource::<ActiveBubble>().is_dropped_in());
+    assert!(app.world().resource::<StrategyView>().active);
     app.world_mut()
         .write_message(super::super::save::SaveAction::Load);
     app.update();
@@ -606,6 +607,10 @@ fn the_party_faces_the_way_it_walks_on_every_frame() {
         (on_the_road(), 16, 200.0),
         (on_the_road(), 2, 30.0),
     ] {
+        // A map that was up goes down first.
+        for _ in 0..10 {
+            app.update();
+        }
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             millis,
         )));
@@ -645,85 +650,144 @@ fn the_party_faces_the_way_it_walks_on_every_frame() {
     assert!(crossed >= 10, "{crossed} cells crossed");
 }
 
+/// The map is taken out and put away where the party stands, and a leg
+/// planned on it ends with the party on the ground again: map in hand on the
+/// road, and put away where it was going.
 #[test]
-fn drop_in_from_strategy_view_on_road_and_pull_out_unchanged() {
-    let mut app = three_d_app();
-    // Starts auto-dropped into Sthepenhall in 3D view.
-    assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
-    assert!(!app.world().resource::<StrategyView>().active);
-    assert_eq!(toggle_map_button(&mut app), (true, "Map".to_string()));
-
-    // Pull out to strategy view.
-    press_hud(&mut app, HudAction::ToggleMap);
-    app.update();
-    assert!(!app.world().resource::<ActiveBubble>().is_dropped_in());
-    assert!(app.world().resource::<StrategyView>().active);
-    assert_eq!(toggle_map_button(&mut app), (true, "Drop in".to_string()));
-
-    // Fast-travel partway toward Falls, then Skip playback.
-    let falls = app
-        .world()
-        .resource::<GameWorld>()
-        .0
-        .find_place("falls")
-        .unwrap();
-    app.world_mut().resource_mut::<SelectedPlace>().0 = Some(falls);
-    press_hud(&mut app, HudAction::Travel);
-    assert!(app.world().resource::<PlaybackQueue>().0.busy());
-    press_hud(&mut app, HudAction::Skip);
-    while app.world().resource::<PlaybackQueue>().0.card().is_some() {
-        press_hud(&mut app, HudAction::Continue);
-        press_hud(&mut app, HudAction::Skip);
+fn the_map_is_held_on_the_ground_and_travelled_by() {
+    let mut world = first_leg();
+    for road in &mut world.roads {
+        road.encounter_chance = 0;
     }
-    assert!(!app.world().resource::<PlaybackQueue>().0.busy());
-    assert!(app.world().resource::<GameWorld>().0.journey.is_some());
-
-    // HUD time matches the world clock right after Skip.
-    let w = &app.world().resource::<GameWorld>().0;
-    let expected_time = format!("{}, {:02}:{:02}", w.date, w.hour, w.minute);
-    assert!(
-        hud_string(&mut app).contains(&expected_time),
-        "HUD should show {expected_time}"
-    );
-    // On the shaped road, the HUD offers "Drop in".
-    assert_eq!(toggle_map_button(&mut app), (true, "Drop in".to_string()));
-
-    // Drop in onto the road -> 3D perspective camera at bubble.party.
-    let snapshot = but_for_idling(&app.world().resource::<GameWorld>().0);
-    press_hud(&mut app, HudAction::ToggleMap);
-    app.update();
-    assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
-    assert!(!app.world().resource::<StrategyView>().active);
-    let party_cell = app.world().resource::<ActiveBubble>().party_cell().unwrap();
-    assert_eq!(app.world().resource::<ViewFocus>().cell, party_cell);
-    let is_perspective = {
-        let world = app.world_mut();
-        matches!(
-            world
-                .query_filtered::<&Projection, With<WorldCamera>>()
-                .single(world)
-                .unwrap(),
-            Projection::Perspective(_)
-        )
+    let mut app = three_d_app_with(world);
+    let view = |app: &App| {
+        let strategy = app.world().resource::<StrategyView>();
+        (strategy.held, strategy.active)
     };
-    assert!(is_perspective);
+    let cell = |app: &App| app.world().resource::<ActiveBubble>().party_cell();
+    let stood = cell(&app);
+    assert!(stood.is_some(), "a game starts on the ground");
+    assert_eq!(view(&app), (false, false));
     assert_eq!(toggle_map_button(&mut app), (true, "Map".to_string()));
 
-    // Pull back out -> orthographic strategy view, GameWorld untouched.
+    // Taking it out moves nobody and costs nothing.
+    let before = but_for_idling(core(&app));
     press_hud(&mut app, HudAction::ToggleMap);
     app.update();
-    assert!(!app.world().resource::<ActiveBubble>().is_dropped_in());
-    assert!(app.world().resource::<StrategyView>().active);
-    let world = but_for_idling(&app.world().resource::<GameWorld>().0);
-    assert_eq!(world, snapshot);
+    assert_eq!(view(&app), (true, false));
+    assert_eq!(cell(&app), stood);
+    assert!(but_for_idling(core(&app)) == before);
+    let put_away = (true, "Put away map".to_string());
+    assert_eq!(toggle_map_button(&mut app), put_away);
+
+    // The walking keys pan it.
+    let centre = app.world().resource::<StrategyView>().centre;
+    hold(&mut app, KeyCode::KeyA, 10);
+    assert_eq!(cell(&app), stood);
+    assert!(app.world().resource::<StrategyView>().centre.x < centre.x);
+
+    // Escape puts it away.
+    hold(&mut app, KeyCode::Escape, 1);
+    (app.world_mut().resource_mut::<ButtonInput<KeyCode>>()).clear();
+    assert_eq!(view(&app), (false, false));
+    assert!(!app.world().resource::<MapOpen>().0);
+    hold(&mut app, KeyCode::KeyD, 5);
+    assert_ne!(cell(&app), stood, "and the keys walk again");
+
+    // Off to the falls, a leg at a time.
+    press_hud(&mut app, HudAction::ToggleMap);
+    let falls = core(&app).find_place("falls").unwrap();
+    app.world_mut().resource_mut::<SelectedPlace>().0 = Some(falls);
+    let mut legs = 0;
+    while core(&app).party_at != falls || core(&app).journey.is_some() {
+        legs += 1;
+        assert!(legs < 20, "never there");
+        press_hud(&mut app, HudAction::Travel);
+        if refused(&app).contains(&CommandError::TooTired) {
+            for sheet in (app.world_mut().resource_mut::<GameWorld>().0.people)
+                .iter_mut()
+                .filter_map(|p| p.sheet.as_mut())
+            {
+                sheet.fatigue = 100;
+            }
+            app.update();
+            app.update();
+            continue;
+        }
+        assert_eq!(view(&app), (false, true), "nowhere to stand meanwhile");
+        finish_leg(&mut app);
+        assert!(cell(&app).is_some(), "on the ground after leg {legs}");
+        let there = !core(&app).away() && core(&app).party_at == falls;
+        assert_eq!(view(&app), (!there, false));
+        let w = core(&app);
+        let time = format!("{}, {:02}:{:02}", w.date, w.hour, w.minute);
+        assert!(hud_string(&mut app).contains(&time), "no {time}");
+    }
+    assert!(legs > 1, "one leg shows only the arrival");
+    assert_eq!(
+        app.world().resource::<ViewFocus>().cell,
+        cell(&app).unwrap()
+    );
+    let world = app.world_mut();
+    let projection = world
+        .query_filtered::<&Projection, With<WorldCamera>>()
+        .single(world)
+        .unwrap();
+    assert!(matches!(projection, Projection::Perspective(_)));
+}
+
+/// A party with no map is told so, and cannot plan a journey on it.
+#[test]
+fn without_the_map_there_is_none_to_take_out() {
+    let mut app = three_d_app();
+    let game = &mut app.world_mut().resource_mut::<GameWorld>().0;
+    for sheet in game.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
+        (sheet.inventory).retain(|item| item.name != varif_core::MAP_ITEM);
+    }
+    assert!(!core(&app).carries_map());
+    press_hud(&mut app, HudAction::ToggleMap);
+    app.update();
+    assert!(!app.world().resource::<MapOpen>().0);
+    let note = app.world().resource::<HudNote>().0.clone();
+    assert_eq!(note.as_deref(), Some(crate::game::travel::NO_MAP_NOTE));
+}
+
+/// A talk needs the hands: the map goes away when one begins.
+#[test]
+fn a_talk_puts_the_map_away() {
+    let mut app = three_d_app();
+    press_hud(&mut app, HudAction::ToggleMap);
+    app.update();
+    assert!(app.world().resource::<StrategyView>().held);
+    let someone = core(&app).person_by_key("donold").unwrap();
+    let game = &mut app.world_mut().resource_mut::<GameWorld>().0;
+    game.conversation = Some(someone);
+    app.update();
+    app.update();
+    assert!(!app.world().resource::<StrategyView>().held);
+    assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
+}
+
+/// Skips to the end of the leg under way, through any encounter's card, and
+/// lets the party stand on the ground.
+fn finish_leg(app: &mut App) {
+    for _ in 0..32 {
+        let queue = &app.world().resource::<PlaybackQueue>().0;
+        if queue.card().is_some() {
+            press_hud(app, HudAction::Continue);
+        } else if queue.busy() {
+            press_hud(app, HudAction::Skip);
+        } else {
+            break;
+        }
+    }
+    app.update();
+    app.update();
 }
 
 #[test]
 fn space_skips_playback_and_ground_steps_update_hud_time_without_strategy_tweens() {
     let mut app = three_d_app();
-    press_hud(&mut app, HudAction::ToggleMap);
-    app.update();
-
     let falls = app
         .world()
         .resource::<GameWorld>()
@@ -750,8 +814,10 @@ fn space_skips_playback_and_ground_steps_update_hud_time_without_strategy_tweens
     }
     assert!(!app.world().resource::<PlaybackQueue>().0.busy());
 
-    // Drop in and walk 40 cells along the road: time advances live on the HUD
-    // and PlaybackQueue never stalls on Beat::Move.
+    // On the ground again, put the map away and walk 40 cells along the road:
+    // time advances live on the HUD and PlaybackQueue never stalls on
+    // Beat::Move.
+    app.update();
     press_hud(&mut app, HudAction::ToggleMap);
     app.update();
     let gen = app.world().resource::<WorldGround>().gen.clone();
@@ -802,6 +868,8 @@ fn make_camp_looks_for_room_and_offers_a_rough_halt() {
     }
     let core = |app: &App| app.world().resource::<GameWorld>().0.clone();
     assert!(core(&app).journey.is_some());
+    // The outline, and then the camp.
+    press_hud(&mut app, HudAction::MakeCamp);
     press_hud(&mut app, HudAction::MakeCamp);
     assert!(core(&app).camp.is_some_and(|camp| !camp.fires.is_empty()));
     press_hud(&mut app, HudAction::Skip);
@@ -955,6 +1023,93 @@ fn a_camp_is_outlined_pitched_walked_about_in_and_packed_up() {
     assert_eq!(drawn(&mut app), 0);
 }
 
+/// Casimir, 27 Dec 2026: the player sleeps by walking up to a bed and packs
+/// up by walking up to the bags. Someone sitting by does not get in the way.
+#[test]
+fn sleeping_and_packing_up_are_done_at_the_things_of_the_camp() {
+    use crate::render::view3d::reach::ReachPrompt;
+    use crate::render::view3d::tests::stream_in;
+    use crate::render::view3d::townsfolk::TALK_KEY;
+
+    // Alone there is only a bedroll. More bring tents, and two tents are too
+    // few for these.
+    for (friends, tents) in [(0, 0), (4, 2)] {
+        let mut world = first_leg();
+        let donold = world.person_by_key("donold").unwrap();
+        for i in 0..friends {
+            let mut friend = world.person(donold).unwrap().clone();
+            friend.key = format!("friend{i}");
+            friend.in_party = true;
+            world.people.push(friend);
+        }
+        let falls = world.find_place("falls").unwrap();
+        let time = GameMinutes::new(120);
+        world.apply(Command::Travel { to: falls, time }).unwrap();
+        let mut app = three_d_app_with(world);
+        if !app.world().resource::<ActiveBubble>().is_dropped_in() {
+            send_level(&mut app, LevelAction::DropIn);
+        }
+        let core = |app: &App| app.world().resource::<GameWorld>().0.clone();
+        let settle = |app: &mut App| {
+            press_hud(app, HudAction::Skip);
+            stream_in(app);
+            for _ in 0..4 {
+                app.update();
+            }
+        };
+        let prompt = |app: &mut App| {
+            let world = app.world_mut();
+            let mut prompts = world.query_filtered::<(&Text, &Node), With<ReachPrompt>>();
+            let (text, node) = prompts.single(world).unwrap();
+            (node.display == Display::Flex).then(|| text.0.clone())
+        };
+        let go_to = |app: &mut App, cell: WorldCell| {
+            let mut bubble = app.world_mut().resource_mut::<ActiveBubble>();
+            bubble.0.as_mut().unwrap().party = cell;
+            app.update();
+            app.update();
+        };
+        let use_it = |app: &mut App| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(TALK_KEY);
+            app.update();
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(TALK_KEY);
+            keys.clear();
+            app.update();
+            settle(app);
+        };
+        settle(&mut app);
+        press_hud(&mut app, HudAction::MakeCamp);
+        press_hud(&mut app, HudAction::MakeCamp);
+        settle(&mut app);
+        let camp = core(&app).camp.expect("a camp");
+        assert!(
+            camp.tents.len() <= tents && !camp.bedrolls.is_empty(),
+            "{camp:?}"
+        );
+        assert_eq!(
+            prompt(&mut app),
+            None,
+            "by the fire there is nothing to use"
+        );
+
+        go_to(&mut app, camp.bedrolls[0]);
+        assert_eq!(prompt(&mut app).as_deref(), Some("E: lie down to sleep"));
+        let before = core(&app).absolute_minute();
+        use_it(&mut app);
+        let world = core(&app);
+        assert!(world.absolute_minute() > before + 60, "a night has passed");
+        assert!(world.camped, "and the camp still stands");
+
+        go_to(&mut app, camp.supplies.expect("the bags"));
+        assert_eq!(prompt(&mut app).as_deref(), Some("E: pack up the camp"));
+        use_it(&mut app);
+        assert!(!core(&app).camped);
+        assert_eq!(prompt(&mut app), None);
+    }
+}
+
 /// Done when (Pixel Vista roadmap step 66): A trip from Sthepenhall to
 /// Atzhaim mixing walking and fast travel gives the CLI's events for the
 /// same seed.
@@ -1035,11 +1190,10 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
                         from: &str,
                         to: &str,
                         max_steps: usize| {
-        // Drop in from strategy view if not already dropped in.
-        if !app.world().resource::<ActiveBubble>().is_dropped_in() {
-            press_hud(app, HudAction::ToggleMap);
-            app.update();
-            assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
+        // The game stands on the ground after a leg; the CLI drops in.
+        app.update();
+        assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
+        if cli_bubble.is_none() {
             *cli_bubble = Some(Bubble::drop_in(cli, &gen).unwrap());
         }
         let start = app.world().resource::<ActiveBubble>().party_cell().unwrap();
@@ -1061,8 +1215,8 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
                     cli_bubble.as_mut().unwrap().step(cli, &gen, cell),
                     Err(BubbleError::Refused(CommandError::TooTired))
                 );
-                // Pull out, camp, rest, pack up, drop back in, and retry the step.
-                press_hud(app, HudAction::ToggleMap);
+                // Camp off the ground, rest, pack up, drop back in, and retry the step.
+                app.world_mut().resource_mut::<ActiveBubble>().0 = None;
                 app.update();
                 cli_bubble.take().unwrap().pull_out(cli, &gen).unwrap();
                 camp_both(app, cli, cli_events);
@@ -1083,9 +1237,7 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
         }
     };
 
-    // --- Leg 1: Sthepenhall -> Falls (fast travel + drop in + walk + pull out + fast travel)
-    press_hud(&mut app, HudAction::ToggleMap); // Pull out of Sthepenhall to strategy view
-    app.update();
+    // --- Leg 1: Sthepenhall -> Falls (fast travel + drop in + walk + fast travel)
     fast_travel_once(&mut app, &mut cli, &mut cli_events, falls);
     if cli.journey.is_some() {
         walk_stretch(
@@ -1097,9 +1249,7 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
             "falls",
             80,
         );
-        // Pull back out to strategy view.
-        press_hud(&mut app, HudAction::ToggleMap);
-        app.update();
+        // The game leaves the ground by travelling.
         cli_bubble.take().unwrap().pull_out(&mut cli, &gen).unwrap();
     }
     while cli.party_at != falls || cli.journey.is_some() {
@@ -1120,8 +1270,6 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
             120,
         );
         if cli.journey.is_some() {
-            press_hud(&mut app, HudAction::ToggleMap);
-            app.update();
             cli_bubble.take().unwrap().pull_out(&mut cli, &gen).unwrap();
             while cli.party_at != yhlgrym || cli.journey.is_some() {
                 fast_travel_once(&mut app, &mut cli, &mut cli_events, yhlgrym);
@@ -1130,10 +1278,10 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
     }
     assert_eq!(app.world().resource::<GameWorld>().0.party_at, yhlgrym);
 
-    // --- Leg 3: Yhlgrym -> Atzhaim (set out on foot from Yhlgrym, walk, pull out, fast travel)
-    if !app.world().resource::<ActiveBubble>().is_dropped_in() {
-        press_hud(&mut app, HudAction::ToggleMap);
-        app.update();
+    // --- Leg 3: Yhlgrym -> Atzhaim (set out on foot from Yhlgrym, walk, fast travel)
+    app.update();
+    assert!(app.world().resource::<ActiveBubble>().is_dropped_in());
+    if cli_bubble.is_none() {
         cli_bubble = Some(Bubble::drop_in(&cli, &gen).unwrap());
     }
     send_level(&mut app, LevelAction::SetOut(atzhaim));
@@ -1156,9 +1304,7 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
         "atzhaim",
         80,
     );
-    // Pull back out and fast-travel the rest of the way into Atzhaim.
-    press_hud(&mut app, HudAction::ToggleMap);
-    app.update();
+    // Fast-travel the rest of the way into Atzhaim.
     cli_bubble.take().unwrap().pull_out(&mut cli, &gen).unwrap();
     while cli.party_at != atzhaim || cli.journey.is_some() {
         fast_travel_once(&mut app, &mut cli, &mut cli_events, atzhaim);
@@ -1271,7 +1417,7 @@ fn travel_off_the_road_starts_where_the_party_stands() {
         .party_cell()
         .unwrap()
         .offset(150, 150);
-    press_hud(&mut app, HudAction::ToggleMap);
+    app.world_mut().resource_mut::<ActiveBubble>().0 = None;
     let game = &mut app.world_mut().resource_mut::<GameWorld>().0;
     game.apply(Command::StepOffRoad {
         cell,

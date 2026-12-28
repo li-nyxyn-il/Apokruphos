@@ -13,12 +13,13 @@ use crate::render::hud::{INK, PANEL};
 pub struct Compass;
 
 /// What the compass reads for `yaw` degrees clockwise from north, as the
-/// nearest of the eight points and the whole degree: "NE 45°".
+/// nearest of the eight points and the whole degree: "NE 45 deg". The built-in
+/// font has no degree sign.
 pub fn compass_label(yaw: f32) -> String {
     const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
     let degrees = (yaw.round() as i32).rem_euclid(360);
     let point = POINTS[(((degrees * 2 + 45) / 90) % 8) as usize];
-    format!("{point} {degrees}°")
+    format!("{point} {degrees} deg")
 }
 
 /// Adds the compass to the 3D view.
@@ -59,7 +60,7 @@ fn update_compass(
 ) {
     let shown = looking.is_some()
         && mode.is_some_and(|mode| !matches!(mode.get(), Mode::Title | Mode::Editor))
-        && !strategy.is_some_and(|strategy| strategy.active)
+        && !strategy.is_some_and(|strategy| strategy.open())
         && !world.is_some_and(|world| world.0.fight.is_some());
     let display = if shown { Display::Flex } else { Display::None };
     let label = looking.map(|looking| compass_label(looking.look().0.yaw));
@@ -81,11 +82,11 @@ mod tests {
 
     #[test]
     fn the_compass_names_the_nearest_point_and_the_degrees() {
-        assert_eq!(compass_label(0.0), "N 0°");
-        assert_eq!(compass_label(44.6), "NE 45°");
-        assert_eq!(compass_label(90.0), "E 90°");
-        assert_eq!(compass_label(202.0), "S 202°");
-        assert_eq!(compass_label(359.7), "N 0°");
-        assert_eq!(compass_label(-90.0), "W 270°");
+        assert_eq!(compass_label(0.0), "N 0 deg");
+        assert_eq!(compass_label(44.6), "NE 45 deg");
+        assert_eq!(compass_label(90.0), "E 90 deg");
+        assert_eq!(compass_label(202.0), "S 202 deg");
+        assert_eq!(compass_label(359.7), "N 0 deg");
+        assert_eq!(compass_label(-90.0), "W 270 deg");
     }
 }

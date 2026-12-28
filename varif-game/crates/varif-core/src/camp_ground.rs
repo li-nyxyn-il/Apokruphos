@@ -149,6 +149,10 @@ pub struct CampLayout {
     pub wagons: Vec<Pair>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub beasts: Vec<WorldCell>,
+    /// Where the bags are put down, which the camp is packed up into. None
+    /// where there was no room, and in a camp from before they were laid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplies: Option<WorldCell>,
 }
 
 impl CampLayout {
@@ -670,7 +674,24 @@ impl<'a> Pitch<'a> {
             left -= line.len() as u32;
             self.layout.beasts.extend(line);
         }
-        self.all_in_reach().then_some(self.layout)
+        if !self.all_in_reach() {
+            return None;
+        }
+        self.layout.supplies = self.room_for_bags();
+        Some(self.layout)
+    }
+
+    /// The nearest cell to the first fire, a step behind its seats so that
+    /// whoever goes to the bags is clear of whoever sits there, that is left to
+    /// put them on. They take no more room than a bed and can be stepped
+    /// over, so a camp is never refused for them.
+    fn room_for_bags(&self) -> Option<WorldCell> {
+        let walked = (self.window).walk(self.first, self.needs.spread() + 2, &self.solid);
+        (0..walked.len())
+            .filter(|&i| walked[i] && !self.kept[i] && !self.solid[i])
+            .map(|i| self.window.cell(i))
+            .filter(|&cell| self.window.firm(cell) && self.off_every_fire(cell, 3))
+            .min_by_key(|&cell| (apart(cell, self.first), self.liking(cell, self.first)))
     }
 
     /// Lower for cells nearer `to`, with a little chance in it so that a

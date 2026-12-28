@@ -1,5 +1,5 @@
 //! The party's camp, standing in the world where it was pitched (Casimir,
-//! 23 Dec 2026; plan track T2): its tents, bedrolls, wagons and animals, a
+//! 23 Dec 2026; plan track T2): its tents, bedrolls, bags, wagons and animals, a
 //! ring of stones and embers for each fire, and a log for everyone to sit on.
 //!
 //! Before it is pitched the same camp shows as an outline
@@ -23,11 +23,13 @@ use super::ground::{GroundOrigin, TerrainStream, ViewFocus};
 use super::local_lights::{Glow, SURFACE_ID_LIGHT};
 use super::params::{GroundView, ViewHolders};
 use super::party_model::facing_rotation;
+use super::reach::{Thing, Use, WithinReach};
 use super::rig::{feet_height, feet_position};
 use super::surface::SurfaceObjectId;
 use super::tactical::painted;
 use super::terrain::CELL_METRES;
 use crate::game::camp_plan::CampPlan;
+use crate::game::travel::HudAction;
 use crate::game::GameWorld;
 use crate::render::palette::Palette;
 
@@ -50,6 +52,8 @@ pub enum CampThing {
     Bedroll,
     Wagon,
     Beast,
+    /// The bags the camp is packed up into.
+    Supplies,
 }
 
 /// One thing of the camp drawn, or its outline.
@@ -103,6 +107,10 @@ fn things(layout: &CampLayout, outline: bool) -> Vec<Standing> {
     all.extend(layout.beasts.iter().map(|&at| {
         let heading = hearth.map_or(0.0, |fire| toward(at, fire));
         one(CampThing::Beast, at, heading)
+    }));
+    all.extend(layout.supplies.map(|at| {
+        let heading = hearth.map_or(0.0, |fire| toward(at, fire));
+        one(CampThing::Supplies, at, heading)
     }));
     all
 }
@@ -257,6 +265,22 @@ fn parts(thing: CampThing) -> Vec<(Mesh, &'static str)> {
             parts.extend(legs);
             parts
         }
+        // A chest, with a sack each side of it and a roll of blankets on top.
+        CampThing::Supplies => vec![
+            (block(v(0.8, 0.5, 0.5), Vec3::Y * 0.25), "Antique Bronze"),
+            (block(v(0.84, 0.08, 0.54), Vec3::Y * 0.4), "Hearth Dark"),
+            (round(0.3, 0.9, Vec3::Y * 0.65), "Cloak Mid"),
+            (block(v(0.36, 0.55, 0.4), v(-0.64, 0.27, -0.1)), "Straw Lit"),
+            (
+                block(v(0.16, 0.16, 0.16), v(-0.64, 0.62, -0.1)),
+                "Straw Shade",
+            ),
+            (block(v(0.4, 0.42, 0.44), v(0.66, 0.21, 0.08)), "Straw Mid"),
+            (
+                block(v(0.16, 0.14, 0.16), v(0.66, 0.49, 0.08)),
+                "Straw Shade",
+            ),
+        ],
     }
 }
 
@@ -326,6 +350,41 @@ fn placed(standing: &Standing, stream: &TerrainStream, origin: GroundOrigin) -> 
     };
     let middle = feet(standing.prop.at)?.midpoint(feet(standing.end)?);
     Some(Transform::from_translation(middle).with_rotation(facing_rotation(standing.heading)))
+}
+
+/// What the party can use in the camp it has pitched: any bedroll or tent to
+/// sleep, and the bags to pack up. PLACEHOLDER words and sizes.
+fn usable(layout: &CampLayout) -> Vec<Thing> {
+    let thing = |cell, (radius, height), words: &str, does| Thing {
+        cell,
+        offset: Vec2::ZERO,
+        radius,
+        height,
+        words: words.to_string(),
+        does: Use::Hud(does),
+    };
+    let beds = layout.bedrolls.iter().map(|&at| {
+        let size = (0.9, 0.5);
+        thing(at, size, "lie down to sleep", HudAction::Rest)
+    });
+    let tents = layout.tents.iter().map(|tent| {
+        // Its mouth, not its middle.
+        let size = (1.2, 1.7);
+        let words = "turn in for the night";
+        thing(tent.near, size, words, HudAction::Rest)
+    });
+    let bags = layout.supplies.map(|at| {
+        let size = (0.95, 0.9);
+        thing(at, size, "pack up the camp", HudAction::PackUp)
+    });
+    beds.chain(tents).chain(bags).collect()
+}
+
+/// Offers what the camp has to use, while the party is in it.
+pub(crate) fn offer_the_camp(game: Option<Res<GameWorld>>, mut within: ResMut<WithinReach>) {
+    let world = game.as_ref().map(|game| &game.0);
+    let camp = world.filter(|w| w.camped).and_then(|w| w.camp.as_ref());
+    within.0.extend(camp.into_iter().flat_map(usable));
 }
 
 /// Draws the camp pitched, or the outline of one, and takes away what is no
@@ -408,7 +467,7 @@ mod tests {
     use super::*;
     use bevy::camera::primitives::MeshAabb;
 
-    const THINGS: [CampThing; 8] = [
+    const THINGS: [CampThing; 9] = [
         CampThing::Fire,
         CampThing::Embers,
         CampThing::Log,
@@ -417,6 +476,7 @@ mod tests {
         CampThing::Bedroll,
         CampThing::Wagon,
         CampThing::Beast,
+        CampThing::Supplies,
     ];
 
     /// Nothing reaches into the cells round it, where people walk, nor sinks

@@ -89,7 +89,6 @@ fn scene_with(
             0.15,
         )),
         fires: vec![(Vec3::new(0.5, 0.0, -6.0), 0.5, 1.4)],
-        dome_cell: 60f32.to_radians() / W as f32,
         time_step: 7,
         rows: EffectRows::new(palette),
         sun_pos: 1.0,
@@ -190,26 +189,52 @@ fn night(moon: Vec3) -> LightingState {
     }
 }
 
-/// The sun disc is the region's colour, or the default for a colour the
-/// palette hasn't got.
+/// The sun's disc is far brighter than white, and its corona falls smoothly
+/// from it to the open sky, with no steps, in the region's sun colour or the
+/// default for a colour the palette hasn't got.
 #[test]
-fn the_sun_disc_is_the_regions_colour() {
+fn the_sun_is_brighter_than_white_in_a_smooth_corona() {
     let palette = Palette::bundled();
     let plain = EffectRows::new(&palette);
     let rows = plain.with_sun(&palette, "Sunset Gold");
-    let sun = up(10.0, 3.0);
-    let (fx, _) = scene_with(&palette, 0.0, true, |frame| {
-        frame.rows = rows;
-        frame.sun_pos = rows.sun_pos(&palette);
-        frame.sun_dir = sun;
-    });
+    let sun = up(10.0, 20.0);
+    let draw = |shows: f32| {
+        let (fx, _) = scene_with(&palette, 0.0, true, |frame| {
+            frame.rows = rows;
+            frame.sun_pos = rows.sun_pos(&palette);
+            frame.sun_dir = sun;
+            frame.light.sun_show = shows;
+            // One flat sky, so that all that changes is the sun's.
+            frame.light.look.sky_horizon = frame.light.look.sky_zenith;
+        });
+        fx
+    };
+    let (fx, hidden) = (draw(1.0), draw(0.0));
+    let sky = hidden.sky(sun).0;
+    assert_eq!(hidden.sky(sun).1 & source::SUN, 0);
+    assert!(fx.sky(sun).0.min_element() > 5.0, "{}", fx.sky(sun).0);
+
+    let added = |away: f32| fx.sky(up(10.0, 20.0 + away)).0 - sky;
     let gold = palette
         .swatches
         .iter()
         .find(|s| s.name == "Sunset Gold")
         .unwrap()
         .rgb;
-    assert!((fx.sky(sun).0 - linear(gold)).length() < 1e-5);
+    let edge = SUN_RADIUS_DEGREES + SUN_LIMB_DEGREES;
+    let mut last = added(edge + 0.01);
+    assert!(last.max_element() > 1.0);
+    assert!(last.normalize().dot(linear(gold).normalize()) > 0.9999);
+    // Even steps of a pixel out: each a little darker, none by much.
+    for step in 1..=((SUN_GLOW_DEGREES - edge) / 0.1) as u32 {
+        let here = added(edge + 0.01 + step as f32 * 0.1);
+        let fell = last.max_element() - here.max_element();
+        assert!(fell > 0.0 && fell < 0.15, "{step}: {fell}");
+        last = here;
+    }
+    assert!(last.max_element() < 0.001, "it fades out: {last}");
+    assert!(added(SUN_GLOW_DEGREES + 0.1).length() < 1e-6);
+
     assert_eq!(plain.with_sun(&palette, "No Such Colour"), plain);
     assert_eq!(plain.sun_pos(&palette), 1.0);
 }
@@ -326,6 +351,48 @@ fn the_moon_shows_its_phase() {
     assert!(east as f32 > 0.9 * half as f32, "lit from the east");
     let (face, shadow, _) = lit(moon);
     assert_eq!((face, shadow), ([0; 4], whole));
+}
+
+/// The moon's halo comes from its lit part alone: all round a full moon, on
+/// the sunward side of a half or a crescent, and none about a new moon.
+#[test]
+fn the_moons_halo_follows_its_lit_part() {
+    let palette = Palette::bundled();
+    let moon = up(0.0, 20.0);
+    // The halo just off the disc east, above, west and below it, as shares of
+    // the strength it has there about a full moon, the sun `turn` degrees
+    // round from the moon toward the east.
+    let halo = |turn: f32| {
+        let (fx, _) = scene_with(&palette, 0.0, true, |frame| {
+            frame.light = night(moon);
+            frame.light.look.sky_horizon = frame.light.look.sky_zenith;
+            let turn = turn.to_radians();
+            frame.sun_dir = moon * turn.cos() + Vec3::X * turn.sin();
+        });
+        let sky = fx.uniform.sky_zenith.truncate();
+        let colour = fx.uniform.moon_halo.truncate();
+        let off = MOON_RADIUS_DEGREES + 0.1;
+        let fall = 1.0 - 0.1 / (MOON_GLOW_DEGREES - MOON_RADIUS_DEGREES);
+        let full = fall * fall * fx.uniform.moon_halo.w;
+        let east = off / 20f32.to_radians().cos();
+        [(east, 0.0), (0.0, off), (-east, 0.0), (0.0, -off)].map(|(x, y)| {
+            let at = fx.sky(up(x, 20.0 + y)).0;
+            (at - sky).x / (colour - sky).x / full
+        })
+    };
+    for share in halo(180.0) {
+        assert!((share - 1.0).abs() < 0.02, "full: {share}");
+    }
+    let [east, above, west, below] = halo(90.0);
+    assert!(east > 0.95 && west < 0.05, "half: {east} {west}");
+    assert!((above - 0.5).abs() < 0.05 && (below - 0.5).abs() < 0.05);
+    let [gibbous_east, _, gibbous_west, _] = halo(135.0);
+    assert!(gibbous_east > east && gibbous_west > west && gibbous_west < 0.6);
+    let [crescent_east, _, crescent_west, _] = halo(45.0);
+    assert!(crescent_east < east && crescent_west < 0.03 && crescent_east > 0.3);
+    for share in halo(0.0) {
+        assert!(share.abs() < 0.01, "new: {share}");
+    }
 }
 
 /// The Dead Moon is a dark disc that hides the stars, whatever its phase, in
@@ -494,6 +561,9 @@ fn the_smoke_moves_in_steps() {
 fn the_shader_holds_every_smoke_and_the_cpus_numbers() {
     assert!(EFFECTS_SHADER_SOURCE.contains(&format!("smokes: array<vec4<f32>, {MAX_SMOKES}>")));
     assert!(EFFECTS_SHADER_SOURCE.contains(&format!("min(fx.smoke_count, {MAX_SMOKES}u)")));
+    assert!(EFFECTS_SHADER_SOURCE.contains(&format!(
+        "const MOON_GLOW_CHORDS: u32 = {MOON_GLOW_CHORDS}u;"
+    )));
     for (name, value) in [
         ("SMOKE_RADIUS", SMOKE_RADIUS),
         ("SMOKE_SPREAD", SMOKE_SPREAD),
@@ -501,9 +571,16 @@ fn the_shader_holds_every_smoke_and_the_cpus_numbers() {
         ("SMOKE_RISE_PER_STEP", SMOKE_RISE_PER_STEP),
         ("SMOKE_DENSITY", SMOKE_DENSITY),
         ("SMOKE_SHADE", SMOKE_SHADE),
-        ("SKY_LEVELS", SKY_LEVELS),
+        ("SUN_RADIUS", SUN_RADIUS_DEGREES.to_radians()),
+        ("SUN_LIMB", SUN_LIMB_DEGREES.to_radians()),
+        ("SUN_BRIGHTNESS", SUN_BRIGHTNESS),
+        ("SUN_WHITE", SUN_WHITE),
+        ("SUN_GLOW", SUN_GLOW_DEGREES.to_radians()),
+        ("SUN_GLOW_STRENGTH", SUN_GLOW_STRENGTH),
+        ("SUN_GLOW_FALL", SUN_GLOW_FALL),
         ("MOON_RADIUS", MOON_RADIUS_DEGREES.to_radians()),
         ("MOON_GLOW", MOON_GLOW_DEGREES.to_radians()),
+        ("MOON_GLOW_SOFTNESS", MOON_GLOW_SOFTNESS),
         ("MOON_STEP_1", MOON_STEPS[0]),
         ("MOON_STEP_2", MOON_STEPS[1]),
         ("MOON_STEP_3", MOON_STEPS[2]),
@@ -540,32 +617,28 @@ fn effect_colours_are_blends_of_adjacent_ramp_steps() {
     }
 }
 
+/// The sky is a smooth gradient up the dome, the same all round it and
+/// whichever way the camera turns, so nothing in it can shimmer.
 #[test]
-fn the_sky_is_banded_and_dithered_on_the_dome_not_the_screen() {
+fn the_sky_is_smooth_and_fixed_to_the_dome() {
     let palette = Palette::bundled();
-    let (ahead, _) = scene(&palette, 0.0, false);
-    let (turned, _) = scene(&palette, 37.0, false);
-    // A dome direction has one colour whichever way the camera turns.
-    for (az, el) in [(10.0f32, 3.0f32), (-50.0, 20.0), (120.0, 45.0), (0.0, 80.0)] {
-        let (az, el) = (az.to_radians(), el.to_radians());
-        let dir = Vec3::new(az.sin() * el.cos(), el.sin(), -az.cos() * el.cos());
-        assert_eq!(ahead.sky(dir), turned.sky(dir));
+    let sunless = |yaw: f32| {
+        let (fx, _) = scene_with(&palette, yaw, false, |frame| frame.light.sun_show = 0.0);
+        fx
+    };
+    let (ahead, turned) = (sunless(0.0), sunless(37.0));
+    let mut last = ahead.sky(up(0.0, 0.0)).0;
+    assert_eq!(last, ahead.uniform.sky_horizon.truncate());
+    for k in 1..=700 {
+        let el = k as f32 * 0.1;
+        let here = ahead.sky(up(0.0, el)).0;
+        assert_eq!(here, turned.sky(up(0.0, el)).0);
+        assert!((here - ahead.sky(up(120.3, el)).0).length() < 1e-4);
+        assert!((here - last).length() < 0.01, "{el}: {last} {here}");
+        last = here;
     }
-    // Going up the dome, the sky takes only its band colours, the dither
-    // choosing between neighbouring bands.
-    let mut colours = Vec::new();
-    for k in 0..400 {
-        let el = (k as f32 / 400.0) * 70f32.to_radians();
-        let dir = Vec3::new(-0.7 * el.cos(), el.sin(), -0.7 * el.cos()).normalize();
-        colours.push(ahead.sky(dir).0);
-    }
-    let mut distinct: Vec<[u32; 3]> = colours
-        .iter()
-        .map(|c| c.to_array().map(f32::to_bits))
-        .collect();
-    distinct.sort_unstable();
-    distinct.dedup();
-    assert_eq!(distinct.len(), SKY_LEVELS as usize + 1);
+    let zenith = ahead.uniform.sky_zenith.truncate();
+    assert!((last - zenith).length() < 1e-6);
 }
 
 #[test]

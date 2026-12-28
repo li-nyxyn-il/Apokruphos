@@ -134,7 +134,7 @@ fn an_overlay_changes_neither_the_ground_nor_its_biome() {
 }
 
 /// Farmland grows the canon crops of the biome under it (Flora 6.1) and none
-/// of its wild plants, and marsh is open grass anywhere.
+/// of its wild plants, and marsh is open grass with springs anywhere.
 #[test]
 fn farmland_grows_crops_and_marsh_grass_in_place_of_the_wild_plants() {
     let (biomes, table) = (biomes(), table());
@@ -158,7 +158,10 @@ fn farmland_grows_crops_and_marsh_grass_in_place_of_the_wild_plants() {
     );
     assert_eq!(grown("farmland", "yhlvyn_gorge"), Vec::<&str>::new());
     for biome in ["ptormyk_valley", "greenwood"] {
-        assert_eq!(grown("marsh", biome), ["dry_grass", "small_bush", "tufts"]);
+        assert_eq!(
+            grown("marsh", biome),
+            ["dry_grass", "small_bush", "spring", "tufts"]
+        );
     }
 }
 

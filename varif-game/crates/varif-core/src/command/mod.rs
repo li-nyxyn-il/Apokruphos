@@ -421,6 +421,7 @@ pub enum Command {
     /// Interact with a nearby NPC. In a city that is someone at the site the
     /// party stands at, or a follower. One friendly enough opens a
     /// conversation; one too hostile to talk to opens a fight instead.
+    /// Followers always talk, in camp and on the road too.
     Interact { person: PersonId },
     /// Close a deal with a merchant the party is near ([`crate::trade`]):
     /// buy and sell these goods, by key and count, and settle the

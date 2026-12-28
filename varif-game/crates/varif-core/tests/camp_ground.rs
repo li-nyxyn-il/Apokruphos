@@ -96,6 +96,13 @@ fn check(
     for bed in &layout.bedrolls {
         assert!(!cells.contains(bed));
     }
+    // The bags are by the first fire, on ground that is nobody's.
+    let bags = layout.supplies.expect("there is room for the bags");
+    let (_, flags) = ground(bags).unwrap();
+    assert_eq!(flags & (ROAD | WATER | BLOCKED | CLIFF), 0, "{bags:?}");
+    let seats = layout.fires.iter().flat_map(|fire| &fire.seats);
+    assert!(!cells.contains(&bags) && bags != party);
+    assert!(!seats.chain(&layout.bedrolls).any(|&cell| cell == bags));
 }
 
 #[test]

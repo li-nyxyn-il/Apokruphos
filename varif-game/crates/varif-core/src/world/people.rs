@@ -582,7 +582,10 @@ impl World {
                     topic: None,
                 });
             }
-            if self.knows_caravans(id) {
+            // A town's business waits for a town: out of one, a follower has
+            // none to do there.
+            let in_reach = !(self.away() && self.person(id).is_some_and(|p| p.in_party));
+            if in_reach && self.knows_caravans(id) {
                 out.push(Offered {
                     choice: caravan_choice(),
                     topic: None,
@@ -609,7 +612,7 @@ impl World {
                     });
                 }
             }
-            for (captive, ransom) in self.takes_captives(id) {
+            for (captive, ransom) in self.takes_captives(id).into_iter().filter(|_| in_reach) {
                 let Some(person) = self.person(captive) else {
                     continue;
                 };
@@ -618,7 +621,7 @@ impl World {
                     topic: None,
                 });
             }
-            for (captive, copper) in self.sales(id) {
+            for (captive, copper) in self.sales(id).into_iter().filter(|_| in_reach) {
                 if let Some(person) = self.person(captive) {
                     out.push(Offered {
                         choice: sale_choice(&person.key, &person.name, copper),
@@ -626,7 +629,7 @@ impl World {
                     });
                 }
             }
-            for (sold, copper) in self.buy_backs(id) {
+            for (sold, copper) in self.buy_backs(id).into_iter().filter(|_| in_reach) {
                 let person = self.person(sold).filter(|_| self.party_purse() >= copper);
                 if let Some(person) = person {
                     out.push(Offered {

@@ -71,6 +71,11 @@
                     slot: Neck,
                     effects: [(kind: Equipment, payload: AddVitality(amount: 5))],
                 ),
+                // The map the 3D view plans travel from, held in the hands
+                // (`MAP_ITEM` in `varif-core/src/provisions.rs`). A story
+                // item, so it weighs nothing and can't be lost, sold or
+                // taken. PLACEHOLDER name.
+                (name: "Map of the Neck", type: Goods, weight: 0, value: 0, count: 1, durability: 1, rarity: Basic, story: true),
                 (name: "Trail Shoes", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: Shoes),
                 (name: "Trail Breeches", type: Goods, weight: 1, value: 20, count: 1, durability: 1, rarity: Basic, slot: Legs),
                 (name: "Trail Coat", type: Goods, weight: 1, value: 60, count: 1, durability: 1, rarity: Basic, slot: Body),

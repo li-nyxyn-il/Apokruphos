@@ -115,6 +115,8 @@ impl World {
                     | Command::SitWith { .. }
                     | Command::ListenAtFire
                     | Command::DoAtNight { .. }
+                    // Only the company is near on a road.
+                    | Command::Interact { .. }
                     | Command::Say { .. }
                     | Command::EndConversation
                     | Command::GoWith { .. }

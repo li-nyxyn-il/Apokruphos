@@ -150,6 +150,8 @@ impl Plugin for View3dPlugin {
             .init_resource::<strategy::StrategyView>()
             .init_resource::<strategy::StrategyTerrainState>()
             .init_resource::<strategy::StrategyOverlayState>()
+            .init_resource::<strategy::HeldMap>()
+            .init_resource::<strategy::MapRoute>()
             .init_resource::<GameLayout>()
             .init_resource::<SelectedPlace>()
             .add_message::<PointerGesture>()
@@ -179,7 +181,12 @@ impl Plugin for View3dPlugin {
                 Update,
                 (
                     (
-                        strategy::sync_strategy_active,
+                        (
+                            strategy::drop_the_map,
+                            strategy::sync_strategy_active,
+                            strategy::move_the_sheet,
+                        )
+                            .chain(),
                         ground::build_ground,
                         tactical::steer_tactical,
                         rig::steer_rig,
@@ -201,7 +208,7 @@ impl Plugin for View3dPlugin {
                         strategy::build_strategy_overlays,
                         strategy::spawn_strategy_hud,
                         strategy::use_strategy_gestures,
-                        strategy::sync_parchment_layer,
+                        (strategy::sync_parchment_layer, strategy::ink_the_way).chain(),
                         (
                             talk::frame_talk,
                             stargaze::follow_the_sky,
@@ -218,7 +225,7 @@ impl Plugin for View3dPlugin {
                         )
                             .chain(),
                         tactical::draw_stand_ins,
-                        strategy::place_strategy_camera,
+                        (strategy::place_strategy_camera, strategy::draw_the_sheet).chain(),
                         (
                             strategy::update_strategy_3d_visuals,
                             strategy::mark_the_camp,
@@ -278,6 +285,7 @@ impl Plugin for View3dPlugin {
         stargaze_page::build_stargaze_page(app);
         compass::build_compass(app);
         reach::build_reach(app);
+        app.add_systems(Update, camp::offer_the_camp.in_set(reach::ReachSet::Offer));
         townsfolk::build_talking(app);
         forage::build_foraging(app);
         id_pass::build_id_pass(app);

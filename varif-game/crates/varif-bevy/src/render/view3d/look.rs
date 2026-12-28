@@ -98,7 +98,7 @@ fn may_look(
     let busy = world.is_some_and(|GameWorld(world)| {
         world.conversation.is_some() || world.fight.is_some() || world.pylgrym_dead()
     }) || queue.is_some_and(|queue| queue.0.card().is_some())
-        || strategy.is_some_and(|strategy| strategy.active)
+        || strategy.is_some_and(|strategy| strategy.open())
         || page_open;
     in_world && !busy
 }

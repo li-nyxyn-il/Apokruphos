@@ -339,6 +339,7 @@ fn build_world(
         next_carcass_id: 0,
         animals: Vec::new(),
         animals_owned: true,
+        map_carried: true,
         wagons: Vec::new(),
         means_owned: true,
         old_horses: BTreeMap::new(),
