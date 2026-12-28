@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use bevy_egui::egui;
-use varif_core::{trade_book, Command, DebugCommand, Item, ItemType, World, STAR_CHART};
+use varif_core::{map_item, trade_book, Command, DebugCommand, Item, ItemType, World, STAR_CHART};
 
 use super::people::pick_person;
 use super::{debug, DevMenu};
@@ -114,6 +114,10 @@ pub(super) fn items_tab(
             let item = chart.item.clone();
             debug(out, DebugCommand::GiveItem { person: id, item });
         }
+    }
+    if !world.carries_map() && ui.button("Give the map").clicked() {
+        let item = map_item();
+        debug(out, DebugCommand::GiveItem { person: id, item });
     }
     ui.strong("Give a weapon");
     ui.horizontal_wrapped(|ui| {

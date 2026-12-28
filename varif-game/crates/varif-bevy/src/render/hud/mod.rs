@@ -79,6 +79,11 @@ pub struct HudState {
     pub in_town: bool,
     /// The 3D view draws the world, which the settings page is for.
     pub three_d: bool,
+    /// The 3D view stands on the ground, with the map put away. Nothing is
+    /// planned without looking at it.
+    pub no_map: bool,
+    /// The player holds the map up, and only what goes with it shows.
+    pub map_held: bool,
     /// The 3D view walks the ground in first person.
     pub first_person: bool,
     /// It is night, and the party on the ground has a Star Chart.
@@ -138,9 +143,24 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
     if state.gazing {
         return idle && matches!(action, HudAction::Stargaze | HudAction::PassHour);
     }
+    if state.map_held {
+        let goes_with_it = matches!(
+            action,
+            HudAction::ToggleMap
+                | HudAction::Travel
+                | HudAction::Go(_)
+                | HudAction::LeaveCaravan
+                | HudAction::Camp
+        );
+        if !goes_with_it && idle {
+            return false;
+        }
+    }
     match action {
         HudAction::MakeCamp => idle && !state.camped,
-        HudAction::Travel => idle && (!state.camped || state.can_leave_camp) && !state.outlined,
+        HudAction::Travel => {
+            idle && !state.no_map && (!state.camped || state.can_leave_camp) && !state.outlined
+        }
         HudAction::Camp => idle && (state.can_leave_camp || state.camp_stands),
         HudAction::NoCamp => idle && state.outlined,
         HudAction::RoughHalt => idle && !state.camped && state.no_room && !state.outlined,
@@ -554,6 +574,7 @@ fn show_buttons(
     let card = queue.as_ref().and_then(|queue| queue.0.card());
     let rite = world.camp_rites().into_iter().next();
     let outlined = camp.is_some_and(|camp| camp.is_showing());
+    let map_up = map_open.is_some_and(|open| open.0);
     let state = HudState {
         camped: world.camped,
         no_room: no_room.as_ref().is_some_and(|at| at.here(world)),
@@ -568,6 +589,8 @@ fn show_buttons(
             *mode.get() == Mode::Place && super::view2d::town::in_a_town(world)
         },
         three_d: is_3d,
+        no_map: is_3d && dropped_in && !map_up,
+        map_held: is_3d && dropped_in && map_up,
         first_person,
         stars: is_3d && dropped_in && night && world.carries_star_chart(),
         gazing,
@@ -586,7 +609,6 @@ fn show_buttons(
         dead: !world.dead_here().is_empty(),
         ways: ways(world),
     };
-    let map_open = map_open.is_some_and(|open| open.0);
     for (button, mut node, children) in &mut buttons {
         let display = if shows(button.0, state) {
             Display::Flex
@@ -599,7 +621,9 @@ fn show_buttons(
         for child in children.iter() {
             if let Ok(mut text) = labels.get_mut(child) {
                 let words = if is_3d && button.0 == HudAction::ToggleMap {
-                    if dropped_in {
+                    if state.map_held {
+                        "Put away map".into()
+                    } else if dropped_in {
                         "Map".into()
                     } else if world.camped {
                         "Camp".into()
@@ -613,7 +637,7 @@ fn show_buttons(
                 } else if outlined && button.0 == HudAction::MakeCamp {
                     "Pitch here".into()
                 } else {
-                    label(button.0, world.time_mode, map_open)
+                    label(button.0, world.time_mode, map_up)
                 };
                 // The wider button says how wide the view is now. In words:
                 // Bevy's built-in font has no degree sign.

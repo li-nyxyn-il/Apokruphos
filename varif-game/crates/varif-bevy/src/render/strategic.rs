@@ -259,7 +259,7 @@ fn numbered(width: u32, height: u32) -> Image {
 }
 
 /// An sRGB RGBA image of `size` from its bytes, row by row.
-fn rgba(size: UVec2, data: Vec<u8>) -> Image {
+pub(crate) fn rgba(size: UVec2, data: Vec<u8>) -> Image {
     let mut image = Image::new(
         Extent3d {
             width: size.x,

@@ -59,7 +59,7 @@ fn update_compass(
 ) {
     let shown = looking.is_some()
         && mode.is_some_and(|mode| !matches!(mode.get(), Mode::Title | Mode::Editor))
-        && !strategy.is_some_and(|strategy| strategy.active)
+        && !strategy.is_some_and(|strategy| strategy.open())
         && !world.is_some_and(|world| world.0.fight.is_some());
     let display = if shown { Display::Flex } else { Display::None };
     let label = looking.map(|looking| compass_label(looking.look().0.yaw));

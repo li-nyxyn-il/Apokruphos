@@ -30,10 +30,9 @@ pub(crate) fn spawn_strategy_hud(
     let initial = strategy_hud_text(
         &game.0,
         &Shown::of(&game.0),
-        (None, false),
+        (None, false, None),
         None,
-        strategy.active,
-        strategy.parchment,
+        &strategy,
         false,
     );
     commands.spawn((
@@ -57,7 +56,7 @@ pub(crate) fn spawn_strategy_hud(
             right: Val::Px(8.0),
             top: Val::Px(8.0),
             padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)),
-            display: if strategy.active {
+            display: if strategy.open() {
                 Display::Flex
             } else {
                 Display::None
@@ -89,6 +88,7 @@ pub(crate) struct ParchmentHudState<'w> {
     queue: Option<Res<'w, PlaybackQueue>>,
     note: Option<Res<'w, HudNote>>,
     gaze: Option<Res<'w, crate::render::view3d::stargaze::Stargaze>>,
+    route: Res<'w, MapRoute>,
 }
 
 /// Which entities `parchment_pieces` reads.
@@ -165,6 +165,7 @@ pub(crate) fn update_strategy_parchment_and_hud(
         queue,
         note,
         gaze,
+        route,
     } = parchment_hud_state;
     let roads = ground.as_deref().map(|g| &g.gen.roads);
 
@@ -218,7 +219,7 @@ pub(crate) fn update_strategy_parchment_and_hud(
         }
     }
 
-    let toggle_display = if strategy.active {
+    let toggle_display = if strategy.open() {
         Display::Flex
     } else {
         Display::None
@@ -244,13 +245,13 @@ pub(crate) fn update_strategy_parchment_and_hud(
             .as_deref()
             .map_or_else(|| Shown::of(&game.0), |q| q.0.shown);
         let note_str = note.as_deref().and_then(|n| n.0.as_deref());
+        let way = (route.way.as_ref()).map(|way| way.words(game.0.travel_mode));
         let text = strategy_hud_text(
             &game.0,
             &shown,
-            (selected.0, trip.is_some_and(|trip| trip.bound)),
+            (selected.0, trip.is_some_and(|trip| trip.bound), way),
             note_str,
-            strategy.active,
-            strategy.parchment,
+            &strategy,
             gaze.is_some_and(|gaze| gaze.is_open()),
         );
         for mut hud in &mut huds {

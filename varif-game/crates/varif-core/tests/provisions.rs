@@ -3,8 +3,9 @@
 mod common;
 use common::FIRST_LEG;
 use varif_core::{
-    load_world, trade_book, Command, CommandError, DebugCommand, Event, GameMinutes, Item, ItemType, Night,
-    PersonId, Portion, SiteKind, TravelMode, World, OX, STAR_CHART, TENT, WAGON_OXEN,
+    load_world, map_item, trade_book, Command, CommandError, DebugCommand, Event, GameMinutes,
+    Item, ItemType, Night, PersonId, Portion, SiteKind, TravelMode, World, MAP_ITEM, OX,
+    STAR_CHART, TENT, WAGON_OXEN,
 };
 
 /// The first leg with `people` in the company, those past Donold like him, in
@@ -270,6 +271,39 @@ fn a_new_company_can_reach_the_falls_on_what_it_brings() {
         assert_eq!(nights, 5);
         assert_eq!(world.party_purse(), purse);
     }
+}
+
+/// The player sets out with the travel map. It weighs nothing and can't be
+/// lost, and a save from before it was an item is given one, once.
+#[test]
+fn the_player_carries_the_travel_map() {
+    let world = load_world(FIRST_LEG).unwrap();
+    assert!(world.carries_map());
+    let player = world.player_id().unwrap();
+    let pack = &world.people[player.index()]
+        .sheet
+        .as_ref()
+        .unwrap()
+        .inventory;
+    let map = pack.iter().find(|item| item.name == MAP_ITEM).unwrap();
+    assert_eq!(*map, map_item(), "the data's map is the one the code gives");
+    assert_eq!(map.load(), 0);
+
+    let mut without = world.clone();
+    let sheet = without.people[player.index()].sheet.as_mut().unwrap();
+    sheet.inventory.retain(|item| item.name != MAP_ITEM);
+    let text = without.to_ron().unwrap();
+    assert!(!World::from_ron(&text).unwrap().carries_map());
+    assert!(text.contains("map_carried: true"));
+    let old = text.replace("map_carried: true", "map_carried: false");
+    let read = World::from_ron(&old).unwrap();
+    assert!(read.carries_map());
+    let pack = &read.people[player.index()]
+        .sheet
+        .as_ref()
+        .unwrap()
+        .inventory;
+    assert_eq!(pack.iter().filter(|i| i.name == MAP_ITEM).count(), 1);
 }
 
 /// Anyone who goes with the player may carry the Star Chart, and it counts

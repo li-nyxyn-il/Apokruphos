@@ -13,11 +13,13 @@
 //!   `map_layout.ron` places otherwise. Places and the party are small 3D
 //!   faceted meshes using [`SurfaceMaterial`] and distinct
 //!   [`SurfaceObjectId`]s so the ID pass outlines them cleanly in palette.
-//! - **Painted map toggle.** Pressing `P` or tapping the `"Parchment"` button
-//!   swaps to the painted map pieces of [`crate::render::strategic`] on a
-//!   dedicated render layer ([`PARCHMENT_LAYER`]) drawn directly into the
-//!   pixel canvas so the painted art bypasses the 3D lighting and sky
-//!   composite while sharing the exact same pan, 3 zoom tiers, picking and HUD.
+//! - **The held map.** Unless `P` or the `"3D map"` button says otherwise, the
+//!   map is a sheet of parchment the player holds ([`HeldMap`]): the painted
+//!   map pieces of [`crate::render::strategic`] on a dedicated render layer
+//!   ([`PARCHMENT_LAYER`]), drawn into an image of their own so the painted
+//!   art bypasses the 3D lighting and sky composite while sharing the exact
+//!   same pan, 3 zoom tiers, picking and HUD. The way to the picked place is
+//!   inked on it ([`MapRoute`]).
 //! - **Read-only (D11).** Rendering only reads `GameWorld`; place picking only
 //!   updates `SelectedPlace`, and travel commands stay in `TravelPlugin`.
 
@@ -54,31 +56,36 @@ use crate::game::{GameWorld, Mode, WorldGeneration};
 use crate::input::PointerGesture;
 use crate::render::camera::{
     fit_projection, projection_matches, CanvasFit, CanvasGuard, CanvasSize, CanvasSubPixel,
-    PixelCanvas, WorldCamera,
+    WorldCamera,
 };
 use crate::render::hud::{on_panel, BlocksTaps, BUTTON, INK, PANEL};
 use crate::render::palette::Palette;
 use crate::render::strategic::{
     cut_into_pieces, decode_picture, map_to_world, nearest_within, rect_centre, segment,
-    shrink_nearest, zoom_about, GameLayout, MAP_PICTURE, MAP_SIZE, OVERVIEW_SHRINK, PIECE_SIDE,
+    shrink_nearest, zoom_about, GameLayout, Piece, MAP_PICTURE, MAP_SIZE, OVERVIEW_SHRINK,
+    PIECE_SIDE,
 };
 
 mod camera;
 mod camp_mark;
 mod gestures;
+mod held;
 mod hud;
 mod marks;
 mod meshes;
 mod overlays;
 mod parchment;
+mod route;
 pub(crate) use camera::*;
 pub(crate) use camp_mark::*;
 pub(crate) use gestures::*;
+pub(crate) use held::*;
 pub(crate) use hud::*;
 pub(crate) use marks::*;
 pub use meshes::*;
 pub(crate) use overlays::*;
 pub(crate) use parchment::*;
+pub(crate) use route::*;
 
 /// Render layer for the painted parchment map toggle, kept separate from
 /// `WORLD_LAYER` (0) and `SCREEN_LAYER` (1).
@@ -212,17 +219,22 @@ impl StrategyZoom {
 
 /// State of the 3D strategy view: whether it is active, where it looks on the
 /// Neck (in map pixel coordinates, `+x` east, `+y` south), its fixed zoom
-/// tier, and whether the painted parchment map toggle is on.
+/// tier, and whether it is the painted parchment or the 3D relief.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct StrategyView {
-    /// True while the orthographic strategy view controls the camera.
+    /// True while the map has the whole screen and the walked ground is not
+    /// drawn: while the party travels, or stands where there is no ground to
+    /// drop into, or while the player looks at the 3D relief.
     pub active: bool,
+    /// True while the player holds the map up, standing on the ground, with
+    /// the world still drawn round it. Never with [`StrategyView::active`].
+    pub held: bool,
     /// Camera centre in map pixels (`[0..2770, 0..2316]`), before snapping.
     pub centre: Vec2,
     /// Active fixed orthographic zoom tier.
     pub zoom: StrategyZoom,
-    /// True when showing the painted parchment map (`strategic.rs`) in place
-    /// of the 3D orthographic world.
+    /// True when showing the painted parchment map (`strategic.rs`), the one
+    /// the player holds, in place of the 3D orthographic world.
     pub parchment: bool,
     /// Manual open flag for standalone 3D sessions without `State<Mode>` or
     /// when toggled via `M` outside a town.
@@ -233,11 +245,20 @@ impl Default for StrategyView {
     fn default() -> Self {
         Self {
             active: false,
+            held: false,
             centre: MAP_CENTRE,
             zoom: StrategyZoom::default(),
-            parchment: false,
+            parchment: true,
             manual_open: false,
         }
+    }
+}
+
+impl StrategyView {
+    /// Whether the map is up, in the hands or over the whole screen: it has
+    /// the pointer and the keys, and the party stands still.
+    pub fn open(&self) -> bool {
+        self.active || self.held
     }
 }
 
@@ -268,8 +289,8 @@ pub struct StrategyPlaceToken(pub PlaceId);
 #[derive(Component)]
 pub struct StrategyPartyToken;
 
-/// Marker for the 2D camera drawing the painted parchment map toggle into the
-/// pixel canvas when `StrategyView.parchment` is on.
+/// Marker for the 2D camera drawing the painted parchment map into the sheet's
+/// own image ([`SheetImage`]) while the sheet shows.
 #[derive(Component)]
 pub struct ParchmentCamera;
 
@@ -338,6 +359,7 @@ pub(crate) struct StrategyOverlayState {
     built_generation: Option<u32>,
     road_zoom: Option<StrategyZoom>,
     parchment_spawned: bool,
+    painting: Option<Task<Result<PaintedMap, String>>>,
     parchment_marks_generation: Option<u32>,
     hud_spawned: bool,
     cleared_title_gestures: bool,
@@ -536,16 +558,17 @@ pub fn strategy_should_be_active(
     }
 }
 
-/// Status HUD text for the 3D view.
+/// Status HUD text for the 3D view. `way` is the way to the selected place,
+/// in words.
 pub fn strategy_hud_text(
     world: &VarifWorld,
     shown: &Shown,
-    (selected, to_camp): (Option<PlaceId>, bool),
+    (selected, to_camp, way): (Option<PlaceId>, bool, Option<String>),
     note: Option<&str>,
-    strategy_active: bool,
-    parchment: bool,
+    strategy: &StrategyView,
     gazing: bool,
 ) -> String {
+    let strategy_active = strategy.open();
     let name = |place: PlaceId| world.place(place).map_or("?", |p| p.name.as_str());
     let site = |place: PlaceId| {
         let site = world
@@ -580,13 +603,22 @@ pub fn strategy_hud_text(
             .and_then(|key| world.region(key))
             .map(|region| format!(", {}", region.name))
             .unwrap_or_default();
-        lines.push(format!("Selected: {}{region}", place.name));
+        let way = way
+            .filter(|_| strategy_active)
+            .map(|way| format!(": {way}"))
+            .unwrap_or_default();
+        lines.push(format!("Selected: {}{region}{way}", place.name));
     }
     let camp = world.standing_camp.as_ref().filter(|_| strategy_active);
     lines.extend(camp.map(|camp| camp_line(world, camp, to_camp)));
     lines.extend(note.map(str::to_string));
-    let hint = if strategy_active {
-        if parchment {
+    let hint = if strategy.held && selected.is_some() {
+        // Short, to keep off the sheet.
+        "Travel to set out. M to put the map away. P for 3D map."
+    } else if strategy.held {
+        "Drag to pan. Scroll or pinch to zoom. Tap a place, then Travel.\nM to put the map away. P for 3D map."
+    } else if strategy_active {
+        if strategy.parchment {
             "Drag to pan. Scroll or pinch to zoom. Tap a place. P for 3D map."
         } else {
             "Drag to pan. Scroll or pinch to zoom. Tap a place. P for parchment."

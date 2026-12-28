@@ -74,11 +74,13 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - Walk through a town, out of its gate, and along whichever road you like, or none. There is no road to choose: the party is on the road it stands on, and at a fork the way you walk decides.
 - Step onto any road from open country, or into a town by its gate. The party can camp where it stands.
 - Walk up to someone in a town and press **E** to talk to whoever is named at the foot of the view, or click or tap them while the cursor shows.
-- **M** goes to the map, which shows the party where it really is.
+- **M** (or **Map**) takes out the map you carry and holds it up, and puts it away again. Esc puts it away too. The world goes on behind it, and you stand still while you read. It opens at the place where you really are. Starting a fight or a talk puts it away.
 
-**On the strategic map:**
-- Drag to pan. Pinch or scroll to zoom.
-- Tap a place to select it, then press **Travel**.
+**On the map**, which in the 3D view is the one in your hands:
+- Drag to pan, or use the walking keys. Pinch or scroll to zoom, or press **+** and **-**.
+- Tap a place to select it, then press **Travel**. In the 3D view the way there is inked on the map first, with how long it is and about how many hours it takes.
+- In the 3D view the map comes up close while you travel. When the leg is over you stand on the ground again, map in hand, or with it put away if you are where you were going.
+- **P** (3D view) turns between the painted map and a relief of the land, which takes the whole screen.
 - **Travel** starts from where the party stands. On a road it goes on or turns back, whichever is quicker. In open country it goes on foot to the point of a road that gets you there soonest.
 - Each Travel order covers one road leg, at most 8 game hours. Press Travel again to go on.
 - The journey plays back on the map. **Skip** jumps ahead.

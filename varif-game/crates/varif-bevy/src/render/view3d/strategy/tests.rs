@@ -46,9 +46,10 @@ fn strategy_app(width: u32, height: u32) -> App {
     app
 }
 
-/// Opens the strategy view from Sthepenhall via `HudAction::ToggleMap` and
+/// Opens the relief map from Sthepenhall via `HudAction::ToggleMap` and
 /// waits until the background `StrategyTerrain` mesh is ready.
 fn open_strategy(app: &mut App) {
+    app.world_mut().resource_mut::<StrategyView>().parchment = false;
     app.world_mut().write_message(HudAction::ToggleMap);
     // The terrain is built on another thread, slowly on a busy machine.
     for _ in 0..2000 {
@@ -431,9 +432,8 @@ fn painted_parchment_map_toggle_swaps_cameras_and_tiles_preserving_state() {
     app.world_mut().resource_mut::<StrategyView>().centre = Vec2::new(1226.0, 1161.0);
     app.update();
 
-    // Initially 3D orthographic world is active, parchment is not spawned yet.
+    // At first the relief is up.
     assert!(!app.world().resource::<StrategyView>().parchment);
-    assert_eq!(count::<ParchmentCamera>(&mut app), 0);
     let world_active = |app: &mut App| {
         let world = app.world_mut();
         world
@@ -468,7 +468,10 @@ fn painted_parchment_map_toggle_swaps_cameras_and_tiles_preserving_state() {
     assert_eq!(count::<ParchmentCamera>(&mut app), 1);
     assert_eq!(count::<ParchmentMapPiece>(&mut app), 9);
     assert_eq!(count::<ParchmentOverviewPiece>(&mut app), 1);
-    assert!(!world_active(&mut app));
+    // The sheet is in the player's hands, and the world shows behind it.
+    let view = app.world().resource::<StrategyView>();
+    assert!(view.held && !view.active);
+    assert!(world_active(&mut app));
     assert!(parchment_active(&mut app));
     assert_eq!(app.world().resource::<SelectedPlace>().0, Some(yhlgrym));
 
@@ -516,8 +519,13 @@ fn painted_parchment_map_toggle_swaps_cameras_and_tiles_preserving_state() {
         keys.clear();
     }
     app.update();
-    assert!(!app.world().resource::<StrategyView>().parchment);
+    let view = app.world().resource::<StrategyView>();
+    assert!(!view.parchment && view.active && !view.held);
     assert!(world_active(&mut app));
+    // The sheet goes down first.
+    for _ in 0..6 {
+        app.update();
+    }
     assert!(!parchment_active(&mut app));
     assert_eq!(
         app.world().resource::<StrategyView>().zoom,
@@ -647,9 +655,8 @@ fn party_token_follows_road_journey_and_new_world_load() {
     );
 }
 
-/// A camp pitched on the ground is seen there, with its fire; M turns to the
-/// map and back; and packing up leaves the party standing on the ground.
-/// A camp pitched from the map stays on the map until M goes down to it.
+/// A camp pitched on the ground is seen there, with its fire, and still is
+/// with the map up; and packing up leaves the party standing on the ground.
 #[test]
 fn a_camp_is_seen_from_where_it_was_pitched() {
     use crate::game::level::ActiveBubble;
@@ -674,7 +681,7 @@ fn a_camp_is_seen_from_where_it_was_pitched() {
             app.update();
         }
     };
-    let on_map = |app: &App| app.world().resource::<StrategyView>().active;
+    let on_map = |app: &App| app.world().resource::<StrategyView>().held;
     let dropped_in = |app: &App| app.world().resource::<ActiveBubble>().is_dropped_in();
     let fire = |app: &App| {
         let lights = &app.world().resource::<LocalLights>().0;
@@ -694,22 +701,6 @@ fn a_camp_is_seen_from_where_it_was_pitched() {
     };
     settle(&mut app);
     assert!(dropped_in(&app), "a new game begins on the ground");
-    press(&mut app, HudAction::ToggleMap);
-    assert!(on_map(&app));
-
-    press(&mut app, HudAction::MakeCamp);
-    assert!(app.world().resource::<GameWorld>().0.camped);
-    assert!(on_map(&app) && !fire(&app));
-    press(&mut app, HudAction::ToggleMap);
-    assert!(!on_map(&app) && dropped_in(&app), "M goes down to the camp");
-    assert!(fire_soon(&mut app));
-    press(&mut app, HudAction::ToggleMap);
-    assert!(on_map(&app));
-    press(&mut app, HudAction::PackUp);
-    assert!(on_map(&app) && !dropped_in(&app));
-
-    press(&mut app, HudAction::ToggleMap);
-    assert!(!on_map(&app) && dropped_in(&app));
     // The outline, and then the camp.
     press(&mut app, HudAction::MakeCamp);
     assert!(!app.world().resource::<GameWorld>().0.camped);
@@ -717,6 +708,10 @@ fn a_camp_is_seen_from_where_it_was_pitched() {
     assert!(app.world().resource::<GameWorld>().0.camped);
     assert!(!on_map(&app));
     assert!(fire_soon(&mut app));
+    press(&mut app, HudAction::ToggleMap);
+    assert!(on_map(&app) && dropped_in(&app) && fire(&app));
+    press(&mut app, HudAction::ToggleMap);
+    assert!(!on_map(&app));
     press(&mut app, HudAction::PackUp);
     assert!(!app.world().resource::<GameWorld>().0.camped);
     assert!(!on_map(&app) && dropped_in(&app) && !fire(&app));
@@ -779,4 +774,90 @@ fn the_standing_camp_is_marked_and_can_be_picked() {
     app.update();
     assert_eq!(count::<StrategyCampToken>(&mut app), 0);
     assert_eq!(count::<ParchmentCampMark>(&mut app), 0);
+}
+
+/// Picking, dragging and the marks work on the held sheet as they do on the
+/// whole screen, and a tap past its edge picks nothing. The way to the picked
+/// place is inked and measured.
+#[test]
+fn the_held_map_picks_a_place_and_inks_the_way() {
+    let mut app = strategy_app(1920, 1080);
+    app.world_mut().write_message(HudAction::ToggleMap);
+    for _ in 0..8 {
+        app.update();
+    }
+    assert!(app.world().resource::<StrategyView>().held);
+    let spots = app.world().resource::<StrategySpots>().clone();
+    let falls = first_leg().find_place("falls").unwrap();
+    let party = app.world().resource::<StrategyView>().centre;
+    assert_eq!(
+        party,
+        spots.of(first_leg().party_at),
+        "it opens at the party"
+    );
+    let tap = |app: &mut App, point: Vec2| {
+        let at = window_at(app, point);
+        app.world_mut().write_message(PointerGesture::Tap { at });
+        app.update();
+        app.update();
+        app.world().resource::<SelectedPlace>().0
+    };
+
+    app.world_mut().resource_mut::<StrategyView>().centre = spots.of(falls);
+    assert_eq!(tap(&mut app, spots.of(falls)), Some(falls));
+    let way = app.world().resource::<MapRoute>().way.clone();
+    let way = way.expect("a way to the falls");
+    assert!(way.points[0].distance(party) < 2.0);
+    assert!(way.points.last().unwrap().distance(spots.of(falls)) < 2.0);
+    assert!(count::<ParchmentRouteLine>(&mut app) > 0);
+    let words = hud_string(&mut app);
+    assert!(
+        words.contains("leagues, about ") && words.contains(" on foot"),
+        "{words}"
+    );
+
+    // With the falls under the hand at the canvas's edge, nothing is there.
+    app.world_mut().resource_mut::<SelectedPlace>().0 = None;
+    let scale = app.world().resource::<StrategyView>().zoom.map_scale();
+    let aside = Vec2::new(300.0, 0.0) * scale;
+    app.world_mut().resource_mut::<StrategyView>().centre = spots.of(falls) - aside;
+    assert_eq!(tap(&mut app, spots.of(falls)), None);
+    assert!(app.world().resource::<MapRoute>().way.is_none());
+    assert_eq!(count::<ParchmentRouteLine>(&mut app), 0);
+}
+
+/// The planned way is as long as the roads it takes: from a town, from
+/// partway along a road, and back the way the party came.
+#[test]
+fn the_planned_way_is_measured_from_where_the_party_stands() {
+    let mut world = first_leg();
+    for road in &mut world.roads {
+        road.encounter_chance = 0;
+    }
+    let gen = super::super::ground::tests::slice_ground();
+    let layout = GameLayout::default().0.positions(&world);
+    let spots = StrategySpots(layout.into_iter().map(|(x, y)| Vec2::new(x, y)).collect());
+    let start = world.party_at;
+    let [falls, yhlgrym] = ["falls", "yhlgrym"].map(|key| world.find_place(key).unwrap());
+    let way = |world: &VarifWorld, to| planned_way(world, &spots, Some(&gen), to);
+    let miles = |a, b| world.road_between(a, b).unwrap().length;
+    let (first, second) = (miles(start, falls), miles(falls, yhlgrym));
+
+    assert_eq!(way(&world, falls).unwrap().length, Some(first));
+    let whole = way(&world, yhlgrym).unwrap();
+    assert_eq!(whole.length, Some(first + second));
+    assert!(whole.time > way(&world, falls).unwrap().time);
+    assert!(whole.words(world.travel_mode).ends_with("on foot"));
+    assert!(way(&world, start).is_none(), "already there");
+
+    let time = GameMinutes::from_hours(1);
+    world.apply(Command::Travel { to: falls, time }).unwrap();
+    let walked = world.journey.unwrap().walked;
+    let on = way(&world, falls).unwrap();
+    let back = way(&world, start).unwrap();
+    let here = party_map_point(&world, &spots, Some(&gen.roads));
+    assert_eq!(on.points[0], here);
+    assert_eq!(back.points[0], here);
+    assert!(back.time < on.time, "{back:?} {on:?}");
+    assert_eq!(on.length, Some(first - walked));
 }

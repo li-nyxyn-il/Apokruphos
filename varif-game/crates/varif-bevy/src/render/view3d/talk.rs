@@ -25,6 +25,7 @@ use super::ground::ViewFocus;
 use super::params::{GroundView, ViewHolders};
 use super::rig::{feet_height, CameraRig, RigMode, FIRST_PERSON_PITCH};
 use super::stargaze::Stargaze;
+use super::strategy::HeldMap;
 use super::terrain::CELL_METRES;
 use super::townsfolk::{Townsperson, Walker};
 use crate::game::level::ActiveBubble;
@@ -149,13 +150,15 @@ pub fn toward(party: WorldCell, offset: Vec2, speaker: WorldCell, rise: f32) -> 
     Some((yaw, pitch))
 }
 
-/// How the 3D view looks now: the rig, the talk over it, the look at the
-/// stars over both and the player's settings together.
+/// How the 3D view looks now: the rig, the talk over it, the map held up
+/// over that ([`HeldMap`]), the look at the stars over them all and the
+/// player's settings together.
 #[derive(SystemParam)]
 pub(crate) struct Looking<'w> {
     rig: Res<'w, CameraRig>,
     talk: Res<'w, TalkFrame>,
     gaze: Res<'w, Stargaze>,
+    held: Res<'w, HeldMap>,
     settings: Res<'w, Settings>,
 }
 
@@ -174,7 +177,7 @@ impl Looking<'_> {
     /// The same without the look at the stars: see [`TalkFrame::look`].
     pub fn below(&self) -> (CameraRig, f32) {
         let own = self.settings.first_person_fov() as f32;
-        self.talk.look(&self.rig, own)
+        self.held.over(self.talk.look(&self.rig, own), own)
     }
 }
 
