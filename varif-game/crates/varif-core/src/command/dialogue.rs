@@ -47,8 +47,10 @@ impl World {
         }
         let mut events = Vec::from_iter(self.first_meeting(id));
         let standing = self.standing(id).ok_or(CommandError::NotAnNpc)?;
-        // However they feel, the law hears someone who gives themselves up.
-        if !standing.will_talk() && !self.takes_surrender(id) {
+        // However they feel, the law hears someone who gives themselves up,
+        // and whoever follows the player has a word for them.
+        let follows = self.people[id.index()].in_party;
+        if !standing.will_talk() && !follows && !self.takes_surrender(id) {
             events.push(Event::TooHostileToTalk {
                 person: id,
                 friendliness: standing.friendliness,
@@ -366,7 +368,12 @@ impl World {
             // The NPC stands where the party does, or they could not be
             // talked to, so only `recruitable` needs setting aside.
             Action::Recruit => self.join(npc()?, true),
-            Action::Dismiss => self.dismiss(npc()?),
+            Action::Dismiss => {
+                if !self.can_part() {
+                    return Err(CommandError::CannotPart);
+                }
+                self.dismiss(npc()?)
+            }
             Action::SetReason { person, reason } => {
                 let id = someone(self, person)?;
                 self.people[id.index()].follows_for = Some(reason.clone());
