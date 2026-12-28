@@ -1,5 +1,9 @@
 /target
-save.ron
+# Saves and autosaves, and the half-written file each goes through.
+# A quest or person in data/ may have a name that starts with "save".
+save*.ron
+!/data/**/save*.ron
+*.ron.part
 settings.ron
 /crates/varif-bevy/dist
 /exports
