@@ -9,6 +9,7 @@ pub(crate) struct StrategyTapScreen<'w, 's> {
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     fit: Res<'w, CanvasFit>,
     canvas: Res<'w, CanvasSize>,
+    held: Res<'w, HeldMap>,
     toggle_buttons: Query<
         'w,
         's,
@@ -43,7 +44,7 @@ pub(crate) struct StrategyMapState<'w> {
 }
 
 /// Handles panning, 3-tier zooming, place picking, and the parchment toggle
-/// while strategy view is active.
+/// while the map is up, held or over the whole screen.
 pub(crate) fn use_strategy_gestures(
     mut gestures: MessageReader<PointerGesture>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
@@ -64,6 +65,7 @@ pub(crate) fn use_strategy_gestures(
         windows,
         fit,
         canvas,
+        held,
         toggle_buttons,
         panels,
     } = strategy_tap_screen;
@@ -74,7 +76,7 @@ pub(crate) fn use_strategy_gestures(
     let Some(window) = windows
         .single()
         .ok()
-        .filter(|_| strategy.active && !card_open && !talking)
+        .filter(|_| strategy.open() && !card_open && !talking)
     else {
         gestures.clear();
         return;
@@ -129,6 +131,8 @@ pub(crate) fn use_strategy_gestures(
         let scale = strategy.zoom.map_scale();
         let map_at = |at: Vec2| {
             fit.window_to_canvas(at * window.scale_factor(), canvas.0)
+                // Past the sheet's edge is the world, or a hand.
+                .filter(|&on_canvas| !strategy.parchment || held.holds(on_canvas, canvas.0))
                 .map(|on_canvas| {
                     canvas_to_map(on_canvas, canvas.0, snapped_map_centre(&strategy), scale)
                 })

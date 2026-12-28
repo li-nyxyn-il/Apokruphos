@@ -16,6 +16,8 @@ const IDLE: HudState = HudState {
     card: false,
     in_town: false,
     three_d: false,
+    no_map: false,
+    map_held: false,
     first_person: false,
     stars: false,
     gazing: false,
@@ -140,6 +142,19 @@ fn the_buttons_follow_the_state() {
         HudState { busy: true, ..town }
     ));
     assert_eq!(BAR[0], HudAction::ToggleMap);
+    // On the ground a journey is planned on the map, and with it in hand the
+    // bar keeps to what goes with it.
+    let put_away = HudState {
+        no_map: true,
+        ..town
+    };
+    assert!(!shows(HudAction::Travel, put_away));
+    assert!(shows(HudAction::MakeCamp, put_away));
+    let held = HudState {
+        map_held: true,
+        ..town
+    };
+    assert_eq!(shown(held), vec![HudAction::ToggleMap, HudAction::Travel]);
     // The first-person view's width is set only while it shows.
     let first_person = HudState {
         first_person: true,

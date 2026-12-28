@@ -12,7 +12,7 @@
 //! number of people.
 
 use crate::camp_ground::{tents_for, PEOPLE_PER_TENT};
-use crate::character::ItemType;
+use crate::character::{Item, ItemType};
 use crate::mob::OX;
 use crate::stable::WAGON_OXEN;
 use crate::trade::trade_book;
@@ -30,6 +30,21 @@ pub const TENT: &str = "tent";
 
 /// The key of the chart the stars are read by among the goods.
 pub const STAR_CHART: &str = "star-chart";
+
+/// The name of the map the player holds to plan their way. It is a story
+/// item and no merchant's good, so it can't be sold, dropped or taken.
+/// PLACEHOLDER.
+pub const MAP_ITEM: &str = "Map of the Neck";
+
+/// One such map.
+pub fn map_item() -> Item {
+    Item {
+        weight: 0,
+        value: 0,
+        story: true,
+        ..Item::goods(MAP_ITEM, 1)
+    }
+}
 
 /// How many wagons a company of `people` needs.
 pub fn wagons_needed(people: u32) -> u32 {
@@ -120,6 +135,11 @@ impl World {
         trade_book()
             .good(STAR_CHART)
             .is_some_and(|chart| self.party_carries(|item| chart.is(item)) > 0)
+    }
+
+    /// Whether anyone in the party has the map ([`MAP_ITEM`]) to hold.
+    pub fn carries_map(&self) -> bool {
+        self.party_carries(|item| item.story && item.name == MAP_ITEM) > 0
     }
 
     /// Of `people`, how many have a tent over them.

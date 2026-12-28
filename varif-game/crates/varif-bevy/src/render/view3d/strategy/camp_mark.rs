@@ -78,7 +78,7 @@ pub(crate) fn mark_the_camp(
     let roads = reads.ground.as_deref().map(|g| &g.gen.roads);
     let at = (reads.game.as_deref())
         .zip(reads.spots.as_deref())
-        .filter(|_| reads.strategy.active)
+        .filter(|_| reads.strategy.open())
         .and_then(|(game, spots)| camp_map_point(&game.0, spots, roads));
     let Some(at) = at else {
         for entity in tokens.iter().map(|t| t.0).chain(marks.iter().map(|m| m.0)) {

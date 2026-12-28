@@ -236,6 +236,8 @@ fn the_starting_gear_has_the_ladder_prices() {
         let price = match item.name.as_str() {
             "Trail Coat" | "Trail Robes" => 60,
             name if name.starts_with("Trail ") => 20,
+            // The travel map, which no merchant takes.
+            _ if item.story => 0,
             _ => 1,
         };
         assert_eq!(item.value, price, "{}", item.name);

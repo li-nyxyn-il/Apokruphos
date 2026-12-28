@@ -477,6 +477,10 @@ pub struct World {
     /// given the horses it was riding, once, as it is read.
     #[serde(default)]
     pub(crate) animals_owned: bool,
+    /// False only in a save from before the travel map was something the
+    /// player carries, whose player is given one, once, as it is read.
+    #[serde(default)]
+    pub(crate) map_carried: bool,
     /// The party's wagons ([`crate::stable`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wagons: Vec<crate::stable::Wagon>,
