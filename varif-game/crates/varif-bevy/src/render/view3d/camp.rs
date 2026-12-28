@@ -1,5 +1,5 @@
 //! The party's camp, standing in the world where it was pitched (Casimir,
-//! 23 Dec 2026; plan track T2): its tents, bedrolls, wagons and animals, a
+//! 23 Dec 2026; plan track T2): its tents, bedrolls, bags, wagons and animals, a
 //! ring of stones and embers for each fire, and a log for everyone to sit on.
 //!
 //! Before it is pitched the same camp shows as an outline
@@ -50,6 +50,8 @@ pub enum CampThing {
     Bedroll,
     Wagon,
     Beast,
+    /// The bags the camp is packed up into.
+    Supplies,
 }
 
 /// One thing of the camp drawn, or its outline.
@@ -103,6 +105,10 @@ fn things(layout: &CampLayout, outline: bool) -> Vec<Standing> {
     all.extend(layout.beasts.iter().map(|&at| {
         let heading = hearth.map_or(0.0, |fire| toward(at, fire));
         one(CampThing::Beast, at, heading)
+    }));
+    all.extend(layout.supplies.map(|at| {
+        let heading = hearth.map_or(0.0, |fire| toward(at, fire));
+        one(CampThing::Supplies, at, heading)
     }));
     all
 }
@@ -257,6 +263,22 @@ fn parts(thing: CampThing) -> Vec<(Mesh, &'static str)> {
             parts.extend(legs);
             parts
         }
+        // A chest, with a sack each side of it and a roll of blankets on top.
+        CampThing::Supplies => vec![
+            (block(v(0.8, 0.5, 0.5), Vec3::Y * 0.25), "Antique Bronze"),
+            (block(v(0.84, 0.08, 0.54), Vec3::Y * 0.4), "Hearth Dark"),
+            (round(0.3, 0.9, Vec3::Y * 0.65), "Cloak Mid"),
+            (block(v(0.36, 0.55, 0.4), v(-0.64, 0.27, -0.1)), "Straw Lit"),
+            (
+                block(v(0.16, 0.16, 0.16), v(-0.64, 0.62, -0.1)),
+                "Straw Shade",
+            ),
+            (block(v(0.4, 0.42, 0.44), v(0.66, 0.21, 0.08)), "Straw Mid"),
+            (
+                block(v(0.16, 0.14, 0.16), v(0.66, 0.49, 0.08)),
+                "Straw Shade",
+            ),
+        ],
     }
 }
 
@@ -408,7 +430,7 @@ mod tests {
     use super::*;
     use bevy::camera::primitives::MeshAabb;
 
-    const THINGS: [CampThing; 8] = [
+    const THINGS: [CampThing; 9] = [
         CampThing::Fire,
         CampThing::Embers,
         CampThing::Log,
@@ -417,6 +439,7 @@ mod tests {
         CampThing::Bedroll,
         CampThing::Wagon,
         CampThing::Beast,
+        CampThing::Supplies,
     ];
 
     /// Nothing reaches into the cells round it, where people walk, nor sinks
