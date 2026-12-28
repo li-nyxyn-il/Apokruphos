@@ -90,7 +90,7 @@ fn a_broken_file_is_refused() {
     }
 }
 
-/// A prop gives what its season has, once, takes time over it and gives
+/// A prop gives what its season has, once, takes no time and gives
 /// again when it has grown back.
 #[test]
 fn a_prop_gives_what_it_has_until_it_is_bare_and_then_grows_back() {
@@ -113,9 +113,7 @@ fn a_prop_gives_what_it_has_until_it_is_bare_and_then_grows_back() {
         }
     );
     assert_eq!(held(&world, ItemType::Food), berries.count);
-    let took = world.absolute_minute() - before;
-    let hands = u64::from(world.company().going);
-    assert_eq!(took, u64::from(berries.minutes).div_ceil(hands));
+    assert_eq!(world.absolute_minute(), before, "no time passes");
 
     let bare = Err(CommandError::NothingToGather);
     assert_eq!(world.apply(gather("small_bush", Supply::Food)), bare);
@@ -180,8 +178,8 @@ fn nothing_is_gathered_in_town_or_past_what_the_party_can_carry() {
     assert_eq!(world.apply(gather("oak", Supply::Wood)), full);
 }
 
-/// Flasks are filled for some days and no further; rain gives a day's worth
-/// an hour, and only rain does.
+/// Flasks are filled for some days and no further, at once, by a spring or by
+/// rain.
 #[test]
 fn water_comes_from_a_spring_or_the_rain() {
     let mut world = on_the_road(210);
@@ -193,18 +191,16 @@ fn water_comes_from_a_spring_or_the_rain() {
         world.weather_override = Some(dry);
         assert_eq!(world.apply(Command::CatchRain), Err(CommandError::NoRain));
     }
-    for (sky, each) in [
-        (SkyState::Rain, gather_book().rain.rain),
-        (SkyState::Storm, gather_book().rain.storm),
-    ] {
+    for sky in [SkyState::Rain, SkyState::Storm] {
         use_up(&mut world);
         world.weather_override = Some(sky);
         let before = world.absolute_minute();
         world.apply(Command::CatchRain).unwrap();
-        assert_eq!(held(&world, ItemType::Water), each * world.mouths());
-        assert_eq!(world.absolute_minute() - before, 60);
+        assert_eq!(held(&world, ItemType::Water), all);
+        assert_eq!(world.absolute_minute(), before, "no time passes");
     }
 
+    use_up(&mut world);
     world.apply(Command::FillFlasks).unwrap();
     assert_eq!(held(&world, ItemType::Water), all);
     for command in [Command::FillFlasks, Command::CatchRain] {
@@ -320,6 +316,6 @@ fn a_killed_animal_lies_where_it_fell() {
     let carcass = world.carcasses[0].clone();
     assert_eq!(carcass.cell, Some(fell));
     bubble.party = fell;
-    bubble.harvest(&mut world, &gen, carcass.id).unwrap();
+    bubble.harvest(&mut world, carcass.id).unwrap();
     assert_eq!(world.carcasses[0].meat_left(), 0);
 }

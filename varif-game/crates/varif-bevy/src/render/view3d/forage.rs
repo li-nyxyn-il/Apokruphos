@@ -14,7 +14,9 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
-use varif_core::{mob, Bubble, Find, World as VarifWorld, WorldCell, WorldGen, GATHER_REACH};
+use varif_core::{
+    mob, Bubble, Command, Find, World as VarifWorld, WorldCell, WorldGen, GATHER_REACH,
+};
 
 use super::ground::ViewFocus;
 use super::mob_model::{model_mesh, ANIMAL_RADIUS};
@@ -156,7 +158,7 @@ fn offer_the_rain(
         radius: 0.0,
         height: 0.0,
         words: "catch the rain in the flasks".to_string(),
-        does: Use::Level(LevelAction::CatchRain),
+        does: Use::Command(Command::CatchRain),
     });
 }
 

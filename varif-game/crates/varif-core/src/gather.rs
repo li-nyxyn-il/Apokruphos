@@ -7,19 +7,18 @@
 //!   animals ([`Carcass`]). A front end checks that the party stands by them
 //!   with [`Bubble::gather`] and [`Bubble::harvest`]; the [`World`], which
 //!   has no ground, takes the commands at their word.
-//! - **What.** `data/gather.ron` says which prop gives what, how much, how
-//!   long it takes and in which seasons, and how soon it gives again.
-//!   [`World::gathered`] keeps what was gathered until then.
-//! - **Time.** Everyone who goes with the player lends a hand, so more people
-//!   are quicker at it. The creatures nearby live on through it, and one may
-//!   come at the party ([`Bubble::live`]).
+//! - **What.** `data/gather.ron` says which prop gives what, how much and in
+//!   which seasons, and how soon it gives again. [`World::gathered`] keeps
+//!   what was gathered until then.
+//! - **Time.** None passes on the game's clock (Casimir, 28 Dec 2026): the
+//!   player walks up to the thing and presses a key, and that is the work.
 //! - **Room.** Nobody takes more than the party can carry
 //!   ([`World::party_load_limit`]). Meat that is left stays on the carcass.
 
 use crate::bubble::{Bubble, BubbleError, WorldGen};
 use crate::character::{Item, ItemType};
 use crate::chunk::WATER;
-use crate::command::{AdvanceKind, Command, CommandError, Event};
+use crate::command::{Command, CommandError, Event};
 use crate::mob::{mob, Carcass};
 use crate::space::WorldCell;
 use crate::trade::trade_book;
@@ -88,8 +87,6 @@ pub struct Source {
     /// What the player does, such as "gather pine nuts".
     pub words: String,
     pub count: u32,
-    /// How long it takes one person.
-    pub minutes: u32,
     /// When there is any. Empty is all year.
     #[serde(default)]
     pub seasons: Vec<Season>,
@@ -104,21 +101,6 @@ pub struct WaterRules {
     pub open: Vec<String>,
     /// How many days of water the party's flasks hold, for each it feeds.
     pub days: u32,
-    pub minutes_each: u32,
-}
-
-/// The flasks an hour of rain gives each the party feeds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RainRules {
-    pub rain: u32,
-    pub storm: u32,
-}
-
-/// Cutting up a carcass, by one person.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ButcherRules {
-    pub minutes: u32,
-    pub minutes_each: u32,
 }
 
 /// The whole of `data/gather.ron`.
@@ -126,8 +108,6 @@ pub struct ButcherRules {
 pub struct GatherBook {
     pub sources: Vec<Source>,
     pub water: WaterRules,
-    pub rain: RainRules,
-    pub butcher: ButcherRules,
 }
 
 /// The game's gathering data.
@@ -147,8 +127,8 @@ impl GatherBook {
         let book: GatherBook = ron::from_str(text).map_err(|e| e.to_string())?;
         for (i, source) in book.sources.iter().enumerate() {
             let named = format!("{:?} from \"{}\"", source.supply, source.prop);
-            if source.count == 0 || source.minutes == 0 {
-                return Err(format!("{named} needs a count and minutes above 0"));
+            if source.count == 0 {
+                return Err(format!("{named} needs a count above 0"));
             }
             if source.supply == Supply::Water {
                 return Err(format!("{named}: list the prop under water, open"));
@@ -158,8 +138,8 @@ impl GatherBook {
                 return Err(format!("{named} is listed twice"));
             }
         }
-        if book.water.days == 0 || book.rain.rain == 0 || book.rain.storm == 0 {
-            return Err("water and rain need numbers above 0".to_string());
+        if book.water.days == 0 {
+            return Err("water needs days above 0".to_string());
         }
         Ok(book)
     }
@@ -222,18 +202,11 @@ impl World {
 
     /// Whether rain falls on the party out in the open.
     pub fn rained_on(&self) -> bool {
-        self.rain_flasks().is_some()
-    }
-
-    /// What an hour of the rain that falls on the party gives each it feeds.
-    fn rain_flasks(&self) -> Option<u32> {
-        let rain = gather_book().rain;
-        match self.party_weather(climates())?.sky {
-            _ if !self.in_the_wild() => None,
-            SkyState::Rain => Some(rain.rain),
-            SkyState::Storm => Some(rain.storm),
-            _ => None,
-        }
+        let raining = |sky| matches!(sky, SkyState::Rain | SkyState::Storm);
+        self.in_the_wild()
+            && self
+                .party_weather(climates())
+                .is_some_and(|weather| raining(weather.sky))
     }
 
     /// Out of every town, on a road or off it, in camp or not.
@@ -261,22 +234,14 @@ impl World {
         }
     }
 
-    /// `minutes` of one person's work, shared among those who go with the
-    /// player.
-    fn many_hands(&self, minutes: u32) -> u32 {
-        minutes.div_ceil(self.company().going.max(1)).max(1)
-    }
-
-    /// Puts what was gathered in the player's pack and lets the time pass.
-    fn bring_in(&mut self, supply: Supply, count: u32, minutes: u32, event: Event) -> Vec<Event> {
+    /// Puts what was gathered in the player's pack.
+    fn bring_in(&mut self, supply: Supply, count: u32, event: Event) -> Vec<Event> {
         if let Some(player) = self.player_id() {
             if let Some(sheet) = self.people[player.index()].sheet.as_mut() {
                 sheet.carry(supply.items(count));
             }
         }
-        let mut events = vec![event];
-        events.extend(self.advance(minutes, AdvanceKind::Spend).events);
-        events
+        vec![event]
     }
 
     /// [`Command::Gather`].
@@ -304,33 +269,32 @@ impl World {
             what: source.what.clone(),
             count,
         };
-        let minutes = self.many_hands(source.minutes);
-        Ok(self.bring_in(supply, count, minutes, event))
+        Ok(self.bring_in(supply, count, event))
     }
 
     /// [`Command::FillFlasks`].
     pub(crate) fn fill_flasks(&mut self) -> Result<Vec<Event>, CommandError> {
+        self.fill_with(false)
+    }
+
+    /// [`Command::CatchRain`].
+    pub(crate) fn catch_rain(&mut self) -> Result<Vec<Event>, CommandError> {
+        self.room_to_gather()?;
+        if !self.rained_on() {
+            return Err(CommandError::NoRain);
+        }
+        self.fill_with(true)
+    }
+
+    /// Fills every flask there is room for, from the `rain` or a spring.
+    fn fill_with(&mut self, rain: bool) -> Result<Vec<Event>, CommandError> {
         let room = self.room_to_gather()?;
         let count = match self.empty_flasks() {
             0 => return Err(CommandError::FlasksFull),
             empty => empty.min(room),
         };
-        let minutes = count.saturating_mul(gather_book().water.minutes_each);
-        let event = Event::FlasksFilled { count, rain: false };
-        Ok(self.bring_in(Supply::Water, count, self.many_hands(minutes), event))
-    }
-
-    /// [`Command::CatchRain`].
-    pub(crate) fn catch_rain(&mut self) -> Result<Vec<Event>, CommandError> {
-        let room = self.room_to_gather()?;
-        let each = self.rain_flasks().ok_or(CommandError::NoRain)?;
-        let count = match self.empty_flasks() {
-            0 => return Err(CommandError::FlasksFull),
-            empty => empty.min(room).min(each.saturating_mul(self.mouths())),
-        };
-        let event = Event::FlasksFilled { count, rain: true };
-        // However many hold out a cloth, it rains no faster.
-        Ok(self.bring_in(Supply::Water, count, crate::MINUTES_PER_HOUR, event))
+        let event = Event::FlasksFilled { count, rain };
+        Ok(self.bring_in(Supply::Water, count, event))
     }
 
     /// [`Command::Harvest`].
@@ -346,15 +310,13 @@ impl World {
                 carcass.taken += count;
             }
         }
-        let butcher = gather_book().butcher;
-        let minutes = butcher.minutes + count.saturating_mul(butcher.minutes_each);
         let event = Event::Harvested {
             carcass: id,
             mob,
             count,
             left: left - count,
         };
-        Ok(self.bring_in(Supply::Food, count, self.many_hands(minutes), event))
+        Ok(self.bring_in(Supply::Food, count, event))
     }
 }
 
@@ -394,7 +356,7 @@ impl Bubble {
     /// The party gathers what [`Bubble::find_on`] finds on `cell`, within
     /// [`GATHER_REACH`] of it.
     pub fn gather(
-        &mut self,
+        &self,
         world: &mut World,
         gen: &WorldGen,
         cell: WorldCell,
@@ -409,30 +371,17 @@ impl Bubble {
             },
             None => return Err(BubbleError::Refused(CommandError::NothingToGather)),
         };
-        self.spend_time_on(world, gen, command)
-    }
-
-    /// The party catches rain where it stands.
-    pub fn catch_rain(
-        &mut self,
-        world: &mut World,
-        gen: &WorldGen,
-    ) -> Result<Vec<Event>, BubbleError> {
-        self.spend_time_on(world, gen, Command::CatchRain)
+        world.apply(command).map_err(BubbleError::Refused)
     }
 
     /// The party cuts up the carcass `id`, within [`GATHER_REACH`] of it.
-    pub fn harvest(
-        &mut self,
-        world: &mut World,
-        gen: &WorldGen,
-        id: u32,
-    ) -> Result<Vec<Event>, BubbleError> {
+    pub fn harvest(&self, world: &mut World, id: u32) -> Result<Vec<Event>, BubbleError> {
         let carcass = world
             .carcass(id)
             .ok_or(BubbleError::Refused(CommandError::NoCarcass))?;
         self.check_reach(carcass.cell.ok_or(BubbleError::OutOfReach)?)?;
-        self.spend_time_on(world, gen, Command::Harvest { carcass: id })
+        let harvest = Command::Harvest { carcass: id };
+        world.apply(harvest).map_err(BubbleError::Refused)
     }
 
     fn check_reach(&self, cell: WorldCell) -> Result<(), BubbleError> {
@@ -443,20 +392,5 @@ impl Bubble {
             return Err(BubbleError::OutOfReach);
         }
         Ok(())
-    }
-
-    /// Does `command`, and lets the creatures live through the time it took.
-    fn spend_time_on(
-        &mut self,
-        world: &mut World,
-        gen: &WorldGen,
-        command: Command,
-    ) -> Result<Vec<Event>, BubbleError> {
-        let before = world.absolute_minute();
-        let mut events = world.apply(command).map_err(BubbleError::Refused)?;
-        let minutes = (world.absolute_minute() - before) as u32;
-        let quarters = minutes.saturating_mul(crate::offroad::QUARTERS_PER_MINUTE);
-        events.extend(self.pass_time(world, gen, quarters)?);
-        Ok(events)
     }
 }
