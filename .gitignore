@@ -5,3 +5,5 @@ varif-art/generated/
 .obsidian/workspace.json
 .obsidian/workspace-mobile.json
 .obsidian/themes
+varif-art/terrain/*.blend*
+__pycache__/
