@@ -12,7 +12,8 @@
 //!   ([`super::townsfolk`]). What is ahead goes before what is behind, then
 //!   the nearer; and a person counts as [`PEOPLE_FIRST`] cells nearer than
 //!   they are, so a thing is named beside someone only when the player has
-//!   clearly walked up to it.
+//!   clearly walked up to it. Someone standing right at a thing means that
+//!   thing, whoever is by it: a bedroll lies beside the seats of a fire.
 //! - **Reach.** A thing is used from [`REACH`] cells away or nearer.
 //!
 //! Nothing is offered on the strategy map, in a fight or a talk, or while a
@@ -38,6 +39,11 @@ pub const REACH: f32 = 1.6;
 
 /// How much nearer than they are people count, in cells. PLACEHOLDER.
 pub const PEOPLE_FIRST: f32 = 1.0;
+
+/// How near the party is right at a thing, in cells: on it, or against its
+/// edge where it can't be walked over. Which way they look says nothing then.
+/// PLACEHOLDER.
+pub const RIGHT_AT: f32 = 0.75;
 
 /// What using a thing does.
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +104,15 @@ impl Claim {
         }
     }
 
+    /// [`Claim::of`] a thing: one the party is right at is never behind it.
+    fn of_thing(way: Vec2, yaw: f32) -> Claim {
+        let claim = Claim::of(way, yaw);
+        Claim {
+            behind: claim.behind && claim.cells > RIGHT_AT,
+            ..claim
+        }
+    }
+
     pub fn order(&self, other: &Claim) -> std::cmp::Ordering {
         let behind = self.behind.cmp(&other.behind);
         behind.then(self.cells.total_cmp(&other.cells))
@@ -105,6 +120,9 @@ impl Claim {
 
     /// Whether a thing with this claim is named before `person`.
     pub fn beats(&self, person: &Claim) -> bool {
+        if self.cells <= RIGHT_AT {
+            return self.cells < person.cells;
+        }
         let person = Claim {
             cells: person.cells - PEOPLE_FIRST,
             ..*person
@@ -220,7 +238,7 @@ fn pick_a_thing(
     }
     picked.thing = near
         .into_iter()
-        .map(|(way, thing)| (Claim::of(way, rig.yaw), thing))
+        .map(|(way, thing)| (Claim::of_thing(way, rig.yaw), thing))
         .min_by(|a, b| a.0.order(&b.0));
 }
 
@@ -312,7 +330,10 @@ mod tests {
             ("a little nearer", north(1.0), north(1.9), false),
             ("clearly nearer", north(0.5), north(2.0), true),
             ("the person is behind", north(1.5), behind(0.5), true),
-            ("the thing is behind", behind(0.2), north(3.0), false),
+            ("the thing is behind", behind(1.0), north(3.0), false),
+            ("standing on it", behind(0.2), north(1.0), true),
+            ("against its edge", north(0.7), north(1.0), true),
+            ("the person is nearer still", north(0.7), north(0.6), false),
         ];
         for (case, thing, person, wins) in rows {
             assert_eq!(thing.beats(&person), wins, "{case}");

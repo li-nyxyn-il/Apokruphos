@@ -955,6 +955,93 @@ fn a_camp_is_outlined_pitched_walked_about_in_and_packed_up() {
     assert_eq!(drawn(&mut app), 0);
 }
 
+/// Casimir, 27 Dec 2026: the player sleeps by walking up to a bed and packs
+/// up by walking up to the bags. Someone sitting by does not get in the way.
+#[test]
+fn sleeping_and_packing_up_are_done_at_the_things_of_the_camp() {
+    use crate::render::view3d::reach::ReachPrompt;
+    use crate::render::view3d::tests::stream_in;
+    use crate::render::view3d::townsfolk::TALK_KEY;
+
+    // Alone there is only a bedroll. More bring tents, and two tents are too
+    // few for these.
+    for (friends, tents) in [(0, 0), (4, 2)] {
+        let mut world = first_leg();
+        let donold = world.person_by_key("donold").unwrap();
+        for i in 0..friends {
+            let mut friend = world.person(donold).unwrap().clone();
+            friend.key = format!("friend{i}");
+            friend.in_party = true;
+            world.people.push(friend);
+        }
+        let falls = world.find_place("falls").unwrap();
+        let time = GameMinutes::new(120);
+        world.apply(Command::Travel { to: falls, time }).unwrap();
+        let mut app = three_d_app_with(world);
+        if !app.world().resource::<ActiveBubble>().is_dropped_in() {
+            send_level(&mut app, LevelAction::DropIn);
+        }
+        let core = |app: &App| app.world().resource::<GameWorld>().0.clone();
+        let settle = |app: &mut App| {
+            press_hud(app, HudAction::Skip);
+            stream_in(app);
+            for _ in 0..4 {
+                app.update();
+            }
+        };
+        let prompt = |app: &mut App| {
+            let world = app.world_mut();
+            let mut prompts = world.query_filtered::<(&Text, &Node), With<ReachPrompt>>();
+            let (text, node) = prompts.single(world).unwrap();
+            (node.display == Display::Flex).then(|| text.0.clone())
+        };
+        let go_to = |app: &mut App, cell: WorldCell| {
+            let mut bubble = app.world_mut().resource_mut::<ActiveBubble>();
+            bubble.0.as_mut().unwrap().party = cell;
+            app.update();
+            app.update();
+        };
+        let use_it = |app: &mut App| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(TALK_KEY);
+            app.update();
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(TALK_KEY);
+            keys.clear();
+            app.update();
+            settle(app);
+        };
+        settle(&mut app);
+        press_hud(&mut app, HudAction::MakeCamp);
+        press_hud(&mut app, HudAction::MakeCamp);
+        settle(&mut app);
+        let camp = core(&app).camp.expect("a camp");
+        assert!(
+            camp.tents.len() <= tents && !camp.bedrolls.is_empty(),
+            "{camp:?}"
+        );
+        assert_eq!(
+            prompt(&mut app),
+            None,
+            "by the fire there is nothing to use"
+        );
+
+        go_to(&mut app, camp.bedrolls[0]);
+        assert_eq!(prompt(&mut app).as_deref(), Some("E: lie down to sleep"));
+        let before = core(&app).absolute_minute();
+        use_it(&mut app);
+        let world = core(&app);
+        assert!(world.absolute_minute() > before + 60, "a night has passed");
+        assert!(world.camped, "and the camp still stands");
+
+        go_to(&mut app, camp.supplies.expect("the bags"));
+        assert_eq!(prompt(&mut app).as_deref(), Some("E: pack up the camp"));
+        use_it(&mut app);
+        assert!(!core(&app).camped);
+        assert_eq!(prompt(&mut app), None);
+    }
+}
+
 /// Done when (Pixel Vista roadmap step 66): A trip from Sthepenhall to
 /// Atzhaim mixing walking and fast travel gives the CLI's events for the
 /// same seed.

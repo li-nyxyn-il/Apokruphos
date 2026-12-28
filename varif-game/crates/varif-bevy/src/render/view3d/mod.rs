@@ -276,6 +276,7 @@ impl Plugin for View3dPlugin {
         stargaze_page::build_stargaze_page(app);
         compass::build_compass(app);
         reach::build_reach(app);
+        app.add_systems(Update, camp::offer_the_camp.in_set(reach::ReachSet::Offer));
         townsfolk::build_talking(app);
         id_pass::build_id_pass(app);
         post::build_post_pass(app);

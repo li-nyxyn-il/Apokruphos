@@ -23,11 +23,13 @@ use super::ground::{GroundOrigin, TerrainStream, ViewFocus};
 use super::local_lights::{Glow, SURFACE_ID_LIGHT};
 use super::params::{GroundView, ViewHolders};
 use super::party_model::facing_rotation;
+use super::reach::{Thing, Use, WithinReach};
 use super::rig::{feet_height, feet_position};
 use super::surface::SurfaceObjectId;
 use super::tactical::painted;
 use super::terrain::CELL_METRES;
 use crate::game::camp_plan::CampPlan;
+use crate::game::travel::HudAction;
 use crate::game::GameWorld;
 use crate::render::palette::Palette;
 
@@ -348,6 +350,41 @@ fn placed(standing: &Standing, stream: &TerrainStream, origin: GroundOrigin) -> 
     };
     let middle = feet(standing.prop.at)?.midpoint(feet(standing.end)?);
     Some(Transform::from_translation(middle).with_rotation(facing_rotation(standing.heading)))
+}
+
+/// What the party can use in the camp it has pitched: any bedroll or tent to
+/// sleep, and the bags to pack up. PLACEHOLDER words and sizes.
+fn usable(layout: &CampLayout) -> Vec<Thing> {
+    let thing = |cell, (radius, height), words: &str, does| Thing {
+        cell,
+        offset: Vec2::ZERO,
+        radius,
+        height,
+        words: words.to_string(),
+        does: Use::Hud(does),
+    };
+    let beds = layout.bedrolls.iter().map(|&at| {
+        let size = (0.9, 0.5);
+        thing(at, size, "lie down to sleep", HudAction::Rest)
+    });
+    let tents = layout.tents.iter().map(|tent| {
+        // Its mouth, not its middle.
+        let size = (1.2, 1.7);
+        let words = "turn in for the night";
+        thing(tent.near, size, words, HudAction::Rest)
+    });
+    let bags = layout.supplies.map(|at| {
+        let size = (0.95, 0.9);
+        thing(at, size, "pack up the camp", HudAction::PackUp)
+    });
+    beds.chain(tents).chain(bags).collect()
+}
+
+/// Offers what the camp has to use, while the party is in it.
+pub(crate) fn offer_the_camp(game: Option<Res<GameWorld>>, mut within: ResMut<WithinReach>) {
+    let world = game.as_ref().map(|game| &game.0);
+    let camp = world.filter(|w| w.camped).and_then(|w| w.camp.as_ref());
+    within.0.extend(camp.into_iter().flat_map(usable));
 }
 
 /// Draws the camp pitched, or the outline of one, and takes away what is no
