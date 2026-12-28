@@ -1,11 +1,13 @@
 //! The audio file, `data/render/audio.ron`: tracks, buses, and which music
-//! each mode plays. Only the view reads it. The rules never do.
+//! plays when. Only the view reads it. The rules never do.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Component, Path};
 
 use serde::Deserialize;
+
+use crate::maps::BiomeTable;
 
 /// The audio file, in `data/`.
 pub const AUDIO_FILE: &str = "render/audio.ron";
@@ -15,6 +17,21 @@ pub const AUDIO_FORMAT: u32 = 1;
 
 /// The loudest a track may be mixed. PLACEHOLDER.
 pub const MAX_GAIN: f32 = 2.0;
+
+/// The situations [`AudioConfig::modes`] may give music to, besides the keys
+/// of the biomes. `audio.ron` says what each means.
+pub const MUSIC_SITUATIONS: [&str; 10] = [
+    "Title",
+    "Editor",
+    "Closing",
+    "Place",
+    "Mourning",
+    "Leaguestone",
+    "Snow",
+    "ClearNight",
+    "Camp",
+    "Strategic",
+];
 
 /// Which logical bus a track plays on. Master is the mix of all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -40,8 +57,11 @@ pub struct AudioTrack {
 pub struct AudioConfig {
     pub format: u32,
     pub crossfade_secs: f32,
+    /// How long a new situation must last before its music starts.
+    pub settle_secs: f32,
     pub tracks: BTreeMap<String, AudioTrack>,
-    /// Mode or biome name to a track key, or `None` for silence.
+    /// One of [`MUSIC_SITUATIONS`] or a biome's key to a track key, or
+    /// `None` for no music of its own.
     pub modes: BTreeMap<String, Option<String>>,
 }
 
@@ -49,6 +69,13 @@ impl AudioConfig {
     /// The track `mode` plays, if it names one that is in [`Self::tracks`].
     pub fn track_for_mode(&self, mode: &str) -> Option<&str> {
         self.modes.get(mode).and_then(|track| track.as_deref())
+    }
+
+    /// The track of the first of `situations` that has one.
+    pub fn first_track(&self, situations: &[&str]) -> Option<&str> {
+        situations
+            .iter()
+            .find_map(|&name| self.track_for_mode(name))
     }
 
     /// The track called `key`.
@@ -63,6 +90,7 @@ pub enum AudioError {
     Parse(String),
     Format(u32),
     Crossfade(f32),
+    Settle(f32),
     Gain { track: String, gain: f32 },
     Path { track: String, path: String },
     UnknownTrack { mode: String, track: String },
@@ -77,6 +105,9 @@ impl fmt::Display for AudioError {
             }
             AudioError::Crossfade(secs) => {
                 write!(f, "crossfade_secs {secs} must be 0 or more")
+            }
+            AudioError::Settle(secs) => {
+                write!(f, "settle_secs {secs} must be 0 or more")
             }
             AudioError::Gain { track, gain } => {
                 write!(f, "{track}.gain {gain} must be from 0 to {MAX_GAIN}")
@@ -98,6 +129,7 @@ impl std::error::Error for AudioError {}
 struct RawFile {
     format: u32,
     crossfade_secs: f32,
+    settle_secs: f32,
     tracks: BTreeMap<String, AudioTrack>,
     modes: BTreeMap<String, Option<String>>,
 }
@@ -110,6 +142,9 @@ pub fn parse_audio(text: &str) -> Result<AudioConfig, AudioError> {
     }
     if !raw.crossfade_secs.is_finite() || raw.crossfade_secs < 0.0 {
         return Err(AudioError::Crossfade(raw.crossfade_secs));
+    }
+    if !raw.settle_secs.is_finite() || raw.settle_secs < 0.0 {
+        return Err(AudioError::Settle(raw.settle_secs));
     }
     for (key, track) in &raw.tracks {
         if !track.gain.is_finite() || !(0.0..=MAX_GAIN).contains(&track.gain) {
@@ -138,6 +173,7 @@ pub fn parse_audio(text: &str) -> Result<AudioConfig, AudioError> {
     Ok(AudioConfig {
         format: raw.format,
         crossfade_secs: raw.crossfade_secs,
+        settle_secs: raw.settle_secs,
         tracks: raw.tracks,
         modes: raw.modes,
     })
@@ -156,6 +192,18 @@ pub fn audio_asset_problems(config: &AudioConfig, assets_dir: &Path) -> Vec<Stri
         }
     }
     problems
+}
+
+/// Each name in `modes` that is no situation and no biome of `table`, so its
+/// music would never play.
+pub fn audio_situation_problems(config: &AudioConfig, table: &BiomeTable) -> Vec<String> {
+    config
+        .modes
+        .keys()
+        .filter(|name| !MUSIC_SITUATIONS.contains(&name.as_str()))
+        .filter(|name| !table.biomes.iter().any(|biome| biome.key == **name))
+        .map(|name| format!("modes names {name:?}, which is no situation and no biome"))
+        .collect()
 }
 
 /// A relative path with no `..`, so it stays under `assets/`.
@@ -182,6 +230,19 @@ mod tests {
     fn error(from: &str, to: &str) -> AudioError {
         assert!(FILE.contains(from), "{from}");
         parse_audio(&FILE.replacen(from, to, 1)).unwrap_err()
+    }
+
+    #[test]
+    fn only_situations_and_biomes_may_have_music() {
+        let table = include_str!("../../../data/world/maps/biome_table.ron");
+        let table = BiomeTable::from_text(table).unwrap();
+        let audio = parse_audio(FILE).unwrap();
+        assert!(audio_situation_problems(&audio, &table).is_empty());
+        let audio = parse_audio(&FILE.replacen("\"Snow\": Some", "\"Snwo\": Some", 1)).unwrap();
+        assert_eq!(
+            audio_situation_problems(&audio, &table),
+            ["modes names \"Snwo\", which is no situation and no biome"]
+        );
     }
 
     #[test]
