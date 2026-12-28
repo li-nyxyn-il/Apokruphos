@@ -108,8 +108,8 @@ pub mod world_dir;
 pub use apokrupha::{ProfaneRite, RiteNeeds, Teaching, RITE_HOURS};
 pub use arms::{Arms, ARMS_FILE};
 pub use audio::{
-    audio_asset_problems, parse_audio, AudioBus, AudioConfig, AudioError, AudioTrack, AUDIO_FILE,
-    AUDIO_FORMAT, MAX_GAIN,
+    audio_asset_problems, audio_situation_problems, parse_audio, AudioBus, AudioConfig, AudioError,
+    AudioTrack, AUDIO_FILE, AUDIO_FORMAT, MAX_GAIN, MUSIC_SITUATIONS,
 };
 pub use authoring::{AuthoringDoc, EditError, EditOp, History, ListOp};
 pub use bands::{BandNews, Hiring, BAND_WAITS_DAYS, LOOKING_FOR_WORK, TAKES_A_CAPTAIN};

@@ -1,29 +1,36 @@
 //! Music, ambience and effects for the Bevy view.
 //!
 //! Tracks come from `data/render/audio.ron`. Four logical buses (`Master`,
-//! `Music`, `Ambience`, `Sfx`) mix with a perceptual curve. The title screen
-//! plays `"main_theme"` for as long as [`Mode::Title`] lasts. Leaving that
-//! mode fades the music out over `crossfade_secs`.
+//! `Music`, `Ambience`, `Sfx`) mix with a perceptual curve. The file also
+//! says which music goes with which situation ([`situations`]): the title,
+//! the road, a clear night, snow. When the situation changes and has
+//! settled, the old track fades out over `crossfade_secs` and the new starts.
 //!
 //! Headless tests and machines with no audio device never panic: playback
 //! is skipped when Bevy's audio assets are not there, and a missing device
 //! is only a warning from Bevy itself.
 
 mod bus;
+mod looping;
 mod music;
+mod situation;
 
 use bevy::audio::{
-    AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, PlaybackSettings, Volume,
+    AddAudioSource, AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, PlaybackSettings,
+    Volume,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{parse_audio, AudioConfig, AUDIO_FILE};
 
-use crate::game::{GameSet, Mode};
+use crate::game::{GameSet, GameWorld, Mode};
+use crate::render::closing::ClosingPanel;
 use crate::settings::Settings;
 
 pub use bus::{bus_volume, perceptual, Bus};
-pub use music::{MusicFade, MusicPhase};
+pub use looping::LoopingTrack;
+pub use music::{MusicChoice, MusicFade, MusicPhase};
+pub use situation::{mode_key, situations};
 
 /// The built-in audio file, so desktop and web read the same data.
 pub const AUDIO_RON: &str = include_str!("../../../../data/render/audio.ron");
@@ -40,6 +47,7 @@ impl Default for LoadedAudio {
             AudioConfig {
                 format: varif_core::AUDIO_FORMAT,
                 crossfade_secs: 1.5,
+                settle_secs: 5.0,
                 tracks: Default::default(),
                 modes: Default::default(),
             }
@@ -50,6 +58,10 @@ impl Default for LoadedAudio {
 /// The music fade the mixer follows.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct MusicPlayback(pub MusicFade);
+
+/// How often the situation is looked at again, in seconds. A change of mode
+/// or the closing page is seen at once.
+const LOOK_SECS: f32 = 0.5;
 
 /// Whether playback may start. Desktop starts allowed; the browser waits
 /// for the first pointer or key, because of autoplay rules.
@@ -70,11 +82,21 @@ pub struct MusicVoice {
     pub bus: Bus,
 }
 
-/// The game's audio: buses, title music, and live volume from settings.
+/// A voice whose file is still being read.
+#[derive(Component)]
+struct Reading {
+    file: Handle<AudioSource>,
+    looping: bool,
+}
+
+/// The game's audio: buses, music, and live volume from settings.
 pub struct AudioPlugin;
 
 impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
+        if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
+            app.add_audio_source::<LoopingTrack>();
+        }
         app.init_resource::<LoadedAudio>()
             .init_resource::<MusicPlayback>()
             .init_resource::<PlaybackAllowed>()
@@ -83,25 +105,15 @@ impl Plugin for AudioPlugin {
                 Update,
                 (
                     allow_playback_after_gesture,
-                    follow_mode_music,
+                    follow_situation,
                     tick_music_fade,
                     sync_music_voice,
+                    start_read_voices,
                     apply_sink_volumes,
                 )
                     .chain()
                     .in_set(GameSet::Presentation),
             );
-    }
-}
-
-/// The name of `mode` in `audio.ron`.
-pub fn mode_key(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Title => "Title",
-        Mode::Strategic => "Strategic",
-        Mode::Place => "Place",
-        Mode::Camp => "Camp",
-        Mode::Editor => "Editor",
     }
 }
 
@@ -123,17 +135,50 @@ fn allow_playback_after_gesture(
     }
 }
 
-/// Title (and later, other modes) pick a track from the audio file.
-fn follow_mode_music(
+/// What [`follow_situation`] remembers between frames.
+#[derive(Default)]
+struct Listening {
+    choice: MusicChoice,
+    /// The track for the situation when it was last looked at.
+    wanted: Option<String>,
+    /// The mode then, whether the closing page was up, and the seconds since.
+    last: Option<(Mode, bool, f32)>,
+}
+
+/// Picks the track for where the party is from the audio file.
+fn follow_situation(
     mode: Option<Res<State<Mode>>>,
+    world: Option<Res<GameWorld>>,
+    closing: Query<(), With<ClosingPanel>>,
     audio: Res<LoadedAudio>,
+    time: Res<Time>,
     mut playback: ResMut<MusicPlayback>,
+    mut listening: Local<Listening>,
 ) {
     let Some(mode) = mode else {
         return;
     };
-    let wanted = audio.0.track_for_mode(mode_key(*mode.get()));
-    playback.0.want(wanted);
+    let Listening {
+        choice,
+        wanted,
+        last,
+    } = &mut *listening;
+    let mode = *mode.get();
+    let closing = !closing.is_empty();
+    let dt = time.delta_secs();
+    let since = last
+        .filter(|&(was, page, _)| (was, page) == (mode, closing))
+        .map(|(.., since)| since + dt);
+    if since.is_none_or(|since| since >= LOOK_SECS) {
+        let now = situations(mode, world.as_deref().map(|world| &world.0), closing);
+        *wanted = audio.0.first_track(&now).map(str::to_string);
+        *last = Some((mode, closing, 0.0));
+    } else {
+        *last = since.map(|since| (mode, closing, since));
+    }
+    let in_world = !closing && !matches!(mode, Mode::Title | Mode::Editor);
+    let settled = choice.settle(wanted.as_deref(), in_world, dt, audio.0.settle_secs);
+    playback.0.want(settled);
 }
 
 /// Fades music that is leaving.
@@ -147,7 +192,6 @@ struct MusicSync<'w, 's> {
     allowed: Res<'w, PlaybackAllowed>,
     audio: Res<'w, LoadedAudio>,
     playback: Res<'w, MusicPlayback>,
-    settings: Res<'w, Settings>,
     asset_server: Option<Res<'w, AssetServer>>,
     sources: Option<Res<'w, Assets<AudioSource>>>,
     voices: Query<'w, 's, (Entity, &'static MusicVoice)>,
@@ -188,21 +232,11 @@ fn sync_music_voice(mut commands: Commands, sync: MusicSync) {
                 return;
             };
             let bus = Bus::of_track(track.bus);
-            let volume = bus_volume(
-                &sync.settings.audio(),
-                bus,
-                track.gain,
-                sync.playback.0.alpha,
-            );
-            let mut play = if track.looping {
-                PlaybackSettings::LOOP
-            } else {
-                PlaybackSettings::ONCE
-            };
-            play = play.with_volume(Volume::Linear(volume));
             commands.spawn((
-                AudioPlayer::new(asset_server.load(&track.path)),
-                play,
+                Reading {
+                    file: asset_server.load(&track.path),
+                    looping: track.looping,
+                },
                 MusicVoice {
                     track: track_key.to_string(),
                     gain: track.gain,
@@ -210,6 +244,35 @@ fn sync_music_voice(mut commands: Commands, sync: MusicSync) {
                 },
                 Name::new(format!("Music {track_key}")),
             ));
+        }
+    }
+}
+
+/// Plays a voice once its file has been read.
+fn start_read_voices(
+    mut commands: Commands,
+    settings: Res<Settings>,
+    playback: Res<MusicPlayback>,
+    files: Option<Res<Assets<AudioSource>>>,
+    loops: Option<ResMut<Assets<LoopingTrack>>>,
+    reading: Query<(Entity, &MusicVoice, &Reading)>,
+) {
+    let (Some(files), Some(mut loops)) = (files, loops) else {
+        return;
+    };
+    for (entity, voice, wait) in &reading {
+        let Some(file) = files.get(&wait.file) else {
+            continue;
+        };
+        let volume = bus_volume(&settings.audio(), voice.bus, voice.gain, playback.0.alpha);
+        // A loop is one sound without an end, so it too is played once.
+        let play = PlaybackSettings::ONCE.with_volume(Volume::Linear(volume));
+        let mut voice = commands.entity(entity);
+        voice.remove::<Reading>().insert(play);
+        if wait.looping {
+            voice.insert(AudioPlayer(loops.add(LoopingTrack(file.clone()))));
+        } else {
+            voice.insert(AudioPlayer(wait.file.clone()));
         }
     }
 }
@@ -254,9 +317,10 @@ mod tests {
     }
 
     /// Title starts the main theme, character creation keeps it, and leaving
-    /// Title fades it out. Headless, with no audio device and no sinks.
+    /// Title fades it out before the road's music starts. Headless, with no
+    /// audio device and no sinks.
     #[test]
-    fn title_music_survives_create_and_fades_out_when_leaving() {
+    fn title_music_survives_create_and_gives_way_to_the_road() {
         let mut app = audio_app();
         assert_eq!(*app.world().resource::<State<Mode>>().get(), Mode::Title);
         assert_eq!(phase(&app), MusicPhase::Playing);
@@ -282,15 +346,8 @@ mod tests {
         for _ in 0..8 {
             app.update();
         }
-        assert_eq!(phase(&app), MusicPhase::Silent);
-        assert_eq!(track(&app), None);
-
-        let voices = app
-            .world_mut()
-            .query::<&MusicVoice>()
-            .iter(app.world())
-            .count();
-        assert_eq!(voices, 0, "the finished sink is despawned");
+        assert_eq!(phase(&app), MusicPhase::Playing);
+        assert_eq!(track(&app).as_deref(), Some("the_wilderness_is_no_home"));
     }
 
     #[test]
@@ -306,5 +363,6 @@ mod tests {
             app.update();
         }
         assert_eq!(phase(&app), MusicPhase::Silent);
+        assert_eq!(track(&app), None);
     }
 }

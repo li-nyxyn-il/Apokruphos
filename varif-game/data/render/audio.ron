@@ -1,8 +1,26 @@
-// The audio the view plays: tracks, buses, and which music each mode uses.
-// Paths are under assets/. Gains are 0 to 2. A mode with None is silent.
+// The audio the view plays: tracks, buses, and which music plays when.
+// Paths are under assets/. Gains are 0 to 2.
+//
+//   crossfade_secs  how long a track takes to fade out before the next starts
+//   settle_secs     how long the party must be somewhere new before the music
+//                   changes, so that a border crossed twice doesn't restart it
+//   modes           what plays when. A situation left out, or given None, has
+//                   no music of its own and the next one down is asked
+//
+// The situations, the first that holds winning:
+//   Title, Editor   those screens
+//   Closing         the page after the Pylgrym's death
+//   Place           a town. Nothing below is asked there
+//   Mourning        a camp where a dead companion's seat is still empty
+//   Leaguestone     by a leaguestone
+//   Snow            snow falling
+//   ClearNight      night, with the stars out
+//   <biome key>     the land underfoot, from world/maps/biome_table.ron
+//   Camp, Strategic any other camp, and any other time on the road or off it
 (
     format: 1,
     crossfade_secs: 1.5,
+    settle_secs: 5.0,
     tracks: {
         "main_theme": (
             path: "audio/music/main_theme.ogg",
@@ -10,8 +28,50 @@
             looping: true,
             gain: 1.0,
         ),
+        // The loops below are the mixes without wind, crickets or blizzard,
+        // since the sky over the party is the game's own.
+        "hyls_too_high": (
+            path: "audio/music/hyls_too_high.ogg",
+            bus: Music,
+            looping: true,
+            gain: 1.0,
+        ),
+        "the_red_celestia": (
+            path: "audio/music/the_red_celestia.ogg",
+            bus: Music,
+            looping: true,
+            gain: 1.0,
+        ),
+        "utukrotz": (
+            path: "audio/music/utukrotz.ogg",
+            bus: Music,
+            looping: true,
+            gain: 1.0,
+        ),
+        "the_wilderness_is_no_home": (
+            path: "audio/music/the_wilderness_is_no_home.ogg",
+            bus: Music,
+            looping: true,
+            gain: 1.0,
+        ),
+        "in_memory_of_who": (
+            path: "audio/music/in_memory_of_who.ogg",
+            bus: Music,
+            looping: true,
+            gain: 1.0,
+        ),
     },
     modes: {
         "Title": Some("main_theme"),
+        "Closing": Some("in_memory_of_who"),
+        "Mourning": Some("in_memory_of_who"),
+        "Leaguestone": Some("utukrotz"),
+        "Snow": Some("hyls_too_high"),
+        "ClearNight": Some("the_red_celestia"),
+        "shentz_ptormia_belt": Some("hyls_too_high"),
+        "vin_vonelhyl": Some("hyls_too_high"),
+        "yhlvyn_gorge": Some("hyls_too_high"),
+        "Camp": Some("the_wilderness_is_no_home"),
+        "Strategic": Some("the_wilderness_is_no_home"),
     },
 )
