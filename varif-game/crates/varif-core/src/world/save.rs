@@ -39,7 +39,21 @@ impl World {
         }
         self.give_old_party_its_horses();
         self.give_old_party_its_means();
+        self.give_old_player_a_map();
         self.give_old_weapons_their_numbers();
+    }
+
+    /// Gives the player of a save from before the travel map was an item
+    /// theirs, so that they can still plan their way.
+    fn give_old_player_a_map(&mut self) {
+        if std::mem::replace(&mut self.map_carried, true) || self.carries_map() {
+            return;
+        }
+        let player = self.player_id();
+        let sheet = player.and_then(|id| self.people.get_mut(id.index())?.sheet.as_mut());
+        if let Some(sheet) = sheet {
+            sheet.carry(crate::provisions::map_item());
+        }
     }
 
     /// Gives the party of a save from before animals had owners the horses

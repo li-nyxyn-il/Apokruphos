@@ -16,5 +16,6 @@ MobDef(
     morale: 20,
     hostile: false,
     spoil_hours: 24,
+    meat: 1,
     road_weight: 25,
 )

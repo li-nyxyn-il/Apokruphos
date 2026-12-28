@@ -8,7 +8,8 @@ pub(crate) struct StrategyCanvas<'w> {
     origin: Option<Res<'w, GroundOrigin>>,
     size: Res<'w, CanvasSize>,
     guard: Res<'w, CanvasGuard>,
-    canvas: Res<'w, PixelCanvas>,
+    sheet: Option<Res<'w, SheetImage>>,
+    held: Res<'w, HeldMap>,
 }
 
 /// Which entities `world_cameras` reads.
@@ -69,9 +70,10 @@ pub(crate) struct ViewMeshVisibility<'w, 's> {
     strategy_meshes: Query<'w, 's, &'static mut Visibility, StrategyMeshesFilter>,
 }
 
-/// Places the 3D orthographic `WorldCamera` (or 2D `ParchmentCamera` when the
-/// parchment toggle is on), snaps it to whole canvas pixels with zero canvas
-/// slide, and keeps explore/strategy visibility mutually exclusive.
+/// Places the 3D orthographic `WorldCamera` and the held sheet's 2D
+/// `ParchmentCamera`, snaps them to whole canvas pixels with zero canvas
+/// slide, and keeps explore/strategy visibility mutually exclusive. Behind a
+/// sheet that fills the screen the world is not drawn at all.
 pub(crate) fn place_strategy_camera(
     strategy: Res<StrategyView>,
     strategy_canvas: StrategyCanvas,
@@ -91,11 +93,12 @@ pub(crate) fn place_strategy_camera(
         origin,
         size,
         guard,
-        canvas,
+        sheet,
+        held,
     } = strategy_canvas;
     let show_explore = !strategy.active;
     let show_3d_strategy = strategy.active && !strategy.parchment;
-    let show_parchment = strategy.active && strategy.parchment;
+    let show_parchment = held.shows();
 
     let explore_vis = if show_explore {
         Visibility::Inherited
@@ -119,8 +122,10 @@ pub(crate) fn place_strategy_camera(
         if camera.is_active != show_parchment {
             camera.is_active = show_parchment;
         }
-        if !matches!(&*target, RenderTarget::Image(img) if img.handle == canvas.0) {
-            *target = RenderTarget::from(canvas.0.clone());
+        if let Some(sheet) = sheet.as_deref() {
+            if !matches!(&*target, RenderTarget::Image(img) if img.handle == sheet.0) {
+                *target = RenderTarget::from(sheet.0.clone());
+            }
         }
         if show_parchment {
             let at = map_to_world(snapped_map_centre(&strategy));

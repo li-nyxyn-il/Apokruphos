@@ -421,6 +421,7 @@ pub enum Command {
     /// Interact with a nearby NPC. In a city that is someone at the site the
     /// party stands at, or a follower. One friendly enough opens a
     /// conversation; one too hostile to talk to opens a fight instead.
+    /// Followers always talk, in camp and on the road too.
     Interact { person: PersonId },
     /// Close a deal with a merchant the party is near ([`crate::trade`]):
     /// buy and sell these goods, by key and count, and settle the
@@ -522,6 +523,22 @@ pub enum Command {
         #[serde(default)]
         count: Option<u8>,
     },
+    /// Gather `supply` from the prop called `prop` on `cell`, in the wild
+    /// ([`crate::gather`]). The world has no ground, so it takes the prop at
+    /// its word: a front end goes by [`crate::Bubble::gather`].
+    Gather {
+        cell: crate::space::WorldCell,
+        prop: String,
+        supply: crate::gather::Supply,
+    },
+    /// Fill the party's flasks at a spring or other water, in the wild. A
+    /// front end goes by [`crate::Bubble::gather`].
+    FillFlasks,
+    /// Spend an hour catching the rain that falls on the party in the wild.
+    CatchRain,
+    /// Cut the meat from this carcass, as much as the party can carry. A
+    /// front end goes by [`crate::Bubble::harvest`].
+    Harvest { carcass: u32 },
     /// Animals of this species come upon the party where it is, as a
     /// hostile road encounter does: a fight they opened, played by their
     /// temperament. For quests and story events, and tests. `count` is

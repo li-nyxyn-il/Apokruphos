@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// Updates [`StrategyView::active`] from [`ActiveBubble`] (when [`LevelPlugin`]
-/// is present) or `Mode`, `MapOpen`, `PlaybackQueue` and `M` in standalone
+/// Updates [`StrategyView::active`] and [`StrategyView::held`] from
+/// [`ActiveBubble`] and `MapOpen` (when [`LevelPlugin`] is present) or `Mode`, `MapOpen`, `PlaybackQueue` and `M` in standalone
 /// harnesses.
 pub(crate) fn sync_strategy_active(
     keys: Option<Res<ButtonInput<KeyCode>>>,
@@ -22,14 +22,17 @@ pub(crate) fn sync_strategy_active(
     let busy = queue.as_deref().is_some_and(|q| q.0.busy());
 
     if let Some(dropped_in) = bubble.map(|b| b.is_dropped_in()) {
-        let active = match mode_val {
-            Some(Mode::Title | Mode::Editor) => false,
-            Some(_) => !dropped_in,
-            None => !dropped_in && strategy.manual_open,
+        let playing = !matches!(mode_val, Some(Mode::Title | Mode::Editor));
+        let up = playing && map_open.as_deref().is_some_and(|open| open.0);
+        let away = playing && !dropped_in && (mode_val.is_some() || strategy.manual_open);
+        // The relief is no sheet of parchment, so it takes the whole screen.
+        let relief = dropped_in && up && !strategy.parchment;
+        let next = StrategyView {
+            active: away || relief,
+            held: dropped_in && up && !relief,
+            ..*strategy
         };
-        if strategy.active != active {
-            strategy.active = active;
-        }
+        strategy.set_if_neq(next);
         return;
     }
 
@@ -154,8 +157,9 @@ pub(crate) fn build_strategy_overlays(
         overlay_visibility(&strategy),
         &mut meshes,
     );
-    // Start background strategy terrain build only when strategy view is active.
+    // Start background strategy terrain build only once the relief is looked at.
     if strategy.active
+        && !strategy.parchment
         && terrain_state.built_for != Some(current_gen)
         && terrain_state.building.is_none()
     {

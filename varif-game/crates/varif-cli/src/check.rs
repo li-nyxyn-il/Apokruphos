@@ -3,7 +3,8 @@
 //!
 //! The data folder (default `data`) holds the world folder `world/`, and
 //! beside it `factions.ron`, `people/` and `map_layout.ron`, as the game reads
-//! them, `trade.ron` for the goods and merchants, `idles.ron` for what people
+//! them, `trade.ron` for the goods and merchants, `gather.ron` for
+//! what the wild gives, `idles.ron` for what people
 //! do in between, `camp/` for the fireside talks,
 //! `mourning.ron` for what the company says of its dead, `gen/npcs.ron` for the NPC
 //! generator and `render/` for the view's light, materials, constellations
@@ -17,10 +18,10 @@ use varif_core::{
     map_layout_warnings, parse_audio, parse_constellations, parse_lighting, parse_materials,
     parse_terrain_textures, parse_world_file, quest_warnings, read_factions_file, read_people_dir,
     read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Arms,
-    BiomeTable, Climates, IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook,
+    BiomeTable, Climates, GatherBook, IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook,
     TradeBook, WorldMaps, ARMS_FILE, AUDIO_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE,
     DEFAULT_LIGHTING, EDITS_DIR, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE,
-    MOURNING_FILE, SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE,
+    GATHER_FILE, MOURNING_FILE, SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE,
     WEATHER_FILE,
 };
 
@@ -150,6 +151,27 @@ pub fn check_data(dir: &Path) -> Report {
                     .into_iter()
                     .map(|problem| format!("{TRADE_FILE}: {problem}")),
             ),
+        }
+    }
+    // What the wild gives, where the data has it: each prop is a scattered one.
+    let gather = dir.join(GATHER_FILE);
+    if gather.exists() {
+        let read = std::fs::read_to_string(&gather).map_err(|e| e.to_string());
+        let maps = dir.join("world/maps");
+        let table = std::fs::read_to_string(maps.join("biome_table.ron"))
+            .ok()
+            .and_then(|text| BiomeTable::from_text(&text).ok())
+            .and_then(|biomes| ScatterTable::read(&maps, &biomes).ok());
+        match read.and_then(|text| GatherBook::parse(&text)) {
+            Err(error) => report.errors.push(format!("{GATHER_FILE}: {error}")),
+            Ok(book) => {
+                for prop in book.props() {
+                    if table.as_ref().is_some_and(|t| t.find(prop).is_none()) {
+                        let error = format!("{GATHER_FILE}: no prop has the key \"{prop}\"");
+                        report.errors.push(error);
+                    }
+                }
+            }
         }
     }
     // What people do while they stay in one place, where the data has it.

@@ -506,7 +506,11 @@ fn a_replay_and_a_save_keep_the_stalls_and_an_old_save_has_them_full() {
     assert_eq!(left(&world, ishvael, "salt"), 2);
 
     // A save from before there was trade says nothing of stalls or stories.
-    let (fresh, ishvael) = at_stall("ishvael", 100);
+    // The travel map, itself a story item, came later still.
+    let (mut fresh, ishvael) = at_stall("ishvael", 100);
+    for sheet in fresh.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
+        sheet.inventory.retain(|item| !item.story);
+    }
     let text = fresh.to_ron().unwrap();
     assert!(!text.contains("stalls:") && !text.contains(" story:"));
     let old = World::from_ron(&text).unwrap();

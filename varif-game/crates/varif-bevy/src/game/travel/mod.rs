@@ -68,7 +68,8 @@ pub enum HudAction {
     Skip,
     /// Close the encounter card.
     Continue,
-    /// In a town, look at the map instead, or back at the town.
+    /// In a town, look at the map instead, or back at the town. In the 3D
+    /// view, take out the map the party carries, or put it away.
     ToggleMap,
     /// Open the quest journal, or close it.
     Journal,
@@ -112,8 +113,9 @@ pub enum HudAction {
     Audio(AudioChoice),
 }
 
-/// True while the player looks at the map from inside a town. The view
-/// closes it when the party leaves the place.
+/// True while the player looks at the map: from inside a town in the 2D view,
+/// which closes it when the party leaves the place, or held in their hands
+/// anywhere on the ground in the 3D view.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MapOpen(pub bool);
 
@@ -374,6 +376,9 @@ impl DuskHalt {
     }
 }
 
+/// What the HUD says to a party with no map to look at. PLACEHOLDER words.
+pub const NO_MAP_NOTE: &str = "Need a map";
+
 /// What the HUD says of it. PLACEHOLDER words.
 pub const DUSK_NOTE: &str = "The light is going, and there is good ground for a camp here.";
 
@@ -626,18 +631,18 @@ pub(crate) fn perform_actions(
             HudAction::Stargaze | HudAction::PassHour => continue,
             _ if busy => continue,
             HudAction::ToggleMap => {
-                if is_3d {
-                    if let Some(level) = level_actions.as_mut() {
-                        if dropped_in {
-                            level.write(LevelAction::PullOut);
-                        } else {
-                            level.write(LevelAction::DropIn);
-                        }
-                    } else {
+                match level_actions.as_mut().filter(|_| is_3d) {
+                    // With no ground under the party there is only the map.
+                    Some(level) if !dropped_in => {
+                        level.write(LevelAction::DropIn);
+                    }
+                    Some(_) if !map_open.0 && !game.0.carries_map() => {
+                        note.0 = Some(NO_MAP_NOTE.to_string());
+                    }
+                    _ => {
+                        camp.put_away(&mut note);
                         map_open.0 = !map_open.0;
                     }
-                } else {
-                    map_open.0 = !map_open.0;
                 }
                 continue;
             }
@@ -676,7 +681,7 @@ pub(crate) fn perform_actions(
                     continue;
                 }
                 Ok(CampLeg::Order(order)) => {
-                    if is_3d && dropped_in {
+                    if is_3d {
                         if let Some(level) = level_actions.as_mut() {
                             level.write(LevelAction::LeaveGround);
                         }
@@ -702,7 +707,7 @@ pub(crate) fn perform_actions(
                     continue;
                 }
                 Ok(TravelOrder::Along(command)) => {
-                    if is_3d && dropped_in {
+                    if is_3d {
                         if let Some(level) = level_actions.as_mut() {
                             level.write(LevelAction::LeaveGround);
                         }
@@ -816,7 +821,7 @@ fn close_pages(
 
 /// What the note says of an event, for the few that nothing else on the
 /// screen shows: how a rite over a haunt went, the work of a camp,
-/// leaguestones, a captive's luck, the dead, and who is paid, leaves or asks
+/// what was gathered, leaguestones, a captive's luck, the dead, and who is paid, leaves or asks
 /// to.
 fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
     matches!(
@@ -858,6 +863,9 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::BandLetGo { .. }
             | Event::BandHandedOver { .. }
             | Event::BandLeaves(_)
+            | Event::Gathered { .. }
+            | Event::FlasksFilled { .. }
+            | Event::Harvested { .. }
     )
     .then(|| varif_core::text::event_line(world, event))
 }

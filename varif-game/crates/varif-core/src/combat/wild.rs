@@ -129,6 +129,7 @@ impl World {
             mobs: animals,
             haunters: BTreeMap::new(),
             roamed_from: None,
+            party_stood: None,
         });
         self.time_mode = TimeMode::TurnBased;
         let mut events = vec![Event::FightBegan { fight: id, cause }];
@@ -205,12 +206,15 @@ impl World {
                 let spoil_hours = mob(id).map_or(24, |d| d.spoil_hours);
                 let carcass = self.next_carcass_id;
                 self.next_carcass_id = self.next_carcass_id.wrapping_add(1);
+                let cell = self.fell_at(fighter);
                 self.carcasses.push(Carcass {
                     id: carcass,
                     mob: id.clone(),
                     place: self.party_at,
                     spoils_at: self.absolute_minute()
                         + u64::from(spoil_hours) * u64::from(MINUTES_PER_HOUR),
+                    cell,
+                    taken: 0,
                 });
                 events.push(Event::MobKilled {
                     mob: id.clone(),
@@ -240,6 +244,19 @@ impl World {
                 by,
             }],
         }
+    }
+
+    /// The cell of the generated ground `fighter` lies on, or where the party
+    /// stands when the fight was on the open field.
+    fn fell_at(&self, fighter: ActorKey) -> Option<crate::space::WorldCell> {
+        let active = self.fight.as_ref()?;
+        let on_ground = active.fight.grid.origin.and_then(|origin| {
+            let cell = active.fight.fighter(fighter)?.cell;
+            Some(origin.offset(cell.x, cell.y))
+        });
+        on_ground
+            .or(active.party_stood)
+            .or(self.off_road.map(|off| off.cell))
     }
 
     /// Takes away every carcass whose time is up.

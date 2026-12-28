@@ -888,6 +888,25 @@ pub enum Event {
         standing: i32,
         place: PlaceId,
     },
+    /// The party gathered this from a plant or whatever else burns.
+    Gathered {
+        supply: crate::gather::Supply,
+        what: String,
+        count: u32,
+    },
+    /// The party filled this many flasks, from the rain or at a source of
+    /// water.
+    FlasksFilled {
+        count: u32,
+        rain: bool,
+    },
+    /// The party cut this many rations from a carcass, and left the rest.
+    Harvested {
+        carcass: u32,
+        mob: MobId,
+        count: u32,
+        left: u32,
+    },
     /// A carcass spoiled and is gone.
     CarcassSpoiled {
         carcass: u32,

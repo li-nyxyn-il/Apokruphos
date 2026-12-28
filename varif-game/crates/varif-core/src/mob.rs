@@ -14,7 +14,7 @@
 //!
 //! Encounter tables by biome are in [`crate::encounter`]. Not here yet:
 //! habitat, senses and the AI states of mobs out of a fight (Fauna Mob2 and
-//! Mob3), and tracking, taming, harvest and ownership (Mob7). Where a road
+//! Mob3), and tracking, taming, hides and ownership (Mob7). Where a road
 //! has no biome table, a definition's `road_weight` stands in for one. Wraiths
 //! spawn by height, mist and hour (Fauna 6.8), which is not built either,
 //! so they are only met through [`crate::Command::MeetMobs`].
@@ -185,6 +185,10 @@ pub struct MobDef {
     /// leaves no carcass and has none.
     #[serde(default)]
     pub spoil_hours: u32,
+    /// How many rations its carcass gives ([`crate::gather`]). 0 for an
+    /// animal nobody eats: predators and small predators (Fauna 6.10).
+    #[serde(default)]
+    pub meat: u32,
     /// How often it is met on a road, against the other species' weights.
     /// 0 for never. PLACEHOLDER for Fauna's encounter tables (Mob1).
     #[serde(default)]
@@ -234,6 +238,9 @@ impl MobDef {
         }
         if self.spoil_hours == 0 && self.spirit.is_none() {
             return Some("spoil_hours is 0".to_string());
+        }
+        if self.meat > 0 && !self.huntable() {
+            return Some("it has meat, but it is not game".to_string());
         }
         if self.spirit == Some(Spirit::Sprait) && self.hostile {
             return Some("a sprait is not hostile and never starts a fight".to_string());
@@ -407,8 +414,8 @@ pub fn is_spirit(id: &MobId) -> bool {
 }
 
 /// A dead animal left where it fell (Fauna 6.10): harvesting it is a
-/// choice with a deadline. COMBAT: harvest itself is Mob7; for now a
-/// carcass only lies there until it spoils.
+/// choice with a deadline ([`crate::Command::Harvest`]). Hides and other
+/// parts wait for Mob7.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Carcass {
     pub id: u32,
@@ -417,6 +424,16 @@ pub struct Carcass {
     /// The minute it spoils, counted from the start of the calendar
     /// ([`crate::World::absolute_minute`]).
     pub spoils_at: u64,
+    /// The cell it lies on, when it fell on the generated ground.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<crate::space::WorldCell>,
+    /// How many rations were cut from it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub taken: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// What an animal somebody owns has left between fights (C7). Decided

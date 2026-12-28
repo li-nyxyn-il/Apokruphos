@@ -1,7 +1,12 @@
 //! Switching levels (Pixel Vista roadmap step 66, old step 38): dropping in
 //! from the strategy view into the core's active [`Bubble`] around the party,
-//! walking freely on the generated ground ([`FreeWalk`]), and pulling back
-//! out.
+//! walking freely on the generated ground ([`FreeWalk`]), and leaving it to
+//! travel.
+//!
+//! Looking at the map does not leave the ground: the player holds it
+//! ([`MapOpen`], [`crate::render::view3d::strategy::HeldMap`]) and the bubble
+//! stays. Only travelling does, and the party stands on the ground again, map
+//! still in hand, as soon as the leg is over.
 //!
 //! All world mutations stay in `GameSet::Command` here (D11): the 3D view
 //! only reads [`ActiveBubble`] and [`GameWorld`].
@@ -19,7 +24,9 @@ use super::camp_plan::CampPlan;
 use super::commands::{apply_commands, CommandRefused, CoreEvent};
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
-use super::travel::{perform_actions, HudAction, HudNote, MapOpen, LONGEST_ORDER};
+use super::travel::{
+    perform_actions, HudAction, HudNote, MapOpen, OpenPages, SelectedPlace, LONGEST_ORDER,
+};
 use super::world_res::{GameWorld, WorldGeneration};
 use super::GameSet;
 use crate::render::view3d::ground::built_in_ground;
@@ -46,7 +53,8 @@ pub struct WorldGround {
 }
 
 /// The active 3 × 3 chunk core bubble when the player has dropped in from the
-/// strategy view, or `None` while viewing the strategy map.
+/// strategy view, or `None` while the party travels or there is no ground
+/// where it is.
 #[derive(Resource, Default, Clone, Debug)]
 pub struct ActiveBubble(pub Option<Bubble>);
 
@@ -68,10 +76,9 @@ impl ActiveBubble {
 pub enum LevelAction {
     /// Drop in from the strategy view at the party's current position.
     DropIn,
-    /// Pull back out from the active bubble to the strategy view.
-    PullOut,
     /// Leave the ground for the strategy view because the party has travelled
-    /// on: the bubble no longer says where it is.
+    /// on: the bubble no longer says where it is. It drops in again once the
+    /// leg is over.
     LeaveGround,
     /// Travel from where the party stands, on a road or off it, by the
     /// quickest way to `PlaceId` ([`travel_toward`]).
@@ -88,6 +95,13 @@ pub enum LevelAction {
     StepPaying(WorldCell, u32),
     /// Hunt the nearest animal the party can see ([`Bubble::hunt`]).
     Hunt,
+    /// Gather what stands on this cell, or fill the flasks there
+    /// ([`Bubble::gather`]).
+    Gather(WorldCell),
+    /// Spend an hour catching rain ([`Bubble::catch_rain`]).
+    CatchRain,
+    /// Cut up the carcass with this id ([`Bubble::harvest`]).
+    Harvest(u32),
 }
 
 /// The creature nearest the party that may be hunted, however far off:
@@ -433,10 +447,13 @@ struct LevelState<'w> {
     queue: Option<Res<'w, PlaybackQueue>>,
     bubble: Res<'w, ActiveBubble>,
     ground: Option<Res<'w, WorldGround>>,
+    map_open: Option<Res<'w, MapOpen>>,
+    pages: OpenPages<'w>,
 }
 
 /// Reads level-switching and ground-walking keys in `View::ThreeD`:
-/// - `M`: toggle between strategy view and dropped-in ground (`HudAction::ToggleMap`).
+/// - `M`: take out the map or put it away, or drop in where there is only the
+///   map (`HudAction::ToggleMap`). `Esc` puts a held map away too.
 /// - `H` (while dropped in): hunt the nearest animal in sight ([`LevelAction::Hunt`]).
 /// - `Space`: skip playback (`HudAction::Skip`) while playback is busy without a card.
 /// - `WASD` / arrows (while dropped in): walk freely along the camera heading
@@ -458,6 +475,8 @@ fn read_level_keys(
         queue,
         bubble,
         ground,
+        map_open,
+        pages,
     } = state;
     if view.as_deref() != Some(&View::ThreeD) {
         return;
@@ -490,6 +509,14 @@ fn read_level_keys(
 
     if keys.just_pressed(KeyCode::KeyM) {
         hud_actions.write(HudAction::ToggleMap);
+        return;
+    }
+
+    // A party reading the map stands still: the walking keys pan it. An open page has Esc.
+    if bubble.is_dropped_in() && map_open.is_some_and(|open| open.0) {
+        if keys.just_pressed(KeyCode::Escape) && !pages.any() {
+            hud_actions.write(HudAction::ToggleMap);
+        }
         return;
     }
 
@@ -577,7 +604,7 @@ fn give_road_biomes(ground: Option<Res<WorldGround>>, mut game: ResMut<GameWorld
 }
 
 /// What [`apply_level_actions`] reads: the view, the mode, which world it
-/// is and its ground, and the travel being played back.
+/// is and its ground, the travel being played back and where it is going.
 #[derive(SystemParam)]
 struct LevelReads<'w> {
     view: Option<Res<'w, View>>,
@@ -585,6 +612,7 @@ struct LevelReads<'w> {
     generation: Res<'w, WorldGeneration>,
     ground: Option<Res<'w, WorldGround>>,
     queue: Option<Res<'w, PlaybackQueue>>,
+    selected: Option<Res<'w, SelectedPlace>>,
 }
 
 /// What [`apply_level_actions`] changes: the world, the bubble, the map,
@@ -615,7 +643,9 @@ fn apply_level_actions(
     outcome: LevelOutcome,
     mut seen_generation: Local<Option<u32>>,
     mut auto_dropped_for_mode: Local<bool>,
-    mut was_camped: Local<bool>,
+    // The second: the party left the ground to travel, and has yet to stand
+    // on it again.
+    (mut was_camped, mut travelling): (Local<bool>, Local<bool>),
 ) {
     let LevelReads {
         view,
@@ -623,6 +653,7 @@ fn apply_level_actions(
         generation,
         ground,
         queue,
+        selected,
     } = reads;
     let LevelWrites {
         mut game,
@@ -641,6 +672,7 @@ fn apply_level_actions(
         bubble.0 = None;
         *auto_dropped_for_mode = false;
         *was_camped = game.0.camped;
+        *travelling = false;
     }
 
     // A loaded save's bubble (step 70), once the loaded world's ground is
@@ -690,6 +722,7 @@ fn apply_level_actions(
         if matches!(mode_val, Some(Mode::Title)) {
             *auto_dropped_for_mode = false;
         }
+        *travelling = false;
     }
 
     // In 3D view, automatically drop into a town with a grid when first leaving
@@ -716,6 +749,24 @@ fn apply_level_actions(
         actions.clear();
         return;
     };
+
+    // The leg is over: the party stands on the ground again, still holding
+    // the map unless it is where it was going. A road with no drawn shape has
+    // no ground, and there the map stays up close until the next leg.
+    if *travelling && bubble.0.is_some() {
+        *travelling = false;
+    }
+    if *travelling && !busy && can_drop_in(&game.0, &ground.gen) {
+        *travelling = false;
+        if let Ok(there) = Bubble::drop_in(&game.0, &ground.gen) {
+            bubble.0 = Some(there);
+            let wanted = selected.and_then(|selected| selected.0);
+            let arrived = !game.0.away() && wanted.is_none_or(|to| to == game.0.party_at);
+            if let Some(open) = map_open.as_mut().filter(|_| arrived || game.0.camped) {
+                open.set_if_neq(MapOpen(false));
+            }
+        }
+    }
 
     for action in actions.read() {
         match *action {
@@ -746,34 +797,9 @@ fn apply_level_actions(
                     }
                 }
             }
-            LevelAction::PullOut => {
-                let Some(active) = bubble.0.take() else {
-                    if let Some(open) = map_open.as_mut() {
-                        open.set_if_neq(MapOpen(true));
-                    }
-                    continue;
-                };
-                match active.pull_out(&mut game.0, &ground.gen) {
-                    Ok(()) => {
-                        if let Some(open) = map_open.as_mut() {
-                            open.set_if_neq(MapOpen(true));
-                        }
-                        if let Some(note) = note.as_mut() {
-                            note.set_if_neq(HudNote(None));
-                        }
-                    }
-                    Err(err) => {
-                        if let Some(open) = map_open.as_mut() {
-                            open.set_if_neq(MapOpen(true));
-                        }
-                        if let Some(note) = note.as_mut() {
-                            note.0 = Some(format!("Pulled out: {err}."));
-                        }
-                    }
-                }
-            }
             LevelAction::LeaveGround => {
                 bubble.0 = None;
+                *travelling = true;
                 if let Some(open) = map_open.as_mut() {
                     open.set_if_neq(MapOpen(true));
                 }
@@ -790,6 +816,7 @@ fn apply_level_actions(
                     Ok(ev) => {
                         events.write_batch(ev.into_iter().map(CoreEvent));
                         bubble.0 = None;
+                        *travelling = true;
                         if let Some(open) = map_open.as_mut() {
                             open.set_if_neq(MapOpen(true));
                         }
@@ -845,6 +872,32 @@ fn apply_level_actions(
                             } else {
                                 format!("{err}.")
                             });
+                        }
+                    }
+                }
+            }
+            LevelAction::Gather(_) | LevelAction::CatchRain | LevelAction::Harvest(_) => {
+                if busy {
+                    continue;
+                }
+                let Some(active) = bubble.0.as_mut() else {
+                    continue;
+                };
+                let gathered = match *action {
+                    LevelAction::Gather(cell) => active.gather(&mut game.0, &ground.gen, cell),
+                    LevelAction::Harvest(id) => active.harvest(&mut game.0, &ground.gen, id),
+                    _ => active.catch_rain(&mut game.0, &ground.gen),
+                };
+                match gathered {
+                    Ok(ev) => {
+                        events.write_batch(ev.into_iter().map(CoreEvent));
+                    }
+                    Err(BubbleError::Refused(err)) => {
+                        refused.write(CommandRefused(err));
+                    }
+                    Err(err) => {
+                        if let Some(note) = note.as_mut() {
+                            note.0 = Some(format!("{err}."));
                         }
                     }
                 }

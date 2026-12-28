@@ -13,6 +13,9 @@
 //! seeded chance that makes the density come out right. Candidates sit in
 //! the first two thirds of their tile each way, so two props of one rule
 //! are never closer than a third of a tile: evenly spaced, with no clumps.
+//! A rule for something rarer than one in a thousand cells, such as a spring,
+//! gives the side of its tiles instead (`every_cells`), and each tile keeps
+//! its candidate.
 //! Where two rules land on one cell, the first in the biome's list wins.
 //! Everything comes from a hash of the seed and the world cell
 //! ([`DOMAIN_SCATTER`]), never from `World.rng` and never from the chunk,
@@ -67,10 +70,11 @@ pub struct Prop {
 pub struct ScatterRule {
     /// The prop, by its place in [`ScatterTable::props`].
     pub prop: usize,
-    /// Props per thousand cells.
+    /// Props per thousand cells. 0 for a rule that gives its tiles' side.
     pub per_thousand: u32,
-    /// The side of the rule's tiles, in cells: the whole square root of
-    /// `1000 / per_thousand`, so each tile holds about one prop.
+    /// The side of the rule's tiles, in cells: as given, or else the whole
+    /// square root of `1000 / per_thousand`, so each tile holds about one
+    /// prop.
     pub spacing: i32,
     /// The chance, in thousandths, that a tile keeps its candidate, so the
     /// density comes out at `per_thousand`.
@@ -84,8 +88,13 @@ pub struct ScatterRule {
 impl ScatterRule {
     fn new(prop: usize, text: &RuleText) -> ScatterRule {
         let per_thousand = text.per_thousand;
-        let spacing = (1000 / per_thousand).isqrt().max(1);
-        let keep = (per_thousand * spacing * spacing).min(1000);
+        let (spacing, keep) = match text.every_cells {
+            0 => {
+                let spacing = (1000 / per_thousand).isqrt().max(1);
+                (spacing, (per_thousand * spacing * spacing).min(1000))
+            }
+            side => (side, 1000),
+        };
         ScatterRule {
             prop,
             per_thousand,
@@ -113,7 +122,10 @@ fn highest() -> i32 {
 #[derive(Deserialize)]
 struct RuleText {
     prop: String,
+    #[serde(default)]
     per_thousand: u32,
+    #[serde(default)]
+    every_cells: u32,
     #[serde(default = "lowest")]
     from_metres: i32,
     #[serde(default = "highest")]
@@ -338,6 +350,9 @@ impl ScatterTable {
     }
 }
 
+/// The longest side of a rule's tiles that can be given, in cells.
+const MAX_EVERY_CELLS: u32 = 10_000;
+
 /// In place of a rule's number, for the draw of what a field grows.
 const FIELD_DRAW: u64 = u64::MAX;
 
@@ -353,10 +368,16 @@ fn read_rules(
             .iter()
             .position(|p| p.key == rule.prop)
             .ok_or_else(|| bad(format!("no prop has the key \"{}\"", rule.prop)))?;
-        if !(1..=1000).contains(&rule.per_thousand) {
+        let sides = 1..=MAX_EVERY_CELLS;
+        let given = match rule.every_cells {
+            0 => (1..=1000).contains(&rule.per_thousand),
+            side => rule.per_thousand == 0 && sides.contains(&side),
+        };
+        if !given {
             return Err(bad(format!(
-                "\"{}\" in \"{owner}\" has {} per thousand cells; give 1 to 1000",
-                rule.prop, rule.per_thousand
+                "\"{}\" in \"{owner}\" has {} per thousand cells and one every {} cells; \
+                 give one of them, 1 to 1000 or 1 to {MAX_EVERY_CELLS}",
+                rule.prop, rule.per_thousand, rule.every_cells
             )));
         }
         let made = ScatterRule::new(prop, rule);

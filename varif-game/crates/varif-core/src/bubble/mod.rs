@@ -325,6 +325,8 @@ pub enum BubbleError {
     LeavesCamp,
     /// The creature to hunt is not in the bubble, or too far off to see.
     OutOfSight,
+    /// What the party would gather from is too far off.
+    OutOfReach,
     /// The world refused the walk.
     Refused(CommandError),
 }
@@ -358,6 +360,7 @@ impl fmt::Display for BubbleError {
                 write!(f, "the camp is still standing: pack up to go farther")
             }
             BubbleError::OutOfSight => write!(f, "there is no such creature in sight"),
+            BubbleError::OutOfReach => write!(f, "that is out of reach"),
             BubbleError::Refused(error) => write!(f, "{error}"),
         }
     }

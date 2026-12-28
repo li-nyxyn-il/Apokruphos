@@ -3,7 +3,7 @@
 use super::*;
 
 /// What the parchment layer is drawn from: the view, the world, the ground,
-/// the spots and layout, which world it is, and the canvas it draws to.
+/// the spots and layout, which world it is, and the canvas's size.
 #[derive(SystemParam)]
 pub(crate) struct ParchmentSource<'w> {
     strategy: Res<'w, StrategyView>,
@@ -12,7 +12,8 @@ pub(crate) struct ParchmentSource<'w> {
     spots: Option<Res<'w, StrategySpots>>,
     layout: Res<'w, GameLayout>,
     generation: Res<'w, WorldGeneration>,
-    canvas: Res<'w, PixelCanvas>,
+    size: Res<'w, CanvasSize>,
+    guard: Res<'w, CanvasGuard>,
 }
 
 /// The parchment's marks already spawned.
@@ -23,9 +24,52 @@ pub(crate) struct OldParchmentMarks<'w, 's> {
     old_party: Query<'w, 's, Entity, With<ParchmentPartyMarker>>,
 }
 
-/// Lazily spawns the painted parchment map (`strategic.rs`) pieces, camera and
-/// marks on [`PARCHMENT_LAYER`] the first time `StrategyView.parchment` is on,
-/// and rebuilds its marks when the world or layout changes.
+/// The painted map cut up for the GPU, and the whole of it shrunk.
+pub(crate) struct PaintedMap {
+    pieces: Vec<Piece>,
+    overview: Image,
+}
+
+/// Reads the painted map. It takes a tenth of a second or more, so it is done
+/// off the frame.
+fn paint_the_map() -> Result<PaintedMap, String> {
+    let picture = decode_picture(MAP_PICTURE)?;
+    Ok(PaintedMap {
+        pieces: cut_into_pieces(&picture, PIECE_SIDE),
+        overview: shrink_nearest(&picture, OVERVIEW_SHRINK),
+    })
+}
+
+/// Spawns the painted map's pieces on [`PARCHMENT_LAYER`].
+fn spawn_painted_map(commands: &mut Commands, images: &mut Assets<Image>, painted: PaintedMap) {
+    for piece in painted.pieces {
+        let centre = rect_centre(piece.origin, piece.image.size());
+        commands.spawn((
+            Sprite::from_image(images.add(piece.image)),
+            Transform::from_translation(centre.extend(0.0)),
+            Visibility::Visible,
+            RenderLayers::layer(PARCHMENT_LAYER),
+            ParchmentMapPiece,
+        ));
+    }
+    let covers = painted.overview.size() * OVERVIEW_SHRINK;
+    commands.spawn((
+        Sprite {
+            image: images.add(painted.overview),
+            custom_size: Some(covers.as_vec2()),
+            ..default()
+        },
+        Transform::from_translation(rect_centre(UVec2::ZERO, covers).extend(0.0)),
+        Visibility::Hidden,
+        RenderLayers::layer(PARCHMENT_LAYER),
+        ParchmentOverviewPiece,
+    ));
+}
+
+/// Lazily spawns the held sheet, the painted parchment map (`strategic.rs`)
+/// pieces, camera and marks on [`PARCHMENT_LAYER`] the first time the
+/// parchment is up, and rebuilds its marks when the world or layout changes.
+/// Until the picture is read the sheet is blank paper.
 pub(crate) fn sync_parchment_layer(
     mut commands: Commands,
     parchment_source: ParchmentSource,
@@ -45,54 +89,38 @@ pub(crate) fn sync_parchment_layer(
         spots,
         layout,
         generation,
-        canvas,
+        size,
+        guard,
     } = parchment_source;
-    if !strategy.parchment && !state.parchment_spawned {
+    if !(strategy.open() && strategy.parchment || state.parchment_spawned) {
         return;
     }
     if !state.parchment_spawned {
+        let sheet = spawn_the_sheet(&mut commands, &mut images, size.0, *guard);
         commands.spawn((
             Camera2d,
             Camera {
-                order: -2,
+                order: -3,
                 is_active: false,
-                clear_color: ClearColorConfig::Custom(Color::srgb(0.02, 0.02, 0.06)),
+                clear_color: ClearColorConfig::Custom(PAPER_COLOUR),
                 ..default()
             },
-            RenderTarget::from(canvas.0.clone()),
+            RenderTarget::from(sheet),
             Msaa::Off,
             RenderLayers::layer(PARCHMENT_LAYER),
             ParchmentCamera,
         ));
-        match decode_picture(MAP_PICTURE) {
-            Ok(picture) => {
-                for piece in cut_into_pieces(&picture, PIECE_SIDE) {
-                    let centre = rect_centre(piece.origin, piece.image.size());
-                    commands.spawn((
-                        Sprite::from_image(images.add(piece.image)),
-                        Transform::from_translation(centre.extend(0.0)),
-                        Visibility::Visible,
-                        RenderLayers::layer(PARCHMENT_LAYER),
-                        ParchmentMapPiece,
-                    ));
-                }
-                let overview = shrink_nearest(&picture, OVERVIEW_SHRINK);
-                let covers = overview.size() * OVERVIEW_SHRINK;
-                commands.spawn((
-                    Sprite {
-                        image: images.add(overview),
-                        custom_size: Some(covers.as_vec2()),
-                        ..default()
-                    },
-                    Transform::from_translation(rect_centre(UVec2::ZERO, covers).extend(0.0)),
-                    Visibility::Hidden,
-                    RenderLayers::layer(PARCHMENT_LAYER),
-                    ParchmentOverviewPiece,
-                ));
-            }
+        let task = AsyncComputeTaskPool::get().spawn(async { paint_the_map() });
+        state.painting = Some(task);
+        state.parchment_spawned = true;
+    }
+    let painted = state.painting.as_mut().and_then(check_ready);
+    if let Some(painted) = painted {
+        state.painting = None;
+        match painted {
+            Ok(painted) => spawn_painted_map(&mut commands, &mut images, painted),
             Err(error) => error!("{error}"),
         }
-        state.parchment_spawned = true;
     }
 
     let (Some(game), Some(spots)) = (game, spots) else {

@@ -110,6 +110,10 @@ pub struct ActiveFight {
     /// the party ([`crate::roam`]): it is cleared if the party wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roamed_from: Option<crate::space::ChunkCoord>,
+    /// The cell the party stood on when the fight was laid on the ground
+    /// around it, or could not be ([`World::lay_fight_on_ground`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party_stood: Option<crate::space::WorldCell>,
 }
 
 impl ActiveFight {
@@ -193,6 +197,7 @@ impl World {
             mobs: BTreeMap::new(),
             haunters: BTreeMap::new(),
             roamed_from: None,
+            party_stood: None,
         });
         self.time_mode = TimeMode::TurnBased;
         Ok(vec![Event::FightBegan { fight: id, cause }])
@@ -281,6 +286,9 @@ impl World {
     /// stays on the open field. ASSUMPTION: the field faces east, party
     /// west, foes east, as the open field does.
     pub fn lay_fight_on_ground(&mut self, bubble: &crate::bubble::Bubble) -> bool {
+        if let Some(active) = self.fight.as_mut() {
+            active.party_stood.get_or_insert(bubble.party);
+        }
         let Some(active) = self.fight.as_ref() else {
             return false;
         };

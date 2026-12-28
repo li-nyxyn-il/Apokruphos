@@ -33,6 +33,7 @@ use super::ground::{GroundOrigin, ViewFocus};
 use super::look::{LookGate, PointerMode};
 use super::params::{CanvasLayout, GroundView, ViewHolders};
 use super::party_model::{facing_rotation, BODY_HEIGHT, BODY_RADIUS, FACE_HEIGHT, FACE_SIZE};
+use super::reach::{Claim, Picked, ReachSet};
 use super::rig::{feet_height, feet_position};
 use super::surface::{SurfaceObjectId, SURFACE_ID_OBJECT_BASE};
 use super::tactical::{canvas_ray, painted, TapScreen};
@@ -101,7 +102,7 @@ pub struct Walker {
 }
 
 /// From `(a, at)` to `(b, to)` in cells, x east and y south.
-fn way(a: WorldCell, at: Vec2, b: WorldCell, to: Vec2) -> Vec2 {
+pub(super) fn way(a: WorldCell, at: Vec2, b: WorldCell, to: Vec2) -> Vec2 {
     Vec2::new((b.x - a.x) as f32, (b.y - a.y) as f32) + to - at
 }
 
@@ -350,10 +351,7 @@ pub(crate) fn build_talking(app: &mut App) {
     app.add_systems(Startup, spawn_prompt).add_systems(
         Update,
         offer_talks
-            .in_set(GameSet::Input)
-            .after(crate::input::read_pointer)
-            // A click on someone is read before it starts mouse look.
-            .before(super::look::switch_pointer_mode)
+            .in_set(ReachSet::Talk)
             .run_if(resource_exists::<Messages<GameCommand>>),
     );
     // What came of a talk that did not open is said as in the town view.
@@ -368,6 +366,15 @@ pub(crate) fn build_talking(app: &mut App) {
 }
 
 fn spawn_prompt(mut commands: Commands) {
+    prompt_at_the_foot(&mut commands, "Talk prompt", TalkPrompt);
+}
+
+/// A line at the foot of the view, hidden until it has something to say.
+pub(super) fn prompt_at_the_foot(
+    commands: &mut Commands,
+    name: &'static str,
+    prompt: impl Component,
+) {
     commands
         .spawn((
             Node {
@@ -377,7 +384,7 @@ fn spawn_prompt(mut commands: Commands) {
                 justify_content: JustifyContent::Center,
                 ..default()
             },
-            Name::new("Talk prompt"),
+            Name::new(name),
         ))
         .with_child((
             Text::default(),
@@ -389,22 +396,24 @@ fn spawn_prompt(mut commands: Commands) {
                 display: Display::None,
                 ..default()
             },
-            TalkPrompt,
+            prompt,
         ));
 }
 
 /// The nearest of `near`, each with their way from the party in cells, but
 /// anyone ahead (`yaw` in degrees from north) before anyone behind.
-fn addressed(near: impl IntoIterator<Item = (PersonId, Vec2)>, yaw: f32) -> Option<PersonId> {
-    let ahead = Vec2::new(yaw.to_radians().sin(), -yaw.to_radians().cos());
+fn addressed(
+    near: impl IntoIterator<Item = (PersonId, Vec2)>,
+    yaw: f32,
+) -> Option<(Claim, PersonId)> {
     near.into_iter()
-        .map(|(id, way)| (way.dot(ahead) < 0.0, way.length(), id))
-        .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
-        .map(|(.., id)| id)
+        .map(|(id, way)| (Claim::of(way, yaw), id))
+        .min_by(|a, b| a.0.order(&b.0))
 }
 
-/// How far along `ray` it meets a body standing at `feet`, if it does.
-fn hits(ray: Ray3d, feet: Vec3) -> Option<f32> {
+/// How far along `ray` it meets something standing at `feet`, this wide and
+/// high in metres, if it does.
+pub(super) fn hits(ray: Ray3d, feet: Vec3, radius: f32, height: f32) -> Option<f32> {
     let along = ray.direction.xz();
     let to = (feet - ray.origin).xz();
     let distance = to.dot(along) / along.length_squared();
@@ -415,7 +424,7 @@ fn hits(ray: Ray3d, feet: Vec3) -> Option<f32> {
     let aside = (point - feet).xz().length();
     let up = point.y - feet.y;
     // A little slack for a fingertip.
-    (aside <= BODY_RADIUS * 1.25 && (0.0..=BODY_HEIGHT).contains(&up)).then_some(distance)
+    (aside <= radius * 1.25 && (0.0..=height).contains(&up)).then_some(distance)
 }
 
 /// What a tap is read with: the pointer, the camera and the canvas.
@@ -435,7 +444,7 @@ pub(crate) struct Tapped<'w, 's> {
 
 impl Tapped<'_, '_> {
     /// The rays into the world under this frame's taps.
-    fn rays(&mut self, fov_across: f32) -> Vec<Ray3d> {
+    pub(super) fn rays(&mut self, fov_across: f32) -> Vec<Ray3d> {
         let mut buttons = self.buttons.iter();
         if buttons.any(|buttons| buttons.just_pressed(MouseButton::Left)) {
             *self.pressed_in = self.pointer.as_deref().copied().unwrap_or_default();
@@ -475,6 +484,7 @@ fn offer_talks(
     models: Query<(&Townsperson, &Walker, &Transform)>,
     mut prompts: Query<(&mut Text, &mut Node), With<TalkPrompt>>,
     mut note: Option<ResMut<HudNote>>,
+    mut picked: ResMut<Picked>,
     mut commands: MessageWriter<GameCommand>,
 ) {
     let (rig, fov) = looking.look();
@@ -490,16 +500,22 @@ fn offer_talks(
             .iter()
             .map(|(who, walker, _)| (who.0, walker.cells_from(&focus)))
             .filter(|&(id, way)| in_reach(id, way));
-        offered = addressed(ways, rig.yaw);
+        offered = addressed(ways, rig.yaw)
+            .filter(|(claim, _)| !matches!(&picked.thing, Some((thing, _)) if thing.beats(claim)))
+            .map(|(_, id)| id);
         let under = rays.iter().find_map(|&ray| {
             models
                 .iter()
-                .filter_map(|(who, _, at)| Some((hits(ray, at.translation)?, who.0)))
+                .filter_map(|(who, _, at)| {
+                    Some((hits(ray, at.translation, BODY_RADIUS, BODY_HEIGHT)?, who.0))
+                })
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 .map(|(_, id)| id)
         });
         let key = keys.is_some_and(|keys| keys.just_pressed(TALK_KEY));
+        picked.person = offered.is_some();
         if let Some(person) = under.or(offered.filter(|_| key)) {
+            picked.talked = true;
             let within = models.iter().any(|(who, walker, _)| {
                 who.0 == person && in_reach(person, walker.cells_from(&focus))
             });
@@ -564,10 +580,13 @@ mod tests {
             (near, Vec2::new(0.5, -1.0)),
             (behind, Vec2::new(0.0, 0.5)),
         ];
-        assert_eq!(addressed(people, 0.0), Some(near), "looking north");
-        assert_eq!(addressed(people, 180.0), Some(behind), "looking south");
-        assert_eq!(addressed(people[..1].iter().copied(), 180.0), Some(far));
-        assert_eq!(addressed([], 0.0), None);
+        let addressed = |people: &[(PersonId, Vec2)], yaw| {
+            addressed(people.iter().copied(), yaw).map(|(_, id)| id)
+        };
+        assert_eq!(addressed(&people, 0.0), Some(near), "looking north");
+        assert_eq!(addressed(&people, 180.0), Some(behind), "looking south");
+        assert_eq!(addressed(&people[..1], 180.0), Some(far));
+        assert_eq!(addressed(&[], 0.0), None);
     }
 
     #[test]
@@ -575,6 +594,7 @@ mod tests {
         let feet = Vec3::new(0.0, 1.0, -4.0);
         let from = Vec3::new(0.0, 1.0 + BODY_HEIGHT / 2.0, 0.0);
         let ray = |x: f32, y: f32| Ray3d::new(from, Dir3::new(Vec3::new(x, y, -4.0)).unwrap());
+        let hits = |ray, feet| hits(ray, feet, BODY_RADIUS, BODY_HEIGHT);
         assert!(hits(ray(0.0, 0.0), feet).is_some());
         assert!(hits(ray(BODY_RADIUS * 2.0, 0.0), feet).is_none(), "beside");
         assert!(hits(ray(0.0, BODY_HEIGHT), feet).is_none(), "overhead");

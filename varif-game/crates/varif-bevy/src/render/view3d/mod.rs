@@ -61,6 +61,7 @@ pub mod constellations;
 pub mod dead;
 pub mod effects;
 pub mod far;
+pub mod forage;
 pub mod ground;
 pub mod id_pass;
 pub mod lighting;
@@ -72,6 +73,7 @@ pub mod party_model;
 pub mod plants;
 pub mod post;
 pub mod rainfall;
+pub mod reach;
 pub mod rig;
 pub mod road_band;
 pub mod sky_light;
@@ -148,6 +150,8 @@ impl Plugin for View3dPlugin {
             .init_resource::<strategy::StrategyView>()
             .init_resource::<strategy::StrategyTerrainState>()
             .init_resource::<strategy::StrategyOverlayState>()
+            .init_resource::<strategy::HeldMap>()
+            .init_resource::<strategy::MapRoute>()
             .init_resource::<GameLayout>()
             .init_resource::<SelectedPlace>()
             .add_message::<PointerGesture>()
@@ -177,7 +181,12 @@ impl Plugin for View3dPlugin {
                 Update,
                 (
                     (
-                        strategy::sync_strategy_active,
+                        (
+                            strategy::drop_the_map,
+                            strategy::sync_strategy_active,
+                            strategy::move_the_sheet,
+                        )
+                            .chain(),
                         ground::build_ground,
                         tactical::steer_tactical,
                         rig::steer_rig,
@@ -199,7 +208,7 @@ impl Plugin for View3dPlugin {
                         strategy::build_strategy_overlays,
                         strategy::spawn_strategy_hud,
                         strategy::use_strategy_gestures,
-                        strategy::sync_parchment_layer,
+                        (strategy::sync_parchment_layer, strategy::ink_the_way).chain(),
                         (
                             talk::frame_talk,
                             stargaze::follow_the_sky,
@@ -211,11 +220,12 @@ impl Plugin for View3dPlugin {
                             mob_model::draw_mobs,
                             townsfolk::draw_townsfolk,
                             dead::draw_the_dead,
+                            forage::draw_carcasses,
                             camp::draw_the_camp,
                         )
                             .chain(),
                         tactical::draw_stand_ins,
-                        strategy::place_strategy_camera,
+                        (strategy::place_strategy_camera, strategy::draw_the_sheet).chain(),
                         (
                             strategy::update_strategy_3d_visuals,
                             strategy::mark_the_camp,
@@ -274,7 +284,10 @@ impl Plugin for View3dPlugin {
         star_chart::build_star_chart(app);
         stargaze_page::build_stargaze_page(app);
         compass::build_compass(app);
+        reach::build_reach(app);
+        app.add_systems(Update, camp::offer_the_camp.in_set(reach::ReachSet::Offer));
         townsfolk::build_talking(app);
+        forage::build_foraging(app);
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
         effects::build_effects_passes(app);
