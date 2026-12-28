@@ -103,7 +103,7 @@ fn without_an_overlay_the_world_is_identical() {
     assert_eq!(bare.overlay, None);
     assert_eq!(bare.clone().with_overlay(None).unwrap(), bare);
     let blank = covered(UNPAINTED);
-    let coords: Vec<_> = ["maphlia_piedmont", "yhlvyn_gorge"]
+    let coords: Vec<_> = ["shentzlia", "upper_shentz"]
         .into_iter()
         .flat_map(|biome| chunks_in(&bare, biome))
         .collect();
@@ -118,7 +118,7 @@ fn an_overlay_changes_neither_the_ground_nor_its_biome() {
     for (colour, key) in [(FARMLAND, "farmland"), (MARSH, "marsh")] {
         let covered = covered(colour);
         let overlay = biomes().find_overlay(key);
-        for coord in chunks_in(&bare, "maphlia_piedmont") {
+        for coord in chunks_in(&bare, "shentzlia") {
             let (a, b) = (
                 generate_chunk(192, coord, &bare),
                 generate_chunk(192, coord, &covered),
@@ -165,26 +165,27 @@ fn farmland_grows_crops_and_marsh_grass_in_place_of_the_wild_plants() {
     }
 }
 
-/// The crops stand in the generated chunks, and only an orchard's trees are in
-/// the way.
+/// Marsh grass stands in the generated chunks. Farmland crops are listed
+/// only for Maphlia and the Ptormyk valley, which the temporary biome map
+/// does not paint; marsh grows in every biome.
 #[test]
-fn the_generated_farmland_holds_its_crops() {
-    let (farmed, table) = (covered(FARMLAND), table());
-    let maphlia = farmed.table.find("maphlia_piedmont");
-    let mut crops = 0;
-    for chunk in world_chunks(&farmed, &chunks_in(&farmed, "maphlia_piedmont")) {
+fn the_generated_marsh_holds_its_grass() {
+    let (marshy, table) = (covered(MARSH), table());
+    let shentz = marshy.table.find("shentzlia");
+    let mut grass = 0;
+    for chunk in world_chunks(&marshy, &chunks_in(&marshy, "shentzlia")) {
         for (x, y) in cells() {
             // The border of a biome wanders into its neighbours.
-            let Some(prop) = chunk.prop(x, y).filter(|_| chunk.biome(x, y) == maphlia) else {
+            let Some(prop) = chunk.prop(x, y).filter(|_| chunk.biome(x, y) == shentz) else {
                 continue;
             };
             let prop = &table.props[prop];
-            assert!(["corn", "cotton", "vine", "orchard_tree"].contains(&prop.key.as_str()));
-            assert_eq!(chunk.flags(x, y) & BLOCKED != 0, prop.key == "orchard_tree");
-            crops += 1;
+            assert!(["tufts", "dry_grass", "small_bush"].contains(&prop.key.as_str()));
+            assert_eq!(chunk.flags(x, y) & BLOCKED != 0, prop.blocks);
+            grass += 1;
         }
     }
-    assert!(crops > 1000, "only {crops}");
+    assert!(grass > 1000, "only {grass}");
 }
 
 /// Each field grows one crop, the fields differ, and another seed plants them

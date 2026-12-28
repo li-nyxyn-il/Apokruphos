@@ -10,7 +10,8 @@
 //! live there and prints them as people files; `--help` lists the options.
 //!
 //! `cargo run -- placeholder-maps [maps folder]` writes the placeholder
-//! height and biome maps of the slice route into `data/world/maps`.
+//! height and biome maps of the slice route. Do not run it on
+//! `data/world/maps`: the committed maps are the sculpt.
 //!
 //! `cargo run -- road-shapes [trace|draft] [--dry-run] [<from> <to>]...`
 //! gives roads their shape on the strategic map, the slice's three by

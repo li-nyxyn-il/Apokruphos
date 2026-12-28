@@ -6,6 +6,8 @@
 //!
 //! If a change to the generator moves these numbers on purpose, every
 //! chunk of the world changes with it: say so in the pull request.
+//! Replacing the placeholder slice maps with the whole-world sculpt
+//! (December 2026) moved every pin.
 
 mod common;
 use varif_core::{
@@ -96,16 +98,16 @@ fn edited_chunks_give_the_same_bytes_on_every_target() {
     }
 }
 
-const PINNED_EDITED: [u64; 2] = [0xEAF8_D8D6_34D5_1CEE, 0xAB96_4400_79B4_82A8];
+const PINNED_EDITED: [u64; 2] = [0x2CC8_394F_F459_B542, 0x3903_6D6C_4781_7680];
 
 const PINNED: [u64; 7] = [
-    0xDF1C_28EE_4EB4_BE32,
-    0xA050_7A5E_6B3E_E42C,
-    0x6621_EF1A_C416_620D,
-    0xB6B2_31D8_6D80_4FE8,
-    0x2A42_3A54_71D6_CF8A,
-    0x419A_CFD5_1385_E554,
-    0x3F39_FA67_1503_0BC0,
+    0xA7D0_15F1_0047_0E84,
+    0x9502_A7F3_31B4_E015,
+    0x659C_360A_CC42_2F36,
+    0x5CCB_B528_CF43_821A,
+    0x394D_4B2B_9AB5_3A93,
+    0x3010_3ADB_56E9_B060,
+    0x160C_9936_9D3E_E5DC,
 ];
 
 /// Chunks with the slice roads laid on them (step 30): the one holding
@@ -133,9 +135,9 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
 }
 
 const PINNED_ROADS: [u64; 3] = [
-    0x5684_27EE_AD1A_D54A,
-    0x68D8_1080_C542_6E25,
-    0x7B99_AA03_30B2_B89F,
+    0xCEE1_1648_B20D_95C0,
+    0x1CA8_8B50_A0B2_ED35,
+    0xE4DD_6D8B_173D_120B,
 ];
 
 /// Chunks with the slice towns stamped on them (step 31): the ones holding
@@ -165,12 +167,12 @@ fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
 }
 
 const PINNED_STAMPS: [u64; 6] = [
-    0x19F6_8C25_8A49_99DF,
-    0x3B74_8C73_B6C1_6EE9,
-    0xB9F0_96EE_0E3E_FA79,
-    0xFC5E_2F0A_91D0_5C00,
-    0x74B2_803A_9D99_4748,
-    0x74B2_803A_9D99_4748,
+    0xDCEB_AC24_2D91_F1AB,
+    0xCC75_5AD8_1916_E127,
+    0x23C1_E0B2_3E77_29E3,
+    0x32BE_674C_C793_AB9A,
+    0x65B4_76EA_381E_5EFA,
+    0x65B4_76EA_381E_5EFA,
 ];
 
 /// Chunks with props scattered on them (step 32): for each of the first
@@ -200,14 +202,14 @@ fn pinned_scatter_gives_the_same_props_on_every_target() {
 }
 
 const PINNED_SCATTER: [u64; 10] = [
-    0x8C39_3A29_4824_CF4E,
-    0xED41_2D38_83AD_77F2,
-    0xF9D1_4573_8068_C422,
-    0x586F_907F_5A95_392C,
-    0x9FC7_0876_722D_C332,
-    0x8629_C925_4E0D_9C8D,
-    0x3065_0A57_67F7_21EA,
-    0xB291_D612_DD95_1EA8,
-    0x4F63_752E_E6E2_E404,
-    0xBD2B_A77A_6787_874A,
+    0x66BB_8CD7_9FCF_F970,
+    0xF567_7E78_1E74_0384,
+    0x33AD_C5AD_7EFC_EC2A,
+    0xC014_97E5_A62C_6C55,
+    0xDA33_D919_66DF_A72F,
+    0x9C20_50D6_D25A_DCB6,
+    0x6D7F_A846_08B6_0BC0,
+    0x6BDD_02B0_D016_CADA,
+    0x5BA9_7630_1021_E11C,
+    0xA6C6_E58F_680B_5BD3,
 ];

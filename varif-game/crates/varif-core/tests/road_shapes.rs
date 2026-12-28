@@ -287,25 +287,23 @@ fn the_strategic_map_image_is_read_as_brightness() {
 
 // ---- Drafting on the terrain ----
 
-/// The terrain draft keeps the falls road in the gorge, and finds nothing
-/// off the maps.
+/// The terrain draft finds a way from the falls to Yhlgrym on the sculpt,
+/// and a way to Maphlamar now that the maps cover the whole world.
 #[test]
-fn the_terrain_draft_keeps_the_falls_road_in_the_gorge() {
+fn the_terrain_draft_finds_a_way_across_the_sculpt() {
     let maps = WorldMaps::read(&data().join("world/maps")).unwrap();
     let falls = MapCell::new(1192, 1205);
     let yhlgrym = MapCell::new(1226, 1161);
     let found = draft_on_terrain(&maps, falls, yhlgrym).unwrap();
     assert_eq!(found.points.first(), Some(&falls));
     assert_eq!(found.points.last(), Some(&yhlgrym));
-    // The canyon walls rise 120 m a map cell, so the cheapest way keeps to
-    // the gorge's floor.
     for p in &found.points {
-        assert_eq!(
-            maps.biome_at(map_cell_centre(*p)),
-            Some("yhlvyn_gorge"),
-            "{p:?}"
+        assert!(
+            maps.biome_at(map_cell_centre(*p)).is_some(),
+            "{p:?} is off the land"
         );
     }
-    // Maphlamar is far east of the slice's maps.
-    assert!(draft_on_terrain(&maps, MapCell::new(1192, 1205), MapCell::new(1713, 1140)).is_none());
+    let maphlamar = draft_on_terrain(&maps, falls, MapCell::new(1713, 1140)).unwrap();
+    assert_eq!(maphlamar.points.first(), Some(&falls));
+    assert_eq!(maphlamar.points.last(), Some(&MapCell::new(1713, 1140)));
 }

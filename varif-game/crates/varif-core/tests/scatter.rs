@@ -311,9 +311,11 @@ fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
     let maps = placeholder_maps();
     let t = table();
     let biomes = BiomeTable::from_text(TABLE).unwrap();
-    let gorge = biomes.find("yhlvyn_gorge").unwrap();
-    // A patch of the canyon well inside the gorge biome: the first cell of
-    // the canyon road whose whole neighbourhood is gorge on the biome map.
+    // Upper Shentz is on the temporary elevation map, and each of its
+    // scatter rules names a different prop. Shentzlia's koniphyr rules
+    // share a prop across height bands, so they cannot be counted apart
+    // with one metres value.
+    let upper = biomes.find("upper_shentz").unwrap();
     let file = parse_world_file(FIRST_LEG).unwrap();
     let line = RoadNet::of(&file)
         .line("yhlgrym", "atzhaim")
@@ -322,35 +324,35 @@ fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
     let deep = |c: WorldCell| {
         [(-64, -64), (63, -64), (-64, 63), (63, 63), (0, 0)]
             .iter()
-            .all(|&(dx, dy)| maps.biome_at(c.offset(dx, dy)) == Some("yhlvyn_gorge"))
+            .all(|&(dx, dy)| maps.biome_at(c.offset(dx, dy)) == Some("upper_shentz"))
     };
     let canyon = line
         .cells()
         .into_iter()
         .step_by(97)
         .find(|&c| deep(c))
-        .expect("the canyon road runs through the gorge");
+        .expect("the slice road runs through Upper Shentz");
     let mut by_prop: BTreeMap<usize, Vec<WorldCell>> = BTreeMap::new();
-    let mut gorge_cells = 0u32;
+    let mut upper_cells = 0u32;
     for dy in -64..64 {
         for dx in -64..64 {
             let cell = canyon.offset(dx, dy);
             let biome = varif_core::biome_of(3, cell, &maps);
-            if biome == Some(gorge) {
-                gorge_cells += 1;
+            if biome == Some(upper) {
+                upper_cells += 1;
             }
             if let Some(p) = t.prop_at(3, cell, biome, None, 0) {
-                if biome == Some(gorge) {
+                if biome == Some(upper) {
                     by_prop.entry(p).or_default().push(cell);
                 }
             }
         }
     }
     assert!(
-        gorge_cells > 4000,
-        "the patch is mostly gorge: {gorge_cells}"
+        upper_cells > 4000,
+        "the patch is mostly Upper Shentz: {upper_cells}"
     );
-    for rule in &t.rules[gorge] {
+    for rule in &t.rules[upper] {
         let cells = by_prop.get(&rule.prop).cloned().unwrap_or_default();
         // Evenly spaced: no two props of one rule closer than a third of a
         // tile, counting a diagonal as one (later rules can lose a cell to
@@ -363,7 +365,7 @@ fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
             }
         }
         // Near the density: within half to one and a half times.
-        let expected = rule.per_thousand * gorge_cells / 1000;
+        let expected = rule.per_thousand * upper_cells / 1000;
         let got = cells.len() as u32;
         assert!(
             got * 2 >= expected && got * 2 <= expected * 3 + 4,

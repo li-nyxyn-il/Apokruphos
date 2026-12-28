@@ -40,10 +40,10 @@ fn world_and_ground() -> (World, WorldGen) {
     (world, gen)
 }
 
-/// Puts the party `minutes` along the road from Yhlgrym to Atzhaim.
-fn on_the_road(world: &mut World, minutes: u32) {
+/// Puts the party `minutes` along the road from `from` to `to`.
+fn on_the_road_from(world: &mut World, from: &str, to: &str, minutes: u32) {
     let at = |world: &World, key| world.find_place(key).unwrap();
-    let (from, to) = (at(world, "yhlgrym"), at(world, "atzhaim"));
+    let (from, to) = (at(world, from), at(world, to));
     let road = *world.road_between(from, to).unwrap();
     world.party_at = from;
     world.party_site = None;
@@ -56,6 +56,11 @@ fn on_the_road(world: &mut World, minutes: u32) {
         encounter_chance: 0,
         last_encounter_roll: None,
     });
+}
+
+/// Puts the party `minutes` along the road from Yhlgrym to Atzhaim.
+fn on_the_road(world: &mut World, minutes: u32) {
+    on_the_road_from(world, "yhlgrym", "atzhaim", minutes);
 }
 
 /// The first moment along the road whose bubble holds a creature.
@@ -123,7 +128,7 @@ fn a_chunk_holds_the_same_group_for_the_same_seed_and_day() {
     }
     assert_eq!(
         fnv1a(format!("{first:?}").as_bytes()),
-        11_428_058_755_078_192_450
+        3_188_914_351_408_862_086
     );
 }
 
@@ -456,13 +461,16 @@ fn is_high(bubble: &Bubble, cell: WorldCell) -> bool {
     i64::from(bubble.cell(cell).unwrap().0) >= i64::from(MOUNTAIN_ELEVATION)
 }
 
-/// The bubble where the road from Yhlgrym climbs past the height, with
-/// ground on both sides of it.
+/// The bubble where a slice road climbs past the height, with ground on
+/// both sides of it. On the sculpt that climb is between the falls and
+/// Yhlgrym: Sthepenhall and the falls stand near 600 m, Yhlgrym near
+/// 1,523 m.
 fn at_the_height(world: &mut World, gen: &WorldGen) -> Bubble {
-    (540..600)
+    (0..900)
+        .step_by(3)
         .find_map(|minutes| {
-            on_the_road(world, minutes);
-            let bubble = Bubble::drop_in(world, gen).unwrap();
+            on_the_road_from(world, "falls", "yhlgrym", minutes);
+            let bubble = Bubble::drop_in(world, gen).ok()?;
             let high = bubble
                 .chunks
                 .keys()
