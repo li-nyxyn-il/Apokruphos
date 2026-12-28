@@ -72,6 +72,7 @@ pub mod party_model;
 pub mod plants;
 pub mod post;
 pub mod rainfall;
+pub mod reach;
 pub mod rig;
 pub mod road_band;
 pub mod sky_light;
@@ -274,6 +275,7 @@ impl Plugin for View3dPlugin {
         star_chart::build_star_chart(app);
         stargaze_page::build_stargaze_page(app);
         compass::build_compass(app);
+        reach::build_reach(app);
         townsfolk::build_talking(app);
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
