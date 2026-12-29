@@ -30,10 +30,10 @@ pub(crate) fn spawn_strategy_hud(
     let initial = strategy_hud_text(
         &game.0,
         &Shown::of(&game.0),
-        (None, false, None),
+        PickedWords::default(),
         None,
         &strategy,
-        false,
+        Doing::Walking,
     );
     commands.spawn((
         Text::new(initial),
@@ -84,6 +84,9 @@ pub(crate) struct ParchmentHudState<'w> {
     ground: Option<Res<'w, Ground>>,
     spots: Option<Res<'w, StrategySpots>>,
     selected: Res<'w, SelectedPlace>,
+    pin: Res<'w, crate::game::marks::SelectedPin>,
+    sighting: Option<Res<'w, crate::game::travel::Sighting>>,
+    lapse: Option<Res<'w, crate::render::view3d::time_lapse::TimeLapse>>,
     trip: Option<Res<'w, CampTrip>>,
     queue: Option<Res<'w, PlaybackQueue>>,
     note: Option<Res<'w, HudNote>>,
@@ -161,6 +164,9 @@ pub(crate) fn update_strategy_parchment_and_hud(
         ground,
         spots,
         selected,
+        pin,
+        sighting,
+        lapse,
         trip,
         queue,
         note,
@@ -249,10 +255,23 @@ pub(crate) fn update_strategy_parchment_and_hud(
         let text = strategy_hud_text(
             &game.0,
             &shown,
-            (selected.0, trip.is_some_and(|trip| trip.bound), way),
+            PickedWords {
+                place: selected.0,
+                pin: pin.name(&game.0),
+                to_camp: trip.is_some_and(|trip| trip.bound),
+                way,
+            },
             note_str,
             &strategy,
-            gaze.is_some_and(|gaze| gaze.is_open()),
+            if lapse.is_some_and(|lapse| lapse.is_moving()) {
+                Doing::Watching
+            } else if sighting.is_some_and(|sighting| sighting.0) {
+                Doing::Sighting
+            } else if gaze.is_some_and(|gaze| gaze.is_open()) {
+                Doing::Gazing
+            } else {
+                Doing::Walking
+            },
         );
         for mut hud in &mut huds {
             if hud.0 != text {

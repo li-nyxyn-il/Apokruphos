@@ -6,7 +6,8 @@ use super::widgets::{faction_combo, key_pick, role_combo, spot_editor};
 use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::{
-    Condition, Date, FactionId, FactionKind, MapCell, MarkedSpot, RegionId, RoleId, Trigger, Who, DAYS_PER_WEEK,
+    Condition, Date, FactionId, FactionKind, MapCell, MarkedSpot, RegionId, RoleId, Trigger, Who,
+    DAYS_PER_WEEK,
 };
 
 /// What the trigger editor offers in its drop-downs.

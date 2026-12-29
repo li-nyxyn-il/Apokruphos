@@ -8,8 +8,8 @@ use common::FIRST_LEG;
 use varif_core::{
     load_world, new_mark_key, parse_quest_file, parse_world_file, quest_problems, travel_across,
     way_across, Command, CommandError, Effect, EffectKind, EffectPayload, Event, GameMinutes, Item,
-    Knowledge, MapCell, MapMark, MarkedSpot, RevealSource, Terrain, World, WorldCell,
-    WorldGen, WorldMaps, CELLS_PER_MAP_CELL, QUARTERS_PER_MINUTE,
+    Knowledge, MapCell, MapMark, MarkedSpot, RevealSource, Terrain, World, WorldCell, WorldGen,
+    WorldMaps, CELLS_PER_MAP_CELL, QUARTERS_PER_MINUTE,
 };
 
 fn first_leg() -> World {
@@ -176,7 +176,10 @@ fn reading_an_item_marks_the_map_and_a_save_keeps_it() {
         .unwrap();
     assert!(events.iter().any(|e| matches!(
         e,
-        Event::PlaceMarked { source: RevealSource::Item { .. }, .. }
+        Event::PlaceMarked {
+            source: RevealSource::Item { .. },
+            ..
+        }
     )));
     let text = ron::to_string(&world.known).unwrap();
     let back: varif_core::PlayerKnowledge = ron::from_str(&text).unwrap();
@@ -219,7 +222,11 @@ fn a_quest_marks_a_spot_and_goes_on_when_the_party_reaches_it() {
             .unwrap();
         assert!(world.known.marks.contains_key("cairn"));
         if !keeps {
-            world.apply(Command::Unmark { key: "cairn".into() }).unwrap();
+            world
+                .apply(Command::Unmark {
+                    key: "cairn".into(),
+                })
+                .unwrap();
         }
         stand(&mut world, WorldCell::new(1000, 1100));
         assert!(world.quest_states["the-cairn"].outcome.is_none());
@@ -319,8 +326,9 @@ fn a_point_out_of_reach_is_come_as_near_to_as_can_be() {
     let way = way_across(&world, &gen, to).unwrap();
     assert!(way.short);
     assert!(field.terrain(way.end().map_cell()).is_some());
-    let far = f64::from(way.end().x - to.x).hypot(f64::from(way.end().y - to.y));
-    assert!(far < f64::from(CELLS_PER_MAP_CELL) * 60.0, "{far}");
+    let (dx, dy) = (way.end().x - to.x, way.end().y - to.y);
+    let far = (i64::from(dx).pow(2) + i64::from(dy).pow(2)).isqrt();
+    assert!(far < i64::from(CELLS_PER_MAP_CELL) * 60, "{far}");
 }
 
 #[test]

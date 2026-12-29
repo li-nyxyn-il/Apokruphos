@@ -1,6 +1,7 @@
 //! Taps, drags and zooms on the strategy map.
 
 use super::*;
+use crate::game::marks::SelectedPin;
 
 /// Where a tap lands on the strategy map: the window, the canvas, and the
 /// buttons and panels that keep it off the map.
@@ -52,7 +53,7 @@ pub(crate) fn use_strategy_gestures(
     strategy_tap_screen: StrategyTapScreen,
     strategy_map_state: StrategyMapState,
     mut strategy: ResMut<StrategyView>,
-    mut selected: ResMut<SelectedPlace>,
+    (mut selected, mut pin): (ResMut<SelectedPlace>, ResMut<SelectedPin>),
 ) {
     let StrategyMapState {
         spots,
@@ -158,6 +159,11 @@ pub(crate) fn use_strategy_gestures(
                         }
                     }
                     selected.set_if_neq(SelectedPlace(hit.map(|index| PlaceId(index as u32))));
+                    let gen = ground.as_deref().map(|g| &*g.gen);
+                    let picked = (game.as_deref())
+                        .filter(|_| hit.is_none() && camp.is_none())
+                        .and_then(|game| pin_at(&game.0, spots, gen, &pin, (point, radius)));
+                    pin.set_if_neq(SelectedPin(picked));
                 }
             }
             PointerGesture::Drag { by } => {

@@ -43,8 +43,8 @@ use varif_core::trade::regard_words;
 use varif_core::{
     load_world_with_quests, mythos_words, read_factions_file, standing_name, trade_book, Beyond,
     Command, CrossingState, Distance, EquipSlot, Event, GameMinutes, GameSave, Itinerary,
-    Knowledge, MapCell, MapMark, MarkedSpot, PersonId, PlaceId, Skill, Spot, StableGood, Teacher, TimeMode, Tongue,
-    TravelMode, World, MAX_RANK, MAX_TIME_SCALE, MIN_TIME_SCALE,
+    Knowledge, MapCell, MapMark, MarkedSpot, PersonId, PlaceId, Skill, Spot, StableGood, Teacher,
+    TimeMode, Tongue, TravelMode, World, MAX_RANK, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
 const DEFAULT_DATA: &str = "data/world";

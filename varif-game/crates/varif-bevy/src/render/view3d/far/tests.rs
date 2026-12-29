@@ -412,3 +412,33 @@ fn a_level_mesh_leaves_its_hole_open_and_hangs_a_skirt() {
         .iter()
         .all(|&c| usize::from(c) < palette.swatches.len()));
 }
+
+/// The levels under a fast view leave no hole, nest like the others and meet
+/// without a crack, and the finest is coarser the faster the view goes.
+#[test]
+fn the_ground_under_a_fast_view_is_whole() {
+    let gen = slice_ground();
+    let centre = foci(&gen)[0];
+    let over = over_frames(centre, 3, 6);
+    assert_eq!(
+        over.iter().map(|f| f.level).collect::<Vec<_>>(),
+        [3, 4, 5, 6]
+    );
+    assert_eq!(over[0].hole_min, over[0].hole_max);
+    for pair in over.windows(2) {
+        assert_eq!(pair[1].hole_min, pair[0].outer_min);
+        assert_eq!(pair[1].hole_max, pair[0].outer_max);
+        assert_eq!(pair[1].drop_origin, pair[0].drop_origin);
+    }
+    let palette = Palette::bundled();
+    let colours = TerrainColours::new(&palette, &gen.maps.table);
+    let cache = Mutex::new(HeightCache::default());
+    let mesh = mesh_level(&over[0], &gen, &palette, &colours, &cache, Vec3::Y);
+    let quads = (LEVEL_QUADS * LEVEL_QUADS) as usize;
+    assert_eq!(mesh.positions.len(), quads * 4, "no hole and no skirt");
+
+    assert_eq!(over_level(50.0, 1.0, 11), 3);
+    assert_eq!(over_level(5_000.0, 1.0, 11), 6);
+    assert!(over_level(1_500.0, 1.0, 11) > over_level(300.0, 1.0, 11));
+    assert_eq!(over_level(5_000.0, 1.0, 4), 4, "no coarser than is drawn");
+}

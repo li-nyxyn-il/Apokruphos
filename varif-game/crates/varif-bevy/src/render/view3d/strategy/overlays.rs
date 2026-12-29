@@ -5,6 +5,7 @@ use super::*;
 /// Updates [`StrategyView::active`] and [`StrategyView::held`] from
 /// [`ActiveBubble`] and `MapOpen` (when [`LevelPlugin`] is present) or `Mode`, `MapOpen`, `PlaybackQueue` and `M` in standalone
 /// harnesses.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sync_strategy_active(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mode: Option<Res<State<Mode>>>,
@@ -13,6 +14,7 @@ pub(crate) fn sync_strategy_active(
     mut map_open: Option<ResMut<MapOpen>>,
     mut strategy: ResMut<StrategyView>,
     bubble: Option<Res<crate::game::level::ActiveBubble>>,
+    lapse: Option<Res<crate::render::view3d::time_lapse::TimeLapse>>,
 ) {
     let mode_val = mode.as_deref().map(|m| *m.get());
     let talking = world
@@ -24,7 +26,10 @@ pub(crate) fn sync_strategy_active(
     if let Some(dropped_in) = bubble.map(|b| b.is_dropped_in()) {
         let playing = !matches!(mode_val, Some(Mode::Title | Mode::Editor));
         let up = playing && map_open.as_deref().is_some_and(|open| open.0);
-        let away = playing && !dropped_in && (mode_val.is_some() || strategy.manual_open);
+        // Watched in the world, the way needs no map.
+        let watched = lapse.is_some_and(|lapse| lapse.is_moving());
+        let away =
+            playing && !watched && !dropped_in && (mode_val.is_some() || strategy.manual_open);
         // The relief is no sheet of parchment, so it takes the whole screen.
         let relief = dropped_in && up && !strategy.parchment;
         let next = StrategyView {
@@ -300,6 +305,7 @@ pub(super) fn token_meshes_for(ground: &Ground, meshes: &mut Assets<Mesh>) -> St
         place_normal: meshes.add(token("Sun Stone", PLACE_TOKEN_RADIUS_PX, 1.0)),
         place_selected: meshes.add(token("Star Gold", PLACE_TOKEN_RADIUS_PX * 1.25, 1.2)),
         camp: meshes.add(token("Sunset Orange", CAMP_TOKEN_RADIUS_PX, 1.3)),
+        mark: meshes.add(token("Dried Blood", PLACE_TOKEN_RADIUS_PX, 1.0)),
         party: meshes.add(token("Cloak Bright", PARTY_TOKEN_RADIUS_PX, 1.5)),
     }
 }

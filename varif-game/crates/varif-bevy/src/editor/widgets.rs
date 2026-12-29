@@ -6,8 +6,8 @@ use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::combat::{DamageKind, RangeBand, Weapon};
 use varif_core::{
-    Effect, EffectKind, EffectPayload, EquipSlot, Faction, FactionId, Item, ItemType, Knowledge, MapMark, MarkedSpot,
-    MapCell, Rarity,
+    Effect, EffectKind, EffectPayload, EquipSlot, Faction, FactionId, Item, ItemType, Knowledge,
+    MapCell, MapMark, MarkedSpot, Rarity,
 };
 
 /// A dropdown over a fixed list of choices.

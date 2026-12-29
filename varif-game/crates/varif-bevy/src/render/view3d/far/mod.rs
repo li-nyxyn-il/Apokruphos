@@ -39,6 +39,11 @@
 //!   shadow band. The sun is part of a level's build key, so a new sun
 //!   rebuilds the levels (their heights come from the cache).
 //!
+//! - **Over the country.** While a journey is watched as a time lapse
+//!   ([`super::time_lapse`]) the view outruns the near ground, so the levels
+//!   have no hole then and begin coarser ([`over_frames`]). Each new set is
+//!   built out of sight and shown all at once ([`Batch`]).
+//!
 //! Normals come from the flat heights, not the dropped ones, so a level's
 //! shading does not change when the drop origin moves. A level is rebuilt
 //! on a background task when its key changes, one new build a frame, and
@@ -49,6 +54,7 @@ use std::f32::consts::{FRAC_PI_4, SQRT_2, TAU};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::light::NotShadowCaster;
+use bevy::math::DVec2;
 use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
@@ -57,13 +63,14 @@ use varif_core::{
     SUB_STEPS,
 };
 
-use super::ground::{to_bevy_mesh, GroundOrigin};
+use super::ground::{to_bevy_mesh, Ground, GroundOrigin, TerrainMaterial, TerrainStream};
 use super::params::GroundView;
 use super::surface::{
     SurfaceLighting, PLACEHOLDER_SUN_DIR, SURFACE_FLAG_FAR_SHADOW, SURFACE_FLAG_SHADE_STEP,
     SURFACE_ID_GROUND, SURFACE_ID_SKIRT, SURFACE_ID_WATER,
 };
 use super::terrain::{TerrainColours, TerrainMesh, CELL_METRES};
+use super::time_lapse::TimeLapse;
 use crate::render::palette::Palette;
 use crate::settings::Settings;
 
@@ -209,6 +216,29 @@ pub fn frames(focus: WorldCell, near_radius: i32, levels: u32) -> Vec<LevelFrame
             frame
         })
         .collect()
+}
+
+/// How coarsely the drop origin is snapped in [`over_frames`], in cells (about
+/// 8 km): the levels change under a view that covers that in seconds, and
+/// from up there a few metres are not seen.
+pub const OVER_DROP_SNAP: i32 = 4096;
+
+/// The squares of levels `first` to `levels` for a view carried fast over
+/// the ground at `centre` ([`super::time_lapse`]): like [`frames`], but the
+/// finest has no hole, since there is no near ground under it.
+pub fn over_frames(centre: WorldCell, first: u32, levels: u32) -> Vec<LevelFrame> {
+    let drop_origin = (
+        snap(centre.x, OVER_DROP_SNAP),
+        snap(centre.y, OVER_DROP_SNAP),
+    );
+    let mut over = frames(centre, 0, levels).split_off(first as usize - 1);
+    for frame in &mut over {
+        frame.drop_origin = drop_origin;
+    }
+    if let Some(finest) = over.first_mut() {
+        (finest.hole_min, finest.hole_max) = (finest.centre, finest.centre);
+    }
+    over
 }
 
 /// How far the planet's curve sinks `cell` below the tangent plane at
@@ -580,7 +610,9 @@ pub fn mesh_level(
             } else {
                 0
             };
-            quad(&mut mesh, corners, normals, base, surface_id, flags, tex_layer);
+            quad(
+                &mut mesh, corners, normals, base, surface_id, flags, tex_layer,
+            );
         }
     }
     // The skirt round the hole: along each grid edge on the hole's border.
@@ -639,9 +671,33 @@ struct BuildKey {
 #[derive(Resource)]
 pub struct FarTerrain {
     drawn: Vec<Option<(BuildKey, Entity)>>,
-    building: Vec<Option<(BuildKey, Task<Vec<TerrainMesh>>)>>,
-    ready: Vec<Option<(BuildKey, Vec<TerrainMesh>)>>,
+    building: Vec<Option<(BuildKey, Task<Vec<Mesh>>)>>,
+    ready: Vec<Option<(BuildKey, Vec<Mesh>)>>,
     heights: Arc<Mutex<HeightCache>>,
+    /// The levels drawn have no hole for the near ground ([`over_frames`]).
+    over: bool,
+    /// The set of levels being built to take the place of all those drawn.
+    batch: Option<Batch>,
+    /// How long the last batch took, in seconds.
+    batch_seconds: f32,
+}
+
+/// A whole set of levels, built out of sight and shown all at once.
+struct Batch {
+    over: bool,
+    /// The cell it was built round.
+    centre: WorldCell,
+    parts: Vec<(BuildKey, Part)>,
+    seconds: f32,
+}
+
+/// One level of a [`Batch`].
+enum Part {
+    Building(Task<Vec<Mesh>>),
+    /// Spawned, but hidden.
+    Spawned(Entity),
+    /// The level drawn now will do.
+    Kept(Entity),
 }
 
 impl Default for FarTerrain {
@@ -651,6 +707,9 @@ impl Default for FarTerrain {
             building: Vec::new(),
             ready: Vec::new(),
             heights: Arc::new(Mutex::new(HeightCache::default())),
+            over: false,
+            batch: None,
+            batch_seconds: 1.0,
         }
     }
 }
@@ -661,9 +720,28 @@ impl FarTerrain {
         &self.heights
     }
 
+    /// The levels drawn have no hole for the near ground, so it must not be
+    /// seen.
+    pub fn is_over(&self) -> bool {
+        self.over
+    }
+
+    /// The finest level drawn at `cell`, and where the curvature of what is
+    /// drawn is measured from.
+    pub fn level_at(&self, cell: WorldCell) -> Option<(u32, (i32, i32))> {
+        let mut frames = self.drawn.iter().flatten().map(|(key, _)| &key.frame);
+        let frame = frames.find(|frame| {
+            (frame.outer_min.0..frame.outer_max.0).contains(&cell.x)
+                && (frame.outer_min.1..frame.outer_max.1).contains(&cell.y)
+        })?;
+        Some((frame.level, frame.drop_origin))
+    }
+
     /// Whether every level is drawn and no newer one is being built.
     pub fn is_settled(&self) -> bool {
-        !self.drawn.is_empty()
+        !self.over
+            && self.batch.is_none()
+            && !self.drawn.is_empty()
             && self.drawn.iter().all(Option::is_some)
             && self.building.iter().all(Option::is_none)
             && self.ready.iter().all(Option::is_none)
@@ -719,6 +797,217 @@ fn swaps(
         .collect()
 }
 
+/// Starts building a level on a background task.
+fn build_level(key: BuildKey, sun_dir: Vec3, ground: &Ground, far: &FarTerrain) -> Task<Vec<Mesh>> {
+    let (gen, palette, colours, heights) = (
+        ground.gen.clone(),
+        ground.palette.clone(),
+        ground.colours.clone(),
+        far.heights.clone(),
+    );
+    AsyncComputeTaskPool::get().spawn(async move {
+        let frame = key.frame;
+        let tile = level_reach(frame.level) * 2.0 / LEVEL_TILES as f32;
+        mesh_level(&frame, &gen, &palette, &colours, &heights, sun_dir)
+            .tiles(tile)
+            .iter()
+            .map(|tile| to_bevy_mesh(tile, &palette))
+            .collect()
+    })
+}
+
+/// Puts a built level into the world.
+fn spawn_level(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    material: &TerrainMaterial,
+    (frame, origin): (LevelFrame, GroundOrigin),
+    (tiles, visibility): (Vec<Mesh>, Visibility),
+) -> Entity {
+    commands
+        .spawn((
+            Transform::from_translation(level_position(&frame, origin)),
+            visibility,
+            FarLevel(frame),
+        ))
+        .with_children(|level| {
+            for tile in tiles {
+                level.spawn((
+                    Mesh3d(meshes.add(tile)),
+                    MeshMaterial3d(material.0.clone()),
+                    Transform::default(),
+                    // Its shadows are baked, and its coarse ground
+                    // would shade the near ground it lies under.
+                    NotShadowCaster,
+                ));
+            }
+        })
+        .id()
+}
+
+/// The finest level drawn under a view going `speed` metres a second, when a
+/// batch takes `seconds` to build: fine enough to look like ground, and coarse
+/// enough that the view does not run off it before the next is there.
+fn over_level(speed: f32, seconds: f32, levels: u32) -> u32 {
+    let coarsest = OVER_LEVELS.1.min(levels);
+    (OVER_LEVELS.0.min(coarsest)..coarsest)
+        .find(|&level| level_reach(level) * 0.5 > speed * seconds * 1.5)
+        .unwrap_or(coarsest)
+}
+
+/// The finest and the coarsest that the finest level under a fast view may be.
+/// PLACEHOLDER.
+const OVER_LEVELS: (u32, u32) = (3, 6);
+
+/// How close two suns are, as the cosine between them, for a level's far
+/// shadows to do for both while the view goes by.
+const SAME_SUN: f32 = 0.995;
+
+/// Sees to the set of levels that takes the place of all those drawn, while
+/// the view is carried over the country ([`super::time_lapse`]) and as it comes
+/// down. True while it has the far terrain to itself.
+fn stream_batches(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    far: &mut FarTerrain,
+    sight: &BatchSight,
+) -> bool {
+    let BatchSight {
+        ground,
+        material,
+        origin,
+        stream,
+        lapse,
+        centre,
+        near_radius,
+        levels,
+        sun_dir,
+        dt,
+    } = *sight;
+    let wants_over = lapse.is_some_and(TimeLapse::wants_over);
+    if !wants_over && !far.over && far.batch.is_none() {
+        return false;
+    }
+    if let Some(batch) = far.batch.as_mut() {
+        batch.seconds += dt;
+        // One level a frame goes to the graphics card.
+        let mut spawned = false;
+        for (key, part) in &mut batch.parts {
+            let Part::Building(task) = part else {
+                continue;
+            };
+            if spawned {
+                break;
+            }
+            if let Some(tiles) = check_ready(task) {
+                let place = (key.frame, origin);
+                let hidden = (tiles, Visibility::Hidden);
+                *part = Part::Spawned(spawn_level(commands, meshes, material, place, hidden));
+                spawned = true;
+            }
+        }
+        let built = |(_, part): &(BuildKey, Part)| !matches!(part, Part::Building(_));
+        // The near ground must be there to fill the hole.
+        let filled = batch.over
+            || stream.is_some_and(|s| s.streamer.is_ringed(batch.centre.chunk(), near_radius));
+        if !spawned && filled && batch.parts.iter().all(built) {
+            let batch = far.batch.take().expect("there is a batch");
+            far.batch_seconds = batch.seconds;
+            far.over = batch.over;
+            let mut old: Vec<Entity> = far.drawn.drain(..).flatten().map(|(_, e)| e).collect();
+            far.drawn.resize_with(levels as usize, || None);
+            for (key, part) in batch.parts {
+                let entity = match part {
+                    Part::Building(_) => continue,
+                    Part::Spawned(entity) => {
+                        commands.entity(entity).insert(Visibility::Inherited);
+                        entity
+                    }
+                    Part::Kept(entity) => {
+                        old.retain(|&e| e != entity);
+                        entity
+                    }
+                };
+                if let Some(slot) = far.drawn.get_mut(key.frame.level as usize - 1) {
+                    *slot = Some((key, entity));
+                }
+            }
+            for entity in old {
+                commands.entity(entity).despawn();
+            }
+        }
+        return true;
+    }
+    let frames = if wants_over {
+        let lapse = lapse.expect("it wants the coarse ground");
+        let velocity = lapse.velocity();
+        let speed = velocity.length() as f32 * CELL_METRES;
+        // No further on than the way goes.
+        let left = lapse.to().map_or(0.0, |to| {
+            lapse.at().distance(DVec2::new(to.x.into(), to.y.into()))
+        });
+        let on = (velocity * f64::from(far.batch_seconds) * 1.3).clamp_length_max(left);
+        let first = over_level(speed, far.batch_seconds, levels);
+        let at = (lapse.at() + on).round().as_ivec2();
+        let frames = over_frames(WorldCell::new(at.x, at.y), first, levels);
+        // The levels drawn will do until the view is well on its way across
+        // the finest of them.
+        let finest = far.drawn.iter().flatten().next().map(|(key, _)| key.frame);
+        if let (true, Some(finest)) = (far.over, finest) {
+            let here = finest.centre;
+            let off = DVec2::new(here.0.into(), here.1.into()).distance(at.as_dvec2());
+            let reach = f64::from(level_reach(finest.level) / CELL_METRES);
+            if off < reach * 0.3 && finest.level <= first {
+                return true;
+            }
+        }
+        (frames, WorldCell::new(at.x, at.y))
+    } else {
+        (frames(centre, near_radius, levels), centre)
+    };
+    let (frames, round) = frames;
+    let sun = sun_dir.to_array().map(f32::to_bits);
+    let parts = frames
+        .into_iter()
+        .map(|frame| {
+            let key = BuildKey { frame, sun };
+            let same = far.drawn.iter().flatten().find(|(drawn, _)| {
+                let was = Vec3::from_array(drawn.sun.map(f32::from_bits));
+                drawn.frame == frame && was.dot(sun_dir) > SAME_SUN
+            });
+            match same {
+                Some(&(key, entity)) => (key, Part::Kept(entity)),
+                None => (key, Part::Building(build_level(key, sun_dir, ground, far))),
+            }
+        })
+        .collect();
+    // Anything half built was for the view as it was.
+    far.building.iter_mut().for_each(|slot| *slot = None);
+    far.ready.iter_mut().for_each(|slot| *slot = None);
+    far.batch = Some(Batch {
+        over: wants_over,
+        centre: round,
+        parts,
+        seconds: 0.0,
+    });
+    true
+}
+
+/// What [`stream_batches`] goes by.
+struct BatchSight<'a> {
+    ground: &'a Ground,
+    material: &'a TerrainMaterial,
+    origin: GroundOrigin,
+    stream: Option<&'a TerrainStream>,
+    lapse: Option<&'a TimeLapse>,
+    /// Where the near ground is.
+    centre: WorldCell,
+    near_radius: i32,
+    levels: u32,
+    sun_dir: Vec3,
+    dt: f32,
+}
+
 /// Rebuilds the levels whose square or sun has changed, one new build a
 /// frame, and swaps each in when it is ready: at once when it has the
 /// drawn levels' drop origin, and all together once every level is ready
@@ -729,6 +1018,7 @@ pub(crate) fn stream_far_terrain(
     far: Option<ResMut<FarTerrain>>,
     lighting: Option<Res<SurfaceLighting>>,
     settings: Res<Settings>,
+    (lapse, time): (Option<Res<TimeLapse>>, Option<Res<Time>>),
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let GroundView {
@@ -746,6 +1036,28 @@ pub(crate) fn stream_far_terrain(
     let far = &mut *far;
     let graphics = settings.graphics();
     let levels = graphics.far_levels as usize;
+    let sun_dir = lighting.map_or(PLACEHOLDER_SUN_DIR.normalize(), |l| l.sun_dir);
+    let near_radius = (stream.as_ref())
+        .and_then(|stream| stream.near_radius)
+        .unwrap_or(graphics.near_radius);
+    let centre = (lapse.as_deref())
+        .and_then(TimeLapse::ground_cell)
+        .unwrap_or(focus.cell);
+    let sight = BatchSight {
+        ground: &ground,
+        material: &material,
+        origin: *origin,
+        stream: stream.as_deref(),
+        lapse: lapse.as_deref(),
+        centre,
+        near_radius,
+        levels: graphics.far_levels,
+        sun_dir,
+        dt: time.map_or(0.0, |time| time.delta_secs()),
+    };
+    if stream_batches(&mut commands, &mut meshes, far, &sight) {
+        return;
+    }
     // The levels past a render distance just made shorter.
     for (_, level) in far.drawn.drain(levels.min(far.drawn.len())..).flatten() {
         commands.entity(level).despawn();
@@ -764,12 +1076,8 @@ pub(crate) fn stream_far_terrain(
         far.building[level] = None;
         far.ready[level] = Some((key, mesh));
     }
-    let sun_dir = lighting.map_or(PLACEHOLDER_SUN_DIR.normalize(), |l| l.sun_dir);
     let sun = sun_dir.to_array().map(f32::to_bits);
-    let near_radius = stream
-        .and_then(|stream| stream.near_radius)
-        .unwrap_or(graphics.near_radius);
-    let wanted: Vec<BuildKey> = frames(focus.cell, near_radius, graphics.far_levels)
+    let wanted: Vec<BuildKey> = frames(centre, near_radius, graphics.far_levels)
         .into_iter()
         .map(|frame| BuildKey { frame, sun })
         .collect();
@@ -793,25 +1101,9 @@ pub(crate) fn stream_far_terrain(
                 let Some((key, tiles)) = far.ready[level].take() else {
                     continue;
                 };
-                let entity = commands
-                    .spawn((
-                        Transform::from_translation(level_position(&key.frame, *origin)),
-                        Visibility::default(),
-                        FarLevel(key.frame),
-                    ))
-                    .with_children(|level| {
-                        for tile in &tiles {
-                            level.spawn((
-                                Mesh3d(meshes.add(to_bevy_mesh(tile, &ground.palette))),
-                                MeshMaterial3d(material.0.clone()),
-                                Transform::default(),
-                                // Its shadows are baked, and its coarse ground
-                                // would shade the near ground it lies under.
-                                NotShadowCaster,
-                            ));
-                        }
-                    })
-                    .id();
+                let place = (key.frame, *origin);
+                let shown = (tiles, Visibility::Inherited);
+                let entity = spawn_level(&mut commands, &mut meshes, &material, place, shown);
                 if let Some((_, old)) = far.drawn[level].replace((key, entity)) {
                     commands.entity(old).despawn();
                 }
@@ -826,17 +1118,7 @@ pub(crate) fn stream_far_terrain(
         {
             continue;
         }
-        let (gen, palette, colours, heights) = (
-            ground.gen.clone(),
-            ground.palette.clone(),
-            ground.colours.clone(),
-            far.heights.clone(),
-        );
-        let frame = key.frame;
-        let task = AsyncComputeTaskPool::get().spawn(async move {
-            let tile = level_reach(frame.level) * 2.0 / LEVEL_TILES as f32;
-            mesh_level(&frame, &gen, &palette, &colours, &heights, sun_dir).tiles(tile)
-        });
+        let task = build_level(key, sun_dir, &ground, far);
         far.building[level] = Some((key, task));
         break;
     }

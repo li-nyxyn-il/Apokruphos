@@ -826,6 +826,82 @@ fn the_held_map_picks_a_place_and_inks_the_way() {
     assert_eq!(count::<ParchmentRouteLine>(&mut app), 0);
 }
 
+/// A tap where there is no place puts a pin there to travel to, and nothing is
+/// left on the map unless it is kept. A mark is picked by a tap and rubbed out.
+#[test]
+fn a_tap_on_open_country_pins_it_and_marks_come_and_go() {
+    use crate::game::marks::{Pin, SelectedPin};
+    let mut app = strategy_app(1920, 1080);
+    app.world_mut().write_message(HudAction::ToggleMap);
+    for _ in 0..8 {
+        app.update();
+    }
+    app.world_mut().resource_mut::<StrategyView>().zoom = StrategyZoom::Close;
+    app.update();
+    let spots = app.world().resource::<StrategySpots>().clone();
+    let party = app.world().resource::<StrategyView>().centre;
+    let gen = app.world().resource::<Ground>().gen.clone();
+    let world = app.world().resource::<GameWorld>().0.clone();
+    let lonely = |at: Vec2| spots.0.iter().all(|spot| spot.distance(at) > 12.0);
+    let point = (0..16)
+        .map(|i| party + Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0) * 16.0)
+        .find(|&at| {
+            let cell = map_point_to_cell(at);
+            lonely(at) && varif_core::way_across(&world, &gen, cell).is_some_and(|w| !w.short)
+        })
+        .expect("open country near the party");
+    let tap = |app: &mut App, point: Vec2| {
+        let at = window_at(app, point);
+        app.world_mut().write_message(PointerGesture::Tap { at });
+        app.update();
+        app.update();
+        app.world().resource::<SelectedPin>().0.clone()
+    };
+    let press = |app: &mut App, action: HudAction| {
+        app.world_mut().write_message(action);
+        app.update();
+        app.update();
+    };
+    let marks = |app: &App| app.world().resource::<GameWorld>().0.known.marks.len();
+
+    let Some(Pin::Point { cell, name }) = tap(&mut app, point) else {
+        panic!("a pin where the tap fell");
+    };
+    assert!(world_cell_to_map(cell).distance(point) < 1.0);
+    assert!(name.contains(" of "), "{name}");
+    assert_eq!(marks(&app), 0);
+    assert_eq!(count::<DrawnPin>(&mut app), 4, "one cross on its paper");
+    let way = app.world().resource::<MapRoute>().way.clone();
+    let way = way.expect("a way with no road");
+    assert_eq!(way.across, Some(false));
+    assert!(way.points[0].distance(party) < 2.0);
+    assert!(way.points.last().unwrap().distance(point) < 1.0);
+    let words = hud_string(&mut app);
+    assert!(words.contains("across country"), "{words}");
+
+    // Tapped again it is gone, and nothing was kept.
+    assert_eq!(tap(&mut app, point), None);
+    assert_eq!(count::<DrawnPin>(&mut app), 0);
+
+    tap(&mut app, point);
+    press(&mut app, HudAction::KeepMark);
+    assert_eq!(marks(&app), 1);
+    let falls = first_leg().find_place("falls").unwrap();
+    app.world_mut().resource_mut::<StrategyView>().centre = spots.of(falls);
+    tap(&mut app, spots.of(falls));
+    assert_eq!(app.world().resource::<SelectedPlace>().0, Some(falls));
+    assert_eq!(app.world().resource::<SelectedPin>().0, None);
+    assert_eq!(count::<DrawnPin>(&mut app), 4, "the mark stays");
+
+    app.world_mut().resource_mut::<StrategyView>().centre = party;
+    assert!(matches!(tap(&mut app, point), Some(Pin::Mark(_))));
+    assert_eq!(app.world().resource::<SelectedPlace>().0, None);
+    press(&mut app, HudAction::RubOut);
+    assert_eq!(marks(&app), 0);
+    assert_eq!(app.world().resource::<SelectedPin>().0, None);
+    assert_eq!(count::<DrawnPin>(&mut app), 0);
+}
+
 /// The planned way is as long as the roads it takes: from a town, from
 /// partway along a road, and back the way the party came.
 #[test]

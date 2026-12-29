@@ -110,9 +110,12 @@ impl Ground<'_> {
     fn at(&self, cell: WorldCell) -> Option<Terrain> {
         let m = cell.map_cell();
         match self.gen.field().terrain(m) {
-            Some(Terrain::Road) => {
-                Some(self.gen.maps.biome_at(cell).map_or(Terrain::Rough, biome_terrain))
-            }
+            Some(Terrain::Road) => Some(
+                self.gen
+                    .maps
+                    .biome_at(cell)
+                    .map_or(Terrain::Rough, biome_terrain),
+            ),
             None if m == self.home => Some(Terrain::Rough),
             terrain => terrain,
         }
