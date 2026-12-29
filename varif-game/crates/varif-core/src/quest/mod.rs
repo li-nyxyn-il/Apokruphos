@@ -25,6 +25,7 @@ use crate::command::{CommandError, Event};
 use crate::dialogue::{Action, Condition, Node, Topic};
 use crate::faction::{FactionId, FactionKind, RoleId};
 use crate::ids::PersonId;
+use crate::marks::MarkedSpot;
 use crate::region::RegionId;
 use crate::world::World;
 
@@ -437,6 +438,9 @@ pub enum Trigger {
     JoinedFaction(FactionId),
     /// Event: the player left the faction.
     LeftFaction(FactionId),
+    /// State: the party is in open country within `cells` of the spot (2 m
+    /// each), marked on the map or not ([`crate::World::near_spot`]).
+    ReachedSpot { at: MarkedSpot, cells: u32 },
     /// Event: the player formed a faction (of this kind, when given).
     FormedFaction(Option<FactionKind>),
     /// Event: the player took the role in the faction.
@@ -503,6 +507,7 @@ impl Trigger {
             Trigger::EnteredSite { .. } => "Entered site",
             Trigger::EnteredRegion(_) => "Entered region",
             Trigger::AtPlace(_) => "Is at place",
+            Trigger::ReachedSpot { .. } => "Is near spot in the wild",
             Trigger::Killed { .. } => "Killed",
             Trigger::Attacked { .. } => "Attacked",
             Trigger::Recruited(_) => "Recruited",

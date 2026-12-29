@@ -87,6 +87,7 @@ impl World {
                     | Command::Use { .. }
                     | Command::Drop { .. }
                     | Command::Reveal { .. }
+                    | Command::Unmark { .. }
                     | Command::SetCrossingState { .. }
                     | Command::SetSchedule { .. }
                     | Command::JoinFaction { .. }
@@ -219,6 +220,7 @@ impl World {
             Command::Drop { item, count } => self.drop_item(item, count),
             Command::Use { item } => self.use_item(item),
             Command::Reveal { knowledge } => self.learn(&knowledge, RevealSource::Direct),
+            Command::Unmark { key } => self.unmark(&key),
             Command::SetCrossingState { crossing, state } => {
                 self.set_crossing_state(crossing, state)
             }

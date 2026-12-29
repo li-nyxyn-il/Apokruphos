@@ -232,6 +232,7 @@ pub(crate) fn check_action(action: &Action, factions: &[FactionId]) -> Result<()
             .check_pack()
             .map_err(|error| TreeProblem::BadGrantedItem(error.to_string())),
         Action::Reveal(knowledge) => check_knowledge(knowledge),
+        Action::Unmark(key) => blank(key, "a mark's key"),
         Action::AssignRole { faction, .. }
         | Action::RemoveRole { faction, .. }
         | Action::PardonCrimes(faction)

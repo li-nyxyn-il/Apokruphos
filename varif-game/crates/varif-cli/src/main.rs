@@ -43,7 +43,7 @@ use varif_core::trade::regard_words;
 use varif_core::{
     load_world_with_quests, mythos_words, read_factions_file, standing_name, trade_book, Beyond,
     Command, CrossingState, Distance, EquipSlot, Event, GameMinutes, GameSave, Itinerary,
-    Knowledge, MapCell, PersonId, PlaceId, Skill, Spot, StableGood, Teacher, TimeMode, Tongue,
+    Knowledge, MapCell, MapMark, MarkedSpot, PersonId, PlaceId, Skill, Spot, StableGood, Teacher, TimeMode, Tongue,
     TravelMode, World, MAX_RANK, MAX_TIME_SCALE, MIN_TIME_SCALE,
 };
 
@@ -165,8 +165,11 @@ Commands:
                   tell the player of a crossing, as a guide or a map would
   reveal area <x> <y> <x> <y>
                   mark the map cells between two corners explored
-  known           list the crossings the player knows, and how many map
-                  cells they have explored
+  reveal mark <key> <x> <y> <name>
+                  mark a map cell on the player's map
+  unmark <key>    take a mark off the player's map
+  known           list the crossings the player knows, how many map
+                  cells they have explored and what they have marked
   crossings       list the crossings on the roads and the state of each
   crossing <key> <state>
                   set a crossing intact, damaged, destroyed or closed
@@ -762,6 +765,7 @@ fn run_line(
             }
         }
         "reveal" => reveal(world, rest),
+        "unmark" => unmark(world, rest),
         "known" => known(world),
         "crossings" => crossings(world),
         "crossing" => set_crossing(world, rest),

@@ -413,9 +413,12 @@ pub enum Action {
     GoHome {
         person: Option<String>,
     },
-    /// Tells the player of a crossing or an area of the map. The event
-    /// names this NPC as the source.
+    /// Tells the player of a crossing or an area of the map, or marks a
+    /// point on it. The event names this NPC as the source.
     Reveal(Knowledge),
+    /// Takes the mark with this key off the player's map. Nothing happens if
+    /// the player took it off first.
+    Unmark(String),
     SetRecruitable(bool),
     SetFlag(String),
     ClearFlag(String),

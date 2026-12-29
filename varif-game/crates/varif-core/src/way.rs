@@ -17,6 +17,7 @@
 //! `ASSUMPTION`: the straight line nearby ignores the lie of the ground, as
 //! fast travel over the macro field does inside a map cell.
 
+use crate::across::cross;
 use crate::bubble::{line_ends, lines_at, party_cell, RoadTrack, WorldGen};
 use crate::command::{Command, CommandError, Event};
 use crate::ids::PlaceId;
@@ -317,21 +318,10 @@ fn go_toward(
         if left(world) == 0 {
             return Ok(events);
         }
-        let stepped = world.apply(Command::StepOffRoad {
-            cell: leg.cell,
-            quarters: leg.quarters,
-            terrain: leg.terrain,
-        });
-        match stepped {
-            Ok(stepped) => {
-                let stopped = stepped
-                    .iter()
-                    .any(|e| matches!(e, Event::RoadEncounter { .. } | Event::FightBegan { .. }));
-                events.extend(stepped);
-                if stopped || world.fight.is_some() {
-                    return Ok(events);
-                }
-            }
+        let from = world.off_road.map_or(leg.cell, |off| off.cell);
+        match cross(world, from, *leg, &mut events, false) {
+            Ok(false) => {}
+            Ok(true) => return Ok(events),
             Err(error) if events.is_empty() => return Err(error),
             Err(_) => return Ok(events),
         }

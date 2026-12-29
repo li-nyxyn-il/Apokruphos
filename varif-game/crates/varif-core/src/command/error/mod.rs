@@ -92,6 +92,10 @@ pub enum CommandError {
     CompanyApart,
     /// A crossing to reveal has a blank key.
     BlankCrossing,
+    /// A mark on the map with no key or no name.
+    BlankMark,
+    /// No mark on the player's map has this key.
+    UnknownMark(String),
     /// An area to reveal is wider or taller than [`MAX_AREA_SIDE`] cells.
     AreaTooLarge,
     /// No crossing has this key.
@@ -476,6 +480,8 @@ impl fmt::Display for CommandError {
             | CommandError::CompanyApart
             | CommandError::NotFollowing
             | CommandError::BlankCrossing
+            | CommandError::BlankMark
+            | CommandError::UnknownMark { .. }
             | CommandError::UnknownCrossing { .. }
             | CommandError::CrossingClosed { .. }
             | CommandError::Overloaded { .. }

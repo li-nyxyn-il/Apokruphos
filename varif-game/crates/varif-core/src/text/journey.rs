@@ -460,6 +460,14 @@ pub(super) fn camp_line(world: &World, event: &Event) -> String {
             "You learn of the crossing {crossing}{}.",
             reveal_source(world, source)
         ),
+        Event::PlaceMarked { name, source, .. } => format!(
+            "{name} is marked on your map{}.",
+            reveal_source(world, source)
+        ),
+        Event::MarkRemoved { name, .. } => format!("{name} is rubbed off your map."),
+        Event::CrossedCountry { time, .. } => {
+            format!("The party crosses open country for {time}.")
+        }
         Event::AreaRevealed {
             from,
             to,

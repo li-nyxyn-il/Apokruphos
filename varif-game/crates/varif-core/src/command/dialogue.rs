@@ -418,6 +418,7 @@ impl World {
                 };
                 self.learn(knowledge, source)
             }
+            Action::Unmark(key) => Ok(self.unmark(key).unwrap_or_default()),
             Action::TeachLitany => {
                 let npc = npc()?;
                 if !self.knows_litany(npc) {

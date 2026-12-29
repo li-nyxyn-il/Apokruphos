@@ -11,7 +11,7 @@ use std::hash::Hash;
 use varif_core::combat::Severity;
 use varif_core::{Action, Faction, FactionId, Reason, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 49] = [
+const NAMES: [&str; 50] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -61,6 +61,7 @@ const NAMES: [&str; 49] = [
     "Change why a companion follows",
     "A companion goes on alone",
     "A companion goes home",
+    "Take a mark off the map",
 ];
 
 /// Which variant this is, as an index into [`NAMES`].
@@ -115,6 +116,7 @@ fn variant_index(action: &Action) -> usize {
         Action::SetReason { .. } => 46,
         Action::GoOnAlone { .. } => 47,
         Action::GoHome { .. } => 48,
+        Action::Unmark(_) => 49,
     }
 }
 
@@ -143,6 +145,7 @@ pub fn default_of(index: usize) -> Action {
         9 => Action::ClearFlag(String::new()),
         10 => Action::WriteJournal("ASSUMPTION: journal entry to be written".to_string()),
         12 => Action::Dismiss,
+        49 => Action::Unmark(String::new()),
         13 => Action::Reveal(new_knowledge()),
         14 => Action::AssignRole {
             faction: FactionId::ECUMENCI,
@@ -327,6 +330,7 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
         Action::SetFlag(text) | Action::ClearFlag(text) => name_field(ui, text, "flag"),
         Action::WriteJournal(text) => name_field(ui, text, "journal text"),
         Action::Reveal(knowledge) => knowledge_editor(ui, knowledge),
+        Action::Unmark(key) => name_field(ui, key, "key of the mark"),
         Action::AssignRole { faction, role } | Action::RemoveRole { faction, role } => {
             faction_combo(ui, "role_faction", faction, factions);
             role_combo(ui, "role", role, faction, factions);

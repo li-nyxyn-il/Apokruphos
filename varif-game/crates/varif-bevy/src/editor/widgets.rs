@@ -6,7 +6,7 @@ use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::combat::{DamageKind, RangeBand, Weapon};
 use varif_core::{
-    Effect, EffectKind, EffectPayload, EquipSlot, Faction, FactionId, Item, ItemType, Knowledge,
+    Effect, EffectKind, EffectPayload, EquipSlot, Faction, FactionId, Item, ItemType, Knowledge, MapMark, MarkedSpot,
     MapCell, Rarity,
 };
 
@@ -189,33 +189,76 @@ fn switch_payload(old: EffectPayload, to: usize) -> EffectPayload {
 /// What a new reveal or knowledge condition starts as: a crossing with no
 /// key yet.
 pub fn new_knowledge() -> Knowledge {
-    knowledge_of_kind(false)
+    knowledge_of_kind(0)
 }
 
-fn knowledge_of_kind(area: bool) -> Knowledge {
-    if area {
-        Knowledge::Area {
-            from: MapCell::new(0, 0),
-            to: MapCell::new(0, 0),
-        }
-    } else {
-        Knowledge::Crossing(String::new())
+/// What each kind of [`Knowledge`] is called in the picker.
+const KNOWLEDGE_KINDS: [&str; 3] = ["crossing", "area", "mark"];
+
+/// Which of [`KNOWLEDGE_KINDS`] this is.
+fn knowledge_kind(knowledge: &Knowledge) -> usize {
+    match knowledge {
+        Knowledge::Crossing(_) => 0,
+        Knowledge::Area { .. } => 1,
+        Knowledge::Mark(_) => 2,
     }
 }
 
-/// Edits what a reveal or a knowledge condition names: a crossing by its
-/// key, or an area of the map by two corners (map cells, column then row).
-pub fn knowledge_editor(ui: &mut egui::Ui, knowledge: &mut Knowledge) {
-    let was_area = matches!(knowledge, Knowledge::Area { .. });
-    let mut area = was_area;
-    egui::ComboBox::from_id_salt("knowledge_kind")
-        .selected_text(if area { "area" } else { "crossing" })
+fn knowledge_of_kind(kind: usize) -> Knowledge {
+    match kind {
+        1 => Knowledge::Area {
+            from: MapCell::new(0, 0),
+            to: MapCell::new(0, 0),
+        },
+        2 => Knowledge::Mark(MapMark {
+            key: String::new(),
+            name: String::new(),
+            at: MarkedSpot::Map(MapCell::new(0, 0)),
+        }),
+        _ => Knowledge::Crossing(String::new()),
+    }
+}
+
+/// Edits a spot of the world: a pixel of the strategic map, or one cell.
+pub fn spot_editor(ui: &mut egui::Ui, at: &mut MarkedSpot) {
+    let was_map = matches!(at, MarkedSpot::Map(_));
+    let mut map = was_map;
+    egui::ComboBox::from_id_salt("spot_kind")
+        .selected_text(if map { "map cell" } else { "world cell" })
         .show_ui(ui, |ui| {
-            ui.selectable_value(&mut area, false, "crossing");
-            ui.selectable_value(&mut area, true, "area");
+            ui.selectable_value(&mut map, true, "map cell");
+            ui.selectable_value(&mut map, false, "world cell");
         });
-    if area != was_area {
-        *knowledge = knowledge_of_kind(area);
+    if map != was_map {
+        *at = if map {
+            MarkedSpot::Map(at.cell().map_cell())
+        } else {
+            MarkedSpot::Cell(at.cell())
+        };
+    }
+    let (x, y) = match at {
+        MarkedSpot::Map(cell) => (&mut cell.x, &mut cell.y),
+        MarkedSpot::Cell(cell) => (&mut cell.x, &mut cell.y),
+    };
+    ui.add(egui::DragValue::new(x));
+    ui.add(egui::DragValue::new(y));
+}
+
+/// Edits what a reveal or a knowledge condition names: a crossing by its
+/// key, an area of the map by two corners (map cells, column then row), or a
+/// mark on the map by its key, name and spot.
+pub fn knowledge_editor(ui: &mut egui::Ui, knowledge: &mut Knowledge) {
+    let was = knowledge_kind(knowledge);
+    let mut kind = was;
+    egui::ComboBox::from_id_salt("knowledge_kind")
+        .selected_text(KNOWLEDGE_KINDS[kind])
+        .show_ui(ui, |ui| {
+            for (index, name) in KNOWLEDGE_KINDS.into_iter().enumerate() {
+                ui.selectable_value(&mut kind, index, name);
+            }
+        });
+    if kind != was {
+        *knowledge = knowledge_of_kind(kind);
     }
     match knowledge {
         Knowledge::Crossing(key) => {
@@ -228,6 +271,11 @@ pub fn knowledge_editor(ui: &mut egui::Ui, knowledge: &mut Knowledge) {
             ui.label("to");
             ui.add(egui::DragValue::new(&mut to.x));
             ui.add(egui::DragValue::new(&mut to.y));
+        }
+        Knowledge::Mark(mark) => {
+            ui.add(egui::TextEdit::singleline(&mut mark.key).hint_text("key of the mark"));
+            ui.add(egui::TextEdit::singleline(&mut mark.name).hint_text("name on the map"));
+            spot_editor(ui, &mut mark.at);
         }
     }
 }
@@ -501,7 +549,9 @@ mod tests {
 
         // What the editor starts a new reveal, effect and item from.
         assert_eq!(new_knowledge(), Knowledge::Crossing(String::new()));
-        assert!(matches!(knowledge_of_kind(true), Knowledge::Area { .. }));
+        for kind in 0..KNOWLEDGE_KINDS.len() {
+            assert_eq!(knowledge_kind(&knowledge_of_kind(kind)), kind);
+        }
         assert_eq!(new_effect().kind, EffectKind::Consumed);
         let item = new_item();
         assert_eq!((item.item_type, item.count), (ItemType::Goods, 1));

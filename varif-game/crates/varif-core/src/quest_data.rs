@@ -13,6 +13,7 @@ use crate::command::Event;
 use crate::data::{check_choice, check_condition, check_topics, DataError, TreeProblem};
 use crate::dialogue::{Action, Choice, Condition, Node, TopicPlace};
 use crate::faction::{FactionId, RoleId};
+use crate::knowledge::Knowledge;
 use crate::quest::{
     minutes_at, parse_quest_file, QuestDef, QuestDialogue, Start, Trigger, Who, BACK,
 };
@@ -437,7 +438,11 @@ pub fn quest_warnings(world: &World, quest: &QuestDef) -> Vec<String> {
     if let Start::On(trigger) = &quest.start {
         let state_only = matches!(
             trigger,
-            Trigger::AtPlace(_) | Trigger::Has { .. } | Trigger::When(_) | Trigger::Date { .. }
+            Trigger::AtPlace(_)
+                | Trigger::ReachedSpot { .. }
+                | Trigger::Has { .. }
+                | Trigger::When(_)
+                | Trigger::Date { .. }
         );
         if state_only && world.clone().quest_start_holds(trigger) {
             out.push("the start trigger holds at the start of the game; use AtStart".into());
@@ -506,6 +511,7 @@ impl World {
     fn quest_start_holds(&self, trigger: &Trigger) -> bool {
         match trigger {
             Trigger::AtPlace(place) => self.place(self.party_at).is_some_and(|p| &p.key == place),
+            Trigger::ReachedSpot { at, cells } => self.near_spot(*at, *cells),
             Trigger::Has { item, count } => self.player_holds(item) >= *count,
             Trigger::When(condition) => condition.holds_for(self, None),
             Trigger::Date { date, hour } => self.absolute_minute() >= minutes_at(*date, *hour),
@@ -627,6 +633,11 @@ impl<'a> Refs<'a> {
                 }
             }
             Trigger::Killed { who, .. } | Trigger::Attacked { who, .. } => self.who(who),
+            Trigger::ReachedSpot { at, .. } => {
+                if !crate::space::on_the_map(at.cell().map_cell()) {
+                    self.problems.push("a spot to reach is off the map".into());
+                }
+            }
             Trigger::Has { item, .. } | Trigger::Acquired(item) => {
                 self.blank(item, "an item's name")
             }
@@ -768,6 +779,12 @@ impl<'a> Refs<'a> {
                             "\"{person}\" has no topic \"{topic}\" in the quest \"{quest}\""
                         ));
                     }
+                }
+            }
+            Action::Reveal(Knowledge::Mark(mark)) => {
+                if !crate::space::on_the_map(mark.at.cell().map_cell()) {
+                    self.problems
+                        .push(format!("the mark \"{}\" is off the map", mark.key));
                 }
             }
             Action::StartTale {
