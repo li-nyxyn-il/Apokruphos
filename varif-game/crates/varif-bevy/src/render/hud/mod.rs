@@ -18,7 +18,7 @@ use crate::game::camp_plan::CampPlan;
 use crate::game::marks::{Pin, SelectedPin};
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::{
-    perform_actions, HudAction, MapOpen, NoRoomAt, OpenPages, SelectedPlace, Sighting,
+    perform_actions, HudAction, MapOpen, NoRoomAt, OpenPages, SelectedPlace, Sighting, Watching,
 };
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
@@ -538,6 +538,7 @@ struct ButtonsState<'w> {
     selected: Option<Res<'w, SelectedPlace>>,
     pin: Option<Res<'w, SelectedPin>>,
     sighting: Option<Res<'w, Sighting>>,
+    watching: Option<Res<'w, Watching>>,
     camp: Option<Res<'w, CampPlan>>,
 }
 
@@ -586,6 +587,7 @@ fn show_buttons(
         selected,
         pin,
         sighting,
+        watching,
         camp,
     } = buttons_state;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
@@ -608,6 +610,9 @@ fn show_buttons(
         || camp.as_ref().is_some_and(|camp| camp.is_changed())
         || selected.as_ref().is_some_and(|picked| picked.is_changed())
         || pin.as_ref().is_some_and(|pin| pin.is_changed())
+        || watching
+            .as_ref()
+            .is_some_and(|watching| watching.is_changed())
         || sighting
             .as_ref()
             .is_some_and(|sighting| sighting.is_changed())
@@ -629,6 +634,10 @@ fn show_buttons(
     let bound = (selected.and_then(|picked| picked.0))
         .is_some_and(|to| world.away() || to != world.party_at);
     let no_map = is_3d && dropped_in && !map_up;
+    // A way watched in the world is over once the party stands on the ground.
+    let landing = is_3d
+        && !dropped_in
+        && watching.is_some_and(|watching| watching.wanted && watching.under_way);
     let state = HudState {
         goal: bound || pin.is_some(),
         pin: matches!(pin, Some(Pin::Point { .. })),
@@ -640,7 +649,7 @@ fn show_buttons(
         outlined,
         can_speak_rite: rite.is_some(),
         evening: world.has_evening(),
-        busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
+        busy: queue.as_ref().is_some_and(|queue| queue.0.busy()) || landing,
         card: card.is_some(),
         in_town: if is_3d {
             can_switch_3d

@@ -818,7 +818,16 @@ fn the_way_to_a_marked_point_is_watched_in_the_world() {
     let far = |a: WorldCell| f64::from(a.x - to.x).hypot(f64::from(a.y - to.y));
     let mut last = far(focus(&app));
     let mut frames = 0;
+    let mut buttons = app
+        .world_mut()
+        .query::<(&crate::render::hud::HudButton, &Node)>();
     while moving(&app) {
+        // Nothing but Skip, or Continue on a card, until they stand there.
+        let shown = |(button, node): &(&crate::render::hud::HudButton, &Node)| {
+            node.display != Display::None
+                && !matches!(button.0, HudAction::Skip | HudAction::Continue)
+        };
+        assert!(!buttons.iter(app.world()).any(|button| shown(&button)));
         app.update();
         if app.world().resource::<PlaybackQueue>().0.card().is_some() {
             press_hud(&mut app, HudAction::Continue);
