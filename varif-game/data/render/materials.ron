@@ -1,5 +1,6 @@
-// How each kind of surface takes the light in the 3D view (Lighting System
-// Spec, sections B4 and B13). The colours are the palette's and are not here.
+// How surfaces take the light in the 3D view (Lighting System Spec, sections
+// B4 and B13): by what they are made of where a model says so, and otherwise
+// by the kind of surface they are. The colours are the palette's and are not here.
 //
 // Every number is a PLACEHOLDER to be tuned by eye. Roughness runs from 0.35
 // (a tight highlight) to 1 (none to speak of): anything smoother sparkles at
@@ -7,7 +8,7 @@
 // surface shines seen straight on: 0.5 is glass or wet stone, and dry earth
 // is well under it.
 (
-    format: 1,
+    format: 2,
     surfaces: {
         // Grass, soil and the small things that grow in it.
         "ground": (roughness: 0.95, metallic: 0.0, reflectance: 0.2),
@@ -26,5 +27,15 @@
         "building": (roughness: 0.8, metallic: 0.0, reflectance: 0.3),
         // Trees, bushes and boulders.
         "prop": (roughness: 0.9, metallic: 0.0, reflectance: 0.25),
+    },
+    // What the parts of a model are made of. One model can have several.
+    materials: {
+        // Polished.
+        "steel": (roughness: 0.4, metallic: 1.0, reflectance: 0.5),
+        "white_gold": (roughness: 0.38, metallic: 1.0, reflectance: 0.5),
+        "leather": (roughness: 0.75, metallic: 0.0, reflectance: 0.35),
+        "cloth": (roughness: 0.9, metallic: 0.0, reflectance: 0.25),
+        "skin": (roughness: 0.65, metallic: 0.0, reflectance: 0.35),
+        "wood": (roughness: 0.8, metallic: 0.0, reflectance: 0.3),
     },
 )

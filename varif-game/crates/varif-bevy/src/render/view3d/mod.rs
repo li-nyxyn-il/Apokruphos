@@ -69,6 +69,7 @@ pub mod lighting;
 pub mod local_lights;
 pub mod look;
 pub mod mob_model;
+pub mod models;
 pub(crate) mod params;
 pub mod party_model;
 pub mod plants;
@@ -137,6 +138,8 @@ impl Plugin for View3dPlugin {
             .init_resource::<WorldGeneration>()
             .init_resource::<SurfaceLighting>()
             .init_resource::<surface::SurfaceFinishes>()
+            .init_resource::<models::ModelList>()
+            .init_resource::<models::ModelShown>()
             .init_resource::<lighting::LightingKeys>()
             .init_resource::<lighting::LightingState>()
             .init_resource::<lighting::ToneCurve>()
@@ -224,6 +227,7 @@ impl Plugin for View3dPlugin {
                             .chain(),
                         (
                             party_model::place_party_model,
+                            models::show_the_model,
                             mob_model::draw_mobs,
                             townsfolk::draw_townsfolk,
                             dead::draw_the_dead,
@@ -285,6 +289,14 @@ impl Plugin for View3dPlugin {
             crate::render::strategic::watch_layout_file
                 .run_if(resource_exists::<crate::render::strategic::LayoutFile>)
                 .before(GameSet::Presentation),
+        );
+        #[cfg(not(target_arch = "wasm32"))]
+        app.init_resource::<models::ModelFiles>().add_systems(
+            Update,
+            models::fit_models
+                .in_set(GameSet::Presentation)
+                .after(models::show_the_model)
+                .before(surface::sync_surface_uniform),
         );
 
         look::build_look(app);

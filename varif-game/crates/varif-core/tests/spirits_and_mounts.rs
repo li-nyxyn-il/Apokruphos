@@ -803,7 +803,8 @@ fn a_killed_horse_stays_dead_and_its_owner_goes_on_foot() {
 /// `world` as a save from before animals had owners, with `horses` as such
 /// a save held them.
 fn old_save(world: &World, horses: &str) -> World {
-    let text = world.to_ron().unwrap();
+    // Written on Windows, a save's lines end in "\r\n".
+    let text = world.to_ron().unwrap().replace("\r\n", "\n");
     let owned = "    animals_owned: true,\n";
     assert!(text.contains(owned));
     World::from_ron(&text.replace(owned, horses)).unwrap()

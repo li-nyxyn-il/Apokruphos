@@ -27,12 +27,13 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 use std::path::{Path, PathBuf};
 use varif_core::{
-    parse_materials, ChunkCoord, Finish, Materials, SurfaceKind, CHUNK_SIZE, MIN_ROUGHNESS,
+    parse_materials, ChunkCoord, Finish, Material, Materials, SurfaceKind, CHUNK_SIZE,
+    MIN_ROUGHNESS,
 };
 
 use super::clouds::Clouds;
 use super::ground::GroundOrigin;
-use super::lighting::LightingDebug;
+use super::lighting::{LightingDebug, LightingState};
 use super::terrain_textures::{SurfaceTexturesGpu, TILE_SIZE_ROWS};
 use crate::render::palette::{LightMode, Palette};
 
@@ -87,6 +88,9 @@ pub const SURFACE_FLAG_SHADE_STEP: u8 = 2;
 /// In the shadow of the far horizon (step 57): no sun or moon reaches it.
 /// Baked per far quad from its corners' horizon angles.
 pub const SURFACE_FLAG_FAR_SHADOW: u8 = 4;
+/// A model made in Blender ([`super::models`]): its colours, finish and glow
+/// are its own textures'.
+pub const SURFACE_FLAG_OWN_LOOK: u8 = 8;
 
 /// World-anchored terrain texel density (texels per metre). 4 t/m = 0.25 m
 /// texels, dividing `CHUNK_METRES = 64 m` evenly (256 texels per chunk).
@@ -181,8 +185,18 @@ impl Default for SurfaceFinishes {
     }
 }
 
-/// How many rows [`PixelBaseUniform::finishes`] has: a kind of surface each.
-pub const FINISH_ROWS: usize = SurfaceKind::ALL.len();
+/// How many kinds of surface have a finish.
+pub const KIND_ROWS: usize = SurfaceKind::ALL.len();
+
+/// How many rows [`PixelBaseUniform::finishes`] has: the kinds of surface,
+/// then the materials.
+pub const FINISH_ROWS: usize = KIND_ROWS + Material::ALL.len();
+
+/// Where a vertex's material is in its packed flags: above the 8 bits of
+/// flags and the 8 of texture layer. 0 is none, and the kind of surface
+/// decides the finish. The packed number is an `f32` blended across the
+/// triangle, so it is kept well under the 24 bits one holds exactly.
+pub const MATERIAL_SHIFT: u32 = 16;
 
 /// The kind of surface a vertex's surface ID stands for, as `finish_row` in
 /// `surface.wesl`, whose rows are [`SurfaceKind::ALL`]'s places.
@@ -217,8 +231,8 @@ pub struct PixelBaseUniform {
     pub glint: UVec4,
     /// xyz: the camera, in the view's floating-origin metres.
     pub eye: Vec4,
-    /// Each kind of surface's roughness, metallic and reflectance, in the
-    /// order of [`SurfaceKind::ALL`].
+    /// The roughness, metallic and reflectance of each kind of surface, in
+    /// the order of [`SurfaceKind::ALL`], then of each of [`Material::ALL`].
     pub finishes: [Vec4; FINISH_ROWS],
     /// xy: added to a texel from the view's origin, the cloud deck's texel
     /// its light comes through; z: the deck's seed.
@@ -230,6 +244,8 @@ pub struct PixelBaseUniform {
     pub tex_params: Vec4,
     /// Per-layer tile_size_m (metres per 128×128 tile), packed 4 per `Vec4`.
     pub tile_sizes: [Vec4; TILE_SIZE_ROWS],
+    /// What metal mirrors: [`LightingState::mirrored`].
+    pub mirrored: [Vec4; 3],
 }
 
 impl PixelBaseUniform {
@@ -245,18 +261,22 @@ impl PixelBaseUniform {
             flags: 0,
             glint: UVec4::ZERO,
             eye: Vec4::ZERO,
-            finishes: SurfaceKind::ALL.map(|kind| {
+            finishes: std::array::from_fn(|row| {
                 let Finish {
                     roughness,
                     metallic,
                     reflectance,
-                } = finishes.0.finish(kind);
+                } = match SurfaceKind::ALL.get(row) {
+                    Some(&kind) => finishes.0.finish(kind),
+                    None => finishes.0.material(Material::ALL[row - KIND_ROWS]),
+                };
                 Vec4::new(roughness, metallic, reflectance, 0.0)
             }),
             cloud_at: IVec4::ZERO,
             cloud_edges: Vec4::ZERO,
             tex_params: Vec4::new(0.0, MIN_ROUGHNESS, 0.0, 0.0),
             tile_sizes: [Vec4::splat(3.0); TILE_SIZE_ROWS],
+            mirrored: [Vec4::ZERO; 3],
         }
     }
 
@@ -270,6 +290,14 @@ impl PixelBaseUniform {
                 0.0,
             ),
             tile_sizes: textures.tile_sizes,
+            ..self
+        }
+    }
+
+    /// This uniform with metal mirroring the sky and ground of `light`.
+    pub fn with_mirrored(self, light: &LightingState) -> Self {
+        Self {
+            mirrored: light.mirrored().map(|colour| colour.extend(0.0)),
             ..self
         }
     }
@@ -491,6 +519,14 @@ pub fn pack_surface_vertex_textured(
     ]
 }
 
+/// A vertex packed by [`pack_surface_vertex`], made of `material`.
+pub fn with_material(mut packed: [f32; 4], material: Material) -> [f32; 4] {
+    let place = Material::ALL.iter().position(|&m| m == material);
+    let number = 1 + place.expect("every material is in the list") as u32;
+    packed[3] += (number << MATERIAL_SHIFT) as f32;
+    packed
+}
+
 /// Registers the embedded surface shader in Bevy's `EmbeddedAssetRegistry`.
 pub(crate) fn embed_surface_shader(app: &mut App) {
     app.world_mut()
@@ -513,6 +549,7 @@ pub(crate) fn init_palette_gpu(mut commands: Commands, mut images: ResMut<Assets
 #[derive(SystemParam)]
 pub(crate) struct SurfaceLook<'w> {
     lighting: Res<'w, SurfaceLighting>,
+    light: Res<'w, LightingState>,
     finishes: Res<'w, SurfaceFinishes>,
     debug: Res<'w, LightingDebug>,
     glints: Option<Res<'w, WaterGlints>>,
@@ -520,7 +557,7 @@ pub(crate) struct SurfaceLook<'w> {
     textures_gpu: Option<Res<'w, SurfaceTexturesGpu>>,
 }
 
-/// Keeps [`PixelBase`]'s uniform in sync with [`SurfaceLighting`],
+/// Keeps every [`PixelBase`]'s uniform, the ground's and the models', in sync with [`SurfaceLighting`],
 /// [`super::ground::GroundOrigin`], the [`WaterGlints`] and the camera's
 /// place. Runs after the camera is placed, so the water sees this frame's eye.
 pub(crate) fn sync_surface_uniform(
@@ -530,12 +567,13 @@ pub(crate) fn sync_surface_uniform(
     terrain_material: Option<Res<super::ground::TerrainMaterial>>,
     mut materials: ResMut<Assets<SurfaceMaterial>>,
 ) {
-    let Some(terrain_material) = terrain_material else {
+    if terrain_material.is_none() {
         return;
-    };
+    }
     let origin_coord = origin.map_or(ChunkCoord::new(0, 0), |o| o.0);
     let mut wanted = PixelBaseUniform::from_lighting(&look.lighting, origin_coord, &look.finishes)
         .with_debug(*look.debug)
+        .with_mirrored(&look.light)
         .with_clouds(&look.clouds, origin_coord)
         .with_water(
             look.glints.map_or_else(WaterGlints::default, |g| *g),
@@ -544,13 +582,14 @@ pub(crate) fn sync_surface_uniform(
     if let Some(textures) = look.textures_gpu.as_deref() {
         wanted = wanted.with_textures(textures);
     }
-    if let Some(material) = materials.get(&terrain_material.0) {
-        if material.extension.uniform == wanted {
-            return;
+    let stale: Vec<AssetId<SurfaceMaterial>> = (materials.iter())
+        .filter(|(_, material)| material.extension.uniform != wanted)
+        .map(|(id, _)| id)
+        .collect();
+    for id in stale {
+        if let Some(mut material) = materials.get_mut(id) {
+            material.extension.uniform = wanted;
         }
-    }
-    if let Some(mut material) = materials.get_mut(&terrain_material.0) {
-        material.extension.uniform = wanted;
     }
 }
 

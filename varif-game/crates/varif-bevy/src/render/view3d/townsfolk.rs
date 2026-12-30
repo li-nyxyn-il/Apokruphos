@@ -26,7 +26,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    CampSeat, CellPos, Command, PersonId, World as VarifWorld, WorldCell, SUBCELLS_PER_CELL,
+    CampSeat, CellPos, Command, Material, PersonId, World as VarifWorld, WorldCell,
+    SUBCELLS_PER_CELL,
 };
 
 use super::ground::{GroundOrigin, ViewFocus};
@@ -36,7 +37,7 @@ use super::party_model::{facing_rotation, BODY_HEIGHT, BODY_RADIUS, FACE_HEIGHT,
 use super::reach::{Claim, Picked, ReachSet};
 use super::rig::{feet_height, feet_position};
 use super::surface::{SurfaceObjectId, SURFACE_ID_OBJECT_BASE};
-use super::tactical::{canvas_ray, painted, TapScreen};
+use super::tactical::{canvas_ray, painted_as, TapScreen};
 use super::talk::Looking;
 use crate::game::level::ActiveBubble;
 use crate::game::playback::PlaybackQueue;
@@ -226,9 +227,19 @@ fn model_mesh(palette: &Palette) -> Mesh {
         .mesh()
         .build()
         .translated_by(Vec3::new(0.0, FACE_HEIGHT, -front));
-    let mut model = painted(body, palette, palette.swatch(TOWNSFOLK_SWATCH));
+    let mut model = painted_as(
+        body,
+        palette,
+        palette.swatch(TOWNSFOLK_SWATCH),
+        Material::Cloth,
+    );
     model
-        .merge(&painted(face, palette, palette.swatch("Skin Light")))
+        .merge(&painted_as(
+            face,
+            palette,
+            palette.swatch("Skin Light"),
+            Material::Skin,
+        ))
         .expect("both have the same attributes");
     model
 }

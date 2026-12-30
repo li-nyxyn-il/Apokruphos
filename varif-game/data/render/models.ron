@@ -1,0 +1,19 @@
+// The models made in Blender that the 3D view can draw. Only the view reads
+// this file; the rules in varif-core never do.
+//
+// Each is a file in assets/models/, called <key>.glb. Do not copy one there by
+// hand: `python varif-art/tools/import_model.py <key>` checks it first.
+//
+// kind: what it is, which is also where its middle point is.
+//   HeldItem  held in a hand; the middle of the grip.
+//   Prop      stands on the ground; the ground under it.
+//   Building  stands on the ground; the ground under it.
+// lift: metres to move it up from there. 0 if left out.
+// turn: degrees to turn it about its x, y (up) and z. (0, 0, 0) if left out.
+(
+    format: 1,
+    models: {
+        // The saber Niaviopti: white gold, with a pearl for a pommel.
+        "item_niaviopti": (kind: HeldItem),
+    },
+)

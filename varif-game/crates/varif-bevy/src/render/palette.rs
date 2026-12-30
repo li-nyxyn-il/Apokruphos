@@ -3,7 +3,7 @@
 //! The 3D view draws surfaces in exact palette colours. This module holds
 //! what the GPU side will need for that, as plain data:
 //!
-//! - [`Palette`]: the 100 colours of `palette-v2.4.json`, read from
+//! - [`Palette`]: the 102 colours of `palette-v2.5.json`, read from
 //!   `varif-art/style` and built into the program, with each colour's
 //!   OKLab value, mode (core, day or night) and ramp.
 //! - [`RampTable`]: the named ramps, dark to light, for index-space
@@ -13,7 +13,7 @@
 //!   laid out as one 512 × 512 R8 texture. It picks colours with the same
 //!   OKLab metric as `varif-art/tools/palette_check.py`, and the test
 //!   checks both pick the same colour for a fixed sample set
-//!   (`tests/data/palette-v2.4-nearest.txt`, written by
+//!   (`tests/data/palette-v2.5-nearest.txt`, written by
 //!   `varif-art/tools/palette_fixture.py`).
 //!
 //! The surface pass draws with these: every 3D surface is a palette index
@@ -21,8 +21,8 @@
 
 use serde::Deserialize;
 
-/// `palette-v2.4.json`, built into the program.
-pub const PALETTE_JSON: &str = include_str!("../../../../../varif-art/style/palette-v2.4.json");
+/// `palette-v2.5.json`, built into the program.
+pub const PALETTE_JSON: &str = include_str!("../../../../../varif-art/style/palette-v2.5.json");
 
 /// Which palette mode a colour belongs to (the file's `mode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -94,7 +94,7 @@ pub struct RampTable {
 }
 
 /// The locked palette: its colours in file order, so a colour's index is its
-/// position in `palette-v2.4.json` (and `palette_check.py`'s `index`).
+/// position in `palette-v2.5.json` (and `palette_check.py`'s `index`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Palette {
     pub version: String,
@@ -409,7 +409,7 @@ fn distance_squared(a: [f64; 3], b: [f64; 3]) -> f64 {
 mod tests {
     use super::*;
 
-    const NEAREST: &str = include_str!("../../tests/data/palette-v2.4-nearest.txt");
+    const NEAREST: &str = include_str!("../../tests/data/palette-v2.5-nearest.txt");
 
     /// The fixture's samples: colour, then the index `palette_check.py`
     /// picks for day, night and every colour.
@@ -427,12 +427,12 @@ mod tests {
     }
 
     #[test]
-    fn the_bundled_palette_is_v2_4() {
+    fn the_bundled_palette_is_v2_5() {
         let palette = Palette::bundled();
-        assert_eq!(palette.version, "2.4");
-        assert_eq!(palette.swatches.len(), 100);
+        assert_eq!(palette.version, "2.5");
+        assert_eq!(palette.swatches.len(), 102);
         let count = |mode| palette.swatches.iter().filter(|s| s.mode == mode).count();
-        assert_eq!(count(SwatchMode::Core), 42);
+        assert_eq!(count(SwatchMode::Core), 44);
         assert_eq!(count(SwatchMode::Day), 53);
         assert_eq!(count(SwatchMode::Night), 5);
         assert_eq!(palette.swatches[0].name, "Void Ink");
@@ -441,6 +441,10 @@ mod tests {
         assert_eq!(scree.rgb, [0x83, 0x88, 0x8E]);
         assert_eq!(scree.mode, SwatchMode::Day);
         assert_eq!(palette.ramps.ramps[scree.ramp].name, "Cut stone");
+        // White gold runs from its shade through its lit step to the pearl.
+        let gold = palette.swatch("White Gold");
+        assert_eq!(palette.shift(gold, 1), palette.swatch("White Gold Lit"));
+        assert_eq!(palette.shift(gold, 2), palette.swatch("Pearl White"));
     }
 
     /// Done when (Pixel Vista roadmap step 42): Rust and `palette_check.py`
@@ -450,7 +454,7 @@ mod tests {
     fn rust_and_palette_check_pick_the_same_colours() {
         let palette = Palette::bundled();
         let samples = samples();
-        assert_eq!(samples.len(), 868);
+        assert_eq!(samples.len(), 870);
         for (rgb, [day, night, all]) in samples {
             let day_modes = LightMode::Day.swatch_modes();
             let night_modes = LightMode::Night.swatch_modes();

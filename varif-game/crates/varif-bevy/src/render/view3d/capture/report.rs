@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use varif_core::SurfaceKind;
 
-use super::super::surface::{surface_kind, FINISH_ROWS};
+use super::super::surface::{surface_kind, KIND_ROWS};
 use super::path::{Limits, Path};
 use super::score::Shimmer;
 
@@ -21,7 +21,7 @@ pub struct Measured {
     /// The share of the albedo view's surfaces in the palette, in percent.
     pub in_palette: Option<f64>,
     /// How many flickers were on each kind of surface, by [`flicker_kind`].
-    pub flickers: [u64; FINISH_ROWS + 1],
+    pub flickers: [u64; KIND_ROWS + 1],
 }
 
 /// What pixels of surface `id` are counted under: 0 for the sky, then the

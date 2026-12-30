@@ -4,7 +4,8 @@
 
 Tools for the Apokruphos art pipeline: Layer 3 validation and palette fixing
 (`palette_check.py`), Layer 2 Grok Imagine generation and post-processing
-(`art_gen.py`), and Bevy atlas packing (`atlas_pack.py`). See the Notion page
+(`art_gen.py`), Bevy atlas packing (`atlas_pack.py`), and putting finished 3D
+models into the game (`import_model.py`). See the Notion page
 *Asset Design Pipeline — Groundwork*. Requires Python 3.9+ (`art_gen.py`
 requires Python 3.11+ for stdlib `tomllib`). PNG works with the standard
 library alone; JPEG or WebP input requires Pillow (`pip install pillow`).
@@ -13,7 +14,7 @@ library alone; JPEG or WebP input requires Pillow (`pip install pillow`).
 
 ```sh
 # from the repo root
-python varif-art/tools/palette_check.py check varif-art            # every named asset under a folder
+python varif-art/tools/palette_check.py check varif-art            # every named asset under a folder, but for preview/
 python varif-art/tools/palette_check.py check path/to/sprite.png   # one file (always checked, named or not)
 python varif-art/tools/palette_check.py check --json varif-art     # machine-readable report
 ```
@@ -44,7 +45,7 @@ because the committed Niaviopti items have no mode token but use Sunset Mid
 **Exit codes.** 0 all pass, 1 a file fails, 2 a file can't be read or a usage error.
 
 **Palette file.** By default it uses the newest `palette-v*.json` (or `.hex`) in
-`varif-art/style` (currently **v2.4**, 100 colours); pass `--palette FILE` or
+`varif-art/style` (currently **v2.5**, 102 colours); pass `--palette FILE` or
 `--palette-version 2.2` to choose an earlier version. To produce the compact JSON
 when a new palette version lands:
 
@@ -54,6 +55,19 @@ python varif-art/tools/palette_check.py export varif-art/style/palette-v2.3.hex
 
 That writes `palette-v2.3.json` next to it, and the checker picks it up with no
 code change.
+
+## Model importer
+
+```sh
+python varif-art/tools/import_model.py item_niaviopti             # a model the game already lists
+python varif-art/tools/import_model.py prop_well --kind Prop      # a new one: HeldItem, Prop or Building
+```
+
+Finds `<key>.glb` under `varif-art/models/`, checks it in Blender (scale,
+palette colours, texel size, no leftover moves or turns), and copies it to
+`varif-game/assets/models/` only if it passes. A new model is added to
+`varif-game/data/render/models.ron`. If Blender is not found, put the path of
+its program in the `BLENDER` environment variable.
 
 ## Palette fixer
 
@@ -72,7 +86,7 @@ Files that are already clean are not rewritten.
 
 ## The game's palette (`palette_fixture.py`)
 
-The 3D view loads palette v2.4 in Rust (`varif-game/crates/varif-bevy/src/render/palette.rs`)
+The 3D view loads palette v2.5 in Rust (`varif-game/crates/varif-bevy/src/render/palette.rs`)
 and must pick the same nearest colour as `palette_check.py`. Its test checks
 867 sample colours against the picks this script writes with the checker's own
 `nearest`. After any change to the palette, run it and commit what it writes:
@@ -124,7 +138,7 @@ without interlacing.
 
 Drives xAI's Grok Imagine image generation API from a TOML prompt sheet, saves
 raw outputs with reproducibility sidecars, post-processes candidates onto the
-locked v2.4 palette (pass `--palette-version 2.3` or `--palette FILE`, or set `palette_version` in `[defaults]`, to use an earlier one), and runs `palette_check.py` before writing accepted
+locked v2.5 palette (pass `--palette-version 2.3` or `--palette FILE`, or set `palette_version` in `[defaults]`, to use an earlier one), and runs `palette_check.py` before writing accepted
 candidates to a review folder. It never writes into `varif-game/assets/sprites/`;
 humans inspect the review folder and promote keepers.
 

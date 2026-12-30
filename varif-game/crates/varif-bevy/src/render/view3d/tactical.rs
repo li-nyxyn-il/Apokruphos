@@ -31,12 +31,12 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::combat::{Cell, Side, Standing};
-use varif_core::WorldCell;
+use varif_core::{Material, WorldCell};
 
 use super::ground::{cell_position, GroundOrigin, TerrainStream};
 use super::params::GroundView;
 use super::rig::{CameraRig, RigPose, PIXELS_PER_LINE};
-use super::surface::{pack_surface_vertex, SurfaceObjectId, SURFACE_ID_OBJECT_BASE};
+use super::surface::{pack_surface_vertex, with_material, SurfaceObjectId, SURFACE_ID_OBJECT_BASE};
 use super::terrain::{CELL_METRES, STEP_HEIGHT};
 use super::townsfolk::CREATURE_IDS;
 use crate::game::GameWorld;
@@ -445,6 +445,23 @@ pub(crate) fn painted(mut mesh: Mesh, palette: &Palette, colour: u8) -> Mesh {
     mesh
 }
 
+/// Paints every vertex of `mesh` one palette colour, and gives it the finish
+/// of `material` in place of its kind of surface's.
+pub(crate) fn painted_as(
+    mut mesh: Mesh,
+    palette: &Palette,
+    colour: u8,
+    material: Material,
+) -> Mesh {
+    let count = mesh.count_vertices();
+    let plain = pack_surface_vertex(palette, colour, SURFACE_ID_OBJECT_BASE, 0);
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_COLOR,
+        vec![with_material(plain, material); count],
+    );
+    mesh
+}
+
 /// A flat square tile `side` metres across, centred on the origin.
 fn tile_mesh(side: f32) -> Mesh {
     let h = side / 2.0;
@@ -552,7 +569,12 @@ pub(crate) fn draw_stand_ins(
                 let mut capsule = |name: &str| {
                     let body =
                         Capsule3d::new(CAPSULE_RADIUS, CAPSULE_HEIGHT - 2.0 * CAPSULE_RADIUS);
-                    meshes.add(painted(body.mesh().build(), palette, palette.swatch(name)))
+                    meshes.add(painted_as(
+                        body.mesh().build(),
+                        palette,
+                        palette.swatch(name),
+                        Material::Cloth,
+                    ))
                 };
                 // Not the party's own cloak red, which a foe's red is too
                 // close to.
