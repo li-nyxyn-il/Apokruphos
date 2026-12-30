@@ -134,6 +134,10 @@ fn a_fight_is_saved_between_rounds() {
 fn a_fight_played_out_ends_and_writes_back() {
     let (mut world, jhonnohj) = with_jhonnohj();
     make_hostile(&mut world);
+    // Bare hands, so that Jhonnohj wins.
+    for sheet in world.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
+        sheet.equipped.clear();
+    }
     world
         .apply(Command::SetTimeMode {
             mode: TimeMode::RealTime,

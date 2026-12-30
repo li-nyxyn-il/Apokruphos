@@ -72,6 +72,7 @@ pub fn to_hit(attacker: &Combatant, defender: &Combatant, defending: bool) -> u3
     let chance = i64::from(BASE_HIT)
         + i64::from(level_bonus(attacker.level))
         + i64::from(attacker.weapon_rank * WEAPON_SKILL_HIT)
+        + i64::from(attacker.weapon.hit)
         + i64::from(attacker.first_round_hit)
         - i64::from(level_bonus(defender.level))
         - i64::from(defend_bonus(defending))

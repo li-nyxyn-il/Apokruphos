@@ -485,6 +485,10 @@ pub struct World {
     /// player carries, whose player is given one, once, as it is read.
     #[serde(default)]
     pub(crate) map_carried: bool,
+    /// False only in a save from before weapons had tiers and wore out, whose
+    /// weapons are made today's, once, as it is read.
+    #[serde(default)]
+    pub(crate) weapons_wear: bool,
     /// The party's wagons ([`crate::stable`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wagons: Vec<crate::stable::Wagon>,

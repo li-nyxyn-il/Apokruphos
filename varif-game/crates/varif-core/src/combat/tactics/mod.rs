@@ -327,7 +327,8 @@ fn trace_with(
 
 /// What `orders` would do for fighter `me` if every target stood still:
 /// the planning screen's path preview and order timeline (combat spec
-/// 4.10). It cannot show more, because the enemy's orders are hidden.
+/// 4.10). It cannot show more, because the enemy's orders are hidden. What
+/// they [`follow_through`] with counts as the last of `orders`.
 /// `None` for a fighter not in the fight.
 pub fn preview(fight: &Fight, me: ActorKey, orders: &[Order]) -> Option<Trace> {
     let fighter = fight.fighter(me)?;
@@ -336,7 +337,37 @@ pub fn preview(fight: &Fight, me: ActorKey, orders: &[Order]) -> Option<Trace> {
         .find_map(|o| o.target())
         .and_then(|t| fight.fighter(t))
         .map_or(fighter.cell, |t| t.cell);
-    Some(trace(&fight.grid, fighter, orders, &[aim; STEPS + 1]))
+    let all = follow_through(fighter, orders);
+    let mut trace = trace(&fight.grid, fighter, &all, &[aim; STEPS + 1]);
+    let last = orders.len().saturating_sub(1) as u8;
+    for running in trace.running.iter_mut().flatten() {
+        *running = (*running).min(last);
+    }
+    Some(trace)
+}
+
+/// The player's `orders` for `me` as they are carried out: whoever is told
+/// last to strike goes on striking that foe, staying on them if they step
+/// away, for as many strikes as the round has room for. Only what is spare
+/// is used, so an order put after the strike (a hold will do) keeps it to
+/// one. The planner fills its own rounds.
+pub fn follow_through(me: &Combatant, orders: &[Order]) -> Vec<Order> {
+    let mut all = orders.to_vec();
+    let Some(Order::Attack { target, .. }) = orders.last().copied() else {
+        return all;
+    };
+    let ranged = me.weapon.is_ranged();
+    let steps = orders.iter().filter_map(|o| o.fixed_steps(ranged));
+    let spare = SUB_STEPS.saturating_sub(steps.fold(0, u8::saturating_add));
+    let strike = Order::Attack {
+        target,
+        heavy: false,
+    };
+    for _ in 0..spare / windup(me) {
+        let band = me.weapon.reach.min(RangeBand::Far);
+        all.extend([Order::MoveToActor { target, band }, strike]);
+    }
+    all
 }
 
 /// The opponent as the AI side sees it: health is known only as a band

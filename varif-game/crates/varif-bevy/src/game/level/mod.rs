@@ -16,16 +16,17 @@ use std::sync::Arc;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    back_to_the_road, travel_toward, Bubble, BubbleError, PlaceId, World as VarifWorld, WorldCell,
-    WorldGen,
+    back_to_the_road, travel_across, travel_toward, Bubble, BubbleError, Crossed, PlaceId,
+    World as VarifWorld, WorldCell, WorldGen,
 };
 
 use super::camp_plan::CampPlan;
 use super::commands::{apply_commands, CommandRefused, CoreEvent};
+use super::marks::SelectedPin;
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
 use super::travel::{
-    perform_actions, HudAction, HudNote, MapOpen, OpenPages, SelectedPlace, LONGEST_ORDER,
+    perform_actions, HudAction, HudNote, MapOpen, OpenPages, SelectedPlace, Watching, LONGEST_ORDER,
 };
 use super::world_res::{GameWorld, WorldGeneration};
 use super::GameSet;
@@ -83,6 +84,9 @@ pub enum LevelAction {
     /// Travel from where the party stands, on a road or off it, by the
     /// quickest way to `PlaceId` ([`travel_toward`]).
     TakeRoad(PlaceId),
+    /// Go across country to a point, whether a road leads there or not
+    /// ([`travel_across`]).
+    CrossTo(WorldCell),
     /// Go from open country to the road on the way to `PlaceId`, and no
     /// further ([`back_to_the_road`]).
     FindRoad(PlaceId),
@@ -98,8 +102,6 @@ pub enum LevelAction {
     /// Gather what stands on this cell, or fill the flasks there
     /// ([`Bubble::gather`]).
     Gather(WorldCell),
-    /// Spend an hour catching rain ([`Bubble::catch_rain`]).
-    CatchRain,
     /// Cut up the carcass with this id ([`Bubble::harvest`]).
     Harvest(u32),
 }
@@ -304,6 +306,10 @@ impl FreeWalk {
     }
 }
 
+/// What the HUD says when the party has come as near as it can to a point
+/// nobody can stand on. PLACEHOLDER words.
+pub const NEAREST_NOTE: &str = "This is as near as you can come.";
+
 /// Manages [`WorldGround`], [`ActiveBubble`], and [`LevelAction`]s.
 pub struct LevelPlugin;
 
@@ -503,12 +509,16 @@ fn read_level_keys(
         hud_actions.write(HudAction::Skip);
         return;
     }
-    if busy || card_open || talking {
+    if card_open || talking {
         return;
     }
 
+    // On the way too: the map and the world take turns.
     if keys.just_pressed(KeyCode::KeyM) {
         hud_actions.write(HudAction::ToggleMap);
+        return;
+    }
+    if busy {
         return;
     }
 
@@ -522,6 +532,11 @@ fn read_level_keys(
 
     // A party looking up at the stars stands still.
     if !bubble.is_dropped_in() || gaze.is_some_and(|gaze| gaze.is_open()) {
+        return;
+    }
+
+    if keys.just_pressed(KeyCode::KeyX) {
+        hud_actions.write(HudAction::Sight);
         return;
     }
 
@@ -623,6 +638,8 @@ struct LevelWrites<'w> {
     bubble: ResMut<'w, ActiveBubble>,
     map_open: Option<ResMut<'w, MapOpen>>,
     note: Option<ResMut<'w, HudNote>>,
+    pin: Option<ResMut<'w, SelectedPin>>,
+    watching: Option<ResMut<'w, Watching>>,
     pending: ResMut<'w, super::save::PendingGround>,
 }
 
@@ -645,7 +662,12 @@ fn apply_level_actions(
     mut auto_dropped_for_mode: Local<bool>,
     // The second: the party left the ground to travel, and has yet to stand
     // on it again.
-    (mut was_camped, mut travelling): (Local<bool>, Local<bool>),
+    // The third: it came to the point it was going to across country.
+    (mut was_camped, mut travelling, mut reached): (
+        Local<bool>,
+        Local<bool>,
+        Local<Option<Crossed>>,
+    ),
 ) {
     let LevelReads {
         view,
@@ -660,6 +682,8 @@ fn apply_level_actions(
         mut bubble,
         mut map_open,
         mut note,
+        mut pin,
+        mut watching,
         mut pending,
     } = writes;
     let LevelOutcome {
@@ -673,6 +697,7 @@ fn apply_level_actions(
         *auto_dropped_for_mode = false;
         *was_camped = game.0.camped;
         *travelling = false;
+        *reached = None;
     }
 
     // A loaded save's bubble (step 70), once the loaded world's ground is
@@ -750,6 +775,13 @@ fn apply_level_actions(
         return;
     };
 
+    // On a road with no drawn shape there is only the map to see it on.
+    if *travelling && !busy && !can_drop_in(&game.0, &ground.gen) {
+        if let Some(watching) = watching.as_mut().filter(|watching| watching.wanted) {
+            watching.wanted = false;
+        }
+    }
+
     // The leg is over: the party stands on the ground again, still holding
     // the map unless it is where it was going. A road with no drawn shape has
     // no ground, and there the map stays up close until the next leg.
@@ -761,13 +793,22 @@ fn apply_level_actions(
         if let Ok(there) = Bubble::drop_in(&game.0, &ground.gen) {
             bubble.0 = Some(there);
             let wanted = selected.and_then(|selected| selected.0);
-            let arrived = !game.0.away() && wanted.is_none_or(|to| to == game.0.party_at);
+            let reached = reached.take();
+            if let (Some(reached), Some(pin)) = (&reached, pin.as_mut()) {
+                pin.0 = None;
+                if let Some(note) = note.as_mut().filter(|_| reached.short) {
+                    note.0 = Some(NEAREST_NOTE.to_string());
+                }
+            }
+            let arrived = reached.is_some()
+                || !game.0.away() && wanted.is_none_or(|to| to == game.0.party_at);
             if let Some(open) = map_open.as_mut().filter(|_| arrived || game.0.camped) {
                 open.set_if_neq(MapOpen(false));
             }
         }
     }
 
+    let watched = watching.as_ref().is_some_and(|watching| watching.wanted);
     for action in actions.read() {
         match *action {
             LevelAction::DropIn => {
@@ -797,11 +838,30 @@ fn apply_level_actions(
                     }
                 }
             }
+            LevelAction::CrossTo(to) => {
+                if busy {
+                    continue;
+                }
+                match travel_across(&mut game.0, &ground.gen, to, LONGEST_ORDER) {
+                    Ok(crossed) => {
+                        events.write_batch(crossed.events.iter().cloned().map(CoreEvent));
+                        bubble.0 = None;
+                        *travelling = true;
+                        *reached = crossed.arrived.then_some(crossed);
+                        if let Some(open) = map_open.as_mut() {
+                            open.set_if_neq(MapOpen(!watched));
+                        }
+                    }
+                    Err(err) => {
+                        refused.write(CommandRefused(err));
+                    }
+                }
+            }
             LevelAction::LeaveGround => {
                 bubble.0 = None;
                 *travelling = true;
                 if let Some(open) = map_open.as_mut() {
-                    open.set_if_neq(MapOpen(true));
+                    open.set_if_neq(MapOpen(!watched));
                 }
             }
             LevelAction::TakeRoad(dest) | LevelAction::FindRoad(dest) => {
@@ -818,7 +878,7 @@ fn apply_level_actions(
                         bubble.0 = None;
                         *travelling = true;
                         if let Some(open) = map_open.as_mut() {
-                            open.set_if_neq(MapOpen(true));
+                            open.set_if_neq(MapOpen(!watched));
                         }
                     }
                     Err(err) => {
@@ -876,7 +936,7 @@ fn apply_level_actions(
                     }
                 }
             }
-            LevelAction::Gather(_) | LevelAction::CatchRain | LevelAction::Harvest(_) => {
+            LevelAction::Gather(_) | LevelAction::Harvest(_) => {
                 if busy {
                     continue;
                 }
@@ -885,8 +945,8 @@ fn apply_level_actions(
                 };
                 let gathered = match *action {
                     LevelAction::Gather(cell) => active.gather(&mut game.0, &ground.gen, cell),
-                    LevelAction::Harvest(id) => active.harvest(&mut game.0, &ground.gen, id),
-                    _ => active.catch_rain(&mut game.0, &ground.gen),
+                    LevelAction::Harvest(id) => active.harvest(&mut game.0, id),
+                    _ => continue,
                 };
                 match gathered {
                     Ok(ev) => {
@@ -928,6 +988,11 @@ fn apply_level_actions(
                     }
                 }
             }
+        }
+    }
+    if let Some(watching) = watching.as_mut() {
+        if watching.under_way != *travelling {
+            watching.under_way = *travelling;
         }
     }
 }

@@ -164,6 +164,9 @@ pub fn event_line(world: &World, event: &Event) -> String {
         | Event::CrossingStateChanged { .. }
         | Event::CrossingRevealed { .. }
         | Event::AreaRevealed { .. }
+        | Event::PlaceMarked { .. }
+        | Event::MarkRemoved { .. }
+        | Event::CrossedCountry { .. }
         | Event::Dismissed { .. }) => camp_line(world, event),
         event @ (Event::ConversationOpened { .. }
         | Event::FlagSet { .. }
@@ -506,6 +509,9 @@ pub fn combat_line(event: &CombatEvent, name: &dyn Fn(ActorKey) -> String) -> Op
         CombatEvent::MountBolted { rider } => format!("{}'s horse bolts.", name(*rider)),
         CombatEvent::Dismounted { actor } => {
             format!("{} gets down from the horse.", name(*actor))
+        }
+        CombatEvent::WeaponWornOut { actor } => {
+            format!("{}'s weapon is worn out.", name(*actor))
         }
         CombatEvent::Downed { actor } => format!("{} is down.", name(*actor)),
         CombatEvent::Fled { actor } => format!("{} runs from the fight.", name(*actor)),

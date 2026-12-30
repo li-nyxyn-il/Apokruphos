@@ -112,6 +112,10 @@ pub struct Good {
     pub label: String,
     /// One of it. Its value is the base price.
     pub item: Item,
+    /// For a weapon that people go about with, what `data/arms.ron` calls its
+    /// kind. The goods of one kind differ by [`Item::rarity`], one of each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arm: Option<String>,
     /// Set for what a stable sells, which goes in nobody's pack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stable: Option<StableGood>,
@@ -133,7 +137,7 @@ impl Good {
 
     /// True when `item` is this good and may be sold.
     pub fn is(&self, item: &Item) -> bool {
-        self.stable.is_none() && !item.story && self.item.stacks_with(item)
+        self.stable.is_none() && !item.story && self.item.is_kind_of(item)
     }
 }
 
@@ -303,7 +307,7 @@ impl TradeBook {
             }
             if self.goods[..index]
                 .iter()
-                .any(|other| other.item.stacks_with(&good.item))
+                .any(|other| other.item.is_kind_of(&good.item))
             {
                 problems.push(format!("the good \"{key}\" is the same item as another"));
             }

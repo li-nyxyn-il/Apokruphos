@@ -100,8 +100,8 @@ pub use sim::{
     SIM_ROUND_CAP,
 };
 pub use tactics::{
-    as_seen, preview, safest_cell, strike_value, trace, walk, way_out, zone, Trace, Trajectory,
-    WayOut, Zone,
+    as_seen, follow_through, preview, safest_cell, strike_value, trace, walk, way_out, zone, Trace,
+    Trajectory, WayOut, Zone,
 };
 pub use wound::{
     Severity, Wound, DOWNED_SEVERITY, GRAVE_DAMAGE, MIN_MAX_HEALTH, SERIOUS_DAMAGE, WOUND_DAMAGE,

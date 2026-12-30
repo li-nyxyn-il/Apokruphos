@@ -27,7 +27,6 @@ This list is a summary. `LICENSE` is what counts.
 
 Everything else in the repository is not under the Apache License, including:
 
-- `varif-master/`: the lore of Varif
 - `varif-art/`, apart from `varif-art/tools/`: art, references, palettes, icons and the script alphabet
 - `varif-game/data/`: people, places, dialogue, quests, maps and other game data
 - `varif-game/assets/`: music and textures, apart from the third-party textures below
@@ -42,4 +41,5 @@ You are welcome to download the repository and build the game to play it yoursel
 Third-party material stays under its own license, and nothing here limits what that license lets you do.
 
 - **Textures.** Files in `varif-game/assets/textures/` made from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) textures. Both publish their textures under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). `manifest.json` in that folder records the file each one was made from; those listed under `polyhaven_1k` and `casimir_1k` were downloaded from Poly Haven.
+- **Instrument samples.** Four pieces in `varif-game/assets/audio/music/` (Hyls Too High, The Red Celestia, Utukrotz, The Wilderness Is No Home) were made partly with instrument samples from the MuseScore_General and Fluid (R3) SoundFonts, under the MIT license: © 2000-2002, 2008 Frank Wen; © 2014-2017 Michael Cowgill; © 2018-2021 S. Christian Collins. The music itself is not under that license.
 - **Libraries.** The Rust crates the game depends on, listed in `varif-game/Cargo.lock`, each under its own license.

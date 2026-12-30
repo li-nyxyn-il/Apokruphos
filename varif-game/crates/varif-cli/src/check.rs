@@ -14,15 +14,15 @@
 
 use std::path::Path;
 use varif_core::{
-    audio_asset_problems, edits_file_stem, height_base, load_world_with_quests,
-    map_layout_warnings, parse_audio, parse_constellations, parse_lighting, parse_materials,
-    parse_models, parse_terrain_textures, parse_world_file, quest_warnings, read_factions_file,
-    read_people_dir, read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems,
-    world_warnings, Arms, BiomeTable, Climates, GatherBook, IdlePool, MourningWords, ScatterTable,
-    TalkPool, TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE, AUDIO_FILE, CHECK_SEEDS,
-    CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR, GATHER_FILE, IDLES_FILE, LIGHTING_DIR,
-    MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE, MOURNING_FILE, SCATTER_TABLE, TALKS_DIR,
-    TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
+    audio_asset_problems, audio_situation_problems, edits_file_stem, height_base,
+    load_world_with_quests, map_layout_warnings, parse_audio, parse_constellations, parse_lighting,
+    parse_materials, parse_models, parse_terrain_textures, parse_world_file, quest_warnings,
+    read_factions_file, read_people_dir, read_quests_dir, read_world_dir, road_shape_warnings,
+    stamp_problems, world_warnings, Arms, BiomeTable, Climates, GatherBook, IdlePool,
+    MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE,
+    AUDIO_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR, GATHER_FILE,
+    IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE, MOURNING_FILE,
+    SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -325,6 +325,7 @@ pub fn check_data(dir: &Path) -> Report {
     report.errors.extend(audio_problems(
         &dir.join(AUDIO_FILE),
         assets_root.as_deref(),
+        biome_table.as_ref(),
     ));
     report.errors.extend(models_problems(
         &dir.join(MODELS_FILE),
@@ -399,8 +400,13 @@ fn constellations_problem(path: &Path) -> Option<String> {
 }
 
 /// What is wrong with `render/audio.ron` at `path`; nothing when there is no
-/// such file. When `assets_dir` is given, each track's file must be there.
-fn audio_problems(path: &Path, assets_dir: Option<&Path>) -> Vec<String> {
+/// such file. When `assets_dir` is given, each track's file must be there, and
+/// with `table`, music may only go to a situation or a biome there is.
+fn audio_problems(
+    path: &Path,
+    assets_dir: Option<&Path>,
+    table: Option<&BiomeTable>,
+) -> Vec<String> {
     if !path.exists() {
         return Vec::new();
     }
@@ -412,10 +418,14 @@ fn audio_problems(path: &Path, assets_dir: Option<&Path>) -> Vec<String> {
         Ok(audio) => audio,
         Err(error) => return vec![format!("{AUDIO_FILE}: {error}")],
     };
-    let Some(assets_dir) = assets_dir else {
-        return Vec::new();
-    };
-    audio_asset_problems(&audio, assets_dir)
+    let mut problems = Vec::new();
+    if let Some(assets_dir) = assets_dir {
+        problems.extend(audio_asset_problems(&audio, assets_dir));
+    }
+    if let Some(table) = table {
+        problems.extend(audio_situation_problems(&audio, table));
+    }
+    problems
         .into_iter()
         .map(|problem| format!("{AUDIO_FILE}: {problem}"))
         .collect()
@@ -685,15 +695,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("audio.ron");
-        assert!(audio_problems(&path, None).is_empty());
+        assert!(audio_problems(&path, None, None).is_empty());
 
         let good = std::fs::read_to_string(data().join(AUDIO_FILE)).unwrap();
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         std::fs::write(&path, &good).unwrap();
-        assert!(audio_problems(&path, Some(&assets)).is_empty());
+        assert!(audio_problems(&path, Some(&assets), None).is_empty());
 
         std::fs::write(&path, good.replacen("gain: 1.0", "gain: 3.0", 1)).unwrap();
-        let found = audio_problems(&path, Some(&assets));
+        let found = audio_problems(&path, Some(&assets), None);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(
             found[0].contains("main_theme.gain 3 must be from 0 to 2"),
@@ -705,7 +715,7 @@ mod tests {
             good.replacen("audio/music/main_theme.ogg", "audio/music/missing.ogg", 1),
         )
         .unwrap();
-        let found = audio_problems(&path, Some(&assets));
+        let found = audio_problems(&path, Some(&assets), None);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains("missing.ogg"), "{found:?}");

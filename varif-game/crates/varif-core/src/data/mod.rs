@@ -340,6 +340,7 @@ fn build_world(
         animals: Vec::new(),
         animals_owned: true,
         map_carried: true,
+        weapons_wear: true,
         wagons: Vec::new(),
         means_owned: true,
         old_horses: BTreeMap::new(),

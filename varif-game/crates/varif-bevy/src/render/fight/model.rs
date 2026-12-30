@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use bevy::prelude::*;
 use varif_core::combat::{
     preview, ActorKey, Cell, CombatEvent, Fight, Order, Plan, RangeBand, Side, Standing, Struck,
-    RITE_REACH, SUB_STEPS,
+    WhiffReason, RITE_REACH, SUB_STEPS,
 };
 use varif_core::rites::NO_LITANY;
 use varif_core::text;
@@ -21,6 +21,10 @@ pub(super) const STEPS: usize = SUB_STEPS as usize;
 pub const BEAT_SECONDS: f32 = 0.5;
 /// The playback speeds Faster steps through.
 pub const SPEEDS: [f32; 3] = [1.0, 2.0, 4.0];
+
+/// Real seconds a mark over a struck fighter shows, however fast the round
+/// plays: long enough to read. PLACEHOLDER.
+pub const MARK_SECONDS: f32 = 1.4;
 
 // ---- what the party means to do ---------------------------------------------
 
@@ -294,7 +298,74 @@ pub struct Token {
     pub standing: Standing,
     /// Held by the naming, the first half of a rite.
     pub bound: bool,
+    /// The player's own character.
+    pub player: bool,
+    /// Numbered when others in the fight share it, as a pack does.
     pub name: String,
+}
+
+/// What a strike came to, as marked over the one it was aimed at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blow {
+    Hit {
+        damage: u32,
+        struck: Struck,
+    },
+    Miss,
+    /// It never had a chance to land.
+    Wasted(WhiffReason),
+}
+
+impl Blow {
+    /// The strike `event` tells of and whom it was aimed at, if it is one.
+    pub fn of(event: &CombatEvent) -> Option<(ActorKey, Blow)> {
+        match *event {
+            CombatEvent::AttackResolved {
+                target,
+                hit,
+                damage,
+                struck,
+                ..
+            } => {
+                let hit = hit.then_some(Blow::Hit { damage, struck });
+                Some((target, hit.unwrap_or(Blow::Miss)))
+            }
+            CombatEvent::StrikeWhiffed { target, reason, .. } => {
+                Some((target, Blow::Wasted(reason)))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn harms(self) -> bool {
+        matches!(self, Blow::Hit { .. })
+    }
+
+    pub fn words(self) -> String {
+        match self {
+            Blow::Hit { damage, struck } => {
+                let of = match struck {
+                    Struck::Health => "",
+                    Struck::Resilience => " resilience",
+                    Struck::MountHealth => " horse",
+                    Struck::MountResilience => " horse's resilience",
+                };
+                format!("-{damage}{of}")
+            }
+            Blow::Miss => "Miss".into(),
+            Blow::Wasted(WhiffReason::OutOfReach) => "Out of reach".into(),
+            Blow::Wasted(WhiffReason::PassedThrough) => "Passes through".into(),
+            Blow::Wasted(WhiffReason::Bound) => "Held back".into(),
+        }
+    }
+}
+
+/// A blow on show over `target`, for `age` seconds so far.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark {
+    pub target: ActorKey,
+    pub blow: Blow,
+    pub age: f32,
 }
 
 /// The field as the screen shows it. During playback it runs behind the
@@ -317,7 +388,8 @@ impl Board {
     pub fn of(world: &VarifWorld) -> Option<Board> {
         let active = world.fight.as_ref()?;
         let fight = &active.fight;
-        let tokens = fight
+        let player = world.player_id();
+        let mut tokens: BTreeMap<ActorKey, Token> = fight
             .fighters
             .values()
             .map(|f| {
@@ -336,11 +408,13 @@ impl Board {
                     max_health: f.max_health,
                     standing: f.standing,
                     bound: f.bound.is_some(),
+                    player: player.is_some() && active.person_of(f.key) == player,
                     name,
                 };
                 (f.key, token)
             })
             .collect();
+        number_namesakes(&mut tokens);
         Some(Board {
             fight: fight.id,
             width: fight.grid.width,
@@ -357,6 +431,22 @@ impl Board {
     }
 }
 
+/// Tells fighters of one name apart: "Wolf 1", "Wolf 2".
+pub(super) fn number_namesakes(tokens: &mut BTreeMap<ActorKey, Token>) {
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    for token in tokens.values() {
+        *seen.entry(token.name.clone()).or_default() += 1;
+    }
+    seen.retain(|_, count| *count > 1);
+    // Counts down, so number from the last.
+    for token in tokens.values_mut().rev() {
+        if let Some(n) = seen.get_mut(&token.name) {
+            token.name = format!("{} {n}", token.name);
+            *n -= 1;
+        }
+    }
+}
+
 /// One sub-step of playback: who walked through which cells, what to say,
 /// and the field at its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -366,6 +456,8 @@ pub struct Beat {
     pub n: u8,
     pub moves: BTreeMap<ActorKey, Vec<Cell>>,
     pub lines: Vec<String>,
+    /// What each strike came to, and whom it was aimed at.
+    pub blows: Vec<(ActorKey, Blow)>,
     pub after: Board,
 }
 
@@ -380,6 +472,7 @@ pub fn beats(start: &Board, round: u32, events: &[CombatEvent]) -> Vec<Beat> {
                 n: *n,
                 moves: BTreeMap::new(),
                 lines: Vec::new(),
+                blows: Vec::new(),
                 after: board.clone(),
             });
             continue;
@@ -424,6 +517,7 @@ pub fn beats(start: &Board, round: u32, events: &[CombatEvent]) -> Vec<Beat> {
             _ => {}
         }
         beat.lines.extend(line);
+        beat.blows.extend(Blow::of(event));
         beat.after = board.clone();
     }
     out
@@ -471,6 +565,8 @@ pub struct FightScreen {
     pub speed: usize,
     /// The last lines said.
     pub log: Vec<String>,
+    /// The blows just landed or missed, oldest first.
+    pub marks: Vec<Mark>,
 }
 
 impl FightScreen {
@@ -490,15 +586,31 @@ impl FightScreen {
             self.log.extend(beat.lines);
             let keep = self.log.len().saturating_sub(4);
             self.log.drain(..keep);
+            let marks = beat.blows.into_iter().map(|(target, blow)| Mark {
+                target,
+                blow,
+                age: 0.0,
+            });
+            self.marks.extend(marks);
             self.board = Some(beat.after);
         }
         self.t = 0.0;
     }
 
-    /// Plays every queued beat at once.
+    /// Lets `seconds` pass for the marks on show, and drops the old ones.
+    pub(super) fn age_marks(&mut self, seconds: f32) {
+        self.marks.retain_mut(|mark| {
+            mark.age += seconds;
+            mark.age < MARK_SECONDS
+        });
+    }
+
+    /// Plays every queued beat at once. A whole round of blows at once
+    /// would not be readable, so none are marked.
     pub fn skip(&mut self) {
         while self.playing() {
             self.finish_beat();
         }
+        self.marks.clear();
     }
 }

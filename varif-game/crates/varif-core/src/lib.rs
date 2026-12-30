@@ -9,6 +9,7 @@
 //! 2. sends it [`Command`]s through [`World::apply`],
 //! 3. shows the player the [`Event`]s that come back.
 
+pub mod across;
 pub mod apokrupha;
 pub mod arms;
 pub mod audio;
@@ -55,6 +56,7 @@ pub mod layout;
 pub mod library;
 pub mod lighting;
 pub mod maps;
+pub mod marks;
 pub mod materials;
 pub mod mob;
 pub mod models;
@@ -106,11 +108,12 @@ pub mod weather;
 pub mod world;
 pub mod world_dir;
 
+pub use across::{travel_across, way_across, CrossWay, Crossed};
 pub use apokrupha::{ProfaneRite, RiteNeeds, Teaching, RITE_HOURS};
 pub use arms::{Arms, ARMS_FILE};
 pub use audio::{
-    audio_asset_problems, parse_audio, AudioBus, AudioConfig, AudioError, AudioTrack, AUDIO_FILE,
-    AUDIO_FORMAT, MAX_GAIN,
+    audio_asset_problems, audio_situation_problems, parse_audio, AudioBus, AudioConfig, AudioError,
+    AudioTrack, AUDIO_FILE, AUDIO_FORMAT, MAX_GAIN, MUSIC_SITUATIONS,
 };
 pub use authoring::{AuthoringDoc, EditError, EditOp, History, ListOp};
 pub use bands::{BandNews, Hiring, BAND_WAITS_DAYS, LOOKING_FOR_WORK, TAKES_A_CAPTAIN};
@@ -213,6 +216,7 @@ pub use maps::{
     Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,
     Overlay, OverlayMap, WorldMaps, OVERLAY_PNG, STEP_METRES,
 };
+pub use marks::{new_mark_key, MapMark, MarkedSpot};
 pub use materials::{
     parse_materials, Finish, Material, Materials, MaterialsError, SurfaceKind, MATERIALS_FILE,
     MATERIALS_FORMAT, MIN_ROUGHNESS,

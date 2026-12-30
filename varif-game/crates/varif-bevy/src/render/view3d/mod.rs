@@ -61,6 +61,7 @@ pub mod constellations;
 pub mod dead;
 pub mod effects;
 pub mod far;
+pub mod fight_tags;
 pub mod forage;
 pub mod ground;
 pub mod id_pass;
@@ -77,6 +78,7 @@ pub mod rainfall;
 pub mod reach;
 pub mod rig;
 pub mod road_band;
+pub mod sighting;
 pub mod sky_light;
 pub mod small_life;
 pub mod star_chart;
@@ -90,6 +92,7 @@ pub mod talk;
 pub mod targets;
 pub mod terrain;
 pub mod terrain_textures;
+pub mod time_lapse;
 pub mod town_kit;
 pub mod townsfolk;
 
@@ -99,6 +102,7 @@ use bevy::prelude::*;
 use bevy::render::extract_component::ExtractComponentPlugin;
 use bevy::render::extract_resource::ExtractResourcePlugin;
 
+use crate::game::marks::SelectedPin;
 use crate::game::travel::SelectedPlace;
 use crate::game::{GameSet, WorldGeneration};
 use crate::input::PointerGesture;
@@ -157,6 +161,8 @@ impl Plugin for View3dPlugin {
             .init_resource::<strategy::MapRoute>()
             .init_resource::<GameLayout>()
             .init_resource::<SelectedPlace>()
+            .init_resource::<SelectedPin>()
+            .init_resource::<time_lapse::TimeLapse>()
             .add_message::<PointerGesture>()
             .add_message::<crate::game::travel::HudAction>()
             .add_plugins((
@@ -186,6 +192,7 @@ impl Plugin for View3dPlugin {
                     (
                         (
                             strategy::drop_the_map,
+                            time_lapse::carry_the_view,
                             strategy::sync_strategy_active,
                             strategy::move_the_sheet,
                         )
@@ -193,7 +200,7 @@ impl Plugin for View3dPlugin {
                         ground::build_ground,
                         tactical::steer_tactical,
                         rig::steer_rig,
-                        ground::walk_the_road,
+                        (ground::walk_the_road, time_lapse::lead_the_focus).chain(),
                         ground::keep_origin_near,
                         (
                             sky_light::update_sky_light,
@@ -204,7 +211,7 @@ impl Plugin for View3dPlugin {
                         small_life::update_small_life,
                         ground::stream_terrain,
                         plants::show_the_season,
-                        far::stream_far_terrain,
+                        (far::stream_far_terrain, time_lapse::hide_the_near_ground).chain(),
                     )
                         .chain(),
                     (
@@ -228,11 +235,12 @@ impl Plugin for View3dPlugin {
                             camp::draw_the_camp,
                         )
                             .chain(),
-                        tactical::draw_stand_ins,
+                        (tactical::draw_stand_ins, fight_tags::hang_the_tags).chain(),
                         (strategy::place_strategy_camera, strategy::draw_the_sheet).chain(),
                         (
                             strategy::update_strategy_3d_visuals,
                             strategy::mark_the_camp,
+                            strategy::draw_the_pins,
                         )
                             .chain(),
                         strategy::update_strategy_parchment_and_hud,
@@ -297,6 +305,7 @@ impl Plugin for View3dPlugin {
         stargaze_page::build_stargaze_page(app);
         compass::build_compass(app);
         reach::build_reach(app);
+        sighting::build_sighting(app);
         app.add_systems(Update, camp::offer_the_camp.in_set(reach::ReachSet::Offer));
         townsfolk::build_talking(app);
         forage::build_foraging(app);

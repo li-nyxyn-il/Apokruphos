@@ -17,6 +17,7 @@ use super::camp_plan::{follow_the_outline, CampPlan};
 use super::camp_trip::{self, CampTrip};
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
 use super::level::LevelAction;
+use super::marks::{self, Pin, SelectedPin};
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
 use super::world_res::GameWorld;
@@ -38,7 +39,17 @@ pub struct TravelPlan(pub Vec<PlaceId>);
 /// Something the player pressed on the HUD.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HudAction {
+    /// Set out for what is picked on the map, and watch it on the map.
     Travel,
+    /// Set out for it, and watch the way go by in the world ([`Watching`]).
+    Watch,
+    /// Keep the point picked on the map as a mark on it.
+    KeepMark,
+    /// Rub the picked mark off the map.
+    RubOut,
+    /// Look for a point in the world to mark, or stop looking
+    /// ([`Sighting`]).
+    Sight,
     /// Look for room for a camp. On the ground its outline shows first, and
     /// pressed again pitches it there ([`CampPlan`]).
     MakeCamp,
@@ -118,6 +129,22 @@ pub enum HudAction {
 /// anywhere on the ground in the 3D view.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MapOpen(pub bool);
+
+/// Whether the party is watched on its way in the world and not on the map
+/// ([`crate::render::view3d::time_lapse`]).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Watching {
+    /// The player asked for it the last time they set out, or since.
+    pub wanted: bool,
+    /// The party has left the ground to travel and has yet to stand on it
+    /// again.
+    pub under_way: bool,
+}
+
+/// True while the player looks for a point in the world to mark on the map
+/// ([`crate::render::view3d::sighting`]).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sighting(pub bool);
 
 /// True while the quest journal is open ([`crate::render::journal`]). It has
 /// the keys and the pointer, and the real-time clock waits.
@@ -260,7 +287,7 @@ pub enum TravelProblem {
 impl TravelProblem {
     pub fn note(self) -> &'static str {
         match self {
-            TravelProblem::NoDestination => "Tap a place on the map to travel there.",
+            TravelProblem::NoDestination => "Tap a point on the map to travel there.",
             TravelProblem::AlreadyThere => "The party is already there.",
             TravelProblem::NoWay => "No road leads there.",
         }
@@ -458,6 +485,9 @@ pub struct TravelPlugin;
 impl Plugin for TravelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SelectedPlace>()
+            .init_resource::<SelectedPin>()
+            .init_resource::<Watching>()
+            .init_resource::<Sighting>()
             .init_resource::<TravelPlan>()
             .init_resource::<HudNote>()
             .init_resource::<NoRoomAt>()
@@ -482,6 +512,7 @@ impl Plugin for TravelPlugin {
                 Update,
                 (
                     note_outcomes,
+                    marks::let_go_of_the_pin,
                     camp_trip::follow_the_camp,
                     close_pages,
                     follow_the_outline,
@@ -517,6 +548,9 @@ pub(crate) struct ActionWrites<'w> {
     trip: ResMut<'w, CampTrip>,
     dusk: ResMut<'w, DuskHalt>,
     map_open: ResMut<'w, MapOpen>,
+    pin: ResMut<'w, SelectedPin>,
+    watching: ResMut<'w, Watching>,
+    sighting: ResMut<'w, Sighting>,
     journal: ResMut<'w, JournalOpen>,
     pylgrym: ResMut<'w, PylgrymOpen>,
     pack: ResMut<'w, PackOpen>,
@@ -550,6 +584,9 @@ pub(crate) fn perform_actions(
         mut trip,
         mut dusk,
         mut map_open,
+        mut pin,
+        mut watching,
+        mut sighting,
         mut journal,
         mut pylgrym,
         mut pack,
@@ -560,6 +597,17 @@ pub(crate) fn perform_actions(
     let dropped_in = bubble.as_deref().is_some_and(|b| b.is_dropped_in());
     for action in actions.read() {
         let busy = queue.as_ref().is_some_and(|queue| queue.0.busy());
+        // Watching the way is travelling, seen another way.
+        let action = match action {
+            HudAction::Travel | HudAction::Watch if !busy => {
+                watching.wanted = is_3d && *action == HudAction::Watch;
+                &HudAction::Travel
+            }
+            action => action,
+        };
+        if !matches!(action, HudAction::Sight) && sighting.0 {
+            sighting.0 = false;
+        }
         let command = match action {
             HudAction::Skip => {
                 if let Some(queue) = queue.as_mut() {
@@ -629,7 +677,34 @@ pub(crate) fn perform_actions(
             | HudAction::Audio(_) => continue,
             // The 3D view's own.
             HudAction::Stargaze | HudAction::PassHour => continue,
+            // On the way, the map and the world take turns.
+            HudAction::ToggleMap if busy && watching.under_way => {
+                watching.wanted = !watching.wanted;
+                map_open.set_if_neq(MapOpen(!watching.wanted));
+                continue;
+            }
             _ if busy => continue,
+            HudAction::Watch => continue,
+            HudAction::KeepMark => match pin.0.clone() {
+                Some(Pin::Point { cell, name }) => {
+                    let (command, mark) = marks::keep(&game.0, cell, name);
+                    pin.0 = Some(mark);
+                    command
+                }
+                _ => continue,
+            },
+            HudAction::RubOut => match &pin.0 {
+                Some(Pin::Mark(key)) => Command::Unmark { key: key.clone() },
+                _ => continue,
+            },
+            HudAction::Sight => {
+                if !sighting.0 && !game.0.carries_map() {
+                    note.0 = Some(NO_MAP_NOTE.to_string());
+                } else if sighting.0 || (is_3d && dropped_in && !map_open.0) {
+                    sighting.0 = !sighting.0;
+                }
+                continue;
+            }
             HudAction::ToggleMap => {
                 match level_actions.as_mut().filter(|_| is_3d) {
                     // With no ground under the party there is only the map.
@@ -648,7 +723,10 @@ pub(crate) fn perform_actions(
             }
             HudAction::Travel
                 if trip.must_ask(&game.0)
-                    && (selected.0.is_some() || !plan.0.is_empty() || game.0.journey.is_some()) =>
+                    && (selected.0.is_some()
+                        || pin.0.is_some()
+                        || !plan.0.is_empty()
+                        || game.0.journey.is_some()) =>
             {
                 if let Some(party) = party.as_mut() {
                     party.0 = Some(PartyPage::PackFirst);
@@ -694,6 +772,12 @@ pub(crate) fn perform_actions(
                     continue;
                 }
             },
+            HudAction::Travel if pin.cell(&game.0).is_some() => {
+                if let (Some(level), Some(to)) = (level_actions.as_mut(), pin.cell(&game.0)) {
+                    level.write(LevelAction::CrossTo(to));
+                }
+                continue;
+            }
             HudAction::Travel => match travel_order(
                 &game.0,
                 ground.as_deref().map(|ground| &*ground.gen),
@@ -828,6 +912,8 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
         event,
         Event::RiteSpoken { .. }
             | Event::HauntEnded { .. }
+            | Event::PlaceMarked { .. }
+            | Event::MarkRemoved { .. }
             | Event::LitanyTaught { .. }
             | Event::WatchSet { .. }
             | Event::JobSet { .. }

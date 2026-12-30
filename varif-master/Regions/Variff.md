@@ -1,3 +1,0 @@
-Continents:
-
-[[Diyk]]

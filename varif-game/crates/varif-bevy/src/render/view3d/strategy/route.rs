@@ -1,9 +1,11 @@
 //! The way to the picked place, inked on the map before the party sets out.
 
 use super::*;
+use crate::game::marks::SelectedPin;
 use crate::game::travel::next_travel;
 use varif_core::{
-    quickest_way, Distance, GameMinutes, Journey, OffRoad, Terrain, TravelMode, QUARTERS_PER_MINUTE,
+    quickest_way, way_across, Distance, GameMinutes, Journey, OffRoad, Terrain, TravelMode,
+    QUARTERS_PER_MINUTE,
 };
 
 /// How wide the inked way is, in canvas pixels. PLACEHOLDER.
@@ -17,6 +19,9 @@ pub struct PlannedWay {
     /// How long it is, when it is all by road.
     pub length: Option<Distance>,
     pub time: GameMinutes,
+    /// It goes across country, on foot whatever the party rides, and whether
+    /// it ends short of the point picked.
+    pub across: Option<bool>,
 }
 
 /// The way to the place picked on the map, if there is one, and what it was
@@ -30,11 +35,18 @@ pub struct MapRoute {
 /// Everything a way depends on that can change under the map.
 type RouteKey = (
     u32,
-    PlaceId,
+    Goal,
     (PlaceId, Option<Journey>, Option<OffRoad>),
     TravelMode,
     bool,
 );
+
+/// Where a way goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Goal {
+    Place(PlaceId),
+    Point(WorldCell),
+}
 
 /// A line of the inked way on [`PARCHMENT_LAYER`].
 #[derive(Component)]
@@ -44,6 +56,7 @@ impl PlannedWay {
     /// What the HUD says of it. PLACEHOLDER words.
     pub fn words(&self, mode: TravelMode) -> String {
         let how = match mode {
+            _ if self.across.is_some() => "on foot, across country",
             TravelMode::OnFoot => "on foot",
             TravelMode::Horse => "riding",
             TravelMode::Caravan => "by wagon",
@@ -51,9 +64,13 @@ impl PlannedWay {
         // Nobody reckons a day's road to the minute.
         let to = if self.time.minutes() < 4 * 60 { 15 } else { 60 };
         let about = GameMinutes::new(self.time.minutes().div_ceil(to) * to);
+        let near = match self.across {
+            Some(true) => ", as near as you can come",
+            _ => "",
+        };
         match self.length {
             Some(length) => format!("{length}, about {about} {how}"),
-            None => format!("about {about} {how}"),
+            None => format!("about {about} {how}{near}"),
         }
     }
 }
@@ -155,6 +172,30 @@ pub fn planned_way(
     (way.points.len() >= 2).then_some(way)
 }
 
+/// The way across country from where the party stands to a point.
+fn way_to_point(
+    world: &VarifWorld,
+    spots: &StrategySpots,
+    gen: &WorldGen,
+    to: WorldCell,
+) -> Option<PlannedWay> {
+    if world.ride.is_some() {
+        return None;
+    }
+    let way = way_across(world, gen, to)?;
+    let here = party_map_point(world, spots, Some(&gen.roads));
+    let legs = way.legs.iter().map(|leg| world_cell_to_map(leg.cell));
+    Some(PlannedWay {
+        points: [here, world_cell_to_map(way.start)]
+            .into_iter()
+            .chain(legs)
+            .collect(),
+        length: None,
+        time: GameMinutes::new(u32::try_from(way.minutes()).unwrap_or(u32::MAX)),
+        across: Some(way.short),
+    })
+}
+
 /// What the way is worked out from.
 #[derive(SystemParam)]
 pub(crate) struct RouteReads<'w> {
@@ -163,6 +204,7 @@ pub(crate) struct RouteReads<'w> {
     ground: Option<Res<'w, Ground>>,
     spots: Option<Res<'w, StrategySpots>>,
     selected: Res<'w, SelectedPlace>,
+    pin: Res<'w, SelectedPin>,
     trip: Option<Res<'w, CampTrip>>,
     queue: Option<Res<'w, PlaybackQueue>>,
     generation: Res<'w, WorldGeneration>,
@@ -180,7 +222,11 @@ pub(crate) fn ink_the_way(
     let to_camp = reads.trip.as_deref().is_some_and(|trip| trip.bound);
     let wanted = (reads.game.as_deref())
         .zip(reads.spots.as_deref())
-        .zip(reads.selected.0)
+        .and_then(|(game, spots)| {
+            let place = reads.selected.0.map(Goal::Place);
+            let goal = place.or_else(|| reads.pin.cell(&game.0).map(Goal::Point))?;
+            Some(((game, spots), goal))
+        })
         .filter(|_| reads.strategy.open() && !busy && !to_camp);
     let key = wanted.map(|((game, _), place)| {
         let world = &game.0;
@@ -195,7 +241,10 @@ pub(crate) fn ink_the_way(
         commands.entity(entity).despawn();
     }
     let gen = reads.ground.as_deref().map(|ground| &*ground.gen);
-    let way = wanted.and_then(|((game, spots), to)| planned_way(&game.0, spots, gen, to));
+    let way = wanted.and_then(|((game, spots), goal)| match goal {
+        Goal::Place(to) => planned_way(&game.0, spots, gen, to),
+        Goal::Point(to) => way_to_point(&game.0, spots, gen?, to),
+    });
     let scale = reads.strategy.zoom.map_scale();
     for pair in way.iter().flat_map(|way| way.points.windows(2)) {
         let line = segment(map_to_world(pair[0]), map_to_world(pair[1]));

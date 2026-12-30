@@ -12,7 +12,7 @@
 //! back to the cursor, and C switches either way. The view goes back to the
 //! cursor by itself whenever there is nothing to look round at with the
 //! mouse: the title screen, the map, a conversation, a fight, the journal, the packs,
-//! an encounter card, or the window losing focus. On the web the browser lets
+//! an encounter card, the look for a point to mark ([`super::sighting`]), or the window losing focus. On the web the browser lets
 //! go of the pointer on its own Esc, unseen by the game; the view notices the
 //! cursor moving again and follows.
 
@@ -111,17 +111,20 @@ pub(crate) struct LookGate<'w> {
     queue: Option<Res<'w, PlaybackQueue>>,
     strategy: Option<Res<'w, super::strategy::StrategyView>>,
     pages: OpenPages<'w>,
+    sighting: Option<Res<'w, crate::game::travel::Sighting>>,
 }
 
 impl LookGate<'_> {
     pub fn may_look(&self) -> bool {
-        may_look(
-            self.mode.as_deref(),
-            self.world.as_deref(),
-            self.queue.as_deref(),
-            self.strategy.as_deref(),
-            self.pages.any(),
-        )
+        // The player points at what they mark.
+        !self.sighting.as_ref().is_some_and(|sighting| sighting.0)
+            && may_look(
+                self.mode.as_deref(),
+                self.world.as_deref(),
+                self.queue.as_deref(),
+                self.strategy.as_deref(),
+                self.pages.any(),
+            )
     }
 }
 

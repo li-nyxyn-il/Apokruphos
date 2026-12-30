@@ -1,6 +1,0 @@
-[[Diyk]]
-[[Ecumency of the Ten Beyonds]]
-[[Mehania]]
-[[varif-master/Yhlgori]]
-[[Yhlgrym]]
-[[Great Atzch Road]]

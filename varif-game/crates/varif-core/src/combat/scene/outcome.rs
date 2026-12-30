@@ -50,6 +50,7 @@ impl World {
         let mut ai = std::mem::take(&mut active.fight.ai);
         ai.observe(&before, &active.fight, &combat);
         active.fight.ai = ai;
+        self.wear_weapons(&active);
         let round = active.fight.round - 1;
         let mut events = Vec::new();
         let mut crimes = Vec::new();

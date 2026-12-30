@@ -120,7 +120,11 @@ pub(crate) fn place_party_model(
     view: GroundView,
     holders: ViewHolders,
     // How the camera sees the party, and how the player walks it.
-    (looking, walk): (Looking, Option<Res<FreeWalk>>),
+    (looking, walk, lapse): (
+        Looking,
+        Option<Res<FreeWalk>>,
+        Option<Res<super::time_lapse::TimeLapse>>,
+    ),
     mut meshes: ResMut<Assets<Mesh>>,
     mut models: Query<(&mut Transform, &mut Visibility), With<PartyModel>>,
     mut facing: Local<Facing>,
@@ -181,7 +185,8 @@ pub(crate) fn place_party_model(
         return;
     }
     let fighting = tactical.is_some_and(|view| view.engaged());
-    let on_map = strategy.is_some_and(|s| s.active);
+    // On the way the party is somewhere below, too small to see.
+    let on_map = strategy.is_some_and(|s| s.active) || lapse.is_some_and(|lapse| lapse.is_moving());
     let wanted = match (focus, origin) {
         (Some(focus), Some(origin)) if shown(&looking.look().0, on_map, fighting) => {
             let way = walk.as_deref().and_then(|walk| walk.way);

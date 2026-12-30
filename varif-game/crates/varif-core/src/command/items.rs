@@ -1,8 +1,11 @@
 //! Supplies, equipment and using items.
 
 use super::*;
+use std::collections::BTreeSet;
+
 use crate::character::fewest_coins;
 use crate::provisions::Portion;
+use crate::trade::Good;
 use crate::{HORSE, OX};
 
 /// One line of what the party's packs hold ([`World::party_pack`]).
@@ -16,8 +19,9 @@ pub struct Packed {
     pub story: bool,
     /// Where one of them can be worn.
     pub slot: Option<EquipSlot>,
-    /// What one of them does in a fight, when it is a weapon.
-    pub weapon: Option<crate::combat::Weapon>,
+    /// What a screen says of the least worn, when they are weapons
+    /// ([`Item::weapon_words`]).
+    pub weapon: Option<String>,
 }
 
 impl World {
@@ -121,6 +125,65 @@ impl World {
         items
     }
 
+    /// How worn what is like this in the party's packs is, from the most
+    /// worn, each once.
+    fn wear_of(&self, wanted: impl Fn(&Item) -> bool) -> BTreeSet<u32> {
+        let sheets = self.party().filter_map(|person| person.sheet.as_ref());
+        let items = sheets.flat_map(|sheet| &sheet.inventory);
+        let wanted = items.filter(|item| wanted(item));
+        wanted.map(|item| item.durability).collect()
+    }
+
+    /// The share of its price that the most worn weapon of the party's like
+    /// this still brings, as what is left of it and what it had when new.
+    /// Anything that does not wear brings it all.
+    pub(super) fn worst_condition(&self, good: &Good) -> (u32, u32) {
+        let full = good.item.durability.max(1);
+        match good.item.weapon() {
+            None => (1, 1),
+            Some(_) => {
+                let left = self.wear_of(|item| good.is(item)).first().copied();
+                (left.unwrap_or(full).min(full), full)
+            }
+        }
+    }
+
+    /// [`World::take_from_party`], the most worn first.
+    pub(super) fn take_worn_first(
+        &mut self,
+        count: u32,
+        wanted: impl Fn(&Item) -> bool,
+    ) -> Vec<Item> {
+        let wear = self.wear_of(&wanted);
+        self.take_by_wear(count, wear.into_iter(), wanted)
+    }
+
+    /// [`World::take_from_party`], the soundest first.
+    pub(super) fn take_worn_last(
+        &mut self,
+        count: u32,
+        wanted: impl Fn(&Item) -> bool,
+    ) -> Vec<Item> {
+        let wear = self.wear_of(&wanted);
+        self.take_by_wear(count, wear.into_iter().rev(), wanted)
+    }
+
+    fn take_by_wear(
+        &mut self,
+        mut count: u32,
+        wear: impl Iterator<Item = u32>,
+        wanted: impl Fn(&Item) -> bool,
+    ) -> Vec<Item> {
+        let mut taken = Vec::new();
+        for wear in wear {
+            let alike = |item: &Item| item.durability == wear && wanted(item);
+            let some = self.party_carries(alike).min(count);
+            taken.extend(self.take_from_party(some, alike));
+            count -= some;
+        }
+        taken
+    }
+
     /// Leaves `count` of the item called `name` behind: [`Command::Drop`].
     pub(super) fn drop_item(
         &mut self,
@@ -147,7 +210,7 @@ impl World {
                 CommandError::NotCarrying(name)
             });
         }
-        let dropped = self.take_from_party(count, spare);
+        let dropped = self.take_worn_first(count, spare);
         let in_wagon = self.put_in_wagon(dropped);
         Ok(vec![Event::Dropped {
             item: name,
@@ -181,23 +244,33 @@ impl World {
             .filter_map(|person| person.sheet.as_ref())
             .flat_map(|sheet| &sheet.inventory)
             .filter(|item| item.item_type.coin_value().is_none());
+        // How sound the weapon is that each line speaks of.
+        let mut soundest: Vec<u32> = Vec::new();
         for item in carried {
             match pack
                 .iter_mut()
-                .find(|line| line.name == item.name && line.story == item.story)
+                .zip(&mut soundest)
+                .find(|(line, _)| line.name == item.name && line.story == item.story)
             {
-                Some(line) => {
+                Some((line, soundest)) => {
                     line.count = line.count.saturating_add(item.count);
                     line.load = line.load.saturating_add(item.load());
+                    if item.durability > *soundest {
+                        *soundest = item.durability;
+                        line.weapon = item.weapon_words();
+                    }
                 }
-                None => pack.push(Packed {
-                    name: item.name.clone(),
-                    count: item.count,
-                    load: item.load(),
-                    story: item.story,
-                    slot: item.slot,
-                    weapon: item.weapon(),
-                }),
+                None => {
+                    soundest.push(item.durability);
+                    pack.push(Packed {
+                        name: item.name.clone(),
+                        count: item.count,
+                        load: item.load(),
+                        story: item.story,
+                        slot: item.slot,
+                        weapon: item.weapon_words(),
+                    })
+                }
             }
         }
         pack
@@ -376,7 +449,7 @@ impl World {
             return Err(CommandError::SlotTaken(slot));
         }
         let item = self
-            .take_from_party(1, |item| item.name == name)
+            .take_worn_last(1, |item| item.name == name)
             .pop()
             .expect("the packs were checked for this item");
         let sheet = self.people[index].sheet.as_mut();

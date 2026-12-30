@@ -6,7 +6,6 @@ mod common;
 use common::FIRST_LEG;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use varif_core::chunk::{fnv1a, BLOCKED};
-use varif_core::combat::MOUNTAIN_ELEVATION;
 use varif_core::encounter::encounter_tables;
 use varif_core::weather::SkyState;
 use varif_core::{
@@ -128,7 +127,7 @@ fn a_chunk_holds_the_same_group_for_the_same_seed_and_day() {
     }
     assert_eq!(
         fnv1a(format!("{first:?}").as_bytes()),
-        3_188_914_351_408_862_086
+        11_792_740_000_598_423_078
     );
 }
 
@@ -456,28 +455,29 @@ fn waiting_creatures_come_while_the_party_stands() {
     assert!(again.is_empty());
 }
 
-/// Whether a cell of the bubble is high enough for wraiths to come from.
-fn is_high(bubble: &Bubble, cell: WorldCell) -> bool {
-    i64::from(bubble.cell(cell).unwrap().0) >= i64::from(MOUNTAIN_ELEVATION)
+/// Whether a cell of the bubble is as high as its biome asks for wraiths to
+/// come from it.
+fn is_high(bubble: &Bubble, gen: &WorldGen, cell: WorldCell) -> bool {
+    let (x, y) = cell.in_chunk();
+    let biome = bubble.chunks[&cell.chunk()].biome(x, y);
+    i64::from(bubble.cell(cell).unwrap().0) >= i64::from(gen.maps.table.wraiths_from(biome))
 }
 
-/// The bubble where a slice road climbs past the height, with ground on
-/// both sides of it. On the sculpt that climb is between the falls and
-/// Yhlgrym: Sthepenhall and the falls stand near 600 m, Yhlgrym near
-/// 1,523 m.
+/// The bubble where a road crosses the height, with ground on both sides of
+/// it: the road down from Hylhaim, which stands near 1,520 m.
 fn at_the_height(world: &mut World, gen: &WorldGen) -> Bubble {
-    (0..900)
+    (900..1300)
         .step_by(3)
         .find_map(|minutes| {
-            on_the_road_from(world, "falls", "yhlgrym", minutes);
+            on_the_road_from(world, "hylhaim", "heedhaim", minutes);
             let bubble = Bubble::drop_in(world, gen).ok()?;
             let high = bubble
                 .chunks
                 .keys()
-                .filter(|c| is_high(&bubble, c.cell(16, 16)));
+                .filter(|c| is_high(&bubble, gen, c.cell(16, 16)));
             (1..=8).contains(&high.count()).then_some(bubble)
         })
-        .expect("the road climbs past the height")
+        .expect("the road crosses the height")
 }
 
 /// A thousand days, hour by hour, where the road passes the height: a
@@ -505,7 +505,7 @@ fn wraiths_come_only_at_night_in_fog_and_from_high_ground() {
                 };
                 assert_eq!(m.def.as_str(), "mahni", "{spirit:?}");
                 assert!(fog && !world.is_daylight(), "{:?} {hour}", world.date);
-                assert!(is_high(&bubble, m.cell), "{m:?}");
+                assert!(is_high(&bubble, &gen, m.cell), "{m:?}");
                 met.insert(m.uid);
             }
         }
@@ -521,18 +521,21 @@ fn wraiths_come_only_at_night_in_fog_and_from_high_ground() {
 fn low_ground_gives_no_wraiths() {
     let (mut world, gen) = world_and_ground();
     let bubble = at_the_height(&mut world, &gen);
-    let mut given = [0, 0];
+    let (mut given, mut between) = ([0, 0], false);
     for chunk in bubble.chunks.values() {
         let cells = || (0..32).flat_map(|y| (0..32).map(move |x| (x, y)));
-        let low = cells().all(|(x, y)| i64::from(chunk.height(x, y)) < 1000);
+        let low = cells().all(|(x, y)| !is_high(&bubble, &gen, chunk.coord.cell(x, y)));
+        // Shentzlia's own height is above the usual one, and it is what counts.
+        let usual = i64::from(gen.maps.table.wraiths_from(None));
+        between |= low && cells().all(|(x, y)| i64::from(chunk.height(x, y)) > usual);
         for hour in 0..2000 {
-            let group = spawn_wraiths(gen.seed, hour, chunk);
-            assert_eq!(spawn_wraiths(gen.seed, hour, chunk), group);
-            assert!(group.iter().all(|m| is_high(&bubble, m.cell)));
+            let group = spawn_wraiths(gen.seed, hour, chunk, &gen.maps.table);
+            assert_eq!(spawn_wraiths(gen.seed, hour, chunk, &gen.maps.table), group);
+            assert!(group.iter().all(|m| is_high(&bubble, &gen, m.cell)));
             given[usize::from(low)] += group.len();
         }
     }
-    assert!(given[0] > 0);
+    assert!(given[0] > 0 && between);
     assert_eq!(given[1], 0);
 }
 

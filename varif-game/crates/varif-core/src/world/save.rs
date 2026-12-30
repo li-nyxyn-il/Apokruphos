@@ -40,7 +40,7 @@ impl World {
         self.give_old_party_its_horses();
         self.give_old_party_its_means();
         self.give_old_player_a_map();
-        self.give_old_weapons_their_numbers();
+        self.renew_old_weapons();
     }
 
     /// Gives the player of a save from before the travel map was an item

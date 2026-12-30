@@ -180,7 +180,8 @@ fn the_generated_marsh_holds_its_grass() {
                 continue;
             };
             let prop = &table.props[prop];
-            assert!(["tufts", "dry_grass", "small_bush"].contains(&prop.key.as_str()));
+            let marsh = ["tufts", "dry_grass", "small_bush", "spring"];
+            assert!(marsh.contains(&prop.key.as_str()), "{}", prop.key);
             assert_eq!(chunk.flags(x, y) & BLOCKED != 0, prop.blocks);
             grass += 1;
         }

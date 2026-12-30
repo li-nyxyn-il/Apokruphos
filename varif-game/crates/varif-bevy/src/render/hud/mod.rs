@@ -15,8 +15,11 @@ use varif_core::combat::CampRite;
 use varif_core::{PlaceId, TimeMode, Tongue, TravelMode, World as VarifWorld, HORSE};
 
 use crate::game::camp_plan::CampPlan;
+use crate::game::marks::{Pin, SelectedPin};
 use crate::game::playback::PlaybackQueue;
-use crate::game::travel::{perform_actions, HudAction, MapOpen, NoRoomAt, OpenPages};
+use crate::game::travel::{
+    perform_actions, HudAction, MapOpen, NoRoomAt, OpenPages, SelectedPlace, Sighting, Watching,
+};
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
 use crate::render::palette::LightMode;
@@ -84,6 +87,17 @@ pub struct HudState {
     pub no_map: bool,
     /// The player holds the map up, and only what goes with it shows.
     pub map_held: bool,
+    /// Something is picked on the map to go to.
+    pub goal: bool,
+    /// It is a point the player has not kept.
+    pub pin: bool,
+    /// It is a mark.
+    pub mark: bool,
+    /// The party on the ground has a map to mark what it sees on.
+    pub can_sight: bool,
+    /// The player looks for a point to mark. Only the button that ends it
+    /// shows.
+    pub sighting: bool,
     /// The 3D view walks the ground in first person.
     pub first_person: bool,
     /// It is night, and the party on the ground has a Star Chart.
@@ -143,11 +157,17 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
     if state.gazing {
         return idle && matches!(action, HudAction::Stargaze | HudAction::PassHour);
     }
+    if state.sighting && idle {
+        return action == HudAction::Sight;
+    }
     if state.map_held {
         let goes_with_it = matches!(
             action,
             HudAction::ToggleMap
                 | HudAction::Travel
+                | HudAction::Watch
+                | HudAction::KeepMark
+                | HudAction::RubOut
                 | HudAction::Go(_)
                 | HudAction::LeaveCaravan
                 | HudAction::Camp
@@ -161,6 +181,15 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         HudAction::Travel => {
             idle && !state.no_map && (!state.camped || state.can_leave_camp) && !state.outlined
         }
+        HudAction::Watch => {
+            idle && state.three_d
+                && state.goal
+                && (!state.camped || state.can_leave_camp)
+                && !state.outlined
+        }
+        HudAction::KeepMark => idle && !state.no_map && state.pin,
+        HudAction::RubOut => idle && !state.no_map && state.mark,
+        HudAction::Sight => idle && state.can_sight && !state.outlined,
         HudAction::Camp => idle && (state.can_leave_camp || state.camp_stands),
         HudAction::NoCamp => idle && state.outlined,
         HudAction::RoughHalt => idle && !state.camped && state.no_room && !state.outlined,
@@ -206,6 +235,12 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::ToggleMap if map_open => "Town",
         HudAction::ToggleMap => "Map",
         HudAction::Travel => "Travel",
+        // With the map put away it is the only way to set out.
+        HudAction::Watch if map_open => "Watch the way",
+        HudAction::Watch => "Travel",
+        HudAction::KeepMark => "Mark it",
+        HudAction::RubOut => "Rub it out",
+        HudAction::Sight => "Mark a place",
         HudAction::MakeCamp => "Make camp",
         HudAction::NoCamp => "Not here",
         HudAction::RoughHalt => "Rough halt",
@@ -250,9 +285,13 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 28] = [
+const BAR: [HudAction; 32] = [
     HudAction::ToggleMap,
     HudAction::Travel,
+    HudAction::Watch,
+    HudAction::KeepMark,
+    HudAction::RubOut,
+    HudAction::Sight,
     HudAction::MakeCamp,
     HudAction::NoCamp,
     HudAction::RoughHalt,
@@ -496,6 +535,10 @@ struct ButtonsState<'w> {
     bubble: Option<Res<'w, crate::game::level::ActiveBubble>>,
     ground: Option<Res<'w, crate::game::level::WorldGround>>,
     no_room: Option<Res<'w, NoRoomAt>>,
+    selected: Option<Res<'w, SelectedPlace>>,
+    pin: Option<Res<'w, SelectedPin>>,
+    sighting: Option<Res<'w, Sighting>>,
+    watching: Option<Res<'w, Watching>>,
     camp: Option<Res<'w, CampPlan>>,
 }
 
@@ -541,6 +584,10 @@ fn show_buttons(
         bubble,
         ground,
         no_room,
+        selected,
+        pin,
+        sighting,
+        watching,
         camp,
     } = buttons_state;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
@@ -561,6 +608,14 @@ fn show_buttons(
         || ground.as_ref().is_some_and(|ground| ground.is_changed())
         || no_room.as_ref().is_some_and(|at| at.is_changed())
         || camp.as_ref().is_some_and(|camp| camp.is_changed())
+        || selected.as_ref().is_some_and(|picked| picked.is_changed())
+        || pin.as_ref().is_some_and(|pin| pin.is_changed())
+        || watching
+            .as_ref()
+            .is_some_and(|watching| watching.is_changed())
+        || sighting
+            .as_ref()
+            .is_some_and(|sighting| sighting.is_changed())
         || !added.is_empty();
     if !changed {
         return;
@@ -571,17 +626,32 @@ fn show_buttons(
         || ground
             .as_deref()
             .is_some_and(|g| crate::game::level::can_drop_in(world, &g.gen));
+    // The card would lie across the fight it opened, with its Continue hidden.
     let card = queue.as_ref().and_then(|queue| queue.0.card());
+    let card = card.filter(|_| world.fight.is_none());
     let rite = world.camp_rites().into_iter().next();
     let outlined = camp.is_some_and(|camp| camp.is_showing());
     let map_up = map_open.is_some_and(|open| open.0);
+    let pin = pin.as_ref().and_then(|pin| pin.0.as_ref());
+    let bound = (selected.and_then(|picked| picked.0))
+        .is_some_and(|to| world.away() || to != world.party_at);
+    let no_map = is_3d && dropped_in && !map_up;
+    // A way watched in the world is over once the party stands on the ground.
+    let landing = is_3d
+        && !dropped_in
+        && watching.is_some_and(|watching| watching.wanted && watching.under_way);
     let state = HudState {
+        goal: bound || pin.is_some(),
+        pin: matches!(pin, Some(Pin::Point { .. })),
+        mark: matches!(pin, Some(Pin::Mark(_))),
+        can_sight: no_map && world.carries_map(),
+        sighting: sighting.is_some_and(|sighting| sighting.0),
         camped: world.camped,
         no_room: no_room.as_ref().is_some_and(|at| at.here(world)),
         outlined,
         can_speak_rite: rite.is_some(),
         evening: world.has_evening(),
-        busy: queue.as_ref().is_some_and(|queue| queue.0.busy()),
+        busy: queue.as_ref().is_some_and(|queue| queue.0.busy()) || landing,
         card: card.is_some(),
         in_town: if is_3d {
             can_switch_3d
@@ -589,7 +659,7 @@ fn show_buttons(
             *mode.get() == Mode::Place && super::view2d::town::in_a_town(world)
         },
         three_d: is_3d,
-        no_map: is_3d && dropped_in && !map_up,
+        no_map,
         map_held: is_3d && dropped_in && map_up,
         first_person,
         stars: is_3d && dropped_in && night && world.carries_star_chart(),

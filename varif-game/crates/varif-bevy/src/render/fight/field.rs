@@ -75,15 +75,8 @@ pub(super) fn build_field(
                             TextFont::from_font_size(12.0),
                             TextColor(INK),
                         ));
-                        t.spawn((
-                            Node {
-                                width: Val::Percent(100.0),
-                                height: Val::Percent(12.0),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgb(0.3, 0.85, 0.35)),
-                            HealthBar(token.key),
-                        ));
+                        spawn_bar(t, token, Val::Percent(100.0), 5.0);
+                        spawn_marks(t, token.key);
                     });
             }
         });
@@ -91,32 +84,42 @@ pub(super) fn build_field(
     *built = Some(shape);
 }
 
-/// Lays out a timeline row for each party fighter.
-pub(super) fn build_timelines(
+/// The boxes of the party's rows and of the foes', apart from each other.
+pub(super) type RowBoxes<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, Option<&'static Children>, Has<FoeBox>),
+    Or<(With<TimelineBox>, With<FoeBox>)>,
+>;
+
+/// Lays out a row for each fighter: the party's, the player first, with a
+/// timeline after their health, and the foes'.
+pub(super) fn build_rows(
     mut commands: Commands,
     screen: Res<FightScreen>,
-    mut built: Local<Option<Vec<ActorKey>>>,
-    boxes: Query<(Entity, Option<&Children>), With<TimelineBox>>,
+    mut built: Local<Option<Vec<(ActorKey, String)>>>,
+    boxes: RowBoxes,
 ) {
     let Some(board) = &screen.board else {
         return;
     };
-    let keys: Vec<ActorKey> = board
-        .tokens
-        .values()
-        .filter(|t| t.side == Side::PARTY)
-        .map(|t| t.key)
-        .collect();
-    if built.as_ref() == Some(&keys) {
+    let tokens = board.tokens.values();
+    let shape: Vec<_> = tokens.clone().map(|t| (t.key, t.name.clone())).collect();
+    if built.as_ref() == Some(&shape) && boxes.iter().all(|(_, c, _)| c.is_some()) {
         return;
     }
-    for (rows, children) in &boxes {
+    let (mut party, foes): (Vec<&Token>, Vec<&Token>) = tokens.partition(|t| t.side == Side::PARTY);
+    party.sort_by_key(|t| !t.player);
+    for (rows, children, for_foes) in &boxes {
         for child in children.into_iter().flatten() {
             commands.entity(*child).despawn();
         }
         commands.entity(rows).with_children(|rows| {
-            for key in &keys {
-                let name = board.name(*key).to_string();
+            if for_foes {
+                foes.iter().for_each(|foe| spawn_health(rows, foe));
+                return;
+            }
+            for token in &party {
                 rows.spawn((
                     Node {
                         flex_direction: FlexDirection::Row,
@@ -126,31 +129,23 @@ pub(super) fn build_timelines(
                         ..default()
                     },
                     BackgroundColor(Color::NONE),
-                    TimelineRow(*key),
+                    TimelineRow(token.key),
                 ))
                 .with_children(|row| {
-                    row.spawn((
-                        Node {
-                            width: Val::Px(72.0),
-                            ..default()
-                        },
-                        children![(
-                            Text::new(name),
-                            TextFont::from_font_size(14.0),
-                            TextColor(INK),
-                        )],
-                    ));
+                    spawn_health(row, token);
                     for n in 0..STEPS {
                         row.spawn((
                             Node {
                                 width: Val::Px(48.0),
+                                min_width: Val::Px(0.0),
                                 height: Val::Px(22.0),
+                                overflow: Overflow::clip(),
                                 justify_content: JustifyContent::Center,
                                 align_items: AlignItems::Center,
                                 ..default()
                             },
                             BackgroundColor(SLOT),
-                            TimelineSlot(*key, n),
+                            TimelineSlot(token.key, n),
                             children![(
                                 Text::new(""),
                                 TextFont::from_font_size(12.0),
@@ -162,7 +157,7 @@ pub(super) fn build_timelines(
             }
         });
     }
-    *built = Some(keys);
+    *built = Some(shape);
 }
 
 /// The size of the field box in logical pixels: as large as fits in the
@@ -303,7 +298,6 @@ pub(super) fn draw_field(
     book: Res<PlanBook>,
     mut cells: Query<(&FieldCell, &mut BackgroundColor), Without<FieldToken>>,
     mut tokens: TokenNodes,
-    mut bars: Query<(&HealthBar, &mut Node), Without<FieldToken>>,
 ) {
     let Some(board) = &screen.board else {
         return;
@@ -352,15 +346,6 @@ pub(super) fn draw_field(
         };
         if colour.0 != wanted {
             colour.0 = wanted;
-        }
-    }
-    for (HealthBar(key), mut node) in &mut bars {
-        let share = board.tokens.get(key).map_or(0.0, |t| {
-            t.health.min(t.max_health) as f32 / t.max_health.max(1) as f32
-        });
-        let width = Val::Percent(share * 100.0);
-        if node.width != width {
-            node.width = width;
         }
     }
 }
@@ -425,7 +410,8 @@ pub fn status_line(world: &VarifWorld, screen: &FightScreen, book: &PlanBook) ->
     if let Some(beat) = screen.queue.front() {
         let mut lines: Vec<&str> = screen.log.iter().map(String::as_str).collect();
         lines.extend(beat.lines.iter().map(String::as_str));
-        let keep = lines.len().saturating_sub(2);
+        // Every line of this second, short of covering a small window.
+        let keep = lines.len().saturating_sub(beat.lines.len().clamp(2, 4));
         return format!(
             "Round {}, second {} of {STEPS}. {}",
             beat.round,

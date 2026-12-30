@@ -8,7 +8,7 @@ exported maps go into GitHub. Do not commit `.blend` files.
 
 | File | What it is |
 |---|---|
-| `height.png` / `height.ron` | Casimir's rough first-pass sculpt of the whole world (27 Dec 2026): 16-bit grey, 11,080 x 9,264, scale 4, offset `(0, 0)`, black at sea level. |
+| `height.png` / `height.ron` | Casimir's rough first-pass sculpt of the whole world (27 Dec 2026): 16-bit grey, 11,080 x 9,264, scale 4, offset `(0, 0)`, black at sea level. The stretch from the falls to Atzhaim has a finer pass over it (29 Dec 2026, below). |
 | `biome.png` / `biome.ron` | **Temporary.** Iyve's full-world biome map on the same grid, painted by elevation in three approved colours plus sea. Casimir's painted biome map replaces it. |
 | `biome_table.ron` | The 12 biomes and their map colours. |
 | `scatter.ron` | What grows on each biome. |
@@ -69,6 +69,19 @@ Hand-made corrections live in `data/world/edits/heights/` as offsets on
 top of whatever `height.png` generates. Replacing the height map does
 not wipe those edits. An edit's optional `base` hash is only a warning
 when it no longer matches.
+
+## The finer pass from the falls to Atzhaim
+
+Made on 29 Dec 2026 over the 27 Dec export. It changes 1.8% of the map:
+the drop at the falls (305 m), the canyons and valley floors the drawn road
+runs through, a climbable line over the tallest mountain between Yhlgrym and
+Atzhaim, and the floor of the Great Valley, raised from 585 m to about 930 m
+so that the drawn river runs downhill. The highest pixel and `white_metres`
+did not change.
+
+**The Blender master does not have it.** A new export replaces it, and
+`varif-art/tools/world_map/finer_pass.py` lays the same pass over the new
+`height.png`.
 
 ## Temporary biome map
 

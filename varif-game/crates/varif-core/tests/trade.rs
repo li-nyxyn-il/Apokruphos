@@ -529,3 +529,41 @@ fn a_market_sells_a_star_chart() {
     assert!(world.carries_star_chart());
     assert_eq!(world.party_purse(), 200 - price);
 }
+
+/// A worn weapon brings its share of the price, and the most worn goes first.
+#[test]
+fn a_worn_weapon_brings_less() {
+    let (mut world, syla) = at_stall("syla", 0);
+    let sword = item("sword", 1);
+    let full = sword.durability;
+    let offer = |world: &World| {
+        let view = world.trade_view(syla).unwrap();
+        let line = view.pack.into_iter().find(|line| line.name == "Sword");
+        line.unwrap().offer
+    };
+    for (left, wanted) in [
+        (vec![full], Some(80)),
+        (vec![full / 2], Some(40)),
+        (vec![0], None),
+        (vec![full, full / 4], Some(20)),
+    ] {
+        let sheet = player(&mut world);
+        sheet.inventory.retain(|item| item.name != "Sword");
+        for durability in left {
+            sheet.carry(Item {
+                durability,
+                ..sword.clone()
+            });
+        }
+        let pays = match offer(&world) {
+            Offer::Pays { price, .. } => Some(price),
+            Offer::NotWorthACopper => None,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(pays, wanted);
+    }
+    world.apply(deal(syla, &[], &[("sword", 1)])).unwrap();
+    assert_eq!(world.party_purse(), 20);
+    let mut kept = player(&mut world).inventory.iter();
+    assert_eq!(kept.find(|i| i.name == "Sword").unwrap().durability, full);
+}

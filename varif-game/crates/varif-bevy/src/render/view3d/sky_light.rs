@@ -41,6 +41,8 @@ use super::clouds::{cloud_seed, wind_run};
 use super::star_chart::SkyGlide;
 use super::stargaze::Stargaze;
 use super::surface::SurfaceLighting;
+use super::time_lapse::TimeLapse;
+use crate::game::playback::PlaybackQueue;
 use crate::game::GameWorld;
 use crate::render::palette::{LightMode, Palette};
 
@@ -144,11 +146,25 @@ pub struct SkyLight {
 impl SkyLight {
     /// The light for `world`'s clock and the party's region.
     pub fn of(world: &World, climates: Option<&Climates>) -> SkyLight {
+        SkyLight::of_moment(world, world.world_time(), climates)
+    }
+
+    /// The light where the party is, at `time`: while the way goes by, the
+    /// clock is behind the world's.
+    pub fn of_moment(world: &World, time: WorldTime, climates: Option<&Climates>) -> SkyLight {
         let region = world.party_region();
         let latitude = world.party_latitude();
         let sun_colour = region.map_or(DEFAULT_SUN_COLOUR, |r| r.sun_colour());
-        let time = world.world_time();
-        let winds = climates.and_then(|c| world.party_weather_since_epoch(c));
+        let winds = climates.and_then(|c| world.party_weather_since_epoch(c, time));
+        let weather = winds.as_ref().and_then(|winds| winds.last().copied());
+        let weather = weather.map(|weather| match world.weather_override {
+            Some(sky) => Weather {
+                sky,
+                visibility: sky.visibility(),
+                ..weather
+            },
+            None => weather,
+        });
         SkyLight {
             cloud_seed: cloud_seed(
                 world.game_seed(),
@@ -156,8 +172,7 @@ impl SkyLight {
                 absolute_hour(time),
             ),
             wind_run: wind_run(winds.as_deref().unwrap_or_default(), time),
-            ..SkyLight::at(time, latitude, sun_colour)
-                .with_weather(climates.and_then(|c| world.party_weather(c)))
+            ..SkyLight::at(time, latitude, sun_colour).with_weather(weather)
         }
     }
 
@@ -332,6 +347,7 @@ pub fn colour_on_ramp(palette: &Palette, name: &str) -> Option<(u32, u32)> {
 
 /// Works out [`SkyLight`] from the world, and sets the surfaces' palette
 /// mode and light direction from it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn update_sky_light(
     mut commands: Commands,
     world: Option<Res<GameWorld>>,
@@ -339,6 +355,7 @@ pub(crate) fn update_sky_light(
     mut lighting: ResMut<SurfaceLighting>,
     mut climates: Local<Option<Option<Climates>>>,
     (time, gaze): (Option<Res<Time>>, Option<Res<Stargaze>>),
+    (lapse, queue): (Option<Res<TimeLapse>>, Option<Res<PlaybackQueue>>),
     glide: Option<ResMut<SkyGlide>>,
 ) {
     let Some(world) = world else {
@@ -351,7 +368,20 @@ pub(crate) fn update_sky_light(
             None
         }
     });
-    let mut wanted = SkyLight::of(&world.0, climates.as_ref());
+    // Watched in the world, the way has the hours go by overhead.
+    let passing = queue
+        .filter(|_| lapse.is_some_and(|lapse| lapse.is_moving()))
+        .map(|queue| queue.0.shown.moment);
+    let mut wanted = match passing {
+        Some(now) => {
+            let time = WorldTime::new(now.date, now.hour, now.minute);
+            let mut light = SkyLight::of_moment(&world.0, time, climates.as_ref());
+            // The shadows go round with the sun and not in steps.
+            light.light_dir = light.key_dir;
+            light
+        }
+        None => SkyLight::of(&world.0, climates.as_ref()),
+    };
     if let Some(mut glide) = glide {
         let up = gaze.is_some_and(|gaze| gaze.is_open()) && wanted.mode == LightMode::Night;
         let seconds = time.map_or(0.0, |time| time.delta_secs());

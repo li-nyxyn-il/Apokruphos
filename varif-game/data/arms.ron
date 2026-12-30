@@ -5,22 +5,36 @@
 //
 // The first line that fits is the one that counts, and which of its weapons a
 // person has is drawn once, always the same for the same person in the same
-// game. A weapon named twice is twice as likely. Each is the key of a good in
-// data/trade.ron. Someone no line fits fights with bare hands.
+// game. A weapon named twice is twice as likely. Each is a kind of weapon, the
+// `arm` of goods in data/trade.ron, and which tier of it they have is drawn
+// from `tiers`: how many times in 100 it is of each rarity. Someone no line
+// fits fights with bare hands.
 //
-// PLACEHOLDER: every line. Spears for guards and a dagger for a Kraiark are
-// from the manuscript.
+// PLACEHOLDER: every line and every share.
 Arms(
+    tiers: {Basic: 50, Common: 38, Notable: 10, Great: 2},
     carried: [
-        (who: Faction("bandit"), arms: ["club", "club", "hatchet", "dagger", "hunting-spear", "hunting-bow"]),
+        (who: Faction("bandit"), arms: ["club", "club", "axe", "dagger", "spear", "short-bow", "saber"]),
         // Anyone who holds a faction's office of guard.
-        (who: Role("guard"), arms: ["war-spear", "war-spear", "war-spear", "sword"]),
+        (
+            who: Role("guard"),
+            arms: ["spear", "spear", "pike", "sword"],
+            tiers: Some({Basic: 10, Common: 65, Notable: 20, Great: 5}),
+        ),
         // Words in someone's title or background, whatever their case. Each
         // is a whole word.
         (who: Words(["kraiark"]), arms: ["dagger"]),
-        (who: Words(["soldier", "warden", "gatewarden", "captain", "marshal", "outrider", "scout", "duelist"]), arms: ["sword", "war-spear", "war-bow"]),
-        (who: Words(["nivaer", "nivisi", "hylvaer", "hylvisi", "pretender", "patron", "matron"]), arms: ["sword", "sword", "dagger"]),
+        (
+            who: Words(["soldier", "warden", "gatewarden", "captain", "marshal", "outrider", "scout", "duelist"]),
+            arms: ["sword", "saber", "spear", "pike", "long-bow"],
+            tiers: Some({Basic: 10, Common: 60, Notable: 24, Great: 6}),
+        ),
+        (
+            who: Words(["nivaer", "nivisi", "hylvaer", "hylvisi", "pretender", "patron", "matron"]),
+            arms: ["sword", "saber", "dagger"],
+            tiers: Some({Common: 50, Notable: 38, Great: 12}),
+        ),
         (who: Words(["merchant", "trader", "trades", "traveller", "courier", "stablehand", "slaver"]), arms: ["staff", "knife", "club"]),
-        (who: Words(["farmer", "farms"]), arms: ["staff", "hatchet"]),
+        (who: Words(["farmer", "farms"]), arms: ["staff", "axe"]),
     ],
 )

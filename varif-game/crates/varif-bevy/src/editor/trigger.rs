@@ -2,11 +2,12 @@
 //! the one chosen, used by Quests mode for exits, objectives and starts.
 
 use super::condition::{self, outcome_editor, ConditionContext};
-use super::widgets::{faction_combo, key_pick, role_combo};
+use super::widgets::{faction_combo, key_pick, role_combo, spot_editor};
 use bevy_egui::egui;
 use std::hash::Hash;
 use varif_core::{
-    Condition, Date, FactionId, FactionKind, RegionId, RoleId, Trigger, Who, DAYS_PER_WEEK,
+    Condition, Date, FactionId, FactionKind, MapCell, MarkedSpot, RegionId, RoleId, Trigger, Who,
+    DAYS_PER_WEEK,
 };
 
 /// What the trigger editor offers in its drop-downs.
@@ -38,6 +39,10 @@ fn blanks() -> Vec<Trigger> {
         },
         Trigger::EnteredRegion(RegionId::new("")),
         Trigger::AtPlace(String::new()),
+        Trigger::ReachedSpot {
+            at: MarkedSpot::Map(MapCell::new(0, 0)),
+            cells: 200,
+        },
         Trigger::Killed {
             who: Who::Person(String::new()),
             count: 1,
@@ -189,6 +194,9 @@ pub fn explain(trigger: &Trigger) -> &'static str {
         Trigger::EnteredSite { .. } => "Fires when the party comes to the site.",
         Trigger::EnteredRegion(_) => "Fires when the party arrives at a place of the region.",
         Trigger::AtPlace(_) => "Fires whenever the party is at the place.",
+        Trigger::ReachedSpot { .. } => {
+            "Fires in open country within this many cells (2 m each) of the spot, marked or not."
+        }
         Trigger::Killed { .. } => "Counts kills since the stage began (combat is a placeholder).",
         Trigger::Attacked { .. } => "Counts attacks since the stage began.",
         Trigger::Recruited(_) => "Fires when the person joins the party.",
@@ -325,6 +333,12 @@ fn fields(ui: &mut egui::Ui, trigger: &mut Trigger, context: &TriggerContext) {
             key_pick(ui, "site", site, &sites, "a site");
         }
         Trigger::EnteredRegion(region) => region_pick(ui, region, context),
+        Trigger::ReachedSpot { at, cells } => {
+            spot_editor(ui, at);
+            ui.label("within");
+            ui.add(egui::DragValue::new(cells).range(1..=9999));
+            ui.label("cells");
+        }
         Trigger::Killed { who, count } | Trigger::Attacked { who, count } => {
             who_editor(ui, who, context);
             ui.label("count");

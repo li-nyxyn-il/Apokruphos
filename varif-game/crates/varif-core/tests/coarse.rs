@@ -136,8 +136,7 @@ fn it_is_the_generated_ground_without_its_relief() {
 }
 
 /// Low, gentle ground (by Sthepenhall, about 585 m on the sculpt) has no
-/// macro relief, so neither the seed nor the level changes it. Yhlgrym now
-/// stands near 1,523 m, where the elevation mask is already on.
+/// macro relief, so neither the seed nor the level changes it.
 #[test]
 fn low_gentle_ground_has_no_macro_relief() {
     let maps = placeholder_maps();
@@ -273,7 +272,7 @@ fn the_coarse_heights_are_pinned() {
     assert_eq!(fnv1a(&bytes), PINNED);
 }
 
-const PINNED: u64 = 15_147_995_952_630_228_186;
+const PINNED: u64 = 16_233_480_511_155_094_893;
 
 /// FNV-1a, as the chunk digests use it.
 fn fnv1a(bytes: &[u8]) -> u64 {

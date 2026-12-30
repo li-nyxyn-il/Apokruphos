@@ -75,6 +75,7 @@ mod marks;
 mod meshes;
 mod overlays;
 mod parchment;
+mod pins;
 mod route;
 pub(crate) use camera::*;
 pub(crate) use camp_mark::*;
@@ -85,6 +86,7 @@ pub(crate) use marks::*;
 pub use meshes::*;
 pub(crate) use overlays::*;
 pub(crate) use parchment::*;
+pub(crate) use pins::*;
 pub(crate) use route::*;
 
 /// Render layer for the painted parchment map toggle, kept separate from
@@ -152,6 +154,9 @@ pub const SURFACE_ID_STRATEGY_PARTY: u16 = 511;
 
 /// Surface object ID for the standing camp's token.
 pub const SURFACE_ID_STRATEGY_CAMP: u16 = 508;
+
+/// Surface object ID for the marks on the map.
+pub const SURFACE_ID_STRATEGY_MARK: u16 = 507;
 
 /// First surface object ID for place tokens (`base + place.index()`).
 pub const SURFACE_ID_STRATEGY_PLACE_BASE: u16 = 512;
@@ -345,6 +350,7 @@ pub(crate) struct StrategyTokenMeshes {
     place_normal: Handle<Mesh>,
     place_selected: Handle<Mesh>,
     camp: Handle<Mesh>,
+    mark: Handle<Mesh>,
     party: Handle<Mesh>,
 }
 
@@ -561,16 +567,46 @@ pub fn strategy_should_be_active(
     }
 }
 
-/// Status HUD text for the 3D view. `way` is the way to the selected place,
-/// in words.
+/// What is picked on the map, for the HUD.
+#[derive(Clone, Debug, Default)]
+pub struct PickedWords {
+    pub place: Option<PlaceId>,
+    /// The name of the pin or mark picked in place of one.
+    pub pin: Option<String>,
+    /// The party is on its way to its own camp.
+    pub to_camp: bool,
+    /// The way there, in words.
+    pub way: Option<String>,
+}
+
+/// What the player does in the world, for the HUD's hint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Doing {
+    #[default]
+    Walking,
+    /// Looking up at the stars.
+    Gazing,
+    /// Watching the way go by ([`crate::render::view3d::time_lapse`]).
+    Watching,
+    /// Looking for a point to mark ([`crate::render::view3d::sighting`]).
+    Sighting,
+}
+
+/// Status HUD text for the 3D view.
 pub fn strategy_hud_text(
     world: &VarifWorld,
     shown: &Shown,
-    (selected, to_camp, way): (Option<PlaceId>, bool, Option<String>),
+    picked: PickedWords,
     note: Option<&str>,
     strategy: &StrategyView,
-    gazing: bool,
+    doing: Doing,
 ) -> String {
+    let PickedWords {
+        place: selected,
+        pin,
+        to_camp,
+        way,
+    } = picked;
     let strategy_active = strategy.open();
     let name = |place: PlaceId| world.place(place).map_or("?", |p| p.name.as_str());
     let site = |place: PlaceId| {
@@ -599,6 +635,7 @@ pub fn strategy_hud_text(
         },
         format!("{}, {:02}:{:02}", moment.date, moment.hour, moment.minute),
     ];
+    let way_there = way.clone();
     if let Some(place) = selected.and_then(|id| world.place(id)) {
         let region = place
             .region
@@ -612,26 +649,41 @@ pub fn strategy_hud_text(
             .unwrap_or_default();
         lines.push(format!("Selected: {}{region}{way}", place.name));
     }
+    let chosen = selected.is_some() || pin.is_some();
+    if let Some(name) = pin {
+        let way = way_there.unwrap_or("no way there on foot".to_string());
+        lines.push(if strategy_active {
+            format!("Selected: {name}: {way}")
+        } else {
+            format!("Selected: {name}")
+        });
+    }
     let camp = world.standing_camp.as_ref().filter(|_| strategy_active);
     lines.extend(camp.map(|camp| camp_line(world, camp, to_camp)));
     lines.extend(note.map(str::to_string));
-    let hint = if strategy.held && selected.is_some() {
+    let hint = if strategy.held && chosen {
         // Short, to keep off the sheet.
         "Travel to set out. M to put the map away. P for 3D map."
     } else if strategy.held {
-        "Drag to pan. Scroll or pinch to zoom. Tap a place, then Travel.\nM to put the map away. P for 3D map."
+        "Drag to pan. Scroll or pinch to zoom. Tap any point, then Travel.\nM to put the map away. P for 3D map."
     } else if strategy_active {
         if strategy.parchment {
-            "Drag to pan. Scroll or pinch to zoom. Tap a place. P for 3D map."
+            "Drag to pan. Scroll or pinch to zoom. Tap any point. P for 3D map."
         } else {
-            "Drag to pan. Scroll or pinch to zoom. Tap a place. P for parchment."
+            "Drag to pan. Scroll or pinch to zoom. Tap any point. P for parchment."
         }
-    } else if gazing {
+    } else if doing == Doing::Watching {
+        "Space to be there at once. M to see it on the map."
+    } else if doing == Doing::Sighting {
+        "Click a point in the distance to mark it on your map. Right-drag to look round.\nX or Esc to leave it."
+    } else if doing == Doing::Gazing {
         "Click a constellation to pick it, or the sky to look round. T lets an hour pass. N to look down."
+    } else if world.fight.is_some() {
+        "Q/E to turn. Scroll to come nearer. G for the grid."
     } else if world.camped {
         "At camp. Click to look round, Esc for the cursor. V for view. M for map."
     } else {
-        "W/S to walk. Click to look round, Esc for the cursor. H to hunt. V for view. M for map."
+        "W/S to walk. Click to look round, Esc for the cursor. H to hunt. V for view. M for map.\nX to mark a place you can see."
     };
     lines.push(hint.to_string());
     lines.join("\n")

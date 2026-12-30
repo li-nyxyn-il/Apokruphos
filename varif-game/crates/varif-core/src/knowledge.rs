@@ -1,5 +1,6 @@
-//! What the player knows of the world: the crossings they have discovered
-//! and the map cells they have explored.
+//! What the player knows of the world: the crossings they have discovered,
+//! the map cells they have explored and the points marked on their map
+//! ([`crate::marks`]).
 //!
 //! The player's planner runs on this belief, not on the truth (design,
 //! "Player knowledge", Casimir, 1 Dec 2026). A crossing the player has not
@@ -14,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{CommandError, Event};
 use crate::ids::PersonId;
+use crate::marks::MapMark;
 use crate::world::World;
 
 /// The widest and tallest area one reveal may cover, in map cells.
@@ -43,14 +45,16 @@ pub enum Knowledge {
     /// Every map cell in the rectangle between two corners, ends included.
     /// The corners may be given in either order.
     Area { from: MapCell, to: MapCell },
+    /// A point to mark on the map. Marking a key the map has moves it.
+    Mark(MapMark),
 }
 
 impl Knowledge {
-    /// The corners of an area, lowest column and row first. `None` for a
-    /// crossing.
+    /// The corners of an area, lowest column and row first. `None` for
+    /// anything else.
     pub fn corners(&self) -> Option<(MapCell, MapCell)> {
         match self {
-            Knowledge::Crossing(_) => None,
+            Knowledge::Crossing(_) | Knowledge::Mark(_) => None,
             Knowledge::Area { from, to } => Some((
                 MapCell::new(from.x.min(to.x), from.y.min(to.y)),
                 MapCell::new(from.x.max(to.x), from.y.max(to.y)),
@@ -58,11 +62,13 @@ impl Knowledge {
         }
     }
 
-    /// Refuses a blank crossing key and an area past [`MAX_AREA_SIDE`].
+    /// Refuses a blank crossing key, an area past [`MAX_AREA_SIDE`] and a
+    /// mark with a blank key or name.
     pub fn check(&self) -> Result<(), CommandError> {
         match self {
             Knowledge::Crossing(key) if key.trim().is_empty() => Err(CommandError::BlankCrossing),
             Knowledge::Crossing(_) => Ok(()),
+            Knowledge::Mark(mark) => mark.check(),
             Knowledge::Area { .. } => {
                 let (from, to) = self.corners().expect("an area has corners");
                 let side = |low: i32, high: i32| i64::from(high) - i64::from(low) + 1;
@@ -80,6 +86,7 @@ impl Knowledge {
     pub fn note(&self) -> String {
         match self {
             Knowledge::Crossing(key) => format!("the crossing {key}"),
+            Knowledge::Mark(mark) => format!("where {} is", mark.name),
             Knowledge::Area { .. } => {
                 let (from, to) = self.corners().expect("an area has corners");
                 format!(
@@ -198,6 +205,9 @@ pub struct PlayerKnowledge {
     pub crossings: BTreeSet<String>,
     #[serde(default)]
     pub explored: Explored,
+    /// The points marked on the map, by key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub marks: BTreeMap<String, MapMark>,
 }
 
 impl PlayerKnowledge {
@@ -209,11 +219,12 @@ impl PlayerKnowledge {
         self.explored.contains(cell)
     }
 
-    /// True when the player knows the crossing, or has explored every cell
-    /// of the area.
+    /// True when the player knows the crossing, has explored every cell of
+    /// the area, or has a mark with that key, wherever it is.
     pub fn knows(&self, knowledge: &Knowledge) -> bool {
         match knowledge {
             Knowledge::Crossing(key) => self.knows_crossing(key),
+            Knowledge::Mark(mark) => self.marks.contains_key(&mark.key),
             Knowledge::Area { .. } => {
                 let (from, to) = knowledge.corners().expect("an area has corners");
                 self.explored.contains_rect(from, to)
@@ -244,6 +255,18 @@ impl World {
                     }]
                 } else {
                     vec![]
+                }
+            }
+            Knowledge::Mark(mark) => {
+                let before = self.known.marks.insert(mark.key.clone(), mark.clone());
+                if before.as_ref() == Some(mark) {
+                    vec![]
+                } else {
+                    vec![Event::PlaceMarked {
+                        key: mark.key.clone(),
+                        name: mark.name.clone(),
+                        source,
+                    }]
                 }
             }
             Knowledge::Area { .. } => {
