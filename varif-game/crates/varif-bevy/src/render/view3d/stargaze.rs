@@ -467,6 +467,8 @@ pub(crate) mod tests {
     #[test]
     fn looking_up_the_party_stands_still_and_the_mouse_looks_round() {
         let mut app = three_d_app_with(midnight(SkyState::Clear));
+        // The eye stands on the ground, so it is there first.
+        stream_in(&mut app);
         press(&mut app, KeyCode::KeyN);
         settle(&mut app);
         let (before, stood) = (seen(&mut app), place(&app));
