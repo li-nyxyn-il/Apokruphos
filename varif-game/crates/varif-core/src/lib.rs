@@ -101,6 +101,7 @@ pub mod tongues;
 pub mod town;
 pub mod town_fill;
 pub mod trade;
+pub mod trail;
 pub mod trip;
 pub mod units;
 pub mod vengeance;
@@ -321,6 +322,7 @@ pub use trade::{
     PlacePrice, ShutWhy, StableGood, Stall, TradeBook, TradeView, Ware, DEAL_MINUTES, REFILL_DAYS,
     STALLS_OPEN, STALLS_SHUT, TRADE_FILE,
 };
+pub use trail::{Stretch, Trail};
 pub use trip::NpcPosition;
 pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, HORSE_LOAD, PERSON_LOAD,

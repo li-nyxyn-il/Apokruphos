@@ -1597,3 +1597,190 @@ fn travel_off_the_road_starts_where_the_party_stands() {
     let walked = journey.walked.walk_minutes();
     assert!((240 + 400..=240 + 490).contains(&walked), "{walked}");
 }
+
+/// One long frame crosses many cells, in the order the straight line does, and
+/// a refusal among them puts the party back to the last one it was let into.
+#[test]
+fn a_stride_crosses_many_cells_and_stops_at_a_refusal() {
+    let start = WorldCell::new(10, 10);
+    let mut walk = FreeWalk::default();
+    walk.settle(start);
+    let way = Vec2::new(5.0, 2.0).normalize();
+    let steps = walk.stride(7.5, |_, _| Some(way * 7.5), |_| Some(8));
+    let cells: Vec<WorldCell> = steps.iter().map(|step| step.0).collect();
+    let by: Vec<(i32, i32)> = cells.iter().map(|c| (c.x - 10, c.y - 10)).collect();
+    let line = [
+        (1, 0),
+        (1, 1),
+        (2, 1),
+        (3, 1),
+        (4, 1),
+        (4, 2),
+        (5, 2),
+        (6, 2),
+        (6, 3),
+        (7, 3),
+    ];
+    assert_eq!(by, line);
+    // It pays for the distance, less what is still owed.
+    let paid: u32 = steps.iter().map(|step| step.1.unwrap()).sum();
+    assert!((56..=60).contains(&paid), "{paid}");
+    let halfway = walk.clone();
+    walk.settle(cells[9]);
+    assert_eq!(walk.cell, Some(cells[9]));
+    let stands = Vec2::new(7.0, 3.0) + walk.offset;
+    assert!((stands - way * 7.5).length() < 0.02, "{stands}");
+    assert_eq!(walk.held_by(), None);
+
+    let mut walk = halfway;
+    walk.settle(cells[3]);
+    assert_eq!(walk.cell, Some(cells[3]));
+    assert_eq!(walk.held_by(), Some(cells[4]));
+    assert_eq!(walk.offset.x, FREE_WALK_EDGE);
+    // The first of them refused, it has not left its cell.
+    let steps = walk.stride(0.0, |_, _| Some(way), |_| Some(8));
+    assert!(steps.is_empty());
+}
+
+/// Sends the party walking to what is picked, `pace` times as fast as a walk,
+/// with no creatures about, until it stops or `frames` have gone by. The
+/// frames it took.
+fn auto_walk(app: &mut App, pace: u32, frames: usize) -> usize {
+    app.world_mut()
+        .resource_mut::<crate::settings::Settings>()
+        .set_walk_pace(pace);
+    // The walk waits for ground to be drawn, which takes real time.
+    app.world_mut()
+        .remove_resource::<crate::render::view3d::ground::TerrainStream>();
+    press_hud(app, HudAction::AutoWalk);
+    assert!(auto_walks(app), "{:?}", app.world().resource::<HudNote>());
+    (0..frames)
+        .find(|_| {
+            if let Some(bubble) = app.world_mut().resource_mut::<ActiveBubble>().0.as_mut() {
+                bubble.mobs.clear();
+            }
+            app.update();
+            !auto_walks(app)
+        })
+        .unwrap_or(frames)
+}
+
+fn auto_walks(app: &App) -> bool {
+    app.world()
+        .resource::<crate::game::auto_walk::AutoWalk>()
+        .is_on()
+}
+
+/// The party comes home by itself along the road, and the walk takes the same
+/// game time at a walk as at ten times that, but a tenth of the frames.
+#[test]
+fn the_way_is_walked_as_long_at_any_speed() {
+    let mut took = Vec::new();
+    for (pace, clock) in [
+        (1, varif_core::TimeMode::TurnBased),
+        (10, varif_core::TimeMode::TurnBased),
+        (10, varif_core::TimeMode::RealTime),
+    ] {
+        let (mut app, home, _) = on_the_falls_road(6);
+        app.world_mut().resource_mut::<GameWorld>().0.time_mode = clock;
+        app.world_mut().resource_mut::<SelectedPlace>().0 = Some(home);
+        let before = core(&app).absolute_minute();
+        let frames = auto_walk(&mut app, pace, 2000);
+        let world = core(&app);
+        let note = &app.world().resource::<HudNote>().0;
+        assert!(!world.away(), "after {frames} frames: {note:?}");
+        assert_eq!(world.party_at, home);
+        assert!(!auto_walks(&app), "it stops there");
+        took.push((world.absolute_minute() - before, frames));
+    }
+    for (minutes, _) in &took {
+        assert!((5..=8).contains(minutes), "{took:?}");
+        assert!(minutes.abs_diff(took[0].0) <= 1, "{took:?}");
+    }
+    let share = took[0].1 as f32 / took[1].1 as f32;
+    assert!((9.0..11.0).contains(&share), "{took:?}");
+}
+
+/// Off the road it goes to the very point picked, and lets go of it. The map
+/// holds it up, and the player's own steps end it.
+#[test]
+fn a_point_is_walked_to_and_the_player_can_stop() {
+    let (mut app, ..) = on_the_falls_road(60);
+    let cell = |app: &App| app.world().resource::<ActiveBubble>().party_cell().unwrap();
+    let to = cell(&app).offset(90, 140);
+    let pin = crate::game::marks::Pin::Point {
+        cell: to,
+        name: "there".into(),
+    };
+    app.world_mut().resource_mut::<SelectedPin>().0 = Some(pin);
+    assert_eq!(auto_walk(&mut app, 4, 20), 20);
+    let on_the_way = cell(&app);
+
+    press_hud(&mut app, HudAction::ToggleMap);
+    app.update();
+    let stands = cell(&app);
+    for _ in 0..5 {
+        app.update();
+    }
+    assert_eq!(cell(&app), stands, "it waits while the map is up");
+    assert!(auto_walks(&app));
+    press_hud(&mut app, HudAction::ToggleMap);
+    for _ in 0..5 {
+        app.update();
+    }
+    assert_ne!(cell(&app), stands, "and goes on after");
+
+    hold(&mut app, KeyCode::KeyS, 1);
+    assert!(!auto_walks(&app), "a step of the player's own ends it");
+    assert_ne!(on_the_way, to);
+
+    let frames = auto_walk(&mut app, 10, 2000);
+    let note = &app.world().resource::<HudNote>().0;
+    assert_eq!(cell(&app), to, "after {frames} frames: {note:?}");
+    assert_eq!(app.world().resource::<SelectedPin>().0, None);
+}
+
+/// A stalker ends the walk when it is first noticed, and does not keep a new
+/// walk from setting out.
+#[test]
+fn a_stalker_ends_the_auto_walk_once() {
+    let (mut app, home, _) = on_the_falls_road(60);
+    app.world_mut().resource_mut::<SelectedPlace>().0 = Some(home);
+    assert_eq!(auto_walk(&mut app, 1, 5), 5);
+    let stalk = |app: &mut App| {
+        let mut bubble = app.world_mut().resource_mut::<ActiveBubble>();
+        let active = bubble.0.as_mut().unwrap();
+        active.mobs = vec![varif_core::MobInstance {
+            uid: varif_core::MobUid(1),
+            def: varif_core::MobId::new("wolf"),
+            cell: active.party.offset(9, 0),
+            home: active.centre,
+            state: varif_core::MobState::Stalk,
+        }];
+    };
+    stalk(&mut app);
+    app.update();
+    assert!(!auto_walks(&app), "it stops for the player to choose");
+
+    press_hud(&mut app, HudAction::AutoWalk);
+    for _ in 0..3 {
+        stalk(&mut app);
+        app.update();
+    }
+    assert!(auto_walks(&app), "the player knows of this one");
+}
+
+/// With nowhere picked, in a camp, or on a horse, it says why it doesn't go.
+#[test]
+fn the_auto_walk_says_why_it_does_not_set_out() {
+    let (mut app, home, _) = on_the_falls_road(20);
+    let said = |app: &mut App| {
+        press_hud(app, HudAction::AutoWalk);
+        assert!(!auto_walks(app));
+        app.world().resource::<HudNote>().0.clone().unwrap()
+    };
+    assert!(said(&mut app).contains("Tap a point"));
+    app.world_mut().resource_mut::<SelectedPlace>().0 = Some(home);
+    app.world_mut().resource_mut::<GameWorld>().0.travel_mode = varif_core::TravelMode::Horse;
+    assert!(said(&mut app).contains(&CommandError::NotOnFoot.to_string()));
+}

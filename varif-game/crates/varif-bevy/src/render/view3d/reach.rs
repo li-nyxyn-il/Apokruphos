@@ -28,6 +28,7 @@ use super::params::GroundView;
 use super::rig::{feet_height, feet_position};
 use super::talk::Looking;
 use super::townsfolk::{hits, prompt_at_the_foot, way, Tapped, TALK_KEY};
+use crate::game::auto_walk::AutoWalk;
 use crate::game::level::LevelAction;
 use crate::game::playback::PlaybackQueue;
 use crate::game::travel::HudAction;
@@ -203,11 +204,18 @@ fn in_reach(offered: Vec<Thing>, focus: &ViewFocus) -> Vec<(Vec2, Thing)> {
     .collect()
 }
 
+/// What can keep the prompts away.
+type GoingsOn<'w> = (
+    Option<Res<'w, GameWorld>>,
+    Option<Res<'w, PlaybackQueue>>,
+    Option<Res<'w, AutoWalk>>,
+);
+
 /// Picks the thing in reach with the best claim, and what a tap fell on, and
 /// empties [`WithinReach`] for the next frame.
 fn pick_a_thing(
     gate: LookGate,
-    (game, queue): (Option<Res<GameWorld>>, Option<Res<PlaybackQueue>>),
+    (game, queue, auto): GoingsOn,
     looking: Looking,
     ground: GroundView,
     mut tapped: Tapped,
@@ -219,7 +227,9 @@ fn pick_a_thing(
     let offered = std::mem::take(&mut offered.0);
     *picked = Picked::default();
     let busy = queue.is_some_and(|queue| queue.0.busy());
-    let free = game.is_some() && gate.may_look() && !busy && !looking.gaze().is_open();
+    // Prompts would only flash by.
+    let passing = auto.is_some_and(|auto| auto.is_moving());
+    let free = !passing && game.is_some() && gate.may_look() && !busy && !looking.gaze().is_open();
     let (Some(focus), true) = (ground.focus.as_deref(), free) else {
         return;
     };

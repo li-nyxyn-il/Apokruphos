@@ -77,6 +77,7 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - Walk up to someone in a town and press **E** to talk to whoever is named at the foot of the view, or click or tap them while the cursor shows.
 - In the wild, walk up to things the same way to gather for the camp. **E** fills the flasks at a spring (look for the reeds), picks berries, nuts and leaves, cuts firewood from bushes, stumps and trees, and cuts meat from an animal you have hunted, where it fell. In the rain, stand still away from anything else to catch it in the flasks. One press does it at once, with no time passing on the clock, as far as the packs have room. Plants are named only while you stand still.
 - **X** (or **Mark a place**) lets you mark a point you can see, such as a mountain: click it and it is on your map, picked and ready to travel to. Right-drag looks round meanwhile, and **X** or Esc leaves it.
+- **R** (or **Auto-walk**) walks the way to what you have picked on the map, step by step on the ground, by road or across country. **-** and **=** (or **Slower** and **Faster**) set how fast, from a walk to ten times that, and the same time passes in the game at any speed. Shift hurries at the same pace when you walk yourself. Your own walking keys stop it, and so do arriving, meeting something, tiring out and the last good ground for a camp before dark. It waits while you read the map.
 - **M** (or **Map**) takes out the map you carry and holds it up, and puts it away again. Esc puts it away too. The world goes on behind it, and you stand still while you read. It opens at the place where you really are. Starting a fight or a talk puts it away.
 
 **On the map**, which in the 3D view is the one in your hands:
@@ -218,6 +219,7 @@ Inside `varif-core/src`:
 | `trip.rs` | NPC trips that replan when a crossing changes, and dismissed followers travelling home |
 | `crossing.rs` | Bridges, fords, ferries and the other crossings, with their state |
 | `knowledge.rs` | What the player knows: known crossings, explored map cells and the marks on their map |
+| `trail.rs` | The way to a place or a point as it is walked on the ground, cell by cell, round what stands in the way |
 | `marks.rs` | Marks on the player's map: what one is, rubbing one out, and whether the party is near a spot |
 | `across.rs` | The way on foot across country to any point, and travel along it |
 | `nav.rs`, `nav/hpa.rs` | Pathfinding over the macro grid: A\* and HPA\* (used by road-shape tracing/drafting; off-road travel to a road searches the same costs) |

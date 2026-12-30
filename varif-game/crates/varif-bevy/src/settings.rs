@@ -4,6 +4,8 @@
 //!   "Wider view" buttons change it while the 3D view is in first person, and
 //!   [`crate::render::view3d::talk`] reads it. Third person has no setting: it
 //!   is locked at 60° (Pixel Vista spec, D18).
+//! - **How fast the party goes when it hurries**, with Shift or walking its way
+//!   by itself, on the HUD's "Slower" and "Faster" buttons.
 //! - **How much of the 3D view is drawn** ([`Graphics`]), for slower machines
 //!   (Casimir, 22 Dec 2026). The settings page
 //!   ([`crate::render::settings_page`]) changes it, and the 3D view follows at
@@ -38,6 +40,14 @@ pub const FIRST_PERSON_FOV_START: u32 = 75;
 
 /// How much one press of a HUD button changes it, in degrees. PLACEHOLDER.
 pub const FIRST_PERSON_FOV_STEP: u32 = 5;
+
+/// How many times as fast as walking the party may go: with Shift, and when it
+/// walks its way by itself ([`crate::game::auto_walk`]) (Casimir, 30 Dec 2026:
+/// anything up to ten times).
+pub const WALK_PACE: RangeInclusive<u32> = 1..=10;
+
+/// How fast that starts: what Shift was before it could be set.
+pub const WALK_PACE_START: u32 = 2;
 
 /// How much one press of a volume button changes a bus, 0 to 100.
 pub const AUDIO_STEP: u8 = 5;
@@ -237,6 +247,8 @@ pub struct Settings {
     first_person_fov: u32,
     graphics: Graphics,
     audio: AudioSettings,
+    /// Always in [`WALK_PACE`]: set it with [`Settings::set_walk_pace`].
+    walk_pace: u32,
 }
 
 impl Default for Settings {
@@ -245,6 +257,7 @@ impl Default for Settings {
             first_person_fov: FIRST_PERSON_FOV_START,
             graphics: Graphics::default(),
             audio: AudioSettings::default(),
+            walk_pace: WALK_PACE_START,
         }
     }
 }
@@ -258,6 +271,16 @@ impl Settings {
     /// Sets the first-person view's width, held to [`FIRST_PERSON_FOV`].
     pub fn set_first_person_fov(&mut self, degrees: u32) {
         self.first_person_fov = degrees.clamp(*FIRST_PERSON_FOV.start(), *FIRST_PERSON_FOV.end());
+    }
+
+    /// How many times as fast as walking the party goes when it hurries.
+    pub fn walk_pace(&self) -> u32 {
+        self.walk_pace
+    }
+
+    /// Sets that, held to [`WALK_PACE`].
+    pub fn set_walk_pace(&mut self, times: u32) {
+        self.walk_pace = times.clamp(*WALK_PACE.start(), *WALK_PACE.end());
     }
 
     /// How much of the 3D view is drawn.
@@ -285,6 +308,7 @@ impl Settings {
         let read: Settings = ron::from_str(text).map_err(|error| error.to_string())?;
         let mut settings = read;
         settings.set_first_person_fov(read.first_person_fov);
+        settings.set_walk_pace(read.walk_pace);
         settings.graphics = read.graphics.held();
         settings.audio = read.audio.held();
         Ok(settings)
@@ -357,6 +381,8 @@ fn change_settings(
         match action {
             HudAction::NarrowView => next.set_first_person_fov(fov - FIRST_PERSON_FOV_STEP),
             HudAction::WidenView => next.set_first_person_fov(fov + FIRST_PERSON_FOV_STEP),
+            HudAction::SlowerWalk => next.set_walk_pace(next.walk_pace() - 1),
+            HudAction::FasterWalk => next.set_walk_pace(next.walk_pace() + 1),
             HudAction::Choose(choice) => next.choose(*choice),
             HudAction::Audio(choice) => next.choose_audio(*choice),
             _ => {}
@@ -416,6 +442,30 @@ mod tests {
         assert_eq!(read("()"), Ok(75));
         assert!(read("(first_person_fov: -80)").is_err());
         assert!(read("nonsense").is_err());
+    }
+
+    /// How fast the party hurries starts at what Shift was, goes up to ten
+    /// times a walk and no further, and is kept.
+    #[test]
+    fn the_walk_is_held_between_one_and_ten_times_and_kept() {
+        let path = fresh_file("pace");
+        let mut app = settings_app(&path);
+        let pace = |app: &App| app.world().resource::<Settings>().walk_pace();
+        assert_eq!(pace(&app), 2);
+        for _ in 0..12 {
+            press(&mut app, HudAction::FasterWalk);
+        }
+        assert_eq!(pace(&app), 10);
+        press(&mut app, HudAction::SlowerWalk);
+        assert_eq!(pace(&settings_app(&path)), 9);
+        for _ in 0..12 {
+            press(&mut app, HudAction::SlowerWalk);
+        }
+        assert_eq!(pace(&app), 1);
+        let read = |text| Settings::from_ron(text).map(|s| s.walk_pace());
+        assert_eq!(read("(walk_pace: 60)"), Ok(10));
+        assert_eq!(read("()"), Ok(2));
+        let _ = std::fs::remove_file(path);
     }
 
     /// The graphics start with everything drawn, which a file from before
