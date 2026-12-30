@@ -94,9 +94,11 @@ fn a_wrong_name_is_refused() {
 
 #[test]
 fn a_missing_akstada_is_refused() {
-    let from = FILE.find("        \"Hare\": (").unwrap();
-    let to = FILE.find("    },\n    // By their names").unwrap();
-    let without = format!("{}{}", &FILE[..from], &FILE[to..]);
+    // Checked out on Windows, the file's lines end in "\r\n".
+    let file = FILE.replace("\r\n", "\n");
+    let from = file.find("        \"Hare\": (").unwrap();
+    let to = file.find("    },\n    // By their names").unwrap();
+    let without = format!("{}{}", &file[..from], &file[to..]);
     assert_eq!(
         parse_constellations(&without),
         Err(ConstellationsError::MissingMajor(Akstada::Hare))
