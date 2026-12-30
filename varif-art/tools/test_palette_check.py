@@ -44,14 +44,14 @@ def rgba_png(path, pixels):
 class PaletteTests(unittest.TestCase):
     def test_default_palette_is_newest(self):
         p = pc.default_palette_path()
-        self.assertEqual(p.name, "palette-v2.5.json")
+        self.assertEqual(p.name, "palette-v2.6.json")
         pal = pc.load_palette(p)
-        self.assertEqual(pal["count"], 102)
-        self.assertEqual(pal.get("cap"), 102)
+        self.assertEqual(pal["count"], 108)
+        self.assertEqual(pal.get("cap"), 108)
         modes = {}
         for c in pal["colours"]:
             modes[c["mode"]] = modes.get(c["mode"], 0) + 1
-        self.assertEqual(modes, {"core": 44, "day": 53, "night": 5})
+        self.assertEqual(modes, {"core": 50, "day": 53, "night": 5})
 
     def test_resolve_palette_version_can_pick_v2_2(self):
         p22 = pc.resolve_palette_path(version="2.2")
@@ -86,7 +86,7 @@ class PaletteTests(unittest.TestCase):
             [("#83888E", "day", "Cut stone")],
         )
         # v2.5 adds the two core white golds, dark to light, before Pearl White.
-        p25 = pc.resolve_palette_path()
+        p25 = pc.resolve_palette_path(version="2.5")
         self.assertEqual(p25.name, "palette-v2.5.json")
         pal25 = pc.load_palette(p25)
         old = {c["hex"] for c in pal24["colours"]}
@@ -101,6 +101,40 @@ class PaletteTests(unittest.TestCase):
                 ("#C3BB91", "White Gold", "core"),
                 ("#FFF6CF", "White Gold Lit", "core"),
                 ("#FEFEFD", "Pearl White", "core"),
+            ],
+        )
+        # v2.6 adds six core Red-blood skin steps; all v2.5 colours stay.
+        p26 = pc.resolve_palette_path()
+        self.assertEqual(p26.name, "palette-v2.6.json")
+        pal26 = pc.load_palette(p26)
+        self.assertEqual(pal26["count"], 108)
+        old25 = {c["hex"] for c in pal25["colours"]}
+        self.assertEqual(
+            [c["hex"] for c in pal26["colours"] if c["hex"] in old25],
+            [c["hex"] for c in pal25["colours"]],
+        )
+        skin = [
+            (c["hex"], c["name"], c["mode"])
+            for c in pal26["colours"]
+            if c["name"]
+            in {
+                "Skin Deep",
+                "Skin Umber",
+                "Skin Tan",
+                "Skin Warm Mid",
+                "Skin Lit",
+                "Skin Gold",
+            }
+        ]
+        self.assertEqual(
+            skin,
+            [
+                ("#512A17", "Skin Deep", "core"),
+                ("#764428", "Skin Umber", "core"),
+                ("#885030", "Skin Tan", "core"),
+                ("#9C603A", "Skin Warm Mid", "core"),
+                ("#AE7047", "Skin Lit", "core"),
+                ("#D9996A", "Skin Gold", "core"),
             ],
         )
 
