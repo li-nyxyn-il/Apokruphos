@@ -232,6 +232,16 @@ class CheckTests(unittest.TestCase):
         files, _ = pc.collect([self.d], include_all=True)
         self.assertEqual(len(files), 2)
 
+    def test_folder_scan_skips_preview_folders(self):
+        (self.d / "preview").mkdir()
+        rgba_png(self.d / "item_ok_t1.png", [[VOID_INK + (255,)]])
+        shown = self.d / "preview" / "item_ok_front.png"
+        rgba_png(shown, [[OFF + (255,)]])
+        files, _ = pc.collect([self.d], include_all=False)
+        self.assertEqual([f.name for f in files], ["item_ok_t1.png"])
+        files, _ = pc.collect([shown], include_all=False)
+        self.assertEqual(files, [shown], "a file named outright is checked")
+
     def test_mode_token_parse(self):
         self.assertEqual(pc.mode_token("tile_grass_meadow_00_day_t1.png"), "day")
         self.assertEqual(pc.mode_token("char_kaenyn_audsen_idle_se_00_t1.png"), None)

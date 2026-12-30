@@ -432,7 +432,8 @@ class Checker:
 
 
 def collect(paths, include_all: bool):
-    """Files are always checked. Folders yield named assets only (category_*.png)."""
+    """Files are always checked. Folders yield named assets only (category_*.png),
+    and none from a preview/ folder, which the naming convention exempts."""
     out, missing = [], []
     for p in map(Path, paths):
         if p.is_file():
@@ -441,7 +442,8 @@ def collect(paths, include_all: bool):
             for f in sorted(p.rglob("*")):
                 if not f.is_file() or f.suffix.lower() not in IMAGE_SUFFIXES:
                     continue
-                if include_all or f.name.split("_", 1)[0] in CATEGORIES:
+                named = f.name.split("_", 1)[0] in CATEGORIES
+                if include_all or (named and "preview" not in f.relative_to(p).parts[:-1]):
                     out.append(f)
         else:
             missing.append(str(p))

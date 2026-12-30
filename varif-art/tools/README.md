@@ -14,7 +14,7 @@ library alone; JPEG or WebP input requires Pillow (`pip install pillow`).
 
 ```sh
 # from the repo root
-python varif-art/tools/palette_check.py check varif-art            # every named asset under a folder
+python varif-art/tools/palette_check.py check varif-art            # every named asset under a folder, but for preview/
 python varif-art/tools/palette_check.py check path/to/sprite.png   # one file (always checked, named or not)
 python varif-art/tools/palette_check.py check --json varif-art     # machine-readable report
 ```
