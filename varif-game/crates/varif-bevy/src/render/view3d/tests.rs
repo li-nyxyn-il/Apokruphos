@@ -430,6 +430,10 @@ fn the_party_stands_in_front_of_the_third_person_camera() {
     let origin = *app.world().resource::<GroundOrigin>();
     let height = feet_height(app.world().resource::<TerrainStream>(), &focus)
         .expect("the focus's chunk is built");
+    // The altitude meter reads the ground they stand on.
+    let meter = one::<super::compass::Compass, Text>(&mut app);
+    let reads = super::compass::altitude_label(height);
+    assert!(meter.0.ends_with(&reads), "{:?} for {reads}", meter.0);
     let feet = feet_position(&focus, height, origin);
     let model = one::<PartyModel, Transform>(&mut app);
     assert!(
