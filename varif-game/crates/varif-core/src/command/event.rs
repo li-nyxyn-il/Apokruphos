@@ -980,6 +980,18 @@ pub enum Event {
     GoingChosen {
         going: Vec<PersonId>,
     },
+    /// Some of the company went out to do `task` near the party.
+    SentOut {
+        people: Vec<PersonId>,
+        task: crate::errands::Task,
+    },
+    /// They are back, with what they brought and what they saw.
+    CameBack {
+        people: Vec<PersonId>,
+        task: crate::errands::Task,
+        brought: Vec<(crate::gather::Supply, u32)>,
+        seen: Vec<crate::errands::Finding>,
+    },
     /// The party came to a leaguestone by the road, or passed one, which is
     /// now `back` behind it.
     LeaguestoneReached {

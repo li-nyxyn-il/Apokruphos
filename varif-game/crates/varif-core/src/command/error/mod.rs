@@ -114,6 +114,14 @@ pub enum CommandError {
     NothingToGather,
     /// The party carries all it can.
     NoRoomInPacks,
+    /// They are out on an errand already.
+    OnAnErrand(PersonId),
+    /// They do not fight, so they do not hunt.
+    DoesNotHunt(PersonId),
+    /// Nobody was named to be sent out.
+    NobodySent,
+    /// They are on no errand that waits for a plan.
+    NoErrand(PersonId),
     /// Every flask is full ([`crate::World::empty_flasks`]).
     FlasksFull,
     /// It is not raining on the party.
@@ -488,6 +496,10 @@ impl fmt::Display for CommandError {
             | CommandError::NotInTheWild
             | CommandError::NothingToGather
             | CommandError::NoRoomInPacks
+            | CommandError::OnAnErrand(_)
+            | CommandError::DoesNotHunt(_)
+            | CommandError::NobodySent
+            | CommandError::NoErrand(_)
             | CommandError::FlasksFull
             | CommandError::NoRain
             | CommandError::NoCarcass

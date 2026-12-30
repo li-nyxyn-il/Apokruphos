@@ -225,9 +225,15 @@ impl RoadTrack {
     /// the line's ends). The point there lies on the line, so its cell is
     /// one of the road's cells.
     pub fn cell_at(&self, s: i64) -> WorldCell {
+        self.spot_at(s).0
+    }
+
+    /// The cell of [`RoadTrack::cell_at`], and where the point lies from its
+    /// centre, in 1024ths of a cell.
+    pub fn spot_at(&self, s: i64) -> (WorldCell, (i32, i32)) {
         let s = s.clamp(0, self.length());
         if self.points.len() == 1 {
-            return half_to_cell(self.points[0], (1, 1));
+            return (half_to_cell(self.points[0], (1, 1)), (0, 0));
         }
         // The last piece whose start is at or before `s`.
         let k = (self.along.partition_point(|&a| a <= s) - 1).min(self.points.len() - 2);
@@ -236,7 +242,10 @@ impl RoadTrack {
         let t = s - self.along[k];
         // The point a + (b - a) * t / piece, kept as a fraction over `piece`.
         let num = (a.0 * piece + (b.0 - a.0) * t, a.1 * piece + (b.1 - a.1) * t);
-        half_to_cell(num, (piece, piece))
+        let cell = half_to_cell(num, (piece, piece));
+        let off =
+            |num: i64, cell: i32| ((num - (2 * i64::from(cell) + 1) * piece) * 512 / piece) as i32;
+        (cell, (off(num.0, cell.x), off(num.1, cell.y)))
     }
 
     /// How far along the line, in half cells from its `from` end, is the

@@ -53,7 +53,16 @@ impl World {
     /// The player, and those of the company who go with them: the first
     /// [`GO_WITH`] who were not told to stay. A save from before anyone was
     /// told anything has everyone go, as far as there is room.
+    /// Whoever is out on an errand is not with them
+    /// ([`crate::errands`]), but keeps their place.
     pub fn going(&self) -> Vec<PersonId> {
+        let mut going = self.chosen_to_go();
+        going.retain(|id| !self.is_out(*id));
+        going
+    }
+
+    /// [`World::going`], with those who are out on an errand.
+    pub(crate) fn chosen_to_go(&self) -> Vec<PersonId> {
         let player = self.player_id();
         let mut going = self.party_members();
         going.retain(|id| Some(*id) == player || !self.people[id.index()].stays_back);
@@ -91,11 +100,13 @@ impl World {
 
     /// Those of the company who are where the player is, the player first.
     pub fn company_here(&self) -> Vec<PersonId> {
-        if self.company_together() {
+        let mut here = if self.company_together() {
             self.party_members()
         } else {
-            self.going()
-        }
+            self.chosen_to_go()
+        };
+        here.retain(|id| !self.is_out(*id));
+        here
     }
 
     /// Those of the company who have a bed when the player sleeps in one.
@@ -109,7 +120,7 @@ impl World {
 
     /// Whether anyone who joins now would go with the player.
     pub(crate) fn room_to_go(&self) -> bool {
-        self.going().len() < GO_WITH + usize::from(self.player_id().is_some())
+        self.chosen_to_go().len() < GO_WITH + usize::from(self.player_id().is_some())
     }
 
     /// See [`Command::GoWith`].
@@ -147,7 +158,7 @@ impl World {
             people.retain(|id| Some(*id) != player);
             people
         };
-        let going = others(self.going());
+        let going = others(self.chosen_to_go());
         let company = others(self.party_members());
         if company.is_empty() {
             return None;
@@ -169,6 +180,7 @@ impl World {
             let more = self.camp_heads();
             lines.push(format!("{more} more are with your camp."));
         }
+        lines.extend(self.errand_lines());
         lines.extend(self.staying_lines());
         lines.extend(self.band_lines());
         lines.extend(self.stores().lines());
@@ -206,6 +218,7 @@ impl World {
                 }
             })
             .collect();
+        choices.extend(self.errand_options(&going, &company));
         choices.extend(self.band_choices());
         Some(CaptivePage {
             title: "Your company".to_string(),

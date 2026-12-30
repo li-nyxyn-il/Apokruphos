@@ -380,6 +380,7 @@ impl World {
                 self.measure_road(id);
                 Ok(Vec::new())
             }
+            Action::SendOut(task) => self.send_out(&[npc()?], *task),
             Action::GoOnAlone { person } => {
                 let id = someone(self, person)?;
                 self.go_on_alone(id)

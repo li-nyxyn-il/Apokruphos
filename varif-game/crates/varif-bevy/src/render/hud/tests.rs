@@ -19,6 +19,8 @@ const IDLE: HudState = HudState {
     no_map: false,
     map_held: false,
     goal: false,
+    on_ground: false,
+    auto_walks: false,
     pin: false,
     mark: false,
     can_sight: false,
@@ -474,4 +476,55 @@ fn a_hidden_panel_does_not_block_taps() {
     assert!(panels
         .into_iter()
         .any(|(n, t, v)| v.get() && n.contains_point(*t, Vec2::new(100.0, 50.0))));
+}
+
+/// Walking there by itself is offered on the ground once there is somewhere to
+/// go, with the map in hand or away, and how fast only while it walks.
+#[test]
+fn the_auto_walk_is_offered_on_the_ground_with_somewhere_to_go() {
+    let ground = HudState {
+        three_d: true,
+        on_ground: true,
+        no_map: true,
+        ..IDLE
+    };
+    let bound = HudState {
+        goal: true,
+        ..ground
+    };
+    let held = HudState {
+        no_map: false,
+        map_held: true,
+        ..bound
+    };
+    let walks = HudState {
+        auto_walks: true,
+        ..bound
+    };
+    let all = [
+        HudAction::AutoWalk,
+        HudAction::SlowerWalk,
+        HudAction::FasterWalk,
+    ];
+    let shown = |state| all.map(|action| shows(action, state));
+    assert_eq!(shown(ground), [false; 3]);
+    assert_eq!(shown(bound), [true, false, false]);
+    assert_eq!(shown(held), [true, false, false]);
+    assert_eq!(shown(walks), [true; 3]);
+    for state in [
+        HudState {
+            camped: true,
+            ..bound
+        },
+        HudState {
+            on_ground: false,
+            ..bound
+        },
+        HudState {
+            busy: true,
+            ..walks
+        },
+    ] {
+        assert_eq!(shown(state), [false; 3]);
+    }
 }
