@@ -152,16 +152,17 @@ fn a_band_is_counted_wherever_people_are() {
         assert_eq!(world.company().people, people);
         assert_eq!((world.company().going, world.company().fighting), (2, 2));
         assert_eq!(world.mouths(), people);
-        // On foot they could not carry all this any way.
+        assert_eq!(world.seatless(), people.saturating_sub(6));
+        // With seats for them all they eat no more than one each.
+        provision(&mut world);
         on_the_road(&mut world);
-        give(&mut world, ItemType::Food, people * 3);
-        give(&mut world, ItemType::Water, people * 2);
-        assert_eq!(world.stores().food_days, 3);
-        assert_eq!(world.stores().water_days, 2);
+        assert_eq!((world.seatless(), world.stores().rations), (0, people));
+        let days = world.stores().food_days;
+        assert_eq!(world.stores().water_days, days);
         assert_eq!(world.camp_needs().people, people);
         night(&mut world);
-        assert_eq!(world.stores().food_days, 2);
-        assert_eq!(world.stores().water_days, 1);
+        assert_eq!(world.stores().food_days, days - 1);
+        assert_eq!(world.stores().water_days, days - 1);
     }
 }
 

@@ -46,10 +46,11 @@ impl World {
     /// first. The company is shared out among the fires: those who think best
     /// of the player are at the player's own fire, and nearest them. Captives
     /// sit at the last. Two who won't share a fire don't, where there are two
-    /// to sit at. Empty with no camp, or one with no fires.
+    /// to sit at. The seats of those out on an errand wait for them
+    /// ([`crate::errands`]) and are left out. Empty with no camp, or one with no fires.
     pub fn camp_seats(&self) -> Vec<CampSeat> {
         let mut seats = self.all_seats().0;
-        seats.retain(|seat| !self.has_fallen(seat.person));
+        seats.retain(|seat| !self.has_fallen(seat.person) && !self.is_out(seat.person));
         seats
     }
 

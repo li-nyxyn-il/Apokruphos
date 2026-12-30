@@ -14,9 +14,12 @@
 //! - **In camp** the company sits by its fires, each in the seat the core
 //!   gives them ([`varif_core::World::camp_seats`]), sunk to a sitter's
 //!   height and facing the flames.
+//! - **On the move** the company goes along with the party
+//!   ([`super::company`] says where), and is drawn here with everyone else.
 //! - **Talking.** Someone within [`TALK_REACH`] is offered on a line at the
 //!   foot of the view: [`TALK_KEY`], or a click or tap on them, begins the
-//!   talk. The core still has the last word on who is near enough.
+//!   talk. Those of the company who follow are always near, so they are named
+//!   only when the player looks at them, and after anyone else. The core still has the last word on who is near enough.
 //! - **Not drawn** on the strategy map, in a fight, and out on the roads,
 //!   where travellers cover a cell a second or more and stop for nobody.
 //!
@@ -30,6 +33,7 @@ use varif_core::{
     SUBCELLS_PER_CELL,
 };
 
+use super::company::{Place, Travellers};
 use super::ground::{GroundOrigin, ViewFocus};
 use super::look::{LookGate, PointerMode};
 use super::params::{CanvasLayout, GroundView, ViewHolders};
@@ -120,6 +124,19 @@ impl Walker {
         }
     }
 
+    /// Someone of the company at their place on the move.
+    fn on_the_move(place: &Place) -> Walker {
+        Walker {
+            height: place.height,
+            ..Walker::at(place.at, place.heading)
+        }
+    }
+
+    /// Clockwise from north, in radians.
+    pub(super) fn heading(&self) -> f32 {
+        self.heading
+    }
+
     /// Lets `seconds` pass while the person is at `offset` in `cell`.
     fn follow(&mut self, (cell, offset): (WorldCell, Vec2), seconds: f32) {
         let moved = way(cell, offset, self.cell, self.offset);
@@ -138,7 +155,7 @@ impl Walker {
     }
 
     /// Where the model stands, as the ground's functions take it.
-    fn place(&self) -> ViewFocus {
+    pub(super) fn place(&self) -> ViewFocus {
         spot(self.cell, self.offset + self.lag * self.left)
     }
 
@@ -160,7 +177,7 @@ impl Walker {
 }
 
 /// `offset` cells from the middle of `cell`, by the cell it is over.
-fn spot(cell: WorldCell, offset: Vec2) -> ViewFocus {
+pub(super) fn spot(cell: WorldCell, offset: Vec2) -> ViewFocus {
     let over = (offset + 0.5).floor();
     ViewFocus {
         cell: cell.offset(over.x as i32, over.y as i32),
@@ -252,7 +269,7 @@ pub(crate) fn draw_townsfolk(
     time: Res<Time>,
     view: GroundView,
     holders: ViewHolders,
-    game: Option<Res<GameWorld>>,
+    (game, company): (Option<Res<GameWorld>>, Res<Travellers>),
     bubble: Option<Res<ActiveBubble>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut made: Local<Option<Handle<Mesh>>>,
@@ -297,43 +314,54 @@ pub(crate) fn draw_townsfolk(
     let mut taken = Vec::new();
     for (entity, person, mut walker, mut transform, outline) in &mut models {
         let id = person.0;
-        let Some((spot, sits)) = spots.of(id).filter(|_| shown(id)) else {
+        let mut now = *walker;
+        if let Some(place) = company.of(id) {
+            now = Walker::on_the_move(place);
+        } else if let Some((spot, sits)) = spots.of(id).filter(|_| shown(id)) {
+            now.follow(spot, time.delta_secs());
+            now.sits = sits;
+            now.heading = sits.unwrap_or(now.heading);
+            now.height = height_under(&now).unwrap_or(now.height);
+        } else {
             commands.entity(entity).despawn();
             continue;
-        };
+        }
         drawn.push(id);
         taken.push(outline.0);
-        let mut now = *walker;
-        now.follow(spot, time.delta_secs());
-        now.sits = sits;
-        now.heading = sits.unwrap_or(now.heading);
         if let (true, Some(focus)) = (world.conversation == Some(id), view.focus.as_deref()) {
             let to_party = -now.cells_from(focus);
             if to_party != Vec2::ZERO {
                 now.heading = to_party.x.atan2(-to_party.y);
             }
         }
-        now.height = height_under(&now).unwrap_or(now.height);
         walker.set_if_neq(now);
         transform.set_if_neq(now.standing(*origin));
     }
+    let moving = company.people.iter().map(|place| place.id);
     let seated = spots.seats.iter().map(|seat| seat.person);
-    for id in seated.chain(spots.spots.iter().map(|&(id, _)| id)) {
-        if drawn.contains(&id) || !shown(id) {
+    for id in moving
+        .chain(seated)
+        .chain(spots.spots.iter().map(|&(id, _)| id))
+    {
+        if drawn.contains(&id) {
             continue;
         }
-        let Some((spot, sits)) = spots.of(id) else {
+        let walker = if let Some(place) = company.of(id) {
+            Walker::on_the_move(place)
+        } else if let Some((spot, sits)) = spots.of(id).filter(|_| shown(id)) {
+            let heading = (id.0 % 8) as f32 * std::f32::consts::FRAC_PI_4;
+            let mut walker = Walker::at(spot, sits.unwrap_or(heading));
+            walker.sits = sits;
+            // Nobody stands on ground that is not drawn yet.
+            let Some(height) = height_under(&walker) else {
+                continue;
+            };
+            walker.height = height;
+            walker
+        } else {
             continue;
         };
         drawn.push(id);
-        let heading = (id.0 % 8) as f32 * std::f32::consts::FRAC_PI_4;
-        let mut walker = Walker::at(spot, sits.unwrap_or(heading));
-        walker.sits = sits;
-        // Nobody stands on ground that is not drawn yet.
-        let Some(height) = height_under(&walker) else {
-            continue;
-        };
-        walker.height = height;
         let mesh = made.get_or_insert_with(|| meshes.add(model_mesh(&ground.palette)));
         // The first outline ID nobody in the bubble has; past that many,
         // people share.
@@ -491,7 +519,7 @@ fn offer_talks(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut tapped: Tapped,
     looking: Looking,
-    focus: Option<Res<ViewFocus>>,
+    (focus, company): (Option<Res<ViewFocus>>, Res<Travellers>),
     models: Query<(&Townsperson, &Walker, &Transform)>,
     mut prompts: Query<(&mut Text, &mut Node), With<TalkPrompt>>,
     mut note: Option<ResMut<HudNote>>,
@@ -511,7 +539,10 @@ fn offer_talks(
             .iter()
             .map(|(who, walker, _)| (who.0, walker.cells_from(&focus)))
             .filter(|&(id, way)| in_reach(id, way));
-        offered = addressed(ways, rig.yaw)
+        let (following, others): (Vec<_>, Vec<_>) = ways.partition(|w| company.of(w.0).is_some());
+        let looked_at = || addressed(following, rig.yaw).filter(|(claim, _)| !claim.behind);
+        offered = addressed(others, rig.yaw)
+            .or_else(looked_at)
             .filter(|(claim, _)| !matches!(&picked.thing, Some((thing, _)) if thing.beats(claim)))
             .map(|(_, id)| id);
         let under = rays.iter().find_map(|&ray| {

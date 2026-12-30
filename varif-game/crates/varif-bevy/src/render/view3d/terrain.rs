@@ -102,10 +102,16 @@ impl Neighbourhood {
     }
 
     /// The height and flags of cell `(x, y)`, as [`Neighbourhood::locate`]
-    /// counts it.
+    /// counts it. A town's open country is drawn as the land round it is, so
+    /// it does not count as [`STAMP`] here.
     pub(crate) fn cell(&self, x: i32, y: i32) -> (i16, u8) {
         let (chunk, lx, ly) = self.locate(x, y);
-        (chunk.height(lx, ly), chunk.flags(lx, ly))
+        let flags = chunk.flags(lx, ly);
+        let country = chunk.country(lx, ly);
+        (
+            chunk.height(lx, ly),
+            if country { flags & !STAMP } else { flags },
+        )
     }
 }
 
@@ -191,9 +197,11 @@ impl TerrainColours {
         steep: bool,
     ) -> (u8, u16, u8, u8) {
         let flags = chunk.flags(x, y);
-        if flags & STAMP != 0 {
+        if flags & STAMP != 0 && !chunk.country(x, y) {
             if flags & STAIRS != 0 {
                 (self.stairs, SURFACE_ID_STAIRS, 0, self.textures.stairs)
+            } else if flags & WATER != 0 {
+                (self.water, SURFACE_ID_WATER, 0, 0)
             } else if cell_walkable(flags) {
                 (self.stamp, SURFACE_ID_STAMP, 0, self.textures.town_ground)
             } else {

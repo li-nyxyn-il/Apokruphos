@@ -43,6 +43,54 @@ impl World {
         self.renew_old_weapons();
     }
 
+    /// Brings the towns of a world read from a save up to `today`'s: a grid
+    /// repainted since the save, and any site added with it. Whoever was in
+    /// such a town, or in open country it now covers, stands at the site they
+    /// were at or else at its gate. True when the party was moved, so where
+    /// a save says it stood on the ground no longer holds.
+    pub fn take_towns_of(&mut self, today: &World) -> bool {
+        let mut moved = false;
+        for index in 0..self.places.len() {
+            let id = PlaceId(index as u32);
+            let place = &mut self.places[index];
+            let Some(now) = today.places.iter().find(|now| now.key == place.key) else {
+                continue;
+            };
+            if now.grid.is_none() || place.grid == now.grid {
+                continue;
+            }
+            place.grid = now.grid.clone();
+            place.sites = now.sites.clone();
+            let place = &self.places[index];
+            self.npc_walks.retain(|person, _| {
+                let person = self.people.get(person.index());
+                person.is_none_or(|person| person.at != id)
+            });
+            self.npc_stood.retain(|_, stood| stood.place != id);
+            let covered = self.off_road.is_some_and(|off| {
+                let grid = place.grid.as_ref().expect("it was just given one");
+                let from = grid.origin_cell();
+                let (x, y) = (off.cell.x - from.x, off.cell.y - from.y);
+                (0..grid.width() as i32).contains(&x) && (0..grid.depth() as i32).contains(&y)
+            });
+            let inside = self.party_at == id && self.off_road.is_none() && self.journey.is_none();
+            if !(inside || covered && !self.camped && self.fight.is_none()) {
+                continue;
+            }
+            let site = self.party_site.filter(|_| inside);
+            let site = site.or_else(|| place.gate_for(None));
+            self.party_pos = site
+                .and_then(|site| place.site_cell(site))
+                .map(CellPos::at_cell);
+            self.party_site = site;
+            self.party_at = id;
+            self.off_road = None;
+            self.town_walk = None;
+            moved = true;
+        }
+        moved
+    }
+
     /// Gives the player of a save from before the travel map was an item
     /// theirs, so that they can still plan their way.
     fn give_old_player_a_map(&mut self) {

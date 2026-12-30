@@ -121,6 +121,9 @@ impl World {
                     | Command::Say { .. }
                     | Command::EndConversation
                     | Command::GoWith { .. }
+                    | Command::SendOut { .. }
+                    | Command::PlanErrand { .. }
+                    | Command::MeetErrands
                     | Command::LetBandGo { .. }
                     | Command::HandBandOver { .. }
                     | Command::Captive(..)
@@ -261,6 +264,9 @@ impl World {
             Command::ListenAtFire => self.spend_on_talk(None),
             Command::DoAtNight { quest, deed } => self.do_at_night(&quest, &deed),
             Command::GoWith { people } => self.choose_who_goes(&people),
+            Command::SendOut { people, task } => self.send_out(&people, task),
+            Command::PlanErrand { leader, plan } => self.plan_errand(leader, plan),
+            Command::MeetErrands => Ok(Vec::new()),
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::Captive(choice) => self.captive(choice),
             Command::AnswerGuards(choice) => self.answer_guards(choice),

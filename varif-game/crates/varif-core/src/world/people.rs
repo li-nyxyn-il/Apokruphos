@@ -383,8 +383,9 @@ impl World {
                 .people
                 .iter()
                 .enumerate()
-                .filter(|(_, person)| {
+                .filter(|(i, person)| {
                     person.in_party
+                        && !self.is_out(PersonId(*i as u32))
                         && !person.dead
                         && person
                             .sheet
@@ -574,6 +575,13 @@ impl World {
                     choice,
                     topic: None,
                 });
+            }
+            if !pointing {
+                let asked = self.errand_choices(id).into_iter();
+                out.extend(asked.map(|choice| Offered {
+                    choice,
+                    topic: None,
+                }));
             }
             let trades = |person: &Person| trade_book().merchant(&person.key).is_some();
             if self.person(id).is_some_and(trades) {

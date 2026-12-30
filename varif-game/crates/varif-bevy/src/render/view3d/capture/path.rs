@@ -1,7 +1,7 @@
 //! The fixed paths the capture plays (Pixel Vista spec §11.1).
 
 use bevy::math::{IVec2, Vec2};
-use varif_core::{RoadTrack, WorldCell, WorldGen};
+use varif_core::{RoadTrack, TownCell, WorldCell, WorldGen};
 
 use super::super::rig::{CameraRig, RigMode};
 use super::super::terrain::CELL_METRES;
@@ -311,6 +311,7 @@ pub fn stand(gen: &WorldGen, spot: Spot) -> Option<Stand> {
 fn wall_walk(gen: &WorldGen) -> Option<Stand> {
     let stamp = gen.stamps.stamps.iter().find(|s| s.place == PLACE)?;
     let is_open = |cell| stamp.walkable_at(cell);
+    let is_wall = |cell| stamp.town_cell(cell) == Some(TownCell::Blocked);
     let mut best: Option<(i32, Stand)> = None;
     // The way walked, the way to its right, and its heading.
     for (way, right, heading) in [((1, 0), (0, 1), 90.0), ((0, 1), (-1, 0), 180.0)] {
@@ -321,7 +322,7 @@ fn wall_walk(gen: &WorldGen) -> Option<Stand> {
                     .take_while(|n| {
                         let here = cell.offset(way.0 * n, way.1 * n);
                         is_open(here) == Some(true)
-                            && is_open(here.offset(right.0, right.1)) == Some(false)
+                            && is_wall(here.offset(right.0, right.1))
                     })
                     .count() as i32;
                 if length > best.map_or(0, |(length, _)| length) {

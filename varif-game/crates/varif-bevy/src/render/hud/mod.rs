@@ -14,6 +14,7 @@ use bevy::window::PrimaryWindow;
 use varif_core::combat::CampRite;
 use varif_core::{PlaceId, TimeMode, Tongue, TravelMode, World as VarifWorld, HORSE};
 
+use crate::game::auto_walk::AutoWalk;
 use crate::game::camp_plan::CampPlan;
 use crate::game::marks::{Pin, SelectedPin};
 use crate::game::playback::PlaybackQueue;
@@ -89,6 +90,10 @@ pub struct HudState {
     pub map_held: bool,
     /// Something is picked on the map to go to.
     pub goal: bool,
+    /// The party stands on the ground and may walk there by itself, and
+    /// whether it is doing so.
+    pub on_ground: bool,
+    pub auto_walks: bool,
     /// It is a point the player has not kept.
     pub pin: bool,
     /// It is a mark.
@@ -166,6 +171,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
             HudAction::ToggleMap
                 | HudAction::Travel
                 | HudAction::Watch
+                | HudAction::AutoWalk
                 | HudAction::KeepMark
                 | HudAction::RubOut
                 | HudAction::Go(_)
@@ -187,6 +193,11 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
                 && (!state.camped || state.can_leave_camp)
                 && !state.outlined
         }
+        HudAction::AutoWalk => {
+            idle && state.on_ground
+                && (state.auto_walks || state.goal && !state.camped && !state.outlined)
+        }
+        HudAction::SlowerWalk | HudAction::FasterWalk => idle && state.auto_walks,
         HudAction::KeepMark => idle && !state.no_map && state.pin,
         HudAction::RubOut => idle && !state.no_map && state.mark,
         HudAction::Sight => idle && state.can_sight && !state.outlined,
@@ -238,6 +249,9 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         // With the map put away it is the only way to set out.
         HudAction::Watch if map_open => "Watch the way",
         HudAction::Watch => "Travel",
+        HudAction::AutoWalk => "Auto-walk",
+        HudAction::SlowerWalk => "Slower",
+        HudAction::FasterWalk => "Faster",
         HudAction::KeepMark => "Mark it",
         HudAction::RubOut => "Rub it out",
         HudAction::Sight => "Mark a place",
@@ -285,10 +299,13 @@ fn bar_buttons() -> impl Iterator<Item = HudAction> {
 }
 
 /// The buttons along the bottom, in order.
-const BAR: [HudAction; 32] = [
+const BAR: [HudAction; 35] = [
     HudAction::ToggleMap,
     HudAction::Travel,
     HudAction::Watch,
+    HudAction::AutoWalk,
+    HudAction::SlowerWalk,
+    HudAction::FasterWalk,
     HudAction::KeepMark,
     HudAction::RubOut,
     HudAction::Sight,
@@ -539,6 +556,7 @@ struct ButtonsState<'w> {
     pin: Option<Res<'w, SelectedPin>>,
     sighting: Option<Res<'w, Sighting>>,
     watching: Option<Res<'w, Watching>>,
+    auto: Option<Res<'w, AutoWalk>>,
     camp: Option<Res<'w, CampPlan>>,
 }
 
@@ -561,7 +579,7 @@ struct HudNodes<'w, 's> {
 fn show_buttons(
     buttons_state: ButtonsState,
     hud_nodes: HudNodes,
-    mut was: Local<(bool, bool, bool)>,
+    mut was: Local<(bool, bool, bool, bool)>,
 ) {
     let HudNodes {
         added,
@@ -588,6 +606,7 @@ fn show_buttons(
         pin,
         sighting,
         watching,
+        auto,
         camp,
     } = buttons_state;
     let is_3d = view.as_deref() == Some(&crate::View::ThreeD);
@@ -596,7 +615,8 @@ fn show_buttons(
         is_3d && dropped_in && rig.is_some_and(|rig| rig.mode == RigMode::FirstPerson);
     let gazing = gaze.is_some_and(|gaze| gaze.is_open());
     let night = sky.is_some_and(|sky| sky.mode == LightMode::Night);
-    let now = (first_person, night, gazing);
+    let auto_walks = auto.is_some_and(|auto| auto.is_on());
+    let now = (first_person, night, gazing, auto_walks);
     let changed = now != *was
         || settings.as_ref().is_some_and(|set| set.is_changed())
         || game.is_changed()
@@ -642,6 +662,8 @@ fn show_buttons(
         && watching.is_some_and(|watching| watching.wanted && watching.under_way);
     let state = HudState {
         goal: bound || pin.is_some(),
+        on_ground: is_3d && dropped_in,
+        auto_walks,
         pin: matches!(pin, Some(Pin::Point { .. })),
         mark: matches!(pin, Some(Pin::Mark(_))),
         can_sight: no_map && world.carries_map(),
@@ -704,6 +726,8 @@ fn show_buttons(
                     "Leave camp".into()
                 } else if gazing && button.0 == HudAction::Stargaze {
                     "Look down".into()
+                } else if auto_walks && button.0 == HudAction::AutoWalk {
+                    "Stop walking".into()
                 } else if outlined && button.0 == HudAction::MakeCamp {
                     "Pitch here".into()
                 } else {
@@ -719,6 +743,10 @@ fn show_buttons(
                     },
                     (Some(settings), HudAction::WidenView) => {
                         format!("{words} ({} deg)", settings.first_person_fov())
+                    }
+                    // And the faster one how fast the party goes.
+                    (Some(settings), HudAction::FasterWalk) => {
+                        format!("{words} ({}x)", settings.walk_pace())
                     }
                     _ => words.into_owned(),
                 };

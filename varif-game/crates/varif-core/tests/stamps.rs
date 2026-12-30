@@ -6,9 +6,9 @@ use common::FIRST_LEG;
 use varif_core::chunk::BLOCKED;
 use varif_core::{
     gate_exit, generate_chunk, generate_chunk_stamped, ground_height, parse_world_file,
-    stamp_problems, BiomeMap, BiomeTable, ChunkCoord, Ground, HeightMap, MapGrid, RoadNet, Stamp,
-    StampCell, StampMode, StampProblem, Stamps, TownGrid, WorldCell, WorldFile, WorldMaps, APRON,
-    CHUNK_SIZE, GATE_EXIT, ROAD, STAIRS, STAMP, WATER,
+    stamp_problems, BiomeMap, BiomeTable, Building, ChunkCoord, Ground, HeightMap, MapGrid,
+    RoadNet, Stamp, StampCell, StampMode, StampProblem, Stamps, TownGrid, WorldCell, WorldFile,
+    WorldMaps, APRON, CHUNK_SIZE, GATE_EXIT, ROAD, STAIRS, STAMP, WATER,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
@@ -58,6 +58,7 @@ fn grid(origin: (i32, i32), rows: &[&str], gate: (u32, u32), mode: StampMode) ->
         ramp: rows.iter().map(|_| ".".repeat(width)).collect(),
         sites: [("gate".to_string(), gate)].into_iter().collect(),
         notes: String::new(),
+        buildings: Default::default(),
         stamp: mode,
         cliff: None,
     }
@@ -241,6 +242,61 @@ fn a_stamp_sets_its_own_flags_and_leaves_the_ground_beyond_its_apron() {
         generate_chunk_stamped(far, &maps, &RoadNet::default(), &stamps).to_bytes(),
         generate_chunk(2, far, &maps).to_bytes()
     );
+}
+
+/// What a grid paints a cell as is what its chunk holds there, and each
+/// building painted by hand is one lot that knows its label.
+#[test]
+fn a_stamp_paints_water_country_fields_and_labelled_buildings() {
+    let maps = maps(40, 40, |_, _| 100);
+    let farmland = maps.table.find_overlay("farmland");
+    let mut g = grid(
+        (330, 330),
+        &["0000", "0000", "0000"],
+        (0, 0),
+        StampMode::Terraced,
+    );
+    g.walkable = vec!["..,;".into(), "~#ab".into(), "~.aa".into()];
+    for (mark, label) in [('a', "Test house"), ('b', "Test inn")] {
+        let (label, storeys) = (label.to_string(), None);
+        g.buildings.insert(mark, Building { label, storeys });
+    }
+    let stamps = stamps_of(2, &g, &maps);
+    let stamp = &stamps.stamps[0];
+    let chunk = generate_chunk_stamped(
+        WorldCell::new(330, 330).chunk(),
+        &maps,
+        &RoadNet::default(),
+        &stamps,
+    );
+    // Each cell's extra flag, whether it is drawn as country, its overlay
+    // and its building.
+    let rows = [
+        ((0, 0), 0, false, None),
+        ((2, 0), 0, true, None),
+        ((3, 0), 0, true, None),
+        ((0, 1), WATER, false, None),
+        ((1, 1), BLOCKED, false, None),
+        ((2, 1), BLOCKED, false, Some("Test house")),
+        ((3, 1), BLOCKED, false, Some("Test inn")),
+        ((2, 2), BLOCKED, false, Some("Test house")),
+        ((3, 2), BLOCKED, false, Some("Test house")),
+    ];
+    for ((dx, dy), flag, country, label) in rows {
+        let cell = WorldCell::new(330 + dx, 330 + dy);
+        let (x, y) = cell.in_chunk();
+        assert_eq!(chunk.flags(x, y), STAMP | flag, "({dx}, {dy})");
+        assert_eq!(chunk.walkable(x, y), flag == 0, "({dx}, {dy})");
+        assert_eq!(chunk.country(x, y), country, "({dx}, {dy})");
+        let building = stamp.house_lot(cell).and_then(|lot| stamp.building(lot));
+        let named = building.map(|building| building.label.as_str());
+        assert_eq!(named, label, "({dx}, {dy})");
+    }
+    let overlay = |dx: i32| {
+        let (x, y) = WorldCell::new(330 + dx, 330).in_chunk();
+        chunk.overlay(x, y)
+    };
+    assert_eq!((overlay(2), overlay(3)), (None, farmland));
 }
 
 #[test]

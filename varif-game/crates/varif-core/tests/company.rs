@@ -278,7 +278,10 @@ fn the_page_offers_each_change_and_makes_it() {
     on_the_road(&mut world);
     go_with(&mut world, &company[..5]).unwrap();
     let page = world.company_page().unwrap();
-    assert_eq!(page.choices.len(), 6);
+    let changes = |c: &&varif_core::CaptiveOption| matches!(c.command, Command::GoWith { .. });
+    assert_eq!(page.choices.iter().filter(changes).count(), 6);
+    // Three errands each for the five and for the one who stays.
+    assert_eq!(page.choices.len(), 6 + 2 * 3);
     assert!(page.choices[5].why_not.is_some(), "five go already");
     world.apply(page.choices[0].command.clone()).unwrap();
     assert!(!world.going().contains(&company[0]));

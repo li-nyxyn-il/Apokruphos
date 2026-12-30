@@ -447,6 +447,10 @@ pub struct World {
     /// again ([`crate::gather`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gathered: Vec<crate::gather::Gathered>,
+    /// Those of the company who are out scouting, foraging or hunting
+    /// ([`crate::errands`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errands: Vec<crate::errands::Errand>,
     /// The chunks whose roaming animals the party has killed or driven off,
     /// and the day it did ([`crate::roam::CLEARED_DAYS`]).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]

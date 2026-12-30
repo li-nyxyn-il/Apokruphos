@@ -309,7 +309,7 @@ pub(crate) fn day_number(date: Date) -> u64 {
 }
 
 /// Whether the party beat the group of `chunk` within [`CLEARED_DAYS`].
-fn is_cleared(world: &World, chunk: ChunkCoord) -> bool {
+pub(crate) fn is_cleared(world: &World, chunk: ChunkCoord) -> bool {
     let day = day_number(world.date);
     let cleared = world.cleared.get(&chunk);
     cleared.is_some_and(|&on| day < on + CLEARED_DAYS)
@@ -335,6 +335,13 @@ fn next_door(cell: WorldCell) -> [WorldCell; 4] {
         cell.offset(-1, 0),
         cell.offset(0, -1),
     ]
+}
+
+/// What may be met in `chunk`, by the biome of its middle.
+pub(crate) fn table_of(chunk: &Chunk, gen: &WorldGen) -> Option<&'static EncounterTable> {
+    let middle = CHUNK_SIZE as u32 / 2;
+    let biome = gen.maps.table.biomes.get(chunk.biome(middle, middle)?)?;
+    encounter_tables().get(&biome.key)
 }
 
 /// The group that `chunk` holds on `day`, met at `hour`, each creature on a
@@ -535,12 +542,7 @@ impl Bubble {
             if is_cleared(world, *coord) {
                 continue;
             }
-            let middle = CHUNK_SIZE as u32 / 2;
-            let Some(table) = chunk
-                .biome(middle, middle)
-                .and_then(|i| gen.maps.table.biomes.get(i))
-                .and_then(|biome| encounter_tables().get(&biome.key))
-            else {
+            let Some(table) = table_of(chunk, gen) else {
                 continue;
             };
             let hour = world.hour as u8;

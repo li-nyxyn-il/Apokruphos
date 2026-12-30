@@ -22,7 +22,8 @@
 //!
 //! Inside the footprint the stamp's own layers rule: its blocked cells are
 //! [`BLOCKED`], its ramp cells are [`STAIRS`] (they join next-door cells
-//! whatever the step, as in a town), and none of it is water. Road cells
+//! whatever the step, as in a town), and only what it paints as water is
+//! [`WATER`]. Road cells
 //! inside a footprint are dropped: a road comes in by its gate, and leaves
 //! it straight out through the apron ([`crate::road_raster::GATE_EXIT`]).
 //!
@@ -39,7 +40,7 @@ use crate::data::WorldFile;
 use crate::maps::WorldMaps;
 use crate::road_raster::RoadNet;
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
-use crate::town::{StampMode, TownGrid};
+use crate::town::{Building, StampMode, TownCell, TownGrid};
 use crate::world::SiteKind;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
@@ -69,12 +70,15 @@ pub struct Stamp {
     /// The keys of the place's gates.
     pub gates: Vec<String>,
     heights: Vec<i16>,
-    walkable: Vec<bool>,
+    cells: Vec<TownCell>,
     ramp: Vec<bool>,
-    /// The town kit's house lot of each cell, from 1, or 0 for none
-    /// (step 33); all 0 for a grid painted with no lots. The view builds
-    /// its houses on them (step 63).
+    /// The building each cell is part of, from 1, or 0 for none: those
+    /// painted by hand, then the town kit's house lots (step 33). The view
+    /// builds on them (step 63).
     lots: Vec<u32>,
+    /// What each building painted by hand is, in the order of their
+    /// numbers.
+    buildings: Vec<Building>,
 }
 
 /// What a stamp makes of one world cell.
@@ -86,6 +90,7 @@ pub enum StampCell {
         height: i16,
         walkable: bool,
         ramp: bool,
+        kind: TownCell,
     },
     /// A cell of the apron round the footprint, at its graded height.
     Apron { height: i16 },
@@ -97,15 +102,16 @@ impl Stamp {
     pub fn new(seed: u64, grid: &TownGrid, gates: Vec<String>, maps: &WorldMaps) -> Stamp {
         let (width, depth) = (grid.width() as i32, grid.depth() as i32);
         let mut heights = Vec::with_capacity((width * depth) as usize);
-        let mut walkable = Vec::with_capacity(heights.capacity());
+        let mut cells = Vec::with_capacity(heights.capacity());
         let mut ramp = Vec::with_capacity(heights.capacity());
         for y in 0..depth as u32 {
             for x in 0..width as u32 {
                 heights.push(grid.height_at(x, y).unwrap_or(0));
-                walkable.push(grid.walkable(x, y));
+                cells.push(grid.cell(x, y).unwrap_or(TownCell::Blocked));
                 ramp.push(grid.ramp(x, y));
             }
         }
+        let (lots, buildings) = painted_buildings(grid);
         let origin = grid.origin_cell();
         let base = match grid.stamp {
             StampMode::Draped => 0,
@@ -128,27 +134,38 @@ impl Stamp {
             sites: grid.sites.clone(),
             gates,
             heights,
-            walkable,
-            lots: vec![0; ramp.len()],
+            cells,
             ramp,
+            lots,
+            buildings,
         }
     }
 
     /// The same stamp with the house lots of `fill`, the town kit's fill of
-    /// its grid.
+    /// its grid, numbered on from the buildings painted by hand.
     pub fn with_lots(mut self, fill: &crate::town_fill::TownFill) -> Stamp {
-        self.lots = fill
-            .cells
-            .iter()
-            .map(|cell| match cell {
-                crate::town_fill::FillCell::House(n) => *n,
-                _ => 0,
-            })
-            .collect();
+        let painted = self.buildings.len() as u32;
+        for (lot, cell) in self.lots.iter_mut().zip(&fill.cells) {
+            if let crate::town_fill::FillCell::House(n) = cell {
+                *lot = painted + n;
+            }
+        }
         self
     }
 
-    /// The town kit's house lot a world cell is part of, if any.
+    /// What the building with this number is, if it was painted by hand.
+    pub fn building(&self, lot: u32) -> Option<&Building> {
+        self.buildings.get(lot.checked_sub(1)? as usize)
+    }
+
+    /// What a world cell of the footprint is; `None` outside it.
+    pub fn town_cell(&self, cell: WorldCell) -> Option<TownCell> {
+        let (x, y) = self.local(cell)?;
+        Some(self.cells[(y as i32 * self.width + x as i32) as usize])
+    }
+
+    /// The building a world cell is part of, if any: one painted by hand or
+    /// a house lot of the town kit.
     pub fn house_lot(&self, cell: WorldCell) -> Option<u32> {
         let (x, y) = self.local(cell)?;
         let lot = self.lots[(y as i32 * self.width + x as i32) as usize];
@@ -158,8 +175,7 @@ impl Stamp {
     /// Whether a person can stand on a world cell of the footprint; `None`
     /// outside it.
     pub fn walkable_at(&self, cell: WorldCell) -> Option<bool> {
-        let (x, y) = self.local(cell)?;
-        Some(self.walkable[(y as i32 * self.width + x as i32) as usize])
+        self.town_cell(cell).map(TownCell::is_walkable)
     }
 
     /// The grid cell of a world cell, if it is in the footprint.
@@ -206,8 +222,9 @@ impl Stamp {
             };
             return Some(StampCell::Footprint {
                 height,
-                walkable: self.walkable[i],
+                walkable: self.cells[i].is_walkable(),
                 ramp: self.ramp[i],
+                kind: self.cells[i],
             });
         }
         let g = ground();
@@ -230,6 +247,36 @@ impl Stamp {
             .map(|&c| self.world_cell(c))
             .collect()
     }
+}
+
+/// Each cell's building painted by hand, from 1 in reading order or 0 for
+/// none, and what each building is.
+fn painted_buildings(grid: &TownGrid) -> (Vec<u32>, Vec<Building>) {
+    let (w, d) = (grid.width(), grid.depth());
+    let at = |(x, y): (u32, u32)| (y * w + x) as usize;
+    let mut lots = vec![0; (w * d) as usize];
+    let mut buildings = Vec::new();
+    for start in (0..d).flat_map(|y| (0..w).map(move |x| (x, y))) {
+        let Some(mark) = grid.building_at(start.0, start.1) else {
+            continue;
+        };
+        if lots[at(start)] != 0 {
+            continue;
+        }
+        buildings.push(grid.buildings[&mark].clone());
+        let number = buildings.len() as u32;
+        lots[at(start)] = number;
+        let mut queue = vec![start];
+        while let Some(cell) = queue.pop() {
+            for next in grid.neighbours(cell) {
+                if lots[at(next)] == 0 && grid.building_at(next.0, next.1) == Some(mark) {
+                    lots[at(next)] = number;
+                    queue.push(next);
+                }
+            }
+        }
+    }
+    (lots, buildings)
 }
 
 /// Every town grid of a world file, placed on the ground of one seed.
@@ -321,15 +368,20 @@ pub fn generate_chunk_stamped(
     let seed = stamps.seed;
     let mut chunk =
         generate_chunk_with_heights(seed, coord, maps, |cell| stamps.height(cell, maps));
+    let farmland = maps.table.find_overlay("farmland");
     let side = CHUNK_SIZE as u32;
     for y in 0..side {
         for x in 0..side {
             let cell = coord.cell(x, y);
-            if let Some(StampCell::Footprint { walkable, ramp, .. }) = stamps.cell(cell, maps) {
+            if let Some(StampCell::Footprint { ramp, kind, .. }) = stamps.cell(cell, maps) {
                 chunk.clear_flags(x, y, WATER);
                 let mut flags = STAMP;
-                if !walkable {
-                    flags |= BLOCKED;
+                match kind {
+                    TownCell::Paved => {}
+                    TownCell::Country => chunk.leave_open(x, y, None),
+                    TownCell::Field => chunk.leave_open(x, y, farmland),
+                    TownCell::Water => flags |= WATER,
+                    TownCell::Blocked => flags |= BLOCKED,
                 }
                 if ramp {
                     flags |= STAIRS;
