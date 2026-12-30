@@ -120,6 +120,8 @@ pub enum CommandError {
     DoesNotHunt(PersonId),
     /// Nobody was named to be sent out.
     NobodySent,
+    /// [`crate::Command::WaitForErrand`]: there is nobody to wait for.
+    NobodyOut,
     /// They are on no errand that waits for a plan.
     NoErrand(PersonId),
     /// Every flask is full ([`crate::World::empty_flasks`]).
@@ -499,6 +501,7 @@ impl fmt::Display for CommandError {
             | CommandError::OnAnErrand(_)
             | CommandError::DoesNotHunt(_)
             | CommandError::NobodySent
+            | CommandError::NobodyOut
             | CommandError::NoErrand(_)
             | CommandError::FlasksFull
             | CommandError::NoRain

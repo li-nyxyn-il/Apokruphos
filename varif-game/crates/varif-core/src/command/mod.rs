@@ -594,6 +594,9 @@ pub enum Command {
     /// command does this too: it is for a party that stands still
     /// ([`World::errands_due`]).
     MeetErrands,
+    /// Wait here until the next of those on errands are done
+    /// ([`World::wait_for_errand`]). On the road an encounter stops the wait.
+    WaitForErrand,
     /// In camp, `speaker` from the party speaks the rite over the spirit
     /// that haunts the player, at the odds [`World::camp_rite`] gives. One
     /// try a night for each spirit. A correct rite ends the haunt; a wrong

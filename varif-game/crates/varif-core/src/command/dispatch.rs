@@ -124,6 +124,7 @@ impl World {
                     | Command::SendOut { .. }
                     | Command::PlanErrand { .. }
                     | Command::MeetErrands
+                    | Command::WaitForErrand
                     | Command::LetBandGo { .. }
                     | Command::HandBandOver { .. }
                     | Command::Captive(..)
@@ -267,6 +268,7 @@ impl World {
             Command::SendOut { people, task } => self.send_out(&people, task),
             Command::PlanErrand { leader, plan } => self.plan_errand(leader, plan),
             Command::MeetErrands => Ok(Vec::new()),
+            Command::WaitForErrand => self.wait_for_errand(),
             Command::SpeakRite { speaker, spirit } => self.speak_rite(speaker, spirit),
             Command::Captive(choice) => self.captive(choice),
             Command::AnswerGuards(choice) => self.answer_guards(choice),

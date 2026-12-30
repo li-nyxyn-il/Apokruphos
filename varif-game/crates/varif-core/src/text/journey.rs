@@ -392,6 +392,11 @@ pub(super) fn camp_line(world: &World, event: &Event) -> String {
                 task.verb()
             )
         }
+        Event::WaitedFor { people, minutes } => {
+            let s = if *minutes == 1 { "" } else { "s" };
+            let names = world.names_text(people);
+            format!("The party waits {minutes} minute{s} for {names}.")
+        }
         Event::CameBack {
             people,
             task,
