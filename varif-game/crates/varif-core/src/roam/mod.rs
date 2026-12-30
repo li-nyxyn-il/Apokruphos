@@ -42,7 +42,8 @@
 //!
 //! **Wraiths** (Fauna 6.8, milestone Mob4). The *mahni* are in no encounter
 //! table. They come only while [`World::wraiths_abroad`] holds, at night and
-//! in fog, and only on ground at or above [`MOUNTAIN_ELEVATION`]: each chunk
+//! in fog, and only on ground as high as its biome asks
+//! ([`crate::BiomeTable::wraiths_from`]): each chunk
 //! may give a group each such hour ([`spawn_wraiths`]). They drift downhill
 //! up to [`DESCENT`] cells from where they came. Only a camp with a watch or
 //! at a leaguestone keeps them off ([`World::camp_is_warded`]), and all are gone the moment it is day or the fog lifts. No other spirit
@@ -55,11 +56,10 @@ use serde::{Deserialize, Serialize};
 use crate::bubble::{Bubble, BubbleError, WorldGen};
 use crate::calendar::Date;
 use crate::chunk::{cell_walkable, cells_join, Chunk, BLOCKED, CLIFF, ROAD, STAMP, WATER};
-use crate::combat::MOUNTAIN_ELEVATION;
 use crate::command::{Command, Event};
 use crate::encounter::{encounter_tables, EncounterTable};
 use crate::favor::Beyond;
-use crate::maps::STEP_METRES;
+use crate::maps::{BiomeTable, STEP_METRES};
 use crate::mob::{mob, Family, MobDef, MobId, Spirit, Temperament};
 use crate::offroad::step_quarters;
 use crate::rng::{derive, roll_chance, roll_range};
@@ -357,10 +357,10 @@ pub fn spawn_chunk(
 }
 
 /// The wraiths that `chunk` gives in the absolute game hour `hour`, when
-/// they walk: a group standing at or above [`MOUNTAIN_ELEVATION`], off the
+/// they walk: a group standing as high as each cell's biome asks, off the
 /// roads. Empty in most hours, and always on low ground or where a town
 /// stands.
-pub fn spawn_wraiths(seed: u64, hour: u64, chunk: &Chunk) -> Vec<MobInstance> {
+pub fn spawn_wraiths(seed: u64, hour: u64, chunk: &Chunk, biomes: &BiomeTable) -> Vec<MobInstance> {
     let [x, y] = chunk_fields(chunk.coord);
     let draw = |field: u64, n: u64| derive(seed, DOMAIN_ROAM, &[field, hour, x, y, n]);
     let side = CHUNK_SIZE as u32;
@@ -376,7 +376,8 @@ pub fn spawn_wraiths(seed: u64, hour: u64, chunk: &Chunk) -> Vec<MobInstance> {
     let count = roll_range(draw(WRAITH_COUNT, 0), u32::from(fewest), u32::from(most)) as usize;
     let high = |cell: &WorldCell| {
         let (cx, cy) = cell.in_chunk();
-        i64::from(chunk.height(cx, cy)) * i64::from(STEP_METRES) >= i64::from(MOUNTAIN_ELEVATION)
+        i64::from(chunk.height(cx, cy)) * i64::from(STEP_METRES)
+            >= i64::from(biomes.wraiths_from(chunk.biome(cx, cy)))
     };
     let cells = (0..ANCHOR_TRIES).find_map(|n| {
         let at = draw(WRAITH_ANCHOR, n);
@@ -493,7 +494,7 @@ impl Bubble {
     /// Sends every wraith away when they may not walk
     /// ([`World::wraiths_abroad`]), and otherwise draws those of `coords`,
     /// chunks new to the bubble or to the hour.
-    pub(crate) fn call_wraiths(&mut self, world: &World, coords: &[ChunkCoord]) {
+    pub(crate) fn call_wraiths(&mut self, world: &World, gen: &WorldGen, coords: &[ChunkCoord]) {
         let any = self.mobs.iter().any(|m| is_wraith(&m.def));
         if (coords.is_empty() && !any) || !world.wraiths_abroad() {
             if any {
@@ -508,7 +509,7 @@ impl Bubble {
                 .get(coord)
                 .filter(|_| !is_cleared(world, *coord))
             {
-                self.admit(spawn_wraiths(self.seed, hour, chunk));
+                self.admit(spawn_wraiths(self.seed, hour, chunk, &gen.maps.table));
             }
         }
     }

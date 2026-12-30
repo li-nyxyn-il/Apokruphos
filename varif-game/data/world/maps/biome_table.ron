@@ -12,6 +12,11 @@
 // painted (Pixel Vista spec D2, roadmap step 56). PLACEHOLDER: the mountain
 // belt and the high country, pending Casimir's say.
 //
+// `wraiths_from` is the height above sea level, in metres, from which wraiths
+// walk in a biome; 1,000 where it is left out. Shentz lies far above the sea
+// even at its lowest, so it has its own (Casimir, 29 Dec 2026). PLACEHOLDER:
+// the number.
+//
 // "overlays" are what overlay.png can lay over the biomes: farmland and marsh
 // are not biomes (Casimir, 21 Dec 2026). The file is optional. It is an indexed
 // PNG of biome.png's size, in the same place, painted in these colours, and in
@@ -21,7 +26,7 @@
 (
     unpainted: "#07080E",
     biomes: [
-        (key: "shentzlia", name: "Shentzlia (Lower Shentz)", colour: "#D7CB75"),
+        (key: "shentzlia", name: "Shentzlia (Lower Shentz)", colour: "#D7CB75", wraiths_from: Some(1500)),
         (key: "upper_shentz", name: "Upper Shentz", colour: "#A7A391"),
         (key: "yhlvyn_gorge", name: "Yhl'vyn gorge and path", colour: "#1E465C"),
         (key: "maphlia_piedmont", name: "Maphlia piedmont", colour: "#AA885C"),

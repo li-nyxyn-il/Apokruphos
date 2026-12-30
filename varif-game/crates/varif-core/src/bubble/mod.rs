@@ -399,7 +399,7 @@ impl Bubble {
             mob_quarters: minute * u64::from(QUARTERS_PER_MINUTE),
         };
         bubble.fill_with_mobs(world, gen, &bubble_chunks(centre));
-        bubble.call_wraiths(world, &bubble_chunks(centre));
+        bubble.call_wraiths(world, gen, &bubble_chunks(centre));
         Ok(bubble)
     }
 
@@ -526,7 +526,7 @@ impl Bubble {
         if new_hour {
             fresh = bubble_chunks(centre);
         }
-        self.call_wraiths(world, &fresh);
+        self.call_wraiths(world, gen, &fresh);
     }
 
     /// Pulls out: the party's cell back to the macro level. On a road, the

@@ -60,8 +60,8 @@ fn a_road_encounter_meets_the_species_of_the_biome_walked_through() {
     );
     let road = *world.road_between(yhlgrym, atzhaim).unwrap();
 
-    // The temporary biome map paints by elevation: the road leaves Yhlgrym
-    // in Upper Shentz. The party reads the same profile from either end.
+    // The temporary biome map paints by elevation, and this road keeps to
+    // the valley floors. The party reads the same profile from either end.
     let profile = &world.road_biomes[&("yhlgrym".to_string(), "atzhaim".to_string())];
     assert_eq!(profile.len(), PROFILE_STEPS);
     let at = |world: &mut varif_core::World, from, to, share: u32| {
@@ -78,7 +78,7 @@ fn a_road_encounter_meets_the_species_of_the_biome_walked_through() {
     };
     assert_eq!(
         at(&mut world, yhlgrym, atzhaim, 1).as_deref(),
-        Some("upper_shentz")
+        Some("shentzlia")
     );
     let atzhaim_end = at(&mut world, yhlgrym, atzhaim, 99);
     assert!(

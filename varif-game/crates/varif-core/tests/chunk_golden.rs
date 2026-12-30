@@ -9,6 +9,8 @@
 //! Replacing the placeholder slice maps with the whole-world sculpt
 //! (December 2026) moved every pin.
 //! The springs then moved the props of two scatter pins, but no cells.
+//! The finer pass between the falls and Atzhaim (December 2026) moved every
+//! pin there; Sthepenhall's and the piedmont's did not change.
 
 mod common;
 use varif_core::{
@@ -103,11 +105,11 @@ const PINNED_EDITED: [u64; 2] = [0x2CC8_394F_F459_B542, 0x3903_6D6C_4781_7680];
 
 const PINNED: [u64; 7] = [
     0xA7D0_15F1_0047_0E84,
-    0x9502_A7F3_31B4_E015,
-    0x659C_360A_CC42_2F36,
-    0x5CCB_B528_CF43_821A,
+    0x4D52_3789_620D_EA7E,
+    0xE45C_82FF_A33B_642C,
+    0x973A_074F_62F2_A81D,
     0x394D_4B2B_9AB5_3A93,
-    0x3010_3ADB_56E9_B060,
+    0x3AAF_C6A3_BB33_6DFF,
     0x160C_9936_9D3E_E5DC,
 ];
 
@@ -137,8 +139,8 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
 
 const PINNED_ROADS: [u64; 3] = [
     0xCEE1_1648_B20D_95C0,
-    0x1CA8_8B50_A0B2_ED35,
-    0xE4DD_6D8B_173D_120B,
+    0x1E1B_16EC_7B86_A654,
+    0x46BD_E96A_DB7A_6D46,
 ];
 
 /// Chunks with the slice towns stamped on them (step 31): the ones holding
@@ -170,10 +172,10 @@ fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
 const PINNED_STAMPS: [u64; 6] = [
     0xDCEB_AC24_2D91_F1AB,
     0xCC75_5AD8_1916_E127,
-    0x23C1_E0B2_3E77_29E3,
-    0x32BE_674C_C793_AB9A,
-    0x65B4_76EA_381E_5EFA,
-    0x65B4_76EA_381E_5EFA,
+    0x1FE3_B9BC_396B_A4EC,
+    0xE5BF_8529_2C21_2832,
+    0x03B6_D4C0_8276_0E8B,
+    0x03B6_D4C0_8276_0E8B,
 ];
 
 /// Chunks with props scattered on them (step 32): for each of the first
@@ -206,11 +208,11 @@ const PINNED_SCATTER: [u64; 10] = [
     0x531D_BA9C_0602_2B50,
     0xF567_7E78_1E74_0384,
     0x33AD_C5AD_7EFC_EC2A,
-    0xC014_97E5_A62C_6C55,
-    0xDA33_D919_66DF_A72F,
-    0x9C20_50D6_D25A_DCB6,
-    0x6D7F_A846_08B6_0BC0,
-    0x6BDD_02B0_D016_CADA,
+    0x445A_7EAF_2C2B_9BBE,
+    0xF162_9660_213E_4653,
+    0x5D3C_7176_9FAC_DFAC,
+    0x9FAB_73A0_B078_3A27,
+    0x22B0_672F_E191_D75D,
     0x23DE_D481_DEDE_B8FC,
     0xA6C6_E58F_680B_5BD3,
 ];

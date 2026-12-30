@@ -318,7 +318,7 @@ fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
     let upper = biomes.find("upper_shentz").unwrap();
     let file = parse_world_file(FIRST_LEG).unwrap();
     let line = RoadNet::of(&file)
-        .line("yhlgrym", "atzhaim")
+        .line("atzchhelm-ivhaan", "drazihaim")
         .unwrap()
         .clone();
     let deep = |c: WorldCell| {
@@ -326,17 +326,17 @@ fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
             .iter()
             .all(|&(dx, dy)| maps.biome_at(c.offset(dx, dy)) == Some("upper_shentz"))
     };
-    let canyon = line
+    let high = line
         .cells()
         .into_iter()
         .step_by(97)
         .find(|&c| deep(c))
-        .expect("the slice road runs through Upper Shentz");
+        .expect("the road climbs through Upper Shentz");
     let mut by_prop: BTreeMap<usize, Vec<WorldCell>> = BTreeMap::new();
     let mut upper_cells = 0u32;
     for dy in -64..64 {
         for dx in -64..64 {
-            let cell = canyon.offset(dx, dy);
+            let cell = high.offset(dx, dy);
             let biome = varif_core::biome_of(3, cell, &maps);
             if biome == Some(upper) {
                 upper_cells += 1;
