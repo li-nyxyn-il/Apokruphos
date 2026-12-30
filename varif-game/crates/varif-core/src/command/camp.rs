@@ -5,7 +5,7 @@ use crate::camp_ground::fires_with;
 use crate::company::INN_BEDS;
 use crate::evening::Job;
 use crate::favor::{Beyond, PENANCE_HOURS};
-use crate::provisions::{Night, Portion};
+use crate::provisions::{rations_for, Night, Portion};
 use crate::staying::BED_NIGHT;
 use crate::sun::WorldTime;
 use crate::world::Person;
@@ -196,8 +196,9 @@ impl World {
             (fires, self.shelter_for(count))
         };
         let player = Vec::from_iter(self.player_id());
-        let (food, mut events) = self.party_spends(ItemType::Food, count, people);
-        let (water, more) = self.party_spends(ItemType::Water, count, people);
+        let rations = rations_for(count, self.seatless());
+        let (food, mut events) = self.party_spends(ItemType::Food, rations, people);
+        let (water, more) = self.party_spends(ItemType::Water, rations, people);
         events.extend(more);
         let (wood, more) = self.party_spends(ItemType::Wood, fires, &player);
         events.extend(more);

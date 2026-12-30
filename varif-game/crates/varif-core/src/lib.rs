@@ -242,8 +242,8 @@ pub use offroad::{
     OFF_ROAD_ENCOUNTER_CHANCE, QUARTERS_PER_MINUTE,
 };
 pub use provisions::{
-    map_item, wagons_needed, Night, Portion, Stores, MAP_ITEM, PEOPLE_ON_FOOT, PEOPLE_PER_WAGON,
-    STAR_CHART, TENT,
+    map_item, rations_for, wagons_needed, Night, Portion, Stores, MAP_ITEM, PEOPLE_ON_FOOT,
+    PEOPLE_PER_WAGON, STAR_CHART, TENT,
 };
 pub use pump::{apply_elapsed_frame, elapsed_game_seconds, is_running, until_next_minute};
 pub use pylgrym::{mythos_words, PageAct, PageRow, PageSection};

@@ -23,6 +23,8 @@
 use bevy::prelude::*;
 use varif_core::{Material, WorldCell};
 
+use super::camp::beast_mesh;
+use super::company::{Travellers, SADDLE};
 use super::params::{GroundView, ViewHolders};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode};
 use super::surface::SurfaceObjectId;
@@ -55,6 +57,10 @@ pub const TURN_REACH: f32 = 2.0;
 /// Marks the party's stand-in: the parent of its body and facing block.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PartyModel;
+
+/// The horse under it, seen when the party rides.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartyHorse;
 
 /// Where the party was last frame and which way it faces.
 #[derive(Default)]
@@ -119,14 +125,16 @@ pub(crate) fn place_party_model(
     mut commands: Commands,
     view: GroundView,
     holders: ViewHolders,
-    // How the camera sees the party, and how the player walks it.
-    (looking, walk, lapse): (
+    // How the camera sees the party, and how the player moves it.
+    (looking, walk, lapse, company): (
         Looking,
         Option<Res<FreeWalk>>,
         Option<Res<super::time_lapse::TimeLapse>>,
+        Res<Travellers>,
     ),
     mut meshes: ResMut<Assets<Mesh>>,
     mut models: Query<(&mut Transform, &mut Visibility), With<PartyModel>>,
+    mut horses: Query<&mut Visibility, (With<PartyHorse>, Without<PartyModel>)>,
     mut facing: Local<Facing>,
 ) {
     let GroundView {
@@ -156,6 +164,7 @@ pub(crate) fn place_party_model(
             palette.swatch("Skin Light"),
             Material::Skin,
         ));
+        let horse = meshes.add(beast_mesh(palette));
         commands
             .spawn((
                 Transform::default(),
@@ -181,6 +190,14 @@ pub(crate) fn place_party_model(
                     )),
                     SurfaceObjectId(SURFACE_ID_PARTY),
                 ));
+                parent.spawn((
+                    Mesh3d(horse),
+                    MeshMaterial3d(material.0.clone()),
+                    Transform::from_translation(Vec3::NEG_Y * SADDLE),
+                    Visibility::Hidden,
+                    SurfaceObjectId(SURFACE_ID_PARTY),
+                    PartyHorse,
+                ));
             });
         return;
     }
@@ -196,11 +213,19 @@ pub(crate) fn place_party_model(
                 .and_then(|stream| feet_height(stream, &focus))
                 .or(facing.height);
             facing.height = height;
-            let feet = feet_position(&focus, height.unwrap_or(0.0), *origin);
+            let raised = if company.player_rides { SADDLE } else { 0.0 };
+            let feet = feet_position(&focus, height.unwrap_or(0.0) + raised, *origin);
             Some(Transform::from_translation(feet).with_rotation(facing_rotation(facing.heading)))
         }
         _ => None,
     };
+    for mut visibility in &mut horses {
+        visibility.set_if_neq(if company.player_rides {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
     for (mut transform, mut visibility) in &mut models {
         let seen = if wanted.is_some() {
             Visibility::Inherited

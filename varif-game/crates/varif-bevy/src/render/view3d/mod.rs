@@ -56,6 +56,7 @@ pub mod camp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod capture;
 pub mod clouds;
+pub mod company;
 pub mod compass;
 pub mod constellations;
 pub mod dead;
@@ -164,6 +165,7 @@ impl Plugin for View3dPlugin {
             .init_resource::<SelectedPlace>()
             .init_resource::<SelectedPin>()
             .init_resource::<time_lapse::TimeLapse>()
+            .init_resource::<company::Travellers>()
             .add_message::<PointerGesture>()
             .add_message::<crate::game::travel::HudAction>()
             .add_plugins((
@@ -228,6 +230,7 @@ impl Plugin for View3dPlugin {
                         )
                             .chain(),
                         (
+                            company::move_the_company,
                             party_model::place_party_model,
                             models::show_the_model,
                             mob_model::draw_mobs,
