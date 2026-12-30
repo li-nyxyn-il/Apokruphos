@@ -678,6 +678,8 @@ pub fn strategy_hud_text(
         "Click a point in the distance to mark it on your map. Right-drag to look round.\nX or Esc to leave it."
     } else if doing == Doing::Gazing {
         "Click a constellation to pick it, or the sky to look round. T lets an hour pass. N to look down."
+    } else if world.fight.is_some() {
+        "Q/E to turn. Scroll to come nearer. G for the grid."
     } else if world.camped {
         "At camp. Click to look round, Esc for the cursor. V for view. M for map."
     } else {

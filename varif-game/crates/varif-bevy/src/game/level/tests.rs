@@ -353,6 +353,14 @@ fn a_fight_begun_dropped_in_is_fought_on_the_ground() {
     let book = app.world().resource::<crate::render::fight::PlanBook>();
     let chosen = book.selected.unwrap();
     assert_eq!(book.path(fight, chosen).last(), Some(&target));
+
+    // Everyone on the ground has a tag, and those in view show it.
+    use crate::render::view3d::fight_tags::FighterTag;
+    let world = app.world_mut();
+    let mut tags = world.query::<(&FighterTag, &Node)>();
+    assert_eq!(tags.iter(world).count(), fight.fighters.len());
+    let up = |node: &Node| node.display != Display::None;
+    assert!(tags.iter(world).any(|(_, node)| up(node)));
 }
 
 #[test]

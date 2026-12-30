@@ -286,6 +286,16 @@ fn an_encounter_shows_the_card_with_its_road() {
         "{}",
         text.0
     );
+
+    // It does not lie across the fight that follows.
+    let wolf = Some(varif_core::mob::MobId::new("wolf"));
+    let fight = varif_core::command::DebugCommand::ForceEncounter { mob: wolf };
+    let game = &mut world.resource_mut::<GameWorld>().0;
+    game.apply(varif_core::Command::Debug(fight)).unwrap();
+    app.update();
+    let world = app.world_mut();
+    let mut cards = world.query_filtered::<&Node, With<EncounterCard>>();
+    assert_eq!(cards.single(world).unwrap().display, Display::None);
 }
 
 /// In camp, a line says how long the stores last. On the road there is

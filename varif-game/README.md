@@ -94,6 +94,7 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - Tap a party fighter, then tap a cell to move there or a foe to strike (or speak a rite at a wraith).
 - Use **Defend**, **Hold**, **Ward**, **Call name** (then tap a companion, to ward them), **Dismount**, **Flee**, **Yield**, **Undo** and **Clear** to shape each 6-sub-step round.
 - Press **Go** to commit everyone's orders at once, or **Auto** to let the AI play the fight out.
+- Everyone's health is in the panel at the bottom, yours first and the foes' at the side, and a smaller bar hangs over each fighter. As a round plays, what each strike came to shows over whoever it was aimed at: the harm it did, **Miss**, or **Out of reach**. Your party is blue and the foes are red.
 - **Pay the blood price** is there before the first round when someone whose kin you murdered attacks you.
 - After winning, choose a fate (**Kill**, **Rob**, **Capture** or **Leave**) for each fallen foe. **Capture** shows only while a companion is free to watch them.
 

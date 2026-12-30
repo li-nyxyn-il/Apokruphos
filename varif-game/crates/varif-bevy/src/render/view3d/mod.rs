@@ -61,6 +61,7 @@ pub mod constellations;
 pub mod dead;
 pub mod effects;
 pub mod far;
+pub mod fight_tags;
 pub mod forage;
 pub mod ground;
 pub mod id_pass;
@@ -230,7 +231,7 @@ impl Plugin for View3dPlugin {
                             camp::draw_the_camp,
                         )
                             .chain(),
-                        tactical::draw_stand_ins,
+                        (tactical::draw_stand_ins, fight_tags::hang_the_tags).chain(),
                         (strategy::place_strategy_camera, strategy::draw_the_sheet).chain(),
                         (
                             strategy::update_strategy_3d_visuals,

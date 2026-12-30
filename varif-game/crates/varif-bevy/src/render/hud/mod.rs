@@ -626,7 +626,9 @@ fn show_buttons(
         || ground
             .as_deref()
             .is_some_and(|g| crate::game::level::can_drop_in(world, &g.gen));
+    // The card would lie across the fight it opened, with its Continue hidden.
     let card = queue.as_ref().and_then(|queue| queue.0.card());
+    let card = card.filter(|_| world.fight.is_none());
     let rite = world.camp_rites().into_iter().next();
     let outlined = camp.is_some_and(|camp| camp.is_showing());
     let map_up = map_open.is_some_and(|open| open.0);
