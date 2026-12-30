@@ -910,8 +910,7 @@ fn close_pages(
     (mut journal, mut pylgrym): (ResMut<JournalOpen>, ResMut<PylgrymOpen>),
     mut pack: ResMut<PackOpen>,
     mut settings: ResMut<SettingsOpen>,
-    mut party: ResMut<PartyPageOpen>,
-    mut events: MessageReader<CoreEvent>,
+    (mut party, mut events): (ResMut<PartyPageOpen>, MessageReader<CoreEvent>),
 ) {
     let waited = |CoreEvent(event): &CoreEvent| matches!(event, Event::WaitedFor { .. });
     if events.read().filter(|event| waited(event)).count() > 0 {
