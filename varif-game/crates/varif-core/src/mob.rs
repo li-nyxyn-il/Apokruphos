@@ -151,6 +151,10 @@ pub struct MobDef {
     pub temperament: Temperament,
     /// How many come together, fewest and most (Fauna 6.11).
     pub group: (u8, u8),
+    /// How many stand together on the ground ([`crate::roam`]), when that is
+    /// more than come to a fight: the rest run. `group` when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub herd: Option<(u8, u8)>,
     /// 1 to 5, 0 for harmless (Fauna section 5).
     pub threat: u8,
     /// Stats on the definition (Fauna 6.11).
@@ -208,6 +212,9 @@ fn one() -> u8 {
 /// The most a group may hold, so that it lines up in the scene.
 pub const MAX_GROUP: u8 = 8;
 
+/// The most that may stand together on the ground ([`MobDef::herd`]).
+pub const MAX_STANDING: u8 = 24;
+
 impl MobDef {
     /// What is wrong with the definition, if anything.
     pub fn problem(&self) -> Option<String> {
@@ -215,6 +222,12 @@ impl MobDef {
         if fewest == 0 || fewest > most || most > MAX_GROUP {
             return Some(format!(
                 "the group ({fewest}, {most}) must run from 1 up to at most {MAX_GROUP}"
+            ));
+        }
+        let (few, many) = self.standing();
+        if few == 0 || few > many || many > MAX_STANDING {
+            return Some(format!(
+                "the herd ({few}, {many}) must run from 1 up to at most {MAX_STANDING}"
             ));
         }
         if self.health == 0 {
@@ -281,6 +294,11 @@ impl MobDef {
             return Some("a protection has no triggers".to_string());
         }
         None
+    }
+
+    /// How many stand together on the ground, fewest and most.
+    pub fn standing(&self) -> (u8, u8) {
+        self.herd.unwrap_or(self.group)
     }
 
     /// How the planner plays it in an ordinary fight (AI design 6.1).
@@ -366,6 +384,25 @@ const MOB_FILES: &[(&str, &str)] = &[
         "pronghorn",
         include_str!("../../../data/mobs/pronghorn.ron"),
     ),
+    ("elk", include_str!("../../../data/mobs/elk.ron")),
+    ("goat", include_str!("../../../data/mobs/goat.ron")),
+    ("sheep", include_str!("../../../data/mobs/sheep.ron")),
+    ("snake", include_str!("../../../data/mobs/snake.ron")),
+    ("squirrel", include_str!("../../../data/mobs/squirrel.ron")),
+    ("turtle", include_str!("../../../data/mobs/turtle.ron")),
+    (
+        "mole_squirrel",
+        include_str!("../../../data/mobs/mole_squirrel.ron"),
+    ),
+    (
+        "sabre_bear",
+        include_str!("../../../data/mobs/sabre_bear.ron"),
+    ),
+    (
+        "white_mammoth",
+        include_str!("../../../data/mobs/white_mammoth.ron"),
+    ),
+    ("rabbit", include_str!("../../../data/mobs/rabbit.ron")),
     (
         "red_falcon",
         include_str!("../../../data/mobs/red_falcon.ron"),

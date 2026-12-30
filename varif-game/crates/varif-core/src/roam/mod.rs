@@ -15,6 +15,11 @@
 //! into the bubble its group is there; when a creature's chunk leaves the
 //! bubble the creature goes with it.
 //!
+//! Besides that group a chunk may hold a band of quiet game ([`spawn_game`]):
+//! rabbits, jackalopes and grazers, which are common and never dangerous. The
+//! herds of hundreds are not in the bubble at all ([`crate::herds`]), but the
+//! party can hunt from one it stands near ([`Bubble::hunt_herd`]).
+//!
 //! **What they do.** Time is cut into steps of [`ROAM_TICK`], in which a
 //! creature may walk one cell ([`Bubble::advance_mobs`]). Each decides now
 //! and then to rest, feed or wander, and turns back when it strays from the
@@ -56,9 +61,11 @@ use serde::{Deserialize, Serialize};
 use crate::bubble::{Bubble, BubbleError, WorldGen};
 use crate::calendar::Date;
 use crate::chunk::{cell_walkable, cells_join, Chunk, BLOCKED, CLIFF, ROAD, STAMP, WATER};
+use crate::combat::SPEED_NORMAL;
 use crate::command::{Command, Event};
 use crate::encounter::{encounter_tables, EncounterTable};
 use crate::favor::Beyond;
+use crate::herds::herds_near;
 use crate::maps::{BiomeTable, STEP_METRES};
 use crate::mob::{mob, Family, MobDef, MobId, Spirit, Temperament};
 use crate::offroad::step_quarters;
@@ -85,18 +92,40 @@ const WRAITH_PRESENT: u64 = 10;
 const WRAITH_COUNT: u64 = 11;
 const WRAITH_ANCHOR: u64 = 12;
 const WRAITH_UID: u64 = 13;
+const GAME_PRESENT: u64 = 14;
+const GAME_SPECIES: u64 = 15;
+const GAME_COUNT: u64 = 16;
+const GAME_ANCHOR: u64 = 17;
+const GAME_UID: u64 = 18;
 
 /// The most creatures in the bubble at once (Fauna 6.4, `ASSUMPTION`). A
 /// group that would go over it stays away whole.
-pub const MAX_ROAMING: usize = 16;
+pub const MAX_ROAMING: usize = 64;
 
 /// No creature appears within this many cells of the party.
 pub const SPAWN_CLEARANCE: i32 = 30;
 
+/// The same for small game, which is soon in the grass. PLACEHOLDER.
+pub const SPAWN_CLEARANCE_SMALL: i32 = 10;
+
+/// How near the party a creature of `mob` may appear, in cells.
+pub fn clearance(id: &MobId) -> i32 {
+    match mob(id) {
+        Some(def) if def.family == Family::SmallGame && !def.hostile => SPAWN_CLEARANCE_SMALL,
+        _ => SPAWN_CLEARANCE,
+    }
+}
+
 /// The chance out of 100 that a chunk holds a group on a day. PLACEHOLDER:
-/// about one bubble in three holds one, and a party walking straight on
-/// meets a new group about every 20 chunks it uncovers.
-pub const GROUP_CHANCE: u32 = 5;
+/// about one bubble in two holds one, and a party walking straight on
+/// meets a new group about every 12 chunks it uncovers.
+pub const GROUP_CHANCE: u32 = 8;
+
+/// The chance out of 100 that a chunk holds a band of quiet game besides
+/// ([`spawn_game`]), where its biome does not say. PLACEHOLDER: about five
+/// bands to a bubble (Casimir, 30 Dec 2026: rabbits and jackalopes running
+/// around all over the place).
+pub const GAME_CHANCE: u32 = 55;
 
 /// One step of a creature's time, in quarter-seconds: what a cell of road
 /// costs a person, so a creature at a person's pace walks a cell a step.
@@ -111,6 +140,10 @@ pub const CATCH_UP_MINUTES: u64 = 60;
 /// dark (Fauna 6.5, `ASSUMPTION`). PLACEHOLDER.
 pub const NOTICE_DAY: i32 = 30;
 pub const NOTICE_NIGHT: i32 = 15;
+
+/// How far off small game notices the party, in cells: it sits tight and
+/// bolts from under its feet. PLACEHOLDER.
+pub const NOTICE_SMALL: i32 = 8;
 
 /// How many days a chunk stays empty once the party has killed or driven
 /// off its group: one season (FAU-03, ruled 21 Dec 2026).
@@ -320,21 +353,59 @@ pub fn spawn_chunk(
     if !roll_chance(draw(ROAM_PRESENT, 0), GROUP_CHANCE) {
         return Vec::new();
     }
+    let Some(def) = table.pick(hour, draw(ROAM_SPECIES, 0)).and_then(mob) else {
+        return Vec::new();
+    };
+    stand_group(chunk, def, draw, [ROAM_COUNT, ROAM_ANCHOR, ROAM_UID])
+}
+
+/// The band of quiet game that `chunk` holds on `day` besides its group
+/// ([`spawn_chunk`]): small game or grazers, never anything that would come
+/// at the party, and never the species of the group.
+pub fn spawn_game(
+    seed: u64,
+    day: u64,
+    chunk: &Chunk,
+    table: &EncounterTable,
+    hour: u8,
+) -> Vec<MobInstance> {
+    let [x, y] = chunk_fields(chunk.coord);
+    let draw = |field: u64, n: u64| derive(seed, DOMAIN_ROAM, &[field, day, x, y, n]);
+    let chance = table.game_chance.unwrap_or(GAME_CHANCE);
+    if !roll_chance(draw(GAME_PRESENT, 0), chance) {
+        return Vec::new();
+    }
+    // The bubble tells groups apart by their chunk and species.
+    let there = roll_chance(draw(ROAM_PRESENT, 0), GROUP_CHANCE)
+        .then(|| table.pick(hour, draw(ROAM_SPECIES, 0)))
+        .flatten();
+    let quiet = |id: &MobId| {
+        let family = mob(id).filter(|def| !def.hostile).map(|def| def.family);
+        matches!(family, Some(Family::SmallGame | Family::Grazer)) && Some(id) != there
+    };
+    let picked = table.pick_among(hour, draw(GAME_SPECIES, 0), quiet);
+    let Some(def) = picked.and_then(mob) else {
+        return Vec::new();
+    };
+    stand_group(chunk, def, draw, [GAME_COUNT, GAME_ANCHOR, GAME_UID])
+}
+
+/// A group of `def` standing in `chunk`, its number, place and keys drawn
+/// from the three fields; empty where a town stands or there is no room.
+fn stand_group(
+    chunk: &Chunk,
+    def: &MobDef,
+    draw: impl Fn(u64, u64) -> u64,
+    [how_many, where_at, uid]: [u64; 3],
+) -> Vec<MobInstance> {
     let side = CHUNK_SIZE as u32;
     if (0..side).any(|cy| (0..side).any(|cx| chunk.stamped(cx, cy))) {
         return Vec::new();
     }
-    let Some(def) = table.pick(hour, draw(ROAM_SPECIES, 0)).and_then(mob) else {
-        return Vec::new();
-    };
-    let (fewest, most) = def.group;
-    let count = roll_range(
-        draw(ROAM_COUNT, 0),
-        u32::from(fewest),
-        u32::from(most).min(MAX_ROAMING as u32),
-    ) as usize;
+    let (fewest, most) = def.standing();
+    let count = roll_range(draw(how_many, 0), u32::from(fewest), u32::from(most)) as usize;
     let Some(cells) = (0..ANCHOR_TRIES).find_map(|n| {
-        let at = draw(ROAM_ANCHOR, n);
+        let at = draw(where_at, n);
         let anchor = (
             (at % u64::from(side)) as u32,
             ((at >> 32) % u64::from(side)) as u32,
@@ -347,7 +418,7 @@ pub fn spawn_chunk(
         .into_iter()
         .enumerate()
         .map(|(i, cell)| MobInstance {
-            uid: MobUid(draw(ROAM_UID, i as u64)),
+            uid: MobUid(draw(uid, i as u64)),
             def: def.id.clone(),
             cell,
             home: chunk.coord,
@@ -472,17 +543,21 @@ impl Bubble {
             else {
                 continue;
             };
-            let group = spawn_chunk(self.seed, day, chunk, table, world.hour as u8);
+            let hour = world.hour as u8;
+            let group = spawn_chunk(self.seed, day, chunk, table, hour);
+            let game = spawn_game(self.seed, day, chunk, table, hour);
             self.admit(group);
+            self.admit(game);
         }
     }
 
-    /// Adds a group that is clear of the party ([`SPAWN_CLEARANCE`]), fits
+    /// Adds a group that is clear of the party ([`SPAWN_CLEARANCE`],
+    /// [`SPAWN_CLEARANCE_SMALL`]), fits
     /// under [`MAX_ROAMING`] and is not here already.
     fn admit(&mut self, group: Vec<MobInstance>) {
         let here = |uid: MobUid| self.mobs.iter().any(|m| m.uid == uid);
         let clear = group.iter().all(|m| {
-            !within(m.cell, self.party, SPAWN_CLEARANCE)
+            !within(m.cell, self.party, clearance(&m.def))
                 && !here(m.uid)
                 && !self.occupied(m.cell, None)
         });
@@ -581,14 +656,15 @@ impl Bubble {
         let MobInstance { def, home, .. } = &self.mobs[i];
         MobContact {
             mob: def.clone(),
-            count: self.group_size(*home),
+            count: self.group_size(*home, def),
             home: *home,
         }
     }
 
-    /// How many of the group from `home` are in the bubble.
-    fn group_size(&self, home: ChunkCoord) -> u8 {
-        self.mobs.iter().filter(|m| m.home == home).count() as u8
+    /// How many of the group of `def` from `home` are in the bubble.
+    fn group_size(&self, home: ChunkCoord, def: &MobId) -> u8 {
+        let group = |m: &&MobInstance| m.home == home && m.def == *def;
+        self.mobs.iter().filter(group).count() as u8
     }
 
     /// Lets time pass on the ground while the party stands still: the
@@ -612,7 +688,11 @@ impl Bubble {
     ) -> Result<Vec<Event>, BubbleError> {
         match self.advance_mobs(world, quarters) {
             Some(MobContact { mob, count, home }) => {
-                self.meet(world, home, Command::MeetMobs { mob, count })
+                let command = Command::MeetMobs {
+                    mob: mob.clone(),
+                    count,
+                };
+                self.meet(world, home, &mob, command)
             }
             None => Ok(Vec::new()),
         }
@@ -628,25 +708,59 @@ impl Bubble {
             .ok_or(BubbleError::OutOfSight)?;
         let (mob, home) = (prey.def.clone(), prey.home);
         let hunt = Command::Hunt {
-            mob,
-            count: Some(self.group_size(home)),
+            count: Some(self.group_size(home, &mob)),
+            mob: mob.clone(),
         };
-        self.meet(world, home, hunt)
+        self.meet(world, home, &mob, hunt)
     }
 
-    /// Opens the fight with the group from `home`, which leaves the bubble
+    /// The party goes after some of the great herd nearest it, if one of its
+    /// animals is in sight ([`HUNT_SIGHT`]): as many as come to a fight. The
+    /// rest of the herd runs, and is there still when the fight is over.
+    pub fn hunt_herd(
+        &mut self,
+        world: &mut World,
+        gen: &WorldGen,
+    ) -> Result<Vec<Event>, BubbleError> {
+        let (mob, _) = self
+            .herd_in_sight(world, gen)
+            .ok_or(BubbleError::OutOfSight)?;
+        let hunt = Command::Hunt {
+            count: crate::mob::mob(&mob).map(|def| def.group.1),
+            mob,
+        };
+        world.apply(hunt).map_err(BubbleError::Refused)
+    }
+
+    /// The species of the nearest animal of a great herd that the party can
+    /// see to hunt, and the square of its distance in cells.
+    pub fn herd_in_sight(&self, world: &World, gen: &WorldGen) -> Option<(MobId, i64)> {
+        herds_near(gen, world.absolute_minute(), self.party, HUNT_SIGHT)
+            .into_iter()
+            .filter(|herd| mob(&herd.mob).is_some_and(MobDef::huntable))
+            .filter_map(|herd| {
+                let far = (herd.animals().into_iter())
+                    .map(|place| squared(herd.cell_of(place), self.party))
+                    .min()?;
+                (far <= i64::from(HUNT_SIGHT).pow(2)).then_some((herd.mob, far))
+            })
+            .min_by_key(|&(_, far)| far)
+    }
+
+    /// Opens the fight with the group of `def` from `home`, which leaves the bubble
     /// for it. Refused, everything stays as it was.
     fn meet(
         &mut self,
         world: &mut World,
         home: ChunkCoord,
+        def: &MobId,
         command: Command,
     ) -> Result<Vec<Event>, BubbleError> {
         let events = world.apply(command).map_err(BubbleError::Refused)?;
         if let Some(fight) = world.fight.as_mut() {
             fight.roamed_from = Some(home);
         }
-        self.mobs.retain(|m| m.home != home);
+        self.mobs.retain(|m| m.home != home || m.def != *def);
         Ok(events)
     }
 
@@ -673,10 +787,10 @@ impl Bubble {
             cell, home, state, ..
         } = self.mobs[i];
         let def = mob(&self.mobs[i].def)?;
-        let notice = if senses.daylight {
-            NOTICE_DAY
-        } else {
-            NOTICE_NIGHT
+        let notice = match def.family {
+            Family::SmallGame => NOTICE_SMALL,
+            _ if senses.daylight => NOTICE_DAY,
+            _ => NOTICE_NIGHT,
         };
         if senses.sheltered || !within(cell, self.party, notice) {
             return None;
@@ -849,12 +963,16 @@ impl Bubble {
         } else if roused {
             MobState::Idle
         } else if draw(ROAM_DECIDE, step).is_multiple_of(DECIDE_EVERY) {
-            let feeds = !matches!(
-                mob(&self.mobs[i].def).map(|def| def.family),
-                Some(Family::Predator | Family::SmallPredator)
-            );
-            // PLACEHOLDER shares of the day.
+            let family = mob(&self.mobs[i].def).map(|def| def.family);
+            let feeds = !matches!(family, Some(Family::Predator | Family::SmallPredator));
+            let plods = family == Some(Family::SmallGame)
+                && mob(&self.mobs[i].def).is_some_and(|def| def.combat_speed < SPEED_NORMAL);
+            // PLACEHOLDER shares of the day. Small game is seldom still.
             match draw(ROAM_STATE, step) % 100 {
+                _ if plods => MobState::Forage,
+                0..15 if family == Some(Family::SmallGame) => MobState::Idle,
+                15..45 if family == Some(Family::SmallGame) => MobState::Forage,
+                _ if family == Some(Family::SmallGame) => MobState::Wander,
                 0..40 => MobState::Idle,
                 40..75 if feeds => MobState::Forage,
                 40..75 => MobState::Idle,

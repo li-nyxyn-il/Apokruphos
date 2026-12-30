@@ -7,12 +7,13 @@ use common::FIRST_LEG;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use varif_core::chunk::{fnv1a, BLOCKED};
 use varif_core::encounter::encounter_tables;
+use varif_core::roam::clearance;
 use varif_core::weather::SkyState;
 use varif_core::{
-    cells_join, load_world, mob, parse_world_file, spawn_chunk, spawn_wraiths, Bubble, BubbleError,
-    ChunkCoord, Command, Distance, Event, GameSave, Journey, MobId, MobInstance, MobState,
-    ScatterTable, World, WorldCell, WorldGen, WorldMaps, CLEARED_DAYS, CLIFF, MAX_ROAMING, ROAD,
-    ROAM_TICK, SPAWN_CLEARANCE, STAMP, WATER,
+    cells_join, load_world, mob, parse_world_file, spawn_chunk, spawn_game, spawn_wraiths, Bubble,
+    BubbleError, ChunkCoord, Command, Distance, Event, GameSave, Journey, MobId, MobInstance,
+    MobState, ScatterTable, World, WorldCell, WorldGen, WorldMaps, CLEARED_DAYS, CLIFF,
+    MAX_ROAMING, ROAD, ROAM_TICK, STAMP, WATER,
 };
 
 fn world_and_ground() -> (World, WorldGen) {
@@ -114,7 +115,8 @@ fn a_chunk_holds_the_same_group_for_the_same_seed_and_day() {
     assert_ne!(groups(&mut world, &gen, 4, 12), first);
     for group in &first {
         let def = mob(&group[0].def).unwrap();
-        let sizes = usize::from(def.group.0)..=usize::from(def.group.1);
+        let (fewest, most) = def.standing();
+        let sizes = usize::from(fewest)..=usize::from(most);
         assert!(sizes.contains(&group.len()), "{group:?}");
         assert_ne!(def.id.as_str(), "wolf", "wolves are about at night");
         for m in group {
@@ -127,8 +129,35 @@ fn a_chunk_holds_the_same_group_for_the_same_seed_and_day() {
     }
     assert_eq!(
         fnv1a(format!("{first:?}").as_bytes()),
-        11_792_740_000_598_423_078
+        4_659_319_923_391_433_306
     );
+}
+
+/// The quiet game besides: common, never dangerous, never the same species as
+/// the chunk's group, whose number a fight would count it in, and rabbits and
+/// jackalopes among it.
+#[test]
+fn quiet_game_is_common_and_never_dangerous() {
+    let (mut world, gen) = world_and_ground();
+    on_the_road(&mut world, 600);
+    let centre = Bubble::drop_in(&world, &gen).unwrap().centre;
+    let table = &encounter_tables()["yhlvyn_gorge"];
+    let (mut bands, mut kinds) = (0, BTreeSet::new());
+    for (dx, dy) in (-5..5).flat_map(|dy| (-5..5).map(move |dx| (dx, dy))) {
+        let chunk = gen.chunk(ChunkCoord::new(centre.x + dx, centre.y + dy));
+        for day in 0..10 {
+            let group = spawn_chunk(gen.seed, day, &chunk, table, 12);
+            let game = spawn_game(gen.seed, day, &chunk, table, 12);
+            bands += usize::from(!game.is_empty());
+            for m in &game {
+                assert!(!mob(&m.def).unwrap().hostile);
+                assert!(group.iter().all(|other| other.def != m.def));
+                kinds.insert(m.def.to_string());
+            }
+        }
+    }
+    assert!((350..=600).contains(&bands), "{bands} bands in 1,000");
+    assert!(kinds.contains("rabbit") && kinds.contains("jackalope"));
 }
 
 /// Dropping in along the whole road: creatures stand well clear of the
@@ -145,7 +174,7 @@ fn creatures_stand_clear_of_the_party_and_out_of_towns() {
         assert_eq!(world, before);
         all_stand(&bubble);
         for m in &bubble.mobs {
-            assert!(apart(m.cell, bubble.party) > i64::from(SPAWN_CLEARANCE).pow(2));
+            assert!(apart(m.cell, bubble.party) > i64::from(clearance(&m.def)).pow(2));
         }
         seen += bubble.mobs.len();
     }

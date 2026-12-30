@@ -10,11 +10,16 @@
 EncounterTable(
     biome: "shentz_ptormia_belt",
     wild_chance: Some(15),
+    // PLACEHOLDER: the high and the dry country keeps little game.
+    game_chance: Some(15),
     entries: [
         (mob: "deer", weight: 24),
         (mob: "jackalope", weight: 22),
         (mob: "wolf", weight: 14, hours: Some((18, 6))),
         (mob: "bear", weight: 10),
         (mob: "lion", weight: 8, hours: Some((17, 8))),
+        (mob: "rabbit", weight: 12),
+        (mob: "squirrel", weight: 12),
+        (mob: "snake", weight: 4, hours: Some((8, 19))),
     ],
 )

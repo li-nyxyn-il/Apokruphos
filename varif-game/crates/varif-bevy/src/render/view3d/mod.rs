@@ -32,7 +32,8 @@
 //! ([`look`]): click the world to look round with the mouse, Esc or C for
 //! the cursor.
 //!
-//! The creatures around the party stand in it as capsules ([`mob_model`]),
+//! The creatures around the party stand in it ([`mob_model`]), and the great
+//! herds and the birds about it ([`fauna`]),
 //! and the dead and their graves lie where they were left ([`dead`]).
 //! A camp's tents, wagons, animals and fires stand where it was pitched, or
 //! its outline where it could be ([`camp`]).
@@ -61,6 +62,7 @@ pub mod constellations;
 pub mod dead;
 pub mod effects;
 pub mod far;
+pub mod fauna;
 pub mod fight_tags;
 pub mod forage;
 pub mod ground;
@@ -164,6 +166,8 @@ impl Plugin for View3dPlugin {
             .init_resource::<SelectedPlace>()
             .init_resource::<SelectedPin>()
             .init_resource::<time_lapse::TimeLapse>()
+            .init_resource::<fauna::herds::Herds>()
+            .init_resource::<fauna::birds::Birds>()
             .add_message::<PointerGesture>()
             .add_message::<crate::game::travel::HudAction>()
             .add_plugins((
@@ -231,6 +235,7 @@ impl Plugin for View3dPlugin {
                             party_model::place_party_model,
                             models::show_the_model,
                             mob_model::draw_mobs,
+                            (fauna::herds::draw_herds, fauna::birds::draw_birds).chain(),
                             townsfolk::draw_townsfolk,
                             dead::draw_the_dead,
                             forage::draw_carcasses,

@@ -10,9 +10,19 @@
 EncounterTable(
     biome: "aphlora_lowlands",
     wild_chance: Some(15),
+    // PLACEHOLDER: how often a square of about a kilometre holds a great
+    // herd, and how many are in it (Casimir, 30 Dec 2026).
+    herds: [
+        (mob: "wild_ox", chance: 20, size: (40, 100)),
+        (mob: "deer", chance: 15, size: (15, 40)),
+        (mob: "elk", chance: 12, size: (20, 60)),
+    ],
     entries: [
         (mob: "deer", weight: 34),
         (mob: "fox", weight: 22),
         (mob: "wild_ox", weight: 20),
+        (mob: "rabbit", weight: 24),
+        (mob: "elk", weight: 12),
+        (mob: "turtle", weight: 8),
     ],
 )

@@ -46,6 +46,7 @@ pub mod faction;
 pub mod fatigue;
 pub mod favor;
 pub mod gather;
+pub mod herds;
 pub mod idle;
 pub mod ids;
 pub mod interpret;
@@ -196,6 +197,7 @@ pub use fatigue::{
 };
 pub use favor::{beyond_book, standing_name, Beyond, Favor, CHOSEN, DOUBT, FAVOURED, FORSAKEN};
 pub use gather::{gather_book, Find, GatherBook, Gathered, Supply, GATHER_FILE, GATHER_REACH};
+pub use herds::{herds_near, Herd, HERD_SQUARE};
 pub use idle::{
     idle_pool, Idle, IdlePool, IdleWhen, Stood, BOUT_SECONDS, IDLES_FILE, MAX_IDLE_RADIUS,
     SAUNTER_CELLS_PER_MINUTE,
@@ -267,9 +269,9 @@ pub use road_shape::{
     SHAPE_LENGTH_SHARE, SLICE_ROADS,
 };
 pub use roam::{
-    spawn_chunk, spawn_wraiths, MobContact, MobInstance, MobState, MobUid, CATCH_UP_MINUTES,
-    CLEARED_DAYS, DESCENT, DOMAIN_ROAM, HUNT_SIGHT, MAX_ROAMING, NOTICE_DAY, NOTICE_NIGHT,
-    ROAM_TICK, SPAWN_CLEARANCE, WRAITH_CHANCE,
+    spawn_chunk, spawn_game, spawn_wraiths, MobContact, MobInstance, MobState, MobUid,
+    CATCH_UP_MINUTES, CLEARED_DAYS, DESCENT, DOMAIN_ROAM, HUNT_SIGHT, MAX_ROAMING, NOTICE_DAY,
+    NOTICE_NIGHT, ROAM_TICK, SPAWN_CLEARANCE, SPAWN_CLEARANCE_SMALL, WRAITH_CHANCE,
 };
 pub use robbers::{Holdup, RobberChoice};
 pub use sandbox::{sandbox, speak_every_tongue, stand_before, SandboxSetup};

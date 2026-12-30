@@ -9,6 +9,11 @@
 EncounterTable(
     biome: "greenwood",
     wild_chance: Some(15),
+    // PLACEHOLDER: how often a square of about a kilometre holds a great
+    // herd, and how many are in it (Casimir, 30 Dec 2026).
+    herds: [
+        (mob: "deer", chance: 12, size: (12, 30)),
+    ],
     entries: [
         (mob: "deer", weight: 26),
         (mob: "jackalope", weight: 20),
@@ -16,5 +21,9 @@ EncounterTable(
         (mob: "coyote", weight: 12, hours: Some((17, 7))),
         (mob: "bear", weight: 6),
         (mob: "wolf", weight: 6, hours: Some((18, 6))),
+        (mob: "rabbit", weight: 20),
+        (mob: "squirrel", weight: 18),
+        (mob: "turtle", weight: 4),
+        (mob: "snake", weight: 4, hours: Some((8, 19))),
     ],
 )
