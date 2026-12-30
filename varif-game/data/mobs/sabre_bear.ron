@@ -1,0 +1,22 @@
+// One species (Fauna design 8.1; combat spec C5). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// Ptormia only, from the whiteboard ecology (Fauna section 2).
+MobDef(
+    id: "sabre_bear",
+    name: "Sabre bear",
+    family: Predator,
+    temperament: Territorial,
+    group: (1, 1),
+    threat: 5,
+    health: 200,
+    damage: (8, 18),
+    damage_kind: Cut,
+    armour: 2,
+    combat_speed: 16,
+    morale: 70,
+    size: 3,
+    hostile: true,
+    spoil_hours: 72,
+    road_weight: 0,
+)

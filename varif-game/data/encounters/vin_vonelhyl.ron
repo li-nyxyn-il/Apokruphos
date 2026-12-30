@@ -10,10 +10,13 @@
 EncounterTable(
     biome: "vin_vonelhyl",
     wild_chance: Some(15),
+    // PLACEHOLDER: the high and the dry country keeps little game.
+    game_chance: Some(6),
     entries: [
         (mob: "deer", weight: 26),
         (mob: "jackalope", weight: 24),
         (mob: "wolf", weight: 18, hours: Some((18, 6))),
         (mob: "lion", weight: 10, hours: Some((17, 8))),
+        (mob: "squirrel", weight: 12),
     ],
 )

@@ -16,6 +16,12 @@ EncounterTable(
     // PLACEHOLDER: the daily chance out of 100 of meeting something off the
     // road here; 15, the old off-road figure, until real numbers.
     wild_chance: Some(15),
+    // PLACEHOLDER: how often a square of about a kilometre holds a great
+    // herd, and how many are in it (Casimir, 30 Dec 2026).
+    herds: [
+        (mob: "bison", chance: 35, size: (60, 220)),
+        (mob: "deer", chance: 15, size: (20, 50)),
+    ],
     entries: [
         (mob: "jackalope", weight: 25),
         (mob: "deer", weight: 20),
@@ -23,5 +29,9 @@ EncounterTable(
         (mob: "bison", weight: 10),
         (mob: "wolf", weight: 8, hours: Some((18, 6))),
         (mob: "lion", weight: 4, hours: Some((17, 8))),
+        (mob: "rabbit", weight: 20),
+        (mob: "turtle", weight: 8),
+        (mob: "squirrel", weight: 8),
+        (mob: "snake", weight: 4, hours: Some((8, 19))),
     ],
 )

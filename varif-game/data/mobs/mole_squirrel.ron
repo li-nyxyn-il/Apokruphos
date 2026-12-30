@@ -1,0 +1,21 @@
+// One species (Fauna design 8.1; combat spec C5). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// Burrows on the sage flats of Shentzlia (Fauna section 5).
+MobDef(
+    id: "mole_squirrel",
+    name: "Mole squirrel",
+    family: SmallGame,
+    temperament: Skittish,
+    group: (2, 5),
+    herd: Some((3, 9)),
+    threat: 0,
+    health: 3,
+    damage: (1, 1),
+    damage_kind: Pierce,
+    combat_speed: 20,
+    morale: 10,
+    hostile: false,
+    spoil_hours: 24,
+    road_weight: 0,
+)

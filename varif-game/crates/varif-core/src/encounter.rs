@@ -68,7 +68,27 @@ pub struct EncounterTable {
     /// biome. [`crate::offroad::OFF_ROAD_ENCOUNTER_CHANCE`] when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wild_chance: Option<u32>,
+    /// The chance out of 100 that a chunk of ground here holds a band of quiet
+    /// game besides ([`crate::roam::spawn_game`]).
+    /// [`crate::roam::GAME_CHANCE`] when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_chance: Option<u32>,
+    /// The great herds that graze here ([`crate::herds`]). None when left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub herds: Vec<HerdEntry>,
     pub entries: Vec<EncounterEntry>,
+}
+
+/// One kind of great herd of a table.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HerdEntry {
+    pub mob: MobId,
+    /// The chance out of 100 that a square of [`crate::herds::HERD_SQUARE`]
+    /// holds one.
+    pub chance: u32,
+    /// About how many animals, fewest and most.
+    pub size: (u16, u16),
 }
 
 impl EncounterTable {
@@ -79,6 +99,23 @@ impl EncounterTable {
         }
         if self.wild_chance.is_some_and(|c| c > 100) {
             return Some("wild_chance is more than 100".to_string());
+        }
+        if self.game_chance.is_some_and(|c| c > 100) {
+            return Some("game_chance is more than 100".to_string());
+        }
+        if self.herds.iter().map(|h| u64::from(h.chance)).sum::<u64>() > 100 {
+            return Some("the herds' chances come to more than 100".to_string());
+        }
+        for HerdEntry { mob: id, size, .. } in &self.herds {
+            if !mob(id).is_some_and(|def| def.huntable() && !def.hostile) {
+                return Some(format!("\"{id}\" does not graze in great herds"));
+            }
+            if size.0 == 0 || size.0 > size.1 || size.1 > crate::herds::MAX_HERD {
+                return Some(format!(
+                    "\"{id}\": a herd of {size:?} must run from 1 up to at most {}",
+                    crate::herds::MAX_HERD
+                ));
+            }
         }
         for entry in &self.entries {
             let Some(def) = mob(&entry.mob) else {
@@ -105,7 +142,16 @@ impl EncounterTable {
     /// The species a draw picks at `hour`, by weight among the entries
     /// about then; `None` when none is about.
     pub fn pick(&self, hour: u8, draw: u64) -> Option<&MobId> {
-        let about = || self.entries.iter().filter(|e| e.about_at(hour));
+        self.pick_among(hour, draw, |_| true)
+    }
+
+    /// As [`EncounterTable::pick`], among the species `fits` allows.
+    pub fn pick_among(&self, hour: u8, draw: u64, fits: impl Fn(&MobId) -> bool) -> Option<&MobId> {
+        let about = || {
+            self.entries
+                .iter()
+                .filter(|e| e.about_at(hour) && fits(&e.mob))
+        };
         let total: u64 = about().map(|e| u64::from(e.weight)).sum();
         if total == 0 {
             return None;

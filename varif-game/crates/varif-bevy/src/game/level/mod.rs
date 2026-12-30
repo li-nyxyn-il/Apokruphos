@@ -105,7 +105,7 @@ pub enum LevelAction {
 
 /// The creature nearest the party that may be hunted, however far off:
 /// [`Bubble::hunt`] refuses one out of sight.
-fn nearest_game(bubble: &Bubble) -> Option<varif_core::MobUid> {
+fn nearest_game(bubble: &Bubble) -> Option<(varif_core::MobUid, i64)> {
     let far = |cell: WorldCell| {
         let (x, y) = (cell.x - bubble.party.x, cell.y - bubble.party.y);
         i64::from(x).pow(2) + i64::from(y).pow(2)
@@ -114,7 +114,8 @@ fn nearest_game(bubble: &Bubble) -> Option<varif_core::MobUid> {
         .mobs
         .iter()
         .filter(|m| varif_core::mob(&m.def).is_some_and(|def| def.huntable()));
-    game.min_by_key(|m| (far(m.cell), m.uid)).map(|m| m.uid)
+    game.map(|m| (m.uid, far(m.cell)))
+        .min_by_key(|&(uid, far)| (far, uid))
 }
 
 /// True when [`Bubble::drop_in`] can succeed for `world` on `gen` without
@@ -576,7 +577,8 @@ pub(super) struct LevelState<'w> {
 /// Reads level-switching and ground-walking keys in `View::ThreeD`:
 /// - `M`: take out the map or put it away, or drop in where there is only the
 ///   map (`HudAction::ToggleMap`). `Esc` puts a held map away too.
-/// - `H` (while dropped in): hunt the nearest animal in sight ([`LevelAction::Hunt`]).
+/// - `H` (while dropped in): hunt the nearest animal in sight, or some of a great herd
+///   ([`LevelAction::Hunt`]).
 /// - `Space`: skip playback (`HudAction::Skip`) while playback is busy without a card.
 /// - `WASD` / arrows (while dropped in): walk freely along the camera heading
 ///   ([`FreeWalk`]), sending the core a step at each cell crossed. While a
@@ -1063,9 +1065,16 @@ fn apply_level_actions(
                 let Some(active) = bubble.0.as_mut() else {
                     continue;
                 };
-                let hunted = match nearest_game(active) {
-                    Some(prey) => active.hunt(&mut game.0, prey),
-                    None => Err(BubbleError::OutOfSight),
+                // One of a great herd, where the herd is nearer.
+                let herd = active
+                    .herd_in_sight(&game.0, &ground.gen)
+                    .map(|(_, far)| far);
+                let hunted = match (nearest_game(active), herd) {
+                    (Some((prey, far)), herd) if herd.is_none_or(|herd| far <= herd) => {
+                        active.hunt(&mut game.0, prey)
+                    }
+                    (_, Some(_)) => active.hunt_herd(&mut game.0, &ground.gen),
+                    (_, None) => Err(BubbleError::OutOfSight),
                 };
                 match hunted {
                     Ok(ev) => {

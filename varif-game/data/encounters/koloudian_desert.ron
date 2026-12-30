@@ -9,9 +9,12 @@
 EncounterTable(
     biome: "koloudian_desert",
     wild_chance: Some(15),
+    // PLACEHOLDER: the high and the dry country keeps little game.
+    game_chance: Some(15),
     entries: [
         (mob: "jackalope", weight: 30),
         (mob: "coyote", weight: 24),
         (mob: "lion", weight: 6, hours: Some((17, 8))),
+        (mob: "snake", weight: 10, hours: Some((8, 19))),
     ],
 )

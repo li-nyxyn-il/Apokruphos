@@ -15,11 +15,12 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 use varif_core::{
-    mob, Bubble, Command, Find, World as VarifWorld, WorldCell, WorldGen, GATHER_REACH,
+    mob, Bubble, Command, Find, Season, World as VarifWorld, WorldCell, WorldGen, GATHER_REACH,
 };
 
+use super::fauna::shapes::shape_of;
 use super::ground::ViewFocus;
-use super::mob_model::{model_mesh, ANIMAL_RADIUS};
+use super::mob_model::model_mesh;
 use super::params::{GroundView, ViewHolders};
 use super::plants::{look_of, Look};
 use super::reach::{is_in_reach, ReachSet, Thing, Use, WithinReach, REACH};
@@ -33,8 +34,8 @@ use crate::game::GameWorld;
 const OBJECT_ID_LAST: u16 = 1023;
 const OBJECT_IDS: u32 = 64;
 
-/// How high the middle of a carcass lies, against that of the creature on
-/// its feet. PLACEHOLDER.
+/// How high the middle of a carcass lies, against half the creature's width.
+/// PLACEHOLDER.
 const SAG: f32 = 0.75;
 
 /// Adds the offers to the 3D view.
@@ -162,6 +163,9 @@ fn offer_the_rain(
     });
 }
 
+/// The model of a carcass, the height of its middle and half its width.
+type Laid = (Handle<Mesh>, f32, f32);
+
 /// The model of a carcass, by its id.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CarcassModel(pub u32);
@@ -175,7 +179,7 @@ pub(crate) fn draw_carcasses(
     holders: ViewHolders,
     game: Option<Res<GameWorld>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut made: Local<BTreeMap<String, Handle<Mesh>>>,
+    mut made: Local<BTreeMap<(String, Season), Laid>>,
     mut models: Query<(Entity, &CarcassModel, &mut Transform)>,
 ) {
     let (Some(game), Some(ground), Some(material), Some(origin), Some(stream)) =
@@ -184,6 +188,7 @@ pub(crate) fn draw_carcasses(
         return;
     };
     let on_map = holders.strategy.is_some_and(|s| s.active);
+    let season = Season::of_day(game.0.date.day_of_year);
     let mut lying = BTreeMap::new();
     for carcass in game.0.carcasses.iter().filter(|_| !on_map) {
         let (Some(cell), Some(def)) = (carcass.cell, mob(&carcass.mob)) else {
@@ -198,26 +203,30 @@ pub(crate) fn draw_carcasses(
             // On its side, turned about its own middle and sagging a little.
             let side = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
             let turned = Quat::from_rotation_y(carcass.id as f32 * 0.9) * side;
-            let middle = Vec3::Y * ANIMAL_RADIUS * super::mob_model::scale_of(def);
-            let at = feet_position(&foot, height, *origin) + middle * SAG - turned * middle;
+            let (mesh, middle, girth) = made
+                .entry((def.id.as_str().to_string(), season))
+                .or_insert_with(|| {
+                    let shape = shape_of(def, &ground.palette, season).unwrap_or_default();
+                    let mesh = meshes.add(model_mesh(def, &ground.palette, season));
+                    (mesh, shape.middle, shape.girth)
+                });
+            let at = feet_position(&foot, height, *origin) + Vec3::Y * *girth * SAG
+                - turned * (Vec3::Y * *middle);
             let at = Transform::from_translation(at).with_rotation(turned);
-            lying.insert(carcass.id, (def, at));
+            lying.insert(carcass.id, (def, mesh.clone(), at));
         }
     }
     for (entity, model, mut transform) in &mut models {
         match lying.remove(&model.0) {
-            Some((_, at)) => {
+            Some((_, _, at)) => {
                 transform.set_if_neq(at);
             }
             None => commands.entity(entity).despawn(),
         }
     }
-    for (id, (def, at)) in lying {
-        let mesh = made
-            .entry(def.id.as_str().to_string())
-            .or_insert_with(|| meshes.add(model_mesh(def, &ground.palette)));
+    for (id, (def, mesh, at)) in lying {
         commands.spawn((
-            Mesh3d(mesh.clone()),
+            Mesh3d(mesh),
             MeshMaterial3d(material.0.clone()),
             at,
             SurfaceObjectId(OBJECT_ID_LAST - (id % OBJECT_IDS) as u16),

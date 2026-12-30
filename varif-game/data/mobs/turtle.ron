@@ -1,0 +1,22 @@
+// One species (Fauna design 8.1; combat spec C5). Built into the program,
+// so a change needs a rebuild, and a new file needs a line in
+// crates/varif-core/src/mob.rs. Every number is a PLACEHOLDER to tune.
+// Rivers and wet valleys; draws in when anyone comes near (Fauna
+// section 5).
+MobDef(
+    id: "turtle",
+    name: "Turtle",
+    family: SmallGame,
+    temperament: Bound,
+    group: (1, 2),
+    threat: 0,
+    health: 10,
+    damage: (1, 1),
+    damage_kind: Blunt,
+    armour: 3,
+    combat_speed: 12,
+    morale: 60,
+    hostile: false,
+    spoil_hours: 24,
+    road_weight: 0,
+)

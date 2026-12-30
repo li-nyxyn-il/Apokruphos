@@ -42,7 +42,7 @@ use crate::ids::PersonId;
 use crate::marks::{MapMark, MarkedSpot};
 use crate::mob::{mob, Family, MobId};
 use crate::rng::{derive, roll_chance};
-use crate::roam::{day_number, is_cleared, spawn_chunk, MobInstance};
+use crate::roam::{day_number, is_cleared, spawn_chunk, spawn_game, MobInstance};
 use crate::skills::Skill;
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
 use crate::text::person_name;
@@ -832,10 +832,11 @@ impl Bubble {
 
     /// The groups of creatures within [`SEARCH_CHUNKS`], the nearest first.
     fn groups(&self, world: &World, gen: &WorldGen) -> Vec<Vec<MobInstance>> {
-        let mut groups: BTreeMap<ChunkCoord, Vec<MobInstance>> = BTreeMap::new();
+        // A chunk may hold a band of quiet game besides its group.
+        let mut groups: BTreeMap<(ChunkCoord, MobId), Vec<MobInstance>> = BTreeMap::new();
         for creature in &self.mobs {
-            let group = groups.entry(creature.home).or_default();
-            group.push(creature.clone());
+            let key = (creature.home, creature.def.clone());
+            groups.entry(key).or_default().push(creature.clone());
         }
         let day = day_number(world.date);
         self.each_chunk(gen, |chunk| {
@@ -844,9 +845,11 @@ impl Bubble {
                 return;
             }
             if let Some(table) = crate::roam::table_of(chunk, gen) {
-                let group = spawn_chunk(self.seed, day, chunk, table, world.hour as u8);
-                if !group.is_empty() {
-                    groups.insert(chunk.coord, group);
+                for spawn in [spawn_chunk, spawn_game] {
+                    let group = spawn(self.seed, day, chunk, table, world.hour as u8);
+                    if let Some(first) = group.first() {
+                        groups.insert((chunk.coord, first.def.clone()), group);
+                    }
                 }
             }
         });

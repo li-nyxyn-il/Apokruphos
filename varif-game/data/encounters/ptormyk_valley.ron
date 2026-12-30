@@ -12,11 +12,23 @@
 EncounterTable(
     biome: "ptormyk_valley",
     wild_chance: Some(15),
+    // PLACEHOLDER: how often a square of about a kilometre holds a great
+    // herd, and how many are in it (Casimir, 30 Dec 2026).
+    herds: [
+        (mob: "wild_ox", chance: 18, size: (40, 100)),
+        (mob: "deer", chance: 15, size: (15, 40)),
+        (mob: "elk", chance: 12, size: (20, 60)),
+    ],
     entries: [
         (mob: "deer", weight: 28),
         (mob: "wild_ox", weight: 24),
         (mob: "fox", weight: 18),
         (mob: "jackalope", weight: 14),
         (mob: "bear", weight: 6),
+        (mob: "rabbit", weight: 22),
+        (mob: "elk", weight: 14),
+        (mob: "turtle", weight: 6),
+        (mob: "white_mammoth", weight: 2),
+        (mob: "sabre_bear", weight: 2),
     ],
 )

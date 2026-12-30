@@ -10,6 +10,12 @@
 EncounterTable(
     biome: "maphlia_piedmont",
     wild_chance: Some(15),
+    // PLACEHOLDER: how often a square of about a kilometre holds a great
+    // herd, and how many are in it (Casimir, 30 Dec 2026).
+    herds: [
+        (mob: "bison", chance: 35, size: (150, 450)),
+        (mob: "wild_ox", chance: 20, size: (40, 120)),
+    ],
     entries: [
         (mob: "deer", weight: 20),
         (mob: "jackalope", weight: 20),
@@ -17,5 +23,9 @@ EncounterTable(
         (mob: "wild_ox", weight: 16),
         (mob: "coyote", weight: 14, hours: Some((17, 7))),
         (mob: "lion", weight: 5, hours: Some((17, 8))),
+        (mob: "rabbit", weight: 20),
+        (mob: "snake", weight: 4, hours: Some((8, 19))),
+        (mob: "squirrel", weight: 6),
+        (mob: "fox", weight: 8),
     ],
 )
