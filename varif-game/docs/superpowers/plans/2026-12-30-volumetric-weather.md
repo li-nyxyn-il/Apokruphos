@@ -31,8 +31,9 @@ and 2 km a cell, out to 2, 16 and 131 km.
   the ridges, pours down the hollows and pools. It forms in patches and thins
   everywhere, so there is always more on its way down.
 - **Wind** is a flat fluid with the summits in its way: it parts round them and
-  turns in eddies behind. Where it climbs, high up, it leaves cloud, and carries
-  that off the summit.
+  turns in eddies behind. Where it climbs, high up, it leaves cloud. That goes
+  partly with this wind and partly with the weather's own, over the top, so it
+  trails off the summit and into the eddies.
 - The wider grids' time runs faster (8 and 64 times). A cloud 50 km off that
   moved at its true speed would seem painted on.
 - It runs on another thread, 12 times a second. In a capture it is waited for,
@@ -63,6 +64,21 @@ and 2 km a cell, out to 2, 16 and 131 km.
 
 All these numbers are PLACEHOLDERs.
 
+## Measured
+
+On a software renderer, 1280 × 720, at the foot of the mountains looking east,
+in third person. Before is main without this. Shimmer is the worst frame's.
+
+| Sky | Frame before | Frame after | Flicker, turning, before | after |
+| --- | --- | --- | --- | --- |
+| Haze | 322 ms | 371 ms | 6.55 % | 6.95 % |
+| Fog | 353 ms | 374 ms | 4.76 % | 2.96 % |
+| Rain | 339 ms | 367 ms | 6.31 % | 6.24 % |
+
+Standing still, at most 0.01 % of the picture flickers in all three. The volumes
+cost more the more sky is in view, which these paths have little of. Not
+measured on a real graphics card.
+
 ## Readings to confirm
 
 - Clear weather has cloud on the high mountains. It had no cloud at all.
@@ -71,5 +87,8 @@ All these numbers are PLACEHOLDERs.
 - In fog the haze over far land begins farther off than the spec's 0.3/1/3/8 km
   (now 1/4/15/50 km), so that what stands over the fog is seen. The fog hides
   what is in it by itself.
+- A closed sky is lit from under: its billows hang down dark, and the light
+  comes through where it is thin.
+- Drops close by are drawn one by one, so the rain in the air begins 600 m off.
 - Cloud thins to nothing within 250 m of the eye, so that a party on a mountain
   is never blinded by it.

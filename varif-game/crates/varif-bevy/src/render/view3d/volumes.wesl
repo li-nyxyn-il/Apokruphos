@@ -78,6 +78,7 @@ const CLOUD_STEPS: u32 = 110u;
 const CLOUD_CLOSE: u32 = 5u;
 const CLOUD_FARTHEST: f32 = 160000.0;
 const CLOUD_NEAREST: f32 = 250.0;
+const RAIN_NEAREST: f32 = 600.0;
 // How deep the thickest cloud on a mountain is, up and down from its middle, in
 // the grids of 256 m and of 2 km.
 const NEAR_SUMMITS: f32 = 320.0;
@@ -437,14 +438,20 @@ fn march_clouds(ray: Ray, seen_in: Seen) -> Seen {
             var light = exp(-shade * air.cover.w * 0.5) * (0.15 + 1.15 * cloud.y) + 0.12 * up;
             // No sun gets under a closed deck. What light there is comes
             // through where it is thin, and its billows hang down dark.
-            light = light + is_closed * ((1.0 - cloud.z) * 1.1 + (0.6 - cloud.y) * 2.0);
+            if is_closed > 0.0 {
+                let blown = vec3<f32>(here.x + air.cover_at.x, high, here.z + air.cover_at.y);
+                let rags = noise(blown, CLOUD_WISPS, short).x;
+                light = light + (1.0 - cloud.z) * 1.1 + (0.6 - cloud.y) * 2.0
+                    + (0.5 - rags) * 1.2;
+            }
             seen = meet(seen, body * air.cover.w * step, clamp(light, 0.0, 1.0), middle, 1.0);
         } else if close > 0u {
             close = close - 1u;
         }
         if rains && high < air.deck.x + 100.0 {
             // The drops close by are drawn one by one (`rainfall.rs`).
-            let falls = curtain_at(here, high, long) * far;
+            let falls = curtain_at(here, high, long) * far
+                * smoothstep(RAIN_NEAREST, RAIN_NEAREST * 5.0, middle);
             if falls > 0.0 {
                 let low = clamp((air.deck.x - high) / 900.0, 0.0, 1.0);
                 seen = meet(seen, falls * air.deck.z * step, 0.08 + 0.3 * low, middle, 1.0);
