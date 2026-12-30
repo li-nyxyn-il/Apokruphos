@@ -37,11 +37,11 @@ use std::fmt;
 use std::sync::OnceLock;
 
 use crate::camp_seats::CAMP_GROUNDS;
-use crate::chunk::{cells_join, Chunk, BLOCKED, ROAD, STAMP};
+use crate::chunk::{biome_of, cells_join, is_water, overlay_of, Chunk, BLOCKED, ROAD, STAMP};
 use crate::command::{Command, CommandError, Event};
 use crate::data::WorldFile;
 use crate::ids::{PersonId, PlaceId};
-use crate::maps::WorldMaps;
+use crate::maps::{WorldMaps, STEP_METRES};
 use crate::offroad::{step_quarters, step_terrain, MacroField, QUARTERS_PER_MINUTE};
 use crate::road_raster::{RoadLine, RoadNet};
 use crate::roam::{MobInstance, CATCH_UP_MINUTES};
@@ -114,6 +114,44 @@ impl WorldGen {
             }
             None => generate_chunk_stamped(coord, &self.maps, &self.roads, &self.stamps),
         }
+    }
+
+    /// The props `wanted` picks that stand on the cells from `lo` up to and
+    /// leaving out `hi`, with their cell's height in steps, in order of their
+    /// cells: the ones [`Self::chunk`] has, found without generating the
+    /// chunks, for trees too far off to walk to.
+    pub fn props_between(
+        &self,
+        lo: WorldCell,
+        hi: WorldCell,
+        wanted: impl Fn(usize) -> bool,
+    ) -> Vec<(WorldCell, usize, i16)> {
+        let Some(table) = &self.scatter else {
+            return Vec::new();
+        };
+        let (seed, maps) = (self.seed, &self.maps);
+        let mut roads: BTreeMap<ChunkCoord, Vec<bool>> = BTreeMap::new();
+        table
+            .candidates(seed, (lo, hi), &wanted)
+            .into_iter()
+            .filter_map(|cell| {
+                let height = self.stamps.height(cell, maps);
+                let metres = i32::from(height) * STEP_METRES as i32;
+                let (biome, overlay) = (biome_of(seed, cell, maps), overlay_of(seed, cell, maps));
+                let prop = table
+                    .prop_at(seed, cell, biome, overlay, metres)
+                    .filter(|&prop| wanted(prop))?;
+                if is_water(cell, maps) || self.stamps.reserved(cell) {
+                    return None;
+                }
+                let coord = cell.chunk();
+                let (x, y) = cell.in_chunk();
+                let road = roads
+                    .entry(coord)
+                    .or_insert_with(|| self.roads.road_mask(coord));
+                (!road[(y * CHUNK_SIZE as u32 + x) as usize]).then_some((cell, prop, height))
+            })
+            .collect()
     }
 
     /// The macro cost field on foot over the maps, with the roads

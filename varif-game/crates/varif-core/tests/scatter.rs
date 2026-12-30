@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use varif_core::chunk::BLOCKED;
 use varif_core::{
     generate_chunk_stamped, generate_world_chunk, parse_world_file, BiomeTable, ChunkCoord, Ground,
-    RoadNet, ScatterTable, Stamps, WorldCell, WorldMaps, APRON, CHUNK_SIZE, ROAD, STAMP, WATER,
+    RoadNet, ScatterTable, Stamps, WorldCell, WorldGen, WorldMaps, APRON, CHUNK_SIZE, ROAD, STAMP,
+    WATER,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
@@ -151,7 +152,10 @@ fn each_biome_grows_its_canon_plants() {
             "shentzlia",
             &["saltbush", "bahklia", "koniphyr", "willow_branch_pine"],
         ),
-        ("upper_shentz", &["sage", "redweed"]),
+        (
+            "upper_shentz",
+            &["sage", "redweed", "koniphyr", "willow_branch_pine"],
+        ),
         ("yhlvyn_gorge", &["merrywood", "skhok", "koniphyr_flower"]),
         (
             "maphlia_piedmont",
@@ -196,7 +200,7 @@ fn each_biome_grows_its_canon_plants() {
 }
 
 /// Shentzlia is one biome in three height bands: bahklia on the valley
-/// floor, conifers above it, and neither tree nor grass on the bare hyls.
+/// floor, conifers above it, and the conifers without the grass on the hyls.
 #[test]
 fn shentzlia_grows_different_plants_as_the_ground_rises() {
     let shentzlia = BiomeTable::from_text(TABLE).unwrap().find("shentzlia");
@@ -218,10 +222,31 @@ fn shentzlia_grows_different_plants_as_the_ground_rises() {
     assert!(!conifers.contains_key("bahklia") && !conifers.contains_key("saltbush"));
     assert!(conifers["koniphyr"] > 4 * floor["koniphyr"]);
     assert!(conifers.contains_key("willow_branch_pine"));
-    for plant in TREES.iter().chain(&["tufts", "dry_grass", "saltbush"]) {
-        assert!(!hyl.contains_key(plant), "{plant} on the bare hyls");
+    for plant in ["bahklia", "tufts", "dry_grass", "saltbush"] {
+        assert!(!hyl.contains_key(plant), "{plant} on the hyls");
     }
+    assert!(hyl.contains_key("koniphyr") && hyl.contains_key("willow_branch_pine"));
     assert!(hyl.contains_key("small_bush") && hyl.contains_key("boulder"));
+}
+
+/// Upper Shentz is wooded up to a treeline: conifers on its lower slopes,
+/// fewer near the line, and none above it.
+#[test]
+fn the_conifers_of_upper_shentz_stop_at_the_treeline() {
+    let upper = BiomeTable::from_text(TABLE).unwrap().find("upper_shentz");
+    let t = table();
+    let trees = |metres: i32| {
+        (0..200 * 200)
+            .filter_map(|i| {
+                let cell = WorldCell::new(i % 200, i / 200);
+                t.prop_at(9, cell, upper, None, metres)
+            })
+            .filter(|&prop| TREES.contains(&t.props[prop].key.as_str()))
+            .count()
+    };
+    let (slopes, near, above) = (trees(2500), trees(3600), trees(4000));
+    assert!(slopes > 2 * near && near > 0, "{slopes} and {near}");
+    assert_eq!(above, 0);
 }
 
 #[test]
@@ -434,4 +459,37 @@ fn the_towns_still_reach_their_roads_with_props_on_the_ground() {
         }
         assert!(reached.contains(&exit));
     }
+}
+
+/// The trees found without generating the ground are the ones the ground has,
+/// on the same cells at the same heights, whatever square is asked about.
+#[test]
+fn trees_found_from_afar_are_the_ones_that_stand_there() {
+    let file = parse_world_file(FIRST_LEG).unwrap();
+    let gen = WorldGen::new(192, &file, placeholder_maps()).with_scatter(table());
+    let props = &gen.scatter.as_ref().unwrap().props;
+    let wanted = |prop: usize| props[prop].blocks;
+    let mut found = 0;
+    for coord in sample_chunks(&gen.stamps, &gen.roads) {
+        let chunk = gen.chunk(coord);
+        let mut there = Vec::new();
+        for y in 0..CHUNK_SIZE as u32 {
+            for x in 0..CHUNK_SIZE as u32 {
+                if let Some(prop) = chunk.prop(x, y).filter(|&prop| wanted(prop)) {
+                    there.push((coord.cell(x, y), prop, chunk.height(x, y)));
+                }
+            }
+        }
+        there.sort();
+        let lo = coord.origin();
+        let hi = lo.offset(CHUNK_SIZE, CHUNK_SIZE);
+        assert_eq!(gen.props_between(lo, hi, wanted), there, "{coord:?}");
+        // A square across the chunks' borders has the same ones in it.
+        let across = gen.props_between(lo.offset(-5, -5), hi.offset(5, 5), wanted);
+        let inside = |cell: WorldCell| cell.chunk() == coord;
+        let inside: Vec<_> = across.into_iter().filter(|p| inside(p.0)).collect();
+        assert_eq!(inside, there, "{coord:?}");
+        found += there.len();
+    }
+    assert!(found > 1000, "only {found} props");
 }

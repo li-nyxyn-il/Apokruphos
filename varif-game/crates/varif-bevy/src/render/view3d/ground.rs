@@ -37,14 +37,16 @@ use varif_core::{
     World as VarifWorld, WorldCell, WorldGen, WorldMaps, CHUNK_SIZE,
 };
 
-use super::plants::{mesh_props, small_range, PropMeshes, Shows};
+use super::far::FarLevel;
+use super::plants::{mesh_props, PropMeshes, Shows, SmallRange};
 use super::stream::{Job, Streamer};
 use super::surface::{
-    pack_surface_vertex_textured, surface_material, PixelBase, PixelBaseUniform, SurfaceFinishes,
-    SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu,
+    pack_leaf, pack_surface_vertex_textured, surface_material, PixelBase, PixelBaseUniform,
+    SurfaceFinishes, SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu,
 };
 use super::terrain::{mesh_chunk, TerrainColours, TerrainMesh, CELL_METRES, STEP_HEIGHT};
 use super::terrain_textures::SurfaceTexturesGpu;
+use super::woods::{Stands, WoodsStream, WoodsTile};
 use crate::game::{GameWorld, WorldGeneration};
 use crate::render::palette::Palette;
 use crate::settings::Settings;
@@ -76,6 +78,8 @@ pub struct Ground {
     pub gen: Arc<WorldGen>,
     pub palette: Arc<Palette>,
     pub colours: Arc<TerrainColours>,
+    /// How thickly trees stand, for the far terrain to paint.
+    pub stands: Arc<Stands>,
     /// The [`WorldGeneration`] it was built for.
     pub generation: u32,
 }
@@ -121,7 +125,11 @@ pub const SPRINT: f32 = 4.0;
 pub struct TerrainChunk(pub ChunkCoord);
 
 /// A chunk's ground, what stands on it, and the tiles of small things.
-type ChunkMeshes = (TerrainMesh, PropMeshes, Vec<(Shows, TerrainMesh)>);
+type ChunkMeshes = (
+    TerrainMesh,
+    PropMeshes,
+    Vec<(Shows, SmallRange, TerrainMesh)>,
+);
 
 /// The near terrain's chunks and the jobs building them.
 #[derive(Resource, Default)]
@@ -135,6 +143,13 @@ pub struct TerrainStream {
     generating: Vec<Task<Chunk>>,
     meshing: Vec<(ChunkCoord, Task<ChunkMeshes>)>,
     entities: BTreeMap<ChunkCoord, Entity>,
+}
+
+impl TerrainStream {
+    /// Whether chunk `coord` is drawn.
+    pub fn is_drawn(&self, coord: ChunkCoord) -> bool {
+        self.entities.contains_key(&coord)
+    }
 }
 
 /// The surface material every terrain chunk and far level is drawn with:
@@ -229,8 +244,8 @@ pub fn chunk_position(coord: ChunkCoord, origin: GroundOrigin) -> Vec3 {
     )
 }
 
-/// The entities that draw terrain: near chunks and far levels.
-type DrawnTerrain = Or<(With<TerrainChunk>, With<super::far::FarLevel>)>;
+/// The entities that draw terrain: near chunks, far levels and far trees.
+type DrawnTerrain = Or<(With<TerrainChunk>, With<FarLevel>, With<WoodsTile>)>;
 
 /// The world [`build_ground`] builds the ground of: the game, which world
 /// it is, and the ground the level code generated for it, if any.
@@ -293,6 +308,7 @@ pub(crate) fn build_ground(
         .unwrap_or_else(|| Arc::new(built_in_ground(world.0.game_seed())));
     let palette = Palette::bundled();
     let colours = TerrainColours::new(&palette, &gen.maps.table);
+    let stands = Stands::new(&gen, &palette);
     let initial_origin = starting_focus(&world.0, &gen).map(|focus| {
         let origin = focus.cell.chunk();
         commands.insert_resource(GroundOrigin(origin));
@@ -308,6 +324,7 @@ pub(crate) fn build_ground(
         commands.insert_resource(TerrainStream::default());
     }
     commands.insert_resource(super::far::FarTerrain::default());
+    commands.insert_resource(WoodsStream::default());
     if material.is_none() {
         let origin = initial_origin.unwrap_or(ChunkCoord::new(0, 0));
         let fallback_textures;
@@ -329,6 +346,7 @@ pub(crate) fn build_ground(
         gen,
         palette: Arc::new(palette),
         colours: Arc::new(colours),
+        stands: Arc::new(stands),
         generation: generation.0,
     });
 }
@@ -413,13 +431,16 @@ pub fn party_offset(free: &crate::game::level::FreeWalk, cell: WorldCell) -> Vec
     }
 }
 
+type NeitherChunkNorLevel = (Without<TerrainChunk>, Without<FarLevel>);
+
 /// Moves [`GroundOrigin`] to the focus when it has got far from it, and
-/// every chunk and far level with it.
+/// every chunk, far level and tile of far trees with it.
 pub(crate) fn keep_origin_near(
     focus: Option<Res<ViewFocus>>,
     origin: Option<ResMut<GroundOrigin>>,
-    mut chunks: Query<(&TerrainChunk, &mut Transform), Without<super::far::FarLevel>>,
-    mut levels: Query<(&super::far::FarLevel, &mut Transform), Without<TerrainChunk>>,
+    mut chunks: Query<(&TerrainChunk, &mut Transform), Without<FarLevel>>,
+    mut levels: Query<(&FarLevel, &mut Transform), Without<TerrainChunk>>,
+    mut woods: Query<(&WoodsTile, &mut Transform), NeitherChunkNorLevel>,
 ) {
     let (Some(focus), Some(mut origin)) = (focus, origin) else {
         return;
@@ -434,6 +455,9 @@ pub(crate) fn keep_origin_near(
     }
     for (level, mut transform) in &mut levels {
         transform.translation = super::far::level_position(&level.0, *origin);
+    }
+    for (tile, mut transform) in &mut woods {
+        transform.translation = chunk_position(tile.corner(), *origin);
     }
 }
 
@@ -491,13 +515,13 @@ pub(crate) fn stream_terrain(
                                 shows,
                             ));
                         }
-                        for (shows, mesh) in small {
+                        for (shows, range, mesh) in small {
                             chunk.spawn((
                                 Mesh3d(meshes.add(to_bevy_mesh(&mesh, &ground.palette))),
                                 MeshMaterial3d(material.0.clone()),
                                 Transform::default(),
                                 shows,
-                                small_range(),
+                                range.visibility(),
                                 NotShadowCaster,
                             ));
                         }
@@ -574,7 +598,8 @@ pub(crate) fn stream_terrain(
 
 /// A terrain mesh as a Bevy mesh: each vertex carries its packed `(ramp,
 /// base_step, surface_id, flags)` in `Mesh::ATTRIBUTE_COLOR` for
-/// `surface.wesl` and `surface_id.wesl`.
+/// `surface.wesl` and `surface_id.wesl`, and one of the far terrain its trees'
+/// cover and its sun's clearance in the two UVs.
 pub fn to_bevy_mesh(mesh: &TerrainMesh, palette: &Palette) -> Mesh {
     let packed: Vec<[f32; 4]> = mesh
         .colours
@@ -587,14 +612,28 @@ pub fn to_bevy_mesh(mesh: &TerrainMesh, palette: &Palette) -> Mesh {
             pack_surface_vertex_textured(palette, index, surface_id, flags, tex_layer)
         })
         .collect();
-    Mesh::new(
+    let mut drawn = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, mesh.positions.clone())
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, mesh.normals.clone())
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, packed)
-    .with_inserted_indices(Indices::U32(mesh.indices.clone()))
+    .with_inserted_indices(Indices::U32(mesh.indices.clone()));
+    if !mesh.far.is_empty() {
+        let cover: Vec<[f32; 2]> = mesh.far.iter().map(|far| [far.side, far.top]).collect();
+        let sun_and_leaf: Vec<[f32; 2]> = mesh
+            .far
+            .iter()
+            .map(|far| {
+                let leaf = far.leaf.map_or(0.0, |leaf| pack_leaf(palette, leaf));
+                [far.clearance, leaf]
+            })
+            .collect();
+        drawn.insert_attribute(Mesh::ATTRIBUTE_UV_0, cover);
+        drawn.insert_attribute(Mesh::ATTRIBUTE_UV_1, sun_and_leaf);
+    }
+    drawn
 }
 
 #[cfg(test)]

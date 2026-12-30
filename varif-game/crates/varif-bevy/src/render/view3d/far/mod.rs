@@ -1,6 +1,6 @@
 //! The far terrain (Pixel Vista roadmap steps 45 and 57, spec §2.1 and
 //! §2.4): rings of coarser and coarser ground round the near terrain, out
-//! to level 11, about 524 km either way, or as far as the player has set
+//! to level 12, about 1,049 km either way, or as far as the player has set
 //! ([`crate::settings::Graphics::far_levels`]).
 //!
 //! - **Levels.** Level `k` (1 to [`FAR_LEVELS`]) is a square grid of
@@ -33,11 +33,14 @@
 //!   the curtain fills that gap.
 //! - **Far shadows.** Each vertex finds its horizon angle in 8 azimuths
 //!   over its own level ([`horizons`]), from the flat heights with the
-//!   curvature seen from that vertex. A quad with two or more corners
-//!   below the horizon toward the sun is flagged
-//!   [`SURFACE_FLAG_FAR_SHADOW`], and the surface shader puts it in the
-//!   shadow band. The sun is part of a level's build key, so a new sun
-//!   rebuilds the levels (their heights come from the cache).
+//!   curvature seen from that vertex, and carries how far the sun stands
+//!   clear of it ([`sun_clearance`]). The surface shader draws the shadow's
+//!   edge where that runs through nothing, so it crosses a quad smoothly. The
+//!   sun is part of a level's build key, so a new sun rebuilds the levels
+//!   (their heights come from the cache).
+//! - **Far woods.** Each vertex also carries how much of the view the trees
+//!   round it cover ([`super::woods::Stand`]), and the surface shader paints
+//!   them and their shadows on the ground: no tree is drawn.
 //!
 //! - **Over the country.** While a journey is watched as a time lapse
 //!   ([`super::time_lapse`]) the view outruns the near ground, so the levels
@@ -59,25 +62,27 @@ use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use varif_core::{
-    biome_of, ground_height_coarse, overlay_of, WorldCell, WorldGen, CHUNK_SIZE, STEP_METRES,
-    SUB_STEPS,
+    biome_of, ground_height_coarse, overlay_of, Season, WorldCell, WorldGen, CHUNK_SIZE,
+    STEP_METRES, SUB_STEPS,
 };
 
 use super::ground::{to_bevy_mesh, Ground, GroundOrigin, TerrainMaterial, TerrainStream};
 use super::params::GroundView;
 use super::surface::{
-    SurfaceLighting, PLACEHOLDER_SUN_DIR, SURFACE_FLAG_FAR_SHADOW, SURFACE_FLAG_SHADE_STEP,
-    SURFACE_ID_GROUND, SURFACE_ID_SKIRT, SURFACE_ID_WATER,
+    SurfaceLighting, PLACEHOLDER_SUN_DIR, SURFACE_FLAG_SHADE_STEP, SURFACE_ID_GROUND,
+    SURFACE_ID_SKIRT, SURFACE_ID_WATER,
 };
-use super::terrain::{TerrainColours, TerrainMesh, CELL_METRES};
+use super::terrain::{FarVertex, TerrainColours, TerrainMesh, CELL_METRES};
 use super::time_lapse::TimeLapse;
-use crate::render::palette::Palette;
+use super::woods::{Stand, Stands};
+use crate::game::GameWorld;
 use crate::settings::Settings;
 
-/// The coarsest level ever drawn (the roadmap, step 57: out to level 11).
-/// The spec's minimum-spec budget (§7) is 10 levels. The settings page draws
-/// fewer on a machine that cannot keep up.
-pub const FAR_LEVELS: u32 = 11;
+/// The coarsest level ever drawn: 1,049 km either way (Casimir, 30 Dec 2026).
+/// With the planet's curve that is past every peak on the map that can be
+/// seen from any other. The spec's minimum-spec budget (§7) is 10 levels. The
+/// settings page draws fewer on a machine that cannot keep up.
+pub const FAR_LEVELS: u32 = 12;
 
 /// Tiles across a level, each its own mesh: the three in four or so that are
 /// behind the camera or beside it are not drawn.
@@ -495,31 +500,38 @@ pub fn horizons(frame: &LevelFrame, flat: &[f32]) -> Vec<[f32; 8]> {
         .collect()
 }
 
-/// True when a vertex with `horizon` is in the shadow of its horizon for
-/// a sun toward `sun_dir`: the sun is below the horizon's elevation,
-/// taken between the two azimuths either side of the sun's. Always true
-/// with the sun below the flat horizon; never with it straight overhead.
-pub fn in_horizon_shadow(horizon: &[f32; 8], sun_dir: Vec3) -> bool {
+/// The most [`sun_clearance`] tells of, either way: about 14 degrees. Past it
+/// a vertex is plainly in the light or the dark, and a greater number would
+/// only push the shadow's edge toward its neighbour.
+pub const CLEARANCE: f32 = 0.25;
+
+/// How far a sun toward `sun_dir` stands clear of a vertex's `horizon`, as
+/// the difference of their elevations' tangents, held to [`CLEARANCE`]. The
+/// horizon is taken between the two azimuths either side of the sun's. Below
+/// nothing the vertex is in shadow: always with the sun below the flat
+/// horizon, never with it straight overhead.
+pub fn sun_clearance(horizon: &[f32; 8], sun_dir: Vec3) -> f32 {
     if sun_dir.y <= 0.0 {
-        return true;
+        return -CLEARANCE;
     }
     let level = sun_dir.x.hypot(sun_dir.z);
     if level <= f32::EPSILON {
-        return false;
+        return CLEARANCE;
     }
     let turn = sun_dir.z.atan2(sun_dir.x).rem_euclid(TAU) / FRAC_PI_4;
     let a = (turn.floor() as usize) % 8;
     let f = turn - turn.floor();
     let elevation = horizon[a] + (horizon[(a + 1) % 8] - horizon[a]) * f;
-    sun_dir.y / level < elevation
+    (sun_dir.y / level - elevation).clamp(-CLEARANCE, CLEARANCE)
 }
 
 /// Builds a level's mesh, its positions from its centre, its far shadows
-/// for a sun toward `sun_dir`.
+/// for a sun toward `sun_dir`, and the trees of `stands` on it, in blossom
+/// if `spring`.
 pub fn mesh_level(
     frame: &LevelFrame,
     gen: &WorldGen,
-    _palette: &Palette,
+    (stands, spring): (&Stands, bool),
     colours: &TerrainColours,
     cache: &Mutex<HeightCache>,
     sun_dir: Vec3,
@@ -527,9 +539,26 @@ pub fn mesh_level(
     let n = (LEVEL_QUADS + 1) as usize;
     let s = frame.spacing;
     let LevelHeights { flat, shown } = level_ground(frame, gen, cache);
-    let shadowed: Vec<bool> = horizons(frame, &flat)
+    let clearance: Vec<f32> = horizons(frame, &flat)
         .iter()
-        .map(|horizon| in_horizon_shadow(horizon, sun_dir))
+        .map(|horizon| sun_clearance(horizon, sun_dir))
+        .collect();
+    let woods: Vec<Stand> = (0..=LEVEL_QUADS)
+        .flat_map(|j| (0..=LEVEL_QUADS).map(move |i| (i, j)))
+        .zip(&flat)
+        .map(|((i, j), &metres)| {
+            let (x, y) = frame.cell(i, j);
+            // Only what a quad's corner stands on is asked for.
+            if metres <= 0.0 || (frame.in_hole(x - s, y - s) && frame.in_hole(x, y)) {
+                return Stand::default();
+            }
+            let cell = WorldCell::new(x, y);
+            stands.at(
+                biome_of(gen.seed, cell, &gen.maps),
+                overlay_of(gen.seed, cell, &gen.maps),
+                metres as i32,
+            )
+        })
         .collect();
     let h = |i: i32, j: i32| shown[j as usize * n + i as usize];
     let flat_h = |i: i32, j: i32| flat[j as usize * n + i as usize];
@@ -547,15 +576,17 @@ pub fn mesh_level(
                 colour: u8,
                 surface_id: u16,
                 flags: u8,
-                tex_layer: u8| {
+                tex_layer: u8,
+                far: [FarVertex; 4]| {
         let base = mesh.positions.len() as u32;
-        for (corner, normal) in corners.into_iter().zip(normals) {
+        for ((corner, normal), far) in corners.into_iter().zip(normals).zip(far) {
             mesh.positions.push(corner);
             mesh.normals.push(normal);
             mesh.colours.push(colour);
             mesh.surface_ids.push(surface_id);
             mesh.flags.push(flags);
             mesh.tex_layers.push(tex_layer);
+            mesh.far.push(far);
         }
         mesh.indices
             .extend([base, base + 3, base + 2, base, base + 2, base + 1]);
@@ -601,17 +632,22 @@ pub fn mesh_level(
                 let layer = colours.textures.ground(biome, overlay, avg_ny < 0.85);
                 (colour, SURFACE_ID_GROUND, layer)
             };
-            let dark = corners_of(i, j)
-                .iter()
-                .filter(|&&(ci, cj)| shadowed[cj as usize * n + ci as usize])
-                .count();
-            let flags = if dark >= 2 {
-                SURFACE_FLAG_FAR_SHADOW
-            } else {
-                0
+            let at = corners_of(i, j).map(|(ci, cj)| cj as usize * n + ci as usize);
+            // The quad is painted with the leaf of its thickest corner.
+            let thickest = at.map(|v| woods[v]).into_iter();
+            let thickest = thickest.max_by(|a, b| a.side.total_cmp(&b.side));
+            let leaf = match thickest.and_then(|stand| stand.leaf) {
+                Some(leaf) if !is_water => Some(if spring { leaf.spring } else { leaf.usual }),
+                _ => None,
             };
+            let far = at.map(|v| FarVertex {
+                side: woods[v].side,
+                top: woods[v].top,
+                clearance: clearance[v],
+                leaf,
+            });
             quad(
-                &mut mesh, corners, normals, base, surface_id, flags, tex_layer,
+                &mut mesh, corners, normals, base, surface_id, 0, tex_layer, far,
             );
         }
     }
@@ -637,6 +673,7 @@ pub fn mesh_level(
             SURFACE_ID_SKIRT,
             SURFACE_FLAG_SHADE_STEP,
             colours.textures.cliff,
+            [FarVertex::default(); 4],
         );
     };
     let mut x = hx0;
@@ -658,11 +695,13 @@ pub fn mesh_level(
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FarLevel(pub LevelFrame);
 
-/// What a level is built for: its square and the sun (as bits).
+/// What a level is built for: its square, the sun (as bits), and whether the
+/// trees are in blossom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct BuildKey {
     frame: LevelFrame,
     sun: [u32; 3],
+    spring: bool,
 }
 
 /// The far terrain's levels: what is drawn, what is being built, what is
@@ -799,16 +838,18 @@ fn swaps(
 
 /// Starts building a level on a background task.
 fn build_level(key: BuildKey, sun_dir: Vec3, ground: &Ground, far: &FarTerrain) -> Task<Vec<Mesh>> {
-    let (gen, palette, colours, heights) = (
+    let (gen, palette, stands, colours, heights) = (
         ground.gen.clone(),
         ground.palette.clone(),
+        ground.stands.clone(),
         ground.colours.clone(),
         far.heights.clone(),
     );
     AsyncComputeTaskPool::get().spawn(async move {
         let frame = key.frame;
         let tile = level_reach(frame.level) * 2.0 / LEVEL_TILES as f32;
-        mesh_level(&frame, &gen, &palette, &colours, &heights, sun_dir)
+        let woods = (&*stands, key.spring);
+        mesh_level(&frame, &gen, woods, &colours, &heights, sun_dir)
             .tiles(tile)
             .iter()
             .map(|tile| to_bevy_mesh(tile, &palette))
@@ -882,6 +923,7 @@ fn stream_batches(
         near_radius,
         levels,
         sun_dir,
+        spring,
         dt,
     } = *sight;
     let wants_over = lapse.is_some_and(TimeLapse::wants_over);
@@ -970,10 +1012,11 @@ fn stream_batches(
     let parts = frames
         .into_iter()
         .map(|frame| {
-            let key = BuildKey { frame, sun };
+            let key = BuildKey { frame, sun, spring };
             let same = far.drawn.iter().flatten().find(|(drawn, _)| {
                 let was = Vec3::from_array(drawn.sun.map(f32::from_bits));
-                drawn.frame == frame && was.dot(sun_dir) > SAME_SUN
+                let as_it_was = (drawn.frame, drawn.spring) == (frame, spring);
+                as_it_was && was.dot(sun_dir) > SAME_SUN
             });
             match same {
                 Some(&(key, entity)) => (key, Part::Kept(entity)),
@@ -1005,6 +1048,7 @@ struct BatchSight<'a> {
     near_radius: i32,
     levels: u32,
     sun_dir: Vec3,
+    spring: bool,
     dt: f32,
 }
 
@@ -1017,7 +1061,7 @@ pub(crate) fn stream_far_terrain(
     view: GroundView,
     far: Option<ResMut<FarTerrain>>,
     lighting: Option<Res<SurfaceLighting>>,
-    settings: Res<Settings>,
+    (settings, world): (Res<Settings>, Option<Res<GameWorld>>),
     (lapse, time): (Option<Res<TimeLapse>>, Option<Res<Time>>),
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
@@ -1037,6 +1081,8 @@ pub(crate) fn stream_far_terrain(
     let graphics = settings.graphics();
     let levels = graphics.far_levels as usize;
     let sun_dir = lighting.map_or(PLACEHOLDER_SUN_DIR.normalize(), |l| l.sun_dir);
+    let spring =
+        world.is_some_and(|world| Season::of_day(world.0.date.day_of_year) == Season::Spring);
     let near_radius = (stream.as_ref())
         .and_then(|stream| stream.near_radius)
         .unwrap_or(graphics.near_radius);
@@ -1053,6 +1099,7 @@ pub(crate) fn stream_far_terrain(
         near_radius,
         levels: graphics.far_levels,
         sun_dir,
+        spring,
         dt: time.map_or(0.0, |time| time.delta_secs()),
     };
     if stream_batches(&mut commands, &mut meshes, far, &sight) {
@@ -1079,7 +1126,7 @@ pub(crate) fn stream_far_terrain(
     let sun = sun_dir.to_array().map(f32::to_bits);
     let wanted: Vec<BuildKey> = frames(centre, near_radius, graphics.far_levels)
         .into_iter()
-        .map(|frame| BuildKey { frame, sun })
+        .map(|frame| BuildKey { frame, sun, spring })
         .collect();
     let new_drop = wanted[0].frame.drop_origin;
     let drawn_drop = far

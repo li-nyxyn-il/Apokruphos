@@ -1,5 +1,6 @@
 //! The strategy camera and which meshes each view shows.
 
+use super::super::woods::WoodsTile;
 use super::*;
 
 /// The ground's origin and the canvas the strategy camera draws to.
@@ -44,7 +45,7 @@ pub(crate) struct StrategyCameras<'w, 's> {
 
 /// Which entities `explore_meshes` reads.
 pub(super) type ExploreMeshesFilter = (
-    Or<(With<TerrainChunk>, With<FarLevel>)>,
+    Or<(With<TerrainChunk>, With<FarLevel>, With<WoodsTile>)>,
     Without<StrategyTerrain>,
     Without<StrategyRoadMesh>,
     Without<StrategyPlaceToken>,

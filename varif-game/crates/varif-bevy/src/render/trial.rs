@@ -56,6 +56,7 @@ impl Trial {
         (self == Trial::Least).then_some(Graphics {
             far_levels: 1,
             near_radius: 1,
+            far_trees: 0,
             shadows: Shadows::Near,
         })
     }

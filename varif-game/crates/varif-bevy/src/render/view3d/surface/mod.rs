@@ -32,10 +32,13 @@ use varif_core::{
 };
 
 use super::clouds::Clouds;
+use super::far::FarTerrain;
 use super::ground::GroundOrigin;
 use super::lighting::{LightingDebug, LightingState};
 use super::terrain_textures::{SurfaceTexturesGpu, TILE_SIZE_ROWS};
+use super::woods::painted_from;
 use crate::render::palette::{LightMode, Palette};
+use crate::settings::Settings;
 
 /// Embedded path for the surface fragment shader.
 pub const SURFACE_SHADER_PATH: &str = "varif_bevy/view3d/surface.wesl";
@@ -85,9 +88,6 @@ pub const SURFACE_ID_PROP_BASE: u16 = SURFACE_ID_BUILDING_BASE + 64_000;
 pub const SURFACE_FLAG_GROUND_NOISE: u8 = 1;
 /// Shade one extra ramp step darker (small non-cliff risers and skirts).
 pub const SURFACE_FLAG_SHADE_STEP: u8 = 2;
-/// In the shadow of the far horizon (step 57): no sun or moon reaches it.
-/// Baked per far quad from its corners' horizon angles.
-pub const SURFACE_FLAG_FAR_SHADOW: u8 = 4;
 /// A model made in Blender ([`super::models`]): its colours, finish and glow
 /// are its own textures'.
 pub const SURFACE_FLAG_OWN_LOOK: u8 = 8;
@@ -244,6 +244,10 @@ pub struct PixelBaseUniform {
     pub tex_params: Vec4,
     /// Per-layer tile_size_m (metres per 128×128 tile), packed 4 per `Vec4`.
     pub tile_sizes: [Vec4; TILE_SIZE_ROWS],
+    /// x, y: how far off the woods painted on the far terrain begin to show
+    /// and are all there, in metres; z: the angle a canvas pixel covers, in
+    /// radians; w unused.
+    pub woods: Vec4,
     /// What metal mirrors: [`LightingState::mirrored`].
     pub mirrored: [Vec4; 3],
 }
@@ -276,7 +280,17 @@ impl PixelBaseUniform {
             cloud_edges: Vec4::ZERO,
             tex_params: Vec4::new(0.0, MIN_ROUGHNESS, 0.0, 0.0),
             tile_sizes: [Vec4::splat(3.0); TILE_SIZE_ROWS],
+            woods: Vec4::ZERO,
             mirrored: [Vec4::ZERO; 3],
+        }
+    }
+
+    /// This uniform with the painted woods showing from `reach.0` metres and
+    /// all there at `reach.1`, on a canvas whose pixels cover `pixel` radians.
+    pub fn with_woods(self, reach: (f32, f32), pixel: f32) -> Self {
+        Self {
+            woods: Vec4::new(reach.0, reach.1, pixel, 0.0),
+            ..self
         }
     }
 
@@ -519,6 +533,20 @@ pub fn pack_surface_vertex_textured(
     ]
 }
 
+/// Steps a ramp has at most, the ramp texture's width.
+pub const RAMP_STEPS: u32 = 5;
+
+/// The swatch the painted woods are drawn in, as `surface.wesl` reads it: 1 and
+/// its place in the ramp texture, so 0 is no trees. It has a number of its own:
+/// above the flags in [`pack_surface_vertex_textured`]'s last one it would make
+/// that too big for the graphics card to carry over a triangle without a bit
+/// going astray.
+pub fn pack_leaf(palette: &Palette, swatch_index: u8) -> f32 {
+    let swatch = &palette.swatches[usize::from(swatch_index)];
+    let place = swatch.ramp as u32 * RAMP_STEPS + swatch.step as u32;
+    (place + 1) as f32
+}
+
 /// A vertex packed by [`pack_surface_vertex`], made of `material`.
 pub fn with_material(mut packed: [f32; 4], material: Material) -> [f32; 4] {
     let place = Material::ALL.iter().position(|&m| m == material);
@@ -555,6 +583,8 @@ pub(crate) struct SurfaceLook<'w> {
     glints: Option<Res<'w, WaterGlints>>,
     clouds: Res<'w, Clouds>,
     textures_gpu: Option<Res<'w, SurfaceTexturesGpu>>,
+    settings: Res<'w, Settings>,
+    far: Option<Res<'w, FarTerrain>>,
 }
 
 /// Keeps every [`PixelBase`]'s uniform, the ground's and the models', in sync with [`SurfaceLighting`],
@@ -573,6 +603,10 @@ pub(crate) fn sync_surface_uniform(
     let origin_coord = origin.map_or(ChunkCoord::new(0, 0), |o| o.0);
     let mut wanted = PixelBaseUniform::from_lighting(&look.lighting, origin_coord, &look.finishes)
         .with_debug(*look.debug)
+        .with_woods(
+            painted_from(&look.settings, look.far.is_some_and(|far| far.is_over())),
+            PIXEL_RADIANS,
+        )
         .with_mirrored(&look.light)
         .with_clouds(&look.clouds, origin_coord)
         .with_water(
@@ -592,6 +626,11 @@ pub(crate) fn sync_surface_uniform(
         }
     }
 }
+
+/// The angle a canvas pixel covers in the third-person view, 60 degrees over
+/// 640 pixels, in radians. In first person it is a little more, which only
+/// makes the painted woods a little finer.
+const PIXEL_RADIANS: f32 = 1.0 / 554.0;
 
 // --- CPU reference functions (bit-identical to surface.wesl) ----------------
 

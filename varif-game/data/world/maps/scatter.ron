@@ -20,7 +20,11 @@
 //
 // from_metres and below_metres hold a rule to a band of height: Shentzlia is
 // one biome in three bands (Casimir, 6 Dec 2026), the valley floor, the
-// conifers from 1,250 m and the bare hyls from 1,600 m.
+// conifers from 1,250 m and the hyls from 1,600 m, where the grass ends.
+//
+// The mountains are full of trees (Casimir, 30 Dec 2026): the conifers go on
+// over the hyls and up the slopes of Upper Shentz, thin out from 3,200 m and
+// stop at 4,000 m. PLACEHOLDER: where they thin out and stop.
 //
 // New rules go at the end of a biome's list: a rule's place in the list is
 // part of its draw, so an earlier one would move every prop after it.
@@ -100,6 +104,8 @@
                 (prop: "koniphyr", per_thousand: 20, from_metres: 1250, below_metres: 1600),
                 (prop: "willow_branch_pine", per_thousand: 8, from_metres: 1250, below_metres: 1600),
                 (prop: "spring", every_cells: 96),
+                (prop: "koniphyr", per_thousand: 20, from_metres: 1600),
+                (prop: "willow_branch_pine", per_thousand: 8, from_metres: 1600),
             ],
         ),
         (
@@ -113,6 +119,9 @@
                 (prop: "sage", per_thousand: 60),
                 (prop: "redweed", per_thousand: 12),
                 (prop: "spring", every_cells: 128),
+                (prop: "koniphyr", per_thousand: 20, below_metres: 3200),
+                (prop: "willow_branch_pine", per_thousand: 8, below_metres: 3200),
+                (prop: "willow_branch_pine", per_thousand: 7, from_metres: 3200, below_metres: 4000),
             ],
         ),
         (

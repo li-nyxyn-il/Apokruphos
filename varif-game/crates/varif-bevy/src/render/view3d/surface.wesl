@@ -49,6 +49,9 @@ struct PixelBaseUniform {
     tex_params: vec4<f32>,
     // Per-layer tile_size_m (metres per 128x128 tile), packed 4 per vec4.
     tile_sizes: array<vec4<f32>, 16>,
+    // The woods painted on the far terrain. x, y: how far off they begin to
+    // show and are all there; z: the angle a canvas pixel covers, in radians.
+    woods: vec4<f32>,
     // What metal mirrors: the sky overhead, the sky at the horizon and the
     // ground, each less the flat ambient light it stands in for.
     mirrored: array<vec4<f32>, 3>,
@@ -76,14 +79,42 @@ const VIEW_ALBEDO: u32 = 1u;
 
 const FLAG_GROUND_NOISE: u32 = 1u;
 const FLAG_SHADE_STEP: u32 = 2u;
-// The far terrain's baked horizon shadow (step 57): no sun or moon.
-const FLAG_FAR_SHADOW: u32 = 4u;
 // A model made in Blender: its colours, finish and glow are its own
 // textures', not the palette's ramps and the finishes.
 const FLAG_OWN_LOOK: u32 = 8u;
 // How far up the zenith's colour is reached: the sine of SKY_TOP in
 // effects.wesl.
 const MIRROR_TOP: f32 = 0.8660254;
+
+// How far either side of the far horizon's edge its shadow fades, as the sun
+// clearance's tangent: a little more than the sun is wide. PLACEHOLDER.
+const FAR_SHADOW_EDGE: f32 = 0.012;
+
+// The painted woods. PLACEHOLDERs.
+// The fewest canvas pixels between two corners of their pattern: less, and it
+// would shimmer as the view moves.
+const WOODS_PIXELS: f32 = 2.0;
+// Ground seen edge on squeezes the pattern: its corners are set this many times
+// as far apart at most to make up for it, and where they still stand nearer
+// than these many canvas pixels, it fades into the even tone of a wood too far
+// off to tell its trees apart.
+const WOODS_STRETCH: f32 = 1.3;
+const WOODS_BLUR: vec2<f32> = vec2<f32>(0.25, 0.8);
+// The pattern's finest and coarsest corners, as powers of two of a world texel:
+// 4 m, about a tree, and 16 km.
+const WOODS_FINEST: f32 = 4.0;
+const WOODS_COARSEST: f32 = 16.0;
+// How many times as thick as they grow the woods are painted where they begin
+// and at their farthest, so that they carry on from the drawn trees, which are
+// never thinner than a pixel, and a slope of scattered ones still reads as
+// wooded, and how many times as far as they begin the farthest is.
+const WOODS_GAIN: vec2<f32> = vec2<f32>(2.0, 4.0);
+const WOODS_GAIN_BY: f32 = 4.0;
+// How hard the edge between trees and ground is.
+const WOODS_EDGE: f32 = 3.0;
+const WOODS_SEED: u32 = 0x7a3e91u;
+// The ramp texture's width.
+const RAMP_STEPS: u32 = 5u;
 
 // Water (step 61, spec §4.2): the surface id of water, how close to the
 // surface the eye's ray must be to see the sky in it, how far glints reach,
@@ -290,6 +321,111 @@ fn cloud_light(position: vec3<f32>) -> f32 {
     return through[cloud_level(at, bitcast<u32>(surface.cloud_at.z), surface.cloud_edges.xyz)];
 }
 
+// --- The painted woods: trees too far off to draw, as `view3d::woods` says how
+// thickly they stand. ---
+
+// Two smooth world-anchored noises, 0 to 1, with a corner each 2^`shift` world
+// texels.
+fn woods_octave(at: vec2<i32>, shift: u32) -> vec2<f32> {
+    let cell = at >> vec2<u32>(shift);
+    let part = vec2<f32>(at - (cell << vec2<u32>(shift))) / f32(1u << shift);
+    let t = part * part * (vec2<f32>(3.0) - 2.0 * part);
+    let a = mix(woods_corner(cell, shift), woods_corner(cell + vec2<i32>(1, 0), shift), t.x);
+    let b = mix(
+        woods_corner(cell + vec2<i32>(0, 1), shift),
+        woods_corner(cell + vec2<i32>(1, 1), shift),
+        t.x,
+    );
+    return mix(a, b, t.y);
+}
+
+fn woods_corner(cell: vec2<i32>, shift: u32) -> vec2<f32> {
+    let h = hash_u32(
+        (bitcast<u32>(cell.x) * 0x9e3779b1u) ^ (bitcast<u32>(cell.y) * 0xc2b2ae3du)
+            ^ (WOODS_SEED + shift),
+    );
+    return vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65535.0;
+}
+
+// The same with corners 2^`size` texels apart for any `size`, from the two
+// sizes either side of it, so that nothing jumps as the view comes nearer.
+fn woods_noise(at: vec2<i32>, size: f32) -> vec2<f32> {
+    let finer = u32(size);
+    return mix(woods_octave(at, finer), woods_octave(at, finer + 1u), fract(size));
+}
+
+// How much of a spot is covered where `share` of the ground round it is, given
+// its `noise`: either nearly all of it or nearly none.
+fn woods_covered(share: f32, noise: f32) -> f32 {
+    // Smooth noise keeps to the middle of its range: spread it out evenly.
+    let even = smoothstep(0.12, 0.88, noise);
+    return clamp((share - even) * WOODS_EDGE + share, 0.0, 1.0);
+}
+
+// The share of the ground hidden, looking along `toward`, by trees that cover
+// `cover.x` seen level and `cover.y` seen from above, on ground facing
+// `normal`.
+fn woods_share(cover: vec2<f32>, toward: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let level = sqrt(max(1.0 - toward.y * toward.y, 0.0));
+    let trees = (cover.x * level + cover.y * abs(toward.y)) * normal.y;
+    return 1.0 - exp(-trees / max(dot(normal, toward), 0.06));
+}
+
+struct Woods {
+    // How much of the spot is leaves, and their colour.
+    leaves: f32,
+    rgb: vec3<f32>,
+    // How much of the sun or moon the trees leave the spot.
+    light: f32,
+}
+
+// The woods at `position`, for trees covering `cover`, in the swatch at `leaf`
+// in the ramp texture (1 is the first; 0 is no trees).
+fn woods_at(position: vec3<f32>, normal: vec3<f32>, cover: vec2<f32>, leaf: u32) -> Woods {
+    var out = Woods(0.0, vec3<f32>(0.0), 1.0);
+    let to_eye = surface.eye.xyz - position;
+    let dist = length(to_eye);
+    let shown = smoothstep(surface.woods.x, surface.woods.y, dist);
+    if leaf == 0u || cover.y <= 0.0 || shown <= 0.0 {
+        return out;
+    }
+    let toward = to_eye / dist;
+    let far = log2(max(dist / max(surface.woods.y, 1000.0), 1.0)) / log2(WOODS_GAIN_BY);
+    let thick = cover * mix(WOODS_GAIN.x, WOODS_GAIN.y, min(far, 1.0));
+
+    // How much of the ground's length is seen, and how many of its texels a
+    // canvas pixel covers across the view.
+    let seen = clamp(dot(normal, toward), 0.0, 1.0);
+    let pixel = dist * surface.woods.z * surface.texels_per_metre;
+    let corner = pixel * WOODS_PIXELS / max(seen, 1.0 / WOODS_STRETCH);
+    let size = clamp(log2(max(corner, 1.0)), WOODS_FINEST, WOODS_COARSEST);
+    let crisp = smoothstep(WOODS_BLUR.x, WOODS_BLUR.y, exp2(size) * seen / pixel);
+    let at = vec2<i32>(floor(position.xz * surface.texels_per_metre)) + surface.origin_texels;
+    let noise = woods_noise(at, size);
+    let share = woods_share(thick, toward, normal);
+    out.leaves = mix(share, woods_covered(share, noise.x), crisp) * shown;
+
+    let place = leaf - 1u;
+    let swatch = textureLoad(ramp_texture, vec2<u32>(place % RAMP_STEPS, place / RAMP_STEPS), 0);
+    // No two trees are quite the same green.
+    out.rgb = swatch.rgb * mix(0.55, 1.1, mix(0.25, noise.y, crisp));
+
+    // A tree's shadow lies away from the sun: a spot is in the shadow of the
+    // trees that stand from it toward the sun.
+    let sun = surface.sun_dir.xyz;
+    if sun.y > 0.0 {
+        let step = normalize(sun.xz + vec2<f32>(1e-4, 0.0)) * exp2(size) * 0.7;
+        let shadow = woods_noise(at + vec2<i32>(step), size);
+        let shaded = woods_share(thick, sun, normal);
+        let dark = mix(shaded, woods_covered(shaded, shadow.x), crisp);
+        // Leaves shade each other, but the sunny side of a crown is seen too.
+        out.light = 1.0 - dark * mix(0.85, 0.35, out.leaves) * shown;
+    }
+    return out;
+}
+
+// --- End of the painted woods. ---
+
 // What metal mirrors along `way`, less the flat ambient light: the sky or the
 // ground, blurred together at the horizon by how rough the metal is.
 fn mirrored_light(way: vec3<f32>, roughness: f32) -> vec3<f32> {
@@ -415,6 +551,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         base_rgb = pbr_input.material.base_color.rgb;
     }
 
+@if(VERTEX_UVS_A)
+    let cover = in.uv;
+@else
+    let cover = vec2<f32>(0.0);
+@if(VERTEX_UVS_B)
+    let leaf = select(u32(round(in.uv_b.y)), 0u, own_look);
+@else
+    let leaf = 0u;
+    let woods = woods_at(in.world_position.xyz, normalize(in.world_normal), cover, leaf);
+    base_rgb = mix(base_rgb, woods.rgb, woods.leaves);
+
     var out: FragmentOutput;
     if (surface.flags & VIEW_ALBEDO) != 0u {
         out.color = vec4<f32>(base_rgb, 1.0);
@@ -456,10 +603,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr_input.material.metallic = finish.y;
         pbr_input.material.reflectance = vec3<f32>(finish.z);
     }
-    pbr_input.directional_shadow_factor = cloud_light(in.world_position.xyz);
-    if (surf_flags & FLAG_FAR_SHADOW) != 0u {
-        pbr_input.directional_shadow_factor = 0.0;
-    }
+    pbr_input.directional_shadow_factor = cloud_light(in.world_position.xyz) * woods.light;
+@if(VERTEX_UVS_B)
+    pbr_input.directional_shadow_factor *=
+        select(smoothstep(-FAR_SHADOW_EDGE, FAR_SHADOW_EDGE, in.uv_b.x), 1.0, own_look);
     out.color = apply_pbr_lighting(pbr_input);
     // Bevy lights metal with one flat ambient colour. Mirror the sky and the
     // ground in its place.
