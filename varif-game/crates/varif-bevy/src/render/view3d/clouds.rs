@@ -1,20 +1,24 @@
-//! Clouds (implementation plan of 21 Dec 2026, step H1; Pixel Vista spec
-//! §4.2): a flat deck of noise in three tones over the sky, drifting on the
-//! visual weather's wind, and its shadows on the sunlit ground.
+//! Clouds (implementation plan of 21 Dec 2026, step H1; volumes, 30 Dec 2026):
+//! how much of the sky each weather covers, where its clouds stand, how they
+//! drift, and their shadows on the sunlit ground. [`super::volumes`] draws the
+//! clouds themselves, as deep as they are.
 //!
-//! - **One deck, two readers.** [`cloud_noise`] is read on the deck's own
-//!   grid of quarter-metre texels. The effects pass reads it where a ray of
-//!   sky meets the deck; the surface pass where the light reaching a ground
-//!   texel came through it. So the ground is in a cloud's shadow just when
-//!   that cloud covers the sun.
+//! - **One cover, two readers.** [`cloud_noise`] is how thick the clouds are
+//!   over each place, on a grid of quarter-metre texels. The volumes are
+//!   thickest where it is, and the surface pass reads it where the light
+//!   reaching a ground texel came through them. So the ground is in a cloud's
+//!   shadow when that cloud covers the sun.
 //! - **Whole texels.** The wind and the sun's angle move the shadows by a
 //!   whole number of ground texels, so a texel is in shadow or out of it.
-//! - **The same sky for the same seed and hour.** The deck's pattern comes
+//! - **The same sky for the same seed and hour.** The clouds' pattern comes
 //!   from the seed, the place and the weather epoch ([`cloud_seed`]); how far
 //!   it has drifted is the sum of the epoch's winds ([`wind_run`]). Between
 //!   clock steps the view glides to the new place ([`Clouds::glide`]).
-//! - The deck keeps its height above whatever ground is under it, so it
-//!   never cuts into a mountain.
+//! - **And they go on by themselves.** The clock may stand still while the
+//!   player looks about, and the sky should not: the wind carries the clouds
+//!   on in real time as well ([`Clouds::blow`]), for the eye alone.
+//! - Their foot is so far above the lowlands, wherever the party is: a
+//!   mountain stands up through them.
 //!
 //! Nothing here writes to the world (D4).
 
@@ -22,30 +26,29 @@ use bevy::prelude::*;
 use varif_core::{derive, SkyState, Weather, WorldTime, EPOCH_HOURS, MINUTES_PER_HOUR};
 
 use super::ground::GroundOrigin;
-use super::lighting::LightLook;
+use super::lighting::LightingState;
 use super::sky_light::{clouded, SkyLight};
 use super::strategy::StrategyView;
 use super::surface::{hash_u32, origin_texels, TERRAIN_TEXELS_PER_METRE};
+use super::volumes::AirWorks;
 use crate::game::Mode;
-
-/// How high the deck is above the ground, in metres. PLACEHOLDER.
-pub const CLOUD_HEIGHT: f32 = 1_500.0;
-
-/// Added to the sine of a ray's elevation where it meets the deck, so the
-/// deck curves down to the horizon and does not run out to infinity.
-/// PLACEHOLDER.
-pub const CLOUD_CURVE: f32 = 0.1;
-
-/// The sines of the elevations where the deck begins to show over the
-/// horizon and where it shows in full. PLACEHOLDER.
-pub const CLOUD_FADE: [f32; 2] = [0.01, 0.08];
 
 /// How much of the sun or moon comes through the deck: past its edge,
 /// through its thin edge, and through the rest. PLACEHOLDER.
 pub const CLOUD_LETS_THROUGH: [f32; 4] = [1.0, 0.65, 0.35, 0.35];
 
-/// How much the thin edge of a cloud covers. PLACEHOLDER.
-pub const CLOUD_THIN: f32 = 0.6;
+/// The least sine of the light's elevation, and the least height over the
+/// ground, that the shadows are thrown by, so they stay near the clouds.
+/// PLACEHOLDER.
+pub const LOWEST_LIGHT: f32 = 0.15;
+pub const LOWEST_FOOT: f32 = 200.0;
+
+/// How much faster than the wind the clouds are carried by real time, so that
+/// they are seen to move, how many times a second, and how soon their height
+/// over the ground follows the party up a slope, in seconds. PLACEHOLDER.
+pub const CLOUDS_HURRY: f64 = 5.0;
+pub const CLOUD_TICKS: f64 = 12.0;
+const HEIGHT_SECONDS: f64 = 4.0;
 
 /// Seconds the view takes to cover about two thirds of the way to where the
 /// clock says the clouds are. PLACEHOLDER.
@@ -55,43 +58,103 @@ pub const CLOUD_GLIDE_SECONDS: f64 = 60.0;
 /// put there at once: the clock has jumped. PLACEHOLDER.
 pub const CLOUD_JUMP: f64 = 3_000.0;
 
-/// What kind of deck a sky has.
+/// What clouds a sky has.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Deck {
-    /// The noise at which the thin edge, the lit body and the thick, dark
-    /// middle begin, 0 to 1.
+    /// The noise at which a cloud's thin edge, its body and its thick middle
+    /// begin, 0 to 1: how its shadow is cast.
     pub edges: [f32; 3],
-    /// How bright the deck is beside the sky's own light.
+    /// The noise at which the clouds begin and at which they are thickest, and
+    /// how thick they are everywhere, 0 to 1.
+    pub cover: [f32; 3],
+    /// How high their foot is above the lowlands and how high the tallest
+    /// stand, in metres.
+    pub base: f32,
+    pub depth: f32,
+    /// How much the thick of them hides, and the rain or snow under them, by
+    /// the metre.
+    pub thick: f32,
+    pub rains: f32,
+    /// How bright they are beside the sky's own light.
     pub bright: f32,
 }
 
-/// The deck under `sky`: none when it is clear; scattered fair-weather
-/// clouds in haze; a closed deck in the rest, which has no edges, only
-/// tones. Fog hides the sky, so it has none either. PLACEHOLDER numbers.
+/// The clouds of `sky`: none when it is clear; scattered fair-weather clouds
+/// in haze; a closed deck in the rest, low in rain and snow and towering in a
+/// storm. Fog hides the sky, so it has none either. PLACEHOLDER numbers.
 pub fn deck(sky: SkyState) -> Option<Deck> {
-    let (edges, bright) = match sky {
-        SkyState::Clear | SkyState::Fog => return None,
-        SkyState::Haze => ([0.54, 0.58, 0.68], 1.0),
-        SkyState::Overcast => ([0.0, 0.0, 0.52], 1.0),
-        SkyState::Snow => ([0.0, 0.0, 0.56], 1.0),
-        SkyState::Rain => ([0.0, 0.0, 0.46], 0.75),
-        SkyState::Storm => ([0.0, 0.0, 0.42], 0.5),
+    let closed = |thickest, everywhere| Deck {
+        edges: [0.0, 0.0, thickest],
+        cover: [0.3, thickest + 0.12, everywhere],
+        base: 1_300.0,
+        depth: 900.0,
+        thick: 0.006,
+        rains: 0.0,
+        bright: 1.0,
     };
-    Some(Deck { edges, bright })
+    Some(match sky {
+        SkyState::Clear | SkyState::Fog => return None,
+        SkyState::Haze => Deck {
+            edges: [0.54, 0.58, 0.68],
+            cover: [0.5, 0.66, 0.0],
+            base: 1_500.0,
+            depth: 1_300.0,
+            ..closed(0.0, 0.0)
+        },
+        SkyState::Overcast => closed(0.52, 0.5),
+        SkyState::Snow => Deck {
+            base: 900.0,
+            rains: 0.0005,
+            ..closed(0.56, 0.6)
+        },
+        SkyState::Rain => Deck {
+            base: 900.0,
+            depth: 1_400.0,
+            rains: 0.0005,
+            bright: 0.65,
+            ..closed(0.46, 0.6)
+        },
+        SkyState::Storm => Deck {
+            base: 800.0,
+            depth: 4_500.0,
+            rains: 0.0009,
+            bright: 0.3,
+            ..closed(0.42, 0.55)
+        },
+    })
 }
 
-/// The deck's three tones in `look`'s light, linear: its thin edge, its lit
-/// body and its dark middle. PLACEHOLDER mix.
-pub fn cloud_tones(look: &LightLook, deck: Deck) -> [Vec3; 3] {
+/// The clouds' three colours in `light`, linear: in shadow, between, and lit
+/// by the sun or the moon. With no deck, a mountain's own cloud has them.
+/// PLACEHOLDER mix.
+pub fn cloud_tones(light: &LightingState, deck: Option<Deck>) -> [Vec3; 3] {
+    let look = &light.look;
     let level = look.sky_horizon.dot(Vec3::new(0.2126, 0.7152, 0.0722));
     let grey = look.sky_horizon.lerp(Vec3::splat(level), 0.6);
-    [1.15, 1.25, 0.8].map(|tone| (grey * tone * deck.bright).min(Vec3::ONE))
+    let bright = deck.map_or(1.0, |deck| deck.bright);
+    let sunlit = look.light * (0.5 * light.sun_show);
+    [0.62, 1.0, 1.25].map(|tone| {
+        let lit = sunlit * ((tone - 0.62) / 0.63);
+        ((grey * tone + lit) * bright).min(Vec3::ONE)
+    })
 }
 
 /// Metres a second of a wind of `force` on the Beaufort scale. The deck
 /// always moves a little: a calm on the ground is force 1 up there.
 pub fn cloud_speed(force: u8) -> f64 {
     0.836 * f64::from(force.max(1)).powf(1.5)
+}
+
+/// The wind of `weather` where the clouds are, in metres a second (x east, z
+/// south).
+pub fn wind_metres(weather: Option<Weather>) -> [f64; 2] {
+    let Some(weather) = weather else {
+        return [0.0; 2];
+    };
+    let speed = cloud_speed(weather.wind_force);
+    // It blows toward the opposite of where it comes from.
+    let toward = (f64::from(weather.wind_from_deg) + 180.0).to_radians();
+    [toward.sin() * speed, -toward.cos() * speed]
 }
 
 /// How far the clouds have drifted since the weather epoch began, in metres
@@ -105,10 +168,9 @@ pub fn wind_run(winds: &[Weather], time: WorldTime) -> [f64; 2] {
         } else {
             time.minute % MINUTES_PER_HOUR
         };
-        let far = cloud_speed(w.wind_force) * f64::from(minutes) * 60.0;
-        // It blows toward the opposite of where it comes from.
-        let toward = (f64::from(w.wind_from_deg) + 180.0).to_radians();
-        [x + toward.sin() * far, z - toward.cos() * far]
+        let [east, south] = wind_metres(Some(*w));
+        let seconds = f64::from(minutes) * 60.0;
+        [x + east * seconds, z + south * seconds]
     })
 }
 
@@ -129,21 +191,27 @@ pub struct Clouds {
     /// `None` when the sky draws no clouds.
     pub deck: Option<Deck>,
     pub seed: u32,
-    /// How far the deck has drifted, in metres (x east, z south).
+    /// How far they have drifted, in metres (x east, z south).
     pub drift: [f64; 2],
+    /// How much of that is by real time, not by the clock's.
+    pub blown: [f64; 2],
+    /// Seconds since real time last moved them.
+    waited: f64,
+    /// How high their foot is over the ground the party is on, in metres.
+    pub height: f32,
     /// From a ground texel to where its light comes through the deck, in
     /// metres.
     pub toward_light: Vec2,
     /// True when the deck lets the sun or moon through its gaps, and so
     /// casts shadows. A closed deck dims all the light alike
-    /// ([`LightLook::under_cloud`]).
+    /// ([`under_cloud`](super::lighting::LightLook::under_cloud)).
     pub casts: bool,
 }
 
-/// How far across a ray in direction `dir` goes before it meets the deck,
-/// in metres, as `cloud_reach` in `effects.wesl`.
-pub fn cloud_reach(dir: Vec3) -> Vec2 {
-    Vec2::new(dir.x, dir.z) * (CLOUD_HEIGHT / (dir.y.max(0.0) + CLOUD_CURVE))
+/// How far across from the ground the light from direction `dir` comes through
+/// clouds whose foot is `height` over it, in metres.
+pub fn cloud_reach(dir: Vec3, height: f32) -> Vec2 {
+    Vec2::new(dir.x, dir.z) * (height.max(LOWEST_FOOT) / dir.y.max(LOWEST_LIGHT))
 }
 
 fn texels(metres: f64) -> i32 {
@@ -154,11 +222,16 @@ impl Clouds {
     /// The clouds of `sky`, where the clock has them.
     pub fn of(sky: &SkyLight) -> Clouds {
         let state = sky.weather.map(|w| w.sky);
+        let deck_of = state.and_then(deck);
+        let height = deck_of.map_or(0.0, |deck| deck.base);
         Clouds {
-            deck: state.and_then(deck),
+            deck: deck_of,
+            blown: [0.0; 2],
+            waited: 0.0,
+            height,
             seed: sky.cloud_seed,
             drift: sky.wind_run,
-            toward_light: cloud_reach(sky.key_dir),
+            toward_light: cloud_reach(sky.key_dir, height),
             casts: state.is_some_and(|s| deck(s).is_some() && !clouded(s)),
         }
     }
@@ -166,9 +239,10 @@ impl Clouds {
     /// These clouds, `seconds` after `before` was drawn: on their way from
     /// there to where the clock has them.
     pub fn glide(self, before: &Clouds, seconds: f64) -> Clouds {
+        let by_the_clock = |i: usize| before.drift[i] - before.blown[i];
         let [dx, dz] = [
-            self.drift[0] - before.drift[0],
-            self.drift[1] - before.drift[1],
+            self.drift[0] - by_the_clock(0),
+            self.drift[1] - by_the_clock(1),
         ];
         if self.seed != before.seed || before.deck.is_none() || dx.hypot(dz) > CLOUD_JUMP {
             return self;
@@ -176,6 +250,43 @@ impl Clouds {
         let left = (-seconds / CLOUD_GLIDE_SECONDS).exp();
         Clouds {
             drift: [self.drift[0] - dx * left, self.drift[1] - dz * left],
+            ..self
+        }
+    }
+
+    /// These clouds, whose `drift` is the clock's alone, carried on from
+    /// `before` by a wind of `metres` a second for `seconds` of real time.
+    fn blow(self, before: &Clouds, metres: [f64; 2], seconds: f64) -> Clouds {
+        let waited = before.waited + seconds;
+        let ticks = (waited * CLOUD_TICKS).floor() / CLOUD_TICKS;
+        let blown = [0, 1].map(|i| before.blown[i] + metres[i] * CLOUDS_HURRY * ticks);
+        Clouds {
+            drift: [self.drift[0] + blown[0], self.drift[1] + blown[1]],
+            blown,
+            waited: waited - ticks,
+            ..self
+        }
+    }
+
+    /// These clouds with their foot `height` over the party's ground, coming
+    /// to it little by little from where it was `before`.
+    fn over(self, before: &Clouds, height: f32, key_dir: Vec3, seconds: f64) -> Clouds {
+        let left = (-seconds / HEIGHT_SECONDS).exp() as f32;
+        let was = if before.deck.is_some() {
+            before.height
+        } else {
+            height
+        };
+        // Whole metres, so that standing still leaves the shadows still.
+        let near = height + (was - height) * left;
+        let height = if (near - height).abs() < 1.0 {
+            height
+        } else {
+            near
+        };
+        Clouds {
+            height,
+            toward_light: cloud_reach(key_dir, height),
             ..self
         }
     }
@@ -213,18 +324,29 @@ pub(crate) fn drift_clouds(
     mode: Option<Res<State<Mode>>>,
     strategy: Option<Res<StrategyView>>,
     time: Res<Time>,
+    air: Option<Res<AirWorks>>,
     mut clouds: ResMut<Clouds>,
 ) {
     let hidden = strategy.is_some_and(|s| s.active)
         || mode.is_some_and(|m| matches!(m.get(), Mode::Title | Mode::Editor));
     let wanted = match sky {
-        Some(sky) if !hidden => Clouds::of(&sky).glide(&clouds, time.delta_secs_f64()),
+        Some(sky) if !hidden => {
+            let seconds = time.delta_secs_f64();
+            let wanted = Clouds::of(&sky);
+            // How far the party's ground is over the lowlands.
+            let up = air.map_or(0.0, |air| air.party_above_lowland());
+            let height = wanted.height - up;
+            wanted
+                .glide(&clouds, seconds)
+                .blow(&clouds, wind_metres(sky.weather), seconds)
+                .over(&clouds, height, sky.key_dir, seconds)
+        }
         _ => Clouds::default(),
     };
     clouds.set_if_neq(wanted);
 }
 
-// --- CPU reference functions, as in effects.wesl and surface.wesl -----------
+// --- CPU reference functions, as in surface.wesl ----------------------------
 
 fn cloud_corner(x: i32, z: i32, seed: u32) -> f32 {
     let h = hash_u32(
@@ -264,13 +386,14 @@ pub fn cloud_level(at: IVec2, seed: u32, edges: Vec3) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::super::effects::EffectsFrame;
     use super::super::sky_light::WEATHER_RON;
     use super::super::surface::{
         PixelBaseUniform, SurfaceFinishes, SurfaceLighting, SURFACE_SHADER_SOURCE,
     };
     use super::super::tests::view3d_app;
+    use super::super::volumes::AirFrame;
     use super::*;
+    use crate::game::clock::ClockHeld;
     use crate::game::GameWorld;
     use varif_core::{ChunkCoord, Climates, World};
 
@@ -397,7 +520,9 @@ mod tests {
     /// is, from where it stands.
     #[test]
     fn the_cloud_over_the_sun_is_the_one_that_shades() {
-        let clouds = clouds(&world(SkyState::Haze));
+        let world = world(SkyState::Haze);
+        let clouds = clouds(&world);
+        let key_dir = SkyLight::of(&world, None).key_dir;
         let edges = Clouds::edges(clouds.deck).truncate();
         // The sky's sample along the key light from a point on a texel's
         // corner, against the ground's there; rounding may part them by a
@@ -405,8 +530,10 @@ mod tests {
         let light = light_on(&clouds);
         let mut both = [0, 0];
         for p in line(4_000).map(|p| p * 4.0).step_by(16) {
-            let sky =
-                ((p + clouds.toward_light) * 4.0).floor().as_ivec2() + clouds.overhead(ORIGIN);
+            let sky = ((p + cloud_reach(key_dir, clouds.height)) * 4.0)
+                .floor()
+                .as_ivec2()
+                + clouds.overhead(ORIGIN);
             let near = [IVec2::ZERO, IVec2::splat(-2), IVec2::splat(2)]
                 .map(|d| cloud_level(sky + d, clouds.seed, edges));
             if near[0] != near[1] || near[0] != near[2] {
@@ -473,40 +600,58 @@ mod tests {
         app.insert_resource(ORIGIN);
         app.update();
         assert!(app.world().resource::<Clouds>().deck.is_some());
-        assert!(app.world().resource::<EffectsFrame>().clouds.is_some());
+        // The air over the party's ground is ready soon after.
+        app.insert_resource(ClockHeld);
+        app.world_mut().resource_mut::<AirWorks>().is_drawn = true;
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(app.world().resource::<AirFrame>().look.is_some());
         app.insert_resource(State::new(Mode::Title));
         app.update();
         assert_eq!(*app.world().resource::<Clouds>(), Clouds::default());
-        assert!(app.world().resource::<EffectsFrame>().clouds.is_none());
+        assert!(app.world().resource::<AirFrame>().look.is_none());
         // Out of the title with the party not on the ground, the map opens.
         app.insert_resource(State::new(Mode::Strategic));
         app.update();
         assert!(app.world().resource::<StrategyView>().active);
         assert_eq!(*app.world().resource::<Clouds>(), Clouds::default());
-        assert!(app.world().resource::<EffectsFrame>().clouds.is_none());
+        assert!(app.world().resource::<AirFrame>().look.is_none());
     }
 
-    /// The two shaders share one text for the deck's noise, and have the
-    /// numbers this file has.
+    /// The clouds move while the clock stands still, by whole twelfths of a
+    /// second, and the clock's own drift is not lost in it.
     #[test]
-    fn the_shaders_have_the_same_clouds() {
-        let effects = super::super::effects::EFFECTS_SHADER_SOURCE;
-        let noise = |src: &'static str| {
-            let from = src.find("// --- Clouds (step H1)").expect("it begins");
-            let to = src.find("// --- End of clouds").expect("it ends");
-            &src[from..to]
-        };
-        assert_eq!(noise(effects), noise(SURFACE_SHADER_SOURCE));
-        for line in [
-            format!("CLOUD_HEIGHT: f32 = {CLOUD_HEIGHT:?};"),
-            format!("CLOUD_CURVE: f32 = {CLOUD_CURVE:?};"),
-            format!("CLOUD_FADE_FROM: f32 = {:?};", CLOUD_FADE[0]),
-            format!("CLOUD_FADE_TO: f32 = {:?};", CLOUD_FADE[1]),
-            format!("CLOUD_THIN: f32 = {CLOUD_THIN:?};"),
-            format!("const TEXELS_PER_METRE: f32 = {TERRAIN_TEXELS_PER_METRE:?};"),
-        ] {
-            assert!(effects.contains(&line), "{line}");
+    fn the_wind_carries_the_clouds_on_by_real_time() {
+        let still = clouds(&world(SkyState::Haze));
+        let blow =
+            |from: &Clouds, seconds| still.glide(from, seconds).blow(from, [6.0, 0.0], seconds);
+        let mut now = still;
+        for _ in 0..60 {
+            now = blow(&now, 1.0 / 60.0);
         }
+        let far = now.drift[0] - still.drift[0];
+        assert!((far - 6.0 * CLOUDS_HURRY).abs() < 6.0, "{far}");
+        assert_eq!(now.drift[0] - now.blown[0], still.drift[0]);
+        assert_eq!(blow(&now, 1e-4).drift, now.drift, "between two ticks");
+    }
+
+    /// A mountain is nearer the clouds: their shadows fall less far from them.
+    #[test]
+    fn the_shadows_fall_by_the_clouds_true_height() {
+        let clouds = clouds(&world(SkyState::Haze));
+        let dir = Vec3::new(1.0, 1.0, 0.0).normalize();
+        let low = clouds.over(&clouds, 1_500.0, dir, 1e6);
+        assert!((low.toward_light.x - 1_500.0).abs() < 1.0);
+        let high = clouds.over(&low, 600.0, dir, 1e6);
+        assert!((high.toward_light.x - 600.0).abs() < 1.0);
+        let soon = clouds.over(&low, 600.0, dir, 0.1);
+        assert!(soon.height > 1_400.0, "little by little: {}", soon.height);
+    }
+
+    /// The surface shader has the numbers this file has.
+    #[test]
+    fn the_shader_has_the_same_clouds() {
         let [a, b, c, d] = CLOUD_LETS_THROUGH;
         let line = format!("array<f32, 4>({a:?}, {b:?}, {c:?}, {d:?})");
         assert!(SURFACE_SHADER_SOURCE.contains(&line), "{line}");

@@ -50,14 +50,16 @@ use crate::render::palette::{LightMode, Palette};
 pub const WEATHER_RON: &str = include_str!("../../../../../data/world/weather.ron");
 
 /// Haze band edges in metres for each visibility (spec §4.2: clear about
-/// 8/25/80/200 km, fog 0.3/1/3/8 km; the three between are PLACEHOLDERs).
+/// 8/25/80/200 km; the rest are PLACEHOLDERs). Fog hides the land by itself
+/// where it lies ([`super::volumes`]), so its bands only veil what stands over
+/// it, where the spec had 0.3/1/3/8 km.
 pub fn haze_bands(visibility: Visibility) -> [f32; 4] {
     match visibility {
         Visibility::Clear => [8_000.0, 25_000.0, 80_000.0, 200_000.0],
         Visibility::Hazy => [4_000.0, 12_000.0, 40_000.0, 100_000.0],
         Visibility::Reduced => [2_000.0, 6_000.0, 20_000.0, 50_000.0],
         Visibility::Poor => [800.0, 2_500.0, 8_000.0, 20_000.0],
-        Visibility::Fog => [300.0, 1_000.0, 3_000.0, 8_000.0],
+        Visibility::Fog => [1_000.0, 4_000.0, 15_000.0, 50_000.0],
     }
 }
 
@@ -620,23 +622,25 @@ mod tests {
         let cloudy_night = night.clone().with_weather(Some(w(SkyState::Overcast)));
         assert_eq!(cloudy_night.mode, LightMode::Night);
         let fog = noon.clone().with_weather(Some(w(SkyState::Fog)));
-        assert_eq!(fog.haze_bands, [300.0, 1_000.0, 3_000.0, 8_000.0]);
+        assert_eq!(fog.haze_bands, [1_000.0, 4_000.0, 15_000.0, 50_000.0]);
         assert_eq!(
             noon.with_weather(None).haze_bands,
             haze_bands(Visibility::Clear)
         );
-        // The bands close in as visibility drops.
+        // The bands close in as visibility drops. Fog is left out: it lies on
+        // the ground as air of its own, and the haze veils what is over it.
         let order = [
             Visibility::Clear,
             Visibility::Hazy,
             Visibility::Reduced,
             Visibility::Poor,
-            Visibility::Fog,
         ];
         for pair in order.windows(2) {
             let (a, b) = (haze_bands(pair[0]), haze_bands(pair[1]));
             assert!((0..4).all(|i| b[i] < a[i]));
         }
+        let (fog, clear) = (haze_bands(Visibility::Fog), haze_bands(Visibility::Clear));
+        assert!((0..4).all(|i| fog[i] < clear[i]));
     }
 
     /// Every bundled region's sun colour is a palette colour, and the

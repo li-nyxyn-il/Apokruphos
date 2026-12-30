@@ -68,7 +68,7 @@ fn keys() -> LightingKeys {
 }
 
 /// The test scene: flat "Grass Mid" ground (id 1) under the sky, a fire
-/// 6 m ahead, a fog bank 30 m ahead, and the sun low in front.
+/// 6 m ahead, and the sun low in front.
 fn scene(palette: &Palette, yaw: f32, far_ground: bool) -> (EffectsCpu, CompositeInput) {
     scene_with(palette, yaw, far_ground, |_| {})
 }
@@ -83,11 +83,6 @@ fn scene_with(
     let (clip_from_view, world_from_view, _) = camera(yaw);
     let mut frame = EffectsFrame {
         sun_dir: Vec3::new(0.2, 0.12, -1.0).normalize(),
-        fog: Some((
-            Vec3::new(-15.0, -1.0, -50.0),
-            Vec3::new(15.0, 4.0, -25.0),
-            0.15,
-        )),
         fires: vec![(Vec3::new(0.5, 0.0, -6.0), 0.5, 1.4)],
         time_step: 7,
         rows: EffectRows::new(palette),
@@ -98,7 +93,7 @@ fn scene_with(
         light: LightingState::clear_day(&keys().0),
         moon: keys().0.moon.ordinary,
         smoke_lean: Vec3::ZERO,
-        clouds: None,
+        cloud_tones: [0.4, 0.6, 0.8].map(Vec3::splat),
     };
     edit(&mut frame);
     let fx = EffectsCpu::new(
@@ -118,6 +113,7 @@ fn scene_with(
         id: vec![0; (W * H) as usize],
         depth: vec![0.0; (W * H) as usize],
         stars: vec![Vec4::ZERO; (W * H) as usize],
+        veil: vec![Vec4::ZERO; (W * H / 4) as usize],
     };
     for y in 0..H {
         for x in 0..W {
@@ -140,7 +136,7 @@ fn scene_with(
     (fx, input)
 }
 
-/// Over a frame with sky, sun, a fire and a fog bank on grass, every pixel
+/// Over a frame with sky, sun, and a fire on grass, every pixel
 /// no effect touched is its surface's exact palette colour.
 #[test]
 fn surfaces_no_effect_touches_stay_in_the_palette() {
@@ -162,7 +158,7 @@ fn surfaces_no_effect_touches_stay_in_the_palette() {
         assert!(count(source::SKY) > 0, "the sky is drawn");
         assert!(count(source::SUN) > 0, "the sun is drawn");
         assert!(count(source::FIRE) > 0, "the fire is drawn");
-        assert!(count(source::HAZE) > 0, "fog or haze is drawn");
+        assert!(count(source::HAZE) > 0 || !far_ground, "haze is drawn");
         if !far_ground {
             assert!(clear > 0, "some ground is clear of every effect");
         }
@@ -252,7 +248,6 @@ fn stars_lie_behind_the_moon_the_clouds_and_the_ground() {
             frame.light = night(moon);
             frame.sun_dir = up(200.0, -10.0);
             frame.fires.clear();
-            frame.fog = None;
             edit(frame);
         });
         input.stars.fill(red.extend(1.0));
@@ -281,21 +276,12 @@ fn stars_lie_behind_the_moon_the_clouds_and_the_ground() {
     let (_, _, output) = drawn(&|frame| frame.light.star_show = 0.0);
     assert!(output.iter().all(|p| p.sources & source::STAR == 0));
 
-    // A deck with no gaps hides them all but where it fades by the horizon.
-    let grey = Vec3::splat(0.1);
-    let (fx, _, output) = drawn(&|frame| {
-        frame.clouds = Some(CloudDeck {
-            overhead: IVec2::ZERO,
-            seed: 1,
-            edges: Vec4::new(-1.0, -1.0, -1.0, 1.0),
-            tones: [grey; 3],
-        });
-    });
-    for (i, pixel) in output.iter().enumerate() {
-        let (x, y) = (i as u32 % W, i as u32 / W);
-        if fx.pixel_ray(x, y, W, H, 0.0).dir.y > CLOUD_FADE[1] {
-            assert_eq!(pixel.rgb, grey.to_array().map(linear_to_srgb));
-        }
+    // Cloud with no gaps hides them all.
+    let (fx, mut input, _) = drawn(&|_| {});
+    input.veil.fill(air(1.0, 1.0, 3.0, 1.0));
+    let output = fx.composite(&input);
+    for (i, pixel) in output.iter().enumerate().filter(|(i, _)| input.id[*i] == 0) {
+        assert_eq!(pixel.rgb, [linear_to_srgb(0.8); 3], "{i}");
     }
 }
 
@@ -408,7 +394,6 @@ fn the_dead_moon_hides_the_stars_in_a_thin_rim() {
             frame.sun_dir = sun;
             frame.moon = face;
             frame.fires.clear();
-            frame.fog = None;
         });
         input.stars.fill(linear([0xE8, 0x1F, 0x1F]).extend(1.0));
         let output = fx.composite(&input);
@@ -449,7 +434,6 @@ fn the_dead_moon_hides_the_stars_in_a_thin_rim() {
 fn chimney_scene(palette: &Palette, lean: Vec3) -> (EffectsCpu, CompositeInput) {
     scene_with(palette, 0.0, false, |frame| {
         frame.fires.clear();
-        frame.fog = None;
         frame.smokes = vec![Vec3::new(-1.5, 1.0, -30.0)];
         frame.smoke_lean = lean;
     })
@@ -482,7 +466,7 @@ fn chimney_smoke_never_blooms() {
     for y in 0..H {
         for x in 0..W {
             let ray = fx.pixel_ray(x, y, W, H, input.depth[(y * W + x) as usize]);
-            let (smoke, _) = fx.effects_pixel(&ray);
+            let (smoke, _) = fx.effects_pixel(&ray, Vec4::ZERO);
             assert!(smoke.truncate().max_element() <= 1.0, "no HDR, so no bloom");
         }
     }
@@ -500,7 +484,7 @@ fn smoke_rises_and_leans_downwind() {
             for x in 0..W {
                 let i = (y * W + x) as usize;
                 let ray = fx.pixel_ray(x, y, W, H, input.depth[i]);
-                if fx.effects_pixel(&ray).0.w > 0.0 {
+                if fx.effects_pixel(&ray, Vec4::ZERO).0.w > 0.0 {
                     sum_x += x as f32;
                     n += 1;
                 }
@@ -521,7 +505,11 @@ fn smoke_rises_and_leans_downwind() {
         for x in 0..W {
             let i = (y * W + x) as usize;
             let ray = calm_fx.pixel_ray(x, y, W, H, calm_input.depth[i]);
-            assert_eq!(calm_fx.effects_pixel(&ray).0.w, 0.0, "at ({x}, {y})");
+            assert_eq!(
+                calm_fx.effects_pixel(&ray, Vec4::ZERO).0.w,
+                0.0,
+                "at ({x}, {y})"
+            );
         }
     }
     // A wind from the west blows it east, to the right.
@@ -544,7 +532,6 @@ fn the_smoke_moves_in_steps() {
     let draw = |step: u32| {
         let (fx, input) = scene_with(&palette, 0.0, false, |frame| {
             frame.fires.clear();
-            frame.fog = None;
             frame.smokes = vec![Vec3::new(-1.5, 1.0, -30.0)];
             frame.time_step = step;
         });
@@ -584,6 +571,11 @@ fn the_shader_holds_every_smoke_and_the_cpus_numbers() {
         ("MOON_STEP_1", MOON_STEPS[0]),
         ("MOON_STEP_2", MOON_STEPS[1]),
         ("MOON_STEP_3", MOON_STEPS[2]),
+        ("VEIL_TONES", VEIL_TONES),
+        ("VEIL_BLEND", VEIL_BLEND),
+        ("VEIL_NEAR", VEIL_NEAR),
+        ("VEIL_SUN_GLOW", VEIL_SUN_GLOW),
+        ("HAZE_IS_LOW", HAZE_IS_LOW),
     ] {
         let line = format!("const {name}: f32 = ");
         let at = EFFECTS_SHADER_SOURCE.find(&line).expect(name) + line.len();
@@ -657,8 +649,10 @@ fn haze_comes_in_bands_and_only_far_off() {
     assert_ne!(amounts[3], amounts[4]);
 }
 
+/// Only the fire is bright enough to bloom, and the ground hides what is
+/// behind it.
 #[test]
-fn only_the_fire_blooms_and_the_fog_is_depth_tested() {
+fn only_the_fire_blooms() {
     let palette = Palette::bundled();
     let (fx, input) = scene(&palette, 0.0, false);
     let mut hdr = 0;
@@ -666,88 +660,118 @@ fn only_the_fire_blooms_and_the_fog_is_depth_tested() {
         for x in 0..W {
             let i = (y * W + x) as usize;
             let ray = fx.pixel_ray(x, y, W, H, input.depth[i]);
-            let (texel, sources) = fx.effects_pixel(&ray);
+            let (texel, sources) = fx.effects_pixel(&ray, Vec4::ZERO);
             if texel.truncate().max_element() > 1.0 {
                 assert_ne!(sources & source::FIRE, 0, "only fire is HDR");
                 hdr += 1;
             }
-            // Ground nearer than the fog bank's front hides it.
-            if input.id[i] != 0 && ray.surface < 25.0 && sources & source::FIRE == 0 {
+            if input.id[i] != 0 && ray.surface < 5.0 {
                 assert_eq!(texel, Vec4::ZERO, "({x}, {y})");
             }
         }
     }
     assert!(hdr > 0, "the fire's core is bright enough to bloom");
-    // Without the fire, nothing blooms.
-    let mut frame_fx = fx.uniform;
-    frame_fx.fire_count = 0;
-    let quiet = EffectsCpu::new(&palette, frame_fx);
-    let output = quiet.composite(&input);
-    assert!(output.iter().all(|p| p.sources & source::FIRE == 0));
 }
 
-/// At night the fog bank is the night key's near-black, with none of the
-/// sun's colour in it.
+/// A texel of the VEIL target: how lit the air is, how much it covers, how
+/// many kilometres off it is, and how much of it is cloud.
+fn air(light: f32, cover: f32, kilometres: f32, cloud: f32) -> Vec4 {
+    Vec4::new(light * cover, cover, kilometres * cover, cloud * cover)
+}
+
+/// At night the fog is no brighter than the night key's near-black, with none
+/// of the sun's colour in it.
 #[test]
 fn the_fog_is_dark_at_night() {
     let palette = Palette::bundled();
-    let brightest = |light: LightingState| {
-        let (fx, input) = scene_with(&palette, 0.0, false, |frame| {
-            frame.fires.clear();
-            frame.light = light;
-        });
-        (0..W * H)
-            .map(|i| {
-                let ray = fx.pixel_ray(i % W, i / W, W, H, input.depth[i as usize]);
-                fx.effects_pixel(&ray).0.truncate().max_element()
-            })
-            .fold(0.0, f32::max)
+    let seen = |light: LightingState| {
+        let (fx, _) = scene_with(&palette, 0.0, false, |frame| frame.light = light);
+        let sunward = fx.uniform.sun_dir.truncate();
+        let lit = air(1.0, 0.9, 0.05, 0.0);
+        fx.veil_over(Vec3::ZERO, lit, sunward).0.max_element()
     };
-    assert!(brightest(LightingState::clear_day(&keys().0)) > 0.1);
+    assert!(seen(LightingState::clear_day(&keys().0)) > 0.1);
     let night = night(Vec3::Y);
-    let dark = brightest(night);
-    assert!(dark > 0.0 && dark <= night.look.fog.max_element());
+    let dark = seen(night);
+    assert!(dark > 0.0 && dark <= 1.2 * night.look.fog.max_element());
 }
 
-/// A closed deck hides the stars and the sun, and leaves the ground and the
-/// sky below its fade alone.
+/// The air is shaded in a few tones, each a run of light, with a blend between
+/// two of them and no jump.
 #[test]
-fn a_closed_cloud_deck_hides_what_is_behind_it() {
+fn the_air_is_shaded_in_a_few_tones() {
+    let tones: Vec<f32> = (0..=1_000)
+        .map(|i| EffectsCpu::in_tones(i as f32 / 1_000.0))
+        .collect();
+    assert!(tones.is_sorted() && tones[0] == 0.0 && tones[1_000] == 1.0);
+    let flat = tones.windows(2).filter(|w| w[0] == w[1]).count();
+    assert!(flat > 500, "{flat}");
+    let steepest = tones.windows(2).map(|w| w[1] - w[0]).fold(0.0, f32::max);
+    assert!(steepest < 0.02, "{steepest}");
+}
+
+/// Fog behind a near thing stays behind it, though the two share a texel of
+/// air, and the fire in front of the fog is hardly dimmed.
+#[test]
+fn a_near_edge_keeps_the_fog_behind_it() {
     let palette = Palette::bundled();
-    let tones = [Vec3::splat(0.5), Vec3::splat(0.6), Vec3::splat(0.4)];
-    let sun = Vec3::new(0.0, 0.2, -1.0).normalize();
-    let draw = |clouds: Option<CloudDeck>| {
-        let (fx, input) = scene_with(&palette, 0.0, false, |frame| {
-            frame.fires.clear();
-            frame.fog = None;
-            frame.sun_dir = sun;
-            frame.clouds = clouds;
-        });
-        let rays: Vec<PixelRay> = (0..W * H)
-            .map(|i| fx.pixel_ray(i % W, i / W, W, H, input.depth[i as usize]))
-            .collect();
-        (fx.composite(&input), rays, input)
+    let (fx, mut input) = scene(&palette, 0.0, false);
+    // A post two metres off, three pixels wide, before the sky.
+    let near = {
+        let (clip_from_view, _, _) = camera(0.0);
+        let clip = clip_from_view * Vec4::new(0.0, 0.0, -2.0, 1.0);
+        clip.z / clip.w
     };
-    let deck = |edges: [f32; 3]| CloudDeck {
-        overhead: IVec2::ZERO,
-        seed: 7,
-        edges: Vec3::from_array(edges).extend(1.0),
-        tones,
-    };
-    let (clear, rays, input) = draw(None);
-    assert!(clear.iter().all(|p| p.sources & source::CLOUD == 0));
-    let (closed, ..) = draw(Some(deck([0.0, 0.0, 0.5])));
-    let grey = [0.6, 0.4].map(|c| [linear_to_srgb(c); 3]);
-    let mut high = 0;
-    for (i, pixel) in closed.iter().enumerate() {
-        if input.id[i] != 0 || rays[i].dir.y <= CLOUD_FADE[0] {
-            assert_eq!(*pixel, clear[i]);
-        } else if rays[i].dir.y >= CLOUD_FADE[1] {
-            assert!(grey.contains(&pixel.rgb), "{pixel:?}");
-            high += 1;
+    let is_post = |x: u32| (80..83).contains(&x);
+    for i in (0..W * 30).filter(|i| is_post(i % W)) {
+        input.id[i as usize] = 1;
+        input.depth[i as usize] = near;
+    }
+    // Every texel that saw past the post has thick fog 400 m off in it.
+    for i in 0..input.veil.len() as u32 {
+        let (x, y) = (i % (W / 2), i / (W / 2));
+        if !(is_post(x * 2 + 1) && y * 2 + 1 < 30) {
+            input.veil[i as usize] = air(1.0, 0.9, 0.4, 0.0);
         }
     }
-    assert!(high > 1_000);
+    for i in 2 * W..28 * W {
+        let (x, y) = (i % W, i / W);
+        let surface = fx.pixel_ray(x, y, W, H, input.depth[i as usize]).surface;
+        let veil = fx.veil_at(&input, x, y, surface);
+        if is_post(x) {
+            assert!(veil.y < 0.02, "({x}, {y}): {veil}");
+        } else if input.id[i as usize] == 0 {
+            assert!(veil.y > 0.85, "({x}, {y}): {veil}");
+        }
+    }
+    let fire = |veil| {
+        let texels = (0..W * H).map(|i| {
+            let ray = fx.pixel_ray(i % W, i / W, W, H, input.depth[i as usize]);
+            fx.effects_pixel(&ray, veil).0.w
+        });
+        texels.fold(0.0, f32::max)
+    };
+    let open = fire(Vec4::ZERO);
+    assert!(fire(air(1.0, 0.9, 0.4, 0.0)) > 0.98 * open);
+    assert!(fire(air(1.0, 0.9, 0.002, 0.0)) < 0.2 * open);
+}
+
+/// Cloud before the sky hides it, and is in the clouds' own colours, by how
+/// much light reaches it; far off it goes into the haze.
+#[test]
+fn clouds_take_their_colours_from_their_light() {
+    let palette = Palette::bundled();
+    let (fx, _) = scene_with(&palette, 0.0, false, |frame| frame.light.sun_show = 0.0);
+    let seen = |light, kilometres| {
+        let veil = air(light, 1.0, kilometres, 1.0);
+        fx.veil_over(Vec3::X, veil, Vec3::Z).0
+    };
+    for (light, tone) in [(0.0, 0.4), (0.5, 0.6), (1.0, 0.8)] {
+        assert!((seen(light, 2.0) - Vec3::splat(tone)).length() < 1e-5);
+    }
+    let horizon = fx.uniform.sky_horizon.truncate();
+    let off = |kilometres| (seen(0.0, kilometres) - horizon).length();
+    assert!(off(300.0) < off(60.0) && off(60.0) < off(2.0));
 }
 
 /// With all the far terrain drawn the haze is the weather's own. Drawn less

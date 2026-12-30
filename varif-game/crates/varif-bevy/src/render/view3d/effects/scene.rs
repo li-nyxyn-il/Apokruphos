@@ -57,12 +57,7 @@ pub(crate) fn update_effects_frame(
     frame: Option<ResMut<EffectsFrame>>,
     mut palette: Local<Option<Palette>>,
 ) {
-    let GroundView {
-        origin,
-        stream,
-        focus,
-        ..
-    } = ground;
+    let GroundView { origin, stream, .. } = ground;
     let FrameSetting {
         lighting,
         light,
@@ -90,7 +85,6 @@ pub(crate) fn update_effects_frame(
         Some(p)
     };
     let mut smokes = Vec::new();
-    let mut fog = None;
     if !in_strategy {
         if let Some(scene) = &scene {
             if let Some(minute) = sky.as_ref().map(|sky| sky.time.minute) {
@@ -101,10 +95,6 @@ pub(crate) fn update_effects_frame(
                 }
             }
         }
-        let feet = origin.zip(focus).and_then(|(origin, focus)| {
-            Some(feet_position(&focus, feet_height(stream?, &focus)?, origin))
-        });
-        fog = feet.and_then(|feet| low_fog(sky.as_ref()?.weather, feet));
     }
     let rows = EffectRows::new(palette);
     let rows = match &sky {
@@ -131,7 +121,6 @@ pub(crate) fn update_effects_frame(
             .as_ref()
             .map_or(lighting.sun_dir, |sky| sky.sun_dir)
             .normalize_or(Vec3::Y),
-        fog,
         fires: lights.flames().take(MAX_FIRES).collect(),
         time_step,
         sun_pos: rows.sun_pos(palette),
@@ -140,7 +129,7 @@ pub(crate) fn update_effects_frame(
         haze_amounts,
         smokes,
         light: drawn_by,
-        clouds: origin.and_then(|origin| CloudDeck::of(&clouds, origin, &drawn_by)),
+        cloud_tones: cloud_tones(&drawn_by, clouds.deck),
         moon: *file.moon.face(moon.0),
         smoke_lean: smoke_lean(sky.as_ref().and_then(|sky| sky.weather)),
     };

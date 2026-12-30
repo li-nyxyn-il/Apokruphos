@@ -44,6 +44,11 @@ pub(super) fn hash_u32(mut v: u32) -> u32 {
     v
 }
 
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 pub(super) fn max3(c: Vec3) -> f32 {
     c.max_element()
 }
@@ -77,6 +82,9 @@ pub struct CompositeInput {
     /// The STARS target, linear
     /// ([`super::super::star_pass::StarsUniform::draw`]).
     pub stars: Vec<Vec4>,
+    /// The VEIL target, half as wide and as high
+    /// ([`super::super::volumes`]).
+    pub veil: Vec<Vec4>,
 }
 
 /// One composited pixel: its sRGB colour, whether any effect covered it,
@@ -275,31 +283,6 @@ impl EffectsCpu {
         )
     }
 
-    fn fog_over(&self, ray: &PixelRay) -> Vec4 {
-        let u = &self.uniform;
-        if u.fog_max.w < 0.5 {
-            return Vec4::ZERO;
-        }
-        let (lo, hi) = (u.fog_min.truncate(), u.fog_max.truncate());
-        let (t0, t1) = Self::box_span(ray, lo, hi);
-        if t1 <= t0 {
-            return Vec4::ZERO;
-        }
-        let dt = (t1 - t0) / MARCH_STEPS as f32;
-        let mut depth = 0.0;
-        for i in 0..MARCH_STEPS {
-            let p = ray.origin + ray.dir * (t0 + (i as f32 + 0.5) * dt);
-            let up = ((p.y - lo.y) / (hi.y - lo.y).max(1e-3)).clamp(0.0, 1.0);
-            depth += u.fog_min.w * (1.0 - up) * dt;
-        }
-        let alpha = 1.0 - (-depth).exp();
-        let colour = u
-            .fog_colour
-            .truncate()
-            .lerp(self.sun_colour(), FOG_SUN_TINT * u.fog_colour.w);
-        (colour * alpha).extend(alpha)
-    }
-
     fn fire_noise(&self, cell: IVec3) -> f32 {
         let h = hash_u32(
             (cell.x as u32).wrapping_mul(73_856_093)
@@ -403,44 +386,43 @@ impl EffectsCpu {
         (colour * alpha).extend(alpha)
     }
 
-    /// One EFFECTS texel, premultiplied, with its [`source`] bits.
-    pub fn effects_pixel(&self, ray: &PixelRay) -> (Vec4, u8) {
+    /// How much is seen of something `far` along a ray through the air of
+    /// `veil`.
+    fn seen_through(veil: Vec4, far: f32) -> f32 {
+        if veil.y <= 0.0 {
+            return 1.0;
+        }
+        let middle = veil.z / veil.y * 1_000.0;
+        1.0 - veil.y * (far / (2.0 * middle)).clamp(0.0, 1.0)
+    }
+
+    /// One EFFECTS texel through the air of `veil`, premultiplied, with its
+    /// [`source`] bits.
+    pub fn effects_pixel(&self, ray: &PixelRay, veil: Vec4) -> (Vec4, u8) {
         let u = &self.uniform;
         let over = |front: Vec4, back: Vec4| front + back * (1.0 - front.w);
-        let mut out = self.fog_over(ray);
-        let mut sources = if out.w > 0.0 {
-            source::HAZE | source::SUN
-        } else {
-            0
+        let (mut out, mut sources) = (Vec4::ZERO, 0);
+        let mut nearest = NO_SURFACE;
+        let mut near = |at: Vec4| {
+            nearest = nearest.min((at.truncate() - ray.origin).dot(ray.dir).max(0.0));
         };
-        let fog_start = Self::box_span(ray, u.fog_min.truncate(), u.fog_max.truncate()).0;
         for (k, spot) in u.fires.iter().enumerate().take(u.fire_count as usize) {
+            near(*spot);
             let fire = self.fire_over(ray, k);
-            if fire.w <= 0.0 {
-                continue;
+            if fire.w > 0.0 {
+                sources |= source::FIRE;
+                out = over(out, fire);
             }
-            sources |= source::FIRE;
-            let to_fire = (spot.truncate() - ray.origin).dot(ray.dir);
-            out = if to_fire < fog_start {
-                over(fire, out)
-            } else {
-                over(out, fire)
-            };
         }
         for (k, top) in u.smokes.iter().enumerate().take(u.smoke_count as usize) {
+            near(*top);
             let smoke = self.smoke_over(ray, k);
-            if smoke.w <= 0.0 {
-                continue;
+            if smoke.w > 0.0 {
+                sources |= source::SMOKE | source::HAZE | source::SUN;
+                out = over(out, smoke);
             }
-            sources |= source::SMOKE | source::HAZE | source::SUN;
-            let to_smoke = (top.truncate() - ray.origin).dot(ray.dir);
-            out = if to_smoke < fog_start {
-                over(smoke, out)
-            } else {
-                over(out, smoke)
-            };
         }
-        (out, sources)
+        (out * Self::seen_through(veil, nearest), sources)
     }
 
     /// The sky along `dir`, with its [`source`] bits.
@@ -484,25 +466,77 @@ impl EffectsCpu {
         (lit.lerp(disc, cover * shows), true)
     }
 
-    /// The sky `base` with the cloud deck in front of it along `ray`, and
-    /// whether a cloud is there.
-    pub fn clouds_over(&self, base: Vec3, ray: &PixelRay) -> (Vec3, bool) {
+    /// The air at pixel `(x, y)` of `input`, as `veil_at` in the shader.
+    pub fn veil_at(&self, input: &CompositeInput, x: u32, y: u32, surface: f32) -> Vec4 {
+        let (w, h) = (input.width, input.height);
+        let last = UVec2::new(w, h).map(|side| side.div_ceil(2)).as_ivec2() - 1;
+        let at = (Vec2::new(x as f32, y as f32) - 1.0) * 0.5;
+        let (low, part) = (at.floor().as_ivec2(), at - at.floor());
+        let doublings = |far: f32| far.clamp(0.1, 300_000.0).log2();
+        let (mut sum, mut weights, mut alike) = (Vec4::ZERO, 0.0, 0.0f32);
+        for i in 0..4 {
+            let step = IVec2::new(i & 1, i >> 1);
+            let texel = (low + step).clamp(IVec2::ZERO, last).as_uvec2();
+            let p = (texel * 2 + 1).min(UVec2::new(w, h) - 1);
+            let there = self.pixel_ray(p.x, p.y, w, h, input.depth[(p.y * w + p.x) as usize]);
+            let off = (doublings(there.surface) - doublings(surface)) / VEIL_NEAR;
+            let near = 1.0 / (1.0 + off.powi(4));
+            let side = |part: f32, step: i32| if step == 0 { 1.0 - part } else { part };
+            let weight = side(part.x, step.x) * side(part.y, step.y) * near + 1e-5;
+            sum += input.veil[(texel.y as i32 * (last.x + 1) + texel.x as i32) as usize] * weight;
+            weights += weight;
+            alike = alike.max(near);
+        }
+        let veil = sum / weights;
+        if veil.y <= 0.0 {
+            return Vec4::ZERO;
+        }
+        let middle = veil.z / veil.y * 1_000.0;
+        let before = (surface / (2.0 * middle)).clamp(0.0, 1.0);
+        veil * (before + (1.0 - before) * alike)
+    }
+
+    /// `x`, 0 to 1, in a few tones with soft edges.
+    pub(super) fn in_tones(x: f32) -> f32 {
+        let steps = x.clamp(0.0, 1.0) * (VEIL_TONES - 1.0);
+        let half = VEIL_BLEND * 0.5;
+        (steps.floor() + smoothstep(0.5 - half, 0.5 + half, steps.fract())) / (VEIL_TONES - 1.0)
+    }
+
+    fn haze_before(&self, distance: f32) -> f32 {
         let u = &self.uniform;
-        let [from, to] = CLOUD_FADE;
-        let shows = ((ray.dir.y - from) / (to - from)).clamp(0.0, 1.0);
-        if u.cloud_edges.w < 0.5 || shows <= 0.0 {
-            return (base, false);
+        (0..4).fold(0.0, |amount, i| {
+            let edge = u.haze_bands[i];
+            let t = smoothstep(edge * 0.6, edge * 1.6, distance);
+            amount + (u.haze_amounts[i] - amount) * t
+        })
+    }
+
+    /// `base`, seen along `dir`, with the fog and the clouds of `veil` over
+    /// it, and its [`source`] bits.
+    pub fn veil_over(&self, base: Vec3, veil: Vec4, dir: Vec3) -> (Vec3, u8) {
+        let u = &self.uniform;
+        if veil.y <= 0.002 {
+            return (base, 0);
         }
-        let across = Vec2::new(ray.origin.x, ray.origin.z) + cloud_reach(ray.dir);
-        let at = (across * TERRAIN_TEXELS_PER_METRE).floor().as_ivec2() + u.cloud_at.xy();
-        match cloud_level(at, u.cloud_at.z as u32, u.cloud_edges.truncate()) {
-            0 => (base, false),
-            level => {
-                let cover = if level == 1 { CLOUD_THIN } else { 1.0 };
-                let tone = u.cloud_tones[level - 1].truncate();
-                (base.lerp(tone, cover * shows), true)
-            }
-        }
+        let light = Self::in_tones(veil.x / veil.y);
+        let cloudy = (veil.w / veil.y).clamp(0.0, 1.0);
+        let sun = self.sun_colour() * u.fog_colour.w;
+        let toward_sun = dir.dot(u.sun_dir.truncate()).max(0.0);
+        let glow = toward_sun.powf(12.0) * (1.0 - veil.y * 0.8) * VEIL_SUN_GLOW;
+        let [dark, body, lit] = u.cloud_tones.map(|tone| tone.truncate());
+        let dark = dark.lerp(body, (light * 2.0).clamp(0.0, 1.0));
+        let cloud = dark.lerp(lit, (light * 2.0 - 1.0).clamp(0.0, 1.0));
+        let air = u.fog_colour.truncate();
+        let fog = air.lerp(self.sun_colour(), FOG_SUN_TINT * u.fog_colour.w) * (0.6 + 0.6 * light);
+        let colour = fog.lerp(cloud, cloudy) + sun * glow;
+        let hazy = self.haze_before(veil.z / veil.y * 1_000.0)
+            * cloudy
+            * (1.0 - HAZE_IS_LOW * smoothstep(0.0, 0.5, dir.y));
+        let colour = colour.lerp(air.lerp(u.sky_horizon.truncate(), 0.75), hazy);
+        let sources = if cloudy < 1.0 { source::HAZE } else { 0 }
+            | if cloudy > 0.0 { source::CLOUD } else { 0 };
+        (base.lerp(colour, veil.y.clamp(0.0, 1.0)), sources)
     }
 
     /// Haze over `surface` at `distance` along `dir`, with its [`source`]
@@ -542,7 +576,12 @@ impl EffectsCpu {
             .flat_map(|y| (0..w).map(move |x| (x, y)))
             .map(|(x, y)| self.pixel_ray(x, y, w, h, input.depth[(y * w + x) as usize]))
             .collect();
-        let effects: Vec<(Vec4, u8)> = rays.iter().map(|ray| self.effects_pixel(ray)).collect();
+        let veils: Vec<Vec4> = (rays.iter().enumerate())
+            .map(|(i, ray)| self.veil_at(input, i as u32 % w, i as u32 / w, ray.surface))
+            .collect();
+        let effects: Vec<(Vec4, u8)> = (rays.iter().zip(&veils))
+            .map(|(ray, veil)| self.effects_pixel(ray, *veil))
+            .collect();
         let mut out = Vec::with_capacity(rays.len());
         for y in 0..h as i32 {
             for x in 0..w as i32 {
@@ -555,15 +594,14 @@ impl EffectsCpu {
                     let (sky, sources) = self.sky(ray.dir);
                     let (sky, star) = self.stars_over(sky, input.stars[i], ray.dir);
                     let sky = self.moon_rim_over(sky, [x, y], [w, h], ray.dir);
-                    let (sky, cloud) = self.clouds_over(sky, ray);
                     let star = if star { source::STAR } else { 0 };
-                    let cloud = if cloud { source::CLOUD } else { 0 };
-                    (sky, sources | star | cloud)
+                    (sky, sources | star)
                 } else {
                     let surface = Vec3::from_array(surface_rgb.map(srgb_to_linear));
                     self.haze(surface, ray.surface, ray.dir)
                 };
-                sources |= base_sources;
+                let (base, veil_sources) = self.veil_over(base, veils[i], ray.dir);
+                sources |= base_sources | veil_sources;
                 let colour = fit_range(base * (1.0 - fx.w) + fx.truncate());
                 let covered = sources != 0;
                 let rgb = if covered {

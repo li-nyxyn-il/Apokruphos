@@ -24,9 +24,12 @@
 //! sliding the canvas inside its guard.
 //!
 //! Step 48 adds effects and the composite ([`effects`]): the sky dome,
-//! distance haze, low fog and a fire drawn into the EFFECTS target, and
+//! distance haze and a fire drawn into the EFFECTS target, and
 //! a composite after the outlines that lays them over the surfaces, every
 //! colour bound to a palette ramp (D19).
+//!
+//! Fog, clouds and rain are volumes ([`volumes`]): marched through at half the
+//! canvas's size, laid on its pixels, and shaded there by the composite.
 //!
 //! The playtest of 16 Dec adds mouse look and the game's own cursor
 //! ([`look`]): click the world to look round with the mouse, Esc or C for
@@ -99,6 +102,7 @@ pub mod time_lapse;
 pub mod town_kit;
 pub mod town_labels;
 pub mod townsfolk;
+pub mod volumes;
 pub mod woods;
 
 use bevy::light::PointLightShadowMap;
@@ -264,6 +268,7 @@ impl Plugin for View3dPlugin {
                         surface::sync_surface_uniform,
                         effects::place_effects_scene,
                         (
+                            volumes::move_the_air,
                             effects::update_effects_frame,
                             rainfall::update_rainfall,
                             constellations::update_night_layout,
@@ -324,6 +329,7 @@ impl Plugin for View3dPlugin {
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
         effects::build_effects_passes(app);
+        volumes::build_volumes(app);
         rainfall::build_rainfall(app);
         star_pass::build_star_pass(app);
     }
