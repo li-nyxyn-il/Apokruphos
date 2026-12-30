@@ -16,7 +16,7 @@ use std::sync::Arc;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{
-    back_to_the_road, travel_across, travel_toward, Bubble, BubbleError, Crossed, PlaceId,
+    back_to_the_road, travel_across, travel_toward, Bubble, BubbleError, Crossed, Event, PlaceId,
     World as VarifWorld, WorldCell, WorldGen,
 };
 
@@ -33,16 +33,13 @@ use super::GameSet;
 use crate::render::view3d::ground::built_in_ground;
 use crate::render::view3d::rig::CameraRig;
 use crate::render::view3d::stargaze::Stargaze;
+use crate::settings::Settings;
 use crate::View;
 
 /// Walking speed on the generated ground with the keyboard, in cells per
 /// second (3 cells/s = 6 m/s, matching spec §2.3).
 /// PLACEHOLDER.
 pub const WALK_CELLS_PER_SECOND: f32 = 3.0;
-
-/// Sprint multiplier when holding Shift while walking on the ground.
-/// PLACEHOLDER.
-pub const WALK_SPRINT: f32 = 2.0;
 
 /// The generated world (`WorldGen`) for the active [`WorldGeneration`], shared
 /// between [`LevelPlugin`] (for [`Bubble`] drop-in / stepping / pull-out) and
@@ -190,50 +187,57 @@ pub struct FreeWalk {
     /// Game time walked and not yet paid, in quarter-seconds: what rounding
     /// each step's cost to whole quarters left over.
     owed: f32,
-    /// A step sent and not yet seen.
-    pending: Option<Pending>,
+    /// The steps sent and not yet seen, in order.
+    pending: Vec<Pending>,
     /// The cell the last refused step went to.
     blocked: Option<WorldCell>,
 }
 
-/// A step [`FreeWalk`] sent to the core: the cell, the offset there, and
-/// what is still owed once it is paid.
+/// A step [`FreeWalk`] sent to the core: the cell, and how the walk stands in
+/// it once it is taken, up to the edge that the step after it crosses.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pending {
     to: WorldCell,
     offset: Vec2,
     owed: f32,
+    walked: f32,
 }
 
+/// The most the walk moves at once in [`FreeWalk::stride`], in cells.
+const STRIDE: f32 = 0.25;
+
 impl FreeWalk {
-    /// Catches up with the party's cell after the core has had the step:
-    /// taken, refused, or the party moved some other way.
+    /// Catches up with the party's cell after the core has had the steps:
+    /// taken, refused from one of them on, or the party moved some other way.
     pub fn settle(&mut self, party: WorldCell) {
-        let pending = self.pending.take();
-        match (self.cell, pending) {
-            (_, Some(step)) if step.to == party => {
-                self.cell = Some(step.to);
-                self.offset = step.offset;
-                self.owed = step.owed;
-                self.walked = 0.0;
-                self.blocked = None;
-            }
-            (Some(here), Some(step)) if here == party => {
-                if step.to.x != here.x {
-                    self.offset.x = self.offset.x.clamp(-FREE_WALK_EDGE, FREE_WALK_EDGE);
-                }
-                if step.to.y != here.y {
-                    self.offset.y = self.offset.y.clamp(-FREE_WALK_EDGE, FREE_WALK_EDGE);
-                }
-                self.blocked = Some(step.to);
-            }
-            (here, _) if here != Some(party) => {
+        let pending = std::mem::take(&mut self.pending);
+        // How many of the steps it took.
+        let taken = match pending.iter().rposition(|step| step.to == party) {
+            Some(last) => last + 1,
+            None if self.cell == Some(party) => 0,
+            None => {
                 *self = FreeWalk {
                     cell: Some(party),
                     ..default()
-                }
+                };
+                return;
             }
-            _ => {}
+        };
+        if let Some(step) = taken.checked_sub(1).map(|last| pending[last]) {
+            self.cell = Some(step.to);
+            self.offset = step.offset;
+            self.owed = step.owed;
+            self.walked = step.walked;
+            self.blocked = None;
+        }
+        if let Some(refused) = pending.get(taken) {
+            if refused.to.x != party.x {
+                self.offset.x = self.offset.x.clamp(-FREE_WALK_EDGE, FREE_WALK_EDGE);
+            }
+            if refused.to.y != party.y {
+                self.offset.y = self.offset.y.clamp(-FREE_WALK_EDGE, FREE_WALK_EDGE);
+            }
+            self.blocked = Some(refused.to);
         }
     }
 
@@ -283,26 +287,93 @@ impl FreeWalk {
             }
             None => (None, 0.0),
         };
-        self.pending = Some(Pending {
+        self.pending = vec![Pending {
             to,
             offset: (next - way.as_vec2()).clamp(Vec2::splat(-0.5), Vec2::splat(0.5)),
             owed,
-        });
+            walked: 0.0,
+        }];
         Some((to, quarters))
+    }
+
+    /// Walks `far` cells, over as many cell edges as that crosses, and gives
+    /// the steps for the core as [`FreeWalk::advance`] does. `steer` says
+    /// where to from a cell and an offset in it, as the way there in cells,
+    /// or `None` to stand.
+    ///
+    /// The walk goes on as if every step were taken. [`FreeWalk::settle`]
+    /// puts it back to the last one that was.
+    pub fn stride(
+        &mut self,
+        far: f32,
+        mut steer: impl FnMut(WorldCell, Vec2) -> Option<Vec2>,
+        cost: impl Fn(WorldCell) -> Option<u32>,
+    ) -> Vec<(WorldCell, Option<u32>)> {
+        let mut ahead = self.clone();
+        ahead.pending.clear();
+        let mut steps = Vec::new();
+        let mut pending: Vec<Pending> = Vec::new();
+        let mut left = far;
+        while left > 1e-4 {
+            let Some((way, there)) = ahead
+                .cell
+                .and_then(|cell| steer(cell, ahead.offset))
+                .and_then(|way| Some((way.try_normalize()?, way.length())))
+            else {
+                break;
+            };
+            // Over one edge at a time, in the order they come.
+            let edge = |at: f32, way: f32| match way == 0.0 {
+                true => f32::INFINITY,
+                false => ((0.5 * way.signum() - at) / way).max(0.0) + 1e-3,
+            };
+            let next = edge(ahead.offset.x, way.x).min(edge(ahead.offset.y, way.y));
+            let on = left.min(there).min(STRIDE).min(next);
+            left -= on;
+            let step = ahead.advance(way * on, &cost);
+            // What the steps before this one lead to, if this one is refused.
+            match pending.last_mut() {
+                Some(last) => {
+                    last.offset = ahead.offset;
+                    last.owed = ahead.owed;
+                    last.walked = ahead.walked;
+                }
+                None => {
+                    *self = FreeWalk {
+                        way: self.way,
+                        ..ahead.clone()
+                    }
+                }
+            }
+            if let Some(step) = step {
+                steps.push(step);
+                pending.push(ahead.pending[0]);
+                ahead.settle(step.0);
+            }
+        }
+        self.pending = pending;
+        steps
+    }
+
+    /// The cell that the last step was refused to, while the party still
+    /// stands against it.
+    pub fn held_by(&self) -> Option<WorldCell> {
+        self.blocked
     }
 
     /// The offset in `party`'s cell that a step just taken there leads to,
     /// on the frame before [`FreeWalk::settle`] moves the walk there.
     pub fn stepping_to(&self, party: WorldCell) -> Option<Vec2> {
         self.pending
-            .filter(|step| step.to == party)
+            .iter()
+            .rfind(|step| step.to == party)
             .map(|step| step.offset)
     }
 
     /// Back to the cell's centre, as a fight wants.
     pub fn centre(&mut self) {
         self.offset = Vec2::ZERO;
-        self.pending = None;
+        self.pending.clear();
     }
 }
 
@@ -321,6 +392,7 @@ impl Plugin for LevelPlugin {
             .init_resource::<super::save::Autosaves>()
             .add_message::<super::save::SaveAction>()
             .init_resource::<FreeWalk>()
+            .init_resource::<super::auto_walk::AutoWalk>()
             .add_message::<LevelAction>()
             .add_systems(
                 Startup,
@@ -351,6 +423,14 @@ impl Plugin for LevelPlugin {
                 Update,
                 read_level_keys
                     .in_set(GameSet::Input)
+                    .before(perform_actions)
+                    .run_if(resource_exists::<GameWorld>),
+            )
+            .add_systems(
+                Update,
+                super::auto_walk::walk_the_way
+                    .in_set(GameSet::Input)
+                    .after(read_level_keys)
                     .before(perform_actions)
                     .run_if(resource_exists::<GameWorld>),
             )
@@ -482,15 +562,15 @@ fn ground_new_fights(
 
 /// Where the game stands, as [`read_level_keys`] reads it.
 #[derive(SystemParam)]
-struct LevelState<'w> {
-    view: Option<Res<'w, View>>,
-    mode: Option<Res<'w, State<Mode>>>,
-    game: Res<'w, GameWorld>,
-    queue: Option<Res<'w, PlaybackQueue>>,
-    bubble: Res<'w, ActiveBubble>,
-    ground: Option<Res<'w, WorldGround>>,
-    map_open: Option<Res<'w, MapOpen>>,
-    pages: OpenPages<'w>,
+pub(super) struct LevelState<'w> {
+    pub view: Option<Res<'w, View>>,
+    pub mode: Option<Res<'w, State<Mode>>>,
+    pub game: Res<'w, GameWorld>,
+    pub queue: Option<Res<'w, PlaybackQueue>>,
+    pub bubble: Res<'w, ActiveBubble>,
+    pub ground: Option<Res<'w, WorldGround>>,
+    pub map_open: Option<Res<'w, MapOpen>>,
+    pub pages: OpenPages<'w>,
 }
 
 /// Reads level-switching and ground-walking keys in `View::ThreeD`:
@@ -500,13 +580,20 @@ struct LevelState<'w> {
 /// - `Space`: skip playback (`HudAction::Skip`) while playback is busy without a card.
 /// - `WASD` / arrows (while dropped in): walk freely along the camera heading
 ///   ([`FreeWalk`]), sending the core a step at each cell crossed. While a
-///   camp's outline shows, they shift it instead ([`CampPlan`]).
+///   camp's outline shows, they shift it instead ([`CampPlan`]). With Shift the
+///   party goes at the pace the player has set ([`Settings::walk_pace`]).
+/// - `R`: walk the way to what is picked on the map, or stop
+///   ([`HudAction::AutoWalk`]). `-` and `=` set the pace.
 fn read_level_keys(
     state: LevelState,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     time: Res<Time>,
     (rig, gaze): (Option<Res<CameraRig>>, Option<Res<Stargaze>>),
-    (mut walk, plan): (ResMut<FreeWalk>, Option<ResMut<CampPlan>>),
+    (mut walk, plan, settings): (
+        ResMut<FreeWalk>,
+        Option<ResMut<CampPlan>>,
+        Option<Res<Settings>>,
+    ),
     mut hud_actions: MessageWriter<HudAction>,
     mut level_actions: MessageWriter<LevelAction>,
 ) {
@@ -557,6 +644,10 @@ fn read_level_keys(
     if busy {
         return;
     }
+    if bubble.is_dropped_in() && keys.just_pressed(KeyCode::KeyR) && !pages.any() {
+        hud_actions.write(HudAction::AutoWalk);
+        return;
+    }
 
     // A party reading the map stands still: the walking keys pan it. An open page has Esc.
     if bubble.is_dropped_in() && map_open.is_some_and(|open| open.0) {
@@ -581,6 +672,13 @@ fn read_level_keys(
         return;
     }
 
+    if keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
+        hud_actions.write(HudAction::SlowerWalk);
+    }
+    if keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
+        hud_actions.write(HudAction::FasterWalk);
+    }
+
     let forward = f32::from(
         i8::from(keys.any_pressed([KeyCode::KeyW, KeyCode::ArrowUp]))
             - i8::from(keys.any_pressed([KeyCode::KeyS, KeyCode::ArrowDown])),
@@ -594,28 +692,40 @@ fn read_level_keys(
         return;
     };
     let sprint = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    let rate = WALK_CELLS_PER_SECOND * if sprint { WALK_SPRINT } else { 1.0 };
-    let motion = way * rate * time.delta_secs();
+    let pace = settings.as_deref().copied().unwrap_or_default().walk_pace();
+    let rate = WALK_CELLS_PER_SECOND * if sprint { pace as f32 } else { 1.0 };
+    let far = rate * time.delta_secs();
     if let Some(mut plan) = plan.filter(|plan| plan.is_showing()) {
-        plan.shift(motion);
+        plan.shift(way * far);
         return;
     }
     walk.way = Some(way);
-    let active = bubble.0.as_ref();
-    let cost = |cell| {
-        active
-            .zip(ground.as_deref())
-            .and_then(|(active, ground)| active.step_cost(&ground.gen, cell))
-    };
-    match walk.advance(motion, cost) {
-        Some((to, Some(quarters))) => {
-            level_actions.write(LevelAction::StepPaying(to, quarters));
-        }
-        Some((to, None)) => {
-            level_actions.write(LevelAction::Step(to));
-        }
-        None => {}
-    }
+    let steps = walk.stride(
+        far,
+        |_, _| Some(way * far),
+        price(&bubble, ground.as_deref()),
+    );
+    send(steps, &mut level_actions);
+}
+
+/// What a step onto a cell of the bubble costs ([`Bubble::step_cost`]).
+pub(super) fn price<'a>(
+    bubble: &'a ActiveBubble,
+    ground: Option<&'a WorldGround>,
+) -> impl Fn(WorldCell) -> Option<u32> + 'a {
+    let known = bubble.0.as_ref().zip(ground);
+    move |cell| known.and_then(|(bubble, ground)| bubble.step_cost(&ground.gen, cell))
+}
+
+/// Asks for the steps of a walk.
+pub(super) fn send(
+    steps: Vec<(WorldCell, Option<u32>)>,
+    level_actions: &mut MessageWriter<LevelAction>,
+) {
+    level_actions.write_batch(steps.into_iter().map(|(to, quarters)| match quarters {
+        Some(quarters) => LevelAction::StepPaying(to, quarters),
+        None => LevelAction::Step(to),
+    }));
 }
 
 /// Ensures [`WorldGround`] exists for the active [`WorldGeneration`] whenever
@@ -845,6 +955,9 @@ fn apply_level_actions(
     }
 
     let watched = watching.as_ref().is_some_and(|watching| watching.wanted);
+    // Something stopped the party on one of the steps it took this frame, and
+    // the rest of them start from where it is not.
+    let mut held_up = false;
     for action in actions.read() {
         match *action {
             LevelAction::DropIn => {
@@ -999,7 +1112,7 @@ fn apply_level_actions(
                 }
             }
             LevelAction::Step(_) | LevelAction::StepPaying(..) => {
-                if busy {
+                if busy || held_up {
                     continue;
                 }
                 let Some(active) = bubble.0.as_mut() else {
@@ -1012,12 +1125,21 @@ fn apply_level_actions(
                 };
                 match active.step_paying(&mut game.0, &ground.gen, to, quarters) {
                     Ok(ev) => {
+                        held_up = active.party != to
+                            || ev.iter().any(|event| {
+                                matches!(
+                                    event,
+                                    Event::RoadEncounter { .. } | Event::FightBegan { .. }
+                                )
+                            });
                         events.write_batch(ev.into_iter().map(CoreEvent));
                     }
                     Err(BubbleError::Refused(err)) => {
+                        held_up = true;
                         refused.write(CommandRefused(err));
                     }
                     Err(err) => {
+                        held_up = true;
                         if let Some(note) = note.as_mut() {
                             note.0 = Some(format!("{err}."));
                         }
