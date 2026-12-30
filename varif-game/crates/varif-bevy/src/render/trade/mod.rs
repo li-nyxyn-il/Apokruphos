@@ -17,7 +17,6 @@ use std::collections::BTreeMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use varif_core::combat::Weapon;
 use varif_core::text::person_name;
 use varif_core::trade::{regard_words, DEAL_MINUTES};
 use varif_core::{
@@ -307,7 +306,7 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
                 ),
                 trade_book()
                     .good(&ware.good)
-                    .and_then(|good| good.item.weapon()),
+                    .and_then(|good| good.item.weapon_words()),
             ),
             deal: Some((
                 Way::Buy,
@@ -377,7 +376,7 @@ fn worn(world: &VarifWorld, who: Option<PersonId>) -> Option<Worn> {
             .map(|(slot, item)| Row {
                 item: item.name.clone(),
                 name: item.name.clone(),
-                note: with_weapon(slot.name().to_string(), item.weapon()),
+                note: with_weapon(slot.name().to_string(), item.weapon_words()),
                 slot: Some(slot),
                 ..Row::default()
             })
@@ -390,9 +389,9 @@ fn worn(world: &VarifWorld, who: Option<PersonId>) -> Option<Worn> {
     })
 }
 
-fn with_weapon(note: String, weapon: Option<Weapon>) -> String {
+fn with_weapon(note: String, weapon: Option<String>) -> String {
     match weapon {
-        Some(weapon) => format!("{note}. {}", weapon.words()),
+        Some(weapon) => format!("{note}. {weapon}"),
         None => note,
     }
 }

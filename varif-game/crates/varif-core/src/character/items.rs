@@ -301,8 +301,8 @@ pub struct Equipped {
 /// One stack in an inventory.
 ///
 /// `count` is how many are carried, and it is the only field a rule spends.
-/// Durability and rarity are stored for later. Two supplies of the
-/// same [`ItemType`] are one stack. Two goods are one stack when the name matches.
+/// Two supplies of the same [`ItemType`] are one stack. Two goods are one
+/// stack when the name matches, and weapons when they are as worn too.
 /// Effects are stored on the stack and saved with it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
@@ -319,11 +319,13 @@ pub struct Item {
     pub value: u32,
     /// How many are carried. Spending takes from this.
     pub count: u32,
-    /// How much use one of the stack has left.
+    /// How much use one of the stack has left. For a weapon, the hits it can
+    /// still land before it is worn out ([`Item::condition`]); nothing else
+    /// wears.
     #[serde(default = "supply_durability")]
     pub durability: u32,
     /// How rare one of the stack is. Food, water, wood and copper start at
-    /// [`Rarity::Basic`]. Nothing reads this yet.
+    /// [`Rarity::Basic`]. A weapon's is its tier ([`crate::arms`]).
     #[serde(default)]
     pub rarity: Rarity,
     /// The only slot this item fits. `None` means it cannot be equipped.
@@ -395,9 +397,15 @@ impl Item {
         }
     }
 
-    /// Supplies stack by type. Goods stack by name. A story item never
-    /// stacks with an ordinary one, so neither takes on the other's rules.
+    /// The same kind of thing, and weapons only when they are as worn as
+    /// each other, so that a fresh one never makes a worn one whole.
     pub(crate) fn stacks_with(&self, other: &Item) -> bool {
+        self.is_kind_of(other) && (self.durability == other.durability || self.weapon().is_none())
+    }
+
+    /// Supplies are alike by type and goods by name. A story item is never
+    /// like an ordinary one, so neither takes on the other's rules.
+    pub(crate) fn is_kind_of(&self, other: &Item) -> bool {
         if self.story != other.story {
             return false;
         }

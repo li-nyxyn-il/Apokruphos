@@ -179,6 +179,11 @@ pub enum CombatEvent {
     Dismounted {
         actor: ActorKey,
     },
+    /// The weapon in `actor`'s hand took its last sound hit: it does half
+    /// the damage from now on ([`super::Weapon::worn_out`]).
+    WeaponWornOut {
+        actor: ActorKey,
+    },
     /// A strike landed on nothing (combat spec 4.8).
     StrikeWhiffed {
         attacker: ActorKey,

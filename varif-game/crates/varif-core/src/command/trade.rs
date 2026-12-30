@@ -4,8 +4,8 @@ use super::*;
 use crate::mob::{mob, Animal};
 use crate::stable::Wagon;
 use crate::trade::{
-    asking_price, is_coin, paying_price, regard_percent, trade_book, Merchant, Offer, PackLine,
-    PlacePrice, ShutWhy, StableGood, Stall, TradeView, Ware, DEAL_MINUTES, STALLS_OPEN,
+    asking_price, is_coin, paying_price, regard_percent, trade_book, Good, Merchant, Offer,
+    PackLine, PlacePrice, ShutWhy, StableGood, Stall, TradeView, Ware, DEAL_MINUTES, STALLS_OPEN,
     STALLS_SHUT,
 };
 
@@ -14,6 +14,12 @@ use crate::trade::{
 fn hurt_price(price: u32, animal: &Animal) -> u32 {
     let full = mob(&animal.mob).map_or(1, |def| def.health.max(1));
     let left = animal.condition.health.min(full);
+    (u64::from(price) * u64::from(left) / u64::from(full)) as u32
+}
+
+/// What a weapon worn to `condition` brings, when a new one would bring
+/// `price`.
+fn worn_price(price: u32, (left, full): (u32, u32)) -> u32 {
     (u64::from(price) * u64::from(left) / u64::from(full)) as u32
 }
 
@@ -160,7 +166,13 @@ impl World {
                 let dealt_in = book
                     .good_of(item)
                     .filter(|good| open.merchant.stock.contains_key(&good.key));
-                match dealt_in.and_then(|good| Some((good, open.prices(&good.key)?.1))) {
+                // All of one kind at the price of the most worn, which is the
+                // first to go.
+                let price = |good: &Good| {
+                    let (_, pays) = open.prices(&good.key)?;
+                    Some(worn_price(pays, self.worst_condition(good)))
+                };
+                match dealt_in.and_then(|good| Some((good, price(good)?))) {
                     None => Offer::DoesNotDealIn,
                     Some((_, 0)) => Offer::NotWorthACopper,
                     Some((good, price)) => Offer::Pays {
@@ -325,6 +337,7 @@ impl World {
                 return Err(CommandError::NotCarrying(good.label.clone()));
             }
             let (_, price) = open.prices(key).expect("the good was checked");
+            let price = worn_price(price, self.worst_condition(good));
             if price == 0 {
                 return Err(CommandError::NotWorthACopper(key.clone()));
             }
@@ -356,7 +369,7 @@ impl World {
                 open.stall.add(key, *count);
                 continue;
             }
-            self.take_from_party(*count, |item| good.is(item));
+            self.take_worn_first(*count, |item| good.is(item));
             open.stall.add(key, *count);
         }
         let (_, consumed) = self.party_pays(paid);

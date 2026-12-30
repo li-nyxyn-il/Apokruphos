@@ -47,6 +47,7 @@ fn wielding(sheet: &mut Character, class: WeaponClass) {
             reach: RangeBand::Engaged,
             kind: DamageKind::Cut,
             class,
+            hit: 0,
         }),
     });
     let slot = EquipSlot::MainHand;

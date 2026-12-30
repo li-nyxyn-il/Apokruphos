@@ -122,10 +122,10 @@ pub(super) fn items_tab(
     ui.strong("Give a weapon");
     ui.horizontal_wrapped(|ui| {
         for good in &trade_book().goods {
-            let Some(weapon) = good.item.weapon() else {
+            let Some(weapon) = good.item.weapon_words() else {
                 continue;
             };
-            let button = ui.button(&good.label).on_hover_text(weapon.words());
+            let button = ui.button(&good.label).on_hover_text(weapon);
             if button.clicked() {
                 debug(
                     out,

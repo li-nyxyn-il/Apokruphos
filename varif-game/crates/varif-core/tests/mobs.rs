@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use varif_core::combat::{
     plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, Fate, Fight,
-    FightCause, FightGrid, Outcome, ReasonTag, Side, Standing, Struck, FOES,
+    FightCause, FightGrid, Outcome, ReasonTag, Side, Standing, Struck, Weapon, FOES,
 };
 use varif_core::{
     load_world, mob, mobs, Command, CommandError, Event, MobId, Offend, Patron, Temperament, World,
@@ -383,6 +383,7 @@ fn wolves_that_beat_the_party_leave_the_player_alive() {
             .get_mut(&key)
             .unwrap();
         f.health = 1;
+        f.weapon = Weapon::FISTS;
     }
     let events = play_out(&mut world);
     assert!(world.fight.is_none());

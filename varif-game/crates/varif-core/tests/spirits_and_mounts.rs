@@ -27,6 +27,7 @@ const SWORD: Weapon = Weapon {
     reach: RangeBand::Engaged,
     kind: DamageKind::Cut,
     class: varif_core::combat::WeaponClass::Blade,
+    hit: 0,
 };
 
 fn person(key: ActorKey, side: u8, x: i32) -> Combatant {

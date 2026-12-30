@@ -3,9 +3,9 @@
 //! writing the result back.
 
 use super::{
-    pick_fate, plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant,
-    DefeatTable, Fate, Fight, FightGrid, Mount, MountState, Outcome, Plan, Side, SidePlans,
-    Standing, Wound, DEFAULT_MORALE, MAX_MORALE,
+    follow_through, pick_fate, plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent,
+    Combatant, DefeatTable, Fate, Fight, FightGrid, Mount, MountState, Outcome, Plan, Side,
+    SidePlans, Standing, Wound, DEFAULT_MORALE, MAX_MORALE,
 };
 use crate::captivity::CaptorKind;
 use crate::character::{Item, ItemType};
@@ -438,14 +438,15 @@ impl World {
     /// See [`crate::Command::SubmitPlans`].
     pub(crate) fn submit_plans(
         &mut self,
-        plans: BTreeMap<ActorKey, Plan>,
+        mut plans: BTreeMap<ActorKey, Plan>,
     ) -> Result<Vec<Event>, CommandError> {
         let active = self.fight.as_ref().ok_or(CommandError::NoFight)?;
-        for key in plans.keys() {
-            let side = active.fight.fighter(*key).map(|f| f.side);
-            if side != Some(Side::PARTY) {
+        for (key, plan) in &mut plans {
+            let fighter = active.fight.fighter(*key);
+            let Some(fighter) = fighter.filter(|f| f.side == Side::PARTY) else {
                 return Err(CommandError::NotYourFighter(*key));
-            }
+            };
+            plan.orders = follow_through(fighter, &plan.orders);
         }
         self.play_round(plans, SidePlans::default())
     }

@@ -38,22 +38,60 @@
         (key: "cloak", label: "Common cloak", item: (name: "Common Cloak", type: Goods, weight: 1, value: 60, count: 1, slot: Back)),
         (key: "tunic", label: "Common tunic", item: (name: "Common Tunic", type: Goods, weight: 1, value: 60, count: 1, slot: Body)),
 
-        // Weapons. PLACEHOLDER: the set and every number, until Casimir has
-        // his own; the kinds are those the manuscript names. A hit deals from
-        // `min` to `max`, less about 5 on someone unhurt, and bare hands deal 1
-        // to 4. `class` is the skill it is wielded with. A bow reaches Far and
-        // everything else Engaged; arrows are not counted. Who carries what
-        // is in data/arms.ron. The Four Swords wait for Casimir.
-        (key: "staff", label: "Trail staff", item: (name: "Trail Staff", type: Goods, weight: 1, value: 20, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 6, max: 12, reach: Engaged, kind: Blunt, class: Brawl)))])),
-        (key: "club", label: "Club", item: (name: "Club", type: Goods, weight: 3, value: 10, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 7, max: 15, reach: Engaged, kind: Blunt, class: Brawl)))])),
-        (key: "knife", label: "Trail knife", item: (name: "Trail Knife", type: Goods, weight: 1, value: 20, count: 1, slot: OffHand, effects: [(kind: Equipment, payload: Weapon((min: 6, max: 11, reach: Engaged, kind: Cut, class: Blade)))])),
-        (key: "dagger", label: "Dagger", item: (name: "Dagger", type: Goods, weight: 1, value: 40, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 7, max: 13, reach: Engaged, kind: Pierce, class: Blade)))])),
-        (key: "hatchet", label: "Hatchet", item: (name: "Hatchet", type: Goods, weight: 2, value: 30, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 6, max: 17, reach: Engaged, kind: Cut, class: Blade)))])),
-        (key: "sword", label: "Sword", item: (name: "Sword", type: Goods, weight: 3, value: 160, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 10, max: 20, reach: Engaged, kind: Cut, class: Blade)))])),
-        (key: "hunting-spear", label: "Hunting spear", item: (name: "Hunting Spear", type: Goods, weight: 3, value: 40, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 8, max: 15, reach: Engaged, kind: Pierce, class: Spear)))])),
-        (key: "war-spear", label: "War spear", item: (name: "War Spear", type: Goods, weight: 4, value: 100, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 11, max: 18, reach: Engaged, kind: Pierce, class: Spear)))])),
-        (key: "hunting-bow", label: "Hunting bow", item: (name: "Hunting Bow", type: Goods, weight: 2, value: 60, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 7, max: 13, reach: Far, kind: Pierce, class: Bow)))])),
-        (key: "war-bow", label: "War bow", item: (name: "War Bow", type: Goods, weight: 3, value: 140, count: 1, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 9, max: 17, reach: Far, kind: Pierce, class: Bow)))])),
+        // Weapons (Casimir, 29 Dec 2026): nine kinds, each in four tiers, and
+        // the rarer a tier the more it costs, the harder it hits and the longer
+        // it lasts. `arm` is the kind, `rarity` the tier. PLACEHOLDER: every
+        // number. Crude does 80% of the common one's damage, fine 125% and
+        // masterwork 160%; they cost two fifths, two and a half times and eight
+        // times as much; and each lasts twice as many hits as the one below.
+        // A hit deals from `min` to `max`, less about 5 on someone unhurt, and
+        // bare hands deal 1 to 4. `hit` is added to the chance to hit, 60 in 100
+        // between equals. `class` is the skill it is wielded with. A bow reaches
+        // Far and everything else Engaged; arrows are not counted.
+        // `durability` is how many hits it lands before it is worn out. Who
+        // carries what is in data/arms.ron.
+        (key: "staff", label: "Trail staff", arm: "staff", item: (name: "Trail Staff", type: Goods, weight: 1, value: 20, count: 1, durability: 120, rarity: Basic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 8, max: 14, reach: Engaged, kind: Blunt, class: Brawl, hit: 10)))])),
+        (key: "knife", label: "Trail knife", arm: "knife", item: (name: "Trail Knife", type: Goods, weight: 1, value: 20, count: 1, durability: 120, rarity: Basic, slot: OffHand, effects: [(kind: Equipment, payload: Weapon((min: 7, max: 12, reach: Engaged, kind: Cut, class: Blade, hit: 15)))])),
+        (key: "crude-dagger", label: "Crude dagger", arm: "dagger", item: (name: "Crude Dagger", type: Goods, weight: 1, value: 16, count: 1, durability: 60, rarity: Basic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 6, max: 11, reach: Engaged, kind: Pierce, class: Blade, hit: 15)))])),
+        (key: "dagger", label: "Dagger", arm: "dagger", item: (name: "Dagger", type: Goods, weight: 1, value: 40, count: 1, durability: 120, rarity: Common, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 8, max: 14, reach: Engaged, kind: Pierce, class: Blade, hit: 15)))])),
+        (key: "fine-dagger", label: "Fine dagger", arm: "dagger", item: (name: "Fine Dagger", type: Goods, weight: 1, value: 100, count: 1, durability: 240, rarity: Notable, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 10, max: 18, reach: Engaged, kind: Pierce, class: Blade, hit: 15)))])),
+        (key: "masterwork-dagger", label: "Masterwork dagger", arm: "dagger", item: (name: "Masterwork Dagger", type: Goods, weight: 1, value: 320, count: 1, durability: 480, rarity: Great, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 13, max: 22, reach: Engaged, kind: Pierce, class: Blade, hit: 15)))])),
+        (key: "crude-sword", label: "Crude sword", arm: "sword", item: (name: "Crude Sword", type: Goods, weight: 3, value: 64, count: 1, durability: 60, rarity: Basic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 8, max: 16, reach: Engaged, kind: Cut, class: Blade, hit: 10)))])),
+        (key: "sword", label: "Sword", arm: "sword", item: (name: "Sword", type: Goods, weight: 3, value: 160, count: 1, durability: 120, rarity: Common, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 10, max: 20, reach: Engaged, kind: Cut, class: Blade, hit: 10)))])),
+        (key: "fine-sword", label: "Fine sword", arm: "sword", item: (name: "Fine Sword", type: Goods, weight: 3, value: 400, count: 1, durability: 240, rarity: Notable, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 13, max: 25, reach: Engaged, kind: Cut, class: Blade, hit: 10)))])),
+        (key: "masterwork-sword", label: "Masterwork sword", arm: "sword", item: (name: "Masterwork Sword", type: Goods, weight: 3, value: 1280, count: 1, durability: 480, rarity: Great, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 16, max: 32, reach: Engaged, kind: Cut, class: Blade, hit: 10)))])),
+        (key: "crude-saber", label: "Crude saber", arm: "saber", item: (name: "Crude Saber", type: Goods, weight: 3, value: 72, count: 1, durability: 60, rarity: Basic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 10, max: 18, reach: Engaged, kind: Cut, class: Blade, hit: 5)))])),
+        (key: "saber", label: "Saber", arm: "saber", item: (name: "Saber", type: Goods, weight: 3, value: 180, count: 1, durability: 120, rarity: Common, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 12, max: 22, reach: Engaged, kind: Cut, class: Blade, hit: 5)))])),
+        (key: "fine-saber", label: "Fine saber", arm: "saber", item: (name: "Fine Saber", type: Goods, weight: 3, value: 450, count: 1, durability: 240, rarity: Notable, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 15, max: 28, reach: Engaged, kind: Cut, class: Blade, hit: 5)))])),
+        (key: "masterwork-saber", label: "Masterwork saber", arm: "saber", item: (name: "Masterwork Saber", type: Goods, weight: 3, value: 1440, count: 1, durability: 480, rarity: Great, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 19, max: 35, reach: Engaged, kind: Cut, class: Blade, hit: 5)))])),
+        (key: "crude-spear", label: "Crude spear", arm: "spear", item: (name: "Crude Spear", type: Goods, weight: 4, value: 40, count: 1, durability: 60, rarity: Basic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 9, max: 14, reach: Engaged, kind: Pierce, class: Spear, hit: 10)))])),
+        (key: "spear", label: "Spear", arm: "spear", item: (name: "Spear", type: Goods, weight: 4, value: 100, count: 1, durability: 120, rarity: Common, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 11, max: 18, reach: Engaged, kind: Pierce, class: Spear, hit: 10)))])),
+        (key: "fine-spear", label: "Fine spear", arm: "spear", item: (name: "Fine Spear", type: Goods, weight: 4, value: 250, count: 1, durability: 240, rarity: Notable, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 14, max: 23, reach: Engaged, kind: Pierce, class: Spear, hit: 10)))])),
+        (key: "masterwork-spear", label: "Masterwork spear", arm: "spear", item: (name: "Masterwork Spear", type: Goods, weight: 4, value: 800, count: 1, durability: 480, rarity: Great, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 18, max: 29, reach: Engaged, kind: Pierce, class: Spear, hit: 10)))])),
+        (key: "crude-pike", label: "Crude pike", arm: "pike", item: (name: "Crude Pike", type: Goods, weight: 6, value: 48, count: 1, durability: 60, rarity: Basic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 11, max: 17, reach: Engaged, kind: Pierce, class: Spear)))])),
+        (key: "pike", label: "Pike", arm: "pike", item: (name: "Pike", type: Goods, weight: 6, value: 120, count: 1, durability: 120, rarity: Common, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 14, max: 21, reach: Engaged, kind: Pierce, class: Spear)))])),
+        (key: "fine-pike", label: "Fine pike", arm: "pike", item: (name: "Fine Pike", type: Goods, weight: 6, value: 300, count: 1, durability: 240, rarity: Notable, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 18, max: 26, reach: Engaged, kind: Pierce, class: Spear)))])),
+        (key: "masterwork-pike", label: "Masterwork pike", arm: "pike", item: (name: "Masterwork Pike", type: Goods, weight: 6, value: 960, count: 1, durability: 480, rarity: Great, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 22, max: 34, reach: Engaged, kind: Pierce, class: Spear)))])),
+        (key: "crude-axe", label: "Crude axe", arm: "axe", item: (name: "Crude Axe", type: Goods, weight: 4, value: 40, count: 1, durability: 60, rarity: Basic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 7, max: 20, reach: Engaged, kind: Cut, class: Blade)))])),
+        (key: "axe", label: "Axe", arm: "axe", item: (name: "Axe", type: Goods, weight: 4, value: 100, count: 1, durability: 120, rarity: Common, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 9, max: 25, reach: Engaged, kind: Cut, class: Blade)))])),
+        (key: "fine-axe", label: "Fine axe", arm: "axe", item: (name: "Fine Axe", type: Goods, weight: 4, value: 250, count: 1, durability: 240, rarity: Notable, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 11, max: 31, reach: Engaged, kind: Cut, class: Blade)))])),
+        (key: "masterwork-axe", label: "Masterwork axe", arm: "axe", item: (name: "Masterwork Axe", type: Goods, weight: 4, value: 800, count: 1, durability: 480, rarity: Great, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 14, max: 40, reach: Engaged, kind: Cut, class: Blade)))])),
+        (key: "crude-short-bow", label: "Crude short bow", arm: "short-bow", item: (name: "Crude Short Bow", type: Goods, weight: 2, value: 36, count: 1, durability: 60, rarity: Basic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 6, max: 10, reach: Far, kind: Pierce, class: Bow)))])),
+        (key: "short-bow", label: "Short bow", arm: "short-bow", item: (name: "Short Bow", type: Goods, weight: 2, value: 90, count: 1, durability: 120, rarity: Common, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 7, max: 13, reach: Far, kind: Pierce, class: Bow)))])),
+        (key: "fine-short-bow", label: "Fine short bow", arm: "short-bow", item: (name: "Fine Short Bow", type: Goods, weight: 2, value: 225, count: 1, durability: 240, rarity: Notable, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 9, max: 16, reach: Far, kind: Pierce, class: Bow)))])),
+        (key: "masterwork-short-bow", label: "Masterwork short bow", arm: "short-bow", item: (name: "Masterwork Short Bow", type: Goods, weight: 2, value: 720, count: 1, durability: 480, rarity: Great, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 11, max: 21, reach: Far, kind: Pierce, class: Bow)))])),
+        (key: "crude-long-bow", label: "Crude long bow", arm: "long-bow", item: (name: "Crude Long Bow", type: Goods, weight: 3, value: 56, count: 1, durability: 60, rarity: Basic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 7, max: 14, reach: Far, kind: Pierce, class: Bow)))])),
+        (key: "long-bow", label: "Long bow", arm: "long-bow", item: (name: "Long Bow", type: Goods, weight: 3, value: 140, count: 1, durability: 120, rarity: Common, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 9, max: 17, reach: Far, kind: Pierce, class: Bow)))])),
+        (key: "fine-long-bow", label: "Fine long bow", arm: "long-bow", item: (name: "Fine Long Bow", type: Goods, weight: 3, value: 350, count: 1, durability: 240, rarity: Notable, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 11, max: 21, reach: Far, kind: Pierce, class: Bow)))])),
+        (key: "masterwork-long-bow", label: "Masterwork long bow", arm: "long-bow", item: (name: "Masterwork Long Bow", type: Goods, weight: 3, value: 1120, count: 1, durability: 480, rarity: Great, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 14, max: 27, reach: Far, kind: Pierce, class: Bow)))])),
+        (key: "crude-club", label: "Crude club", arm: "club", item: (name: "Crude Club", type: Goods, weight: 3, value: 6, count: 1, durability: 60, rarity: Basic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 6, max: 12, reach: Engaged, kind: Blunt, class: Brawl, hit: 10)))])),
+        (key: "club", label: "Club", arm: "club", item: (name: "Club", type: Goods, weight: 3, value: 16, count: 1, durability: 120, rarity: Common, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 8, max: 15, reach: Engaged, kind: Blunt, class: Brawl, hit: 10)))])),
+        (key: "fine-club", label: "Fine club", arm: "club", item: (name: "Fine Club", type: Goods, weight: 3, value: 40, count: 1, durability: 240, rarity: Notable, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 10, max: 19, reach: Engaged, kind: Blunt, class: Brawl, hit: 10)))])),
+        (key: "masterwork-club", label: "Masterwork club", arm: "club", item: (name: "Masterwork Club", type: Goods, weight: 3, value: 128, count: 1, durability: 480, rarity: Great, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 13, max: 24, reach: Engaged, kind: Blunt, class: Brawl, hit: 10)))])),
+        // Niaviopti: a curved saber of white gold, with an orange glow at the
+        // pommel. PLACEHOLDER: its numbers. No stall sells it and nobody has
+        // it yet; the dev menu gives it.
+        (key: "niaviopti", label: "Niaviopti", item: (name: "Niaviopti", type: Goods, weight: 3, value: 16000, count: 1, durability: 2000, rarity: Mythic, slot: MainHand, effects: [(kind: Equipment, payload: Weapon((min: 24, max: 44, reach: Engaged, kind: Cut, class: Blade, hit: 15)))])),
 
         // What stables sell: it goes in nobody's pack, so it has no weight.
         // Prices are from the design page (300, 150 and 500).
@@ -81,7 +119,8 @@
     // Who trades. `stall` is the key of the site they sell at, in whatever
     // place they are; without one they sell wherever they are met. `stock` is what they deal in, with how many a full
     // stall holds; 0 is something they buy and do not usually have. `purse`
-    // is the copper a full purse holds. Food, water, wood and tents are
+    // is the copper a full purse holds. The rarer a weapon, the fewer stalls
+    // have one, and the rest buy it. Food, water, wood and tents are
     // stocked for a company of four, and wagons and oxen for one that needs a
     // single wagon; there is more of them for a larger one
     // (Merchant::stocked_for).
@@ -113,7 +152,15 @@
         // PLACEHOLDER: made with gen-npcs, until Casimir names who trades here.
         (person: "merchant-maphlia-landyn", stall: "market", purse: 200, stock: {
             "ration": 20, "water": 20, "firewood": 20, "tent": 4, "corn": 10, "metal": 2, "timber": 0,
-            "club": 1, "dagger": 1, "hatchet": 1, "hunting-spear": 1, "hunting-bow": 1, "sword": 0, "war-spear": 0, "war-bow": 0,
+            "crude-dagger": 2, "dagger": 1, "fine-dagger": 0, "masterwork-dagger": 0,
+            "crude-sword": 1, "sword": 0, "fine-sword": 0, "masterwork-sword": 0,
+            "crude-saber": 1, "saber": 0, "fine-saber": 0, "masterwork-saber": 0,
+            "crude-spear": 1, "spear": 1, "fine-spear": 0, "masterwork-spear": 0,
+            "crude-pike": 1, "pike": 0, "fine-pike": 0, "masterwork-pike": 0,
+            "crude-axe": 1, "axe": 1, "fine-axe": 0, "masterwork-axe": 0,
+            "crude-short-bow": 1, "short-bow": 1, "fine-short-bow": 0, "masterwork-short-bow": 0,
+            "crude-long-bow": 1, "long-bow": 0, "fine-long-bow": 0, "masterwork-long-bow": 0,
+            "crude-club": 2, "club": 1, "fine-club": 0, "masterwork-club": 0,
             "shoes": 2, "breeches": 2, "gloves": 2, "hood": 2, "roll": 2, "cloak": 1, "tunic": 1,
             "bracers": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0,
             "star-chart": 1,
@@ -121,14 +168,30 @@
         // PLACEHOLDER: made with gen-npcs, until Casimir names who trades here.
         (person: "merchant-maphlia-vylynel", stall: "market", purse: 200, stock: {
             "ration": 20, "water": 20, "firewood": 20, "tent": 4, "corn": 20, "furs": 2, "peppers": 2, "salt": 6,
-            "club": 2, "dagger": 1, "hatchet": 2, "hunting-spear": 2, "hunting-bow": 1, "sword": 1, "war-spear": 0, "war-bow": 0,
+            "crude-dagger": 1, "dagger": 1, "fine-dagger": 1, "masterwork-dagger": 0,
+            "crude-sword": 1, "sword": 1, "fine-sword": 1, "masterwork-sword": 0,
+            "crude-saber": 1, "saber": 1, "fine-saber": 0, "masterwork-saber": 0,
+            "crude-spear": 2, "spear": 1, "fine-spear": 1, "masterwork-spear": 0,
+            "crude-pike": 1, "pike": 1, "fine-pike": 0, "masterwork-pike": 0,
+            "crude-axe": 1, "axe": 1, "fine-axe": 0, "masterwork-axe": 0,
+            "crude-short-bow": 1, "short-bow": 1, "fine-short-bow": 0, "masterwork-short-bow": 0,
+            "crude-long-bow": 1, "long-bow": 1, "fine-long-bow": 0, "masterwork-long-bow": 0,
+            "crude-club": 2, "club": 1, "fine-club": 0, "masterwork-club": 0,
             "shoes": 2, "gloves": 2, "staff": 2, "knife": 2, "cloak": 1, "tunic": 1,
             "breeches": 0, "bracers": 0, "hood": 0, "roll": 0, "torc": 0, "coat": 0, "robes": 0,
             "star-chart": 1,
         }),
         (person: "syla", stall: "market", purse: 200, stock: {
             "ration": 20, "water": 20, "firewood": 20, "tent": 4, "timber": 2, "metal": 6, "furs": 2, "salt": 4, "peppers": 1,
-            "club": 1, "dagger": 2, "hatchet": 2, "hunting-spear": 1, "hunting-bow": 1, "sword": 2, "war-spear": 2, "war-bow": 1,
+            "crude-dagger": 0, "dagger": 2, "fine-dagger": 1, "masterwork-dagger": 0,
+            "crude-sword": 0, "sword": 2, "fine-sword": 1, "masterwork-sword": 0,
+            "crude-saber": 0, "saber": 1, "fine-saber": 1, "masterwork-saber": 1,
+            "crude-spear": 0, "spear": 2, "fine-spear": 1, "masterwork-spear": 0,
+            "crude-pike": 0, "pike": 1, "fine-pike": 1, "masterwork-pike": 0,
+            "crude-axe": 0, "axe": 1, "fine-axe": 1, "masterwork-axe": 0,
+            "crude-short-bow": 0, "short-bow": 1, "fine-short-bow": 1, "masterwork-short-bow": 0,
+            "crude-long-bow": 0, "long-bow": 1, "fine-long-bow": 1, "masterwork-long-bow": 1,
+            "crude-club": 0, "club": 1, "fine-club": 1, "masterwork-club": 0,
             "shoes": 2, "hood": 2, "gloves": 2, "cloak": 2,
             "breeches": 0, "bracers": 0, "roll": 0, "staff": 0, "knife": 0, "torc": 0, "coat": 0, "robes": 0, "tunic": 0,
             "star-chart": 1,
