@@ -98,6 +98,7 @@ pub(super) fn describe_world_and_travel(
         CommandError::OnAnErrand(id) => write!(f, "person {} is out on an errand", id.0),
         CommandError::DoesNotHunt(id) => write!(f, "person {} does not hunt", id.0),
         CommandError::NobodySent => write!(f, "nobody was named to be sent"),
+        CommandError::NobodyOut => write!(f, "nobody is out on an errand"),
         CommandError::NoErrand(id) => write!(f, "person {} is on no such errand", id.0),
         CommandError::NoRoomInPacks => write!(f, "the party can carry no more"),
         CommandError::FlasksFull => write!(f, "every flask is full"),

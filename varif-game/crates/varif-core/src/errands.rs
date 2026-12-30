@@ -11,8 +11,9 @@
 //! - **How long.** At least [`SHORTEST_MINUTES`] of the game's time, and by
 //!   chance longer, a hunt the likeliest ([`Task::longer_chance`]): it is
 //!   real work (Casimir, 30 Dec 2026). Whatever moves the game's clock counts:
-//!   walking, travelling, making camp, sleeping. Standing still in the
-//!   turn-based clock does not.
+//!   walking, travelling, making camp, sleeping, and in real time standing
+//!   still too. Standing still in the turn-based clock does not, so the
+//!   player can wait for them ([`Command::WaitForErrand`]).
 //! - **What is seen of it.** They run out and, once they are done, run in
 //!   again at [`RUN_CELLS_PER_SECOND`], counted on [`World::idle_clock`],
 //!   which also runs while the turn-based clock waits. They find the party
@@ -34,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use crate::bubble::{Bubble, WorldGen};
 use crate::captivity::CaptiveOption;
 use crate::chunk::{cell_walkable, cells_join, WATER};
-use crate::command::{Command, CommandError, Event};
+use crate::command::{AdvanceKind, Command, CommandError, Event};
 use crate::dialogue::{Action, Choice, Condition};
 use crate::evening::RoadAhead;
 use crate::gather::{gather_book, Gathered, Supply};
@@ -346,6 +347,25 @@ impl World {
             && self.errands.iter().any(|e| self.next_of(e).is_some())
     }
 
+    /// Whom [`Command::WaitForErrand`] waits for: the next to be done.
+    fn next_to_be_done(&self) -> Option<&Errand> {
+        let now = self.absolute_minute();
+        let busy = self.errands.iter().filter(|errand| errand.done > now);
+        busy.min_by_key(|errand| errand.done)
+    }
+
+    /// [`Command::WaitForErrand`]. They run in once it is over.
+    pub(crate) fn wait_for_errand(&mut self) -> Result<Vec<Event>, CommandError> {
+        let errand = self.next_to_be_done().ok_or(CommandError::NobodyOut)?;
+        let people = errand.people.clone();
+        let minutes = errand.done - self.absolute_minute();
+        let moved = self.advance(minutes as u32, AdvanceKind::Pass);
+        let minutes = moved.minutes;
+        let mut events = vec![Event::WaitedFor { people, minutes }];
+        events.extend(moved.events);
+        Ok(events)
+    }
+
     /// Everyone who is done with their errand comes back with what they
     /// found, or comes in sight first. Run after every command, and by
     /// [`Command::MeetErrands`].
@@ -499,21 +519,35 @@ impl World {
         self.errands.iter().map(line).collect()
     }
 
-    /// The company page's choices: to send the five, or the rest, as one.
+    /// The company page's choices: to wait for whoever is out, and to send
+    /// the five, or the rest, as one.
     pub(crate) fn errand_options(
         &self,
         going: &[PersonId],
         company: &[PersonId],
     ) -> Vec<CaptiveOption> {
+        let wait = self.next_to_be_done().map(|errand| {
+            let names = self.names_text(&errand.people);
+            let is = if errand.people.len() == 1 {
+                "is"
+            } else {
+                "are"
+            };
+            CaptiveOption {
+                label: format!("Wait here until {names} {is} back"),
+                command: Command::WaitForErrand,
+                why_not: None,
+            }
+        });
+        let mut options: Vec<CaptiveOption> = wait.into_iter().collect();
         if !self.in_the_wild() {
-            return Vec::new();
+            return options;
         }
         let rest: Vec<PersonId> = company
             .iter()
             .copied()
             .filter(|id| !going.contains(id))
             .collect();
-        let mut options = Vec::new();
         for (whom, group) in [("those who go with you", going), ("the rest", &rest)] {
             for task in Task::ALL {
                 let mut people = group.to_vec();

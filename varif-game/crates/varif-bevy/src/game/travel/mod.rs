@@ -910,8 +910,13 @@ fn close_pages(
     (mut journal, mut pylgrym): (ResMut<JournalOpen>, ResMut<PylgrymOpen>),
     mut pack: ResMut<PackOpen>,
     mut settings: ResMut<SettingsOpen>,
-    mut party: ResMut<PartyPageOpen>,
+    (mut party, mut events): (ResMut<PartyPageOpen>, MessageReader<CoreEvent>),
 ) {
+    let waited = |CoreEvent(event): &CoreEvent| matches!(event, Event::WaitedFor { .. });
+    if events.read().filter(|event| waited(event)).count() > 0 {
+        // The clock stands still behind a page, and they are to run in.
+        party.0 = None;
+    }
     let busy = queue.is_some_and(|queue| queue.0.busy());
     let free = may_read(&game.0, mode.as_deref().map(State::get), busy);
     if journal.0 && !free {
@@ -961,6 +966,7 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::Scouted { .. }
             | Event::GoingChosen { .. }
             | Event::SentOut { .. }
+            | Event::WaitedFor { .. }
             | Event::CameBack { .. }
             | Event::LeaguestoneReached { .. }
             | Event::CampedAtLeaguestone

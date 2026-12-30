@@ -358,3 +358,61 @@ fn an_errand_takes_half_an_hour_or_longer() {
     let takes = world.errands[0].done - world.errands[0].set_out;
     assert_eq!(wait_minutes(&mut world).1, takes);
 }
+
+/// The player can wait where they are until the next of them are done, in
+/// either clock.
+#[test]
+fn the_player_waits_here_until_they_are_back() {
+    let wait_here = |world: &World| {
+        let page = world.company_page().unwrap();
+        let mut choices = page.choices.into_iter();
+        choices.find(|choice| choice.command == Command::WaitForErrand)
+    };
+    for mode in [TimeMode::TurnBased, TimeMode::RealTime] {
+        let mut world = on_the_road(3, 40);
+        world.apply(Command::SetTimeMode { mode }).unwrap();
+        assert_eq!(wait_here(&world), None);
+        assert_eq!(
+            world.apply(Command::WaitForErrand),
+            Err(CommandError::NobodyOut)
+        );
+        let gen = ground(&world);
+        for one in followers(&world) {
+            send_over(&mut world, &gen, vec![one], Task::Forage);
+        }
+        world.errands[0].done += 7;
+        let first = world.errands.iter().min_by_key(|e| e.done).unwrap().clone();
+        let choice = wait_here(&world).expect("there is someone to wait for");
+        assert!(choice.label.starts_with("Wait here until"));
+        let events = world.apply(choice.command).unwrap();
+        assert_eq!(world.absolute_minute(), first.done);
+        assert!(events.contains(&Event::WaitedFor {
+            people: first.people.clone(),
+            minutes: (first.done - first.set_out) as u32,
+        }));
+        // They are seen to run in, and the other is still out.
+        let in_sight = |world: &World| world.errand_of(first.people[0]).map(|e| e.in_sight);
+        assert!(matches!(in_sight(&world), Some(Some(_))));
+        match mode {
+            TimeMode::TurnBased => world.let_idle(20),
+            TimeMode::RealTime => drop(world.advance_seconds(20)),
+        }
+        world.apply(Command::MeetErrands).unwrap();
+        assert_eq!(in_sight(&world), None);
+        assert_eq!(world.errands.len(), 1);
+    }
+}
+
+/// In real time they come back to a player who stands still.
+#[test]
+fn in_real_time_they_come_back_while_the_player_stands_still() {
+    let mut world = on_the_road(2, 40);
+    let gen = ground(&world);
+    let people = followers(&world);
+    send_over(&mut world, &gen, people, Task::Hunt);
+    let stood = (world.journey, world.party_pos);
+    let takes = world.errands[0].done - world.errands[0].set_out;
+    let (_, gone) = wait_minutes(&mut world);
+    assert!((takes..takes + 2).contains(&gone), "{gone} of {takes}");
+    assert_eq!((world.journey, world.party_pos), stood);
+}

@@ -152,6 +152,7 @@ pub fn event_line(world: &World, event: &Event) -> String {
         | Event::Scouted { .. }
         | Event::GoingChosen { .. }
         | Event::SentOut { .. }
+        | Event::WaitedFor { .. }
         | Event::CameBack { .. }
         | Event::LeaguestoneReached { .. }
         | Event::CampedAtLeaguestone

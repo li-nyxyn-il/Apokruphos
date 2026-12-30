@@ -985,6 +985,12 @@ pub enum Event {
         people: Vec<PersonId>,
         task: crate::errands::Task,
     },
+    /// The party waited `minutes` for `people`, who are on an errand. Less
+    /// than they needed when something came up.
+    WaitedFor {
+        people: Vec<PersonId>,
+        minutes: u32,
+    },
     /// They are back, with what they brought and what they saw.
     CameBack {
         people: Vec<PersonId>,

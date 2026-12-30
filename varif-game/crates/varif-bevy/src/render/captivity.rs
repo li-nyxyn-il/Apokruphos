@@ -589,6 +589,30 @@ mod tests {
         assert_eq!(panels(&mut app), 0);
     }
 
+    /// Whoever waits for those on an errand sees them come: the page is put
+    /// away, as the clock stands still behind it.
+    #[test]
+    fn waiting_for_an_errand_puts_the_company_page_away() {
+        let mut world = first_leg();
+        let falls = world.find_place("falls").unwrap();
+        let time = varif_core::GameMinutes::from_hours(1);
+        world.apply(Command::Travel { to: falls, time }).unwrap();
+        let donold = world.person_by_key("donold").unwrap();
+        let mut app = game(world);
+        app.world_mut().write_message(HudAction::Company);
+        run(&mut app, 3);
+        let task = varif_core::Task::Scout;
+        let people = vec![donold];
+        let sends = Command::SendOut { people, task };
+        assert!(!open(&mut app).contains(&Command::WaitForErrand));
+        tap(&mut app, |button| button.0 == sends);
+        assert_eq!(panels(&mut app), 1, "there may be more to send");
+        let before = self::world(&app).absolute_minute();
+        tap(&mut app, |button| button.0 == Command::WaitForErrand);
+        assert!(self::world(&app).absolute_minute() >= before + 30);
+        assert_eq!(panels(&mut app), 0);
+    }
+
     /// The evening in camp has a page too, where the player says who does
     /// what. It stays up from one choice to the next.
     #[test]
