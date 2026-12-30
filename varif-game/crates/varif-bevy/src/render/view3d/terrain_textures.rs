@@ -39,8 +39,7 @@ const EMBEDDED_TEXTURES: &[EmbeddedTexture] =
 
 /// The parsed built-in [`TerrainTextures`] mapping.
 pub fn bundled_terrain_textures() -> TerrainTextures {
-    parse_terrain_textures(TERRAIN_TEXTURES_RON)
-        .expect("the built-in terrain_textures.ron reads")
+    parse_terrain_textures(TERRAIN_TEXTURES_RON).expect("the built-in terrain_textures.ron reads")
 }
 
 /// GPU texture arrays and per-layer metadata bound to [`super::surface::PixelBase`].

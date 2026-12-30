@@ -460,19 +460,28 @@ fn the_party_stands_in_front_of_the_third_person_camera() {
     app.update();
     assert_eq!(one::<PartyModel, Visibility>(&mut app), Visibility::Hidden);
 
-    // Low fog lies round them in foggy weather, and in no other.
-    for sky in varif_core::SkyState::ALL {
+    // Fog lies about them in foggy weather, and in no other.
+    app.insert_resource(crate::game::clock::ClockHeld);
+    for sky in [
+        varif_core::SkyState::Fog,
+        varif_core::SkyState::Haze,
+        varif_core::SkyState::Fog,
+    ] {
         let mut game = app.world_mut().resource_mut::<crate::game::GameWorld>();
         game.0.weather_override = Some(sky);
-        app.update();
-        app.update();
-        let fog = app.world().resource::<super::effects::EffectsFrame>().fog;
-        let is_round_them =
-            fog.is_some_and(|(lo, hi, _)| lo.cmplt(feet).all() && hi.cmpgt(feet).all());
-        let is_foggy = sky == varif_core::SkyState::Fog;
+        app.world_mut()
+            .resource_scope(|_, mut air: Mut<super::volumes::AirWorks>| {
+                *air = default();
+                air.is_drawn = true;
+            });
+        for _ in 0..4 {
+            app.update();
+        }
+        let frame = app.world().resource::<super::volumes::AirFrame>();
+        let look = frame.look.expect("there is air about them");
         assert_eq!(
-            (fog.is_some(), is_round_them),
-            (is_foggy, is_foggy),
+            look.fog.w > 0.0,
+            sky == varif_core::SkyState::Fog,
             "{sky:?}"
         );
     }

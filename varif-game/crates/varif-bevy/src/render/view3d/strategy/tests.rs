@@ -564,8 +564,9 @@ fn explore_and_strategy_modes_round_trip_cleanly() {
         .resource::<super::super::effects::EffectsFrame>();
     assert!(fx.fires.is_empty());
     assert!(fx.smokes.is_empty());
-    assert!(fx.fog.is_none());
     assert!(fx.haze_bands.iter().all(|&b| b >= 1e8));
+    let air = app.world().resource::<super::super::volumes::AirFrame>();
+    assert!(air.look.is_none());
 
     // Close strategy map via ToggleMap: returns cleanly to perspective explore.
     app.world_mut().write_message(HudAction::ToggleMap);

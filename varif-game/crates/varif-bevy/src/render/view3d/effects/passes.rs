@@ -106,12 +106,19 @@ pub(super) fn init_effects_pipelines(
     let shader: Handle<Shader> = asset_server.load(format!("embedded://{EFFECTS_SHADER_PATH}"));
     let effects_layout = BindGroupLayoutDescriptor::new(
         "pixel_vista_effects_layout",
-        &BindGroupLayoutEntries::sequential(
+        &BindGroupLayoutEntries::with_indices(
             ShaderStages::FRAGMENT,
             (
-                uniform_buffer::<EffectsUniform>(false),
-                texture_2d(TextureSampleType::Float { filterable: false }),
-                texture_2d(TextureSampleType::Depth),
+                (0, uniform_buffer::<EffectsUniform>(false)),
+                (
+                    1,
+                    texture_2d(TextureSampleType::Float { filterable: false }),
+                ),
+                (2, texture_2d(TextureSampleType::Depth)),
+                (
+                    7,
+                    texture_2d(TextureSampleType::Float { filterable: false }),
+                ),
             ),
         ),
     );
@@ -124,6 +131,7 @@ pub(super) fn init_effects_pipelines(
                 texture_2d(TextureSampleType::Float { filterable: false }),
                 texture_2d(TextureSampleType::Depth),
                 texture_2d(TextureSampleType::Uint),
+                texture_2d(TextureSampleType::Float { filterable: false }),
                 texture_2d(TextureSampleType::Float { filterable: false }),
                 texture_2d(TextureSampleType::Float { filterable: false }),
                 texture_2d(TextureSampleType::Float { filterable: false }),
@@ -200,8 +208,9 @@ pub(super) fn effects_pass(
     let Some(depth) = prepass.depth_only_view() else {
         return;
     };
-    let (Some(effects), Some(ramps)) = (
+    let (Some(effects), Some(veil), Some(ramps)) = (
         gpu_images.get(&targets.effects),
+        gpu_images.get(&targets.veil),
         gpu_images.get(&palette_gpu.ramps),
     ) else {
         return;
@@ -218,7 +227,12 @@ pub(super) fn effects_pass(
     let bind_group = ctx.render_device().create_bind_group(
         "pixel_vista_effects_bind_group",
         &pipeline_cache.get_bind_group_layout(&pipelines.effects_layout),
-        &BindGroupEntries::sequential((uniform, &ramps.texture_view, depth)),
+        &BindGroupEntries::with_indices((
+            (0, uniform),
+            (1, &ramps.texture_view),
+            (2, depth),
+            (7, &veil.texture_view),
+        )),
     );
     let mut pass = ctx
         .command_encoder()
@@ -282,10 +296,11 @@ pub(super) fn composite_pass(
     let Some(depth) = prepass.depth_only_view() else {
         return;
     };
-    let (Some(id), Some(effects), Some(stars), Some(ramps)) = (
+    let (Some(id), Some(effects), Some(stars), Some(veil), Some(ramps)) = (
         gpu_images.get(&targets.id),
         gpu_images.get(&targets.effects),
         gpu_images.get(&targets.stars),
+        gpu_images.get(&targets.veil),
         gpu_images.get(&palette_gpu.ramps),
     ) else {
         return;
@@ -311,6 +326,7 @@ pub(super) fn composite_pass(
             post_process.source,
             &effects.texture_view,
             &stars.texture_view,
+            &veil.texture_view,
         )),
     );
     let mut pass = ctx

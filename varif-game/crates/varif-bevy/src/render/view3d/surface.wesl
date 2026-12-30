@@ -216,8 +216,7 @@ fn water_glint(tx: i32, tz: i32, step: u32, chance: u32) -> bool {
     return h < chance;
 }
 
-// --- Clouds (step H1): the same in effects.wesl and surface.wesl, and
-// mirrored in clouds.rs. ---
+// --- Clouds (step H1): mirrored in clouds.rs. ---
 
 fn cloud_corner(x: i32, z: i32, seed: u32) -> f32 {
     let h = hash_u32((bitcast<u32>(x) * 0x9e3779b1u) ^ (bitcast<u32>(z) * 0xc2b2ae3du) ^ seed);

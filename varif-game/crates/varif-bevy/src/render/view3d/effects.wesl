@@ -3,15 +3,19 @@
 //
 // Two entry points share this module:
 // - `effects_fragment` draws the EFFECTS target (Rgba16Float, premultiplied,
-//   HDR): low fog, up to four fires and up to three chimney smokes
-//   (step 61), each a world-space volume marched
-//   along the pixel's ray and cut off at the surface depth, so they are
-//   depth-tested against the ground.
+//   HDR): up to four fires and up to three chimney smokes (step 61), each a
+//   world-space volume marched along the pixel's ray and cut off at the
+//   surface depth, so they are depth-tested against the ground.
 // - `composite_fragment` runs after the outline pass: the sky
 //   dome where ID == 0 (the lighting key's two sky colours in a smooth
 //   gradient, sun, moon and stars), distance haze in 4 undithered bands on
-//   surfaces, the EFFECTS target over that. The result stays HDR: Bevy's
-//   bloom and tone curve run after it.
+//   surfaces, then the fog and the clouds, then the EFFECTS target. The result
+//   stays HDR: Bevy's bloom and tone curve run after it.
+//
+// The fog and the clouds are marched beforehand (`volumes.wesl`), at half the
+// canvas's size and without colour. Here they are laid on the canvas's pixels
+// and only then shaded, in a few tones: the air is under the pixels, and the
+// shading is over them.
 //
 // The sky's, the air's, the moon's and the stars' colours come from the
 // lighting file (Lighting System Spec B7) and may be off the palette (D19 as
@@ -25,10 +29,6 @@ struct EffectsUniform {
     view_from_clip: mat4x4<f32>,
     world_from_view: mat4x4<f32>,
     sun_dir: vec4<f32>,
-    // xyz: the fog bank's low corner; w: its density per metre at the floor.
-    fog_min: vec4<f32>,
-    // xyz: its high corner; w: 1 when there is a fog bank.
-    fog_max: vec4<f32>,
     // xyz: a fire's base; w: its radius.
     fires: array<vec4<f32>, 4>,
     fire_heights: vec4<f32>,
@@ -59,11 +59,7 @@ struct EffectsUniform {
     moon_halo: vec4<f32>,
     // w: 1 when the moon has a rim.
     moon_rim: vec4<f32>,
-    // The cloud deck (step H1). xy: added to a texel from the view's origin,
-    // the deck's texel over it; z: its seed's bits.
-    cloud_at: vec4<i32>,
-    // xyz: where its three tones begin; w: 1 when there is a deck.
-    cloud_edges: vec4<f32>,
+    // The clouds' colours: in shadow, between, and lit.
     cloud_tones: array<vec4<f32>, 3>,
     smoke_count: u32,
 }
@@ -84,6 +80,10 @@ var effects_tex: texture_2d<f32>;
 // The night's stars, drawn by `star_pass.wesl`: 1 in alpha where one is.
 @group(0) @binding(6)
 var stars_tex: texture_2d<f32>;
+// The fog and the clouds, from `volumes.wesl`, which says what is in each
+// channel.
+@group(0) @binding(7)
+var veil_tex: texture_2d<f32>;
 
 const SKY_TOP: f32 = 1.0471976; // 60 degrees: the zenith colour is reached here.
 const SUN_RADIUS: f32 = 0.0157080; // 0.9 degrees.
@@ -114,12 +114,15 @@ const SMOKE_GRID: f32 = 3.0;
 const SMOKE_RISE_PER_STEP: f32 = 0.1;
 const SMOKE_DENSITY: f32 = 1.5;
 const SMOKE_SHADE: f32 = 0.6;
-const CLOUD_HEIGHT: f32 = 1500.0;
-const CLOUD_CURVE: f32 = 0.1;
-const CLOUD_FADE_FROM: f32 = 0.01;
-const CLOUD_FADE_TO: f32 = 0.08;
-const CLOUD_THIN: f32 = 0.6;
-const TEXELS_PER_METRE: f32 = 4.0;
+// Tones the fog's and the clouds' light is told in, and how much of the way
+// from one to the next is a blend.
+const VEIL_TONES: f32 = 5.0;
+const VEIL_BLEND: f32 = 0.4;
+// How soon a pixel takes nothing from a texel of air that stopped at another
+// distance, in doublings of it.
+const VEIL_NEAR: f32 = 0.12;
+const VEIL_SUN_GLOW: f32 = 0.9;
+const HAZE_IS_LOW: f32 = 0.85;
 
 fn hash_u32(v_in: u32) -> u32 {
     var v = v_in;
@@ -293,31 +296,6 @@ fn box_span(ray: Ray, lo: vec3<f32>, hi: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(t0, t1);
 }
 
-// The low fog over `ray`: premultiplied colour and coverage, and where it
-// starts along the ray.
-fn fog_over(ray: Ray) -> vec4<f32> {
-    if fx.fog_max.w < 0.5 {
-        return vec4<f32>(0.0);
-    }
-    let lo = fx.fog_min.xyz;
-    let hi = fx.fog_max.xyz;
-    let span = box_span(ray, lo, hi);
-    if span.y <= span.x {
-        return vec4<f32>(0.0);
-    }
-    let dt = (span.y - span.x) / f32(MARCH_STEPS);
-    var depth = 0.0;
-    for (var i = 0u; i < MARCH_STEPS; i = i + 1u) {
-        let p = ray.origin + ray.dir * (span.x + (f32(i) + 0.5) * dt);
-        let up = clamp((p.y - lo.y) / max(hi.y - lo.y, 1e-3), 0.0, 1.0);
-        depth = depth + fx.fog_min.w * (1.0 - up) * dt;
-    }
-    // Not posterised: the camera is inside it, and steps would ring it round.
-    let alpha = 1.0 - exp(-depth);
-    let colour = mix(fx.fog_colour.rgb, sun_colour(), FOG_SUN_TINT * fx.fog_colour.w);
-    return vec4<f32>(colour * alpha, alpha);
-}
-
 fn fire_noise(cell: vec3<i32>) -> f32 {
     let h = hash_u32(
         (u32(cell.x) * 73856093u) ^ (u32(cell.y) * 19349663u) ^ (u32(cell.z) * 83492791u)
@@ -419,38 +397,39 @@ fn over(front: vec4<f32>, back: vec4<f32>) -> vec4<f32> {
     return front + back * (1.0 - front.a);
 }
 
+// How much is seen of something `far` along a ray through the air of `veil`.
+fn seen_through(veil: vec4<f32>, far: f32) -> f32 {
+    if veil.y <= 0.0 {
+        return 1.0;
+    }
+    let middle = veil.z / veil.y * 1000.0;
+    return 1.0 - veil.y * clamp(far / (2.0 * middle), 0.0, 1.0);
+}
+
 @fragment
 fn effects_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let dims = vec2<i32>(textureDimensions(depth_tex));
     let p = clamp(vec2<i32>(in.position.xy), vec2<i32>(0), dims - vec2<i32>(1));
     let ray = pixel_ray(p, dims, textureLoad(depth_tex, p, 0));
-    var out = fog_over(ray);
-    let fog_start = box_span(ray, fx.fog_min.xyz, fx.fog_max.xyz).x;
+    var out = vec4<f32>(0.0);
     for (var k = 0u; k < fx.fire_count; k = k + 1u) {
-        let fire = fire_over(ray, k);
-        if fire.a <= 0.0 {
-            continue;
-        }
-        let to_fire = dot(fx.fires[k].xyz - ray.origin, ray.dir);
-        if to_fire < fog_start {
-            out = over(fire, out);
-        } else {
-            out = over(out, fire);
-        }
+        out = over(out, fire_over(ray, k));
     }
     for (var k = 0u; k < min(fx.smoke_count, 3u); k = k + 1u) {
-        let smoke = smoke_over(ray, k);
-        if smoke.a <= 0.0 {
-            continue;
-        }
-        let to_smoke = dot(fx.smokes[k].xyz - ray.origin, ray.dir);
-        if to_smoke < fog_start {
-            out = over(smoke, out);
-        } else {
-            out = over(out, smoke);
-        }
+        out = over(out, smoke_over(ray, k));
     }
-    return out;
+    if out.a <= 0.0 {
+        return out;
+    }
+    // Dimmed by the air before them.
+    var nearest = NO_SURFACE;
+    for (var k = 0u; k < fx.fire_count; k = k + 1u) {
+        nearest = min(nearest, max(dot(fx.fires[k].xyz - ray.origin, ray.dir), 0.0));
+    }
+    for (var k = 0u; k < min(fx.smoke_count, 3u); k = k + 1u) {
+        nearest = min(nearest, max(dot(fx.smokes[k].xyz - ray.origin, ray.dir), 0.0));
+    }
+    return out * seen_through(veil_at(p, dims, ray.surface), nearest);
 }
 
 // --- Composite ---------------------------------------------------------------
@@ -486,63 +465,82 @@ fn sun_over(base: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     return mix(lit, disc, cover * shows);
 }
 
-// --- Clouds (step H1): the same in effects.wesl and surface.wesl, and
-// mirrored in clouds.rs. ---
-
-fn cloud_corner(x: i32, z: i32, seed: u32) -> f32 {
-    let h = hash_u32((bitcast<u32>(x) * 0x9e3779b1u) ^ (bitcast<u32>(z) * 0xc2b2ae3du) ^ seed);
-    return f32(h & 0xffffu) / 65535.0;
+// The air at `pixel`, whose surface is `surface` along its ray, from the four
+// texels of the VEIL target about it. Each stands for one of the canvas's
+// pixels, and those that saw as far as this one count for most, so that a
+// tree's edge keeps to its own side of the fog behind it.
+fn veil_at(pixel: vec2<i32>, dims: vec2<i32>, surface: f32) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(veil_tex)) - vec2<i32>(1);
+    let at = (vec2<f32>(pixel) - vec2<f32>(1.0)) * 0.5;
+    let low = vec2<i32>(floor(at));
+    let part = at - floor(at);
+    let far = log2(clamp(surface, 0.1, 300000.0));
+    var sum = vec4<f32>(0.0);
+    var weights = 0.0;
+    var alike = 0.0;
+    for (var i = 0; i < 4; i = i + 1) {
+        let step = vec2<i32>(i & 1, i >> 1u);
+        let texel = clamp(low + step, vec2<i32>(0), last);
+        let stands_for = min(texel * 2 + vec2<i32>(1), dims - vec2<i32>(1));
+        let there = pixel_ray(stands_for, dims, textureLoad(depth_tex, stands_for, 0)).surface;
+        let off = (log2(clamp(there, 0.1, 300000.0)) - far) / VEIL_NEAR;
+        let near = 1.0 / (1.0 + off * off * off * off);
+        let sides = mix(vec2<f32>(1.0) - part, part, vec2<f32>(step));
+        let share = sides.x * sides.y;
+        let weight = share * near + 1e-5;
+        sum = sum + textureLoad(veil_tex, texel, 0) * weight;
+        weights = weights + weight;
+        alike = max(alike, near);
+    }
+    let veil = sum / weights;
+    if veil.y <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    // None saw as far: only the air before this surface is over it.
+    let middle = veil.z / veil.y * 1000.0;
+    return veil * mix(clamp(surface / (2.0 * middle), 0.0, 1.0), 1.0, alike);
 }
 
-fn cloud_octave(at: vec2<i32>, shift: u32, seed: u32) -> f32 {
-    let cell = at >> vec2<u32>(shift);
-    let part = vec2<f32>(at - (cell << vec2<u32>(shift))) / f32(1u << shift);
-    let t = part * part * (vec2<f32>(3.0) - 2.0 * part);
-    let a = mix(cloud_corner(cell.x, cell.y, seed), cloud_corner(cell.x + 1, cell.y, seed), t.x);
-    let b = mix(
-        cloud_corner(cell.x, cell.y + 1, seed),
-        cloud_corner(cell.x + 1, cell.y + 1, seed),
-        t.x,
-    );
-    return mix(a, b, t.y);
+// `x`, 0 to 1, in a few tones with soft edges: no pixel goes back and forth
+// between two of them.
+fn in_tones(x: f32) -> f32 {
+    let steps = clamp(x, 0.0, 1.0) * (VEIL_TONES - 1.0);
+    let half = VEIL_BLEND * 0.5;
+    return (floor(steps) + smoothstep(0.5 - half, 0.5 + half, fract(steps))) / (VEIL_TONES - 1.0);
 }
 
-// How thick the deck is at its texel `at`, 0 to 1.
-fn cloud_noise(at: vec2<i32>, seed: u32) -> f32 {
-    return cloud_octave(at, 12u, seed) * 0.45
-        + cloud_octave(at, 11u, seed ^ 0x51u) * 0.3
-        + cloud_octave(at, 10u, seed ^ 0xa2u) * 0.15
-        + cloud_octave(at, 9u, seed ^ 0xf3u) * 0.1;
+// How much of the haze there is before air `distance` off: the bands of the
+// ground's, run together.
+fn haze_before(distance: f32) -> f32 {
+    var amount = 0.0;
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        let edge = fx.haze_bands[i];
+        amount = mix(amount, fx.haze_amounts[i], smoothstep(edge * 0.6, edge * 1.6, distance));
+    }
+    return amount;
 }
 
-// How many of `edges` the deck is past at `at`: 0 is open sky.
-fn cloud_level(at: vec2<i32>, seed: u32, edges: vec3<f32>) -> u32 {
-    let n = cloud_noise(at, seed);
-    return u32(n >= edges.x) + u32(n >= edges.y) + u32(n >= edges.z);
-}
-
-// --- End of clouds. ---
-
-// How far across a ray in direction `dir` goes before it meets the deck.
-fn cloud_reach(dir: vec3<f32>) -> vec2<f32> {
-    return dir.xz * (CLOUD_HEIGHT / (max(dir.y, 0.0) + CLOUD_CURVE));
-}
-
-// The sky `base` with the cloud deck in front of it along `ray`, sinking
-// into it toward the horizon.
-fn clouds_over(base: vec3<f32>, ray: Ray) -> vec3<f32> {
-    let shows = clamp((ray.dir.y - CLOUD_FADE_FROM) / (CLOUD_FADE_TO - CLOUD_FADE_FROM), 0.0, 1.0);
-    if fx.cloud_edges.w < 0.5 || shows <= 0.0 {
+// `base`, seen along `dir`, with the fog and the clouds of `veil` over it.
+fn veil_over(base: vec3<f32>, veil: vec4<f32>, dir: vec3<f32>) -> vec3<f32> {
+    if veil.y <= 0.002 {
         return base;
     }
-    let across = ray.origin.xz + cloud_reach(ray.dir);
-    let at = vec2<i32>(floor(across * TEXELS_PER_METRE)) + fx.cloud_at.xy;
-    let level = cloud_level(at, bitcast<u32>(fx.cloud_at.z), fx.cloud_edges.xyz);
-    if level == 0u {
-        return base;
-    }
-    let cover = select(1.0, CLOUD_THIN, level == 1u);
-    return mix(base, fx.cloud_tones[level - 1u].rgb, cover * shows);
+    let light = in_tones(veil.x / veil.y);
+    let cloudy = clamp(veil.w / veil.y, 0.0, 1.0);
+    let sun = sun_colour() * fx.fog_colour.w;
+    let toward_sun = max(dot(dir, fx.sun_dir.xyz), 0.0);
+    // The thin of a cloud or of fog lets the sun through from behind.
+    let glow = pow(toward_sun, 12.0) * (1.0 - veil.y * 0.8) * VEIL_SUN_GLOW;
+    let dark = mix(fx.cloud_tones[0].rgb, fx.cloud_tones[1].rgb, clamp(light * 2.0, 0.0, 1.0));
+    let cloud = mix(dark, fx.cloud_tones[2].rgb, clamp(light * 2.0 - 1.0, 0.0, 1.0));
+    let fog = mix(fx.fog_colour.rgb, sun_colour(), FOG_SUN_TINT * fx.fog_colour.w)
+        * (0.6 + 0.6 * light);
+    var colour = mix(fog, cloud, cloudy) + sun * glow;
+    // The haze lies low: a cloud overhead is seen through little of it.
+    let hazy = haze_before(veil.z / veil.y * 1000.0) * cloudy
+        * (1.0 - HAZE_IS_LOW * smoothstep(0.0, 0.5, dir.y));
+    colour = mix(colour, mix(fx.fog_colour.rgb, fx.sky_horizon.rgb, 0.75), hazy);
+    return mix(base, colour, clamp(veil.y, 0.0, 1.0));
 }
 
 // Haze over a surface `distance` metres along `dir`: 4 bands, no dither, each
@@ -572,11 +570,11 @@ fn composite_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let ray = pixel_ray(p, dims, textureLoad(depth_tex, p, 0));
     var base: vec3<f32>;
     if id == 0u {
-        let stars = stars_over(sky(ray.dir), p, ray.dir);
-        base = clouds_over(moon_rim_over(stars, p, dims, ray.dir), ray);
+        base = moon_rim_over(stars_over(sky(ray.dir), p, ray.dir), p, dims, ray.dir);
     } else {
         base = haze(textureLoad(surface_tex, p, 0).rgb, ray.surface, ray.dir);
     }
+    base = veil_over(base, veil_at(p, dims, ray.surface), ray.dir);
     let fx_here = textureLoad(effects_tex, p, 0);
     return vec4<f32>(base * (1.0 - fx_here.a) + fx_here.rgb, 1.0);
 }

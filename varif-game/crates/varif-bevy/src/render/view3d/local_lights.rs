@@ -37,10 +37,10 @@ use super::surface::{
     surface_material, PixelBase, PixelBaseUniform, SurfaceFinishes, SurfaceLighting,
     SurfaceMaterial, SurfaceObjectId, SurfacePaletteGpu,
 };
-use super::terrain_textures::SurfaceTexturesGpu;
 use super::tactical::{painted, FighterShape};
 use super::talk::Looking;
 use super::terrain::CELL_METRES;
+use super::terrain_textures::SurfaceTexturesGpu;
 use super::town_kit::block_at;
 use crate::game::GameWorld;
 use crate::render::camera::WORLD_LAYER;

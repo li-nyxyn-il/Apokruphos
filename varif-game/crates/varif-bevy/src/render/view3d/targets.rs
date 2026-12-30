@@ -11,13 +11,16 @@
 //! - STARS ([`STARS_FORMAT`]): the night's stars, a whole pixel or a few
 //!   each, laid over the sky as it is composited ([`super::star_pass`]).
 //!
-//! All four are the canvas image's size, guard band included, so a pixel
+//! - VEIL ([`VEIL_FORMAT`]): the fog and the clouds, marched through at half
+//!   the canvas's size ([`super::volumes`]) and shaded as they are composited.
+//!
+//! All but VEIL are the canvas image's size, guard band included, so a pixel
 //! is at the same place in each. Step 43 only makes ID and EFFECTS; nothing
 //! draws into them until steps 46 and 48.
 
 use bevy::asset::{Assets, Handle};
 use bevy::image::{Image, ImageSampler};
-use bevy::prelude::{Commands, Res, ResMut, Resource};
+use bevy::prelude::{Commands, Res, ResMut, Resource, UVec2};
 use bevy::render::extract_resource::ExtractResource;
 use bevy::render::render_resource::TextureFormat;
 
@@ -33,16 +36,21 @@ pub const EFFECTS_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 /// The STARS target's format: a colour, and 1 where there is a star.
 pub const STARS_FORMAT: TextureFormat = TextureFormat::Rgba8UnormSrgb;
 
-/// The ID, EFFECTS and STARS targets beside the canvas.
+/// The VEIL target's format: the light, cover, distance and cloud of the air.
+pub const VEIL_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
+
+/// The ID, EFFECTS, STARS and VEIL targets beside the canvas.
 #[derive(Resource, ExtractResource, Clone, Debug)]
 #[extract_app(bevy::render::RenderApp)]
 pub struct PixelVistaTargets {
     pub id: Handle<Image>,
     pub effects: Handle<Image>,
     pub stars: Handle<Image>,
+    pub veil: Handle<Image>,
 }
 
-/// Makes the ID, EFFECTS and STARS targets at the canvas image's size. The 3D
+/// Makes the ID, EFFECTS and STARS targets at the canvas image's size, and
+/// VEIL at half of it. The 3D
 /// canvas keeps one size, so they are made once.
 pub(crate) fn spawn_targets(
     mut commands: Commands,
@@ -51,15 +59,17 @@ pub(crate) fn spawn_targets(
     guard: Res<CanvasGuard>,
 ) {
     let size = guard.image_size(size.0);
-    let mut target = |format| {
+    let half = size.map(|side| side.div_ceil(2));
+    let mut target = |size: UVec2, format| {
         let mut image = Image::new_target_texture(size.x, size.y, format, None);
         image.sampler = ImageSampler::nearest();
         images.add(image)
     };
     let targets = PixelVistaTargets {
-        id: target(ID_FORMAT),
-        effects: target(EFFECTS_FORMAT),
-        stars: target(STARS_FORMAT),
+        id: target(size, ID_FORMAT),
+        effects: target(size, EFFECTS_FORMAT),
+        stars: target(size, STARS_FORMAT),
+        veil: target(half, VEIL_FORMAT),
     };
     commands.insert_resource(targets);
 }

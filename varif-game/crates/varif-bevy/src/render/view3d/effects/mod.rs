@@ -1,19 +1,21 @@
 //! Effects and composite (Pixel Vista roadmap step 48, spec §1.2 steps 3
 //! and 4, §3.1, §4.2, D12, D13 and D19).
 //!
-//! - **EFFECTS pass.** Low fog, up to four fires and up to three
+//! - **EFFECTS pass.** Up to four fires and up to three
 //!   chimney smokes (step 61), each a world-space
 //!   volume marched along the pixel's ray and cut off at the surface depth,
 //!   drawn premultiplied and HDR into the EFFECTS target. The fires are the
-//!   campfire and the nearest torches ([`super::local_lights`]). The fog
-//!   lies round the party, in foggy weather alone ([`low_fog`]).
+//!   campfire and the nearest torches ([`super::local_lights`]).
 //! - **Composite.** After the outline pass: the sky dome where
 //!   ID is 0 (the lighting key's two sky colours in a smooth gradient, where
 //!   D13 had a dither, which shimmered; then the moon by its phase, the stars
-//!   ([`super::star_pass`] draws them), or the sun and its corona, then the
-//!   cloud deck ([`super::clouds`]) in front of them all), 4 undithered haze
-//!   bands on surfaces, and the EFFECTS target over that. The result stays
-//!   HDR: Bevy's bloom and tone curve run after it ([`super::lighting`]).
+//!   ([`super::star_pass`] draws them), or the sun and its corona), 4
+//!   undithered haze bands on surfaces, the fog and the clouds over both, and
+//!   the EFFECTS target over that. The result stays HDR: Bevy's bloom and tone
+//!   curve run after it ([`super::lighting`]).
+//! - **The air is shaded here.** [`super::volumes`] marches through the fog
+//!   and the clouds beforehand and keeps only their shape. The composite lays
+//!   that on the canvas's pixels and shades it there, in a few tones.
 //! - **Colours.** The sky, the air, the moon and the stars take the lighting
 //!   file's ([`super::lighting::LightingState`]), which may be off the
 //!   palette (D19 as revised on 15 Dec). Fire is the "Torchlight" ramp and
@@ -43,20 +45,19 @@ use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::view::{ExtractedView, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use std::path::{Path, PathBuf};
-use varif_core::{MoonFace, SkyState, Weather, WorldCell};
+use varif_core::{MoonFace, WorldCell};
 
-use super::clouds::{cloud_level, cloud_reach, cloud_tones, Clouds, CLOUD_FADE, CLOUD_THIN};
+use super::clouds::{cloud_tones, Clouds};
 use super::far::level_reach;
-use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
+use super::ground::{cell_position, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
 use super::lighting::{linear, LightingDebug, LightingKeys, LightingState, MoonShown};
 use super::local_lights::{light_tick, LocalLights};
 use super::params::{GroundView, PassInputs, ViewHolders};
 use super::post::SurfacePostSet;
-use super::rig::{feet_height, feet_position};
 use super::sky_light::SkyLight;
 use super::small_life::{smoke_lean, town_chimneys, Chimney, CHIMNEY_LIFT, MAX_SMOKES};
-use super::surface::{SurfaceLighting, TERRAIN_TEXELS_PER_METRE};
+use super::surface::SurfaceLighting;
 use super::targets::EFFECTS_FORMAT;
 use super::terrain::STEP_HEIGHT;
 use crate::render::palette::Palette;
@@ -113,7 +114,20 @@ pub const MOON_GLOW_CHORDS: u32 = 8;
 /// the sun lights it: 0 at the edge of the dark to 1 facing the sun. Taken
 /// from Iyve's proof. PLACEHOLDERs.
 pub const MOON_STEPS: [f32; 3] = [0.55, 0.3, 0.1];
-/// Effect alpha, but for the fog's, is posterised to this many steps (spec §1.2, Proposed).
+/// Tones the fog's and the clouds' light is told in, and how much of the way
+/// from one to the next is a blend. PLACEHOLDER.
+pub const VEIL_TONES: f32 = 5.0;
+pub const VEIL_BLEND: f32 = 0.4;
+/// How soon a pixel takes nothing from a texel of air that stopped at another
+/// distance, in doublings of it.
+pub const VEIL_NEAR: f32 = 0.12;
+/// How brightly the sun comes through the thin of a cloud before it.
+/// PLACEHOLDER.
+pub const VEIL_SUN_GLOW: f32 = 0.9;
+/// How much less haze there is before a cloud overhead than before one as far
+/// off by the horizon. PLACEHOLDER.
+pub const HAZE_IS_LOW: f32 = 0.85;
+/// Effect alpha is posterised to this many steps (spec §1.2, Proposed).
 pub const ALPHA_STEPS: f32 = 6.0;
 /// Samples along a ray through each volume.
 pub const MARCH_STEPS: u32 = 8;
@@ -176,25 +190,6 @@ pub struct EffectsScene {
     /// Chimneys, smoking at meal hours (step 61). PLACEHOLDER:
     /// [`town_chimneys`](super::small_life::town_chimneys).
     pub chimneys: Vec<Chimney>,
-}
-
-/// Low fog, lying round the party while the hour's weather is fog: how far it
-/// reaches each way, how far below and above their feet, in metres, and its
-/// density per metre at the bottom, thinning to nothing at the top. It reaches
-/// far enough that its own edge is lost in it. PLACEHOLDER numbers.
-pub const LOW_FOG_REACH: f32 = 160.0;
-pub const LOW_FOG_BELOW: f32 = 4.0;
-pub const LOW_FOG_ABOVE: f32 = 6.0;
-pub const LOW_FOG_DENSITY: f32 = 0.03;
-
-/// The low fog round a party whose feet are at `feet`: its low corner, high
-/// corner and floor density. `None` in any weather but fog.
-pub fn low_fog(weather: Option<Weather>, feet: Vec3) -> Option<(Vec3, Vec3, f32)> {
-    let reach = |up: f32| Vec3::new(LOW_FOG_REACH, up, LOW_FOG_REACH);
-    weather.filter(|w| w.sky == SkyState::Fog).map(|_| {
-        let (lo, hi) = (feet - reach(LOW_FOG_BELOW), feet + reach(LOW_FOG_ABOVE));
-        (lo, hi, LOW_FOG_DENSITY)
-    })
 }
 
 /// The ramp table rows effects read.
@@ -261,8 +256,6 @@ impl EffectRows {
 #[extract_app(bevy::render::RenderApp)]
 pub struct EffectsFrame {
     pub sun_dir: Vec3,
-    /// The fog bank's low corner, high corner and floor density.
-    pub fog: Option<(Vec3, Vec3, f32)>,
     /// Each fire's base, radius and height.
     pub fires: Vec<(Vec3, f32, f32)>,
     pub time_step: u32,
@@ -281,32 +274,8 @@ pub struct EffectsFrame {
     pub moon: MoonFace,
     /// How far the smoke drifts across for each metre up (step 61).
     pub smoke_lean: Vec3,
-    /// The cloud deck, if the sky shows one (step H1).
-    pub clouds: Option<CloudDeck>,
-}
-
-/// The cloud deck as the sky is drawn with it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CloudDeck {
-    /// Added to a texel from the view's origin, the deck's texel over it.
-    pub overhead: IVec2,
-    pub seed: u32,
-    pub edges: Vec4,
-    /// Its thin edge, lit body and dark middle, linear.
-    pub tones: [Vec3; 3],
-}
-
-impl CloudDeck {
-    /// `clouds` over a view placed from `origin`, in `light`.
-    pub fn of(clouds: &Clouds, origin: GroundOrigin, light: &LightingState) -> Option<CloudDeck> {
-        let deck = clouds.deck?;
-        Some(CloudDeck {
-            overhead: clouds.overhead(origin),
-            seed: clouds.seed,
-            edges: Clouds::edges(Some(deck)),
-            tones: cloud_tones(&light.look, deck),
-        })
-    }
+    /// The clouds' colours in shadow, between and lit, linear.
+    pub cloud_tones: [Vec3; 3],
 }
 
 /// The uniform `effects.wesl` reads.
@@ -315,8 +284,6 @@ pub struct EffectsUniform {
     pub view_from_clip: Mat4,
     pub world_from_view: Mat4,
     pub sun_dir: Vec4,
-    pub fog_min: Vec4,
-    pub fog_max: Vec4,
     pub fires: [Vec4; MAX_FIRES],
     pub fire_heights: Vec4,
     pub haze_bands: Vec4,
@@ -345,21 +312,13 @@ pub struct EffectsUniform {
     pub moon_halo: Vec4,
     /// w: 1 when the moon has a rim.
     pub moon_rim: Vec4,
-    /// xy: added to a texel from the view's origin, the cloud deck's texel
-    /// over it; z: the deck's seed.
-    pub cloud_at: IVec4,
-    /// xyz: where the deck's tones begin; w: 1 when there is one.
-    pub cloud_edges: Vec4,
+    /// In shadow, between and lit.
     pub cloud_tones: [Vec4; 3],
     pub smoke_count: u32,
 }
 
 impl EffectsUniform {
     pub fn new(frame: &EffectsFrame, view_from_clip: Mat4, world_from_view: Mat4) -> Self {
-        let (fog_min, fog_max) = match frame.fog {
-            Some((lo, hi, density)) => (lo.extend(density), hi.extend(1.0)),
-            None => (Vec4::ZERO, Vec4::ZERO),
-        };
         let mut smokes = [Vec4::ZERO; MAX_SMOKES];
         for (slot, top) in smokes.iter_mut().zip(&frame.smokes) {
             *slot = top.extend(1.0);
@@ -375,8 +334,6 @@ impl EffectsUniform {
             view_from_clip,
             world_from_view,
             sun_dir: frame.sun_dir.extend(0.0),
-            fog_min,
-            fog_max,
             fires,
             fire_heights: Vec4::from_array(heights),
             haze_bands: Vec4::from_array(frame.haze_bands),
@@ -400,13 +357,7 @@ impl EffectsUniform {
                 .moon
                 .rim
                 .map_or(Vec4::ZERO, |rgb| linear(rgb).extend(1.0)),
-            cloud_at: frame
-                .clouds
-                .map_or(IVec4::ZERO, |c| c.overhead.extend(c.seed as i32).extend(0)),
-            cloud_edges: frame.clouds.map_or(Vec4::ZERO, |c| c.edges),
-            cloud_tones: frame
-                .clouds
-                .map_or([Vec4::ZERO; 3], |c| c.tones.map(|tone| tone.extend(1.0))),
+            cloud_tones: frame.cloud_tones.map(|tone| tone.extend(1.0)),
             smoke_count: frame.smokes.len().min(MAX_SMOKES) as u32,
         }
     }
