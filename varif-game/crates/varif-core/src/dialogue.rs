@@ -401,6 +401,9 @@ pub enum Action {
         person: Option<String>,
         reason: Reason,
     },
+    /// The companion goes out to scout, forage or hunt near the party and
+    /// comes back ([`crate::errands`]). Fails in a town.
+    SendOut(crate::errands::Task),
     /// A companion goes on alone, on a road that leaves the map, and is not
     /// seen again. Fails in a fight, while the party is held and far from any
     /// road, so a quest waits until they can.

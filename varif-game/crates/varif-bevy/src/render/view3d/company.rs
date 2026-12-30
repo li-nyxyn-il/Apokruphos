@@ -16,6 +16,9 @@
 //!   trail behind their oxen. Those who aren't of the five take the seats
 //!   first, then those of the five who don't walk beside the player.
 //!   Whoever finds no seat walks behind.
+//! - **On an errand** ([`varif_core::errands`]) they run off along the way
+//!   the ground gave them, are out of sight if they go beyond it, and come
+//!   running back to wherever the party is by then ([`Runner`]).
 //! - **In a town** the animals and the wagons are left at the gate.
 //! - **Not drawn** on the strategy map, in a fight, while a journey goes by,
 //!   and in camp, where the company sits by its fires
@@ -30,8 +33,8 @@ use std::collections::VecDeque;
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use varif_core::{
-    cell_walkable, cells_join, PersonId, TravelMode, World as VarifWorld, WorldCell,
-    PEOPLE_PER_WAGON,
+    cell_walkable, cells_join, Errand, ErrandLeg, PersonId, TravelMode, World as VarifWorld,
+    WorldCell, PEOPLE_PER_WAGON,
 };
 
 use super::camp::{beast_mesh, open_wagon_mesh};
@@ -269,6 +272,64 @@ pub(crate) struct March {
     members: Vec<Member>,
 }
 
+/// Someone out on an errand, as they were last drawn.
+#[derive(Clone, Copy, Debug)]
+struct Runner {
+    id: PersonId,
+    /// How far they are from the errand's way: they set out from where they
+    /// stood.
+    aside: DVec2,
+    at: DVec2,
+    heading: f32,
+}
+
+/// Those out on errands, and the idle clock they go by, run smoothly between
+/// its seconds.
+#[derive(Default)]
+pub(crate) struct Runners {
+    clock: f64,
+    all: Vec<Runner>,
+}
+
+impl Runners {
+    /// Lets `seconds` pass, up to a second behind the world's clock.
+    fn pass(&mut self, idle_clock: u64, seconds: f64) {
+        let now = idle_clock as f64;
+        self.clock = (self.clock + seconds).clamp(now - 1.0, now);
+    }
+}
+
+/// The point `share` of the way along `way`, from its start.
+fn along(way: &[WorldCell], share: f64) -> DVec2 {
+    let points: Vec<DVec2> = way.iter().map(|&cell| flat(cell, Vec2::ZERO)).collect();
+    let length: f64 = points.windows(2).map(|w| w[0].distance(w[1])).sum();
+    let mut left = length * share;
+    for pair in points.windows(2) {
+        let step = pair[0].distance(pair[1]);
+        if left < step {
+            return pair[0].lerp(pair[1], left / step);
+        }
+        left -= step;
+    }
+    points.last().copied().unwrap_or_default()
+}
+
+/// Where the people of `errand` are at `clock`, but for their own places
+/// beside one another, with the party at `party`. `None` out of sight.
+fn on_errand(errand: &Errand, clock: f64, party: DVec2) -> Option<DVec2> {
+    let plan = errand.plan.as_ref()?;
+    let start = flat(*plan.way.first()?, Vec2::ZERO);
+    match errand.whereabouts(clock) {
+        ErrandLeg::Going(share) => Some(along(&plan.way, share.into())),
+        ErrandLeg::There => (plan.beyond == 0).then(|| along(&plan.way, 1.0)),
+        ErrandLeg::Returning(share) => {
+            // The party may have gone on since.
+            let share = f64::from(share);
+            Some(along(&plan.way, 1.0 - share) + (party - start) * share * share)
+        }
+    }
+}
+
 /// Which of the company walk, in order, and who sits in which seat, for so
 /// many `wagons`: the rest of the company before the `five`, and two of
 /// those always walk.
@@ -317,7 +378,8 @@ pub(crate) fn move_the_company(
     (game, rig): (Option<Res<GameWorld>>, Option<Res<CameraRig>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut made: Local<Option<[Handle<Mesh>; 2]>>,
-    mut march: Local<March>,
+    (mut march, mut runners): (Local<March>, Local<Runners>),
+    time: Res<Time>,
     mut travellers: ResMut<Travellers>,
     models: Query<(&Townsperson, &Walker)>,
     mut train: Query<(Entity, &Train, &mut Transform)>,
@@ -333,9 +395,27 @@ pub(crate) fn move_the_company(
         // They get up from where they sat.
         *march = March::default();
     }
-    let here = world.filter(|world| {
-        !elsewhere && world.camp.is_none() && world.fight.is_none() && !world.is_held()
-    });
+    let seen = world.filter(|world| !elsewhere && world.fight.is_none() && !world.is_held());
+    let standing = |id: PersonId| {
+        let model = models.iter().find(|(who, _)| who.0 == id)?;
+        let place = model.1.place();
+        Some((flat(place.cell, place.offset), model.1.heading()))
+    };
+    if let (Some(world), Some(focus), Some(stream)) =
+        (seen, view.focus.as_deref(), view.stream.as_deref())
+    {
+        runners.pass(world.idle_clock, time.delta_secs_f64());
+        let party = flat(focus.cell, focus.offset);
+        let run = Run {
+            footing: Footing(stream),
+            party,
+            seconds: time.delta_secs_f64(),
+        };
+        travellers
+            .people
+            .extend(run.everyone(world, &mut runners, standing));
+    }
+    let here = seen.filter(|world| world.camp.is_none());
     if let (Some(world), Some(focus), Some(stream), Some(origin)) = (
         here,
         view.focus.as_deref(),
@@ -395,11 +475,6 @@ pub(crate) fn move_the_company(
             let step = march.trail.go(party);
             march.trail.keep(length + 4.0);
             let March { trail, members } = &mut *march;
-            let standing = |id: PersonId| {
-                let model = models.iter().find(|(who, _)| who.0 == id)?;
-                let place = model.1.place();
-                Some((flat(place.cell, place.offset), model.1.heading()))
-            };
             *members = slots
                 .iter()
                 .map(|&(id, slot)| {
@@ -492,6 +567,64 @@ pub(crate) fn move_the_company(
             thing,
             Name::new("Company's train"),
         ));
+    }
+}
+
+/// What moves those on errands this frame.
+struct Run<'a> {
+    footing: Footing<'a>,
+    party: DVec2,
+    seconds: f64,
+}
+
+impl Run<'_> {
+    /// Moves everyone who is out, and says where those in sight are.
+    fn everyone(
+        &self,
+        world: &VarifWorld,
+        runners: &mut Runners,
+        standing: impl Fn(PersonId) -> Option<(DVec2, f32)>,
+    ) -> Vec<Place> {
+        let mut places = Vec::new();
+        let last = std::mem::take(&mut runners.all);
+        for errand in &world.errands {
+            let Some(point) = on_errand(errand, runners.clock, self.party) else {
+                continue;
+            };
+            for (index, &id) in errand.people.iter().enumerate() {
+                // Each to their own side of the way.
+                let side = DVec2::from_angle(index as f64 * 2.4) * 0.3 * (index as f64).sqrt();
+                let point = point + side;
+                let before = last.iter().find(|runner| runner.id == id);
+                let (mut aside, was, heading) = match (before, standing(id)) {
+                    (Some(runner), _) => (runner.aside, runner.at, runner.heading),
+                    (None, Some((at, heading))) if at.distance(point) < NEAR_BY => {
+                        (at - point, at, heading)
+                    }
+                    _ => (DVec2::ZERO, point, 0.0),
+                };
+                aside *= (-self.seconds).exp();
+                let at = point + aside;
+                let gone = at - was;
+                let turned = gone.length() > 0.004;
+                let heading = if turned { heading_of(gone) } else { heading };
+                runners.all.push(Runner {
+                    id,
+                    aside,
+                    at,
+                    heading,
+                });
+                if let Some(height) = self.footing.height(at) {
+                    places.push(Place {
+                        id,
+                        at: on_cells(at),
+                        heading,
+                        height,
+                    });
+                }
+            }
+        }
+        places
     }
 }
 
@@ -628,6 +761,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// They run out, are gone or busy for a while, and come back to where
+    /// the party has gone meanwhile.
+    #[test]
+    fn an_errand_is_seen_to_go_and_to_come_back() {
+        let cells = |xs: [i32; 3]| xs.map(|x| WorldCell::new(x, 0)).to_vec();
+        let mut errand = Errand {
+            people: vec![PersonId(1)],
+            task: varif_core::Task::Forage,
+            left_at: 100,
+            plan: Some(varif_core::ErrandPlan {
+                way: cells([0, 4, 10]),
+                ..Default::default()
+            }),
+        };
+        let party = DVec2::new(0.0, 6.0);
+        let at = |errand: &Errand, clock: f64| on_errand(errand, clock, party);
+        let back = errand.back_at() as f64;
+        assert_eq!(at(&errand, 100.0), Some(DVec2::ZERO));
+        let out = at(&errand, 102.0).unwrap();
+        assert!(out.distance(east(5.0)) < 1e-3, "{out}");
+        assert_eq!(at(&errand, (100.0 + back) / 2.0), Some(east(10.0)));
+        assert_eq!(at(&errand, back), Some(party));
+        errand.plan.as_mut().unwrap().beyond = 30;
+        let back = errand.back_at() as f64;
+        assert_eq!(at(&errand, (100.0 + back) / 2.0), None);
+        errand.plan = None;
+        assert_eq!(at(&errand, 100.0), None);
+        // The clock runs on between its seconds, but not past them.
+        let mut runners = Runners::default();
+        runners.pass(50, 0.1);
+        assert_eq!(runners.clock, 49.0);
+        runners.pass(50, 0.25);
+        assert_eq!(runners.clock, 49.25);
+        runners.pass(50, 3.0);
+        assert_eq!(runners.clock, 50.0);
     }
 
     /// Those who aren't of the five have the first claim to a seat.

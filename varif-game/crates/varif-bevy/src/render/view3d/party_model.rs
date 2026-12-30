@@ -121,6 +121,7 @@ pub fn shown(rig: &CameraRig, strategy: bool, fighting: bool) -> bool {
 
 /// Spawns the party's stand-in once the ground is ready, and keeps it on
 /// the party's feet, facing the way it walks.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn place_party_model(
     mut commands: Commands,
     view: GroundView,

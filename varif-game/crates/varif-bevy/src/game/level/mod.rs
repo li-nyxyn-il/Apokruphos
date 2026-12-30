@@ -368,6 +368,7 @@ impl Plugin for LevelPlugin {
                 (
                     live_on_the_ground,
                     place_people_on_the_ground,
+                    run_errands,
                     ground_new_fights,
                     super::save::autosave,
                 )
@@ -425,6 +426,41 @@ fn place_people_on_the_ground(
     if let (Some(ground), Some(active)) = (ground, bubble.0.as_mut()) {
         active.place_people(&game.0, &ground.gen);
         *placed = Some(game.0.idle_clock);
+    }
+}
+
+/// Asks the ground what those who were just sent out will find
+/// ([`varif_core::errands`]), and lets those who are done come up to a party
+/// that stands still.
+fn run_errands(
+    ground: Option<Res<WorldGround>>,
+    queue: Option<Res<PlaybackQueue>>,
+    mut bubble: ResMut<ActiveBubble>,
+    mut game: ResMut<GameWorld>,
+    mut events: MessageWriter<CoreEvent>,
+) {
+    if game.0.errands.is_empty() || queue.is_some_and(|queue| queue.0.busy()) {
+        return;
+    }
+    if let (Some(ground), Some(active)) = (ground, bubble.0.as_ref()) {
+        let unplanned = game.0.errands.iter().filter(|errand| errand.plan.is_none());
+        let leaders: Vec<_> = unplanned.map(|errand| errand.people[0]).collect();
+        for leader in leaders {
+            if let Some(plan) = active.plan_errand(&game.0, &ground.gen, leader) {
+                let planned = game
+                    .0
+                    .apply(varif_core::Command::PlanErrand { leader, plan });
+                events.write_batch(planned.unwrap_or_default().into_iter().map(CoreEvent));
+            }
+        }
+    }
+    if game.0.errands_due() {
+        let back = game.0.apply(varif_core::Command::MeetErrands);
+        events.write_batch(back.unwrap_or_default().into_iter().map(CoreEvent));
+        // What they hunted down is not there any more.
+        if let Some(active) = bubble.0.as_mut() {
+            active.drop_the_cleared(&game.0);
+        }
     }
 }
 

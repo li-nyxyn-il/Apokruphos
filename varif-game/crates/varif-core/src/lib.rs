@@ -41,6 +41,7 @@ pub mod dialogue;
 pub mod edits;
 pub mod encounter;
 pub mod ending;
+pub mod errands;
 pub mod evening;
 pub mod faction;
 pub mod fatigue;
@@ -185,6 +186,7 @@ pub use edits::{
     EDITS_DIR, EDITS_FORMAT,
 };
 pub use ending::{ClosingPage, Fallen, Slayer};
+pub use errands::{Errand, ErrandLeg, ErrandPlan, Finding, Task};
 pub use evening::{Job, RoadAhead};
 pub use faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind, FactionRole,
