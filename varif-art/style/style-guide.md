@@ -114,6 +114,78 @@ The v1 low-key rule still governs. Most pixels sit in the bottom two or three va
 
 References: `runaway 1.webp`, `worlds splash.png` (gold stars are a special pass, not the default), the night portraits, and the Blue Ridge silhouette as a dusk-into-night ridge.
 
+## Mood references: Bierstadt × Pulp Antique (Dec 2026)
+
+Five of the eight Midjourney pieces Casimir made on 30 Dec 2026 by blending his Bierstadt moodboard with **pulp antique** — vibrant pulp paintings of scenes from antiquity — and excerpts or poems from the manuscript (Casimir, 30 Dec 2026). These are **mood and colour references only**. They do not depict specific places, characters, architecture, or events in Apokruphos. Bierstadt remains the primary anchor for palette and light quality; this set adds pulp vibrancy to it.
+
+**Vibrancy rule.** Carry over the saturated reds and warm golds, set against deep coloured shadows and clear cool daylight. Use the brighter existing v2.5 steps for materials — Cloth reds, autumn / sunset oranges, golds, Straw, Grass Sun, and Basin Green where that biome allows — and let Bevy lighting, bloom, and glow supply the brightest light. Keep the strongest reds and golds in readable groups rather than spreading one wash over the whole scene. In horizon views, a figure is small against vast land and reads as a clear silhouette.
+
+The sense of scale and the vistas themselves come from the **world map** and its terrain: mountains visible from miles away, broad valleys, and long sightlines. Do not rebuild terrain, or set camera distances, to match these paintings.
+
+### Selected references
+
+#### Mountains and Valley
+
+![Mountains and Valley](mood/pulp-antique/mountains_and_valley.jpg)
+
+[Drive original](https://drive.google.com/file/d/1Tsdt8MtjLsFWYBhMZpVVVKxfXXSqXM-U/view) · `varif-art/style/mood/pulp-antique/mountains_and_valley.jpg`
+
+- **Take:** cool clear daylight under a deep blue sky; warm light catching cliff edges and snow; red and blue flower patches across green meadow. The near-black right-hand crag against the lit peaks gives strong value separation, and a small dark robed figure reads clearly on the meadow.
+- **Do not take:** the crushed shadows, the horizontal cloud band cutting across the peaks, the individual flower speckles, or the written quote.
+
+#### Mountains and Valley 2
+
+![Mountains and Valley 2](mood/pulp-antique/mountains_and_valley_2.jpg)
+
+[Drive original](https://drive.google.com/file/d/1RCOcUKbl00bwze7MOXCf4y_v-7dQx5ig/view) · `varif-art/style/mood/pulp-antique/mountains_and_valley_2.jpg`
+
+- **Take:** golden sunlight on snow, cloud edges, and grass, with blue-violet shade on the unlit mountain faces. The broad field of red flowers against green is the main daylight reference for saturated accents. The lone figure faces the distant mountain.
+- **Do not take:** the spires and distant city as canon landmarks, the striped cloud layers, the painted shadow bands across the valley, or the text.
+
+#### Lost Unto Time 2
+
+![Lost Unto Time 2](mood/pulp-antique/lost_unto_time_2.jpg)
+
+[Drive original](https://drive.google.com/file/d/1gn3Mx3V2QuOwpP9UAyX73sEC1RA4BD02/view) · `varif-art/style/mood/pulp-antique/lost_unto_time_2.jpg`
+
+- **Take:** orange autumn foliage and rose-tinted water within a mostly dark ruin; a lighter opening beyond a dark foreground. The figure is a small silhouette in the lit arch. Use it for dusk, sheltered ruins, and local warm accents.
+- **Do not take:** the overall darkness as a target for ordinary gameplay, since much of the foreground merges at 640 × 360; the framing arch as a gameplay-camera requirement; or the ruins, statues, and fine moss detail as specific content.
+
+#### Sundering
+
+![Sundering](mood/pulp-antique/sundering.jpg)
+
+[Drive original](https://drive.google.com/file/d/1CAsDit1XIk5g_AuL8zvXKg20yXkFyqT7/view) · `varif-art/style/mood/pulp-antique/sundering.jpg`
+
+- **Take:** near-black silhouettes against intense red and orange light, ending in one small hot pale core. Keep it for a **rare omen**, or for a loading screen or key art: local red emitters, glow, and bloom against dark surroundings.
+- **Do not take:** the all-red sky, the eclipse-like sun, or lava as the default night or world look. Most of the very red pieces were experiments. There is no clear central figure here, so do not use it for figure placement.
+
+#### Lost Unto Sea
+
+![Lost Unto Sea](mood/pulp-antique/lost_unto_sea.jpg)
+
+[Drive original](https://drive.google.com/file/d/1Y3H8CNt1lOfJ2if20_XjRYwQ1b06AGkz/view) · `varif-art/style/mood/pulp-antique/lost_unto_sea.jpg`
+
+- **Take:** a quieter blue twilight with warm reflections on water; deep red cloth as the saturated accent; dark figures backlit against a bright horizon.
+- **Do not take:** the blue-violet sky or white stars for the game's night, the dense single-pixel water sparkle, or the figures, armour, and boat as character or prop designs. These figures are larger in frame than in the other views; keep horizon views wider, with smaller figures.
+
+Not selected: *Something so small* repeats the daylight mountain mood with a greyer palette; *Lost Unto Time* overlaps *Lost Unto Time 2*; *In Memory of Who* is vivid but busier, with magenta and violet light farther from the established look.
+
+### What not to copy
+
+- Baked banded light, horizontal cloud stripes, light shafts, or gradient grading painted into textures or applied across the screen.
+- Painterly micro-detail: individual leaves, scattered flowers, fine grasses, and dense water glints break into noise at 640 × 360. Reduce them to broad masses and contiguous clusters.
+- Quotations, lettering, or other text from the images.
+- Do not trace these images into textures or terrain, and do not treat their buildings or costumes as canon.
+
+### Fit with existing rules and palette v2.5
+
+- **Rendering.** Apokruphos is low-res 3D rendered at 640 × 360 through a pixel and palette filter. Albedo and textures stay on palette v2.5. Bevy lighting, bloom, fog, and glow remain a free layer that need not stay on palette colours; light emitter colours may come from the palette. Keep each lighting mode even across open ground, with local variation from geometry, cast shadows, clouds, and light sources.
+- **Night.** In-game nights are very red, so the red accents fit. The night sky itself stays black, with at most faint Ember Void `#1C0101` maroon near the horizon; red stars must pop, and the moon Ilys is copper-amber. Put intense red in stars, local lights, and materials, not in a red sky fill.
+- **Atmosphere.** Add haze and fog at render time, never in textures. No banded gradient grading across the screen. Framing foregrounds and backlit compositions are for key art, loading screens, and other horizon illustrations.
+- **Palette coverage.** Across the five selected images, 94.6–99.9% of pixels fall within an OKLab distance of 0.05 of a v2.5 colour. This set needs no new colours. Automatic nearest-colour matching shifts some deep blue sky toward Violet Rock and dulls some greens and red flowers; do not copy those mappings into assets. Use Day sky blue for day skies and each material's own ramp, and carry vibrancy through lighting. Dithering stays sparse.
+- **Added in v2.5 (29 Dec 2026).** v2.5 keeps all 100 v2.4 colours unchanged and adds two core accent colours for the Niaviopti asset, in the ramp **Niaviopti white gold, pearl, glow**: **White Gold** `#C3BB91` and **White Gold Lit** `#FFF6CF`. The palette is now at its cap of **102** colours. These two were added for Niaviopti, independently of this mood set.
+
 ## Atmospheric perspective
 
 Build depth as a **stack of colour steps**, one step per parallax layer. Do not simulate distance with a blur, a transparent wash, or a new ad-hoc blue.
@@ -397,6 +469,7 @@ The floor grid (32×16, 2:1 isometric) and the 32×32 character canvas were conf
 
 ## Change log
 
+- **30 Dec 2026 — Mood references: Bierstadt × Pulp Antique.** Added five mood-and-colour references from Casimir's 30 Dec 2026 concept set under `mood/pulp-antique/`, between Time of day and Atmospheric perspective. Mood and colour only, not canon content. Palette stays **v2.5** (102 colours; v2.4 + White Gold `#C3BB91` and White Gold Lit `#FFF6CF`); this set needs no new colours.
 - **12 Dec 2026 — Golden hour slice v4 approved (Casimir).** Documented the approved golden-hour lighting pass for the first-fight-on-real-tiles slice: uniform per-mode lighting; grass ramp Needle Mid / Lamp Gold / Star Gold / Sunset Gold; separate Forest Shade cast-shadow overlays (~1.75× figure height, east / lower-right); 2 px Highlight Gold rim on head and shoulders. Assets under `varif-art/slices/gh_v4/`. No new palette colours; palette stays v2.3.
 - **12 Dec 2026 — Neck / Bierstadt scope corrected (Casimir).** On the top-down isometric map, Bierstadt is palette, colour, and light quality only (greens, ambers, alpenglow rose, storm slates, warm sandstone) — not a composition guide. Map lighting is physically even per mode; local variation only from slopes, cast shadows, and cloud shadows; distance haze is a camera/render effect, never baked into tiles. Bierstadt composition (framing foreground, luminous middle distance, horizon, storm-break shafts) is limited to horizon views: camp view, key art, loading or menu illustrations. Cross-links in art pillars, mood and lighting, day / golden hour, atmospheric perspective, biomes, environment, and the landscape reference list updated to match. No palette hexes, canvas specs, or engine rules changed.
 - **10 Dec 2026 — Neck landscape anchor: Albert Bierstadt.** Documented that Apokruphos is set in the Neck (a region of Varif) and that Albert Bierstadt is the primary artistic anchor for its landscape, atmosphere, and lighting, from Casimir's fourteen Bierstadt look-dev references. Added luminist daylight chiaroscuro, monumental verticality, and ground-level material-harmony principles. Scope later corrected on 12 Dec 2026 (map colour vs horizon-view composition). No palette hexes, canvas specs, or engine rules changed.
