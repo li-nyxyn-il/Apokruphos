@@ -446,11 +446,10 @@ fn the_preview_says_which_order_runs_on_each_sub_step() {
     ];
     let shown = preview(&fight, A, &orders).unwrap();
     // Defend, two steps of the move, the move handing over, then the
-    // strike's windup and landing, and the start of a second that the
-    // round has no room for.
+    // strike's windup and landing; sub-step 6 has no room for another.
     assert_eq!(
         shown.running[1..],
-        [Some(0), Some(1), Some(1), Some(2), Some(2), Some(2)]
+        [Some(0), Some(1), Some(1), Some(2), Some(2), None]
     );
     assert_eq!(shown.cells[6], Cell::new(4, 4));
     assert_eq!(shown.landings, vec![5]);

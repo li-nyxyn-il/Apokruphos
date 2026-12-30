@@ -121,7 +121,9 @@ fn the_fourth_rank_opens_at_10_and_the_fifth_at_20() {
 #[test]
 fn a_weapon_skill_adds_5_a_rank_with_its_own_kind_alone() {
     let mut world = first_leg();
-    let plain = sheet(&mut world, "pylgrym").clone();
+    let mut plain = sheet(&mut world, "pylgrym").clone();
+    // The staff they set out with adds a bonus of its own.
+    plain.equipped.clear();
     let foe = fighter(&plain);
     let base = to_hit(&foe, &foe, false);
     for class in WeaponClass::ALL {
