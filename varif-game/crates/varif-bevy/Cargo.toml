@@ -37,7 +37,7 @@ bevy = { version = "0.20", default-features = false }
 # (ALSA on Linux; CI installs `libasound2-dev`). `image` and `winit` match
 # Bevy 0.20 for the Ecumenci Golden Tree window / taskbar icon (`window_icon`).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui", "png", "default_font", "bevy_audio", "vorbis", "mp3"] }
+bevy = { version = "0.20", default-features = false, features = ["2d", "3d", "ui", "png", "jpeg", "default_font", "bevy_audio", "vorbis", "mp3"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 winit = { version = "0.30", default-features = false }
 
@@ -69,6 +69,8 @@ bevy = { version = "0.20", default-features = false, features = [
     "tonemapping_luts",
     "zstd_rust",
     "png",
+    # The title screen's picture
+    "jpeg",
     # UI
     "bevy_ui_render",
     "bevy_input_focus",

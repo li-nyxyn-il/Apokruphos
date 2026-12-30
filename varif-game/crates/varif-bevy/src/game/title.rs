@@ -1,9 +1,14 @@
-//! The title screen: the name of the game, tonight's Akstada, and the saves
-//! there are to go back to. A tap anywhere else opens character creation
-//! ([`crate::render::creation`]).
+//! The title screen: the act's picture, and over it the name of the game,
+//! tonight's Akstada, and the saves there are to go back to. A tap anywhere
+//! else opens character creation ([`crate::render::creation`]).
+//!
+//! Each act has a picture ([`PICTURES`]) and a song of its own (`TitleAct2`
+//! and the like in `data/render/audio.ron`). [`TitleAct`] says whose is up.
 
 use bevy::camera::visibility::RenderLayers;
+use bevy::image::{ImageLoaderSettings, ImageSampler};
 use bevy::prelude::*;
+use bevy::sprite::Text2dShadow;
 use bevy::text::TextBounds;
 use bevy::window::PrimaryWindow;
 use varif_core::PlayerSetup;
@@ -25,6 +30,45 @@ const SCREEN_WIDTH: f32 = 340.0;
 /// the Akstada, in logical pixels. PLACEHOLDER.
 const SAVES_TOP: f32 = 60.0;
 
+/// The acts' title pictures, the first act's first: the file under `assets/`,
+/// and how far across it (0 to 1) a narrow window is centred. An act past the
+/// last has the last one's.
+const PICTURES: [(&str, f32); 1] = [("title/act_1.jpg", 0.47)];
+
+/// Behind the text and in front of the canvas.
+const PICTURE_Z: f32 = -5.0;
+
+/// The picture is dimmed by this so that the text reads over it. PLACEHOLDER.
+const PICTURE_TINT: Color = Color::srgb(0.6, 0.6, 0.6);
+
+/// Lifts the words off the picture. PLACEHOLDER.
+const SHADOW: Text2dShadow = Text2dShadow {
+    offset: Vec2::new(1.5, -1.5),
+    color: Color::BLACK,
+};
+
+/// The act whose picture and song the title has. The game is all the first
+/// act so far, so nothing changes this yet.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TitleAct(pub usize);
+
+impl Default for TitleAct {
+    fn default() -> Self {
+        TitleAct(1)
+    }
+}
+
+impl TitleAct {
+    fn picture(self) -> (&'static str, f32) {
+        PICTURES[self.0.clamp(1, PICTURES.len()) - 1]
+    }
+}
+
+/// The act's picture, which fills the window, and where across it a narrow
+/// window is centred.
+#[derive(Component)]
+struct TitlePicture(f32);
+
 /// Which screen is up in [`Mode::Title`].
 #[derive(SubStates, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[source(Mode = Mode::Title)]
@@ -43,11 +87,16 @@ pub struct TitlePlugin;
 impl Plugin for TitlePlugin {
     fn build(&self, app: &mut App) {
         app.add_sub_state::<TitleScreen>()
+            .init_resource::<TitleAct>()
             .add_message::<PointerGesture>()
             .add_systems(
                 OnEnter(TitleScreen::Front),
-                show_title.run_if(resource_exists::<GameWorld>),
+                (
+                    show_picture.run_if(resource_exists::<AssetServer>),
+                    show_title.run_if(resource_exists::<GameWorld>),
+                ),
             )
+            .add_systems(Update, fill_window.in_set(GameSet::Presentation))
             .add_systems(
                 Update,
                 leave_title
@@ -93,6 +142,51 @@ fn leave_title(
     }
 }
 
+fn show_picture(mut commands: Commands, act: Res<TitleAct>, assets: Res<AssetServer>) {
+    let (file, focus) = act.picture();
+    commands.spawn((
+        Sprite {
+            image: assets
+                .load_builder()
+                // Smoothed, since it is a painting and not pixel art.
+                .with_settings(|settings: &mut ImageLoaderSettings| {
+                    settings.sampler = ImageSampler::linear();
+                })
+                .load(file),
+            color: PICTURE_TINT,
+            ..default()
+        },
+        Transform::from_xyz(0.0, 0.0, PICTURE_Z),
+        RenderLayers::layer(SCREEN_LAYER),
+        TitlePicture(focus),
+        DespawnOnExit(TitleScreen::Front),
+    ));
+}
+
+/// Keeps the window filled with the picture, cropped rather than stretched.
+fn fill_window(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    images: Option<Res<Assets<Image>>>,
+    mut pictures: Query<(&TitlePicture, &mut Sprite, &mut Transform)>,
+) {
+    let (Ok(window), Some(images)) = (windows.single(), images) else {
+        return;
+    };
+    for (TitlePicture(focus), mut sprite, mut transform) in &mut pictures {
+        let Some(image) = images.get(&sprite.image) else {
+            continue;
+        };
+        let image = image.size_f32();
+        let size = image * (window.size() / image).max_element();
+        let spare = ((size.x - window.width()) / 2.0).max(0.0);
+        let x = ((0.5 - focus) * size.x).clamp(-spare, spare);
+        if sprite.custom_size != Some(size) || transform.translation.x != x {
+            sprite.custom_size = Some(size);
+            transform.translation.x = x;
+        }
+    }
+}
+
 fn show_title(mut commands: Commands, game: Res<GameWorld>, path: Option<Res<SavePath>>) {
     let saves = path.map(|path| path.kept()).unwrap_or_default();
     let majors: Vec<&str> = game.0.sky.majors().iter().map(|a| a.name()).collect();
@@ -104,6 +198,7 @@ fn show_title(mut commands: Commands, game: Res<GameWorld>, path: Option<Res<Sav
         Text2d::new("Varif"),
         TextFont::from_font_size(64.0),
         TextColor(Color::srgb(0.85, 0.88, 0.95)),
+        SHADOW,
         Transform::from_xyz(0.0, 80.0, 0.0),
         RenderLayers::layer(SCREEN_LAYER),
         DespawnOnExit(TitleScreen::Front),
@@ -117,7 +212,8 @@ fn show_title(mut commands: Commands, game: Res<GameWorld>, path: Option<Res<Sav
             width: Some(SCREEN_WIDTH),
             height: None,
         },
-        TextColor(Color::srgb(0.65, 0.7, 0.85)),
+        TextColor(Color::srgb(0.82, 0.86, 0.96)),
+        SHADOW,
         Transform::from_xyz(0.0, 0.0, 0.0),
         RenderLayers::layer(SCREEN_LAYER),
         DespawnOnExit(TitleScreen::Front),
@@ -130,6 +226,7 @@ fn show_title(mut commands: Commands, game: Res<GameWorld>, path: Option<Res<Sav
         }),
         TextFont::from_font_size(22.0),
         TextColor(Color::srgb(0.93, 0.87, 0.7)),
+        SHADOW,
         // Under the saves.
         Transform::from_xyz(0.0, -300.0, 0.0),
         RenderLayers::layer(SCREEN_LAYER),
@@ -190,6 +287,59 @@ mod tests {
         }
         // The title brings no camera of its own.
         assert_eq!(world.query::<&Camera>().iter(world).count(), 0);
+    }
+
+    /// The act's picture covers the window: all its width on a wide one, and
+    /// the part round its focus on a narrow one. An act without a picture of
+    /// its own has the last there is.
+    #[test]
+    fn the_picture_fills_the_window() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            GamePlugin,
+            TitlePlugin,
+        ))
+        .init_asset::<Image>()
+        .insert_world(first_leg());
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        app.update();
+        let world = app.world_mut();
+        let mut pictures = world.query::<(Entity, &Sprite, &mut TitlePicture)>();
+        let (entity, sprite, mut picture) = pictures.single_mut(world).unwrap();
+        picture.0 = 0.4;
+        let file = sprite.image.id();
+        let mut image = Image::default();
+        image.resize(bevy::render::render_resource::Extent3d {
+            width: 300,
+            height: 200,
+            ..default()
+        });
+        let mut images = world.resource_mut::<Assets<Image>>();
+        images.insert(file, image).unwrap();
+        for (width, height, size, x) in [
+            (600, 300, Vec2::new(600.0, 400.0), 0.0),
+            (400, 800, Vec2::new(1200.0, 800.0), 120.0),
+        ] {
+            let mut windows = app.world_mut().get_mut::<Window>(window).unwrap();
+            windows.resolution.set(width as f32, height as f32);
+            app.update();
+            let sprite = app.world().get::<Sprite>(entity).unwrap();
+            assert_eq!(sprite.custom_size, Some(size));
+            let at = app.world().get::<Transform>(entity).unwrap();
+            assert!((at.translation.x - x).abs() < 0.01, "{at:?}");
+        }
+
+        assert_eq!(TitleAct::default().picture(), PICTURES[0]);
+        assert_eq!(TitleAct(9).picture(), PICTURES[PICTURES.len() - 1]);
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        for (file, _) in PICTURES {
+            assert!(assets.join(file).is_file(), "{file}");
+        }
     }
 
     fn mode(app: &App) -> Mode {

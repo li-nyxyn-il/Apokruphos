@@ -16,8 +16,9 @@
   <title>Varif</title>
 
   <link data-trunk rel="rust" data-bin="varif-bevy" data-cargo-no-default-features data-cargo-features="dev-menu" data-cargo-profile="web" data-wasm-opt="z" />
-  <!-- Runtime audio stays files beside the page, so the wasm download stays small. -->
+  <!-- Runtime audio and the title's picture stay files beside the page, so the wasm download stays small. -->
   <link data-trunk rel="copy-dir" href="../../assets/audio" data-target-path="assets/audio" />
+  <link data-trunk rel="copy-dir" href="../../assets/title" data-target-path="assets/title" />
 
   <style>
     html, body {

@@ -27,6 +27,16 @@ pub fn mode_key(mode: Mode) -> &'static str {
     }
 }
 
+/// The name of an act's title in `audio.ron`. The first act's is `Title`,
+/// which an act with no song of its own falls back to.
+pub fn title_key(act: usize) -> &'static str {
+    match act {
+        2 => "TitleAct2",
+        3 => "TitleAct3",
+        _ => "Title",
+    }
+}
+
 /// What takes over from wherever the party is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scene {

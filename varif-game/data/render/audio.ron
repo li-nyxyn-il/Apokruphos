@@ -9,6 +9,7 @@
 //
 // The situations, the first that holds winning:
 //   Title, Editor   those screens
+//   TitleAct2, 3    the title in a later act. Without one it has Title's
 //   Closing         the page after the Pylgrym's death
 //   Fight           a fight, wherever it is, until its last round has played
 //   Place           a town. Nothing below is asked there
@@ -70,6 +71,8 @@
     },
     modes: {
         "Title": Some("main_theme"),
+        "TitleAct2": Some("in_memory_of_who"),
+        "TitleAct3": Some("darkest_sun"),
         "Closing": Some("in_memory_of_who"),
         // For the time being, until there is music made for fights (Casimir,
         // 28 Dec 2026).
