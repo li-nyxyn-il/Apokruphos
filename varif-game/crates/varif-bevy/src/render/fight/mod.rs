@@ -26,8 +26,9 @@
 //!
 //! **Playback.** A played round arrives as events. The screen plays them
 //! back one sub-step at a time, sliding each fighter along the cells it
-//! entered, with a line saying what happened. Faster and Skip are view
-//! settings; the world is already at the end of the round.
+//! entered, with a line saying what happened and a mark over whoever was
+//! struck at ([`health`]). Faster and Skip are view settings; the world is
+//! already at the end of the round.
 //!
 //! The screen only reads the world and writes commands. ASSUMPTION: the
 //! layout and colours are placeholders for Iyve's art.
@@ -40,15 +41,17 @@ use bevy::window::PrimaryWindow;
 use varif_core::combat::{ActorKey, Cell, Fate, Order, RangeBand, Side, Standing};
 use varif_core::{Command, Event, World as VarifWorld, NOT_BY_YOU};
 
-use super::hud::{BlocksTaps, BUTTON, INK};
+use super::hud::{BlocksTaps, BUTTON, INK, PANEL};
 use crate::game::{CommandRefused, CoreEvent, GameCommand, GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
 
 mod field;
+mod health;
 mod model;
 mod press;
 
 pub use field::*;
+pub use health::*;
 pub use model::*;
 pub use press::*;
 
@@ -75,6 +78,7 @@ fn follow_fight(
             }
             Event::FightBegan { .. } => {
                 screen.log.clear();
+                screen.marks.clear();
             }
             _ => {}
         }
@@ -96,6 +100,9 @@ fn follow_fight(
 }
 
 fn play_beats(time: Res<Time>, mut screen: ResMut<FightScreen>) {
+    if !screen.marks.is_empty() {
+        screen.age_marks(time.delta_secs());
+    }
     if !screen.playing() {
         return;
     }
@@ -336,8 +343,15 @@ impl Plugin for FightScreenPlugin {
                 Update,
                 (
                     play_beats,
-                    (show_panel, build_field, build_timelines),
-                    (size_field, draw_field, draw_timelines, draw_status),
+                    (show_panel, build_field, build_rows),
+                    (
+                        size_field,
+                        draw_field,
+                        draw_timelines,
+                        draw_status,
+                        draw_health,
+                        draw_marks,
+                    ),
                 )
                     .chain()
                     .in_set(GameSet::Presentation)
@@ -391,6 +405,7 @@ fn spawn_panel(mut commands: Commands) {
                 Text::new(""),
                 TextFont::from_font_size(16.0),
                 TextColor(INK),
+                BackgroundColor(PANEL),
                 FightStatus,
             ));
             panel.spawn((
@@ -404,14 +419,47 @@ fn spawn_panel(mut commands: Commands) {
                 BackgroundColor(WALL),
                 FieldBox,
             ));
-            panel.spawn((
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.0),
-                    ..default()
-                },
-                TimelineBox,
-            ));
+            // Side by side, or the foes underneath where the window is narrow.
+            panel
+                .spawn((
+                    Node {
+                        flex_wrap: FlexWrap::Wrap,
+                        justify_content: JustifyContent::Center,
+                        column_gap: Val::Px(8.0),
+                        row_gap: Val::Px(4.0),
+                        max_width: Val::Percent(100.0),
+                        padding: UiRect::all(Val::Px(4.0)),
+                        ..default()
+                    },
+                    BackgroundColor(PANEL),
+                ))
+                .with_children(|both| {
+                    both.spawn((
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: Val::Px(2.0),
+                            max_width: Val::Percent(100.0),
+                            ..default()
+                        },
+                        TimelineBox,
+                    ));
+                    both.spawn((
+                        Node {
+                            flex_wrap: FlexWrap::Wrap,
+                            align_content: AlignContent::FlexStart,
+                            column_gap: Val::Px(10.0),
+                            row_gap: Val::Px(4.0),
+                            // Two abreast, or one where that fits beside.
+                            flex_basis: Val::Px(HEALTH_WIDTH),
+                            min_width: Val::Px(HEALTH_WIDTH),
+                            flex_grow: 1.0,
+                            max_width: Val::Px(2.0 * HEALTH_WIDTH + 10.0),
+                            padding: UiRect::vertical(Val::Px(2.0)),
+                            ..default()
+                        },
+                        FoeBox,
+                    ));
+                });
             panel
                 .spawn(Node {
                     flex_direction: FlexDirection::Row,

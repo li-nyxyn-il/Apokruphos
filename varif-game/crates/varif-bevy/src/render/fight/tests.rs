@@ -1,6 +1,6 @@
 use super::*;
 use crate::game::testing::messages;
-use varif_core::combat::{Combatant, Fight, FightGrid, Plan};
+use varif_core::combat::{CombatEvent, Combatant, Fight, FightGrid, Plan, Struck, WhiffReason};
 use varif_core::PersonId;
 
 const A: ActorKey = ActorKey(1);
@@ -272,6 +272,7 @@ fn board_of(fight: &Fight) -> Board {
                     max_health: f.max_health,
                     standing: f.standing,
                     bound: f.bound.is_some(),
+                    player: false,
                     name: format!("{}", f.key.0),
                 };
                 (f.key, token)
@@ -318,6 +319,61 @@ fn a_played_round_becomes_one_beat_a_sub_step_ending_where_the_world_is() {
         .any(|l| l.contains("runs from the fight")));
 }
 
+/// The health falls and the mark shows as the beat ends; the mark stays up
+/// for [`MARK_SECONDS`] and the pack is told apart by number.
+#[test]
+fn a_strike_marks_its_target_as_their_health_falls() {
+    let mut start = board_of(&field());
+    for (key, name) in [(A, "Wolf"), (B, "Fox"), (F, "Wolf")] {
+        start.tokens.get_mut(&key).unwrap().name = name.into();
+    }
+    number_namesakes(&mut start.tokens);
+    let names: Vec<_> = start.tokens.values().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["Wolf 1", "Fox", "Wolf 2"]);
+
+    let strike = |target, hit, damage| CombatEvent::AttackResolved {
+        attacker: A,
+        target,
+        hit,
+        damage,
+        struck: Struck::Health,
+    };
+    let events = [
+        CombatEvent::SubStepBegan { n: 1 },
+        strike(F, true, 13),
+        strike(F, false, 0),
+        CombatEvent::StrikeWhiffed {
+            attacker: F,
+            target: B,
+            reason: WhiffReason::OutOfReach,
+        },
+        CombatEvent::Downed { actor: B },
+    ];
+    let full = start.tokens[&F].health;
+    let mut screen = FightScreen {
+        queue: beats(&start, 1, &events).into(),
+        board: Some(start),
+        ..FightScreen::default()
+    };
+    assert!(screen.marks.is_empty());
+    screen.finish_beat();
+    let said: Vec<_> = screen
+        .marks
+        .iter()
+        .map(|m| (m.target, m.blow.words()))
+        .collect();
+    let said: Vec<_> = said.iter().map(|(key, s)| (*key, s.as_str())).collect();
+    assert_eq!(said, [(F, "-13"), (F, "Miss"), (B, "Out of reach")]);
+    let tokens = &screen.board.as_ref().unwrap().tokens;
+    let max = tokens[&F].max_health;
+    assert_eq!(health_words(&tokens[&F]), format!("{}/{max}", full - 13));
+    assert_eq!(health_words(&tokens[&B]), "Down");
+    screen.age_marks(MARK_SECONDS / 2.0);
+    assert_eq!(screen.marks.len(), 3);
+    screen.age_marks(MARK_SECONDS);
+    assert!(screen.marks.is_empty());
+}
+
 #[test]
 fn skipping_plays_the_rest_at_once() {
     let fight = field();
@@ -334,6 +390,7 @@ fn skipping_plays_the_rest_at_once() {
             n: 1,
             moves: BTreeMap::new(),
             lines: vec!["a line".into()],
+            blows: vec![(F, Blow::Miss)],
             after: moved.clone(),
         });
     }
@@ -342,6 +399,7 @@ fn skipping_plays_the_rest_at_once() {
     assert!(!screen.playing());
     assert_eq!(screen.board, Some(moved));
     assert_eq!(screen.log.len(), 3);
+    assert!(screen.marks.is_empty(), "a whole round at once is no use");
 }
 
 // ---- in the app ------------------------------------------------------------
@@ -375,6 +433,17 @@ fn a_fight_waits_for_the_party_s_plans_and_plays_each_round_back() {
     assert!(screen.board.is_some());
     assert!(!screen.playing());
     assert!(app.world().resource::<PlanBook>().selected.is_some());
+
+    // Everyone's health stands in a row of their own, theirs and ours.
+    let mut wanted: Vec<_> = screen.board.as_ref().unwrap().tokens.values().collect();
+    wanted.sort_by_key(|t| t.key);
+    let wanted: Vec<_> = wanted.iter().map(|t| (t.key, health_words(t))).collect();
+    assert!(wanted.len() > 1);
+    let world = app.world_mut();
+    let mut rows = world.query::<(&HealthWords, &Text)>();
+    let mut shown: Vec<_> = rows.iter(world).map(|(w, t)| (w.0, t.0.clone())).collect();
+    shown.sort();
+    assert_eq!(shown, wanted);
 
     // Go with no orders: everyone of the party holds.
     let plans = {

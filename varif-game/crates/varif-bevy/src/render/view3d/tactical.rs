@@ -13,10 +13,12 @@
 //!   a ray from the camera through the canvas pixel under it and takes the
 //!   first cell whose ground it meets ([`pick_cell`]). That cell goes to
 //!   the plan book exactly as a tap on the 2D field does.
-//! - **Stand-ins.** Each fighter is a capsule in its side's colour,
-//!   lying down once out of the fight, moved along the same beats the 2D
-//!   field plays. G shows or hides a grid of flat tiles over the field's
-//!   walkable cells, coloured as the 2D field colours them ([`CellLook`]).
+//! - **Stand-ins.** Each fighter is a capsule in its side's colour, blue
+//!   for the party and red for the foes, that pales as a blow lands. It
+//!   lies down once out of the fight, and moves along the same beats the
+//!   2D field plays. [`super::fight_tags`] hangs its name and health over
+//!   it. G shows or hides a grid of flat tiles over the field's walkable
+//!   cells, coloured as the 2D field colours them ([`CellLook`]).
 //!   PLACEHOLDER: the CC0 humanoid (step 49) replaces the capsules and
 //!   playback on the models is step 53.
 //!
@@ -72,6 +74,9 @@ pub const PICK_STEP: f32 = CELL_METRES / 4.0;
 /// until the humanoid (step 49).
 pub const CAPSULE_RADIUS: f32 = 0.35;
 pub const CAPSULE_HEIGHT: f32 = 1.8;
+
+/// How long a struck fighter stays pale, in seconds. PLACEHOLDER.
+pub const STRUCK_SECONDS: f32 = 0.18;
 
 /// How far above the ground the grid's tiles float, in metres, and how
 /// much of a cell each covers.
@@ -168,8 +173,8 @@ pub fn canvas_ray(
     )
 }
 
-/// Where `point` shows on the canvas: the inverse of [`canvas_ray`].
-#[cfg(test)]
+/// Where `point`, ahead of the camera, shows on the canvas: the inverse of
+/// [`canvas_ray`].
 pub(crate) fn canvas_point(
     point: Vec3,
     shown: UVec2,
@@ -396,10 +401,20 @@ pub struct GridTile(pub Cell);
 pub(crate) struct StandInMeshes {
     party: Handle<Mesh>,
     foe: Handle<Mesh>,
+    /// Anyone, for the moment a blow lands on them.
+    struck: Handle<Mesh>,
     tiles: Vec<(CellLook, Handle<Mesh>)>,
 }
 
 impl StandInMeshes {
+    fn body(&self, side: Side) -> Handle<Mesh> {
+        if side == Side::PARTY {
+            self.party.clone()
+        } else {
+            self.foe.clone()
+        }
+    }
+
     fn tile(&self, look: CellLook) -> Option<Handle<Mesh>> {
         self.tiles
             .iter()
@@ -466,8 +481,17 @@ type FightParts<'w> = (
 /// The capsules and grid tiles [`draw_stand_ins`] has spawned.
 #[derive(SystemParam)]
 pub(crate) struct StandInEntities<'w, 's> {
-    shapes:
-        Query<'w, 's, (Entity, &'static FighterShape, &'static mut Transform), Without<GridTile>>,
+    shapes: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static FighterShape,
+            &'static mut Transform,
+            &'static mut Mesh3d,
+        ),
+        Without<GridTile>,
+    >,
     tiles: Query<
         'w,
         's,
@@ -530,7 +554,10 @@ pub(crate) fn draw_stand_ins(
                         Capsule3d::new(CAPSULE_RADIUS, CAPSULE_HEIGHT - 2.0 * CAPSULE_RADIUS);
                     meshes.add(painted(body.mesh().build(), palette, palette.swatch(name)))
                 };
-                let (party, foe) = (capsule("Cloak Bright"), capsule("Signal Red"));
+                // Not the party's own cloak red, which a foe's red is too
+                // close to.
+                let (party, foe) = (capsule("Zenith Blue"), capsule("Signal Red"));
+                let struck = capsule("Ivory");
                 let tiles = LOOKS
                     .iter()
                     .filter_map(|&look| {
@@ -543,19 +570,19 @@ pub(crate) fn draw_stand_ins(
                         Some((look, meshes.add(mesh)))
                     })
                     .collect();
-                let made = StandInMeshes { party, foe, tiles };
+                let made = StandInMeshes {
+                    party,
+                    foe,
+                    struck,
+                    tiles,
+                };
                 commands.insert_resource(made.clone());
                 made
             }
         };
         for (n, token) in board.tokens.values().enumerate() {
-            let mesh = if token.side == Side::PARTY {
-                stand_ins.party.clone()
-            } else {
-                stand_ins.foe.clone()
-            };
             commands.spawn((
-                Mesh3d(mesh),
+                Mesh3d(stand_ins.body(token.side)),
                 MeshMaterial3d(material.0.clone()),
                 Transform::default(),
                 // One each, in the creatures' IDs, so each is outlined and
@@ -599,7 +626,7 @@ pub(crate) fn draw_stand_ins(
     let Some(corner) = board.origin else {
         return;
     };
-    for (_, FighterShape(key), mut transform) in &mut shapes {
+    for (_, FighterShape(key), mut transform, mut mesh) in &mut shapes {
         let Some(token) = board.tokens.get(key) else {
             continue;
         };
@@ -622,6 +649,18 @@ pub(crate) fn draw_stand_ins(
         };
         if *transform != wanted {
             *transform = wanted;
+        }
+        let reeling = screen
+            .marks
+            .iter()
+            .any(|m| m.target == *key && m.blow.harms() && m.age < STRUCK_SECONDS);
+        let body = if reeling {
+            stand_ins.struck.clone()
+        } else {
+            stand_ins.body(token.side)
+        };
+        if mesh.0 != body {
+            mesh.0 = body;
         }
     }
     let (paths, chosen) = planning_marks(&game.0, &screen, &book);
