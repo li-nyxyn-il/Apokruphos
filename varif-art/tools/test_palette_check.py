@@ -44,14 +44,14 @@ def rgba_png(path, pixels):
 class PaletteTests(unittest.TestCase):
     def test_default_palette_is_newest(self):
         p = pc.default_palette_path()
-        self.assertEqual(p.name, "palette-v2.4.json")
+        self.assertEqual(p.name, "palette-v2.5.json")
         pal = pc.load_palette(p)
-        self.assertEqual(pal["count"], 100)
-        self.assertEqual(pal.get("cap"), 100)
+        self.assertEqual(pal["count"], 102)
+        self.assertEqual(pal.get("cap"), 102)
         modes = {}
         for c in pal["colours"]:
             modes[c["mode"]] = modes.get(c["mode"], 0) + 1
-        self.assertEqual(modes, {"core": 42, "day": 53, "night": 5})
+        self.assertEqual(modes, {"core": 44, "day": 53, "night": 5})
 
     def test_resolve_palette_version_can_pick_v2_2(self):
         p22 = pc.resolve_palette_path(version="2.2")
@@ -76,7 +76,7 @@ class PaletteTests(unittest.TestCase):
             ],
         )
         # v2.4 adds Alpine Scree (#83888E, day) under Cut stone.
-        p24 = pc.resolve_palette_path()
+        p24 = pc.resolve_palette_path(version="2.4")
         self.assertEqual(p24.name, "palette-v2.4.json")
         pal24 = pc.load_palette(p24)
         self.assertEqual(pal24["count"], 100)
@@ -84,6 +84,24 @@ class PaletteTests(unittest.TestCase):
         self.assertEqual(
             [(c["hex"], c["mode"], c["ramp"]) for c in scree],
             [("#83888E", "day", "Cut stone")],
+        )
+        # v2.5 adds the two core white golds, dark to light, before Pearl White.
+        p25 = pc.resolve_palette_path()
+        self.assertEqual(p25.name, "palette-v2.5.json")
+        pal25 = pc.load_palette(p25)
+        old = {c["hex"] for c in pal24["colours"]}
+        self.assertEqual(
+            [c["hex"] for c in pal25["colours"] if c["hex"] in old],
+            [c["hex"] for c in pal24["colours"]],
+        )
+        ramp = "Niaviopti white gold, pearl, glow"
+        self.assertEqual(
+            [(c["hex"], c["name"], c["mode"]) for c in pal25["colours"] if c["ramp"] == ramp],
+            [
+                ("#C3BB91", "White Gold", "core"),
+                ("#FFF6CF", "White Gold Lit", "core"),
+                ("#FEFEFD", "Pearl White", "core"),
+            ],
         )
 
     def test_hex_and_json_agree(self):

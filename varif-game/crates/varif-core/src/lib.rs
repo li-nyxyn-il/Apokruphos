@@ -57,6 +57,7 @@ pub mod lighting;
 pub mod maps;
 pub mod materials;
 pub mod mob;
+pub mod models;
 pub mod moon;
 pub mod mourning;
 pub mod mythos;
@@ -213,12 +214,15 @@ pub use maps::{
     Overlay, OverlayMap, WorldMaps, OVERLAY_PNG, STEP_METRES,
 };
 pub use materials::{
-    parse_materials, Finish, Materials, MaterialsError, SurfaceKind, MATERIALS_FILE,
+    parse_materials, Finish, Material, Materials, MaterialsError, SurfaceKind, MATERIALS_FILE,
     MATERIALS_FORMAT, MIN_ROUGHNESS,
 };
 pub use mob::{
     is_spirit, mob, mobs, Animal, Carcass, Condition as AnimalCondition, Family, MobDef, MobId,
     Offend, Patron, Protection, Spirit, Temperament, HORSE, OX,
+};
+pub use models::{
+    parse_models, ModelEntry, ModelKind, Models, ModelsError, MODELS_DIR, MODELS_FILE,
 };
 pub use moon::{moon_at, Moon, MOON_CYCLE_DAYS};
 pub use mourning::{mourning_words, MourningWords, MOURNING_FILE, SEAT_EMPTY_DAYS};

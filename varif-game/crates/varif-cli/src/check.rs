@@ -16,13 +16,13 @@ use std::path::Path;
 use varif_core::{
     audio_asset_problems, edits_file_stem, height_base, load_world_with_quests,
     map_layout_warnings, parse_audio, parse_constellations, parse_lighting, parse_materials,
-    parse_terrain_textures, parse_world_file, quest_warnings, read_factions_file, read_people_dir,
-    read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Arms,
-    BiomeTable, Climates, GatherBook, IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook,
-    TradeBook, WorldMaps, ARMS_FILE, AUDIO_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE,
-    DEFAULT_LIGHTING, EDITS_DIR, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE,
-    GATHER_FILE, MOURNING_FILE, SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE,
-    WEATHER_FILE,
+    parse_models, parse_terrain_textures, parse_world_file, quest_warnings, read_factions_file,
+    read_people_dir, read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems,
+    world_warnings, Arms, BiomeTable, Climates, GatherBook, IdlePool, MourningWords, ScatterTable,
+    TalkPool, TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE, AUDIO_FILE, CHECK_SEEDS,
+    CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR, GATHER_FILE, IDLES_FILE, LIGHTING_DIR,
+    MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE, MOURNING_FILE, SCATTER_TABLE, TALKS_DIR,
+    TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -326,6 +326,10 @@ pub fn check_data(dir: &Path) -> Report {
         &dir.join(AUDIO_FILE),
         assets_root.as_deref(),
     ));
+    report.errors.extend(models_problems(
+        &dir.join(MODELS_FILE),
+        assets_root.as_deref(),
+    ));
     report
 }
 
@@ -415,6 +419,22 @@ fn audio_problems(path: &Path, assets_dir: Option<&Path>) -> Vec<String> {
         .into_iter()
         .map(|problem| format!("{AUDIO_FILE}: {problem}"))
         .collect()
+}
+
+/// What is wrong with `render/models.ron` at `path`; nothing when there is no
+/// such file. When `assets_dir` is given, each model's file must be there,
+/// and each file there must be listed.
+fn models_problems(path: &Path, assets_dir: Option<&Path>) -> Vec<String> {
+    if !path.exists() {
+        return Vec::new();
+    }
+    let read = std::fs::read_to_string(path).map_err(|e| e.to_string());
+    let problems = match read.and_then(|text| parse_models(&text).map_err(|e| e.to_string())) {
+        Ok(models) => assets_dir.map_or(Vec::new(), |assets| models.asset_problems(assets)),
+        Err(error) => vec![error],
+    };
+    let named = |problem| format!("{MODELS_FILE}: {problem}");
+    problems.into_iter().map(named).collect()
 }
 
 /// What is wrong with `render/terrain_textures.ron` at `path`; nothing when
@@ -631,6 +651,31 @@ mod tests {
         assert_eq!(
             found.as_deref(),
             Some("render/constellations.ron: no Akstada is called \"Rabbit\"")
+        );
+    }
+
+    #[test]
+    fn a_broken_models_file_is_an_error() {
+        let path = std::env::temp_dir().join(format!("varif-models-{}.ron", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        assert!(models_problems(&path, Some(&assets)).is_empty());
+        let good = std::fs::read_to_string(data().join(MODELS_FILE)).unwrap();
+        std::fs::write(&path, &good).unwrap();
+        assert!(models_problems(&path, Some(&assets)).is_empty());
+        std::fs::write(
+            &path,
+            good.replacen("\"item_niaviopti\"", "\"item_missing\"", 1),
+        )
+        .unwrap();
+        let found = models_problems(&path, Some(&assets));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            found,
+            [
+                "render/models.ron: there is no models/item_missing.glb",
+                "render/models.ron: models/item_niaviopti.glb is not listed",
+            ]
         );
     }
 

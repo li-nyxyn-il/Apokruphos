@@ -180,8 +180,7 @@ fn water_glints_on_its_ramp_and_most_on_the_glitter_path() {
         let mut lit = 0;
         for i in 0..80 {
             for j in 0..20 {
-                let at =
-                    Vec3::new(i as f32 * 0.25 - 10.0 + 0.125, 0.0, -10.0 - j as f32 * 0.25);
+                let at = Vec3::new(i as f32 * 0.25 - 10.0 + 0.125, 0.0, -10.0 - j as f32 * 0.25);
                 if water_albedo(
                     &palette,
                     river,
@@ -343,6 +342,48 @@ fn the_shader_has_the_finish_rows() {
     assert!(water.x < ground.x && water.z > ground.z, "{water} {ground}");
 }
 
+/// Two parts of one object, with one surface ID, take the light by what each
+/// is made of, and nothing else in the vertex changes.
+#[test]
+fn a_material_decides_the_finish_whatever_the_object_is() {
+    let src = SURFACE_SHADER_SOURCE;
+    for line in [
+        format!("const MATERIAL_ROW: u32 = {KIND_ROWS}u;"),
+        format!("const MATERIAL_COUNT: u32 = {}u;", Material::ALL.len()),
+        format!("min(raw_w >> {MATERIAL_SHIFT}u, MATERIAL_COUNT)"),
+    ] {
+        assert!(src.contains(&line), "{line}");
+    }
+    let palette = Palette::bundled();
+    let swatch = palette.swatch("White Gold");
+    let plain = pack_surface_vertex_textured(&palette, swatch, SURFACE_ID_OBJECT_BASE, 7, 32);
+    let finishes = SurfaceFinishes::default();
+    let uniform = PixelBaseUniform::from_lighting(
+        &SurfaceLighting::default(),
+        ChunkCoord::new(0, 0),
+        &finishes,
+    );
+    for material in Material::ALL {
+        let packed = with_material(plain, material);
+        assert_eq!(packed[..3], plain[..3]);
+        let raw_w = packed[3] as u32;
+        assert_eq!(raw_w & 0xffff, plain[3] as u32);
+        let row = uniform.finishes[KIND_ROWS + (raw_w >> MATERIAL_SHIFT) as usize - 1];
+        let finish = finishes.0.material(material);
+        assert_eq!(
+            row.truncate().to_array(),
+            [finish.roughness, finish.metallic, finish.reflectance],
+            "{material:?}"
+        );
+    }
+}
+
+#[test]
+fn the_shader_has_the_own_look_flag() {
+    let flag = format!("const FLAG_OWN_LOOK: u32 = {SURFACE_FLAG_OWN_LOOK}u;");
+    assert!(SURFACE_SHADER_SOURCE.contains(&flag));
+}
+
 #[test]
 fn the_ramp_texture_is_the_palettes() {
     let palette = Palette::bundled();
@@ -363,11 +404,10 @@ fn the_ramp_texture_is_the_palettes() {
 fn surface_shader_validates() {
     use bevy::shader::{Shader, ShaderCache, ShaderCacheSource, ShaderDefVal, ShaderImport};
 
-    let mut cache: ShaderCache<String, ()> =
-        ShaderCache::new((), |_, source, _| match source {
-            ShaderCacheSource::Wgsl(wgsl) => Ok(wgsl),
-            ShaderCacheSource::SpirV(_) => Ok(String::new()),
-        });
+    let mut cache: ShaderCache<String, ()> = ShaderCache::new((), |_, source, _| match source {
+        ShaderCacheSource::Wgsl(wgsl) => Ok(wgsl),
+        ShaderCacheSource::SpirV(_) => Ok(String::new()),
+    });
     let id = |n: u128| AssetId::from(bevy::asset::uuid::Uuid::from_u128(n));
     for (n, name, source) in [
         (
@@ -380,14 +420,20 @@ fn surface_shader_validates() {
             2,
             "pbr_types",
             "struct StandardMaterial { base_color: vec4<f32>, reflectance: vec3<f32>, perceptual_roughness: f32, metallic: f32, }
-             struct PbrInput { material: StandardMaterial, N: vec3<f32>, directional_shadow_factor: f32, }",
+             struct PbrInput { material: StandardMaterial, N: vec3<f32>, V: vec3<f32>, directional_shadow_factor: f32, }",
         ),
         (
             3,
             "pbr_fragment",
             "import bevy_pbr::render::forward_io::VertexOutput;
              import bevy_pbr::render::pbr_types::{PbrInput, StandardMaterial};
-             fn pbr_input_from_standard_material(in: VertexOutput, is_front: bool) -> PbrInput { return PbrInput(StandardMaterial(in.color, vec3<f32>(0.5), 0.5, 0.0), in.world_normal, 1.0); }",
+             fn pbr_input_from_standard_material(in: VertexOutput, is_front: bool) -> PbrInput { return PbrInput(StandardMaterial(in.color, vec3<f32>(0.5), 0.5, 0.0), in.world_normal, in.world_normal, 1.0); }",
+        ),
+        (
+            6,
+            "pbr_lighting",
+            "fn F_AB(perceptual_roughness: f32, NdotV: f32) -> vec2<f32> { return vec2<f32>(perceptual_roughness, NdotV); }
+             fn EnvBRDFApprox(F0: vec3<f32>, F_ab: vec2<f32>) -> vec3<f32> { return F0 * F_ab.x + F_ab.y; }",
         ),
         (
             4,

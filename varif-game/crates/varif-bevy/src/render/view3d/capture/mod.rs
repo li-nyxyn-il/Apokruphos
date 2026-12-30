@@ -24,6 +24,7 @@
 //! ([`crate::render::trial`]).
 
 pub mod path;
+pub mod portrait;
 pub mod report;
 pub mod score;
 

@@ -217,6 +217,27 @@ impl LightLook {
     }
 }
 
+/// The share of the light on it that the ground gives back, as metal mirrors
+/// it: between bare earth and dry grass as they are drawn. PLACEHOLDER.
+const MIRRORED_GROUND: Vec3 = Vec3::new(0.42, 0.33, 0.18);
+
+impl LightingState {
+    /// What metal mirrors: the sky overhead, the sky at the horizon and the
+    /// ground, as bright as they are drawn. The flat ambient light, which
+    /// Bevy already gives metal, is taken off each, so they stand in for it.
+    pub fn mirrored(&self) -> [Vec3; 3] {
+        let look = &self.look;
+        let exposure = Exposure {
+            ev100: look.exposure_ev100,
+        }
+        .exposure();
+        let ambient = look.ambient * look.ambient_brightness * exposure;
+        let shining = self.illuminance * self.toward.y.max(0.0) * std::f32::consts::FRAC_1_PI;
+        let ground = MIRRORED_GROUND * (look.light * shining * exposure + ambient);
+        [look.sky_zenith, look.sky_horizon, ground].map(|colour| colour - ambient)
+    }
+}
+
 /// How far below the horizon's end of twilight the sun is when the moon's
 /// light is in full, in thousandths of a degree. PLACEHOLDER.
 pub const MOON_HANDOVER_MDEG: i32 = 2_000;
@@ -610,6 +631,26 @@ mod tests {
         ]
         .into_iter()
         .fold(0.0, f32::max)
+    }
+
+    /// Metal takes the sky's colours, so it is warm toward a low sun's
+    /// horizon and bluer overhead, and never takes light away.
+    #[test]
+    fn metal_mirrors_the_sky_of_the_hour() {
+        let golden = LightLook::of(file().key(TimeKey::Golden));
+        let light = LightingState {
+            look: golden,
+            ..LightingState::clear_day(&file())
+        };
+        let [zenith, horizon, ground] = light.mirrored();
+        assert!(horizon.x - horizon.z > 0.3, "{horizon}");
+        assert!(zenith.z > zenith.x, "{zenith}");
+        let exposure = (-golden.exposure_ev100).exp2() / 1.2;
+        let ambient = golden.ambient * golden.ambient_brightness * exposure;
+        assert!(close(zenith + ambient, golden.sky_zenith));
+        for part in [zenith, horizon, ground] {
+            assert!((part + ambient).min_element() >= 0.0, "{part}");
+        }
     }
 
     /// The view's idea of night is the lighting file's.

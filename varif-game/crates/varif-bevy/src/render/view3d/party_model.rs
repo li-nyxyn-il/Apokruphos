@@ -21,12 +21,12 @@
 //! only reads the world.
 
 use bevy::prelude::*;
-use varif_core::WorldCell;
+use varif_core::{Material, WorldCell};
 
 use super::params::{GroundView, ViewHolders};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode};
 use super::surface::SurfaceObjectId;
-use super::tactical::painted;
+use super::tactical::painted_as;
 use super::talk::Looking;
 use crate::game::level::FreeWalk;
 
@@ -139,13 +139,19 @@ pub(crate) fn place_party_model(
     if models.is_empty() {
         let palette = &ground.palette;
         let body = Capsule3d::new(BODY_RADIUS, BODY_HEIGHT - 2.0 * BODY_RADIUS).mesh();
-        let body = meshes.add(painted(
+        let body = meshes.add(painted_as(
             body.build(),
             palette,
             palette.swatch("Cloak Bright"),
+            Material::Cloth,
         ));
         let face = Cuboid::from_size(FACE_SIZE).mesh();
-        let face = meshes.add(painted(face.build(), palette, palette.swatch("Skin Light")));
+        let face = meshes.add(painted_as(
+            face.build(),
+            palette,
+            palette.swatch("Skin Light"),
+            Material::Skin,
+        ));
         commands
             .spawn((
                 Transform::default(),

@@ -1,5 +1,6 @@
 //! The materials file, `data/render/materials.ron` (Lighting System Spec B4
-//! and B13): how rough, how metallic and how shiny each kind of surface is.
+//! and B13): how rough, how metallic and how shiny each kind of surface is,
+//! and each material a model's parts can be made of.
 //! Only the view reads it; the rules never do.
 
 use std::collections::BTreeMap;
@@ -11,7 +12,7 @@ use serde::Deserialize;
 pub const MATERIALS_FILE: &str = "render/materials.ron";
 
 /// The version of the format this reads.
-pub const MATERIALS_FORMAT: u32 = 1;
+pub const MATERIALS_FORMAT: u32 = 2;
 
 /// The smoothest a surface may be. A smaller highlight sparkles as the
 /// camera moves, at so few pixels. PLACEHOLDER.
@@ -66,6 +67,41 @@ impl SurfaceKind {
     }
 }
 
+/// What part of a model is made of. It decides the part's finish in place of
+/// its [`SurfaceKind`], so one model can have parts of several materials.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Material {
+    Steel,
+    WhiteGold,
+    Leather,
+    Cloth,
+    Skin,
+    Wood,
+}
+
+impl Material {
+    pub const ALL: [Material; 6] = [
+        Material::Steel,
+        Material::WhiteGold,
+        Material::Leather,
+        Material::Cloth,
+        Material::Skin,
+        Material::Wood,
+    ];
+
+    /// Its name in the file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Material::Steel => "steel",
+            Material::WhiteGold => "white_gold",
+            Material::Leather => "leather",
+            Material::Cloth => "cloth",
+            Material::Skin => "skin",
+            Material::Wood => "wood",
+        }
+    }
+}
+
 /// How a surface takes the light, each 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -77,19 +113,33 @@ pub struct Finish {
     pub reflectance: f32,
 }
 
-/// The materials file, read and checked: a finish for every kind of surface.
+/// The materials file, read and checked: a finish for every kind of surface
+/// and every material.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Materials(BTreeMap<SurfaceKind, Finish>);
+pub struct Materials {
+    surfaces: BTreeMap<SurfaceKind, Finish>,
+    materials: BTreeMap<Material, Finish>,
+}
 
 impl Materials {
     pub fn finish(&self, kind: SurfaceKind) -> Finish {
         // `parse_materials` lets no file through without all of them.
-        self.0[&kind]
+        self.surfaces[&kind]
     }
 
     /// Changes one finish, to try it out.
     pub fn set(&mut self, kind: SurfaceKind, finish: Finish) {
-        self.0.insert(kind, finish);
+        self.surfaces.insert(kind, finish);
+    }
+
+    pub fn material(&self, material: Material) -> Finish {
+        // `parse_materials` lets no file through without all of them.
+        self.materials[&material]
+    }
+
+    /// Changes one material's finish, to try it out.
+    pub fn set_material(&mut self, material: Material, finish: Finish) {
+        self.materials.insert(material, finish);
     }
 }
 
@@ -100,6 +150,8 @@ pub enum MaterialsError {
     Format(u32),
     UnknownSurface(String),
     MissingSurface(SurfaceKind),
+    UnknownMaterial(String),
+    MissingMaterial(Material),
     /// A number outside its range.
     Number {
         field: String,
@@ -118,6 +170,10 @@ impl fmt::Display for MaterialsError {
             }
             MaterialsError::UnknownSurface(name) => write!(f, "no surface is called {name:?}"),
             MaterialsError::MissingSurface(kind) => write!(f, "no finish for {:?}", kind.name()),
+            MaterialsError::UnknownMaterial(name) => write!(f, "no material is called {name:?}"),
+            MaterialsError::MissingMaterial(material) => {
+                write!(f, "no finish for {:?}", material.name())
+            }
             MaterialsError::Number { field, from } => write!(f, "{field} must be from {from} to 1"),
             MaterialsError::SmootherThanWater(kind) => {
                 write!(f, "{} must be rougher than water", kind.name())
@@ -133,6 +189,22 @@ impl std::error::Error for MaterialsError {}
 struct RawFile {
     format: u32,
     surfaces: BTreeMap<String, Finish>,
+    materials: BTreeMap<String, Finish>,
+}
+
+/// Refuses a finish with a number outside its range.
+fn check_finish(name: &str, finish: &Finish) -> Result<(), MaterialsError> {
+    for (part, value, least, from) in [
+        ("roughness", finish.roughness, MIN_ROUGHNESS, "0.35"),
+        ("metallic", finish.metallic, 0.0, "0"),
+        ("reflectance", finish.reflectance, 0.0, "0"),
+    ] {
+        if !(least..=1.0).contains(&value) {
+            let field = format!("{name}.{part}");
+            return Err(MaterialsError::Number { field, from });
+        }
+    }
+    Ok(())
 }
 
 /// Reads and checks the text of a materials file.
@@ -147,16 +219,7 @@ pub fn parse_materials(text: &str) -> Result<Materials, MaterialsError> {
             .into_iter()
             .find(|kind| kind.name() == name)
             .ok_or_else(|| MaterialsError::UnknownSurface(name.clone()))?;
-        for (part, value, least, from) in [
-            ("roughness", finish.roughness, MIN_ROUGHNESS, "0.35"),
-            ("metallic", finish.metallic, 0.0, "0"),
-            ("reflectance", finish.reflectance, 0.0, "0"),
-        ] {
-            if !(least..=1.0).contains(&value) {
-                let field = format!("{name}.{part}");
-                return Err(MaterialsError::Number { field, from });
-            }
-        }
+        check_finish(&name, &finish)?;
         finishes.insert(kind, finish);
     }
     if let Some(missing) = SurfaceKind::ALL
@@ -172,5 +235,23 @@ pub fn parse_materials(text: &str) -> Result<Materials, MaterialsError> {
     {
         return Err(MaterialsError::SmootherThanWater(kind));
     }
-    Ok(Materials(finishes))
+    let mut materials = BTreeMap::new();
+    for (name, finish) in raw.materials {
+        let material = Material::ALL
+            .into_iter()
+            .find(|material| material.name() == name)
+            .ok_or_else(|| MaterialsError::UnknownMaterial(name.clone()))?;
+        check_finish(&name, &finish)?;
+        materials.insert(material, finish);
+    }
+    if let Some(missing) = Material::ALL
+        .into_iter()
+        .find(|material| !materials.contains_key(material))
+    {
+        return Err(MaterialsError::MissingMaterial(missing));
+    }
+    Ok(Materials {
+        surfaces: finishes,
+        materials,
+    })
 }
