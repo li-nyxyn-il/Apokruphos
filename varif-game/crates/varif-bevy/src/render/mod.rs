@@ -16,7 +16,8 @@
 //! whichever view is under it), the parchment map pieces
 //! ([`strategic`]), which the editor reads too, and the locked palette
 //! with its ramp table and LUTs ([`palette`]). [`indirect_dx12`] sets up Bevy's
-//! renderer, and [`trial`] is how a capture may ask it to draw otherwise.
+//! renderer, [`minimise_dx12`] keeps it going while the window is minimised, and
+//! [`trial`] is how a capture may ask it to draw otherwise.
 
 pub mod camera;
 pub mod captivity;
@@ -29,6 +30,7 @@ pub mod fps;
 pub mod hud;
 pub mod indirect_dx12;
 pub mod journal;
+pub mod minimise_dx12;
 pub mod palette;
 pub mod pylgrym;
 pub mod settings_page;
