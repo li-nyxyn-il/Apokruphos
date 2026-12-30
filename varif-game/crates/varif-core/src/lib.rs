@@ -41,6 +41,7 @@ pub mod dialogue;
 pub mod edits;
 pub mod encounter;
 pub mod ending;
+pub mod errands;
 pub mod evening;
 pub mod faction;
 pub mod fatigue;
@@ -101,6 +102,7 @@ pub mod tongues;
 pub mod town;
 pub mod town_fill;
 pub mod trade;
+pub mod trail;
 pub mod trip;
 pub mod units;
 pub mod vengeance;
@@ -185,6 +187,7 @@ pub use edits::{
     EDITS_DIR, EDITS_FORMAT,
 };
 pub use ending::{ClosingPage, Fallen, Slayer};
+pub use errands::{Errand, ErrandLeg, ErrandPlan, Finding, Task};
 pub use evening::{Job, RoadAhead};
 pub use faction::{
     default_crime_kinds, legacy_factions, CrimeKind, Faction, FactionId, FactionKind, FactionRole,
@@ -242,8 +245,8 @@ pub use offroad::{
     OFF_ROAD_ENCOUNTER_CHANCE, QUARTERS_PER_MINUTE,
 };
 pub use provisions::{
-    map_item, wagons_needed, Night, Portion, Stores, MAP_ITEM, PEOPLE_ON_FOOT, PEOPLE_PER_WAGON,
-    STAR_CHART, TENT,
+    map_item, rations_for, wagons_needed, Night, Portion, Stores, MAP_ITEM, PEOPLE_ON_FOOT,
+    PEOPLE_PER_WAGON, STAR_CHART, TENT,
 };
 pub use pump::{apply_elapsed_frame, elapsed_game_seconds, is_running, until_next_minute};
 pub use pylgrym::{mythos_words, PageAct, PageRow, PageSection};
@@ -308,9 +311,9 @@ pub use terrain_textures::{
 };
 pub use tongues::{level_name, Learning, Lesson, Teacher, FLUENT, SCHOLAR};
 pub use town::{
-    row_heights, walk_minutes, write_height_row, CellPos, CliffSide, StampMode, TownGrid, TownWalk,
-    INTERACTION_RANGE, MAX_TOWN_HEIGHT, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
-    WALK_SUBCELLS_PER_MINUTE,
+    row_heights, walk_minutes, write_height_row, Building, CellPos, CliffSide, StampMode, TownCell,
+    TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT, SUBCELLS_PER_CELL,
+    WALK_CELLS_PER_MINUTE, WALK_SUBCELLS_PER_MINUTE,
 };
 pub use town_fill::{
     fill_town, has_lots, town_seed, FillCell, TownFill, HOUSE_LOT, LOT, STREET_SPACING,
@@ -321,6 +324,7 @@ pub use trade::{
     PlacePrice, ShutWhy, StableGood, Stall, TradeBook, TradeView, Ware, DEAL_MINUTES, REFILL_DAYS,
     STALLS_OPEN, STALLS_SHUT, TRADE_FILE,
 };
+pub use trail::{Stretch, Trail};
 pub use trip::NpcPosition;
 pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, HORSE_LOAD, PERSON_LOAD,

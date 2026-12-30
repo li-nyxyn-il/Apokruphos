@@ -175,7 +175,7 @@ impl World {
     }
 
     /// Everything the prop called `prop` on `cell` gives now.
-    fn sources<'a>(
+    pub(crate) fn sources<'a>(
         &'a self,
         cell: WorldCell,
         prop: &'a str,
@@ -236,12 +236,16 @@ impl World {
 
     /// Puts what was gathered in the player's pack.
     fn bring_in(&mut self, supply: Supply, count: u32, event: Event) -> Vec<Event> {
+        self.carry_in(supply, count);
+        vec![event]
+    }
+
+    pub(crate) fn carry_in(&mut self, supply: Supply, count: u32) {
         if let Some(player) = self.player_id() {
             if let Some(sheet) = self.people[player.index()].sheet.as_mut() {
                 sheet.carry(supply.items(count));
             }
         }
-        vec![event]
     }
 
     /// [`Command::Gather`].
@@ -344,13 +348,18 @@ impl Bubble {
         if flags & WATER != 0 {
             return Some(Find::Water);
         }
-        let (x, y) = cell.in_chunk();
-        let prop = self.chunk(cell)?.prop(x, y)?;
-        let prop = &gen.scatter.as_ref()?.props.get(prop)?.key;
+        let prop = self.prop_on(gen, cell)?;
         if gather_book().is_water(prop) {
             return Some(Find::Water);
         }
         world.gives(cell, prop).map(Find::Source)
+    }
+
+    /// The key of the prop on `cell`.
+    pub(crate) fn prop_on<'a>(&self, gen: &'a WorldGen, cell: WorldCell) -> Option<&'a str> {
+        let (x, y) = cell.in_chunk();
+        let prop = self.chunk(cell)?.prop(x, y)?;
+        Some(&gen.scatter.as_ref()?.props.get(prop)?.key)
     }
 
     /// The party gathers what [`Bubble::find_on`] finds on `cell`, within

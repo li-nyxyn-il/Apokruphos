@@ -8,8 +8,16 @@ use varif_core::{
     world_text_from_parts, WorldFile, WORLD_FILES,
 };
 
-mod common;
-use common::FIRST_LEG as EMBEDDED;
+/// The world file of `data/world`, joined at compile time.
+const EMBEDDED: &str = varif_core::world_text!(
+    include_str!("../../../data/world/start.ron"),
+    include_str!("../../../data/world/regions.ron"),
+    include_str!("../../../data/world/places.ron"),
+    include_str!("../../../data/world/roads.ron"),
+    include_str!("../../../data/world/cast.ron"),
+    include_str!("../../../data/world/dialogue.ron"),
+    include_str!("../../../data/world/towns.ron"),
+);
 
 fn data() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")

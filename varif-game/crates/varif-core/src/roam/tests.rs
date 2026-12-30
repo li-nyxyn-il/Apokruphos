@@ -289,7 +289,7 @@ fn baldyro_lets_a_stalker_be_noticed_sooner() {
         include_str!("../../../../data/world/roads.ron"),
         include_str!("../../../../data/world/cast.ron"),
         include_str!("../../../../data/world/dialogue.ron"),
-        include_str!("../../../../data/world/towns.ron"),
+        include_str!("../../tests/fixtures/small_towns.ron"),
     ))
     .unwrap();
     let seen_at = |world: &World, state: MobState| {

@@ -4,7 +4,9 @@
 #[allow(dead_code)]
 pub mod own_quest;
 
-/// The world file of `data/world`, as the game reads it.
+/// Small made-up towns in place of `data/world/towns.ron`, so that a test of
+/// the rules is quick and does not change when a real town is repainted. The
+/// real ones are tested in `real_towns.rs`.
 pub const FIRST_LEG: &str = varif_core::world_text!(
     include_str!("../../../../data/world/start.ron"),
     include_str!("../../../../data/world/regions.ron"),
@@ -12,7 +14,7 @@ pub const FIRST_LEG: &str = varif_core::world_text!(
     include_str!("../../../../data/world/roads.ron"),
     include_str!("../../../../data/world/cast.ron"),
     include_str!("../../../../data/world/dialogue.ron"),
-    include_str!("../../../../data/world/towns.ron"),
+    include_str!("../fixtures/small_towns.ron"),
 );
 
 /// Where the road from `from` to `to` goes on in `text`, just after its `to`

@@ -171,17 +171,51 @@ fn without_tents_a_night_gives_half_the_rest() {
     assert_eq!(rested(6, 0), (Portion { had: 0, need: 6 }, 2));
 }
 
-/// Past eight people, more backs carry no more until there is a wagon for
-/// them.
+/// Anyone may come without a seat in a wagon, but each past the five costs
+/// twice the food and water of the one before (Casimir, 30 Dec 2026).
+#[test]
+fn followers_without_a_seat_cost_twice_the_one_before() {
+    for (people, eats) in [(6, 6), (7, 8), (8, 12)] {
+        let mut world = company_of(people);
+        set_out(&mut world).unwrap();
+        empty_packs(&mut world);
+        give(&mut world, Item::supply(ItemType::Food, 2 * eats));
+        give(&mut world, Item::supply(ItemType::Water, 2 * eats));
+        let stores = world.stores();
+        assert_eq!((stores.seatless, stores.rations), (people as u32 - 6, eats));
+        assert_eq!((stores.food_days, stores.water_days), (2, 2));
+        assert_eq!(
+            sleep(&mut world).food,
+            Portion {
+                had: eats,
+                need: eats
+            }
+        );
+        assert_eq!(holding(&world, ItemType::Water), eats);
+        let said = stores.lines().join(" ");
+        assert_eq!(said.contains("no seat in a wagon"), people > 6, "{said}");
+    }
+    // A wagon seats twelve, whether it is on the move or stands by.
+    let mut world = company_of(19);
+    provision(&mut world, 1);
+    assert_eq!((world.wagons_driven(), world.seatless()), (2, 0));
+    world.wagons.pop();
+    assert_eq!((world.seatless(), world.stores().rations), (1, 20));
+    let mode = TravelMode::OnFoot;
+    world.apply(Command::SetTravelMode { mode }).unwrap();
+    assert_eq!((world.wagons_driven(), world.seatless()), (0, 1));
+}
+
+/// Past the five, more backs carry no more until there is a wagon for them.
 #[test]
 fn a_large_company_needs_wagons_to_carry_more() {
-    assert_eq!(company_of(8).party_load_limit(), 8 * 40);
+    assert_eq!(company_of(6).party_load_limit(), 6 * 40);
     let mut world = company_of(21);
-    assert_eq!(world.party_load_limit(), 8 * 40);
+    assert_eq!(world.party_load_limit(), 6 * 40);
     assert_eq!(world.stores().wagons, Portion { had: 0, need: 2 });
     let lines = world.stores().lines().join(" ");
     assert!(
-        lines.contains("needs 2 wagons on the road, and has none"),
+        lines.contains("You need 2 wagons, and have none"),
         "{lines}"
     );
 
@@ -202,7 +236,7 @@ fn a_large_company_needs_wagons_to_carry_more() {
     assert!(events.contains(&Event::WagonLeft { on_the_road: true }));
     assert_eq!(world.wagons_driven(), 1);
     assert_eq!(world.party_animals(OX).count() as u32, 2 * WAGON_OXEN - 1);
-    assert_eq!(world.party_load_limit(), 20 * 40 + 1_000);
+    assert_eq!(world.party_load_limit(), 18 * 40 + 1_000);
     set_out(&mut world).unwrap();
 }
 

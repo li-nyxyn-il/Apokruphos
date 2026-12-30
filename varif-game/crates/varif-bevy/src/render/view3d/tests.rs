@@ -581,7 +581,11 @@ fn a_talk_in_first_person_frames_the_speaker_and_then_lets_go() {
     let ahead = framed.0.rotation * Vec3::NEG_Z;
     // At Bren's stand-in, a little to one side of the middle of his cell.
     let party = one::<super::party_model::PartyModel, Transform>(&mut app);
-    let them = one::<super::townsfolk::Townsperson, Transform>(&mut app);
+    let mut models = app
+        .world_mut()
+        .query::<(&super::townsfolk::Townsperson, &Transform)>();
+    let mut models = models.iter(app.world());
+    let them = models.find(|(who, _)| who.0 == bren).expect("drawn").1;
     let way = (them.translation - party.translation).with_y(0.0);
     let off = ahead.with_y(0.0).angle_between(way).to_degrees();
     assert!(
@@ -778,6 +782,95 @@ fn each_creature_in_the_bubble_has_one_model() {
     assert!(models(&mut app).is_empty());
 }
 
+/// Casimir, 30 Dec 2026: the company goes with the player in the world, rides
+/// when they ride, and travels in the wagons, those who aren't of the five
+/// first.
+#[test]
+fn the_company_goes_with_the_party_on_foot_on_horses_and_in_wagons() {
+    use super::company::{Train, Travellers};
+    use super::party_model::{PartyHorse, PartyModel};
+    use super::townsfolk::Townsperson;
+    use crate::game::testing::first_leg;
+    use crate::game::GameWorld;
+    use crate::InsertWorld;
+    use varif_core::{Command, DebugCommand, GameMinutes, TravelMode};
+
+    let mut world = first_leg();
+    let donold = world.person_by_key("donold").unwrap();
+    while world.party_ids().len() < 9 {
+        let mut friend = world.person(donold).unwrap().clone();
+        friend.key = format!("friend{}", world.people.len());
+        world.people.push(friend);
+    }
+    let to = world.find_place("falls").unwrap();
+    let time = GameMinutes::from_hours(2);
+    for road in &mut world.roads {
+        road.encounter_chance = 0;
+    }
+    world.apply(Command::Travel { to, time }).unwrap();
+    let mut app = view3d_app(1920, 1080);
+    app.insert_world(world);
+    stream_in(&mut app);
+    app.update();
+
+    // How far each model is from the player's, in metres, and how high.
+    let company = |app: &mut App| -> Vec<Vec3> {
+        let party = one::<PartyModel, Transform>(app).translation;
+        let world = app.world_mut();
+        let mut models = world.query_filtered::<&Transform, With<Townsperson>>();
+        models.iter(world).map(|m| m.translation - party).collect()
+    };
+    let train = |app: &mut App| {
+        let world = app.world_mut();
+        let mut train = world.query::<&Train>();
+        let count = |is: fn(&Train) -> bool, train: &Vec<Train>| {
+            train.iter().filter(|thing| is(thing)).count()
+        };
+        let train = train.iter(world).copied().collect();
+        (
+            count(|t| matches!(t, Train::Horse(_)), &train),
+            count(|t| matches!(t, Train::Ox(_)), &train),
+            count(|t| matches!(t, Train::Wagon(_)), &train),
+        )
+    };
+    let on_foot = company(&mut app);
+    assert_eq!(on_foot.len(), 8);
+    for (i, a) in on_foot.iter().enumerate() {
+        assert!((0.8..20.0).contains(&a.length()), "{a}");
+        assert!(on_foot[..i].iter().all(|b| a.distance(*b) > 0.5), "{a}");
+    }
+    assert_eq!(train(&mut app), (0, 0, 0));
+    assert_eq!(one::<PartyHorse, Visibility>(&mut app), Visibility::Hidden);
+
+    // Everyone rides, or nobody does.
+    let stood = one::<PartyModel, Transform>(&mut app).translation.y;
+    let set = |app: &mut App, mode| {
+        let mut game = app.world_mut().resource_mut::<GameWorld>();
+        game.0.travel_mode = mode;
+        app.update();
+    };
+    set(&mut app, TravelMode::Horse);
+    assert_eq!(train(&mut app), (8, 0, 0));
+    assert_eq!(
+        one::<PartyHorse, Visibility>(&mut app),
+        Visibility::Inherited
+    );
+    assert!(one::<PartyModel, Transform>(&mut app).translation.y > stood + 0.5);
+
+    // One wagon: the three who aren't of the five sit in it, and three of
+    // those; two walk beside the player.
+    set(&mut app, TravelMode::OnFoot);
+    let mut game = app.world_mut().resource_mut::<GameWorld>();
+    let provision = DebugCommand::Provision { days: 1 };
+    game.0.apply(Command::Debug(provision)).unwrap();
+    assert_eq!(game.0.wagons_driven(), 1);
+    app.update();
+    let places = app.world().resource::<Travellers>().clone();
+    assert!(!places.player_rides);
+    let there = company(&mut app).len();
+    assert_eq!((there, train(&mut app)), (8, (0, 2, 1)));
+}
+
 /// Everyone living in the bubble has one model, where the core has them.
 /// It follows them as they idle, someone beside the party is offered and
 /// talked to with the key and turns to it, and none shows on the map.
@@ -831,7 +924,13 @@ fn the_townspeople_are_drawn_where_they_are_and_can_be_talked_to() {
     };
     let in_place = |app: &mut App| {
         let origin = *app.world().resource::<GroundOrigin>();
-        let (drawn, people) = (models(app), people(app));
+        let (mut drawn, people) = (models(app), people(app));
+        // Those who came with the party stay by it.
+        let world = app.world().resource::<GameWorld>().0.clone();
+        let company = world.company_here();
+        let came = drawn.len();
+        drawn.retain(|(who, _)| !company.contains(who));
+        assert_eq!(came - drawn.len(), company.len() - 1);
         assert!(drawn.len() > 1);
         assert_eq!(drawn.len(), people.len());
         for ((who, at), (id, cell)) in drawn.iter().zip(&people) {

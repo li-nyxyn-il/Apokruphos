@@ -4,8 +4,8 @@
 //! walls, gates, stairs and landmarks are painted by hand. The rest of a
 //! town is marked as lots, `+` in the walkable layer, and fills from the
 //! town kit: streets that join every site to a gate, and house blocks. The
-//! painted cells (`.` open, `#` blocked, ramps, heights, sites) stay as they
-//! are.
+//! painted cells (open ground, `#` blocked, buildings, ramps, heights, sites)
+//! stay as they are.
 //!
 //! **Seeded and deterministic.** A town's fill comes from a seed made from
 //! its place key alone ([`town_seed`]), not the game seed, so a town has
@@ -139,7 +139,7 @@ impl<'a> Plan<'a> {
         for row in &grid.walkable {
             for c in row.chars() {
                 work.push(match c {
-                    '.' => Work::Open,
+                    '.' | ',' | ';' => Work::Open,
                     LOT => Work::Lot,
                     _ => Work::Blocked,
                 });

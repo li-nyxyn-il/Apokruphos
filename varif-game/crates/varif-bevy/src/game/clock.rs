@@ -67,7 +67,7 @@ pub(crate) struct ClockCarries<'w> {
 pub(crate) fn pump_clock(
     time: Res<Time>,
     queue: Option<Res<PlaybackQueue>>,
-    pages: OpenPages,
+    (pages, auto): (OpenPages, Option<Res<super::auto_walk::AutoWalk>>),
     mut game: ResMut<GameWorld>,
     mut log: ResMut<GameLog>,
     carries: ClockCarries,
@@ -99,6 +99,11 @@ pub(crate) fn pump_clock(
         if seconds > 0 {
             log.0.let_idle(&mut game.0, seconds);
         }
+        return;
+    }
+    // A party walking its way by itself pays for the ground it covers, and for
+    // nothing else: how fast that goes by must not change the time it takes.
+    if auto.is_some_and(|auto| auto.is_moving()) {
         return;
     }
     let (seconds, _) = game_seconds(next_carry, game.0.time_scale);

@@ -5,14 +5,20 @@
 //! written as rows of characters so the data diffs well:
 //!
 //! - `height`: steps of about one metre, relative to the town's base. A row
-//!   of digits gives one cell a digit (`0` to `9`), as every grid did before
-//!   C2 step 31; a row with spaces in it gives one whole number a cell,
-//!   any `i16`, negative included (`"0 0 12 -3"`). There is no 0 to 7 cap
-//!   in the rules (Casimir, 7 Dec 2026); the editor's brush still paints
-//!   0 to [`MAX_TOWN_HEIGHT`] until step 39.
-//! - `walkable`: `.` for a cell a person can stand on, `#` for one they
-//!   cannot, and `+` for a lot the town kit fills with streets and houses
-//!   (C2 step 33, [`crate::town_fill`]).
+//!   with no spaces gives one cell a character: `0` to `9`, then `A` to `Z`
+//!   for 10 to 35, `a` to `p` for 36 to 51, and `z` back to `q` for -1 to
+//!   -10. A row with spaces in it gives one whole number a cell, any `i16`
+//!   (`"0 0 120 -30"`). There is no 0 to 7 cap in the rules (Casimir,
+//!   7 Dec 2026); the editor's brush still paints 0 to [`MAX_TOWN_HEIGHT`]
+//!   until step 39.
+//! - `walkable`: what each cell is ([`TownCell`]). `.` is paved or trodden
+//!   ground a person can stand on, `,` open country and `;` a tilled field,
+//!   which they can too and which look like the land round the town. `#` is
+//!   a cell they cannot stand on and `~` is water. `+` is a lot the town kit
+//!   fills with streets and houses (C2 step 33, [`crate::town_fill`]). A
+//!   letter is a cell of a building painted by hand: joined cells of one
+//!   letter are one building, and [`TownGrid::buildings`] says what each
+//!   letter is.
 //! - `ramp`: `r` for a cell that joins its neighbours whatever the step
 //!   (stairs, a switchback), `.` otherwise.
 //!
@@ -59,43 +65,114 @@ impl StampMode {
     }
 }
 
+/// What one cell of a town grid's walkable layer is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TownCell {
+    /// Streets, squares and yards.
+    Paved,
+    /// Open country inside the grid.
+    Country,
+    /// A tilled field.
+    Field,
+    Water,
+    /// A wall, a building or an unfilled lot.
+    Blocked,
+}
+
+impl TownCell {
+    fn of(mark: u8) -> TownCell {
+        match mark {
+            b'.' => TownCell::Paved,
+            b',' => TownCell::Country,
+            b';' => TownCell::Field,
+            b'~' => TownCell::Water,
+            _ => TownCell::Blocked,
+        }
+    }
+
+    /// True when a person can stand on it.
+    pub fn is_walkable(self) -> bool {
+        !matches!(self, TownCell::Water | TownCell::Blocked)
+    }
+}
+
+/// A kind of building painted by hand on a town grid, drawn as a plain
+/// block until it has a model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Building {
+    /// What it stands in for, with its town: "Sthepenhall palace". The view
+    /// names the block by it, and its model's file goes by it in lower case
+    /// with `_` for each space.
+    pub label: String,
+    /// How many storeys it has. Written only when set: with none, each has
+    /// one or two, as the town kit's houses do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storeys: Option<u32>,
+}
+
+/// The height one character of a height row stands for, if it is one.
+fn char_height(b: u8) -> Option<i16> {
+    let from = |first: u8, height: i16| Some(height + i16::from(b - first));
+    match b {
+        b'0'..=b'9' => from(b'0', 0),
+        b'A'..=b'Z' => from(b'A', 10),
+        b'a'..=b'p' => from(b'a', 36),
+        b'q'..=b'z' => from(b'q', -10),
+        _ => None,
+    }
+}
+
+/// The character [`char_height`] reads as `height`, if there is one.
+fn height_char(height: i16) -> Option<char> {
+    let from = |first: u8, up: i16| Some(char::from(first + up as u8));
+    match height {
+        0..=9 => from(b'0', height),
+        10..=35 => from(b'A', height - 10),
+        36..=51 => from(b'a', height - 36),
+        -10..=-1 => from(b'q', height + 10),
+        _ => None,
+    }
+}
+
+/// Whether a height row is whole numbers split by spaces. The first is six
+/// characters at most, so its space comes early.
+fn is_spaced(row: &str) -> bool {
+    row.bytes().take(7).any(|b| b == b' ')
+}
+
 /// The heights of one row of a grid's height layer, one a cell, or `None`
 /// if any cell is not a height. See the module notes for the two forms.
 pub fn row_heights(row: &str) -> Option<Vec<i16>> {
-    if row.contains(' ') {
+    if is_spaced(row) {
         row.split_whitespace().map(|t| t.parse().ok()).collect()
     } else {
-        row.bytes()
-            .map(|b| b.is_ascii_digit().then(|| i16::from(b - b'0')))
-            .collect()
+        row.bytes().map(char_height).collect()
     }
 }
 
 /// The cells in one row of a grid's height layer.
 fn row_cells(row: &str) -> usize {
-    if row.contains(' ') {
+    if is_spaced(row) {
         row.split_whitespace().count()
+    } else if row.is_ascii() {
+        row.len()
     } else {
         row.chars().count()
     }
 }
 
-/// One row of a height layer, written the way [`row_heights`] reads it:
-/// digits when every height is 0 to 9, otherwise whole numbers split by
-/// spaces.
+/// One row of a height layer, written the way [`row_heights`] reads it: a
+/// character a cell when every height has one, otherwise whole numbers split
+/// by spaces.
 pub fn write_height_row(heights: &[i16]) -> String {
-    if heights.iter().all(|h| (0..=9).contains(h)) {
-        heights
-            .iter()
-            .map(|&h| char::from(b'0' + h as u8))
-            .collect()
-    } else {
+    let short: Option<String> = heights.iter().map(|&h| height_char(h)).collect();
+    short.unwrap_or_else(|| {
         heights
             .iter()
             .map(i16::to_string)
             .collect::<Vec<_>>()
             .join(" ")
-    }
+    })
 }
 
 /// How finely a position inside a town is counted: sixteenths of a cell.
@@ -221,6 +298,10 @@ pub struct TownGrid {
     /// The cell (x, y) each of the place's sites stands on, by site key.
     #[serde(default)]
     pub sites: BTreeMap<String, (u32, u32)>,
+    /// The buildings painted by hand, by their letter in the walkable
+    /// layer. Written only when there are any.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub buildings: BTreeMap<char, Building>,
     /// The author's notes on the grid (`PLACEHOLDER`s, `ASSUMPTION`s). The
     /// editor shows and keeps them; the rules never read them. Written only
     /// when there are any.
@@ -281,18 +362,27 @@ impl TownGrid {
     /// the grid.
     pub fn height_at(&self, x: u32, y: u32) -> Option<i16> {
         let row = self.height.get(y as usize)?;
-        if row.contains(' ') {
+        if is_spaced(row) {
             row.split_whitespace().nth(x as usize)?.parse().ok()
         } else {
-            Self::byte(&self.height, x, y)
-                .filter(u8::is_ascii_digit)
-                .map(|b| i16::from(b - b'0'))
+            char_height(*row.as_bytes().get(x as usize)?)
         }
     }
 
     /// True for a cell on the grid that a person can stand on.
     pub fn walkable(&self, x: u32, y: u32) -> bool {
-        Self::byte(&self.walkable, x, y) == Some(b'.')
+        self.cell(x, y).is_some_and(TownCell::is_walkable)
+    }
+
+    /// What a cell is, or `None` off the grid.
+    pub fn cell(&self, x: u32, y: u32) -> Option<TownCell> {
+        Self::byte(&self.walkable, x, y).map(TownCell::of)
+    }
+
+    /// The letter of the building painted by hand that stands on a cell.
+    pub fn building_at(&self, x: u32, y: u32) -> Option<char> {
+        let mark = char::from(Self::byte(&self.walkable, x, y)?);
+        self.buildings.contains_key(&mark).then_some(mark)
     }
 
     /// True for a ramp cell.
@@ -422,8 +512,17 @@ pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<TownGrid, Dat
     if depth == 0 || width == 0 {
         return Err(shape("the grid has no cells"));
     }
+    if let Some(mark) = grid.buildings.keys().find(|c| !c.is_ascii_alphabetic()) {
+        return Err(shape(&format!(
+            "the building '{mark}' is not marked by a letter"
+        )));
+    }
+    let marks: String = ".,;#~+"
+        .chars()
+        .chain(grid.buildings.keys().copied())
+        .collect();
     let layers: [(&str, &Vec<String>, &str); 2] = [
-        ("walkable", &grid.walkable, ".#+"),
+        ("walkable", &grid.walkable, &marks),
         ("ramp", &grid.ramp, ".r"),
     ];
     if let Some(y) = grid.height.iter().position(|row| row_cells(row) != width) {
@@ -448,13 +547,15 @@ pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<TownGrid, Dat
         if row_heights(row).is_some() {
             continue;
         }
-        let bad = if row.contains(' ') {
+        let bad = if is_spaced(row) {
             row.split_whitespace()
                 .enumerate()
                 .find(|(_, t)| t.parse::<i16>().is_err())
                 .map(|(x, t)| (x, t.chars().next().unwrap_or(' ')))
         } else {
-            row.chars().enumerate().find(|(_, c)| !c.is_ascii_digit())
+            row.chars()
+                .enumerate()
+                .find(|(_, c)| !c.is_ascii() || char_height(*c as u8).is_none())
         };
         if let Some((x, found)) = bad {
             return Err(DataError::BadTownCell {

@@ -59,6 +59,7 @@ pub mod camp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod capture;
 pub mod clouds;
+pub mod company;
 pub mod compass;
 pub mod constellations;
 pub mod dead;
@@ -97,6 +98,7 @@ pub mod terrain;
 pub mod terrain_textures;
 pub mod time_lapse;
 pub mod town_kit;
+pub mod town_labels;
 pub mod townsfolk;
 pub mod volumes;
 pub mod woods;
@@ -168,6 +170,7 @@ impl Plugin for View3dPlugin {
             .init_resource::<SelectedPlace>()
             .init_resource::<SelectedPin>()
             .init_resource::<time_lapse::TimeLapse>()
+            .init_resource::<company::Travellers>()
             .add_message::<PointerGesture>()
             .add_message::<crate::game::travel::HudAction>()
             .add_plugins((
@@ -232,6 +235,7 @@ impl Plugin for View3dPlugin {
                         )
                             .chain(),
                         (
+                            company::move_the_company,
                             party_model::place_party_model,
                             models::show_the_model,
                             mob_model::draw_mobs,
@@ -315,6 +319,7 @@ impl Plugin for View3dPlugin {
         sighting::build_sighting(app);
         app.add_systems(Update, camp::offer_the_camp.in_set(reach::ReachSet::Offer));
         townsfolk::build_talking(app);
+        town_labels::build_town_labels(app);
         forage::build_foraging(app);
         id_pass::build_id_pass(app);
         post::build_post_pass(app);

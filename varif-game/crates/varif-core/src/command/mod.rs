@@ -578,6 +578,22 @@ pub enum Command {
     /// Only where the whole company is together
     /// ([`World::company_together`]).
     GoWith { people: Vec<PersonId> },
+    /// `people` of the company go out into the country near the party to do
+    /// `task`, and come back when they are done ([`crate::errands`]).
+    SendOut {
+        people: Vec<PersonId>,
+        task: crate::errands::Task,
+    },
+    /// What the errand `leader` is on finds, as the ground has it
+    /// ([`crate::Bubble::plan_errand`]). Given once, right after they set out.
+    PlanErrand {
+        leader: PersonId,
+        plan: crate::errands::ErrandPlan,
+    },
+    /// Whoever is done with an errand comes up to the party now. Any other
+    /// command does this too: it is for a party that stands still
+    /// ([`World::errands_due`]).
+    MeetErrands,
     /// In camp, `speaker` from the party speaks the rite over the spirit
     /// that haunts the player, at the odds [`World::camp_rite`] gives. One
     /// try a night for each spirit. A correct rite ends the haunt; a wrong
@@ -667,6 +683,9 @@ impl World {
         self.settle_captives(&mut events);
         self.settle_dead(before, &mut events);
         self.settle_bands(&mut events);
+        if outer {
+            self.settle_errands(&mut events);
+        }
         self.start_journey(today);
         // The quests stop with the Pylgrym.
         if outer && !self.pylgrym_dead() {

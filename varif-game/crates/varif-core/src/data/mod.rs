@@ -332,6 +332,7 @@ fn build_world(
         next_mob_uid: 0,
         carcasses: Vec::new(),
         gathered: Vec::new(),
+        errands: Vec::new(),
         cleared: Default::default(),
         map_positions: BTreeMap::new(),
         road_biomes: BTreeMap::new(),

@@ -78,8 +78,8 @@ fn nobody_much(world: &World) -> PersonId {
 
 /// Out of the gate and in again.
 fn go_out_and_in(world: &mut World) -> Vec<Event> {
-    let town = world.party_at;
-    let (to, _) = world.neighbours(town)[0];
+    // The road by the East Gate.
+    let to = world.find_place("pheo").unwrap();
     let walked = Distance::ZERO;
     world.apply(Command::WalkRoad { to, walked }).unwrap();
     turn_around(world)

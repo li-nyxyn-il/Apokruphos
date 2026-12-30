@@ -11,7 +11,7 @@ use std::hash::Hash;
 use varif_core::combat::Severity;
 use varif_core::{Action, Faction, FactionId, Reason, RoleId, Tone, MAX_TALE_SIZE};
 
-const NAMES: [&str; 50] = [
+const NAMES: [&str; 51] = [
     "Change attitude by",
     "Set attitude to",
     "Change faction hostility",
@@ -61,6 +61,7 @@ const NAMES: [&str; 50] = [
     "Change why a companion follows",
     "A companion goes on alone",
     "A companion goes home",
+    "Send a companion out",
     "Take a mark off the map",
 ];
 
@@ -116,7 +117,8 @@ fn variant_index(action: &Action) -> usize {
         Action::SetReason { .. } => 46,
         Action::GoOnAlone { .. } => 47,
         Action::GoHome { .. } => 48,
-        Action::Unmark(_) => 49,
+        Action::SendOut(_) => 49,
+        Action::Unmark(_) => 50,
     }
 }
 
@@ -145,7 +147,7 @@ pub fn default_of(index: usize) -> Action {
         9 => Action::ClearFlag(String::new()),
         10 => Action::WriteJournal("ASSUMPTION: journal entry to be written".to_string()),
         12 => Action::Dismiss,
-        49 => Action::Unmark(String::new()),
+        50 => Action::Unmark(String::new()),
         13 => Action::Reveal(new_knowledge()),
         14 => Action::AssignRole {
             faction: FactionId::ECUMENCI,
@@ -224,6 +226,7 @@ pub fn default_of(index: usize) -> Action {
         },
         47 => Action::GoOnAlone { person: None },
         48 => Action::GoHome { person: None },
+        49 => Action::SendOut(varif_core::Task::Scout),
         _ => Action::StartCombat,
     }
 }
@@ -401,6 +404,15 @@ fn fields(ui: &mut egui::Ui, action: &mut Action, factions: &[Faction]) {
                 tongue,
                 &varif_core::Tongue::ALL,
                 varif_core::Tongue::name,
+            );
+        }
+        Action::SendOut(task) => {
+            enum_combo(
+                ui,
+                "to",
+                task,
+                &varif_core::Task::ALL,
+                varif_core::Task::verb,
             );
         }
         Action::Insight(key) => {

@@ -13,6 +13,7 @@ use varif_core::{
     TravelMode, World as VarifWorld, WorldGen, WorldTime,
 };
 
+use super::auto_walk::{AutoWalk, Goal};
 use super::camp_plan::{follow_the_outline, CampPlan};
 use super::camp_trip::{self, CampTrip};
 use super::commands::{CommandRefused, CoreEvent, GameCommand};
@@ -43,6 +44,12 @@ pub enum HudAction {
     Travel,
     /// Set out for it, and watch the way go by in the world ([`Watching`]).
     Watch,
+    /// Walk there on the ground, step by step, by itself, or stop
+    /// ([`super::auto_walk`]).
+    AutoWalk,
+    /// Set how fast that is, and Shift ([`crate::settings::WALK_PACE`]).
+    SlowerWalk,
+    FasterWalk,
     /// Keep the point picked on the map as a mark on it.
     KeepMark,
     /// Rub the picked mark off the map.
@@ -397,7 +404,7 @@ pub struct DuskHalt {
 
 impl DuskHalt {
     /// Whether the party has come as far as that today.
-    fn reached(&self, now: WorldTime) -> bool {
+    pub(super) fn reached(&self, now: WorldTime) -> bool {
         self.at
             .is_some_and(|at| at.date == now.date && now.minute >= at.minute)
     }
@@ -488,6 +495,7 @@ impl Plugin for TravelPlugin {
             .init_resource::<SelectedPin>()
             .init_resource::<Watching>()
             .init_resource::<Sighting>()
+            .init_resource::<AutoWalk>()
             .init_resource::<TravelPlan>()
             .init_resource::<HudNote>()
             .init_resource::<NoRoomAt>()
@@ -551,6 +559,8 @@ pub(crate) struct ActionWrites<'w> {
     pin: ResMut<'w, SelectedPin>,
     watching: ResMut<'w, Watching>,
     sighting: ResMut<'w, Sighting>,
+    auto: ResMut<'w, AutoWalk>,
+    generation: Option<Res<'w, super::world_res::WorldGeneration>>,
     journal: ResMut<'w, JournalOpen>,
     pylgrym: ResMut<'w, PylgrymOpen>,
     pack: ResMut<'w, PackOpen>,
@@ -587,6 +597,8 @@ pub(crate) fn perform_actions(
         mut pin,
         mut watching,
         mut sighting,
+        mut auto,
+        generation,
         mut journal,
         mut pylgrym,
         mut pack,
@@ -673,6 +685,8 @@ pub(crate) fn perform_actions(
             // The settings' own ([`crate::settings`]).
             HudAction::NarrowView
             | HudAction::WidenView
+            | HudAction::SlowerWalk
+            | HudAction::FasterWalk
             | HudAction::Choose(_)
             | HudAction::Audio(_) => continue,
             // The 3D view's own.
@@ -702,6 +716,30 @@ pub(crate) fn perform_actions(
                     note.0 = Some(NO_MAP_NOTE.to_string());
                 } else if sighting.0 || (is_3d && dropped_in && !map_open.0) {
                     sighting.0 = !sighting.0;
+                }
+                continue;
+            }
+            HudAction::AutoWalk if auto.is_on() => {
+                auto.stop();
+                continue;
+            }
+            HudAction::AutoWalk => {
+                let gen = ground.as_deref().map(|ground| &*ground.gen);
+                let (Some(gen), Some(generation), true) =
+                    (gen, generation.as_deref(), is_3d && dropped_in)
+                else {
+                    continue;
+                };
+                let set_out = Goal::picked(&game.0, &selected, &pin)
+                    .ok_or_else(|| TravelProblem::NoDestination.note().to_string())
+                    .and_then(|goal| auto.set_out(&game.0, gen, goal, generation.0));
+                camp.put_away(&mut note);
+                match set_out {
+                    Ok(()) => {
+                        note.set_if_neq(HudNote(None));
+                        map_open.set_if_neq(MapOpen(false));
+                    }
+                    Err(why) => note.0 = Some(why),
                 }
                 continue;
             }
@@ -922,6 +960,8 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::Tended { .. }
             | Event::Scouted { .. }
             | Event::GoingChosen { .. }
+            | Event::SentOut { .. }
+            | Event::CameBack { .. }
             | Event::LeaguestoneReached { .. }
             | Event::CampedAtLeaguestone
             | Event::RansomSent { .. }

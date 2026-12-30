@@ -227,7 +227,11 @@ pub struct LoadInto<'w> {
 }
 
 impl LoadInto<'_> {
-    fn load(&mut self, save: GameSave) {
+    /// Loads `save`, on the towns the game opened with (`fresh`).
+    fn load(&mut self, mut save: GameSave, fresh: Option<&FreshWorld>) {
+        if fresh.is_some_and(|fresh| save.world.take_towns_of(&fresh.0)) {
+            save.ground = None;
+        }
         // Only the title has to be left: otherwise the mode follows the world.
         if *self.mode.get() == Mode::Title {
             self.next.set(wanted_mode(&save.world));
@@ -276,7 +280,7 @@ pub fn run_save_actions(
                     let kept = autosaves.get(which).cloned();
                     match kept.map_or_else(|| read_save(&path.of(which)), Ok) {
                         Ok(save) => {
-                            into.load(save);
+                            into.load(save, fresh.as_deref());
                             format!("Back to {words}.")
                         }
                         Err(error) => format!("Could not go back to {words}: {error}."),
@@ -293,7 +297,7 @@ pub fn run_save_actions(
             }),
             SaveAction::Load => Some(match read_save(&path.0) {
                 Ok(save) => {
-                    into.load(save);
+                    into.load(save, fresh.as_deref());
                     format!("Loaded from {shown}.")
                 }
                 Err(error) => format!("Could not load from {shown}: {error}."),

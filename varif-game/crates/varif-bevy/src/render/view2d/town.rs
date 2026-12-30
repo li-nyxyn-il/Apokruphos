@@ -21,7 +21,7 @@ use bevy::sprite_render::{check_entities_needing_specialization, SpriteMeshMater
 use bevy::window::PrimaryWindow;
 use varif_core::pump::is_running;
 use varif_core::town::{TownGrid, TownWalk, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE};
-use varif_core::{Command, PlaceId, World as VarifWorld};
+use varif_core::{Command, PlaceId, TownCell, World as VarifWorld};
 
 use super::iso::{
     cell_at, cell_to_world, depth_z, Heights, GROUND_BAND, OBJECTS_BAND, STEP_PX, TILE_H, TILE_W,
@@ -73,6 +73,8 @@ impl Heights for GridHeights<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CellLook {
     Open,
+    Country,
+    Water,
     Blocked,
     Ramp,
     Site,
@@ -80,14 +82,19 @@ pub enum CellLook {
 
 /// The look of `cell` on `grid`.
 pub fn cell_look(grid: &TownGrid, (x, y): (u32, u32)) -> CellLook {
-    if !grid.walkable(x, y) {
+    let cell = grid.cell(x, y);
+    if cell == Some(TownCell::Water) {
+        CellLook::Water
+    } else if !grid.walkable(x, y) {
         CellLook::Blocked
     } else if grid.ramp(x, y) {
         CellLook::Ramp
     } else if grid.sites.values().any(|cell| *cell == (x, y)) {
         CellLook::Site
-    } else {
+    } else if cell == Some(TownCell::Paved) {
         CellLook::Open
+    } else {
+        CellLook::Country
     }
 }
 
@@ -95,6 +102,8 @@ pub fn cell_look(grid: &TownGrid, (x, y): (u32, u32)) -> CellLook {
 fn top_colour(look: CellLook) -> Color {
     match look {
         CellLook::Open => Color::srgb(0.55, 0.5, 0.36),
+        CellLook::Country => Color::srgb(0.42, 0.47, 0.27),
+        CellLook::Water => Color::srgb(0.18, 0.4, 0.44),
         CellLook::Blocked => Color::srgb(0.24, 0.21, 0.19),
         CellLook::Ramp => Color::srgb(0.64, 0.46, 0.3),
         CellLook::Site => Color::srgb(0.8, 0.68, 0.4),
@@ -467,6 +476,18 @@ pub struct TownRoot(pub PlaceId);
 #[derive(Component)]
 pub struct TownTile;
 
+/// The side of the squares a town's blocks are drawn in, in cells.
+const SQUARE: u32 = 16;
+
+/// How many squares are drawn each way round the figure's own: more than the
+/// canvas shows, up or down a hill too.
+const SQUARES_ROUND: u32 = 3;
+
+/// The squares of a town drawn now. A true-scale town has hundreds of
+/// thousands of cells, so only those round the figure have blocks.
+#[derive(Component, Default)]
+struct DrawnSquares(HashMap<(u32, u32), Entity>);
+
 /// The party's figure in town.
 #[derive(Component)]
 pub struct TownFigure;
@@ -521,7 +542,7 @@ impl Plugin for TownViewPlugin {
             )
             .add_systems(
                 Update,
-                (build_town, ApplyDeferred)
+                (build_town, ApplyDeferred, draw_squares, ApplyDeferred)
                     .chain()
                     .in_set(TownBuilt)
                     .in_set(GameSet::Presentation)
@@ -587,8 +608,6 @@ pub(crate) fn build_town(
     mut built_for: Local<Option<u32>>,
     view: Res<ShownView>,
     mut roots: Query<(Entity, &TownRoot, &mut Visibility)>,
-    mut cache: ResMut<TownBlockCache>,
-    mut images: ResMut<Assets<Image>>,
 ) {
     let world = &game.0;
     let reloaded = *built_for != Some(generation.0);
@@ -621,31 +640,83 @@ pub(crate) fn build_town(
     commands
         .spawn((
             TownRoot(place_id),
+            DrawnSquares::default(),
             Transform::from_translation(TOWN_ORIGIN.extend(0.0)),
             Visibility::Inherited,
         ))
         .with_children(|root| {
-            for y in 0..grid.depth() {
-                for x in 0..grid.width() {
-                    let h = view_height(grid.height_at(x, y).unwrap_or(0));
-                    let look = cell_look(grid, (x, y));
-                    let image = cache
-                        .0
-                        .entry((h, look))
-                        .or_insert_with(|| images.add(block_image(h, look)))
-                        .clone();
-                    root.spawn((
-                        Sprite::from_image(image),
-                        Transform::from_translation(tile_point(x, y, h).extend(tile_z(x, y, h))),
-                        TownTile,
-                    ));
-                }
-            }
             root.spawn((
                 standing_figure(FIGURE_COLOUR, Stroll::at(start), grid, FIGURE_LIFT),
                 TownFigure,
             ));
         });
+}
+
+/// Draws the blocks of the squares round the figure, and clears those it has
+/// left behind.
+fn draw_squares(
+    mut commands: Commands,
+    game: Res<GameWorld>,
+    mut roots: Query<(Entity, &TownRoot, &mut DrawnSquares)>,
+    figures: Query<(&ChildOf, &Stroll), With<TownFigure>>,
+    mut cache: ResMut<TownBlockCache>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    for (parent, stroll) in &figures {
+        let Ok((root, place, mut drawn)) = roots.get_mut(parent.parent()) else {
+            continue;
+        };
+        let place = game.0.place(place.0);
+        let Some(grid) = place.and_then(|place| place.grid.as_ref()) else {
+            continue;
+        };
+        let at = stroll.point().as_uvec2() / SQUARE;
+        let near = |(x, y): (u32, u32)| {
+            x.abs_diff(at.x) <= SQUARES_ROUND && y.abs_diff(at.y) <= SQUARES_ROUND
+        };
+        // One more square each way is kept, so that walking to and fro over
+        // an edge draws nothing afresh.
+        drawn.0.retain(|&(x, y), square| {
+            let keep = x.abs_diff(at.x).max(y.abs_diff(at.y)) <= SQUARES_ROUND + 1;
+            if !keep {
+                commands.entity(*square).despawn();
+            }
+            keep
+        });
+        let (across, deep) = (grid.width().div_ceil(SQUARE), grid.depth().div_ceil(SQUARE));
+        let squares = (0..deep).flat_map(|y| (0..across).map(move |x| (x, y)));
+        for square in squares.filter(|&square| near(square)) {
+            if drawn.0.contains_key(&square) {
+                continue;
+            }
+            let mut tile = |x: u32, y: u32| {
+                let h = view_height(grid.height_at(x, y).unwrap_or(0));
+                let look = cell_look(grid, (x, y));
+                let image = cache
+                    .0
+                    .entry((h, look))
+                    .or_insert_with(|| images.add(block_image(h, look)))
+                    .clone();
+                (
+                    Sprite::from_image(image),
+                    Transform::from_translation(tile_point(x, y, h).extend(tile_z(x, y, h))),
+                    TownTile,
+                )
+            };
+            let (left, top) = (square.0 * SQUARE, square.1 * SQUARE);
+            let entity = commands
+                .spawn((Transform::default(), Visibility::Inherited, ChildOf(root)))
+                .with_children(|parent| {
+                    for y in top..(top + SQUARE).min(grid.depth()) {
+                        for x in left..(left + SQUARE).min(grid.width()) {
+                            parent.spawn(tile(x, y));
+                        }
+                    }
+                })
+                .id();
+            drawn.0.insert(square, entity);
+        }
+    }
 }
 
 /// A placeholder standing figure in `colour`, with a dark rim, where
@@ -1314,6 +1385,33 @@ pub(crate) mod view {
         let off = camera(&mut app) - figure(&mut app);
         assert!(off.length() < 16.0, "{off}");
         assert_eq!(camera(&mut app), camera(&mut app).round());
+    }
+
+    /// A true-scale town draws only the blocks round the figure, wherever in
+    /// it the figure is.
+    #[test]
+    fn a_true_scale_town_draws_only_what_is_near_the_figure() {
+        let mut app = town_app();
+        let mut world = first_leg();
+        world.take_towns_of(&crate::load_built_in_world().unwrap());
+        let place = world.place(world.party_at).unwrap();
+        let grid = place.grid.clone().unwrap();
+        let sites = ["gate", "forum"].map(|key| place.find_site(key).unwrap());
+        for site in sites {
+            let cell = place.site_cell(site).unwrap();
+            let mut there = world.clone();
+            there.party_site = Some(site);
+            there.party_pos = Some(varif_core::CellPos::at_cell(cell));
+            app.world_mut()
+                .write_message(crate::game::LoadWorld(Box::new(there)));
+            run(&mut app, 3);
+            let h = f32::from(grid.height_at(cell.0, cell.1).unwrap());
+            let under = cell_to_world(cell.0 as f32, cell.1 as f32, h);
+            assert_eq!(figure(&mut app), TOWN_ORIGIN + under);
+            let blocks = count::<TownTile>(&mut app);
+            let most = ((2 * SQUARES_ROUND + 1) * SQUARE).pow(2) as usize;
+            assert!((most / 4..=most).contains(&blocks), "{blocks}");
+        }
     }
 
     #[test]

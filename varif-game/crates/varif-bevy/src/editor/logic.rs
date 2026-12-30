@@ -257,7 +257,7 @@ pub fn delete_person(data_dir: &Path, key: &str) -> io::Result<bool> {
     }
 }
 
-/// The real world data, joined from `data/world`, for tests.
+/// The world data of `data/world`, but for its small towns, for tests.
 #[cfg(test)]
 pub const TEST_MAIN: &str = varif_core::world_text!(
     include_str!("../../../../data/world/start.ron"),
@@ -266,7 +266,7 @@ pub const TEST_MAIN: &str = varif_core::world_text!(
     include_str!("../../../../data/world/roads.ron"),
     include_str!("../../../../data/world/cast.ron"),
     include_str!("../../../../data/world/dialogue.ron"),
-    include_str!("../../../../data/world/towns.ron"),
+    include_str!("../../../varif-core/tests/fixtures/small_towns.ron"),
 );
 
 /// A fresh empty folder under the system temp dir, removed when dropped

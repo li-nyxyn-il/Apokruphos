@@ -354,7 +354,7 @@ impl World {
         for item in given {
             self.debug_sheet(player)?.carry(item);
         }
-        let wagons = wagons_needed(needs.people);
+        let wagons = wagons_needed(self.company().people);
         if wagons == 0 || self.ride.is_some() {
             return Ok(Vec::new());
         }
