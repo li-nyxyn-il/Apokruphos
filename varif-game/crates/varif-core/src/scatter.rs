@@ -24,7 +24,7 @@
 //!
 //! **Height bands.** A rule can be held to a band of height within its biome
 //! (`from_metres`, `below_metres`): Shentzlia is one painted biome whose
-//! valley floor, conifer band and bare hyls grow different plants (Biomes
+//! valley floor, conifer band and hyls grow different plants (Biomes
 //! page §3.1, ruled 6 Dec 2026).
 //!
 //! **Plants.** The table gives each biome its canon plants (Flora page §6.1).
@@ -51,6 +51,7 @@ use crate::rng::{derive, DOMAIN_SCATTER};
 use crate::space::{WorldCell, CHUNK_SIZE};
 use crate::stamp::Stamps;
 use serde::Deserialize;
+use std::collections::BTreeSet;
 
 /// The scatter table's file name in a maps folder.
 pub const SCATTER_TABLE: &str = "scatter.ron";
@@ -103,6 +104,35 @@ impl ScatterRule {
             from_metres: text.from_metres,
             below_metres: text.below_metres,
         }
+    }
+
+    /// The cell the rule's candidate in tile `(tx, ty)` stands on. `group`
+    /// and `place` are the rule's list and its place in it.
+    fn spot(&self, seed: u64, (group, place): (u64, usize), (tx, ty): (i32, i32)) -> WorldCell {
+        let s = self.spacing;
+        // Candidates keep to the first two thirds of a tile each way.
+        let room = (s - s / 3).max(1) as u64;
+        let draw = |what: u64| {
+            derive(
+                seed,
+                DOMAIN_SCATTER,
+                &[group, place as u64, what, key(tx), key(ty)],
+            )
+        };
+        WorldCell::new(
+            tx * s + (draw(0) % room) as i32,
+            ty * s + (draw(1) % room) as i32,
+        )
+    }
+
+    /// Whether the rule's candidate in tile `(tx, ty)` is kept.
+    fn keeps(&self, seed: u64, (group, place): (u64, usize), (tx, ty): (i32, i32)) -> bool {
+        let draw = derive(
+            seed,
+            DOMAIN_SCATTER,
+            &[group, place as u64, 2, key(tx), key(ty)],
+        );
+        draw % 1000 < u64::from(self.keep)
     }
 
     /// True when the rule holds on ground `metres` above the sea.
@@ -170,6 +200,14 @@ pub struct OverlayRules {
     /// for no fields: every rule holds everywhere.
     pub field_cells: i32,
     pub rules: Vec<ScatterRule>,
+}
+
+impl OverlayRules {
+    /// What keeps this list's draws apart from the others'. Biomes are below
+    /// 256.
+    fn group(&self) -> u64 {
+        (self.overlay as u64 + 1) * 256 + self.biome.map_or(255, |b| b as u64)
+    }
 }
 
 /// The biome rule table: the props, and each biome's rules, by the biome's
@@ -312,7 +350,7 @@ impl ScatterTable {
             }
             Some(overlay) => {
                 let of = self.overlay_rules(overlay, biome)?;
-                let group = (overlay as u64 + 1) * 256 + of.biome.map_or(255, |b| b as u64);
+                let group = of.group();
                 let field = (of.field_cells > 0 && !of.rules.is_empty()).then(|| {
                     let side = of.field_cells;
                     let (fx, fy) = (cell.x.div_euclid(side), cell.y.div_euclid(side));
@@ -331,22 +369,43 @@ impl ScatterTable {
                 return None;
             }
             let s = rule.spacing;
-            let (tx, ty) = (cell.x.div_euclid(s), cell.y.div_euclid(s));
-            let draw = |what: u64| {
-                derive(
-                    seed,
-                    DOMAIN_SCATTER,
-                    &[group, i as u64, what, key(tx), key(ty)],
-                )
-            };
-            // Candidates keep to the first two thirds of a tile each way.
-            let room = (s - s / 3).max(1) as u64;
-            let spot = (
-                tx * s + (draw(0) % room) as i32,
-                ty * s + (draw(1) % room) as i32,
-            );
-            (spot == (cell.x, cell.y) && draw(2) % 1000 < u64::from(rule.keep)).then_some(rule.prop)
+            let tile = (cell.x.div_euclid(s), cell.y.div_euclid(s));
+            (rule.spot(seed, (group, i), tile) == cell && rule.keeps(seed, (group, i), tile))
+                .then_some(rule.prop)
         })
+    }
+
+    /// Every cell from `lo` up to and leaving out `hi` that the rules may put
+    /// one of the props `wanted` picks on, in order: a rule's candidate stands
+    /// there. Which prop stands there, if any, is for [`Self::prop_at`] to
+    /// say. Far quicker than asking it of every cell when the props are thinly
+    /// spread, as trees are.
+    pub fn candidates(
+        &self,
+        seed: u64,
+        (lo, hi): (WorldCell, WorldCell),
+        wanted: impl Fn(usize) -> bool,
+    ) -> BTreeSet<WorldCell> {
+        let biomes = (self.rules.iter().enumerate()).map(|(b, rules)| (b as u64, rules));
+        let overlays = self.overlays.iter().map(|of| (of.group(), &of.rules));
+        let mut cells = BTreeSet::new();
+        for (group, rules) in biomes.chain(overlays) {
+            for (i, rule) in rules.iter().enumerate().filter(|(_, r)| wanted(r.prop)) {
+                let s = rule.spacing;
+                for ty in lo.y.div_euclid(s)..=(hi.y - 1).div_euclid(s) {
+                    for tx in lo.x.div_euclid(s)..=(hi.x - 1).div_euclid(s) {
+                        let at = rule.spot(seed, (group, i), (tx, ty));
+                        if (lo.x..hi.x).contains(&at.x)
+                            && (lo.y..hi.y).contains(&at.y)
+                            && rule.keeps(seed, (group, i), (tx, ty))
+                        {
+                            cells.insert(at);
+                        }
+                    }
+                }
+            }
+        }
+        cells
     }
 }
 

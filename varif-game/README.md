@@ -115,8 +115,9 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - **Pylgrym**, or **L**, opens the Pylgrym's own page: level and skills, tales about you and where they have been heard, where you stand with the nine Beyonds, and your tongues. **Raise** beside a skill spends a point on it. Beside a Beyond whose Apokruphal teaching you have found are **Adhere**, and then, where they can be done, **Profane rite** and **Renounce**. Beside a tongue is **Master**, when you have what it takes to be a Scholar of it. At the end are the texts you have found: **Read** shows one as well as you know its tongue, and **Study** opens its best translation to a Scholar. It scrolls and closes like the journal, with **L**, **Esc** or **Close**.
 
 **The settings page** (3D view only): **O**, or **Settings** on the bar, sets how much is drawn, for a machine that cannot keep up. A press takes hold at once, beside the page, and is kept in `settings.ron`. It starts with everything drawn. **O**, **Esc** or **Close** closes it.
-- **Render distance**: how far the land is drawn, from 512 m to 524 km. Each step down costs one level of far terrain less. Haze closes in to hide the edge.
+- **Render distance**: how far the land is drawn, from 512 m to 1,049 km. Each step down costs one level of far terrain less. Haze closes in to hide the edge.
 - **Trees and plants**: how far out they are drawn, with the finest ground: 96, 160 or 224 m.
+- **Far trees**: how far out trees are drawn one by one: not at all, 512 m, 1 km or 2 km. Past that, woods and their shadows are painted on the land.
 - **Shadows**: off, near the party only, or full.
 
 **The dev menu** (for testing by hand): **F1**, the backquote key, or the **DEV** button at the top right, under the compass (the one to tap on a phone).

@@ -107,9 +107,9 @@ impl CanvasGuard {
 pub const PERSPECTIVE_FOV_DEGREES: f32 = 60.0;
 
 /// How far the 3D view's camera sees, in metres: past the corners of the
-/// far terrain's level 11 (about 524 km either way, so about 741 km to a
-/// corner; Pixel Vista roadmap step 57).
-pub const PERSPECTIVE_FAR_METRES: f32 = 760_000.0;
+/// far terrain's level 12 (about 1,049 km either way, so about 1,483 km to a
+/// corner).
+pub const PERSPECTIVE_FAR_METRES: f32 = 1_500_000.0;
 
 /// The perspective projection for a shown canvas of `shown` with `guard`.
 ///

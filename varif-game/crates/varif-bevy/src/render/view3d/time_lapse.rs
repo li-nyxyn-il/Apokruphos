@@ -34,6 +34,7 @@ use super::ground::{party_focus, Ground, GroundOrigin, TerrainChunk, ViewFocus};
 use super::rig::{CameraRig, RigPose, START_PITCH};
 use super::strategy::StrategyView;
 use super::terrain::CELL_METRES;
+use super::woods::WoodsTile;
 use crate::game::level::ActiveBubble;
 use crate::game::playback::{Playback, PlaybackQueue, Spot};
 use crate::game::travel::Watching;
@@ -409,11 +410,14 @@ pub(crate) fn lead_the_focus(lapse: Res<TimeLapse>, focus: Option<ResMut<ViewFoc
     focus.set_if_neq(next);
 }
 
+/// What stands on the ground close by, which a fast view leaves out.
+type NearGround = Or<(With<TerrainChunk>, With<WoodsTile>)>;
+
 /// Hides the near ground while the coarse ground lies over all of it.
 pub(crate) fn hide_the_near_ground(
     far: Option<Res<FarTerrain>>,
     strategy: Option<Res<StrategyView>>,
-    mut chunks: Query<&mut Visibility, With<TerrainChunk>>,
+    mut chunks: Query<&mut Visibility, NearGround>,
 ) {
     if strategy.is_some_and(|strategy| strategy.active) {
         return;

@@ -26,6 +26,7 @@ use crate::game::travel::{perform_actions, HudAction, HudNote};
 use crate::game::GameSet;
 use crate::render::view3d::far::FAR_LEVELS;
 use crate::render::view3d::stream::VIEW_RADIUS;
+use crate::render::view3d::woods::WOODS_REACH;
 use crate::storage;
 
 /// How wide the first-person view may be, in degrees across the shown
@@ -64,6 +65,9 @@ pub struct Graphics {
     pub far_levels: u32,
     /// Chunks of near terrain, with its plants, round the party's own.
     pub near_radius: i32,
+    /// How far trees are drawn past the near terrain, in tiles of 256 m
+    /// ([`crate::render::view3d::woods`]); 0 draws none there.
+    pub far_trees: i32,
     pub shadows: Shadows,
 }
 
@@ -72,6 +76,7 @@ impl Default for Graphics {
         Graphics {
             far_levels: FAR_LEVELS,
             near_radius: VIEW_RADIUS,
+            far_trees: WOODS_REACH,
             shadows: Shadows::Full,
         }
     }
@@ -83,6 +88,7 @@ impl Graphics {
         Graphics {
             far_levels: self.far_levels.clamp(1, FAR_LEVELS),
             near_radius: self.near_radius.clamp(1, VIEW_RADIUS),
+            far_trees: self.far_trees.clamp(0, WOODS_REACH),
             ..self
         }
     }
@@ -93,6 +99,7 @@ impl Graphics {
 pub enum GraphicsChoice {
     FarLevels(u32),
     NearRadius(i32),
+    FarTrees(i32),
     Shadows(Shadows),
 }
 
@@ -106,6 +113,10 @@ impl GraphicsChoice {
             },
             GraphicsChoice::NearRadius(near_radius) => Graphics {
                 near_radius,
+                ..graphics
+            },
+            GraphicsChoice::FarTrees(far_trees) => Graphics {
+                far_trees,
                 ..graphics
             },
             GraphicsChoice::Shadows(shadows) => Graphics {
@@ -417,21 +428,27 @@ mod tests {
         let low = Graphics {
             far_levels: 1,
             near_radius: 1,
+            far_trees: 0,
             shadows: Shadows::Off,
         };
         for (text, wanted) in [
-            ("(far_levels: 0, near_radius: -4, shadows: Off)", low),
-            ("(far_levels: 99, near_radius: 99)", full),
+            (
+                "(far_levels: 0, near_radius: -4, far_trees: -1, shadows: Off)",
+                low,
+            ),
+            ("(far_levels: 99, near_radius: 99, far_trees: 99)", full),
         ] {
             assert_eq!(read(&format!("(graphics: {text})")), Ok(wanted), "{text}");
         }
         let mut settings = Settings::default();
         settings.choose(GraphicsChoice::FarLevels(4));
         settings.choose(GraphicsChoice::NearRadius(0));
+        settings.choose(GraphicsChoice::FarTrees(4));
         settings.choose(GraphicsChoice::Shadows(Shadows::Near));
         let chosen = Graphics {
             far_levels: 4,
             near_radius: 1,
+            far_trees: 4,
             shadows: Shadows::Near,
         };
         assert_eq!(settings.graphics(), chosen);

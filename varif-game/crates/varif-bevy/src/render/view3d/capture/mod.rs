@@ -71,6 +71,7 @@ use super::id_pass::PixelVistaSurfacePass;
 use super::lighting::{KeyLight, LightingDebug};
 use super::rig::CameraRig;
 use super::targets::PixelVistaTargets;
+use super::woods::WoodsStream;
 use crate::game::level::{ActiveBubble, LevelAction};
 use crate::game::mode::wanted_mode;
 use crate::game::{GameSet, GameWorld, Mode};
@@ -123,6 +124,7 @@ impl CapturePlugin {
             for choice in [
                 GraphicsChoice::FarLevels(graphics.far_levels),
                 GraphicsChoice::NearRadius(graphics.near_radius),
+                GraphicsChoice::FarTrees(graphics.far_trees),
                 GraphicsChoice::Shadows(graphics.shadows),
             ] {
                 settings.choose(choice);
@@ -510,6 +512,7 @@ struct PlayedOn<'w, 's> {
     ground: Option<Res<'w, Ground>>,
     stream: Option<Res<'w, TerrainStream>>,
     far: Option<Res<'w, FarTerrain>>,
+    woods: Option<Res<'w, WoodsStream>>,
     bubble: Res<'w, ActiveBubble>,
     settings: Res<'w, Settings>,
     shaders: Res<'w, ShadersToBuild>,
@@ -525,6 +528,7 @@ impl PlayedOn<'_, '_> {
                 stream.streamer.is_ringed(cell.chunk(), radius) && stream.streamer.in_flight() == 0
             })
             && self.far.as_ref().is_some_and(|far| far.is_settled())
+            && self.woods.as_ref().is_some_and(|woods| woods.is_settled())
     }
 }
 
@@ -807,8 +811,13 @@ fn finish(
         .map_or(UVec2::ZERO, |window| window.physical_size());
     let graphics = settings.graphics();
     let mut about = format!(
-        "- Graphics card: {card}\n- Window: {} x {}\n- Drawn: {} far levels, {} near chunks each way, {:?} shadows",
-        window.x, window.y, graphics.far_levels, graphics.near_radius, graphics.shadows
+        "- Graphics card: {card}\n- Window: {} x {}\n- Drawn: {} far levels, {} near chunks each way, {} tiles of far trees, {:?} shadows",
+        window.x,
+        window.y,
+        graphics.far_levels,
+        graphics.near_radius,
+        graphics.far_trees,
+        graphics.shadows
     );
     if cfg!(debug_assertions) {
         about.push_str(

@@ -242,7 +242,26 @@ pub struct TerrainMesh {
     pub flags: Vec<u8>,
     /// 1-based texture-array layer per vertex (`0` = flat palette swatch fallback).
     pub tex_layers: Vec<u8>,
+    /// What each vertex of the far terrain carries besides; empty for any
+    /// other mesh.
+    pub far: Vec<FarVertex>,
     pub indices: Vec<u32>,
+}
+
+/// What a vertex of the far terrain carries for the surface shader to paint
+/// the trees and the shadows it stands for ([`super::far`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FarVertex {
+    /// How much the trees round it cover, in square metres a square metre of
+    /// level ground: seen from the side, and from above.
+    pub side: f32,
+    pub top: f32,
+    /// How far the sun stands clear of its horizon
+    /// ([`super::far::sun_clearance`]).
+    pub clearance: f32,
+    /// The palette colour of the trees' leaves, if there are any. The same at
+    /// every corner of a triangle.
+    pub leaf: Option<u8>,
 }
 
 impl TerrainMesh {
@@ -322,6 +341,7 @@ impl TerrainMesh {
             for &i in triangle {
                 let index = *moved.entry(i).or_insert_with(|| {
                     let i = i as usize;
+                    tile.far.extend(self.far.get(i));
                     tile.vertex(
                         self.positions[i],
                         self.normals[i],
@@ -522,8 +542,7 @@ pub fn mesh_chunk(n: &Neighbourhood, colours: &TerrainColours, band: &RoadBand) 
             ] {
                 for (points, on_road) in band.cut(places) {
                     let tri_normals = points.map(|shares| normalise(mix(normals, shares)));
-                    let avg_ny =
-                        (tri_normals[0][1] + tri_normals[1][1] + tri_normals[2][1]) / 3.0;
+                    let avg_ny = (tri_normals[0][1] + tri_normals[1][1] + tri_normals[2][1]) / 3.0;
                     let steep = avg_ny < SLOPE_NORMAL_Y;
                     let (base, surface_id, flags, tex_layer) =
                         colours.top_surface(n.centre(), x as u32, y as u32, on_road, steep);

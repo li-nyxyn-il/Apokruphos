@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::palette::Palette;
 use crate::render::view3d::ground::tests::slice_ground;
 use crate::render::view3d::stream::VIEW_RADIUS;
 use varif_core::{BiomeMap, HeightMap, RoadTrack};
@@ -171,10 +172,10 @@ fn the_curvature_drop_sinks_an_8_km_peak_at_320_km() {
         assert!((origin.1 - focus.y).abs() <= DROP_SNAP / 2);
         assert!(curvature_drop((focus.x, focus.y), origin) < 0.02);
     }
-    // Level 11 reaches past 300 km either way.
+    // The last level reaches past 1,000 km either way.
     let last = frames(WorldCell::new(0, 0))[FAR_LEVELS as usize - 1];
-    assert_eq!(last.level, 11);
-    assert!(last.outer_max.0 as f32 * CELL_METRES > 300_000.0);
+    assert_eq!(last.level, 12);
+    assert!(last.outer_max.0 as f32 * CELL_METRES > 1_000_000.0);
 }
 
 /// A ridge shades the ground on its far side from a low sun, and not
@@ -196,45 +197,41 @@ fn a_ridge_casts_a_far_shadow() {
     let low_east = Vec3::new(1.0, 0.5 * rise, 0.0).normalize();
     let high_east = Vec3::new(1.0, 2.0 * rise, 0.0).normalize();
     let low_west = Vec3::new(-1.0, 0.5 * rise, 0.0).normalize();
-    assert!(in_horizon_shadow(&west, low_east));
-    assert!(!in_horizon_shadow(&west, high_east));
-    assert!(!in_horizon_shadow(&west, low_west));
-    assert!(!in_horizon_shadow(&west, Vec3::Y));
-    assert!(in_horizon_shadow(&west, Vec3::new(0.0, -1.0, 0.0)));
+    let in_shadow = |horizon, sun| sun_clearance(horizon, sun) < 0.0;
+    assert!(in_shadow(&west, low_east));
+    assert!(!in_shadow(&west, high_east));
+    assert!(!in_shadow(&west, low_west));
+    assert!(!in_shadow(&west, Vec3::Y));
+    assert!(in_shadow(&west, Vec3::new(0.0, -1.0, 0.0)));
     // Past the last sample (64 quads), the wall is out of reach.
     let far_west = horizons[(100 * n + 50) as usize];
-    assert!(!in_horizon_shadow(&far_west, low_east));
+    assert!(!in_shadow(&far_west, low_east));
     // East of the wall, the low east sun is clear.
-    assert!(!in_horizon_shadow(
-        &horizons[(100 * n + 160) as usize],
-        low_east
-    ));
+    assert!(!in_shadow(&horizons[(100 * n + 160) as usize], low_east));
     // On flat ground the planet's curve drops the horizon below level.
     assert!(horizons[(100 * n + 20) as usize].iter().all(|&h| h <= 0.0));
 }
 
-/// The flag reaches the mesh: with the sun below the horizon every
-/// ground quad is in far shadow, with it overhead none is.
+/// The shadows reach the mesh: with the sun below the horizon every ground
+/// vertex is in far shadow, with it overhead none is.
 #[test]
 fn far_shadows_are_baked_into_the_level_mesh() {
     let gen = slice_ground();
     let palette = Palette::bundled();
+    let stands = Stands::new(&gen, &palette);
     let colours = TerrainColours::new(&palette, &gen.maps.table);
     let frame = frames(gen.roads.lines[0].start())[0];
     let cache = Mutex::new(HeightCache::default());
     let shadowed = |sun: Vec3| {
-        let mesh = mesh_level(&frame, &gen, &palette, &colours, &cache, sun);
-        let ground: Vec<u8> = mesh
-            .flags
+        let mesh = mesh_level(&frame, &gen, (&stands, false), &colours, &cache, sun);
+        let ground: Vec<f32> = mesh
+            .far
             .iter()
             .zip(&mesh.surface_ids)
             .filter(|(_, &id)| id != SURFACE_ID_SKIRT)
-            .map(|(&flags, _)| flags)
+            .map(|(far, _)| far.clearance)
             .collect();
-        let dark = ground
-            .iter()
-            .filter(|&&f| f & SURFACE_FLAG_FAR_SHADOW != 0)
-            .count();
+        let dark = ground.iter().filter(|&&clearance| clearance < 0.0).count();
         (dark, ground.len())
     };
     let (dark, all) = shadowed(Vec3::new(0.3, -0.2, 0.1).normalize());
@@ -272,7 +269,7 @@ fn the_far_terrain_fits_the_triangle_budget() {
         total += 2 * quads;
     }
     println!("far terrain: {total} triangles over {FAR_LEVELS} levels");
-    assert!(total <= 1_200_000, "{total} triangles");
+    assert!(total <= 1_300_000, "{total} triangles");
 }
 
 /// Checks the first `pairs` pairs of next-door levels round `focus`.
@@ -391,12 +388,13 @@ fn level_one_meets_the_near_terrain_with_no_gap() {
 fn a_level_mesh_leaves_its_hole_open_and_hangs_a_skirt() {
     let gen = slice_ground();
     let palette = Palette::bundled();
+    let stands = Stands::new(&gen, &palette);
     let colours = TerrainColours::new(&palette, &gen.maps.table);
     let frame = frames(gen.roads.lines[0].start())[1];
     let mesh = mesh_level(
         &frame,
         &gen,
-        &palette,
+        (&stands, false),
         &colours,
         &Mutex::new(HeightCache::default()),
         PLACEHOLDER_SUN_DIR.normalize(),
@@ -431,9 +429,10 @@ fn the_ground_under_a_fast_view_is_whole() {
         assert_eq!(pair[1].drop_origin, pair[0].drop_origin);
     }
     let palette = Palette::bundled();
+    let stands = Stands::new(&gen, &palette);
     let colours = TerrainColours::new(&palette, &gen.maps.table);
     let cache = Mutex::new(HeightCache::default());
-    let mesh = mesh_level(&over[0], &gen, &palette, &colours, &cache, Vec3::Y);
+    let mesh = mesh_level(&over[0], &gen, (&stands, false), &colours, &cache, Vec3::Y);
     let quads = (LEVEL_QUADS * LEVEL_QUADS) as usize;
     assert_eq!(mesh.positions.len(), quads * 4, "no hole and no skirt");
 

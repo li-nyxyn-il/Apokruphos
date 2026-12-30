@@ -23,8 +23,9 @@
 //! with the floating origin and hide with it.
 //!
 //! Grass, pebbles and flowers are drawn only near the camera
-//! ([`SMALL_REACH`]) and cast no shadow: farther off, both are thinner than a
-//! pixel and flicker as the camera moves.
+//! ([`SMALL_REACH`], and fewer and wider ones to [`FAR_SMALL_REACH`]) and cast
+//! no shadow: farther off, both are thinner than a pixel and flicker as the
+//! camera moves. Trees go on past the near ground ([`super::woods`]).
 //!
 //! PLACEHOLDER: every shape, size and colour here, until the plant models.
 
@@ -164,6 +165,10 @@ pub struct PropMeshes {
     pub grass: TerrainMesh,
     /// Flowers, in bloom, drawn only near the camera.
     pub flowers: TerrainMesh,
+    /// The same grass and flowers for a way farther off: fewer of them, and
+    /// wider.
+    pub far_grass: TerrainMesh,
+    pub far_flowers: TerrainMesh,
     /// Trees' crowns in blossom.
     pub in_bloom: TerrainMesh,
     /// The same trees' crowns in leaf.
@@ -185,29 +190,56 @@ impl PropMeshes {
 
     /// The small things' meshes, cut into tiles so that they come and go a
     /// few at a time.
-    pub fn small_parts(&self) -> Vec<(Shows, TerrainMesh)> {
+    pub fn small_parts(&self) -> Vec<(Shows, SmallRange, TerrainMesh)> {
         [
-            (Shows::Always, &self.grass),
-            (Shows::InBloom, &self.flowers),
+            (Shows::Always, SmallRange::Near, &self.grass),
+            (Shows::InBloom, SmallRange::Near, &self.flowers),
+            (Shows::Always, SmallRange::Far, &self.far_grass),
+            (Shows::InBloom, SmallRange::Far, &self.far_flowers),
         ]
         .into_iter()
-        .flat_map(|(shows, mesh)| mesh.tiles(SMALL_TILE).into_iter().map(move |t| (shows, t)))
+        .flat_map(|(shows, range, mesh)| {
+            let tiles = mesh.tiles(SMALL_TILE).into_iter();
+            tiles.map(move |tile| (shows, range, tile))
+        })
         .collect()
     }
 }
 
-/// How far off the small things are drawn, in metres. Past it a blade is
-/// narrower than a pixel, so it would only flicker. PLACEHOLDER.
+/// How far off the small things are drawn as they are, in metres. Past it a
+/// blade is narrower than a pixel, so it would only flicker. PLACEHOLDER.
 pub const SMALL_REACH: f32 = 56.0;
+
+/// How far off they are drawn at all: from [`SMALL_REACH`] on fewer of them,
+/// and [`FAR_SMALL_WIDTH`] times as wide, so that they are still as wide as a
+/// pixel here. PLACEHOLDER.
+pub const FAR_SMALL_REACH: f32 = 112.0;
+
+/// How much wider the small things farther off are.
+const FAR_SMALL_WIDTH: f32 = 2.0;
 
 /// The side of a tile of small things, in metres. PLACEHOLDER.
 const SMALL_TILE: f32 = 16.0;
 
-/// When a tile of small things is drawn.
-pub fn small_range() -> VisibilityRange {
-    VisibilityRange {
-        use_aabb: true,
-        ..VisibilityRange::abrupt(0.0, SMALL_REACH)
+/// How far off a tile of small things is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmallRange {
+    /// Out to [`SMALL_REACH`].
+    Near,
+    /// From there out to [`FAR_SMALL_REACH`].
+    Far,
+}
+
+impl SmallRange {
+    pub fn visibility(self) -> VisibilityRange {
+        let (from, to) = match self {
+            SmallRange::Near => (0.0, SMALL_REACH),
+            SmallRange::Far => (SMALL_REACH, FAR_SMALL_REACH),
+        };
+        VisibilityRange {
+            use_aabb: true,
+            ..VisibilityRange::abrupt(from, to)
+        }
     }
 }
 
@@ -302,8 +334,7 @@ fn draw(
     palette: &Palette,
     out: &mut PropMeshes,
 ) {
-    let turn = draws.between(0.0, TAU);
-    let size = draws.between(0.8, 1.2);
+    let (turn, size) = draws.turn_and_size();
     let solid = |colour: &str| Solid {
         foot,
         turn,
@@ -325,8 +356,14 @@ fn draw(
                     at,
                     turn + i as f32,
                     height * size,
+                    BLADE,
                     palette.swatch(colour),
                 );
+            }
+            if height <= 1.0 {
+                let wide = BLADE * FAR_SMALL_WIDTH;
+                let colour = palette.swatch(colour);
+                blade(&mut out.far_grass, foot, turn, height * size, wide, colour);
             }
         }
         Look::Flowers { petal } => {
@@ -339,6 +376,7 @@ fn draw(
                     at,
                     turn + i as f32,
                     height,
+                    BLADE,
                     palette.swatch("Grass Mid"),
                 );
                 let head = Solid {
@@ -352,6 +390,11 @@ fn draw(
                     3,
                     &[(height - 0.05, 0.16), (height + 0.1, 0.0)],
                 );
+                if i % 2 == 0 {
+                    let wide = 0.16 * FAR_SMALL_WIDTH;
+                    let rings = [(height - 0.1, wide), (height + 0.15, 0.0)];
+                    head.stack(&mut out.far_flowers, 3, &rings);
+                }
             }
         }
         Look::Cotton => {
@@ -359,7 +402,7 @@ fn draw(
                 let at = foot + around(turn + TAU * i as f32 / 4.0) * draws.between(0.2, 0.6);
                 let height = draws.between(0.6, 0.9);
                 let leaf = palette.swatch("Grass Mid");
-                blade(&mut out.always, at, turn + i as f32, height, leaf);
+                blade(&mut out.always, at, turn + i as f32, height, BLADE, leaf);
                 let boll = Solid {
                     foot: at,
                     ..solid("Ivory")
@@ -428,7 +471,7 @@ fn draw(
                 let at = foot + around(turn + 0.2 * i as f32) * draws.between(0.9, 1.2);
                 let height = draws.between(1.4, 2.4);
                 let leaf = palette.swatch("Basin Green Lit");
-                blade(&mut out.always, at, turn + i as f32, height, leaf);
+                blade(&mut out.always, at, turn + i as f32, height, BLADE, leaf);
             }
         }
         Look::Conifer {
@@ -495,17 +538,17 @@ fn around(angle: f32) -> Vec3 {
 
 /// A solid stood on `foot`, turned by `turn`.
 #[derive(Clone, Copy)]
-struct Solid {
-    foot: Vec3,
-    turn: f32,
-    colour: u8,
-    id: u16,
+pub(super) struct Solid {
+    pub foot: Vec3,
+    pub turn: f32,
+    pub colour: u8,
+    pub id: u16,
 }
 
 impl Solid {
     /// Walls between rings of `sides` corners, each ring a height over the
     /// foot and a radius, closed at the bottom and at the top.
-    fn stack(&self, mesh: &mut TerrainMesh, sides: usize, rings: &[(f32, f32)]) {
+    pub(super) fn stack(&self, mesh: &mut TerrainMesh, sides: usize, rings: &[(f32, f32)]) {
         let corner = |(height, radius): (f32, f32), i: usize| {
             self.foot
                 + Vec3::Y * height
@@ -558,10 +601,13 @@ impl Solid {
     }
 }
 
-/// One upright blade. It is lit as the ground under it is, so grass does not
+/// Half a blade's width, in metres.
+const BLADE: f32 = 0.12;
+
+/// One upright blade, `half` its width to each side. It is lit as the ground under it is, so grass does not
 /// flicker light and dark as the sun turns.
-fn blade(mesh: &mut TerrainMesh, foot: Vec3, turn: f32, height: f32, colour: u8) {
-    let half = around(turn) * 0.12;
+fn blade(mesh: &mut TerrainMesh, foot: Vec3, turn: f32, height: f32, half: f32, colour: u8) {
+    let half = around(turn) * half;
     let corners = [
         foot - half - Vec3::Y * 0.1,
         foot + half - Vec3::Y * 0.1,
@@ -578,22 +624,27 @@ fn blade(mesh: &mut TerrainMesh, foot: Vec3, turn: f32, height: f32, colour: u8)
 
 /// The draws that shape one prop, from its world cell alone. Only looks hang
 /// on them, so they are the view's own and not the core's.
-struct Draws(u32);
+pub(super) struct Draws(u32);
 
 impl Draws {
-    fn at(cell: WorldCell) -> Draws {
+    pub(super) fn at(cell: WorldCell) -> Draws {
         Draws(hash_u32(
             (cell.x as u32).wrapping_mul(0x9e37_79b1) ^ (cell.y as u32).wrapping_mul(0x85eb_ca77),
         ))
     }
 
-    fn below(&mut self, below: u32) -> u32 {
+    pub(super) fn below(&mut self, below: u32) -> u32 {
         self.0 = hash_u32(self.0.wrapping_add(0x9e37_79b9));
         self.0 % below
     }
 
     fn between(&mut self, low: f32, high: f32) -> f32 {
         low + (high - low) * self.below(1000) as f32 / 999.0
+    }
+
+    /// Which way a prop is turned, and how big it is beside its kind.
+    pub(super) fn turn_and_size(&mut self) -> (f32, f32) {
+        (self.between(0.0, TAU), self.between(0.8, 1.2))
     }
 }
 
@@ -635,7 +686,7 @@ mod tests {
             draw(look, Vec3::ZERO, 1, &mut draws, &palette, &mut out);
             let small = out.small_parts();
             let shows: Vec<Shows> = (out.parts().map(|(shows, _)| shows))
-                .chain(small.iter().map(|(shows, _)| *shows))
+                .chain(small.iter().map(|(shows, ..)| *shows))
                 .collect();
             assert!(!shows.is_empty(), "{} is drawn", prop.key);
             let flower = matches!(look, Look::Flowers { .. });
@@ -674,7 +725,7 @@ mod tests {
             }
             let small = props.small_parts();
             let meshes: Vec<&TerrainMesh> = (props.parts().map(|(_, mesh)| mesh))
-                .chain(small.iter().map(|(_, mesh)| mesh))
+                .chain(small.iter().map(|(.., mesh)| mesh))
                 .collect();
             assert_eq!(cells.is_empty(), meshes.is_empty());
             for mesh in meshes {

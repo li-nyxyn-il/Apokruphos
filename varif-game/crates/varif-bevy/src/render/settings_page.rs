@@ -19,6 +19,7 @@ use super::journal::{PageScroll, DIM, PAGE};
 use super::view3d::far::{level_reach, FAR_LEVELS};
 use super::view3d::stream::VIEW_RADIUS;
 use super::view3d::terrain::CELL_METRES;
+use super::view3d::woods::{WOODS_REACH, WOODS_TILE_METRES};
 use crate::game::travel::{perform_actions, HudAction, SettingsOpen};
 use crate::game::{GameSet, Mode};
 use crate::input::PageGesture;
@@ -64,7 +65,7 @@ fn near_reach(radius: i32) -> f32 {
 type Row = (&'static str, &'static str, Vec<(GraphicsChoice, String)>);
 
 /// The settings on the page, the one that helps a slow machine most first.
-fn rows() -> [Row; 3] {
+fn rows() -> [Row; 4] {
     let far = |level| {
         (
             GraphicsChoice::FarLevels(level),
@@ -76,6 +77,13 @@ fn rows() -> [Row; 3] {
             GraphicsChoice::NearRadius(radius),
             distance(near_reach(radius)),
         )
+    };
+    let trees = |tiles: i32| {
+        let words = match tiles {
+            0 => "Off".to_string(),
+            _ => distance(tiles as f32 * WOODS_TILE_METRES),
+        };
+        (GraphicsChoice::FarTrees(tiles), words)
     };
     let shadows = [
         (Shadows::Off, "Off"),
@@ -92,6 +100,11 @@ fn rows() -> [Row; 3] {
             "Trees and plants",
             "How far out they are drawn, with the finest ground.",
             (1..=VIEW_RADIUS).map(near).collect(),
+        ),
+        (
+            "Far trees",
+            "How far out trees are drawn one by one. Past that, woods are painted on the land.",
+            [0, 2, 4, WOODS_REACH].map(trees).into(),
         ),
         (
             "Shadows",
@@ -451,11 +464,13 @@ mod tests {
         let wanted = Graphics {
             far_levels: 3,
             near_radius: 1,
+            far_trees: 2,
             shadows: Shadows::Off,
         };
         let chosen = [
             GraphicsChoice::FarLevels(3),
             GraphicsChoice::NearRadius(1),
+            GraphicsChoice::FarTrees(2),
             GraphicsChoice::Shadows(Shadows::Off),
         ]
         .map(HudAction::Choose);
@@ -518,7 +533,8 @@ mod tests {
         };
         let far = words(0);
         assert_eq!(far[..4], ["512 m", "1 km", "2 km", "4 km"]);
-        assert_eq!(far.last().unwrap(), "524 km");
+        assert_eq!(far.last().unwrap(), "1049 km");
         assert_eq!(words(1), ["96 m", "160 m", "224 m"]);
+        assert_eq!(words(2), ["Off", "512 m", "1 km", "2 km"]);
     }
 }

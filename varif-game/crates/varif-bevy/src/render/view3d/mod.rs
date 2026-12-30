@@ -94,6 +94,7 @@ pub mod terrain_textures;
 pub mod time_lapse;
 pub mod town_kit;
 pub mod townsfolk;
+pub mod woods;
 
 use bevy::light::PointLightShadowMap;
 use bevy::pbr::MaterialPlugin;
@@ -207,6 +208,7 @@ impl Plugin for View3dPlugin {
                             .chain(),
                         small_life::update_small_life,
                         ground::stream_terrain,
+                        (woods::stream_woods, woods::hide_the_near_woods).chain(),
                         plants::show_the_season,
                         (far::stream_far_terrain, time_lapse::hide_the_near_ground).chain(),
                     )

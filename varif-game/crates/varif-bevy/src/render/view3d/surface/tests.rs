@@ -13,7 +13,7 @@ fn the_base_colour_stays_on_its_ramp() {
         let t = TERRAIN_TEXELS_PER_METRE;
         surface_albedo(&palette, index as u8, at, origin, flags, t)
     };
-    let all = SURFACE_FLAG_GROUND_NOISE | SURFACE_FLAG_SHADE_STEP | SURFACE_FLAG_FAR_SHADOW;
+    let all = SURFACE_FLAG_GROUND_NOISE | SURFACE_FLAG_SHADE_STEP;
     for (index, swatch) in palette.swatches.iter().enumerate() {
         for i in 0..32 {
             let at = Vec3::new(i as f32 * 0.25 + 0.125, 0.0, 2.875);
@@ -26,7 +26,6 @@ fn the_base_colour_stays_on_its_ramp() {
                 ));
             }
             assert_eq!(albedo(index, at, 0), index as u8);
-            assert_eq!(albedo(index, at, SURFACE_FLAG_FAR_SHADOW), index as u8);
             assert_eq!(
                 albedo(index, at, SURFACE_FLAG_SHADE_STEP),
                 palette.shift(index as u8, -1)
@@ -180,8 +179,7 @@ fn water_glints_on_its_ramp_and_most_on_the_glitter_path() {
         let mut lit = 0;
         for i in 0..80 {
             for j in 0..20 {
-                let at =
-                    Vec3::new(i as f32 * 0.25 - 10.0 + 0.125, 0.0, -10.0 - j as f32 * 0.25);
+                let at = Vec3::new(i as f32 * 0.25 - 10.0 + 0.125, 0.0, -10.0 - j as f32 * 0.25);
                 if water_albedo(
                     &palette,
                     river,
@@ -363,17 +361,16 @@ fn the_ramp_texture_is_the_palettes() {
 fn surface_shader_validates() {
     use bevy::shader::{Shader, ShaderCache, ShaderCacheSource, ShaderDefVal, ShaderImport};
 
-    let mut cache: ShaderCache<String, ()> =
-        ShaderCache::new((), |_, source, _| match source {
-            ShaderCacheSource::Wgsl(wgsl) => Ok(wgsl),
-            ShaderCacheSource::SpirV(_) => Ok(String::new()),
-        });
+    let mut cache: ShaderCache<String, ()> = ShaderCache::new((), |_, source, _| match source {
+        ShaderCacheSource::Wgsl(wgsl) => Ok(wgsl),
+        ShaderCacheSource::SpirV(_) => Ok(String::new()),
+    });
     let id = |n: u128| AssetId::from(bevy::asset::uuid::Uuid::from_u128(n));
     for (n, name, source) in [
         (
             1,
             "forward_io",
-            "struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) world_position: vec4<f32>, @location(1) world_normal: vec3<f32>, @location(5) color: vec4<f32>, }
+            "struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) world_position: vec4<f32>, @location(1) world_normal: vec3<f32>, @location(5) color: vec4<f32>, @if(VERTEX_UVS_A) @location(2) uv: vec2<f32>, @if(VERTEX_UVS_B) @location(3) uv_b: vec2<f32>, }
              struct FragmentOutput { @location(0) color: vec4<f32>, }",
         ),
         (
@@ -405,14 +402,21 @@ fn surface_shader_validates() {
         id(5),
         Shader::from_wesl(SURFACE_SHADER_SOURCE, SURFACE_SHADER_PATH),
     );
-    let defs = [
+    // The near ground and the models carry colours alone, the far terrain its
+    // woods and its shadows too.
+    let near = [
         ShaderDefVal::UInt("MATERIAL_BIND_GROUP".into(), 3),
         ShaderDefVal::Bool("VERTEX_COLORS".into(), true),
     ];
-    let wgsl = cache
-        .get(0, id(5), &defs)
-        .expect("surface.wesl compiles through Bevy's WESL cache");
-    super::super::tests::validate_wgsl(&wgsl);
+    let far = ["VERTEX_UVS_A", "VERTEX_UVS_B"].map(|def| ShaderDefVal::Bool(def.into(), true));
+    let far = [&near[..], &far].concat();
+    for (pipeline, defs) in [(0, &near[..]), (1, &far)] {
+        let wgsl = cache
+            .get(pipeline, id(5), defs)
+            .expect("surface.wesl compiles through Bevy's WESL cache");
+        assert_eq!(wgsl.contains("uv_b"), pipeline == 1);
+        super::super::tests::validate_wgsl(&wgsl);
+    }
 }
 
 #[test]

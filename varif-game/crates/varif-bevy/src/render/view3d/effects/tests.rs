@@ -760,8 +760,10 @@ fn a_short_render_distance_ends_in_haze() {
     let ground = Vec3::new(0.1, 0.3, 0.05);
     for visibility in [varif_core::Visibility::Clear, varif_core::Visibility::Fog] {
         let bands = haze_bands(visibility);
-        assert_eq!(haze_to(bands, FAR_LEVELS), (bands, HAZE_AMOUNTS));
-        for levels in 1..FAR_LEVELS {
+        for open in OPEN_LEVELS..=super::super::far::FAR_LEVELS {
+            assert_eq!(haze_to(bands, open), (bands, HAZE_AMOUNTS));
+        }
+        for levels in 1..OPEN_LEVELS {
             let (fx, _) = scene_with(&palette, 0.0, true, |frame| {
                 (frame.haze_bands, frame.haze_amounts) = haze_to(bands, levels);
             });

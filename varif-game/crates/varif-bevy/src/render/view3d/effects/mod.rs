@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use varif_core::{MoonFace, SkyState, Weather, WorldCell};
 
 use super::clouds::{cloud_level, cloud_reach, cloud_tones, Clouds, CLOUD_FADE, CLOUD_THIN};
-use super::far::{level_reach, FAR_LEVELS};
+use super::far::level_reach;
 use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
 use super::lighting::{linear, LightingDebug, LightingKeys, LightingState, MoonShown};
@@ -151,11 +151,15 @@ pub const SMOKE_DENSITY: f32 = 1.5;
 /// Smoke's colour as a share of the fog's. PLACEHOLDER.
 pub const SMOKE_SHADE: f32 = 0.6;
 
+/// The fewest levels of far terrain that need no haze to hide where they end:
+/// 524 km, past which only the highest peaks rise over the planet's curve.
+pub const OPEN_LEVELS: u32 = 11;
+
 /// The haze's edges and amounts with `far_levels` of far terrain drawn: the
-/// weather's own `bands` when that is all of them, or else drawn in to hide
+/// weather's own `bands` from [`OPEN_LEVELS`] of them, or else drawn in to hide
 /// where the ground ends.
 pub fn haze_to(bands: [f32; 4], far_levels: u32) -> ([f32; 4], [f32; 4]) {
-    if far_levels >= FAR_LEVELS {
+    if far_levels >= OPEN_LEVELS {
         return (bands, HAZE_AMOUNTS);
     }
     let reach = level_reach(far_levels);
