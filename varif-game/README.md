@@ -265,7 +265,7 @@ Inside `varif-bevy/src`:
 |---|---|
 | `game/` | The world as a resource, the one place commands are applied, the view mode computed from the core, the clock, playback of travel, the HUD's actions, and saving and loading (`save.rs`, F5 and F9, and the autosaves) |
 | `storage.rs` | Where the saves and the settings are kept: files on the desktop, the browser's storage on the web |
-| `render/view3d/` | The 3D Pixel Vista view: the canvas, ground and far vista, the surface ID and outline passes, the sky light, the camera rig and compass, the party and townspeople stand-ins, the strategy map and the town kit |
+| `render/view3d/` | The 3D Pixel Vista view: the canvas, ground and far vista, the surface ID and outline passes, the sky light, the camera rig, compass and altitude meter, the party and townspeople stand-ins, the strategy map and the town kit |
 | `render/view2d/` | The 2D view until Pixel Vista step 72: isometric coordinates, the strategic map, the town view, the townspeople and the DX12 sprite shader workaround (`sprite_dx12.rs`) |
 | `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal, the Pylgrym's page (`pylgrym.rs`), character creation (`creation/`), the closing page (`closing.rs`) and the F3 frame-rate readout |
 | `dev_menu/` | The dev menu for testing by hand (the `dev-menu` feature), one file per tab |
