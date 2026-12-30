@@ -319,6 +319,28 @@ pub enum Event {
         cells: u64,
         source: RevealSource,
     },
+    /// A point was marked on the player's map, or a mark was moved.
+    PlaceMarked {
+        key: String,
+        name: String,
+        source: RevealSource,
+    },
+    /// A mark was taken off the player's map.
+    MarkRemoved {
+        key: String,
+        name: String,
+    },
+    /// The party crossed open country in a straight line, on the way to a
+    /// road or a point of the map ([`crate::across`], [`crate::way`]).
+    CrossedCountry {
+        from: crate::space::WorldCell,
+        to: crate::space::WorldCell,
+        time: GameMinutes,
+        /// When it came to `to`.
+        on: Date,
+        hour: u32,
+        minute: u32,
+    },
     /// A crossing's state changed.
     CrossingStateChanged {
         crossing: String,

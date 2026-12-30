@@ -91,7 +91,8 @@ impl World {
         &self,
         climates: &crate::weather::Climates,
     ) -> Option<crate::weather::Weather> {
-        let mut weather = *self.party_weather_since_epoch(climates)?.last()?;
+        let since = self.party_weather_since_epoch(climates, self.world_time())?;
+        let mut weather = *since.last()?;
         if let Some(sky) = self.weather_override {
             weather.sky = sky;
             weather.visibility = sky.visibility();
@@ -100,12 +101,13 @@ impl World {
     }
 
     /// The weather where the party is for every hour from the start of this
-    /// weather epoch to now, as drawn: a pinned sky
+    /// weather epoch to `time`, as drawn: a pinned sky
     /// ([`World::weather_override`]) is not in it. The view's clouds drift on
     /// its winds.
     pub fn party_weather_since_epoch(
         &self,
         climates: &crate::weather::Climates,
+        time: crate::sun::WorldTime,
     ) -> Option<Vec<crate::weather::Weather>> {
         let region = self.party_region();
         let key = region.map_or(crate::weather::DEFAULT_CLIMATE, |r| r.climate());
@@ -113,7 +115,7 @@ impl World {
             self.game_seed(),
             climates.climate(key)?,
             region.map_or("", |r| r.key.key()),
-            crate::weather::absolute_hour(self.world_time()),
+            crate::weather::absolute_hour(time),
         ))
     }
 

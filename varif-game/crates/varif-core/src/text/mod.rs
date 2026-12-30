@@ -164,6 +164,9 @@ pub fn event_line(world: &World, event: &Event) -> String {
         | Event::CrossingStateChanged { .. }
         | Event::CrossingRevealed { .. }
         | Event::AreaRevealed { .. }
+        | Event::PlaceMarked { .. }
+        | Event::MarkRemoved { .. }
+        | Event::CrossedCountry { .. }
         | Event::Dismissed { .. }) => camp_line(world, event),
         event @ (Event::ConversationOpened { .. }
         | Event::FlagSet { .. }

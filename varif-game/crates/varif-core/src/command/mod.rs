@@ -406,11 +406,14 @@ pub enum Command {
     /// whole party, the player's first. Accepted on the road. Worn items
     /// and story items are not dropped.
     Drop { item: String, count: u32 },
-    /// Tell the player of a crossing, or mark an area of the map explored,
-    /// for anything the host raises: exploring, a quest, a test. Accepted on
+    /// Tell the player of a crossing, mark an area of the map explored, or
+    /// mark a point on it, for anything the host raises: exploring, a quest, a test. Accepted on
     /// the road. Raises an event only when something is new
     /// ([`crate::knowledge`]).
     Reveal { knowledge: Knowledge },
+    /// Take a mark off the player's map, whoever made it. Accepted on the
+    /// road ([`crate::marks`]).
+    Unmark { key: String },
     /// Set a crossing's state: intact, damaged, destroyed or closed. The
     /// change is logged with its minute, and NPC trips replan from it
     /// ([`crate::trip`]). Accepted on the road.
@@ -714,6 +717,7 @@ fn open_to_a_captive(command: &Command) -> bool {
             | Command::SetTimeMode { .. }
             | Command::SetTimeScale { .. }
             | Command::Reveal { .. }
+            | Command::Unmark { .. }
             | Command::SetHostility { .. }
             | Command::SetFactionHead { .. }
             | Command::AssignRole { .. }

@@ -428,6 +428,7 @@ impl World {
             }
             Trigger::ReachedNode { .. }
             | Trigger::AtPlace(_)
+            | Trigger::ReachedSpot { .. }
             | Trigger::Has { .. }
             | Trigger::Date { .. }
             | Trigger::StageAge { .. }
@@ -451,6 +452,7 @@ impl World {
                     && self.conversation_node.as_deref() == Some(node.as_str())
             }
             Trigger::AtPlace(place) => self.place(self.party_at).is_some_and(|p| &p.key == place),
+            Trigger::ReachedSpot { at, cells } => self.near_spot(*at, *cells),
             Trigger::Has { item, count } => self.player_holds(item) >= *count,
             Trigger::Date { date, hour } => self.absolute_minute() >= minutes_at(*date, *hour),
             Trigger::StageAge { days, hours } => {

@@ -10,9 +10,10 @@ use bevy::prelude::*;
 use varif_core::{CaptivePage, Command, Event, World as VarifWorld};
 
 use super::commands::{CoreEvent, GameCommand};
+use super::marks::SelectedPin;
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
-use super::travel::{may_read, HudAction, PartyPage, PartyPageOpen, SelectedPlace};
+use super::travel::{may_read, HudAction, PartyPage, PartyPageOpen, SelectedPlace, Watching};
 use super::{GameWorld, WorldGeneration};
 
 /// Where the party stands with its camp.
@@ -115,6 +116,7 @@ pub(super) fn go_on(
     queue: Option<Res<PlaybackQueue>>,
     mode: Option<Res<State<Mode>>>,
     mut trip: ResMut<CampTrip>,
+    watching: Res<Watching>,
     mut orders: MessageWriter<GameCommand>,
     mut actions: MessageWriter<HudAction>,
 ) {
@@ -135,7 +137,11 @@ pub(super) fn go_on(
     }
     if trip.set_out {
         trip.set_out = false;
-        actions.write(HudAction::Travel);
+        // As they asked to see it when they set out.
+        actions.write(match watching.wanted {
+            true => HudAction::Watch,
+            false => HudAction::Travel,
+        });
     }
 }
 
@@ -144,7 +150,7 @@ pub(super) fn go_on(
 /// party leaves the camp or comes back to it.
 pub(super) fn follow_the_camp(
     game: Res<GameWorld>,
-    mut selected: ResMut<SelectedPlace>,
+    (mut selected, mut pin): (ResMut<SelectedPlace>, ResMut<SelectedPin>),
     generation: Option<Res<WorldGeneration>>,
     mut trip: ResMut<CampTrip>,
     mut party: ResMut<PartyPageOpen>,
@@ -166,6 +172,7 @@ pub(super) fn follow_the_camp(
         } else if trip.is_changed() {
             // One destination at a time.
             selected.set_if_neq(SelectedPlace(None));
+            pin.set_if_neq(SelectedPin(None));
         }
     }
     let moved = |e: &CoreEvent| matches!(e.0, Event::CampLeft { .. } | Event::CampJoined { .. });

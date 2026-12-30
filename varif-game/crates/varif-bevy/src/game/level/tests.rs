@@ -5,7 +5,7 @@ use crate::game::InsertWorld;
 use crate::render::camera::WorldCamera;
 use crate::render::hud::{ButtonLabel, HudButton};
 use crate::render::view3d::ground::ViewFocus;
-use crate::render::view3d::strategy::{StrategyHud, StrategyView};
+use crate::render::view3d::strategy::{StrategyHud, StrategySpots, StrategyView};
 use crate::VarifGamePlugins;
 use bevy::camera::Projection;
 use bevy::time::TimeUpdateStrategy;
@@ -770,6 +770,154 @@ fn a_talk_puts_the_map_away() {
 
 /// Skips to the end of the leg under way, through any encounter's card, and
 /// lets the party stand on the ground.
+/// Casimir, 29 Dec 2026: any point can be travelled to, road or none, and the
+/// way watched in the world with the map put away. M goes over to the map and
+/// back.
+#[test]
+fn the_way_to_a_marked_point_is_watched_in_the_world() {
+    use crate::game::marks::{Pin, SelectedPin};
+    use crate::game::travel::Watching;
+    use crate::render::view3d::rig::CameraRig;
+    use crate::render::view3d::time_lapse::TimeLapse;
+    let mut app = three_d_app();
+    let start = app.world().resource::<ActiveBubble>().party_cell().unwrap();
+    let gen = app.world().resource::<WorldGround>().gen.clone();
+    let world = &app.world().resource::<GameWorld>().0;
+    let to = [(3000, 0), (0, 3000), (-3000, 0), (0, -3000)]
+        .map(|(x, y)| start.offset(x, y))
+        .into_iter()
+        .find(|&to| varif_core::way_across(world, &gen, to).is_some_and(|way| !way.short))
+        .expect("open country on some side");
+    app.world_mut().resource_mut::<SelectedPin>().0 = Some(Pin::Point {
+        cell: to,
+        name: "a far field".into(),
+    });
+    press_hud(&mut app, HudAction::Watch);
+    app.update();
+    let on_the_map = |app: &App| {
+        let up = app.world().resource::<MapOpen>().0;
+        (up, app.world().resource::<StrategyView>().active)
+    };
+    assert!(app.world().resource::<PlaybackQueue>().0.busy());
+    assert!(app.world().resource::<Watching>().under_way);
+    assert_eq!(on_the_map(&app), (false, false));
+    let moving = |app: &App| app.world().resource::<TimeLapse>().is_moving();
+    assert!(moving(&app));
+
+    press_hud(&mut app, HudAction::ToggleMap);
+    app.update();
+    assert_eq!(on_the_map(&app), (true, true));
+    assert!(!moving(&app));
+    press_hud(&mut app, HudAction::ToggleMap);
+    app.update();
+    assert_eq!(on_the_map(&app), (false, false));
+    assert!(moving(&app));
+
+    // The view goes along with it, and the clock with the view.
+    let focus = |app: &App| app.world().resource::<ViewFocus>().cell;
+    let far = |a: WorldCell| f64::from(a.x - to.x).hypot(f64::from(a.y - to.y));
+    let mut last = far(focus(&app));
+    let mut frames = 0;
+    let mut buttons = app
+        .world_mut()
+        .query::<(&crate::render::hud::HudButton, &Node)>();
+    while moving(&app) {
+        // Nothing but Skip, or Continue on a card, until they stand there.
+        let shown = |(button, node): &(&crate::render::hud::HudButton, &Node)| {
+            node.display != Display::None
+                && !matches!(button.0, HudAction::Skip | HudAction::Continue)
+        };
+        assert!(!buttons.iter(app.world()).any(|button| shown(&button)));
+        app.update();
+        if app.world().resource::<PlaybackQueue>().0.card().is_some() {
+            press_hud(&mut app, HudAction::Continue);
+        }
+        let now = far(focus(&app));
+        assert!(now <= last + 40.0, "{now} after {last}");
+        last = now;
+        frames += 1;
+        assert!(frames < 600, "it comes to an end");
+    }
+    let party = app.world().resource::<ActiveBubble>().party_cell().unwrap();
+    assert!(far(party) < 3.0, "{party:?} is not {to:?}");
+    assert_eq!(app.world().resource::<SelectedPin>().0, None);
+    assert_eq!(on_the_map(&app), (false, false));
+    // Facing the way it went.
+    let yaw = app.world().resource::<CameraRig>().yaw;
+    let way = f64::from(to.x - start.x).atan2(f64::from(start.y - to.y));
+    let off = (f64::from(yaw) - way.to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
+    assert!(off.abs() < 20.0, "{yaw}");
+    // About as long as it was meant to be watched, at ten frames a second.
+    assert!((20..200).contains(&frames), "{frames} frames");
+}
+
+/// A point seen in the world is clicked and is on the map, picked, and can be
+/// rubbed out again.
+#[test]
+fn a_point_in_sight_is_marked_with_a_click_and_rubbed_out_again() {
+    use crate::game::marks::{Pin, SelectedPin};
+    use crate::game::travel::Sighting;
+    use crate::input::PointerGesture;
+    use crate::render::view3d::rig::CameraRig;
+    let mut app = three_d_app();
+    // Until the ground is built the view hangs at the height of the sea.
+    let mut views = app
+        .world_mut()
+        .query_filtered::<&Transform, With<Camera3d>>();
+    let started = std::time::Instant::now();
+    while views
+        .iter(app.world())
+        .all(|view| view.translation.y < 100.0)
+    {
+        assert!(started.elapsed().as_secs() < 60, "no ground");
+        std::thread::sleep(Duration::from_millis(5));
+        app.update();
+    }
+    let marks = |app: &App| app.world().resource::<GameWorld>().0.known.marks.len();
+    let click = |app: &mut App, at: Vec2| {
+        app.world_mut().write_message(PointerGesture::Tap { at });
+        app.update();
+        app.update();
+    };
+    // Below the middle there is ground, and nothing is marked unasked.
+    let ground = Vec2::new(700.0, 640.0);
+    click(&mut app, ground);
+    assert_eq!(marks(&app), 0);
+    app.world_mut().resource_mut::<CameraRig>().pitch = -30.0;
+    app.update();
+    press_hud(&mut app, HudAction::Sight);
+    assert!(app.world().resource::<Sighting>().0);
+    click(&mut app, Vec2::new(700.0, 4.0));
+    assert_eq!(marks(&app), 0, "nothing in the sky");
+    assert!(!app.world().resource::<Sighting>().0);
+
+    app.world_mut().resource_mut::<CameraRig>().pitch = 30.0;
+    app.update();
+    // A town's own ground is the town, already on the map: look from outside.
+    let start = app.world().resource::<ActiveBubble>().party_cell().unwrap();
+    press_hud(&mut app, HudAction::Sight);
+    click(&mut app, ground);
+    let selected = app.world().resource::<SelectedPlace>().0;
+    let party_at = app.world().resource::<GameWorld>().0.party_at;
+    if selected.is_some() {
+        assert_eq!(selected, Some(party_at), "from {start:?}");
+        app.world_mut().resource_mut::<StrategySpots>().0.clear();
+        press_hud(&mut app, HudAction::Sight);
+        click(&mut app, ground);
+    }
+    assert_eq!(marks(&app), 1);
+    let pin = app.world().resource::<SelectedPin>().clone();
+    assert!(matches!(pin.0, Some(Pin::Mark(_))));
+    let cell = pin.cell(&app.world().resource::<GameWorld>().0).unwrap();
+    let far = f64::from(cell.x - start.x).hypot(f64::from(cell.y - start.y));
+    assert!(far < 200.0, "{far} cells");
+
+    press_hud(&mut app, HudAction::RubOut);
+    app.update();
+    assert_eq!(marks(&app), 0);
+    assert_eq!(app.world().resource::<SelectedPin>().0, None);
+}
+
 fn finish_leg(app: &mut App) {
     for _ in 0..32 {
         let queue = &app.world().resource::<PlaybackQueue>().0;

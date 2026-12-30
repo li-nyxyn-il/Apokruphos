@@ -112,7 +112,8 @@ pub(crate) fn walk(world: &mut World, rest: &str) {
     }
 }
 
-/// Handles "reveal crossing <key>" and "reveal area <x> <y> <x> <y>".
+/// Handles "reveal crossing <key>", "reveal area <x> <y> <x> <y>" and
+/// "reveal mark <key> <x> <y> <name>".
 pub(crate) fn reveal(world: &mut World, rest: &str) {
     let mut words = rest.split_whitespace();
     let knowledge = match words.next() {
@@ -130,8 +131,25 @@ pub(crate) fn reveal(world: &mut World, rest: &str) {
                 }
             }
         }
+        Some("mark") => {
+            let key = words.next();
+            let x = words.next().and_then(|word| word.parse().ok());
+            let y = words.next().and_then(|word| word.parse().ok());
+            let (Some(key), Some(x), Some(y)) = (key, x, y) else {
+                println!("Usage: reveal mark <key> <x> <y> <name>");
+                return;
+            };
+            Knowledge::Mark(MapMark {
+                key: key.to_string(),
+                name: words.collect::<Vec<_>>().join(" "),
+                at: MarkedSpot::Map(MapCell::new(x, y)),
+            })
+        }
         _ => {
-            println!("Usage: reveal crossing <key>, or reveal area <x> <y> <x> <y>");
+            println!(
+                "Usage: reveal crossing <key>, reveal area <x> <y> <x> <y>, \
+                 or reveal mark <key> <x> <y> <name>"
+            );
             return;
         }
     };
@@ -148,6 +166,16 @@ pub(crate) fn reveal(world: &mut World, rest: &str) {
     for event in &new {
         println!("{}", event_line(world, event));
     }
+}
+
+/// Handles "unmark <key>".
+pub(crate) fn unmark(world: &mut World, rest: &str) {
+    run(
+        world,
+        Command::Unmark {
+            key: rest.to_string(),
+        },
+    );
 }
 
 /// Handles "crossings".
@@ -205,6 +233,13 @@ pub(crate) fn known(world: &World) {
         println!("Known crossings: {}.", crossings.join(", "));
     }
     println!("Map cells explored: {}.", world.known.explored.len());
+    for mark in world.known.marks.values() {
+        let cell = mark.at.cell().map_cell();
+        println!(
+            "Marked: {} [{}] at map cell {}, {}.",
+            mark.name, mark.key, cell.x, cell.y
+        );
+    }
 }
 
 /// Lists the NPCs at the spot the player stands, numbered for `interact`.

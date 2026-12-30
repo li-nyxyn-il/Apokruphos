@@ -82,6 +82,8 @@ pub(super) fn describe_world_and_travel(
         ),
         CommandError::NotFollowing => write!(f, "they are not following the party"),
         CommandError::BlankCrossing => write!(f, "a crossing to reveal needs a key"),
+        CommandError::BlankMark => write!(f, "a mark on the map needs a key and a name"),
+        CommandError::UnknownMark(key) => write!(f, "there is no mark \"{key}\" on the map"),
         CommandError::UnknownCrossing(key) => write!(f, "there is no crossing \"{key}\""),
         CommandError::CrossingClosed(key) => {
             write!(f, "the crossing \"{key}\" is closed to the party")

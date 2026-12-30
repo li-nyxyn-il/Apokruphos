@@ -403,7 +403,7 @@ pub(crate) fn place_camera(
     looking: super::talk::Looking,
     holders: ViewHolders,
     ground: GroundView,
-    canvas: CanvasLayout,
+    (canvas, lapse): (CanvasLayout, Option<Res<super::time_lapse::TimeLapse>>),
     mut last_height: Local<Option<f32>>,
     mut shift: ResMut<CanvasSubPixel>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<WorldCamera>>,
@@ -449,6 +449,10 @@ pub(crate) fn place_camera(
             view.blend,
         );
         fov = PERSPECTIVE_FOV_DEGREES;
+    }
+    // The way going by is seen from up in the air.
+    if let Some(lapse) = lapse {
+        pose = lapse.carry(pose, &looking.below().0, *origin);
     }
     let pixel = pixel_metres(pose.focus, fov, size.0.x);
     let corner = origin.0.origin();

@@ -157,6 +157,7 @@ fn action_names(action: &Action, key: &str) -> bool {
         | Action::ClearFlag(_)
         | Action::WriteJournal(_)
         | Action::Reveal(_)
+        | Action::Unmark(_)
         | Action::StartQuest(_)
         | Action::SetQuestStage { .. }
         | Action::RevealQuest(_)
@@ -284,6 +285,7 @@ fn rename_in_tree(tree: &mut DialogueTree, old: &str, new: &str) -> bool {
                 | Action::ClearFlag(_)
                 | Action::WriteJournal(_)
                 | Action::Reveal(_)
+                | Action::Unmark(_)
                 | Action::RecordCrime { .. }
                 | Action::StartQuest(_)
                 | Action::SetQuestStage { .. }

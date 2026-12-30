@@ -443,7 +443,11 @@ pub(crate) fn stream_terrain(
     mut commands: Commands,
     ground: Option<Res<Ground>>,
     // Where the view is, and how far it is drawn.
-    (focus, settings): (Option<Res<ViewFocus>>, Res<Settings>),
+    (focus, settings, lapse): (
+        Option<Res<ViewFocus>>,
+        Res<Settings>,
+        Option<Res<super::time_lapse::TimeLapse>>,
+    ),
     origin: Option<Res<GroundOrigin>>,
     stream: Option<ResMut<TerrainStream>>,
     material: Option<Res<TerrainMaterial>>,
@@ -506,7 +510,11 @@ pub(crate) fn stream_terrain(
         }
     }
 
-    let (centre, radius) = (focus.cell.chunk(), settings.graphics().near_radius);
+    // While the way goes by, it is not the ground under the view that is
+    // wanted but the ground at its end.
+    let round = lapse.and_then(|lapse| lapse.ground_cell());
+    let centre = round.unwrap_or(focus.cell).chunk();
+    let radius = settings.graphics().near_radius;
     let plan = stream.streamer.plan(centre, radius);
     if stream.near_radius != Some(radius)
         && (stream.near_radius.is_none_or(|was| was > radius)

@@ -7,6 +7,7 @@
 
 use std::collections::VecDeque;
 
+use bevy::math::DVec2;
 use bevy::prelude::*;
 use varif_core::{
     Date, Distance, Event, GameMinutes, Journey, OffRoad, PlaceId, World as VarifWorld, WorldCell,
@@ -22,6 +23,16 @@ use super::GameSet;
 pub const SECONDS_PER_HOUR: f32 = 0.25;
 pub const SHORTEST_MOVE: f32 = 0.3;
 pub const LONGEST_MOVE: f32 = 3.0;
+
+/// How long a whole journey plays when it is watched in the world: this
+/// many seconds, and this many more for each second it plays on the map. A
+/// day's walk of 8 hours takes about 15 seconds. PLACEHOLDER.
+pub const WATCHED_AT_LEAST: f32 = 2.5;
+pub const WATCHED_PER_SECOND: f32 = 6.2;
+
+/// The share of a watched journey over which it gathers speed, and over which
+/// it slows down again. PLACEHOLDER.
+const WATCHED_RAMP: f32 = 0.12;
 
 /// Minutes in a day.
 const MINUTES_PER_DAY: u64 = 24 * MINUTES_PER_HOUR as u64;
@@ -124,6 +135,13 @@ fn fraction(part: Distance, whole: Distance) -> f32 {
 /// One step of playback.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Beat {
+    /// The party crosses open country in a straight line.
+    Cross {
+        from: WorldCell,
+        to: WorldCell,
+        until: Moment,
+        seconds: f32,
+    },
     /// The marker walks along a road from `start` to `end` (fractions of
     /// the road) while the clock runs to `until`.
     Move {
@@ -154,6 +172,7 @@ pub fn beats_for(world: &VarifWorld, events: &[Event]) -> Vec<Beat> {
     let mut moves = Vec::new();
     let mut encounters = Vec::new();
     let mut arrivals = Vec::new();
+    let mut crossing = 0;
     for event in events {
         match *event {
             Event::Traveled {
@@ -188,6 +207,26 @@ pub fn beats_for(world: &VarifWorld, events: &[Event]) -> Vec<Beat> {
                     seconds: move_seconds(time),
                 });
             }
+            Event::CrossedCountry {
+                from,
+                to,
+                time,
+                on,
+                hour,
+                minute,
+            } => {
+                crossing += time.minutes();
+                moves.push(Beat::Cross {
+                    from,
+                    to,
+                    until: Moment {
+                        date: on,
+                        hour,
+                        minute,
+                    },
+                    seconds: time.minutes() as f32,
+                });
+            }
             Event::RoadEncounter { from, to, .. } => {
                 encounters.push(Beat::Encounter { from, to });
             }
@@ -201,6 +240,14 @@ pub fn beats_for(world: &VarifWorld, events: &[Event]) -> Vec<Beat> {
     }
     if moves.is_empty() && encounters.is_empty() {
         return Vec::new();
+    }
+    // The stretches across country are one move with turns in it, so they
+    // share its time by how long each takes.
+    let whole = move_seconds(GameMinutes::new(crossing));
+    for beat in &mut moves {
+        if let Beat::Cross { seconds, .. } = beat {
+            *seconds *= whole / crossing.max(1) as f32;
+        }
     }
     moves
         .into_iter()
@@ -218,6 +265,13 @@ pub struct Playback {
     elapsed: f32,
     /// The moment the move at the front began from.
     began: Option<Moment>,
+    /// How long the beats up to the next card play in all, and how much of
+    /// that is done.
+    whole: f32,
+    done: f32,
+    /// Where on the ground the party is, in cells, while it crosses country:
+    /// between the whole cells [`Playback::shown`] has.
+    between: Option<DVec2>,
     pub shown: Shown,
 }
 
@@ -228,6 +282,9 @@ impl Playback {
             beats: VecDeque::new(),
             elapsed: 0.0,
             began: None,
+            whole: 0.0,
+            done: 0.0,
+            between: None,
             shown: Shown::of(world),
         }
     }
@@ -235,6 +292,7 @@ impl Playback {
     /// Adds beats to the end of the queue.
     pub fn push(&mut self, beats: impl IntoIterator<Item = Beat>) {
         self.beats.extend(beats);
+        self.measure();
     }
 
     /// Something is still to play, so commands wait.
@@ -253,6 +311,7 @@ impl Playback {
     /// Plays `seconds` of the queue.
     pub fn tick(&mut self, seconds: f32) {
         let mut left = seconds.max(0.0);
+        self.done = (self.done + left).min(self.whole);
         while let Some(beat) = self.beats.front().cloned() {
             match beat {
                 Beat::Encounter { .. } => return,
@@ -285,6 +344,33 @@ impl Playback {
                     left = self.elapsed - seconds;
                     self.finish_front();
                 }
+                Beat::Cross {
+                    from,
+                    to,
+                    until,
+                    seconds,
+                } => {
+                    let began = *self.began.get_or_insert(self.shown.moment);
+                    self.elapsed += left;
+                    let t = if seconds > 0.0 {
+                        (self.elapsed / seconds).min(1.0)
+                    } else {
+                        1.0
+                    };
+                    let point = |cell: WorldCell| DVec2::new(cell.x.into(), cell.y.into());
+                    let at = point(from).lerp(point(to), f64::from(t));
+                    self.between = Some(at);
+                    let cell = at.round().as_ivec2();
+                    self.shown = Shown {
+                        spot: Spot::Field(WorldCell::new(cell.x, cell.y)),
+                        moment: began.lerp(until, t),
+                    };
+                    if t < 1.0 {
+                        return;
+                    }
+                    left = self.elapsed - seconds;
+                    self.finish_front();
+                }
                 Beat::At(place) => {
                     self.shown.spot = Spot::Place(place);
                     self.finish_front();
@@ -297,16 +383,53 @@ impl Playback {
         }
     }
 
+    /// Counts what is left to play up to the next card.
+    fn measure(&mut self) {
+        let left = self
+            .beats
+            .iter()
+            .take_while(|beat| !matches!(beat, Beat::Encounter { .. }))
+            .map(|beat| match beat {
+                Beat::Move { seconds, .. } | Beat::Cross { seconds, .. } => *seconds,
+                _ => 0.0,
+            })
+            .sum::<f32>();
+        self.whole = left;
+        self.done = self.elapsed;
+    }
+
+    /// Where on the ground the party is shown, in cells, while it crosses
+    /// country.
+    pub fn between(&self) -> Option<DVec2> {
+        self.between
+    }
+
+    /// How much slower than on the map the party goes now when it is watched
+    /// in the world ([`WATCHED_PER_SECOND`]). It sets off and comes to a stop
+    /// gently.
+    pub fn watched_pace(&self) -> f32 {
+        if self.whole <= 0.0 {
+            return 1.0;
+        }
+        let share = (self.done / self.whole).clamp(0.0, 1.0);
+        let ramp = (share.min(1.0 - share) / WATCHED_RAMP).min(1.0).sqrt();
+        // The two ramps take twice as long as the same way at full speed.
+        let even = self.whole / (WATCHED_AT_LEAST + self.whole * WATCHED_PER_SECOND);
+        even * (1.0 + 2.0 * WATCHED_RAMP) * ramp.max(0.06)
+    }
+
     fn finish_front(&mut self) {
         self.beats.pop_front();
         self.elapsed = 0.0;
         self.began = None;
+        self.between = None;
     }
 
     /// The player read the encounter card.
     pub fn continue_after_card(&mut self) {
         if self.card().is_some() {
             self.finish_front();
+            self.measure();
         }
     }
 
@@ -401,9 +524,16 @@ pub(crate) fn queue_events(
 
 /// Plays the frame's seconds. With nothing to play, the view shows the
 /// world as it is.
-pub(crate) fn play(time: Res<Time>, game: Res<GameWorld>, mut queue: ResMut<PlaybackQueue>) {
+pub(crate) fn play(
+    time: Res<Time>,
+    game: Res<GameWorld>,
+    mut queue: ResMut<PlaybackQueue>,
+    watching: Option<Res<super::travel::Watching>>,
+) {
     if queue.0.busy() {
-        queue.0.tick(time.delta_secs());
+        let watched = watching.is_some_and(|w| w.wanted && w.under_way);
+        let pace = if watched { queue.0.watched_pace() } else { 1.0 };
+        queue.0.tick(time.delta_secs() * pace);
     }
     if !queue.0.busy() {
         let now = Shown::of(&game.0);
@@ -682,5 +812,56 @@ mod tests {
         let waited = world.apply(Command::Wait { hours: 1 }).unwrap();
         assert!(!waited.is_empty());
         assert!(beats_for(&world, &waited).is_empty());
+    }
+
+    /// The stretches of a way across country share one move's time, the party
+    /// is shown between whole cells, and watched in the world it takes its
+    /// time, setting off and stopping gently.
+    #[test]
+    fn crossing_country_is_one_smooth_move() {
+        let world = first_leg();
+        let from = Moment::of(&world);
+        let cells = [(0, 0), (4800, 0), (4800, 2400)].map(|(x, y)| WorldCell::new(x, y));
+        let crossed = |i: usize, minutes: u32, hour: u32| Event::CrossedCountry {
+            from: cells[i],
+            to: cells[i + 1],
+            time: GameMinutes::new(minutes),
+            on: from.date.plus_days(1),
+            hour,
+            minute: 0,
+        };
+        let beats = beats_for(&world, &[crossed(0, 240, 4), crossed(1, 120, 6)]);
+        let seconds = |beat: &Beat| match beat {
+            Beat::Cross { seconds, .. } => *seconds,
+            beat => panic!("{beat:?}"),
+        };
+        let parts: Vec<f32> = beats.iter().take(2).map(seconds).collect();
+        let whole = move_seconds(GameMinutes::new(360));
+        assert!((parts[0] + parts[1] - whole).abs() < 1e-3, "{parts:?}");
+        assert!((parts[0] - 2.0 * parts[1]).abs() < 1e-3, "{parts:?}");
+
+        let mut playback = Playback::new(&world);
+        playback.push(beats);
+        playback.tick(parts[0] / 2.0);
+        assert_eq!(playback.between(), Some(DVec2::new(2400.0, 0.0)));
+        assert_eq!(playback.shown.spot, Spot::Field(WorldCell::new(2400, 0)));
+
+        let mut playback = Playback::new(&world);
+        playback.push(beats_for(&world, &[crossed(0, 240, 4), crossed(1, 120, 6)]));
+        let (mut watched, mut paces) = (0.0, Vec::new());
+        while playback.busy() {
+            let pace = playback.watched_pace();
+            paces.push(pace);
+            playback.tick(pace / 60.0);
+            watched += 1.0 / 60.0;
+            assert!(watched < 60.0);
+        }
+        let meant = WATCHED_AT_LEAST + whole * WATCHED_PER_SECOND;
+        assert!(
+            (watched - meant).abs() < meant * 0.15,
+            "{watched} s, not {meant}"
+        );
+        let fastest = paces.iter().copied().fold(0.0, f32::max);
+        assert!(paces[0] < fastest * 0.2 && paces[paces.len() - 2] < fastest * 0.5);
     }
 }
