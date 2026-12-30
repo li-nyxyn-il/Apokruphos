@@ -162,7 +162,7 @@ fn conditions_read_the_world() {
     assert!(!Condition::InParty.holds(&world, jhonnohj));
 
     at_yhlgrym(&mut world);
-    assert!(Condition::PartyAtSite("gate".into()).holds(&world, hest));
+    assert!(Condition::PartyAtSite("west-gate".into()).holds(&world, hest));
     assert!(!Condition::PartyAtSite("market".into()).holds(&world, hest));
 }
 

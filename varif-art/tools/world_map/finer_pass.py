@@ -193,8 +193,7 @@ shore = np.maximum(FLATS + (SOUTH_LAKE + 1 - FLATS) * np.exp(-(ds / 9) ** 2) + 1
 h += foot * (smin(h, shore + 16 + 230 * np.maximum(d_foot - 3.5, 0) ** 1.15, 4) - h)
 h += below * np.exp(-(ds / 6) ** 2) * np.maximum(shore - h, 0)
 h = np.where(small, SOUTH_LAKE, h); h = np.where(great, ATZH_LAKE, h)
-# ---- 7. a low rise under Yhlgrym and a butte beside Atzhaim
-r = np.hypot(px - 1226, py - 1161) * KM; h += 38 * np.exp(-(r / .8) ** 2)
+# ---- 7. a butte beside Atzhaim. Yhlgrym's hyl is in its town grid (varif-game/data/world/towns.ron), on flat ground here
 r = np.hypot(px - 1391.2, py - 1054.5) * KM; h = np.where(r < 3, np.maximum(h, ATZH_LAKE + 74 / (1 + np.exp((np.minimum(r, 3) - .75) * 9))), h)
 
 # ---- hand back everything outside the work, exactly

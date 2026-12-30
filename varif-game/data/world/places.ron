@@ -17,7 +17,7 @@
             tongues: [Yhlgori, Shentz],
         ),
         sites: [
-            (key: "gate", name: "North Gate", kind: Gate),
+            (key: "gate", name: "North Gate", kind: Gate, faces: ["atzhaim"]),
             (key: "krypt", name: "Krypt of Grymsiere", kind: Temple),
             (key: "nedia", name: "Nedia Hyl", kind: Nedia),
             (key: "court", name: "City Court", kind: Court),
@@ -26,8 +26,9 @@
             (key: "market", name: "Market", kind: Market),
             (key: "palace", name: "Palace", kind: Palace),
             (key: "stables", name: "Stables", kind: Landmark),
+            (key: "west-gate", name: "West Gate", kind: Gate, faces: ["falls"]),
         ],
-        notes: "gate: ASSUMPTION: one gate for both roads.\nnedia: The towers and courtyards on the nedia hyl. ASSUMPTION: the tongues it teaches.\ninn: ASSUMPTION\nfarms: The farms scattered about the Krypt.\nmarket: ASSUMPTION\npalace: ASSUMPTION\nstables: ASSUMPTION",
+        notes: "gate: where the road to Atzhaim sets out. ASSUMPTION\nwest-gate: where the road from the falls comes in. ASSUMPTION\nnedia: The towers and courtyards on the nedia hyl. ASSUMPTION: the tongues it teaches.\ninn: ASSUMPTION\nfarms: The farms scattered about the Krypt.\nmarket: ASSUMPTION\npalace: ASSUMPTION\nstables: ASSUMPTION",
     ),
     (
         key: "falls",

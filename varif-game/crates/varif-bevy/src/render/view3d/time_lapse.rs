@@ -26,7 +26,7 @@
 
 use bevy::math::DVec2;
 use bevy::prelude::*;
-use varif_core::{ground_height_coarse, World as VarifWorld, WorldCell, WorldGen};
+use varif_core::{World as VarifWorld, WorldCell, WorldGen};
 use varif_core::{STEP_METRES, SUB_STEPS};
 
 use super::far::{curvature_drop, FarTerrain};
@@ -261,7 +261,7 @@ fn turn_between(from: f32, to: f32) -> f32 {
 /// The height of the coarse ground at `cell`, in metres, as it is drawn.
 pub(super) fn drawn_height(gen: &WorldGen, far: &FarTerrain, cell: WorldCell) -> f32 {
     let (level, drop_origin) = far.level_at(cell).unwrap_or((1, (cell.x, cell.y)));
-    let sub = ground_height_coarse(gen.seed, &gen.maps, cell, level);
+    let sub = gen.stamps.height_coarse(cell, &gen.maps, level);
     let high = sub as f32 / SUB_STEPS as f32 * STEP_METRES as f32;
     high.max(0.0) - curvature_drop((cell.x, cell.y), drop_origin)
 }
