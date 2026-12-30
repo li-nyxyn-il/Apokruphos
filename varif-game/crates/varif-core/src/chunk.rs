@@ -186,6 +186,10 @@ pub struct Chunk {
     /// part of [`Chunk::to_bytes`]: a blocking prop already shows there as
     /// [`BLOCKED`], and [`Chunk::props_digest`] pins the rest.
     props: Vec<u8>,
+    /// The cells inside a town stamp's footprint that are open country or a
+    /// field, for a view to draw as the land round the town. Not part of
+    /// [`Chunk::to_bytes`]: they are walked like any other of the stamp's.
+    country: Vec<bool>,
 }
 
 impl Chunk {
@@ -261,6 +265,20 @@ impl Chunk {
         self.flags(x, y) & STAMP != 0
     }
 
+    /// True when cell `(x, y)` is open country or a field inside a town
+    /// stamp's footprint.
+    pub fn country(&self, x: u32, y: u32) -> bool {
+        self.country[Self::index(x, y)]
+    }
+
+    /// Leaves a cell of a town stamp as open country, with this overlay on it
+    /// by its place in the biome table's overlays.
+    pub(crate) fn leave_open(&mut self, x: u32, y: u32, overlay: Option<usize>) {
+        let i = Self::index(x, y);
+        self.country[i] = true;
+        self.overlay[i] = overlay.map_or(0, |o| u8::try_from(o + 1).expect("at most 255 overlays"));
+    }
+
     /// The prop scattered on cell `(x, y)`, by its place in the scatter
     /// table's props, or `None`.
     pub fn prop(&self, x: u32, y: u32) -> Option<usize> {
@@ -314,6 +332,7 @@ impl Chunk {
             overlay: vec![0; CELLS],
             flags,
             props: vec![0; CELLS],
+            country: vec![false; CELLS],
         }
     }
 
@@ -454,6 +473,7 @@ pub(crate) fn generate_chunk_with_heights(
         overlay,
         flags,
         props: vec![0; CELLS],
+        country: vec![false; CELLS],
     }
 }
 

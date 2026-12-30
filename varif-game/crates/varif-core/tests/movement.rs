@@ -27,6 +27,7 @@ fn street() -> World {
     grid.ramp = vec![".".repeat(width)];
     grid.sites = [
         ("gate", 0),
+        ("north-gate", 0),
         ("inn", 10),
         ("market", 20),
         ("forum", 30),
@@ -59,6 +60,7 @@ fn open_grid(height: &[&str]) -> TownGrid {
         ramp: height.iter().map(|r| ".".repeat(r.len())).collect(),
         sites: Default::default(),
         notes: String::new(),
+        buildings: Default::default(),
         stamp: Default::default(),
         cliff: None,
     }

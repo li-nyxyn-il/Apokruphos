@@ -308,9 +308,9 @@ pub use terrain_textures::{
 };
 pub use tongues::{level_name, Learning, Lesson, Teacher, FLUENT, SCHOLAR};
 pub use town::{
-    row_heights, walk_minutes, write_height_row, CellPos, CliffSide, StampMode, TownGrid, TownWalk,
-    INTERACTION_RANGE, MAX_TOWN_HEIGHT, SUBCELLS_PER_CELL, WALK_CELLS_PER_MINUTE,
-    WALK_SUBCELLS_PER_MINUTE,
+    row_heights, walk_minutes, write_height_row, Building, CellPos, CliffSide, StampMode, TownCell,
+    TownGrid, TownWalk, INTERACTION_RANGE, MAX_TOWN_HEIGHT, SUBCELLS_PER_CELL,
+    WALK_CELLS_PER_MINUTE, WALK_SUBCELLS_PER_MINUTE,
 };
 pub use town_fill::{
     fill_town, has_lots, town_seed, FillCell, TownFill, HOUSE_LOT, LOT, STREET_SPACING,

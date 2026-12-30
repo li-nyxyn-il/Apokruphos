@@ -22,6 +22,7 @@ fn street_file() -> varif_core::WorldFile {
     grid.ramp = vec![".".repeat(width)];
     grid.sites = [
         ("gate", 0),
+        ("north-gate", 0),
         ("inn", 10),
         ("market", 20),
         ("forum", 30),

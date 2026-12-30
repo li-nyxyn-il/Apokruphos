@@ -405,8 +405,15 @@ fn draw_grid(
     let painter = ui.painter_at(rect);
     let cut_off = unreached(grid, place);
     let font = egui::FontId::monospace((side * 0.55).min(14.0));
-    for y in 0..grid.depth() {
-        for x in 0..grid.width() {
+    // Only what is in sight: a true-scale town has hundreds of thousands.
+    let shown = ui.clip_rect().intersect(rect);
+    let cells = |from: f32, to: f32, start: f32, count: u32| {
+        let first = ((from - start) / side).floor().max(0.0) as u32;
+        let last = ((to - start) / side).ceil().max(0.0) as u32;
+        first..last.min(count)
+    };
+    for y in cells(shown.top(), shown.bottom(), rect.top(), grid.depth()) {
+        for x in cells(shown.left(), shown.right(), rect.left(), grid.width()) {
             let min = rect.min + egui::vec2(x as f32 * side, y as f32 * side);
             let cell = egui::Rect::from_min_size(min, egui::vec2(side, side));
             let height = grid.height_at(x, y).unwrap_or(0);

@@ -94,6 +94,7 @@ pub mod terrain;
 pub mod terrain_textures;
 pub mod time_lapse;
 pub mod town_kit;
+pub mod town_labels;
 pub mod townsfolk;
 pub mod woods;
 
@@ -310,6 +311,7 @@ impl Plugin for View3dPlugin {
         sighting::build_sighting(app);
         app.add_systems(Update, camp::offer_the_camp.in_set(reach::ReachSet::Offer));
         townsfolk::build_talking(app);
+        town_labels::build_town_labels(app);
         forage::build_foraging(app);
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
