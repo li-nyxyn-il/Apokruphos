@@ -7,3 +7,4 @@ varif-art/generated/
 .obsidian/themes
 varif-art/terrain/*.blend*
 __pycache__/
+/varif-master/

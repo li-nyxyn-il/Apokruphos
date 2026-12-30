@@ -19,7 +19,7 @@ saves and replays from before still load.
 ## Readings
 
 - The Ecumenci, the church, keeps its name.
-- The lore notes in `varif-master` keep Ecumene: they cover the manuscript's
+- The lore notes keep Ecumene: they cover the manuscript's
   time, when the tongue exists.
 
 ## Tests

@@ -97,7 +97,7 @@ what you did to its people is a ledger, not a mood.
 
 ## What gets created
 
-Counts come from `varif-master/Regions/Umbara/Umbara.md` and the Notion
+Counts come from the lore notes and the Notion
 Lines database (which match).
 
 | Kind | Count | Key form | Example |
