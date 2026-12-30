@@ -29,6 +29,7 @@
 
 use crate::edits::TerrainEdits;
 use crate::knowledge::MapCell;
+use crate::packed_heights::unpack;
 use crate::space::{WorldCell, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -60,6 +61,8 @@ pub enum MapError {
     Png { file: String, message: String },
     /// A sidecar or the biome table is not valid RON of the right shape.
     Parse { file: String, message: String },
+    /// The height map packed for the web build is cut short.
+    Packed { file: String },
     /// The height map is not 16-bit greyscale.
     NotGrey16 { file: String, found: String },
     /// The biome or overlay map is not an indexed-colour PNG.
@@ -111,6 +114,7 @@ impl fmt::Display for MapError {
             MapError::Io { file, message } => write!(f, "{file}: {message}"),
             MapError::Png { file, message } => write!(f, "{file}: not a readable PNG: {message}"),
             MapError::Parse { file, message } => write!(f, "{file}: {message}"),
+            MapError::Packed { file } => write!(f, "{file}: the packed copy of it is cut short"),
             MapError::NotGrey16 { file, found } => write!(
                 f,
                 "{file}: the height map must be a 16-bit greyscale PNG, but it is {found}"
@@ -303,6 +307,23 @@ pub struct HeightSidecar {
     pub notes: String,
 }
 
+impl HeightSidecar {
+    /// Reads the sidecar from its text and checks its numbers.
+    fn from_text(text: &str) -> Result<HeightSidecar, MapError> {
+        let sidecar: HeightSidecar = ron::from_str(text).map_err(|e| MapError::Parse {
+            file: HEIGHT_SIDECAR.to_string(),
+            message: e.to_string(),
+        })?;
+        if sidecar.white_metres == 0 || sidecar.sea_level == u16::MAX {
+            return Err(MapError::BadHeightSidecar {
+                file: HEIGHT_SIDECAR.to_string(),
+                message: "white_metres must be above 0, and sea_level below 65535".to_string(),
+            });
+        }
+        Ok(sidecar)
+    }
+}
+
 /// The sidecar of the biome map, `biome.ron`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BiomeSidecar {
@@ -478,40 +499,30 @@ impl HeightMap {
     /// Reads a height map from the bytes of its PNG and the text of its
     /// sidecar.
     pub fn from_png(png_bytes: &[u8], sidecar: &str) -> Result<HeightMap, MapError> {
-        let sidecar: HeightSidecar = ron::from_str(sidecar).map_err(|e| MapError::Parse {
-            file: HEIGHT_SIDECAR.to_string(),
-            message: e.to_string(),
+        let sidecar = HeightSidecar::from_text(sidecar)?;
+        let (width, height, grey) = grey16(png_bytes)?;
+        HeightMap::placed(width, height, grey, &sidecar)
+    }
+
+    /// Reads a height map from the bytes [`crate::packed_heights::pack`] made
+    /// of its PNG and the text of its sidecar: the same map, value for value,
+    /// as [`HeightMap::from_png`] reads from the PNG itself.
+    pub fn from_packed(packed: &[u8], sidecar: &str) -> Result<HeightMap, MapError> {
+        let sidecar = HeightSidecar::from_text(sidecar)?;
+        let (width, height, grey) = unpack(packed).ok_or_else(|| MapError::Packed {
+            file: HEIGHT_PNG.to_string(),
         })?;
-        if sidecar.white_metres == 0 || sidecar.sea_level == u16::MAX {
-            return Err(MapError::BadHeightSidecar {
-                file: HEIGHT_SIDECAR.to_string(),
-                message: "white_metres must be above 0, and sea_level below 65535".to_string(),
-            });
-        }
-        let image = decode(HEIGHT_PNG, png_bytes)?;
-        if image.colour != png::ColorType::Grayscale || image.depth != png::BitDepth::Sixteen {
-            return Err(MapError::NotGrey16 {
-                file: HEIGHT_PNG.to_string(),
-                found: image.describe(),
-            });
-        }
-        let grid = MapGrid::new(
-            HEIGHT_PNG,
-            sidecar.scale,
-            sidecar.offset,
-            image.width,
-            image.height,
-        )?;
-        let mut grey = Vec::with_capacity(grid.width as usize * grid.height as usize);
-        for row in image.rows() {
-            grey.extend(
-                row.as_chunks::<2>()
-                    .0
-                    .iter()
-                    .take(grid.width as usize)
-                    .map(|pair| u16::from_be_bytes(*pair)),
-            );
-        }
+        HeightMap::placed(width, height, grey, &sidecar)
+    }
+
+    /// The map of `grey` where `sidecar` puts it.
+    fn placed(
+        width: u32,
+        height: u32,
+        grey: Vec<u16>,
+        sidecar: &HeightSidecar,
+    ) -> Result<HeightMap, MapError> {
+        let grid = MapGrid::new(HEIGHT_PNG, sidecar.scale, sidecar.offset, width, height)?;
         Ok(HeightMap::new(
             grid,
             sidecar.sea_level,
@@ -695,8 +706,18 @@ impl WorldMaps {
         biome_sidecar: &str,
         table: &str,
     ) -> Result<WorldMaps, MapError> {
-        let table = BiomeTable::from_text(table)?;
         let height = HeightMap::from_png(height_png, height_sidecar)?;
+        WorldMaps::with_height(height, biome_png, biome_sidecar, table)
+    }
+
+    /// As [`WorldMaps::from_parts`], for a height map already read.
+    pub fn with_height(
+        height: HeightMap,
+        biome_png: &[u8],
+        biome_sidecar: &str,
+        table: &str,
+    ) -> Result<WorldMaps, MapError> {
+        let table = BiomeTable::from_text(table)?;
         let biome = BiomeMap::from_png(biome_png, biome_sidecar, &table)?;
         if height.grid != biome.grid {
             return Err(MapError::GridsDiffer {
@@ -812,6 +833,28 @@ impl Image {
     fn rows(&self) -> impl Iterator<Item = &[u8]> {
         self.data.chunks(self.line_size).take(self.height as usize)
     }
+}
+
+/// The width, height and values of a 16-bit greyscale PNG.
+fn grey16(png_bytes: &[u8]) -> Result<(u32, u32, Vec<u16>), MapError> {
+    let image = decode(HEIGHT_PNG, png_bytes)?;
+    if image.colour != png::ColorType::Grayscale || image.depth != png::BitDepth::Sixteen {
+        return Err(MapError::NotGrey16 {
+            file: HEIGHT_PNG.to_string(),
+            found: image.describe(),
+        });
+    }
+    let mut grey = Vec::with_capacity(image.width as usize * image.height as usize);
+    for row in image.rows() {
+        grey.extend(
+            row.as_chunks::<2>()
+                .0
+                .iter()
+                .take(image.width as usize)
+                .map(|pair| u16::from_be_bytes(*pair)),
+        );
+    }
+    Ok((image.width, image.height, grey))
 }
 
 fn decode(file: &str, bytes: &[u8]) -> Result<Image, MapError> {

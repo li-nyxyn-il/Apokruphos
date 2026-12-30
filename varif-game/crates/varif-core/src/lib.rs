@@ -66,6 +66,7 @@ pub mod mythos;
 pub mod nav;
 pub mod npc;
 pub mod offroad;
+pub mod packed_heights;
 pub mod provisions;
 pub mod pump;
 pub mod pylgrym;

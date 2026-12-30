@@ -33,8 +33,8 @@ use bevy::render::render_resource::PrimitiveTopology;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use varif_core::{
-    parse_world_file, Chunk, ChunkCoord, RoadTrack, ScatterTable, TerrainEdits,
-    World as VarifWorld, WorldCell, WorldGen, WorldMaps, CHUNK_SIZE,
+    parse_world_file, Chunk, ChunkCoord, HeightMap, MapError, RoadTrack, ScatterTable,
+    TerrainEdits, World as VarifWorld, WorldCell, WorldGen, WorldMaps, CHUNK_SIZE,
 };
 
 use super::far::FarLevel;
@@ -51,6 +51,7 @@ use crate::game::{GameWorld, WorldGeneration};
 use crate::render::palette::Palette;
 use crate::settings::Settings;
 
+#[cfg(not(target_arch = "wasm32"))]
 const HEIGHT_PNG: &[u8] = include_bytes!("../../../../../data/world/maps/height.png");
 const HEIGHT_RON: &str = include_str!("../../../../../data/world/maps/height.ron");
 const BIOME_PNG: &[u8] = include_bytes!("../../../../../data/world/maps/biome.png");
@@ -58,10 +59,20 @@ const BIOME_RON: &str = include_str!("../../../../../data/world/maps/biome.ron")
 const BIOME_TABLE: &str = include_str!("../../../../../data/world/maps/biome_table.ron");
 const SCATTER: &str = include_str!("../../../../../data/world/maps/scatter.ron");
 
+/// The built-in height map. The web build carries it packed small, for its
+/// download; the heights are the same.
+fn built_in_height() -> Result<HeightMap, MapError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return HeightMap::from_png(HEIGHT_PNG, HEIGHT_RON);
+    #[cfg(target_arch = "wasm32")]
+    HeightMap::from_packed(varif_core::bundled::PACKED_HEIGHT, HEIGHT_RON)
+}
+
 /// The generated world of `data/world` for `seed`, with props and the
 /// terrain edits of `data/world/edits/heights` (step 67).
 pub fn built_in_ground(seed: u64) -> WorldGen {
-    let maps = WorldMaps::from_parts(HEIGHT_PNG, HEIGHT_RON, BIOME_PNG, BIOME_RON, BIOME_TABLE)
+    let maps = built_in_height()
+        .and_then(|height| WorldMaps::with_height(height, BIOME_PNG, BIOME_RON, BIOME_TABLE))
         .and_then(|maps| maps.with_overlay(varif_core::bundled::OVERLAY))
         .expect("the built-in maps read");
     let edits = TerrainEdits::from_files(&varif_core::bundled::edits(), &maps.table)

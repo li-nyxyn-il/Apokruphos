@@ -17,6 +17,13 @@ pub const EDITS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/edits.rs"
 /// The overlay map, `data/world/maps/overlay.png`, if the data has one.
 pub const OVERLAY: Option<&[u8]> = include!(concat!(env!("OUT_DIR"), "/overlay.rs"));
 
+/// The height map, `data/world/maps/height.png`, as
+/// [`crate::maps::HeightMap::from_packed`] reads it. Only the web build has
+/// it, where a third of the PNG's size is worth a longer read; the desktop
+/// game embeds the PNG itself.
+#[cfg(target_arch = "wasm32")]
+pub const PACKED_HEIGHT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/height.packed"));
+
 /// [`EDITS`] as owned pairs, the form [`crate::TerrainEdits::from_files`]
 /// takes.
 pub fn edits() -> Vec<(String, String)> {

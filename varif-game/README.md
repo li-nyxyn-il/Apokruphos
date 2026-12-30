@@ -205,6 +205,7 @@ Inside `varif-core/src`:
 | `replay.rs` | The replay log of commands and elapsed time, which plays a run again exactly |
 | `space.rs` | Unified world coordinate frame (`WorldCell`, `ChunkCoord`, 744 cells per map pixel, 32×32 chunks) |
 | `maps.rs` | Height map (16-bit greyscale), biome map (indexed PNG), and 12-biome table loaders |
+| `packed_heights.rs` | The height map packed small and exactly for the web build, which `build.rs` makes from `height.png`, and read back |
 | `road_shape.rs` | Road polylines, strategic-map tracing, terrain drafting and length checks |
 | `chunk.rs` | The chunk generator: each 32×32 chunk's absolute heights, ramps, cliffs, water and dithered biomes from the maps and a seed |
 | `way.rs` | The quickest way onto a road and on to a place from where the party stands, and travel along it |
