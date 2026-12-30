@@ -144,7 +144,7 @@ Two old addresses forward to the front page: `/bevy/`, where the game used to be
 
 The Bevy game draws with WebGPU (from roadmap step 40), so it needs a browser that offers it, such as a recent desktop Chrome or Edge. Other browsers get a notice saying so. Phones are not a target.
 
-In the browser the data is built in. The game saves with **F5** and loads with **F9** (`save.ron`). It also saves itself, before every fight (`save-before-fight.ron`) and after every night's sleep (`save-last-night.ron`), and **Shift+F9** goes back to the newer of the two. The title screen offers whichever of the three there are, the newest first. If the Pylgrym is killed, a closing page offers them and a new game.
+In the browser the data is built in. The game saves with **F5** and loads with **F9** (`save.ron`). It also saves itself, before every fight (`save-before-fight.ron`) and after every night's sleep (`save-last-night.ron`), and **Shift+F9** goes back to the newer of the two. The title screen offers whichever of the three there are, the newest first, and shows the Akstada of the newest. If the Pylgrym is killed, a closing page offers them and a new game.
 
 The web build has no files, so the browser keeps the three saves and the settings in its own storage, compressed. They are there the next time the page is opened in that browser on that computer, but they do not move to another one, a private window forgets them, and clearing the site's data deletes them. The game's web build also leaves the editor out.
 

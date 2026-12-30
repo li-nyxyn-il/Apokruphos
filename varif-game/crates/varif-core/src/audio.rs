@@ -20,8 +20,10 @@ pub const MAX_GAIN: f32 = 2.0;
 
 /// The situations [`AudioConfig::modes`] may give music to, besides the keys
 /// of the biomes. `audio.ron` says what each means.
-pub const MUSIC_SITUATIONS: [&str; 11] = [
+pub const MUSIC_SITUATIONS: [&str; 13] = [
     "Title",
+    "TitleAct2",
+    "TitleAct3",
     "Editor",
     "Closing",
     "Fight",

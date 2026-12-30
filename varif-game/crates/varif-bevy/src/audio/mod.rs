@@ -23,6 +23,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use varif_core::{parse_audio, AudioConfig, AUDIO_FILE};
 
+use crate::game::title::TitleAct;
 use crate::game::{GameSet, GameWorld, Mode};
 use crate::render::closing::ClosingPanel;
 use crate::render::fight::FightScreen;
@@ -31,7 +32,7 @@ use crate::settings::Settings;
 pub use bus::{bus_volume, perceptual, Bus};
 pub use looping::LoopingTrack;
 pub use music::{MusicChoice, MusicFade, MusicPhase};
-pub use situation::{mode_key, situations, Scene};
+pub use situation::{mode_key, situations, title_key, Scene};
 
 /// The built-in audio file, so desktop and web read the same data.
 pub const AUDIO_RON: &str = include_str!("../../../../data/render/audio.ron");
@@ -146,11 +147,12 @@ struct Listening {
     last: Option<(Mode, Option<Scene>, f32)>,
 }
 
-/// What tells a [`Scene`] is on.
+/// What tells a [`Scene`] is on, and which act's title is.
 #[derive(SystemParam)]
 struct Scenes<'w, 's> {
     closing: Query<'w, 's, (), With<ClosingPanel>>,
     fight: Option<Res<'w, FightScreen>>,
+    act: Option<Res<'w, TitleAct>>,
 }
 
 impl Scenes<'_, '_> {
@@ -194,7 +196,10 @@ fn follow_situation(
         .filter(|&(was, then, _)| (was, then) == (mode, scene))
         .map(|(.., since)| since + dt);
     if since.is_none_or(|since| since >= LOOK_SECS) {
-        let now = situations(mode, world.as_deref().map(|world| &world.0), scene);
+        let mut now = situations(mode, world.as_deref().map(|world| &world.0), scene);
+        if let (Mode::Title, Some(act)) = (mode, &scenes.act) {
+            now.insert(0, title_key(act.0));
+        }
         *wanted = audio.0.first_track(&now).map(str::to_string);
         *last = Some((mode, scene, 0.0));
     } else {
@@ -372,6 +377,20 @@ mod tests {
         }
         assert_eq!(phase(&app), MusicPhase::Playing);
         assert_eq!(track(&app).as_deref(), Some("the_wilderness_is_no_home"));
+    }
+
+    #[test]
+    fn each_act_has_its_own_title_song() {
+        let songs = ["main_theme", "in_memory_of_who", "darkest_sun"];
+        for (act, song) in (1..).zip(songs) {
+            let mut app = audio_app();
+            app.insert_resource(TitleAct(act));
+            // Long enough to look again and for the first act's to fade.
+            for _ in 0..12 {
+                app.update();
+            }
+            assert_eq!(track(&app).as_deref(), Some(song), "act {act}");
+        }
     }
 
     #[test]

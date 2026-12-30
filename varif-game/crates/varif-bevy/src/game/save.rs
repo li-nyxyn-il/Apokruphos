@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::{Event, GameSave, TerrainEdits, World as VarifWorld};
+use varif_core::{Event, GameSave, Sky, TerrainEdits, World as VarifWorld};
 
 use super::level::{ActiveBubble, LevelAction, WorldGround};
 use super::mode::{wanted_mode, Mode};
@@ -55,6 +55,20 @@ impl SavePath {
     /// The saves there are to go back to, the newest first, each as a button
     /// for the title.
     pub fn kept(&self) -> Vec<(&'static str, SaveAction)> {
+        let files = self.files().into_iter();
+        files.map(|(label, action, _)| (label, action)).collect()
+    }
+
+    /// The sky over the newest save that can be read. It reads the whole
+    /// save, so ask once.
+    pub fn latest_sky(&self) -> Option<Sky> {
+        let mut files = self.files().into_iter();
+        files.find_map(|(.., path)| Some(read_save(&path).ok()?.world.sky))
+    }
+
+    /// The saves there are, the newest first: a button's label, what it does
+    /// and the file.
+    fn files(&self) -> Vec<(&'static str, SaveAction, PathBuf)> {
         let (fight, night) = (Autosave::BeforeFight, Autosave::LastNight);
         let mut kept: Vec<_> = [
             ("Load your save", SaveAction::Load, self.0.clone()),
@@ -70,12 +84,10 @@ impl SavePath {
             ),
         ]
         .into_iter()
-        .filter_map(|(label, action, path)| Some((storage::changed(&path)?, label, action)))
+        .filter_map(|file| Some((storage::changed(&file.2)?, file)))
         .collect();
-        kept.sort_by_key(|(changed, ..)| std::cmp::Reverse(*changed));
-        kept.into_iter()
-            .map(|(_, label, action)| (label, action))
-            .collect()
+        kept.sort_by_key(|(changed, _)| std::cmp::Reverse(*changed));
+        kept.into_iter().map(|(_, file)| file).collect()
     }
 }
 
