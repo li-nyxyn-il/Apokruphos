@@ -30,6 +30,7 @@
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 use std::{env, process};
+use varif_bevy::render::minimise_dx12::MinimiseDx12FixPlugin;
 use varif_bevy::render::trial::Trial;
 use varif_bevy::render::view2d::sprite_dx12::SpriteDx12FixPlugin;
 #[cfg(not(target_arch = "wasm32"))]
@@ -54,6 +55,7 @@ fn main() {
     app.add_plugins(default_plugins(edit, trial.unwrap_or_default()))
         // After Bevy's plugins, so this overwrites the sprite shader they embedded.
         .add_plugins(SpriteDx12FixPlugin)
+        .add_plugins(MinimiseDx12FixPlugin)
         .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.06)));
     // Desktop window / taskbar icon (Ecumenci Golden Tree). No-op on the web.
     #[cfg(not(target_arch = "wasm32"))]
