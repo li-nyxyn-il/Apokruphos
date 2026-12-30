@@ -5,8 +5,8 @@ mod common;
 use common::FIRST_LEG;
 use varif_core::{
     load_world, mob, parse_world_file, Bubble, Command, CommandError, Distance, ErrandLeg,
-    ErrandPlan, Event, Finding, ItemType, Journey, PersonId, ScatterTable, Task, World, WorldGen,
-    WorldMaps,
+    ErrandPlan, Event, Finding, ItemType, Journey, PersonId, ScatterTable, Task, TimeMode, World,
+    WorldGen, WorldMaps,
 };
 
 /// The party of `people`, Donold and others like him behind the player, a
@@ -82,18 +82,34 @@ fn send_over(world: &mut World, gen: &WorldGen, people: Vec<PersonId>, task: Tas
     plan
 }
 
-/// Stands about until they are back.
-fn wait(world: &mut World) -> Event {
-    let back_at = world.errands[0].back_at();
-    let wait = back_at - world.idle_clock;
-    world.let_idle(wait as u32 - 1);
+/// Lets the game's clock run until they are back, and returns that and how
+/// many minutes they were gone.
+fn wait_minutes(world: &mut World) -> (Event, u64) {
+    let left = world.absolute_minute();
+    // Standing about takes them nowhere.
+    world.let_idle(10_000);
     assert!(!world.errands_due());
-    world.let_idle(1);
-    assert!(world.errands_due());
-    let mut events = world.apply(Command::MeetErrands).unwrap();
-    assert!(world.errands.is_empty());
-    assert_eq!(events.len(), 1, "{events:?}");
-    events.remove(0)
+    world
+        .apply(Command::SetTimeMode {
+            mode: TimeMode::RealTime,
+        })
+        .unwrap();
+    for _ in 0..100 * 60 {
+        let mut events = world.advance_seconds(1).events;
+        events.extend(world.apply(Command::MeetErrands).unwrap());
+        if let Some(at) = events
+            .iter()
+            .position(|e| matches!(e, Event::CameBack { .. }))
+        {
+            assert!(world.errands.is_empty());
+            return (events.remove(at), world.absolute_minute() - left);
+        }
+    }
+    panic!("they never came back");
+}
+
+fn wait(world: &mut World) -> Event {
+    wait_minutes(world).0
 }
 
 fn held(world: &World, kind: ItemType) -> u32 {
@@ -105,7 +121,6 @@ fn held(world: &World, kind: ItemType) -> u32 {
 fn foragers_bring_back_what_stands_near_and_it_is_gone() {
     let mut world = on_the_road(3, 40);
     let gen = ground(&world);
-    let hour = world.world_time();
     let people = followers(&world);
     let plan = send_over(&mut world, &gen, people.clone(), Task::Forage);
     assert!(!plan.finds.is_empty());
@@ -124,7 +139,6 @@ fn foragers_bring_back_what_stands_near_and_it_is_gone() {
     for (supply, count) in brought {
         assert_eq!(held(&world, supply.item_type()), count);
     }
-    assert_eq!(world.world_time(), hour, "it takes no time of the game's");
     // Nobody gathers there again.
     let bubble = Bubble::drop_in(&world, &gen).unwrap();
     for find in plan.finds {
@@ -227,7 +241,7 @@ fn those_who_are_out_are_away_until_they_are_back() {
     assert!(page.lines.iter().any(|line| line.contains("out scouting")));
     // The time of any command counts, and brings them back by itself.
     let mut world = World::from_ron(&world.to_ron().unwrap()).unwrap();
-    let events = world.apply(Command::MakeCamp).unwrap();
+    let events = world.apply(Command::Wait { hours: 2 }).unwrap();
     assert!(events.iter().any(|e| matches!(e, Event::CameBack { .. })));
     assert_eq!(world.going(), going);
 }
@@ -291,11 +305,56 @@ fn they_run_there_are_busy_and_run_back() {
     let gen = ground(&world);
     let people = followers(&world);
     send_over(&mut world, &gen, people, Task::Forage);
-    let errand = &world.errands[0];
-    let (left, back) = (errand.left_at as f64, errand.back_at() as f64);
-    assert_eq!(errand.whereabouts(left), ErrandLeg::Going(0.0));
-    let half = (left + back) / 2.0;
-    assert_eq!(errand.whereabouts(half), ErrandLeg::There);
-    assert_eq!(errand.whereabouts(back), ErrandLeg::Returning(1.0));
-    assert!(back - left < 180.0, "{}", back - left);
+    let left = world.errands[0].left_at as f64;
+    let leg = |world: &World, clock: f64| world.errands[0].whereabouts(clock);
+    assert_eq!(leg(&world, left), ErrandLeg::Going(0.0));
+    assert!(matches!(leg(&world, left + 600.0), ErrandLeg::There(_)));
+    world.let_idle(600);
+    let errand = &mut world.errands[0];
+    errand.done = errand.set_out;
+    // Done, they come in sight, and are back once they have run in.
+    assert!(world.errands_due());
+    assert_eq!(world.apply(Command::MeetErrands), Ok(vec![]));
+    assert!(!world.errands_due());
+    let now = world.idle_clock as f64;
+    let ErrandLeg::Returning(to_go) = leg(&world, now) else {
+        panic!("they are on the way back");
+    };
+    assert!(to_go > 0.0);
+    assert_eq!(leg(&world, now + 60.0), ErrandLeg::Returning(0.0));
+    world.let_idle(20);
+    let events = world.apply(Command::MeetErrands).unwrap();
+    assert!(matches!(events[..], [Event::CameBack { .. }]));
+}
+
+/// Half an hour at the least, and by chance up to an hour and a half. A hunt
+/// takes the longest.
+#[test]
+fn an_errand_takes_half_an_hour_or_longer() {
+    let mean = |task| {
+        let took = (0..200).map(|walked| {
+            let mut world = on_the_road(2, 40);
+            world.hour = 6 + walked / 60;
+            world.minute = walked % 60;
+            let people = followers(&world);
+            send(&mut world, people, task).unwrap();
+            let errand = &world.errands[0];
+            let took = errand.done - errand.set_out;
+            assert!((30..=90).contains(&took), "{took}");
+            took
+        });
+        let took: Vec<u64> = took.collect();
+        assert!(took.contains(&30) && took.iter().any(|&took| took > 40));
+        took.iter().sum::<u64>() / 200
+    };
+    let [scout, forage, hunt] = Task::ALL.map(mean);
+    assert!(forage <= scout && scout < hunt, "{forage} {scout} {hunt}");
+    assert!((40..60).contains(&hunt), "{hunt}");
+
+    // And that is how long they are gone.
+    let mut world = on_the_road(2, 40);
+    let people = followers(&world);
+    send(&mut world, people, Task::Scout).unwrap();
+    let takes = world.errands[0].done - world.errands[0].set_out;
+    assert_eq!(wait_minutes(&mut world).1, takes);
 }

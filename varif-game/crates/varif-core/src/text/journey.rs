@@ -387,7 +387,7 @@ pub(super) fn camp_line(world: &World, event: &Event) -> String {
         Event::SentOut { people, task } => {
             let goes = if people.len() == 1 { "goes" } else { "go" };
             format!(
-                "{} {goes} out to {}.",
+                "{} {goes} out to {}. They will be gone half an hour or more.",
                 world.names_text(people),
                 task.verb()
             )

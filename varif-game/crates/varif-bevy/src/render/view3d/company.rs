@@ -61,6 +61,10 @@ const NEAR_BY: f64 = 8.0;
 /// How far the party goes while someone takes up most of the way to their
 /// place, in cells.
 const SETTLES_IN: f64 = 1.5;
+/// Whoever is busy at the end of their errand goes to and fro over so many
+/// cells, once in so many seconds.
+const BUSY_CELLS: f64 = 3.0;
+const BUSY_SECONDS: f64 = 40.0;
 /// From one wagon to the next, and from its middle to its oxen, in cells.
 const WAGON_LENGTH: f64 = 3.6;
 const TO_THE_OXEN: f64 = 1.45;
@@ -299,11 +303,16 @@ impl Runners {
     }
 }
 
+fn way_length(way: &[WorldCell]) -> f64 {
+    let points = way.iter().map(|&cell| flat(cell, Vec2::ZERO));
+    let next = points.clone().skip(1);
+    points.zip(next).map(|(a, b)| a.distance(b)).sum()
+}
+
 /// The point `share` of the way along `way`, from its start.
 fn along(way: &[WorldCell], share: f64) -> DVec2 {
     let points: Vec<DVec2> = way.iter().map(|&cell| flat(cell, Vec2::ZERO)).collect();
-    let length: f64 = points.windows(2).map(|w| w[0].distance(w[1])).sum();
-    let mut left = length * share;
+    let mut left = way_length(way) * share;
     for pair in points.windows(2) {
         let step = pair[0].distance(pair[1]);
         if left < step {
@@ -321,11 +330,20 @@ fn on_errand(errand: &Errand, clock: f64, party: DVec2) -> Option<DVec2> {
     let start = flat(*plan.way.first()?, Vec2::ZERO);
     match errand.whereabouts(clock) {
         ErrandLeg::Going(share) => Some(along(&plan.way, share.into())),
-        ErrandLeg::There => (plan.beyond == 0).then(|| along(&plan.way, 1.0)),
-        ErrandLeg::Returning(share) => {
-            // The party may have gone on since.
-            let share = f64::from(share);
-            Some(along(&plan.way, 1.0 - share) + (party - start) * share * share)
+        ErrandLeg::There(seconds) if plan.beyond == 0 => {
+            // To and fro at the end of the way, busy.
+            let turn = f64::from(seconds) * std::f64::consts::TAU / BUSY_SECONDS;
+            let back = BUSY_CELLS * 0.5 * (1.0 - turn.cos());
+            let length = way_length(&plan.way).max(BUSY_CELLS);
+            Some(along(&plan.way, 1.0 - back / length))
+        }
+        ErrandLeg::There(_) => None,
+        ErrandLeg::Returning(left) => {
+            // The party may have gone on since: they come the way they went,
+            // but to where it is now.
+            let left = f64::from(left);
+            let behind = ((party - start) * left).clamp_length_max(NEAR_BY);
+            Some(along(&plan.way, left) + (party - start) - behind)
         }
     }
 }
@@ -597,7 +615,14 @@ impl Run<'_> {
                 let point = point + side;
                 let before = last.iter().find(|runner| runner.id == id);
                 let (mut aside, was, heading) = match (before, standing(id)) {
-                    (Some(runner), _) => (runner.aside, runner.at, runner.heading),
+                    (Some(runner), _) => {
+                        // From what they were busy with they turn back
+                        // where they are.
+                        let jump = runner.at - runner.aside - point;
+                        let turns = (1.0..NEAR_BY).contains(&jump.length());
+                        let aside = runner.aside + if turns { jump } else { DVec2::ZERO };
+                        (aside, runner.at, runner.heading)
+                    }
                     (None, Some((at, heading))) if at.distance(point) < NEAR_BY => {
                         (at - point, at, heading)
                     }
@@ -772,6 +797,9 @@ mod tests {
             people: vec![PersonId(1)],
             task: varif_core::Task::Forage,
             left_at: 100,
+            set_out: 0,
+            done: 30,
+            in_sight: None,
             plan: Some(varif_core::ErrandPlan {
                 way: cells([0, 4, 10]),
                 ..Default::default()
@@ -779,15 +807,24 @@ mod tests {
         };
         let party = DVec2::new(0.0, 6.0);
         let at = |errand: &Errand, clock: f64| on_errand(errand, clock, party);
-        let back = errand.back_at() as f64;
         assert_eq!(at(&errand, 100.0), Some(DVec2::ZERO));
         let out = at(&errand, 102.0).unwrap();
         assert!(out.distance(east(5.0)) < 1e-3, "{out}");
-        assert_eq!(at(&errand, (100.0 + back) / 2.0), Some(east(10.0)));
-        assert_eq!(at(&errand, back), Some(party));
+        // Busy about the end of the way, for as long as it takes.
+        for clock in 104..400 {
+            let busy = at(&errand, clock.into()).unwrap();
+            assert!(busy.distance(east(8.5)) < 1.51, "{busy}");
+        }
+        errand.in_sight = Some(900);
+        assert!(at(&errand, 900.0).unwrap().distance(east(10.0)) < 1e-3);
+        assert!(at(&errand, 904.0).unwrap().distance(party) < 1e-3);
+        // However far the party is by then, they run in close by.
+        let far = DVec2::new(0.0, 4000.0);
+        let seen = on_errand(&errand, 900.0, far).unwrap();
+        assert!(seen.distance(far) < 20.0, "{seen}");
+        errand.in_sight = None;
         errand.plan.as_mut().unwrap().beyond = 30;
-        let back = errand.back_at() as f64;
-        assert_eq!(at(&errand, (100.0 + back) / 2.0), None);
+        assert_eq!(at(&errand, 200.0), None);
         errand.plan = None;
         assert_eq!(at(&errand, 100.0), None);
         // The clock runs on between its seconds, but not past them.

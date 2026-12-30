@@ -8,12 +8,15 @@
 //! - **While they are out** they do not fight, talk or sit by the fire, and
 //!   nobody takes their place among the five. They still eat from the
 //!   stores.
-//! - **How long.** They run to the place and back at
-//!   [`RUN_CELLS_PER_SECOND`] and are busy there for a while. That is counted
-//!   on [`World::idle_clock`], which runs with the game's time and also while
-//!   the player walks about or stands still in the turn-based clock. So an
-//!   errand takes a minute or two at the table, and no game time of its own.
-//!   They find the party wherever it is by then.
+//! - **How long.** At least [`SHORTEST_MINUTES`] of the game's time, and by
+//!   chance longer, a hunt the likeliest ([`Task::longer_chance`]): it is
+//!   real work (Casimir, 30 Dec 2026). Whatever moves the game's clock counts:
+//!   walking, travelling, making camp, sleeping. Standing still in the
+//!   turn-based clock does not.
+//! - **What is seen of it.** They run out and, once they are done, run in
+//!   again at [`RUN_CELLS_PER_SECOND`], counted on [`World::idle_clock`],
+//!   which also runs while the turn-based clock waits. They find the party
+//!   wherever it is by then. When hours went by at once they are simply back.
 //! - **What they find** is really there. The bubble the party stands in
 //!   plans the errand on its own ground ([`Bubble::plan_errand`]): the props
 //!   foragers gather, the springs, and the groups of game that roam there.
@@ -59,8 +62,15 @@ pub const FLASKS_EACH: u32 = 10;
 /// adds, in percent.
 pub const HUNT_CHANCE: u32 = 55;
 pub const HUNT_CHANCE_A_RANK: u32 = 8;
-/// How long an errand with no plan takes, in seconds.
-const UNPLANNED_SECONDS: u64 = 60;
+/// How long every errand takes at least, and at most, in game minutes.
+pub const SHORTEST_MINUTES: u64 = 30;
+pub const LONGEST_MINUTES: u64 = 90;
+/// It may take this much longer, again and again ([`Task::longer_chance`]).
+const LONGER_BY: u64 = 10;
+/// The last of the way back that they are seen to run, in cells.
+const SEEN_RUNNING_IN: f32 = 40.0;
+/// So many minutes late, nobody waits to see them run in.
+const LONG_SINCE_DUE: u64 = 5;
 
 const DOMAIN_ERRAND: u64 = 0x4552_5241_4E44_0001;
 
@@ -75,12 +85,13 @@ pub enum Task {
 impl Task {
     pub const ALL: [Task; 3] = [Task::Scout, Task::Forage, Task::Hunt];
 
-    /// Seconds spent at the farthest point.
-    fn seconds_there(self) -> u64 {
+    /// The chance, in percent, that it takes [`LONGER_BY`] minutes more, and
+    /// then as many again.
+    fn longer_chance(self) -> u32 {
         match self {
-            Task::Scout => 15,
-            Task::Forage => 30,
-            Task::Hunt => 45,
+            Task::Forage => 40,
+            Task::Scout => 50,
+            Task::Hunt => 65,
         }
     }
 
@@ -153,6 +164,13 @@ pub struct Errand {
     pub task: Task,
     /// When they set out, on [`World::idle_clock`].
     pub left_at: u64,
+    /// When they set out, and when they are done, in minutes of the game's
+    /// clock ([`World::absolute_minute`]).
+    pub set_out: u64,
+    pub done: u64,
+    /// When they came in sight again, on [`World::idle_clock`].
+    #[serde(default)]
+    pub in_sight: Option<u64>,
     /// `None` until the ground has been asked.
     #[serde(default)]
     pub plan: Option<ErrandPlan>,
@@ -163,9 +181,9 @@ pub struct Errand {
 pub enum ErrandLeg {
     /// This share of the way there, 0 to 1.
     Going(f32),
-    /// Past the end of the way, or busy at it.
-    There,
-    /// This share of the way back.
+    /// Past the end of the way, or busy at it, for so many seconds.
+    There(f32),
+    /// On the way back, with this share of the way still to go.
     Returning(f32),
 }
 
@@ -180,30 +198,47 @@ impl Errand {
         self.length() / RUN_CELLS_PER_SECOND
     }
 
-    /// When they are back, on [`World::idle_clock`].
-    pub fn back_at(&self) -> u64 {
-        let Some(plan) = &self.plan else {
-            return self.left_at + UNPLANNED_SECONDS;
-        };
-        let past = plan.beyond as f32 / RUN_CELLS_PER_SECOND;
-        let there_and_back = 2.0 * (self.seconds_on_the_way() + past);
-        self.left_at + there_and_back.ceil() as u64 + self.task.seconds_there()
+    /// How many seconds they are seen to run in.
+    fn seconds_running_in(&self) -> f32 {
+        self.length().min(SEEN_RUNNING_IN) / RUN_CELLS_PER_SECOND
     }
 
     /// Where they are at `clock`, which may be between two seconds of
     /// [`World::idle_clock`].
     pub fn whereabouts(&self, clock: f64) -> ErrandLeg {
         let one_way = self.seconds_on_the_way().max(0.1);
-        let gone = (clock - self.left_at as f64) as f32 / one_way;
-        let left = (self.back_at() as f64 - clock) as f32 / one_way;
-        if gone < 1.0 {
-            ErrandLeg::Going(gone.max(0.0))
-        } else if left < 1.0 {
-            ErrandLeg::Returning((1.0 - left).clamp(0.0, 1.0))
+        if let Some(since) = self.in_sight {
+            let left = self.seconds_running_in() - (clock - since as f64) as f32;
+            return ErrandLeg::Returning((left / one_way).clamp(0.0, 1.0));
+        }
+        let gone = (clock - self.left_at as f64) as f32;
+        if gone < one_way {
+            ErrandLeg::Going((gone / one_way).max(0.0))
         } else {
-            ErrandLeg::There
+            ErrandLeg::There(gone - one_way)
         }
     }
+
+    /// What happens to them next at `minute` of the game's clock and `clock`
+    /// of the idle clock, if it is time.
+    fn next(&self, minute: u64, clock: u64) -> Option<Next> {
+        let late = minute.checked_sub(self.done)?;
+        let runs = self.seconds_running_in().ceil() as u64;
+        let there = self.in_sight.is_some_and(|since| clock >= since + runs);
+        if there || late >= LONG_SINCE_DUE || runs == 0 {
+            return Some(Next::Back);
+        }
+        self.in_sight.is_none().then_some(Next::InSight)
+    }
+}
+
+/// What is next for an errand that is done.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Next {
+    /// They come in sight, running.
+    InSight,
+    /// They are with the party.
+    Back,
 }
 
 fn far(a: WorldCell, b: WorldCell) -> f32 {
@@ -264,10 +299,21 @@ impl World {
         for &id in &sent {
             self.may_go(id, task)?;
         }
+        let set_out = self.absolute_minute();
+        let longer = (0..(LONGEST_MINUTES - SHORTEST_MINUTES) / LONGER_BY)
+            .take_while(|&more| {
+                let key = [3, set_out, sent[0].0.into(), more];
+                let draw = derive(self.game_seed(), DOMAIN_ERRAND, &key);
+                roll_chance(draw, task.longer_chance())
+            })
+            .count() as u64;
         self.errands.push(Errand {
             people: sent.clone(),
             task,
             left_at: self.idle_clock,
+            set_out,
+            done: set_out + SHORTEST_MINUTES + longer * LONGER_BY,
+            in_sight: None,
             plan: None,
         });
         Ok(vec![Event::SentOut { people: sent, task }])
@@ -288,14 +334,21 @@ impl World {
         Ok(Vec::new())
     }
 
-    /// Whether anyone who is done can come up to the party now.
+    /// What is next for `errand` now.
+    fn next_of(&self, errand: &Errand) -> Option<Next> {
+        errand.next(self.absolute_minute(), self.idle_clock)
+    }
+
+    /// Whether anyone who is done can come in sight, or up to the party, now.
     pub fn errands_due(&self) -> bool {
-        let due = |errand: &Errand| errand.back_at() <= self.idle_clock;
-        self.fight.is_none() && self.conversation.is_none() && self.errands.iter().any(due)
+        self.fight.is_none()
+            && self.conversation.is_none()
+            && self.errands.iter().any(|e| self.next_of(e).is_some())
     }
 
     /// Everyone who is done with their errand comes back with what they
-    /// found. Run after every command, and by [`Command::MeetErrands`].
+    /// found, or comes in sight first. Run after every command, and by
+    /// [`Command::MeetErrands`].
     pub(crate) fn settle_errands(&mut self, events: &mut Vec<Event>) {
         if self.errands.is_empty() {
             return;
@@ -312,13 +365,18 @@ impl World {
         if !self.errands_due() {
             return;
         }
-        let now = self.idle_clock;
-        let (back, out) = std::mem::take(&mut self.errands)
-            .into_iter()
-            .partition(|errand| errand.back_at() <= now);
-        self.errands = out;
-        let back: Vec<Errand> = back;
-        events.extend(back.into_iter().map(|errand| self.come_back(errand)));
+        for mut errand in std::mem::take(&mut self.errands) {
+            match self.next_of(&errand) {
+                Some(Next::Back) => {
+                    let back = self.come_back(errand);
+                    events.push(back);
+                    continue;
+                }
+                Some(Next::InSight) => errand.in_sight = Some(self.idle_clock),
+                None => {}
+            }
+            self.errands.push(errand);
+        }
     }
 
     fn come_back(&mut self, errand: Errand) -> Event {
@@ -431,7 +489,12 @@ impl World {
                 "are"
             };
             let names = self.names_text(&errand.people);
-            format!("{names} {is} out {}.", errand.task.doing())
+            let doing = errand.task.doing();
+            match self.absolute_minute().saturating_sub(errand.set_out) {
+                0 => format!("{names} {is} out {doing}."),
+                1 => format!("{names} {is} out {doing}, gone a minute."),
+                minutes => format!("{names} {is} out {doing}, gone {minutes} minutes."),
+            }
         };
         self.errands.iter().map(line).collect()
     }
