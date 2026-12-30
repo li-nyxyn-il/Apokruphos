@@ -52,7 +52,7 @@ fn standing_at(world: &World) -> Option<&str> {
 fn the_party_walks_from_the_gate_to_the_palace_and_back() {
     let mut world = first_leg();
     assert_eq!(world.place_name(world.party_at), "Sthepenhall");
-    assert_eq!(standing_at(&world), Some("Gate"));
+    assert_eq!(standing_at(&world), Some("East Gate"));
     let sthepenhall = world.party_at;
     let place = world.place(sthepenhall).unwrap();
     let (gate, palace) = (
@@ -78,7 +78,7 @@ fn the_party_walks_from_the_gate_to_the_palace_and_back() {
     );
 
     world.apply(Command::Walk { to: gate }).unwrap();
-    assert_eq!(standing_at(&world), Some("Gate"));
+    assert_eq!(standing_at(&world), Some("East Gate"));
     assert_eq!(
         world.apply(Command::Walk { to: gate }),
         Err(CommandError::AlreadyThere)

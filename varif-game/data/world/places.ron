@@ -179,7 +179,7 @@
         region: "maphlia",
         county: "county-sthepenhall",
         sites: [
-            (key: "gate", name: "Gate", kind: Gate),
+            (key: "gate", name: "East Gate", kind: Gate),
             (key: "palace", name: "Palace", kind: Palace),
             (key: "market", name: "Market", kind: Market),
             (key: "forum", name: "Forum", kind: Landmark),
@@ -187,8 +187,9 @@
             (key: "inn", name: "Inn", kind: Inn),
             (key: "stables", name: "Stables", kind: Landmark),
             (key: "river-road", name: "River Road", kind: Landmark),
+            (key: "north-gate", name: "North Gate", kind: Gate, faces: ["falls"]),
         ],
-        notes: "A town of Yhlmahni, on the southwestern outskirt of Maphlia, and counted in Maphlia (Casimir, 1 Dec 2026).\ngate: ASSUMPTION\npalace: ASSUMPTION\nmarket: ASSUMPTION\nforum: ASSUMPTION\ndock: ASSUMPTION\ninn: ASSUMPTION\nstables: ASSUMPTION\nriver-road: where the river road sets out south for Ayin'lil, downstream of the barges (Casimir, 22 Dec 2026). ASSUMPTION: the slaver waits here, as nobody can be spoken to on the road itself.",
+        notes: "A town of Yhlmahni, on the southwestern outskirt of Maphlia, and counted in Maphlia (Casimir, 1 Dec 2026).\ngate: ASSUMPTION\npalace: ASSUMPTION\nmarket: ASSUMPTION\nforum: ASSUMPTION\ndock: ASSUMPTION\ninn: ASSUMPTION\nstables: ASSUMPTION\nriver-road: where the river road sets out south for Ayin'lil, downstream of the barges (Casimir, 22 Dec 2026). ASSUMPTION: the slaver waits here, as nobody can be spoken to on the road itself.\nnorth-gate: where the road from the falls comes in. ASSUMPTION",
     ),
     (
         key: "atzch-midili",

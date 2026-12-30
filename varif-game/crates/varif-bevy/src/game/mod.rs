@@ -110,15 +110,15 @@ pub(crate) mod testing {
     use super::*;
     use varif_core::{load_world, World as VarifWorld};
 
-    /// The world data of `data/world`, as the game reads it.
-    const FIRST_LEG: &str = varif_core::world_text!(
+    /// The world data of `data/world`, but for its small towns.
+    pub const FIRST_LEG: &str = varif_core::world_text!(
         include_str!("../../../../data/world/start.ron"),
         include_str!("../../../../data/world/regions.ron"),
         include_str!("../../../../data/world/places.ron"),
         include_str!("../../../../data/world/roads.ron"),
         include_str!("../../../../data/world/cast.ron"),
         include_str!("../../../../data/world/dialogue.ron"),
-        include_str!("../../../../data/world/towns.ron"),
+        include_str!("../../../varif-core/tests/fixtures/small_towns.ron"),
     );
 
     pub fn first_leg() -> VarifWorld {

@@ -3,12 +3,14 @@
 //! stamp's footprint is raised into a box on the ground the near terrain
 //! draws.
 //!
-//! - **Houses.** The town kit's house lots (step 33, [`Stamp::house_lot`])
-//!   each become one block: sandstone walls and a dark roof, one or two
-//!   storeys by a draw from the town and the lot, so a street reads as a
-//!   row of separate houses.
-//! - **Walls.** Blocked cells painted by hand (walls, temples, anything not
-//!   a house lot) become ashlar blocks [`WALL_RISE`] high.
+//! - **Buildings.** Those painted by hand and the town kit's house lots
+//!   (step 33, [`Stamp::house_lot`]) each become one block: sandstone walls
+//!   and a dark roof, with the storeys the grid gives it or else one or two
+//!   by a draw from the town and the lot, so a street reads as a row of
+//!   separate houses. A building painted by hand has a label that names it
+//!   and its town, which shows at the foot of the view beside it
+//!   ([`super::town_labels`]).
+//! - **Walls.** Other blocked cells become ashlar blocks [`WALL_RISE`] high.
 //!
 //! The boxes are built into each chunk's own terrain mesh, from the same
 //! cell heights, so they stream, move with the floating origin and outline
@@ -17,7 +19,7 @@
 //! PLACEHOLDER: the building kit (CC0 pieces on the same footprints)
 //! replaces them.
 
-use varif_core::{ChunkCoord, Stamp, WorldCell, WorldGen, CHUNK_SIZE};
+use varif_core::{ChunkCoord, Stamp, TownCell, WorldCell, WorldGen, CHUNK_SIZE};
 
 use super::surface::{SURFACE_ID_BUILDING_BASE, SURFACE_ID_WALL};
 use super::terrain::{Neighbourhood, TerrainMesh, CELL_METRES, STEP_HEIGHT};
@@ -32,7 +34,7 @@ pub const WALL_RISE: f32 = 4.0;
 /// What a blocked footprint cell is built as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Block {
-    /// A house of the town kit, by lot.
+    /// A building painted by hand or a house of the town kit, by lot.
     House(u32),
     /// A blocked cell painted by hand.
     Wall,
@@ -41,7 +43,7 @@ pub enum Block {
 /// What `cell` is built as, if it is a blocked cell of a town's footprint.
 pub fn block_at(gen: &WorldGen, cell: WorldCell) -> Option<(&Stamp, Block)> {
     let stamp = gen.stamps.footprint(cell)?;
-    if stamp.walkable_at(cell)? {
+    if stamp.town_cell(cell)? != TownCell::Blocked {
         return None;
     }
     let block = stamp.house_lot(cell).map_or(Block::Wall, Block::House);
@@ -60,7 +62,10 @@ pub fn storeys(place: &str, lot: u32) -> u32 {
 /// How far above its cell's ground a block's top stands, in metres.
 pub fn rise(stamp: &Stamp, block: Block) -> f32 {
     match block {
-        Block::House(lot) => STOREY * storeys(&stamp.place, lot) as f32,
+        Block::House(lot) => {
+            let given = stamp.building(lot).and_then(|building| building.storeys);
+            STOREY * given.unwrap_or_else(|| storeys(&stamp.place, lot)) as f32
+        }
         Block::Wall => WALL_RISE,
     }
 }

@@ -53,6 +53,7 @@ Keep the suite lean. A new step should add as few tests as it can while still ch
 
 - **One test per behaviour.** Name it after what the game does, not after the function. Before adding a test, search for one that already drives the same code. Add an assert to it rather than a second test that sets up the same thing.
 - **Cases go in a table.** When the same call is checked with several inputs, such as refusals, distances or conversions, write one test that loops over `(case, input, expected)` rows. Each assert message should name its case. Keep one row per branch, not one per example.
+- **Test the rules in the small towns.** `crates/varif-core/tests/fixtures/small_towns.ron` stands in for `data/world/towns.ron` in every test of the rules, so that repainting a real town breaks none of them. The real towns are checked by `check-data` and `tests/real_towns.rs`. A site added to a place in `places.ron` needs a cell in both files.
 - **Share expensive setup.** If several checks need the same world, chunk or app, run them in one test.
 - **Don't test what can't break on its own.** Skip plain getters, constructors that only set fields, derived traits, and serde or Bevy behaviour with no logic of ours.
 - **Always keep:**
@@ -64,7 +65,7 @@ Keep the suite lean. A new step should add as few tests as it can while still ch
 
 Tap or click the title screen to begin, then choose who your Pylgrym is: name, age, blood, heritage, Akstada, tongues, background and factions. Tap a row to open its list, or tap the name or background and type. **Set out** (or Enter) starts the journey, and **Back** (or Esc) returns to the title. A blank name or a sheet the rules refuse says why and changes nothing. The party starts at Sthepenhall's gate.
 
-**In a town**, the view is the town's walkable grid, with placeholder blocks for now.
+**In a town**, the view is the town's walkable grid, with placeholder blocks for now. In the 3D view, a line at the foot names the block you stand beside and its town, such as "Placeholder: Sthepenhall palace".
 - **Walk.** Tap the ground to walk there.
 - **Talk.** Tap a person to walk over and talk to them.
   - The townspeople idle near where their schedules put them, a merchant at an open stall aside, and walk between sites as the hours change.

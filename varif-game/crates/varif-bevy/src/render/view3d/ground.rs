@@ -79,7 +79,12 @@ pub fn built_in_ground(seed: u64) -> WorldGen {
         .expect("the built-in terrain edits read");
     let maps = maps.with_edits(edits);
     let scatter = ScatterTable::from_text(SCATTER, &maps.table).expect("the scatter table reads");
-    let file = parse_world_file(crate::BUILT_IN_WORLD).expect("the built-in world reads");
+    // The view's own tests play in the same small towns as the rules' tests.
+    #[cfg(test)]
+    use crate::game::testing::FIRST_LEG as WORLD;
+    #[cfg(not(test))]
+    use crate::BUILT_IN_WORLD as WORLD;
+    let file = parse_world_file(WORLD).expect("the built-in world reads");
     WorldGen::new(seed, &file, maps).with_scatter(scatter)
 }
 

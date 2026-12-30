@@ -53,6 +53,7 @@ fn neighbours_join_when_the_step_is_one_or_a_ramp_bridges_it() {
         ramp: vec!["...r".to_string()],
         sites: Default::default(),
         notes: String::new(),
+        buildings: Default::default(),
         stamp: Default::default(),
         cliff: None,
     };
@@ -227,7 +228,7 @@ fn a_cliff_around_a_site_cuts_it_off_and_a_ramp_opens_it() {
 }
 
 #[test]
-fn a_height_layer_takes_any_digit_and_refuses_a_letter() {
+fn a_height_layer_refuses_what_is_no_height() {
     let mut file = file();
     let grid = town(&mut file, "yhlgrym");
     set(&mut grid.height, 0, 0, '9');
@@ -236,7 +237,7 @@ fn a_height_layer_takes_any_digit_and_refuses_a_letter() {
         "no 0 to 7 cap (C2 step 31)"
     );
     let grid = town(&mut file, "yhlgrym");
-    set(&mut grid.height, 0, 0, 'a');
+    set(&mut grid.height, 0, 0, '#');
     assert_eq!(
         refused(&file),
         DataError::BadTownCell {
@@ -244,7 +245,7 @@ fn a_height_layer_takes_any_digit_and_refuses_a_letter() {
             layer: "height".to_string(),
             x: 0,
             y: 0,
-            found: 'a',
+            found: '#',
         }
     );
 }
@@ -255,12 +256,12 @@ fn a_height_row_with_spaces_holds_whole_numbers() {
     let grid = town(&mut file, "yhlgrym");
     let width = grid.width() as usize;
     let mut heights = vec![0i16; width];
-    heights[0] = -3;
-    heights[1] = 40;
+    heights[0] = -30;
+    heights[1] = 400;
     grid.height[0] = varif_core::write_height_row(&heights);
-    assert!(grid.height[0].starts_with("-3 40 0"));
-    assert_eq!(grid.height_at(0, 0), Some(-3));
-    assert_eq!(grid.height_at(1, 0), Some(40));
+    assert!(grid.height[0].starts_with("-30 400 0"));
+    assert_eq!(grid.height_at(0, 0), Some(-30));
+    assert_eq!(grid.height_at(1, 0), Some(400));
     assert_eq!(grid.width() as usize, width);
     assert!(check_world_file(&file, None, &[]).is_ok());
 
@@ -282,10 +283,12 @@ fn a_height_row_with_spaces_holds_whole_numbers() {
 }
 
 #[test]
-fn a_digit_row_is_written_back_as_digits() {
+fn a_height_row_is_written_a_character_a_cell_where_it_can_be() {
     assert_eq!(varif_core::write_height_row(&[0, 1, 9]), "019");
-    assert_eq!(varif_core::write_height_row(&[0, 10]), "0 10");
-    assert_eq!(varif_core::row_heights("019"), Some(vec![0, 1, 9]));
+    let ends = [0, 9, 10, 35, 36, 51, -10, -1];
+    assert_eq!(varif_core::write_height_row(&ends), "09AZapqz");
+    assert_eq!(varif_core::row_heights("09AZapqz"), Some(ends.to_vec()));
+    assert_eq!(varif_core::write_height_row(&[0, 52]), "0 52");
     assert_eq!(varif_core::row_heights("0 -2 300"), Some(vec![0, -2, 300]));
     assert_eq!(varif_core::row_heights("0 b"), None);
 }
