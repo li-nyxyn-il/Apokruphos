@@ -67,7 +67,7 @@ def default_palette_path() -> Path:
 
 def resolve_palette_path(palette_path: Path | None = None, version: str | None = None) -> Path:
     """Resolve a palette path from an explicit file, a version string (e.g. '2.2' or 'v2.2'),
-    or the default newest palette in varif-art/style (currently v2.4).
+    or the default newest palette in varif-art/style (currently v2.5).
     """
     if palette_path is not None:
         return Path(palette_path)
@@ -432,7 +432,8 @@ class Checker:
 
 
 def collect(paths, include_all: bool):
-    """Files are always checked. Folders yield named assets only (category_*.png)."""
+    """Files are always checked. Folders yield named assets only (category_*.png),
+    and none from a preview/ folder, which the naming convention exempts."""
     out, missing = [], []
     for p in map(Path, paths):
         if p.is_file():
@@ -441,7 +442,8 @@ def collect(paths, include_all: bool):
             for f in sorted(p.rglob("*")):
                 if not f.is_file() or f.suffix.lower() not in IMAGE_SUFFIXES:
                     continue
-                if include_all or f.name.split("_", 1)[0] in CATEGORIES:
+                named = f.name.split("_", 1)[0] in CATEGORIES
+                if include_all or (named and "preview" not in f.relative_to(p).parts[:-1]):
                     out.append(f)
         else:
             missing.append(str(p))
@@ -640,8 +642,8 @@ def main(argv=None) -> int:
 
     c = sub.add_parser("check", help="check PNG files or folders")
     c.add_argument("paths", nargs="+")
-    c.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.4)")
-    c.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.3 or 2.4)")
+    c.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.5)")
+    c.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.4 or 2.5)")
     c.add_argument("--all", action="store_true", help="in folders, check every PNG, not only named assets")
     c.add_argument("--strict-mode", action="store_true", help="fail files that use colours outside their mode token")
     c.add_argument("--json", action="store_true", help="print a JSON report")
@@ -657,8 +659,8 @@ def main(argv=None) -> int:
     where.add_argument("--out", type=Path, help="write fixed copies under this folder (keeps subfolders)")
     where.add_argument("--in-place", action="store_true", help="overwrite the original files")
     where.add_argument("--dry-run", action="store_true", help="only report what would change")
-    fx.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.4)")
-    fx.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.3 or 2.4)")
+    fx.add_argument("--palette", type=Path, help="palette .json or .hex (default: newest in varif-art/style, v2.5)")
+    fx.add_argument("--palette-version", help="palette version from varif-art/style (e.g. 2.4 or 2.5)")
     fx.add_argument("--all", action="store_true", help="in folders, fix every PNG, not only named assets")
     fx.add_argument("--max-delta", type=float, help="leave colours farther than this OKLab distance (e.g. 0.05)")
     fx.add_argument("--respect-mode", action="store_true",

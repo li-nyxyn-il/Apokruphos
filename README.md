@@ -17,7 +17,7 @@ Act 1 is being built first, since it brings in most of the world, characters and
 | Folder | What it holds |
 |---|---|
 | [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions, the world and quests), a command-line rules tester (`varif-cli`), and authoring generators such as the NPC generator (`varif-gen`). See its [README](varif-game/README.md). |
-| [`varif-art/`](varif-art/) | Visual reference and art pipeline: the style guide and locked v2.4 palette (`style/`), concept art and references (`references/`), mythic item icons (`items/`), the whiteboard script alphabet (`language/`), and Python validation, generation and atlas-packing tools (`tools/`). |
+| [`varif-art/`](varif-art/) | Visual reference and art pipeline: the style guide and locked v2.5 palette (`style/`), concept art and references (`references/`), mythic item icons (`items/`), the whiteboard script alphabet (`language/`), and Python validation, generation and atlas-packing tools (`tools/`). |
 
 ## Running the game
 
@@ -80,7 +80,7 @@ The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains 
 - **Tools:** the Bevy editor (people, factions, world, map, schedules, town painter, quests, terrain sculpting, stamps and roads), a dev menu for testing by hand (F1), and an F3 frame-rate readout.
 - **Light and weather:** sun, moon, lanterns and campfires with shadows, clouds, rain and snow, plants by biome, a first-person view, and a capture tool that measures the 3D view.
 - **Web:** the browser build is about a third smaller (13 MB gzipped).
-- **Art pipeline:** the locked v2.4 palette (100 colours) and the Python tools in [`varif-art/tools/`](varif-art/tools/). There are no in-game sprites or models yet.
+- **Art pipeline:** the locked v2.5 palette (102 colours) and the Python tools in [`varif-art/tools/`](varif-art/tools/). Models made in Blender can be imported and looked at in the game's own light (dev menu, World tab); the first is the saber Niaviopti. None is placed in the world yet, and there are no in-game sprites.
 
 ### Next
 

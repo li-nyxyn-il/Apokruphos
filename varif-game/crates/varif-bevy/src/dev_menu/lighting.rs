@@ -5,7 +5,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_egui::egui;
 
-use varif_core::{MoonMode, SurfaceKind, MIN_ROUGHNESS};
+use varif_core::{Finish, Material, MoonMode, SurfaceKind, MIN_ROUGHNESS};
 
 use crate::render::view3d::lighting::{LightingDebug, MoonShown, ToneCurve};
 use crate::render::view3d::surface::SurfaceFinishes;
@@ -72,21 +72,31 @@ fn finish_sliders(ui: &mut egui::Ui, finishes: &mut ResMut<SurfaceFinishes>) {
             }
             ui.end_row();
             for kind in SurfaceKind::ALL {
-                let was = finishes.0.finish(kind);
-                let mut finish = was;
-                ui.label(kind.name());
-                for (value, least) in [
-                    (&mut finish.roughness, MIN_ROUGHNESS),
-                    (&mut finish.metallic, 0.0),
-                    (&mut finish.reflectance, 0.0),
-                ] {
-                    ui.add(egui::DragValue::new(value).range(least..=1.0).speed(0.01));
-                }
-                ui.end_row();
-                if finish != was {
+                if let Some(finish) = finish_row(ui, kind.name(), finishes.0.finish(kind)) {
                     finishes.0.set(kind, finish);
+                }
+            }
+            for material in Material::ALL {
+                let was = finishes.0.material(material);
+                if let Some(finish) = finish_row(ui, material.name(), was) {
+                    finishes.0.set_material(material, finish);
                 }
             }
         });
     });
+}
+
+/// One finish's row of numbers. Gives the new finish when one is changed.
+fn finish_row(ui: &mut egui::Ui, name: &str, was: Finish) -> Option<Finish> {
+    let mut finish = was;
+    ui.label(name);
+    for (value, least) in [
+        (&mut finish.roughness, MIN_ROUGHNESS),
+        (&mut finish.metallic, 0.0),
+        (&mut finish.reflectance, 0.0),
+    ] {
+        ui.add(egui::DragValue::new(value).range(least..=1.0).speed(0.01));
+    }
+    ui.end_row();
+    (finish != was).then_some(finish)
 }

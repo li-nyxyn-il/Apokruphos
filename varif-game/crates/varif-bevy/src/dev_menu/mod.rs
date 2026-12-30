@@ -25,6 +25,7 @@ use crate::render::camera::ScreenCamera;
 mod combat;
 mod items;
 mod lighting;
+mod models;
 mod people;
 mod quests;
 mod state;
@@ -36,6 +37,7 @@ use {
     combat::combat_tab,
     items::items_tab,
     lighting::{lighting_switches, LightingSwitches},
+    models::{model_viewer, ModelViewer},
     people::people_tab,
     quests::quests_tab,
     state::state_tab,
@@ -279,7 +281,7 @@ fn dev_menu_ui(
     mut menu: ResMut<DevMenu>,
     game: Option<Res<GameWorld>>,
     mode: Option<Res<State<Mode>>>,
-    mut lighting: LightingSwitches,
+    (mut lighting, mut models): (LightingSwitches, ModelViewer),
     mut out: MessageWriter<GameCommand>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -318,7 +320,8 @@ fn dev_menu_ui(
                 }
                 Some(game) => {
                     let body = (screen.height() - 340.0).max(160.0);
-                    menu_body(ui, menu, &game.0, &mut lighting, body, &mut commands);
+                    let view = (&mut lighting, &mut models);
+                    menu_body(ui, menu, &game.0, view, body, &mut commands);
                 }
             });
         if let Some(window) = window {
@@ -334,7 +337,7 @@ fn menu_body(
     ui: &mut egui::Ui,
     menu: &mut DevMenu,
     world: &World,
-    lighting: &mut LightingSwitches,
+    (lighting, models): (&mut LightingSwitches, &mut ModelViewer),
     body: f32,
     out: &mut Vec<Command>,
 ) {
@@ -355,6 +358,7 @@ fn menu_body(
             Tab::Items => items_tab(ui, menu, world, out),
             Tab::World => {
                 lighting_switches(ui, lighting);
+                model_viewer(ui, models);
                 world_tab(ui, menu, world, out);
             }
             Tab::Quests => quests_tab(ui, world, out),

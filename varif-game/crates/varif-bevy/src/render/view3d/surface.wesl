@@ -1,9 +1,9 @@
 // The palette pixel base under Bevy's lighting (Lighting System Spec B1;
-// Terrain & Biome Texture Pipeline, Palette v2.4).
+// Terrain & Biome Texture Pipeline, Palette v2.5).
 //
 // `PixelBase` extends Bevy's StandardMaterial. Each vertex carries its palette
-// ramp, base step, surface material id and packed (flags | (tex_layer << 8))
-// in vertex colour (r = ramp, g = base_step, b = material_id, a = packed_w).
+// ramp, base step, surface material id and packed
+// (flags | (tex_layer << 8) | (material << 16)) in vertex colour (r = ramp, g = base_step, b = material_id, a = packed_w).
 //
 // When `tex_layer > 0` (1-based index into the 2D texture arrays), the shader
 // computes floating-origin-anchored world-space UVs (horizontal on ground tops,
@@ -19,6 +19,7 @@
 
 import bevy_pbr::render::forward_io::{FragmentOutput, VertexOutput};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
+import bevy_pbr::render::pbr_lighting::{EnvBRDFApprox, F_AB};
 import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing};
 
 struct PixelBaseUniform {
@@ -34,8 +35,9 @@ struct PixelBaseUniform {
     glint: vec4<u32>,
     // xyz = the camera's position in the view's floating-origin metres.
     eye: vec4<f32>,
-    // Each kind of surface's roughness, metallic and reflectance.
-    finishes: array<vec4<f32>, 11>,
+    // The roughness, metallic and reflectance of each kind of surface, then
+    // of each material.
+    finishes: array<vec4<f32>, 17>,
     // The cloud deck's shadows (step H1). xy: added to a texel from the
     // view's origin, the deck's texel its light comes through; z: its seed's
     // bits.
@@ -50,6 +52,9 @@ struct PixelBaseUniform {
     // The woods painted on the far terrain. x, y: how far off they begin to
     // show and are all there; z: the angle a canvas pixel covers, in radians.
     woods: vec4<f32>,
+    // What metal mirrors: the sky overhead, the sky at the horizon and the
+    // ground, each less the flat ambient light it stands in for.
+    mirrored: array<vec4<f32>, 3>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
@@ -74,6 +79,12 @@ const VIEW_ALBEDO: u32 = 1u;
 
 const FLAG_GROUND_NOISE: u32 = 1u;
 const FLAG_SHADE_STEP: u32 = 2u;
+// A model made in Blender: its colours, finish and glow are its own
+// textures', not the palette's ramps and the finishes.
+const FLAG_OWN_LOOK: u32 = 8u;
+// How far up the zenith's colour is reached: the sine of SKY_TOP in
+// effects.wesl.
+const MIRROR_TOP: f32 = 0.8660254;
 
 // How far either side of the far horizon's edge its shadow fades, as the sun
 // clearance's tangent: a little more than the sun is wide. PLACEHOLDER.
@@ -131,6 +142,9 @@ const BUILDING_BASE: u32 = 1024u;
 const BUILDING_ROW: u32 = 9u;
 const PROP_BASE: u32 = 65024u;
 const PROP_ROW: u32 = 10u;
+// The first material's row. A vertex's material counts from 1; 0 is none.
+const MATERIAL_ROW: u32 = 11u;
+const MATERIAL_COUNT: u32 = 6u;
 
 fn finish_row(surface_id: u32) -> u32 {
     if surface_id >= PROP_BASE {
@@ -412,6 +426,14 @@ fn woods_at(position: vec3<f32>, normal: vec3<f32>, cover: vec2<f32>, leaf: u32)
 
 // --- End of the painted woods. ---
 
+// What metal mirrors along `way`, less the flat ambient light: the sky or the
+// ground, blurred together at the horizon by how rough the metal is.
+fn mirrored_light(way: vec3<f32>, roughness: f32) -> vec3<f32> {
+    let low = 1.0 - clamp(way.y / MIRROR_TOP, 0.0, 1.0);
+    let sky = mix(surface.mirrored[0].rgb, surface.mirrored[1].rgb, low * low * low);
+    return mix(surface.mirrored[2].rgb, sky, smoothstep(-roughness, roughness, way.y));
+}
+
 // The flat palette swatch colour of the surface at `in` (fallback path).
 fn pixel_base(in: VertexOutput, surf_flags: u32) -> vec3<f32> {
 @if(VERTEX_COLORS)
@@ -484,6 +506,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let raw_w = 0u;
     let surf_flags = raw_w & 0xffu;
     let tex_layer_plus_1 = (raw_w >> 8u) & 0xffu;
+    let made_of = min(raw_w >> 16u, MATERIAL_COUNT);
+    let own_look = (surf_flags & FLAG_OWN_LOOK) != 0u;
 
     let active_layers = u32(round(surface.tex_params.z));
     let has_texture = tex_layer_plus_1 > 0u && (tex_layer_plus_1 - 1u) < active_layers;
@@ -517,12 +541,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         base_rgb = pixel_base(in, surf_flags);
     }
 
+    // Bevy tints the base colour by the vertex colour, which here holds the
+    // palette numbers, so it is made white.
+    var untinted = in;
+@if(VERTEX_COLORS)
+    untinted.color = vec4<f32>(1.0);
+    var pbr_input = pbr_input_from_standard_material(untinted, is_front);
+    if own_look {
+        base_rgb = pbr_input.material.base_color.rgb;
+    }
+
 @if(VERTEX_UVS_A)
     let cover = in.uv;
 @else
     let cover = vec2<f32>(0.0);
 @if(VERTEX_UVS_B)
-    let leaf = u32(round(in.uv_b.y));
+    let leaf = select(u32(round(in.uv_b.y)), 0u, own_look);
 @else
     let leaf = 0u;
     let woods = woods_at(in.world_position.xyz, normalize(in.world_normal), cover, leaf);
@@ -534,16 +568,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         return out;
     }
 
-    // Bevy tints the base colour by the vertex colour, which here holds the
-    // palette numbers, so the base colour replaces it afterwards.
-    var pbr_input = pbr_input_from_standard_material(in, is_front);
 @if(VERTEX_COLORS)
     let surface_id = u32(round(in.color.z));
 @else
     let surface_id = 0u;
-    let finish = surface.finishes[finish_row(surface_id)];
+    // What it is made of decides its finish, or else the kind of surface.
+    var row = finish_row(surface_id);
+    if made_of > 0u {
+        row = MATERIAL_ROW + made_of - 1u;
+    }
+    let finish = surface.finishes[row];
 
-    if has_texture {
+    if own_look {
+        pbr_input.material.perceptual_roughness =
+            max(pbr_input.material.perceptual_roughness, surface.tex_params.y);
+    } else if has_texture {
         let macro_mul = 1.0 + macro_variation(in.world_position.xyz) * surface.tex_params.x;
         let shaded_rgb = clamp(base_rgb * macro_mul, vec3<f32>(0.0), vec3<f32>(1.0));
         pbr_input.material.base_color = vec4<f32>(shaded_rgb, 1.0);
@@ -560,12 +599,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr_input.material.perceptual_roughness = finish.x;
     }
 
-    pbr_input.material.metallic = finish.y;
-    pbr_input.material.reflectance = vec3<f32>(finish.z);
+    if !own_look {
+        pbr_input.material.metallic = finish.y;
+        pbr_input.material.reflectance = vec3<f32>(finish.z);
+    }
     pbr_input.directional_shadow_factor = cloud_light(in.world_position.xyz) * woods.light;
 @if(VERTEX_UVS_B)
-    pbr_input.directional_shadow_factor *= smoothstep(-FAR_SHADOW_EDGE, FAR_SHADOW_EDGE, in.uv_b.x);
+    pbr_input.directional_shadow_factor *=
+        select(smoothstep(-FAR_SHADOW_EDGE, FAR_SHADOW_EDGE, in.uv_b.x), 1.0, own_look);
     out.color = apply_pbr_lighting(pbr_input);
+    // Bevy lights metal with one flat ambient colour. Mirror the sky and the
+    // ground in its place.
+    let metal = pbr_input.material.metallic;
+    if metal > 0.0 {
+        let rough = pbr_input.material.perceptual_roughness;
+        let facing = max(dot(pbr_input.N, pbr_input.V), 0.0001);
+        let share = EnvBRDFApprox(pbr_input.material.base_color.rgb, F_AB(rough, facing));
+        let light = mirrored_light(reflect(-pbr_input.V, pbr_input.N), rough);
+        let lit = out.color.rgb + metal * share * light;
+        out.color = vec4<f32>(max(lit, vec3<f32>(0.0)), out.color.a);
+    }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }

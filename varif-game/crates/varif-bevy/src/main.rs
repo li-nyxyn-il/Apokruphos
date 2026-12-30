@@ -19,6 +19,10 @@
 //! Add `--trials <folder>` to find what a graphics card draws wrong: it runs
 //! a short capture several times, each drawn another way, and closes.
 //!
+//! Add `--portrait <model> <folder>` to see a model made in Blender in the
+//! game's own light: it keeps a picture of it by day, at golden hour and at
+//! night, and closes. `cargo bevy -- --portrait item_niaviopti out`.
+//!
 //! The web build (`trunk build` in this crate's folder) has no editor and no
 //! files: it plays the data built into the program, and keeps its saves in
 //! the browser ([`varif_bevy::storage`]).
@@ -26,6 +30,7 @@
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 use std::{env, process};
+use varif_bevy::render::minimise_dx12::MinimiseDx12FixPlugin;
 use varif_bevy::render::trial::Trial;
 use varif_bevy::render::view2d::sprite_dx12::SpriteDx12FixPlugin;
 #[cfg(not(target_arch = "wasm32"))]
@@ -39,6 +44,7 @@ fn main() {
         capture,
         trials,
         trial,
+        portrait,
         path,
     } = arguments().unwrap_or_else(fail);
     if let Some(folder) = trials {
@@ -49,6 +55,7 @@ fn main() {
     app.add_plugins(default_plugins(edit, trial.unwrap_or_default()))
         // After Bevy's plugins, so this overwrites the sprite shader they embedded.
         .add_plugins(SpriteDx12FixPlugin)
+        .add_plugins(MinimiseDx12FixPlugin)
         .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.06)));
     // Desktop window / taskbar icon (Ecumenci Golden Tree). No-op on the web.
     #[cfg(not(target_arch = "wasm32"))]
@@ -57,6 +64,8 @@ fn main() {
         open_editor(&mut app, &path);
     } else if let Some(folder) = capture {
         capture_view(&mut app, &path, &folder, trial);
+    } else if let Some((model, folder)) = portrait {
+        take_the_portrait(&mut app, &path, &model, &folder);
     } else {
         app.add_plugins(VarifGamePlugins { view })
             .insert_world(game_world(&path));
@@ -78,6 +87,8 @@ struct Arguments {
     trials: Option<String>,
     /// `--trial <name>`: capture the short paths, drawn this way.
     trial: Option<Trial>,
+    /// `--portrait <model> <folder>`: take pictures of a model and close.
+    portrait: Option<(String, String)>,
     /// The data path, or the default.
     path: String,
 }
@@ -88,6 +99,7 @@ fn arguments() -> Result<Arguments, String> {
     let mut capture = None;
     let mut trials = None;
     let mut trial = None;
+    let mut portrait = None;
     let mut path = None;
     let mut args = env::args().skip(1);
     while let Some(argument) = args.next() {
@@ -106,6 +118,12 @@ fn arguments() -> Result<Arguments, String> {
         } else if argument == "--trial" {
             let name = args.next().unwrap_or_default();
             trial = Some(Trial::from_name(&name).ok_or(format!("There is no trial \"{name}\"."))?);
+        } else if argument == "--portrait" {
+            let mut next = || args.next().filter(|next| !next.starts_with("--"));
+            let (Some(model), Some(folder)) = (next(), next()) else {
+                return Err("--portrait takes a model and a folder to write to.".to_string());
+            };
+            portrait = Some((model, folder));
         } else if path.is_none() {
             path = Some(argument);
         }
@@ -116,6 +134,7 @@ fn arguments() -> Result<Arguments, String> {
         capture,
         trials,
         trial,
+        portrait,
         path: path.unwrap_or_else(|| DEFAULT_DATA.to_string()),
     })
 }
@@ -191,6 +210,23 @@ fn capture_view(app: &mut App, path: &str, folder: &str, trial: Option<Trial>) {
 #[cfg(target_arch = "wasm32")]
 fn capture_view(_app: &mut App, _path: &str, _folder: &str, _trial: Option<Trial>) {
     fail::<()>("This build has no capture.".to_string());
+}
+
+/// Takes pictures of a model in the 3D view, in place of the game.
+#[cfg(not(target_arch = "wasm32"))]
+fn take_the_portrait(app: &mut App, path: &str, model: &str, folder: &str) {
+    use varif_bevy::render::view3d::capture::{hold_still, portrait::PortraitPlugin};
+    let mut world = game_world(path);
+    hold_still(&mut world);
+    app.add_plugins(VarifGamePlugins { view: View::ThreeD })
+        .add_plugins(PortraitPlugin::new(model, folder).unwrap_or_else(fail))
+        .insert_world(world);
+}
+
+/// The web has no files to write.
+#[cfg(target_arch = "wasm32")]
+fn take_the_portrait(_app: &mut App, _path: &str, _model: &str, _folder: &str) {
+    fail::<()>("This build takes no pictures.".to_string());
 }
 
 /// Runs this program once for each trial, into a folder of its own, because
