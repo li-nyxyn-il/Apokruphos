@@ -326,6 +326,11 @@ pub struct Biome {
     /// height and slope. Left out of the file when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mountain: bool,
+    /// The height above sea level, in metres, from which wraiths walk in this
+    /// biome. A biome whose lowest ground is already high sets its own; left
+    /// out, it is [`crate::combat::MOUNTAIN_ELEVATION`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wraiths_from: Option<u32>,
 }
 
 /// One overlay, such as farmland, and its colour on the overlay map, which is
@@ -412,6 +417,14 @@ impl BiomeTable {
             colours.push(colour);
         }
         Ok(colours)
+    }
+
+    /// The height in metres from which wraiths walk in the biome at this
+    /// place in the table.
+    pub fn wraiths_from(&self, biome: Option<usize>) -> u32 {
+        biome
+            .and_then(|b| self.biomes.get(b)?.wraiths_from)
+            .unwrap_or(crate::combat::MOUNTAIN_ELEVATION)
     }
 
     /// The biome with this key, and its place in the table.

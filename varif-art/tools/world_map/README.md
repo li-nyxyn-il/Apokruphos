@@ -29,6 +29,18 @@ blender -b varif-art/terrain/varif_world.blend --python varif-art/tools/world_ma
 
 Both game files are 16-bit grey, linear, black at sea level and white at 8,000 m. Nothing is put into the game for you: copy the PNG and its `.ron` over `height.png` and `height.ron` in `varif-game/data/world/maps/`. The game needs the height and biome maps to cover the same rectangle, so use `slice` until there is a biome map of the whole world.
 
+## The finer pass from the falls to Atzhaim
+
+`finer_pass.py` lays finer detail (canyons, the falls, valley floors, gullies and a climbable line over the tallest peak) over an exported height map, and paints the temporary biome map to match. It needs numpy, scipy, pillow and numba, and about a minute.
+
+```
+python3 varif-art/tools/world_map/finer_pass.py <data folder> varif-art/tools/world_map/finer_pass_river.json <new folder>
+```
+
+Give it a data folder whose `height.png` has **not** had the pass yet: a second pass on top of the first is wrong. It writes `height.png` and `biome.png` to the new folder and never touches the originals. Copy both into `varif-game/data/world/maps/`. The map before the pass is in git, in the commit before the one that added this file.
+
+`finer_pass_river.json` is the Yhl'vyn traced from the drawn map, from Atzh Lake to Sthepenhall. The numbers that shape the ground stand together near the top of the script.
+
 ## Starting again
 
 ```
