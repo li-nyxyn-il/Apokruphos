@@ -5,9 +5,9 @@
 
 use std::collections::BTreeMap;
 use varif_core::combat::{
-    plan_side, preview, trace, zone, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant,
-    DamageKind, Fight, FightGrid, Move, Order, Plan, Prediction, RangeBand, ReasonTag, Side,
-    Weapon,
+    follow_through, plan_side, preview, trace, zone, ActorKey, AiProfile, Archetype, Cell,
+    CombatEvent, Combatant, DamageKind, Fight, FightGrid, Move, Order, Plan, Prediction, RangeBand,
+    ReasonTag, Side, Weapon,
 };
 
 const A: ActorKey = ActorKey(1);
@@ -22,6 +22,7 @@ const SWORD: Weapon = Weapon {
     reach: RangeBand::Engaged,
     kind: DamageKind::Cut,
     class: varif_core::combat::WeaponClass::Blade,
+    hit: 0,
 };
 
 const BOW: Weapon = Weapon {
@@ -30,6 +31,7 @@ const BOW: Weapon = Weapon {
     reach: RangeBand::Far,
     kind: DamageKind::Pierce,
     class: varif_core::combat::WeaponClass::Bow,
+    hit: 0,
 };
 
 fn fighter(key: ActorKey, side: u8, x: i32, y: i32) -> Combatant {
@@ -431,7 +433,7 @@ fn planned_fights_end() {
 
 #[test]
 fn the_preview_says_which_order_runs_on_each_sub_step() {
-    let fight = Fight::new(0, 1, field(), [fighter(A, 0, 2, 4), fighter(B, 1, 9, 4)]);
+    let fight = Fight::new(0, 1, field(), [fighter(A, 0, 2, 4), fighter(B, 1, 5, 4)]);
     let orders = [
         Order::Defend,
         Order::MoveToTile {
@@ -444,12 +446,53 @@ fn the_preview_says_which_order_runs_on_each_sub_step() {
     ];
     let shown = preview(&fight, A, &orders).unwrap();
     // Defend, two steps of the move, the move handing over, then the
-    // strike's windup and landing; nothing is left for sub-step 6.
+    // strike's windup and landing, and the start of a second that the
+    // round has no room for.
     assert_eq!(
         shown.running[1..],
-        [Some(0), Some(1), Some(1), Some(2), Some(2), None]
+        [Some(0), Some(1), Some(1), Some(2), Some(2), Some(2)]
     );
     assert_eq!(shown.cells[6], Cell::new(4, 4));
     assert_eq!(shown.landings, vec![5]);
     assert!(preview(&fight, ActorKey(99), &orders).is_none());
+}
+
+/// One order to strike is a round of strikes, unless another comes after it:
+/// a fighter given one tap used to swing once in six seconds.
+#[test]
+fn a_fighter_told_to_strike_goes_on_striking() {
+    let strike = Order::Attack {
+        target: B,
+        heavy: false,
+    };
+    let near = Order::MoveToActor {
+        target: B,
+        band: RangeBand::Engaged,
+    };
+    let stay = Order::MoveToTile {
+        cell: Cell::new(2, 4),
+    };
+    for (foe_x, orders, lands) in [
+        (3, vec![strike], vec![2, 4, 6]),
+        (5, vec![near, strike], vec![4, 6]),
+        (3, vec![Order::Defend, strike], vec![3, 5]),
+        (3, vec![strike, Order::Hold], vec![2]),
+        (3, vec![strike, stay], vec![2]),
+    ] {
+        let mut fight = Fight::new(
+            0,
+            1,
+            field(),
+            [fighter(A, 0, 2, 4), fighter(B, 1, foe_x, 4)],
+        );
+        fight.fighters.get_mut(&B).unwrap().health = 900;
+        let shown = preview(&fight, A, &orders).unwrap();
+        assert_eq!(shown.landings, lands, "{orders:?}");
+        let last = shown.running.iter().flatten().max().unwrap();
+        assert!(usize::from(*last) < orders.len(), "{orders:?}");
+        let orders = follow_through(fight.fighter(A).unwrap(), &orders);
+        let events = round(&mut fight, BTreeMap::from([(A, Plan::of(orders))]));
+        let struck = |e: &&CombatEvent| matches!(e, CombatEvent::AttackResolved { .. });
+        assert_eq!(events.iter().filter(struck).count(), lands.len());
+    }
 }

@@ -28,14 +28,15 @@ pub const SIM_ARCHETYPES: [Archetype; 8] = [
     Archetype::Anchor,
 ];
 
-/// PLACEHOLDER: everyone in the sim fights with the same sword, so only the
-/// archetypes differ.
+/// PLACEHOLDER: everyone in the sim fights with the common sword of
+/// `data/trade.ron`, so only the archetypes differ.
 const SIM_SWORD: Weapon = Weapon {
     min: 10,
     max: 20,
     reach: RangeBand::Engaged,
     kind: DamageKind::Cut,
     class: super::WeaponClass::Blade,
+    hit: 10,
 };
 
 /// Plays one round with the planner on every side still standing, the way

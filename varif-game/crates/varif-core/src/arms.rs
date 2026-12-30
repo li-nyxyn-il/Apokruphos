@@ -1,8 +1,15 @@
-//! Who carries which weapon.
+//! Who carries which weapon, and how weapons wear.
 //!
 //! The weapons themselves are goods like any other, in `data/trade.ron`: an
-//! item with an [`EffectPayload::Weapon`] that fits a hand. `data/arms.ron`
-//! says who goes about with one. It is built into the game and never saved.
+//! item with an [`EffectPayload::Weapon`] that fits a hand. Those that share
+//! an [`arm`](crate::trade::Good::arm) are the tiers of one kind, told apart
+//! by their [`Rarity`]: the rarer hits harder, lasts longer and costs more.
+//! `data/arms.ron` says who goes about with which kind and how rarely it is a
+//! good one. It is built into the game and never saved.
+//!
+//! Every hit a weapon lands takes one off its [`Item::durability`]. At none
+//! it is worn out: it stays in the hand but does half the damage
+//! ([`Weapon::worn_out`]), and no merchant wants it.
 //!
 //! Nobody's file has to list their weapon. Someone with no weapon in hand
 //! takes up theirs when a fight with them begins, or when they first join
@@ -11,16 +18,17 @@
 //! an old save, or whom nobody has armed, fight as someone of their calling
 //! would.
 
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::character::{EffectKind, EffectPayload, EquipSlot, Equipped, Item};
-use crate::combat::{ActorKey, Weapon};
+use crate::character::{EffectKind, EffectPayload, EquipSlot, Equipped, Item, Rarity};
+use crate::combat::{ActiveFight, ActorKey, Weapon};
 use crate::faction::{FactionId, RoleId};
 use crate::ids::PersonId;
 use crate::rng::{derive, DOMAIN_ARMS};
-use crate::trade::trade_book;
+use crate::trade::{trade_book, Good};
 use crate::world::World;
 
 /// The file, beside `trade.ron` in the data folder.
@@ -46,14 +54,31 @@ pub enum Who {
 #[serde(deny_unknown_fields)]
 pub struct Carried {
     pub who: Who,
-    /// Keys of goods. One of them is drawn for each person.
+    /// Kinds of weapon ([`Good::arm`]). One of them is drawn for each person.
     pub arms: Vec<String>,
+    /// How rare theirs is, when it is not as [`Arms::tiers`] has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiers: Option<Tiers>,
+}
+
+/// How many times in 100 a weapon someone carries is of each rarity.
+pub type Tiers = BTreeMap<Rarity, u32>;
+
+/// Every weapon of this kind, the commonest first.
+pub fn tiers_of(kind: &str) -> Vec<&'static Good> {
+    let goods = trade_book().goods.iter();
+    let mut tiers: Vec<_> = goods
+        .filter(|good| good.arm.as_deref() == Some(kind))
+        .collect();
+    tiers.sort_by_key(|good| good.item.rarity);
+    tiers
 }
 
 /// The whole of `data/arms.ron`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Arms {
+    pub tiers: Tiers,
     /// The first line that fits a person is theirs.
     pub carried: Vec<Carried>,
 }
@@ -88,6 +113,28 @@ impl Arms {
             if weapon.min == 0 || weapon.min > weapon.max {
                 problems.push(format!("the weapon \"{key}\" has no such damage"));
             }
+            if let Some(kind) = &good.arm {
+                let same = tiers_of(kind);
+                let next = same
+                    .iter()
+                    .find(|other| other.key != *key && other.item.rarity >= good.item.rarity);
+                if let Some(next) = next {
+                    let better = |of: fn(&Item) -> u32| of(&next.item) > of(&good.item);
+                    let harder = |item: &Item| item.weapon().map_or(0, |w| w.min + w.max);
+                    if !(better(harder) && better(|i| i.durability) && better(|i| i.value)) {
+                        problems.push(format!(
+                            "\"{}\" is no better than \"{key}\", which is not as rare",
+                            next.key
+                        ));
+                    }
+                }
+            }
+        }
+        let shares = self.carried.iter().filter_map(|line| line.tiers.as_ref());
+        for tiers in shares.chain([&self.tiers]) {
+            if tiers.values().sum::<u32>() != 100 {
+                problems.push(format!("{tiers:?} does not come to 100"));
+            }
         }
         for line in &self.carried {
             let who = &line.who;
@@ -95,8 +142,10 @@ impl Arms {
                 problems.push(format!("{who:?} is given nothing to carry"));
             }
             for key in &line.arms {
-                let good = trade_book().good(key);
-                if good.and_then(|good| good.item.weapon()).is_none() {
+                if !tiers_of(key)
+                    .iter()
+                    .any(|good| good.item.weapon().is_some())
+                {
                     problems.push(format!("{who:?} carries \"{key}\", which is no weapon"));
                 }
             }
@@ -120,7 +169,13 @@ impl Arms {
             let worn = sheet.equipped.iter().map(|worn| &worn.item);
             for item in sheet.inventory.iter().chain(worn) {
                 let good = weapon_named(item);
-                if good.is_some_and(|good| good.effects != item.effects) {
+                let same = |good: &Item| {
+                    Item {
+                        count: item.count,
+                        ..good.clone()
+                    } == *item
+                };
+                if good.is_some_and(|good| !same(good)) {
                     problems.push(format!(
                         "the {} of \"{}\" is not the one in trade.ron",
                         item.name, person.key
@@ -131,6 +186,16 @@ impl Arms {
         problems
     }
 }
+
+/// What the weapons that went when the tiers came were called, and what each
+/// is now.
+const OLD_NAMES: [(&str, &str); 5] = [
+    ("Hatchet", "Crude Axe"),
+    ("Hunting Spear", "Crude Spear"),
+    ("War Spear", "Spear"),
+    ("Hunting Bow", "Short Bow"),
+    ("War Bow", "Long Bow"),
+];
 
 fn words_of(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric())
@@ -152,6 +217,28 @@ impl Item {
                 (EffectKind::Equipment, EffectPayload::Weapon(weapon)) => Some(*weapon),
                 _ => None,
             })
+            .map(|weapon| match self.durability {
+                0 => weapon.worn_out(),
+                _ => weapon,
+            })
+    }
+
+    /// The hits it can still land before it is worn out and how many it
+    /// could when it was new, when it is a weapon that wears.
+    pub fn condition(&self) -> Option<(u32, u32)> {
+        let full = weapon_named(self)?.durability;
+        Some((self.durability.min(full), full))
+    }
+
+    /// What a screen says of it as a weapon: "Notable. Blade, 13 to 25
+    /// damage, +10 to hit. 240 of 240 hits left". `None` for anything else.
+    pub fn weapon_words(&self) -> Option<String> {
+        let words = format!("{}. {}", self.rarity.name(), self.weapon()?.words());
+        Some(match self.condition() {
+            None => words,
+            Some((0, _)) => format!("{words}. Worn out"),
+            Some((left, full)) => format!("{words}. {left} of {full} hits left"),
+        })
     }
 }
 
@@ -170,13 +257,24 @@ impl World {
             Who::Words(any) => words_of(&words).any(|word| any.iter().any(|w| w == word)),
         };
         let line = arms().carried.iter().find(|line| fits(&line.who))?;
-        let draw = derive(
-            self.game_seed(),
-            DOMAIN_ARMS,
-            &[ActorKey::person(&person.key).0],
-        );
-        let nth = draw.checked_rem(line.arms.len() as u64)?;
-        Some(trade_book().good(&line.arms[nth as usize])?.item.clone())
+        let who = ActorKey::person(&person.key).0;
+        let draw =
+            |keys: &[u64], of: u64| derive(self.game_seed(), DOMAIN_ARMS, keys).checked_rem(of);
+        let nth = draw(&[who], line.arms.len() as u64)?;
+        let goods = tiers_of(&line.arms[nth as usize]);
+        let tiers = line.tiers.as_ref().unwrap_or(&arms().tiers);
+        let mut nth = draw(&[who, 1], tiers.values().copied().map(u64::from).sum())?;
+        let rarity = tiers.iter().find_map(|(rarity, share)| {
+            let share = u64::from(*share);
+            if nth < share {
+                return Some(*rarity);
+            }
+            nth -= share;
+            None
+        })?;
+        // The best there is that is no rarer than that.
+        let good = goods.iter().rev().find(|good| good.item.rarity <= rarity);
+        Some(good.or(goods.first())?.item.clone())
     }
 
     /// Puts their usual weapon in the hand of someone who has none in
@@ -201,18 +299,55 @@ impl World {
         }
     }
 
-    /// The Trail Staff and Trail Knife of a save from before weapons had
-    /// numbers get theirs.
-    pub(crate) fn give_old_weapons_their_numbers(&mut self) {
-        for sheet in self.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
+    /// Writes what is left of the weapon each fighter in `fight` holds to
+    /// the item in their hand.
+    pub(crate) fn wear_weapons(&mut self, active: &ActiveFight) {
+        for fighter in active.fight.fighters.values() {
+            let (Some(left), Some(id)) = (fighter.weapon_left, active.person_of(fighter.key))
+            else {
+                continue;
+            };
+            let Some(sheet) = self.people[id.index()].sheet.as_mut() else {
+                continue;
+            };
+            let held = HANDS.iter().find_map(|hand| {
+                let of = |worn: &Equipped| worn.slot == *hand && worn.item.weapon().is_some();
+                sheet.equipped.iter().position(of)
+            });
+            if let Some(held) = held {
+                sheet.equipped[held].item.durability = left;
+            }
+        }
+    }
+
+    /// Weapons in a save from before they had tiers become today's, unworn:
+    /// the five that were only ever stand-ins as the nearest of the new.
+    pub(crate) fn renew_old_weapons(&mut self) {
+        if std::mem::replace(&mut self.weapons_wear, true) {
+            return;
+        }
+        let sheets = self.people.iter_mut().filter_map(|p| p.sheet.as_mut());
+        let held = sheets.flat_map(|sheet| {
             let worn = sheet.equipped.iter_mut().map(|worn| &mut worn.item);
-            for item in sheet.inventory.iter_mut().chain(worn) {
-                if !item.effects.is_empty() {
-                    continue;
-                }
-                if let Some(good) = weapon_named(item) {
-                    item.effects = good.effects.clone();
-                }
+            sheet.inventory.iter_mut().chain(worn)
+        });
+        let cargo = self.wagons.iter_mut().flat_map(|wagon| &mut wagon.cargo);
+        let stores = self
+            .standing_camp
+            .iter_mut()
+            .flat_map(|camp| &mut camp.stores);
+        let taken = self.captivity.iter_mut().flat_map(|held| &mut held.taken);
+        let taken = taken.map(|taken| &mut taken.item);
+        for item in held.chain(cargo).chain(stores).chain(taken) {
+            let now = OLD_NAMES.iter().find(|(old, _)| *old == item.name);
+            if let Some((_, now)) = now {
+                item.name = now.to_string();
+            }
+            if let Some(good) = weapon_named(item) {
+                *item = Item {
+                    count: item.count,
+                    ..good.clone()
+                };
             }
         }
     }

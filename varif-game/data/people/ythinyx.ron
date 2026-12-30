@@ -42,7 +42,7 @@
         equipped: [
             (
                 slot: MainHand,
-                item: (name: "Hunting Spear", type: Goods, weight: 3, value: 40, count: 1, durability: 1, rarity: Basic, slot: Some(MainHand), effects: [(kind: Equipment, payload: Weapon((min: 8, max: 15, reach: Engaged, kind: Pierce, class: Spear)))]),
+                item: (name: "Crude Spear", type: Goods, weight: 4, value: 40, count: 1, durability: 60, rarity: Basic, slot: Some(MainHand), effects: [(kind: Equipment, payload: Weapon((min: 9, max: 14, reach: Engaged, kind: Pierce, class: Spear, hit: 10)))]),
             ),
         ],
         inventory: [

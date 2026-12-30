@@ -27,6 +27,7 @@ const CLUB: Weapon = Weapon {
     reach: RangeBand::Engaged,
     kind: DamageKind::Blunt,
     class: varif_core::combat::WeaponClass::Brawl,
+    hit: 0,
 };
 
 // ---- the world -----------------------------------------------------------------

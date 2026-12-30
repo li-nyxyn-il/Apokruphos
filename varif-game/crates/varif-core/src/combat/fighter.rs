@@ -66,6 +66,10 @@ pub struct Weapon {
     pub kind: DamageKind,
     #[serde(default, skip_serializing_if = "WeaponClass::is_brawl")]
     pub class: WeaponClass,
+    /// Added to the wielder's chance to hit, out of 100 (combat spec 4.10,
+    /// `weapon_accuracy`).
+    #[serde(default, skip_serializing_if = "no_rank")]
+    pub hit: u32,
 }
 
 impl Weapon {
@@ -76,13 +80,29 @@ impl Weapon {
         reach: RangeBand::Engaged,
         kind: DamageKind::Blunt,
         class: WeaponClass::Brawl,
+        hit: 0,
     };
 
-    /// What a screen says of it: "Blade, 10 to 20 damage".
+    /// What a screen says of it: "Blade, 10 to 20 damage, +10 to hit".
     pub fn words(&self) -> String {
+        let hit = match self.hit {
+            0 => String::new(),
+            hit => format!(", +{hit} to hit"),
+        };
         let far = if self.is_ranged() { ", from afar" } else { "" };
         let skill = self.class.skill().name();
-        format!("{skill}, {} to {} damage{far}", self.min, self.max)
+        format!("{skill}, {} to {} damage{hit}{far}", self.min, self.max)
+    }
+
+    /// The same weapon worn out: half the damage and no surer than bare
+    /// hands. PLACEHOLDER.
+    pub fn worn_out(self) -> Weapon {
+        Weapon {
+            min: (self.min / 2).max(1),
+            max: (self.max / 2).max(1),
+            hit: 0,
+            ..self
+        }
     }
 
     pub fn is_ranged(&self) -> bool {
@@ -260,6 +280,11 @@ pub struct Combatant {
     /// Vitality added on top of `floor(sqrt(health * fatigue))` by effects.
     pub vitality_bonus: u32,
     pub weapon: Weapon,
+    /// Hits the weapon still has in it before it is worn out
+    /// ([`Item::condition`]). `None` for one that never wears: bare hands,
+    /// claws, and whatever is no good in `data/trade.ron`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_left: Option<u32>,
     /// Flat damage taken off each hit, from worn armour.
     pub armour: u32,
     /// Size class, for who keeps a contested cell. 1 for a person. Larger
@@ -344,6 +369,7 @@ impl Combatant {
             level: crate::BASE_LEVEL,
             vitality_bonus: 0,
             weapon: Weapon::FISTS,
+            weapon_left: None,
             armour: 0,
             size: 1,
             wounds: Vec::new(),
@@ -369,11 +395,11 @@ impl Combatant {
     /// else bare hands; armour adds every worn armour effect.
     pub fn from_sheet(key: ActorKey, side: Side, cell: Cell, sheet: &Character) -> Combatant {
         let health = sheet.effective_health();
-        let weapon = HANDS
+        let held = HANDS
             .into_iter()
             .filter_map(|slot| sheet.in_slot(slot))
-            .find_map(Item::weapon)
-            .unwrap_or(Weapon::FISTS);
+            .find(|item| item.weapon().is_some());
+        let weapon = held.and_then(Item::weapon).unwrap_or(Weapon::FISTS);
         let armour = sheet
             .equipped
             .iter()
@@ -409,6 +435,7 @@ impl Combatant {
             level: sheet.level,
             vitality_bonus: sheet.vitality().saturating_sub(floor),
             weapon,
+            weapon_left: held.and_then(Item::condition).map(|(left, _)| left),
             armour,
             size: 1,
             wounds: Vec::new(),
@@ -427,6 +454,20 @@ impl Combatant {
             drain_spared: 0,
             spared_carry: 0,
         }
+    }
+
+    /// Takes one hit off what the weapon in hand has left. True when that
+    /// was the last of it, and from then on it strikes worn out.
+    pub(crate) fn wear_weapon(&mut self) -> bool {
+        let Some(left) = self.weapon_left.filter(|left| *left > 0) else {
+            return false;
+        };
+        self.weapon_left = Some(left - 1);
+        if left > 1 {
+            return false;
+        }
+        self.weapon = self.weapon.worn_out();
+        true
     }
 
     pub fn is_up(&self) -> bool {
@@ -538,6 +579,7 @@ impl Combatant {
             reach: RangeBand::Engaged,
             kind: def.damage_kind,
             class: WeaponClass::Brawl,
+            hit: 0,
         };
         fighter.armour = def.armour;
         fighter.size = def.size;

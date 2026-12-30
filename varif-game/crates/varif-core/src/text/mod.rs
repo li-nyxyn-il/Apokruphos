@@ -510,6 +510,9 @@ pub fn combat_line(event: &CombatEvent, name: &dyn Fn(ActorKey) -> String) -> Op
         CombatEvent::Dismounted { actor } => {
             format!("{} gets down from the horse.", name(*actor))
         }
+        CombatEvent::WeaponWornOut { actor } => {
+            format!("{}'s weapon is worn out.", name(*actor))
+        }
         CombatEvent::Downed { actor } => format!("{} is down.", name(*actor)),
         CombatEvent::Fled { actor } => format!("{} runs from the fight.", name(*actor)),
         CombatEvent::Yielded { actor } => format!("{} gives up.", name(*actor)),

@@ -345,7 +345,7 @@ fn the_packs_page_arms_the_player_and_a_companion() {
     let player = world.player_id().unwrap();
     let donold = world.person_by_key("donold").unwrap();
     let sheet = world.people[player.index()].sheet.as_mut().unwrap();
-    sheet.carry(trade_book().good("war-spear").unwrap().item.clone());
+    sheet.carry(trade_book().good("spear").unwrap().item.clone());
     let mut app = trade_app(world, 360);
     app.world_mut().write_message(HudAction::Pack);
     run(&mut app, 3);
@@ -356,14 +356,14 @@ fn the_packs_page_arms_the_player_and_a_companion() {
     };
     assert_eq!(held(&app, player), "Trail Staff");
     let hold = |item: &str| TradeButton::Wear(item.into(), EquipSlot::MainHand);
-    press(&mut app, hold("War Spear"));
-    assert_eq!(held(&app, player), "War Spear");
+    press(&mut app, hold("Spear"));
+    assert_eq!(held(&app, player), "Spear");
     press(&mut app, TradeButton::Wearer(donold));
     press(&mut app, hold("Trail Staff"));
     assert_eq!(held(&app, donold), "Trail Staff");
     press(&mut app, TradeButton::TakeOff(EquipSlot::MainHand));
     assert_eq!(held(&app, donold), "");
-    assert_eq!(held(&app, player), "War Spear");
+    assert_eq!(held(&app, player), "Spear");
     let pack = core(&app).party_pack();
     for name in ["Trail Staff", "Sword"] {
         assert!(pack.iter().any(|line| line.name == name), "{name}");

@@ -176,6 +176,12 @@ impl Fight {
                         damage: dealt,
                         struck,
                     });
+                    if hit && !a.drains() {
+                        let a = self.fighters.get_mut(&attacker).expect("attacker");
+                        if a.wear_weapon() {
+                            events.push(CombatEvent::WeaponWornOut { actor: attacker });
+                        }
+                    }
                     if let Some(carry) = spared {
                         let t = self.fighters.get_mut(&target).expect("target");
                         t.spared_carry = carry;
