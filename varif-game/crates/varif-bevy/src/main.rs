@@ -140,7 +140,11 @@ fn arguments() -> Result<Arguments, String> {
 }
 
 fn default_plugins(edit: bool, trial: Trial) -> PluginGroupBuilder {
-    let title = if edit { "Varif editor" } else { "Varif" };
+    let title = if edit {
+        "Apokruphos editor"
+    } else {
+        "Apokruphos"
+    };
     let plugins = DefaultPlugins
         .set(WindowPlugin {
             primary_window: Some(window(title)),

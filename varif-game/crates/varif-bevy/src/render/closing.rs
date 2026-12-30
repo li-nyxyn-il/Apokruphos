@@ -475,8 +475,9 @@ mod tests {
         app
     }
 
-    /// The title offers the saves there are, the newest first, and a tap on
-    /// one goes back to it, past character creation.
+    /// The title offers the saves there are, the newest first, and shows the
+    /// Akstada over that one. A tap on one goes back to it, past character
+    /// creation.
     #[test]
     fn the_title_loads_a_save() {
         let scratch = Scratch::new("title");
@@ -487,7 +488,10 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         let mut app = game(scratch.save());
         send(&mut app, Command::Wait { hours: 2 });
+        let first_night = world(&app).sky.majors().to_vec();
+        app.world_mut().resource_mut::<GameWorld>().0.sky.turn();
         let saved = world(&app).clone();
+        assert_ne!(saved.sky.majors(), first_night);
         app.world_mut().write_message(SaveAction::Save);
         run(&mut app, 2);
 
@@ -499,6 +503,11 @@ mod tests {
                 SaveAction::LoadAuto(Autosave::BeforeFight)
             ]
         );
+        let names: Vec<_> = saved.sky.majors().iter().map(|a| a.name()).collect();
+        let akstada = format!("Akstada: {}", names.join(", "));
+        let ecs = app.world_mut();
+        let mut lines = ecs.query::<&Text2d>();
+        assert!(lines.iter(ecs).any(|line| line.0 == akstada), "{akstada}");
         press(&mut app, SaveAction::Load);
         assert!(*world(&app) == saved);
         let mode = *app.world().resource::<State<Mode>>().get();

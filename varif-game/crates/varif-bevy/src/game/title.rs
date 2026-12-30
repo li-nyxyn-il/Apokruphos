@@ -1,5 +1,5 @@
 //! The title screen: the act's picture, and over it the name of the game,
-//! tonight's Akstada, and the saves there are to go back to. A tap anywhere
+//! the Akstada over the newest save, and the saves there are to go back to. A tap anywhere
 //! else opens character creation ([`crate::render::creation`]).
 //!
 //! Each act has a picture ([`PICTURES`]) and a song of its own (`TitleAct2`
@@ -188,15 +188,19 @@ fn fill_window(
 }
 
 fn show_title(mut commands: Commands, game: Res<GameWorld>, path: Option<Res<SavePath>>) {
-    let saves = path.map(|path| path.kept()).unwrap_or_default();
-    let majors: Vec<&str> = game.0.sky.majors().iter().map(|a| a.name()).collect();
-    let minors: Vec<&str> = game.0.sky.minors().iter().map(|m| m.name()).collect();
+    let saves = path.as_ref().map(|path| path.kept()).unwrap_or_default();
+    // With no save, a new game's first night.
+    let sky = path.and_then(|path| path.latest_sky());
+    let sky = sky.as_ref().unwrap_or(&game.0.sky);
+    let majors: Vec<&str> = sky.majors().iter().map(|a| a.name()).collect();
+    let minors: Vec<&str> = sky.minors().iter().map(|m| m.name()).collect();
     info!("Tonight the Akstada are {}.", majors.join(", "));
     info!("Among the lesser stars: {}.", minors.join(", "));
 
     commands.spawn((
-        Text2d::new("Varif"),
-        TextFont::from_font_size(64.0),
+        Text2d::new("Apokruphos"),
+        // As wide as [`SCREEN_WIDTH`] lets it be.
+        TextFont::from_font_size(56.0),
         TextColor(Color::srgb(0.85, 0.88, 0.95)),
         SHADOW,
         Transform::from_xyz(0.0, 80.0, 0.0),

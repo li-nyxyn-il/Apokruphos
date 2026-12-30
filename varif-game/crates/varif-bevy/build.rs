@@ -3,7 +3,8 @@
 //!    (albedo, OpenGL normal, roughness; `_disp_128.png` is source art only and
 //!    left out of the binary) so desktop and web builds load the exact same
 //!    bytes without needing filesystem access in the browser.
-//! 2. On Windows, embeds the Ecumenci Golden Tree `.ico` into the binary.
+//! 2. On Windows, embeds the Ecumenci Golden Tree `.ico` and the game's name
+//!    into the binary.
 
 use std::path::Path;
 use std::{env, fs};
@@ -25,6 +26,9 @@ fn main() {
 
     let mut resource = winresource::WindowsResource::new();
     resource.set_icon(icon.to_str().expect("icon path is UTF-8"));
+    // What Windows calls the program, which is otherwise the crate's name.
+    resource.set("ProductName", "Apokruphos");
+    resource.set("FileDescription", "Apokruphos");
     if let Err(error) = resource.compile() {
         // Fail the Windows build rather than ship a binary without its icon.
         panic!("Could not embed {}: {error}", icon.display());
