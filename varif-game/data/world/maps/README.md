@@ -54,6 +54,8 @@ this:
    and that `white_metres`. For a whole-world map, `scale` may be left
    out (it is then read from the size) or given as `Some(4)` with offset
    `(0, 0)`.
+   Nothing else needs changing: the web build packs its own smaller copy
+   from this PNG, and stops if a single height differs.
 5. Run `cargo run -- check-data --strict data` from `varif-game/`.
 6. Confirm the peak: load the maps and read `HeightMap::metres` at the
    peak pixel. Then generate the ground there: local relief is at most

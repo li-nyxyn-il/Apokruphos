@@ -79,7 +79,7 @@ The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains 
 - **People and factions:** the full 192 zdy faction hierarchy with Lines, roles and a crime ledger, the governors, prefects and magistrates, an NPC generator that never repeats a name (also in the editor), Sthepenhall's five residents, and townspeople who wander near their posts while they idle.
 - **Tools:** the Bevy editor (people, factions, world, map, schedules, town painter, quests, terrain sculpting, stamps and roads), a dev menu for testing by hand (F1), and an F3 frame-rate readout.
 - **Light and weather:** sun, moon, lanterns and campfires with shadows, clouds, rain and snow, plants by biome, a first-person view, and a capture tool that measures the 3D view.
-- **Web:** the browser build is about a third smaller (13 MB gzipped).
+- **Web:** the browser build is a 21 MB download (gzipped). It carries the height map packed to a third of its size, with every height exact.
 - **Art pipeline:** the locked v2.5 palette (102 colours) and the Python tools in [`varif-art/tools/`](varif-art/tools/). Models made in Blender can be imported and looked at in the game's own light (dev menu, World tab); the first is the saber Niaviopti. None is placed in the world yet, and there are no in-game sprites.
 
 ### Next

@@ -30,3 +30,8 @@ inherits = "release"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+
+# For varif-core's build script, which packs the height map for the web build
+# and is some three times slower at it unoptimised, as build scripts are left.
+[profile.web.package.varif-core]
+opt-level = 3

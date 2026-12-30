@@ -3,7 +3,8 @@
 //!
 //! With the `bundled` feature, also embeds the people and quest files in
 //! `data/people` and `data/quests`, and the terrain edits in
-//! `data/world/edits/heights`, for [`varif_core::bundled`].
+//! `data/world/edits/heights`, for [`varif_core::bundled`]. For the web it
+//! packs `data/world/maps/height.png` too, for a smaller download.
 //!
 //! A browser page has no files to read, so every `*.ron` file in those
 //! folders is written into `people.rs` or `quests.rs` as one expression, a
@@ -11,8 +12,12 @@
 //! constant. Native builds without the feature read those folders when they
 //! start.
 
+use std::io::Cursor;
 use std::path::Path;
 use std::{env, fs};
+
+#[path = "src/packed_heights.rs"]
+mod packed_heights;
 
 fn main() {
     let manifest = env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
@@ -33,6 +38,35 @@ fn main() {
     }
     let maps = Path::new(&manifest).join("../../data/world/maps");
     embed_overlay(&maps, &Path::new(&out).join("overlay.rs"));
+    if env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "wasm32") {
+        pack_height(&maps, &Path::new(&out).join("height.packed"));
+    }
+}
+
+/// Writes `target` as the maps folder's `height.png`, packed, and stops the
+/// build unless every height in it reads back as it was.
+fn pack_height(maps: &Path, target: &Path) {
+    let png = fs::read(maps.join("height.png")).expect("read height.png");
+    let limits = png::Limits { bytes: 1 << 30 };
+    let mut reader = png::Decoder::new_with_limits(Cursor::new(png), limits)
+        .read_info()
+        .expect("height.png is a PNG");
+    let kind = reader.output_color_type();
+    let grey16 = (png::ColorType::Grayscale, png::BitDepth::Sixteen);
+    assert_eq!(kind, grey16, "height.png must be 16-bit greyscale");
+    let size = reader.output_buffer_size().expect("height.png fits");
+    let mut data = vec![0; size];
+    let frame = reader.next_frame(&mut data).expect("height.png reads");
+    let pairs = data.as_chunks::<2>().0;
+    let grey: Vec<u16> = pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect();
+
+    let packed = packed_heights::pack(frame.width, frame.height, &grey);
+    let same = packed_heights::unpack(&packed) == Some((frame.width, frame.height, grey));
+    assert!(
+        same,
+        "the packed height map does not read back as height.png"
+    );
+    fs::write(target, packed).expect("write the packed height map");
 }
 
 /// Writes `target` as the bytes of the maps folder's `overlay.png`, or as
