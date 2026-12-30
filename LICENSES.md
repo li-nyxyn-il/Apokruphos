@@ -27,7 +27,6 @@ This list is a summary. `LICENSE` is what counts.
 
 Everything else in the repository is not under the Apache License, including:
 
-- `varif-master/`: the lore of Varif
 - `varif-art/`, apart from `varif-art/tools/`: art, references, palettes, icons and the script alphabet
 - `varif-game/data/`: people, places, dialogue, quests, maps and other game data
 - `varif-game/assets/`: music and textures, apart from the third-party textures below

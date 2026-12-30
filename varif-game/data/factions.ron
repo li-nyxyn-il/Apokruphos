@@ -13,8 +13,7 @@
 // not in play at present.
 //
 // The Umbara, its Pynumbri, provinces and counties, and the Lines, come from
-// the lore vault (varif-master/Regions/Umbara/Umbara.md, People/Lines) and the
-// Notion Varif Wiki. Role weights, shares and crime kinds are placeholders
+// the lore notes and the Notion Varif Wiki. Role weights, shares and crime kinds are placeholders
 // (ASSUMPTION) to tune.
 //
 // Design: docs/superpowers/specs/2026-12-05-faction-hierarchy-design.md.

@@ -17,15 +17,7 @@ Act 1 is being built first, since it brings in most of the world, characters and
 | Folder | What it holds |
 |---|---|
 | [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions, the world and quests), a command-line rules tester (`varif-cli`), and authoring generators such as the NPC generator (`varif-gen`). See its [README](varif-game/README.md). |
-| [`varif-master/`](varif-master/) | The lore of Varif as an Obsidian vault: the Ecumency, the Phionyx, peoples, regions, cities, eras, and every character grouped by Line. Start at [`Variff Home.md`](varif-master/Variff%20Home.md). |
 | [`varif-art/`](varif-art/) | Visual reference and art pipeline: the style guide and locked v2.4 palette (`style/`), concept art and references (`references/`), mythic item icons (`items/`), the whiteboard script alphabet (`language/`), and Python validation, generation and atlas-packing tools (`tools/`). |
-
-### Key lore documents
-
-- [`Worldbuilding Bible.md`](varif-master/Worldbuilding%20Bible.md): the main reference for the world.
-- [`A Pylgrym's Plight — Collated Whiteboard Notes.md`](varif-master/A%20Pylgrym's%20Plight%20%E2%80%94%20Collated%20Whiteboard%20Notes.md): story notes for the Pylgrymage.
-- [`Dictionary.md`](varif-master/Dictionary.md): Varifian words and their meanings.
-- [`eras/`](varif-master/eras/): ancient times, the Yhlgori conquest, the Audsen dynasty, the Pylgrym's Plight and the reunification wars.
 
 ## Running the game
 
@@ -54,9 +46,9 @@ Every push to `main` that touches `varif-game/` rebuilds it. The [game README](v
 
 A month is 50 days, so a year is 400 days. Other placeholder values, such as travel speeds, encounter chances, combat tuning numbers and the starting cast, are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data. The [game README](varif-game/README.md#placeholders-to-replace) lists them.
 
-## Browsing the lore
+## Browsing the documents
 
-Open the repository root as a vault in [Obsidian](https://obsidian.md). The notes use `[[wikilinks]]`, so links and the graph view work there. GitHub shows the notes as plain Markdown.
+Open the repository root as a vault in [Obsidian](https://obsidian.md). The design documents use `[[wikilinks]]`, so links and the graph view work there. GitHub shows them as plain Markdown.
 
 ## Status
 
