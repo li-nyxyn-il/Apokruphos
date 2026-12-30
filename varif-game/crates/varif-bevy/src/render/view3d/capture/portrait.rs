@@ -110,8 +110,7 @@ fn sit(
     mut sitting: ResMut<Sitting>,
     (mut game, mut shown): (ResMut<GameWorld>, ResMut<ModelShown>),
     (played_on, scene): (PlayedOn, Scene),
-    focus: Option<ResMut<ViewFocus>>,
-    mut rig: ResMut<CameraRig>,
+    (focus, mut rig): (Option<ResMut<ViewFocus>>, ResMut<CameraRig>),
     mut road: Local<Option<Stand>>,
     mut exit: MessageWriter<AppExit>,
 ) {

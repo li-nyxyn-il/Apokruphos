@@ -245,20 +245,31 @@ pub fn shown_at(feet: Vec3, way: Vec3, kind: ModelKind, reach: f32) -> Vec3 {
     feet + way * (SHOWN_BESIDE + reach) + Vec3::Y * up
 }
 
+/// The party's stand-in, where it stands and whether it shows.
+type PartyStandIn<'w, 's> =
+    Query<'w, 's, (&'static Transform, &'static Visibility), (With<PartyModel>, Without<Shown>)>;
+
+/// The shown model, as [`show_the_model`] moves it.
+type ShownModels<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static GameModel,
+        &'static Shown,
+        Option<&'static ModelReady>,
+        &'static mut Transform,
+        &'static mut Visibility,
+    ),
+>;
+
 /// Shows the chosen model beside the party's stand-in, where that shows.
 pub(crate) fn show_the_model(
     mut commands: Commands,
     (list, time, rig): (Res<ModelList>, Res<Time>, Res<CameraRig>),
     mut wanted: ResMut<ModelShown>,
-    party: Query<(&Transform, &Visibility), (With<PartyModel>, Without<Shown>)>,
-    mut shown: Query<(
-        Entity,
-        &GameModel,
-        &Shown,
-        Option<&ModelReady>,
-        &mut Transform,
-        &mut Visibility,
-    )>,
+    party: PartyStandIn,
+    mut shown: ShownModels,
 ) {
     let mut there = false;
     for (entity, model, stands, ready, mut transform, mut visibility) in &mut shown {
