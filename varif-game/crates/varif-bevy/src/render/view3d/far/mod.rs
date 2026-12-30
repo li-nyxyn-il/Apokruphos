@@ -10,8 +10,9 @@
 //!   Each level is centred on the focus, snapped to twice its own spacing,
 //!   so its corners are corners of the next level's grid and every hole is
 //!   exactly the square inside it.
-//! - **Heights.** The core's [`ground_height_coarse`]: the painted height
-//!   and the macro relief, without the local relief. Each level leaves out
+//! - **Heights.** The core's [`varif_core::Stamps::height_coarse`]: the
+//!   painted height and the macro relief, without the local relief, and a
+//!   terraced town's own ground, hills and all. Each level leaves out
 //!   the ridges finer than its spacing, so a level's outer edge takes the
 //!   next level's heights and the two share it exactly. Heights come in
 //!   tiles of [`TILE_VERTICES`]² from a [`HeightCache`], an LRU held to
@@ -261,7 +262,7 @@ type TileKey = (u32, i32, i32);
 
 /// The far terrain's height tiles, least recently used first out.
 ///
-/// A tile `(level, tx, ty)` holds [`ground_height_coarse`] at `level`, in
+/// A tile `(level, tx, ty)` holds [`varif_core::Stamps::height_coarse`] at `level`, in
 /// sub-steps, for the [`TILE_VERTICES`]² cells `((tx · T + a) · 2^level,
 /// (ty · T + b) · 2^level)`. The spec's tiles are `i16`; these are `i32`
 /// sub-steps, since the macro relief's heights in sub-steps pass `i16`.
@@ -345,7 +346,7 @@ fn bake_tile(gen: &WorldGen, (level, tx, ty): TileKey) -> Arc<[i32]> {
         .flat_map(|b| (0..TILE_VERTICES).map(move |a| (a, b)))
         .map(|(a, b)| {
             let cell = WorldCell::new((tx * TILE_VERTICES + a) * s, (ty * TILE_VERTICES + b) * s);
-            ground_height_coarse(gen.seed, &gen.maps, cell, level)
+            gen.stamps.height_coarse(cell, &gen.maps, level)
         })
         .collect()
 }
@@ -366,7 +367,7 @@ fn cached_tile(cache: &Mutex<HeightCache>, gen: &WorldGen, key: TileKey) -> Arc<
     })
 }
 
-/// [`ground_height_coarse`] at `level` for a cell on that level's lattice
+/// [`varif_core::Stamps::height_coarse`] at `level` for a cell on that level's lattice
 /// (both coordinates multiples of 2^`level`), through the cache, with this
 /// build's tiles kept in `memo`.
 fn coarse_height(

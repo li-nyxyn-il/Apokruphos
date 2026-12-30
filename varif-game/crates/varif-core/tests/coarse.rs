@@ -272,7 +272,7 @@ fn the_coarse_heights_are_pinned() {
     assert_eq!(fnv1a(&bytes), PINNED);
 }
 
-const PINNED: u64 = 16_233_480_511_155_094_893;
+const PINNED: u64 = 14_277_194_119_111_656_581;
 
 /// FNV-1a, as the chunk digests use it.
 fn fnv1a(bytes: &[u8]) -> u64 {

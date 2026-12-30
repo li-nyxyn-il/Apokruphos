@@ -11,6 +11,8 @@
 //! The springs then moved the props of two scatter pins, but no cells.
 //! The finer pass between the falls and Atzhaim (December 2026) moved every
 //! pin there; Sthepenhall's and the piedmont's did not change.
+//! Yhlgrym's hyl then went from the map into its town grid, which moved the
+//! five pins at Yhlgrym and no other.
 
 mod common;
 use varif_core::{
@@ -106,7 +108,7 @@ const PINNED_EDITED: [u64; 2] = [0x2CC8_394F_F459_B542, 0x3903_6D6C_4781_7680];
 const PINNED: [u64; 7] = [
     0xA7D0_15F1_0047_0E84,
     0x4D52_3789_620D_EA7E,
-    0xE45C_82FF_A33B_642C,
+    0xBE49_61DA_49AB_6B6C,
     0x973A_074F_62F2_A81D,
     0x394D_4B2B_9AB5_3A93,
     0x3AAF_C6A3_BB33_6DFF,
@@ -139,7 +141,7 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
 
 const PINNED_ROADS: [u64; 3] = [
     0xCEE1_1648_B20D_95C0,
-    0x1E1B_16EC_7B86_A654,
+    0x1FF5_C85C_C3E8_A7AC,
     0x46BD_E96A_DB7A_6D46,
 ];
 
@@ -172,8 +174,8 @@ fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
 const PINNED_STAMPS: [u64; 6] = [
     0xDCEB_AC24_2D91_F1AB,
     0xCC75_5AD8_1916_E127,
-    0x1FE3_B9BC_396B_A4EC,
-    0xE5BF_8529_2C21_2832,
+    0x5862_ECF6_E325_52B1,
+    0xFE17_425B_DF0C_F83F,
     0x03B6_D4C0_8276_0E8B,
     0x03B6_D4C0_8276_0E8B,
 ];
@@ -210,7 +212,7 @@ const PINNED_SCATTER: [u64; 10] = [
     0x33AD_C5AD_7EFC_EC2A,
     0x445A_7EAF_2C2B_9BBE,
     0xF162_9660_213E_4653,
-    0x5D3C_7176_9FAC_DFAC,
+    0x00F7_0856_FE41_596C,
     0x9FAB_73A0_B078_3A27,
     0x22B0_672F_E191_D75D,
     0x23DE_D481_DEDE_B8FC,

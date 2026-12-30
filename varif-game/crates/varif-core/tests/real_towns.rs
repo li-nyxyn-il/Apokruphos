@@ -19,11 +19,18 @@ fn the_towns_are_at_true_scale_and_every_building_is_labelled() {
     let world = real_world();
     // The town, how many metres across and deep, and its buildings besides
     // its houses.
-    let towns = [(
-        "sthepenhall",
-        (880, 736),
-        ["inn", "palace", "stables", "warehouse"].as_slice(),
-    )];
+    let towns = [
+        (
+            "sthepenhall",
+            (880, 736),
+            ["inn", "palace", "stables", "warehouse"].as_slice(),
+        ),
+        (
+            "yhlgrym",
+            (1320, 1320),
+            &["court", "hall", "inn", "krypt", "palace", "stables"],
+        ),
+    ];
     for (key, (across, deep), landmarks) in towns {
         let place = world.place(world.find_place(key).unwrap()).unwrap();
         let grid = place.grid.as_ref().unwrap();

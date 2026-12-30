@@ -3,12 +3,12 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::chunk::BLOCKED;
+use varif_core::chunk::{BLOCKED, SUB_STEPS};
 use varif_core::{
-    gate_exit, generate_chunk, generate_chunk_stamped, ground_height, parse_world_file,
-    stamp_problems, BiomeMap, BiomeTable, Building, ChunkCoord, Ground, HeightMap, MapGrid,
-    RoadNet, Stamp, StampCell, StampMode, StampProblem, Stamps, TownGrid, WorldCell, WorldFile,
-    WorldMaps, APRON, CHUNK_SIZE, GATE_EXIT, ROAD, STAIRS, STAMP, WATER,
+    gate_exit, generate_chunk, generate_chunk_stamped, ground_height, ground_height_coarse,
+    parse_world_file, stamp_problems, BiomeMap, BiomeTable, Building, ChunkCoord, Ground,
+    HeightMap, MapGrid, RoadNet, Stamp, StampCell, StampMode, StampProblem, Stamps, TownGrid,
+    WorldCell, WorldFile, WorldMaps, APRON, CHUNK_SIZE, GATE_EXIT, ROAD, STAIRS, STAMP, WATER,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
@@ -106,8 +106,18 @@ fn a_terraced_stamp_stands_on_a_flat_base_at_the_middle_of_the_ground() {
                 stamp.base + g.height_at(x, y).unwrap(),
                 "({x}, {y})"
             );
+            // From far off the town's own ground shows too.
+            assert_eq!(
+                stamps.height_coarse(cell, &maps, 3),
+                i32::from(stamps.height(cell, &maps)) * SUB_STEPS,
+            );
         }
     }
+    let outside = WorldCell::new(304, 300);
+    assert_eq!(
+        stamps.height_coarse(outside, &maps, 3),
+        ground_height_coarse(5, &maps, outside, 3)
+    );
 }
 
 #[test]

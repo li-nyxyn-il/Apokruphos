@@ -33,8 +33,8 @@
 //! town in the world file wins.
 
 use crate::chunk::{
-    cells_join, generate_chunk_with_heights, ground_height, Chunk, BLOCKED, ROAD, STAIRS, STAMP,
-    WATER,
+    cells_join, generate_chunk_with_heights, ground_height, ground_height_coarse, Chunk, BLOCKED,
+    ROAD, STAIRS, STAMP, SUB_STEPS, WATER,
 };
 use crate::data::WorldFile;
 use crate::maps::WorldMaps;
@@ -350,6 +350,22 @@ impl Stamps {
         match self.cell(cell, maps) {
             Some(StampCell::Footprint { height, .. } | StampCell::Apron { height }) => height,
             None => ground_height(self.seed, cell, maps),
+        }
+    }
+
+    /// The height of a world cell for drawing it from far off, in sixteenths
+    /// of a step ([`crate::chunk::SUB_STEPS`]): a town's own ground where a
+    /// terraced one stands, so that its hills show from outside it, and
+    /// [`ground_height_coarse`] at `lod` everywhere else.
+    pub fn height_coarse(&self, cell: WorldCell, maps: &WorldMaps, lod: u32) -> i32 {
+        let terraced = |stamp: &&Stamp| stamp.mode == StampMode::Terraced;
+        match self
+            .footprint(cell)
+            .filter(terraced)
+            .and_then(|stamp| stamp.cell(cell, || 0))
+        {
+            Some(StampCell::Footprint { height, .. }) => i32::from(height) * SUB_STEPS,
+            _ => ground_height_coarse(self.seed, maps, cell, lod),
         }
     }
 }

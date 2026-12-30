@@ -145,7 +145,7 @@ const ROAD: &str = r#"(
             objective: "Reach the falls, then Yhlgrym.",
             exits: [(trigger: EnteredPlace("falls"), to: "falls")],
         ),
-        (key: "falls", exits: [(trigger: EnteredSite(place: "yhlgrym", site: "gate"), to: "gate")]),
+        (key: "falls", exits: [(trigger: EnteredSite(place: "yhlgrym", site: "west-gate"), to: "gate")]),
         (key: "gate", ending: Some(Succeeded)),
     ],
 )"#;
@@ -472,7 +472,11 @@ const ASK_HEST: &str = r#"(
 fn at_hest(world: &mut World) -> PersonId {
     walk(world, "falls");
     walk(world, "yhlgrym");
-    person(world, "hest")
+    // The road from the falls comes in by the West Gate, and Hest keeps the
+    // North Gate.
+    let hest = person(world, "hest");
+    varif_core::stand_before(world, hest);
+    hest
 }
 
 #[test]
