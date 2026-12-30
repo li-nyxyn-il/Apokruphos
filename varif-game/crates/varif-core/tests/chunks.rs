@@ -1,8 +1,8 @@
 //! The chunk generator (C2 step 29): each chunk's height and biome.
 
 use varif_core::{
-    generate_chunk, ground_height, ground_height_coarse, BiomeMap, BiomeTable, ChunkCoord,
-    HeightMap, MapCell, MapGrid, WorldCell, WorldMaps, CHUNK_SIZE, CLIFF, RAMP, SUB_STEPS,
+    generate_chunk, ground_height, ground_height_coarse, BiomeMap, BiomeTable, ChunkCoord, HeightMap,
+    MapCell, MapGrid, WorldCell, WorldMaps, CHUNK_SIZE, CLIFF, RAMP, SUB_STEPS,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");

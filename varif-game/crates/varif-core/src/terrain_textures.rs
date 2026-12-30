@@ -93,10 +93,7 @@ impl TerrainTextures {
         for slug in &self.slugs {
             let folder = textures_dir.join(slug);
             if !folder.is_dir() {
-                problems.push(format!(
-                    "textures.{slug}: missing folder {}",
-                    folder.display()
-                ));
+                problems.push(format!("textures.{slug}: missing folder {}", folder.display()));
                 continue;
             }
             for suffix in ["albedo_128.png", "normal_gl_128.png", "roughness_128.png"] {
@@ -141,11 +138,7 @@ pub enum TerrainTexturesError {
     InvalidTileSize(String),
     EmptySlug,
     UnknownSurface(String),
-    UnknownSlug {
-        section: &'static str,
-        key: String,
-        slug: String,
-    },
+    UnknownSlug { section: &'static str, key: String, slug: String },
 }
 
 impl fmt::Display for TerrainTexturesError {
@@ -163,10 +156,7 @@ impl fmt::Display for TerrainTexturesError {
                 write!(f, "defaults.macro_strength must be from 0 to 1")
             }
             TerrainTexturesError::InvalidTileSize(slug) => {
-                write!(
-                    f,
-                    "textures.{slug}.tile_size_m must be finite and greater than 0"
-                )
+                write!(f, "textures.{slug}.tile_size_m must be finite and greater than 0")
             }
             TerrainTexturesError::EmptySlug => write!(f, "texture slug must not be empty"),
             TerrainTexturesError::UnknownSurface(name) => {
@@ -232,14 +222,13 @@ pub fn parse_terrain_textures(text: &str) -> Result<TerrainTextures, TerrainText
     }
 
     let resolve = |section: &'static str, key: &str, slug: &str| {
-        slug_index
-            .get(slug)
-            .copied()
-            .ok_or_else(|| TerrainTexturesError::UnknownSlug {
+        slug_index.get(slug).copied().ok_or_else(|| {
+            TerrainTexturesError::UnknownSlug {
                 section,
                 key: key.to_string(),
                 slug: slug.to_string(),
-            })
+            }
+        })
     };
 
     let mut biomes = BTreeMap::new();
@@ -318,24 +307,12 @@ mod tests {
 
         // Verify the 5 gap textures and Iyve's swaps are mapped as specified.
         let slug_of = |layer: usize| textures.slugs[layer].as_str();
-        assert_eq!(
-            slug_of(textures.biomes["ptormyk_valley"]),
-            "grass_meadow_004"
-        );
-        assert_eq!(
-            slug_of(textures.biomes["aphlora_lowlands"]),
-            "grass_meadow_004"
-        );
+        assert_eq!(slug_of(textures.biomes["ptormyk_valley"]), "grass_meadow_004");
+        assert_eq!(slug_of(textures.biomes["aphlora_lowlands"]), "grass_meadow_004");
         assert_eq!(slug_of(textures.biomes["yhlmahn"]), "gray_rocks");
         assert_eq!(slug_of(textures.biomes["vin_vonelhyl"]), "snow_02");
-        assert_eq!(
-            slug_of(textures.biome_slopes["vin_vonelhyl"]),
-            "snow_rock_012"
-        );
-        assert_eq!(
-            slug_of(textures.biomes["yhlvyn_gorge"]),
-            "ganges_river_pebbles"
-        );
+        assert_eq!(slug_of(textures.biome_slopes["vin_vonelhyl"]), "snow_rock_012");
+        assert_eq!(slug_of(textures.biomes["yhlvyn_gorge"]), "ganges_river_pebbles");
         assert_eq!(slug_of(textures.biomes["upper_shentz"]), "rocky_trail_02");
         assert_eq!(slug_of(textures.biomes["kamlor"]), "dark_rock_02");
         assert!(textures.layer_of("bronze_hammered_008").is_some());
@@ -361,14 +338,7 @@ mod tests {
         ));
         // Non-positive tile size
         assert!(matches!(
-            parse_terrain_textures(
-                &valid
-                    .replace("tile_size_m: 3.0 )", "tile_size_m: 0.0 )")
-                    .replace(
-                        "textures: { \"withered_grass\": (tile_size_m: 3.0) }",
-                        "textures: { \"withered_grass\": (tile_size_m: 0.0) }"
-                    )
-            ),
+            parse_terrain_textures(&valid.replace("tile_size_m: 3.0 )", "tile_size_m: 0.0 )").replace("textures: { \"withered_grass\": (tile_size_m: 3.0) }", "textures: { \"withered_grass\": (tile_size_m: 0.0) }")),
             Err(TerrainTexturesError::InvalidTileSize(_))
         ));
         // Out-of-range macro strength
@@ -378,14 +348,8 @@ mod tests {
         ));
         // Unknown slug
         assert!(matches!(
-            parse_terrain_textures(&valid.replace(
-                "\"shentzlia\": \"withered_grass\"",
-                "\"shentzlia\": \"no_such_slug\""
-            )),
-            Err(TerrainTexturesError::UnknownSlug {
-                section: "biomes",
-                ..
-            })
+            parse_terrain_textures(&valid.replace("\"shentzlia\": \"withered_grass\"", "\"shentzlia\": \"no_such_slug\"")),
+            Err(TerrainTexturesError::UnknownSlug { section: "biomes", .. })
         ));
         // Unknown surface
         assert!(matches!(

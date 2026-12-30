@@ -13,10 +13,7 @@ fn main() {
     let out = env::var("OUT_DIR").expect("cargo sets OUT_DIR");
 
     let textures_dir = Path::new(&manifest).join("../../assets/textures");
-    embed_terrain_textures(
-        &textures_dir,
-        &Path::new(&out).join("terrain_textures_embedded.rs"),
-    );
+    embed_terrain_textures(&textures_dir, &Path::new(&out).join("terrain_textures_embedded.rs"));
 
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os != "windows" {
