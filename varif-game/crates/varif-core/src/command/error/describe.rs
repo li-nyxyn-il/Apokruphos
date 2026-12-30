@@ -93,8 +93,12 @@ pub(super) fn describe_world_and_travel(
             "the party carries {} too much to set off ({load} of {limit}); sell or drop something first",
             load.saturating_sub(*limit)
         ),
-        CommandError::NotInTheWild => write!(f, "there is nothing to gather in town"),
+        CommandError::NotInTheWild => write!(f, "that is done out in the wild, not in a town"),
         CommandError::NothingToGather => write!(f, "there is nothing to gather there now"),
+        CommandError::OnAnErrand(id) => write!(f, "person {} is out on an errand", id.0),
+        CommandError::DoesNotHunt(id) => write!(f, "person {} does not hunt", id.0),
+        CommandError::NobodySent => write!(f, "nobody was named to be sent"),
+        CommandError::NoErrand(id) => write!(f, "person {} is on no such errand", id.0),
         CommandError::NoRoomInPacks => write!(f, "the party can carry no more"),
         CommandError::FlasksFull => write!(f, "every flask is full"),
         CommandError::NoRain => write!(f, "there is no rain to catch"),

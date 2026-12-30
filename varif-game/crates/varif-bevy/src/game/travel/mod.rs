@@ -922,6 +922,8 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::Tended { .. }
             | Event::Scouted { .. }
             | Event::GoingChosen { .. }
+            | Event::SentOut { .. }
+            | Event::CameBack { .. }
             | Event::LeaguestoneReached { .. }
             | Event::CampedAtLeaguestone
             | Event::RansomSent { .. }

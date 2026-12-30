@@ -384,6 +384,20 @@ pub(super) fn camp_line(world: &World, event: &Event) -> String {
             crate::evening::scout_words(person_name(world, *by), *skies, *road)
         }
         Event::GoingChosen { going } => crate::company::going_line(world, going),
+        Event::SentOut { people, task } => {
+            let goes = if people.len() == 1 { "goes" } else { "go" };
+            format!(
+                "{} {goes} out to {}. They will be gone half an hour or more.",
+                world.names_text(people),
+                task.verb()
+            )
+        }
+        Event::CameBack {
+            people,
+            task,
+            brought,
+            seen,
+        } => crate::errands::back_words(world, people, *task, brought, seen),
         Event::LeaguestoneReached { back, .. } => {
             if back.is_zero() {
                 "A leaguestone stands by the road here.".to_string()

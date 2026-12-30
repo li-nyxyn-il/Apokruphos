@@ -320,12 +320,29 @@ fn outline_parts(thing: CampThing) -> Vec<(Mesh, &'static str)> {
     lines.into_iter().map(|line| (line, "Star Gold")).collect()
 }
 
+/// A horse or an ox, standing on the origin and facing north (−Z).
+pub(super) fn beast_mesh(palette: &Palette) -> Mesh {
+    model_mesh(CampThing::Beast, false, palette)
+}
+
+/// A wagon on the road, its cover off so that its people are seen.
+pub(super) fn open_wagon_mesh(palette: &Palette) -> Mesh {
+    let mut parts = parts(CampThing::Wagon);
+    parts.retain(|(_, colour)| *colour != "Lime Lit");
+    whole(parts, palette)
+}
+
 fn model_mesh(thing: CampThing, outline: bool, palette: &Palette) -> Mesh {
     let parts = if outline {
         outline_parts(thing)
     } else {
         parts(thing)
     };
+    whole(parts, palette)
+}
+
+/// `parts` as one mesh.
+fn whole(parts: Vec<(Mesh, &'static str)>, palette: &Palette) -> Mesh {
     let painted = parts
         .into_iter()
         .map(|(mesh, colour)| painted(mesh, palette, palette.swatch(colour)));

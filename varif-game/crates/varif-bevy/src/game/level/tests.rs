@@ -1176,7 +1176,8 @@ fn a_camp_is_outlined_pitched_walked_about_in_and_packed_up() {
     assert_eq!(stands(&app), Some(halted));
     let world = app.world_mut();
     assert_eq!(world.query::<&CampProp>().iter(world).count(), 0);
-    assert_eq!(drawn(&mut app), 0);
+    let company = core(&app).company().people as usize;
+    assert_eq!(drawn(&mut app), company - 1, "they get up and come along");
 }
 
 /// Casimir, 27 Dec 2026: the player sleeps by walking up to a bed and packs

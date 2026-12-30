@@ -4,8 +4,14 @@
 //! Everyone the party feeds, its captives among them, takes a ration and a
 //! flask of water a day, and the day is counted at the night's rest. Each
 //! fire takes a bundle of wood a night. More than two need tents, one for
-//! every two of them, and more than eight need wagons
-//! ([`wagons_needed`]). What runs short is shared out, so half the food
+//! every two of them.
+//!
+//! The player and the five who go everywhere with them travel on their own.
+//! The rest of the company needs seats in wagons, and anyone may join without
+//! one, but each of those costs twice the food and water of the one before
+//! ([`rations_for`]; Casimir, 30 Dec 2026).
+//!
+//! What runs short is shared out, so half the food
 //! costs everyone half of what no food would.
 //!
 //! Every rule here goes by numbers, so that a band can one day stand for any
@@ -13,6 +19,7 @@
 
 use crate::camp_ground::{tents_for, PEOPLE_PER_TENT};
 use crate::character::{Item, ItemType};
+use crate::company::GO_WITH;
 use crate::mob::OX;
 use crate::stable::WAGON_OXEN;
 use crate::trade::trade_book;
@@ -20,10 +27,11 @@ use crate::units::TravelMode;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
 
-/// How many can carry their stores and tents on their own backs (Casimir,
-/// 23 Dec 2026).
-pub const PEOPLE_ON_FOOT: u32 = 8;
-/// How many more each wagon carries for (Casimir, 23 Dec 2026).
+/// How many travel without a seat in a wagon, and carry their stores and
+/// tents on their own backs: the player and those who go with them (Casimir,
+/// 30 Dec 2026).
+pub const PEOPLE_ON_FOOT: u32 = GO_WITH as u32 + 1;
+/// How many each wagon has seats for, and carries for (Casimir, 23 Dec 2026).
 pub const PEOPLE_PER_WAGON: u32 = 12;
 /// The key of a tent among the goods.
 pub const TENT: &str = "tent";
@@ -51,6 +59,18 @@ pub fn wagons_needed(people: u32) -> u32 {
     people
         .saturating_sub(PEOPLE_ON_FOOT)
         .div_ceil(PEOPLE_PER_WAGON)
+}
+
+/// The rations, and the flasks of water, that `people` need for a day when so
+/// many of them are `seatless`: one each, but two for the first without a
+/// seat, four for the second, eight for the third, and so on.
+pub fn rations_for(people: u32, seatless: u32) -> u32 {
+    let seatless = seatless.min(people);
+    // 2 + 4 + ... + 2^n is 2^(n + 1) - 2.
+    let theirs = 1u32
+        .checked_shl(seatless.saturating_add(1))
+        .map_or(u32::MAX, |doubled| doubled - 2);
+    (people - seatless).saturating_add(theirs)
 }
 
 /// How much there was of what was needed.
@@ -104,6 +124,10 @@ pub struct Night {
 pub struct Stores {
     /// Everyone the party feeds.
     pub people: u32,
+    /// Those of the company who need a seat in a wagon and have none.
+    pub seatless: u32,
+    /// What they all eat in a day, and drink ([`rations_for`]).
+    pub rations: u32,
     /// Whole days until some of them go hungry.
     pub food_days: u32,
     pub water_days: u32,
@@ -111,8 +135,8 @@ pub struct Stores {
     pub fire_nights: u32,
     /// People with a tent over them, of those who need one.
     pub shelter: Portion,
-    /// Wagons on the move with the company, of those it needs. All of them
-    /// in somebody else's caravan.
+    /// Wagons the company can ride in, of those it needs for everyone to have
+    /// a seat. It needs none in somebody else's caravan.
     pub wagons: Portion,
 }
 
@@ -163,22 +187,45 @@ impl World {
         self.party_animals(OX).count() as u32 / WAGON_OXEN
     }
 
+    /// The wagons with the party that it has the oxen for, whether it drives
+    /// them now or they stand by.
+    pub fn wagons_to_ride(&self) -> u32 {
+        let could = self.wagons_at_hand().min(self.wagon_teams());
+        self.wagons_driven().max(could)
+    }
+
+    /// How many of the company need a seat in a wagon and have none. In
+    /// somebody else's caravan everyone has one.
+    pub fn seatless(&self) -> u32 {
+        if self.ride.is_some() {
+            return 0;
+        }
+        let seats = self.wagons_to_ride().saturating_mul(PEOPLE_PER_WAGON);
+        self.company()
+            .people
+            .saturating_sub(PEOPLE_ON_FOOT.saturating_add(seats))
+    }
+
     /// How long what the party carries lasts it.
     pub fn stores(&self) -> Stores {
         let people = self.mouths();
         let fires = self.fires_lit();
         let wagons = match self.ride {
             Some(_) => 0,
-            None => wagons_needed(people),
+            None => wagons_needed(self.company().people),
         };
+        let seatless = self.seatless();
+        let rations = rations_for(people, seatless);
         let lasts = |kind, each: u32| self.party_holding(kind) / each.max(1);
         Stores {
             people,
-            food_days: lasts(ItemType::Food, people),
-            water_days: lasts(ItemType::Water, people),
+            seatless,
+            rations,
+            food_days: lasts(ItemType::Food, rations),
+            water_days: lasts(ItemType::Water, rations),
             fire_nights: lasts(ItemType::Wood, fires),
             shelter: self.shelter_for(people),
-            wagons: Portion::of(self.wagons_driven(), wagons),
+            wagons: Portion::of(self.wagons_to_ride(), wagons),
         }
     }
 }
@@ -207,10 +254,18 @@ impl Stores {
                 }
             )),
         }
-        if !self.wagons.is_full() {
+        if self.seatless > 0 {
             lines.push(format!(
-                "A company of {} needs {} on the road, and has {}. Without them it carries less.",
-                self.people,
+                "{} no seat in a wagon, and each costs twice the food and water of the one \
+                 before. All together you eat for {}. You need {}, and have {}.",
+                match self.seatless {
+                    1 => "One of you has".to_string(),
+                    more => format!("{more} of you have"),
+                },
+                match self.rations {
+                    u32::MAX => "more than can be counted".to_string(),
+                    rations => rations.to_string(),
+                },
                 counted(self.wagons.need, "wagon"),
                 match self.wagons.had {
                     0 => "none".to_string(),
@@ -234,11 +289,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_wagon_past_eight_and_one_more_for_every_twelve() {
-        let sizes = [(1, 0), (8, 0), (9, 1), (20, 1), (21, 2), (50, 4), (200, 16)];
+    fn a_wagon_past_the_five_and_one_more_for_every_twelve() {
+        let sizes = [(1, 0), (6, 0), (7, 1), (18, 1), (19, 2), (50, 4), (200, 17)];
         for (people, wagons) in sizes {
             assert_eq!(wagons_needed(people), wagons, "{people} people");
         }
+    }
+
+    /// Casimir, 30 Dec 2026: the sixth follower costs double, the seventh
+    /// four times, and so on.
+    #[test]
+    fn each_without_a_seat_costs_twice_the_one_before() {
+        let days = [(6, 0, 6), (7, 1, 8), (8, 2, 12), (9, 3, 20), (20, 0, 20)];
+        for (people, seatless, rations) in days {
+            assert_eq!(rations_for(people, seatless), rations, "{people} people");
+        }
+        for seatless in 30..200 {
+            assert!(rations_for(200, seatless) > 1 << 30, "{seatless}");
+        }
+        assert_eq!(rations_for(0, 3), 0);
     }
 
     #[test]

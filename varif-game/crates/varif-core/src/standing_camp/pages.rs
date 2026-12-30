@@ -15,7 +15,7 @@ impl World {
         }
     }
 
-    pub(super) fn names_text(&self, people: &[PersonId]) -> String {
+    pub(crate) fn names_text(&self, people: &[PersonId]) -> String {
         /// How many are told by name.
         const NAMED: usize = 6;
         let mut names: Vec<String> = people
