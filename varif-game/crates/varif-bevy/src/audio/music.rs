@@ -125,9 +125,9 @@ mod tests {
 
         fade.want(None);
         assert_eq!(fade.phase, MusicPhase::FadingOut);
-        assert!(!fade.tick(0.75, 1.5));
+        assert!(!fade.tick(3.25, 6.5));
         assert!((fade.alpha - 0.5).abs() < 1e-6, "{}", fade.alpha);
-        assert!(fade.tick(0.75, 1.5));
+        assert!(fade.tick(3.25, 6.5));
         assert_eq!(fade.phase, MusicPhase::Silent);
         assert_eq!(fade.track, None);
         assert!(!fade.tick(1.0, 1.5), "already silent");
@@ -149,12 +149,12 @@ mod tests {
         fade.want(Some("stars"));
         assert_eq!(fade.phase, MusicPhase::FadingOut);
         assert_eq!(fade.track.as_deref(), Some("road"));
-        fade.tick(1.0, 1.5);
+        fade.tick(1.0, 6.5);
         fade.want(Some("road"));
         assert_eq!((fade.phase, fade.alpha), (MusicPhase::Playing, 1.0));
 
         fade.want(Some("stars"));
-        assert!(fade.tick(1.5, 1.5));
+        assert!(fade.tick(6.5, 6.5));
         fade.want(Some("stars"));
         assert_eq!(fade.track.as_deref(), Some("stars"));
         assert_eq!((fade.phase, fade.alpha), (MusicPhase::Playing, 1.0));

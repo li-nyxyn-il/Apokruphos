@@ -17,6 +17,7 @@ impl World {
             let open = match command {
                 Command::SubmitPlans { .. } | Command::AutoResolve => !self.fights_live(),
                 Command::ChooseFate { .. } | Command::PayBloodPrice => true,
+                Command::RememberFlag { .. } => true,
                 // In real time the party fights where it walks.
                 Command::WalkRoad { .. }
                 | Command::JoinRoad { .. }
@@ -32,7 +33,10 @@ impl World {
         // something down to make room for what it buys.
         if let Some(speaker) = self.conversation {
             let allowed = match &command {
-                Command::Say { .. } | Command::EndConversation | Command::Drop { .. } => true,
+                Command::Say { .. }
+                | Command::EndConversation
+                | Command::Drop { .. }
+                | Command::RememberFlag { .. } => true,
                 Command::Trade { person, .. } => *person == speaker,
                 _ => false,
             };
@@ -141,6 +145,7 @@ impl World {
                     | Command::JoinCamp
                     | Command::SendForCamp
                     | Command::PutInCharge { .. }
+                    | Command::RememberFlag { .. }
             )
         {
             return Err(CommandError::OnTheRoad);
@@ -294,6 +299,13 @@ impl World {
             Command::StartQuest { quest } => self.start_quest(&quest),
             Command::SetQuestStage { quest, stage } => self.set_quest_stage(&quest, &stage),
             Command::AbandonQuest { quest } => self.abandon_quest(&quest),
+            Command::RememberFlag { flag } => {
+                let flag = flag.trim();
+                if !flag.is_empty() {
+                    self.flags.insert(flag.to_string());
+                }
+                Ok(Vec::new())
+            }
             // Taken off before the checks above, in `apply_command`.
             Command::ConfigurePlayer(_) => unreachable!("setting up the player returns early"),
             Command::Debug(_) => unreachable!("debug commands return early"),

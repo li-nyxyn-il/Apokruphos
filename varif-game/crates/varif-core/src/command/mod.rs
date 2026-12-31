@@ -653,6 +653,10 @@ pub enum Command {
     SetQuestStage { quest: String, stage: String },
     /// Give up a quest whose kind allows it.
     AbandonQuest { quest: String },
+    /// Keep `flag` in the save. Used for one-shot cues the view has played,
+    /// so a reload or a second visit does not play them again. Taken
+    /// anywhere, including a fight or a talk.
+    RememberFlag { flag: String },
     /// DEBUG: the dev menu bends a rule ([`DebugCommand`]). Taken
     /// anywhere, in a fight or a conversation too, and logged like any
     /// other command so the run still replays.
@@ -716,9 +720,10 @@ impl World {
 /// answer: answer them, or what a captive could but talk and wait.
 fn open_while_barred(command: &Command) -> bool {
     match command {
-        Command::AnswerGuards(..) | Command::AnswerRobbers(..) | Command::AnswerCompanion(..) => {
-            true
-        }
+        Command::AnswerGuards(..)
+        | Command::AnswerRobbers(..)
+        | Command::AnswerCompanion(..)
+        | Command::RememberFlag { .. } => true,
         Command::Captive(..) => false,
         other => open_to_a_captive(other),
     }
@@ -755,6 +760,7 @@ fn open_to_a_captive(command: &Command) -> bool {
             | Command::SetQuestStage { .. }
             | Command::AbandonQuest { .. }
             | Command::LiftHaunt { .. }
+            | Command::RememberFlag { .. }
     )
 }
 

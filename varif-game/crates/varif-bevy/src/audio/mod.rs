@@ -3,7 +3,8 @@
 //! Tracks come from `data/render/audio.ron`. Four logical buses (`Master`,
 //! `Music`, `Ambience`, `Sfx`) mix with a perceptual curve. The file also
 //! says which music goes with which situation ([`situations`]): the title,
-//! the road, a clear night, snow. When the situation changes and has
+//! the road, a clear night, snow. Ambient songs are picked by weight, so
+//! every one of them can play anywhere. When the situation changes and has
 //! settled, the old track fades out over `crossfade_secs` and the new starts.
 //!
 //! Headless tests and machines with no audio device never panic: playback
@@ -15,16 +16,18 @@ mod looping;
 mod music;
 mod situation;
 
+use std::collections::BTreeSet;
+
 use bevy::audio::{
     AddAudioSource, AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, PlaybackSettings,
     Volume,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use varif_core::{parse_audio, AudioConfig, AUDIO_FILE};
+use varif_core::{parse_audio, AudioConfig, Command, AUDIO_FILE};
 
 use crate::game::title::TitleAct;
-use crate::game::{GameSet, GameWorld, Mode};
+use crate::game::{GameCommand, GameSet, GameWorld, Mode};
 use crate::render::closing::ClosingPanel;
 use crate::render::fight::FightScreen;
 use crate::settings::Settings;
@@ -32,7 +35,7 @@ use crate::settings::Settings;
 pub use bus::{bus_volume, perceptual, Bus};
 pub use looping::LoopingTrack;
 pub use music::{MusicChoice, MusicFade, MusicPhase};
-pub use situation::{mode_key, situations, title_key, Scene};
+pub use situation::{mode_key, music_biome, situations, title_key, Scene};
 
 /// The built-in audio file, so desktop and web read the same data.
 pub const AUDIO_RON: &str = include_str!("../../../../data/render/audio.ron");
@@ -48,10 +51,12 @@ impl Default for LoadedAudio {
             warn!("{AUDIO_FILE}: {error}");
             AudioConfig {
                 format: varif_core::AUDIO_FORMAT,
-                crossfade_secs: 1.5,
+                crossfade_secs: 6.5,
                 settle_secs: 5.0,
                 tracks: Default::default(),
                 modes: Default::default(),
+                ambient: Default::default(),
+                cues: Default::default(),
             }
         }))
     }
@@ -102,12 +107,14 @@ impl Plugin for AudioPlugin {
         app.init_resource::<LoadedAudio>()
             .init_resource::<MusicPlayback>()
             .init_resource::<PlaybackAllowed>()
+            .init_resource::<CuePlayback>()
             .init_resource::<Settings>()
             .add_systems(
                 Update,
                 (
                     allow_playback_after_gesture,
                     follow_situation,
+                    finish_oneshot_cue,
                     tick_music_fade,
                     sync_music_voice,
                     start_read_voices,
@@ -145,6 +152,35 @@ struct Listening {
     wanted: Option<String>,
     /// The mode and scene then, and the seconds since.
     last: Option<(Mode, Option<Scene>, f32)>,
+    /// Ambient picks so far, so the next pick is a new keyed draw.
+    pick: u64,
+    /// The last ambient song, skipped on the next pick when another is eligible.
+    last_ambient: Option<String>,
+    /// Biome and situations of the last ambient pick.
+    context: Option<(Option<String>, Vec<String>)>,
+}
+
+/// A one-shot arrival cue that is playing, and the flags this session has
+/// already started, so the cue is not asked for twice before the save catches up.
+#[derive(Resource, Default)]
+struct CuePlayback {
+    playing: Option<String>,
+    started: BTreeSet<String>,
+}
+
+/// The arrival cue now playing, and the command that remembers it was heard.
+#[derive(SystemParam)]
+struct CueFollow<'w> {
+    cues: ResMut<'w, CuePlayback>,
+    commands: MessageWriter<'w, GameCommand>,
+}
+
+/// The loaded audio file, the clock, and the fade the mixer follows.
+#[derive(SystemParam)]
+struct Mix<'w> {
+    audio: Res<'w, LoadedAudio>,
+    time: Res<'w, Time>,
+    playback: ResMut<'w, MusicPlayback>,
 }
 
 /// What tells a [`Scene`] is on, and which act's title is.
@@ -176,11 +212,16 @@ fn follow_situation(
     mode: Option<Res<State<Mode>>>,
     world: Option<Res<GameWorld>>,
     scenes: Scenes,
-    audio: Res<LoadedAudio>,
-    time: Res<Time>,
-    mut playback: ResMut<MusicPlayback>,
+    mut mix: Mix,
+    mut cue: CueFollow,
     mut listening: Local<Listening>,
 ) {
+    let Mix {
+        audio,
+        time,
+        playback,
+    } = &mut mix;
+    let CueFollow { cues, commands } = &mut cue;
     let Some(mode) = mode else {
         return;
     };
@@ -188,19 +229,66 @@ fn follow_situation(
         choice,
         wanted,
         last,
+        pick,
+        last_ambient,
+        context,
     } = &mut *listening;
     let mode = *mode.get();
     let scene = scenes.now(world.as_deref());
     let dt = time.delta_secs();
+    if cues.playing.is_none() {
+        if let Some(world) = world.as_deref() {
+            if scene.is_none() && !world.0.away() && !matches!(mode, Mode::Title | Mode::Editor) {
+                if let Some(place) = world.0.place(world.0.party_at) {
+                    if let Some(cue) = audio.0.cue_for_place(&place.key, &world.0.flags) {
+                        if cues.started.insert(cue.flag.clone()) {
+                            cues.playing = Some(cue.track.clone());
+                            commands.write(GameCommand(Command::RememberFlag {
+                                flag: cue.flag.clone(),
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+    }
     let since = last
         .filter(|&(was, then, _)| (was, then) == (mode, scene))
         .map(|(.., since)| since + dt);
     if since.is_none_or(|since| since >= LOOK_SECS) {
-        let mut now = situations(mode, world.as_deref().map(|world| &world.0), scene);
-        if let (Mode::Title, Some(act)) = (mode, &scenes.act) {
-            now.insert(0, title_key(act.0));
+        if let Some(track) = cues.playing.clone() {
+            *wanted = Some(track);
+        } else {
+            let mut now = situations(mode, world.as_deref().map(|world| &world.0), scene);
+            if let (Mode::Title, Some(act)) = (mode, &scenes.act) {
+                now.insert(0, title_key(act.0));
+            }
+            let biome = world.as_deref().and_then(|world| music_biome(&world.0));
+            let seed = world
+                .as_deref()
+                .map(|world| world.0.game_seed())
+                .unwrap_or(0);
+            let dedicated = audio.0.dedicated_track(&now);
+            let now_owned: Vec<String> = now.iter().map(|name| (*name).to_string()).collect();
+            let same = context
+                .as_ref()
+                .is_some_and(|(was_biome, was)| was_biome == &biome && was == &now_owned);
+            if let Some(track) = dedicated {
+                *wanted = track.map(str::to_string);
+            } else if same {
+                *wanted = last_ambient.clone();
+            } else {
+                *wanted = audio
+                    .0
+                    .pick_ambient(biome.as_deref(), &now, last_ambient.as_deref(), seed, *pick)
+                    .map(str::to_string);
+                *pick = pick.wrapping_add(1);
+                if let Some(track) = wanted.clone() {
+                    *last_ambient = Some(track);
+                }
+                *context = Some((biome, now_owned));
+            }
         }
-        *wanted = audio.0.first_track(&now).map(str::to_string);
         *last = Some((mode, scene, 0.0));
     } else {
         *last = since.map(|since| (mode, scene, since));
@@ -208,6 +296,28 @@ fn follow_situation(
     let in_world = scene.is_none() && !matches!(mode, Mode::Title | Mode::Editor);
     let settled = choice.settle(wanted.as_deref(), in_world, dt, audio.0.settle_secs);
     playback.0.want(settled);
+}
+
+/// When a one-shot cue's sink has run out, the usual music may take over.
+fn finish_oneshot_cue(
+    audio: Res<LoadedAudio>,
+    mut cues: ResMut<CuePlayback>,
+    voices: Query<(&MusicVoice, Option<&AudioSink>)>,
+) {
+    let Some(track) = cues.playing.as_deref() else {
+        return;
+    };
+    let looping = audio.0.track(track).is_some_and(|entry| entry.looping);
+    if looping {
+        cues.playing = None;
+        return;
+    }
+    for (voice, sink) in &voices {
+        if voice.track == track && sink.is_some_and(|sink| sink.empty()) {
+            cues.playing = None;
+            return;
+        }
+    }
 }
 
 /// Fades music that is leaving.
@@ -321,13 +431,16 @@ fn apply_sink_volumes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::GameWorld;
     use bevy::state::app::StatesPlugin;
     use bevy::time::TimeUpdateStrategy;
     use std::time::Duration;
+    use varif_core::parse_audio;
 
     fn audio_app() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, AudioPlugin))
+            .add_message::<GameCommand>()
             .init_state::<Mode>()
             .add_sub_state::<crate::game::title::TitleScreen>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
@@ -371,12 +484,18 @@ mod tests {
         assert_eq!(phase(&app), MusicPhase::FadingOut);
         assert_eq!(track(&app).as_deref(), Some("main_theme"));
 
-        // 1.5 s of fade at 250 ms a frame: six more frames after the leave.
-        for _ in 0..8 {
+        // 6.5 s of fade at 250 ms a frame.
+        for _ in 0..30 {
             app.update();
         }
         assert_eq!(phase(&app), MusicPhase::Playing);
-        assert_eq!(track(&app).as_deref(), Some("the_wilderness_is_no_home"));
+        let road = track(&app);
+        let audio = parse_audio(AUDIO_RON).unwrap();
+        assert!(
+            road.as_ref()
+                .is_some_and(|key| audio.ambient.tracks.contains_key(key)),
+            "{road:?}"
+        );
     }
 
     #[test]
@@ -386,7 +505,7 @@ mod tests {
             let mut app = audio_app();
             app.insert_resource(TitleAct(act));
             // Long enough to look again and for the first act's to fade.
-            for _ in 0..12 {
+            for _ in 0..32 {
                 app.update();
             }
             assert_eq!(track(&app).as_deref(), Some(song), "act {act}");
@@ -402,7 +521,7 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(phase(&app), MusicPhase::FadingOut);
-        for _ in 0..8 {
+        for _ in 0..30 {
             app.update();
         }
         assert_eq!(phase(&app), MusicPhase::Silent);
@@ -418,13 +537,20 @@ mod tests {
             .resource_mut::<NextState<Mode>>()
             .set(Mode::Strategic);
         let settle = |app: &mut App| {
-            for _ in 0..10 {
+            for _ in 0..32 {
                 app.update();
             }
             track(app)
         };
-        let road = Some("the_wilderness_is_no_home");
-        assert_eq!(settle(&mut app).as_deref(), road);
+        let audio = parse_audio(AUDIO_RON).unwrap();
+        let heard = settle(&mut app);
+        assert!(
+            heard
+                .as_ref()
+                .is_some_and(|key| audio.ambient.tracks.contains_key(key)),
+            "{heard:?}"
+        );
+        let road = heard;
 
         app.insert_resource(FightScreen {
             board: Some(Default::default()),
@@ -433,6 +559,64 @@ mod tests {
         assert_eq!(settle(&mut app).as_deref(), Some("darkest_sun"));
 
         app.world_mut().resource_mut::<FightScreen>().board = None;
-        assert_eq!(settle(&mut app).as_deref(), road);
+        assert_eq!(settle(&mut app), road);
+    }
+
+    /// The first time the party stands in Penhyla, Aphlian Triumph plays.
+    /// Once the save holds the heard flag, a reload or a second visit does not.
+    #[test]
+    fn penhyla_plays_aphlian_triumph_only_the_first_time() {
+        let mut world = crate::game::testing::first_leg();
+        let penhyla = world.find_place("penhyla").unwrap();
+        world
+            .apply(varif_core::Command::Debug(
+                varif_core::DebugCommand::Teleport {
+                    place: penhyla,
+                    site: None,
+                },
+            ))
+            .unwrap();
+        assert!(!world.away());
+        assert_eq!(world.place(world.party_at).unwrap().key, "penhyla");
+
+        let mut app = audio_app();
+        app.insert_resource(GameWorld(world.clone()));
+        app.world_mut()
+            .resource_mut::<NextState<Mode>>()
+            .set(Mode::Strategic);
+        for _ in 0..32 {
+            app.update();
+        }
+        assert_eq!(track(&app).as_deref(), Some("aphlian_triumph"));
+
+        world
+            .apply(Command::RememberFlag {
+                flag: "heard-aphlian-triumph".into(),
+            })
+            .unwrap();
+        let saved = world.to_ron().unwrap();
+        let loaded = varif_core::World::from_ron(&saved).unwrap();
+        assert!(loaded.flags.contains("heard-aphlian-triumph"));
+
+        let mut again = audio_app();
+        again.insert_resource(GameWorld(loaded));
+        again
+            .world_mut()
+            .resource_mut::<NextState<Mode>>()
+            .set(Mode::Strategic);
+        again.update();
+        again.update();
+        for _ in 0..32 {
+            again.update();
+        }
+        assert_ne!(track(&again).as_deref(), Some("aphlian_triumph"));
+        let audio = parse_audio(AUDIO_RON).unwrap();
+        assert!(
+            track(&again)
+                .as_ref()
+                .is_some_and(|key| audio.ambient.tracks.contains_key(key)),
+            "{:?}",
+            track(&again)
+        );
     }
 }
