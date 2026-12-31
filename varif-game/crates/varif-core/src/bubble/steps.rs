@@ -26,6 +26,9 @@ impl Bubble {
     ///   entered and left by its gates.
     /// - **In a camp** the party has pitched, a step goes anywhere in it that
     ///   nothing stands. The world hears nothing of it and no time passes.
+    /// - **In a fight in real time** nothing holds the party back: one that
+    ///   is camped, rides or has a caravan goes as in a camp, and as far as it
+    ///   likes. The world still has it where the fight began.
     ///
     /// Then the bubble follows the party: when it steps into another chunk,
     /// that chunk becomes the middle, the chunks still in reach are kept and
@@ -68,7 +71,9 @@ impl Bubble {
         to: WorldCell,
         quarters: Option<u32>,
     ) -> Result<Vec<Event>, BubbleError> {
-        if world.camped {
+        let on_foot = world.ride.is_none() && world.travel_mode == TravelMode::OnFoot;
+        let fights = world.fights_live() && !on_foot && self.grid_cell(world, to).is_none();
+        if world.camped || fights {
             return self.step_in_camp(world, gen, to, quarters);
         }
         if self.catch_up(world, gen)? {
@@ -141,16 +146,20 @@ impl Bubble {
         if taken || !cells_join(self.stood_on(here, from_cell), to_cell) {
             return Err(BubbleError::CannotStep(to));
         }
-        let inside = match camp {
-            Some(camp) => camp.in_its_grounds(to),
+        let (halted, _) = party_cell(world, gen)?;
+        let inside = |cell: WorldCell| match camp {
+            Some(camp) => camp.in_its_grounds(cell),
             // A rough halt, or a camp from before camps were laid out.
             None => {
-                let (halted, _) = party_cell(world, gen)?;
-                let (x, y) = (to.x - halted.x, to.y - halted.y);
+                let (x, y) = (cell.x - halted.x, cell.y - halted.y);
                 x.pow(2) + y.pow(2) <= CAMP_GROUNDS.pow(2)
             }
         };
-        if !inside {
+        // A chase leads out of the camp. From there the way is back, or round
+        // whatever stands in it.
+        let off = |cell: WorldCell| cell.x.abs_diff(halted.x).max(cell.y.abs_diff(halted.y));
+        let back = !inside(here) && off(to) <= off(here);
+        if !inside(to) && !back && !world.fights_live() {
             return Err(BubbleError::LeavesCamp);
         }
         let passed = quarters

@@ -17,6 +17,8 @@
 //!   ([`varif_core::combat::live::Grip`]). With someone in hand the left
 //!   button throws them down, the right one held tells them to give up, and
 //!   the key lets them go. They go where the player looks.
+//! - **Riding.** On horseback the player goes as fast as the horse, and
+//!   [`GET_DOWN_KEY`] gets everyone down.
 //! - **Spirits.** [`WARD_KEY`] raises a ward, [`NAME_KEY`] calls a friend's
 //!   name, which wards them, and [`RITE_KEY`] speaks the rite at the spirit the
 //!   view is on ([`Words`]).
@@ -71,6 +73,9 @@ pub const LOCK_KEY: KeyCode = KeyCode::Tab;
 /// Takes hold of someone, or lets go again.
 pub const GRAB_KEY: KeyCode = KeyCode::KeyE;
 
+/// Gets down from the horse, with everyone who rides along.
+pub const GET_DOWN_KEY: KeyCode = KeyCode::KeyH;
+
 /// Raises a ward against spirits.
 pub const WARD_KEY: KeyCode = KeyCode::KeyQ;
 
@@ -123,6 +128,7 @@ pub struct Skirmish {
     strike: bool,
     grab: bool,
     speak: Option<Words>,
+    get_down: bool,
     hold: bool,
     guard: bool,
     sprint: bool,
@@ -415,10 +421,11 @@ pub(super) fn read_hands(
     // Kept until a tick has seen it, however short the press.
     skirmish.strike |= fighting && struck(MouseButton::Left);
     skirmish.grab |= fighting && pressed(GRAB_KEY);
-    let may_speak = shown && !skirmish.paused;
-    if may_speak && pressed(WARD_KEY) {
+    let goes_on = shown && !skirmish.paused;
+    skirmish.get_down |= goes_on && pressed(GET_DOWN_KEY);
+    if goes_on && pressed(WARD_KEY) {
         skirmish.speak = Some(Words::Ward);
-    } else if may_speak && pressed(NAME_KEY) {
+    } else if goes_on && pressed(NAME_KEY) {
         let bodies = active.live.as_ref().map(|live| &live.bodies);
         let at = |key: ActorKey| Some(bodies?.get(&key)?.at);
         let me = active.live.as_ref().and_then(|live| at(live.player?));
@@ -692,6 +699,7 @@ pub(super) fn fight_on(
         strike,
         grab,
         speak: None,
+        get_down: false,
         hold: skirmish.hold,
         guard: skirmish.guard,
         sprint: skirmish.sprint,
@@ -710,6 +718,7 @@ pub(super) fn fight_on(
         let grab = std::mem::take(&mut skirmish.grab);
         let hand = Hand {
             speak: skirmish.speak.take(),
+            get_down: std::mem::take(&mut skirmish.get_down),
             ..hands[usize::from(grab)][usize::from(strike)]
         };
         match game.0.fight_on(&footing, &[hand]) {

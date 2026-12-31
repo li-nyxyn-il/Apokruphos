@@ -690,8 +690,17 @@ pub fn strategy_hud_text(
         "W/S to walk. Click to look round, Esc for the cursor. H to hunt. V for view. M for map.\nX to mark a place you can see."
     };
     lines.push(hint.to_string());
+    lines.extend(riding_hint(world).map(str::to_string));
     lines.extend(words_hint(world));
     lines.join("\n")
+}
+
+/// What the player can do on horseback in a fight in real time.
+fn riding_hint(world: &VarifWorld) -> Option<&'static str> {
+    let active = world.fight.as_ref()?;
+    let me = active.fight.fighter(active.live.as_ref()?.player?)?;
+    me.ridden()?;
+    Some("H gets everyone down from their horses. You can't grab from the saddle.")
 }
 
 /// What the player can say against the spirits of a fight in real time.

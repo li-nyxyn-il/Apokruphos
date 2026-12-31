@@ -56,7 +56,10 @@
     // Cells. How far off a friend hears you call their name, which wards them
     // against spirits.
     name_carries: 3,
-    // Ticks of sprinting that cost a point of fatigue.
+    // Ticks it takes to get down from a horse.
+    get_down: 20,
+    // Ticks of sprinting that cost a point of fatigue, your own or your
+    // horse's.
     sprint_ticks: 30,
     // Ticks of holding a bow drawn that cost a point of fatigue.
     hold_ticks: 10,
