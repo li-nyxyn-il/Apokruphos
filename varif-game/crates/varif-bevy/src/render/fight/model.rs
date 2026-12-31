@@ -298,6 +298,10 @@ pub struct Token {
     pub standing: Standing,
     /// Held by the naming, the first half of a rite.
     pub bound: bool,
+    /// How they stand against the spirits of the fight, if it has any: what
+    /// is left of the resilience of one of the party, who go down when it is
+    /// gone, their ward, and that a spirit is held by its name.
+    pub haunting: String,
     /// The player's own character.
     pub player: bool,
     /// Numbered when others in the fight share it, as a pack does.
@@ -404,6 +408,7 @@ impl Board {
         let active = world.fight.as_ref()?;
         let fight = &active.fight;
         let player = world.player_id();
+        let haunted = fight.fighters.values().any(|f| f.spirit.is_some());
         let mut tokens: BTreeMap<ActorKey, Token> = fight
             .fighters
             .values()
@@ -423,6 +428,12 @@ impl Board {
                     max_health: f.max_health,
                     standing: f.standing,
                     bound: f.bound.is_some(),
+                    haunting: match (haunted && f.side == Side::PARTY, f.ward > 0) {
+                        (true, true) => format!("Resilience {}, ward", f.resilience),
+                        (true, false) => format!("Resilience {}", f.resilience),
+                        _ if f.bound.is_some() => "Held by its name".into(),
+                        _ => String::new(),
+                    },
                     player: player.is_some() && active.person_of(f.key) == player,
                     name,
                 };

@@ -33,6 +33,8 @@ const RING: i64 = 2 * CELL + CELL / 2;
 /// Nearer than this an archer backs away, and farther than that it comes on.
 const TOO_NEAR: i64 = 5 * CELL;
 const SHOT: i64 = 24 * CELL;
+/// A spirit nearer than this has those who cannot harm it raise a ward.
+const WARDED_FROM: i64 = 6 * CELL;
 /// Cells of a fighter's leash on open ground, for one on a scene's.
 const LEASH: i64 = 4;
 
@@ -78,6 +80,7 @@ pub(super) struct Act {
     pub strike: bool,
     pub guard: bool,
     pub gives_up: bool,
+    pub says: Option<Words>,
     /// Which way it goes, and how fast out of 100.
     pub go: Option<(Way, u32)>,
 }
@@ -90,6 +93,7 @@ impl Act {
             strike: false,
             guard: false,
             gives_up: false,
+            says: None,
             go: None,
         }
     }
@@ -138,7 +142,11 @@ impl Thinker<'_> {
         if matches!(self.body.doing, Doing::Ready | Doing::Guarding) {
             mind.rest = mind.rest.saturating_sub(1);
         }
-        if self.fight.ai.broken.contains(&self.me.key) {
+        if let Doing::Speaking { what, .. } = self.body.doing {
+            return self.speaking(mind, what);
+        }
+        // A spirit held by its name cannot leave.
+        if self.fight.ai.broken.contains(&self.me.key) && self.me.bound.is_none() {
             match self.def.on_break {
                 BreakResponse::Flee | BreakResponse::Withdraw => {
                     if let Some(act) = self.run(mind) {
@@ -163,14 +171,85 @@ impl Thinker<'_> {
                 }
             }
         }
+        if let Some(act) = self.rite(&mut mind) {
+            return act;
+        }
         let gone = |key| self.there(key).is_none();
         if mind.look == 0 || mind.target.is_none_or(gone) {
             mind.target = self.pick_target(&mind);
         }
         match mind.target.and_then(|key| Some((key, self.there(key)?))) {
             Some((key, them)) => self.fight(mind, key, them),
-            None => self.wait(mind),
+            None => Act {
+                says: self.needs_a_ward().then_some(Words::Ward),
+                ..self.wait(mind)
+            },
         }
+    }
+
+    /// In the middle of `words`: it looks at whom they are for, and keeps
+    /// within hearing of them.
+    fn speaking(&self, mut mind: Mind, words: Words) -> Act {
+        let to = match words {
+            Words::Ward => None,
+            Words::Name(key) | Words::Rite(key) => self.there(key),
+        };
+        let go = to
+            .filter(|(them, body)| self.gap(them, body) > words.carry() * 3 / 4)
+            .and_then(|(_, body)| self.go_to(&mut mind, body.at));
+        Act {
+            facing: to.and_then(|(_, body)| Way::between(self.body.at, body.at)),
+            go,
+            ..Act::still(mind)
+        }
+    }
+
+    /// The rite it speaks, or its way to where the spirit will hear it. Only
+    /// for one who knows the litany.
+    fn rite(&self, mind: &mut Mind) -> Option<Act> {
+        if !self.me.rites.litany || !matches!(self.body.doing, Doing::Ready | Doing::Guarding) {
+            return None;
+        }
+        let spoken_to = self.live.bodies.keys().filter_map(|&key| {
+            let words = self.live.says(key)?;
+            match words {
+                Words::Rite(spirit) => Some(spirit),
+                _ => None,
+            }
+        });
+        let kept = self.ground_kept();
+        let far = |key| {
+            let (them, body) = self.there(key)?;
+            let near = |(middle, far): (Spot, i64)| middle.distance(body.at) <= far;
+            let gap = self.gap(them, body);
+            let heard = gap <= Words::Rite(key).carry();
+            (heard || kept.is_none_or(near)).then_some(gap)
+        };
+        let spirit = self
+            .fight
+            .rite_to_speak(self.me, &spoken_to.collect(), far)?;
+        let words = Words::Rite(spirit);
+        let (_, body) = self.there(spirit)?;
+        let near = far(spirit)? <= words.carry() * 3 / 4;
+        Some(Act {
+            facing: Way::between(self.body.at, body.at),
+            says: near.then_some(words),
+            go: if near {
+                None
+            } else {
+                self.go_to(mind, body.at)
+            },
+            ..Act::still(*mind)
+        })
+    }
+
+    /// Whether a spirit is near one who can do nothing to it and has no ward.
+    fn needs_a_ward(&self) -> bool {
+        let near = |(them, body): (&Combatant, &Body)| {
+            let foe = them.side != self.me.side && them.spirit.is_some();
+            foe && self.gap(them, body) < WARDED_FROM
+        };
+        self.me.spirit.is_none() && self.me.ward == 0 && self.others().any(near)
     }
 
     /// Another fighter's body, while they are on their feet.

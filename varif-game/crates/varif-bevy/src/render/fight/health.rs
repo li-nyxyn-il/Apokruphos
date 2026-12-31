@@ -33,6 +33,10 @@ pub struct HealthTrack;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HealthWords(pub ActorKey);
 
+/// The line under it in a fight with spirits ([`Token::haunting`]).
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HauntingWords(pub ActorKey);
+
 /// The box the foes' rows are laid out in.
 #[derive(Component)]
 pub struct FoeBox;
@@ -119,6 +123,17 @@ pub(super) fn spawn_health(parent: &mut ChildSpawnerCommands, token: &Token) {
                         HealthWords(token.key),
                     ));
                 });
+            column.spawn((
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+                Text::new(""),
+                TextFont::from_font_size(11.0),
+                TextLayout::no_wrap(),
+                TextColor(INK),
+                HauntingWords(token.key),
+            ));
         });
 }
 
@@ -160,8 +175,9 @@ pub fn spawn_marks(parent: &mut ChildSpawnerCommands, key: ActorKey) {
 /// Fills the bars and writes the numbers.
 pub(super) fn draw_health(
     screen: Res<FightScreen>,
-    mut bars: Query<(&HealthBar, &mut Node)>,
-    mut words: Query<(&HealthWords, &mut Text)>,
+    mut bars: Query<(&HealthBar, &mut Node), Without<HauntingWords>>,
+    mut words: Query<(&HealthWords, &mut Text), Without<HauntingWords>>,
+    mut haunting: Query<(&HauntingWords, &mut Text, &mut Node)>,
 ) {
     let Some(board) = &screen.board else {
         return;
@@ -173,6 +189,19 @@ pub(super) fn draw_health(
         let width = Val::Percent(share * 100.0);
         if node.width != width {
             node.width = width;
+        }
+    }
+    for (HauntingWords(key), mut text, mut node) in &mut haunting {
+        let wanted = board.tokens.get(key).map_or("", |t| &t.haunting);
+        let display = match wanted {
+            "" => Display::None,
+            _ => Display::Flex,
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        if text.0 != wanted {
+            text.0 = wanted.to_string();
         }
     }
     for (HealthWords(key), mut text) in &mut words {

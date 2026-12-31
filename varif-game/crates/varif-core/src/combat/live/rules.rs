@@ -107,6 +107,7 @@ pub struct Paces {
     pub winding: u32,
     pub guarding: u32,
     pub recovering: u32,
+    pub speaking: u32,
 }
 
 /// How a weapon handles.
@@ -152,6 +153,8 @@ pub struct CombatRules {
     pub pace: Paces,
     pub keeps: Keeps,
     pub grapple: Grapples,
+    /// How far off a friend hears their name called, in cells.
+    pub name_carries: u32,
     /// Ticks of sprinting that cost a point of fatigue.
     pub sprint_ticks: u32,
     /// Ticks of holding a bow drawn that cost a point of fatigue.

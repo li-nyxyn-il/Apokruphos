@@ -248,6 +248,8 @@ pub enum RiteUnmoved {
     BodyTooStrong,
     /// Another speaker named it, and holds it.
     HeldByAnother,
+    /// It was too far off to hear it.
+    OutOfHearing,
 }
 
 impl RiteUnmoved {
@@ -259,6 +261,7 @@ impl RiteUnmoved {
                 "A daemon answers only once its body is under a quarter of its health."
             }
             RiteUnmoved::HeldByAnother => "Another speaker holds it, and only they can finish.",
+            RiteUnmoved::OutOfHearing => "It is too far off to hear.",
         }
     }
 }

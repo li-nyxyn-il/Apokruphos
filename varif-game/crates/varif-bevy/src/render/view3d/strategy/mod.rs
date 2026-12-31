@@ -690,7 +690,26 @@ pub fn strategy_hud_text(
         "W/S to walk. Click to look round, Esc for the cursor. H to hunt. V for view. M for map.\nX to mark a place you can see."
     };
     lines.push(hint.to_string());
+    lines.extend(words_hint(world));
     lines.join("\n")
+}
+
+/// What the player can say against the spirits of a fight in real time.
+fn words_hint(world: &VarifWorld) -> Option<String> {
+    let active = world.fight.as_ref()?;
+    let live = active.live.as_ref()?;
+    let fighters = &active.fight.fighters;
+    fighters.values().find(|f| f.spirit.is_some())?;
+    let mut keys = vec!["Q raises a ward."];
+    keys.push(if fighters.get(&live.player?)?.rites.litany {
+        "R speaks the rite at the spirit you look at."
+    } else {
+        "You don't know the litany, so you can't speak a rite."
+    });
+    if crate::render::fight::anyone_to_tell(world) {
+        keys.push("X calls a friend's name to ward them.");
+    }
+    Some(keys.join(" "))
 }
 
 /// Checks if the strategy view's `MAP_SIZE` matches `MAP_WIDTH × MAP_HEIGHT`.

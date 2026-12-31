@@ -36,6 +36,7 @@ mod ground;
 mod mind;
 mod orders;
 mod rules;
+mod speech;
 
 pub use grapple::Grip;
 pub(crate) use ground::Reach;
@@ -44,6 +45,7 @@ pub use ground::{Footing, Spot, Way, CELL};
 use mind::{Act, Mind};
 pub use orders::{Orders, Style, Tell};
 pub use rules::{rules, BlowRules, CombatRules, Handling, Paces, COMBAT_FILE};
+pub use speech::Words;
 
 pub const TICKS_PER_SECOND: u32 = 20;
 /// The ticks of a round. Each is a sub-step to the fight's draws, so they
@@ -81,6 +83,8 @@ pub struct Hand {
     pub sprint: bool,
     /// They reach out to take hold of someone, or let go again.
     pub grab: bool,
+    /// They begin to say something against spirits.
+    pub speak: Option<Words>,
 }
 
 /// What a body is in the middle of.
@@ -103,6 +107,12 @@ pub enum Doing {
     Grabbing {
         left: u32,
         of: u32,
+    },
+    /// Saying something against spirits.
+    Speaking {
+        left: u32,
+        of: u32,
+        what: Words,
     },
 }
 
@@ -294,6 +304,7 @@ impl Live {
         }
         match body.doing {
             Doing::Winding { .. } | Doing::Grabbing { .. } => pace.winding,
+            Doing::Speaking { .. } => pace.speaking,
             Doing::Recovering { .. } => pace.recovering,
             Doing::Guarding => pace.guarding,
             Doing::Ready if sprint && fighter.fatigue > 0 => pace.sprinting,
@@ -366,14 +377,18 @@ impl Live {
     }
 
     /// Everyone but the party who is afraid enough breaks. The party's own
-    /// people stand by the player.
-    fn lose_heart(&mut self, fight: &mut Fight) {
+    /// people stand by the player. A wraith leaves by daylight, whatever its
+    /// heart, as it does in a fight by rounds.
+    pub(in crate::combat) fn lose_heart(&mut self, fight: &mut Fight) {
         let broke: Vec<ActorKey> = fight
             .fighters
             .values()
             .filter(|f| f.is_up() && f.side != Side::PARTY)
             .filter(|f| !fight.ai.unaware.contains(&f.key) && !fight.ai.broken.contains(&f.key))
-            .filter(|f| super::planner::breaks(fight, &fight.ai, f, &fight.ai.def_of(f)))
+            .filter(|f| {
+                fight.ai.daylight && f.is_immaterial()
+                    || super::planner::breaks(fight, &fight.ai, f, &fight.ai.def_of(f))
+            })
             .map(|f| f.key)
             .collect();
         fight.ai.broken.extend(broke);
@@ -454,7 +469,11 @@ impl Live {
         }
         if matches!(body.doing, Doing::Ready | Doing::Guarding) {
             body.held = 0;
-            body.doing = if hand.grab {
+            let says = hand.speak.filter(|words| fight.may_speak(key, *words));
+            body.doing = if let Some(what) = says {
+                let of = what.ticks();
+                Doing::Speaking { left: of, of, what }
+            } else if hand.grab {
                 let of = rules().grapple.wind;
                 Doing::Grabbing { left: of, of }
             } else if body.pressed > 0 && !(bow && hand.guard) {
@@ -492,7 +511,10 @@ impl Live {
             body.facing = facing;
         }
         if matches!(body.doing, Doing::Ready | Doing::Guarding) {
-            body.doing = if act.strike {
+            body.doing = if let Some(what) = act.says {
+                let of = what.ticks();
+                Doing::Speaking { left: of, of, what }
+            } else if act.strike {
                 let of = body.handling.wind * rules().warning / 100;
                 Doing::Winding { left: of, of }
             } else if act.guard {
@@ -505,6 +527,7 @@ impl Live {
         if let Some((way, pace)) = act.go {
             let slowed = match body.doing {
                 Doing::Winding { .. } | Doing::Grabbing { .. } => rules().pace.winding,
+                Doing::Speaking { .. } => rules().pace.speaking,
                 Doing::Guarding => rules().pace.guarding,
                 Doing::Recovering { .. } => rules().pace.recovering,
                 Doing::Ready => 100,
@@ -561,6 +584,7 @@ impl Live {
         let mut blows = Blows::default();
         let mut landing = Vec::new();
         let mut grasps = false;
+        let mut said = Vec::new();
         for (&key, body) in &mut self.bodies {
             if !fight.fighter(key).is_some_and(Combatant::is_up) {
                 body.doing = Doing::Ready;
@@ -580,6 +604,15 @@ impl Live {
                     Doing::Recovering { left: of, of }
                 }
                 Doing::Grabbing { left, of } => Doing::Grabbing { left: left - 1, of },
+                Doing::Speaking { left, what, .. } if left <= 1 => {
+                    said.push((key, what));
+                    Doing::Ready
+                }
+                Doing::Speaking { left, of, what } => Doing::Speaking {
+                    left: left - 1,
+                    of,
+                    what,
+                },
                 Doing::Recovering { left, .. } if left <= 1 => Doing::Ready,
                 Doing::Recovering { left, of } => Doing::Recovering { left: left - 1, of },
                 other => other,
@@ -587,6 +620,9 @@ impl Live {
         }
         if grasps {
             self.grasp(fight, events);
+        }
+        for words in said {
+            self.spoken(fight, words, &mut blows, events);
         }
         self.fly(fight, ground, &mut blows, events);
         for key in landing {
@@ -647,7 +683,9 @@ impl Live {
             return Vec::new();
         };
         if body.handling.shot.is_none() {
-            return self.in_reach(fight, me.key);
+            let mut found = self.in_reach(fight, me.key);
+            found.retain(|key| me.can_harm(&fight.fighters[key]));
+            return found;
         }
         let mut found: Vec<(i64, ActorKey)> = self
             .bodies
@@ -655,7 +693,7 @@ impl Live {
             .filter_map(|(&key, there)| {
                 let them = fight
                     .fighter(key)
-                    .filter(|f| f.is_up() && f.key != me.key)?;
+                    .filter(|f| f.is_up() && f.key != me.key && me.can_harm(f))?;
                 let far = body.at.distance(there.at);
                 // Where the arrow is when it is as far off as they are.
                 let past = body.at.along(body.facing, far);
