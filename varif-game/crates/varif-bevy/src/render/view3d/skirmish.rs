@@ -33,10 +33,12 @@ use bevy::camera::primitives::MeshAabb;
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use varif_core::combat::live::{Doing, CELL};
-use varif_core::combat::{ActorKey, Side, Standing};
+use varif_core::combat::{ActorKey, Combatant, Side, Standing};
 use varif_core::{mob, Material, MobId, Season, WorldCell};
 
 use super::arms::{arms_of, pose_of, through, Held, ARROW_HEIGHT, DRAW, HAND};
+use super::camp::beast_mesh;
+use super::company::SADDLE;
 use super::fight_tags::OverHead;
 use super::ground::GroundOrigin;
 use super::look::PointerMode;
@@ -72,6 +74,8 @@ const SHOULDER: f32 = 0.6;
 /// and how long it takes to get there. PLACEHOLDERS.
 const GRIPPING: f32 = 0.9;
 const GRIP_SECONDS: f32 = 0.4;
+/// How long the view takes to get up on a horse, and down again. PLACEHOLDER.
+const SADDLE_SECONDS: f32 = 0.4;
 /// How much narrower the view is with a bow full drawn, and how long it takes
 /// to come in and go out. PLACEHOLDERS.
 const DRAWN_IN: f32 = 0.25;
@@ -132,6 +136,8 @@ pub struct FreeCamera {
     shoulder: f32,
     /// How far it has moved on, to see whom they hold, 0 to 1.
     gripping: f32,
+    /// How far the player is up on a horse, 0 to 1.
+    pub saddle: f32,
     /// How far the view has come in with a bow drawn, 0 to 1.
     drawn: f32,
     /// How far the last blow still knocks the player, 0 to 1.
@@ -368,6 +374,14 @@ pub(crate) fn steer_free_camera(
     let grips = live.is_some_and(|live| live.grip.is_some());
     let moved = time.delta_secs() / GRIP_SECONDS * if grips { 1.0 } else { -1.0 };
     next.gripping = (next.gripping + moved).clamp(0.0, 1.0);
+    let rides = fight.and_then(|game| {
+        let active = game.0.fight.as_ref()?;
+        let me = active.fight.fighter(active.live.as_ref()?.player?)?;
+        me.ridden()
+    });
+    let moved = time.delta_secs() / SADDLE_SECONDS;
+    let moved = if rides.is_some() { moved } else { -moved };
+    next.saddle = (next.saddle + moved).clamp(0.0, 1.0);
     let me = live.and_then(|live| Some((live.player?, live.bodies.get(&live.player?)?)));
     let draws = me.is_some_and(|(_, body)| {
         body.handling.shot.is_some() && matches!(body.doing, Doing::Winding { .. })
@@ -444,6 +458,10 @@ pub(crate) fn steer_free_camera(
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldShape(pub ActorKey, pub Held);
 
+/// The horse under a fighter, drawn as their child.
+#[derive(Component)]
+pub struct HorseShape(pub ActorKey);
+
 /// An arrow on its way, or an arm of the player's.
 #[derive(Component)]
 pub struct ArrowShape;
@@ -470,6 +488,7 @@ struct Shape {
 pub(crate) struct Shapes {
     bodies: BTreeMap<String, Shape>,
     held: BTreeMap<Held, Handle<Mesh>>,
+    horse: Option<Handle<Mesh>>,
     arrow: Option<Handle<Mesh>>,
     arm: Option<Handle<Mesh>>,
 }
@@ -543,6 +562,7 @@ pub(crate) fn draw_the_fight(
     mut shapes: Local<Shapes>,
     mut fighters: FighterParts,
     mut held: Query<(&HeldShape, &mut Transform, &mut Visibility), Without<ArrowShape>>,
+    mut horses: Query<(&HorseShape, &mut Visibility), (Without<HeldShape>, Without<FighterShape>)>,
     arrows: Query<Entity, With<ArrowShape>>,
 ) {
     for arrow in &arrows {
@@ -594,6 +614,9 @@ pub(crate) fn draw_the_fight(
             facing - turn * left
         };
         let mut feet = feet_position(&place, last.height, *origin);
+        if fighter.ridden().is_some() {
+            feet.y += SADDLE;
+        }
         let mut rotation = facing_rotation(last.heading);
         let mine = marks.iter().filter(|mark| mark.target == *key);
         let slip = mine
@@ -666,6 +689,14 @@ pub(crate) fn draw_the_fight(
             Visibility::Visible
         });
     }
+    for (HorseShape(key), mut shown) in &mut horses {
+        let rides = |f: &Combatant| f.ridden().is_some();
+        shown.set_if_neq(if active.fight.fighter(*key).is_some_and(rides) {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        });
+    }
     for (n, (&key, body)) in live.bodies.iter().enumerate() {
         let (Some(fighter), false) = (active.fight.fighter(key), drawn.contains(&key)) else {
             continue;
@@ -690,6 +721,10 @@ pub(crate) fn draw_the_fight(
                 .or_insert_with(|| meshes.add(kind.mesh(&ground.palette)));
             (kind, mesh.clone())
         });
+        let horse = fighter.mount.as_ref().map(|_| {
+            let made = || meshes.add(beast_mesh(&ground.palette));
+            shapes.horse.get_or_insert_with(made).clone()
+        });
         commands
             .spawn((
                 Mesh3d(shape.body),
@@ -706,6 +741,17 @@ pub(crate) fn draw_the_fight(
                 Name::new("Fighter"),
             ))
             .with_children(|parent| {
+                if let Some(mesh) = horse {
+                    parent.spawn((
+                        Mesh3d(mesh),
+                        MeshMaterial3d(material.0.clone()),
+                        Transform::from_translation(Vec3::NEG_Y * SADDLE),
+                        // From the top of the creatures' own.
+                        SurfaceObjectId(PERSON_ID_BASE - 1 - n as u16),
+                        Visibility::Hidden,
+                        HorseShape(key),
+                    ));
+                }
                 if let Some((kind, mesh)) = holds {
                     parent.spawn((
                         Mesh3d(mesh),
@@ -718,11 +764,12 @@ pub(crate) fn draw_the_fight(
                 }
             });
     }
-    // Those that fly, and those on a drawn string: where each is, over which
-    // height, which way it points and how far back it is pulled, in metres.
+    // Those that fly, and those on a drawn string: whose each is, where, which
+    // way it points and how far back it is pulled, in metres.
     let flying = live.arrows.iter().map(|arrow| {
         let gone = arrow.speed() * (share * CELL as f32) as i64 / CELL;
-        (cells_of(arrow.at.along(arrow.way, gone)), arrow.way, 0.0)
+        let at = cells_of(arrow.at.along(arrow.way, gone));
+        (arrow.by, at, arrow.way, 0.0)
     });
     let nocked = live.bodies.iter().filter_map(|(&key, body)| {
         let up = active.fight.fighter(key)?.is_up();
@@ -732,9 +779,9 @@ pub(crate) fn draw_the_fight(
         };
         let share = if body.keeps_drawn() { 1.0 } else { share };
         let back = through(body.doing, share).0 * DRAW;
-        Some((skirmish.place(key, body.at), body.facing, 0.95 - back))
+        Some((key, skirmish.place(key, body.at), body.facing, 0.95 - back))
     });
-    for (at, way, ahead) in flying.chain(nocked) {
+    for (by, at, way, ahead) in flying.chain(nocked) {
         let mesh = shapes.arrow.get_or_insert_with(|| {
             let shaft = Cuboid::new(0.03, 0.03, 0.8).mesh().build();
             let palette = &ground.palette;
@@ -744,6 +791,11 @@ pub(crate) fn draw_the_fight(
         let place = over(at);
         let height = feet_height(stream, &place).unwrap_or(0.0);
         let rotation = facing_rotation((way.x as f32).atan2(-way.y as f32));
+        let rides = active
+            .fight
+            .fighter(by)
+            .is_some_and(|f| f.ridden().is_some());
+        let height = height + if rides { SADDLE } else { 0.0 };
         let feet = feet_position(&place, height + ARROW_HEIGHT, *origin);
         commands.spawn((
             Mesh3d(mesh.clone()),
