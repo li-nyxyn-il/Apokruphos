@@ -196,6 +196,8 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `data/ai/` | Built-in enemy combat AI tables: `archetypes.ron` and `difficulty.ron` |
 | `data/mobs/` | Built-in species definitions (`<key>.ron`) for animals, mounts, wraiths and kryptids in fights |
 | `data/gather.ron` | What can be gathered in the wild: which props give food or wood, how much, in which seasons and how soon it grows back; how many days the flasks hold. Built in, and not kept in a save |
+| `data/render/audio.ron` | Music tracks, buses, exclusive cues, the ambient pool and its biome weights, and one-shot arrival cues. Crossfade between songs is `crossfade_secs` |
+| `assets/audio/music/` | The `.ogg` Vorbis tracks named by `audio.ron` |
 | `data/map_layout.ron` | Where each place is drawn on the strategic map, in pixels of the Umbara map |
 | `data/umbara_roads_only.png` | The Umbara roads-only map, built in as the strategic map's background |
 | `assets/sprites/` | The images an NPC can be shown with, picked in the editor's Sprites tab (empty placeholder folder for now) |

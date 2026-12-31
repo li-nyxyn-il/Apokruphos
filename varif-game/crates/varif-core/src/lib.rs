@@ -116,8 +116,10 @@ pub use across::{travel_across, way_across, CrossWay, Crossed};
 pub use apokrupha::{ProfaneRite, RiteNeeds, Teaching, RITE_HOURS};
 pub use arms::{Arms, ARMS_FILE};
 pub use audio::{
-    audio_asset_problems, audio_situation_problems, parse_audio, AudioBus, AudioConfig, AudioError,
-    AudioTrack, AUDIO_FILE, AUDIO_FORMAT, MAX_GAIN, MUSIC_SITUATIONS,
+    audio_asset_problems, audio_situation_problems, audio_world_problems, parse_audio, AmbientPool,
+    AmbientTrack, ArrivalCue, AudioBus, AudioConfig, AudioError, AudioTrack, AUDIO_FILE,
+    AUDIO_FORMAT, DEDICATED_SITUATIONS, DEFAULT_IN_REGION_WEIGHT, DEFAULT_IN_SITUATION_WEIGHT,
+    DEFAULT_OUT_OF_REGION_WEIGHT, DOMAIN_MUSIC, MAX_GAIN, MUSIC_SITUATIONS,
 };
 pub use authoring::{AuthoringDoc, EditError, EditOp, History, ListOp};
 pub use bands::{BandNews, Hiring, BAND_WAITS_DAYS, LOOKING_FOR_WORK, TAKES_A_CAPTAIN};
