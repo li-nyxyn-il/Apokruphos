@@ -300,10 +300,10 @@ fn an_encounter_shows_the_card_with_its_road() {
     assert_eq!(cards.single(world).unwrap().display, Display::None);
 }
 
-/// In camp, a line says how long the stores last. On the road there is
-/// none.
+/// In camp, a line says who lies in the open. On the road there is none, and
+/// how long the stores last is told by the status panel.
 #[test]
-fn a_camp_says_how_long_its_stores_last() {
+fn a_camp_says_who_has_no_tent() {
     let mut app = hud_app();
     let line = |app: &mut App| {
         let world = app.world_mut();
@@ -321,8 +321,14 @@ fn a_camp_says_how_long_its_stores_last() {
     world.apply(varif_core::Command::Debug(days)).unwrap();
     world.camped = true;
     app.update();
-    let words = "Food for 4 days. Water for 4 days. Wood for 4 nights.";
-    assert_eq!(line(&mut app).as_deref(), Some(words));
+    assert_eq!(line(&mut app), None, "two share a rough bed");
+    let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
+    let others = world.people.iter_mut().filter(|p| p.sheet.is_some());
+    others.take(4).for_each(|person| person.in_party = true);
+    app.update();
+    let said = line(&mut app).unwrap();
+    assert!(said.contains("sleep in the open"), "{said}");
+    assert!(!said.contains("Food"), "{said}");
 }
 
 /// In camp, the rite's button gives the speaker, the spirit and the odds,
@@ -527,4 +533,89 @@ fn the_auto_walk_is_offered_on_the_ground_with_somewhere_to_go() {
     ] {
         assert_eq!(shown(state), [false; 3]);
     }
+}
+
+/// The panel over the buttons gives the player's stats and the company's
+/// stores as they stand, tells what is low by its ink, waits for a journey to
+/// play out, and leaves the screen to a page.
+#[test]
+fn the_status_panel_tells_stats_and_stores() {
+    use super::status::{StatusPanel, StatusText};
+    let written = |app: &mut App| -> Vec<(String, Color)> {
+        let world = app.world_mut();
+        let mut panels = world.query_filtered::<&Node, With<StatusPanel>>();
+        if panels.single(world).unwrap().display == Display::None {
+            return Vec::new();
+        }
+        world
+            .query_filtered::<(&Text, &TextColor), With<StatusText>>()
+            .iter(world)
+            .map(|(text, colour)| (text.0.clone(), colour.0))
+            .collect()
+    };
+    let ink = |lines: &[(String, Color)], words: &str| {
+        lines
+            .iter()
+            .find(|(line, _)| line == words)
+            .unwrap_or_else(|| panic!("no {words:?} in {lines:?}"))
+            .1
+    };
+    let mut app = hud_app();
+    let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
+    let days = DebugCommand::Provision { days: 4 };
+    world.apply(varif_core::Command::Debug(days)).unwrap();
+    let people = world.mouths();
+    let player = world.player_id().unwrap();
+    let sheet = world.people[player.index()].sheet.as_mut().unwrap();
+    (sheet.health, sheet.fatigue, sheet.resilience) = (100, 25, 64);
+    app.update();
+    let lines = written(&mut app);
+    for words in [
+        "Level 1",
+        "100/100",
+        "64/110",
+        "Vitality 50  Willpower 40  Fortitude 80",
+        "Food: 4 days",
+        "Water: 4 days",
+        "Wood: 4 nights",
+        &format!("Supplies for {people} people"),
+    ] {
+        assert_eq!(ink(&lines, words), INK, "{words}");
+    }
+    assert_ne!(ink(&lines, "25/100"), INK);
+
+    let take = |app: &mut App, kind, leave: u32| {
+        let world = &mut app.world_mut().resource_mut::<GameWorld>().0;
+        for person in &mut world.people {
+            if let Some(sheet) = person.sheet.as_mut() {
+                sheet.take(kind, u32::MAX);
+            }
+        }
+        let sheet = world.people[player.index()].sheet.as_mut().unwrap();
+        if leave > 0 {
+            sheet.carry(varif_core::Item::supply(kind, leave));
+        }
+    };
+    let idle = app.world().resource::<PlaybackQueue>().clone();
+    let from = app.world().resource::<GameWorld>().0.party_at;
+    let beat = Beat::Encounter { from, to: from };
+    app.world_mut()
+        .resource_mut::<PlaybackQueue>()
+        .0
+        .push([beat]);
+    take(&mut app, varif_core::ItemType::Food, people);
+    take(&mut app, varif_core::ItemType::Water, people - 1);
+    take(&mut app, varif_core::ItemType::Wood, 0);
+    app.update();
+    assert_eq!(written(&mut app), lines, "still playing out");
+    app.insert_resource(idle);
+    app.update();
+    let lines = written(&mut app);
+    for words in ["Food: 1 day", "Water: under a day", "Wood: none"] {
+        assert_ne!(ink(&lines, words), INK, "{words}");
+    }
+
+    app.insert_resource(crate::game::travel::JournalOpen(true));
+    app.update();
+    assert!(written(&mut app).is_empty());
 }

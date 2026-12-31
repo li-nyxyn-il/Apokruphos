@@ -240,6 +240,14 @@ impl Stores {
             counted(self.water_days, "day"),
             counted(self.fire_nights, "night"),
         )];
+        lines.extend(self.lacks());
+        lines
+    }
+
+    /// The lines of [`Stores::lines`] after the first: who sleeps in the open,
+    /// and who has no seat. Empty when nobody goes without.
+    pub fn lacks(&self) -> Vec<String> {
+        let mut lines = Vec::new();
         match self.shelter {
             tents if tents.is_full() => {}
             Portion { had: 0, need } => {

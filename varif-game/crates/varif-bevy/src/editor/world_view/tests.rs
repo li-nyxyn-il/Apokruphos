@@ -1,0 +1,247 @@
+//! The world view's tests, on a scratch copy of the game's own world.
+
+use std::collections::BTreeMap;
+
+use super::tiles::{build, choose, map_cells, TileKey, QUADS};
+use super::*;
+use crate::editor::logic::{world_copy, ScratchDir};
+use crate::editor::world_mode::WorldMode;
+use varif_core::{parse_world_file, read_world_dir};
+
+struct Opened {
+    view: WorldView,
+    terrain: TerrainMode,
+    world: WorldMode,
+    _scratch: ScratchDir,
+}
+
+/// The view on a copy of the game's world.
+fn opened() -> Opened {
+    let scratch = world_copy();
+    let dir = scratch.join("data").join("world");
+    let file = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
+    let mut terrain = TerrainMode::default();
+    terrain.open(Some(&dir), 0, None);
+    Opened {
+        view: WorldView::default(),
+        terrain,
+        world: WorldMode::new(file, Some(dir)),
+        _scratch: scratch,
+    }
+}
+
+fn session(opened: &Opened) -> &Session {
+    match &opened.terrain.session {
+        Some(Ok(session)) => session,
+        _ => panic!("the session is open"),
+    }
+}
+
+/// A view from 3 km over the middle of the map.
+fn close_by() -> ViewCamera {
+    ViewCamera {
+        focus: world_size() / 2.0,
+        distance: 3000.0,
+        pitch: 0.8,
+        ..ViewCamera::default()
+    }
+}
+
+#[test]
+fn the_view_is_covered_once_and_within_budget() {
+    let all_made = |_: TileKey| Some((0.0, 500.0));
+    for detail in Detail::ALL {
+        for distance in [200.0, 3000.0, 400_000.0, 5_000_000.0] {
+            let camera = ViewCamera {
+                distance,
+                ..close_by()
+            };
+            let choice = choose(&camera, 900.0, 1.0, detail, all_made);
+            assert!(choice.make.is_empty());
+            assert!(!choice.draw.is_empty() && choice.draw.len() <= detail.budget());
+            // The cell looked at is in one tile, and one only.
+            let at = cell_under(camera.focus);
+            let over = choice.draw.iter().filter(|key| {
+                let corner = key.origin();
+                (corner.x..corner.x + key.side()).contains(&at.x)
+                    && (corner.y..corner.y + key.side()).contains(&at.y)
+            });
+            assert_eq!(over.count(), 1, "{detail:?} from {distance} m");
+        }
+    }
+}
+
+#[test]
+fn closing_in_draws_finer_ground() {
+    let finest = |distance: f64| {
+        let camera = ViewCamera {
+            distance,
+            ..close_by()
+        };
+        let choice = choose(&camera, 900.0, 1.0, Detail::Medium, |_| Some((0.0, 0.0)));
+        choice.draw.iter().map(|key| key.level).min().unwrap()
+    };
+    assert_eq!(finest(200.0), 0);
+    assert!(finest(4_000_000.0) >= 8);
+}
+
+/// While the finer tiles are being made the coarse one stays, so there is
+/// never a hole, and making what is asked for always gets to the end.
+#[test]
+fn a_coarse_tile_stands_in_until_the_finer_ones_are_made() {
+    let mut made: BTreeMap<TileKey, (f32, f32)> = BTreeMap::new();
+    let choose = |made: &BTreeMap<TileKey, (f32, f32)>| {
+        choose(&close_by(), 900.0, 1.0, Detail::Low, |key| {
+            made.get(&key).copied()
+        })
+    };
+    assert_eq!(choose(&made).make, [TileKey::TOP]);
+    for _ in 0..40 {
+        let choice = choose(&made);
+        if choice.make.is_empty() {
+            assert!(choice.draw.len() > 4);
+            return;
+        }
+        assert!(made.is_empty() || !choice.draw.is_empty());
+        made.extend(choice.make.iter().map(|key| (*key, (0.0, 100.0))));
+    }
+    panic!("the tiles were never all made");
+}
+
+#[test]
+fn a_tile_stands_at_the_grounds_own_height_and_shows_an_edit() {
+    let mut opened = opened();
+    let ground = session(&opened).ground();
+    let gate = parse_world_file(&read_world_dir(&session(&opened).world_dir).unwrap())
+        .map(|file| varif_core::gate_cell(&file, "sthepenhall", "falls").unwrap())
+        .unwrap();
+    let at = gate.offset(-300, -300);
+    let key = TileKey {
+        level: 0,
+        x: at.x.div_euclid(QUADS),
+        y: at.y.div_euclid(QUADS),
+    };
+    let heights: Vec<f32> = (0..=QUADS)
+        .flat_map(|y| (0..=QUADS).map(move |x| (x, y)))
+        .map(|(x, y)| ground.metres(key.origin().offset(x, y), 0).max(0.0))
+        .collect();
+    let range = |heights: &[f32]| {
+        heights
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), h| (lo.min(*h), hi.max(*h)))
+    };
+    assert_eq!(
+        build(key, Look::Biomes, &ground).range,
+        range(&heights),
+        "no buildings stand here"
+    );
+    // Raised well over everything else in the tile.
+    opened.terrain.radius = 0;
+    opened.terrain.strength = 400;
+    assert!(opened.terrain.brush_dab(at).contains(&at.chunk()));
+    assert!(key.shows(at.chunk()));
+    let ground = session(&opened).ground();
+    let top = ground.metres(at, 0);
+    assert_eq!(build(key, Look::Biomes, &ground).range.1, top);
+}
+
+#[test]
+fn the_whole_map_is_one_tile() {
+    let (width, depth) = map_cells();
+    assert!(TileKey::TOP.side() >= width.max(depth));
+    let opened = opened();
+    let whole = build(TileKey::TOP, Look::Height, &session(&opened).ground());
+    assert!(
+        whole.range.1 > 3000.0,
+        "the mountains show: {:?}",
+        whole.range
+    );
+}
+
+#[test]
+fn go_to_finds_places_roads_chunks_and_cells() {
+    let opened = opened();
+    let session = session(&opened);
+    let places = marks::place_marks(&opened.world, session);
+    let found = |text: &str| -> Vec<String> {
+        let goals = goals(text, session, &places);
+        goals.into_iter().map(|goal| goal.name).collect()
+    };
+    assert_eq!(found("yhlg")[0], "Yhlgrym");
+    assert!(found("sthepenhall")
+        .iter()
+        .any(|name| name.starts_with("Road: ")));
+    assert_eq!(found("chunk 25973 30300"), ["Chunk 25973, 30300"]);
+    assert_eq!(found("cell 831150, 969620"), ["Cell 831150, 969620"]);
+    assert!(found("").is_empty());
+    // A chunk's goal is in that chunk.
+    let goal = &goals("25973 30300", session, &places)[0];
+    assert_eq!(
+        cell_under(goal.point).chunk(),
+        ChunkCoord::new(25973, 30300)
+    );
+}
+
+/// Holding the brush down raises the ground under the pointer, and all of it
+/// is one step to undo.
+#[test]
+fn the_brush_works_on_the_ground_under_the_pointer() {
+    let mut opened = opened();
+    let at = WorldCell::new(831_150 - 400, 969_620 - 400);
+    let ground = session(&opened).ground();
+    opened.view.placed = true;
+    opened.view.look_at(cell_point(at), 300.0);
+    opened.view.camera.pitch = 1.2;
+    opened.view.camera.ground = f64::from(ground.metres(at, 0));
+    opened.view.tool = Tool::Brush;
+    opened.terrain.radius = 2;
+    opened.terrain.hardness = 256;
+    let ctx = egui::Context::default();
+    let mut time = 0.0;
+    let mut frame = |opened: &mut Opened, events: Vec<egui::Event>| {
+        time += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                central(ui, &mut opened.view, &mut opened.terrain, &opened.world);
+            });
+        });
+        output.textures_delta.clear();
+        // As the scene does once it has drawn.
+        opened.view.drawn = opened.view.camera;
+    };
+    let middle = egui::pos2(400.0, 300.0);
+    let button = |pressed| egui::Event::PointerButton {
+        pos: middle,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    frame(&mut opened, vec![]);
+    frame(&mut opened, vec![egui::Event::PointerMoved(middle)]);
+    frame(&mut opened, vec![button(true)]);
+    frame(&mut opened, vec![]);
+    frame(&mut opened, vec![button(false)]);
+    frame(&mut opened, vec![]);
+    let raised = |opened: &Opened| -> i32 {
+        let ground = session(opened).ground();
+        (-4..=4)
+            .flat_map(|y| (-4..=4).map(move |x| at.offset(x, y)))
+            .map(|cell| i32::from(ground.maps.edits.height_delta(cell)))
+            .sum()
+    };
+    assert!(raised(&opened) >= 13, "{}", raised(&opened));
+    let Some(Ok(session)) = &mut opened.terrain.session else {
+        panic!("the session is open");
+    };
+    session.undo();
+    assert_eq!(raised(&opened), 0);
+}

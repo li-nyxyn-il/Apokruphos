@@ -9,11 +9,19 @@
 //!   from one that misses, and lies down or kneels once out of the fight.
 //!   In first person the player sees what they hold, not themselves.
 //! - **Weapons.** A plain shape for each kind, that swings, thrusts, draws
-//!   and guards with the fight's own timing ([`pose_of`]).
+//!   and guards with the fight's own timing ([`super::arms`]).
+//! - **Taking hold.** The player's arms reach out for someone and keep hold of
+//!   them ([`super::arms`]); whoever is held rocks to and fro, and lies down once
+//!   thrown.
+//! - **Aiming.** A mark in the middle of the view turns red when a blow would
+//!   land ([`draw_the_mark`]), the view comes nearer while a bow is drawn, and
+//!   stays on the foe it is held on ([`keep_on_the_locked`]). A blow that
+//!   harms the player shakes it and reddens its edges.
 //! - **The free camera.** Pausing brings the view out over the player
 //!   ([`FreeCamera`]). WASD fly it, E and Q raise and lower it, the right
 //!   button or mouse look turn it, and the wheel goes nearer and farther.
-//!   A click on someone follows them. Going on brings it back.
+//!   A click on someone follows them ([`super::orders`]). Going on brings it
+//!   back.
 //!
 //! PLACEHOLDER shapes: Casimir's models replace them. Everything here only
 //! reads the fight.
@@ -24,28 +32,28 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use bevy::camera::primitives::MeshAabb;
 use bevy::math::DVec2;
 use bevy::prelude::*;
-use varif_core::combat::live::{Body, Doing, Spot, CELL};
-use varif_core::combat::{ActorKey, Combatant, DamageKind, Side, Standing, Weapon, WeaponClass};
+use varif_core::combat::live::{Doing, CELL};
+use varif_core::combat::{ActorKey, Side, Standing};
 use varif_core::{mob, Material, MobId, Season, WorldCell};
 
+use super::arms::{arms_of, pose_of, through, Held, ARROW_HEIGHT, DRAW, HAND};
 use super::fight_tags::OverHead;
 use super::ground::GroundOrigin;
 use super::look::PointerMode;
-use super::params::{CanvasLayout, GroundView, MouseAndKeys};
+use super::params::{GroundView, MouseAndKeys};
 use super::party_model::{facing_rotation, BODY_HEIGHT, SURFACE_ID_PARTY};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode, RigPose};
-use super::rig::{EYE_HEIGHT, PIXELS_PER_LINE};
+use super::rig::{EYE_HEIGHT, PIXELS_PER_LINE, SHOULDER_OFFSET};
 use super::surface::SurfaceObjectId;
-use super::tactical::{canvas_point, painted, painted_as, FighterShape, TapScreen, STRUCK_SECONDS};
+use super::tactical::{painted, painted_as, FighterShape, STRUCK_SECONDS};
 use super::terrain::CELL_METRES;
 use super::townsfolk::{person_mesh, spot, PERSON_ID_BASE, SEAT_DROP};
 use crate::game::level::way_pressed;
-use crate::game::skirmish::{is_live, Skirmish};
+use crate::game::skirmish::{cells_of, is_live, sighted, Skirmish};
 use crate::game::GameWorld;
-use crate::input::PointerGesture;
-use crate::render::camera::{CanvasSubPixel, WorldCamera, PERSPECTIVE_FOV_DEGREES};
-use crate::render::fight::{Blow, FightScreen};
-use crate::render::hud::on_panel;
+use crate::render::camera::PERSPECTIVE_FOV_DEGREES;
+use crate::render::fight::{Blow, FightScreen, Mark, TAKEN as RED};
+use crate::render::hud::INK;
 use crate::render::palette::Palette;
 
 /// Seconds the camera takes to come loose, and to come back: quicker, as the
@@ -57,24 +65,50 @@ const BACK_SECONDS: f32 = 0.25;
 /// it looks. PLACEHOLDERS.
 const START_DISTANCE: f32 = 11.0;
 const START_PITCH: f32 = 38.0;
-/// How far aside the player's own camera stands in a fight, in metres.
-/// PLACEHOLDER.
-const SHOULDER: f32 = 1.1;
+/// How much farther aside the player's own camera stands in a fight than on
+/// the road ([`SHOULDER_OFFSET`]), in metres. PLACEHOLDER.
+const SHOULDER: f32 = 0.6;
+/// How much farther aside again with someone in hand, whom the player hides,
+/// and how long it takes to get there. PLACEHOLDERS.
+const GRIPPING: f32 = 0.9;
+const GRIP_SECONDS: f32 = 0.4;
+/// How much narrower the view is with a bow full drawn, and how long it takes
+/// to come in and go out. PLACEHOLDERS.
+const DRAWN_IN: f32 = 0.25;
+const DRAWN_SECONDS: f32 = 0.35;
+/// How long a blow that harms the player shakes the view, and how far it
+/// rolls, in degrees; and how far back it knocks anyone, in radians.
+/// PLACEHOLDERS.
+const KNOCK_SECONDS: f32 = 0.3;
+const KNOCK_ROLL: f32 = 2.0;
+const KNOCK_BACK: f32 = 0.2;
+/// What is left after a second of the way the view still has to turn to the
+/// foe it is held on.
+const LOCKING: f32 = 1e-11;
+/// The mark in the middle of the view, across, in logical pixels.
+const MARK: f32 = 9.0;
+/// How wide the reddened edge is, in logical pixels, and how strong at most.
+const EDGE: f32 = 26.0;
+const EDGE_STRENGTH: f32 = 0.55;
 /// How near and far the wheel takes it.
 const DISTANCES: (f32, f32) = (1.0, 60.0);
 /// How fast it flies, in metres a second, and how much faster with Shift.
 const FLY: f32 = 14.0;
 const FLY_FAST: f32 = 3.0;
 /// The height over someone's feet that it looks at, in metres.
-const LOOKS_AT: f32 = 1.1;
-
-/// How near a click must come to someone to mean them, in logical pixels.
-const CLICK_REACH: f32 = 40.0;
+pub(crate) const LOOKS_AT: f32 = 1.1;
 
 /// How long someone takes to slip aside from a blow that misses, and how far
 /// they go, in metres. PLACEHOLDERS.
 const SLIP_SECONDS: f32 = 0.3;
 const SLIP: f32 = 0.45;
+
+/// How far someone held rocks to and fro, in radians. PLACEHOLDER.
+const STRUGGLE: f32 = 0.09;
+/// An arm: how thick and how long, how far apart the two are and how high,
+/// from the player's feet, in metres.
+const ARM: Vec2 = Vec2::new(0.13, 0.62);
+const ARMS_AT: Vec2 = Vec2::new(0.3, 1.25);
 
 /// How fast someone turns, as the share of the way left after a second.
 const TURNING: f32 = 1e-6;
@@ -96,6 +130,12 @@ pub struct FreeCamera {
     /// How far the player's own third-person camera has moved to look over
     /// their shoulder, 0 to 1: straight behind, they hide whom they fight.
     shoulder: f32,
+    /// How far it has moved on, to see whom they hold, 0 to 1.
+    gripping: f32,
+    /// How far the view has come in with a bow drawn, 0 to 1.
+    drawn: f32,
+    /// How far the last blow still knocks the player, 0 to 1.
+    pub knock: f32,
 }
 
 impl FreeCamera {
@@ -126,20 +166,179 @@ impl FreeCamera {
         }
     }
 
-    /// How far to its right the player's own camera stands, in metres.
+    /// How far a fight moves the player's own camera to its right, in metres.
+    pub fn moves_aside(&self, mode: RigMode) -> f32 {
+        match mode {
+            RigMode::ThirdPerson => SHOULDER * self.shoulder + GRIPPING * self.gripping,
+            RigMode::FirstPerson => 0.0,
+        }
+    }
+
+    /// How far to the right of the player it then stands, in metres.
     pub fn aside(&self, mode: RigMode) -> f32 {
-        let third = mode == RigMode::ThirdPerson;
-        SHOULDER * self.shoulder * f32::from(u8::from(third))
+        match mode {
+            RigMode::ThirdPerson => SHOULDER_OFFSET + self.moves_aside(mode),
+            RigMode::FirstPerson => 0.0,
+        }
     }
 
     /// The field of view, for a camera that came loose from one of `fov`.
     pub fn fov(&self, fov: f32) -> f32 {
         fov + (PERSPECTIVE_FOV_DEGREES - fov) * self.share
     }
+
+    /// What drawing a bow and being struck do to the player's own view, whose
+    /// field of view is `fov`.
+    pub fn unsettle(&self, pose: &mut RigPose, fov: &mut f32) {
+        *fov *= 1.0 - DRAWN_IN * self.drawn;
+        let roll = KNOCK_ROLL.to_radians() * self.knock * (self.knock * 2.0 * PI).sin();
+        pose.rotation *= Quat::from_rotation_z(roll);
+    }
+}
+
+/// How far the last blow that harmed `key` still knocks them, 1 to 0.
+fn knock(marks: &[Mark], key: ActorKey) -> f32 {
+    let struck = marks
+        .iter()
+        .filter(|mark| mark.target == key && mark.blow.harms());
+    struck
+        .map(|mark| 1.0 - mark.age / KNOCK_SECONDS)
+        .fold(0.0, f32::max)
+}
+
+/// Turns the player's own view to the foe it is held on, in place of the
+/// mouse: from side to side always, and up and down in first person.
+pub(crate) fn keep_on_the_locked(
+    time: Res<Time>,
+    (game, skirmish, free): (
+        Option<Res<GameWorld>>,
+        Option<Res<Skirmish>>,
+        Res<FreeCamera>,
+    ),
+    ground: GroundView,
+    mut was: Local<Option<(f32, f32)>>,
+    mut rig: ResMut<CameraRig>,
+) {
+    let sight = || {
+        let skirmish = skirmish.as_deref().filter(|skirmish| !skirmish.paused)?;
+        let live = game.as_ref()?.0.fight.as_ref()?.live.as_ref()?;
+        let at = skirmish.place(skirmish.lock?, live.bodies.get(&skirmish.lock?)?.at);
+        let focus = ground.focus.as_deref()?;
+        let corner = DVec2::new(focus.cell.x.into(), focus.cell.y.into());
+        let me = corner + (focus.offset + 0.5).as_dvec2();
+        let aside = f64::from(free.aside(rig.mode) / CELL_METRES);
+        // Level with them where the ground is not drawn.
+        let rise = ground
+            .stream
+            .as_deref()
+            .and_then(|stream| Some(feet_height(stream, &over(at))? - feet_height(stream, focus)?));
+        let down = EYE_HEIGHT - LOOKS_AT - rise.unwrap_or(0.0);
+        let far = me.distance(at) as f32 * CELL_METRES;
+        let pitch = down.atan2(far.max(1.0)).to_degrees();
+        Some((sighted(me, at, aside), pitch))
+    };
+    let Some((yaw, pitch)) = sight() else {
+        *was = None;
+        return;
+    };
+    let (from_yaw, from_pitch) = was.unwrap_or((rig.yaw, rig.pitch));
+    let left = LOCKING.powf(time.delta_secs());
+    let turn = (yaw - from_yaw + 180.0).rem_euclid(360.0) - 180.0;
+    let mut next = *rig;
+    next.yaw = (yaw - turn * left).rem_euclid(360.0);
+    if next.mode == RigMode::FirstPerson {
+        next.pitch = pitch + (from_pitch - pitch) * left;
+    }
+    *was = Some((next.yaw, next.pitch));
+    rig.set_if_neq(next);
+}
+
+/// The mark in the middle of the player's view.
+#[derive(Component)]
+pub struct AimMark;
+
+/// The edges of the view, reddened by a blow.
+#[derive(Component)]
+pub struct StruckEdge;
+
+pub(crate) fn spawn_the_mark(mut commands: Commands) {
+    let over_all = |size: Val, from: Val| Node {
+        position_type: PositionType::Absolute,
+        left: from,
+        top: from,
+        width: size,
+        height: size,
+        display: Display::None,
+        ..default()
+    };
+    commands.spawn((
+        Node {
+            margin: UiRect {
+                left: Val::Px(-MARK / 2.0),
+                top: Val::Px(-MARK / 2.0),
+                ..default()
+            },
+            border: UiRect::all(Val::Px(1.0)),
+            ..over_all(Val::Px(MARK), Val::Percent(50.0))
+        },
+        BorderColor::all(Color::BLACK),
+        BackgroundColor(INK),
+        GlobalZIndex(4),
+        AimMark,
+        Name::new("Aim mark"),
+    ));
+    commands.spawn((
+        Node {
+            border: UiRect::all(Val::Px(EDGE)),
+            ..over_all(Val::Percent(100.0), Val::Px(0.0))
+        },
+        BorderColor::all(Color::NONE),
+        GlobalZIndex(3),
+        StruckEdge,
+        Name::new("Struck edge"),
+    ));
+}
+
+/// The reddened edges, apart from the mark.
+type Edges<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Node, &'static mut BorderColor),
+    (With<StruckEdge>, Without<AimMark>),
+>;
+
+/// Shows the mark while the player fights, red when a blow would land, and
+/// the reddened edges as one lands on them.
+pub(crate) fn draw_the_mark(
+    game: Option<Res<GameWorld>>,
+    skirmish: Option<Res<Skirmish>>,
+    free: Res<FreeCamera>,
+    mut marks: Query<(&mut Node, &mut BackgroundColor), With<AimMark>>,
+    mut edges: Edges,
+) {
+    let fights = game.is_some_and(|game| is_live(&game.0));
+    let skirmish = skirmish.filter(|skirmish| fights && !skirmish.paused);
+    let shown = |yes: bool| if yes { Display::Flex } else { Display::None };
+    for (mut node, mut colour) in &mut marks {
+        let display = shown(skirmish.is_some() && free.share == 0.0);
+        if node.display != display {
+            node.display = display;
+        }
+        let lands = skirmish.as_ref().is_some_and(|s| !s.in_the_way.is_empty());
+        colour.set_if_neq(BackgroundColor(if lands { RED } else { INK }));
+    }
+    for (mut node, mut colour) in &mut edges {
+        let display = shown(fights && free.knock > 0.0);
+        if node.display != display {
+            node.display = display;
+        }
+        let red = RED.with_alpha(EDGE_STRENGTH * free.knock);
+        colour.set_if_neq(BorderColor::all(red));
+    }
 }
 
 /// `at`, in cells from the world's corner, by the cell it is over.
-fn over(at: DVec2) -> super::ground::ViewFocus {
+pub(super) fn over(at: DVec2) -> super::ground::ViewFocus {
     let cell = at.floor();
     spot(
         WorldCell::new(cell.x as i32, cell.y as i32),
@@ -155,7 +354,7 @@ pub(crate) fn steer_free_camera(
     input: MouseAndKeys,
     pointer: Option<Res<PointerMode>>,
     (game, skirmish): (Option<Res<GameWorld>>, Option<Res<Skirmish>>),
-    rig: Res<CameraRig>,
+    (rig, screen): (Res<CameraRig>, Option<Res<FightScreen>>),
     ground: GroundView,
     mut free: ResMut<FreeCamera>,
 ) {
@@ -166,6 +365,17 @@ pub(crate) fn steer_free_camera(
     let eased = time.delta_secs() / LOOSE_SECONDS;
     let eased = if live.is_some() { eased } else { -eased };
     next.shoulder = (next.shoulder + eased).clamp(0.0, 1.0);
+    let grips = live.is_some_and(|live| live.grip.is_some());
+    let moved = time.delta_secs() / GRIP_SECONDS * if grips { 1.0 } else { -1.0 };
+    next.gripping = (next.gripping + moved).clamp(0.0, 1.0);
+    let me = live.and_then(|live| Some((live.player?, live.bodies.get(&live.player?)?)));
+    let draws = me.is_some_and(|(_, body)| {
+        body.handling.shot.is_some() && matches!(body.doing, Doing::Winding { .. })
+    });
+    let drawing = time.delta_secs() / DRAWN_SECONDS * if draws { 1.0 } else { -1.0 };
+    next.drawn = (next.drawn + drawing).clamp(0.0, 1.0);
+    let marks = screen.as_deref().map_or(&[][..], |screen| &screen.marks);
+    next.knock = me.map_or(0.0, |(key, _)| knock(marks, key));
     let (Some(live), Some(skirmish), true) = (live, skirmish.as_ref(), paused) else {
         next.share = (next.share - time.delta_secs() / BACK_SECONDS).max(0.0);
         free.set_if_neq(next);
@@ -174,7 +384,8 @@ pub(crate) fn steer_free_camera(
     // Where someone is, in metres, and how high their middle.
     let place = |key: ActorKey| {
         let at = skirmish.place(key, live.bodies.get(&key)?.at);
-        let height = feet_height(ground.stream.as_deref()?, &over(at))?;
+        // Level where the ground is not drawn yet, as they are.
+        let height = feet_height(ground.stream.as_deref()?, &over(at)).unwrap_or(0.0);
         Some((at * f64::from(CELL_METRES), height + LOOKS_AT))
     };
     if next.share == 0.0 {
@@ -229,224 +440,11 @@ pub(crate) fn steer_free_camera(
     free.set_if_neq(next);
 }
 
-/// A click on someone while the fight is paused takes the camera to them.
-pub(crate) fn follow_the_clicked(
-    mut gestures: MessageReader<PointerGesture>,
-    skirmish: Option<Res<Skirmish>>,
-    screen: TapScreen,
-    canvas: (CanvasLayout, Res<CanvasSubPixel>),
-    cameras: Query<&Transform, With<WorldCamera>>,
-    shapes: Query<(&FighterShape, &Transform), Without<WorldCamera>>,
-    mut free: ResMut<FreeCamera>,
-) {
-    let (Ok(window), Ok(camera)) = (screen.windows.single(), cameras.single()) else {
-        return;
-    };
-    let paused = skirmish.is_some_and(|skirmish| skirmish.paused);
-    let scale = window.scale_factor();
-    for gesture in gestures.read() {
-        let PointerGesture::Tap { at } = gesture else {
-            continue;
-        };
-        if !paused || free.share < 1.0 || on_panel(&screen.panels, *at * scale) {
-            continue;
-        }
-        let (layout, slide) = &canvas;
-        let shown = |shape: &Transform| {
-            let middle = shape.translation + Vec3::Y * LOOKS_AT;
-            (camera.forward().dot(middle - camera.translation) > 0.0).then(|| {
-                let fov = PERSPECTIVE_FOV_DEGREES;
-                let on_canvas = canvas_point(middle, layout.size.0, slide.0, fov, camera);
-                (on_canvas * layout.fit.scale as f32 + layout.fit.offset.as_vec2()) / scale
-            })
-        };
-        let nearest = shapes
-            .iter()
-            .filter_map(|(shape, there)| Some((shown(there)?.distance(*at), shape.0)))
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, key)) = nearest.filter(|(far, _)| *far <= CLICK_REACH) {
-            free.follows = Some(key);
-        }
-    }
-}
-
-/// What someone holds, as far as it is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Held {
-    Dagger,
-    Sword,
-    Axe,
-    Club,
-    Spear,
-    Pike,
-    Bow,
-}
-
-impl Held {
-    /// What `fighter` holds, which reaches as far as `body` says.
-    fn of(fighter: &Combatant, body: &Body) -> Option<Held> {
-        if fighter.mob.is_some() || fighter.weapon == Weapon::FISTS {
-            return None;
-        }
-        let reach = body.handling.reach;
-        Some(match (fighter.weapon.class, fighter.weapon.kind) {
-            (WeaponClass::Bow, _) => Held::Bow,
-            (WeaponClass::Spear, _) if reach > 170 => Held::Pike,
-            (WeaponClass::Spear, _) => Held::Spear,
-            (WeaponClass::Blade, _) if reach < 90 => Held::Dagger,
-            (WeaponClass::Blade, _) => Held::Sword,
-            (WeaponClass::Brawl, DamageKind::Cut) => Held::Axe,
-            (WeaponClass::Brawl, _) => Held::Club,
-        })
-    }
-
-    /// Its shape, pointing up from the hand at the origin.
-    fn mesh(self, palette: &Palette) -> Mesh {
-        let part = |size: Vec3, middle: Vec3, swatch: &str, material: Material| {
-            let block = Cuboid::from_size(size).mesh().build();
-            painted_as(
-                block.translated_by(middle),
-                palette,
-                palette.swatch(swatch),
-                material,
-            )
-        };
-        let steel = |size, middle| part(size, middle, "Pearl White", Material::Steel);
-        let wood = |size, middle| part(size, middle, "Bronze Dark", Material::Wood);
-        let pole = |long: f32, below: f32| {
-            let middle = Vec3::Y * (long / 2.0 - below);
-            wood(Vec3::new(0.05, long, 0.05), middle)
-        };
-        let (mut mesh, more) = match self {
-            Held::Dagger | Held::Sword => {
-                let long = if self == Held::Dagger { 0.35 } else { 0.9 };
-                let blade = Vec3::new(0.035, long, 0.08);
-                let guard = Vec3::new(0.05, 0.04, 0.22);
-                (
-                    wood(Vec3::new(0.05, 0.18, 0.05), Vec3::ZERO),
-                    vec![
-                        steel(guard, Vec3::Y * 0.1),
-                        steel(blade, Vec3::Y * (0.1 + long / 2.0)),
-                    ],
-                )
-            }
-            Held::Axe => (
-                pole(0.85, 0.1),
-                vec![steel(
-                    Vec3::new(0.05, 0.22, 0.26),
-                    Vec3::new(0.0, 0.62, -0.12),
-                )],
-            ),
-            Held::Club => (
-                pole(0.75, 0.1),
-                vec![wood(Vec3::new(0.12, 0.35, 0.12), Vec3::Y * 0.5)],
-            ),
-            Held::Spear | Held::Pike => {
-                let long = if self == Held::Spear { 2.1 } else { 3.6 };
-                let below = long * 0.35;
-                let tip = Vec3::Y * (long - below + 0.1);
-                (
-                    pole(long, below),
-                    vec![steel(Vec3::new(0.04, 0.26, 0.09), tip)],
-                )
-            }
-            Held::Bow => {
-                // Three straight limbs and the string.
-                let limb = |up: f32, lean: f32| {
-                    let limb = Cuboid::new(0.045, 0.55, 0.05).mesh().build();
-                    let limb = limb.rotated_by(Quat::from_rotation_x(lean));
-                    let brown = palette.swatch("Bronze Dark");
-                    painted_as(
-                        limb.translated_by(Vec3::new(0.0, up, 0.08)),
-                        palette,
-                        brown,
-                        Material::Wood,
-                    )
-                };
-                let string = Vec3::new(0.012, 1.4, 0.012);
-                (
-                    wood(Vec3::new(0.05, 0.4, 0.06), Vec3::ZERO),
-                    vec![
-                        limb(0.43, 0.3),
-                        limb(-0.43, -0.3),
-                        part(string, Vec3::Z * 0.17, "Pearl White", Material::Cloth),
-                    ],
-                )
-            }
-        };
-        for part in more {
-            mesh.merge(&part).expect("both have the same attributes");
-        }
-        mesh
-    }
-}
-
-/// How far through `doing` is, `share` of the way into its next tick: how far
-/// wound up, how far struck out, and how far back after, each 0 to 1.
-fn through(doing: Doing, share: f32) -> (f32, f32, f32) {
-    let done = |left: u32, of: u32| ((of - left) as f32 + share) / of.max(1) as f32;
-    match doing {
-        Doing::Winding { left, of } => (done(left, of).min(1.0), 0.0, 0.0),
-        Doing::Recovering { left, of } => {
-            // The blow itself is the first third.
-            let done = done(left, of);
-            let back = ((done - 0.33) / 0.67).clamp(0.0, 1.0);
-            (1.0, (done / 0.33).min(1.0), back)
-        }
-        Doing::Ready | Doing::Guarding => (0.0, 0.0, 0.0),
-    }
-}
-
-/// Where the hand holds `held` and how it points, from the feet of someone
-/// facing north, or from the eye of the player in first person.
-pub fn pose_of(held: Held, doing: Doing, share: f32, first_person: bool) -> Transform {
-    let (wound, out, back) = through(doing, share);
-    let hand = if first_person {
-        Vec3::new(0.32, EYE_HEIGHT - 0.32, -0.6)
-    } else {
-        Vec3::new(0.42, 1.05, -0.25)
-    };
-    // Leaning forward from upright by so much.
-    let lean = |angle: f32| Quat::from_rotation_x(-angle);
-    let turn = Quat::from_rotation_y;
-    let rest = match held {
-        Held::Spear | Held::Pike => (hand, lean(1.35)),
-        Held::Bow => (Vec3::new(-0.3, hand.y + 0.1, -0.45), lean(0.1)),
-        _ => (hand, lean(0.7)),
-    };
-    let guard = (Vec3::new(0.25, hand.y + 0.15, -0.5), {
-        Quat::from_rotation_z(1.1) * lean(0.2)
-    });
-    let (drawn, struck) = match held {
-        Held::Spear | Held::Pike | Held::Dagger => (
-            (hand + Vec3::Z * 0.45, lean(1.5)),
-            (hand + Vec3::new(-0.2, 0.15, -0.85), lean(1.57)),
-        ),
-        Held::Bow => (
-            (Vec3::new(-0.05, 1.4, -0.6), lean(0.0)),
-            (Vec3::new(-0.05, 1.4, -0.55), lean(0.15)),
-        ),
-        _ => (
-            (hand + Vec3::new(0.15, 0.4, 0.15), turn(0.9) * lean(-0.5)),
-            (hand + Vec3::new(-0.55, -0.1, -0.25), turn(1.0) * lean(1.6)),
-        ),
-    };
-    let between = |a: (Vec3, Quat), b: (Vec3, Quat), t: f32| (a.0.lerp(b.0, t), a.1.slerp(b.1, t));
-    let (at, rotation) = match doing {
-        Doing::Guarding => guard,
-        Doing::Ready => rest,
-        Doing::Winding { .. } => between(rest, drawn, wound * (2.0 - wound)),
-        Doing::Recovering { .. } if back > 0.0 => between(struck, rest, back),
-        Doing::Recovering { .. } => between(drawn, struck, out),
-    };
-    Transform::from_translation(at).with_rotation(rotation)
-}
-
 /// What a fighter holds, drawn as their child.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldShape(pub ActorKey, pub Held);
 
-/// An arrow on its way.
+/// An arrow on its way, or an arm of the player's.
 #[derive(Component)]
 pub struct ArrowShape;
 
@@ -473,6 +471,7 @@ pub(crate) struct Shapes {
     bodies: BTreeMap<String, Shape>,
     held: BTreeMap<Held, Handle<Mesh>>,
     arrow: Option<Handle<Mesh>>,
+    arm: Option<Handle<Mesh>>,
 }
 
 impl Shapes {
@@ -606,6 +605,15 @@ pub(crate) fn draw_the_fight(
         let hand = if key.0.is_multiple_of(2) { 1.0 } else { -1.0 };
         feet += rotation * Vec3::X * slip * SLIP * hand;
         match fighter.standing {
+            Standing::Up if body.is_floored() => {
+                rotation *= Quat::from_rotation_z(FRAC_PI_2 * hand);
+                feet.y += 0.35;
+            }
+            Standing::Up if live.grip.is_some_and(|grip| grip.of == *key) => {
+                let time = (live.tick % 1000) as f32 + share;
+                rotation *= Quat::from_rotation_z(STRUGGLE * (time * 0.7).sin());
+                rotation *= Quat::from_rotation_x(STRUGGLE * (time * 0.45).cos());
+            }
             Standing::Up => {}
             Standing::Yielded => feet.y -= SEAT_DROP,
             Standing::Downed | Standing::Fled => {
@@ -613,19 +621,18 @@ pub(crate) fn draw_the_fight(
                 feet.y += 0.35;
             }
         }
+        // A blow rocks them back on their heels.
+        let knocked = knock(marks, *key);
+        if fighter.is_up() && knocked > 0.0 {
+            rotation *= Quat::from_rotation_x(KNOCK_BACK * (knocked * PI).sin());
+        }
         let wanted = Transform::from_translation(feet).with_rotation(rotation);
         transform.set_if_neq(wanted);
         let struck = mine
             .clone()
             .any(|mark| mark.blow.harms() && mark.age < STRUCK_SECONDS);
         let species = active.mob_of(*key);
-        let shape = shapes.body(
-            fighter.side,
-            species,
-            season,
-            &ground.palette,
-            &mut meshes,
-        );
+        let shape = shapes.body(fighter.side, species, season, &ground.palette, &mut meshes);
         let body = if struck { shape.pale } else { shape.body };
         if mesh.0 != body {
             mesh.0 = body;
@@ -648,9 +655,12 @@ pub(crate) fn draw_the_fight(
         } else {
             Doing::Ready
         };
+        let share = if body.keeps_drawn() { 1.0 } else { share };
         transform.set_if_neq(pose_of(*held, doing, share, eyes));
         // The player sees it in first person, though not themselves.
-        shown.set_if_neq(if fighter.standing == Standing::Fled {
+        // Their hands are full with someone in them.
+        let away = live.player == Some(*key) && arms_of(live, share) > 0.0;
+        shown.set_if_neq(if away || fighter.standing == Standing::Fled {
             Visibility::Hidden
         } else {
             Visibility::Visible
@@ -708,71 +718,73 @@ pub(crate) fn draw_the_fight(
                 }
             });
     }
-    for arrow in &live.arrows {
+    // Those that fly, and those on a drawn string: where each is, over which
+    // height, which way it points and how far back it is pulled, in metres.
+    let flying = live.arrows.iter().map(|arrow| {
+        let gone = arrow.speed() * (share * CELL as f32) as i64 / CELL;
+        (cells_of(arrow.at.along(arrow.way, gone)), arrow.way, 0.0)
+    });
+    let nocked = live.bodies.iter().filter_map(|(&key, body)| {
+        let up = active.fight.fighter(key)?.is_up();
+        body.handling.shot.filter(|_| up)?;
+        let Doing::Winding { .. } = body.doing else {
+            return None;
+        };
+        let share = if body.keeps_drawn() { 1.0 } else { share };
+        let back = through(body.doing, share).0 * DRAW;
+        Some((skirmish.place(key, body.at), body.facing, 0.95 - back))
+    });
+    for (at, way, ahead) in flying.chain(nocked) {
         let mesh = shapes.arrow.get_or_insert_with(|| {
             let shaft = Cuboid::new(0.03, 0.03, 0.8).mesh().build();
             let palette = &ground.palette;
             let pale = palette.swatch("Pearl White");
             meshes.add(painted_as(shaft, palette, pale, Material::Wood))
         });
-        let ahead = arrow.at.along(
-            arrow.way,
-            arrow.speed() * (share * CELL as f32) as i64 / CELL,
-        );
-        let place = over(cells_of(ahead));
+        let place = over(at);
         let height = feet_height(stream, &place).unwrap_or(0.0);
-        let heading = (arrow.way.x as f32).atan2(-arrow.way.y as f32);
+        let rotation = facing_rotation((way.x as f32).atan2(-way.y as f32));
+        let feet = feet_position(&place, height + ARROW_HEIGHT, *origin);
         commands.spawn((
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material.0.clone()),
-            Transform::from_translation(feet_position(&place, height + 1.35, *origin))
-                .with_rotation(facing_rotation(heading)),
+            Transform::from_translation(feet + rotation * Vec3::NEG_Z * ahead)
+                .with_rotation(rotation),
             SurfaceObjectId(PERSON_ID_BASE),
             ArrowShape,
         ));
     }
-}
-
-fn cells_of(spot: Spot) -> DVec2 {
-    DVec2::new(spot.x as f64, spot.y as f64) / CELL as f64
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A blow goes back, out and home again without a jump, whatever is held,
-    /// and a sword strikes from one side to the other.
-    #[test]
-    fn a_weapon_moves_with_the_blow() {
-        let (wind, recover) = (6, 10);
-        let stages = (0..wind)
-            .map(|gone| Doing::Winding {
-                left: wind - gone,
-                of: wind,
-            })
-            .chain((0..recover).map(|gone| Doing::Recovering {
-                left: recover - gone,
-                of: recover,
-            }));
-        for held in [Held::Dagger, Held::Sword, Held::Axe, Held::Spear, Held::Bow] {
-            let mut last = pose_of(held, Doing::Ready, 0.0, false);
-            let mut sides = Vec::new();
-            for doing in stages.clone() {
-                for share in [0.0, 0.25, 0.5, 0.75] {
-                    let now = pose_of(held, doing, share, false);
-                    let tip = |pose: &Transform| pose.transform_point(Vec3::Y);
-                    let moved = tip(&now).distance(tip(&last));
-                    assert!(moved < 0.7, "{held:?} jumps {moved} at {doing:?}");
-                    sides.push(tip(&now).x);
-                    last = now;
-                }
-            }
-            if held == Held::Sword {
-                assert!(sides.iter().any(|x| *x > 0.6) && sides.iter().any(|x| *x < -0.6));
-            }
-            let rest = pose_of(held, Doing::Ready, 0.0, false);
-            assert!(rest.translation.distance(last.translation) < 0.1);
-        }
+    let out = arms_of(live, share);
+    if out <= 0.0 {
+        return;
+    }
+    let Some(height) = feet_height(stream, focus) else {
+        return;
+    };
+    let arm = shapes.arm.get_or_insert_with(|| {
+        let palette = &ground.palette;
+        let part = |long: f32, thick: f32, at: f32, swatch: &str, material| {
+            let block = Cuboid::new(thick, thick, long).mesh().build();
+            let block = block.translated_by(Vec3::NEG_Z * at);
+            painted_as(block, palette, palette.swatch(swatch), material)
+        };
+        let mut arm = part(ARM.y, ARM.x, ARM.y / 2.0, "Zenith Blue", Material::Cloth);
+        let hand = part(HAND, ARM.x * 1.1, ARM.y, "Skin Light", Material::Skin);
+        arm.merge(&hand).expect("both are blocks");
+        meshes.add(arm)
+    });
+    let rotation = facing_rotation(rig.yaw.to_radians());
+    let feet = feet_position(focus, height, *origin);
+    for side in [-1.0, 1.0] {
+        // Turned in a little, to meet round whoever is held.
+        let inward = rotation * Quat::from_rotation_y(0.18 * side);
+        let from = Vec3::new(ARMS_AT.x * side, ARMS_AT.y, 0.45 - 0.55 * out);
+        commands.spawn((
+            Mesh3d(arm.clone()),
+            MeshMaterial3d(material.0.clone()),
+            Transform::from_translation(feet + rotation * from).with_rotation(inward),
+            SurfaceObjectId(SURFACE_ID_PARTY),
+            ArrowShape,
+        ));
     }
 }

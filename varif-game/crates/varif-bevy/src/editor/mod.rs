@@ -32,6 +32,7 @@ mod world_doc;
 mod world_map;
 mod world_mode;
 mod world_town;
+mod world_view;
 
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -92,6 +93,8 @@ pub enum Mode {
     People,
     Factions,
     World,
+    /// Flying over the ground and working on it there.
+    View,
     Quests,
     /// Sculpting the generated ground (roadmap step 68).
     Terrain,
@@ -234,6 +237,9 @@ pub struct EditorState {
     pub quests: quests_mode::QuestsMode,
     /// Terrain mode: sculpting the ground of the world folder.
     pub terrain: terrain_mode::TerrainMode,
+    /// World view: where it looks and the tool in the hand. It works on
+    /// Terrain mode's ground.
+    pub view: world_view::WorldView,
 }
 
 impl EditorState {
@@ -360,6 +366,7 @@ impl EditorState {
             world: world_mode::WorldMode::new(world_file, None),
             scrub: schedule::hour_of_day(context.start_hour),
             terrain: terrain_mode::TerrainMode::default(),
+            view: world_view::WorldView::default(),
         };
         Ok((state, context))
     }
@@ -621,7 +628,9 @@ pub struct EditorPlugin;
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(SpritePreviews::scanned())
+            .init_resource::<world_view::scene::Scene>()
             .add_systems(Startup, spawn_camera)
+            .add_systems(Update, world_view::scene::draw_the_view)
             .add_systems(EguiPrimaryContextPass, editor_ui);
     }
 }

@@ -186,13 +186,20 @@ impl Sculptor {
                 changes.push((cell, change));
             }
         }
-        let mut touched = Vec::new();
+        // A chunk at a time, so that a wide brush copies each chunk's edits
+        // once and not once a cell.
+        let mut by_chunk: BTreeMap<ChunkCoord, Vec<(WorldCell, Change)>> = BTreeMap::new();
         for (cell, change) in changes {
-            if self.apply(cell, change) && !touched.contains(&cell.chunk()) {
-                touched.push(cell.chunk());
-            }
+            by_chunk
+                .entry(cell.chunk())
+                .or_default()
+                .push((cell, change));
         }
-        touched
+        by_chunk
+            .into_iter()
+            .filter(|(chunk, changes)| self.apply(*chunk, changes))
+            .map(|(chunk, _)| chunk)
+            .collect()
     }
 
     /// Takes back the last stroke. Returns the chunks it changed.
@@ -267,43 +274,43 @@ impl Sculptor {
         (2 * sum + 9).div_euclid(18) as i16
     }
 
-    /// Makes one cell's change. Returns whether anything changed.
-    fn apply(&mut self, cell: WorldCell, change: Change) -> bool {
-        let chunk = cell.chunk();
-        let (x, y) = cell.in_chunk();
-        let (x, y) = (x as u8, y as u8);
-        let mut edits = self.maps.edits.chunk(chunk).cloned().unwrap_or_default();
-        let changed = match change {
-            Change::Height(0) => false,
-            Change::Height(step) => {
-                let dh = edits.height_at(x, y).unwrap_or(0).saturating_add(step);
-                set_sorted(
-                    &mut edits.cells,
-                    x,
-                    y,
-                    |c| (c.y, c.x),
-                    (dh != 0).then_some(HeightEdit { x, y, dh }),
-                );
-                true
-            }
-            Change::Biome(index) => {
-                if edits.biome_at(x, y) == Some(index) {
-                    false
-                } else {
-                    let key = self.maps.table.biomes[index].key.clone();
+    /// Makes a dab's changes to one chunk. Returns whether anything changed.
+    fn apply(&mut self, chunk: ChunkCoord, changes: &[(WorldCell, Change)]) -> bool {
+        let old = self.maps.edits.chunk(chunk).cloned();
+        let mut edits = old.clone().unwrap_or_default();
+        let mut changed = false;
+        for &(cell, change) in changes {
+            let (x, y) = cell.in_chunk();
+            let (x, y) = (x as u8, y as u8);
+            match change {
+                Change::Height(0) => {}
+                Change::Height(step) => {
+                    let dh = edits.height_at(x, y).unwrap_or(0).saturating_add(step);
                     set_sorted(
-                        &mut edits.biome,
+                        &mut edits.cells,
                         x,
                         y,
-                        |b| (b.y, b.x),
-                        Some(BiomeEdit { x, y, key, index }),
+                        |c| (c.y, c.x),
+                        (dh != 0).then_some(HeightEdit { x, y, dh }),
                     );
-                    true
+                    changed = true;
+                }
+                Change::Biome(index) => {
+                    if edits.biome_at(x, y) != Some(index) {
+                        let key = self.maps.table.biomes[index].key.clone();
+                        set_sorted(
+                            &mut edits.biome,
+                            x,
+                            y,
+                            |b| (b.y, b.x),
+                            Some(BiomeEdit { x, y, key, index }),
+                        );
+                        changed = true;
+                    }
                 }
             }
-        };
+        }
         if changed {
-            let old = self.maps.edits.chunk(chunk).cloned();
             if let Some(stroke) = self.stroke.as_mut() {
                 stroke.before.entry(chunk).or_insert(old);
             }

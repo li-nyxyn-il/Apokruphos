@@ -54,44 +54,7 @@ impl Fight {
                         reason: WhiffReason::OutOfReach,
                     });
                 } else {
-                    let correct = crate::rng::roll_chance(
-                        self.draw(n, attacker, Purpose::Rite, 0),
-                        // The plans were checked: a speaker knows the litany.
-                        a.rite_odds(t).map_or(0, |odds| odds.chance),
-                    );
-                    let half = if t.bound.is_some_and(|b| b.by == attacker) {
-                        RiteHalf::Reversal
-                    } else {
-                        RiteHalf::Naming
-                    };
-                    blows.attacked.insert(target);
-                    events.push(CombatEvent::RiteResolved {
-                        actor: attacker,
-                        target,
-                        half,
-                        correct,
-                    });
-                    if correct && t.spirit.is_some() {
-                        // Two speakers may finish a naming together: the
-                        // first of them holds the spirit.
-                        let taken = blows.named.contains_key(&target);
-                        let why = a
-                            .rite_unmoved(t)
-                            .or(taken.then_some(RiteUnmoved::HeldByAnother));
-                        match (why, half) {
-                            (Some(why), _) => events.push(CombatEvent::RiteUnmoved {
-                                actor: attacker,
-                                target,
-                                why,
-                            }),
-                            (None, RiteHalf::Naming) => {
-                                blows.named.insert(target, attacker);
-                            }
-                            (None, RiteHalf::Reversal) => {
-                                blows.sent_back.insert(target);
-                            }
-                        }
-                    }
+                    self.speak_rite(n, (attacker, target), &mut blows, events);
                 }
             } else {
                 let a = &self.fighters[&attacker];
@@ -131,6 +94,58 @@ impl Fight {
             }
         }
         blows
+    }
+
+    /// `by` has spoken half a rite over `target`, who hears it: whether it was
+    /// spoken correctly, and what that does is added to `blows`. `n` is the
+    /// sub-step of the draw.
+    pub(in crate::combat) fn speak_rite(
+        &self,
+        n: u8,
+        (by, target): (ActorKey, ActorKey),
+        blows: &mut Blows,
+        events: &mut Vec<CombatEvent>,
+    ) {
+        let (a, t) = (&self.fighters[&by], &self.fighters[&target]);
+        let correct = crate::rng::roll_chance(
+            self.draw(n, by, Purpose::Rite, 0),
+            // Only someone who knows the litany gets this far.
+            a.rite_odds(t).map_or(0, |odds| odds.chance),
+        );
+        let half = if t.bound.is_some_and(|b| b.by == by) {
+            RiteHalf::Reversal
+        } else {
+            RiteHalf::Naming
+        };
+        blows.attacked.insert(target);
+        events.push(CombatEvent::RiteResolved {
+            actor: by,
+            target,
+            half,
+            correct,
+        });
+        if !correct || t.spirit.is_none() {
+            return;
+        }
+        // Two speakers may finish a naming together: the first of them holds
+        // the spirit.
+        let taken = blows.named.contains_key(&target);
+        let why = a
+            .rite_unmoved(t)
+            .or(taken.then_some(RiteUnmoved::HeldByAnother));
+        match (why, half) {
+            (Some(why), _) => events.push(CombatEvent::RiteUnmoved {
+                actor: by,
+                target,
+                why,
+            }),
+            (None, RiteHalf::Naming) => {
+                blows.named.insert(target, by);
+            }
+            (None, RiteHalf::Reversal) => {
+                blows.sent_back.insert(target);
+            }
+        }
     }
 
     /// One blow of `attacker` at `target` that found them as `contact` says,

@@ -50,6 +50,54 @@ impl BlowRules {
     }
 }
 
+/// How far the player's people keep to what they are told ([`super::Style`]),
+/// in cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Keeps {
+    /// From the player, for one who stays close.
+    pub close: u32,
+    /// From their ground, for one who holds it.
+    pub hold: u32,
+    /// From the foes, for one who keeps back.
+    pub back: u32,
+}
+
+/// Taking hold of someone ([`super::grapple`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grapples {
+    /// Ticks from reaching out to closing the hand.
+    pub wind: u32,
+    /// Hundredths of a cell, from body to body, and degrees either side.
+    pub reach: u32,
+    pub arc: u32,
+    /// The chance out of 100 to get the better of an equal, and what is added
+    /// for each size, each hundred of vitality and each level more.
+    pub even: u32,
+    pub for_size: u32,
+    pub for_vitality: u32,
+    pub for_level: u32,
+    /// The chance out of 100, each second, that whoever is held tries.
+    pub struggles: u32,
+    /// Ticks of holding that cost the holder a point of fatigue; what a try
+    /// costs whoever is held, and being thrown.
+    pub tires_every: u32,
+    pub struggle_tires: u32,
+    pub throw_tires: u32,
+    /// Walking speed out of 100 with someone in hand.
+    pub pace: u32,
+    /// Ticks someone thrown lies there, and what is added to the chance of a
+    /// clean blow at them, or at someone held.
+    pub lies_for: u32,
+    pub helpless: u32,
+    /// The chance out of 100, each second, that someone told to give up does;
+    /// what is added for all their health lost, and for having lost heart.
+    pub gives_up: u32,
+    pub gives_up_hurt: u32,
+    pub gives_up_afraid: u32,
+}
+
 /// Walking speed out of 100 while doing each of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +107,7 @@ pub struct Paces {
     pub winding: u32,
     pub guarding: u32,
     pub recovering: u32,
+    pub speaking: u32,
 }
 
 /// How a weapon handles.
@@ -102,8 +151,14 @@ pub struct CombatRules {
     /// How many of a side press one target at once.
     pub press: usize,
     pub pace: Paces,
+    pub keeps: Keeps,
+    pub grapple: Grapples,
+    /// How far off a friend hears their name called, in cells.
+    pub name_carries: u32,
     /// Ticks of sprinting that cost a point of fatigue.
     pub sprint_ticks: u32,
+    /// Ticks of holding a bow drawn that cost a point of fatigue.
+    pub hold_ticks: u32,
     /// In cells: how far those who run must be to be let go, how far those
     /// after the party must fall behind for it to be away, and how far those
     /// who run go.
@@ -149,6 +204,9 @@ impl CombatRules {
             if how.arc > 90 {
                 problems.push(format!("\"{kind}\" covers more than 90 degrees a side"));
             }
+        }
+        if self.grapple.wind == 0 || self.grapple.tires_every == 0 {
+            problems.push("nobody can be taken hold of".into());
         }
         for class in WeaponClass::ALL {
             match self.like.get(&class) {

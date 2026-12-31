@@ -12,11 +12,11 @@ use super::*;
 
 /// The colours, from the locked palette: Lace Black, Zenith Blue, Cloak
 /// Bright, Star Gold, Star Red and Ivory. PLACEHOLDER choices.
-const TRACK: Color = Color::srgb_u8(0x17, 0x17, 0x18);
+pub(crate) const TRACK: Color = Color::srgb_u8(0x17, 0x17, 0x18);
 const PARTY_BAR: Color = Color::srgb_u8(0x45, 0x6E, 0xC0);
 const FOE_BAR: Color = Color::srgb_u8(0xCC, 0x1D, 0x19);
 const DEALT: Color = Color::srgb_u8(0xD6, 0xAA, 0x5C);
-const TAKEN: Color = Color::srgb_u8(0xE8, 0x1F, 0x1F);
+pub const TAKEN: Color = Color::srgb_u8(0xE8, 0x1F, 0x1F);
 const NO_HARM: Color = Color::srgb_u8(0xEB, 0xEA, 0xDC);
 
 /// How wide a fighter's name and health are, where there is room.
@@ -32,6 +32,10 @@ pub struct HealthTrack;
 /// The words beside a health bar: the number, or how the fighter left.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HealthWords(pub ActorKey);
+
+/// The line under it in a fight with spirits ([`Token::haunting`]).
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HauntingWords(pub ActorKey);
 
 /// The box the foes' rows are laid out in.
 #[derive(Component)]
@@ -119,6 +123,17 @@ pub(super) fn spawn_health(parent: &mut ChildSpawnerCommands, token: &Token) {
                         HealthWords(token.key),
                     ));
                 });
+            column.spawn((
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+                Text::new(""),
+                TextFont::from_font_size(11.0),
+                TextLayout::no_wrap(),
+                TextColor(INK),
+                HauntingWords(token.key),
+            ));
         });
 }
 
@@ -160,8 +175,9 @@ pub fn spawn_marks(parent: &mut ChildSpawnerCommands, key: ActorKey) {
 /// Fills the bars and writes the numbers.
 pub(super) fn draw_health(
     screen: Res<FightScreen>,
-    mut bars: Query<(&HealthBar, &mut Node)>,
-    mut words: Query<(&HealthWords, &mut Text)>,
+    mut bars: Query<(&HealthBar, &mut Node), Without<HauntingWords>>,
+    mut words: Query<(&HealthWords, &mut Text), Without<HauntingWords>>,
+    mut haunting: Query<(&HauntingWords, &mut Text, &mut Node)>,
 ) {
     let Some(board) = &screen.board else {
         return;
@@ -173,6 +189,19 @@ pub(super) fn draw_health(
         let width = Val::Percent(share * 100.0);
         if node.width != width {
             node.width = width;
+        }
+    }
+    for (HauntingWords(key), mut text, mut node) in &mut haunting {
+        let wanted = board.tokens.get(key).map_or("", |t| &t.haunting);
+        let display = match wanted {
+            "" => Display::None,
+            _ => Display::Flex,
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        if text.0 != wanted {
+            text.0 = wanted.to_string();
         }
     }
     for (HealthWords(key), mut text) in &mut words {

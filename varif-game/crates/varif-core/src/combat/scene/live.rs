@@ -1,7 +1,9 @@
 //! A fight in real time as the world has it: where everyone stands when it
 //! begins, each stretch of it, and calling off a chase.
 
-use super::super::live::{rules, Footing, Hand, Live, Reach, Spot, Way, CELL, TICKS_PER_SECOND};
+use super::super::live::{
+    rules, Footing, Hand, Live, Reach, Spot, Tell, Way, CELL, TICKS_PER_SECOND,
+};
 use super::*;
 use crate::arms::HANDS;
 use crate::trade::trade_book;
@@ -30,16 +32,16 @@ pub struct Stands {
 
 impl World {
     /// Whether the fight that is on can be fought in real time on the ground.
-    /// Spirits, a party on horseback or with a caravan, and a party in its
-    /// camp still fight by rounds. So does a fight that has begun by rounds.
+    /// A party on horseback or with a caravan, and a party in its camp still
+    /// fight by rounds. So does a fight that has begun by rounds.
     pub fn may_fight_here(&self) -> bool {
         let by_rounds = |active: &ActiveFight| {
             let fight = &active.fight;
-            let odd = |f: &Combatant| f.spirit.is_some() || f.mount.is_some();
+            let rides = |f: &Combatant| f.mount.is_some();
             active.live.is_some()
                 || fight.round != 1
                 || fight.outcome.is_some()
-                || fight.fighters.values().any(odd)
+                || fight.fighters.values().any(rides)
         };
         let on_foot = self.ride.is_none() && self.travel_mode == TravelMode::OnFoot;
         on_foot && !self.camped && self.fight.as_ref().is_some_and(|a| !by_rounds(a))
@@ -134,7 +136,13 @@ impl World {
                 .find(|(_, &person)| person == id)
                 .map(|(key, _)| *key)
         });
-        let live = Live::new(&active.fight, player, &at, &kinds);
+        let mut live = Live::new(&active.fight, player, &at, &kinds);
+        for (key, body) in &mut live.bodies {
+            let style = active
+                .person_of(*key)
+                .and_then(|id| self.fight_styles.get(&id));
+            body.orders.style = style.copied().unwrap_or_default();
+        }
         let active = self.fight.as_mut().expect("checked above");
         active.fight.grid = FightGrid {
             origin: Some(here),
@@ -153,8 +161,13 @@ impl World {
         ground: &dyn Footing,
         hands: &[Hand],
     ) -> Result<Vec<Event>, CommandError> {
+        let daylight = self.is_daylight();
         let active = self.fight.as_mut().ok_or(CommandError::NoFight)?;
         let live = active.live.as_mut().ok_or(CommandError::NoFight)?;
+        let was = std::mem::replace(&mut active.fight.ai.daylight, daylight);
+        if daylight && !was {
+            live.lose_heart(&mut active.fight);
+        }
         let mut combat = Vec::new();
         for hand in hands {
             if active.fight.outcome.is_some() {
@@ -170,6 +183,20 @@ impl World {
         }
         let round = active.fight.round;
         Ok(self.write_blows(round, combat, BTreeMap::new()))
+    }
+
+    /// The player tells one of their people what to do in the fight in real
+    /// time that is on. How they are to fight is kept for the fights after it.
+    pub fn tell(&mut self, who: ActorKey, what: Tell) -> Result<(), CommandError> {
+        let active = self.fight.as_mut().ok_or(CommandError::NoFight)?;
+        let live = active.live.as_mut().ok_or(CommandError::NoFight)?;
+        if !live.tell(&active.fight, who, what) {
+            return Err(CommandError::NotYourFighter(who));
+        }
+        if let (Tell::Fight(style), Some(id)) = (what, active.person_of(who)) {
+            self.fight_styles.insert(id, style);
+        }
+        Ok(())
     }
 
     /// Whether the player may call off the chase now ([`Live::may_let_go`]).

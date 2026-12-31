@@ -678,8 +678,10 @@ pub fn strategy_hud_text(
         "Click a point in the distance to mark it on your map. Right-drag to look round.\nX or Esc to leave it."
     } else if doing == Doing::Gazing {
         "Click a constellation to pick it, or the sky to look round. T lets an hour pass. N to look down."
+    } else if world.fights_live() && crate::render::fight::anyone_to_tell(world) {
+        "Click to strike, hold right to guard, E to grab, Shift to run. Tab to lock onto a foe.\nF sends your people at a foe, and G chooses whom you tell. Space to pause. V for view."
     } else if world.fights_live() {
-        "Click to strike, hold right to guard, Shift to run. Space to pause. V for view."
+        "Click to strike, hold right to guard, E to grab, Shift to run. Tab to lock onto a foe.\nSpace to pause. V for view."
     } else if world.fight.is_some() {
         "Q/E to turn. Scroll to come nearer. G for the grid."
     } else if world.camped {
@@ -688,7 +690,26 @@ pub fn strategy_hud_text(
         "W/S to walk. Click to look round, Esc for the cursor. H to hunt. V for view. M for map.\nX to mark a place you can see."
     };
     lines.push(hint.to_string());
+    lines.extend(words_hint(world));
     lines.join("\n")
+}
+
+/// What the player can say against the spirits of a fight in real time.
+fn words_hint(world: &VarifWorld) -> Option<String> {
+    let active = world.fight.as_ref()?;
+    let live = active.live.as_ref()?;
+    let fighters = &active.fight.fighters;
+    fighters.values().find(|f| f.spirit.is_some())?;
+    let mut keys = vec!["Q raises a ward."];
+    keys.push(if fighters.get(&live.player?)?.rites.litany {
+        "R speaks the rite at the spirit you look at."
+    } else {
+        "You don't know the litany, so you can't speak a rite."
+    });
+    if crate::render::fight::anyone_to_tell(world) {
+        keys.push("X calls a friend's name to ward them.");
+    }
+    Some(keys.join(" "))
 }
 
 /// Checks if the strategy view's `MAP_SIZE` matches `MAP_WIDTH × MAP_HEIGHT`.

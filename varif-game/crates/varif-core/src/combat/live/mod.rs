@@ -24,22 +24,28 @@
 
 use super::resolve::Blows;
 use super::{
-    accepts_yield, strike_chance, ActorKey, Cell, CombatEvent, Combatant, Contact, Fight, Purpose,
-    Side, Standing, WhiffReason, ROUND_SECONDS,
+    accepts_yield, strike_chance, ActorKey, Cell, CombatEvent, Combatant, Contact, Fight, Grasp,
+    Purpose, Side, Standing, WhiffReason, ROUND_SECONDS,
 };
 use crate::rng::roll_chance;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod grapple;
 mod ground;
 mod mind;
+mod orders;
 mod rules;
+mod speech;
 
+pub use grapple::Grip;
 pub(crate) use ground::Reach;
 use ground::{sees, slide, solid};
 pub use ground::{Footing, Spot, Way, CELL};
 use mind::{Act, Mind};
+pub use orders::{Orders, Style, Tell};
 pub use rules::{rules, BlowRules, CombatRules, Handling, Paces, COMBAT_FILE};
+pub use speech::Words;
 
 pub const TICKS_PER_SECOND: u32 = 20;
 /// The ticks of a round. Each is a sub-step to the fight's draws, so they
@@ -71,8 +77,14 @@ pub struct Hand {
     pub facing: Way,
     /// They press to strike, or to draw and shoot.
     pub strike: bool,
+    /// They keep it pressed: a bow stays drawn until they let go.
+    pub hold: bool,
     pub guard: bool,
     pub sprint: bool,
+    /// They reach out to take hold of someone, or let go again.
+    pub grab: bool,
+    /// They begin to say something against spirits.
+    pub speak: Option<Words>,
 }
 
 /// What a body is in the middle of.
@@ -91,6 +103,17 @@ pub enum Doing {
         of: u32,
     },
     Guarding,
+    /// Reaching out to take hold of someone.
+    Grabbing {
+        left: u32,
+        of: u32,
+    },
+    /// Saying something against spirits.
+    Speaking {
+        left: u32,
+        of: u32,
+        what: Words,
+    },
 }
 
 /// A fighter's body on the ground.
@@ -102,10 +125,21 @@ pub struct Body {
     pub handling: Handling,
     /// How far it went in the last tick, in 1024ths of a cell.
     pub went: (i64, i64),
-    /// Where it stood when the fight began.
-    home: Spot,
+    /// Where it stood when the fight began, or was told to stand.
+    pub home: Spot,
+    /// What the player has told them, for one of the player's people.
+    #[serde(default)]
+    pub orders: Orders,
     /// Ticks a press is still remembered.
     pressed: u32,
+    /// Ticks a bow has been held drawn, and whether it still is.
+    #[serde(default)]
+    held: u32,
+    #[serde(default)]
+    holds: bool,
+    /// Ticks they still lie where they were thrown.
+    #[serde(default)]
+    floored: u32,
     mind: Mind,
 }
 
@@ -118,9 +152,18 @@ impl Body {
             handling,
             went: (0, 0),
             home: at,
+            orders: Orders::default(),
             pressed: 0,
+            held: 0,
+            holds: false,
+            floored: 0,
             mind: Mind::default(),
         }
+    }
+
+    /// Whether they keep a bow full drawn.
+    pub fn keeps_drawn(&self) -> bool {
+        self.held > 0 && matches!(self.doing, Doing::Winding { left: 1, .. })
     }
 }
 
@@ -153,6 +196,9 @@ pub struct Live {
     pub arrows: Vec<Arrow>,
     /// The fighter the player's hand moves.
     pub player: Option<ActorKey>,
+    /// Whom the player has hold of.
+    #[serde(default)]
+    pub grip: Option<Grip>,
     /// The fighters as the round began, and what has happened in it, for the
     /// morale at its end.
     began: BTreeMap<ActorKey, Combatant>,
@@ -190,6 +236,7 @@ impl Live {
             bodies,
             arrows: Vec::new(),
             player,
+            grip: None,
             began: fight.fighters.clone(),
             happened: Vec::new(),
             far: 0,
@@ -216,8 +263,10 @@ impl Live {
             self.lose_heart(fight);
         }
         self.notice(fight);
+        self.forget_the_fallen(fight);
         let acts = self.decide(fight, ground);
         self.take_hand(fight, hand);
+        self.wrestle(fight, ground, hand, &mut events);
         for (key, act) in acts {
             self.act(fight, ground, key, act);
             if act.gives_up {
@@ -250,8 +299,12 @@ impl Live {
             return 0;
         };
         let pace = &rules().pace;
+        if self.grip.is_some() {
+            return rules().grapple.pace;
+        }
         match body.doing {
-            Doing::Winding { .. } => pace.winding,
+            Doing::Winding { .. } | Doing::Grabbing { .. } => pace.winding,
+            Doing::Speaking { .. } => pace.speaking,
             Doing::Recovering { .. } => pace.recovering,
             Doing::Guarding => pace.guarding,
             Doing::Ready if sprint && fighter.fatigue > 0 => pace.sprinting,
@@ -324,14 +377,18 @@ impl Live {
     }
 
     /// Everyone but the party who is afraid enough breaks. The party's own
-    /// people stand by the player.
-    fn lose_heart(&mut self, fight: &mut Fight) {
+    /// people stand by the player. A wraith leaves by daylight, whatever its
+    /// heart, as it does in a fight by rounds.
+    pub(in crate::combat) fn lose_heart(&mut self, fight: &mut Fight) {
         let broke: Vec<ActorKey> = fight
             .fighters
             .values()
             .filter(|f| f.is_up() && f.side != Side::PARTY)
             .filter(|f| !fight.ai.unaware.contains(&f.key) && !fight.ai.broken.contains(&f.key))
-            .filter(|f| super::planner::breaks(fight, &fight.ai, f, &fight.ai.def_of(f)))
+            .filter(|f| {
+                fight.ai.daylight && f.is_immaterial()
+                    || super::planner::breaks(fight, &fight.ai, f, &fight.ai.def_of(f))
+            })
             .map(|f| f.key)
             .collect();
         fight.ai.broken.extend(broke);
@@ -398,8 +455,28 @@ impl Live {
         } else {
             body.pressed.saturating_sub(1)
         };
+        let bow = body.handling.shot.is_some();
+        body.holds = bow && hand.hold;
+        if bow && hand.guard && matches!(body.doing, Doing::Winding { .. }) {
+            // They lower it again.
+            body.doing = Doing::Ready;
+            body.pressed = 0;
+        }
+        if self.grip.is_some() {
+            // Both hands are full ([`Live::wrestle`]).
+            (body.doing, body.pressed) = (Doing::Ready, 0);
+            return;
+        }
         if matches!(body.doing, Doing::Ready | Doing::Guarding) {
-            body.doing = if body.pressed > 0 {
+            body.held = 0;
+            let says = hand.speak.filter(|words| fight.may_speak(key, *words));
+            body.doing = if let Some(what) = says {
+                let of = what.ticks();
+                Doing::Speaking { left: of, of, what }
+            } else if hand.grab {
+                let of = rules().grapple.wind;
+                Doing::Grabbing { left: of, of }
+            } else if body.pressed > 0 && !(bow && hand.guard) {
                 body.pressed = 0;
                 let of = body.handling.wind;
                 Doing::Winding { left: of, of }
@@ -414,6 +491,15 @@ impl Live {
             let fighter = fight.fighters.get_mut(&key).expect("checked");
             fighter.fatigue = fighter.fatigue.saturating_sub(1);
         }
+        // Nobody holds a drawn bow for long.
+        if body.holds && matches!(body.doing, Doing::Winding { left: 1, .. }) {
+            body.held += 1;
+            let fighter = fight.fighters.get_mut(&key).expect("checked");
+            if body.held.is_multiple_of(rules().hold_ticks) {
+                fighter.fatigue = fighter.fatigue.saturating_sub(1);
+            }
+            body.holds = fighter.fatigue > 0;
+        }
     }
 
     /// Does what someone's own mind has settled on.
@@ -425,7 +511,10 @@ impl Live {
             body.facing = facing;
         }
         if matches!(body.doing, Doing::Ready | Doing::Guarding) {
-            body.doing = if act.strike {
+            body.doing = if let Some(what) = act.says {
+                let of = what.ticks();
+                Doing::Speaking { left: of, of, what }
+            } else if act.strike {
                 let of = body.handling.wind * rules().warning / 100;
                 Doing::Winding { left: of, of }
             } else if act.guard {
@@ -437,7 +526,8 @@ impl Live {
         body.went = (0, 0);
         if let Some((way, pace)) = act.go {
             let slowed = match body.doing {
-                Doing::Winding { .. } => rules().pace.winding,
+                Doing::Winding { .. } | Doing::Grabbing { .. } => rules().pace.winding,
+                Doing::Speaking { .. } => rules().pace.speaking,
                 Doing::Guarding => rules().pace.guarding,
                 Doing::Recovering { .. } => rules().pace.recovering,
                 Doing::Ready => 100,
@@ -493,22 +583,46 @@ impl Live {
     ) -> Blows {
         let mut blows = Blows::default();
         let mut landing = Vec::new();
+        let mut grasps = false;
+        let mut said = Vec::new();
         for (&key, body) in &mut self.bodies {
             if !fight.fighter(key).is_some_and(Combatant::is_up) {
                 body.doing = Doing::Ready;
                 continue;
             }
             body.doing = match body.doing {
+                held @ Doing::Winding { left: 1, .. } if body.holds => held,
                 Doing::Winding { left, .. } if left <= 1 => {
                     landing.push(key);
                     let of = body.handling.recover;
                     Doing::Recovering { left: of, of }
                 }
                 Doing::Winding { left, of } => Doing::Winding { left: left - 1, of },
+                Doing::Grabbing { left, .. } if left <= 1 => {
+                    grasps = true;
+                    let of = rules().grapple.wind;
+                    Doing::Recovering { left: of, of }
+                }
+                Doing::Grabbing { left, of } => Doing::Grabbing { left: left - 1, of },
+                Doing::Speaking { left, what, .. } if left <= 1 => {
+                    said.push((key, what));
+                    Doing::Ready
+                }
+                Doing::Speaking { left, of, what } => Doing::Speaking {
+                    left: left - 1,
+                    of,
+                    what,
+                },
                 Doing::Recovering { left, .. } if left <= 1 => Doing::Ready,
                 Doing::Recovering { left, of } => Doing::Recovering { left: left - 1, of },
                 other => other,
             };
+        }
+        if grasps {
+            self.grasp(fight, events);
+        }
+        for words in said {
+            self.spoken(fight, words, &mut blows, events);
         }
         self.fly(fight, ground, &mut blows, events);
         for key in landing {
@@ -559,6 +673,36 @@ impl Live {
         found.sort_unstable();
         let most = body.handling.most;
         found.into_iter().take(most).map(|(_, key)| key).collect()
+    }
+
+    /// Whom the player would strike if a blow of theirs landed now, or an
+    /// arrow flew: the nearest first. What stands between is not looked at.
+    pub fn in_the_way(&self, fight: &Fight) -> Vec<ActorKey> {
+        let free = self.player_body(fight).filter(|_| self.grip.is_none());
+        let Some((me, body)) = free else {
+            return Vec::new();
+        };
+        if body.handling.shot.is_none() {
+            let mut found = self.in_reach(fight, me.key);
+            found.retain(|key| me.can_harm(&fight.fighters[key]));
+            return found;
+        }
+        let mut found: Vec<(i64, ActorKey)> = self
+            .bodies
+            .iter()
+            .filter_map(|(&key, there)| {
+                let them = fight
+                    .fighter(key)
+                    .filter(|f| f.is_up() && f.key != me.key && me.can_harm(f))?;
+                let far = body.at.distance(there.at);
+                // Where the arrow is when it is as far off as they are.
+                let past = body.at.along(body.facing, far);
+                let hit = past.distance(there.at) <= radius(them) + ARROW;
+                (hit && far <= body.handling.reach()).then_some((far, key))
+            })
+            .collect();
+        found.sort_unstable();
+        found.into_iter().take(1).map(|(_, key)| key).collect()
     }
 
     /// Moves every arrow on, up to the first body or wall in its way.
@@ -628,7 +772,10 @@ impl Live {
         // A guard covers the front half.
         let guarded =
             there.doing == Doing::Guarding && from.is_none_or(|way| there.facing.covers(way, 80));
-        let clean = strike_chance(a, t, guarded);
+        let mut clean = strike_chance(a, t, guarded);
+        if self.is_helpless(target) {
+            clean = (clean + rules().grapple.helpless).min(100);
+        }
         let draw = fight.draw(self.moment(), attacker, Purpose::Hit, nth);
         let contact: Option<Contact> = rules().blows.contact(draw, clean, guarded);
         fight.deal(
@@ -648,18 +795,38 @@ impl Live {
         if blows.attacked.is_empty() {
             return;
         }
+        let mut hurt = Vec::new();
         for event in events.iter() {
             if let CombatEvent::AttackResolved {
-                attacker, target, ..
+                attacker,
+                target,
+                damage,
+                ..
             } = event
             {
                 if let Some(body) = self.bodies.get_mut(target) {
                     body.mind.struck_by(*attacker);
                 }
+                if *damage > 0 {
+                    hurt.push((*target, *attacker));
+                }
             }
         }
         if !fight.ai.unaware.is_empty() {
             self.wake(fight);
+        }
+        self.shaken(fight, events);
+        // An animal that ran turns on the one who hurt it there and then,
+        // not when the round is over.
+        for (key, by) in hurt {
+            let Some(me) = fight.fighter(key).filter(|f| f.is_up()).cloned() else {
+                continue;
+            };
+            if fight.ai.provoke(&me) {
+                if let Some(body) = self.bodies.get_mut(&key) {
+                    body.mind.turn_on(by);
+                }
+            }
         }
         for &key in &blows.attacked {
             let Some(me) = fight.fighter(key).filter(|f| f.is_up()) else {

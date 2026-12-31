@@ -12,7 +12,7 @@ MobDef(
     family: Grazer,
     temperament: Passive,
     group: (2, 6),
-    herd: Some((5, 12)),
+    herd: Some((3, 7)),
     threat: 2,
     health: 100,
     damage: (3, 10),

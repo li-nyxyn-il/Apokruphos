@@ -146,7 +146,7 @@
         flee_below_health: 0,
         animal: true,
         timid: true,
-        provoked: Some(Beast),
+        provoked: Some(Provoked),
         weights: (damage: 80, risk: 100, position: 0, ally: 50, morale: 100, aggression: 40),
     ),
     Anchor: (
@@ -162,6 +162,22 @@
         animal: true,
         steadfast: true,
         weights: (damage: 100, risk: 20, position: 150, ally: 50, morale: 0, aggression: 0),
+    ),
+    // What an Avoider becomes once it is hurt. It never runs again, so that
+    // it can be killed (Casimir, 31 Dec 2026).
+    Provoked: (
+        focus: Nearest,
+        morale_shift: 0,
+        break_at: 0,
+        break_below_health: 0,
+        on_break: Freeze,
+        defend_below_health: 0,
+        heavy_opener: false,
+        leash: None,
+        flee_below_health: 0,
+        animal: true,
+        steadfast: true,
+        weights: (damage: 110, risk: 50, position: 0, ally: 100, morale: 0, aggression: 120),
     ),
     // A wraith or a kryptid (combat spec C7; AI design 8.1). Goes for the
     // fighter with the least resilience (focus Weakest reads resilience

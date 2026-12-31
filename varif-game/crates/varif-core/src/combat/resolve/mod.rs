@@ -344,6 +344,31 @@ impl Fight {
         }
     }
 
+    /// `by` has raised a ward over themselves, or over the `friend` whose name
+    /// they called.
+    pub(super) fn raise_ward(
+        &mut self,
+        by: ActorKey,
+        friend: Option<ActorKey>,
+        events: &mut Vec<CombatEvent>,
+    ) {
+        let Some(warded) = self.fighters.get_mut(&friend.unwrap_or(by)) else {
+            return;
+        };
+        warded.ward = WARD_ROUNDS;
+        events.push(match friend {
+            Some(target) => CombatEvent::NameCalled {
+                actor: by,
+                target,
+                rounds: WARD_ROUNDS,
+            },
+            None => CombatEvent::Warded {
+                actor: by,
+                rounds: WARD_ROUNDS,
+            },
+        });
+    }
+
     /// Stage 7: wards and dismounts whose windup ended this sub-step.
     fn finish_wards_and_dismounts(
         &mut self,
@@ -358,29 +383,16 @@ impl Fight {
                 Order::CallName { target } => {
                     let from = fighter.cell;
                     // They must be there to answer.
-                    let friend = self
-                        .fighters
-                        .get_mut(&target)
-                        .filter(|t| t.is_up() && RangeBand::Engaged.reaches(from, t.cell));
-                    events.push(match friend {
-                        Some(friend) => {
-                            friend.ward = WARD_ROUNDS;
-                            CombatEvent::NameCalled {
-                                actor: key,
-                                target,
-                                rounds: WARD_ROUNDS,
-                            }
-                        }
-                        None => CombatEvent::NameUnanswered { actor: key, target },
-                    });
+                    let near = self
+                        .fighter(target)
+                        .is_some_and(|t| t.is_up() && RangeBand::Engaged.reaches(from, t.cell));
+                    if near {
+                        self.raise_ward(key, Some(target), events);
+                    } else {
+                        events.push(CombatEvent::NameUnanswered { actor: key, target });
+                    }
                 }
-                Order::Ward => {
-                    fighter.ward = WARD_ROUNDS;
-                    events.push(CombatEvent::Warded {
-                        actor: key,
-                        rounds: WARD_ROUNDS,
-                    });
-                }
+                Order::Ward => self.raise_ward(key, None, events),
                 _ => {
                     if let Some(mount) = fighter.mount.as_mut().filter(|m| m.is_ridden()) {
                         mount.state = MountState::Dismounted;

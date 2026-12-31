@@ -27,7 +27,7 @@ pub const PINCH_STEP: f32 = 1.25;
 /// ASSUMPTION.
 pub const WHEEL_LINE: f32 = 40.0;
 
-/// The id the mouse's left button uses as a contact.
+/// The id a button of the mouse uses as a contact.
 const MOUSE: u64 = u64::MAX;
 
 /// What the pointer did.
@@ -35,6 +35,8 @@ const MOUSE: u64 = u64::MAX;
 pub enum PointerGesture {
     /// A press and release in one spot.
     Tap { at: Vec2 },
+    /// The same with the mouse's right button.
+    RightTap { at: Vec2 },
     /// A press moved by `by` since the last frame.
     Drag { by: Vec2 },
     /// A zoom step, closer or further out, about a point.
@@ -58,7 +60,7 @@ impl PageGesture {
         match gesture {
             PointerGesture::Tap { at } => Some(PageGesture::Tap { at }),
             PointerGesture::Drag { by } => Some(PageGesture::Scroll { by: -by.y }),
-            PointerGesture::Zoom { .. } => None,
+            PointerGesture::RightTap { .. } | PointerGesture::Zoom { .. } => None,
         }
     }
 }
@@ -180,7 +182,7 @@ pub(crate) struct PagePointer<'w> {
 pub(crate) fn read_pointer(
     raw: RawPointer,
     time: Res<Time>,
-    mut tracker: Local<GestureTracker>,
+    (mut tracker, mut right): (Local<GestureTracker>, Local<GestureTracker>),
     mut pointer: ResMut<Pointer>,
     mut gestures: MessageWriter<PointerGesture>,
     shields: Option<Res<PointerShields>>,
@@ -216,10 +218,13 @@ pub(crate) fn read_pointer(
         );
         contacts.extend(pressed.map(|touch| (touch.id(), touch.position())));
     }
-    let mouse_down = buttons.is_some_and(|buttons| {
-        buttons.pressed(MouseButton::Left) || buttons.just_pressed(MouseButton::Left)
-    });
-    if contacts.is_empty() && mouse_down {
+    let mouse_down = |button| {
+        let buttons = buttons.as_ref();
+        buttons.is_some_and(|buttons| buttons.pressed(button) || buttons.just_pressed(button))
+    };
+    let of_right = cursor.filter(|_| mouse_down(MouseButton::Right));
+    let of_right: Vec<(u64, Vec2)> = of_right.map(|at| (MOUSE, at)).into_iter().collect();
+    if contacts.is_empty() && mouse_down(MouseButton::Left) {
         contacts.extend(cursor.map(|at| (MOUSE, at)));
     }
 
@@ -235,6 +240,7 @@ pub(crate) fn read_pointer(
     });
     if shielded {
         *tracker = GestureTracker::default();
+        *right = GestureTracker::default();
         pointer.set_if_neq(Pointer::default());
         wheel.clear();
         return;
@@ -245,6 +251,7 @@ pub(crate) fn read_pointer(
         pressed: !contacts.is_empty(),
     });
     let made = tracker.update(&contacts, time.elapsed_secs());
+    let made_right = right.update(&of_right, time.elapsed_secs());
     if pages.any() {
         page_gestures.write_batch(made.into_iter().filter_map(PageGesture::of));
         let down: f32 = wheel
@@ -260,6 +267,11 @@ pub(crate) fn read_pointer(
         return;
     }
     gestures.write_batch(made);
+    // A drag of the right button is the camera's.
+    gestures.write_batch(made_right.into_iter().filter_map(|gesture| match gesture {
+        PointerGesture::Tap { at } => Some(PointerGesture::RightTap { at }),
+        _ => None,
+    }));
 
     let scrolled: f32 = wheel.read().map(|scroll| scroll.y).sum();
     if scrolled != 0.0 {

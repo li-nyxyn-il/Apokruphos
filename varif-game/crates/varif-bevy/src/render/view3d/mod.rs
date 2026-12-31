@@ -56,6 +56,7 @@
 //! leaning with the visual weather's wind, and glints on the water, both
 //! read-only views of the world.
 
+pub mod arms;
 pub mod camp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod capture;
@@ -76,6 +77,7 @@ pub mod local_lights;
 pub mod look;
 pub mod mob_model;
 pub mod models;
+pub mod orders;
 pub(crate) mod params;
 pub mod party_model;
 pub mod plants;
@@ -165,6 +167,7 @@ impl Plugin for View3dPlugin {
             .init_resource::<crate::settings::Settings>()
             .init_resource::<tactical::TacticalView>()
             .init_resource::<skirmish::FreeCamera>()
+            .add_systems(Startup, skirmish::spawn_the_mark)
             .init_resource::<strategy::StrategyView>()
             .init_resource::<strategy::StrategyTerrainState>()
             .init_resource::<strategy::StrategyOverlayState>()
@@ -213,7 +216,7 @@ impl Plugin for View3dPlugin {
                             .chain(),
                         ground::build_ground,
                         (tactical::steer_tactical, skirmish::steer_free_camera).chain(),
-                        rig::steer_rig,
+                        (rig::steer_rig, skirmish::keep_on_the_locked).chain(),
                         (ground::walk_the_road, time_lapse::lead_the_focus).chain(),
                         ground::keep_origin_near,
                         (
@@ -254,8 +257,13 @@ impl Plugin for View3dPlugin {
                             .chain(),
                         (
                             tactical::draw_stand_ins,
-                            skirmish::draw_the_fight,
-                            fight_tags::hang_the_tags,
+                            (skirmish::draw_the_fight, orders::draw_the_orders).chain(),
+                            (
+                                fight_tags::hang_the_tags,
+                                fight_tags::mark_the_locked,
+                                skirmish::draw_the_mark,
+                            )
+                                .chain(),
                         )
                             .chain(),
                         (strategy::place_strategy_camera, strategy::draw_the_sheet).chain(),
@@ -308,7 +316,7 @@ impl Plugin for View3dPlugin {
             )
             .add_systems(
                 Update,
-                skirmish::follow_the_clicked
+                orders::point_while_paused
                     .in_set(GameSet::Input)
                     .after(crate::input::read_pointer),
             );

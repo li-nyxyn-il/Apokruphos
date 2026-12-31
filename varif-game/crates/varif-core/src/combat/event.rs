@@ -59,6 +59,19 @@ impl Contact {
     }
 }
 
+/// What came of taking hold of someone, in a real-time fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Grasp {
+    Taken,
+    /// They slipped the grasp.
+    Slipped,
+    /// They broke out of it.
+    BrokeFree,
+    /// They were thrown down.
+    Thrown,
+    LetGo,
+}
+
 /// What a strike that hit took its damage from (C7).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Struck {
@@ -138,6 +151,12 @@ pub enum CombatEvent {
         /// How well a hit found the target.
         #[serde(default, skip_serializing_if = "Contact::is_clean")]
         contact: Contact,
+    },
+    /// `by` reached for `who`, or had hold of them, in a real-time fight.
+    Grappled {
+        by: ActorKey,
+        who: ActorKey,
+        how: Grasp,
     },
     /// A rite began; it lands on sub-step `lands_on` (C7).
     RiteStarted {

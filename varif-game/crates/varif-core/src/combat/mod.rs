@@ -57,7 +57,7 @@ mod tactics;
 mod wild;
 mod wound;
 
-pub use event::{CombatEvent, Contact, Outcome, RiteHalf, Struck, WhiffReason};
+pub use event::{CombatEvent, Contact, Grasp, Outcome, RiteHalf, Struck, WhiffReason};
 pub use fate::{
     accepts_yield, pick_fate, DefeatTable, Fate, FateRule, ACCEPT_BELOW_AGGRESSION,
     ACCEPT_LETHAL_PCT, DEFAULT_FATE_PCT, D_ACCEPT,

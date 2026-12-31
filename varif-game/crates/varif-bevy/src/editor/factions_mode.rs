@@ -73,6 +73,9 @@ impl EditorState {
         }
         // Leaving World mode ends any typing, so it is a step of its own.
         self.world.doc.end_typing();
+        // World view sculpts Terrain mode's ground, and the other way round.
+        self.terrain.end_stroke();
+        self.terrain.look_again();
         self.mode = mode;
     }
 
@@ -304,10 +307,11 @@ impl EditorState {
 /// changed.
 pub fn mode_switch(ui: &mut egui::Ui, current: Mode) -> Option<Mode> {
     let mut mode = current;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.selectable_value(&mut mode, Mode::People, "People");
         ui.selectable_value(&mut mode, Mode::Factions, "Factions");
         ui.selectable_value(&mut mode, Mode::World, "World");
+        ui.selectable_value(&mut mode, Mode::View, "World view");
         ui.selectable_value(&mut mode, Mode::Quests, "Quests");
         ui.selectable_value(&mut mode, Mode::Terrain, "Terrain");
     });

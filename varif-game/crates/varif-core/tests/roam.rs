@@ -129,7 +129,7 @@ fn a_chunk_holds_the_same_group_for_the_same_seed_and_day() {
     }
     assert_eq!(
         fnv1a(format!("{first:?}").as_bytes()),
-        16_519_559_267_366_772_550
+        476_687_315_138_849_551
     );
 }
 
@@ -156,7 +156,7 @@ fn quiet_game_is_common_and_never_dangerous() {
             }
         }
     }
-    assert!((350..=600).contains(&bands), "{bands} bands in 1,000");
+    assert!((60..=150).contains(&bands), "{bands} bands in 1,000");
     assert!(kinds.contains("rabbit") && kinds.contains("jackalope"));
 }
 

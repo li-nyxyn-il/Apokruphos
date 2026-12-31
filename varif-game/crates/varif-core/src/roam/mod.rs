@@ -122,10 +122,10 @@ pub fn clearance(id: &MobId) -> i32 {
 pub const GROUP_CHANCE: u32 = 8;
 
 /// The chance out of 100 that a chunk holds a band of quiet game besides
-/// ([`spawn_game`]), where its biome does not say. PLACEHOLDER: about five
-/// bands to a bubble (Casimir, 30 Dec 2026: rabbits and jackalopes running
-/// around all over the place).
-pub const GAME_CHANCE: u32 = 55;
+/// ([`spawn_game`]), where its biome does not say. PLACEHOLDER: about
+/// one small band to a bubble. It was 55, and a hundred rabbits stood
+/// wherever one looked (Casimir, 31 Dec 2026: tune it down).
+pub const GAME_CHANCE: u32 = 10;
 
 /// One step of a creature's time, in quarter-seconds: what a cell of road
 /// costs a person, so a creature at a person's pace walks a cell a step.

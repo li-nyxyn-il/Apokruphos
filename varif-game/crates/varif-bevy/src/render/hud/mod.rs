@@ -1,10 +1,13 @@
 //! The placeholder HUD's buttons and the encounter card (bevy_ui on the
 //! screen camera). The design leaves the finished UI for later; these are
-//! enough to travel the first leg on screen.
+//! enough to travel the first leg on screen. Over the buttons stands how the
+//! player and the company fare ([`status`]).
 //!
 //! A button is pressed by a tap from the pointer, hit-tested against the
 //! button's laid-out box, so mouse and touch share one path. The map
 //! ignores a tap that lands on a panel.
+
+mod status;
 
 use std::borrow::Cow;
 
@@ -41,8 +44,8 @@ pub struct HudButton(pub HudAction);
 #[derive(Component)]
 pub struct ButtonLabel;
 
-/// The line that says something is stalking the party, and in camp how long
-/// its stores last.
+/// The line that says something is stalking the party, and in camp who goes
+/// without a tent or a seat.
 #[derive(Component)]
 pub struct StalkerLine;
 
@@ -365,7 +368,7 @@ impl Plugin for HudPlugin {
             )
             .add_systems(
                 Update,
-                (show_buttons, show_stalker)
+                (show_buttons, show_stalker, status::show_status)
                     .in_set(GameSet::Presentation)
                     .after(crate::game::playback::play)
                     .run_if(resource_exists::<GameWorld>),
@@ -399,18 +402,29 @@ fn spawn_hud(mut commands: Commands) {
                 left: Val::Px(8.0),
                 right: Val::Px(8.0),
                 bottom: Val::Px(8.0),
-                flex_wrap: FlexWrap::Wrap,
-                column_gap: Val::Px(6.0),
+                flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(6.0),
                 ..default()
             },
             DespawnOnEnter(Mode::Title),
-            Name::new("HUD buttons"),
+            Name::new("HUD foot"),
         ))
-        .with_children(|bar| {
-            for action in bar_buttons() {
-                bar.spawn(button(action));
-            }
+        .with_children(|foot| {
+            status::spawn_status(foot);
+            foot.spawn((
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: Val::Px(6.0),
+                    row_gap: Val::Px(6.0),
+                    ..default()
+                },
+                Name::new("HUD buttons"),
+            ))
+            .with_children(|bar| {
+                for action in bar_buttons() {
+                    bar.spawn(button(action));
+                }
+            });
         });
 
     commands.spawn((
@@ -484,7 +498,8 @@ fn show_stalker(
         .as_ref()
         .and_then(|bubble| bubble.0.as_ref())
         .and_then(|bubble| stalker_words(bubble, world));
-    let stores = world.camped.then(|| world.stores().lines().join("\n"));
+    let stores = world.camped.then(|| world.stores().lacks().join("\n"));
+    let stores = stores.filter(|lacks| !lacks.is_empty());
     let words = match (stalker, stores) {
         _ if quiet => None,
         (Some(stalker), Some(stores)) => Some(format!("{stalker}\n{stores}")),

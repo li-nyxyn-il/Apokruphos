@@ -2,11 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use varif_core::chunk::BLOCKED;
-use varif_core::combat::live::{rules, Doing, Footing, Hand, Live, Spot, Way, CELL};
+use varif_core::combat::live::{
+    rules, Doing, Footing, Hand, Live, Spot, Style, Tell, Way, Words, CELL,
+};
 use varif_core::combat::{
     ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, Contact, Fight, FightCause,
-    FightGrid, Outcome, Side, Standing, Stands, Weapon, WeaponClass, FOES,
+    FightGrid, Grasp, Outcome, Side, Standing, Stands, Weapon, WeaponClass, WhiffReason, FOES,
 };
+use varif_core::mob::Spirit;
+use varif_core::rites::RiteLore;
 use varif_core::space::WorldCell;
 use varif_core::{load_world, Command, CommandError, Event, World};
 
@@ -66,8 +70,11 @@ fn hand(at: Spot, facing: Way) -> Hand {
         at,
         facing,
         strike: false,
+        hold: false,
         guard: false,
         sprint: false,
+        grab: false,
+        speak: None,
     }
 }
 
@@ -187,7 +194,275 @@ fn a_blow_strikes_whoever_is_in_reach_and_in_front() {
             )
         });
         assert_eq!(struck, found, "{off} cells off");
+        // And the player was told so beforehand.
+        assert_eq!(!live.in_the_way(&fight).is_empty(), found);
     }
+}
+
+#[test]
+fn a_bow_stays_drawn_until_it_is_let_go() {
+    let (mut fight, _) = against(3, &[(Archetype::Brawler, cell(12, 0))]);
+    fight.ai.unaware.insert(ActorKey(10));
+    let me = fight.fighters.get_mut(&PLAYER).unwrap();
+    me.weapon.class = WeaponClass::Bow;
+    let at =
+        [(PLAYER, cell(0, 0)), (ActorKey(10), cell(12, 0))].map(|(k, at)| (k, (at, Way::EAST)));
+    let mut live = Live::new(&fight, Some(PLAYER), &at.into(), &BTreeMap::new());
+    assert_eq!(live.in_the_way(&fight), [ActorKey(10)]);
+    let ground = Field::default();
+    let look = hand(cell(0, 0), Way::EAST);
+    let draw = Hand {
+        strike: true,
+        hold: true,
+        ..look
+    };
+    let hold = Hand {
+        strike: false,
+        ..draw
+    };
+    let lower = Hand {
+        guard: true,
+        ..hold
+    };
+    let mut play = |live: &mut Live, hand: &Hand, ticks| {
+        for _ in 0..ticks {
+            live.tick(&mut fight, &ground, Some(hand));
+        }
+        (live.bodies[&PLAYER].doing, live.arrows.len())
+    };
+    play(&mut live, &draw, 1);
+    let drawn = play(&mut live, &hold, 40);
+    assert!(matches!(drawn, (Doing::Winding { left: 1, .. }, 0)));
+    assert_eq!(play(&mut live, &lower, 1), (Doing::Ready, 0));
+    play(&mut live, &draw, 40);
+    let loosed = play(&mut live, &look, 1);
+    assert!(
+        matches!(loosed, (Doing::Recovering { .. }, 1)),
+        "{loosed:?}"
+    );
+}
+
+/// Each of the ways to tell a companion what to do, and where it has them
+/// after some seconds, with a foe standing far off who has seen nobody.
+#[test]
+fn a_companion_does_as_they_are_told() {
+    const FRIEND: ActorKey = ActorKey(2);
+    const FOE: ActorKey = ActorKey(10);
+    let there = cell(0, 9);
+    for (told, stands) in [
+        (vec![Tell::Fight(Style::Press)], cell(12, 0)),
+        (vec![Tell::Fight(Style::Close)], cell(2, 0)),
+        (vec![Tell::Fight(Style::Hold)], cell(2, 0)),
+        (vec![Tell::Fight(Style::Back)], cell(-6, 0)),
+        (vec![Tell::Go(there)], there),
+        (vec![Tell::Go(there), Tell::Strike(FOE)], cell(12, 0)),
+    ] {
+        let (mut fight, _) = against(3, &[(Archetype::Brawler, cell(12, 0))]);
+        let friend = Combatant {
+            key: FRIEND,
+            ..fight.fighters[&PLAYER].clone()
+        };
+        fight.fighters.insert(FRIEND, friend);
+        fight.ai.unaware.insert(FOE);
+        let at = [
+            (PLAYER, cell(0, 0)),
+            (FRIEND, cell(2, 0)),
+            (FOE, cell(12, 0)),
+        ]
+        .map(|(key, at)| (key, (at, Way::EAST)));
+        let mut live = Live::new(&fight, Some(PLAYER), &at.into(), &BTreeMap::new());
+        for tell in &told {
+            assert!(live.tell(&fight, FRIEND, *tell), "{tell:?}");
+        }
+        for _ in 0..100 {
+            live.tick(
+                &mut fight,
+                &Field::default(),
+                Some(&hand(cell(0, 0), Way::EAST)),
+            );
+        }
+        let off = live.bodies[&FRIEND].at.distance(stands);
+        assert!(off < 4 * CELL, "{told:?}: {} cells off", off / CELL);
+        assert!(
+            !live.tell(&fight, PLAYER, told[0]),
+            "nobody tells the player"
+        );
+        assert!(!live.tell(&fight, FOE, told[0]));
+        // A foe who is down is nobody's to strike any more.
+        fight.fighters.get_mut(&FOE).unwrap().standing = Standing::Downed;
+        live.tick(&mut fight, &Field::default(), None);
+        assert_eq!(live.bodies[&FRIEND].orders.strike, None);
+    }
+}
+
+/// Someone the player takes hold of goes where the player goes and does
+/// nothing else, until they break free, are thrown down or give up.
+#[test]
+fn someone_held_can_only_struggle() {
+    const FOE: ActorKey = ActorKey(10);
+    let field = Field::default();
+    let still = hand(cell(0, 0), Way::EAST);
+    let grab = Hand {
+        grab: true,
+        ..still
+    };
+    // A fight in which the player has just taken hold of the foe, if they
+    // could.
+    let held = |seed, size| {
+        let (mut fight, mut live) = against(seed, &[(Archetype::Brawler, cell(1, 0))]);
+        fight.fighters.get_mut(&FOE).unwrap().size = size;
+        let mut events = live.tick(&mut fight, &field, Some(&grab));
+        for _ in 0..6 {
+            events.extend(live.tick(&mut fight, &field, Some(&still)));
+        }
+        let what = |event: &CombatEvent| match event {
+            CombatEvent::Grappled { how, .. } => Some(*how),
+            _ => None,
+        };
+        let how = events.iter().find_map(what);
+        assert_eq!(how == Some(Grasp::Taken), live.grip.is_some());
+        (fight, live, how)
+    };
+    let mut ends = BTreeMap::new();
+    for seed in 0..40 {
+        assert_eq!(held(seed, 4).2, Some(Grasp::Slipped), "far too big");
+        let (mut fight, mut live, how) = held(seed, 1);
+        *ends.entry(how).or_insert(0) += 1;
+        if live.grip.is_none() {
+            continue;
+        }
+        // They come along, and strike nobody.
+        let health = fight.fighters[&PLAYER].health;
+        let at = |n: i64| Spot {
+            y: still.at.y + n * CELL / 20,
+            ..still.at
+        };
+        for n in 1..=40 {
+            live.tick(&mut fight, &field, Some(&hand(at(n), Way::EAST)));
+            if live.grip.is_none() {
+                break;
+            }
+            assert_eq!(live.bodies[&FOE].doing, Doing::Ready);
+            assert!(live.bodies[&FOE].at.distance(at(n)) < CELL);
+            assert_eq!(fight.fighters[&PLAYER].health, health);
+        }
+        if live.grip.is_none() {
+            *ends.entry(Some(Grasp::BrokeFree)).or_insert(0) += 1;
+            continue;
+        }
+        let (mut asked, mut told) = (fight.clone(), live.clone());
+        let throw = Hand {
+            strike: true,
+            ..hand(at(40), Way::EAST)
+        };
+        live.tick(&mut fight, &field, Some(&throw));
+        assert!(live.grip.is_none() && live.bodies[&FOE].is_floored());
+        let lies = live.bodies[&FOE].at;
+        for _ in 0..rules().grapple.lies_for - 1 {
+            live.tick(&mut fight, &field, Some(&hand(at(40), Way::EAST)));
+            assert_eq!(live.bodies[&FOE].at, lies);
+        }
+        live.tick(&mut fight, &field, Some(&hand(at(40), Way::EAST)));
+        assert!(!live.bodies[&FOE].is_floored(), "up again");
+        // Half dead and told to give up, most do before they get loose.
+        asked.fighters.get_mut(&FOE).unwrap().health = 5;
+        let tell = Hand {
+            guard: true,
+            ..hand(at(40), Way::EAST)
+        };
+        for _ in 0..200 {
+            told.tick(&mut asked, &field, Some(&tell));
+        }
+        if asked.fighters[&FOE].standing == Standing::Yielded {
+            *ends.entry(Some(Grasp::LetGo)).or_insert(0) += 1;
+        }
+    }
+    let of = |how| ends.get(&Some(how)).copied().unwrap_or(0);
+    assert!(of(Grasp::Taken) > 20 && of(Grasp::Slipped) > 3, "{ends:?}");
+    assert!(of(Grasp::BrokeFree) > 1 && of(Grasp::LetGo) > 5, "{ends:?}");
+}
+
+/// A wraith is met with words: a blade passes through it, a ward is raised or
+/// a friend's name called, and the two halves of the rite hold it and then end
+/// it. Someone who knows the litany speaks it unasked.
+#[test]
+fn a_wraith_is_met_with_words() {
+    const FRIEND: ActorKey = ActorKey(2);
+    const WRAITH: ActorKey = ActorKey(10);
+    let field = Field::default();
+    let lore = RiteLore {
+        litany: true,
+        names: Vec::new(),
+        yhlgori: 5,
+        kraiark: true,
+        skill: 10,
+    };
+    // The player and a friend, with a wraith three cells off that has harmed
+    // nobody yet; `by` knows the litany.
+    let meet = |seed, by: Option<ActorKey>| {
+        let (mut fight, _) = against(seed, &[(Archetype::Brawler, cell(3, 0))]);
+        let friend = Combatant {
+            key: FRIEND,
+            ..fight.fighters[&PLAYER].clone()
+        };
+        fight.fighters.insert(FRIEND, friend);
+        fight.fighters.get_mut(&WRAITH).unwrap().spirit = Some(Spirit::Wraith);
+        if let Some(by) = by {
+            fight.fighters.get_mut(&by).unwrap().rites = lore.clone();
+        }
+        let at = [
+            (PLAYER, cell(0, 0)),
+            (FRIEND, cell(-1, 1)),
+            (WRAITH, cell(3, 0)),
+        ]
+        .map(|(key, at)| (key, (at, Way::EAST)));
+        let live = Live::new(&fight, Some(PLAYER), &at.into(), &BTreeMap::new());
+        (fight, live)
+    };
+    let still = hand(cell(0, 0), Way::EAST);
+    let say = |words| Hand {
+        speak: Some(words),
+        ..still
+    };
+    let play = |(fight, live): &mut (Fight, Live), first: Hand, ticks: u32| {
+        let mut events = live.tick(fight, &field, Some(&first));
+        for _ in 1..ticks {
+            events.extend(live.tick(fight, &field, Some(&still)));
+        }
+        events
+    };
+
+    let mut met = meet(1, None);
+    play(&mut met, say(Words::Ward), 45);
+    assert!(met.0.fighters[&PLAYER].ward > 0);
+    assert!(met.0.fighters[&FRIEND].ward > 0, "they ward themselves");
+    let mut met = meet(1, None);
+    play(&mut met, say(Words::Rite(WRAITH)), 2);
+    assert_eq!(met.1.says(PLAYER), None, "not without the litany");
+    let mut met = meet(1, None);
+    let called = play(&mut met, say(Words::Name(FRIEND)), 45);
+    assert!(called
+        .iter()
+        .any(|e| matches!(e, CombatEvent::NameCalled { target: FRIEND, .. })));
+    let struck = swing(&mut met.0, &mut met.1, &field, 60);
+    let passes = |e: &CombatEvent| matches!(e, CombatEvent::StrikeWhiffed { reason, .. } if *reason == WhiffReason::PassedThrough);
+    assert!(struck.iter().any(passes) && met.0.fighters[&WRAITH].health > 0);
+    assert!(met.1.in_the_way(&met.0).is_empty());
+
+    let mut ended = [0, 0];
+    for seed in 0..12 {
+        let mut met = meet(seed, Some(PLAYER));
+        for _ in 0..2 {
+            play(&mut met, say(Words::Rite(WRAITH)), 62);
+            let held = met.0.fighters[&WRAITH].bound;
+            assert!(held.is_none_or(|bound| bound.by == PLAYER));
+        }
+        ended[0] += u32::from(met.0.fighters[&WRAITH].banished);
+        let mut met = meet(seed, Some(FRIEND));
+        play(&mut met, still, 200);
+        ended[1] += u32::from(met.0.fighters[&WRAITH].banished);
+    }
+    assert!(ended[0] > 4 && ended[1] > 4, "{ended:?}");
 }
 
 #[test]
@@ -206,6 +481,89 @@ fn whoever_runs_stays_in_the_fight_until_let_go() {
     assert!(live.let_go(&mut fight).is_some());
     assert_eq!(fight.outcome, Some(Outcome::Won(Side::PARTY)));
     assert_eq!(fight.fighters[&ActorKey(10)].standing, Standing::Fled);
+}
+
+/// Casimir, 31 Dec 2026: a bison may run, but once it is hit it turns and
+/// attacks, and does not run again. The rest of the herd goes on running.
+#[test]
+fn a_hunted_animal_turns_on_whoever_hits_it_and_never_runs_again() {
+    let (mut fight, mut live) = against(
+        11,
+        &[
+            (Archetype::Avoider, cell(1, 0)),
+            (Archetype::Avoider, cell(12, 0)),
+        ],
+    );
+    let (hit, other) = (ActorKey(10), ActorKey(11));
+    let foe = fight.fighters.get_mut(&hit).unwrap();
+    (foe.max_health, foe.health) = (400, 400);
+    let hunter = fight.fighters.get_mut(&PLAYER).unwrap();
+    (hunter.max_health, hunter.health) = (400, 400);
+    let ground = Field::default();
+    let full = fight.fighters[&hit].health;
+    let mut ticks = 0;
+    while fight.fighters[&hit].health == full {
+        swing(&mut fight, &mut live, &ground, 1);
+        // It keeps close enough to be hit.
+        if fight.fighters[&hit].health == full {
+            live.bodies.get_mut(&hit).unwrap().at = cell(1, 0);
+        }
+        ticks += 1;
+        assert!(ticks < 2_000, "never hit");
+    }
+    assert!(!fight.ai.broken.contains(&hit), "it turns at once");
+    assert_eq!(
+        fight.ai.profiles[&hit].archetype,
+        Archetype::Provoked,
+        "and means it"
+    );
+    // It comes at the hunter and strikes, and stays when badly hurt.
+    fight.fighters.get_mut(&hit).unwrap().health = 40;
+    let before = fight.fighters[&PLAYER].health;
+    let still = hand(cell(0, 0), Way::EAST);
+    for _ in 0..600 {
+        live.tick(&mut fight, &ground, Some(&still));
+        assert!(!fight.ai.broken.contains(&hit), "it never runs again");
+    }
+    assert!(
+        fight.fighters[&PLAYER].health < before,
+        "it hurts the hunter"
+    );
+    assert!(fight.ai.broken.contains(&other), "the others run");
+}
+
+/// It goes for the one who hit it, past someone of theirs who stands nearer.
+#[test]
+fn a_hurt_animal_goes_past_others_to_get_at_whoever_hit_it() {
+    let (mut fight, mut live) = against(
+        11,
+        &[
+            (Archetype::Avoider, cell(1, 0)),
+            (Archetype::Anchor, cell(2, 1)),
+        ],
+    );
+    let (hit, friend) = (ActorKey(10), ActorKey(11));
+    fight.fighters.get_mut(&friend).unwrap().side = Side::PARTY;
+    // The friend only guards.
+    fight.ai.broken.insert(friend);
+    for fighter in fight.fighters.values_mut() {
+        (fighter.max_health, fighter.health) = (400, 400);
+    }
+    let ground = Field::default();
+    for ticks in 0.. {
+        assert!(ticks < 2_000, "never hit");
+        live.bodies.get_mut(&hit).unwrap().at = cell(1, 0);
+        swing(&mut fight, &mut live, &ground, 1);
+        if fight.fighters[&hit].health < 400 {
+            break;
+        }
+    }
+    let away = hand(cell(-6, 0), Way::EAST);
+    for _ in 0..400 {
+        live.tick(&mut fight, &ground, Some(&away));
+    }
+    assert!(fight.fighters[&PLAYER].health < 400, "it went for them");
+    assert_eq!(fight.fighters[&friend].health, 400);
 }
 
 #[test]
@@ -242,10 +600,10 @@ fn a_foe_finds_its_way_round_a_wall() {
     assert!(struck);
 }
 
-/// A bandit on the road comes for the party, who stand on open ground.
-fn on_the_ground() -> World {
+/// Two of the species `mob` come for the party, who stand on open ground.
+fn on_the_ground(mob: &str) -> World {
     let mut world = load_world(FIRST_LEG).unwrap();
-    let mob = varif_core::MobId::new("wolf");
+    let mob = varif_core::MobId::new(mob);
     world.apply(Command::MeetMobs { mob, count: 2 }).unwrap();
     world.fight.as_mut().unwrap().mobs_stood = vec![WorldCell::new(4, 0), WorldCell::new(4, 2)];
     let stands = Stands {
@@ -259,7 +617,7 @@ fn on_the_ground() -> World {
 
 #[test]
 fn a_fight_in_the_world_is_fought_where_the_party_stands() {
-    let mut world = on_the_ground();
+    let mut world = on_the_ground("wolf");
     let live = world.fight.as_ref().unwrap().live.as_ref().unwrap();
     assert_eq!(live.bodies[&live.player.unwrap()].at, cell(0, 0));
     let wolves = live.bodies.values().filter(|b| b.at.x >= 4 * CELL).count();
@@ -310,4 +668,22 @@ fn a_fight_in_the_world_is_fought_where_the_party_stands() {
     }
     let cause = world.fight.as_ref().map(|a| a.cause.clone());
     assert!(cause.is_none_or(|cause| matches!(cause, FightCause::Encounter { .. })));
+}
+
+/// Wraiths come for the party in the dark, and leave once it is light.
+#[test]
+fn wraiths_leave_by_daylight() {
+    for (hour, leaves) in [(0, false), (12, true)] {
+        let mut world = on_the_ground("mahni");
+        world.hour = hour;
+        let far = |world: &World| {
+            let live = world.fight.as_ref().unwrap().live.as_ref().unwrap();
+            let mut ways = live.bodies.values().map(|body| body.at.x);
+            ways.next_back().unwrap()
+        };
+        let began = far(&world);
+        let still = hand(cell(0, 0), Way::EAST);
+        world.fight_on(&Field::default(), &[still; 40]).unwrap();
+        assert_eq!(far(&world) > began, leaves, "at {hour}");
+    }
 }
