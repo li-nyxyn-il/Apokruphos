@@ -134,6 +134,7 @@ pub const BUILT_IN_WORLD: &str = varif_core::world_text!(
     include_str!("../../../data/world/cast.ron"),
     include_str!("../../../data/world/dialogue.ron"),
     include_str!("../../../data/world/towns.ron"),
+    include_str!("../../../data/world/water.ron"),
 );
 
 /// The world in `data/`, built into the program: the web build has no files

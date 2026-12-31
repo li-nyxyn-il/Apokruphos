@@ -338,6 +338,10 @@ impl Stamps {
         if let Some(stamp) = self.footprint(cell) {
             return stamp.cell(cell, ground);
         }
+        if maps.water.wet(cell, 0) {
+            // A river past the walls keeps its own height.
+            return None;
+        }
         self.stamps
             .iter()
             .find(|s| s.distance(cell) <= APRON)

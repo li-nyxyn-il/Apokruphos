@@ -27,9 +27,9 @@ use crate::editor::world_map;
 use crate::editor::world_mode::{WorldAction, WorldMode};
 
 /// How near the pointer has to be, in points of the screen.
-const NODE_REACH: f64 = 10.0;
+pub(super) const NODE_REACH: f64 = 10.0;
 const PLACE_REACH: f64 = 14.0;
-const LINE_REACH: f64 = 8.0;
+pub(super) const LINE_REACH: f64 = 8.0;
 
 /// How far a node taken from the strategic map may look for easier ground: a
 /// whole map cell either way.
@@ -40,9 +40,9 @@ const MAP_NODE_REACH: i32 = CELLS_PER_MAP_CELL;
 /// keeps to its line on the map and still finds its own way between.
 const MAP_TOLERANCE: i64 = 3;
 
-const PICKED: egui::Color32 = egui::Color32::from_rgb(120, 220, 255);
-const SEEKING: egui::Color32 = egui::Color32::from_rgb(255, 255, 255);
-const RIM: egui::Color32 = egui::Color32::from_rgb(15, 20, 28);
+pub(super) const PICKED: egui::Color32 = egui::Color32::from_rgb(120, 220, 255);
+pub(super) const SEEKING: egui::Color32 = egui::Color32::from_rgb(255, 255, 255);
+pub(super) const RIM: egui::Color32 = egui::Color32::from_rgb(15, 20, 28);
 
 /// What the tool holds.
 #[derive(Default)]
@@ -131,7 +131,7 @@ impl Stretch {
     }
 }
 
-fn road_ground(ground: &GroundNow) -> RoadGround<'_> {
+pub(super) fn road_ground(ground: &GroundNow) -> RoadGround<'_> {
     RoadGround {
         seed: ground.seed,
         maps: &ground.maps,
@@ -274,7 +274,7 @@ fn off_line(at: DVec2, a: DVec2, b: DVec2) -> f64 {
     at.distance(a + along * share)
 }
 
-fn off_way(at: DVec2, way: &[WorldCell]) -> f64 {
+pub(super) fn off_way(at: DVec2, way: &[WorldCell]) -> f64 {
     way.windows(2)
         .map(|pair| off_line(at, cell_point(pair[0]), cell_point(pair[1])))
         .fold(f64::MAX, f64::min)
@@ -772,7 +772,7 @@ impl RoadTool {
 }
 
 /// How far the pointer has gone on the ground since the button went down.
-fn pressed_off(view: &WorldView, response: &egui::Response) -> DVec2 {
+pub(super) fn pressed_off(view: &WorldView, response: &egui::Response) -> DVec2 {
     let Some((now, then)) = response
         .ctx
         .input(|input| Some((input.pointer.interact_pos()?, input.pointer.press_origin()?)))

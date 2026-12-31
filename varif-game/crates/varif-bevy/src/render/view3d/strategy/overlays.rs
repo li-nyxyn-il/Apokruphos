@@ -318,7 +318,7 @@ pub(super) struct Drawn<'a> {
     vis: Visibility,
 }
 
-/// Spawns the road ribbons, as wide on screen at every `zoom`.
+/// Spawns the road and river ribbons, as wide on screen at every `zoom`.
 pub(super) fn spawn_road_ribbon(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -339,6 +339,25 @@ pub(super) fn spawn_road_ribbon(
         Mesh3d(meshes.add(to_bevy_mesh(&ribbon, &ground.palette))),
         MeshMaterial3d(drawn.material.0.clone()),
         Transform::from_translation(map_to_world_pos(MAP_CENTRE, STRATEGY_ROAD_Y, drawn.origin)),
+        drawn.vis,
+        StrategyRoadMesh,
+    ));
+    let rivers: Vec<(bool, Vec<Vec2>)> = water_polylines(&ground.gen)
+        .into_iter()
+        .map(|line| (true, line))
+        .collect();
+    if rivers.is_empty() {
+        return;
+    }
+    let water = ground.colours.water;
+    let width = STRATEGY_ROAD_WIDTH_PX * zoom.metres_per_pixel();
+    let ribbon = build_road_ribbon_mesh(&rivers, width, water, water);
+    // Under the roads, which cross them.
+    let at = map_to_world_pos(MAP_CENTRE, STRATEGY_ROAD_Y - 100.0, drawn.origin);
+    commands.spawn((
+        Mesh3d(meshes.add(to_bevy_mesh(&ribbon, &ground.palette))),
+        MeshMaterial3d(drawn.material.0.clone()),
+        Transform::from_translation(at),
         drawn.vis,
         StrategyRoadMesh,
     ));

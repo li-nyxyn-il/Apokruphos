@@ -121,6 +121,7 @@ pub(crate) mod testing {
         include_str!("../../../../data/world/cast.ron"),
         include_str!("../../../../data/world/dialogue.ron"),
         include_str!("../../../varif-core/tests/fixtures/small_towns.ron"),
+        include_str!("../../../../data/world/water.ron"),
     );
 
     pub fn first_leg() -> VarifWorld {

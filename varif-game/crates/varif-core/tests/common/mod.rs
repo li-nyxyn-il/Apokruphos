@@ -15,6 +15,7 @@ pub const FIRST_LEG: &str = varif_core::world_text!(
     include_str!("../../../../data/world/cast.ron"),
     include_str!("../../../../data/world/dialogue.ron"),
     include_str!("../fixtures/small_towns.ron"),
+    include_str!("../../../../data/world/water.ron"),
 );
 
 /// Where the road from `from` to `to` goes on in `text`, just after its `to`

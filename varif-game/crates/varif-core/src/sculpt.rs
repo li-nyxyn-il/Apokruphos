@@ -34,6 +34,7 @@ use crate::chunk::ground_height;
 use crate::edits::{BiomeEdit, ChunkEdits, HeightEdit, TerrainEdits};
 use crate::maps::{HeightMap, WorldMaps, STEP_METRES};
 use crate::space::{ChunkCoord, WorldCell};
+use crate::water::Water;
 
 /// What a dab does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +111,11 @@ impl Sculptor {
     /// The maps with the edits as they stand.
     pub fn maps(&self) -> &WorldMaps {
         &self.maps
+    }
+
+    /// Puts other rivers and lakes on the ground.
+    pub fn set_water(&mut self, water: Water) {
+        self.maps.water = water;
     }
 
     /// The edits as they stand.
@@ -423,6 +429,7 @@ pub fn clear_preview(
         table: fresh.table.clone(),
         overlay: None,
         edits: TerrainEdits::new(),
+        water: fresh.water.clone(),
     };
     let mut out = Vec::new();
     for (chunk, edits) in edited.edits.chunks() {

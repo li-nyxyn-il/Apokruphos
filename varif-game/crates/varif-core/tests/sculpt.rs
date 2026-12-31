@@ -22,6 +22,7 @@ fn maps() -> WorldMaps {
         table: BiomeTable::from_text(TABLE).unwrap(),
         overlay: None,
         edits: TerrainEdits::new(),
+        water: Default::default(),
     }
 }
 

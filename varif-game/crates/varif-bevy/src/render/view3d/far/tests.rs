@@ -2,7 +2,7 @@ use super::*;
 use crate::render::palette::Palette;
 use crate::render::view3d::ground::tests::slice_ground;
 use crate::render::view3d::stream::VIEW_RADIUS;
-use varif_core::{BiomeMap, HeightMap, RoadTrack};
+use varif_core::{ground_height_coarse, BiomeMap, HeightMap, RoadTrack};
 
 /// Every level's square, with the near terrain drawn in full.
 fn frames(focus: WorldCell) -> Vec<LevelFrame> {

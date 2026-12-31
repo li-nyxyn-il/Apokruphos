@@ -108,6 +108,7 @@ pub mod trail;
 pub mod trip;
 pub mod units;
 pub mod vengeance;
+pub mod water;
 pub mod way;
 pub mod weather;
 pub mod world;
@@ -271,7 +272,8 @@ pub use rng::{
 };
 pub use road_raster::{road_end, gate_cell, gate_exit, water_crossings, RoadLine, RoadNet, GATE_EXIT};
 pub use road_path::{
-    crossed, easy_ground, lay_by_hand, line_distance, stretches, walkable_way, OnTheWay, RoadGround,
+    crossed, downhill_way, easy_ground, lay_by_hand, line_distance, stretches, walkable_way,
+    OnTheWay, RoadGround,
 };
 pub use road_shape::{
     draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,
@@ -337,6 +339,10 @@ pub use trip::NpcPosition;
 pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, HORSE_LOAD, PERSON_LOAD,
     WAGON_LOAD, WALK_MINUTES_PER_LEAGUE,
+};
+pub use water::{
+    far_water, far_width, flood, lake_level, lay_river, water_changed, Bed, LakeData, RiverData,
+    RiverPoint, Water, WaterData, MAX_RIVER_WIDTH,
 };
 pub use way::{back_to_the_road, quickest_way, travel_toward, Leg, Way};
 pub use weather::{

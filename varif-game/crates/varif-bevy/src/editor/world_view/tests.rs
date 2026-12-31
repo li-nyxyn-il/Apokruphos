@@ -331,3 +331,100 @@ fn a_road_is_drawn_from_place_to_place_through_its_nodes() {
     settle_roads(&mut opened);
     assert!(!session(&opened).roads.is_road(node));
 }
+
+/// Works the water tool until what is picked is laid, and says what it is.
+fn settle_water(opened: &mut Opened) -> String {
+    let mut status = String::new();
+    for _ in 0..3000 {
+        let Some(Ok(session)) = &mut opened.terrain.session else {
+            panic!("the session is open");
+        };
+        let tool = &mut opened.view.water;
+        tool.keep_up(&mut opened.world, session, &mut status);
+        session.follow(opened.world.doc.world());
+        if let Some(key) = opened.view.water.settled() {
+            return key.to_string();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the water was never laid: {status}");
+}
+
+fn click_water(opened: &mut Opened, at: WorldCell, lakes: bool) {
+    let Some(Ok(session)) = &opened.terrain.session else {
+        panic!("the session is open");
+    };
+    let (tool, world) = (&mut opened.view.water, &mut opened.world);
+    let status = &mut String::new();
+    tool.click(cell_point(at), 1.0, lakes, world, session, status);
+}
+
+/// A river is planted from its source to its mouth, a second one runs into
+/// it, and a lake's shore is drawn: each lies on the ground, and is gone again with
+/// one undo.
+#[test]
+fn rivers_and_lakes_are_drawn_on_the_ground() {
+    let mut opened = opened();
+    let ground = session(&opened).ground();
+    let before = opened.world.doc.world().clone();
+    // From high ground, down to the lowest of the ground two miles about.
+    let source = cell_under(marks::place_marks(&opened.world, session(&opened))[0].point);
+    let source = source.offset(3000, 3000);
+    let round = (0..16).map(|n| {
+        let turn = f64::from(n) / 16.0 * std::f64::consts::TAU;
+        source.offset((turn.cos() * 1600.0) as i32, (turn.sin() * 1600.0) as i32)
+    });
+    let height = |cell: &WorldCell| ground.metres(*cell, 0) as i32;
+    let mouth = round.clone().min_by_key(height).unwrap();
+    let brook = round.max_by_key(height).unwrap();
+
+    click_water(&mut opened, source, false);
+    click_water(&mut opened, mouth, false);
+    let finish = |opened: &mut Opened| {
+        let Some(Ok(session)) = &opened.terrain.session else {
+            panic!("the session is open");
+        };
+        let (tool, world) = (&mut opened.view.water, &mut opened.world);
+        tool.finish(world, session, &mut String::new());
+    };
+    finish(&mut opened);
+    let river = settle_water(&mut opened);
+    let wet = |opened: &Opened, cell| varif_core::is_water(cell, &session(opened).ground().maps);
+    assert!(wet(&opened, source) && wet(&opened, mouth));
+    let middle = {
+        let course = &opened.world.doc.world().water.rivers[0].course;
+        course[course.len() / 2]
+    };
+
+    // A click on water ends the second by itself, no lower than the first.
+    opened.view.water.put_down();
+    click_water(&mut opened, brook, false);
+    click_water(&mut opened, middle.cell, false);
+    assert_ne!(settle_water(&mut opened), river);
+    let rivers = opened.world.doc.world().water.rivers.clone();
+    let end = rivers[1].course.last().unwrap();
+    assert!((middle.level - 1..=middle.level).contains(&end.level));
+
+    // A shore of three corners, closed on the first.
+    opened.view.water.put_down();
+    opened.view.water.draw_shores();
+    let within = source.offset(-60, -60);
+    let corner = within.offset(-20, -20);
+    for (x, y) in [(0, 0), (60, 0), (0, 60), (0, 0)] {
+        click_water(&mut opened, corner.offset(x, y), true);
+    }
+    settle_water(&mut opened);
+    assert!(wet(&opened, within));
+    let (scan, _) = opened.world.doc.check(None, &[]);
+    assert_eq!(scan.errors, Vec::<String>::new());
+
+    for _ in 0..3 {
+        assert!(opened.world.doc.undo().unwrap());
+    }
+    assert_eq!(*opened.world.doc.world(), before);
+    let Some(Ok(session)) = &mut opened.terrain.session else {
+        panic!("the session is open");
+    };
+    session.follow(&before);
+    assert!(!wet(&opened, source) && !wet(&opened, within));
+}

@@ -16,8 +16,8 @@ use varif_core::command::NEW_ROAD_ENCOUNTER_CHANCE;
 use varif_core::layout::{layout_file_text, MapLayout};
 use varif_core::{
     check_world_file, load_world_with, map_layout_warnings, person_file_text, save_world_dir,
-    world_file_text, world_warnings, AuthoringDoc, Distance, EditOp, History, ListOp, PersonFile,
-    Place, PlaceKind, Region, RegionId, RoadData, Site, SiteKind, TownGrid, World, WorldFile,
+    world_file_text, world_warnings, AuthoringDoc, Distance, EditOp, History, LakeData, ListOp, PersonFile,
+    Place, PlaceKind, Region, RegionId, RiverData, RoadData, Site, SiteKind, TownGrid, World, WorldFile,
 };
 
 use super::town_paint::{blank_grid, free_cell, CELLS_PER_MAP_PIXEL};
@@ -54,6 +54,23 @@ pub struct WorldProblems {
     pub errors: Vec<String>,
     /// Worth a look, but the game runs.
     pub warnings: Vec<String>,
+}
+
+/// The edit that puts `after` at `at`, or at the end of the list; none when
+/// it is there already.
+fn put<T: Clone + PartialEq>(list: &[T], at: Option<usize>, after: T) -> Option<ListOp<T>> {
+    match at {
+        Some(index) if list[index] == after => None,
+        Some(index) => Some(ListOp::Set {
+            index,
+            before: list[index].clone(),
+            after,
+        }),
+        None => Some(ListOp::Insert {
+            index: list.len(),
+            item: after,
+        }),
+    }
 }
 
 fn unique(base: &str, taken: impl Fn(&str) -> bool) -> String {
@@ -582,6 +599,48 @@ impl WorldDoc {
     pub fn delete_road(&mut self, index: usize) -> Result<(), String> {
         let item = self.road(index)?.clone();
         self.edit(EditOp::Roads(ListOp::Remove { index, item }))
+    }
+
+    /// A key no river or lake has yet.
+    pub fn new_water_key(&self, base: &str) -> String {
+        let water = &self.world().water;
+        unique(base, |key| {
+            water.rivers.iter().any(|r| r.key == key) || water.lakes.iter().any(|l| l.key == key)
+        })
+    }
+
+    /// Puts `after` in the place of the river with its key, or adds it.
+    pub fn put_river(&mut self, after: RiverData) -> Result<(), String> {
+        let rivers = &self.world().water.rivers;
+        let at = rivers.iter().position(|r| r.key == after.key);
+        match put(rivers, at, after) {
+            Some(op) => self.edit(EditOp::Rivers(op)),
+            None => Ok(()),
+        }
+    }
+
+    /// Puts `after` in the place of the lake with its key, or adds it.
+    pub fn put_lake(&mut self, after: LakeData) -> Result<(), String> {
+        let lakes = &self.world().water.lakes;
+        let at = lakes.iter().position(|l| l.key == after.key);
+        match put(lakes, at, after) {
+            Some(op) => self.edit(EditOp::Lakes(op)),
+            None => Ok(()),
+        }
+    }
+
+    /// Takes away the river or lake with this key.
+    pub fn delete_water(&mut self, key: &str) -> Result<(), String> {
+        let water = &self.world().water;
+        if let Some(index) = water.rivers.iter().position(|r| r.key == key) {
+            let item = water.rivers[index].clone();
+            return self.edit(EditOp::Rivers(ListOp::Remove { index, item }));
+        }
+        if let Some(index) = water.lakes.iter().position(|l| l.key == key) {
+            let item = water.lakes[index].clone();
+            return self.edit(EditOp::Lakes(ListOp::Remove { index, item }));
+        }
+        Ok(())
     }
 
     /// Adds a region at the end of the list and returns its index.

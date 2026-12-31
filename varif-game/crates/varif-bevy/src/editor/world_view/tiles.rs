@@ -22,11 +22,12 @@ use bevy::prelude::{Color, Mesh};
 use varif_core::chunk::BLOCKED;
 use varif_core::town::TownCell;
 use varif_core::{
-    biome_of, cell_walkable, generate_chunk_stamped, is_water, overlay_of, ChunkCoord, WorldCell,
-    CELLS_PER_MAP_CELL, CHUNK_SIZE, CLIFF, MAP_HEIGHT, MAP_WIDTH, RAMP, STAIRS,
+    biome_of, cell_walkable, far_width, generate_chunk_stamped, is_water, overlay_of, ChunkCoord,
+    WorldCell, CELLS_PER_MAP_CELL, CHUNK_SIZE, CLIFF, MAP_HEIGHT, MAP_WIDTH, RAMP, STAIRS,
 };
 
 use super::camera::{ViewCamera, CELL};
+use super::painted::painted;
 use crate::editor::terrain_mode::GroundNow;
 
 /// Squares along each side of a tile.
@@ -150,6 +151,8 @@ pub enum Look {
     Biomes,
     /// Bands of height.
     Height,
+    /// The map drawn by hand, to trace.
+    Painted,
     /// Where a person can walk: ramps yellow, cliffs red, blocked black.
     Walking,
     /// The edits, over a dimmed ground.
@@ -157,12 +160,19 @@ pub enum Look {
 }
 
 impl Look {
-    pub const ALL: [Look; 4] = [Look::Biomes, Look::Height, Look::Walking, Look::Edits];
+    pub const ALL: [Look; 5] = [
+        Look::Biomes,
+        Look::Height,
+        Look::Painted,
+        Look::Walking,
+        Look::Edits,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Look::Biomes => "Biomes",
             Look::Height => "Height",
+            Look::Painted => "Painted map",
             Look::Walking => "Walking",
             Look::Edits => "Edits",
         }
@@ -358,9 +368,11 @@ pub fn build(key: TileKey, look: Look, ground: &GroundNow) -> TileMesh {
             } else {
                 None
             };
-            let sea = is_water(cell, &ground.maps) && town.is_none();
-            let water = sea || matches!(town, Some((TownCell::Water, _)));
-            let light = if sea {
+            // From far off a river is drawn wide enough to be seen.
+            let river = town.is_none() && ground.maps.water.wet(cell, far_width(key.level.into()));
+            let sea = !river && town.is_none() && is_water(cell, &ground.maps);
+            let water = sea || river || matches!(town, Some((TownCell::Water, _)));
+            let light = if sea || river {
                 1.0
             } else {
                 shade([slope[0] * relief, slope[1] * relief])
@@ -377,6 +389,8 @@ pub fn build(key: TileKey, look: Look, ground: &GroundNow) -> TileMesh {
                 },
                 Look::Height if water => paint.water(height),
                 Look::Height => band(height),
+                Look::Painted if river => paint.water(height),
+                Look::Painted => painted(cell, spacing).unwrap_or(paint.water(height)),
                 Look::Walking => match &walking {
                     Some(flags) => walk_colour(flags[n], paint.water(height)),
                     None if water => paint.water(height),
