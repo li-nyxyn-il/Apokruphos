@@ -1,6 +1,7 @@
 //! Turning taps and clicks on the fight panel into commands.
 
 use super::*;
+use crate::game::skirmish;
 use varif_core::combat::live::Tell;
 
 /// The cell under `point` in a field box centred on `centre` and `size`
@@ -45,6 +46,14 @@ pub(super) struct FightHitBoxes<'w, 's> {
     >,
 }
 
+/// What a press sends on: commands, what was refused, and pages to open.
+#[derive(SystemParam)]
+pub(super) struct FightOut<'w> {
+    commands: MessageWriter<'w, GameCommand>,
+    refused: MessageWriter<'w, CommandRefused>,
+    actions: MessageWriter<'w, HudAction>,
+}
+
 /// A tap presses a button, or plans on the field. In real time one on a row
 /// chooses whom the player's orders go to: them, or all by the player's own.
 pub(super) fn press_fight(
@@ -54,8 +63,13 @@ pub(super) fn press_fight(
     mut book: ResMut<PlanBook>,
     mut skirmish: Option<ResMut<Skirmish>>,
     hit_boxes: FightHitBoxes,
-    mut commands: MessageWriter<GameCommand>,
+    out: FightOut,
 ) {
+    let FightOut {
+        mut commands,
+        mut refused,
+        mut actions,
+    } = out;
     let FightHitBoxes {
         windows,
         buttons,
@@ -87,6 +101,12 @@ pub(super) fn press_fight(
         if let (Moment::Live, Some(skirmish)) = (moment, skirmish.as_mut()) {
             match pressed {
                 Some(FightButton::LetGo) => skirmish.call_off(),
+                Some(FightButton::ChangeWeapon) => {
+                    skirmish::change_weapon(&game.0, &mut commands, &mut refused);
+                }
+                Some(FightButton::Open(page)) => {
+                    actions.write(page);
+                }
                 Some(FightButton::Tell(style)) => skirmish.tell(Tell::Fight(style)),
                 Some(_) => {}
                 None => {
@@ -210,7 +230,12 @@ pub fn press_command(
         FightButton::Fate(fate) => {
             return fate_due(world).map(|fighter| Command::ChooseFate { fighter, fate });
         }
-        FightButton::LetGo | FightButton::Tell(_) | FightButton::Skip | FightButton::Faster => {}
+        FightButton::LetGo
+        | FightButton::Tell(_)
+        | FightButton::ChangeWeapon
+        | FightButton::Open(_)
+        | FightButton::Skip
+        | FightButton::Faster => {}
     }
     None
 }

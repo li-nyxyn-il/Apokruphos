@@ -99,6 +99,7 @@ pub(super) fn editor_ui(
                 &mut state.terrain,
                 &mut state.world,
                 &mut state.status,
+                &mut world_actions,
             );
         }
         Mode::Terrain => terrain_mode::central(ui, &mut state.terrain),
@@ -157,6 +158,7 @@ pub(super) fn editor_ui(
     for action in world_actions {
         state.run_world_action(action, &mut context);
     }
+    state.save_town_ground(&mut context);
     for action in quest_actions {
         state.run_quest_action(action);
     }
@@ -179,7 +181,7 @@ impl EditorState {
     /// Opens Terrain mode's session the first time it is shown, on the
     /// world folder and the world's seed, looking at the first place. Returns
     /// the places to jump to.
-    fn open_terrain(&mut self) -> Vec<(String, varif_core::ChunkCoord)> {
+    pub(super) fn open_terrain(&mut self) -> Vec<(String, varif_core::ChunkCoord)> {
         let names: Vec<String> = self
             .world
             .doc

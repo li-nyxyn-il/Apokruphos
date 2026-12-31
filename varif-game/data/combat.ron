@@ -28,10 +28,11 @@
     guards: 30,
     // How many of a side press one target at once. The others circle.
     press: 2,
-    // Walking speed out of 100 while: running for it, sprinting, winding up
-    // or drawing, guarding, getting the weapon back, and speaking a ward or a
-    // rite.
-    pace: (running: 110, sprinting: 135, winding: 50, guarding: 40, recovering: 70, speaking: 50),
+    // Walking speed out of 100 while: running for it, sprinting, sprinting with
+    // no breath left, winding up or drawing, guarding, getting the weapon back,
+    // and speaking a ward or a rite. The quickest game runs at 137 of your
+    // pace, so sprinting catches it and sprinting out of breath does not.
+    pace: (running: 110, sprinting: 200, spent: 125, winding: 50, guarding: 40, recovering: 70, speaking: 50),
     // Cells. How far from you your people go when told to stay close, how far
     // from their ground when told to hold it, and how far off the foes they
     // stay when told to keep back.
@@ -58,6 +59,8 @@
     name_carries: 3,
     // Ticks it takes to get down from a horse.
     get_down: 20,
+    // Ticks it takes to put one weapon away and take another in hand.
+    change_weapon: 16,
     // Ticks of sprinting that cost a point of fatigue, your own or your
     // horse's.
     sprint_ticks: 30,

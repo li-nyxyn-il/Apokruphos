@@ -39,8 +39,9 @@ use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use bevy::window::PrimaryWindow;
 use varif_core::{
-    biome_of, far_water, ground_height_coarse, overlay_of, PlaceId, RoadLine, RoadNet, World as VarifWorld,
-    WorldCell, WorldGen, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH, STEP_METRES, SUB_STEPS,
+    biome_of, far_water, ground_height_coarse, overlay_of, PlaceId, RoadLine, RoadNet,
+    World as VarifWorld, WorldCell, WorldGen, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH,
+    STEP_METRES, SUB_STEPS,
 };
 
 use super::far::FarLevel;
@@ -709,20 +710,35 @@ pub fn strategy_hud_text(
     } else if doing == Doing::Gazing {
         "Click a constellation to pick it, or the sky to look round. T lets an hour pass. N to look down."
     } else if world.fights_live() && crate::render::fight::anyone_to_tell(world) {
-        "Click to strike, hold right to guard, E to grab, Shift to run. Tab to lock onto a foe.\nF sends your people at a foe, and G chooses whom you tell. Space to pause. V for view."
+        "Click to strike, hold right to guard, E to grab, Shift to sprint. Tab to lock onto a foe.\nF sends your people at a foe, and G chooses whom you tell.\nZ for another weapon. I for your packs. Space to pause. V for view."
     } else if world.fights_live() {
-        "Click to strike, hold right to guard, E to grab, Shift to run. Tab to lock onto a foe.\nSpace to pause. V for view."
+        "Click to strike, hold right to guard, E to grab, Shift to sprint. Tab to lock onto a foe.\nZ for another weapon. I for your packs. Space to pause. V for view."
     } else if world.fight.is_some() {
         "Q/E to turn. Scroll to come nearer. G for the grid."
     } else if world.camped {
         "At camp. Click to look round, Esc for the cursor. V for view. M for map."
     } else {
-        "W/S to walk. Click to look round, Esc for the cursor. H to hunt. V for view. M for map.\nX to mark a place you can see."
+        "W/S to walk, Shift to hurry. Click to look round, Esc for the cursor. H to hunt. V for view. M for map.\nX to mark a place you can see."
     };
     lines.push(hint.to_string());
+    lines.extend(breath_hint(world).map(str::to_string));
     lines.extend(riding_hint(world).map(str::to_string));
     lines.extend(words_hint(world));
     lines.join("\n")
+}
+
+/// Why Shift does less than it did, once nothing is left to sprint with.
+fn breath_hint(world: &VarifWorld) -> Option<&'static str> {
+    let active = world.fight.as_ref()?;
+    let live = active.live.as_ref()?;
+    if !live.is_spent(&active.fight) {
+        return None;
+    }
+    let me = active.fight.fighter(live.player?)?;
+    Some(match me.ridden() {
+        Some(_) => "Your horse is spent. Shift makes it go only a little faster.",
+        None => "You are spent. Shift makes you go only a little faster.",
+    })
 }
 
 /// What the player can do on horseback in a fight in real time.

@@ -17,6 +17,9 @@
 //! gives roads their shape on the strategic map, the slice's three by
 //! default, and writes it into `data/world/roads.ron`.
 //!
+//! `cargo run --release -- town-ground [data folder]` takes the towns' copies
+//! of the ground's heights again, as after a new height map.
+//!
 //! `cargo run --release -- sim-fights [fights] [first seed]` plays 1,000
 //! fights against each combat archetype and prints win, break and flee
 //! rates; `cargo run --release -- bench-ai [fights]` times the planner in a
@@ -30,6 +33,7 @@ mod gen;
 mod placeholder;
 mod road_shapes;
 mod sim;
+mod town_ground;
 
 use commands::*;
 use std::collections::BTreeMap;
@@ -310,6 +314,7 @@ fn run_tool(args: &[String]) -> Option<i32> {
         "gen-npcs" => gen::run(rest),
         "placeholder-maps" => placeholder::run(rest),
         "road-shapes" => road_shapes::run(rest),
+        "town-ground" => town_ground::run(rest),
         "sim-fights" => sim::run_sim(rest),
         "sim-arms" => sim::run_arms(rest),
         "bench-ai" => sim::run_bench(rest),

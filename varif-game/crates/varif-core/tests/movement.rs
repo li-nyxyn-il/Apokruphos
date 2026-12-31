@@ -62,6 +62,7 @@ fn open_grid(height: &[&str]) -> TownGrid {
         notes: String::new(),
         buildings: Default::default(),
         stamp: Default::default(),
+        base: 0,
         cliff: None,
     }
 }

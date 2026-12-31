@@ -3,7 +3,7 @@
 //! [`TownGrid`] values; the document records each change as an edit. No
 //! egui here, so it can be tested.
 
-use varif_core::{Place, SiteKind, TownGrid, MAX_TOWN_HEIGHT};
+use varif_core::{Place, SiteKind, StampMode, TownGrid, MAX_TOWN_HEIGHT};
 
 /// Cells to a pixel of the strategic map: a new grid's origin is its place's
 /// map position times this. The core's one world frame owns the number
@@ -139,7 +139,8 @@ pub fn blank_grid(place: &Place, origin: (i32, i32)) -> TownGrid {
         sites,
         notes: String::new(),
         buildings: Default::default(),
-        stamp: Default::default(),
+        stamp: StampMode::Ground,
+        base: 0,
         cliff: None,
     }
 }

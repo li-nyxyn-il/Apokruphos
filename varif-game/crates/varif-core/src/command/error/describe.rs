@@ -128,10 +128,16 @@ pub(super) fn describe_fights_and_camp(
             write!(f, "the Pylgrym is dead, and this telling is over")
         }
         CommandError::InFight => {
+            write!(f, "a fight is on: that must wait until it is over")
+        }
+        CommandError::NotInAFight => {
             write!(
                 f,
-                "a fight is on: only a round of plans or a fate is accepted"
+                "there is no time for that in a fight: only for what is in the hands"
             )
+        }
+        CommandError::NoOtherWeapon => {
+            write!(f, "there is no other weapon in your packs")
         }
         CommandError::NoFight => write!(f, "there is no fight"),
         CommandError::StillNear(cells) => {

@@ -8,10 +8,13 @@
 //   height    steps of about a metre above the town's base, a character a
 //             cell: 0 to 9, A to Z for 10 to 35, a to p for 36 to 51, and z
 //             back to q for -1 to -10. A row with spaces is one whole number
-//             a cell instead ("0 120 -30")
+//             a cell instead ("0 120 -30"). In a town on the ground this is
+//             a copy of the world's own heights, taken again at each save:
+//             change the ground with the terrain brush, not here
 //   walkable  . paved or trodden ground, a comma for open country, ; a tilled
 //             field, # blocked, ~ water, + a lot the town kit fills with
-//             streets and houses (C2 step 33), and a letter for a building
+//             streets and houses (C2 step 33), and a letter for a building.
+//             = is open ground a river or lake of the world lies over
 //   buildings what each letter is: joined cells of one letter are one
 //             building. Its label names the plain block that stands there
 //             until it has a model. With no storeys given it has one or two
@@ -19,10 +22,13 @@
 //             height or above are at its top; no horse, ox or wagon passes it
 //   ramp      r joins its neighbours whatever the step (stairs), . otherwise
 // Next-door cells join when both are open and differ by at most one step, or
-// when either is a ramp. A grid sits on the generated ground terraced (the
-// default: a flat base, graded back to the ground round it) or draped (each
-// height relative to the ground under it, written `stamp: Draped`). Loading refuses a site that is blocked, off the grid,
-// or that no walk from a gate reaches.
+// when either is a ramp. A town stands on the world's own ground (`stamp:
+// Ground`), and `base` is the ground's height that its heights count from. The
+// older ways are terraced (the default: a flat base, graded back to the ground
+// round it) and draped (each height relative to the ground under it):
+// `varif town-ground` moves such a town's heights into the terrain. Loading
+// refuses a site that is blocked, off the grid, or that no walk from a gate
+// reaches.
 //
 // Sthepenhall and Yhlgrym are Casimir's approved layouts at true scale
 // (30 Dec 2026), with PLACEHOLDER buildings. ASSUMPTION: the falls' grid is a
@@ -1164,6 +1170,8 @@
             'w': (label: "Sthepenhall warehouse", storeys: 2),
         },
         notes: "PLACEHOLDER buildings on Casimir's approved layout (30 Dec 2026): a frontier trading town the size of a middling Roman one, 37 hectares inside an uneven wall, with the river and its quay on the west. Every building is a plain block until its model is made, and its label names what it stands in for.\nIts map position (times 744 cells a map pixel, Casimir, 10 Dec 2026) is a little east of its middle, by the forum, which keeps the road to Pheo clear of the wall.",
+        stamp: Ground,
+        base: 585,
     ),
     (
         place: "yhlgrym",
@@ -3176,6 +3184,8 @@
             's': (label: "Yhlgrym stables", storeys: 1),
         },
         notes: "PLACEHOLDER buildings on Casimir's approved layout (30 Dec 2026): a small town with no wall, scattered round the foot of a hyl a kilometre across at its base and 36 m high, with the krypt and the nedia on top. Every building is a plain block until its model is made, and its label names what it stands in for.\nThe town is centred on its map position (times 744 cells a map pixel, Casimir, 10 Dec 2026).",
+        stamp: Ground,
+        base: 907,
     ),
     (
         place: "falls",
@@ -3231,6 +3241,8 @@
             "top-stables": (15, 3),
         },
         notes: "PLACEHOLDER. Hylvynhani Falls: the road from Sthepenhall ends at the foot of the cliff, and steps climb it to the city and the northern gate.\nOrigin: the map position times 744 cells a map pixel.",
+        stamp: Ground,
+        base: 900,
         cliff: 9,
     ),
 ]
