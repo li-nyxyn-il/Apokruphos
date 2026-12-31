@@ -156,5 +156,5 @@ fn the_valley_keeps_its_bison_and_the_land_is_uneven() {
     }
     let country = (0..24).map(|n| bison(valley.offset(16_000 + n * 3_000, -40_000), 50));
     let country: Vec<usize> = country.collect();
-    assert!(country.iter().any(|&n| n == 0) && country.iter().any(|&n| n > 3));
+    assert!(country.contains(&0) && country.iter().any(|&n| n > 3));
 }
