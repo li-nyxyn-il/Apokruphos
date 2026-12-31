@@ -24,18 +24,20 @@
 
 use super::resolve::Blows;
 use super::{
-    accepts_yield, strike_chance, ActorKey, Cell, CombatEvent, Combatant, Contact, Fight, Purpose,
-    Side, Standing, WhiffReason, ROUND_SECONDS,
+    accepts_yield, strike_chance, ActorKey, Cell, CombatEvent, Combatant, Contact, Fight, Grasp,
+    Purpose, Side, Standing, WhiffReason, ROUND_SECONDS,
 };
 use crate::rng::roll_chance;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod grapple;
 mod ground;
 mod mind;
 mod orders;
 mod rules;
 
+pub use grapple::Grip;
 pub(crate) use ground::Reach;
 use ground::{sees, slide, solid};
 pub use ground::{Footing, Spot, Way, CELL};
@@ -77,6 +79,8 @@ pub struct Hand {
     pub hold: bool,
     pub guard: bool,
     pub sprint: bool,
+    /// They reach out to take hold of someone, or let go again.
+    pub grab: bool,
 }
 
 /// What a body is in the middle of.
@@ -95,6 +99,11 @@ pub enum Doing {
         of: u32,
     },
     Guarding,
+    /// Reaching out to take hold of someone.
+    Grabbing {
+        left: u32,
+        of: u32,
+    },
 }
 
 /// A fighter's body on the ground.
@@ -118,6 +127,9 @@ pub struct Body {
     held: u32,
     #[serde(default)]
     holds: bool,
+    /// Ticks they still lie where they were thrown.
+    #[serde(default)]
+    floored: u32,
     mind: Mind,
 }
 
@@ -134,6 +146,7 @@ impl Body {
             pressed: 0,
             held: 0,
             holds: false,
+            floored: 0,
             mind: Mind::default(),
         }
     }
@@ -173,6 +186,9 @@ pub struct Live {
     pub arrows: Vec<Arrow>,
     /// The fighter the player's hand moves.
     pub player: Option<ActorKey>,
+    /// Whom the player has hold of.
+    #[serde(default)]
+    pub grip: Option<Grip>,
     /// The fighters as the round began, and what has happened in it, for the
     /// morale at its end.
     began: BTreeMap<ActorKey, Combatant>,
@@ -210,6 +226,7 @@ impl Live {
             bodies,
             arrows: Vec::new(),
             player,
+            grip: None,
             began: fight.fighters.clone(),
             happened: Vec::new(),
             far: 0,
@@ -239,6 +256,7 @@ impl Live {
         self.forget_the_fallen(fight);
         let acts = self.decide(fight, ground);
         self.take_hand(fight, hand);
+        self.wrestle(fight, ground, hand, &mut events);
         for (key, act) in acts {
             self.act(fight, ground, key, act);
             if act.gives_up {
@@ -271,8 +289,11 @@ impl Live {
             return 0;
         };
         let pace = &rules().pace;
+        if self.grip.is_some() {
+            return rules().grapple.pace;
+        }
         match body.doing {
-            Doing::Winding { .. } => pace.winding,
+            Doing::Winding { .. } | Doing::Grabbing { .. } => pace.winding,
             Doing::Recovering { .. } => pace.recovering,
             Doing::Guarding => pace.guarding,
             Doing::Ready if sprint && fighter.fatigue > 0 => pace.sprinting,
@@ -426,9 +447,17 @@ impl Live {
             body.doing = Doing::Ready;
             body.pressed = 0;
         }
+        if self.grip.is_some() {
+            // Both hands are full ([`Live::wrestle`]).
+            (body.doing, body.pressed) = (Doing::Ready, 0);
+            return;
+        }
         if matches!(body.doing, Doing::Ready | Doing::Guarding) {
             body.held = 0;
-            body.doing = if body.pressed > 0 && !(bow && hand.guard) {
+            body.doing = if hand.grab {
+                let of = rules().grapple.wind;
+                Doing::Grabbing { left: of, of }
+            } else if body.pressed > 0 && !(bow && hand.guard) {
                 body.pressed = 0;
                 let of = body.handling.wind;
                 Doing::Winding { left: of, of }
@@ -475,7 +504,7 @@ impl Live {
         body.went = (0, 0);
         if let Some((way, pace)) = act.go {
             let slowed = match body.doing {
-                Doing::Winding { .. } => rules().pace.winding,
+                Doing::Winding { .. } | Doing::Grabbing { .. } => rules().pace.winding,
                 Doing::Guarding => rules().pace.guarding,
                 Doing::Recovering { .. } => rules().pace.recovering,
                 Doing::Ready => 100,
@@ -531,6 +560,7 @@ impl Live {
     ) -> Blows {
         let mut blows = Blows::default();
         let mut landing = Vec::new();
+        let mut grasps = false;
         for (&key, body) in &mut self.bodies {
             if !fight.fighter(key).is_some_and(Combatant::is_up) {
                 body.doing = Doing::Ready;
@@ -544,10 +574,19 @@ impl Live {
                     Doing::Recovering { left: of, of }
                 }
                 Doing::Winding { left, of } => Doing::Winding { left: left - 1, of },
+                Doing::Grabbing { left, .. } if left <= 1 => {
+                    grasps = true;
+                    let of = rules().grapple.wind;
+                    Doing::Recovering { left: of, of }
+                }
+                Doing::Grabbing { left, of } => Doing::Grabbing { left: left - 1, of },
                 Doing::Recovering { left, .. } if left <= 1 => Doing::Ready,
                 Doing::Recovering { left, of } => Doing::Recovering { left: left - 1, of },
                 other => other,
             };
+        }
+        if grasps {
+            self.grasp(fight, events);
         }
         self.fly(fight, ground, &mut blows, events);
         for key in landing {
@@ -603,7 +642,8 @@ impl Live {
     /// Whom the player would strike if a blow of theirs landed now, or an
     /// arrow flew: the nearest first. What stands between is not looked at.
     pub fn in_the_way(&self, fight: &Fight) -> Vec<ActorKey> {
-        let Some((me, body)) = self.player_body(fight) else {
+        let free = self.player_body(fight).filter(|_| self.grip.is_none());
+        let Some((me, body)) = free else {
             return Vec::new();
         };
         if body.handling.shot.is_none() {
@@ -694,7 +734,10 @@ impl Live {
         // A guard covers the front half.
         let guarded =
             there.doing == Doing::Guarding && from.is_none_or(|way| there.facing.covers(way, 80));
-        let clean = strike_chance(a, t, guarded);
+        let mut clean = strike_chance(a, t, guarded);
+        if self.is_helpless(target) {
+            clean = (clean + rules().grapple.helpless).min(100);
+        }
         let draw = fight.draw(self.moment(), attacker, Purpose::Hit, nth);
         let contact: Option<Contact> = rules().blows.contact(draw, clean, guarded);
         fight.deal(
@@ -727,6 +770,7 @@ impl Live {
         if !fight.ai.unaware.is_empty() {
             self.wake(fight);
         }
+        self.shaken(fight, events);
         for &key in &blows.attacked {
             let Some(me) = fight.fighter(key).filter(|f| f.is_up()) else {
                 continue;

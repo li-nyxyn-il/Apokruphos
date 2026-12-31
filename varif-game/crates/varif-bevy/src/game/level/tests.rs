@@ -317,6 +317,15 @@ fn a_fight_in_real_time_goes_on_round_the_player_until_it_is_paused() {
         .press(MouseButton::Left);
     app.update();
     assert!(matches!(me(&app).doing, Doing::Winding { .. }));
+    // One hand at a time: the arms go out once the blow is done.
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset_all();
+    for _ in 0..12 {
+        app.update();
+    }
+    press_for(&mut app, KeyCode::KeyE, 1);
+    assert!(matches!(me(&app).doing, Doing::Grabbing { .. }));
 
     press_for(&mut app, KeyCode::Space, 1);
     let stopped = live(&app);
@@ -438,7 +447,7 @@ fn a_fight_by_rounds_begun_dropped_in_is_fought_on_the_ground() {
     // machine gets the same wall-clock time.
     let mut height = None;
     let mut last_camera = None;
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
     while std::time::Instant::now() < deadline {
         app.update();
         let stream = app

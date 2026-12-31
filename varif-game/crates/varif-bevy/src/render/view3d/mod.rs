@@ -56,6 +56,7 @@
 //! leaning with the visual weather's wind, and glints on the water, both
 //! read-only views of the world.
 
+pub mod arms;
 pub mod camp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod capture;

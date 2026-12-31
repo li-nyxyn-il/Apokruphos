@@ -98,7 +98,7 @@ impl Live {
     pub(super) fn decide(&self, fight: &Fight, ground: &dyn Footing) -> Vec<(ActorKey, Act)> {
         self.bodies
             .iter()
-            .filter(|(key, _)| Some(**key) != self.player)
+            .filter(|(key, _)| Some(**key) != self.player && !self.is_helpless(**key))
             .filter_map(|(&key, body)| {
                 let me = fight.fighter(key).filter(|f| f.is_up())?;
                 let def = fight.ai.def_of(me);
