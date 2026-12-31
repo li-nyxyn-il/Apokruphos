@@ -12,7 +12,7 @@ use super::*;
 
 /// The colours, from the locked palette: Lace Black, Zenith Blue, Cloak
 /// Bright, Star Gold, Star Red and Ivory. PLACEHOLDER choices.
-const TRACK: Color = Color::srgb_u8(0x17, 0x17, 0x18);
+pub(crate) const TRACK: Color = Color::srgb_u8(0x17, 0x17, 0x18);
 const PARTY_BAR: Color = Color::srgb_u8(0x45, 0x6E, 0xC0);
 const FOE_BAR: Color = Color::srgb_u8(0xCC, 0x1D, 0x19);
 const DEALT: Color = Color::srgb_u8(0xD6, 0xAA, 0x5C);
