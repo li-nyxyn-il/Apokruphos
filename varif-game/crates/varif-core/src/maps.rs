@@ -34,6 +34,7 @@ use crate::space::{WorldCell, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io::Cursor;
+use std::sync::Arc;
 
 /// The real height of one height step, in metres. Decided 1 Dec 2026: a cell
 /// is about 2 m and a step about 1 m (Bevy world page, 5b).
@@ -481,7 +482,8 @@ pub struct HeightMap {
     pub grid: MapGrid,
     pub sea_level: u16,
     pub white_metres: u32,
-    grey: Vec<u16>,
+    /// Shared, so that a copy of the maps for another thread costs nothing.
+    grey: Arc<Vec<u16>>,
 }
 
 impl HeightMap {
@@ -492,7 +494,7 @@ impl HeightMap {
             grid,
             sea_level,
             white_metres,
-            grey,
+            grey: Arc::new(grey),
         }
     }
 
@@ -563,7 +565,7 @@ impl HeightMap {
     /// on every run and every machine.
     pub fn to_png(&self) -> Vec<u8> {
         let mut data = Vec::with_capacity(self.grey.len() * 2);
-        for value in &self.grey {
+        for value in self.grey.iter() {
             data.extend_from_slice(&value.to_be_bytes());
         }
         encode(
@@ -582,7 +584,7 @@ impl HeightMap {
 pub struct BiomeMap {
     pub grid: MapGrid,
     /// 0 for none, otherwise one more than the biome's place in the table.
-    cells: Vec<u8>,
+    cells: Arc<Vec<u8>>,
 }
 
 impl BiomeMap {
@@ -594,7 +596,10 @@ impl BiomeMap {
             .iter()
             .map(|b| b.map_or(0, |i| u8::try_from(i + 1).expect("at most 255 biomes")))
             .collect();
-        BiomeMap { grid, cells }
+        BiomeMap {
+            grid,
+            cells: Arc::new(cells),
+        }
     }
 
     /// Reads a biome map from the bytes of its PNG and the text of its
@@ -617,7 +622,10 @@ impl BiomeMap {
             image.height,
         )?;
         let cells = indexed_cells(BIOME_PNG, &image, &table.colours()?)?;
-        Ok(BiomeMap { grid, cells })
+        Ok(BiomeMap {
+            grid,
+            cells: Arc::new(cells),
+        })
     }
 
     /// The biome of a pixel, by its place in the table, or `None` for sea or
@@ -649,7 +657,7 @@ impl BiomeMap {
 pub struct OverlayMap {
     pub grid: MapGrid,
     /// 0 for none, otherwise one more than the overlay's place in the table.
-    cells: Vec<u8>,
+    cells: Arc<Vec<u8>>,
 }
 
 impl OverlayMap {
@@ -670,7 +678,10 @@ impl OverlayMap {
             });
         }
         let cells = indexed_cells(OVERLAY_PNG, &image, &table.overlay_colours()?)?;
-        Ok(OverlayMap { grid: biome, cells })
+        Ok(OverlayMap {
+            grid: biome,
+            cells: Arc::new(cells),
+        })
     }
 
     /// The overlay of a pixel, by its place in the table, if it has one.

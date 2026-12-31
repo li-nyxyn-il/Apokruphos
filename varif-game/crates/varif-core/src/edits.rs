@@ -24,6 +24,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 
 use ron::extensions::Extensions;
 use serde::{Deserialize, Serialize};
@@ -40,7 +41,9 @@ pub const EDITS_DIR: &str = "edits/heights";
 /// Every terrain edit of a world, by chunk.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TerrainEdits {
-    chunks: BTreeMap<ChunkCoord, ChunkEdits>,
+    /// Each chunk's edits are shared, so that a copy for another thread is
+    /// cheap however much has been edited.
+    chunks: BTreeMap<ChunkCoord, Arc<ChunkEdits>>,
 }
 
 /// The edits of one chunk. Both lists are sorted by `(y, x)`, with at most
@@ -152,7 +155,7 @@ impl TerrainEdits {
         let mut edits = TerrainEdits::new();
         for (stem, text) in files {
             let (coord, chunk) = ChunkEdits::parse(stem, text, table)?;
-            if edits.chunks.insert(coord, chunk).is_some() {
+            if edits.chunks.insert(coord, Arc::new(chunk)).is_some() {
                 return Err(EditsError {
                     file: format!("{stem}.ron"),
                     message: format!("chunk ({}, {}) is edited twice", coord.x, coord.y),
@@ -225,12 +228,12 @@ impl TerrainEdits {
 
     /// The edited chunks, in order.
     pub fn chunks(&self) -> impl Iterator<Item = (ChunkCoord, &ChunkEdits)> {
-        self.chunks.iter().map(|(c, e)| (*c, e))
+        self.chunks.iter().map(|(c, e)| (*c, &**e))
     }
 
     /// One chunk's edits, if it has any.
     pub fn chunk(&self, coord: ChunkCoord) -> Option<&ChunkEdits> {
-        self.chunks.get(&coord)
+        self.chunks.get(&coord).map(|edits| &**edits)
     }
 
     /// Sets one chunk's edits, or removes them when `edits` has none.
@@ -238,7 +241,7 @@ impl TerrainEdits {
         if edits.cells.is_empty() && edits.biome.is_empty() {
             self.chunks.remove(&coord);
         } else {
-            self.chunks.insert(coord, edits);
+            self.chunks.insert(coord, Arc::new(edits));
         }
     }
 
