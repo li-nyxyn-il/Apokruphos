@@ -287,7 +287,7 @@ struct JournalOut<'w> {
     gestures: MessageWriter<'w, PageGesture>,
 }
 
-/// The pages that take the input while they are open.
+/// The pages that take the input while they are open, and the game behind them.
 #[derive(SystemParam)]
 struct HeldPages<'w> {
     open: Res<'w, JournalOpen>,
@@ -295,6 +295,7 @@ struct HeldPages<'w> {
     pack: Res<'w, PackOpen>,
     settings: Res<'w, SettingsOpen>,
     party: Option<Res<'w, PartyPageOpen>>,
+    game: Option<Res<'w, GameWorld>>,
 }
 
 /// Reads the keys of the journal, the Pylgrym's page, the packs, the settings
@@ -306,7 +307,6 @@ fn hold_the_input(
     time: Res<Time>,
     held: HeldPages,
     mode: Res<State<Mode>>,
-    game: Option<Res<GameWorld>>,
     input: HeldInput,
     mut held_keys: ResMut<HeldKeys>,
     pages: Query<&ComputedNode, With<PageScroll>>,
@@ -318,6 +318,7 @@ fn hold_the_input(
         pack,
         settings,
         party,
+        game,
     } = held;
     let HeldInput {
         keys,

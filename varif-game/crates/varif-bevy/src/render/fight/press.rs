@@ -46,6 +46,14 @@ pub(super) struct FightHitBoxes<'w, 's> {
     >,
 }
 
+/// What a press sends on: commands, what was refused, and pages to open.
+#[derive(SystemParam)]
+pub(super) struct FightOut<'w> {
+    commands: MessageWriter<'w, GameCommand>,
+    refused: MessageWriter<'w, CommandRefused>,
+    actions: MessageWriter<'w, HudAction>,
+}
+
 /// A tap presses a button, or plans on the field. In real time one on a row
 /// chooses whom the player's orders go to: them, or all by the player's own.
 pub(super) fn press_fight(
@@ -55,9 +63,13 @@ pub(super) fn press_fight(
     mut book: ResMut<PlanBook>,
     mut skirmish: Option<ResMut<Skirmish>>,
     hit_boxes: FightHitBoxes,
-    mut commands: MessageWriter<GameCommand>,
-    (mut refused, mut actions): (MessageWriter<CommandRefused>, MessageWriter<HudAction>),
+    out: FightOut,
 ) {
+    let FightOut {
+        mut commands,
+        mut refused,
+        mut actions,
+    } = out;
     let FightHitBoxes {
         windows,
         buttons,
