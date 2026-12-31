@@ -276,6 +276,7 @@ fn fight_at_the_market(live: bool) -> App {
 /// Space stops it all and lets the camera loose.
 #[test]
 fn a_fight_in_real_time_goes_on_round_the_player_until_it_is_paused() {
+    use crate::game::skirmish::{bearing, cells_of};
     use crate::render::view3d::skirmish::FreeCamera;
     use varif_core::combat::live::{Doing, Live};
     let mut app = fight_at_the_market(true);
@@ -323,6 +324,19 @@ fn a_fight_in_real_time_goes_on_round_the_player_until_it_is_paused() {
     hold(&mut app, KeyCode::Space, 5);
     assert!(live(&app).tick > stopped.tick);
     assert_eq!(app.world().resource::<FreeCamera>().share, 0.0);
+
+    // The view is held on a foe while the player walks past them.
+    hold(&mut app, KeyCode::Tab, 5);
+    let locked = |app: &App| app.world().resource::<Skirmish>().lock;
+    let foe = locked(&app).expect("someone to lock onto");
+    hold(&mut app, KeyCode::KeyD, 10);
+    let cells = |key| cells_of(live(&app).bodies[&key].at);
+    let (mine, theirs) = (cells(live(&app).player.unwrap()), cells(foe));
+    let yaw = app.world().resource::<CameraRig>().yaw;
+    let off = (bearing(mine, theirs) - yaw + 180.0).rem_euclid(360.0) - 180.0;
+    assert!(off.abs() < 35.0, "{off} degrees off");
+    hold(&mut app, KeyCode::Tab, 1);
+    assert_eq!(locked(&app), None);
 }
 
 #[test]

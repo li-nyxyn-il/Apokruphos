@@ -33,6 +33,8 @@
     pace: (running: 110, sprinting: 135, winding: 50, guarding: 40, recovering: 70),
     // Ticks of sprinting that cost a point of fatigue.
     sprint_ticks: 30,
+    // Ticks of holding a bow drawn that cost a point of fatigue.
+    hold_ticks: 10,
     // Cells. How far those who run must be before you can let them go; how
     // far everyone after you must fall behind before you are away; and how
     // far those who run go before they stop to look back.

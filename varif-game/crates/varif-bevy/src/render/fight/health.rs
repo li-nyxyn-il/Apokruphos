@@ -16,7 +16,7 @@ const TRACK: Color = Color::srgb_u8(0x17, 0x17, 0x18);
 const PARTY_BAR: Color = Color::srgb_u8(0x45, 0x6E, 0xC0);
 const FOE_BAR: Color = Color::srgb_u8(0xCC, 0x1D, 0x19);
 const DEALT: Color = Color::srgb_u8(0xD6, 0xAA, 0x5C);
-const TAKEN: Color = Color::srgb_u8(0xE8, 0x1F, 0x1F);
+pub const TAKEN: Color = Color::srgb_u8(0xE8, 0x1F, 0x1F);
 const NO_HARM: Color = Color::srgb_u8(0xEB, 0xEA, 0xDC);
 
 /// How wide a fighter's name and health are, where there is room.

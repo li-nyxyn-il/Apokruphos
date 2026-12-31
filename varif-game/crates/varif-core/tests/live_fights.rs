@@ -66,6 +66,7 @@ fn hand(at: Spot, facing: Way) -> Hand {
         at,
         facing,
         strike: false,
+        hold: false,
         guard: false,
         sprint: false,
     }
@@ -187,7 +188,52 @@ fn a_blow_strikes_whoever_is_in_reach_and_in_front() {
             )
         });
         assert_eq!(struck, found, "{off} cells off");
+        // And the player was told so beforehand.
+        assert_eq!(!live.in_the_way(&fight).is_empty(), found);
     }
+}
+
+#[test]
+fn a_bow_stays_drawn_until_it_is_let_go() {
+    let (mut fight, _) = against(3, &[(Archetype::Brawler, cell(12, 0))]);
+    fight.ai.unaware.insert(ActorKey(10));
+    let me = fight.fighters.get_mut(&PLAYER).unwrap();
+    me.weapon.class = WeaponClass::Bow;
+    let at =
+        [(PLAYER, cell(0, 0)), (ActorKey(10), cell(12, 0))].map(|(k, at)| (k, (at, Way::EAST)));
+    let mut live = Live::new(&fight, Some(PLAYER), &at.into(), &BTreeMap::new());
+    assert_eq!(live.in_the_way(&fight), [ActorKey(10)]);
+    let ground = Field::default();
+    let look = hand(cell(0, 0), Way::EAST);
+    let draw = Hand {
+        strike: true,
+        hold: true,
+        ..look
+    };
+    let hold = Hand {
+        strike: false,
+        ..draw
+    };
+    let lower = Hand {
+        guard: true,
+        ..hold
+    };
+    let mut play = |live: &mut Live, hand: &Hand, ticks| {
+        for _ in 0..ticks {
+            live.tick(&mut fight, &ground, Some(hand));
+        }
+        (live.bodies[&PLAYER].doing, live.arrows.len())
+    };
+    play(&mut live, &draw, 1);
+    let drawn = play(&mut live, &hold, 40);
+    assert!(matches!(drawn, (Doing::Winding { left: 1, .. }, 0)));
+    assert_eq!(play(&mut live, &lower, 1), (Doing::Ready, 0));
+    play(&mut live, &draw, 40);
+    let loosed = play(&mut live, &look, 1);
+    assert!(
+        matches!(loosed, (Doing::Recovering { .. }, 1)),
+        "{loosed:?}"
+    );
 }
 
 #[test]

@@ -104,6 +104,8 @@ pub struct CombatRules {
     pub pace: Paces,
     /// Ticks of sprinting that cost a point of fatigue.
     pub sprint_ticks: u32,
+    /// Ticks of holding a bow drawn that cost a point of fatigue.
+    pub hold_ticks: u32,
     /// In cells: how far those who run must be to be let go, how far those
     /// after the party must fall behind for it to be away, and how far those
     /// who run go.

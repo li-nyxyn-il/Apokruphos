@@ -449,6 +449,7 @@ pub(crate) fn place_camera(
     let mut pose = pose_of(&rig);
     if let Some(free) = free.as_deref() {
         pose.translation += pose.rotation * Vec3::X * free.aside(rig.mode);
+        free.unsettle(&mut pose, &mut fov);
     }
     // The look at the stars is from the party's own eyes.
     if let Some((sky, share)) = looking.gaze().sight() {

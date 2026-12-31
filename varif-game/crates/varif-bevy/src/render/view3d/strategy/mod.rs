@@ -679,7 +679,7 @@ pub fn strategy_hud_text(
     } else if doing == Doing::Gazing {
         "Click a constellation to pick it, or the sky to look round. T lets an hour pass. N to look down."
     } else if world.fights_live() {
-        "Click to strike, hold right to guard, Shift to run. Space to pause. V for view."
+        "Click to strike, hold right to guard, Shift to run. Tab to lock onto a foe.\nSpace to pause. V for view."
     } else if world.fight.is_some() {
         "Q/E to turn. Scroll to come nearer. G for the grid."
     } else if world.camped {
