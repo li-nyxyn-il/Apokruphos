@@ -9,8 +9,8 @@
 use crate::apokrupha::rite_named;
 use crate::character::fewest_coins;
 use crate::combat::{
-    ActorKey, Archetype, CombatEvent, FightCause, Outcome as FightOutcome, ReasonTag, RiteHalf,
-    Side, Struck, WhiffReason,
+    ActorKey, Archetype, CombatEvent, Contact, FightCause, Outcome as FightOutcome, ReasonTag,
+    RiteHalf, Side, Struck, WhiffReason,
 };
 use crate::command::{
     LOST_COMPANION, MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE,
@@ -438,10 +438,17 @@ pub fn combat_line(event: &CombatEvent, name: &dyn Fn(ActorKey) -> String) -> Op
             hit,
             damage,
             struck,
+            contact,
         } => {
             let (a, t) = (name(*attacker), name(*target));
             match (*hit, struck) {
                 (false, _) => format!("{a} misses {t}."),
+                (true, Struck::Health) if *contact == Contact::Glancing => {
+                    format!("{a}'s blow glances off {t} for {damage}.")
+                }
+                (true, Struck::Health) if *contact == Contact::Guarded => {
+                    format!("{t} blocks {a}'s blow and takes {damage}.")
+                }
                 (true, Struck::Health) => format!("{a} hits {t} for {damage}."),
                 (true, Struck::Resilience) => format!("{a} drains {damage} resilience from {t}."),
                 (true, Struck::MountHealth) => format!("{a} hits {t}'s horse for {damage}."),

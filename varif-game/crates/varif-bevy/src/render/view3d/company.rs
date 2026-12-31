@@ -367,13 +367,16 @@ fn seated(
 }
 
 /// The company with the party: those who go with the player, and the others
-/// who are there.
+/// who are there. Those in a fight in real time are drawn with it
+/// ([`super::skirmish`]).
 fn company_of(world: &VarifWorld) -> (Vec<PersonId>, Vec<PersonId>) {
     let player = world.player_id();
+    let live = world.fight.as_ref().filter(|active| active.live.is_some());
+    let fights = |id| live.is_some_and(|active| active.people.values().any(|&who| who == id));
     let mut five = world.going();
-    five.retain(|id| Some(*id) != player);
+    five.retain(|id| Some(*id) != player && !fights(*id));
     let mut rest = world.company_here();
-    rest.retain(|id| Some(*id) != player && !five.contains(id));
+    rest.retain(|id| Some(*id) != player && !five.contains(id) && !fights(*id));
     rest.truncate(MOST_PEOPLE - five.len());
     (five, rest)
 }
@@ -413,7 +416,10 @@ pub(crate) fn move_the_company(
         // They get up from where they sat.
         *march = March::default();
     }
-    let seen = world.filter(|world| !elsewhere && world.fight.is_none() && !world.is_held());
+    let seen = world.filter(|world| {
+        let by_rounds = world.fight.is_some() && !world.fights_live();
+        !elsewhere && !by_rounds && !world.is_held()
+    });
     let standing = |id: PersonId| {
         let model = models.iter().find(|(who, _)| who.0 == id)?;
         let place = model.1.place();

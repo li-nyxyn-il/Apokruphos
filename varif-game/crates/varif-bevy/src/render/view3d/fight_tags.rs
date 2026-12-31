@@ -12,7 +12,7 @@ use varif_core::combat::{ActorKey, Standing};
 use super::tactical::{canvas_point, FighterShape, TacticalView, CAPSULE_HEIGHT};
 use crate::game::Mode;
 use crate::render::camera::{
-    CanvasFit, CanvasSize, CanvasSubPixel, WorldCamera, PERSPECTIVE_FOV_DEGREES,
+    fov_across, CanvasFit, CanvasGuard, CanvasSize, CanvasSubPixel, WorldCamera,
 };
 use crate::render::fight::{spawn_bar, spawn_marks, FightScreen};
 use crate::render::hud::{INK, PANEL};
@@ -32,6 +32,11 @@ const TAG_MARGIN: Vec2 = Vec2::new(28.0, 32.0);
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FighterTag(pub ActorKey);
 
+/// How high over a fighter's own place their tag hangs, in metres, when it is
+/// not [`TAG_LIFT`].
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct OverHead(pub f32);
+
 /// The name on a tag.
 #[derive(Component)]
 pub struct TagName;
@@ -40,7 +45,8 @@ pub struct TagName;
 #[derive(SystemParam)]
 pub(crate) struct CanvasInWindow<'w, 's> {
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
-    cameras: Query<'w, 's, &'static Transform, With<WorldCamera>>,
+    cameras: Query<'w, 's, (&'static Transform, &'static Projection), With<WorldCamera>>,
+    guard: Res<'w, CanvasGuard>,
     fit: Res<'w, CanvasFit>,
     size: Res<'w, CanvasSize>,
     slide: Res<'w, CanvasSubPixel>,
@@ -53,13 +59,13 @@ pub(crate) fn hang_the_tags(
     screen: Option<Res<FightScreen>>,
     view: Res<TacticalView>,
     canvas: CanvasInWindow,
-    shapes: Query<(&FighterShape, &Transform), Without<WorldCamera>>,
+    shapes: Query<(&FighterShape, &Transform, Option<&OverHead>), Without<WorldCamera>>,
     mut tags: Query<(Entity, &FighterTag, &mut Node), Without<TagName>>,
     mut names: Query<&mut Node, With<TagName>>,
 ) {
     let board = screen.as_ref().and_then(|s| s.board.as_ref());
     let board = board.filter(|b| b.origin.is_some());
-    let (Some(board), Ok(window), Ok(camera)) =
+    let (Some(board), Ok(window), Ok((camera, projection))) =
         (board, canvas.windows.single(), canvas.cameras.single())
     else {
         for (tag, ..) in &tags {
@@ -69,6 +75,10 @@ pub(crate) fn hang_the_tags(
     };
     let scale = canvas.fit.scale as f32 / window.scale_factor();
     let offset = canvas.fit.offset.as_vec2() / window.scale_factor();
+    let live = screen.as_ref().is_some_and(|screen| screen.live);
+    let in_view = live || view.blend >= 1.0;
+    // In first person the view is as wide as the player likes.
+    let fov = fov_across(projection, canvas.size.0, *canvas.guard);
     for (tag, FighterTag(key), mut node) in &mut tags {
         let Some(token) = board.tokens.get(key) else {
             commands.entity(tag).despawn();
@@ -76,15 +86,14 @@ pub(crate) fn hang_the_tags(
         };
         let at = shapes
             .iter()
-            .find(|(shape, _)| shape.0 == *key)
-            .map(|(_, at)| at.translation + Vec3::Y * TAG_LIFT)
-            .filter(|_| token.standing != Standing::Fled && view.blend >= 1.0)
+            .find(|(shape, ..)| shape.0 == *key)
+            .map(|(_, at, over)| at.translation + Vec3::Y * over.map_or(TAG_LIFT, |over| over.0))
+            .filter(|_| token.standing != Standing::Fled && in_view)
             .and_then(|over| {
                 let ahead = camera.forward().dot(over - camera.translation);
                 (ahead > 0.0).then(|| {
                     let (size, slide) = (canvas.size.0, canvas.slide.0);
-                    canvas_point(over, size, slide, PERSPECTIVE_FOV_DEGREES, camera) * scale
-                        + offset
+                    canvas_point(over, size, slide, fov, camera) * scale + offset
                 })
             })
             // Only one just off the edge is brought in: the rows tell of the

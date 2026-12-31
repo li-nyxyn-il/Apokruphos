@@ -25,6 +25,7 @@ use super::commands::{apply_commands, CommandRefused, CoreEvent};
 use super::marks::SelectedPin;
 use super::mode::Mode;
 use super::playback::PlaybackQueue;
+use super::skirmish::Skirmish;
 use super::travel::{
     perform_actions, HudAction, HudNote, MapOpen, OpenPages, SelectedPlace, Watching, LONGEST_ORDER,
 };
@@ -119,9 +120,11 @@ fn nearest_game(bubble: &Bubble) -> Option<(varif_core::MobUid, i64)> {
 }
 
 /// True when [`Bubble::drop_in`] can succeed for `world` on `gen` without
-/// blocking on conversation or combat.
+/// blocking on conversation or combat. A fight that can be fought on the
+/// ground is what it is dropped in for.
 pub fn can_drop_in(world: &VarifWorld, gen: &WorldGen) -> bool {
-    if world.conversation.is_some() || world.fight.is_some() {
+    let fighting = world.fight.is_some() && !world.may_fight_here();
+    if world.conversation.is_some() || fighting {
         return false;
     }
     if world.off_road.is_some() {
@@ -170,8 +173,9 @@ pub const FREE_WALK_BACK_OFF: f32 = 0.35;
 /// moves smoothly in any direction, and a step sent to the core each time
 /// the offset crosses into a next-door cell. A refused step holds the party
 /// against that edge and lets it slide along it; that cell is not tried
-/// again until the party moves on or walks back from the edge. In a fight the offset snaps back to the
-/// centre, so fights stay on the grid.
+/// again until the party moves on or walks back from the edge. In a fight by
+/// rounds the offset snaps back to the centre, so those stay on the grid; in
+/// one in real time the player walks on ([`super::skirmish`]).
 #[derive(Resource, Default, Clone, Debug, PartialEq)]
 pub struct FreeWalk {
     /// The cell the offset is measured in.
@@ -393,6 +397,7 @@ impl Plugin for LevelPlugin {
             .init_resource::<super::save::Autosaves>()
             .add_message::<super::save::SaveAction>()
             .init_resource::<FreeWalk>()
+            .init_resource::<super::skirmish::Skirmish>()
             .init_resource::<super::auto_walk::AutoWalk>()
             .add_message::<LevelAction>()
             .add_systems(
@@ -422,7 +427,8 @@ impl Plugin for LevelPlugin {
             )
             .add_systems(
                 Update,
-                read_level_keys
+                (super::skirmish::read_hands, read_level_keys)
+                    .chain()
                     .in_set(GameSet::Input)
                     .before(perform_actions)
                     .run_if(resource_exists::<GameWorld>),
@@ -450,7 +456,8 @@ impl Plugin for LevelPlugin {
                     live_on_the_ground,
                     place_people_on_the_ground,
                     run_errands,
-                    ground_new_fights,
+                    super::skirmish::start_on_the_ground,
+                    super::skirmish::fight_on,
                     super::save::autosave,
                 )
                     .chain()
@@ -545,22 +552,6 @@ fn run_errands(
     }
 }
 
-/// A fight that begins while the party is dropped in moves onto the
-/// generated ground around the party ([`varif_core::World::lay_fight_on_ground`]),
-/// before its first round is planned.
-fn ground_new_fights(
-    mut events: MessageReader<CoreEvent>,
-    bubble: Res<ActiveBubble>,
-    mut game: ResMut<GameWorld>,
-) {
-    let began = events
-        .read()
-        .any(|CoreEvent(event)| matches!(event, varif_core::Event::FightBegan { .. }));
-    if let (true, Some(bubble)) = (began, bubble.0.as_ref()) {
-        game.0.lay_fight_on_ground(bubble);
-    }
-}
-
 /// Where the game stands, as [`read_level_keys`] reads it.
 #[derive(SystemParam)]
 pub(super) struct LevelState<'w> {
@@ -586,16 +577,14 @@ pub(super) struct LevelState<'w> {
 ///   party goes at the pace the player has set ([`Settings::walk_pace`]).
 /// - `R`: walk the way to what is picked on the map, or stop
 ///   ([`HudAction::AutoWalk`]). `-` and `=` set the pace.
+#[allow(clippy::too_many_arguments)]
 fn read_level_keys(
     state: LevelState,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     time: Res<Time>,
     (rig, gaze): (Option<Res<CameraRig>>, Option<Res<Stargaze>>),
-    (mut walk, plan, settings): (
-        ResMut<FreeWalk>,
-        Option<ResMut<CampPlan>>,
-        Option<Res<Settings>>,
-    ),
+    (mut walk, plan): (ResMut<FreeWalk>, Option<ResMut<CampPlan>>),
+    (settings, skirmish): (Option<Res<Settings>>, Option<Res<Skirmish>>),
     mut hud_actions: MessageWriter<HudAction>,
     mut level_actions: MessageWriter<LevelAction>,
 ) {
@@ -622,6 +611,18 @@ fn read_level_keys(
     }
     if let Some(party) = bubble.party_cell() {
         walk.settle(party);
+    }
+    let sprint = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    if let Some(pace) = super::skirmish::pace(&game.0, skirmish.as_deref(), sprint) {
+        let yaw = rig.as_deref().map_or(0.0, |r| r.yaw);
+        if let Some(way) = way_pressed(keys, yaw).filter(|_| pace > 0.0 && !pages.any()) {
+            let far = WALK_CELLS_PER_SECOND * pace * time.delta_secs();
+            walk.way = Some(way);
+            // The fight's own clock runs, so the steps cost nothing.
+            let steps = walk.stride(far, |_, _| Some(way * far), |_| Some(0));
+            send(steps, &mut level_actions);
+        }
+        return;
     }
     if game.0.fight.is_some() && walk.offset != Vec2::ZERO {
         walk.centre();
@@ -681,19 +682,10 @@ fn read_level_keys(
         hud_actions.write(HudAction::FasterWalk);
     }
 
-    let forward = f32::from(
-        i8::from(keys.any_pressed([KeyCode::KeyW, KeyCode::ArrowUp]))
-            - i8::from(keys.any_pressed([KeyCode::KeyS, KeyCode::ArrowDown])),
-    );
-    let right = f32::from(
-        i8::from(keys.any_pressed([KeyCode::KeyD, KeyCode::ArrowRight]))
-            - i8::from(keys.any_pressed([KeyCode::KeyA, KeyCode::ArrowLeft])),
-    );
     let yaw = rig.as_deref().map_or(0.0, |r| r.yaw);
-    let Some(way) = walk_direction(forward, right, yaw) else {
+    let Some(way) = way_pressed(keys, yaw) else {
         return;
     };
-    let sprint = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let pace = settings.as_deref().copied().unwrap_or_default().walk_pace();
     let rate = WALK_CELLS_PER_SECOND * if sprint { pace as f32 } else { 1.0 };
     let far = rate * time.delta_secs();
@@ -708,6 +700,19 @@ fn read_level_keys(
         price(&bubble, ground.as_deref()),
     );
     send(steps, &mut level_actions);
+}
+
+/// Which way WASD or the arrows walk with the camera heading `yaw`.
+pub(crate) fn way_pressed(keys: &ButtonInput<KeyCode>, yaw: f32) -> Option<Vec2> {
+    let forward = f32::from(
+        i8::from(keys.any_pressed([KeyCode::KeyW, KeyCode::ArrowUp]))
+            - i8::from(keys.any_pressed([KeyCode::KeyS, KeyCode::ArrowDown])),
+    );
+    let right = f32::from(
+        i8::from(keys.any_pressed([KeyCode::KeyD, KeyCode::ArrowRight]))
+            - i8::from(keys.any_pressed([KeyCode::KeyA, KeyCode::ArrowLeft])),
+    );
+    walk_direction(forward, right, yaw)
 }
 
 /// What a step onto a cell of the bubble costs ([`Bubble::step_cost`]).

@@ -1,6 +1,11 @@
 //! The fight panel's field and timelines: laying them out, sizing them and drawing them.
 
 use super::*;
+use crate::game::skirmish::Skirmish;
+use crate::render::view3d::look::PointerMode;
+
+/// What the top line says while a fight in real time is paused.
+pub const PAUSED: &str = "Paused. WASD, Q and E move the view, the right button turns it, and a click on someone follows them. Space goes on.";
 
 /// What a laid-out field was built for: the fight, its size and its
 /// fighters.
@@ -92,19 +97,23 @@ pub(super) type RowBoxes<'w, 's> = Query<
     Or<(With<TimelineBox>, With<FoeBox>)>,
 >;
 
+/// What the rows were last laid out for: whether in real time, and for whom.
+type RowsBuilt = (bool, Vec<(ActorKey, String)>);
+
 /// Lays out a row for each fighter: the party's, the player first, with a
 /// timeline after their health, and the foes'.
 pub(super) fn build_rows(
     mut commands: Commands,
     screen: Res<FightScreen>,
-    mut built: Local<Option<Vec<(ActorKey, String)>>>,
+    mut built: Local<Option<RowsBuilt>>,
     boxes: RowBoxes,
 ) {
     let Some(board) = &screen.board else {
         return;
     };
     let tokens = board.tokens.values();
-    let shape: Vec<_> = tokens.clone().map(|t| (t.key, t.name.clone())).collect();
+    let shape = tokens.clone().map(|t| (t.key, t.name.clone())).collect();
+    let shape = (screen.live, shape);
     if built.as_ref() == Some(&shape) && boxes.iter().all(|(_, c, _)| c.is_some()) {
         return;
     }
@@ -133,7 +142,9 @@ pub(super) fn build_rows(
                 ))
                 .with_children(|row| {
                     spawn_health(row, token);
-                    for n in 0..STEPS {
+                    // Nothing is planned in real time.
+                    let steps = if screen.live { 0 } else { STEPS };
+                    for n in 0..steps {
                         row.spawn((
                             Node {
                                 width: Val::Px(48.0),
@@ -373,7 +384,7 @@ pub(super) fn draw_timelines(
     let Some(fight) = game.0.fight.as_ref().map(|a| &a.fight) else {
         return;
     };
-    let planning = !screen.playing();
+    let planning = !screen.playing() && !screen.live;
     for (TimelineRow(key), mut colour) in &mut rows {
         let wanted = if planning && book.selected == Some(*key) {
             CHOSEN_ROW
@@ -442,6 +453,10 @@ pub fn status_line(world: &VarifWorld, screen: &FightScreen, book: &PlanBook) ->
         .and_then(|key| screen.board.as_ref().map(|b| b.name(key).to_string()))
         .unwrap_or_default();
     let warning = world.kill_warning().map(|warning| warning + " ");
+    if screen.live {
+        let keep = screen.log.len().saturating_sub(2);
+        return warning.unwrap_or_default() + &screen.log[keep..].join(" ");
+    }
     format!(
         "{}Round {}. {who}: tap a cell to move, a foe to strike. Go when all are ready.",
         warning.unwrap_or_default(),
@@ -453,9 +468,17 @@ pub(super) fn draw_status(
     game: Res<GameWorld>,
     screen: Res<FightScreen>,
     book: Res<PlanBook>,
+    (skirmish, pointer): (Option<Res<Skirmish>>, Option<Res<PointerMode>>),
     mut texts: Query<&mut Text, With<FightStatus>>,
 ) {
-    let line = status_line(&game.0, &screen, &book);
+    let live = Moment::of(&game.0, &screen) == Moment::Live;
+    let paused = skirmish.is_some_and(|skirmish| skirmish.paused);
+    let looking = pointer.is_some_and(|pointer| *pointer == PointerMode::Look);
+    let line = match (live, paused) {
+        (true, true) => PAUSED.to_string(),
+        (true, false) if !looking => "Click to take hold of your weapon.".to_string(),
+        _ => status_line(&game.0, &screen, &book),
+    };
     for mut text in &mut texts {
         if text.0 != line {
             text.0.clone_from(&line);

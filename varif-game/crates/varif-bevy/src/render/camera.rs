@@ -141,6 +141,17 @@ pub fn perspective_projection_across(
     }
 }
 
+/// The degrees across the shown width that `projection` was made for by
+/// [`perspective_projection_across`].
+pub fn fov_across(projection: &Projection, shown: UVec2, guard: CanvasGuard) -> f32 {
+    let Projection::Perspective(perspective) = projection else {
+        return PERSPECTIVE_FOV_DEGREES;
+    };
+    let high = guard.image_size(shown).y as f32;
+    let per_pixel = (perspective.fov / 2.0).tan() / (high / 2.0);
+    (2.0 * (per_pixel * shown.x as f32 / 2.0).atan()).to_degrees()
+}
+
 /// How the canvas sits in the window, in physical pixels.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CanvasFit {

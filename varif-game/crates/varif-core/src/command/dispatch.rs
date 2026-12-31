@@ -13,16 +13,20 @@ impl World {
         if self.pylgrym_dead() {
             return Err(CommandError::PylgrymDead);
         }
-        if self.fight.is_some()
-            && !matches!(
-                command,
-                Command::SubmitPlans { .. }
-                    | Command::AutoResolve
-                    | Command::ChooseFate { .. }
-                    | Command::PayBloodPrice
-            )
-        {
-            return Err(CommandError::InFight);
+        if self.fight.is_some() {
+            let open = match command {
+                Command::SubmitPlans { .. } | Command::AutoResolve => !self.fights_live(),
+                Command::ChooseFate { .. } | Command::PayBloodPrice => true,
+                // In real time the party fights where it walks.
+                Command::WalkRoad { .. }
+                | Command::JoinRoad { .. }
+                | Command::StepOffRoad { .. }
+                | Command::StepInTown { .. } => self.fights_live(),
+                _ => false,
+            };
+            if !open {
+                return Err(CommandError::InFight);
+            }
         }
         // A deal is struck while talking to the merchant, and a party can put
         // something down to make room for what it buys.

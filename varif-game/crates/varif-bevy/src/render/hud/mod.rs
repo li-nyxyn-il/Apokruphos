@@ -230,6 +230,7 @@ pub fn shows(action: HudAction, state: HudState) -> bool {
         // Made on pages of their own.
         HudAction::Choose(_)
         | HudAction::Audio(_)
+        | HudAction::FightsLive(_)
         | HudAction::OnPage(_)
         | HudAction::ToCamp
         | HudAction::PackFirst
@@ -287,7 +288,10 @@ pub fn label(action: HudAction, time_mode: TimeMode, map_open: bool) -> Cow<'sta
         HudAction::Settings => "Settings",
         // Worded on the pages that have them.
         HudAction::ToCamp | HudAction::PackFirst | HudAction::LeaveStanding => "",
-        HudAction::Choose(_) | HudAction::Audio(_) | HudAction::OnPage(_) => "",
+        HudAction::Choose(_)
+        | HudAction::Audio(_)
+        | HudAction::FightsLive(_)
+        | HudAction::OnPage(_) => "",
     };
     words.into()
 }

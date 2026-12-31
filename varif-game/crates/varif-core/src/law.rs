@@ -325,7 +325,8 @@ impl World {
     /// The party has come in at a gate from `from`: its guards stop them if
     /// they are wanted there.
     pub(crate) fn stop_at_gate(&mut self, from: PlaceId) -> Option<Event> {
-        if !self.is_wanted_at(self.party_at) {
+        // Whoever comes in fighting is dealt with after.
+        if self.fight.is_some() || !self.is_wanted_at(self.party_at) {
             return None;
         }
         let by = *self.guards_here().first()?;

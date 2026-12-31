@@ -1,6 +1,8 @@
 use super::*;
 use crate::game::testing::messages;
-use varif_core::combat::{CombatEvent, Combatant, Fight, FightGrid, Plan, Struck, WhiffReason};
+use varif_core::combat::{
+    CombatEvent, Combatant, Contact, Fight, FightGrid, Plan, Struck, WhiffReason,
+};
 use varif_core::PersonId;
 
 const A: ActorKey = ActorKey(1);
@@ -331,17 +333,19 @@ fn a_strike_marks_its_target_as_their_health_falls() {
     let names: Vec<_> = start.tokens.values().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["Wolf 1", "Fox", "Wolf 2"]);
 
-    let strike = |target, hit, damage| CombatEvent::AttackResolved {
+    let strike = |target, hit, damage, contact| CombatEvent::AttackResolved {
         attacker: A,
         target,
         hit,
         damage,
         struck: Struck::Health,
+        contact,
     };
     let events = [
         CombatEvent::SubStepBegan { n: 1 },
-        strike(F, true, 13),
-        strike(F, false, 0),
+        strike(F, true, 9, Contact::Clean),
+        strike(F, true, 4, Contact::Glancing),
+        strike(F, false, 0, Contact::Clean),
         CombatEvent::StrikeWhiffed {
             attacker: F,
             target: B,
@@ -363,13 +367,21 @@ fn a_strike_marks_its_target_as_their_health_falls() {
         .map(|m| (m.target, m.blow.words()))
         .collect();
     let said: Vec<_> = said.iter().map(|(key, s)| (*key, s.as_str())).collect();
-    assert_eq!(said, [(F, "-13"), (F, "Miss"), (B, "Out of reach")]);
+    assert_eq!(
+        said,
+        [
+            (F, "-9"),
+            (F, "Glancing -4"),
+            (F, "Miss"),
+            (B, "Out of reach")
+        ]
+    );
     let tokens = &screen.board.as_ref().unwrap().tokens;
     let max = tokens[&F].max_health;
     assert_eq!(health_words(&tokens[&F]), format!("{}/{max}", full - 13));
     assert_eq!(health_words(&tokens[&B]), "Down");
     screen.age_marks(MARK_SECONDS / 2.0);
-    assert_eq!(screen.marks.len(), 3);
+    assert_eq!(screen.marks.len(), 4);
     screen.age_marks(MARK_SECONDS);
     assert!(screen.marks.is_empty());
 }

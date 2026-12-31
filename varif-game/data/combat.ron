@@ -1,0 +1,82 @@
+// The numbers of a real-time fight. Every one is a PLACEHOLDER to tune. The
+// game reads this file when it is built, so a change here needs a rebuild.
+//
+// A tick is a twentieth of a second, and a cell is 2 metres.
+(
+    // What comes of a blow that reaches someone. The chance to hit (skill,
+    // level, weapon and tiredness, as in the character sheet) is the chance
+    // of a clean hit, for full damage. What is left is misses and glancing
+    // blows: a fighter whose chance is never_miss_at or better never misses,
+    // and one below it misses miss_share in 100 of what they are short, up to
+    // most_misses in 100. The rest glance.
+    blows: (
+        never_miss_at: 75,
+        miss_share: 50,
+        most_misses: 35,
+        // Out of 100, how much of the damage a glancing blow does, and one
+        // that is met by a guard.
+        glancing_share: 50,
+        guarded_share: 33,
+    ),
+    // How fast everyone but the player winds up, out of 100 of the weapon's
+    // own time: over 100 gives you time to see it coming.
+    warning: 200,
+    // Ticks someone the player does not control waits between blows, least
+    // and most.
+    rest: (10, 30),
+    // The chance out of 100 that they guard against a blow they see coming.
+    guards: 30,
+    // How many of a side press one target at once. The others circle.
+    press: 2,
+    // Walking speed out of 100 while: running for it, sprinting, winding up
+    // or drawing, guarding, and getting the weapon back.
+    pace: (running: 110, sprinting: 135, winding: 50, guarding: 40, recovering: 70),
+    // Ticks of sprinting that cost a point of fatigue.
+    sprint_ticks: 30,
+    // Cells. How far those who run must be before you can let them go; how
+    // far everyone after you must fall behind before you are away; and how
+    // far those who run go before they stop to look back.
+    let_go_at: 15,
+    lost_at: 25,
+    run_for: 70,
+    // Cells at which an animal that has not seen you notices you, and the
+    // seconds it stays unaware at most.
+    noticed_at: 3,
+    unaware_for: 20,
+
+    // How each weapon handles.
+    //   wind     ticks from pressing to the blow landing (or the shot)
+    //   recover  ticks after it before you can do anything else
+    //   reach    hundredths of a cell from body to body
+    //   arc      degrees either side of straight ahead that it covers
+    //   most     how many it can strike at once
+    //   shot     hundredths of a cell an arrow flies in a tick; None for a
+    //            weapon that is not shot
+    fists: (wind: 4, recover: 6, reach: 65, arc: 50, most: 1),
+    // An animal's bite or claw: reach grows by beast_reach for each size
+    // over a person's.
+    beast: (wind: 7, recover: 14, reach: 80, arc: 50, most: 1),
+    beast_reach: 35,
+    // By the kind of weapon, `arm` in trade.ron.
+    arms: {
+        "dagger": (wind: 4, recover: 7, reach: 80, arc: 60, most: 1),
+        "knife": (wind: 4, recover: 7, reach: 75, arc: 60, most: 1),
+        "sword": (wind: 6, recover: 10, reach: 100, arc: 60, most: 3),
+        "saber": (wind: 6, recover: 9, reach: 100, arc: 65, most: 3),
+        "spear": (wind: 7, recover: 11, reach: 140, arc: 20, most: 1),
+        "pike": (wind: 10, recover: 16, reach: 200, arc: 15, most: 1),
+        "axe": (wind: 9, recover: 13, reach: 95, arc: 50, most: 3),
+        "club": (wind: 7, recover: 11, reach: 90, arc: 55, most: 3),
+        "staff": (wind: 7, recover: 11, reach: 130, arc: 60, most: 3),
+        "short-bow": (wind: 14, recover: 8, reach: 4000, arc: 10, most: 1, shot: Some(100)),
+        "long-bow": (wind: 22, recover: 10, reach: 4000, arc: 10, most: 1, shot: Some(125)),
+    },
+    // For a weapon of none of these kinds, by its skill: the kind it handles
+    // like.
+    like: {
+        Blade: "sword",
+        Spear: "spear",
+        Bow: "short-bow",
+        Brawl: "club",
+    },
+)

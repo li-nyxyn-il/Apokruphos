@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use bevy::prelude::*;
 use varif_core::combat::{
-    preview, ActorKey, Cell, CombatEvent, Fight, Order, Plan, RangeBand, Side, Standing, Struck,
-    WhiffReason, RITE_REACH, SUB_STEPS,
+    preview, ActorKey, Cell, CombatEvent, Contact, Fight, Order, Plan, RangeBand, Side, Standing,
+    Struck, WhiffReason, RITE_REACH, SUB_STEPS,
 };
 use varif_core::rites::NO_LITANY;
 use varif_core::text;
@@ -310,6 +310,7 @@ pub enum Blow {
     Hit {
         damage: u32,
         struck: Struck,
+        contact: Contact,
     },
     Miss,
     /// It never had a chance to land.
@@ -325,9 +326,14 @@ impl Blow {
                 hit,
                 damage,
                 struck,
+                contact,
                 ..
             } => {
-                let hit = hit.then_some(Blow::Hit { damage, struck });
+                let hit = hit.then_some(Blow::Hit {
+                    damage,
+                    struck,
+                    contact,
+                });
                 Some((target, hit.unwrap_or(Blow::Miss)))
             }
             CombatEvent::StrikeWhiffed { target, reason, .. } => {
@@ -343,14 +349,23 @@ impl Blow {
 
     pub fn words(self) -> String {
         match self {
-            Blow::Hit { damage, struck } => {
+            Blow::Hit {
+                damage,
+                struck,
+                contact,
+            } => {
                 let of = match struck {
                     Struck::Health => "",
                     Struck::Resilience => " resilience",
                     Struck::MountHealth => " horse",
                     Struck::MountResilience => " horse's resilience",
                 };
-                format!("-{damage}{of}")
+                let how = match contact {
+                    Contact::Clean => "",
+                    Contact::Glancing => "Glancing ",
+                    Contact::Guarded => "Blocked ",
+                };
+                format!("{how}-{damage}{of}")
             }
             Blow::Miss => "Miss".into(),
             Blow::Wasted(WhiffReason::OutOfReach) => "Out of reach".into(),
@@ -567,12 +582,39 @@ pub struct FightScreen {
     pub log: Vec<String>,
     /// The blows just landed or missed, oldest first.
     pub marks: Vec<Mark>,
+    /// The fight goes in real time ([`crate::game::skirmish`]): nothing is
+    /// planned and nothing played back.
+    pub live: bool,
 }
 
 impl FightScreen {
     /// True while a round is being played back.
     pub fn playing(&self) -> bool {
         !self.queue.is_empty()
+    }
+
+    /// The field of a fight by rounds on the generated ground.
+    pub fn on_grid(&self) -> Option<&Board> {
+        let board = self.board.as_ref().filter(|_| !self.live)?;
+        board.origin.is_some().then_some(board)
+    }
+
+    /// Says and marks at once what happened in a fight in real time.
+    pub(super) fn tell(&mut self, events: &[CombatEvent]) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let name = |key: ActorKey| board.name(key).to_string();
+        let lines = events.iter().filter_map(|e| text::combat_line(e, &name));
+        self.log.extend(lines);
+        let keep = self.log.len().saturating_sub(4);
+        self.log.drain(..keep);
+        let blows = events.iter().filter_map(Blow::of);
+        self.marks.extend(blows.map(|(target, blow)| Mark {
+            target,
+            blow,
+            age: 0.0,
+        }));
     }
 
     /// The field at the end of what is queued.

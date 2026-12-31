@@ -94,7 +94,14 @@ Tap or click the title screen to begin, then choose who your Pylgrym is: name, a
 - The journey plays back on the map. **Skip** jumps ahead.
 - An encounter on the road stops on a card. Press **Continue**.
 
-**In a fight** (placeholder fight screen):
+**In a fight in real time** (3D view, on foot):
+- The fight begins where everyone stands, in the world you were walking through, and time goes on. You walk as always, slower while you strike or guard. **Left click** strikes or shoots the way you look, holding the **right button** guards, **Shift** runs, and **V** changes between first and third person.
+- **Space** pauses. Everyone stops, and the camera comes loose over you: **WASD** fly it, **E** and **Q** raise and lower it, the right button turns it, the wheel goes nearer and farther, and a click on someone follows them. **Space** again goes on.
+- Your followers fight as they see fit for now, and stay by you when nobody is left near.
+- Those who lose heart run, and you may chase them as far as you like. Once they are 30 metres off, **L** (or **Let them go**) calls it off, and until you do, or they are caught, it is not over. You get away yourself when everyone after you falls 50 metres behind.
+- Fights with spirits, on horseback, with a caravan or in camp still go by rounds, below, and so does every fight in the 2D view. **Rounds** on the settings page has them all go that way.
+
+**In a fight by rounds** (placeholder fight screen):
 - Tap a party fighter, then tap a cell to move there or a foe to strike (or speak a rite at a wraith). One tap on a foe is a whole round of strikes, following them if they step away; put **Hold** after it for a single one.
 - Use **Defend**, **Hold**, **Ward**, **Call name** (then tap a companion, to ward them), **Dismount**, **Flee**, **Yield**, **Undo** and **Clear** to shape each 6-sub-step round.
 - Press **Go** to commit everyone's orders at once, or **Auto** to let the AI play the fight out.
@@ -177,6 +184,7 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `data/trade.ron` | What can be traded and its prices, where goods are cheap or dear, the days of rest, and each merchant's stall, if they keep one. Built in, and not kept in a save |
 | `data/idles.ron` | What people do while they stay in one place, and who may do it where: by town, region, kind of site, faction and heritage. Built in; a new idle is a new entry |
 | `data/camp/` | Fireside talks, one to a file: who each needs, what it asks for, and what is said. Built in; how to add one is written at the top of `donold-awake.ron` |
+| `data/combat.ron` | The numbers of a fight in real time: how often a blow misses, glances or lands clean, how long each kind of weapon takes and how far it reaches, how fast everyone goes, and how far off those who run must be before you may let them go. Built in |
 | `data/arms.ron` | Who carries which weapon: by faction, by office, or by words in their title or background. Each is a kind of weapon (the `arm` of goods in `data/trade.ron`), and `tiers` says how often it is a crude, common, fine or masterwork one. Built in |
 | `data/ai/` | Built-in enemy combat AI tables: `archetypes.ron` and `difficulty.ron` |
 | `data/mobs/` | Built-in species definitions (`<key>.ron`) for animals, mounts, wraiths and kryptids in fights |
@@ -258,7 +266,7 @@ Inside `varif-core/src`:
 | `quest/`, `quest_data.rs` | Branching quest state machines, triggers, dynamic dialogue topics and RON loading |
 | `journal.rs` | What the quest journal shows of each quest the player knows of |
 | `pylgrym.rs` | What the Pylgrym's page shows: level and skills, tales, the nine Beyonds, tongues |
-| `combat/` | Simultaneous 6-sub-step combat resolver, enemy AI planner, reach zones/tactics, fates, wounds, wildlife, spirits/mounts and haunting (C1–C8) |
+| `combat/` | Fights in real time (`live/`), the simultaneous 6-sub-step combat resolver, enemy AI planner, reach zones/tactics, fates, wounds, wildlife, spirits/mounts and haunting (C1–C8) |
 | `mob.rs` | Mob species definitions (`MobDef`), carcasses, protections and offences |
 | `region.rs` | Regions, as data |
 | `rng.rs` | The seeded SplitMix64 random number generator and keyed `derive` streams |
@@ -406,7 +414,8 @@ Actions: ChangeAttitude, SetAttitude, ChangeHostility, GiveItem, TakeItem, Pay (
   - In **real time** the host hands elapsed time to the clock through the pump, second by second.
   - In **turn-based** time the clock moves only when a command spends time, or on an explicit step.
   - The time scale, 1 to 60, is how many game minutes pass in one real minute. It does not shorten camp, sleep, travel, wait or step.
-- **Combat resolves a round at a time** (`varif_core::combat`, from the Combat Spec in the Design Bible). Every side plans a round of orders at once; the round then plays out in 6 sub-steps of one game second, everyone acting together.
+- **Fights in real time** (`varif_core::combat::live`, numbers in `data/combat.ron`). A fight on the ground the party walks plays in ticks, 20 a second (`World::fight_on`), with the player's hands as its only input, so the same hands on the same ground always give the same fight. Everyone has a place in 1024ths of a cell, a way they face, and what they are doing: ready, winding up, recovering or guarding. Health, wounds, weapons, morale, breaking, yielding and fates are those of the rounds below. The chance to hit is the chance of a clean hit; what is left is misses and glancing blows for half the damage, and a fighter whose chance is 75 or better never misses. A guard turns a blow from the front to a third of its harm. Arrows fly, and strike the first body in their way, friend or foe; a blade never strikes its own side. A fight that cannot be fought this way yet goes by rounds.
+- **Combat by rounds resolves one round at a time** (`varif_core::combat`, from the Combat Spec in the Design Bible). Every side plans a round of orders at once; the round then plays out in 6 sub-steps of one game second, everyone acting together.
   - Orders: move to a cell, follow a fighter, attack (light, heavy or a shot), defend, hold and flee. One standing condition per round can replace the rest of a plan.
   - Fighters may pass through each other mid-move. Only where they end the round is settled: a fighter on its own start cell keeps it, then momentum, size and a keyed draw decide, and losers walk back along their own path.
   - Every random draw is keyed from the fight's seed, the round, the sub-step, the fighter and what the draw is for, so the same seed and plans always give the same log.
@@ -484,6 +493,7 @@ These are marked `ASSUMPTION` or `PLACEHOLDER` in the code and data:
 - **Weapons:** daggers, swords, sabers, spears, pikes, axes, short bows, long bows and clubs in `data/trade.ron`, each crude, common, fine and masterwork, with the trail staff, the trail knife and Niaviopti (mythic, in the dev menu and nowhere in the world yet): their damage, bonus to hit, weight, price and how many hits they last, how many each stall has, and who carries them in `data/arms.ron`. A worn-out weapon does half its damage, and nothing mends one yet. Arrows are not counted.
 - **Tongues:** a tongue on a sheet is held at level 6. The player learns others in hundredths: 2 for an evening in camp with a companion fluent in it, 5 for a day at a nedia that teaches it (`tongues` in `places.ron`), 1 for the first talk of the day with a speaker, and one lesson a day. Aphlian and Maphlian each give half the other's level, up to 3. Nothing gives level 7 yet.
 - **Deeds and levels:** levels cost 3 deeds each up to 5, then 5 each up to 30. A deed is a quest ended (a main quest counts twice), a temple city reached, a kind of foe come through a fight with, a kind of spirit banished, or a tongue studied up to level 3 or level 6, each counted once. A kind of foe is a species, or for a person how they fight: bandit, guard or brawler. A level is taken after a night's sleep.
+- **Real-time combat numbers:** every number in `data/combat.ron`, and those of how the others think, in `combat/live/mind.rs`.
 - **Combat numbers:** range bands (Engaged to 1 cell, Near to 4, Far to 10), a base 60% to hit within 5% to 95%, +2 a level up to 6 then +1 every second level, a defend worth 20, 1 off per 5 fatigue under 50, armour plus a twentieth of fortitude off each hit (at least 1 on a hit), fists at 1 to 4, attacks of 2 sub-steps (3 heavy, costing 5 fatigue), move speeds of 12, 16 or 20 sixteenths of a cell a sub-step by vitality, a 12 by 9 open field as every fight's scene with a way out on each side's edge, and at most 600 rounds per `AutoResolve`.
 - **Deaths:** ten days before a dead head of a faction is followed by the heir, or the seat stands empty, and a companion lost in the player's company weighing a quarter of a murder with their Line; also the journal's words for a death. Nobody can kill a person marked `essential` in their file, which is Felydian alone.
 - **Being held:** ten days at most and a free companion's rescue on the third night; escape odds of 30 in 100, 15 more for each companion held too and 20 for one outside, never over 95, tried at 22 and costing a light wound; a ransom of 200 copper for each level and 200 over, with at least 2 hours for a messenger there and back; 5 attitude for a day's talk, and a captor other than the law letting the party go at 60; a captor's seat only when a rider reaches it within 48 hours; and every word of it.

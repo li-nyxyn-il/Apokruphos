@@ -203,7 +203,7 @@ impl StarGate<'_> {
             return Err(NoStargaze::Busy);
         };
         let playing = self.queue.as_ref().is_some_and(|queue| queue.0.busy());
-        may_stargaze(&game.0, light, playing || !self.gate.may_look())
+        may_stargaze(&game.0, light, playing || !self.gate.may_reach())
     }
 }
 

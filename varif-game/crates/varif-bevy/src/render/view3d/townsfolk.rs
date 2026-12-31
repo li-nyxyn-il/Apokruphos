@@ -155,7 +155,7 @@ impl Walker {
     }
 
     /// Where the model stands, as the ground's functions take it.
-    pub(super) fn place(&self) -> ViewFocus {
+    pub(crate) fn place(&self) -> ViewFocus {
         spot(self.cell, self.offset + self.lag * self.left)
     }
 
@@ -233,8 +233,9 @@ impl Spots {
     }
 }
 
-/// The model everyone shares, on its feet and facing north (−Z).
-fn model_mesh(palette: &Palette) -> Mesh {
+/// The model everyone shares, on its feet and facing north (−Z), dressed in
+/// `swatch`.
+pub(super) fn person_mesh(palette: &Palette, swatch: &str) -> Mesh {
     let body = Capsule3d::new(BODY_RADIUS, BODY_HEIGHT - 2.0 * BODY_RADIUS)
         .mesh()
         .build()
@@ -244,12 +245,7 @@ fn model_mesh(palette: &Palette) -> Mesh {
         .mesh()
         .build()
         .translated_by(Vec3::new(0.0, FACE_HEIGHT, -front));
-    let mut model = painted_as(
-        body,
-        palette,
-        palette.swatch(TOWNSFOLK_SWATCH),
-        Material::Cloth,
-    );
+    let mut model = painted_as(body, palette, palette.swatch(swatch), Material::Cloth);
     model
         .merge(&painted_as(
             face,
@@ -290,7 +286,10 @@ pub(crate) fn draw_townsfolk(
     let world = &game.0;
     let on_map = holders.strategy.is_some_and(|s| s.active);
     let bubble = bubble.as_deref().and_then(|b| b.0.as_ref());
-    let bubble = bubble.filter(|_| !on_map && world.fight.is_none());
+    // Those in a fight in real time are drawn with it ([`super::skirmish`]).
+    let live = world.fight.as_ref().filter(|a| a.live.is_some());
+    let fights = |id| live.is_some_and(|a| a.people.values().any(|&who| who == id));
+    let bubble = bubble.filter(|_| !on_map && (world.fight.is_none() || live.is_some()));
     spots.read(world, bubble.map_or(&[], |bubble| &bubble.people));
     if bubble.is_none() {
         spots.seats.clear();
@@ -304,6 +303,7 @@ pub(crate) fn draw_townsfolk(
         world
             .person(id)
             .is_some_and(|p| !p.dead && (sits(id) || !p.in_party && p.captive.is_none()))
+            && !fights(id)
     };
     let stream = view.stream.as_deref();
     let height_under = |walker: &Walker| {
@@ -362,7 +362,8 @@ pub(crate) fn draw_townsfolk(
             continue;
         };
         drawn.push(id);
-        let mesh = made.get_or_insert_with(|| meshes.add(model_mesh(&ground.palette)));
+        let mesh =
+            made.get_or_insert_with(|| meshes.add(person_mesh(&ground.palette, TOWNSFOLK_SWATCH)));
         // The first outline ID nobody in the bubble has; past that many,
         // people share.
         let outline = (PERSON_ID_BASE..PERSON_ID_BASE + PERSON_IDS)
@@ -529,7 +530,7 @@ fn offer_talks(
     let (rig, fov) = looking.look();
     let rays = tapped.rays(fov);
     let busy = queue.is_some_and(|queue| queue.0.busy());
-    let free = gate.may_look() && !busy && !looking.gaze().is_open();
+    let free = gate.may_reach() && !busy && !looking.gaze().is_open();
     let mut offered = None;
     if let (Some(game), Some(focus), true) = (&game, focus, free && !models.is_empty()) {
         let world = &game.0;

@@ -13,6 +13,7 @@
 //! `--strict` on any warning too.
 
 use std::path::Path;
+use varif_core::combat::live::{CombatRules, COMBAT_FILE};
 use varif_core::{
     audio_asset_problems, audio_situation_problems, edits_file_stem, height_base,
     load_world_with_quests, map_layout_warnings, parse_audio, parse_constellations, parse_lighting,
@@ -222,6 +223,17 @@ pub fn check_data(dir: &Path) -> Report {
                     .extend(problems.map(|p| format!("{ARMS_FILE}: {p}")));
             }
         }
+    }
+    // How blows land in a fight in real time, where the data says.
+    let combat = dir.join(COMBAT_FILE);
+    if combat.exists() {
+        let read = std::fs::read_to_string(&combat).map_err(|e| e.to_string());
+        let problems = match read.and_then(|text| CombatRules::parse(&text)) {
+            Err(error) => vec![error],
+            Ok(rules) => rules.problems(),
+        };
+        let named = problems.iter().map(|p| format!("{COMBAT_FILE}: {p}"));
+        report.errors.extend(named);
     }
     // The texts to read, where the data has them.
     let texts = dir.join(TEXTS_FILE);

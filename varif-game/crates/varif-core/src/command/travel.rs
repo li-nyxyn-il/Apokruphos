@@ -422,6 +422,10 @@ impl World {
             AdvanceKind::Pass => {}
             AdvanceKind::Elapsed | AdvanceKind::Spend => return None,
         }
+        // One thing at a time: whoever fights as they walk meets nobody else.
+        if self.fight.is_some() {
+            return None;
+        }
         if let Some(off) = self.off_road {
             // Off the road (C2 step 36): the same one roll a day, at the
             // biome's wild chance. ASSUMPTION: it is reported as an

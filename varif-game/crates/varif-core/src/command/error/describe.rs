@@ -133,6 +133,10 @@ pub(super) fn describe_fights_and_camp(
             )
         }
         CommandError::NoFight => write!(f, "there is no fight"),
+        CommandError::StillNear(cells) => {
+            let metres = cells * 2;
+            write!(f, "they still fight, or are not {metres} metres off yet")
+        }
         CommandError::NotYourFighter(key) => {
             write!(f, "{key:?} is not on the party's side")
         }

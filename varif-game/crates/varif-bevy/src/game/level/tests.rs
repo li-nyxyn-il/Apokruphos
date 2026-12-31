@@ -242,9 +242,9 @@ fn road_path_from(
     path
 }
 
-#[test]
-fn a_fight_begun_dropped_in_is_fought_on_the_ground() {
-    // At Yhlgrym's market, where someone stands near.
+/// A party dropped in at Yhlgrym's market, in a fight with someone near it, in
+/// real time or by rounds.
+fn fight_at_the_market(live: bool) -> App {
     let mut world = first_leg();
     let at = world.find_place("yhlgrym").unwrap();
     world.party_site = world.place(at).unwrap().find_site("market");
@@ -262,10 +262,72 @@ fn a_fight_begun_dropped_in_is_fought_on_the_ground() {
         .find(|&id| !world.person(id).unwrap().in_party)
         .expect("someone nearby");
     app.world_mut()
+        .resource_mut::<Settings>()
+        .set_fights_live(live);
+    app.world_mut()
         .write_message(crate::game::GameCommand(Command::BeginFight {
             person: foe,
         }));
     app.update();
+    app
+}
+
+/// In real time the player walks and strikes with the world's own keys, and
+/// Space stops it all and lets the camera loose.
+#[test]
+fn a_fight_in_real_time_goes_on_round_the_player_until_it_is_paused() {
+    use crate::render::view3d::skirmish::FreeCamera;
+    use varif_core::combat::live::{Doing, Live};
+    let mut app = fight_at_the_market(true);
+    let live = |app: &App| -> Live {
+        let world = &app.world().resource::<GameWorld>().0;
+        world.fight.as_ref().unwrap().live.clone().expect("live")
+    };
+    let me = |app: &App| {
+        let live = live(app);
+        live.bodies[&live.player.unwrap()]
+    };
+    let hold = |app: &mut App, key: KeyCode, frames: u32| {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        for _ in 0..frames {
+            app.update();
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.clear();
+        }
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(key);
+        keys.clear();
+    };
+    app.update();
+    let began = me(&app).at;
+    hold(&mut app, KeyCode::KeyS, 10);
+    assert!(
+        me(&app).at.distance(began) > 1024,
+        "over a cell in a second"
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    assert!(matches!(me(&app).doing, Doing::Winding { .. }));
+
+    hold(&mut app, KeyCode::Space, 1);
+    let stopped = live(&app);
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(live(&app), stopped);
+    assert_eq!(app.world().resource::<FreeCamera>().share, 1.0);
+    hold(&mut app, KeyCode::Space, 5);
+    assert!(live(&app).tick > stopped.tick);
+    assert_eq!(app.world().resource::<FreeCamera>().share, 0.0);
+}
+
+#[test]
+fn a_fight_by_rounds_begun_dropped_in_is_fought_on_the_ground() {
+    let mut app = fight_at_the_market(false);
     let fight = &app.world().resource::<GameWorld>().0.fight;
     assert!(fight.as_ref().unwrap().fight.grid.origin.is_some());
 

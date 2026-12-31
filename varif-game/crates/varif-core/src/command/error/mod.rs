@@ -329,6 +329,9 @@ pub enum CommandError {
     NoBloodPrice,
     /// There is no fight to play a round of.
     NoFight,
+    /// Those the player would let go still fight, or are not this many cells
+    /// off yet.
+    StillNear(u32),
     /// A plan was given for a fighter not on the party's side.
     NotYourFighter(ActorKey),
     /// No fate is waiting to be chosen for this fighter.
@@ -513,6 +516,7 @@ impl fmt::Display for CommandError {
             error @ (CommandError::PylgrymDead
             | CommandError::InFight
             | CommandError::NoFight
+            | CommandError::StillNear(_)
             | CommandError::NotYourFighter { .. }
             | CommandError::NoFateDue { .. }
             | CommandError::FateNotForAnimals { .. }

@@ -129,6 +129,8 @@ pub enum HudAction {
     Choose(GraphicsChoice),
     /// Change a volume or mute, on the settings page.
     Audio(AudioChoice),
+    /// Fights go in real time, or by rounds.
+    FightsLive(bool),
 }
 
 /// True while the player looks at the map: from inside a town in the 2D view,
@@ -688,7 +690,8 @@ pub(crate) fn perform_actions(
             | HudAction::SlowerWalk
             | HudAction::FasterWalk
             | HudAction::Choose(_)
-            | HudAction::Audio(_) => continue,
+            | HudAction::Audio(_)
+            | HudAction::FightsLive(_) => continue,
             // The 3D view's own.
             HudAction::Stargaze | HudAction::PassHour => continue,
             // On the way, the map and the world take turns.

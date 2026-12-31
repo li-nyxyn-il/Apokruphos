@@ -1,6 +1,7 @@
 //! Turning taps and clicks on the fight panel into commands.
 
 use super::*;
+use crate::game::skirmish::Skirmish;
 
 /// The cell under `point` in a field box centred on `centre` and `size`
 /// across (both in physical pixels), if any.
@@ -41,6 +42,7 @@ pub(super) fn press_fight(
     game: Res<GameWorld>,
     mut screen: ResMut<FightScreen>,
     mut book: ResMut<PlanBook>,
+    mut skirmish: Option<ResMut<Skirmish>>,
     hit_boxes: FightHitBoxes,
     mut commands: MessageWriter<GameCommand>,
 ) {
@@ -71,6 +73,10 @@ pub(super) fn press_fight(
                     && node.contains_point(**transform, point)
             })
             .map(|(button, ..)| *button);
+        if let (Some(FightButton::LetGo), Some(skirmish)) = (pressed, skirmish.as_mut()) {
+            skirmish.call_off();
+            continue;
+        }
         if let Some(button) = pressed {
             press(button, &game.0, &mut screen, &mut book, &mut commands);
             continue;
@@ -173,7 +179,7 @@ pub fn press_command(
         FightButton::Fate(fate) => {
             return fate_due(world).map(|fighter| Command::ChooseFate { fighter, fate });
         }
-        FightButton::Skip | FightButton::Faster => {}
+        FightButton::LetGo | FightButton::Skip | FightButton::Faster => {}
     }
     None
 }

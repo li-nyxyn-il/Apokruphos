@@ -11,7 +11,7 @@
 //! A left click on the world (not on a HUD panel) goes to look, Esc comes
 //! back to the cursor, and C switches either way. The view goes back to the
 //! cursor by itself whenever there is nothing to look round at with the
-//! mouse: the title screen, the map, a conversation, a fight, the journal, the packs,
+//! mouse: the title screen, the map, a conversation, a fight by rounds, the journal, the packs,
 //! an encounter card, the look for a point to mark ([`super::sighting`]), or the window losing focus. On the web the browser lets
 //! go of the pointer on its own Esc, unseen by the game; the view notices the
 //! cursor moving again and follows.
@@ -25,6 +25,7 @@ use super::params::MouseAndKeys;
 use super::star_chart::StarChart;
 use super::stargaze::Stargaze;
 use crate::game::playback::PlaybackQueue;
+use crate::game::skirmish::{is_live, Skirmish};
 use crate::game::travel::OpenPages;
 use crate::game::{GameWorld, Mode};
 use crate::render::hud::{on_panel, BlocksTaps};
@@ -96,7 +97,8 @@ fn may_look(
 ) -> bool {
     let in_world = mode.is_some_and(|mode| !matches!(mode.get(), Mode::Title | Mode::Editor));
     let busy = world.is_some_and(|GameWorld(world)| {
-        world.conversation.is_some() || world.fight.is_some() || world.pylgrym_dead()
+        let by_rounds = world.fight.is_some() && !is_live(world);
+        world.conversation.is_some() || by_rounds || world.pylgrym_dead()
     }) || queue.is_some_and(|queue| queue.0.card().is_some())
         || strategy.is_some_and(|strategy| strategy.open())
         || page_open;
@@ -115,6 +117,16 @@ pub(crate) struct LookGate<'w> {
 }
 
 impl LookGate<'_> {
+    /// Whether the player may talk to someone, use something at hand or
+    /// watch the stars: as [`LookGate::may_look`], and with no fight on.
+    pub fn may_reach(&self) -> bool {
+        self.may_look()
+            && self
+                .world
+                .as_ref()
+                .is_none_or(|world| world.0.fight.is_none())
+    }
+
     pub fn may_look(&self) -> bool {
         // The player points at what they mark.
         !self.sighting.as_ref().is_some_and(|sighting| sighting.0)
@@ -128,12 +140,14 @@ impl LookGate<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn switch_pointer_mode(
     input: MouseAndKeys,
     windows: Query<(&Window, &CursorOptions), With<PrimaryWindow>>,
     panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BlocksTaps>>,
     gate: LookGate,
     (gaze, chart): (Option<Res<Stargaze>>, Option<Res<StarChart>>),
+    skirmish: Option<Res<Skirmish>>,
     mut held: Local<(u32, Option<Vec2>)>,
     mut pointer: ResMut<PointerMode>,
 ) {
@@ -168,8 +182,10 @@ pub(crate) fn switch_pointer_mode(
     let refused = looking && frames > 0 && options.grab_mode == CursorGrabMode::None;
     // On the star chart, a click on a constellation picks it.
     let on_figure = chart.is_some_and(|chart| chart.is_pointed_at());
+    // In a paused fight it picks someone to follow.
+    let paused = skirmish.is_some_and(|skirmish| skirmish.paused);
     let input = LookInput {
-        click_on_world: click && !on_hud && !on_figure,
+        click_on_world: click && !on_hud && !on_figure && !paused,
         // Esc ends a look at the stars first ([`super::stargaze`]).
         escape: pressed(KeyCode::Escape) && !gaze.is_some_and(|gaze| gaze.is_open()),
         switch: pressed(SWITCH_KEY),

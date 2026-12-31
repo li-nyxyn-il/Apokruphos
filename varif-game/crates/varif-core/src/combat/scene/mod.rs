@@ -4,8 +4,8 @@
 
 use super::{
     follow_through, pick_fate, plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent,
-    Combatant, DefeatTable, Fate, Fight, FightGrid, Mount, MountState, Outcome, Plan, Side,
-    SidePlans, Standing, Wound, DEFAULT_MORALE, MAX_MORALE,
+    Combatant, DefeatTable, Fate, Fight, FightGrid, Mount, MountState, Outcome, Plan, ReasonTag,
+    Side, SidePlans, Standing, Wound, DEFAULT_MORALE, MAX_MORALE,
 };
 use crate::captivity::CaptorKind;
 use crate::character::{Item, ItemType};
@@ -21,7 +21,9 @@ use crate::world::{TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod live;
 mod outcome;
+pub use live::Stands;
 
 /// Game seconds in a round: 6 sub-steps of 1 second (Decided, 8 Dec 2026).
 pub const ROUND_SECONDS: u32 = 6;
@@ -114,6 +116,14 @@ pub struct ActiveFight {
     /// around it, or could not be ([`World::lay_fight_on_ground`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub party_stood: Option<crate::space::WorldCell>,
+    /// Where the animals that roamed the ground stood when they came to the
+    /// fight.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mobs_stood: Vec<crate::space::WorldCell>,
+    /// The ground's side of a fight in real time ([`super::live`]). `None`
+    /// for one fought by rounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<super::live::Live>,
 }
 
 impl ActiveFight {
@@ -198,6 +208,8 @@ impl World {
             haunters: BTreeMap::new(),
             roamed_from: None,
             party_stood: None,
+            mobs_stood: Vec::new(),
+            live: None,
         });
         self.time_mode = TimeMode::TurnBased;
         Ok(vec![Event::FightBegan { fight: id, cause }])

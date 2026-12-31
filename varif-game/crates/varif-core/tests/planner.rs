@@ -437,6 +437,7 @@ fn hits_and_fallen_allies_cost_morale() {
             hit: true,
             damage: 30,
             struck: Struck::Health,
+            contact: Default::default(),
         },
         CombatEvent::Downed { actor: C },
     ];
@@ -485,6 +486,7 @@ fn a_quiet_fight_costs_heart_unless_one_holds_a_post() {
         hit: true,
         damage: 3,
         struck: Struck::Health,
+        contact: Default::default(),
     };
     f.ai.observe(&still, &still, &[hit]);
     assert_eq!(f.ai.quiet, 0);

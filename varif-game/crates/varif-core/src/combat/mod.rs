@@ -47,6 +47,7 @@ mod fighter;
 mod grid;
 mod haunt;
 mod key;
+pub mod live;
 mod order;
 mod planner;
 mod resolve;
@@ -56,7 +57,7 @@ mod tactics;
 mod wild;
 mod wound;
 
-pub use event::{CombatEvent, Outcome, RiteHalf, Struck, WhiffReason};
+pub use event::{CombatEvent, Contact, Outcome, RiteHalf, Struck, WhiffReason};
 pub use fate::{
     accepts_yield, pick_fate, DefeatTable, Fate, FateRule, ACCEPT_BELOW_AGGRESSION,
     ACCEPT_LETHAL_PCT, DEFAULT_FATE_PCT, D_ACCEPT,
@@ -93,7 +94,8 @@ pub use resolve::{
 };
 pub(crate) use scene::winner_person;
 pub use scene::{
-    ActiveFight, FightCause, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT, SCENE_WIDTH,
+    ActiveFight, FightCause, Stands, FOES, MAX_AUTO_ROUNDS, ROUND_SECONDS, SCENE_HEIGHT,
+    SCENE_WIDTH,
 };
 pub use sim::{
     bench_fight, play_planned_round, sim_fight, simulate, simulate_all, SimTally, SIM_ARCHETYPES,
