@@ -10,7 +10,7 @@ EncounterTable(
     biome: "koloudian_desert",
     wild_chance: Some(15),
     // PLACEHOLDER: the high and the dry country keeps little game.
-    game_chance: Some(15),
+    game_chance: Some(6),
     entries: [
         (mob: "jackalope", weight: 30),
         (mob: "coyote", weight: 24),

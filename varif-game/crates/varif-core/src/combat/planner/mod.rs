@@ -149,8 +149,8 @@ pub enum Archetype {
     PackHunter,
     /// A skittish animal: runs from the start and never turns (C5).
     Skittish,
-    /// A passive or hunted animal: keeps away until it is hurt, then
-    /// fights as a [`Archetype::Beast`] (C5).
+    /// A passive or hunted animal: keeps away until it is hurt, then turns
+    /// on whoever hurt it as [`Archetype::Provoked`] (C5).
     Avoider,
     /// A bound being: holds its place and never breaks (C5).
     Anchor,
@@ -158,6 +158,9 @@ pub enum Archetype {
     /// resilience, fears only rites and wards, and a plain wraith withdraws
     /// at daylight. Spirits never yield.
     Wraith,
+    /// An animal that ran and was hurt: it fights to the end and never runs
+    /// again (Casimir, 31 Dec 2026).
+    Provoked,
 }
 
 /// Whom an archetype goes for.
@@ -407,7 +410,7 @@ impl Difficulty {
 }
 
 impl Archetype {
-    pub const ALL: [Archetype; 9] = [
+    pub const ALL: [Archetype; 10] = [
         Archetype::Brawler,
         Archetype::Raider,
         Archetype::Guard,
@@ -417,6 +420,7 @@ impl Archetype {
         Archetype::Avoider,
         Archetype::Anchor,
         Archetype::Wraith,
+        Archetype::Provoked,
     ];
 
     /// The archetype's numbers from the built-in archetypes file, before
@@ -594,6 +598,20 @@ impl AiMemory {
         }
     }
 
+    /// `me` has been hurt: one that ran until then stops running and fights
+    /// (C5). Whether it was such a one.
+    pub(in crate::combat) fn provoke(&mut self, me: &Combatant) -> bool {
+        let mut profile = self.profile(me);
+        let Some(turned) = self.def(profile.archetype).provoked else {
+            return false;
+        };
+        profile.archetype = turned;
+        self.profiles.insert(me.key, profile);
+        self.broken.remove(&me.key);
+        self.calm.remove(&me.key);
+        true
+    }
+
     /// Updates morale and rallying from a played round. `before` is the
     /// fight at the start of the round, `after` at its end.
     pub fn observe(&mut self, before: &Fight, after: &Fight, events: &[CombatEvent]) {
@@ -650,15 +668,8 @@ impl AiMemory {
         self.unaware.clear();
         // A fighter that runs until hurt turns once it is (C5).
         for target in dealt.keys() {
-            let Some(f) = after.fighter(*target).filter(|f| f.is_up()) else {
-                continue;
-            };
-            let mut profile = self.profile(f);
-            if let Some(turned) = self.def(profile.archetype).provoked {
-                profile.archetype = turned;
-                self.profiles.insert(f.key, profile);
-                self.broken.remove(&f.key);
-                self.calm.remove(&f.key);
+            if let Some(f) = after.fighter(*target).filter(|f| f.is_up()) {
+                self.provoke(f);
             }
         }
         let window = usize::from(self.difficulty.habit_window);

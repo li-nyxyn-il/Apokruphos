@@ -14,9 +14,9 @@ EncounterTable(
     // PLACEHOLDER: how often a square of about a kilometre holds a great
     // herd, and how many are in it (Casimir, 30 Dec 2026).
     herds: [
-        (mob: "bison", chance: 45, size: (200, 600)),
-        (mob: "pronghorn", chance: 18, size: (40, 120)),
-        (mob: "wild_ox", chance: 12, size: (30, 90)),
+        (mob: "bison", chance: 6, size: (100, 300)),
+        (mob: "pronghorn", chance: 2, size: (20, 60)),
+        (mob: "wild_ox", chance: 2, size: (15, 45)),
     ],
     entries: [
         (mob: "pronghorn", weight: 22),

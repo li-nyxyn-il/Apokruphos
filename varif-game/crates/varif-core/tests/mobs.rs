@@ -180,7 +180,7 @@ fn an_avoider_turns_on_the_one_who_hurt_it() {
     }];
     let mut ai = fight.ai.clone();
     ai.observe(&fight, &after, &events);
-    assert_eq!(ai.profiles[&a].archetype, Archetype::Beast);
+    assert_eq!(ai.profiles[&a].archetype, Archetype::Provoked);
     assert!(!ai.broken.contains(&a), "hurt, it stops running");
 }
 

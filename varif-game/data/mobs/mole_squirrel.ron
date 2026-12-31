@@ -8,7 +8,7 @@ MobDef(
     family: SmallGame,
     temperament: Skittish,
     group: (2, 5),
-    herd: Some((3, 9)),
+    herd: Some((2, 5)),
     threat: 0,
     health: 3,
     damage: (1, 1),

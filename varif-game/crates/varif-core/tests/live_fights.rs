@@ -395,6 +395,89 @@ fn whoever_runs_stays_in_the_fight_until_let_go() {
     assert_eq!(fight.fighters[&ActorKey(10)].standing, Standing::Fled);
 }
 
+/// Casimir, 31 Dec 2026: a bison may run, but once it is hit it turns and
+/// attacks, and does not run again. The rest of the herd goes on running.
+#[test]
+fn a_hunted_animal_turns_on_whoever_hits_it_and_never_runs_again() {
+    let (mut fight, mut live) = against(
+        11,
+        &[
+            (Archetype::Avoider, cell(1, 0)),
+            (Archetype::Avoider, cell(12, 0)),
+        ],
+    );
+    let (hit, other) = (ActorKey(10), ActorKey(11));
+    let foe = fight.fighters.get_mut(&hit).unwrap();
+    (foe.max_health, foe.health) = (400, 400);
+    let hunter = fight.fighters.get_mut(&PLAYER).unwrap();
+    (hunter.max_health, hunter.health) = (400, 400);
+    let ground = Field::default();
+    let full = fight.fighters[&hit].health;
+    let mut ticks = 0;
+    while fight.fighters[&hit].health == full {
+        swing(&mut fight, &mut live, &ground, 1);
+        // It keeps close enough to be hit.
+        if fight.fighters[&hit].health == full {
+            live.bodies.get_mut(&hit).unwrap().at = cell(1, 0);
+        }
+        ticks += 1;
+        assert!(ticks < 2_000, "never hit");
+    }
+    assert!(!fight.ai.broken.contains(&hit), "it turns at once");
+    assert_eq!(
+        fight.ai.profiles[&hit].archetype,
+        Archetype::Provoked,
+        "and means it"
+    );
+    // It comes at the hunter and strikes, and stays when badly hurt.
+    fight.fighters.get_mut(&hit).unwrap().health = 40;
+    let before = fight.fighters[&PLAYER].health;
+    let still = hand(cell(0, 0), Way::EAST);
+    for _ in 0..600 {
+        live.tick(&mut fight, &ground, Some(&still));
+        assert!(!fight.ai.broken.contains(&hit), "it never runs again");
+    }
+    assert!(
+        fight.fighters[&PLAYER].health < before,
+        "it hurts the hunter"
+    );
+    assert!(fight.ai.broken.contains(&other), "the others run");
+}
+
+/// It goes for the one who hit it, past someone of theirs who stands nearer.
+#[test]
+fn a_hurt_animal_goes_past_others_to_get_at_whoever_hit_it() {
+    let (mut fight, mut live) = against(
+        11,
+        &[
+            (Archetype::Avoider, cell(1, 0)),
+            (Archetype::Anchor, cell(2, 1)),
+        ],
+    );
+    let (hit, friend) = (ActorKey(10), ActorKey(11));
+    fight.fighters.get_mut(&friend).unwrap().side = Side::PARTY;
+    // The friend only guards.
+    fight.ai.broken.insert(friend);
+    for fighter in fight.fighters.values_mut() {
+        (fighter.max_health, fighter.health) = (400, 400);
+    }
+    let ground = Field::default();
+    for ticks in 0.. {
+        assert!(ticks < 2_000, "never hit");
+        live.bodies.get_mut(&hit).unwrap().at = cell(1, 0);
+        swing(&mut fight, &mut live, &ground, 1);
+        if fight.fighters[&hit].health < 400 {
+            break;
+        }
+    }
+    let away = hand(cell(-6, 0), Way::EAST);
+    for _ in 0..400 {
+        live.tick(&mut fight, &ground, Some(&away));
+    }
+    assert!(fight.fighters[&PLAYER].health < 400, "it went for them");
+    assert_eq!(fight.fighters[&friend].health, 400);
+}
+
 #[test]
 fn the_party_is_away_once_everyone_after_it_is_far_behind() {
     let (mut fight, mut live) = against(5, &[(Archetype::Brawler, cell(6, 0))]);
