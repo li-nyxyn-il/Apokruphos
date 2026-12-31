@@ -29,6 +29,7 @@
 
 use crate::edits::TerrainEdits;
 use crate::knowledge::MapCell;
+use crate::landforms::Landforms;
 use crate::packed_heights::unpack;
 use crate::space::{WorldCell, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH};
 use crate::water::{Water, WaterData};
@@ -53,6 +54,8 @@ pub const BIOME_SIDECAR: &str = "biome.ron";
 pub const BIOME_TABLE: &str = "biome_table.ron";
 /// The overlay map, which a maps folder may leave out.
 pub const OVERLAY_PNG: &str = "overlay.png";
+/// The landforms file's name in the maps folder, where there is one.
+pub const LANDFORMS: &str = "landforms.ron";
 
 /// What is wrong with a map, its sidecar or the biome table.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,6 +103,8 @@ pub enum MapError {
     /// The biome table has a bad colour, or two biomes or two overlays share
     /// a key or colour.
     BadTable { message: String },
+    /// The landforms file cannot be read, or a gorge or butte in it is wrong.
+    BadLandforms { message: String },
     /// The height and biome maps are not on the same grid.
     GridsDiffer { height: MapGrid, biome: MapGrid },
     /// The overlay map is not the size of the biome map.
@@ -158,6 +163,7 @@ impl fmt::Display for MapError {
             ),
             MapError::BadHeightSidecar { file, message } => write!(f, "{file}: {message}"),
             MapError::BadTable { message } => write!(f, "{BIOME_TABLE}: {message}"),
+            MapError::BadLandforms { message } => write!(f, "{LANDFORMS}: {message}"),
             MapError::GridsDiffer { height, biome } => write!(
                 f,
                 "the height and biome maps must be on the same grid, but the height map is {height} and the biome map is {biome}"
@@ -709,6 +715,9 @@ pub struct WorldMaps {
     /// Rivers and lakes, from the world file. Empty unless
     /// [`WorldMaps::with_water`] adds some, and none change nothing.
     pub water: Water,
+    /// Gorges and buttes, too fine for the height map. Empty unless
+    /// [`WorldMaps::with_landforms`] adds some, and none change nothing.
+    pub landforms: Landforms,
 }
 
 impl WorldMaps {
@@ -747,6 +756,7 @@ impl WorldMaps {
             overlay: None,
             edits: TerrainEdits::new(),
             water: Water::default(),
+            landforms: Landforms::default(),
         })
     }
 
@@ -771,8 +781,19 @@ impl WorldMaps {
         self
     }
 
+    /// These maps with the gorges and buttes of a landforms file on them, or
+    /// with none.
+    pub fn with_landforms(mut self, text: Option<&str>) -> Result<WorldMaps, MapError> {
+        self.landforms = text
+            .map(Landforms::from_text)
+            .transpose()
+            .map_err(|message| MapError::BadLandforms { message })?
+            .unwrap_or_default();
+        Ok(self)
+    }
+
     /// Reads the five files of a maps folder, such as `data/world/maps`, and
-    /// its overlay map if it has one.
+    /// its overlay map and landforms if it has them.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read(dir: &std::path::Path) -> Result<WorldMaps, MapError> {
         let bytes = |name: &str| {
@@ -799,6 +820,13 @@ impl WorldMaps {
         .with_overlay(
             match dir.join(OVERLAY_PNG).exists() {
                 true => Some(bytes(OVERLAY_PNG)?),
+                false => None,
+            }
+            .as_deref(),
+        )?
+        .with_landforms(
+            match dir.join(LANDFORMS).exists() {
+                true => Some(text(LANDFORMS)?),
                 false => None,
             }
             .as_deref(),

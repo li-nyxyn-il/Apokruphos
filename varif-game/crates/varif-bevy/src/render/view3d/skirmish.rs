@@ -483,6 +483,19 @@ struct Shape {
     tall: f32,
 }
 
+/// What fighters hold, as it is drawn.
+type HeldParts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut HeldShape,
+        &'static mut Mesh3d,
+        &'static mut Transform,
+        &'static mut Visibility,
+    ),
+    Without<ArrowShape>,
+>;
+
 /// The shapes made so far, by whose they are.
 #[derive(Default)]
 pub(crate) struct Shapes {
@@ -494,6 +507,11 @@ pub(crate) struct Shapes {
 }
 
 impl Shapes {
+    fn held(&mut self, kind: Held, palette: &Palette, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
+        let made = || meshes.add(kind.mesh(palette));
+        self.held.entry(kind).or_insert_with(made).clone()
+    }
+
     fn body(
         &mut self,
         side: Side,
@@ -567,7 +585,7 @@ pub(crate) fn draw_the_fight(
     mut meshes: ResMut<Assets<Mesh>>,
     mut shapes: Local<Shapes>,
     mut fighters: FighterParts,
-    mut held: Query<(&HeldShape, &mut Transform, &mut Visibility), Without<ArrowShape>>,
+    mut held: HeldParts,
     mut horses: Query<(&HorseShape, &mut Visibility), (Without<HeldShape>, Without<FighterShape>)>,
     arrows: Query<Entity, With<ArrowShape>>,
 ) {
@@ -676,10 +694,16 @@ pub(crate) fn draw_the_fight(
         };
         shown.set_if_neq(seen);
     }
-    for (HeldShape(key, held), mut transform, mut shown) in &mut held {
+    for (mut shape, mut mesh, mut transform, mut shown) in &mut held {
+        let key = &shape.0;
         let (Some(fighter), Some(body)) = (active.fight.fighter(*key), live.bodies.get(key)) else {
             continue;
         };
+        // They may take up another weapon as the fight goes on.
+        let kind = Held::of(fighter, body).unwrap_or(shape.1);
+        if kind != shape.1 {
+            mesh.0 = shapes.held(kind, &ground.palette, &mut meshes);
+        }
         let eyes = first_person && live.player == Some(*key);
         let doing = if fighter.is_up() {
             body.doing
@@ -687,7 +711,7 @@ pub(crate) fn draw_the_fight(
             Doing::Ready
         };
         let share = if body.keeps_drawn() { 1.0 } else { share };
-        transform.set_if_neq(pose_of(*held, doing, share, eyes));
+        transform.set_if_neq(pose_of(kind, doing, share, eyes));
         // The player sees it in first person, though not themselves.
         // Their hands are full with someone in them.
         let away = live.player == Some(*key) && arms_of(live, share) > 0.0;
@@ -696,6 +720,9 @@ pub(crate) fn draw_the_fight(
         } else {
             Visibility::Visible
         });
+        if kind != shape.1 {
+            shape.1 = kind;
+        }
     }
     for (HorseShape(key), mut shown) in &mut horses {
         let rides = |f: &Combatant| f.ridden().is_some();
@@ -722,13 +749,8 @@ pub(crate) fn draw_the_fight(
         } else {
             PERSON_ID_BASE + n as u16
         };
-        let holds = Held::of(fighter, body).map(|kind| {
-            let mesh = shapes
-                .held
-                .entry(kind)
-                .or_insert_with(|| meshes.add(kind.mesh(&ground.palette)));
-            (kind, mesh.clone())
-        });
+        let holds = Held::of(fighter, body)
+            .map(|kind| (kind, shapes.held(kind, &ground.palette, &mut meshes)));
         let horse = fighter.mount.as_ref().map(|_| {
             let kind = mount_under(active, world, key);
             let mesh = shapes.mounts.mesh(kind, &ground.palette, &mut meshes);

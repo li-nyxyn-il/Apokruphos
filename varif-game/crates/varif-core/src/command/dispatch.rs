@@ -14,6 +14,10 @@ impl World {
             return Err(CommandError::PylgrymDead);
         }
         if self.fight.is_some() {
+            let hands = matches!(command, Command::Equip { .. } | Command::Unequip { .. });
+            if hands && self.fight_goes_on_live() {
+                return self.change_hands(command);
+            }
             let open = match command {
                 Command::SubmitPlans { .. } | Command::AutoResolve => !self.fights_live(),
                 Command::ChooseFate { .. } | Command::PayBloodPrice => true,

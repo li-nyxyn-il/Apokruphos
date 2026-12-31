@@ -23,7 +23,11 @@
 //!   (stairs, a switchback), `.` otherwise.
 //!
 //! A grid also says how it sits on the generated ground (C2 step 31,
-//! [`StampMode`]): terraced, the default, or draped.
+//! [`StampMode`]). Every real town is a region of the world's own ground
+//! ([`StampMode::Ground`]): its `height` layer is only a copy of the ground
+//! there, taken with [`TownGrid::with_ground`], for the rules that read a
+//! town without the maps. There, `=` in the walkable layer is a river or lake
+//! of the world's, copied the same way.
 //!
 //! Two next-door cells (sharing an edge) join when both are walkable and
 //! their heights differ by at most one step, or when either is a ramp. A
@@ -56,6 +60,10 @@ pub enum StampMode {
     /// a butte or a slope comes from the height map and the grid adds its
     /// streets, stairs, terraces and walls (hill towns such as Atzhaim).
     Draped,
+    /// The town is a region of the world and stands on the world's own
+    /// ground, terrain edits, rivers and all (Casimir, 31 Dec 2026). The
+    /// grid's heights are a copy of it.
+    Ground,
 }
 
 impl StampMode {
@@ -64,6 +72,10 @@ impl StampMode {
         *self == StampMode::Terraced
     }
 }
+
+/// The walkable layer's mark for a river or lake of the world's that runs
+/// through the town, as [`TownGrid::with_ground`] copies it.
+const WORLD_WATER: u8 = b'=';
 
 /// What one cell of a town grid's walkable layer is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,7 +97,7 @@ impl TownCell {
             b'.' => TownCell::Paved,
             b',' => TownCell::Country,
             b';' => TownCell::Field,
-            b'~' => TownCell::Water,
+            b'~' | WORLD_WATER => TownCell::Water,
             _ => TownCell::Blocked,
         }
     }
@@ -111,7 +123,7 @@ pub struct Building {
 }
 
 /// The height one character of a height row stands for, if it is one.
-fn char_height(b: u8) -> Option<i16> {
+pub(crate) fn char_height(b: u8) -> Option<i16> {
     let from = |first: u8, height: i16| Some(height + i16::from(b - first));
     match b {
         b'0'..=b'9' => from(b'0', 0),
@@ -123,7 +135,7 @@ fn char_height(b: u8) -> Option<i16> {
 }
 
 /// The character [`char_height`] reads as `height`, if there is one.
-fn height_char(height: i16) -> Option<char> {
+pub(crate) fn height_char(height: i16) -> Option<char> {
     let from = |first: u8, up: i16| Some(char::from(first + up as u8));
     match height {
         0..=9 => from(b'0', height),
@@ -311,11 +323,21 @@ pub struct TownGrid {
     /// when it is not the default, terraced.
     #[serde(default, skip_serializing_if = "StampMode::is_terraced")]
     pub stamp: StampMode,
+    /// The height the grid's heights are counted from, in steps above sea
+    /// level, for a town on the world's own ground ([`StampMode::Ground`]):
+    /// a cell stands at `base` and its height together. Written only when
+    /// set.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub base: i16,
     /// Where a cliff cuts the town in two: cells at this height or above
     /// are at its top, and the rest at its foot. People climb it. Horses,
     /// oxen and wagons can't ([`crate::stable`]). Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cliff: Option<i16>,
+}
+
+fn is_zero(steps: &i16) -> bool {
+    *steps == 0
 }
 
 /// One side of the cliff that cuts a town in two.
@@ -332,6 +354,32 @@ impl TownGrid {
             true => CliffSide::Top,
             false => CliffSide::Foot,
         })
+    }
+
+    /// The grid with its copy of the ground taken again. `ground` gives a
+    /// world cell's height in steps above sea level, and whether a river or
+    /// lake of the world's is on it. A grid that is not on the world's own
+    /// ground ([`StampMode::Ground`]) is given back as it is.
+    pub fn with_ground(&self, ground: impl Fn(WorldCell) -> (i16, bool)) -> TownGrid {
+        let mut grid = self.clone();
+        if self.stamp != StampMode::Ground {
+            return grid;
+        }
+        let width = self.width();
+        for (y, (heights, marks)) in (0..).zip(grid.height.iter_mut().zip(&mut grid.walkable)) {
+            let cells = (0..width).map(|x| ground(self.world_cell((x, y))));
+            let (steps, wet): (Vec<i16>, Vec<bool>) = cells
+                .map(|(height, wet)| (height.saturating_sub(self.base), wet))
+                .unzip();
+            *heights = write_height_row(&steps);
+            let copied = marks.bytes().zip(wet).map(|(mark, wet)| match mark {
+                b'.' | b',' | b';' if wet => WORLD_WATER,
+                WORLD_WATER if !wet => b',',
+                mark => mark,
+            });
+            *marks = copied.map(char::from).collect();
+        }
+        grid
     }
 
     /// The world cell of the grid's cell `(0, 0)`: its `origin`.
@@ -517,7 +565,7 @@ pub(crate) fn check_town(grid: &TownGrid, place: &Place) -> Result<TownGrid, Dat
             "the building '{mark}' is not marked by a letter"
         )));
     }
-    let marks: String = ".,;#~+"
+    let marks: String = ".,;#~+="
         .chars()
         .chain(grid.buildings.keys().copied())
         .collect();

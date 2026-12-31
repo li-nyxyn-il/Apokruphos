@@ -53,6 +53,7 @@ pub mod ids;
 pub mod interpret;
 pub mod journal;
 pub mod knowledge;
+pub mod landforms;
 pub mod law;
 pub mod layout;
 pub mod library;
@@ -216,6 +217,7 @@ pub use ids::{PersonId, PlaceId, SiteId};
 pub use interpret::{Understanding, TALK_LEVEL};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
+pub use landforms::Landforms;
 pub use law::{LawChoice, Sentence, Stop, StopStage};
 pub use library::{
     scholar_needs, text_book, Library, ScholarSteps, Text, TextBook, TextId, SCHOLAR_ATTITUDE,
@@ -308,7 +310,7 @@ pub use space::{
 };
 pub use stable::{Missing, Spot, Wagon, PULLEY_LOAD, WAGON_OXEN, WAGON_STANDS_MINUTES};
 pub use stamp::{
-    generate_chunk_stamped, stamp_problems, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
+    generate_chunk_stamped, stamp_problems, towns_on_ground, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
     CHECK_SEEDS,
 };
 pub use standing_camp::{CampLeg, CampStores, Coming, Split, StandingCamp, Standpoint, CAMP_REACH};

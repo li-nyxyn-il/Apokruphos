@@ -266,9 +266,17 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
     }
 
+    /// The slice roads the tool may lay: not one whose line on the ground is
+    /// drawn by hand, as the low road's is through its gorge.
     fn slice() -> Vec<(String, String)> {
+        let roads = committed_roads();
+        let by_hand = |a: &str, b: &str| {
+            let road = roads.iter().find(|r| r.from == a && r.to == b);
+            road.is_some_and(|r| !r.line.is_empty())
+        };
         SLICE_ROADS
             .iter()
+            .filter(|(a, b)| !by_hand(a, b))
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
     }

@@ -148,9 +148,11 @@ pub(super) fn through(doing: Doing, share: f32) -> (f32, f32, f32) {
             let back = ((done - 0.33) / 0.67).clamp(0.0, 1.0);
             (1.0, (done / 0.33).min(1.0), back)
         }
-        Doing::Ready | Doing::Guarding | Doing::Grabbing { .. } | Doing::Speaking { .. } => {
-            (0.0, 0.0, 0.0)
-        }
+        Doing::Ready
+        | Doing::Guarding
+        | Doing::Changing { .. }
+        | Doing::Grabbing { .. }
+        | Doing::Speaking { .. } => (0.0, 0.0, 0.0),
     }
 }
 
@@ -197,6 +199,12 @@ pub fn pose_of(held: Held, doing: Doing, share: f32, first_person: bool) -> Tran
     let (at, rotation) = match doing {
         Doing::Guarding => guard,
         Doing::Ready | Doing::Grabbing { .. } => rest,
+        // Drawn up from the hip.
+        Doing::Changing { left, of } => {
+            let hip = (Vec3::new(rest.0.x, hand.y - 0.9, 0.1), lean(-0.6));
+            let done = ((of - left) as f32 + share) / of.max(1) as f32;
+            between(hip, rest, done.min(1.0))
+        }
         // Held up before them while they speak.
         Doing::Speaking { .. } => (Vec3::new(0.1, hand.y + 0.25, -0.55), Quat::IDENTITY),
         Doing::Winding { .. } => between(rest, drawn, wound * (2.0 - wound)),

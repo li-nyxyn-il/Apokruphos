@@ -55,6 +55,7 @@ fn neighbours_join_when_the_step_is_one_or_a_ramp_bridges_it() {
         notes: String::new(),
         buildings: Default::default(),
         stamp: Default::default(),
+        base: 0,
         cliff: None,
     };
     assert!(grid.connects((0, 0), (1, 0)), "a step of one is a slope");

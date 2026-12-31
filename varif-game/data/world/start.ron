@@ -18,7 +18,10 @@
     year: 192,
     month: 1,
     day: 1,
-    // Change the seed to get a different run of road encounters.
+    // Change the seed to get a different run of road encounters. The small
+    // rises of the ground come from it too, so the towns' ground and the
+    // terrain edits fit this seed: after changing it, look at the towns and
+    // run `varif town-ground`.
     seed: 192,
     party_at: "sthepenhall",
 )

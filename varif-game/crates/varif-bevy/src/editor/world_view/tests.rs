@@ -218,6 +218,7 @@ fn the_brush_works_on_the_ground_under_the_pointer() {
                     &mut opened.terrain,
                     &mut opened.world,
                     status,
+                    &mut Vec::new(),
                 );
             });
         });
@@ -392,7 +393,8 @@ fn rivers_and_lakes_are_drawn_on_the_ground() {
     let wet = |opened: &Opened, cell| varif_core::is_water(cell, &session(opened).ground().maps);
     assert!(wet(&opened, source) && wet(&opened, mouth));
     let middle = {
-        let course = &opened.world.doc.world().water.rivers[0].course;
+        // After the rivers the world already has.
+        let course = &opened.world.doc.world().water.rivers.last().unwrap().course;
         course[course.len() / 2]
     };
 
@@ -402,7 +404,7 @@ fn rivers_and_lakes_are_drawn_on_the_ground() {
     click_water(&mut opened, middle.cell, false);
     assert_ne!(settle_water(&mut opened), river);
     let rivers = opened.world.doc.world().water.rivers.clone();
-    let end = rivers[1].course.last().unwrap();
+    let end = rivers.last().unwrap().course.last().unwrap();
     assert!((middle.level - 1..=middle.level).contains(&end.level));
 
     // A shore of three corners, closed on the first.
@@ -427,4 +429,94 @@ fn rivers_and_lakes_are_drawn_on_the_ground() {
     };
     session.follow(&before);
     assert!(!wet(&opened, source) && !wet(&opened, within));
+}
+
+/// Runs the Towns tool with the session open.
+fn with_towns<T>(
+    opened: &mut Opened,
+    run: impl FnOnce(&mut towns::TownTool, &mut WorldMode, &Session, &mut String) -> T,
+) -> (T, String) {
+    let mut status = String::new();
+    let Some(Ok(session)) = &mut opened.terrain.session else {
+        panic!("the session is open");
+    };
+    session.follow(opened.world.doc.world());
+    let (tool, world) = (&mut opened.view.towns, &mut opened.world);
+    (run(tool, world, session, &mut status), status)
+}
+
+fn click_town(opened: &mut Opened, cell: WorldCell) -> String {
+    with_towns(opened, |tool, world, session, status| {
+        tool.click(cell_point(cell), cell, 1.0, world, session, status)
+    })
+    .1
+}
+
+/// A town is founded in the open, a house, a street and a wall go up in it,
+/// and it is saved on the world's own ground. Each is one step to undo.
+#[test]
+fn a_town_is_founded_and_built_where_it_stands() {
+    let mut opened = opened();
+    let before = opened.world.doc.world().clone();
+    let falls = before.towns.iter().find(|t| t.place == "falls").unwrap();
+    let here = falls.origin_cell().offset(-400, 0);
+    assert!(varif_core::ground_height(0, here, &session(&opened).ground().maps) > 0);
+
+    // Every place in the world can have a town, with a cell for each site.
+    for place in &before.places {
+        let grid = crate::editor::town_build::founded(place, here).unwrap();
+        assert_eq!(grid.sites.len(), place.sites.len());
+        let cells: std::collections::BTreeSet<_> = grid.sites.values().collect();
+        assert_eq!(cells.len(), place.sites.len());
+    }
+
+    // Not on top of another town.
+    opened.view.towns.found_new("Overlap");
+    let words = click_town(&mut opened, falls.origin_cell());
+    assert!(words.contains("runs into the town of falls"), "{words}");
+    assert_eq!(*opened.world.doc.world(), before);
+
+    opened.view.towns.found_new("Thornmere Ford");
+    let words = click_town(&mut opened, here);
+    assert!(words.starts_with("Founded Thornmere Ford."), "{words}");
+    let town = |opened: &Opened| opened.world.doc.world().towns.last().unwrap().clone();
+    assert_eq!(town(&opened).place, "thornmere-ford");
+    assert_eq!(town(&opened).stamp, varif_core::StampMode::Ground);
+
+    opened.view.towns.build("Ford Inn", (6, 8));
+    let words = click_town(&mut opened, here);
+    assert!(words.starts_with("Put up Ford Inn."), "{words}");
+    let (cells, what) = crate::editor::town_build::building_on(&town(&opened), here).unwrap();
+    assert_eq!((cells.len(), &*what.label), (48, "Ford Inn"));
+
+    // A wall across the street stops at the house, and not at nothing.
+    let along = here.offset(-20, 12);
+    opened.view.towns.draw_wall();
+    for cell in [along, along.offset(40, 0)] {
+        click_town(&mut opened, cell);
+    }
+    with_towns(&mut opened, |tool, world, session, status| {
+        tool.finish(world, session, status)
+    });
+    let grid = town(&opened);
+    let mid = (here.x - grid.origin.0) as u32;
+    assert!(!grid.walkable(mid, (along.y - grid.origin.1) as u32));
+
+    // Saved, its copy of the ground is the ground.
+    let dir = opened.world.dir.clone().unwrap();
+    let ground = session(&opened).saved_ground(opened.world.doc.world());
+    opened
+        .world
+        .doc
+        .save(&dir, Some(&ground), None, &[])
+        .unwrap();
+    let read = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
+    let saved = read.towns.last().unwrap();
+    let corner = saved.base + saved.height_at(5, 5).unwrap();
+    assert_eq!(corner, ground(saved.world_cell((5, 5))).0);
+
+    for _ in 0..3 {
+        assert!(opened.world.doc.undo().unwrap());
+    }
+    assert_eq!(*opened.world.doc.world(), before);
 }
