@@ -29,7 +29,7 @@ use crate::chunk::{natural_coarse, natural_ground};
 use crate::data::WorldFile;
 use crate::knowledge::MapCell;
 use crate::edits::height_base;
-use crate::maps::{WorldMaps, HEIGHT_PNG};
+use crate::maps::{WorldMaps, HEIGHT_PNG, LANDFORMS};
 use crate::rng::{derive, DOMAIN_GROUND};
 use crate::space::WorldCell;
 use crate::streams::{
@@ -78,7 +78,7 @@ pub struct Found {
 /// [`Streams::base`].
 pub fn survey_base(dir: &std::path::Path) -> std::io::Result<String> {
     let mut bytes = std::fs::read(dir.join(HEIGHT_PNG))?;
-    let landforms = dir.join("landforms.ron");
+    let landforms = dir.join(LANDFORMS);
     if landforms.exists() {
         bytes.extend(std::fs::read(landforms)?);
     }

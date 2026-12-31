@@ -30,6 +30,7 @@
 use crate::data::WorldFile;
 use crate::edits::TerrainEdits;
 use crate::knowledge::MapCell;
+use crate::landforms::Landforms;
 use crate::packed_heights::unpack;
 use crate::space::{WorldCell, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH};
 use crate::streams::{KeepClear, Streams};
@@ -58,6 +59,8 @@ pub const OVERLAY_PNG: &str = "overlay.png";
 /// The streams `varif survey-water` worked out from the height map, which a
 /// maps folder may leave out.
 pub const STREAMS_FILE: &str = "streams.bin";
+/// The landforms file's name in the maps folder, where there is one.
+pub const LANDFORMS: &str = "landforms.ron";
 
 /// What is wrong with a map, its sidecar or the biome table.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +110,8 @@ pub enum MapError {
     /// The biome table has a bad colour, or two biomes or two overlays share
     /// a key or colour.
     BadTable { message: String },
+    /// The landforms file cannot be read, or a gorge or butte in it is wrong.
+    BadLandforms { message: String },
     /// The height and biome maps are not on the same grid.
     GridsDiffer { height: MapGrid, biome: MapGrid },
     /// The overlay map is not the size of the biome map.
@@ -166,6 +171,7 @@ impl fmt::Display for MapError {
             ),
             MapError::BadHeightSidecar { file, message } => write!(f, "{file}: {message}"),
             MapError::BadTable { message } => write!(f, "{BIOME_TABLE}: {message}"),
+            MapError::BadLandforms { message } => write!(f, "{LANDFORMS}: {message}"),
             MapError::GridsDiffer { height, biome } => write!(
                 f,
                 "the height and biome maps must be on the same grid, but the height map is {height} and the biome map is {biome}"
@@ -724,6 +730,9 @@ pub struct WorldMaps {
     /// The streams, rivers and ponds worked out from the height map
     /// ([`crate::streams`]), where the maps folder has them.
     pub streams: Streams,
+    /// Gorges and buttes, too fine for the height map. Empty unless
+    /// [`WorldMaps::with_landforms`] adds some, and none change nothing.
+    pub landforms: Landforms,
 }
 
 impl WorldMaps {
@@ -763,6 +772,7 @@ impl WorldMaps {
             edits: TerrainEdits::new(),
             water: Water::default(),
             streams: Streams::default(),
+            landforms: Landforms::default(),
         })
     }
 
@@ -811,6 +821,17 @@ impl WorldMaps {
         Ok(self)
     }
 
+    /// These maps with the gorges and buttes of a landforms file on them, or
+    /// with none.
+    pub fn with_landforms(mut self, text: Option<&str>) -> Result<WorldMaps, MapError> {
+        self.landforms = text
+            .map(Landforms::from_text)
+            .transpose()
+            .map_err(|message| MapError::BadLandforms { message })?
+            .unwrap_or_default();
+        Ok(self)
+    }
+
     /// True when a cell is in a river, a lake, a stream or a pond, and not
     /// only the sea. `least` is as for [`Water::wet`].
     pub fn wet(&self, cell: WorldCell, least: i32) -> bool {
@@ -818,16 +839,20 @@ impl WorldMaps {
     }
 
     /// The ground's height at a cell, in sixteenths of a step, with the water
-    /// and its banks: `natural` where there is none near.
-    pub(crate) fn shape_water(&self, cell: WorldCell, natural: i64, least: i32) -> i64 {
-        let mut banks = Banks::new();
+    /// and its banks: `natural` where there is none near. `laid_back` is how
+    /// many cells from the water higher ground is let down to it: [`BANK`],
+    /// or a few where cliffs stand by the river.
+    ///
+    /// [`BANK`]: crate::water::BANK
+    pub(crate) fn shape_water(&self, cell: WorldCell, natural: i64, least: i32, laid_back: i32) -> i64 {
+        let mut banks = Banks::new(laid_back);
         self.water.bank(cell, least, &mut banks);
         self.streams.bank(cell, least, self, &mut banks);
         banks.shape(natural)
     }
 
     /// Reads the five files of a maps folder, such as `data/world/maps`, and
-    /// its overlay map and streams if it has them.
+    /// its overlay map, landforms and streams if it has them.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read(dir: &std::path::Path) -> Result<WorldMaps, MapError> {
         let maps = WorldMaps::read_bare(dir)?;
@@ -869,7 +894,14 @@ impl WorldMaps {
             &text(BIOME_SIDECAR)?,
             &text(BIOME_TABLE)?,
         )?
-        .with_overlay(maybe(OVERLAY_PNG)?.as_deref())
+        .with_overlay(maybe(OVERLAY_PNG)?.as_deref())?
+        .with_landforms(
+            match dir.join(LANDFORMS).exists() {
+                true => Some(text(LANDFORMS)?),
+                false => None,
+            }
+            .as_deref(),
+        )
     }
 
     /// The key of the biome at a world cell, or `None` for sea, unpainted

@@ -431,6 +431,7 @@ pub fn clear_preview(
         edits: TerrainEdits::new(),
         water: fresh.water.clone(),
         streams: fresh.streams.clone(),
+        landforms: fresh.landforms.clone(),
     };
     let mut out = Vec::new();
     for (chunk, edits) in edited.edits.chunks() {

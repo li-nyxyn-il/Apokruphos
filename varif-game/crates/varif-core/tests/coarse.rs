@@ -46,6 +46,7 @@ fn maps_with(
         edits: varif_core::TerrainEdits::new(),
         water: Default::default(),
         streams: Default::default(),
+        landforms: Default::default(),
     }
 }
 

@@ -39,7 +39,7 @@
 use crate::maps::{MapGrid, WorldMaps, STEP_METRES};
 use crate::rng::{derive, DOMAIN_GROUND};
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
-use crate::water::far_width;
+use crate::water::{far_width, BANK};
 
 /// Sixteenths of a height step: the fixed-point unit heights are blended in
 /// before they are rounded to whole steps.
@@ -133,6 +133,7 @@ const TAG_WARP_Y: u64 = 3;
 const TAG_DITHER: u64 = 4;
 const TAG_MACRO: u64 = 5;
 const TAG_SHORE: u64 = 6;
+const TAG_EDGE: u64 = 7;
 
 /// The flag of a cell that is one step from a next-door cell: a walkable
 /// slope, drawn as a ramp.
@@ -433,7 +434,25 @@ fn with_water(cell: WorldCell, maps: &WorldMaps, ground: i64, least: i32) -> i64
     if maps.water.is_empty() && maps.streams.is_empty() || is_sea(cell, maps) {
         return ground;
     }
-    maps.shape_water(cell, ground, least)
+    let laid_back = match maps.landforms.in_gorge(cell) {
+        true => GORGE_BANK,
+        false => BANK,
+    };
+    maps.shape_water(cell, ground, least, laid_back)
+}
+
+/// How many cells from a river in a gorge the ground is let down to it.
+const GORGE_BANK: i32 = 6;
+
+/// The most [`edge_noise`] is, either way.
+pub(crate) const EDGE_NOISE: i64 = 256;
+
+/// How far a landform's edge strays at a cell ([`crate::landforms`]), the
+/// same in every world, on a lattice of `spacing` cells. Each `kind` strays
+/// its own way.
+pub(crate) fn edge_noise(cell: WorldCell, kind: u64, spacing: i32, amplitude: i64) -> i64 {
+    let octave = Octave { spacing, amplitude };
+    value_noise(0, TAG_EDGE, kind, octave, cell)
 }
 
 /// The most [`shore_noise`] is, either way.
@@ -542,7 +561,8 @@ pub(crate) fn generate_chunk_with_heights(
 
 /// The generated height of one world cell, in absolute steps above sea
 /// level: the painted height blended between pixel centres, plus the macro
-/// relief where the map is high, steep or mountain (spec D2), plus the
+/// relief where the map is high, steep or mountain (spec D2), with the
+/// gorges and buttes on it ([`crate::landforms`]), plus the
 /// seeded local relief, plus the cell's terrain edit in whole steps (step
 /// 67, spec §10.3), with the rivers and lakes in it ([`crate::water`]),
 /// rounded to the nearest step. A cell off the maps
@@ -593,7 +613,9 @@ pub(crate) fn natural_ground(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i6
 /// [`natural_ground`] as it looks from far off: no local relief, and only the
 /// macro relief on lattices of at least `spacing` cells.
 pub(crate) fn natural_coarse(seed: u64, cell: WorldCell, maps: &WorldMaps, spacing: i64) -> i64 {
-    painted_sub_steps(cell, maps) + macro_sub_steps(seed, cell, maps, spacing)
+    let land = painted_sub_steps(cell, maps) + macro_sub_steps(seed, cell, maps, spacing);
+    let lod = spacing.max(1).ilog2().saturating_sub(1);
+    maps.landforms.shape(cell, land, lod)
 }
 
 /// The macro relief at a cell, in sixteenths of a step: the octaves of

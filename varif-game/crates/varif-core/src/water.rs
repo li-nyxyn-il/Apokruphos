@@ -207,8 +207,18 @@ struct Laid {
     data: WaterData,
     /// The stretches near each chunk: a river, and a point of its course.
     rivers: BTreeMap<Block, Vec<(u32, u32)>>,
-    /// The lakes near each block, and whether a shore is near it.
-    lakes: BTreeMap<Block, Vec<(u32, bool)>>,
+    /// The lakes near each block, and what of the shore is near it, if any.
+    lakes: BTreeMap<Block, Vec<(u32, Option<Shore>)>>,
+}
+
+/// The sides of a lake's outline that matter in one block: a long shore has
+/// hundreds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Shore {
+    /// Those a bank's reach from it, or nearer.
+    near: Vec<(WorldCell, WorldCell)>,
+    /// Those that a line to the east from one of its cells may cross.
+    east: Vec<(WorldCell, WorldCell)>,
 }
 
 /// A river or a lake, by its place in the data.
@@ -239,11 +249,14 @@ pub(crate) struct Banks {
     water: Option<i64>,
     floor: i64,
     roof: i64,
+    /// How far from the water higher ground is let down to it.
+    laid_back: i64,
 }
 
 impl Banks {
-    pub fn new() -> Banks {
+    pub fn new(laid_back: i32) -> Banks {
         Banks {
+            laid_back: i64::from(laid_back) * SUB,
             water: None,
             floor: i64::MIN,
             roof: i64::MAX,
@@ -258,7 +271,9 @@ impl Banks {
             // in; past that it may rise or fall a step a cell.
             let bank = level + SUB - (off - 2 * SUB).max(0);
             self.floor = self.floor.max(bank);
-            self.roof = self.roof.min(level + off.max(SUB));
+            if off <= self.laid_back {
+                self.roof = self.roof.min(level + off.max(SUB));
+            }
         }
     }
 
@@ -287,7 +302,7 @@ impl Water {
                 }
             }
         }
-        let mut lakes: BTreeMap<Block, Vec<(u32, bool)>> = BTreeMap::new();
+        let mut lakes: BTreeMap<Block, Vec<(u32, Option<Shore>)>> = BTreeMap::new();
         for (l, lake) in data.lakes.iter().enumerate() {
             for (block, shore) in lake_blocks(&lake.shore) {
                 lakes.entry(block).or_default().push((l as u32, shore));
@@ -399,24 +414,23 @@ impl Water {
                 with(Hold { whose, at });
             }
         }
-        for &(l, shore) in laid.lakes.get(&block(BLOCK)).into_iter().flatten() {
-            let lake = &laid.data.lakes[l as usize];
+        for (l, shore) in laid.lakes.get(&block(BLOCK)).into_iter().flatten() {
+            let lake = &laid.data.lakes[*l as usize];
             let level = i64::from(lake.level) * SUB;
-            let whose = Whose::Lake(l);
-            if !shore {
+            let whose = Whose::Lake(*l);
+            let Some(shore) = shore else {
                 let off = -bank;
                 let at = Near { level, off };
                 with(Hold { whose, at });
                 continue;
-            }
-            let edge = edges(&lake.shore)
-                .map(|(a, b)| off_line(cell, a, b).0)
+            };
+            let edge = (shore.near.iter())
+                .map(|&(a, b)| off_line(cell, a, b).0)
                 .min()
-                .unwrap_or(i64::MAX);
-            let off = if inside(&lake.shore, cell) {
-                -edge
-            } else {
-                edge
+                .unwrap_or(4 * bank);
+            let off = match crossed(shore.east.iter().copied(), cell) {
+                true => -edge,
+                false => edge,
             };
             let off = off - wander() * 2 * SUB / SHORE_NOISE;
             if off <= bank {
@@ -427,31 +441,37 @@ impl Water {
     }
 }
 
-/// The blocks a lake or its banks reach, and whether its shore is near each.
-fn lake_blocks(shore: &[(i32, i32)]) -> BTreeMap<Block, bool> {
-    let mut near: BTreeMap<Block, bool> = edges(shore)
-        .flat_map(|(a, b)| near_blocks(a, b, BANK + 4, BLOCK))
-        .map(|block| (block, true))
-        .collect();
-    let columns = near.keys().map(|b| b.0);
-    let rows = near.keys().map(|b| b.1);
-    let (Some(left), Some(right), Some(top), Some(bottom)) = (
-        columns.clone().min(),
-        columns.max(),
-        rows.clone().min(),
-        rows.max(),
-    ) else {
-        return near;
-    };
-    for x in left..=right {
-        for y in top..=bottom {
-            let middle = WorldCell::new(x * BLOCK + BLOCK / 2, y * BLOCK + BLOCK / 2);
-            if !near.contains_key(&(x, y)) && inside(shore, middle) {
-                near.insert((x, y), false);
-            }
+/// The blocks a lake or its banks reach, and what of its shore is near each.
+fn lake_blocks(outline: &[(i32, i32)]) -> BTreeMap<Block, Option<Shore>> {
+    let mut rows: BTreeMap<i32, BTreeMap<i32, Shore>> = BTreeMap::new();
+    for (a, b) in edges(outline) {
+        for (x, y) in near_blocks(a, b, BANK + 4, BLOCK) {
+            let shore = rows.entry(y).or_default().entry(x).or_default();
+            shore.near.push((a, b));
         }
     }
-    near
+    let mut blocks = BTreeMap::new();
+    for (y, mut row) in rows {
+        let top = y * BLOCK;
+        let beside: Vec<(WorldCell, WorldCell)> = edges(outline)
+            .filter(|(a, b)| a.y.min(b.y) < top + BLOCK && a.y.max(b.y) >= top)
+            .collect();
+        for (x, shore) in &mut row {
+            let east = beside.iter().filter(|(a, b)| a.x.max(b.x) >= x * BLOCK);
+            shore.east = east.copied().collect();
+        }
+        // The open water between one shore and the next.
+        let shores: Vec<i32> = row.keys().copied().collect();
+        for pair in shores.windows(2) {
+            let between = pair[0] + 1..pair[1];
+            let first = WorldCell::new(between.start * BLOCK, top + BLOCK / 2);
+            if !between.is_empty() && crossed(beside.iter().copied(), first) {
+                blocks.extend(between.map(|x| ((x, y), None)));
+            }
+        }
+        blocks.extend(row.into_iter().map(|(x, shore)| ((x, y), Some(shore))));
+    }
+    blocks
 }
 
 /// The sides of a closed outline.
@@ -463,8 +483,13 @@ pub(crate) fn edges(shore: &[(i32, i32)]) -> impl Iterator<Item = (WorldCell, Wo
 
 /// Whether a cell is inside an outline.
 pub(crate) fn inside(shore: &[(i32, i32)], cell: WorldCell) -> bool {
+    crossed(edges(shore), cell)
+}
+
+/// Whether a line to the east from a cell crosses an odd number of `sides`.
+fn crossed(sides: impl Iterator<Item = (WorldCell, WorldCell)>, cell: WorldCell) -> bool {
     let mut inside = false;
-    for (a, b) in edges(shore) {
+    for (a, b) in sides {
         if (a.y > cell.y) == (b.y > cell.y) {
             continue;
         }

@@ -24,6 +24,7 @@ fn maps() -> WorldMaps {
         edits: TerrainEdits::new(),
         water: Default::default(),
         streams: Default::default(),
+        landforms: Default::default(),
     }
 }
 

@@ -26,6 +26,7 @@ fn maps(side: u32, metres: impl Fn(i32, i32) -> i32) -> WorldMaps {
         edits: varif_core::TerrainEdits::new(),
         water: Default::default(),
         streams: Default::default(),
+        landforms: Default::default(),
     }
 }
 
