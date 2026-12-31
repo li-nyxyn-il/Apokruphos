@@ -25,8 +25,9 @@ high road, and the one at the top of the summit on the high road."
 The land here is being reshaped, and Casimir will sculpt it again. So no stone
 has a height or a final cell in the data.
 
-- **By a road** (`roads.ron`, `leaguestones: [(at: 6.4)]`): so many leagues
-  along it. The fork, (1251, 1133), is 12.8 leagues from Yhlgrym. The stone
+- **By a road** (`roads.ron`, `leaguestones: [(at: 5.9)]`): so many leagues
+  along it. The fork, (1251, 1133), is 13.8% of the way along the road's line once the
+  gorge is in it, and 5.9 of its 86 leagues is half of that. The stone
   stands 3 to 6 cells from the road's line, dry and on a level with it.
 - **On a peak** (`leaguestones.ron`, `Peak(near, within)`): the highest ground
   round a pixel. `check-data` notes when the land still rises at the edge of

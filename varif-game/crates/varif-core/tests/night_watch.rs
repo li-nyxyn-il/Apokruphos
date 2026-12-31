@@ -187,9 +187,9 @@ fn a_haunting_spirit_still_comes_to_a_watched_camp_but_finds_it_warded() {
     }
 }
 
-/// How far the road's stone stands from Yhlgrym, in minutes' walk: 6.4
+/// How far the road's stone stands from Yhlgrym, in minutes' walk: 5.9
 /// leagues, halfway to the fork of the high road.
-const STONE: u32 = 384;
+const STONE: u32 = 354;
 
 /// The road's one stone stands [`STONE`] from Yhlgrym, whichever
 /// way the party goes. A camp there needs no watch.

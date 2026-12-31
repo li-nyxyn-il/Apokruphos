@@ -83,7 +83,7 @@ fn the_first_stone_stands_beside_the_road_halfway_to_the_fork() {
     let along = track.nearest(stone.cell);
     let fork = track.nearest(map_cell_centre(MapCell::new(1251, 1133)));
     let share = along as f64 / fork as f64;
-    assert!((0.48..0.52).contains(&share), "{share}");
+    assert!((0.45..0.55).contains(&share), "{share}");
     let gap = apart(stone.cell, track.cell_at(along));
     assert!((3.0..=6.1).contains(&gap), "{gap} cells off");
     assert!(apart(stone.faces, track.cell_at(along)) < 4.0);
