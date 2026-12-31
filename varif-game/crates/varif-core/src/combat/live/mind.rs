@@ -425,11 +425,15 @@ impl Thinker<'_> {
             return self.shoot(mind, them, there, gap);
         }
         let reach = self.body.handling.reach();
-        // A blow under way is committed to where it was aimed.
-        if matches!(self.body.doing, Doing::Winding { .. }) {
-            let step = (gap > reach / 2).then_some((self.body.facing, 100));
+        // It turns with them through the first half of the windup. After that
+        // the blow is committed to where it was aimed, and may be stepped out
+        // of.
+        if let Doing::Winding { left, of } = self.body.doing {
+            let facing = towards.filter(|_| left * 2 > of);
+            let ahead = facing.unwrap_or(self.body.facing);
             return Act {
-                go: step,
+                facing,
+                go: (gap > reach / 2).then_some((ahead, 100)),
                 ..Act::still(mind)
             };
         }
@@ -467,7 +471,9 @@ impl Thinker<'_> {
             } else {
                 6
             };
-            let back = gap < keep / 3;
+            // With the longer weapon it gives ground to keep them at its end.
+            let longer = reach > self.live.bodies[&key].handling.reach();
+            let back = gap < if longer { keep * 2 / 3 } else { keep / 3 };
             towards.map(|way| (way.turned(if back { 4 } else { side }), 40))
         };
         Act {

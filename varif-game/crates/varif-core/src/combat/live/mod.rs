@@ -31,6 +31,7 @@ use crate::rng::roll_chance;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod bouts;
 mod grapple;
 mod ground;
 mod mind;

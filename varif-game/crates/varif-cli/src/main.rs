@@ -20,7 +20,9 @@
 //! `cargo run --release -- sim-fights [fights] [first seed]` plays 1,000
 //! fights against each combat archetype and prints win, break and flee
 //! rates; `cargo run --release -- bench-ai [fights]` times the planner in a
-//! fight of 16 AI foes against a party of 6.
+//! fight of 16 AI foes against a party of 6. `cargo run --release --
+//! sim-arms [fights] [a side]` weighs the kinds of weapon against each other,
+//! and a party against more and more foes, in fights in real time.
 
 mod check;
 mod commands;
@@ -309,6 +311,7 @@ fn run_tool(args: &[String]) -> Option<i32> {
         "placeholder-maps" => placeholder::run(rest),
         "road-shapes" => road_shapes::run(rest),
         "sim-fights" => sim::run_sim(rest),
+        "sim-arms" => sim::run_arms(rest),
         "bench-ai" => sim::run_bench(rest),
         _ => return None,
     })
