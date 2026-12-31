@@ -9,7 +9,7 @@ exported maps go into GitHub. Do not commit `.blend` files.
 | File | What it is |
 |---|---|
 | `height.png` / `height.ron` | Casimir's rough first-pass sculpt of the whole world (27 Dec 2026): 16-bit grey, 11,080 x 9,264, scale 4, offset `(0, 0)`, black at sea level. The stretch from the falls to Atzhaim has a finer pass over it (29 Dec 2026, below). |
-| `biome.png` / `biome.ron` | **Temporary.** Iyve's full-world biome map on the same grid, painted by elevation in three approved colours plus sea. Casimir's painted biome map replaces it. |
+| `biome.png` / `biome.ron` | **Temporary.** Iyve's full-world biome map v2 (30 Dec 2026) on the same grid, with all 12 regional biomes. Casimir's painted biome map replaces it. |
 | `biome_table.ron` | The 12 biomes and their map colours. |
 | `scatter.ron` | What grows on each biome. |
 
@@ -88,16 +88,16 @@ did not change.
 ## Temporary biome map
 
 Until Casimir paints the real biome map, `biome.png` is Iyve's temporary
-elevation assignment:
+full-world map v2 (30 Dec 2026), built on the 27 Dec height map. Every
+colour is already in `biome_table.ron`. Upper Shentz is the northern half
+of the Atzhaim basin and Lower Shentz (Shentzlia) the southern half;
+height is a band inside a biome, not a biome of its own.
 
-- `#07080E` sea and unpainted land, where the height is 0
-- `#D7CB75` Shentzlia, lower land
-- `#A7A391` Upper Shentz, middle elevations
-- `#B8BCC5` Vin and Vonelhyl high country (`mountain: true`)
-
-The gorge, piedmont and the other biomes are not on this temporary map.
-When the painted map arrives, copy it to `biome.png`, keep `biome.ron`
-on the same grid as the height map, and drop the TEMPORARY note.
+The v2 map still has placeholder straight edges around Yhlmahn, Koloudian,
+Vin and Vonelhyl and the Ptormyk valley, and the Aphlora/Maphlia line is
+approximate. When the painted map arrives, copy it to `biome.png`, keep
+`biome.ron` on the same grid as the height map, and drop the TEMPORARY
+note.
 
 ## Placeholder command
 

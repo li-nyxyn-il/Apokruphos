@@ -54,7 +54,7 @@ Open the repository root as a vault in [Obsidian](https://obsidian.md). The desi
 
 Active work in progress. This section was last brought up to date on 23 Dec 2026, with `main` at PR #272.
 
-The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains the rules tester. All rules stay in the engine-free `varif-core`; Bevy only renders the world and sends commands. Everything runs on placeholder art: stand-in blocks for towns, and simple shapes for people and animals. The ground is Casimir's rough whole-world height sculpt, with a temporary biome map until he paints the real one.
+The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains the rules tester. All rules stay in the engine-free `varif-core`; Bevy only renders the world and sends commands. Everything runs on placeholder art: stand-in blocks for towns, and simple shapes for people and animals. The ground is Casimir's rough whole-world height sculpt, with Iyve's temporary full-world biome map v2 until he paints the real one.
 
 ### Where it stands
 
@@ -85,7 +85,7 @@ The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains 
 ### Next
 
 - **Pixel Vista:** step 71 (the slice route) and step 72 (remove the 2D view).
-- **Waiting on art:** the CC0 humanoid, NPC kit and horse, Casimir's painted biome map (a temporary elevation map is in for now) and true-scale town layouts.
+- **Waiting on art:** the CC0 humanoid, NPC kit and horse, Casimir's painted biome map (Iyve's temporary v2 map is in for now) and true-scale town layouts.
 - **Waiting on writing:** the Act I main quests, the cold flame, and the real Divine Insights, Apokruphal teachings and scholars' texts, which are stand-ins for now.
 - **Later:** a second pass on the golden-hour look.
 
