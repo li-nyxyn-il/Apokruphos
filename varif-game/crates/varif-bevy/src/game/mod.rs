@@ -17,6 +17,7 @@ pub mod marks;
 pub mod mode;
 pub mod playback;
 pub mod save;
+pub mod skirmish;
 pub mod title;
 pub mod travel;
 pub mod world_res;

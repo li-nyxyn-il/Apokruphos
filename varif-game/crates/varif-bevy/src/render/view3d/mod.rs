@@ -85,6 +85,7 @@ pub mod reach;
 pub mod rig;
 pub mod road_band;
 pub mod sighting;
+pub mod skirmish;
 pub mod sky_light;
 pub mod small_life;
 pub mod star_chart;
@@ -163,6 +164,7 @@ impl Plugin for View3dPlugin {
             .init_resource::<talk::TalkFrame>()
             .init_resource::<crate::settings::Settings>()
             .init_resource::<tactical::TacticalView>()
+            .init_resource::<skirmish::FreeCamera>()
             .init_resource::<strategy::StrategyView>()
             .init_resource::<strategy::StrategyTerrainState>()
             .init_resource::<strategy::StrategyOverlayState>()
@@ -210,7 +212,7 @@ impl Plugin for View3dPlugin {
                         )
                             .chain(),
                         ground::build_ground,
-                        tactical::steer_tactical,
+                        (tactical::steer_tactical, skirmish::steer_free_camera).chain(),
                         rig::steer_rig,
                         (ground::walk_the_road, time_lapse::lead_the_focus).chain(),
                         ground::keep_origin_near,
@@ -250,7 +252,12 @@ impl Plugin for View3dPlugin {
                             camp::draw_the_camp,
                         )
                             .chain(),
-                        (tactical::draw_stand_ins, fight_tags::hang_the_tags).chain(),
+                        (
+                            tactical::draw_stand_ins,
+                            skirmish::draw_the_fight,
+                            fight_tags::hang_the_tags,
+                        )
+                            .chain(),
                         (strategy::place_strategy_camera, strategy::draw_the_sheet).chain(),
                         (
                             strategy::update_strategy_3d_visuals,
@@ -298,6 +305,12 @@ impl Plugin for View3dPlugin {
                     .run_if(resource_exists::<crate::game::GameWorld>)
                     .run_if(resource_exists::<crate::render::fight::FightScreen>)
                     .run_if(resource_exists::<crate::render::fight::PlanBook>),
+            )
+            .add_systems(
+                Update,
+                skirmish::follow_the_clicked
+                    .in_set(GameSet::Input)
+                    .after(crate::input::read_pointer),
             );
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(

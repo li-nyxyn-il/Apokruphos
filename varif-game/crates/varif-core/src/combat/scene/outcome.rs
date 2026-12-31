@@ -50,8 +50,25 @@ impl World {
         let mut ai = std::mem::take(&mut active.fight.ai);
         ai.observe(&before, &active.fight, &combat);
         active.fight.ai = ai;
-        self.wear_weapons(&active);
         let round = active.fight.round - 1;
+        active.seconds += ROUND_SECONDS;
+        self.fight = Some(active);
+        Ok(self.write_blows(round, combat, reasons))
+    }
+
+    /// What `combat` means for the world once the fight has played it, by
+    /// rounds or in real time: worn weapons, crimes, haunts, the minutes that
+    /// passed, and the end of the fight.
+    pub(super) fn write_blows(
+        &mut self,
+        round: u32,
+        combat: Vec<CombatEvent>,
+        reasons: BTreeMap<ActorKey, ReasonTag>,
+    ) -> Vec<Event> {
+        let Some(mut active) = self.fight.take() else {
+            return Vec::new();
+        };
+        self.wear_weapons(&active);
         let mut events = Vec::new();
         let mut crimes = Vec::new();
         for event in &combat {
@@ -59,7 +76,10 @@ impl World {
                 attacker, target, ..
             } = event
             {
-                if !active.reported.insert((*attacker, *target)) {
+                let side = |key: ActorKey| active.fight.fighter(key).map(|f| f.side);
+                // In real time an arrow can find a friend. That is no crime.
+                let astray = active.live.is_some() && side(*attacker) == side(*target);
+                if astray || !active.reported.insert((*attacker, *target)) {
                     continue;
                 }
                 let (Some(by), Some(victim)) =
@@ -75,14 +95,15 @@ impl World {
             .filter(|e| matches!(e, CombatEvent::RiteResolved { .. }))
             .cloned()
             .collect();
-        events.push(Event::FightRound {
-            round,
-            events: combat,
-            reasons,
-        });
+        if !combat.is_empty() {
+            events.push(Event::FightRound {
+                round,
+                events: combat,
+                reasons,
+            });
+        }
         let opened_by = active.cause.opened_by();
         let outcome = active.fight.outcome;
-        active.seconds += ROUND_SECONDS;
         let minutes = active.seconds / 60;
         active.seconds %= 60;
         self.fight = Some(active);
@@ -105,7 +126,7 @@ impl World {
         if let Some(outcome) = outcome {
             events.extend(self.settle(outcome));
         }
-        Ok(events)
+        events
     }
 
     /// The fight is decided: the winner deals with the fallen (combat spec

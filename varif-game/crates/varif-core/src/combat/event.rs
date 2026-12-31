@@ -29,6 +29,36 @@ pub enum RiteHalf {
     Reversal,
 }
 
+/// How well a strike that hit found its target, in a real-time fight
+/// ([`super::live`]). In the rounds every hit is clean.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Contact {
+    #[default]
+    Clean,
+    /// It slid off: part of the damage.
+    Glancing,
+    /// The target's guard took most of it.
+    Guarded,
+}
+
+impl Contact {
+    /// Clean, the ordinary case. It is left out of saved logs.
+    pub fn is_clean(&self) -> bool {
+        *self == Contact::Clean
+    }
+
+    /// What is left of `raw` damage, at least 1.
+    pub fn share_of(self, raw: u32) -> u32 {
+        let blows = &super::live::rules().blows;
+        let share = match self {
+            Contact::Clean => return raw,
+            Contact::Glancing => blows.glancing_share,
+            Contact::Guarded => blows.guarded_share,
+        };
+        (raw * share / 100).max(1)
+    }
+}
+
 /// What a strike that hit took its damage from (C7).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Struck {
@@ -105,6 +135,9 @@ pub enum CombatEvent {
         damage: u32,
         #[serde(default, skip_serializing_if = "Struck::is_health")]
         struck: Struck,
+        /// How well a hit found the target.
+        #[serde(default, skip_serializing_if = "Contact::is_clean")]
+        contact: Contact,
     },
     /// A rite began; it lands on sub-step `lands_on` (C7).
     RiteStarted {

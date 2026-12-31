@@ -167,7 +167,8 @@ pub(crate) fn draw_mobs(
     let season = (game.as_ref()).map_or(Season::Winter, |game| {
         Season::of_day(game.0.date.day_of_year)
     });
-    let fighting = game.is_none_or(|game| game.0.fight.is_some());
+    // The others look on at a fight in real time.
+    let fighting = game.is_none_or(|game| game.0.fight.is_some() && !game.0.fights_live());
     let mobs = match bubble.as_deref().and_then(|b| b.0.as_ref()) {
         Some(bubble) if !on_map && !fighting => bubble.mobs.as_slice(),
         _ => &[],

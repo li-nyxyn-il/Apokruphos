@@ -176,6 +176,7 @@ fn an_avoider_turns_on_the_one_who_hurt_it() {
         hit: true,
         damage: 10,
         struck: Struck::Health,
+        contact: Default::default(),
     }];
     let mut ai = fight.ai.clone();
     ai.observe(&fight, &after, &events);

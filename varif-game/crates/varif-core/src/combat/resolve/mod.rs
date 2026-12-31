@@ -1,6 +1,6 @@
 //! The round resolver: plans in, events out (combat spec 4.4 to 4.10).
 
-use super::event::{CombatEvent, RiteHalf, Struck, WhiffReason};
+use super::event::{CombatEvent, Contact, RiteHalf, Struck, WhiffReason};
 use super::fate::accepts_yield;
 use super::fighter::{Binding, Combatant, MountState, RiteUnmoved, Side, Standing};
 use super::grid::{step_cost, Cell, RangeBand, STEP_COST};
@@ -12,6 +12,7 @@ use crate::skills::{RIDING_SPARES, WEAPON_SKILL_HIT};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod runners;
+pub(super) use runners::Blows;
 use runners::*;
 
 mod blows;
@@ -155,6 +156,18 @@ impl Fight {
         }
 
         self.settle_end_cells(&runners, &mut events);
+        self.close_round(&mut events);
+        Ok(events)
+    }
+
+    /// Lands the blows struck in one moment, with nobody's plan to drop.
+    pub(super) fn land(&mut self, blows: &Blows, events: &mut Vec<CombatEvent>) {
+        self.land_blows(blows, &mut BTreeMap::new(), events);
+    }
+
+    /// The end of a round: wards and bindings run down, the next round comes
+    /// up, and the fight is over if only one side stands.
+    pub(super) fn close_round(&mut self, events: &mut Vec<CombatEvent>) {
         for fighter in self.fighters.values_mut() {
             fighter.ward = fighter.ward.saturating_sub(1);
             if let Some(bound) = &mut fighter.bound {
@@ -176,7 +189,6 @@ impl Fight {
             self.outcome = Some(outcome);
             events.push(CombatEvent::FightOver { outcome });
         }
-        Ok(events)
     }
 
     fn check_plans(&self, plans: &BTreeMap<ActorKey, Plan>) -> Result<(), PlanError> {

@@ -10,6 +10,7 @@ use bevy::render::renderer::RenderQueue;
 use bevy::render::texture::GpuImage;
 
 use super::ground::{Ground, GroundOrigin, TerrainMaterial, TerrainStream, ViewFocus};
+use super::skirmish::FreeCamera;
 use super::strategy::StrategyView;
 use super::surface::SurfacePaletteGpu;
 use super::tactical::TacticalView;
@@ -29,11 +30,13 @@ pub(crate) struct GroundView<'w> {
 }
 
 /// The views that can take the screen from the walking camera: the
-/// strategy map and the fight camera.
+/// strategy map, the fight camera, and the one that comes loose in a paused
+/// fight.
 #[derive(SystemParam)]
 pub(crate) struct ViewHolders<'w> {
     pub strategy: Option<Res<'w, StrategyView>>,
     pub tactical: Option<Res<'w, TacticalView>>,
+    pub free: Option<Res<'w, FreeCamera>>,
 }
 
 /// The keyboard and mouse as this frame left them.

@@ -1,0 +1,313 @@
+//! Fights in real time on the ground ([`varif_core::combat::live`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+use varif_core::chunk::BLOCKED;
+use varif_core::combat::live::{rules, Doing, Footing, Hand, Live, Spot, Way, CELL};
+use varif_core::combat::{
+    ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, Contact, Fight, FightCause,
+    FightGrid, Outcome, Side, Standing, Stands, Weapon, WeaponClass, FOES,
+};
+use varif_core::space::WorldCell;
+use varif_core::{load_world, Command, CommandError, Event, World};
+
+mod common;
+use common::FIRST_LEG;
+
+/// Flat ground, but for the cells nobody can walk on.
+#[derive(Default)]
+struct Field(BTreeSet<(i32, i32)>);
+
+impl Footing for Field {
+    fn at(&self, cell: WorldCell) -> Option<(i16, u8)> {
+        let blocked = self.0.contains(&(cell.x, cell.y));
+        Some((0, if blocked { BLOCKED } else { 0 }))
+    }
+}
+
+const PLAYER: ActorKey = ActorKey(1);
+
+fn cell(x: i32, y: i32) -> Spot {
+    Spot::middle(WorldCell::new(x, y))
+}
+
+/// The player at the middle of the field against `foes`, each a fighting
+/// style, a place and the changes that make it who it is.
+fn against(seed: u64, foes: &[(Archetype, Spot)]) -> (Fight, Live) {
+    let armed = |key, side| Combatant {
+        weapon: Weapon {
+            min: 10,
+            max: 20,
+            class: WeaponClass::Blade,
+            ..Weapon::FISTS
+        },
+        ..Combatant::new(key, side, Cell::new(0, 0))
+    };
+    let mut fighters = vec![armed(PLAYER, Side::PARTY)];
+    let mut at = BTreeMap::from([(PLAYER, (cell(0, 0), Way::EAST))]);
+    let mut profiles = BTreeMap::new();
+    for (i, &(archetype, spot)) in foes.iter().enumerate() {
+        let key = ActorKey(10 + i as u64);
+        fighters.push(armed(key, FOES));
+        at.insert(key, (spot, Way { x: -1024, y: 0 }));
+        profiles.insert(key, AiProfile::new(archetype, 60, Cell::new(0, 0)));
+    }
+    let grid = FightGrid {
+        origin: Some(WorldCell::new(0, 0)),
+        ..FightGrid::open(1, 1)
+    };
+    let mut fight = Fight::new(1, seed, grid, fighters);
+    fight.ai.profiles = profiles;
+    let live = Live::new(&fight, Some(PLAYER), &at, &BTreeMap::new());
+    (fight, live)
+}
+
+fn hand(at: Spot, facing: Way) -> Hand {
+    Hand {
+        at,
+        facing,
+        strike: false,
+        guard: false,
+        sprint: false,
+    }
+}
+
+/// The player strikes at the nearest foe whenever they can, for `ticks`.
+fn swing(fight: &mut Fight, live: &mut Live, ground: &Field, ticks: u32) -> Vec<CombatEvent> {
+    let mut events = Vec::new();
+    for _ in 0..ticks {
+        let me = live.bodies[&PLAYER].at;
+        let up = |key: &ActorKey| fight.fighters[key].is_up() && *key != PLAYER;
+        let foes = live.bodies.iter().filter(|(key, _)| up(key));
+        let nearest = foes
+            .map(|(_, body)| body.at)
+            .min_by_key(|at| at.distance(me));
+        let facing = nearest.and_then(|at| Way::between(me, at));
+        let hand = Hand {
+            strike: true,
+            ..hand(me, facing.unwrap_or(Way::EAST))
+        };
+        events.extend(live.tick(fight, ground, Some(&hand)));
+    }
+    events
+}
+
+#[test]
+fn the_numbers_in_the_file_are_sound() {
+    assert_eq!(rules().problems(), Vec::<String>::new());
+    // The chance to hit, and how many in 100 of such a fighter's blows miss
+    // and glance.
+    for (clean, misses, glances) in [
+        (5, 35, 60),
+        (35, 20, 45),
+        (65, 5, 30),
+        (75, 0, 25),
+        (95, 0, 5),
+    ] {
+        let of = |contact| {
+            let blows = (0..100).map(|draw| rules().blows.contact(draw, clean, false));
+            blows.filter(|c| *c == contact).count() as u32
+        };
+        assert_eq!(of(None), misses, "at {clean}");
+        assert_eq!(of(Some(Contact::Glancing)), glances, "at {clean}");
+        assert_eq!(of(Some(Contact::Clean)), clean);
+        assert_eq!(
+            rules().blows.contact(0, clean, true),
+            Some(Contact::Guarded)
+        );
+    }
+}
+
+#[test]
+fn the_same_hands_give_the_same_fight() {
+    let foes = [
+        (Archetype::Brawler, cell(4, 0)),
+        (Archetype::Raider, cell(5, 3)),
+        (Archetype::PackHunter, cell(6, -3)),
+    ];
+    let play = |seed| {
+        let (mut fight, mut live) = against(seed, &foes);
+        let mut events = swing(&mut fight, &mut live, &Field::default(), 70);
+        // A save in the middle changes nothing.
+        let saved = ron::to_string(&(&fight, &live)).unwrap();
+        let (mut fight, mut live): (Fight, Live) = ron::from_str(&saved).unwrap();
+        events.extend(swing(&mut fight, &mut live, &Field::default(), 1_200));
+        (events, fight)
+    };
+    let (events, fight) = play(7);
+    assert!(events.iter().any(|e| matches!(
+        e,
+        CombatEvent::AttackResolved {
+            attacker: PLAYER,
+            hit: true,
+            ..
+        }
+    )));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, CombatEvent::AttackResolved { target: PLAYER, .. })));
+    let on_their_feet = fight.fighters.values().filter(|f| f.is_up()).count();
+    assert!(on_their_feet < 4, "a minute brings someone down");
+    assert_eq!((events, fight), play(7));
+    assert_ne!(play(7).0, play(8).0);
+}
+
+#[test]
+fn a_blow_strikes_whoever_is_in_reach_and_in_front() {
+    let west = Way { x: -1024, y: 0 };
+    // How far off the foe stands in cells, where the player looks, and
+    // whether the blow finds the foe.
+    for (off, facing, found) in [
+        (1, Way::EAST, true),
+        (1, west, false),
+        (3, Way::EAST, false),
+    ] {
+        let (mut fight, mut live) = against(3, &[(Archetype::Brawler, cell(off, 0))]);
+        fight.ai.unaware.insert(ActorKey(10));
+        // Far enough not to be noticed, or it would step in.
+        let press = Hand {
+            strike: true,
+            ..hand(cell(0, 0), facing)
+        };
+        let mut events = live.tick(&mut fight, &Field::default(), Some(&press));
+        for _ in 1..rules().arms["sword"].wind {
+            assert!(matches!(live.bodies[&PLAYER].doing, Doing::Winding { .. }));
+            events.extend(live.tick(
+                &mut fight,
+                &Field::default(),
+                Some(&hand(cell(0, 0), facing)),
+            ));
+        }
+        let struck = events.iter().any(|e| {
+            matches!(
+                e,
+                CombatEvent::AttackResolved {
+                    attacker: PLAYER,
+                    ..
+                }
+            )
+        });
+        assert_eq!(struck, found, "{off} cells off");
+    }
+}
+
+#[test]
+fn whoever_runs_stays_in_the_fight_until_let_go() {
+    let (mut fight, mut live) = against(5, &[(Archetype::Skittish, cell(3, 0))]);
+    let still = hand(cell(0, 0), Way::EAST);
+    let ground = Field::default();
+    live.tick(&mut fight, &ground, Some(&still));
+    assert_eq!(live.let_go(&mut fight), None, "too near");
+    for _ in 0..2_400 {
+        live.tick(&mut fight, &ground, Some(&still));
+    }
+    let gone = live.bodies[&ActorKey(10)].at.distance(cell(0, 0)) / CELL;
+    assert!(gone >= i64::from(rules().run_for) && gone < 80, "{gone}");
+    assert_eq!(fight.outcome, None, "the game never ends the chase");
+    assert!(live.let_go(&mut fight).is_some());
+    assert_eq!(fight.outcome, Some(Outcome::Won(Side::PARTY)));
+    assert_eq!(fight.fighters[&ActorKey(10)].standing, Standing::Fled);
+}
+
+#[test]
+fn the_party_is_away_once_everyone_after_it_is_far_behind() {
+    let (mut fight, mut live) = against(5, &[(Archetype::Brawler, cell(6, 0))]);
+    let mut at = cell(0, 0);
+    for _ in 0..1_200 {
+        at.x -= CELL / 4;
+        live.tick(&mut fight, &Field::default(), Some(&hand(at, Way::EAST)));
+    }
+    assert_eq!(fight.outcome, Some(Outcome::Won(FOES)));
+    assert_eq!(fight.fighters[&PLAYER].standing, Standing::Fled);
+}
+
+#[test]
+fn a_foe_finds_its_way_round_a_wall() {
+    // A wall with its one gap far to the side.
+    let wall = Field((-12..12).filter(|&y| y != 9).map(|y| (3, y)).collect());
+    let (mut fight, mut live) = against(2, &[(Archetype::Brawler, cell(6, 0))]);
+    let still = hand(cell(0, 0), Way::EAST);
+    let mut struck = false;
+    for _ in 0..400 {
+        let events = live.tick(&mut fight, &wall, Some(&still));
+        struck |= events
+            .iter()
+            .any(|e| matches!(e, CombatEvent::AttackResolved { target: PLAYER, .. }));
+        let stands = live.bodies[&ActorKey(10)].at.cell();
+        assert_ne!(
+            wall.at(stands),
+            Some((0, BLOCKED)),
+            "in the wall at {stands:?}"
+        );
+    }
+    assert!(struck);
+}
+
+/// A bandit on the road comes for the party, who stand on open ground.
+fn on_the_ground() -> World {
+    let mut world = load_world(FIRST_LEG).unwrap();
+    let mob = varif_core::MobId::new("wolf");
+    world.apply(Command::MeetMobs { mob, count: 2 }).unwrap();
+    world.fight.as_mut().unwrap().mobs_stood = vec![WorldCell::new(4, 0), WorldCell::new(4, 2)];
+    let stands = Stands {
+        player: cell(0, 0),
+        facing: Way::EAST,
+        people: BTreeMap::new(),
+    };
+    assert!(world.fight_here(&Field::default(), &stands));
+    world
+}
+
+#[test]
+fn a_fight_in_the_world_is_fought_where_the_party_stands() {
+    let mut world = on_the_ground();
+    let live = world.fight.as_ref().unwrap().live.as_ref().unwrap();
+    assert_eq!(live.bodies[&live.player.unwrap()].at, cell(0, 0));
+    let wolves = live.bodies.values().filter(|b| b.at.x >= 4 * CELL).count();
+    assert_eq!(wolves, 2, "they come from where they stood");
+    // No rounds any more, and no calling off a fight that is still on.
+    assert_eq!(
+        world.apply(Command::AutoResolve),
+        Err(CommandError::InFight)
+    );
+    assert!(matches!(
+        world.let_them_go(),
+        Err(CommandError::StillNear(_))
+    ));
+
+    let (hour, minute) = (world.hour, world.minute);
+    let press = Hand {
+        strike: true,
+        ..hand(cell(0, 0), Way::EAST)
+    };
+    let mut events = Vec::new();
+    for _ in 0..61 * 20 {
+        if world
+            .fight
+            .as_ref()
+            .is_none_or(|a| a.fight.outcome.is_some())
+        {
+            break;
+        }
+        events.extend(world.fight_on(&Field::default(), &[press]).unwrap());
+    }
+    let harmed = events.iter().any(|e| match e {
+        Event::FightRound { events, .. } => events
+            .iter()
+            .any(|e| matches!(e, CombatEvent::AttackResolved { damage: 1.., .. })),
+        _ => false,
+    });
+    assert!(harmed);
+    if world
+        .fight
+        .as_ref()
+        .is_some_and(|a| a.fight.outcome.is_none())
+    {
+        assert_ne!(
+            (world.hour, world.minute),
+            (hour, minute),
+            "a minute has passed"
+        );
+    }
+    let cause = world.fight.as_ref().map(|a| a.cause.clone());
+    assert!(cause.is_none_or(|cause| matches!(cause, FightCause::Encounter { .. })));
+}

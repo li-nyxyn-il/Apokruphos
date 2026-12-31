@@ -62,7 +62,8 @@ pub(super) fn fires(
 }
 
 /// What a sub-step's strikes and rites did, before it lands (stage 6).
-pub(super) struct Blows {
+#[derive(Default)]
+pub(in crate::combat) struct Blows {
     pub(super) harm: BTreeMap<(ActorKey, Struck), u32>,
     /// Spirits taking harm from a spirit-bane blow this sub-step: brought
     /// down now, they are banished.
@@ -72,7 +73,7 @@ pub(super) struct Blows {
     /// Bound spirits whose reversal was spoken correctly this sub-step.
     pub(super) sent_back: BTreeSet<ActorKey>,
     pub(super) wounds: Vec<(ActorKey, Severity, bool)>,
-    pub(super) attacked: BTreeSet<ActorKey>,
+    pub(in crate::combat) attacked: BTreeSet<ActorKey>,
 }
 
 /// Stage 1: conditions that fire replace the rest of their fighter's plan.

@@ -13,7 +13,7 @@
 //!   (step 49).
 //! - **Switching.** V switches, as does the wheel: zooming in past 2.5 m
 //!   goes to first person, and zooming out of first person comes back at
-//!   2.5 m. First person is not allowed in a fight.
+//!   2.5 m. First person is not allowed in a fight by rounds.
 //! - **Turning.** In mouse look ([`super::look`]) moving the mouse turns
 //!   the camera (orbit in third person, look in first) with no button held.
 //!   With the cursor showing, dragging with the right button still turns it.
@@ -327,8 +327,12 @@ pub(crate) fn steer_rig(
         motion,
         scroll,
     } = input;
-    let ViewHolders { strategy, tactical } = holders;
-    if strategy.is_some_and(|s| s.open()) {
+    let ViewHolders {
+        strategy,
+        tactical,
+        free,
+    } = holders;
+    if free.is_some_and(|free| free.share > 0.0) || strategy.is_some_and(|s| s.open()) {
         return;
     }
     // The fight camera has the keys and the wheel.
@@ -339,7 +343,9 @@ pub(crate) fn steer_rig(
     if gaze.is_some_and(|gaze| gaze.is_open()) {
         return;
     }
-    let fighting = world.as_ref().is_some_and(|world| world.0.fight.is_some());
+    // In real time the player may fight in first person.
+    let by_rounds = |world: &varif_core::World| world.fight.is_some() && !world.fights_live();
+    let fighting = world.as_ref().is_some_and(|world| by_rounds(&world.0));
     let talking = world.is_some_and(|world| world.0.conversation.is_some());
     let mut next = *rig;
     if fighting && next.mode == RigMode::FirstPerson {
@@ -408,7 +414,11 @@ pub(crate) fn place_camera(
     mut shift: ResMut<CanvasSubPixel>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<WorldCamera>>,
 ) {
-    let ViewHolders { strategy, tactical } = holders;
+    let ViewHolders {
+        strategy,
+        tactical,
+        free,
+    } = holders;
     let GroundView {
         focus,
         origin,
@@ -435,7 +445,11 @@ pub(crate) fn place_camera(
             stream.and_then(|stream| ground_height(stream, *origin, at))
         })
     };
-    let mut pose = pose_of(&looking.below().0);
+    let rig = looking.below().0;
+    let mut pose = pose_of(&rig);
+    if let Some(free) = free.as_deref() {
+        pose.translation += pose.rotation * Vec3::X * free.aside(rig.mode);
+    }
     // The look at the stars is from the party's own eyes.
     if let Some((sky, share)) = looking.gaze().sight() {
         pose = super::tactical::blend_pose(pose, pose_of(&sky), share);
@@ -449,6 +463,14 @@ pub(crate) fn place_camera(
             view.blend,
         );
         fov = PERSPECTIVE_FOV_DEGREES;
+    }
+    // A paused fight lets it loose ([`super::skirmish`]).
+    if let Some(free) = free.as_deref().filter(|free| free.share > 0.0) {
+        let loose = free.pose(*origin, |at| {
+            stream.and_then(|stream| ground_height(stream, *origin, at))
+        });
+        pose = super::tactical::blend_pose(pose, loose, free.share);
+        fov = free.fov(fov);
     }
     // The way going by is seen from up in the air.
     if let Some(lapse) = lapse {

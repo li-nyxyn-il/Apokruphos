@@ -433,6 +433,15 @@ impl Playback {
         }
     }
 
+    /// Plays everything at once, the cards too: a fight has begun where the
+    /// party stands ([`super::skirmish`]).
+    pub fn settle(&mut self) {
+        while self.busy() {
+            self.continue_after_card();
+            self.skip();
+        }
+    }
+
     /// Plays everything at once, up to an encounter card.
     pub fn skip(&mut self) {
         while self.busy() && self.card().is_none() {

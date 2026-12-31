@@ -59,7 +59,7 @@ The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains 
 ### Where it stands
 
 - **Engine:** the game is drawn with the Pixel Vista 3D renderer (chosen 13 Dec). The old 2D view still runs beside it, and is deleted at step 72. It is what opens unless you add `--view 3d`.
-- **Moving around:** walking is free, on roads and off, not cell by cell. The grid is only for fights.
+- **Moving around:** walking is free, on roads and off, not cell by cell. The grid is only for fights by rounds.
 - **Pixel Vista roadmap (steps 40 to 72):**
   - Done: 40 to 48, 51, 52 (with capsule fighters), 56 to 61, 63 (with stand-in blocks) and 65 to 70.
   - Waiting on art or Casimir's sign-off: 49, 50, 53, 54, 55, 62 and 64. The golden-hour look of step 59 is accepted for now, with a second pass later.
@@ -69,7 +69,7 @@ The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains 
 
 - **The world:** strategic travel across the Neck, towns with scheduled NPCs and branching dialogue, chunk-generated ground with roads and town stamps, free walking, a compass, save and load (F5 and F9, on the desktop and in the browser), autosaves, and the sun's height following each place's latitude.
 - **Roads:** the slice roads and 30 more traced to their drawn lengths, and drawn as one band on the ground.
-- **Fights:** simultaneous 6-sub-step rounds fought on the 3D ground with a tactical camera, a predictive AI planner, fates after a fight, wounds, wraiths and haunting. Fights against foes holding a post now end, and the party wins 50% to 67% against each kind of foe over 1,000 simulated fights. There are ten weapons.
+- **Fights:** in real time where the party walks, with a pause that lets the camera loose, and chases that end only when you call them off. Fights with spirits, on horseback, in camp and with a caravan still go by rounds: simultaneous 6-sub-step rounds fought on the 3D ground with a tactical camera, a predictive AI planner, fates after a fight, wounds, wraiths and haunting. Fights against foes holding a post now end, and the party wins 50% to 67% against each kind of foe over 1,000 simulated fights. There are ten weapons.
 - **Creatures:** encounter tables for 10 biomes, off-road encounters from the biome underfoot, animals that wander, notice the party, flee or hunt, and mountain wraiths on foggy nights, drawn in 3D as stand-ins.
 - **Your Pylgrym:** character creation in the 3D game, the quest journal (J), and levelling by first-time deeds, with skills, languages, Mythos and Divine Favor.
 - **Trade:** the full coin ladder of copper, silver, gold and white gold, prices by place, travelling merchants, caravans, and stables that sell horses, oxen and wagons.

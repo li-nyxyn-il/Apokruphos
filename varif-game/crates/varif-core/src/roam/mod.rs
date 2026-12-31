@@ -761,6 +761,8 @@ impl Bubble {
         let events = world.apply(command).map_err(BubbleError::Refused)?;
         if let Some(fight) = world.fight.as_mut() {
             fight.roamed_from = Some(home);
+            let group = self.mobs.iter().filter(|m| m.home == home);
+            fight.mobs_stood = group.map(|m| m.cell).collect();
         }
         self.mobs.retain(|m| m.home != home || m.def != *def);
         Ok(events)

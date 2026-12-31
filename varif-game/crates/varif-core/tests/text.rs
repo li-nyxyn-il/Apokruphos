@@ -3,7 +3,7 @@
 
 mod common;
 use common::FIRST_LEG;
-use varif_core::combat::{ActorKey, CombatEvent, Struck};
+use varif_core::combat::{ActorKey, CombatEvent, Contact, Struck};
 use varif_core::text::{camp_note, combat_line, event_line};
 use varif_core::{load_world, Command, GameMinutes, TimeMode, World};
 use varif_core::{Night, Portion};
@@ -77,17 +77,21 @@ fn a_session_on_the_first_leg_reads_as_pinned() {
 fn a_fight_beat_names_the_fighters_it_is_given() {
     let (ana, wolf) = (ActorKey::person("ana"), ActorKey::mob(1));
     let name = |key: ActorKey| if key == ana { "Ana" } else { "the wolf" }.to_string();
-    let hit = CombatEvent::AttackResolved {
-        attacker: ana,
-        target: wolf,
-        hit: true,
-        damage: 4,
-        struck: Struck::Health,
-    };
-    assert_eq!(
-        combat_line(&hit, &name).as_deref(),
-        Some("Ana hits the wolf for 4.")
-    );
+    for (contact, line) in [
+        (Contact::Clean, "Ana hits the wolf for 4."),
+        (Contact::Glancing, "Ana's blow glances off the wolf for 4."),
+        (Contact::Guarded, "the wolf blocks Ana's blow and takes 4."),
+    ] {
+        let hit = CombatEvent::AttackResolved {
+            attacker: ana,
+            target: wolf,
+            hit: true,
+            damage: 4,
+            struck: Struck::Health,
+            contact,
+        };
+        assert_eq!(combat_line(&hit, &name).as_deref(), Some(line));
+    }
     let down = CombatEvent::Downed { actor: wolf };
     assert_eq!(
         combat_line(&down, &name).as_deref(),

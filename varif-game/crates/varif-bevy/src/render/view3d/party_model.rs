@@ -127,11 +127,12 @@ pub(crate) fn place_party_model(
     view: GroundView,
     holders: ViewHolders,
     // How the camera sees the party, and how the player moves it.
-    (looking, walk, lapse, company): (
+    (looking, walk, lapse, company, game): (
         Looking,
         Option<Res<FreeWalk>>,
         Option<Res<super::time_lapse::TimeLapse>>,
         Res<Travellers>,
+        Option<Res<crate::game::GameWorld>>,
     ),
     mut meshes: ResMut<Assets<Mesh>>,
     mut models: Query<(&mut Transform, &mut Visibility), With<PartyModel>>,
@@ -145,7 +146,9 @@ pub(crate) fn place_party_model(
         stream,
         focus,
     } = view;
-    let ViewHolders { strategy, tactical } = holders;
+    let ViewHolders {
+        strategy, tactical, ..
+    } = holders;
     let (Some(ground), Some(material)) = (ground, material) else {
         return;
     };
@@ -202,7 +205,8 @@ pub(crate) fn place_party_model(
             });
         return;
     }
-    let fighting = tactical.is_some_and(|view| view.engaged());
+    let fighting = tactical.is_some_and(|view| view.engaged())
+        || game.is_some_and(|game| game.0.fights_live());
     // On the way the party is somewhere below, too small to see.
     let on_map = strategy.is_some_and(|s| s.active) || lapse.is_some_and(|lapse| lapse.is_moving());
     let wanted = match (focus, origin) {

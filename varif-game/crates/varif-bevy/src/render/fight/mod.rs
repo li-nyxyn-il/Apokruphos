@@ -65,9 +65,15 @@ fn follow_fight(
     mut screen: ResMut<FightScreen>,
     mut book: ResMut<PlanBook>,
 ) {
+    // The last blow ends the fight before it is told of.
+    let live = game.0.fights_live() || (screen.live && game.0.fight.is_none());
+    if screen.live != live {
+        screen.live = live;
+    }
     let mut played = false;
     for CoreEvent(event) in events.read() {
         match event {
+            Event::FightRound { events, .. } if live => screen.tell(events),
             Event::FightRound { round, events, .. } => {
                 let Some(start) = screen.tail().cloned() else {
                     continue;
@@ -176,6 +182,8 @@ pub enum FightButton {
     Auto,
     /// Pay the kin of someone the player murdered, before the first blow.
     Pay,
+    /// Call off the chase of those who run, in a fight in real time.
+    LetGo,
     /// Play the rest of the playback at once.
     Skip,
     /// Step the playback speed.
@@ -191,6 +199,8 @@ pub enum Moment {
     Playing,
     /// The party has won and a fallen foe's fate is due.
     Choosing,
+    /// A fight in real time goes on.
+    Live,
 }
 
 impl Moment {
@@ -199,6 +209,8 @@ impl Moment {
             Moment::Playing
         } else if fate_due(world).is_some() {
             Moment::Choosing
+        } else if screen.live {
+            Moment::Live
         } else {
             Moment::Planning
         }
@@ -233,7 +245,7 @@ pub fn spared_by_the_story(world: &VarifWorld) -> bool {
 }
 
 impl FightButton {
-    const ALL: [FightButton; 19] = [
+    const ALL: [FightButton; 20] = [
         FightButton::Defend,
         FightButton::Hold,
         FightButton::Flee,
@@ -247,6 +259,7 @@ impl FightButton {
         FightButton::Go,
         FightButton::Auto,
         FightButton::Pay,
+        FightButton::LetGo,
         FightButton::Skip,
         FightButton::Faster,
         FightButton::Fate(Fate::Kill),
@@ -270,6 +283,7 @@ impl FightButton {
             FightButton::Go => "Go",
             FightButton::Auto => "Auto",
             FightButton::Pay => "Pay the blood price",
+            FightButton::LetGo => "Let them go",
             FightButton::Skip => "Skip",
             FightButton::Faster => "Faster",
             FightButton::Fate(fate) => fate.name(),
@@ -284,6 +298,9 @@ impl FightButton {
         let wanted = match self {
             FightButton::Skip | FightButton::Faster => Moment::Playing,
             FightButton::Fate(_) => Moment::Choosing,
+            FightButton::LetGo => Moment::Live,
+            // Before the first blow, however the fight goes.
+            FightButton::Pay if moment == Moment::Live => Moment::Live,
             _ => Moment::Planning,
         };
         if wanted != moment {
@@ -293,6 +310,7 @@ impl FightButton {
             FightButton::Fate(Fate::Rob) => !animal_due(world),
             FightButton::Fate(Fate::Capture) => could_be_taken(world),
             FightButton::Pay => world.kin_price().is_some(),
+            FightButton::LetGo => world.may_let_them_go(),
             _ => true,
         }
     }
@@ -524,7 +542,17 @@ fn show_panel(
     } else {
         (Val::Px(0.0), SCREEN, Display::Flex)
     };
+    // In real time the player stands in the middle of the view: it keeps to
+    // the corner.
+    let (right, align) = if screen.live {
+        (Val::Auto, AlignItems::FlexStart)
+    } else {
+        (Val::Px(0.0), AlignItems::Center)
+    };
     for (mut node, mut colour) in &mut panels {
+        if (node.right, node.align_items) != (right, align) {
+            (node.right, node.align_items) = (right, align);
+        }
         if node.display != display {
             node.display = display;
         }

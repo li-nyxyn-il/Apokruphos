@@ -243,7 +243,7 @@ pub(crate) fn steer_tactical(
     stream: Option<Res<TerrainStream>>,
     mut view: ResMut<TacticalView>,
 ) {
-    let board = screen.as_deref().and_then(|s| s.board.as_ref());
+    let board = screen.as_deref().and_then(|s| s.on_grid());
     let centre = match (board, origin.as_deref()) {
         (Some(board), Some(origin)) => board.origin.map(|corner| {
             let middle = WorldCell::new(
@@ -549,7 +549,7 @@ pub(crate) fn draw_stand_ins(
     ) else {
         return;
     };
-    let board = screen.board.as_ref().filter(|b| b.origin.is_some());
+    let board = screen.on_grid();
     let shape = board.map(|b| (b.fight, b.origin));
     if *built != shape {
         for (entity, ..) in &shapes {

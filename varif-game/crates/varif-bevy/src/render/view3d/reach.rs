@@ -229,7 +229,7 @@ fn pick_a_thing(
     let busy = queue.is_some_and(|queue| queue.0.busy());
     // Prompts would only flash by.
     let passing = auto.is_some_and(|auto| auto.is_moving());
-    let free = !passing && game.is_some() && gate.may_look() && !busy && !looking.gaze().is_open();
+    let free = !passing && game.is_some() && gate.may_reach() && !busy && !looking.gaze().is_open();
     let (Some(focus), true) = (ground.focus.as_deref(), free) else {
         return;
     };

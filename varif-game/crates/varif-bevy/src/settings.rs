@@ -6,6 +6,7 @@
 //!   is locked at 60° (Pixel Vista spec, D18).
 //! - **How fast the party goes when it hurries**, with Shift or walking its way
 //!   by itself, on the HUD's "Slower" and "Faster" buttons.
+//! - **Whether fights go in real time** or by rounds, on the settings page.
 //! - **How much of the 3D view is drawn** ([`Graphics`]), for slower machines
 //!   (Casimir, 22 Dec 2026). The settings page
 //!   ([`crate::render::settings_page`]) changes it, and the 3D view follows at
@@ -249,6 +250,8 @@ pub struct Settings {
     audio: AudioSettings,
     /// Always in [`WALK_PACE`]: set it with [`Settings::set_walk_pace`].
     walk_pace: u32,
+    /// Whether fights on the ground go in real time, and not by rounds.
+    fights_live: bool,
 }
 
 impl Default for Settings {
@@ -258,6 +261,7 @@ impl Default for Settings {
             graphics: Graphics::default(),
             audio: AudioSettings::default(),
             walk_pace: WALK_PACE_START,
+            fights_live: true,
         }
     }
 }
@@ -281,6 +285,16 @@ impl Settings {
     /// Sets that, held to [`WALK_PACE`].
     pub fn set_walk_pace(&mut self, times: u32) {
         self.walk_pace = times.clamp(*WALK_PACE.start(), *WALK_PACE.end());
+    }
+
+    /// Whether fights on the ground go in real time (Casimir, 30 Dec 2026),
+    /// and not by rounds of six seconds as they did.
+    pub fn fights_live(&self) -> bool {
+        self.fights_live
+    }
+
+    pub fn set_fights_live(&mut self, live: bool) {
+        self.fights_live = live;
     }
 
     /// How much of the 3D view is drawn.
@@ -385,6 +399,7 @@ fn change_settings(
             HudAction::FasterWalk => next.set_walk_pace(next.walk_pace() + 1),
             HudAction::Choose(choice) => next.choose(*choice),
             HudAction::Audio(choice) => next.choose_audio(*choice),
+            HudAction::FightsLive(live) => next.set_fights_live(*live),
             _ => {}
         }
     }

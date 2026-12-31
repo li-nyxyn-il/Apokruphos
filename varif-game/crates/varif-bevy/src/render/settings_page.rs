@@ -160,6 +160,28 @@ fn button(action: HudAction, text: impl Into<String>) -> impl Bundle {
     )
 }
 
+/// Whether fights go in real time.
+fn spawn_fight_row(page: &mut ChildSpawnerCommands, column: &Node) {
+    page.spawn(column.clone()).with_children(|row| {
+        row.spawn(words("Fights", 18.0, INK));
+        row.spawn(words(
+            "In real time where you stand, with Space to pause, or by rounds as before.",
+            14.0,
+            DIM,
+        ));
+        row.spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: Val::Px(6.0),
+            row_gap: Val::Px(6.0),
+            ..default()
+        })
+        .with_children(|bar| {
+            bar.spawn(button(HudAction::FightsLive(true), "Real time"));
+            bar.spawn(button(HudAction::FightsLive(false), "Rounds"));
+        });
+    });
+}
+
 /// Master, Music, Ambience, SFX and Mute, under the graphics rows.
 fn spawn_audio_rows(page: &mut ChildSpawnerCommands, column: &Node) {
     let buses = [
@@ -294,6 +316,7 @@ fn spawn_page(mut commands: Commands) {
                     });
                 });
             }
+            spawn_fight_row(page, &column);
             spawn_audio_rows(page, &column);
             page.spawn(words(FOOT, 14.0, DIM));
         });
@@ -348,6 +371,7 @@ fn show_page(
         let set = match button.0 {
             HudAction::Choose(choice) => choice.applied(graphics) == graphics,
             HudAction::Audio(AudioChoice::Mute(muted)) => muted == audio.muted,
+            HudAction::FightsLive(live) => live == settings.fights_live(),
             _ => false,
         };
         colour.set_if_neq(BackgroundColor(if set { CHOSEN } else { BUTTON }));

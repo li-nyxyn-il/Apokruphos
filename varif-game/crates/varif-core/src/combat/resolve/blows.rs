@@ -38,14 +38,7 @@ impl Fight {
                 _ => None,
             })
             .collect();
-        let mut harm: BTreeMap<(ActorKey, Struck), u32> = BTreeMap::new();
-        // Spirits taking harm from a spirit-bane blow this sub-step:
-        // brought down now, they are banished.
-        let mut spirit_blows: BTreeSet<ActorKey> = BTreeSet::new();
-        let mut named: BTreeMap<ActorKey, ActorKey> = BTreeMap::new();
-        let mut sent_back: BTreeSet<ActorKey> = BTreeSet::new();
-        let mut wounds: Vec<(ActorKey, Severity, bool)> = Vec::new();
-        let mut attacked = BTreeSet::new();
+        let mut blows = Blows::default();
         for (attacker, order) in strikes {
             let target = order.target().expect("strikes and rites name a target");
             let target_up = prev.get(&target).is_some_and(Combatant::is_up);
@@ -71,7 +64,7 @@ impl Fight {
                     } else {
                         RiteHalf::Naming
                     };
-                    attacked.insert(target);
+                    blows.attacked.insert(target);
                     events.push(CombatEvent::RiteResolved {
                         actor: attacker,
                         target,
@@ -81,7 +74,7 @@ impl Fight {
                     if correct && t.spirit.is_some() {
                         // Two speakers may finish a naming together: the
                         // first of them holds the spirit.
-                        let taken = named.contains_key(&target);
+                        let taken = blows.named.contains_key(&target);
                         let why = a
                             .rite_unmoved(t)
                             .or(taken.then_some(RiteUnmoved::HeldByAnother));
@@ -92,10 +85,10 @@ impl Fight {
                                 why,
                             }),
                             (None, RiteHalf::Naming) => {
-                                named.insert(target, attacker);
+                                blows.named.insert(target, attacker);
                             }
                             (None, RiteHalf::Reversal) => {
-                                sent_back.insert(target);
+                                blows.sent_back.insert(target);
                             }
                         }
                     }
@@ -128,76 +121,8 @@ impl Fight {
                     let chance = strike_chance(a, t, defending.contains(&target));
                     let hit =
                         crate::rng::roll_chance(self.draw(n, attacker, Purpose::Hit, 0), chance);
-                    // A hit on a mounted unit lands on the rider or the
-                    // horse (combat spec 9).
-                    let on_mount = hit
-                        && t.ridden().is_some()
-                        && crate::rng::roll_chance(
-                            self.draw(n, attacker, Purpose::HitLocation, 0),
-                            mount_hit_pct(t),
-                        );
-                    let struck = match (a.drains(), on_mount) {
-                        (false, false) => Struck::Health,
-                        (true, false) => Struck::Resilience,
-                        (false, true) => Struck::MountHealth,
-                        (true, true) => Struck::MountResilience,
-                    };
-                    let mut dealt = if hit {
-                        let raw = crate::rng::roll_range(
-                            self.draw(n, attacker, Purpose::Damage, 0),
-                            a.weapon.min,
-                            a.weapon.max,
-                        );
-                        // A hit always deals at least 1, so no fight stalls.
-                        soaked(raw, t, struck)
-                    } else {
-                        0
-                    };
-                    attacked.insert(target);
-                    // What a gift spares adds up in hundredths, so that a
-                    // fifth off a drain of 2 is not lost to rounding.
-                    let mut spared = None;
-                    if struck == Struck::Resilience && t.drain_spared > 0 {
-                        let hundredths = t.spared_carry + dealt * t.drain_spared;
-                        dealt -= (hundredths / 100).min(dealt);
-                        spared = Some(hundredths % 100);
-                    }
-                    if dealt > 0 {
-                        let total = harm.entry((target, struck)).or_insert(0);
-                        *total = total.saturating_add(dealt);
-                        if struck == Struck::Health && t.spirit.is_some() && a.spirit_bane {
-                            spirit_blows.insert(target);
-                        }
-                    }
-                    events.push(CombatEvent::AttackResolved {
-                        attacker,
-                        target,
-                        hit,
-                        damage: dealt,
-                        struck,
-                    });
-                    if hit && !a.drains() {
-                        let a = self.fighters.get_mut(&attacker).expect("attacker");
-                        if a.wear_weapon() {
-                            events.push(CombatEvent::WeaponWornOut { actor: attacker });
-                        }
-                    }
-                    if let Some(carry) = spared {
-                        let t = self.fighters.get_mut(&target).expect("target");
-                        t.spared_carry = carry;
-                    }
-                    // Only flesh is wounded: a drain leaves none.
-                    if !struck.drains() {
-                        if let Some(severity) = Severity::for_hit(dealt) {
-                            wounds.push((target, severity, on_mount));
-                            if !on_mount {
-                                events.push(CombatEvent::Wounded {
-                                    actor: target,
-                                    severity,
-                                });
-                            }
-                        }
-                    }
+                    let contact = hit.then_some(Contact::Clean);
+                    self.deal((n, 0), attacker, target, contact, &mut blows, events);
                 }
             }
             if matches!(order, Order::Attack { heavy: true, .. }) {
@@ -205,13 +130,94 @@ impl Fight {
                 a.fatigue = a.fatigue.saturating_sub(HEAVY_FATIGUE_COST);
             }
         }
-        Blows {
-            harm,
-            spirit_blows,
-            named,
-            sent_back,
-            wounds,
-            attacked,
+        blows
+    }
+
+    /// One blow of `attacker` at `target` that found them as `contact` says,
+    /// `None` for a miss: what it does is added to `blows`, to be landed with
+    /// the rest of the moment's. `at` is the sub-step of its draws and which
+    /// blow of `attacker`'s it is in that sub-step.
+    pub(in crate::combat) fn deal(
+        &mut self,
+        at: (u8, u64),
+        attacker: ActorKey,
+        target: ActorKey,
+        contact: Option<Contact>,
+        blows: &mut Blows,
+        events: &mut Vec<CombatEvent>,
+    ) {
+        let (n, index) = at;
+        let hit = contact.is_some();
+        let a = &self.fighters[&attacker];
+        let t = &self.fighters[&target];
+        // A hit on a mounted unit lands on the rider or the horse (combat
+        // spec 9).
+        let on_mount = hit
+            && t.ridden().is_some()
+            && crate::rng::roll_chance(
+                self.draw(n, attacker, Purpose::HitLocation, index),
+                mount_hit_pct(t),
+            );
+        let struck = match (a.drains(), on_mount) {
+            (false, false) => Struck::Health,
+            (true, false) => Struck::Resilience,
+            (false, true) => Struck::MountHealth,
+            (true, true) => Struck::MountResilience,
+        };
+        let mut dealt = contact.map_or(0, |contact| {
+            let raw = crate::rng::roll_range(
+                self.draw(n, attacker, Purpose::Damage, index),
+                a.weapon.min,
+                a.weapon.max,
+            );
+            // A hit always deals at least 1, so no fight stalls.
+            soaked(contact.share_of(raw), t, struck)
+        });
+        blows.attacked.insert(target);
+        // What a gift spares adds up in hundredths, so that a fifth off a
+        // drain of 2 is not lost to rounding.
+        let mut spared = None;
+        if struck == Struck::Resilience && t.drain_spared > 0 {
+            let hundredths = t.spared_carry + dealt * t.drain_spared;
+            dealt -= (hundredths / 100).min(dealt);
+            spared = Some(hundredths % 100);
+        }
+        if dealt > 0 {
+            let total = blows.harm.entry((target, struck)).or_insert(0);
+            *total = total.saturating_add(dealt);
+            if struck == Struck::Health && t.spirit.is_some() && a.spirit_bane {
+                blows.spirit_blows.insert(target);
+            }
+        }
+        events.push(CombatEvent::AttackResolved {
+            attacker,
+            target,
+            hit,
+            damage: dealt,
+            struck,
+            contact: contact.unwrap_or_default(),
+        });
+        if hit && !a.drains() {
+            let a = self.fighters.get_mut(&attacker).expect("attacker");
+            if a.wear_weapon() {
+                events.push(CombatEvent::WeaponWornOut { actor: attacker });
+            }
+        }
+        if let Some(carry) = spared {
+            let t = self.fighters.get_mut(&target).expect("target");
+            t.spared_carry = carry;
+        }
+        // Only flesh is wounded: a drain leaves none.
+        if !struck.drains() {
+            if let Some(severity) = Severity::for_hit(dealt) {
+                blows.wounds.push((target, severity, on_mount));
+                if !on_mount {
+                    events.push(CombatEvent::Wounded {
+                        actor: target,
+                        severity,
+                    });
+                }
+            }
         }
     }
 

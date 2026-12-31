@@ -92,7 +92,12 @@ pub fn morale_now(fight: &Fight, memory: &AiMemory, me: &Combatant) -> i32 {
 
 /// Whether `me` breaks at this planning. Morale is checked once a round,
 /// at planning, so every draw stays in the planning stream (AI design 6.2).
-pub(super) fn breaks(fight: &Fight, memory: &AiMemory, me: &Combatant, def: &ArchetypeDef) -> bool {
+pub(in crate::combat) fn breaks(
+    fight: &Fight,
+    memory: &AiMemory,
+    me: &Combatant,
+    def: &ArchetypeDef,
+) -> bool {
     if def.steadfast {
         return false;
     }
