@@ -17,7 +17,8 @@ use varif_core::layout::{layout_file_text, MapLayout};
 use varif_core::{
     check_world_file, load_world_with, map_layout_warnings, person_file_text, save_world_dir,
     world_file_text, world_warnings, AuthoringDoc, Distance, EditOp, History, LakeData, ListOp, PersonFile,
-    Place, PlaceKind, Region, RegionId, RiverData, RoadData, Site, SiteKind, TownGrid, World, WorldFile,
+    Place, PlaceKind, Region, RegionId, RiverData, RoadData, Site, SiteKind, TownGrid, World,
+    WorldCell, WorldFile,
 };
 
 use super::town_paint::{blank_grid, free_cell, CELLS_PER_MAP_PIXEL};
@@ -37,9 +38,17 @@ pub struct WorldDoc {
     pub history: History,
     /// What is on disk, so the editor can tell when there are unsaved changes.
     pub saved: WorldFile,
+    /// The towns as they are on disk. They have the ground's heights as it
+    /// was when they were saved, where the document's have it as it was when
+    /// they were last laid out.
+    towns_on_disk: Vec<TownGrid>,
     /// The layout as it is on disk.
     pub saved_layout: BTreeMap<String, (i32, i32)>,
 }
+
+/// The ground's height at a cell, in steps above sea level, and whether a
+/// river or lake is on it.
+pub type Ground = dyn Fn(WorldCell) -> (i16, bool);
 
 /// The layout file of a world folder: `map_layout.ron` beside it, where the
 /// game reads it.
@@ -88,6 +97,7 @@ impl WorldDoc {
     pub fn new(world: WorldFile) -> WorldDoc {
         WorldDoc {
             saved: world.clone(),
+            towns_on_disk: world.towns.clone(),
             doc: AuthoringDoc {
                 world,
                 people: Default::default(),
@@ -473,6 +483,51 @@ impl WorldDoc {
         })
     }
 
+    /// Adds a site at the end of the place's list.
+    pub fn add_site(&mut self, place: usize, item: Site) -> Result<(), String> {
+        let index = self.place(place)?.sites.len();
+        self.edit(EditOp::Sites {
+            place,
+            op: ListOp::Insert { index, item },
+        })
+    }
+
+    /// Takes a site out of a place's town and off its list, in one step, if
+    /// nothing else names it.
+    pub fn delete_town_site(
+        &mut self,
+        place: &str,
+        site: &str,
+        people: &[PersonFile],
+    ) -> Result<(), String> {
+        let at = self.world().places.iter().position(|p| p.key == place);
+        let at = at.ok_or_else(|| format!("There is no place {place}."))?;
+        let index = (self.world().places[at].sites.iter()).position(|s| s.key == site);
+        let index = index.ok_or_else(|| format!("{place} has no site {site}."))?;
+        let Some(town) = self.town_of(place) else {
+            return self.delete_site(at, index, people);
+        };
+        let mut users = self.site_users(at, site, people);
+        let its_own = format!("the town grid of {place} has it on a cell");
+        users.retain(|user| *user != its_own);
+        refuse_if_named("cannot be taken away", site, users)?;
+        let before = self.world().towns[town].clone();
+        let mut after = before.clone();
+        after.sites.remove(site);
+        let item = self.site(at, index)?.clone();
+        self.edit(EditOp::Group(vec![
+            EditOp::Towns(ListOp::Set {
+                index: town,
+                before,
+                after,
+            }),
+            EditOp::Sites {
+                place: at,
+                op: ListOp::Remove { index, item },
+            },
+        ]))
+    }
+
     /// What names the site `key` of the place at `place`: its town grid, and
     /// the people who stand there, walk there or test for the party there.
     pub fn site_users(&self, place: usize, key: &str, people: &[PersonFile]) -> Vec<String> {
@@ -774,19 +829,19 @@ impl WorldDoc {
     /// Writes the regions, places and roads that changed into the world
     /// folder `dir`, after checking the world as the game would load it.
     /// Nothing is written while there is an error. Gives the files written.
+    ///
+    /// The towns take their copies of the ground from `ground` on the way,
+    /// where it is known ([`TownGrid::with_ground`]). That is not a change to
+    /// the document, so there is nothing of it to undo.
     pub fn save(
         &mut self,
         dir: &Path,
+        ground: Option<&Ground>,
         factions: Option<&str>,
         people: &[(String, String)],
     ) -> Result<Vec<&'static str>, String> {
-        let problems = self.problems(factions, people);
-        if let Some(error) = problems.errors.first() {
-            return Err(format!("Not saved: {error}"));
-        }
         let world = self.world().clone();
-        let mut written = save_world_dir(dir, &self.saved, &world)
-            .map_err(|error| format!("Could not save: {error}"))?;
+        let mut written = self.write(dir, &world, ground, factions, people)?;
         self.saved = world;
         if self.doc.layout != self.saved_layout {
             let path = layout_path(dir);
@@ -805,6 +860,56 @@ impl WorldDoc {
             self.saved_layout = self.doc.layout.clone();
             written.push("map_layout.ron");
         }
+        Ok(written)
+    }
+
+    /// Writes the towns again as they were last saved, with their copies of
+    /// the ground taken from `ground`, after the ground itself was changed.
+    pub fn save_ground(
+        &mut self,
+        dir: &Path,
+        ground: &Ground,
+        factions: Option<&str>,
+        people: &[(String, String)],
+    ) -> Result<Vec<&'static str>, String> {
+        let world = self.saved.clone();
+        self.write(dir, &world, Some(ground), factions, people)
+    }
+
+    /// Writes what differs between `world` and the files on disk.
+    fn write(
+        &mut self,
+        dir: &Path,
+        world: &WorldFile,
+        ground: Option<&Ground>,
+        factions: Option<&str>,
+        people: &[(String, String)],
+    ) -> Result<Vec<&'static str>, String> {
+        let mut on_disk = self.saved.clone();
+        on_disk.towns = self.towns_on_disk.clone();
+        let mut after = world.clone();
+        if let Some(ground) = ground {
+            after.towns = (world.towns.iter())
+                .map(|town| town.with_ground(ground))
+                .collect();
+        }
+        if after == on_disk {
+            return Ok(Vec::new());
+        }
+        let as_written = WorldDoc {
+            doc: AuthoringDoc {
+                world: after,
+                ..self.doc.clone()
+            },
+            ..self.clone()
+        };
+        if let Some(error) = as_written.problems(factions, people).errors.first() {
+            return Err(format!("Not saved: {error}"));
+        }
+        let after = as_written.doc.world;
+        let written = save_world_dir(dir, &on_disk, &after)
+            .map_err(|error| format!("Could not save: {error}"))?;
+        self.towns_on_disk = after.towns;
         Ok(written)
     }
 

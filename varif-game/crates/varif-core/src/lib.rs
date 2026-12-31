@@ -303,7 +303,7 @@ pub use space::{
 };
 pub use stable::{Missing, Spot, Wagon, PULLEY_LOAD, WAGON_OXEN, WAGON_STANDS_MINUTES};
 pub use stamp::{
-    generate_chunk_stamped, stamp_problems, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
+    generate_chunk_stamped, stamp_problems, towns_on_ground, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
     CHECK_SEEDS,
 };
 pub use standing_camp::{CampLeg, CampStores, Coming, Split, StandingCamp, Standpoint, CAMP_REACH};

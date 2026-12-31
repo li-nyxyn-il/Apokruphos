@@ -61,6 +61,7 @@ fn grid(origin: (i32, i32), rows: &[&str], gate: (u32, u32), mode: StampMode) ->
         notes: String::new(),
         buildings: Default::default(),
         stamp: mode,
+        base: 0,
         cliff: None,
     }
 }
@@ -223,6 +224,35 @@ fn a_draped_stamp_on_a_slope_keeps_its_relative_heights() {
             height: ground_height(11, out, &maps)
         })
     );
+}
+
+/// A town on the ground has no heights of its own, and its copy of them is
+/// the ground's.
+#[test]
+fn a_town_on_the_ground_leaves_it_as_it_is() {
+    let maps = maps(40, 40, |x, y| 40 * x as i32 + 20 * y as i32);
+    let mut g = grid((350, 330), &["000", "000"], (0, 1), StampMode::Ground);
+    g.walkable[0] = "#..".into();
+    let stamps = stamps_of(11, &g, &maps);
+    for y in -3..5 {
+        for x in -3..6 {
+            let cell = g.origin_cell().offset(x, y);
+            assert_eq!(stamps.height(cell, &maps), ground_height(11, cell, &maps));
+        }
+    }
+    let shed = WorldCell::new(352, 331);
+    g.base = 40;
+    let copy = g.with_ground(|cell| (ground_height(11, cell, &maps), cell == shed));
+    for y in 0..2 {
+        for x in 0..3 {
+            let ground = ground_height(11, copy.world_cell((x, y)), &maps);
+            assert_eq!(copy.base + copy.height_at(x, y).unwrap(), ground);
+        }
+    }
+    // Water in the world is water in the town, and open country when it goes.
+    assert_eq!(copy.walkable, ["#..", "..="]);
+    let dry = copy.with_ground(|cell| (ground_height(11, cell, &maps), false));
+    assert_eq!(dry.walkable, ["#..", "..,"]);
 }
 
 #[test]

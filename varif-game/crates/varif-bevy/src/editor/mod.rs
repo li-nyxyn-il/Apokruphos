@@ -25,6 +25,7 @@ mod sheet;
 mod sprites;
 mod terrain_mode;
 mod test_pane;
+mod town_build;
 mod town_paint;
 mod trigger;
 mod widgets;

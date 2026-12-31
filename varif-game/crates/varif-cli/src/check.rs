@@ -20,7 +20,7 @@ use varif_core::{
     height_base, load_world_with_quests, map_layout_warnings, parse_audio, parse_constellations,
     parse_lighting, parse_materials, parse_models, parse_terrain_textures, parse_world_file,
     quest_warnings, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
-    road_shape_warnings, stamp_problems, world_warnings, Arms, BiomeTable, Climates, GatherBook,
+    road_shape_warnings, stamp_problems, towns_on_ground, world_warnings, Arms, BiomeTable, Climates, GatherBook,
     IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook, TradeBook, WorldMaps,
     ARMS_FILE, AUDIO_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR,
     GATHER_FILE, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE,
@@ -323,6 +323,15 @@ pub fn check_data(dir: &Path) -> Report {
                         }
                     }
                     report.warnings.extend(problems);
+                    let now = towns_on_ground(file, &maps);
+                    let behind = now.iter().zip(&file.towns).filter(|(now, was)| now != was);
+                    report.errors.extend(behind.map(|(town, _)| {
+                        format!(
+                            "world/towns.ron: the ground under \"{}\" has changed; save it in \
+                             the editor, or run `cargo run --release -- town-ground`",
+                            town.place
+                        )
+                    }));
                 }
             }
         }

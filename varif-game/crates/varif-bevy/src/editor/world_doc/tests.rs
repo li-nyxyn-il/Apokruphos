@@ -259,7 +259,7 @@ fn a_place_and_road_added_in_the_forms_load_in_the_game() {
     let mut nowhere = doc.world().roads[road].clone();
     nowhere.to = "nowhere".to_string();
     doc.set_road(road, nowhere).unwrap();
-    assert!(doc.save(&world_dir, Some(&factions), &people).is_err());
+    assert!(doc.save(&world_dir, None, Some(&factions), &people).is_err());
     assert!(doc.is_dirty());
     assert_eq!(
         std::fs::read_to_string(world_dir.join("roads.ron")).unwrap(),
@@ -269,7 +269,7 @@ fn a_place_and_road_added_in_the_forms_load_in_the_game() {
     let mut to_start = doc.world().roads[road].clone();
     to_start.to = doc.world().start.party_at.clone();
     doc.set_road(road, to_start).unwrap();
-    let written = doc.save(&world_dir, Some(&factions), &people).unwrap();
+    let written = doc.save(&world_dir, None, Some(&factions), &people).unwrap();
     assert_eq!(written, vec!["places.ron", "roads.ron"]);
     assert!(!doc.is_dirty());
     let again = parse_world_file(&read_world_dir(&world_dir).unwrap()).unwrap();
@@ -375,7 +375,7 @@ fn a_save_writes_the_layout_beside_the_world_folder_keeping_its_comments() {
     let world = parse_world_file(&read_world_dir(&world_dir).unwrap()).unwrap();
     let mut doc = WorldDoc::with_layout(world, &text).unwrap();
     doc.set_layout("atzhaim", Some((1400, 1060))).unwrap();
-    let written = doc.save(&world_dir, Some(&factions), &people).unwrap();
+    let written = doc.save(&world_dir, None, Some(&factions), &people).unwrap();
     assert_eq!(written, vec!["map_layout.ron"]);
     assert!(!doc.is_dirty());
     let saved = std::fs::read_to_string(dir.join("map_layout.ron")).unwrap();
