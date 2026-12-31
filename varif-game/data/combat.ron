@@ -87,19 +87,21 @@
     // over a person's.
     beast: (wind: 7, recover: 14, reach: 80, arc: 50, most: 1),
     beast_reach: 35,
-    // By the kind of weapon, `arm` in trade.ron.
+    // By the kind of weapon, `arm` in trade.ron. Tuned with `sim-arms`: three
+    // against three, no kind beats another more than about four times in five,
+    // and the dearer kinds win more.
     arms: {
-        "dagger": (wind: 4, recover: 7, reach: 80, arc: 60, most: 1),
+        "dagger": (wind: 4, recover: 8, reach: 80, arc: 60, most: 1),
         "knife": (wind: 4, recover: 7, reach: 75, arc: 60, most: 1),
-        "sword": (wind: 6, recover: 10, reach: 100, arc: 60, most: 3),
-        "saber": (wind: 6, recover: 9, reach: 100, arc: 65, most: 3),
-        "spear": (wind: 7, recover: 11, reach: 140, arc: 20, most: 1),
-        "pike": (wind: 10, recover: 16, reach: 200, arc: 15, most: 1),
-        "axe": (wind: 9, recover: 13, reach: 95, arc: 50, most: 3),
-        "club": (wind: 7, recover: 11, reach: 90, arc: 55, most: 3),
-        "staff": (wind: 7, recover: 11, reach: 130, arc: 60, most: 3),
-        "short-bow": (wind: 14, recover: 8, reach: 4000, arc: 10, most: 1, shot: Some(100)),
-        "long-bow": (wind: 22, recover: 10, reach: 4000, arc: 10, most: 1, shot: Some(125)),
+        "sword": (wind: 6, recover: 11, reach: 100, arc: 60, most: 3),
+        "saber": (wind: 7, recover: 14, reach: 100, arc: 65, most: 3),
+        "spear": (wind: 6, recover: 10, reach: 150, arc: 28, most: 1),
+        "pike": (wind: 8, recover: 12, reach: 210, arc: 28, most: 1),
+        "axe": (wind: 8, recover: 12, reach: 95, arc: 50, most: 3),
+        "club": (wind: 5, recover: 8, reach: 90, arc: 55, most: 3),
+        "staff": (wind: 5, recover: 9, reach: 130, arc: 60, most: 3),
+        "short-bow": (wind: 14, recover: 9, reach: 4000, arc: 10, most: 1, shot: Some(100)),
+        "long-bow": (wind: 20, recover: 9, reach: 4000, arc: 10, most: 1, shot: Some(125)),
     },
     // For a weapon of none of these kinds, by its skill: the kind it handles
     // like.

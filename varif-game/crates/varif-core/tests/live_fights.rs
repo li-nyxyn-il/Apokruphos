@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use varif_core::chunk::BLOCKED;
+use varif_core::combat::live::bouts::{bout, weigh, Band, ARMS};
 use varif_core::combat::live::{
     rules, Doing, Footing, Hand, Live, Spot, Style, Tell, Way, Words, CELL,
 };
@@ -689,6 +690,33 @@ fn riders_get_down_or_are_thrown() {
         }
     }
     assert!(thrown > 2, "{thrown}");
+}
+
+/// PLACEHOLDER balance (`sim-arms`): three against three, no kind of weapon is
+/// hopeless against another, and the dearest beats the cheapest. A party holds
+/// its own against as many foes and one more, and not against twice as many.
+#[test]
+fn every_weapon_has_a_chance_and_numbers_tell() {
+    for (i, a) in ARMS.into_iter().enumerate() {
+        for b in &ARMS[i + 1..] {
+            let won = weigh(a, b, 3, 12);
+            assert!((5..=95).contains(&won), "{a} against {b}: {won}");
+        }
+    }
+    assert!(weigh(ARMS[0], ARMS[ARMS.len() - 1], 3, 12) > 55);
+    let party = Band::of(3, "sword");
+    let wins = |many| {
+        let foes = Band {
+            many,
+            archetype: Archetype::Raider,
+            morale: 60,
+            ..party
+        };
+        let won = |seed: &u64| bout(party, foes, *seed) == Some(Side::PARTY);
+        (0..20).filter(won).count()
+    };
+    let won = [3, 4, 6].map(wins);
+    assert!(won[0] > 15 && won[1] > 5 && won[2] < 5, "{won:?}");
 }
 
 /// Two of the species `mob` come for the party, who stand on open ground.

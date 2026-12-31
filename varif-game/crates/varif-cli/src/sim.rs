@@ -3,8 +3,10 @@
 
 use std::time::{Duration, Instant};
 
+use varif_core::combat::live::bouts::{bout, weigh, Band, ARMS};
 use varif_core::combat::{
-    bench_fight, plan_side, play_planned_round, simulate_all, SimTally, FOES, SIM_ROUND_CAP,
+    bench_fight, plan_side, play_planned_round, simulate_all, Side, SimTally, DEFAULT_MORALE, FOES,
+    SIM_ARCHETYPES, SIM_ROUND_CAP,
 };
 
 /// One frame at 60 frames a second, the budget a side's planning must sit
@@ -42,6 +44,52 @@ pub fn run_sim(args: &[String]) -> i32 {
         );
     }
     println!("Fight columns are shares of fights (unfinished: still going at {SIM_ROUND_CAP} rounds); broke, fled, yield and down are shares of foes.");
+    0
+}
+
+/// `sim-arms [fights] [a side]`: weighs every kind of weapon against every
+/// other in fights in real time, that many from each end of the ground (50 by
+/// default) and that many a side (3), and then the ways foes fight.
+pub fn run_arms(args: &[String]) -> i32 {
+    let (Some(fights), Some(many)) = (number(args, 0, 50), number(args, 1, 3)) else {
+        eprintln!("usage: sim-arms [fights] [a side]");
+        return 2;
+    };
+    let (fights, many) = (fights.max(1) as u32, many.max(1) as u32);
+    println!("{many} a side with common weapons. How often the row beats the column, out of 100:");
+    let row = |name: &str, cells: Vec<String>| {
+        let cells: String = cells.iter().map(|cell| format!("{cell:>10}")).collect();
+        println!("{name:<11}{cells}");
+    };
+    let names = ARMS.iter().map(|arm| arm.to_string());
+    row("", names.chain(["mean".to_string()]).collect());
+    for a in ARMS {
+        let won = ARMS.map(|b| weigh(a, b, many, fights));
+        // Against itself it always comes to 50.
+        let mean = (won.iter().sum::<u32>() - 50) / (ARMS.len() as u32 - 1);
+        let cells = won.iter().chain([&mean]).map(u32::to_string);
+        row(a, cells.collect());
+    }
+    println!("How often {many} of the party beat so many foes, all with swords, out of 100:");
+    let against = [many, many + 1, many + 2];
+    row("", against.map(|n| n.to_string()).to_vec());
+    let party = Band::of(many, "sword");
+    for archetype in SIM_ARCHETYPES {
+        let won = against.map(|many| {
+            let foes = Band {
+                many,
+                archetype,
+                morale: DEFAULT_MORALE,
+                ..party
+            };
+            let won = |seed: &u64| bout(party, foes, *seed) == Some(Side::PARTY);
+            (0..u64::from(fights)).filter(won).count() as u32 * 100 / fights
+        });
+        row(
+            &format!("{archetype:?}"),
+            won.map(|n| n.to_string()).to_vec(),
+        );
+    }
     0
 }
 
