@@ -20,7 +20,7 @@ use crate::region::{legacy_regions, Region};
 use crate::rng::Rng;
 use crate::schedule::{RoadLeg, Schedule, Span, Whereabouts};
 use crate::sky::Sky;
-use crate::space::{MAP_HEIGHT, MAP_WIDTH};
+use crate::space::{CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH};
 use crate::staying::Reason;
 use crate::town::{check_town, CellPos, TownGrid};
 use crate::units::{Distance, GameMinutes, TravelMode};
@@ -106,6 +106,55 @@ pub struct RoadData {
     /// there is one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shape: Vec<(i32, i32)>,
+    /// The nodes planted along the road in the world editor, in world cells,
+    /// from `from` to `to`, its two ends left out. Written only when there
+    /// are any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<(i32, i32)>,
+    /// The road's own line on the ground, in world cells, for a road drawn by
+    /// hand in the world editor ([`crate::road_path`]): through its nodes, and
+    /// between them by the most walkable way. Where there is one the road runs
+    /// along it, and `shape` is only its picture on the strategic map.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "line_text")]
+    pub line: Vec<(i32, i32)>,
+}
+
+/// Writes a line of cells as text: its first cell, then how far each next one
+/// is from the last (`"831150,969620 3,-1 12,0"`). A long road has thousands
+/// of points, and written whole they would fill the file.
+mod line_text {
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(line: &[(i32, i32)], s: S) -> Result<S::Ok, S::Error> {
+        let mut last = (0, 0);
+        let parts: Vec<String> = line
+            .iter()
+            .map(|&(x, y)| {
+                let by = (x - last.0, y - last.1);
+                last = (x, y);
+                format!("{},{}", by.0, by.1)
+            })
+            .collect();
+        s.serialize_str(&parts.join(" "))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(i32, i32)>, D::Error> {
+        let text = String::deserialize(d)?;
+        let mut last = (0i32, 0i32);
+        text.split_whitespace()
+            .map(|part| {
+                let bad = || D::Error::custom(format!("\"{part}\" is not a step of a road's line"));
+                let (x, y) = part.split_once(',').ok_or_else(bad)?;
+                let by: (i32, i32) = (x.parse().map_err(|_| bad())?, y.parse().map_err(|_| bad())?);
+                last = (
+                    last.0.checked_add(by.0).ok_or_else(bad)?,
+                    last.1.checked_add(by.1).ok_or_else(bad)?,
+                );
+                Ok(last)
+            })
+            .collect()
+    }
 }
 
 /// A leaguestone as the world file writes it, on its road.
@@ -133,6 +182,21 @@ fn check_road_shape(road: &RoadData) -> Result<(), DataError> {
     };
     if let Some(&(x, y)) = road.shape.iter().find(|p| !on_map(p)) {
         return Err(bad(format!("has the point ({x}, {y}), off the map")));
+    }
+    if road.line.len() == 1 {
+        return Err(bad(
+            "has a line of a single cell; it needs at least two".to_string()
+        ));
+    }
+    let in_world = |&&(x, y): &&(i32, i32)| {
+        (0..MAP_WIDTH as i32 * CELLS_PER_MAP_CELL).contains(&x)
+            && (0..MAP_HEIGHT as i32 * CELLS_PER_MAP_CELL).contains(&y)
+    };
+    if let Some((x, y)) = road.line.iter().chain(&road.nodes).find(|p| !in_world(p)) {
+        return Err(bad(format!("has the cell ({x}, {y}), off the map")));
+    }
+    if crate::road_path::stretches(road).is_none() {
+        return Err(bad("has a node its line does not go through".to_string()));
     }
     Ok(())
 }

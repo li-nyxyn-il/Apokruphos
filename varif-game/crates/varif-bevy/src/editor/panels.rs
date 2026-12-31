@@ -71,8 +71,9 @@ pub(super) fn editor_ui(
                     ui,
                     &mut state.view,
                     &mut state.terrain,
-                    &state.world,
+                    &mut state.world,
                     &mut state.status,
+                    &mut world_actions,
                 ),
                 Mode::Terrain => {
                     terrain_mode::panel(ui, &mut state.terrain, &places, &mut state.status)
@@ -92,7 +93,13 @@ pub(super) fn editor_ui(
         Mode::World => world_mode::central(ui, state, &mut world_actions),
         Mode::Quests => quests_mode::central(ui, state, &context, &mut quest_actions),
         Mode::View => {
-            world_view::central(ui, &mut state.view, &mut state.terrain, &state.world);
+            world_view::central(
+                ui,
+                &mut state.view,
+                &mut state.terrain,
+                &mut state.world,
+                &mut state.status,
+            );
         }
         Mode::Terrain => terrain_mode::central(ui, &mut state.terrain),
     });
@@ -186,6 +193,9 @@ impl EditorState {
             let seed = parse_world_file(&self.main_text).map_or(0, |file| file.start.seed);
             let start = places.first().map(|(_, chunk)| *chunk);
             self.terrain.open(self.world.dir.as_deref(), seed, start);
+        }
+        if let Some(Ok(session)) = &mut self.terrain.session {
+            session.follow(self.world.doc.world());
         }
         places
     }

@@ -555,6 +555,8 @@ impl WorldDoc {
             crossings: Vec::new(),
             notes: String::new(),
             shape: Vec::new(),
+            nodes: Vec::new(),
+            line: Vec::new(),
             leaguestones: Vec::new(),
         };
         let index = self.world().roads.len();

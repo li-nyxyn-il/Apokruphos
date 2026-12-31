@@ -32,8 +32,8 @@ use super::world_view::CLOSE_LEVEL;
 use varif_core::{
     bake, clear, clear_preview, edits_file_stem, generate_chunk_stamped, height_base,
     map_cell_centre, parse_world_file, read_world_dir, Brush, Chunk, ChunkCoord, ClearMode, Dab,
-    Leftover, MapCell, RoadNet, Sculptor, Stamps, TerrainEdits, WorldCell, WorldMaps, CHUNK_SIZE,
-    CLIFF, EDITS_DIR, RAMP, ROAD, STAMP, STEP_METRES, SUB_STEPS, WATER,
+    Leftover, MapCell, RoadNet, Sculptor, Stamps, TerrainEdits, WorldCell, WorldFile, WorldMaps,
+    CHUNK_SIZE, CLIFF, EDITS_DIR, RAMP, ROAD, STAMP, STEP_METRES, SUB_STEPS, WATER,
 };
 
 /// The widest brush, in cells from its centre.
@@ -119,6 +119,8 @@ pub struct Session {
     bare: WorldMaps,
     pub roads: Arc<RoadNet>,
     pub stamps: Arc<Stamps>,
+    /// The roads and the towns the ones above were made from.
+    laid: WorldFile,
     /// Each chunk's generated ground with the edits, as drawn.
     chunks: BTreeMap<ChunkCoord, Chunk>,
     /// Each chunk's road and stamp cells.
@@ -197,6 +199,7 @@ impl Session {
             chunks: BTreeMap::new(),
             guarded: BTreeMap::new(),
             change: GroundChange::default(),
+            laid: file,
         })
     }
 
@@ -208,6 +211,42 @@ impl Session {
         self.chunks
             .entry(coord)
             .or_insert_with(|| generate_chunk_stamped(coord, maps, roads, stamps))
+    }
+
+    /// Lays the roads and the towns as `file` has them now, which World mode
+    /// and the World view change.
+    pub fn follow(&mut self, file: &WorldFile) {
+        let towns = self.laid.towns != file.towns || self.laid.places != file.places;
+        if !towns && self.laid.roads == file.roads {
+            return;
+        }
+        self.laid = file.clone();
+        let roads = RoadNet::of(file);
+        if towns {
+            let stamps = Stamps::of(self.seed, file, &self.bare);
+            if stamps != *self.stamps {
+                self.stamps = Arc::new(stamps);
+                self.chunks.clear();
+                self.guarded.clear();
+                self.change.everything = true;
+            }
+        }
+        // The chunks along every road that is new, gone or moved.
+        let mut touched = BTreeSet::new();
+        for (these, others) in [(&roads, &*self.roads), (&*self.roads, &roads)] {
+            for line in these.lines().iter().filter(|l| !others.lines().contains(l)) {
+                touched.extend(line.cells().into_iter().map(WorldCell::chunk));
+            }
+        }
+        if touched.is_empty() {
+            return;
+        }
+        self.roads = Arc::new(roads);
+        let touched: Vec<ChunkCoord> = touched.into_iter().collect();
+        for chunk in &touched {
+            self.guarded.remove(chunk);
+        }
+        self.redraw(&touched);
     }
 
     /// The ground as it stands, for another thread to draw from. Cheap: the
@@ -269,19 +308,17 @@ impl Session {
     /// edge cells' ramps and cliffs look across the border.
     fn redraw(&mut self, touched: &[ChunkCoord]) -> Vec<ChunkCoord> {
         self.change.chunks.extend_from_slice(touched);
-        let mut all = Vec::new();
+        let mut all = BTreeSet::new();
         for c in touched {
             for dy in -1..=1 {
                 for dx in -1..=1 {
                     let n = ChunkCoord::new(c.x + dx, c.y + dy);
                     self.chunks.remove(&n);
-                    if !all.contains(&n) {
-                        all.push(n);
-                    }
+                    all.insert(n);
                 }
             }
         }
-        all
+        all.into_iter().collect()
     }
 
     /// True when the edits differ from the files.

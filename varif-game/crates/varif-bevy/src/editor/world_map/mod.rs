@@ -343,7 +343,9 @@ impl MapScene {
                 doc.world()
                     .roads
                     .get(road)
-                    .is_some_and(|r| r.shape.len() >= 2)
+                    // A road drawn by hand is changed by its nodes, in the
+                    // World view.
+                    .is_some_and(|r| r.shape.len() >= 2 && r.line.is_empty())
             });
         MapScene {
             rect,
@@ -506,7 +508,11 @@ fn add_point_on_double_click(
 ) {
     if response.double_clicked() && world.map.tool == MapTool::Select {
         if let (Some(road), Some(pointer)) = (world.road, response.interact_pointer_pos()) {
-            if world.table == WorldTable::Roads {
+            if !world.doc.world().roads[road].line.is_empty() {
+                *status = "This road was drawn by hand on the ground. \
+                           Move its nodes in the World view."
+                    .to_string();
+            } else if world.table == WorldTable::Roads {
                 if let Some((segment, distance)) = scene
                     .lines
                     .get(road)

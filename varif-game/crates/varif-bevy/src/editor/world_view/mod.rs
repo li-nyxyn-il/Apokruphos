@@ -10,13 +10,14 @@
 //!   chunk or a cell by name or number.
 //! - **Tools** work on the ground under the pointer. Terrain and Paint biome
 //!   are Terrain mode's brushes, on the same ground and with the same undo
-//!   and files.
+//!   and files. Roads ([`roads`]) are World mode's, with its undo and files.
 //!
 //! [`camera`] is the arithmetic of the view, [`scene`] draws the picture and
 //! [`marks`] what is drawn over it.
 
 mod camera;
 mod marks;
+mod roads;
 pub mod scene;
 mod tiles;
 
@@ -25,7 +26,7 @@ use bevy_egui::egui;
 use varif_core::{Brush, ChunkCoord, WorldCell, CHUNK_SIZE};
 
 use super::terrain_mode::{self, Session, TerrainMode};
-use super::world_mode::WorldMode;
+use super::world_mode::{WorldAction, WorldMode};
 use camera::{cell_point, cell_under, world_size, ViewCamera, CELL};
 pub use tiles::CLOSE_LEVEL;
 use tiles::{Detail, Look, TOP_LEVEL};
@@ -41,6 +42,8 @@ pub enum Tool {
     Move,
     /// Sculpts the ground, or paints its biome, with Terrain mode's brush.
     Brush,
+    /// Plants and moves the nodes of roads.
+    Roads,
 }
 
 /// Where the view looks, what it shows and what is in the hand.
@@ -60,6 +63,7 @@ pub struct WorldView {
     /// ground is.
     tall_by_hand: Option<f64>,
     pub tool: Tool,
+    pub roads: roads::RoadTool,
     show: Show,
     /// What is typed into "Go to".
     find: String,
@@ -98,6 +102,7 @@ impl Default for WorldView {
             look: Look::default(),
             tall_by_hand: None,
             tool: Tool::default(),
+            roads: roads::RoadTool::default(),
             show: Show {
                 places: true,
                 roads: true,
@@ -226,8 +231,9 @@ pub fn panel(
     ui: &mut egui::Ui,
     view: &mut WorldView,
     terrain: &mut TerrainMode,
-    world: &WorldMode,
+    world: &mut WorldMode,
     status: &mut String,
+    actions: &mut Vec<WorldAction>,
 ) {
     ui.heading("World view");
     match &terrain.session {
@@ -243,7 +249,11 @@ pub fn panel(
         ui.separator();
         ui.label("Tool");
         ui.horizontal_wrapped(|ui| {
-            for (tool, label) in [(Tool::Move, "Move"), (Tool::Brush, "Terrain and biomes")] {
+            for (tool, label) in [
+                (Tool::Move, "Move"),
+                (Tool::Brush, "Terrain and biomes"),
+                (Tool::Roads, "Roads"),
+            ] {
                 ui.selectable_value(&mut view.tool, tool, label);
             }
         });
@@ -257,11 +267,19 @@ pub fn panel(
             Tool::Brush => {
                 terrain_mode::brush_controls(ui, terrain);
                 ui.weak("Drag with the middle button to move.");
+                ui.separator();
+                let region = view.chunks_in_view();
+                terrain_mode::file_controls(ui, terrain, region, status);
+            }
+            Tool::Roads => {
+                if let Some(Ok(session)) = &terrain.session {
+                    let go = view.roads.panel(ui, world, session, status, actions);
+                    if let Some((point, across)) = go {
+                        view.look_at(point, across);
+                    }
+                }
             }
         }
-        ui.separator();
-        let region = view.chunks_in_view();
-        terrain_mode::file_controls(ui, terrain, region, status);
         ui.separator();
         shown(ui, view);
     });
@@ -400,7 +418,8 @@ pub fn central(
     ui: &mut egui::Ui,
     view: &mut WorldView,
     terrain: &mut TerrainMode,
-    world: &WorldMode,
+    world: &mut WorldMode,
+    status: &mut String,
 ) {
     if !matches!(terrain.session, Some(Ok(_))) {
         return;
@@ -439,7 +458,21 @@ pub fn central(
         });
     }
 
-    get_about(ui, view, &response, share);
+    let held = match (view.tool, &terrain.session) {
+        (Tool::Roads, Some(Ok(session))) => {
+            let mut tool = std::mem::take(&mut view.roads);
+            tool.keys(ui);
+            let held = tool.point(view, world, session, &response, status);
+            tool.keep_up(world, session, status);
+            view.roads = tool;
+            held
+        }
+        _ => {
+            view.roads.put_down();
+            false
+        }
+    };
+    get_about(ui, view, &response, share, held);
     if view.tool == Tool::Brush {
         brush(ui, view, terrain, &response);
     } else {
@@ -469,9 +502,10 @@ fn get_about(
     view: &mut WorldView,
     response: &egui::Response,
     share: impl Fn(egui::Pos2) -> DVec2,
+    held: bool,
 ) {
     let moving = response.dragged_by(egui::PointerButton::Middle)
-        || (view.tool == Tool::Move && response.dragged_by(egui::PointerButton::Primary));
+        || (view.tool != Tool::Brush && !held && response.dragged_by(egui::PointerButton::Primary));
     if let (true, Some(at)) = (moving, response.interact_pointer_pos()) {
         view.camera
             .drag(share(at - response.drag_delta()), share(at));
