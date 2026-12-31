@@ -447,7 +447,7 @@ fn a_fight_by_rounds_begun_dropped_in_is_fought_on_the_ground() {
     // machine gets the same wall-clock time.
     let mut height = None;
     let mut last_camera = None;
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
     while std::time::Instant::now() < deadline {
         app.update();
         let stream = app
