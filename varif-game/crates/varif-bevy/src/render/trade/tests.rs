@@ -389,3 +389,59 @@ fn time_stands_still_and_a_stall_closes_with_the_talk() {
     run(&mut app, 30);
     assert!(now(&app) > before);
 }
+
+/// In the middle of a fight the page changes what is in the hands. Coats and
+/// what is to be left behind wait.
+#[test]
+fn in_a_fight_only_the_hands_can_be_changed() {
+    use varif_core::combat::live::{Footing, Spot, Way};
+    use varif_core::combat::Stands;
+    use varif_core::{Equipped, WorldCell};
+    struct Flat;
+    impl Footing for Flat {
+        fn at(&self, _: WorldCell) -> Option<(i16, u8)> {
+            Some((0, 0))
+        }
+    }
+    let (mut world, _) = beside_syla(5);
+    world.conversation = None;
+    let player = world.player_id().unwrap();
+    let sheet = world.people[player.index()].sheet.as_mut().unwrap();
+    let sword = trade_book().good("sword").unwrap().item.clone();
+    let coat = Item {
+        name: "Coat".into(),
+        slot: Some(EquipSlot::Body),
+        effects: Vec::new(),
+        ..sword.clone()
+    };
+    sheet.equipped = vec![Equipped {
+        slot: EquipSlot::Body,
+        item: coat.clone(),
+    }];
+    let fur = Item {
+        name: "Fur Coat".into(),
+        ..coat
+    };
+    sheet.inventory = vec![fur, sword];
+    let own = |world: &VarifWorld| page(world, PackPage::Own, &Deal::default());
+    let before = own(&world);
+    assert!(row(&before.pack, "Fur Coat").slot.is_some());
+    assert!(!before.notes.iter().any(|note| note == FIGHT_NOTE));
+
+    let mob = varif_core::MobId::new("wolf");
+    world.apply(Command::MeetMobs { mob, count: 1 }).unwrap();
+    let stands = Stands {
+        player: Spot::middle(WorldCell::new(0, 0)),
+        facing: Way::EAST,
+        people: BTreeMap::new(),
+    };
+    assert!(world.fight_here(&Flat, &stands));
+    let fighting = own(&world);
+    assert_eq!(row(&fighting.pack, "Sword").slot, Some(EquipSlot::MainHand));
+    assert_eq!(fighting.pack[0].item, "Sword");
+    assert_eq!(row(&fighting.pack, "Fur Coat").slot, None);
+    assert!(fighting.pack.iter().all(|row| !row.leave));
+    let worn = fighting.worn.unwrap();
+    assert_eq!(row(&worn.rows, "Coat").slot, None);
+    assert!(fighting.notes.iter().any(|note| note == FIGHT_NOTE));
+}

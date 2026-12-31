@@ -306,6 +306,7 @@ fn hold_the_input(
     time: Res<Time>,
     held: HeldPages,
     mode: Res<State<Mode>>,
+    game: Option<Res<GameWorld>>,
     input: HeldInput,
     mut held_keys: ResMut<HeldKeys>,
     pages: Query<&ComputedNode, With<PageScroll>>,
@@ -334,7 +335,10 @@ fn hold_the_input(
     if pressed(JOURNAL_KEY) || (open.0 && pressed(KeyCode::Escape)) {
         actions.write(HudAction::Journal);
     }
-    if pressed(PYLGRYM_KEY) || (pylgrym.0 && pressed(KeyCode::Escape)) {
+    // In a fight that key lets go whoever runs.
+    let fighting = game.is_some_and(|game| game.0.fights_live());
+    if (pressed(PYLGRYM_KEY) && (!fighting || pylgrym.0)) || (pylgrym.0 && pressed(KeyCode::Escape))
+    {
         actions.write(HudAction::Pylgrym);
     }
     if pressed(PACK_KEY) || (pack.0.is_some() && pressed(KeyCode::Escape)) {

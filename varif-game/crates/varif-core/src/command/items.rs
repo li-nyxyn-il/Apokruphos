@@ -422,7 +422,7 @@ impl World {
         Ok(id.index())
     }
 
-    pub(super) fn equip(
+    pub(crate) fn equip(
         &mut self,
         name: String,
         slot: EquipSlot,
@@ -462,7 +462,7 @@ impl World {
         }])
     }
 
-    pub(super) fn unequip(
+    pub(crate) fn unequip(
         &mut self,
         slot: EquipSlot,
         who: Option<PersonId>,

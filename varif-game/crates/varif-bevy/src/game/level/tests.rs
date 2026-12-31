@@ -360,6 +360,136 @@ fn a_fight_in_real_time_goes_on_round_the_player_until_it_is_paused() {
     assert_eq!(locked(&app), None);
 }
 
+/// Shift gets the player over the ground twice as fast in a fight, and a
+/// little faster than walking once they are spent.
+#[test]
+fn shift_sprints_in_a_fight() {
+    let mut app = fight_at_the_market(true);
+    app.update();
+    let at = |app: &App| {
+        let live = live(app);
+        live.bodies[&live.player.unwrap()].at
+    };
+    let shift = |app: &mut App, down: bool| {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        if down {
+            keys.press(KeyCode::ShiftLeft);
+        } else {
+            keys.release(KeyCode::ShiftLeft);
+        }
+    };
+    let mut far = |sprint: bool, spent: bool| {
+        shift(&mut app, sprint);
+        let player = live(&app).player.unwrap();
+        let mut game = app.world_mut().resource_mut::<GameWorld>();
+        let fight = &mut game.0.fight.as_mut().unwrap().fight;
+        fight.fighters.get_mut(&player).unwrap().fatigue = if spent { 0 } else { 100 };
+        let began = at(&app);
+        // Not so far as to run into a stall.
+        press_for(&mut app, KeyCode::KeyS, 3);
+        let far = at(&app).distance(began);
+        press_for(&mut app, KeyCode::KeyW, 3);
+        far
+    };
+    let walked = far(false, false);
+    let (sprinted, spent) = (far(true, false), far(true, true));
+    assert!(sprinted * 10 >= walked * 18, "{sprinted} for {walked}");
+    assert!(
+        spent * 10 > walked * 11 && spent * 10 < walked * 15,
+        "{spent} for {walked}"
+    );
+}
+
+/// The pages open in the middle of a fight, which waits for them, and the
+/// player changes weapons by the key and on the packs page.
+#[test]
+fn the_player_changes_weapons_and_reads_pages_in_a_fight() {
+    use crate::game::travel::{JournalOpen, PackOpen, PylgrymOpen, SettingsOpen};
+    use crate::render::view3d::arms::Held;
+    use crate::render::view3d::look::PointerMode;
+    use crate::render::view3d::skirmish::HeldShape;
+    use varif_core::combat::live::Doing;
+    use varif_core::{trade_book, EquipSlot};
+    let mut app = fight_at_the_market(true);
+    app.update();
+    let held = |app: &App| {
+        let world = &app.world().resource::<GameWorld>().0;
+        let sheet = world.player().unwrap().sheet.as_ref().unwrap();
+        sheet.held_weapon().map(|item| item.name.clone())
+    };
+    let mut game = app.world_mut().resource_mut::<GameWorld>();
+    let player = game.0.player_id().unwrap();
+    for sheet in game.0.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
+        sheet.inventory.retain(|item| item.weapon().is_none());
+    }
+    let sheet = game.0.people[player.index()].sheet.as_mut().unwrap();
+    sheet
+        .equipped
+        .retain(|worn| worn.slot != EquipSlot::MainHand && worn.slot != EquipSlot::OffHand);
+    for key in ["sword", "long-bow"] {
+        let good = trade_book().good(key).unwrap();
+        sheet.inventory.push(good.item.clone());
+    }
+
+    press_for(&mut app, KeyCode::KeyZ, 1);
+    assert_eq!(held(&app).as_deref(), Some("Long Bow"));
+    let me = |app: &App| {
+        let live = live(app);
+        live.bodies[&live.player.unwrap()]
+    };
+    app.update();
+    assert!(me(&app).handling.shot.is_some());
+    app.update();
+    let player = live(&app).player.unwrap();
+    let mut shapes = app.world_mut().query::<&HeldShape>();
+    let seen = shapes.iter(app.world()).find(|shape| shape.0 == player);
+    assert_eq!(seen.map(|shape| shape.1), Some(Held::Bow));
+    assert!(matches!(me(&app).doing, Doing::Changing { .. }));
+    press_for(&mut app, KeyCode::KeyZ, 1);
+    assert_eq!(held(&app).as_deref(), Some("Sword"));
+
+    // Each page opens, everything waits, and closing it goes straight back.
+    let open = |app: &App| {
+        let world = app.world();
+        [
+            world.resource::<PackOpen>().0.is_some(),
+            world.resource::<JournalOpen>().0,
+            world.resource::<SettingsOpen>().0,
+            world.resource::<PylgrymOpen>().0,
+        ]
+    };
+    for (n, key) in [KeyCode::KeyI, KeyCode::KeyJ, KeyCode::KeyO]
+        .into_iter()
+        .enumerate()
+    {
+        press_for(&mut app, key, 1);
+        let stopped = live(&app).tick;
+        for _ in 0..5 {
+            app.update();
+        }
+        let mut only = [false; 4];
+        only[n] = true;
+        assert_eq!(open(&app), only);
+        assert_eq!(live(&app).tick, stopped, "{key:?}");
+        assert_eq!(*app.world().resource::<PointerMode>(), PointerMode::Cursor);
+        press_for(&mut app, KeyCode::Escape, 1);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(open(&app), [false; 4]);
+        assert!(live(&app).tick > stopped);
+        assert_eq!(*app.world().resource::<PointerMode>(), PointerMode::Look);
+    }
+    // L lets go whoever runs, so the Pylgrym's page has its button.
+    press_for(&mut app, KeyCode::KeyL, 1);
+    app.update();
+    assert_eq!(open(&app), [false; 4]);
+    app.world_mut().write_message(HudAction::Pylgrym);
+    app.update();
+    app.update();
+    assert_eq!(open(&app), [false, false, false, true]);
+}
+
 /// The keys and the mouse tell the player's people what to do, and one who is
 /// chosen is told alone.
 #[test]

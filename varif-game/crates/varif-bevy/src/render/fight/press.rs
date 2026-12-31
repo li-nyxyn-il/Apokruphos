@@ -1,6 +1,7 @@
 //! Turning taps and clicks on the fight panel into commands.
 
 use super::*;
+use crate::game::skirmish;
 use varif_core::combat::live::Tell;
 
 /// The cell under `point` in a field box centred on `centre` and `size`
@@ -55,6 +56,7 @@ pub(super) fn press_fight(
     mut skirmish: Option<ResMut<Skirmish>>,
     hit_boxes: FightHitBoxes,
     mut commands: MessageWriter<GameCommand>,
+    (mut refused, mut actions): (MessageWriter<CommandRefused>, MessageWriter<HudAction>),
 ) {
     let FightHitBoxes {
         windows,
@@ -87,6 +89,12 @@ pub(super) fn press_fight(
         if let (Moment::Live, Some(skirmish)) = (moment, skirmish.as_mut()) {
             match pressed {
                 Some(FightButton::LetGo) => skirmish.call_off(),
+                Some(FightButton::ChangeWeapon) => {
+                    skirmish::change_weapon(&game.0, &mut commands, &mut refused);
+                }
+                Some(FightButton::Open(page)) => {
+                    actions.write(page);
+                }
                 Some(FightButton::Tell(style)) => skirmish.tell(Tell::Fight(style)),
                 Some(_) => {}
                 None => {
@@ -210,7 +218,12 @@ pub fn press_command(
         FightButton::Fate(fate) => {
             return fate_due(world).map(|fighter| Command::ChooseFate { fighter, fate });
         }
-        FightButton::LetGo | FightButton::Tell(_) | FightButton::Skip | FightButton::Faster => {}
+        FightButton::LetGo
+        | FightButton::Tell(_)
+        | FightButton::ChangeWeapon
+        | FightButton::Open(_)
+        | FightButton::Skip
+        | FightButton::Faster => {}
     }
     None
 }

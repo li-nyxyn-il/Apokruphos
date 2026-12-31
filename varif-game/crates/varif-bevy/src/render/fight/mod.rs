@@ -40,10 +40,12 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::combat::live::Style;
 use varif_core::combat::{ActorKey, Cell, Fate, Order, RangeBand, Side, Standing};
+use varif_core::text::person_name;
 use varif_core::{Command, Event, World as VarifWorld, NOT_BY_YOU};
 
 use super::hud::{BlocksTaps, BUTTON, INK, PANEL};
 use crate::game::skirmish::Skirmish;
+use crate::game::travel::HudAction;
 use crate::game::{CommandRefused, CoreEvent, GameCommand, GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
 
@@ -83,6 +85,10 @@ fn follow_fight(
                 let round = beats(&start, *round, events);
                 screen.queue.extend(round);
                 played = true;
+            }
+            Event::Equipped { person, item, .. } if live => {
+                let who = person_name(&game.0, *person);
+                screen.say(format!("{who} takes the {item} in hand."));
             }
             Event::FightBegan { .. } => {
                 screen.log.clear();
@@ -149,6 +155,14 @@ pub struct FieldToken(pub ActorKey);
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HealthBar(pub ActorKey);
 
+/// The row of buttons under it all.
+#[derive(Component)]
+pub struct FightBar;
+
+/// The widest the buttons run in real time, so that they keep to the corner:
+/// the orders on one line and the rest on the next.
+const LIVE_BAR: f32 = 640.0;
+
 /// The box the timelines are laid out in.
 #[derive(Component)]
 pub struct TimelineBox;
@@ -188,6 +202,10 @@ pub enum FightButton {
     LetGo,
     /// Tell the chosen how to fight, in a fight in real time.
     Tell(Style),
+    /// Take the next weapon in hand, in a fight in real time.
+    ChangeWeapon,
+    /// Open a page while a fight in real time waits.
+    Open(HudAction),
     /// Play the rest of the playback at once.
     Skip,
     /// Step the playback speed.
@@ -256,7 +274,7 @@ pub fn spared_by_the_story(world: &VarifWorld) -> bool {
 }
 
 impl FightButton {
-    const ALL: [FightButton; 24] = [
+    const ALL: [FightButton; 29] = [
         FightButton::Defend,
         FightButton::Hold,
         FightButton::Flee,
@@ -274,6 +292,11 @@ impl FightButton {
         FightButton::Tell(Style::Close),
         FightButton::Tell(Style::Hold),
         FightButton::Tell(Style::Back),
+        FightButton::ChangeWeapon,
+        FightButton::Open(HudAction::Pack),
+        FightButton::Open(HudAction::Journal),
+        FightButton::Open(HudAction::Pylgrym),
+        FightButton::Open(HudAction::Settings),
         FightButton::LetGo,
         FightButton::Skip,
         FightButton::Faster,
@@ -302,6 +325,12 @@ impl FightButton {
             FightButton::Skip => "Skip",
             FightButton::Faster => "Faster",
             FightButton::Fate(fate) => fate.name(),
+            FightButton::ChangeWeapon => "Z Change weapon",
+            FightButton::Open(HudAction::Pack) => "I Packs",
+            FightButton::Open(HudAction::Journal) => "J Journal",
+            FightButton::Open(HudAction::Settings) => "O Settings",
+            // Its key lets go whoever runs.
+            FightButton::Open(_) => "Pylgrym",
             // With the key that does the same.
             FightButton::Tell(style) => {
                 let key = Style::ALL.iter().position(|other| *other == style);
@@ -319,7 +348,10 @@ impl FightButton {
         let wanted = match self {
             FightButton::Skip | FightButton::Faster => Moment::Playing,
             FightButton::Fate(_) => Moment::Choosing,
-            FightButton::LetGo | FightButton::Tell(_) => Moment::Live,
+            FightButton::LetGo
+            | FightButton::Tell(_)
+            | FightButton::ChangeWeapon
+            | FightButton::Open(_) => Moment::Live,
             // Before the first blow, however the fight goes.
             FightButton::Pay if moment == Moment::Live => Moment::Live,
             _ => Moment::Planning,
@@ -333,6 +365,7 @@ impl FightButton {
             FightButton::Pay => world.kin_price().is_some(),
             FightButton::LetGo => world.may_let_them_go(),
             FightButton::Tell(_) => anyone_to_tell(world),
+            FightButton::ChangeWeapon => world.next_weapon(None).is_ok(),
             _ => true,
         }
     }
@@ -503,14 +536,17 @@ fn spawn_panel(mut commands: Commands) {
                     ));
                 });
             panel
-                .spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    flex_wrap: FlexWrap::Wrap,
-                    justify_content: JustifyContent::Center,
-                    column_gap: Val::Px(6.0),
-                    row_gap: Val::Px(6.0),
-                    ..default()
-                })
+                .spawn((
+                    Node {
+                        flex_direction: FlexDirection::Row,
+                        flex_wrap: FlexWrap::Wrap,
+                        justify_content: JustifyContent::Center,
+                        column_gap: Val::Px(6.0),
+                        row_gap: Val::Px(6.0),
+                        ..default()
+                    },
+                    FightBar,
+                ))
                 .with_children(|bar| {
                     for button in FightButton::ALL {
                         bar.spawn(fight_button(button));
@@ -530,6 +566,19 @@ type PanelNodes<'w, 's> = Query<
 /// The field's box, apart from the panel and its buttons.
 type FieldNodes<'w, 's> =
     Query<'w, 's, &'static mut Node, (With<FieldBox>, Without<FightPanel>, Without<FightButton>)>;
+
+/// The row the buttons stand in, apart from all of those.
+type BarNodes<'w, 's> = Query<
+    'w,
+    's,
+    &'static mut Node,
+    (
+        With<FightBar>,
+        Without<FightPanel>,
+        Without<FieldBox>,
+        Without<FightButton>,
+    ),
+>;
 
 /// The panel's buttons, apart from the panel and the field.
 type ButtonNodes<'w, 's> = Query<
@@ -551,6 +600,7 @@ fn show_panel(
     skirmish: Option<Res<Skirmish>>,
     mut panels: PanelNodes,
     mut fields: FieldNodes,
+    mut bars: BarNodes,
     mut buttons: ButtonNodes,
 ) {
     let display = if screen.board.is_some() {
@@ -574,6 +624,16 @@ fn show_panel(
     } else {
         (Val::Px(0.0), AlignItems::Center)
     };
+    let (widest, justify) = if screen.live {
+        (Val::Px(LIVE_BAR), JustifyContent::FlexStart)
+    } else {
+        (Val::Auto, JustifyContent::Center)
+    };
+    for mut node in &mut bars {
+        if (node.max_width, node.justify_content) != (widest, justify) {
+            (node.max_width, node.justify_content) = (widest, justify);
+        }
+    }
     for (mut node, mut colour) in &mut panels {
         if (node.right, node.align_items) != (right, align) {
             (node.right, node.align_items) = (right, align);
