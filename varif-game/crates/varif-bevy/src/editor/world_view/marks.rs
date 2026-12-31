@@ -397,6 +397,9 @@ fn describe(ground: &GroundNow, cell: WorldCell) -> String {
     if is_water(cell, maps) && town.is_none() {
         return match maps.water.name_at(cell) {
             Some(name) => format!("{spot}   {:.0} m   {name}", ground.metres(cell, 0)),
+            None if maps.streams.wet(cell, 0, maps) => {
+                format!("{spot}   {:.0} m   a stream, river or pond the height map makes", ground.metres(cell, 0))
+            }
             None => format!("{spot}   Sea"),
         };
     }

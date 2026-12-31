@@ -25,7 +25,7 @@ use varif_core::{
     ARMS_FILE, AUDIO_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR,
     GATHER_FILE, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE,
     MOURNING_FILE, SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE,
-    WEATHER_FILE,
+    STREAMS_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -311,8 +311,9 @@ pub fn check_data(dir: &Path) -> Report {
                         maps.with_edits(edits)
                     }
                 };
+                report.warnings.extend(streams_warning(&maps_dir, &maps));
                 if let Some(file) = &file {
-                    let maps = maps.with_water(&file.water);
+                    let maps = maps.with_world(file);
                     let mut problems: Vec<String> = Vec::new();
                     for seed in CHECK_SEEDS {
                         for problem in stamp_problems(seed, file, &maps) {
@@ -509,6 +510,21 @@ fn terrain_textures_problems(
         );
     }
     problems
+}
+
+/// A warning when the streams were worked out from another height map than
+/// the one in `maps_dir` today, or when there are none.
+fn streams_warning(maps_dir: &Path, maps: &WorldMaps) -> Option<String> {
+    let today = varif_core::survey_base(maps_dir).ok()?;
+    let why = match maps.streams.base() {
+        Some(base) if base == today => return None,
+        Some(_) => "the height map has changed since they were worked out",
+        None => "there are none",
+    };
+    Some(format!(
+        "world/maps/{STREAMS_FILE}: streams, rivers and ponds: {why}; run \
+         `cargo run --release -- survey-water`"
+    ))
 }
 
 /// A warning for each edited chunk whose `base` is not the height map in

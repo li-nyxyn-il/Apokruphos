@@ -187,12 +187,12 @@ pub fn check_water(water: &WaterData, holds: impl Fn(WorldCell) -> bool) -> Resu
 
 /// Lengths are counted in sixteenths of a cell, and heights in sixteenths of
 /// a step.
-const SUB: i64 = SUB_STEPS as i64;
+pub(crate) const SUB: i64 = SUB_STEPS as i64;
 /// How far from the water its banks reach, in cells. Past it the ground is as
 /// it was, with a cliff where the water lies deep.
 pub const BANK: i32 = 48;
 /// The most a far view may widen a river to, either side, in cells.
-const WIDEN: i32 = 48;
+pub(crate) const WIDEN: i32 = 48;
 /// The side of the blocks lakes are looked up in, in cells.
 const BLOCK: i32 = 256;
 
@@ -222,10 +222,54 @@ enum Whose {
 #[derive(Clone, Copy)]
 struct Hold {
     whose: Whose,
+    at: Near,
+}
+
+/// How near a cell is to some water.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Near {
     /// The height of the water, in sixteenths of a step.
-    level: i64,
+    pub level: i64,
     /// How far the water is, in sixteenths of a cell; 0 or less is in it.
-    off: i64,
+    pub off: i64,
+}
+
+/// What the water near a cell makes of the ground there.
+pub(crate) struct Banks {
+    water: Option<i64>,
+    floor: i64,
+    roof: i64,
+}
+
+impl Banks {
+    pub fn new() -> Banks {
+        Banks {
+            water: None,
+            floor: i64::MIN,
+            roof: i64::MAX,
+        }
+    }
+
+    pub fn add(&mut self, Near { level, off }: Near) {
+        if off <= 0 {
+            self.water = Some(self.water.map_or(level, |w| w.min(level)));
+        } else {
+            // The bank stands a step over the water for two cells, to hold it
+            // in; past that it may rise or fall a step a cell.
+            let bank = level + SUB - (off - 2 * SUB).max(0);
+            self.floor = self.floor.max(bank);
+            self.roof = self.roof.min(level + off.max(SUB));
+        }
+    }
+
+    /// The ground's height, in sixteenths of a step: `natural` where no water
+    /// is near.
+    pub fn shape(self, natural: i64) -> i64 {
+        // The floor last: at a bend of a steep river the bank has water above
+        // and below it, and holds in the higher.
+        self.water
+            .unwrap_or(natural.min(self.roof).max(self.floor))
+    }
 }
 
 impl Water {
@@ -270,8 +314,39 @@ impl Water {
     /// far off to see it otherwise ([`far_width`]).
     pub fn wet(&self, cell: WorldCell, least: i32) -> bool {
         let mut wet = false;
-        self.near(cell, least, |hold| wet |= hold.off <= 0);
+        self.near(cell, least, |hold| wet |= hold.at.off <= 0);
         wet
+    }
+
+    /// The nearest point of a river's course or a lake's shore within `reach`
+    /// cells of a cell, and the height of the water there, in steps.
+    pub(crate) fn nearest(&self, cell: WorldCell, reach: i32) -> Option<(WorldCell, i32)> {
+        let data = &self.0.as_ref()?.data;
+        let near = |a: WorldCell, b: WorldCell| {
+            let outside = |c: i32, a: i32, b: i32| c < a.min(b) - reach || c > a.max(b) + reach;
+            (!outside(cell.x, a.x, b.x) && !outside(cell.y, a.y, b.y)).then(|| {
+                let (off, along, whole) = off_line(cell, a, b);
+                let on = |a: i32, b: i32| a + (i64::from(b - a) * along / whole) as i32;
+                (off, WorldCell::new(on(a.x, b.x), on(a.y, b.y)))
+            })
+        };
+        let rivers = (data.rivers.iter()).flat_map(|river| {
+            (river.course.windows(2)).filter_map(|pair| {
+                let (off, at) = near(pair[0].cell, pair[1].cell)?;
+                Some((off, at, i32::from(pair[1].level)))
+            })
+        });
+        let lakes = (data.lakes.iter()).flat_map(|lake| {
+            edges(&lake.shore).filter_map(|(a, b)| {
+                let (off, at) = near(a, b)?;
+                Some((off, at, i32::from(lake.level)))
+            })
+        });
+        rivers
+            .chain(lakes)
+            .min_by_key(|&(off, at, _)| (off, at.x, at.y))
+            .filter(|&(off, ..)| off <= i64::from(reach) * SUB)
+            .map(|(_, at, level)| (at, level))
     }
 
     /// The name of the river or lake a cell is in, for people: its key where
@@ -279,7 +354,7 @@ impl Water {
     pub fn name_at(&self, cell: WorldCell) -> Option<&str> {
         let mut found = None;
         self.near(cell, 0, |hold| {
-            if hold.off <= 0 {
+            if hold.at.off <= 0 {
                 found = Some(hold.whose);
             }
         });
@@ -291,27 +366,9 @@ impl Water {
         Some(if name.is_empty() { key } else { name })
     }
 
-    /// The ground's height at a cell, in sixteenths of a step, with the water
-    /// and its banks: `natural` where there is none near.
-    pub fn shape(&self, cell: WorldCell, natural: i64, least: i32) -> i64 {
-        if self.0.is_none() {
-            return natural;
-        }
-        let mut water: Option<i64> = None;
-        let (mut floor, mut roof) = (i64::MIN, i64::MAX);
-        self.near(cell, least, |Hold { level, off, .. }| {
-            if off <= 0 {
-                water = Some(water.map_or(level, |w| w.min(level)));
-            } else {
-                // The bank stands a step over the water for two cells, to
-                // hold it in; past that it may rise or fall a step a cell.
-                floor = floor.max(level + SUB - (off - 2 * SUB).max(0));
-                roof = roof.min(level + off.max(SUB));
-            }
-        });
-        // The floor last: at a bend of a steep river the bank has water above
-        // and below it, and holds in the higher.
-        water.unwrap_or(natural.min(roof).max(floor))
+    /// Takes in the rivers and lakes near a cell.
+    pub(crate) fn bank(&self, cell: WorldCell, least: i32, banks: &mut Banks) {
+        self.near(cell, least, |hold| banks.add(hold.at));
     }
 
     /// Calls `with` for each river stretch and lake within a bank's reach.
@@ -338,7 +395,8 @@ impl Water {
             if off <= bank {
                 let level = mix(i64::from(a.level), i64::from(b.level)) * SUB;
                 let whose = Whose::River(r);
-                with(Hold { whose, level, off });
+                let at = Near { level, off };
+                with(Hold { whose, at });
             }
         }
         for &(l, shore) in laid.lakes.get(&block(BLOCK)).into_iter().flatten() {
@@ -347,7 +405,8 @@ impl Water {
             let whose = Whose::Lake(l);
             if !shore {
                 let off = -bank;
-                with(Hold { whose, level, off });
+                let at = Near { level, off };
+                with(Hold { whose, at });
                 continue;
             }
             let edge = edges(&lake.shore)
@@ -361,7 +420,8 @@ impl Water {
             };
             let off = off - wander() * 2 * SUB / SHORE_NOISE;
             if off <= bank {
-                with(Hold { whose, level, off });
+                let at = Near { level, off };
+                with(Hold { whose, at });
             }
         }
     }
@@ -395,14 +455,14 @@ fn lake_blocks(shore: &[(i32, i32)]) -> BTreeMap<Block, bool> {
 }
 
 /// The sides of a closed outline.
-fn edges(shore: &[(i32, i32)]) -> impl Iterator<Item = (WorldCell, WorldCell)> + '_ {
+pub(crate) fn edges(shore: &[(i32, i32)]) -> impl Iterator<Item = (WorldCell, WorldCell)> + '_ {
     let next = shore.iter().cycle().skip(1);
     let cell = |&(x, y): &(i32, i32)| WorldCell::new(x, y);
     shore.iter().zip(next).map(move |(a, b)| (cell(a), cell(b)))
 }
 
 /// Whether a cell is inside an outline.
-fn inside(shore: &[(i32, i32)], cell: WorldCell) -> bool {
+pub(crate) fn inside(shore: &[(i32, i32)], cell: WorldCell) -> bool {
     let mut inside = false;
     for (a, b) in edges(shore) {
         if (a.y > cell.y) == (b.y > cell.y) {
@@ -418,7 +478,7 @@ fn inside(shore: &[(i32, i32)], cell: WorldCell) -> bool {
 
 /// How far a cell is from a line, in sixteenths of a cell; and how far along
 /// the line the nearest point is, out of its whole length.
-fn off_line(cell: WorldCell, a: WorldCell, b: WorldCell) -> (i64, i64, i64) {
+pub(crate) fn off_line(cell: WorldCell, a: WorldCell, b: WorldCell) -> (i64, i64, i64) {
     let (dx, dy) = (i64::from(b.x - a.x), i64::from(b.y - a.y));
     let (px, py) = (i64::from(cell.x - a.x), i64::from(cell.y - a.y));
     let whole = dx * dx + dy * dy;
@@ -434,7 +494,7 @@ fn off_line(cell: WorldCell, a: WorldCell, b: WorldCell) -> (i64, i64, i64) {
 }
 
 /// The blocks of `size` cells within `reach` cells of a line.
-fn near_blocks(a: WorldCell, b: WorldCell, reach: i32, size: i32) -> impl Iterator<Item = Block> {
+pub(crate) fn near_blocks(a: WorldCell, b: WorldCell, reach: i32, size: i32) -> impl Iterator<Item = Block> {
     let span =
         |a: i32, b: i32| (a.min(b) - reach).div_euclid(size)..=(a.max(b) + reach).div_euclid(size);
     // From a block's middle to its corner is under three quarters its side.
@@ -621,7 +681,7 @@ pub fn lake_level(ground: &RoadGround, shore: &[(i32, i32)]) -> i16 {
 }
 
 /// How many lattice nodes either way a flooded lake is looked for on.
-const FLOOD: i32 = 128;
+pub(crate) const FLOOD: i32 = 128;
 
 /// The shore of the water that would gather round `from` if it stood at
 /// `level` steps: over all the ground no higher that it can spread to. `None`
@@ -633,17 +693,24 @@ pub fn flood(
     level: i16,
     reach: i32,
 ) -> Option<Vec<(i32, i32)>> {
-    let size = (reach / FLOOD).max(1);
-    let lod = size.ilog2();
+    let lod = (reach / FLOOD).max(1).ilog2();
     let top = i32::from(level) * SUB_STEPS;
+    flood_where(from, reach, |cell| {
+        ground.holds(cell) && ground_height_coarse(ground.seed, ground.maps, cell, lod) <= top
+    })
+}
+
+/// [`flood`] over the cells `under` says are low enough.
+pub(crate) fn flood_where(
+    from: WorldCell,
+    reach: i32,
+    under: impl Fn(WorldCell) -> bool,
+) -> Option<Vec<(i32, i32)>> {
+    let size = (reach / FLOOD).max(1);
     let side = 2 * FLOOD + 3;
     let index = |x: i32, y: i32| ((y + FLOOD + 1) * side + x + FLOOD + 1) as usize;
     let cell = |x: i32, y: i32| from.offset(x * size, y * size);
-    let under = |x: i32, y: i32| {
-        ground.holds(cell(x, y))
-            && ground_height_coarse(ground.seed, ground.maps, cell(x, y), lod) <= top
-    };
-    if !under(0, 0) {
+    if !under(from) {
         return None;
     }
     let mut wet = vec![false; (side * side) as usize];
@@ -652,7 +719,7 @@ pub fn flood(
     while let Some((x, y)) = queue.pop() {
         for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
             let (x, y) = (x + dx, y + dy);
-            if wet[index(x, y)] || !under(x, y) {
+            if wet[index(x, y)] || !under(cell(x, y)) {
                 continue;
             }
             if x.abs() >= FLOOD || y.abs() >= FLOOD {
@@ -746,5 +813,5 @@ pub fn far_width(lod: u32) -> i32 {
 /// True when a view with a sample every 2^`lod` cells should draw water at a
 /// cell: the sea, a river or a lake.
 pub fn far_water(seed: u64, maps: &WorldMaps, cell: WorldCell, lod: u32) -> bool {
-    maps.water.wet(cell, far_width(lod)) || ground_height_coarse(seed, maps, cell, lod) <= 0
+    maps.wet(cell, far_width(lod)) || ground_height_coarse(seed, maps, cell, lod) <= 0
 }

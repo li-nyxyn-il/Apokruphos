@@ -115,7 +115,7 @@ impl Sculptor {
 
     /// Puts other rivers and lakes on the ground.
     pub fn set_water(&mut self, water: Water) {
-        self.maps.water = water;
+        self.maps.lay_water(water);
     }
 
     /// The edits as they stand.
@@ -430,6 +430,7 @@ pub fn clear_preview(
         overlay: None,
         edits: TerrainEdits::new(),
         water: fresh.water.clone(),
+        streams: fresh.streams.clone(),
     };
     let mut out = Vec::new();
     for (chunk, edits) in edited.edits.chunks() {

@@ -318,6 +318,10 @@ pub(super) struct Drawn<'a> {
     vis: Visibility,
 }
 
+/// The rivers the height map makes that the strategic view draws: those this
+/// many cells wide, 190 m. ASSUMPTION.
+const GREAT_RIVER: i32 = 96;
+
 /// Spawns the road and river ribbons, as wide on screen at every `zoom`.
 pub(super) fn spawn_road_ribbon(
     commands: &mut Commands,
@@ -342,8 +346,13 @@ pub(super) fn spawn_road_ribbon(
         drawn.vis,
         StrategyRoadMesh,
     ));
+    let great = ground.gen.maps.streams.rivers(GREAT_RIVER, &ground.gen.maps);
+    let great = great
+        .into_iter()
+        .map(|line| line.into_iter().map(world_cell_to_map).collect());
     let rivers: Vec<(bool, Vec<Vec2>)> = water_polylines(&ground.gen)
         .into_iter()
+        .chain(great)
         .map(|line| (true, line))
         .collect();
     if rivers.is_empty() {

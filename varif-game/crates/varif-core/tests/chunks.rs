@@ -55,6 +55,7 @@ fn maps_at(
         overlay: None,
         edits: varif_core::TerrainEdits::new(),
         water: Default::default(),
+        streams: Default::default(),
     }
 }
 

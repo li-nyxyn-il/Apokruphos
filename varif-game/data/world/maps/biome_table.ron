@@ -17,6 +17,11 @@
 // even at its lowest, so it has its own (Casimir, 29 Dec 2026). PLACEHOLDER:
 // the number.
 //
+// `runoff` is how much of a stream a biome's rain makes, as a share of what a
+// green valley gives, in percent; 100 where it is left out. Dry country has
+// fewer and smaller streams. After changing one, run `cargo run --release --
+// survey-water`. PLACEHOLDER: the numbers.
+//
 // "overlays" are what overlay.png can lay over the biomes: farmland and marsh
 // are not biomes (Casimir, 21 Dec 2026). The file is optional. It is an indexed
 // PNG of biome.png's size, in the same place, painted in these colours, and in
@@ -26,18 +31,18 @@
 (
     unpainted: "#07080E",
     biomes: [
-        (key: "shentzlia", name: "Shentzlia (Lower Shentz)", colour: "#D7CB75", wraiths_from: Some(1500)),
-        (key: "upper_shentz", name: "Upper Shentz", colour: "#A7A391"),
+        (key: "shentzlia", name: "Shentzlia (Lower Shentz)", colour: "#D7CB75", wraiths_from: Some(1500), runoff: Some(70)),
+        (key: "upper_shentz", name: "Upper Shentz", colour: "#A7A391", runoff: Some(70)),
         (key: "yhlvyn_gorge", name: "Yhl'vyn gorge and path", colour: "#1E465C"),
-        (key: "maphlia_piedmont", name: "Maphlia piedmont", colour: "#AA885C"),
-        (key: "greenwood", name: "Greenwood", colour: "#2A2E1B"),
+        (key: "maphlia_piedmont", name: "Maphlia piedmont", colour: "#AA885C", runoff: Some(70)),
+        (key: "greenwood", name: "Greenwood", colour: "#2A2E1B", runoff: Some(150)),
         (key: "ptormyk_valley", name: "Ptormyk valley", colour: "#C59B44"),
-        (key: "shentz_ptormia_belt", name: "Shentz-Ptormia mountain belt", colour: "#404629", mountain: true),
-        (key: "vin_vonelhyl", name: "Vin and Vonelhyl high country", colour: "#B8BCC5", mountain: true),
-        (key: "koloudian_desert", name: "Koloudian desert", colour: "#E6D2B6"),
+        (key: "shentz_ptormia_belt", name: "Shentz-Ptormia mountain belt", colour: "#404629", mountain: true, runoff: Some(130)),
+        (key: "vin_vonelhyl", name: "Vin and Vonelhyl high country", colour: "#B8BCC5", mountain: true, runoff: Some(130)),
+        (key: "koloudian_desert", name: "Koloudian desert", colour: "#E6D2B6", runoff: Some(8)),
         (key: "aphlora_lowlands", name: "Aphlora lowlands", colour: "#6D7A65"),
         (key: "yhlmahn", name: "Yhlmahn", colour: "#623B3E"),
-        (key: "kamlor", name: "Kamlor / far west", colour: "#555862"),
+        (key: "kamlor", name: "Kamlor / far west", colour: "#555862", runoff: Some(70)),
     ],
     overlays: [
         (key: "farmland", name: "Farmland", colour: "#8C6F45"),

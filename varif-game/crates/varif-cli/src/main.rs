@@ -29,6 +29,7 @@ mod commands;
 mod gen;
 mod placeholder;
 mod road_shapes;
+mod survey_water;
 mod sim;
 
 use commands::*;
@@ -310,6 +311,7 @@ fn run_tool(args: &[String]) -> Option<i32> {
         "gen-npcs" => gen::run(rest),
         "placeholder-maps" => placeholder::run(rest),
         "road-shapes" => road_shapes::run(rest),
+        "survey-water" => survey_water::run(rest),
         "sim-fights" => sim::run_sim(rest),
         "sim-arms" => sim::run_arms(rest),
         "bench-ai" => sim::run_bench(rest),

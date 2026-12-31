@@ -57,6 +57,7 @@ const HEIGHT_RON: &str = include_str!("../../../../../data/world/maps/height.ron
 const BIOME_PNG: &[u8] = include_bytes!("../../../../../data/world/maps/biome.png");
 const BIOME_RON: &str = include_str!("../../../../../data/world/maps/biome.ron");
 const BIOME_TABLE: &str = include_str!("../../../../../data/world/maps/biome_table.ron");
+const STREAMS: &[u8] = include_bytes!("../../../../../data/world/maps/streams.bin");
 const SCATTER: &str = include_str!("../../../../../data/world/maps/scatter.ron");
 
 /// The built-in height map. The web build carries it packed small, for its
@@ -74,6 +75,7 @@ pub fn built_in_ground(seed: u64) -> WorldGen {
     let maps = built_in_height()
         .and_then(|height| WorldMaps::with_height(height, BIOME_PNG, BIOME_RON, BIOME_TABLE))
         .and_then(|maps| maps.with_overlay(varif_core::bundled::OVERLAY))
+        .and_then(|maps| maps.with_streams(Some(STREAMS)))
         .expect("the built-in maps read");
     let edits = TerrainEdits::from_files(&varif_core::bundled::edits(), &maps.table)
         .expect("the built-in terrain edits read");
