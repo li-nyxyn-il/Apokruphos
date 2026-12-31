@@ -66,7 +66,7 @@ fn herds_graze_the_open_land_and_livestock_by_the_towns() {
     }
     assert!(kinds["bison"] > 1_000, "{kinds:?}");
     assert!(kinds["sheep"] > 20, "{kinds:?}");
-    assert_eq!(fnv1a(seen.as_bytes()), 6_260_758_278_345_394_147);
+    assert_eq!(fnv1a(seen.as_bytes()), 11_115_772_495_490_811_567);
 }
 
 /// A herd is one herd whoever looks for it, and grazes on without a jump from
@@ -74,7 +74,7 @@ fn herds_graze_the_open_land_and_livestock_by_the_towns() {
 #[test]
 fn a_herd_moves_slowly_and_is_the_same_from_anywhere() {
     let (_, gen) = world_and_ground();
-    let (at, herds) = round(&gen, 0, "sthepenhall");
+    let (at, herds) = round(&gen, 0, "yhlgrym");
     let herd = herds
         .iter()
         .find(|h| is_wild(h))
@@ -101,7 +101,7 @@ fn a_herd_moves_slowly_and_is_the_same_from_anywhere() {
 #[test]
 fn the_party_hunts_from_a_great_herd_in_sight() {
     let (mut world, gen) = world_and_ground();
-    let (_, herds) = round(&gen, world.absolute_minute(), "sthepenhall");
+    let (_, herds) = round(&gen, world.absolute_minute(), "yhlgrym");
     let herd = herds.iter().find(|h| is_wild(h)).unwrap();
     let edge = herd.cell_of(herd.animals()[0]);
     let [from, to] = ["yhlgrym", "atzhaim"].map(|key| world.find_place(key).unwrap());

@@ -13,6 +13,8 @@
 //! pin there; Sthepenhall's and the piedmont's did not change.
 //! Yhlgrym's hyl then went from the map into its town grid, which moved the
 //! five pins at Yhlgrym and no other.
+//! Iyve's temporary biome map v2 (30 Dec 2026) moved every pin on the slice
+//! except Atzhaim's, which is still Shentzlia, and the chunk off the maps.
 
 mod common;
 use varif_core::{
@@ -103,14 +105,14 @@ fn edited_chunks_give_the_same_bytes_on_every_target() {
     }
 }
 
-const PINNED_EDITED: [u64; 2] = [0x2CC8_394F_F459_B542, 0x3903_6D6C_4781_7680];
+const PINNED_EDITED: [u64; 2] = [0x31F0_E9FA_73C7_B36E, 0x3458_E913_9D79_B3E8];
 
 const PINNED: [u64; 7] = [
-    0xA7D0_15F1_0047_0E84,
-    0x4D52_3789_620D_EA7E,
-    0xBE49_61DA_49AB_6B6C,
-    0x973A_074F_62F2_A81D,
-    0x394D_4B2B_9AB5_3A93,
+    0x7712_437E_5C80_24B4,
+    0x005F_DEB3_9712_722A,
+    0x2B6E_7947_54A2_1464,
+    0xD3F3_2369_F024_7291,
+    0x5FE1_D008_4E1E_F81B,
     0x3AAF_C6A3_BB33_6DFF,
     0x160C_9936_9D3E_E5DC,
 ];
@@ -119,8 +121,7 @@ const PINNED: [u64; 7] = [
 /// Sthepenhall's gate, the one holding Yhlgrym's, and one on the canyon road.
 /// Step 31 changed the first two: a road now leaves its gate straight out
 /// through the town's apron before it turns toward its shape. The canyon
-/// chunk (the same chunk as before; the line has one more point) did not
-/// change.
+/// chunk moved with Iyve's temporary biome map v2.
 #[test]
 fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
     let maps = placeholder_maps();
@@ -140,9 +141,9 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
 }
 
 const PINNED_ROADS: [u64; 3] = [
-    0xCEE1_1648_B20D_95C0,
-    0x1FF5_C85C_C3E8_A7AC,
-    0x46BD_E96A_DB7A_6D46,
+    0x2831_12A9_58BD_4894,
+    0xE671_894A_3E2C_2580,
+    0x6968_F65B_101D_B55F,
 ];
 
 /// Chunks with the slice towns stamped on them (step 31): the ones holding
@@ -172,12 +173,12 @@ fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
 }
 
 const PINNED_STAMPS: [u64; 6] = [
-    0xDCEB_AC24_2D91_F1AB,
-    0xCC75_5AD8_1916_E127,
-    0x5862_ECF6_E325_52B1,
-    0xFE17_425B_DF0C_F83F,
-    0x03B6_D4C0_8276_0E8B,
-    0x03B6_D4C0_8276_0E8B,
+    0xA8CF_56BE_FD91_53BF,
+    0x66A8_EBB0_8B1E_427F,
+    0x561B_18F8_FD41_8409,
+    0x526A_A718_0C86_3D2B,
+    0xCC23_A6EC_97AC_5B63,
+    0xCC23_A6EC_97AC_5B63,
 ];
 
 /// Chunks with props scattered on them (step 32): for each of the first
@@ -207,14 +208,14 @@ fn pinned_scatter_gives_the_same_props_on_every_target() {
 }
 
 const PINNED_SCATTER: [u64; 10] = [
-    0x531D_BA9C_0602_2B50,
-    0xF567_7E78_1E74_0384,
-    0x33AD_C5AD_7EFC_EC2A,
-    0x445A_7EAF_2C2B_9BBE,
-    0xF162_9660_213E_4653,
-    0x00F7_0856_FE41_596C,
-    0x9FAB_73A0_B078_3A27,
-    0x22B0_672F_E191_D75D,
-    0x23DE_D481_DEDE_B8FC,
-    0xA6C6_E58F_680B_5BD3,
+    0xCB1E_4DF8_3EBC_70AB,
+    0x7712_437E_5C80_24B4,
+    0xF9D1_4573_8068_C422,
+    0xDE68_6D73_B6BC_DEAA,
+    0x9FC7_0876_722D_C332,
+    0x08D0_7CDF_1C46_0D64,
+    0x3065_0A57_67F7_21EA,
+    0x4E5D_A864_BF66_1051,
+    0x5E4C_DDD3_CE4E_D72D,
+    0x5FE1_D008_4E1E_F81B,
 ];
