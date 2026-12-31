@@ -23,6 +23,7 @@ fn maps() -> WorldMaps {
         overlay: None,
         edits: TerrainEdits::new(),
         water: Default::default(),
+        streams: Default::default(),
     }
 }
 
