@@ -9,12 +9,14 @@
 //!   tree is stacked cones on a trunk, a broad-leaved one a faceted crown, and
 //!   low things are blades, mounds and small blooms. Size, turn and place in
 //!   the cell vary by a hash of the world cell, so they never change.
-//! - **Seasons.** Flowers show only in spring, and the merrywood and skhok
+//! - **Seasons.** Flowers show only in bloom, and the merrywood and skhok
 //!   turn from green to blossom (Flora page §2). Each chunk's props are built
-//!   as three meshes ([`PropMeshes`]): always there, there in spring, and there
-//!   the rest of the year. [`show_the_season`] picks by the world's date, so a
-//!   clock that jumps a season lands right with nothing rebuilt. No rule reads
-//!   the bloom.
+//!   as meshes ([`PropMeshes`]) of what is always there, what is there in bloom
+//!   and what is there the rest of the year. [`show_the_season`] picks by the
+//!   world's date, so a clock that jumps a season lands right with nothing
+//!   rebuilt. No rule reads the bloom.
+//! - **Two calendars.** Most of the world blooms in spring. The Yhlgrym valley
+//!   is sheltered and watered, and is in flower from Zeiphe on ([`Bloom`]).
 //! - **Outlines.** What stands up (trees, bushes, boulders) has an object ID
 //!   from [`SURFACE_ID_PROP_BASE`] and is outlined. Grass, pebbles and flowers
 //!   count as ground, or they would be all outline.
@@ -33,7 +35,9 @@ use std::f32::consts::TAU;
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
-use varif_core::{ChunkCoord, ScatterTable, Season, WorldCell, CHUNK_SIZE};
+use varif_core::{
+    BiomeTable, ChunkCoord, ScatterTable, Season, WorldCell, CHUNK_SIZE, DAYS_PER_YEAR,
+};
 
 use super::surface::{hash_u32, SURFACE_ID_GROUND, SURFACE_ID_PROP_BASE};
 use super::terrain::{surface_height, Neighbourhood, TerrainMesh, CELL_METRES, STEP_HEIGHT};
@@ -71,12 +75,14 @@ pub enum Look {
     Cairn,
     /// A pool ringed with stones, with reeds at its edge.
     Spring,
-    /// A needle-leaved tree: cones stacked from `bare` metres up.
+    /// A needle-leaved tree: cones stacked from `bare` metres up, hemmed with
+    /// its spring blossom if it has one.
     Conifer {
         height: f32,
         bare: f32,
         radius: f32,
         colour: &'static str,
+        blossom: Option<&'static str>,
     },
     /// A broad-leaved tree, with its spring blossom if it has one.
     Broadleaf {
@@ -91,9 +97,9 @@ pub enum Look {
 /// What the prop called `key` in `scatter.ron` is drawn as.
 ///
 /// From canon (Flora page §1): the koniphyr towers and has needles, the
-/// laezyryn has needles, the merrywood blossoms yellow and the skhok yellow
+/// laezyryn has needles, the koniphyr's bloom is crimson, the merrywood blossoms yellow and the skhok yellow
 /// or pink, the niaphyr is orange, the zeiphyr royal blue and the koniphyr
-/// flower crimson, in the swatches of Flora §4.2. The rest is PLACEHOLDER.
+/// flower crimson as the tree, in the swatches of Flora §4.2. The rest is PLACEHOLDER.
 pub fn look_of(key: &str) -> Option<Look> {
     let blades = |height, colour| Look::Blades { height, colour };
     let mound = |height, radius, colour| Look::Mound {
@@ -106,6 +112,7 @@ pub fn look_of(key: &str) -> Option<Look> {
         bare,
         radius,
         colour,
+        blossom: None,
     };
     let broadleaf = |height, bare, radius, leaf, blossom| Look::Broadleaf {
         height,
@@ -138,12 +145,18 @@ pub fn look_of(key: &str) -> Option<Look> {
         "stump" => Look::Stump,
         "cairn" => Look::Cairn,
         "spring" => Look::Spring,
-        "koniphyr" => conifer(24.0, 6.0, 3.0, "Needle Mid"),
-        "willow_branch_pine" => conifer(12.0, 2.0, 2.6, "Needle Lit"),
+        "koniphyr" => Look::Conifer {
+            height: 36.0,
+            bare: 9.0,
+            radius: 3.8,
+            colour: "Needle Mid",
+            blossom: Some("Cloak Bright"),
+        },
+        "willow_branch_pine" => conifer(16.0, 2.5, 3.0, "Needle Lit"),
         "southern_pine" => conifer(16.0, 8.0, 2.4, "Needle Lit"),
         "laezyryn" => conifer(13.0, 1.5, 2.2, "Forest Shade"),
         "pine" => conifer(14.0, 3.0, 2.2, "Needle Dark"),
-        "bahklia" => broadleaf(5.0, 1.6, 2.4, "Grass Mid", None),
+        "bahklia" => broadleaf(7.0, 2.0, 2.8, "Grass Mid", None),
         "ebynwood" => broadleaf(8.0, 2.5, 2.6, "Forest Shade", None),
         "oak" => broadleaf(11.0, 3.0, 3.4, "Basin Green Shade", None),
         "corn" => blades(2.2, "Basin Green Lit"),
@@ -163,41 +176,94 @@ pub struct PropMeshes {
     pub always: TerrainMesh,
     /// Grass and pebbles, drawn only near the camera.
     pub grass: TerrainMesh,
+    /// The same for a way farther off: fewer of them, and wider.
+    pub far_grass: TerrainMesh,
+    /// What changes with the bloom, by its calendar.
+    pub blooms: [BloomMeshes; 2],
+}
+
+/// The props of a chunk that change with one calendar of blooms.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BloomMeshes {
     /// Flowers, in bloom, drawn only near the camera.
     pub flowers: TerrainMesh,
-    /// The same grass and flowers for a way farther off: fewer of them, and
-    /// wider.
-    pub far_grass: TerrainMesh,
+    /// The same for a way farther off: fewer of them, and wider.
     pub far_flowers: TerrainMesh,
-    /// Trees' crowns in blossom.
-    pub in_bloom: TerrainMesh,
-    /// The same trees' crowns in leaf.
-    pub out_of_bloom: TerrainMesh,
+    /// Trees' blossom.
+    pub blossom: TerrainMesh,
+    /// The crowns that turn to blossom, in leaf.
+    pub leaf: TerrainMesh,
+}
+
+/// When what grows in a place is in bloom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bloom {
+    /// All spring.
+    Spring,
+    /// From the last month of winter on, and all spring: the Yhlgrym valley,
+    /// a small oasis between two deserts. PLACEHOLDER until Casimir confirms.
+    Early,
+}
+
+/// The first day of the year of the early bloom: 1 Zeiphe.
+const EARLY_BLOOM: u32 = 50;
+
+/// The biomes that bloom early.
+const EARLY_BIOMES: [&str; 1] = ["yhlgrym_valley"];
+
+impl Bloom {
+    pub const ALL: [Bloom; 2] = [Bloom::Spring, Bloom::Early];
+
+    /// The calendar the biome called `key` keeps.
+    pub fn of(key: Option<&str>) -> Bloom {
+        match key {
+            Some(key) if EARLY_BIOMES.contains(&key) => Bloom::Early,
+            _ => Bloom::Spring,
+        }
+    }
+
+    /// Whether it is on, `day` days into the year.
+    pub fn is_on(self, day: u32) -> bool {
+        match (self, Season::of_day(day)) {
+            (_, Season::Spring) => true,
+            (Bloom::Early, Season::Winter) => day % DAYS_PER_YEAR >= EARLY_BLOOM,
+            _ => false,
+        }
+    }
 }
 
 impl PropMeshes {
     /// Each mesh of what is seen from afar with something in it, and when it
     /// shows.
     pub fn parts(&self) -> impl Iterator<Item = (Shows, &TerrainMesh)> {
-        [
-            (Shows::Always, &self.always),
-            (Shows::InBloom, &self.in_bloom),
-            (Shows::OutOfBloom, &self.out_of_bloom),
-        ]
-        .into_iter()
-        .filter(|(_, mesh)| !mesh.indices.is_empty())
+        let blooms = Bloom::ALL.into_iter().flat_map(|bloom| {
+            let of = &self.blooms[bloom as usize];
+            [
+                (Shows::InBloom(bloom), &of.blossom),
+                (Shows::OutOfBloom(bloom), &of.leaf),
+            ]
+        });
+        std::iter::once((Shows::Always, &self.always))
+            .chain(blooms)
+            .filter(|(_, mesh)| !mesh.indices.is_empty())
     }
 
     /// The small things' meshes, cut into tiles so that they come and go a
     /// few at a time.
     pub fn small_parts(&self) -> Vec<(Shows, SmallRange, TerrainMesh)> {
+        let flowers = Bloom::ALL.into_iter().flat_map(|bloom| {
+            let of = &self.blooms[bloom as usize];
+            [
+                (Shows::InBloom(bloom), SmallRange::Near, &of.flowers),
+                (Shows::InBloom(bloom), SmallRange::Far, &of.far_flowers),
+            ]
+        });
         [
             (Shows::Always, SmallRange::Near, &self.grass),
-            (Shows::InBloom, SmallRange::Near, &self.flowers),
             (Shows::Always, SmallRange::Far, &self.far_grass),
-            (Shows::InBloom, SmallRange::Far, &self.far_flowers),
         ]
         .into_iter()
+        .chain(flowers)
         .flat_map(|(shows, range, mesh)| {
             let tiles = mesh.tiles(SMALL_TILE).into_iter();
             tiles.map(move |tile| (shows, range, tile))
@@ -247,17 +313,17 @@ impl SmallRange {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shows {
     Always,
-    InBloom,
-    OutOfBloom,
+    InBloom(Bloom),
+    OutOfBloom(Bloom),
 }
 
 impl Shows {
-    /// Whether it shows in `season`: blooms are spring's alone.
-    pub fn in_season(self, season: Season) -> bool {
+    /// Whether it shows `day` days into the year.
+    pub fn on(self, day: u32) -> bool {
         match self {
             Shows::Always => true,
-            Shows::InBloom => season == Season::Spring,
-            Shows::OutOfBloom => season != Season::Spring,
+            Shows::InBloom(bloom) => bloom.is_on(day),
+            Shows::OutOfBloom(bloom) => !bloom.is_on(day),
         }
     }
 }
@@ -270,9 +336,9 @@ pub(crate) fn show_the_season(
     let Some(world) = world else {
         return;
     };
-    let season = Season::of_day(world.0.date.day_of_year);
+    let day = world.0.date.day_of_year;
     for (shows, mut visibility) in &mut props {
-        visibility.set_if_neq(if shows.in_season(season) {
+        visibility.set_if_neq(if shows.on(day) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -280,9 +346,11 @@ pub(crate) fn show_the_season(
     }
 }
 
-/// Builds the props standing in chunk `coord`, with `n` the chunks round it.
+/// Builds the props standing in chunk `coord`, with `n` the chunks round it
+/// and `biomes` the world's.
 pub fn mesh_props(
     table: &ScatterTable,
+    biomes: &BiomeTable,
     coord: ChunkCoord,
     n: &Neighbourhood,
     palette: &Palette,
@@ -319,7 +387,9 @@ pub fn mesh_props(
             } else {
                 SURFACE_ID_PROP_BASE + draws.below(512) as u16
             };
-            draw(look, foot, id, &mut draws, palette, &mut out);
+            let biome = n.centre().biome(x as u32, y as u32);
+            let bloom = Bloom::of(biome.map(|b| biomes.biomes[b].key.as_str()));
+            draw(look, foot, id, bloom, &mut draws, palette, &mut out);
         }
     }
     out
@@ -330,11 +400,13 @@ fn draw(
     look: Look,
     foot: Vec3,
     id: u16,
+    bloom: Bloom,
     draws: &mut Draws,
     palette: &Palette,
     out: &mut PropMeshes,
 ) {
     let (turn, size) = draws.turn_and_size();
+    let blooming = &mut out.blooms[bloom as usize];
     let solid = |colour: &str| Solid {
         foot,
         turn,
@@ -372,7 +444,7 @@ fn draw(
                 let at = foot + around(turn + TAU * i as f32 / 4.0) * reach;
                 let height = draws.between(0.25, 0.4);
                 blade(
-                    &mut out.flowers,
+                    &mut blooming.flowers,
                     at,
                     turn + i as f32,
                     height,
@@ -386,14 +458,14 @@ fn draw(
                     id,
                 };
                 head.stack(
-                    &mut out.flowers,
+                    &mut blooming.flowers,
                     3,
                     &[(height - 0.05, 0.16), (height + 0.1, 0.0)],
                 );
                 if i % 2 == 0 {
                     let wide = 0.16 * FAR_SMALL_WIDTH;
                     let rings = [(height - 0.1, wide), (height + 0.15, 0.0)];
-                    head.stack(&mut out.far_flowers, 3, &rings);
+                    head.stack(&mut blooming.far_flowers, 3, &rings);
                 }
             }
         }
@@ -479,19 +551,19 @@ fn draw(
             bare,
             radius,
             colour,
+            blossom,
         } => {
             let (height, bare) = (height * size, bare * size);
             trunk(&solid("Antique Bronze"), height, bare, &mut out.always);
             let crown = height - bare;
             for (from, to, wide) in [(0.0, 0.5, 1.0), (0.3, 0.75, 0.75), (0.6, 1.0, 0.5)] {
-                solid(colour).stack(
-                    &mut out.always,
-                    SIDES,
-                    &[
-                        (bare + crown * from, radius * size * wide),
-                        (bare + crown * to, 0.0),
-                    ],
-                );
+                let (low, wide) = (bare + crown * from, radius * size * wide);
+                let rings = [(low, wide), (bare + crown * to, 0.0)];
+                solid(colour).stack(&mut out.always, SIDES, &rings);
+                if let Some(blossom) = blossom {
+                    let rings = hem(low, wide, crown * (to - from));
+                    solid(blossom).stack(&mut blooming.blossom, SIDES, &rings);
+                }
             }
         }
         Look::Broadleaf {
@@ -513,8 +585,8 @@ fn draw(
             match blossom {
                 None => solid(leaf).stack(&mut out.always, SIDES, &levels),
                 Some(blossom) => {
-                    solid(leaf).stack(&mut out.out_of_bloom, SIDES, &levels);
-                    solid(blossom).stack(&mut out.in_bloom, SIDES, &levels);
+                    solid(leaf).stack(&mut blooming.leaf, SIDES, &levels);
+                    solid(blossom).stack(&mut blooming.blossom, SIDES, &levels);
                 }
             }
         }
@@ -529,6 +601,16 @@ fn trunk(solid: &Solid, height: f32, bare: f32, mesh: &mut TerrainMesh) {
         SIDES,
         &[(-SUNK, thick * 1.2), (bare + 0.5, thick * 0.8)],
     );
+}
+
+/// How much of a cone's height its blossom hangs on.
+const HEM: f32 = 0.42;
+
+/// The rings of the blossom on a cone `high` from its foot to its tip, which
+/// starts at `low` with a radius of `wide`: just outside its lower part.
+pub(super) fn hem(low: f32, wide: f32, high: f32) -> [(f32, f32); 2] {
+    let out = wide * 1.06;
+    [(low - 0.1, out), (low + high * HEM, out * (1.0 - HEM))]
 }
 
 /// The way `angle` points along the ground.
@@ -644,7 +726,7 @@ impl Draws {
 
     /// Which way a prop is turned, and how big it is beside its kind.
     pub(super) fn turn_and_size(&mut self) -> (f32, f32) {
-        (self.between(0.0, TAU), self.between(0.8, 1.2))
+        (self.between(0.0, TAU), self.between(0.7, 1.3))
     }
 }
 
@@ -683,7 +765,15 @@ mod tests {
             let look = look_of(&prop.key).unwrap_or_else(|| panic!("{} has no look", prop.key));
             let mut out = PropMeshes::default();
             let mut draws = Draws::at(WorldCell::new(3, 4));
-            draw(look, Vec3::ZERO, 1, &mut draws, &palette, &mut out);
+            draw(
+                look,
+                Vec3::ZERO,
+                1,
+                Bloom::Spring,
+                &mut draws,
+                &palette,
+                &mut out,
+            );
             let small = out.small_parts();
             let shows: Vec<Shows> = (out.parts().map(|(shows, _)| shows))
                 .chain(small.iter().map(|(shows, ..)| *shows))
@@ -713,8 +803,11 @@ mod tests {
         let palette = Palette::bundled();
         let mut drawn = 0;
         for (coord, n) in sample_chunks() {
-            let props = mesh_props(table, coord, &n, &palette);
-            assert_eq!(props, mesh_props(table, coord, &n, &palette));
+            let props = mesh_props(table, &gen.maps.table, coord, &n, &palette);
+            assert_eq!(
+                props,
+                mesh_props(table, &gen.maps.table, coord, &n, &palette)
+            );
             let mut cells = BTreeSet::new();
             for y in 0..CHUNK_SIZE as u32 {
                 for x in 0..CHUNK_SIZE as u32 {
@@ -746,33 +839,28 @@ mod tests {
         assert!(drawn > 200, "only {drawn} props");
     }
 
-    #[test]
-    fn flowers_bloom_in_spring_alone() {
-        for season in Season::ALL {
-            let spring = season == Season::Spring;
-            assert!(Shows::Always.in_season(season));
-            assert_eq!(Shows::InBloom.in_season(season), spring);
-            assert_eq!(Shows::OutOfBloom.in_season(season), !spring);
-        }
-    }
-
     /// The clock moving into spring by any road, a jump included, brings the
-    /// blooms out, and moving on puts them away.
+    /// blooms out, and moving on puts them away. The Yhlgrym valley's are out a
+    /// month before the rest.
     #[test]
     fn the_blooms_follow_the_worlds_date() {
         let mut app = App::new();
         app.add_systems(Update, show_the_season);
         app.insert_resource(GameWorld(crate::game::testing::first_leg()));
-        let bloom = app
-            .world_mut()
-            .spawn((Shows::InBloom, Visibility::Inherited))
-            .id();
+        let mut spawn = |shows| app.world_mut().spawn((shows, Visibility::Inherited)).id();
+        let steppe = Bloom::of(Some("shentzlia"));
+        let valley = Bloom::of(Some("yhlgrym_valley"));
+        let blooms = [steppe, valley].map(|bloom| {
+            let kinds = [Shows::InBloom(bloom), Shows::OutOfBloom(bloom)];
+            kinds.map(&mut spawn)
+        });
         for (day, shown) in [
-            (99, false),
-            (100, true),
-            (199, true),
-            (200, false),
-            (150, true),
+            (49, [false, false]),
+            (50, [false, true]),
+            (100, [true, true]),
+            (199, [true, true]),
+            (200, [false, false]),
+            (150, [true, true]),
         ] {
             app.world_mut()
                 .resource_mut::<GameWorld>()
@@ -780,8 +868,10 @@ mod tests {
                 .date
                 .day_of_year = day;
             app.update();
-            let seen = *app.world().get::<Visibility>(bloom).unwrap();
-            assert_eq!(seen == Visibility::Inherited, shown, "day {day}");
+            let seen = |of| *app.world().get::<Visibility>(of).unwrap() == Visibility::Inherited;
+            for ([bloom, leaf], shown) in blooms.into_iter().zip(shown) {
+                assert_eq!((seen(bloom), seen(leaf)), (shown, !shown), "day {day}");
+            }
         }
     }
 
@@ -793,11 +883,13 @@ mod tests {
         let palette = Palette::bundled();
         let mut ids = BTreeSet::new();
         for (coord, n) in sample_chunks() {
-            let props = mesh_props(table, coord, &n, &palette);
+            let props = mesh_props(table, &gen.maps.table, coord, &n, &palette);
             ids.extend(props.always.surface_ids);
             ids.extend(props.grass.surface_ids);
-            ids.extend(props.flowers.surface_ids);
-            ids.extend(props.in_bloom.surface_ids);
+            for of in props.blooms {
+                ids.extend(of.flowers.surface_ids);
+                ids.extend(of.blossom.surface_ids);
+            }
         }
         assert!(ids.contains(&SURFACE_ID_GROUND));
         assert!(ids.iter().any(|&id| id >= SURFACE_ID_PROP_BASE));

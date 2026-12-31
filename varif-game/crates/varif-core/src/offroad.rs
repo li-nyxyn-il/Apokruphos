@@ -59,7 +59,7 @@ pub const fn step_quarters(terrain: Terrain) -> u32 {
 pub fn biome_terrain(key: &str) -> Terrain {
     match key {
         "shentzlia" | "maphlia_piedmont" | "ptormyk_valley" | "koloudian_desert"
-        | "aphlora_lowlands" => Terrain::Open,
+        | "aphlora_lowlands" | "yhlgrym_valley" => Terrain::Open,
         _ => Terrain::Rough,
     }
 }

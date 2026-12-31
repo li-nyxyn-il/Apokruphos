@@ -137,6 +137,7 @@ pub fn birds_of(biome: Option<&str>, season: Season, hour: u32, night: bool) -> 
     let wooded = is(&[
         "greenwood",
         "yhlvyn_gorge",
+        "yhlgrym_valley",
         "shentz_ptormia_belt",
         "vin_vonelhyl",
     ]);
@@ -154,7 +155,12 @@ pub fn birds_of(biome: Option<&str>, season: Season, hour: u32, night: bool) -> 
         return vec![ravens(1)];
     }
     let mut birds = vec![ravens(1)];
-    if is(&["shentzlia", "shentz_ptormia_belt", "yhlvyn_gorge"]) {
+    if is(&[
+        "shentzlia",
+        "shentz_ptormia_belt",
+        "yhlvyn_gorge",
+        "yhlgrym_valley",
+    ]) {
         birds.push(eagle);
     }
     let falcon = |bird| wanted(bird, (1, 1), (35.0, 70.0), Way::Round(40.0), 1);

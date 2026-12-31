@@ -41,6 +41,8 @@ Give it a data folder whose `height.png` has **not** had the pass yet: a second 
 
 `finer_pass_river.json` is the Yhl'vyn traced from the drawn map, from Atzh Lake to Sthepenhall. The numbers that shape the ground stand together near the top of the script.
 
+`valley_biome.py` paints the Yhlgrym valley's own biome into the biome map: the low ground joined to Yhlgrym. Run it after `finer_pass.py`, or after any new height map or biome map.
+
 ## Starting again
 
 ```

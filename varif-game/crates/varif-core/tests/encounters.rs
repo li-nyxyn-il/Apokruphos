@@ -30,7 +30,7 @@ fn every_table_reads_names_a_biome_and_meetable_species() {
     let biomes = BiomeTable::from_text(TABLE).unwrap();
     let tables = encounter_tables();
     // Every biome but Yhlmahn (wraiths only) and Kamlor (nothing in canon).
-    assert_eq!(tables.len(), 10);
+    assert_eq!(tables.len(), 11);
     assert!(!tables.contains_key("yhlmahn") && !tables.contains_key("kamlor"));
     for table in tables.values() {
         assert!(biomes.find(&table.biome).is_some(), "{}", table.biome);
@@ -60,8 +60,8 @@ fn a_road_encounter_meets_the_species_of_the_biome_walked_through() {
     );
     let road = *world.road_between(yhlgrym, atzhaim).unwrap();
 
-    // The temporary biome map v2 paints the gorge at Yhlgrym and Shentzlia
-    // at Atzhaim. The party reads the same profile from either end.
+    // The map paints a valley of its own at Yhlgrym and Shentzlia at Atzhaim.
+    // The party reads the same profile from either end.
     let profile = &world.road_biomes[&("yhlgrym".to_string(), "atzhaim".to_string())];
     assert_eq!(profile.len(), PROFILE_STEPS);
     let at = |world: &mut varif_core::World, from, to, share: u32| {
@@ -78,7 +78,7 @@ fn a_road_encounter_meets_the_species_of_the_biome_walked_through() {
     };
     assert_eq!(
         at(&mut world, yhlgrym, atzhaim, 1).as_deref(),
-        Some("yhlvyn_gorge")
+        Some("yhlgrym_valley")
     );
     let atzhaim_end = at(&mut world, yhlgrym, atzhaim, 99);
     assert!(

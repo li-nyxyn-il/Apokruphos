@@ -75,6 +75,7 @@ pub mod id_pass;
 pub mod lighting;
 pub mod local_lights;
 pub mod look;
+pub mod meadow;
 pub mod mob_model;
 pub mod models;
 pub mod orders;
@@ -280,7 +281,12 @@ impl Plugin for View3dPlugin {
                             local_lights::light_local_lights,
                         )
                             .chain(),
-                        surface::sync_surface_uniform,
+                        (
+                            surface::sync_surface_uniform,
+                            meadow::blow_the_grass,
+                            meadow::stream_the_grass,
+                        )
+                            .chain(),
                         effects::place_effects_scene,
                         (
                             volumes::move_the_air,
@@ -336,6 +342,7 @@ impl Plugin for View3dPlugin {
                 .before(surface::sync_surface_uniform),
         );
 
+        meadow::build_meadow(app);
         look::build_look(app);
         stargaze::build_stargaze(app);
         star_chart::build_star_chart(app);

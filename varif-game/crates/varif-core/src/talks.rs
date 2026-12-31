@@ -192,6 +192,7 @@ impl Land {
                 "maphlia_piedmont",
                 "ptormyk_valley",
                 "aphlora_lowlands",
+                "yhlgrym_valley",
                 "farmland",
             ],
         }

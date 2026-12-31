@@ -75,7 +75,7 @@ const TWO_X_BIOME: &str = "(scale: Some(2), offset: (2400, 2200))";
 #[test]
 fn the_biome_table_has_the_twelve_signed_off_biomes() {
     let table = table();
-    assert_eq!(table.biomes.len(), 12);
+    assert_eq!(table.biomes.len(), 13);
     assert_eq!(table.unpainted, "#07080E");
     let gorge = table.find("yhlvyn_gorge").unwrap();
     assert_eq!(table.biomes[gorge].colour, "#1E465C");

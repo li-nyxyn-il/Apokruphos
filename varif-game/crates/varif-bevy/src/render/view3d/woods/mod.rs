@@ -28,13 +28,13 @@ use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use varif_core::{
-    ground_height_coarse, ChunkCoord, ScatterRule, ScatterTable, WorldCell, WorldGen, CHUNK_SIZE,
-    STEP_METRES, SUB_STEPS,
+    biome_of, ground_height_coarse, ChunkCoord, ScatterRule, ScatterTable, WorldCell, WorldGen,
+    CHUNK_SIZE, STEP_METRES, SUB_STEPS,
 };
 
 use super::far::level_reach;
 use super::ground::{chunk_position, to_bevy_mesh, Ground, GroundOrigin, TerrainStream, ViewFocus};
-use super::plants::{look_of, Draws, Look, PropMeshes, Shows, Solid};
+use super::plants::{hem, look_of, Bloom, Draws, Look, PropMeshes, Shows, Solid};
 use super::stream::mesh_radius;
 use super::surface::SURFACE_ID_GROUND;
 use super::terrain::{TerrainMesh, CELL_METRES};
@@ -219,12 +219,13 @@ fn build_tile(gen: &WorldGen, palette: &Palette, tile: WoodsTile, key: Key) -> T
         let chunk = (key.detail == Detail::Split).then(|| cell.chunk());
         let sunk = 0.5 + key.levels[1] as f32 * SUNK_PER_LEVEL;
         let whole = key.detail != Detail::Crown;
+        let bloom = bloom_of(gen, biome_of(gen.seed, cell, &gen.maps));
         draw_far(
             look,
             foot,
             sunk,
             whole,
-            cell,
+            (cell, bloom),
             palette,
             parts.entry(chunk).or_default(),
         );
@@ -240,14 +241,19 @@ fn build_tile(gen: &WorldGen, palette: &Palette, tile: WoodsTile, key: Key) -> T
         .collect()
 }
 
+/// The calendar the plants of `biome` bloom by.
+fn bloom_of(gen: &WorldGen, biome: Option<usize>) -> Bloom {
+    Bloom::of(biome.map(|biome| gen.maps.table.biomes[biome].key.as_str()))
+}
+
 /// Adds a far tree standing on `foot`: the one [`super::plants`] draws on
-/// `cell`, with fewer faces.
+/// `cell`, blooming by its calendar, with fewer faces.
 fn draw_far(
     look: Look,
     foot: Vec3,
     sunk: f32,
     whole: bool,
-    cell: WorldCell,
+    (cell, bloom): (WorldCell, Bloom),
     palette: &Palette,
     out: &mut PropMeshes,
 ) {
@@ -263,6 +269,7 @@ fn draw_far(
         colour: palette.swatch(colour),
         id,
     };
+    let blooming = &mut out.blooms[bloom as usize];
     let trunk = |height: f32, bare: f32, mesh: &mut TerrainMesh| {
         let thick = 0.12 + height * 0.022;
         let rings = [(-sunk, thick * 1.2), (bare + 0.5, thick * 0.8)];
@@ -274,8 +281,16 @@ fn draw_far(
             bare,
             radius,
             colour,
+            blossom,
         } => {
             let (height, bare, radius) = (height * size, bare * size, radius * size);
+            // The blossom of a cone of the crown.
+            let mut bloom = |sides: usize, [(low, wide), (top, _)]: [(f32, f32); 2]| {
+                if let Some(blossom) = blossom {
+                    let rings = hem(low, wide, top - low);
+                    solid(blossom).stack(&mut blooming.blossom, sides, &rings);
+                }
+            };
             if whole {
                 trunk(height, bare, &mut out.always);
                 let middle = bare + (height - bare) * 0.4;
@@ -283,9 +298,12 @@ fn draw_far(
                 let upper = [(middle, radius * 0.65), (height, 0.0)];
                 solid(colour).stack(&mut out.always, 5, &lower);
                 solid(colour).stack(&mut out.always, 5, &upper);
+                bloom(5, lower);
+                bloom(5, upper);
             } else {
                 let rings = [(-sunk, radius), (height, 0.0)];
                 solid(colour).stack(&mut out.always, 4, &rings);
+                bloom(4, [(bare, radius * (1.0 - bare / height)), (height, 0.0)]);
             }
         }
         Look::Broadleaf {
@@ -310,8 +328,8 @@ fn draw_far(
             match blossom {
                 None => solid(leaf).stack(&mut out.always, sides, &rings),
                 Some(blossom) => {
-                    solid(leaf).stack(&mut out.out_of_bloom, sides, &rings);
-                    solid(blossom).stack(&mut out.in_bloom, sides, &rings);
+                    solid(leaf).stack(&mut blooming.leaf, sides, &rings);
+                    solid(blossom).stack(&mut blooming.blossom, sides, &rings);
                 }
             }
         }
@@ -434,10 +452,31 @@ pub(crate) fn hide_the_near_woods(
 /// The palette colours of a tree's leaves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Leaf {
-    /// All year but spring.
+    /// Out of bloom.
     pub usual: u8,
-    /// In spring: its blossom's, if it has any.
-    pub spring: u8,
+    /// In bloom: its blossom's, if it has any.
+    pub blossom: u8,
+    /// When that is.
+    pub bloom: Bloom,
+}
+
+impl Leaf {
+    /// Its colour with the calendars of `blooming` on.
+    pub fn colour(self, blooming: Blooming) -> u8 {
+        if blooming[self.bloom as usize] {
+            self.blossom
+        } else {
+            self.usual
+        }
+    }
+}
+
+/// Which calendars of blooms are on, in the order of [`Bloom::ALL`].
+pub type Blooming = [bool; 2];
+
+/// The calendars that are on, `day` days into the year.
+pub fn blooming(day: u32) -> Blooming {
+    Bloom::ALL.map(|bloom| bloom.is_on(day))
 }
 
 /// How much the trees of a place cover, in square metres a square metre of
@@ -491,8 +530,9 @@ impl Stands {
                         None => (&[][..], 1.0),
                     },
                 };
+                let bloom = bloom_of(gen, biome);
                 (rules.iter())
-                    .filter_map(|rule| Tree::of(rule, table, share, palette))
+                    .filter_map(|rule| Tree::of(rule, table, share, bloom, palette))
                     .collect()
             })
             .collect();
@@ -525,15 +565,22 @@ impl Stands {
 
 impl Tree {
     /// What `rule` of `table` adds where it holds on `share` of the ground, if
-    /// it plants trees.
-    fn of(rule: &ScatterRule, table: &ScatterTable, share: f32, palette: &Palette) -> Option<Tree> {
-        let (height, radius, usual, spring) = match look_of(&table.props[rule.prop].key)? {
+    /// it plants trees. They bloom by `bloom`.
+    fn of(
+        rule: &ScatterRule,
+        table: &ScatterTable,
+        share: f32,
+        bloom: Bloom,
+        palette: &Palette,
+    ) -> Option<Tree> {
+        let (height, radius, usual, blossom) = match look_of(&table.props[rule.prop].key)? {
             Look::Conifer {
                 height,
                 bare,
                 radius,
                 colour,
-            } => (height - bare, radius, colour, colour),
+                blossom,
+            } => (height - bare, radius, colour, blossom.unwrap_or(colour)),
             Look::Broadleaf {
                 height,
                 bare,
@@ -544,6 +591,8 @@ impl Tree {
             _ => return None,
         };
         let cells = (rule.spacing * rule.spacing) as f32;
+        // From this far off, groves and the ground between them are one tone.
+        let share = share * rule.share() as f32 / 10_000.0;
         let per_metre = rule.keep as f32 / 1000.0 / cells / (CELL_METRES * CELL_METRES) * share;
         Some(Tree {
             rule: *rule,
@@ -552,7 +601,8 @@ impl Tree {
             top: per_metre * PI * radius * radius,
             leaf: Leaf {
                 usual: palette.swatch(usual),
-                spring: palette.swatch(spring),
+                blossom: palette.swatch(blossom),
+                bloom,
             },
         })
     }

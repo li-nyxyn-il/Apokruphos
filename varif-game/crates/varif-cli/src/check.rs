@@ -18,14 +18,14 @@ use varif_core::combat::live::{CombatRules, COMBAT_FILE};
 use varif_core::{
     audio_asset_problems, audio_situation_problems, audio_world_problems, edits_file_stem,
     height_base, load_world_with_quests, map_layout_warnings, parse_audio, parse_constellations,
-    parse_lighting, parse_materials, parse_models, parse_terrain_textures, parse_world_file,
-    quest_warnings, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
-    road_shape_warnings, stamp_problems, world_warnings, Arms, BiomeTable, Climates, GatherBook,
-    IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook, TradeBook, WorldMaps,
-    ARMS_FILE, AUDIO_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR,
-    GATHER_FILE, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE,
-    MOURNING_FILE, SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE,
-    WEATHER_FILE,
+    parse_greenery, parse_lighting, parse_materials, parse_models, parse_terrain_textures,
+    parse_world_file, quest_warnings, read_factions_file, read_people_dir, read_quests_dir,
+    read_world_dir, road_shape_warnings, stamp_problems, world_warnings, Arms, BiomeTable,
+    Climates, GatherBook, IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook,
+    TradeBook, WorldMaps, ARMS_FILE, AUDIO_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE,
+    DEFAULT_LIGHTING, EDITS_DIR, GATHER_FILE, GREENERY_FILE, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT,
+    MAP_WIDTH, MATERIALS_FILE, MODELS_FILE, MOURNING_FILE, SCATTER_TABLE, TALKS_DIR,
+    TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -332,6 +332,10 @@ pub fn check_data(dir: &Path) -> Report {
         .map(|parent| parent.join("assets"))
         .filter(|assets| assets.is_dir());
     let textures_dir = assets_root.as_ref().map(|assets| assets.join("textures"));
+    report.errors.extend(greenery_problems(
+        &dir.join(GREENERY_FILE),
+        biome_table.as_ref(),
+    ));
     report.errors.extend(terrain_textures_problems(
         &dir.join(TERRAIN_TEXTURES_FILE),
         biome_table.as_ref(),
@@ -400,6 +404,21 @@ fn materials_problem(path: &Path) -> Option<String> {
         .and_then(|text| parse_materials(&text).map_err(|e| e.to_string()))
         .err()?;
     Some(format!("{MATERIALS_FILE}: {error}"))
+}
+
+/// What is wrong with the greenery file at `path`; nothing when there is no
+/// such file. With `table`, it may only name a biome or an overlay there is.
+fn greenery_problems(path: &Path, table: Option<&BiomeTable>) -> Vec<String> {
+    if !path.exists() {
+        return Vec::new();
+    }
+    let read = std::fs::read_to_string(path).map_err(|e| e.to_string());
+    let problems = match read.and_then(|text| parse_greenery(&text).map_err(|e| e.to_string())) {
+        Ok(greenery) => table.map_or_else(Vec::new, |table| greenery.biome_problems(table)),
+        Err(error) => vec![error],
+    };
+    let named = |problem| format!("{GREENERY_FILE}: {problem}");
+    problems.into_iter().map(named).collect()
 }
 
 /// What is wrong with the constellations file at `path`; nothing when there
@@ -673,6 +692,23 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_greenery_file_is_an_error() {
+        let path = std::env::temp_dir().join(format!("varif-greenery-{}.ron", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        assert!(greenery_problems(&path, None).is_empty());
+        let good = std::fs::read_to_string(data().join(GREENERY_FILE)).unwrap();
+        let biomes = std::fs::read_to_string(data().join("world/maps/biome_table.ron")).unwrap();
+        let table = BiomeTable::from_text(&biomes).unwrap();
+        std::fs::write(&path, good.replacen("\"marsh\"", "\"mire\"", 1)).unwrap();
+        let found = greenery_problems(&path, Some(&table));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            found,
+            ["render/greenery.ron: no overlay is called \"mire\""]
+        );
+    }
+
+    #[test]
     fn a_broken_constellations_file_is_an_error() {
         let name = format!("varif-constellations-{}.ron", std::process::id());
         let path = std::env::temp_dir().join(name);
@@ -793,7 +829,7 @@ mod tests {
         std::fs::create_dir_all(&empty_assets).unwrap();
         std::fs::write(&path, &good).unwrap();
         let found = terrain_textures_problems(&path, Some(&table), Some(&empty_assets));
-        assert_eq!(found.len(), 32, "{found:?}");
+        assert_eq!(found.len(), 37, "{found:?}");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

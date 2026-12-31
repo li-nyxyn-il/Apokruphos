@@ -33,14 +33,16 @@ use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, R
 use bevy::shader::{Shader, ShaderDefVal};
 use std::path::{Path, PathBuf};
 
+use super::meadow::{GrassMaterial, GrassWind, ATTRIBUTE_BLADE};
 use super::surface::{SurfaceMaterial, SurfaceObjectId};
 use super::targets::{PixelVistaTargets, ID_FORMAT};
 
 /// Embedded path for the surface ID shader.
 pub const SURFACE_ID_SHADER_PATH: &str = "varif_bevy/view3d/surface_id.wesl";
 
-/// The surface ID shader source.
-pub const SURFACE_ID_SHADER_SOURCE: &str = include_str!("surface_id.wesl");
+/// The surface ID shader source, with what bends the grass after it.
+pub const SURFACE_ID_SHADER_SOURCE: &str =
+    concat!(include_str!("surface_id.wesl"), include_str!("sway.wesl"));
 
 /// How far the ID pass pulls its depth toward the camera, in units of the
 /// depth buffer's last place, and per unit of depth slope. Reverse-Z, so
@@ -104,6 +106,7 @@ pub(crate) fn build_id_pass(app: &mut App) {
 #[derive(Clone, Copy, ShaderType)]
 struct IdViewUniform {
     clip_from_world: Mat4,
+    wind: GrassWind,
 }
 
 #[derive(Clone, Copy, ShaderType)]
@@ -150,6 +153,7 @@ struct SurfaceIdPipeline {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct SurfaceIdPipelineKey {
     has_vertex_color: bool,
+    is_grass: bool,
     topology: PrimitiveTopology,
 }
 
@@ -166,6 +170,10 @@ impl SpecializedMeshPipeline for SurfaceIdPipeline {
         if key.has_vertex_color {
             attrs.push(Mesh::ATTRIBUTE_COLOR.at_shader_location(1));
             defs.push(ShaderDefVal::Bool("HAS_VERTEX_COLOR".into(), true));
+        }
+        if key.is_grass {
+            attrs.push(ATTRIBUTE_BLADE.at_shader_location(2));
+            defs.push(ShaderDefVal::Bool("GRASS".into(), true));
         }
         let vertex_layout = layout.0.get_layout(&attrs)?;
 
@@ -234,7 +242,7 @@ fn init_surface_id_pipeline(mut commands: Commands, asset_server: Res<AssetServe
 }
 
 /// The meshes the ID pass draws, as the main world has them: anything with
-/// the surface material or an object ID.
+/// the surface material, the grass's or an object ID.
 type SurfaceIdMeshes<'w, 's> = Query<
     'w,
     's,
@@ -244,7 +252,11 @@ type SurfaceIdMeshes<'w, 's> = Query<
         &'static ViewVisibility,
         Option<&'static SurfaceObjectId>,
     ),
-    Or<(With<MeshMaterial3d<SurfaceMaterial>>, With<SurfaceObjectId>)>,
+    Or<(
+        With<MeshMaterial3d<SurfaceMaterial>>,
+        With<MeshMaterial3d<GrassMaterial>>,
+        With<SurfaceObjectId>,
+    )>,
 >;
 
 fn extract_surface_id_meshes(
@@ -287,7 +299,7 @@ struct MeshBuffers<'w> {
 
 fn prepare_surface_id_draws(
     gpu: GpuWriter,
-    extracted: Res<ExtractedSurfaceIdMeshes>,
+    (extracted, wind): (Res<ExtractedSurfaceIdMeshes>, Res<GrassWind>),
     meshes: Res<RenderAssets<RenderMesh>>,
     id: IdPipeline,
     mut pipelines: ResMut<SpecializedMeshPipelines<SurfaceIdPipeline>>,
@@ -309,9 +321,10 @@ fn prepare_surface_id_draws(
 
     for (entity, view) in &views {
         let clip_from_world = id_clip_from_world(view);
-        let offset = uniforms
-            .view_uniforms
-            .push(&IdViewUniform { clip_from_world });
+        let offset = uniforms.view_uniforms.push(&IdViewUniform {
+            clip_from_world,
+            wind: *wind,
+        });
         uniforms.view_offsets.push((entity, offset));
     }
 
@@ -322,6 +335,7 @@ fn prepare_surface_id_draws(
         let has_vertex_color = gpu_mesh.layout.0.contains(Mesh::ATTRIBUTE_COLOR);
         let key = SurfaceIdPipelineKey {
             has_vertex_color,
+            is_grass: gpu_mesh.layout.0.contains(ATTRIBUTE_BLADE),
             topology: gpu_mesh.primitive_topology(),
         };
         let Ok(pipeline_id) =
@@ -495,12 +509,14 @@ mod tests {
         let id = AssetId::from(bevy::asset::uuid::Uuid::from_u128(10));
         cache.set_shader(id, shader);
 
-        for has_color in [false, true] {
-            let defs: Vec<ShaderDefVal> = if has_color {
-                vec![ShaderDefVal::Bool("HAS_VERTEX_COLOR".into(), true)]
-            } else {
-                vec![]
-            };
+        for on in [
+            &[][..],
+            &["HAS_VERTEX_COLOR"],
+            &["HAS_VERTEX_COLOR", "GRASS"],
+        ] {
+            let defs: Vec<ShaderDefVal> = (on.iter())
+                .map(|&def| ShaderDefVal::Bool(def.into(), true))
+                .collect();
             let compiled = cache
                 .get(0, id, &defs)
                 .expect("surface_id.wesl compiles through Bevy's WESL cache");
