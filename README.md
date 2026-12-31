@@ -54,7 +54,7 @@ Open the repository root as a vault in [Obsidian](https://obsidian.md). The desi
 
 Active work in progress. This section was last brought up to date on 23 Dec 2026, with `main` at PR #272.
 
-The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains the rules tester. All rules stay in the engine-free `varif-core`; Bevy only renders the world and sends commands. Everything runs on placeholder art: stand-in blocks for towns, and simple shapes for people and animals. The ground is Casimir's rough whole-world height sculpt, with a temporary biome map until he paints the real one.
+The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains the rules tester. All rules stay in the engine-free `varif-core`; Bevy only renders the world and sends commands. Everything runs on placeholder art: stand-in blocks for towns, and simple shapes for people and animals. The ground is Casimir's rough whole-world height sculpt, with Iyve's temporary full-world biome map v2 until he paints the real one.
 
 ### Where it stands
 
@@ -69,7 +69,7 @@ The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains 
 
 - **The world:** strategic travel across the Neck, towns with scheduled NPCs and branching dialogue, chunk-generated ground with roads and town stamps, free walking, a compass, save and load (F5 and F9, on the desktop and in the browser), autosaves, and the sun's height following each place's latitude.
 - **Roads:** the slice roads and 30 more traced to their drawn lengths, and drawn as one band on the ground.
-- **Fights:** in real time where the party walks, with a pause that lets the camera loose, and chases that end only when you call them off. Fights on horseback, in camp and with a caravan still go by rounds: simultaneous 6-sub-step rounds fought on the 3D ground with a tactical camera, a predictive AI planner, fates after a fight, wounds, wraiths and haunting. Fights against foes holding a post now end, and the party wins 50% to 67% against each kind of foe over 1,000 simulated fights. There are ten weapons.
+- **Fights:** in real time where the party walks, with a pause that lets the camera loose, and chases that end only when you call them off. Fights in the 2D view still go by rounds: simultaneous 6-sub-step rounds fought on the 3D ground with a tactical camera, a predictive AI planner, fates after a fight, wounds, wraiths and haunting. Fights against foes holding a post now end, and the party wins 50% to 67% against each kind of foe over 1,000 simulated fights. There are ten weapons.
 - **Creatures:** encounter tables for 10 biomes, off-road encounters from the biome underfoot, animals that wander, notice the party, flee or hunt, and mountain wraiths on foggy nights, drawn in 3D as stand-ins.
 - **Your Pylgrym:** character creation in the 3D game, the quest journal (J), and levelling by first-time deeds, with skills, languages, Mythos and Divine Favor.
 - **Trade:** the full coin ladder of copper, silver, gold and white gold, prices by place, travelling merchants, caravans, and stables that sell horses, oxen and wagons.
@@ -85,7 +85,7 @@ The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains 
 ### Next
 
 - **Pixel Vista:** step 71 (the slice route) and step 72 (remove the 2D view).
-- **Waiting on art:** the CC0 humanoid, NPC kit and horse, Casimir's painted biome map (a temporary elevation map is in for now) and true-scale town layouts.
+- **Waiting on art:** the CC0 humanoid, NPC kit and horse, Casimir's painted biome map (Iyve's temporary v2 map is in for now) and true-scale town layouts.
 - **Waiting on writing:** the Act I main quests, the cold flame, and the real Divine Insights, Apokruphal teachings and scholars' texts, which are stand-ins for now.
 - **Later:** a second pass on the golden-hour look.
 

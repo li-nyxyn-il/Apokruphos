@@ -3,10 +3,12 @@
 
 mod common;
 use common::FIRST_LEG;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use varif_core::combat::live::{Footing, Spot, Way};
+use varif_core::combat::Stands;
 use varif_core::{
-    load_world, parse_world_file, plan_camp, Bubble, BubbleError, Command, GameMinutes, PersonId,
-    Role, ScatterTable, World, WorldCell, WorldGen, WorldMaps, SITS_APART,
+    load_world, parse_world_file, plan_camp, Bubble, BubbleError, Command, GameMinutes, MobId,
+    PersonId, Role, ScatterTable, TravelMode, World, WorldCell, WorldGen, WorldMaps, SITS_APART,
 };
 
 fn ground(world: &World) -> WorldGen {
@@ -176,6 +178,65 @@ fn the_player_walks_round_the_camp_and_no_farther() {
     assert_eq!(world, before);
     world.apply(Command::PackUp).unwrap();
     assert_eq!(Bubble::drop_in(&world, &gen).unwrap().party, halted);
+}
+
+/// Flat ground everywhere.
+struct Flat;
+
+impl Footing for Flat {
+    fn at(&self, _: WorldCell) -> Option<(i16, u8)> {
+        Some((0, 0))
+    }
+}
+
+/// Casimir, 30 Dec 2026: nothing stops the player from going after someone.
+/// A chase leads out of the camp, and off on horseback, where nobody walks
+/// the road; afterwards the camp is there to go back to.
+#[test]
+fn a_chase_leads_out_of_the_camp_and_off_on_horseback() {
+    for camps in [true, false] {
+        let (mut world, gen, _) = on_the_road(1);
+        if camps {
+            pitch(&mut world, &gen);
+        } else {
+            world.travel_mode = TravelMode::Horse;
+        }
+        let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+        let began = bubble.party;
+        let mob = MobId::new("wolf");
+        world.apply(Command::MeetMobs { mob, count: 1 }).unwrap();
+        let stands = Stands {
+            player: Spot::middle(began),
+            facing: Way::EAST,
+            people: BTreeMap::new(),
+        };
+        assert!(world.fight_here(&Flat, &stands));
+        let before = world.clone();
+        let far = |cell: WorldCell| (cell.x - began.x).pow(2) + (cell.y - began.y).pow(2);
+        let ways = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+        // As far off as each step can take them, or as near.
+        let go = |bubble: &mut Bubble, world: &mut World, away: i32| {
+            let mut to = ways.map(|(x, y)| bubble.party.offset(x, y));
+            to.sort_by_key(|cell| -far(*cell) * away);
+            to.iter().any(|to| bubble.step(world, &gen, *to).is_ok())
+        };
+        for _ in 0..80 {
+            assert!(go(&mut bubble, &mut world, 1));
+        }
+        let camp = world.camp.clone();
+        assert!(far(bubble.party) > 30 * 30, "{:?}", bubble.party);
+        assert!(!camp.is_some_and(|camp| camp.in_its_grounds(bubble.party)));
+        assert_eq!(world, before, "the world has them where it began");
+        if !camps {
+            continue;
+        }
+        world.fight = None;
+        let was = far(bubble.party);
+        for _ in 0..10 {
+            assert!(go(&mut bubble, &mut world, -1), "back to the camp");
+        }
+        assert!(far(bubble.party) < was);
+    }
 }
 
 #[test]

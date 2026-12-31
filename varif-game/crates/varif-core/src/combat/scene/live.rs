@@ -31,20 +31,12 @@ pub struct Stands {
 }
 
 impl World {
-    /// Whether the fight that is on can be fought in real time on the ground.
-    /// A party on horseback or with a caravan, and a party in its camp still
-    /// fight by rounds. So does a fight that has begun by rounds.
+    /// Whether the fight that is on can be fought in real time on the ground:
+    /// any but one that has begun by rounds.
     pub fn may_fight_here(&self) -> bool {
-        let by_rounds = |active: &ActiveFight| {
-            let fight = &active.fight;
-            let rides = |f: &Combatant| f.mount.is_some();
-            active.live.is_some()
-                || fight.round != 1
-                || fight.outcome.is_some()
-                || fight.fighters.values().any(rides)
-        };
-        let on_foot = self.ride.is_none() && self.travel_mode == TravelMode::OnFoot;
-        on_foot && !self.camped && self.fight.as_ref().is_some_and(|a| !by_rounds(a))
+        self.fight.as_ref().is_some_and(|active| {
+            active.live.is_none() && active.fight.round == 1 && active.fight.outcome.is_none()
+        })
     }
 
     /// Whether a fight in real time is on, its fallen still to be dealt with

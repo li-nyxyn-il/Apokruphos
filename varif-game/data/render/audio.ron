@@ -5,7 +5,25 @@
 //   settle_secs     how long the party must be somewhere new before the music
 //                   changes, so that a border crossed twice doesn't restart it
 //   modes           what plays when. A situation left out, or given None, has
-//                   no music of its own and the next one down is asked
+//                   no music of its own and the next one down is asked.
+//                   Title, fight, mourning and the closing page stay exclusive.
+//                   Camp, the road, weather, biomes and a leaguestone pick
+//                   from `ambient` instead, so every ambient song can play
+//                   anywhere
+//   ambient         looping songs for the road and camp. Each may name
+//                   biome keys from world/maps/biome_table.ron and
+//                   situations it belongs to. The Aphlian country is the
+//                   biome `aphlora_lowlands`, not a pixel of the current
+//                   biome map. A song tagged for the biome underfoot is
+//                   weighted `in_region_weight`; every other ambient song
+//                   is weighted `out_of_region_weight`. A matching
+//                   situation multiplies the weight by
+//                   `in_situation_weight`. The last song played is skipped
+//                   when another is eligible. The pick is keyed from the
+//                   game seed
+//   cues            one-shot pieces. The first time the party stands in
+//                   `place`, `track` plays once, `flag` is kept in the save,
+//                   and the usual music follows
 //
 // The situations, the first that holds winning:
 //   Title, Editor   those screens
@@ -21,7 +39,7 @@
 //   Camp, Strategic any other camp, and any other time on the road or off it
 (
     format: 1,
-    crossfade_secs: 1.5,
+    crossfade_secs: 6.5,
     settle_secs: 5.0,
     tracks: {
         "main_theme": (
@@ -68,6 +86,18 @@
             looping: true,
             gain: 1.0,
         ),
+        "heart_of_the_wood": (
+            path: "audio/music/heart_of_the_wood.ogg",
+            bus: Music,
+            looping: true,
+            gain: 1.0,
+        ),
+        "aphlian_triumph": (
+            path: "audio/music/aphlian_triumph.ogg",
+            bus: Music,
+            looping: false,
+            gain: 1.0,
+        ),
     },
     modes: {
         "Title": Some("main_theme"),
@@ -86,5 +116,34 @@
         "yhlvyn_gorge": Some("hyls_too_high"),
         "Camp": Some("the_wilderness_is_no_home"),
         "Strategic": Some("the_wilderness_is_no_home"),
+    },
+    ambient: (
+        in_region_weight: 4,
+        out_of_region_weight: 1,
+        in_situation_weight: 4,
+        tracks: {
+            // No biome or situation: the untagged road song, eligible
+            // everywhere at the out-of-region weight.
+            "the_wilderness_is_no_home": (),
+            "hyls_too_high": (
+                situations: ["Snow", "shentz_ptormia_belt", "vin_vonelhyl", "yhlvyn_gorge"],
+            ),
+            "the_red_celestia": (
+                situations: ["ClearNight"],
+            ),
+            "utukrotz": (
+                situations: ["Leaguestone"],
+            ),
+            "heart_of_the_wood": (
+                biomes: ["aphlora_lowlands"],
+            ),
+        },
+    ),
+    cues: {
+        "penhyla_arrival": (
+            place: "penhyla",
+            track: "aphlian_triumph",
+            flag: "heard-aphlian-triumph",
+        ),
     },
 )

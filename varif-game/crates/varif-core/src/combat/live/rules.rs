@@ -155,6 +155,8 @@ pub struct CombatRules {
     pub grapple: Grapples,
     /// How far off a friend hears their name called, in cells.
     pub name_carries: u32,
+    /// Ticks it takes to get down from a horse.
+    pub get_down: u32,
     /// Ticks of sprinting that cost a point of fatigue.
     pub sprint_ticks: u32,
     /// Ticks of holding a bow drawn that cost a point of fatigue.

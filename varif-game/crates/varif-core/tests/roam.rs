@@ -12,7 +12,7 @@ use varif_core::weather::SkyState;
 use varif_core::{
     cells_join, load_world, mob, parse_world_file, spawn_chunk, spawn_game, spawn_wraiths, Bubble,
     BubbleError, ChunkCoord, Command, Distance, Event, GameSave, Journey, MobId, MobInstance,
-    MobState, ScatterTable, World, WorldCell, WorldGen, WorldMaps, CLEARED_DAYS, CLIFF,
+    MobState, OffRoad, ScatterTable, World, WorldCell, WorldGen, WorldMaps, CLEARED_DAYS, CLIFF,
     MAX_ROAMING, ROAD, ROAM_TICK, STAMP, WATER,
 };
 
@@ -129,7 +129,7 @@ fn a_chunk_holds_the_same_group_for_the_same_seed_and_day() {
     }
     assert_eq!(
         fnv1a(format!("{first:?}").as_bytes()),
-        6_652_163_792_366_263_143
+        476_687_315_138_849_551
     );
 }
 
@@ -544,12 +544,56 @@ fn wraiths_come_only_at_night_in_fog_and_from_high_ground() {
     assert!(foggy_days > 100 && clear_nights > 100);
 }
 
+/// A bubble in Shentzlia where some ground is at the biome's wraith height
+/// and some lies between that and the usual 1,000 m. The temporary biome
+/// map v2 paints the valley floor below 1,000 m, so this band is off the
+/// Hylhaim road, on the high southern rim of the basin.
+fn in_shentzlia_between(world: &mut World, gen: &WorldGen) -> Bubble {
+    on_the_road(world, 60);
+    let left = world.journey.expect("on the road");
+    let per = gen.maps.height.grid.cells_per_pixel();
+    let usual = i64::from(gen.maps.table.wraiths_from(None));
+    for py in 4240..4260 {
+        for px in 5210..5230 {
+            let cell = gen
+                .maps
+                .height
+                .grid
+                .pixel_origin(px, py)
+                .offset(per / 2, per / 2);
+            world.journey = None;
+            world.off_road = Some(OffRoad {
+                cell,
+                stepped_off: Some(cell),
+                left,
+                carry: 0,
+                last_encounter_roll: None,
+            });
+            let Ok(bubble) = Bubble::drop_in(world, gen) else {
+                continue;
+            };
+            let mut high = false;
+            let mut between = false;
+            for chunk in bubble.chunks.values() {
+                let cells = || (0..32).flat_map(|y| (0..32).map(move |x| (x, y)));
+                let low = cells().all(|(x, y)| !is_high(&bubble, gen, chunk.coord.cell(x, y)));
+                high |= !low;
+                between |= low && cells().all(|(x, y)| i64::from(chunk.height(x, y)) > usual);
+            }
+            if high && between {
+                return bubble;
+            }
+        }
+    }
+    panic!("Shentzlia still has ground between 1,000 m and its wraith height");
+}
+
 /// Low ground gives none in the thickest fog, and a chunk of high ground
 /// gives the same ones for the same seed and hour.
 #[test]
 fn low_ground_gives_no_wraiths() {
     let (mut world, gen) = world_and_ground();
-    let bubble = at_the_height(&mut world, &gen);
+    let bubble = in_shentzlia_between(&mut world, &gen);
     let (mut given, mut between) = ([0, 0], false);
     for chunk in bubble.chunks.values() {
         let cells = || (0..32).flat_map(|y| (0..32).map(move |x| (x, y)));

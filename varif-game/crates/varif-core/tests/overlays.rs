@@ -166,8 +166,7 @@ fn farmland_grows_crops_and_marsh_grass_in_place_of_the_wild_plants() {
 }
 
 /// Marsh grass stands in the generated chunks. Farmland crops are listed
-/// only for Maphlia and the Ptormyk valley, which the temporary biome map
-/// does not paint; marsh grows in every biome.
+/// only for Maphlia and the Ptormyk valley; marsh grows in every biome.
 #[test]
 fn the_generated_marsh_holds_its_grass() {
     let (marshy, table) = (covered(MARSH), table());

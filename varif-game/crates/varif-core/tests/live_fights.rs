@@ -7,7 +7,8 @@ use varif_core::combat::live::{
 };
 use varif_core::combat::{
     ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, Contact, Fight, FightCause,
-    FightGrid, Grasp, Outcome, Side, Standing, Stands, Weapon, WeaponClass, WhiffReason, FOES,
+    FightGrid, Grasp, Mount, MountState, Outcome, Side, Standing, Stands, Weapon, WeaponClass,
+    WhiffReason, FOES,
 };
 use varif_core::mob::Spirit;
 use varif_core::rites::RiteLore;
@@ -75,6 +76,7 @@ fn hand(at: Spot, facing: Way) -> Hand {
         sprint: false,
         grab: false,
         speak: None,
+        get_down: false,
     }
 }
 
@@ -598,6 +600,95 @@ fn a_foe_finds_its_way_round_a_wall() {
         );
     }
     assert!(struck);
+}
+
+/// On horseback the player goes at the horse's pace and tires the horse, and
+/// cannot take hold of anyone. Everyone gets down together, and whoever has
+/// the horse killed under them lies where they fell.
+#[test]
+fn riders_get_down_or_are_thrown() {
+    const FRIEND: ActorKey = ActorKey(2);
+    const FOE: ActorKey = ActorKey(10);
+    let field = Field::default();
+    let horse = Mount {
+        health: 1,
+        max_health: 120,
+        fatigue: 100,
+        resilience: 100,
+        armour: 0,
+        pace: 24,
+        size: 3,
+        wounds: Vec::new(),
+        state: MountState::Ridden,
+    };
+    let ride = |seed| {
+        let (mut fight, _) = against(seed, &[(Archetype::Brawler, cell(2, 0))]);
+        fight.fighters.get_mut(&PLAYER).unwrap().mount = Some(horse.clone());
+        let friend = Combatant {
+            key: FRIEND,
+            ..fight.fighters[&PLAYER].clone()
+        };
+        fight.fighters.insert(FRIEND, friend);
+        let at = [
+            (PLAYER, cell(-6, 0)),
+            (FRIEND, cell(0, 0)),
+            (FOE, cell(2, 0)),
+        ]
+        .map(|(key, at)| (key, (at, Way::EAST)));
+        let live = Live::new(&fight, Some(PLAYER), &at.into(), &BTreeMap::new());
+        (fight, live)
+    };
+    let still = hand(cell(-6, 0), Way::EAST);
+
+    let (mut fight, mut live) = ride(1);
+    assert_eq!(live.pace(&fight, false), 150);
+    let grab = Hand {
+        grab: true,
+        ..still
+    };
+    live.tick(&mut fight, &field, Some(&grab));
+    assert_eq!(live.bodies[&PLAYER].doing, Doing::Ready);
+    let tired = |fight: &Fight| {
+        let me = &fight.fighters[&PLAYER];
+        (me.fatigue, me.mount.as_ref().unwrap().fatigue)
+    };
+    let before = tired(&fight);
+    let mut at = still.at;
+    for _ in 0..60 {
+        at.x -= 100;
+        let runs = Hand {
+            at,
+            sprint: true,
+            ..still
+        };
+        live.tick(&mut fight, &field, Some(&runs));
+    }
+    assert_eq!(tired(&fight).0, before.0);
+    assert!(tired(&fight).1 < before.1);
+    let gets_down = Hand {
+        at,
+        get_down: true,
+        ..still
+    };
+    let (mut fight, mut live) = ride(1);
+    live.tick(&mut fight, &field, Some(&gets_down));
+    for rider in [PLAYER, FRIEND] {
+        assert!(fight.fighters[&rider].ridden().is_none(), "{rider:?}");
+    }
+    assert_eq!(live.pace(&fight, false), rules().pace.recovering);
+
+    let mut thrown = 0;
+    for seed in 0..8 {
+        let (mut fight, mut live) = ride(seed);
+        for _ in 0..200 {
+            let events = live.tick(&mut fight, &field, Some(&still));
+            if events.contains(&CombatEvent::MountKilled { rider: FRIEND }) {
+                assert!(live.bodies[&FRIEND].is_floored());
+                thrown += 1;
+            }
+        }
+    }
+    assert!(thrown > 2, "{thrown}");
 }
 
 /// Two of the species `mob` come for the party, who stand on open ground.

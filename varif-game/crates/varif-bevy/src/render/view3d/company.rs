@@ -480,7 +480,9 @@ pub(crate) fn move_the_company(
         let longest = slots.iter().map(|(_, slot)| slot.0);
         let length = longest.fold(end_of_train, f64::max) + 2.0;
 
-        let party = flat(focus.cell, focus.offset);
+        // The wagons stand where the fight found them.
+        let stands = march.trail.head().filter(|_| world.fights_live());
+        let party = stands.unwrap_or(flat(focus.cell, focus.offset));
         let jumped = march
             .trail
             .head()

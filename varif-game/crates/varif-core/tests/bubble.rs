@@ -200,7 +200,7 @@ fn a_party_standing_in_a_tree_can_step_out_of_it() {
             world,
             "yhlgrym",
             "atzhaim",
-            Distance::from_walk_minutes(2000),
+            Distance::from_walk_minutes(400),
         );
     };
     half(&mut world);

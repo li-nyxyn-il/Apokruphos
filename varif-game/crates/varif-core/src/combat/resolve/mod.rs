@@ -161,8 +161,13 @@ impl Fight {
     }
 
     /// Lands the blows struck in one moment, with nobody's plan to drop.
-    pub(super) fn land(&mut self, blows: &Blows, events: &mut Vec<CombatEvent>) {
-        self.land_blows(blows, &mut BTreeMap::new(), events);
+    /// Returns who lost the horse under them.
+    pub(super) fn land(
+        &mut self,
+        blows: &Blows,
+        events: &mut Vec<CombatEvent>,
+    ) -> BTreeSet<ActorKey> {
+        self.land_blows(blows, &mut BTreeMap::new(), events).1
     }
 
     /// The end of a round: wards and bindings run down, the next round comes

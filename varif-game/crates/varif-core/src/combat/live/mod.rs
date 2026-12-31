@@ -25,7 +25,7 @@
 use super::resolve::Blows;
 use super::{
     accepts_yield, strike_chance, ActorKey, Cell, CombatEvent, Combatant, Contact, Fight, Grasp,
-    Purpose, Side, Standing, WhiffReason, ROUND_SECONDS,
+    MountState, Purpose, Side, Standing, WhiffReason, ROUND_SECONDS, SPEED_NORMAL,
 };
 use crate::rng::roll_chance;
 use serde::{Deserialize, Serialize};
@@ -85,6 +85,8 @@ pub struct Hand {
     pub grab: bool,
     /// They begin to say something against spirits.
     pub speak: Option<Words>,
+    /// They get down from their horse, and their people with them.
+    pub get_down: bool,
 }
 
 /// What a body is in the middle of.
@@ -208,7 +210,7 @@ pub struct Live {
 }
 
 fn radius(fighter: &Combatant) -> i64 {
-    BODY + BODY_BY_SIZE * i64::from(fighter.size.saturating_sub(1))
+    BODY + BODY_BY_SIZE * i64::from(fighter.bulk().saturating_sub(1))
 }
 
 impl Live {
@@ -266,6 +268,9 @@ impl Live {
         self.forget_the_fallen(fight);
         let acts = self.decide(fight, ground);
         self.take_hand(fight, hand);
+        if hand.is_some_and(|hand| hand.get_down) {
+            self.get_down(fight, &mut events);
+        }
         self.wrestle(fight, ground, hand, &mut events);
         for (key, act) in acts {
             self.act(fight, ground, key, act);
@@ -275,7 +280,8 @@ impl Live {
         }
         self.make_room(fight, ground);
         let blows = self.strike(fight, ground, &mut events);
-        fight.land(&blows, &mut events);
+        let thrown = fight.land(&blows, &mut events);
+        self.unhorse(fight, &thrown);
         self.after_blows(fight, &blows, &mut events);
         self.place(fight);
         self.happened.extend(events.iter().cloned());
@@ -302,14 +308,21 @@ impl Live {
         if self.grip.is_some() {
             return rules().grapple.pace;
         }
-        match body.doing {
+        // Someone on foot walks as they always do; a horse is that much
+        // faster than someone hale.
+        let (seat, wind) = match fighter.ridden() {
+            Some(horse) => (horse.pace * 100 / SPEED_NORMAL, horse.fatigue),
+            None => (100, fighter.fatigue),
+        };
+        let pace = match body.doing {
             Doing::Winding { .. } | Doing::Grabbing { .. } => pace.winding,
             Doing::Speaking { .. } => pace.speaking,
             Doing::Recovering { .. } => pace.recovering,
             Doing::Guarding => pace.guarding,
-            Doing::Ready if sprint && fighter.fatigue > 0 => pace.sprinting,
+            Doing::Ready if sprint && wind > 0 => pace.sprinting,
             Doing::Ready => 100,
-        }
+        };
+        pace * seat / 100
     }
 
     fn player_body<'a>(&'a self, fight: &'a Fight) -> Option<(&'a Combatant, &'a Body)> {
@@ -437,6 +450,46 @@ impl Live {
         }
     }
 
+    /// The player gets down from their horse, and so does everyone with them,
+    /// whatever they were in the middle of. The horses are led out of the fight.
+    fn get_down(&mut self, fight: &mut Fight, events: &mut Vec<CombatEvent>) {
+        let me = self.player.and_then(|key| fight.fighter(key));
+        if !me.is_some_and(|me| me.is_up() && me.ridden().is_some()) {
+            return;
+        }
+        let riders = fight
+            .fighters
+            .values_mut()
+            .filter(|f| f.side == Side::PARTY && f.is_up());
+        for rider in riders {
+            let Some(horse) = rider.mount.as_mut().filter(|m| m.is_ridden()) else {
+                continue;
+            };
+            horse.state = MountState::Dismounted;
+            events.push(CombatEvent::Dismounted { actor: rider.key });
+            if let Some(body) = self.bodies.get_mut(&rider.key) {
+                let of = rules().get_down;
+                body.doing = Doing::Recovering { left: of, of };
+            }
+        }
+    }
+
+    /// Whoever lost the horse under them lies where they fell for a while.
+    /// The player only takes as long to get up.
+    fn unhorse(&mut self, fight: &Fight, thrown: &BTreeSet<ActorKey>) {
+        let of = rules().grapple.lies_for;
+        for key in thrown {
+            let up = fight.fighter(*key).is_some_and(Combatant::is_up);
+            let Some(body) = self.bodies.get_mut(key).filter(|_| up) else {
+                continue;
+            };
+            body.doing = Doing::Recovering { left: of, of };
+            if self.player != Some(*key) {
+                body.floored = of;
+            }
+        }
+    }
+
     /// Moves the player to where the hand has walked and starts what it
     /// presses.
     fn take_hand(&mut self, fight: &mut Fight, hand: Option<&Hand>) {
@@ -473,7 +526,7 @@ impl Live {
             body.doing = if let Some(what) = says {
                 let of = what.ticks();
                 Doing::Speaking { left: of, of, what }
-            } else if hand.grab {
+            } else if hand.grab && fight.fighters[&key].ridden().is_none() {
                 let of = rules().grapple.wind;
                 Doing::Grabbing { left: of, of }
             } else if body.pressed > 0 && !(bow && hand.guard) {
@@ -489,7 +542,9 @@ impl Live {
         let sprints = hand.sprint && body.went != (0, 0) && body.doing == Doing::Ready;
         if sprints && self.tick.is_multiple_of(u64::from(rules().sprint_ticks)) {
             let fighter = fight.fighters.get_mut(&key).expect("checked");
-            fighter.fatigue = fighter.fatigue.saturating_sub(1);
+            let horse = fighter.mount.as_mut().filter(|m| m.is_ridden());
+            let tires = horse.map_or(&mut fighter.fatigue, |horse| &mut horse.fatigue);
+            *tires = tires.saturating_sub(1);
         }
         // Nobody holds a drawn bow for long.
         if body.holds && matches!(body.doing, Doing::Winding { left: 1, .. }) {

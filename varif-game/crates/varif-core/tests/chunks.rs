@@ -1,8 +1,8 @@
 //! The chunk generator (C2 step 29): each chunk's height and biome.
 
 use varif_core::{
-    generate_chunk, ground_height, ground_height_coarse, BiomeMap, BiomeTable, ChunkCoord, HeightMap,
-    MapCell, MapGrid, WorldCell, WorldMaps, CHUNK_SIZE, CLIFF, RAMP, SUB_STEPS,
+    generate_chunk, ground_height, ground_height_coarse, BiomeMap, BiomeTable, ChunkCoord,
+    HeightMap, MapCell, MapGrid, WorldCell, WorldMaps, CHUNK_SIZE, CLIFF, RAMP, SUB_STEPS,
 };
 
 const TABLE: &str = include_str!("../../../data/world/maps/biome_table.ron");
@@ -268,8 +268,8 @@ fn off_the_maps_and_unpainted_land_have_no_biome() {
 
 /// The sculpt peak is 12,192 m. Local relief is at most 4 m, and mountain
 /// macro relief can raise a crest by about 173 m. The generated height
-/// stays well inside `i16` and is not clamped. High country is a mountain
-/// biome, so that macro relief is on at the peak.
+/// stays well inside `i16` and is not clamped. The mountain belt is a
+/// mountain biome, so that macro relief is on at the peak.
 #[test]
 fn the_generated_peak_stays_near_forty_thousand_feet() {
     let maps = placeholder_maps();
@@ -278,7 +278,7 @@ fn the_generated_peak_stays_near_forty_thousand_feet() {
         maps.height.grid.cells_per_pixel() / 2,
     );
     assert_eq!(maps.metres_at(peak), Some(12_192));
-    assert_eq!(maps.biome_at(peak), Some("vin_vonelhyl"));
+    assert_eq!(maps.biome_at(peak), Some("shentz_ptormia_belt"));
     let generated = i32::from(ground_height(192, peak, &maps));
     assert!(
         (12_192 - 90..=12_192 + 180).contains(&generated),
