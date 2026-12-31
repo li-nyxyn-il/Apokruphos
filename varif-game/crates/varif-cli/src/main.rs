@@ -376,6 +376,7 @@ fn add_maps(world: &mut World, path: &str, text: &str) {
             Ok(file) => {
                 let gen = varif_core::WorldGen::new(world.game_seed(), &file, maps);
                 world.set_road_biomes(varif_core::encounter::road_biome_profiles(&gen));
+                world.set_stones(gen.stones());
                 world.set_field_biomes(varif_core::encounter::FieldBiomes::of(&gen.maps));
             }
             Err(error) => eprintln!("Could not read the roads of {path}: {error}"),
@@ -396,6 +397,7 @@ fn load_save(world: &mut World, file: &str, path: &str) -> Result<(), String> {
         .map_err(|error| format!("Could not open {path}: {error}"))?;
     let mut loaded = save.world;
     add_maps(&mut loaded, path, &text);
+    loaded.take_leaguestones_of(world);
     *world = loaded;
     Ok(())
 }

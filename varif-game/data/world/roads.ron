@@ -63,9 +63,9 @@
         leagues: 86,
         encounter_chance: 25,
         leaguestones: [
-            (at: 8),
+            (at: 6.4),
         ],
-        notes: "The road up the canyon of the Yhl. An unnamed place is drawn on it a little above the falls. Hylhaim-Shentzli is not on this road. Its leagues are its drawn shape's length (Casimir, 12 Dec 2026: use the drawn lengths); it was 60.",
+        notes: "The road up the canyon of the Yhl. An unnamed place is drawn on it a little above the falls. Hylhaim-Shentzli is not on this road. The leaguestone stands halfway to the fork of the high road and the low, at (1251, 1133) on the map (Casimir, 31 Dec 2026). Its leagues are its drawn shape's length (Casimir, 12 Dec 2026: use the drawn lengths); it was 60.",
         shape: [
             (1226, 1161),
             (1226, 1158),

@@ -55,6 +55,7 @@ pub mod journal;
 pub mod knowledge;
 pub mod law;
 pub mod layout;
+pub mod leaguestones;
 pub mod library;
 pub mod lighting;
 pub mod maps;
@@ -214,6 +215,7 @@ pub use interpret::{Understanding, TALK_LEVEL};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
 pub use law::{LawChoice, Sentence, Stop, StopStage};
+pub use leaguestones::{leaguestone_book, LeaguestoneBook, StandingStone, LEAGUESTONES_FILE};
 pub use library::{
     scholar_needs, text_book, Library, ScholarSteps, Text, TextBook, TextId, SCHOLAR_ATTITUDE,
     SCHOLAR_HOURS, TEXTS_FILE, TEXT_HOURS, TRANSLATION_TEACHES,

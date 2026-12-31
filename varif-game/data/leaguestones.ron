@@ -1,0 +1,58 @@
+// The leaguestones: where the ones with something to say stand, and what is
+// carved on them. Read by crates/varif-core/src/leaguestones.rs and built into
+// the game.
+//
+// A leaguestone (Shentz utukrotz, "stone of time") is an ancient standing stone
+// by the road: "a weathered block of bluestone standing as thick as a
+// saebylwood tree and twice as tall as a man on horseback, engraved with runes
+// and carved yhlgori script" (A Pylgrym's Plight).
+//
+//   key       its name in the data.
+//   stands    where it stands. Neither way names a height, so a stone keeps its
+//             place when the height map is sculpted again:
+//             Road("a", "b")   beside the road between two places, which has
+//                              the stone in data/world/roads.ron: `at` leagues
+//                              along it. It moves with the road.
+//             Peak(near: (x, y), within: n)
+//                              on the highest ground within n pixels of this
+//                              pixel of the 2770 x 2316 map (a pixel is 1,488 m).
+//                              `check-data` notes when that ground still rises at the
+//                              edge of the circle: the peak has moved away.
+//   lines     what is carved on it: the tongue, the words as they stand (left out
+//             where the manuscript gives only their meaning) and the meaning.
+//
+// Casimir, 31 Dec 2026: three matter between Yhlgrym and Atzhaim. The road
+// north of Yhlgrym forks at about (1251, 1133). The low road is the one in
+// roads.ron; the high road is not on the map yet, and goes over both peaks.
+[
+    (
+        key: "yhlvyn",
+        stands: Road("yhlgrym", "atzhaim"),
+        lines: [
+            (tongue: Yhlgori, meaning: "Thus far I have come, thais far I shall go."),
+        ],
+    ),
+    (
+        key: "first-peak",
+        stands: Peak(near: (1257, 1138), within: 3),
+        lines: [
+            (
+                tongue: OldShentz,
+                words: "Kerel un loukoztxui askitxun varive ra elb'ren phiosei.",
+                meaning: "When the conqueror ascended the hyls, he left as the god-walker.",
+            ),
+        ],
+    ),
+    // The manuscript gives this one a second inscription, in Shentz, but not
+    // what it says. TO WRITE (Casimir).
+    (
+        key: "summit",
+        stands: Peak(near: (1317, 1114), within: 3),
+        lines: [
+            (
+                tongue: Yhlgori,
+                meaning: "Is this the hidden valley, so great a valley? Is this the cradle of my second birth?",
+            ),
+        ],
+    ),
+]

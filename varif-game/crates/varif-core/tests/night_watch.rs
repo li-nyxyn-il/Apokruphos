@@ -187,7 +187,11 @@ fn a_haunting_spirit_still_comes_to_a_watched_camp_but_finds_it_warded() {
     }
 }
 
-/// The one stone stands eight leagues, a day's walk, from Yhlgrym, whichever
+/// How far the road's stone stands from Yhlgrym, in minutes' walk: 6.4
+/// leagues, halfway to the fork of the high road.
+const STONE: u32 = 384;
+
+/// The road's one stone stands [`STONE`] from Yhlgrym, whichever
 /// way the party goes. A camp there needs no watch.
 #[test]
 fn a_camp_at_a_leaguestone_is_warded_with_nobody_awake() {
@@ -198,12 +202,12 @@ fn a_camp_at_a_leaguestone_is_warded_with_nobody_awake() {
         world.journey.unwrap().length.walk_minutes()
     };
     for (back, minutes, near) in [
-        (false, 8 * 60, true),
-        (false, 8 * 60 - 30, true),
-        (false, 8 * 60 + 31, false),
+        (false, STONE, true),
+        (false, STONE - 30, true),
+        (false, STONE + 31, false),
         (false, 2 * 60, false),
-        (true, length - 8 * 60, true),
-        (true, 8 * 60, false),
+        (true, length - STONE, true),
+        (true, STONE, false),
     ] {
         on_the_road(&mut world, back, minutes);
         assert_eq!(world.at_leaguestone(), near, "{back} {minutes}");
@@ -216,7 +220,7 @@ fn a_camp_at_a_leaguestone_is_warded_with_nobody_awake() {
 #[test]
 fn walking_to_or_past_a_leaguestone_says_so_once() {
     let mut world = load_world(FIRST_LEG).unwrap();
-    on_the_road(&mut world, false, 7 * 60);
+    on_the_road(&mut world, false, 5 * 60);
     let to = world.journey.unwrap().to;
     let mut met = Vec::new();
     for _ in 0..3 {

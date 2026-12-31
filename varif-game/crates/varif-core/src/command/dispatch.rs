@@ -116,6 +116,7 @@ impl World {
                     | Command::Gather { .. }
                     | Command::FillFlasks
                     | Command::CatchRain
+                    | Command::ReadLeaguestone { .. }
                     | Command::Harvest { .. }
                     | Command::LiftHaunt { .. }
                     | Command::SpeakRite { .. }
@@ -266,6 +267,7 @@ impl World {
             Command::Gather { cell, prop, supply } => self.gather(cell, &prop, supply),
             Command::FillFlasks => self.fill_flasks(),
             Command::CatchRain => self.catch_rain(),
+            Command::ReadLeaguestone { key } => self.read_leaguestone(&key),
             Command::Harvest { carcass } => self.harvest(carcass),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::SetWatch { watcher } => self.set_watch(watcher),
