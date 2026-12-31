@@ -9,8 +9,8 @@
 use crate::apokrupha::rite_named;
 use crate::character::fewest_coins;
 use crate::combat::{
-    ActorKey, Archetype, CombatEvent, Contact, FightCause, Outcome as FightOutcome, ReasonTag,
-    RiteHalf, Side, Struck, WhiffReason,
+    ActorKey, Archetype, CombatEvent, Contact, FightCause, Grasp, Outcome as FightOutcome,
+    ReasonTag, RiteHalf, Side, Struck, WhiffReason,
 };
 use crate::command::{
     LOST_COMPANION, MISSING_FOOD_FATIGUE, MISSING_WATER_HEALTH, MISSING_WOOD_RESILIENCE,
@@ -526,6 +526,16 @@ pub fn combat_line(event: &CombatEvent, name: &dyn Fn(ActorKey) -> String) -> Op
         CombatEvent::Downed { actor } => format!("{} is down.", name(*actor)),
         CombatEvent::Fled { actor } => format!("{} runs from the fight.", name(*actor)),
         CombatEvent::Yielded { actor } => format!("{} gives up.", name(*actor)),
+        CombatEvent::Grappled { by, who, how } => {
+            let (a, t) = (name(*by), name(*who));
+            match how {
+                Grasp::Taken => format!("{a} takes hold of {t}."),
+                Grasp::Slipped => format!("{t} slips out of {a}'s grasp."),
+                Grasp::BrokeFree => format!("{t} breaks free."),
+                Grasp::Thrown => format!("{a} throws {t} down."),
+                Grasp::LetGo => format!("{a} lets go of {t}."),
+            }
+        }
         CombatEvent::YieldRefused { actor, .. } => {
             format!("{} tries to give up and is refused.", name(*actor))
         }

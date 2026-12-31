@@ -13,6 +13,10 @@
 //! - **Aiming.** A strike goes to what the middle of the view is over
 //!   ([`aimed`]), and a bow stays drawn while the button is held. [`LOCK_KEY`]
 //!   holds the view on a foe ([`Lock`]).
+//! - **Taking hold.** [`GRAB_KEY`] reaches for whoever is right in front
+//!   ([`varif_core::combat::live::Grip`]). With someone in hand the left
+//!   button throws them down, the right one held tells them to give up, and
+//!   the key lets them go. They go where the player looks.
 //! - **Pausing.** Space stops and starts the time. Everything waits, the
 //!   camera comes loose ([`crate::render::view3d::skirmish`]) and the pointer
 //!   comes back.
@@ -59,6 +63,9 @@ pub const LET_GO_KEY: KeyCode = KeyCode::KeyL;
 /// Holds the view on a foe, or lets it go again.
 pub const LOCK_KEY: KeyCode = KeyCode::Tab;
 
+/// Takes hold of someone, or lets go again.
+pub const GRAB_KEY: KeyCode = KeyCode::KeyE;
+
 /// Tells the player's people how to fight, in the order of [`Style::ALL`].
 pub const STYLE_KEYS: [KeyCode; 4] = [
     KeyCode::Digit1,
@@ -100,6 +107,7 @@ pub struct Skirmish {
     /// Real time not yet played, in seconds: less than a tick.
     spare: f32,
     strike: bool,
+    grab: bool,
     hold: bool,
     guard: bool,
     sprint: bool,
@@ -302,6 +310,9 @@ pub(super) fn hold_the_lock(
             lock = next.map_or(lock, |(_, key)| Some(key));
         }
     }
+    // Someone in hand goes where the player looks, not the other way round.
+    let gripped = active.live.as_ref().and_then(|live| live.grip);
+    let lock = lock.filter(|key| gripped.is_none_or(|grip| grip.of != *key));
     if skirmish.lock != lock {
         skirmish.lock = lock;
     }
@@ -378,6 +389,7 @@ pub(super) fn read_hands(
     skirmish.hold = fighting && held(MouseButton::Left);
     // Kept until a tick has seen it, however short the press.
     skirmish.strike |= fighting && struck(MouseButton::Left);
+    skirmish.grab |= fighting && pressed(GRAB_KEY);
     skirmish.guard = fighting && held(MouseButton::Right);
     skirmish.sprint = keys
         .as_ref()
@@ -464,6 +476,9 @@ impl WhereTheyStand<'_, '_> {
         let Some(rig) = self.rig.as_deref() else {
             return self.facing();
         };
+        if active.live.as_ref().is_some_and(|live| live.grip.is_some()) {
+            return self.facing();
+        }
         let me = cells_of(self.player(bubble));
         let aside = self.free.as_ref().map_or(0.0, |free| free.aside(rig.mode));
         let aside = f64::from(aside / CELL_METRES);
@@ -635,15 +650,17 @@ pub(super) fn fight_on(
         .fight
         .as_ref()
         .map_or(Way::EAST, |active| stand.aim(bubble, active, &skirmish));
-    let hand = |strike| Hand {
+    let hand = |strike, grab| Hand {
         at: stand.player(bubble),
         facing,
         strike,
+        grab,
         hold: skirmish.hold,
         guard: skirmish.guard,
         sprint: skirmish.sprint,
     };
-    let (press, rest) = (hand(true), hand(false));
+    // A press counts for one tick.
+    let hands = [false, true].map(|grab| [false, true].map(|strike| hand(strike, grab)));
     skirmish.spare += time.delta_secs().min(LONGEST_FRAME);
     let footing = around.on(bubble, &ground);
     while skirmish.spare >= 1.0 / TICKS_PER_SECOND as f32 && is_live(&game.0) {
@@ -652,11 +669,9 @@ pub(super) fn fight_on(
         skirmish.before = live
             .map(|live| live.bodies.iter().map(|(k, b)| (*k, b.at)).collect())
             .unwrap_or_default();
-        let hand = if std::mem::take(&mut skirmish.strike) {
-            press
-        } else {
-            rest
-        };
+        let strike = std::mem::take(&mut skirmish.strike);
+        let grab = std::mem::take(&mut skirmish.grab);
+        let hand = hands[usize::from(grab)][usize::from(strike)];
         match game.0.fight_on(&footing, &[hand]) {
             Ok(done) => {
                 events.write_batch(done.into_iter().map(CoreEvent));

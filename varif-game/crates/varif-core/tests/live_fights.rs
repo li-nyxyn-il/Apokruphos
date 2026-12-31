@@ -5,7 +5,7 @@ use varif_core::chunk::BLOCKED;
 use varif_core::combat::live::{rules, Doing, Footing, Hand, Live, Spot, Style, Tell, Way, CELL};
 use varif_core::combat::{
     ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, Contact, Fight, FightCause,
-    FightGrid, Outcome, Side, Standing, Stands, Weapon, WeaponClass, FOES,
+    FightGrid, Grasp, Outcome, Side, Standing, Stands, Weapon, WeaponClass, FOES,
 };
 use varif_core::space::WorldCell;
 use varif_core::{load_world, Command, CommandError, Event, World};
@@ -69,6 +69,7 @@ fn hand(at: Spot, facing: Way) -> Hand {
         hold: false,
         guard: false,
         sprint: false,
+        grab: false,
     }
 }
 
@@ -287,6 +288,93 @@ fn a_companion_does_as_they_are_told() {
         live.tick(&mut fight, &Field::default(), None);
         assert_eq!(live.bodies[&FRIEND].orders.strike, None);
     }
+}
+
+/// Someone the player takes hold of goes where the player goes and does
+/// nothing else, until they break free, are thrown down or give up.
+#[test]
+fn someone_held_can_only_struggle() {
+    const FOE: ActorKey = ActorKey(10);
+    let field = Field::default();
+    let still = hand(cell(0, 0), Way::EAST);
+    let grab = Hand {
+        grab: true,
+        ..still
+    };
+    // A fight in which the player has just taken hold of the foe, if they
+    // could.
+    let held = |seed, size| {
+        let (mut fight, mut live) = against(seed, &[(Archetype::Brawler, cell(1, 0))]);
+        fight.fighters.get_mut(&FOE).unwrap().size = size;
+        let mut events = live.tick(&mut fight, &field, Some(&grab));
+        for _ in 0..6 {
+            events.extend(live.tick(&mut fight, &field, Some(&still)));
+        }
+        let what = |event: &CombatEvent| match event {
+            CombatEvent::Grappled { how, .. } => Some(*how),
+            _ => None,
+        };
+        let how = events.iter().find_map(what);
+        assert_eq!(how == Some(Grasp::Taken), live.grip.is_some());
+        (fight, live, how)
+    };
+    let mut ends = BTreeMap::new();
+    for seed in 0..40 {
+        assert_eq!(held(seed, 4).2, Some(Grasp::Slipped), "far too big");
+        let (mut fight, mut live, how) = held(seed, 1);
+        *ends.entry(how).or_insert(0) += 1;
+        if live.grip.is_none() {
+            continue;
+        }
+        // They come along, and strike nobody.
+        let health = fight.fighters[&PLAYER].health;
+        let at = |n: i64| Spot {
+            y: still.at.y + n * CELL / 20,
+            ..still.at
+        };
+        for n in 1..=40 {
+            live.tick(&mut fight, &field, Some(&hand(at(n), Way::EAST)));
+            if live.grip.is_none() {
+                break;
+            }
+            assert_eq!(live.bodies[&FOE].doing, Doing::Ready);
+            assert!(live.bodies[&FOE].at.distance(at(n)) < CELL);
+            assert_eq!(fight.fighters[&PLAYER].health, health);
+        }
+        if live.grip.is_none() {
+            *ends.entry(Some(Grasp::BrokeFree)).or_insert(0) += 1;
+            continue;
+        }
+        let (mut asked, mut told) = (fight.clone(), live.clone());
+        let throw = Hand {
+            strike: true,
+            ..hand(at(40), Way::EAST)
+        };
+        live.tick(&mut fight, &field, Some(&throw));
+        assert!(live.grip.is_none() && live.bodies[&FOE].is_floored());
+        let lies = live.bodies[&FOE].at;
+        for _ in 0..rules().grapple.lies_for - 1 {
+            live.tick(&mut fight, &field, Some(&hand(at(40), Way::EAST)));
+            assert_eq!(live.bodies[&FOE].at, lies);
+        }
+        live.tick(&mut fight, &field, Some(&hand(at(40), Way::EAST)));
+        assert!(!live.bodies[&FOE].is_floored(), "up again");
+        // Half dead and told to give up, most do before they get loose.
+        asked.fighters.get_mut(&FOE).unwrap().health = 5;
+        let tell = Hand {
+            guard: true,
+            ..hand(at(40), Way::EAST)
+        };
+        for _ in 0..200 {
+            told.tick(&mut asked, &field, Some(&tell));
+        }
+        if asked.fighters[&FOE].standing == Standing::Yielded {
+            *ends.entry(Some(Grasp::LetGo)).or_insert(0) += 1;
+        }
+    }
+    let of = |how| ends.get(&Some(how)).copied().unwrap_or(0);
+    assert!(of(Grasp::Taken) > 20 && of(Grasp::Slipped) > 3, "{ends:?}");
+    assert!(of(Grasp::BrokeFree) > 1 && of(Grasp::LetGo) > 5, "{ends:?}");
 }
 
 #[test]

@@ -16,6 +16,15 @@ fn orders_line(world: &VarifWorld, screen: &FightScreen, skirmish: &Skirmish) ->
     format!("\nOrders go to {who}. Right click a foe or the ground to send them there.")
 }
 
+/// What it says while the player has hold of someone.
+fn grip_line(world: &VarifWorld, screen: &FightScreen) -> Option<String> {
+    let grip = world.fight.as_ref()?.live.as_ref()?.grip?;
+    let who = screen.board.as_ref()?.name(grip.of);
+    Some(format!(
+        "You have hold of {who}. Click to throw them down, hold the right button to make them give up, E to let go."
+    ))
+}
+
 /// What one of the player's people has been told, beside their health.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrderWords(pub ActorKey);
@@ -524,7 +533,7 @@ pub(super) fn draw_status(
     let line = match (live, paused) {
         (true, Some(skirmish)) => PAUSED.to_string() + &orders_line(&game.0, &screen, &skirmish),
         (true, None) if !looking => "Click to take hold of your weapon.".to_string(),
-        _ => status_line(&game.0, &screen, &book),
+        _ => grip_line(&game.0, &screen).unwrap_or_else(|| status_line(&game.0, &screen, &book)),
     };
     for mut text in &mut texts {
         if text.0 != line {

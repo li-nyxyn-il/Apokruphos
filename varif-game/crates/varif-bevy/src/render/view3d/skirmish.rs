@@ -9,7 +9,10 @@
 //!   from one that misses, and lies down or kneels once out of the fight.
 //!   In first person the player sees what they hold, not themselves.
 //! - **Weapons.** A plain shape for each kind, that swings, thrusts, draws
-//!   and guards with the fight's own timing ([`pose_of`]).
+//!   and guards with the fight's own timing ([`super::arms`]).
+//! - **Taking hold.** The player's arms reach out for someone and keep hold of
+//!   them ([`super::arms`]); whoever is held rocks to and fro, and lies down once
+//!   thrown.
 //! - **Aiming.** A mark in the middle of the view turns red when a blow would
 //!   land ([`draw_the_mark`]), the view comes nearer while a bow is drawn, and
 //!   stays on the foe it is held on ([`keep_on_the_locked`]). A blow that
@@ -29,10 +32,11 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use bevy::camera::primitives::MeshAabb;
 use bevy::math::DVec2;
 use bevy::prelude::*;
-use varif_core::combat::live::{Body, Doing, CELL};
-use varif_core::combat::{ActorKey, Combatant, DamageKind, Side, Standing, Weapon, WeaponClass};
+use varif_core::combat::live::{Doing, CELL};
+use varif_core::combat::{ActorKey, Side, Standing};
 use varif_core::{mob, Material, MobId, Season, WorldCell};
 
+use super::arms::{arms_of, pose_of, through, Held, ARROW_HEIGHT, DRAW, HAND};
 use super::fight_tags::OverHead;
 use super::ground::GroundOrigin;
 use super::look::PointerMode;
@@ -61,12 +65,13 @@ const BACK_SECONDS: f32 = 0.25;
 /// it looks. PLACEHOLDERS.
 const START_DISTANCE: f32 = 11.0;
 const START_PITCH: f32 = 38.0;
-/// How high an arrow flies, and how far back a string is drawn, in metres.
-const ARROW_HEIGHT: f32 = 1.4;
-const DRAW: f32 = 0.45;
 /// How much farther aside the player's own camera stands in a fight than on
 /// the road ([`SHOULDER_OFFSET`]), in metres. PLACEHOLDER.
 const SHOULDER: f32 = 0.6;
+/// How much farther aside again with someone in hand, whom the player hides,
+/// and how long it takes to get there. PLACEHOLDERS.
+const GRIPPING: f32 = 0.9;
+const GRIP_SECONDS: f32 = 0.4;
 /// How much narrower the view is with a bow full drawn, and how long it takes
 /// to come in and go out. PLACEHOLDERS.
 const DRAWN_IN: f32 = 0.25;
@@ -92,13 +97,18 @@ const FLY: f32 = 14.0;
 const FLY_FAST: f32 = 3.0;
 /// The height over someone's feet that it looks at, in metres.
 pub(crate) const LOOKS_AT: f32 = 1.1;
-/// How big a hand is, in metres.
-const HAND: f32 = 0.11;
 
 /// How long someone takes to slip aside from a blow that misses, and how far
 /// they go, in metres. PLACEHOLDERS.
 const SLIP_SECONDS: f32 = 0.3;
 const SLIP: f32 = 0.45;
+
+/// How far someone held rocks to and fro, in radians. PLACEHOLDER.
+const STRUGGLE: f32 = 0.09;
+/// An arm: how thick and how long, how far apart the two are and how high,
+/// from the player's feet, in metres.
+const ARM: Vec2 = Vec2::new(0.13, 0.62);
+const ARMS_AT: Vec2 = Vec2::new(0.3, 1.25);
 
 /// How fast someone turns, as the share of the way left after a second.
 const TURNING: f32 = 1e-6;
@@ -120,6 +130,8 @@ pub struct FreeCamera {
     /// How far the player's own third-person camera has moved to look over
     /// their shoulder, 0 to 1: straight behind, they hide whom they fight.
     shoulder: f32,
+    /// How far it has moved on, to see whom they hold, 0 to 1.
+    gripping: f32,
     /// How far the view has come in with a bow drawn, 0 to 1.
     drawn: f32,
     /// How far the last blow still knocks the player, 0 to 1.
@@ -157,7 +169,7 @@ impl FreeCamera {
     /// How far a fight moves the player's own camera to its right, in metres.
     pub fn moves_aside(&self, mode: RigMode) -> f32 {
         match mode {
-            RigMode::ThirdPerson => SHOULDER * self.shoulder,
+            RigMode::ThirdPerson => SHOULDER * self.shoulder + GRIPPING * self.gripping,
             RigMode::FirstPerson => 0.0,
         }
     }
@@ -353,6 +365,9 @@ pub(crate) fn steer_free_camera(
     let eased = time.delta_secs() / LOOSE_SECONDS;
     let eased = if live.is_some() { eased } else { -eased };
     next.shoulder = (next.shoulder + eased).clamp(0.0, 1.0);
+    let grips = live.is_some_and(|live| live.grip.is_some());
+    let moved = time.delta_secs() / GRIP_SECONDS * if grips { 1.0 } else { -1.0 };
+    next.gripping = (next.gripping + moved).clamp(0.0, 1.0);
     let me = live.and_then(|live| Some((live.player?, live.bodies.get(&live.player?)?)));
     let draws = me.is_some_and(|(_, body)| {
         body.handling.shot.is_some() && matches!(body.doing, Doing::Winding { .. })
@@ -425,195 +440,11 @@ pub(crate) fn steer_free_camera(
     free.set_if_neq(next);
 }
 
-/// What someone holds, as far as it is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Held {
-    Fists,
-    Dagger,
-    Sword,
-    Axe,
-    Club,
-    Spear,
-    Pike,
-    Bow,
-}
-
-impl Held {
-    /// What `fighter` holds, which reaches as far as `body` says.
-    fn of(fighter: &Combatant, body: &Body) -> Option<Held> {
-        if fighter.mob.is_some() {
-            return None;
-        }
-        if fighter.weapon == Weapon::FISTS {
-            return Some(Held::Fists);
-        }
-        let reach = body.handling.reach;
-        Some(match (fighter.weapon.class, fighter.weapon.kind) {
-            (WeaponClass::Bow, _) => Held::Bow,
-            (WeaponClass::Spear, _) if reach > 170 => Held::Pike,
-            (WeaponClass::Spear, _) => Held::Spear,
-            (WeaponClass::Blade, _) if reach < 90 => Held::Dagger,
-            (WeaponClass::Blade, _) => Held::Sword,
-            (WeaponClass::Brawl, DamageKind::Cut) => Held::Axe,
-            (WeaponClass::Brawl, _) => Held::Club,
-        })
-    }
-
-    /// Its shape, pointing up from the hand at the origin.
-    fn mesh(self, palette: &Palette) -> Mesh {
-        let part = |size: Vec3, middle: Vec3, swatch: &str, material: Material| {
-            let block = Cuboid::from_size(size).mesh().build();
-            painted_as(
-                block.translated_by(middle),
-                palette,
-                palette.swatch(swatch),
-                material,
-            )
-        };
-        let steel = |size, middle| part(size, middle, "Pearl White", Material::Steel);
-        let wood = |size, middle| part(size, middle, "Bronze Dark", Material::Wood);
-        let pole = |long: f32, below: f32| {
-            let middle = Vec3::Y * (long / 2.0 - below);
-            wood(Vec3::new(0.05, long, 0.05), middle)
-        };
-        // The hand that holds it.
-        let hand = part(Vec3::splat(HAND), Vec3::ZERO, "Skin Light", Material::Skin);
-        let (mut mesh, more) = match self {
-            Held::Fists => return hand,
-            Held::Dagger | Held::Sword => {
-                let long = if self == Held::Dagger { 0.35 } else { 0.9 };
-                let blade = Vec3::new(0.035, long, 0.08);
-                let guard = Vec3::new(0.05, 0.04, 0.22);
-                (
-                    wood(Vec3::new(0.05, 0.18, 0.05), Vec3::ZERO),
-                    vec![
-                        steel(guard, Vec3::Y * 0.1),
-                        steel(blade, Vec3::Y * (0.1 + long / 2.0)),
-                    ],
-                )
-            }
-            Held::Axe => (
-                pole(0.85, 0.1),
-                vec![steel(
-                    Vec3::new(0.05, 0.22, 0.26),
-                    Vec3::new(0.0, 0.62, -0.12),
-                )],
-            ),
-            Held::Club => (
-                pole(0.75, 0.1),
-                vec![wood(Vec3::new(0.12, 0.35, 0.12), Vec3::Y * 0.5)],
-            ),
-            Held::Spear | Held::Pike => {
-                let long = if self == Held::Spear { 2.1 } else { 3.6 };
-                let below = long * 0.35;
-                let tip = Vec3::Y * (long - below + 0.1);
-                (
-                    pole(long, below),
-                    vec![steel(Vec3::new(0.04, 0.26, 0.09), tip)],
-                )
-            }
-            Held::Bow => {
-                // Three straight limbs and the string.
-                let limb = |up: f32, lean: f32| {
-                    let limb = Cuboid::new(0.045, 0.55, 0.05).mesh().build();
-                    let limb = limb.rotated_by(Quat::from_rotation_x(lean));
-                    let brown = palette.swatch("Bronze Dark");
-                    painted_as(
-                        limb.translated_by(Vec3::new(0.0, up, 0.08)),
-                        palette,
-                        brown,
-                        Material::Wood,
-                    )
-                };
-                let string = Vec3::new(0.012, 1.4, 0.012);
-                (
-                    wood(Vec3::new(0.05, 0.4, 0.06), Vec3::ZERO),
-                    vec![
-                        limb(0.43, 0.3),
-                        limb(-0.43, -0.3),
-                        part(string, Vec3::Z * 0.17, "Pearl White", Material::Cloth),
-                    ],
-                )
-            }
-        };
-        for part in more.into_iter().chain([hand]) {
-            mesh.merge(&part).expect("both have the same attributes");
-        }
-        mesh
-    }
-}
-
-/// How far through `doing` is, `share` of the way into its next tick: how far
-/// wound up, how far struck out, and how far back after, each 0 to 1.
-fn through(doing: Doing, share: f32) -> (f32, f32, f32) {
-    let done = |left: u32, of: u32| ((of - left) as f32 + share) / of.max(1) as f32;
-    match doing {
-        Doing::Winding { left, of } => (done(left, of).min(1.0), 0.0, 0.0),
-        Doing::Recovering { left, of } => {
-            // The blow itself is the first third.
-            let done = done(left, of);
-            let back = ((done - 0.33) / 0.67).clamp(0.0, 1.0);
-            (1.0, (done / 0.33).min(1.0), back)
-        }
-        Doing::Ready | Doing::Guarding => (0.0, 0.0, 0.0),
-    }
-}
-
-/// Where the hand holds `held` and how it points, from the feet of someone
-/// facing north, or from the eye of the player in first person.
-pub fn pose_of(held: Held, doing: Doing, share: f32, first_person: bool) -> Transform {
-    let (wound, out, back) = through(doing, share);
-    let hand = if first_person {
-        Vec3::new(0.32, EYE_HEIGHT - 0.32, -0.6)
-    } else {
-        Vec3::new(0.42, 1.05, -0.25)
-    };
-    // A drawn bow is held out and tilted, so as not to hide whom it is for.
-    let bow = if first_person {
-        Vec3::new(-0.12, ARROW_HEIGHT, -1.0)
-    } else {
-        Vec3::new(-0.08, ARROW_HEIGHT, -0.7)
-    };
-    let cant = Quat::from_rotation_z(-0.5);
-    // Leaning forward from upright by so much.
-    let lean = |angle: f32| Quat::from_rotation_x(-angle);
-    let turn = Quat::from_rotation_y;
-    let rest = match held {
-        Held::Fists => (hand + Vec3::Y * 0.12, Quat::IDENTITY),
-        Held::Spear | Held::Pike => (hand, lean(1.35)),
-        Held::Bow => (Vec3::new(-0.3, hand.y + 0.1, -0.45), lean(0.1)),
-        _ => (hand, lean(0.7)),
-    };
-    let guard = (Vec3::new(0.25, hand.y + 0.15, -0.5), {
-        Quat::from_rotation_z(1.1) * lean(0.2)
-    });
-    let (drawn, struck) = match held {
-        Held::Spear | Held::Pike | Held::Dagger | Held::Fists => (
-            (hand + Vec3::Z * 0.45, lean(1.5)),
-            (hand + Vec3::new(-0.2, 0.15, -0.85), lean(1.57)),
-        ),
-        Held::Bow => ((bow, cant), (bow + Vec3::Z * 0.05, cant * lean(0.15))),
-        _ => (
-            (hand + Vec3::new(0.15, 0.4, 0.15), turn(0.9) * lean(-0.5)),
-            (hand + Vec3::new(-0.55, -0.1, -0.25), turn(1.0) * lean(1.6)),
-        ),
-    };
-    let between = |a: (Vec3, Quat), b: (Vec3, Quat), t: f32| (a.0.lerp(b.0, t), a.1.slerp(b.1, t));
-    let (at, rotation) = match doing {
-        Doing::Guarding => guard,
-        Doing::Ready => rest,
-        Doing::Winding { .. } => between(rest, drawn, wound * (2.0 - wound)),
-        Doing::Recovering { .. } if back > 0.0 => between(struck, rest, back),
-        Doing::Recovering { .. } => between(drawn, struck, out),
-    };
-    Transform::from_translation(at).with_rotation(rotation)
-}
-
 /// What a fighter holds, drawn as their child.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldShape(pub ActorKey, pub Held);
 
-/// An arrow on its way.
+/// An arrow on its way, or an arm of the player's.
 #[derive(Component)]
 pub struct ArrowShape;
 
@@ -640,6 +471,7 @@ pub(crate) struct Shapes {
     bodies: BTreeMap<String, Shape>,
     held: BTreeMap<Held, Handle<Mesh>>,
     arrow: Option<Handle<Mesh>>,
+    arm: Option<Handle<Mesh>>,
 }
 
 impl Shapes {
@@ -773,6 +605,15 @@ pub(crate) fn draw_the_fight(
         let hand = if key.0.is_multiple_of(2) { 1.0 } else { -1.0 };
         feet += rotation * Vec3::X * slip * SLIP * hand;
         match fighter.standing {
+            Standing::Up if body.is_floored() => {
+                rotation *= Quat::from_rotation_z(FRAC_PI_2 * hand);
+                feet.y += 0.35;
+            }
+            Standing::Up if live.grip.is_some_and(|grip| grip.of == *key) => {
+                let time = (live.tick % 1000) as f32 + share;
+                rotation *= Quat::from_rotation_z(STRUGGLE * (time * 0.7).sin());
+                rotation *= Quat::from_rotation_x(STRUGGLE * (time * 0.45).cos());
+            }
             Standing::Up => {}
             Standing::Yielded => feet.y -= SEAT_DROP,
             Standing::Downed | Standing::Fled => {
@@ -817,7 +658,9 @@ pub(crate) fn draw_the_fight(
         let share = if body.keeps_drawn() { 1.0 } else { share };
         transform.set_if_neq(pose_of(*held, doing, share, eyes));
         // The player sees it in first person, though not themselves.
-        shown.set_if_neq(if fighter.standing == Standing::Fled {
+        // Their hands are full with someone in them.
+        let away = live.player == Some(*key) && arms_of(live, share) > 0.0;
+        shown.set_if_neq(if away || fighter.standing == Standing::Fled {
             Visibility::Hidden
         } else {
             Visibility::Visible
@@ -911,44 +754,37 @@ pub(crate) fn draw_the_fight(
             ArrowShape,
         ));
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A blow goes back, out and home again without a jump, whatever is held,
-    /// and a sword strikes from one side to the other.
-    #[test]
-    fn a_weapon_moves_with_the_blow() {
-        let (wind, recover) = (6, 10);
-        let stages = (0..wind)
-            .map(|gone| Doing::Winding {
-                left: wind - gone,
-                of: wind,
-            })
-            .chain((0..recover).map(|gone| Doing::Recovering {
-                left: recover - gone,
-                of: recover,
-            }));
-        for held in [Held::Fists, Held::Sword, Held::Axe, Held::Spear, Held::Bow] {
-            let mut last = pose_of(held, Doing::Ready, 0.0, false);
-            let mut sides = Vec::new();
-            for doing in stages.clone() {
-                for share in [0.0, 0.25, 0.5, 0.75] {
-                    let now = pose_of(held, doing, share, false);
-                    let tip = |pose: &Transform| pose.transform_point(Vec3::Y);
-                    let moved = tip(&now).distance(tip(&last));
-                    assert!(moved < 0.7, "{held:?} jumps {moved} at {doing:?}");
-                    sides.push(tip(&now).x);
-                    last = now;
-                }
-            }
-            if held == Held::Sword {
-                assert!(sides.iter().any(|x| *x > 0.6) && sides.iter().any(|x| *x < -0.6));
-            }
-            let rest = pose_of(held, Doing::Ready, 0.0, false);
-            assert!(rest.translation.distance(last.translation) < 0.1);
-        }
+    let out = arms_of(live, share);
+    if out <= 0.0 {
+        return;
+    }
+    let Some(height) = feet_height(stream, focus) else {
+        return;
+    };
+    let arm = shapes.arm.get_or_insert_with(|| {
+        let palette = &ground.palette;
+        let part = |long: f32, thick: f32, at: f32, swatch: &str, material| {
+            let block = Cuboid::new(thick, thick, long).mesh().build();
+            let block = block.translated_by(Vec3::NEG_Z * at);
+            painted_as(block, palette, palette.swatch(swatch), material)
+        };
+        let mut arm = part(ARM.y, ARM.x, ARM.y / 2.0, "Zenith Blue", Material::Cloth);
+        let hand = part(HAND, ARM.x * 1.1, ARM.y, "Skin Light", Material::Skin);
+        arm.merge(&hand).expect("both are blocks");
+        meshes.add(arm)
+    });
+    let rotation = facing_rotation(rig.yaw.to_radians());
+    let feet = feet_position(focus, height, *origin);
+    for side in [-1.0, 1.0] {
+        // Turned in a little, to meet round whoever is held.
+        let inward = rotation * Quat::from_rotation_y(0.18 * side);
+        let from = Vec3::new(ARMS_AT.x * side, ARMS_AT.y, 0.45 - 0.55 * out);
+        commands.spawn((
+            Mesh3d(arm.clone()),
+            MeshMaterial3d(material.0.clone()),
+            Transform::from_translation(feet + rotation * from).with_rotation(inward),
+            SurfaceObjectId(SURFACE_ID_PARTY),
+            ArrowShape,
+        ));
     }
 }

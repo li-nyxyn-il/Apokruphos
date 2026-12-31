@@ -35,6 +35,23 @@
     // from their ground when told to hold it, and how far off the foes they
     // stay when told to keep back.
     keeps: (close: 5, hold: 3, back: 6),
+    // Taking hold of someone: ticks to reach out, how far (hundredths of a
+    // cell) and how wide; the chance out of 100 to get the better of an equal,
+    // and what each size, each 100 vitality and each level more adds; how often
+    // whoever is held tries to break free, out of 100 each second; what it all
+    // costs in fatigue; how fast you walk with someone in hand; how many ticks
+    // someone thrown lies there, and how much surer a clean blow at them is; and
+    // the chance each second that they give up when told to, with what is added
+    // if they are all but dead, and if they have lost heart.
+    grapple: (
+        wind: 5, reach: 50, arc: 50,
+        even: 65, for_size: 25, for_vitality: 60, for_level: 2,
+        struggles: 60,
+        tires_every: 8, struggle_tires: 3, throw_tires: 12,
+        pace: 45,
+        lies_for: 45, helpless: 30,
+        gives_up: 5, gives_up_hurt: 60, gives_up_afraid: 35,
+    ),
     // Ticks of sprinting that cost a point of fatigue.
     sprint_ticks: 30,
     // Ticks of holding a bow drawn that cost a point of fatigue.
