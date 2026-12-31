@@ -37,7 +37,7 @@ pub(super) fn editor_ui(
     if state.mode == Mode::Quests {
         state.refresh_quest_problems();
     }
-    let places = if state.mode == Mode::Terrain {
+    let places = if matches!(state.mode, Mode::Terrain | Mode::View) {
         state.open_terrain()
     } else {
         Vec::new()
@@ -67,6 +67,13 @@ pub(super) fn editor_ui(
                 Mode::Factions => factions_mode::panel(ui, state, &mut faction_actions),
                 Mode::World => world_mode::panel(ui, state, &mut world_actions),
                 Mode::Quests => quests_mode::panel(ui, state, &mut quest_actions),
+                Mode::View => world_view::panel(
+                    ui,
+                    &mut state.view,
+                    &mut state.terrain,
+                    &state.world,
+                    &mut state.status,
+                ),
                 Mode::Terrain => {
                     terrain_mode::panel(ui, &mut state.terrain, &places, &mut state.status)
                 }
@@ -84,6 +91,9 @@ pub(super) fn editor_ui(
         Mode::Factions => factions_mode::central(ui, state, &mut faction_actions),
         Mode::World => world_mode::central(ui, state, &mut world_actions),
         Mode::Quests => quests_mode::central(ui, state, &context, &mut quest_actions),
+        Mode::View => {
+            world_view::central(ui, &mut state.view, &mut state.terrain, &state.world);
+        }
         Mode::Terrain => terrain_mode::central(ui, &mut state.terrain),
     });
 

@@ -162,6 +162,11 @@ impl RoadNet {
         }
     }
 
+    /// Every road's line, in the data's order.
+    pub fn lines(&self) -> &[RoadLine] {
+        &self.lines
+    }
+
     /// The line of the road between two places, either way round.
     pub fn line(&self, a: &str, b: &str) -> Option<&RoadLine> {
         self.lines

@@ -291,7 +291,7 @@ Inside `varif-bevy/src`:
 | `render/` | The rest of the screen: the placeholder fight screen (`fight/`), the HUD, the dialogue overlay, the quest journal, the Pylgrym's page (`pylgrym.rs`), character creation (`creation/`), the closing page (`closing.rs`) and the F3 frame-rate readout |
 | `dev_menu/` | The dev menu for testing by hand (the `dev-menu` feature), one file per tab |
 | `input.rs` | One pointer for mouse and touch: tap, drag and pinch |
-| `editor/` | The editor: People, Factions, World, Quests and Terrain modes (Terrain sculpts the ground, with a live 3D preview) |
+| `editor/` | The editor: People, Factions, World, World view, Quests and Terrain modes. `world_view/` flies over the real ground at any scale; `terrain_mode.rs` holds the ground being sculpted, which both share |
 
 ## Editing NPCs, factions, world and quests
 
@@ -334,7 +334,7 @@ Plain `cargo bevy` is the game.
 
 Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` is the index of any pair the file does not name, and a faction toward itself is always 100. Crimes lower felt hostility and decay over time across the faction tree. The `player` faction must be there; it cannot be joined, renamed or deleted.
 
-**Factions mode.** The selector at the top of the left panel switches between People, Factions, World and Quests.
+**Factions mode.** The selector at the top of the left panel switches between People, Factions, World, World view, Quests and Terrain.
 - **The list.** Factions mode lists the factions with New, Duplicate and Delete, and shows the file's problems under the list.
 - **Editing a faction.** The right side edits the selected faction:
   - its key. Rename changes it in every person and conversation that names it.
@@ -371,7 +371,15 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
 - **Notes, not comments.** The four files are rewritten whole below their opening comments, so a note on one entry goes in its `notes`. The comments that were on single entries are now their notes.
 - World mode saves only into a world folder, not a single world file.
 
-**Quests mode.** The selector's fourth choice authors branching quests stored in `data/quests/<key>.ron` (see `docs/quests/example-gate-word.ron` for a worked example).
+**World view.** The selector's fourth choice shows the actual world in 3D: the ground the game generates, with its terrain edits, roads and towns, from the whole map down to a single chunk.
+- **Getting about.** Drag to move, right-drag to turn and tip, and turn the wheel to close in on what is under the pointer. W A S D, Q and E work too (Shift is faster), and a double-click closes in. The buttons set how many miles the view is across.
+- **Go to** finds a place or a road by name, a chunk by its two numbers (`25973 30300`), or a cell (`cell 831150 969620`). The bar along the bottom says which chunk and cell the pointer is over, its height and its biome.
+- **Detail** sets how finely the ground is drawn. The ground is drawn in pieces that get coarser with distance, up to a limit, so the whole map costs the graphics card about as much as one street. The panel shows how many triangles that is. If it is slow, pick Low; for pictures, pick Highest.
+- **Colours:** the biomes, bands of height, where a person can walk (ramps yellow, cliffs red, blocked black), or the terrain edits (raised red, lowered blue, painted green).
+- **Terrain and biomes** is Terrain mode's brush, used on the ground itself: Raise, Lower, Smooth, Flatten and Paint biome, up to 48 cells from its middle. Hold it still to go on raising. Undo, Save, Bake and Clear region are the same ones as in Terrain mode, on the same edits.
+- From far off heights are drawn up to 6 times over, or the mountains would look flat. "Raise heights from far off" turns that off.
+
+**Quests mode.** The selector's fifth choice authors branching quests stored in `data/quests/<key>.ron` (see `docs/quests/example-gate-word.ron` for a worked example).
 - Its tabs are **Overview**, **Stages** (ordered exits, triggers, guard conditions, actions and objectives), **Graph** (visual branch graph), **Dialogue** (dynamic topics attached to NPCs while a stage is active) and **Test** (a scratch world bench to fire triggers, advance time, kill/attack people and step through stages).
 
 **Saves keep their own factions.** A saved game carries its own faction table and hostility, so editing `factions.ron` affects new games only.

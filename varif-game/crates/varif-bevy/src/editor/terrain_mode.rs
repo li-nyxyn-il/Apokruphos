@@ -21,18 +21,23 @@
 //! edited ([`GroundPreview`]). The logic is in
 //! [`Session`], apart from the drawing, so it can be tested.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bevy_egui::egui;
 
 use super::ground_preview::{CellGrid, GroundPreview};
+use super::world_view::CLOSE_LEVEL;
 use varif_core::{
     bake, clear, clear_preview, edits_file_stem, generate_chunk_stamped, height_base,
     map_cell_centre, parse_world_file, read_world_dir, Brush, Chunk, ChunkCoord, ClearMode, Dab,
-    Leftover, MapCell, Sculptor, TerrainEdits, WorldCell, WorldGen, WorldMaps, CHUNK_SIZE, CLIFF,
-    EDITS_DIR, RAMP, ROAD, STAMP, WATER,
+    Leftover, MapCell, RoadNet, Sculptor, Stamps, TerrainEdits, WorldCell, WorldMaps, CHUNK_SIZE,
+    CLIFF, EDITS_DIR, RAMP, ROAD, STAMP, STEP_METRES, SUB_STEPS, WATER,
 };
+
+/// The widest brush, in cells from its centre.
+const WIDEST_BRUSH: u32 = 48;
 
 /// Chunks along each side of the view.
 pub const VIEW_CHUNKS: i32 = 8;
@@ -57,6 +62,8 @@ pub struct TerrainMode {
     pub biome: usize,
     pub radius: u32,
     pub hardness: u32,
+    /// How many steps a dab moves the ground.
+    pub strength: u32,
     /// The guard is off: road and stamp cells may be edited.
     pub edit_protected: bool,
     pub overlay: Overlay,
@@ -85,6 +92,7 @@ impl Default for TerrainMode {
             biome: 0,
             radius: 3,
             hardness: 192,
+            strength: 1,
             edit_protected: false,
             overlay: Overlay::Relief,
             view: ChunkCoord::new(0, 0),
@@ -107,12 +115,49 @@ pub struct Session {
     pub sculptor: Sculptor,
     /// The edits as they are on disk.
     pub saved: TerrainEdits,
-    /// The world without edits, for the roads and stamps the guard keeps.
-    gen: WorldGen,
+    /// The maps without edits, which the stamps stand on.
+    bare: WorldMaps,
+    pub roads: Arc<RoadNet>,
+    pub stamps: Arc<Stamps>,
     /// Each chunk's generated ground with the edits, as drawn.
     chunks: BTreeMap<ChunkCoord, Chunk>,
     /// Each chunk's road and stamp cells.
     guarded: BTreeMap<ChunkCoord, Vec<bool>>,
+    /// What changed since the world view last asked.
+    change: GroundChange,
+}
+
+/// What changed on the ground: these chunks, or all of it.
+#[derive(Debug, Default)]
+pub struct GroundChange {
+    pub chunks: Vec<ChunkCoord>,
+    pub everything: bool,
+}
+
+/// The ground at one moment: the maps with their edits, the roads and the
+/// towns.
+#[derive(Clone)]
+pub struct GroundNow {
+    pub seed: u64,
+    pub maps: WorldMaps,
+    pub roads: Arc<RoadNet>,
+    pub stamps: Arc<Stamps>,
+}
+
+impl GroundNow {
+    /// The ground's height at a cell in metres above the sea, as fine as a
+    /// view with a sample every 2^`level` cells can show.
+    pub fn metres(&self, cell: WorldCell, level: u8) -> f32 {
+        let steps = if level <= CLOSE_LEVEL {
+            f32::from(self.stamps.height(cell, &self.maps))
+        } else {
+            let fine = self
+                .stamps
+                .height_coarse(cell, &self.maps, u32::from(level));
+            fine as f32 / SUB_STEPS as f32
+        };
+        steps * STEP_METRES as f32
+    }
 }
 
 /// Each edited cell's leftover after the maps were re-read, and the maps.
@@ -141,15 +186,17 @@ impl Session {
         let text =
             read_world_dir(world_dir).map_err(|e| format!("{}: {e}", world_dir.display()))?;
         let file = parse_world_file(&text).map_err(|e| e.to_string())?;
-        let gen = WorldGen::new(seed, &file, maps.clone());
         Ok(Session {
             world_dir: world_dir.to_path_buf(),
             seed,
+            roads: Arc::new(RoadNet::of(&file)),
+            stamps: Arc::new(Stamps::of(seed, &file, &maps)),
+            bare: maps.clone(),
             sculptor: Sculptor::new(seed, maps.with_edits(edits.clone()), Some(base)),
             saved: edits,
-            gen,
             chunks: BTreeMap::new(),
             guarded: BTreeMap::new(),
+            change: GroundChange::default(),
         })
     }
 
@@ -157,18 +204,29 @@ impl Session {
     /// stamps.
     pub fn chunk(&mut self, coord: ChunkCoord) -> &Chunk {
         let maps = self.sculptor.maps();
-        let gen = &self.gen;
+        let (roads, stamps) = (&self.roads, &self.stamps);
         self.chunks
             .entry(coord)
-            .or_insert_with(|| generate_chunk_stamped(coord, maps, &gen.roads, &gen.stamps))
+            .or_insert_with(|| generate_chunk_stamped(coord, maps, roads, stamps))
+    }
+
+    /// The ground as it stands, for another thread to draw from. Cheap: the
+    /// maps, the roads and the towns are shared, not copied.
+    pub fn ground(&self) -> GroundNow {
+        GroundNow {
+            seed: self.seed,
+            maps: self.sculptor.maps().clone(),
+            roads: self.roads.clone(),
+            stamps: self.stamps.clone(),
+        }
     }
 
     /// True when a cell is a road or town-stamp cell, which the guard keeps.
     pub fn guarded(&mut self, cell: WorldCell) -> bool {
         let coord = cell.chunk();
-        let gen = &self.gen;
+        let (bare, roads, stamps) = (&self.bare, &self.roads, &self.stamps);
         let mask = self.guarded.entry(coord).or_insert_with(|| {
-            let chunk = gen.chunk(coord);
+            let chunk = generate_chunk_stamped(coord, bare, roads, stamps);
             (0..CHUNK_SIZE as u32)
                 .flat_map(|y| (0..CHUNK_SIZE as u32).map(move |x| (x, y)))
                 .map(|(x, y)| chunk.flags(x, y) & (ROAD | STAMP) != 0)
@@ -182,13 +240,13 @@ impl Session {
     /// the chunks to draw again.
     pub fn dab(&mut self, dab: Dab, guard: bool) -> Vec<ChunkCoord> {
         let r = dab.radius as i32;
-        let mut kept = Vec::new();
+        let mut kept = BTreeSet::new();
         if guard {
             for dy in -r..=r {
                 for dx in -r..=r {
                     let cell = dab.centre.offset(dx, dy);
                     if self.guarded(cell) {
-                        kept.push(cell);
+                        kept.insert(cell);
                     }
                 }
             }
@@ -210,6 +268,7 @@ impl Session {
     /// Drops the drawn chunks a change touched, and their neighbours, whose
     /// edge cells' ramps and cliffs look across the border.
     fn redraw(&mut self, touched: &[ChunkCoord]) -> Vec<ChunkCoord> {
+        self.change.chunks.extend_from_slice(touched);
         let mut all = Vec::new();
         for c in touched {
             for dy in -1..=1 {
@@ -305,10 +364,16 @@ impl Session {
     /// undo history starts again, since it was made on the old maps.
     pub fn apply_clear(&mut self, offer: ClearOffer, mode: ClearMode) {
         let edits = clear(self.sculptor.edits(), &offer.leftovers, mode);
-        self.gen.maps = offer.fresh.clone();
+        self.bare = offer.fresh.clone();
         self.sculptor = Sculptor::new(self.seed, offer.fresh.with_edits(edits), Some(offer.base));
         self.chunks.clear();
         self.guarded.clear();
+        self.change.everything = true;
+    }
+
+    /// What changed since this was last asked.
+    pub fn take_change(&mut self) -> GroundChange {
+        std::mem::take(&mut self.change)
     }
 }
 
@@ -337,6 +402,54 @@ impl TerrainMode {
         }
     }
 
+    /// Dabs the brush at a cell, starting a stroke if none is open. Returns
+    /// the chunks to draw again.
+    pub fn brush_dab(&mut self, centre: WorldCell) -> Vec<ChunkCoord> {
+        let Some(Ok(session)) = &mut self.session else {
+            return Vec::new();
+        };
+        if !self.stroking {
+            session.sculptor.begin_stroke();
+            self.stroking = true;
+        }
+        let (brush, times) = match self.brush {
+            Brush::PaintBiome(_) => (Brush::PaintBiome(self.biome), 1),
+            other => (other, self.strength),
+        };
+        let dab = Dab {
+            brush,
+            centre,
+            radius: self.radius,
+            hardness: self.hardness,
+        };
+        let mut touched = Vec::new();
+        for _ in 0..times {
+            touched.extend(session.dab(dab, !self.edit_protected));
+        }
+        touched.sort();
+        touched.dedup();
+        if !touched.is_empty() {
+            self.stale = true;
+            self.preview_stale = true;
+        }
+        touched
+    }
+
+    /// Draws the view again, as the ground may have changed under it.
+    pub fn look_again(&mut self) {
+        self.stale = true;
+        self.preview_stale = true;
+    }
+
+    /// Ends the open stroke, if any, as one step to undo.
+    pub fn end_stroke(&mut self) {
+        if let (true, Some(Ok(session))) = (self.stroking, &mut self.session) {
+            session.sculptor.end_stroke();
+        }
+        self.stroking = false;
+        self.last_cell = None;
+    }
+
     /// Centres the view on a chunk.
     pub fn look_at(&mut self, chunk: ChunkCoord) {
         self.view = ChunkCoord::new(chunk.x - VIEW_CHUNKS / 2, chunk.y - VIEW_CHUNKS / 2);
@@ -361,23 +474,10 @@ pub fn cell_at(view: ChunkCoord, u: f32, v: f32) -> WorldCell {
     view.origin().offset(x, y)
 }
 
-/// The left panel: the brush, the overlays and the file tools.
-pub fn panel(
-    ui: &mut egui::Ui,
-    mode: &mut TerrainMode,
-    places: &[(String, ChunkCoord)],
-    status: &mut String,
-) {
-    ui.heading("Terrain");
-    let region = mode.region();
-    let mut jump_to = None;
-    let session = match &mut mode.session {
-        Some(Ok(session)) => session,
-        Some(Err(message)) => {
-            ui.label(message.as_str());
-            return;
-        }
-        None => return,
+/// The brush, and what it paints with.
+pub fn brush_controls(ui: &mut egui::Ui, mode: &mut TerrainMode) {
+    let Some(Ok(session)) = &mode.session else {
+        return;
     };
     ui.label("Brush");
     ui.horizontal_wrapped(|ui| {
@@ -404,27 +504,25 @@ pub fn panel(
                 }
             });
     }
-    ui.add(egui::Slider::new(&mut mode.radius, 0..=16).text("Radius (cells)"));
+    ui.add(egui::Slider::new(&mut mode.radius, 0..=WIDEST_BRUSH).text("Radius (cells)"));
+    if !matches!(mode.brush, Brush::PaintBiome(_)) {
+        ui.add(egui::Slider::new(&mut mode.strength, 1..=10).text("Metres a dab"));
+    }
     ui.add(egui::Slider::new(&mut mode.hardness, 0..=256).text("Hardness"));
     ui.checkbox(&mut mode.edit_protected, "Edit roads and stamps");
-    ui.toggle_value(&mut mode.preview.open, "3D preview");
-    ui.separator();
-    ui.label("Show");
-    ui.horizontal(|ui| {
-        for (overlay, label) in [
-            (Overlay::Relief, "Relief"),
-            (Overlay::Walkability, "Walkability"),
-            (Overlay::Edits, "Edits"),
-        ] {
-            if ui
-                .selectable_value(&mut mode.overlay, overlay, label)
-                .changed()
-            {
-                mode.stale = true;
-            }
-        }
-    });
-    ui.separator();
+}
+
+/// Undo, Redo and Save, and the round trip to Blender. `region` is the
+/// chunks Clear region works on, first and last.
+pub fn file_controls(
+    ui: &mut egui::Ui,
+    mode: &mut TerrainMode,
+    region: (ChunkCoord, ChunkCoord),
+    status: &mut String,
+) {
+    let Some(Ok(session)) = &mut mode.session else {
+        return;
+    };
     ui.horizontal(|ui| {
         if ui.button("Undo").clicked() {
             session.undo();
@@ -497,6 +595,46 @@ pub fn panel(
                     .to_string();
         }
     }
+}
+
+/// The left panel: the brush, the overlays and the file tools.
+pub fn panel(
+    ui: &mut egui::Ui,
+    mode: &mut TerrainMode,
+    places: &[(String, ChunkCoord)],
+    status: &mut String,
+) {
+    ui.heading("Terrain");
+    let region = mode.region();
+    let mut jump_to = None;
+    match &mode.session {
+        Some(Ok(_)) => {}
+        Some(Err(message)) => {
+            ui.label(message.as_str());
+            return;
+        }
+        None => return,
+    }
+    brush_controls(ui, mode);
+    ui.toggle_value(&mut mode.preview.open, "3D preview");
+    ui.separator();
+    ui.label("Show");
+    ui.horizontal(|ui| {
+        for (overlay, label) in [
+            (Overlay::Relief, "Relief"),
+            (Overlay::Walkability, "Walkability"),
+            (Overlay::Edits, "Edits"),
+        ] {
+            if ui
+                .selectable_value(&mut mode.overlay, overlay, label)
+                .changed()
+            {
+                mode.stale = true;
+            }
+        }
+    });
+    ui.separator();
+    file_controls(ui, mode, region, status);
     ui.separator();
     ui.horizontal(|ui| {
         ui.label("Jump to chunk");
@@ -517,11 +655,13 @@ pub fn panel(
                 }
             });
     }
-    ui.label(format!(
-        "Edited chunks: {}. Seed {}.",
-        session.sculptor.edits().chunks().count(),
-        session.seed
-    ));
+    if let Some(Ok(session)) = &mode.session {
+        ui.label(format!(
+            "Edited chunks: {}. Seed {}.",
+            session.sculptor.edits().chunks().count(),
+            session.seed
+        ));
+    }
     if let Some(chunk) = jump_to {
         mode.look_at(chunk);
     }
@@ -550,9 +690,6 @@ pub fn central(ui: &mut egui::Ui, mode: &mut TerrainMode) {
     }
     let painting = response.dragged_by(egui::PointerButton::Primary)
         || response.clicked_by(egui::PointerButton::Primary);
-    let Some(Ok(session)) = &mut mode.session else {
-        return;
-    };
     if painting {
         if let Some(at) = pointer {
             let cell = cell_at(
@@ -560,36 +697,17 @@ pub fn central(ui: &mut egui::Ui, mode: &mut TerrainMode) {
                 (at.x - rect.left()) / side,
                 (at.y - rect.top()) / side,
             );
-            if !mode.stroking {
-                session.sculptor.begin_stroke();
-                mode.stroking = true;
-            }
             if mode.last_cell != Some(cell) {
-                let brush = match mode.brush {
-                    Brush::PaintBiome(_) => Brush::PaintBiome(mode.biome),
-                    other => other,
-                };
-                let touched = session.dab(
-                    Dab {
-                        brush,
-                        centre: cell,
-                        radius: mode.radius,
-                        hardness: mode.hardness,
-                    },
-                    !mode.edit_protected,
-                );
+                mode.brush_dab(cell);
                 mode.last_cell = Some(cell);
-                if !touched.is_empty() {
-                    mode.stale = true;
-                    mode.preview_stale = true;
-                }
             }
         }
-    } else if mode.stroking {
-        session.sculptor.end_stroke();
-        mode.stroking = false;
-        mode.last_cell = None;
+    } else {
+        mode.end_stroke();
     }
+    let Some(Ok(session)) = &mut mode.session else {
+        return;
+    };
     if mode.stale || mode.texture.is_none() {
         let image = picture(session, mode.view, mode.overlay, mode.offer.as_ref());
         match &mut mode.texture {
@@ -890,7 +1008,7 @@ mod tests {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(600.0, 600.0),
+                    egui::vec2(600.0, 900.0),
                 )),
                 time: Some(time),
                 events,
@@ -910,7 +1028,7 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         frame(&mut mode, Vec::new());
-        let (a, b) = (egui::pos2(300.0, 300.0), egui::pos2(340.0, 320.0));
+        let (a, b) = (egui::pos2(300.0, 600.0), egui::pos2(340.0, 620.0));
         frame(
             &mut mode,
             vec![egui::Event::PointerMoved(a), press(a, true)],

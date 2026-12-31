@@ -21,6 +21,11 @@ serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 bevy_egui = "0.43.1"
 
+# The core makes the ground, a chunk at a time and by the thousand, so it is
+# optimised in plain `cargo bevy` runs too. It is quick to compile either way.
+[profile.dev.package.varif-core]
+opt-level = 3
+
 # What the published web build uses (`data-cargo-profile` in its index.html).
 # Slower to compile than `release`, for a smaller download. No `strip = true`:
 # it also drops the section that tells wasm-bindgen and wasm-opt which wasm
