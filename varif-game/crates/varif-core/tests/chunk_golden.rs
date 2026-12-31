@@ -125,7 +125,8 @@ const PINNED: [u64; 7] = [
 /// Sthepenhall's gate, the one holding Yhlgrym's, and one on the canyon road.
 /// Step 31 changed the first two: a road now leaves its gate straight out
 /// through the town's apron before it turns toward its shape. The canyon
-/// chunk moved with Iyve's temporary biome map v2.
+/// chunk moved with Iyve's temporary biome map v2, and again on 31 Dec 2026,
+/// when the road was wound through its gorge and the ranges rose round it.
 #[test]
 fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
     let maps = placeholder_maps();
@@ -147,7 +148,7 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
 const PINNED_ROADS: [u64; 3] = [
     0x2831_12A9_58BD_4894,
     0xA2DE_2749_D029_A3BC,
-    0x6968_F65B_101D_B55F,
+    0xF88D_7C8C_97F7_1BA9,
 ];
 
 /// Chunks with the slice towns stamped on them (step 31): the ones holding

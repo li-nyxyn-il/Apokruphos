@@ -37,7 +37,7 @@ pub enum DataWarning {
     NoMapPosition { place: String },
     /// The map layout puts this place outside the map image.
     OffTheMap { place: String, x: i64, y: i64 },
-    /// A town grid's origin is not in its place's map cell: the grid would
+    /// No part of a town grid is in its place's map cell: the grid would
     /// stand somewhere else in the world than the place's dot on the map.
     TownOffItsMapCell {
         place: String,
@@ -111,7 +111,7 @@ impl fmt::Display for DataWarning {
                 laid_at,
             } => write!(
                 f,
-                "the town grid of \"{place}\" has its origin ({}, {}) in map cell ({}, {}), but the map layout puts the place at ({}, {}); set the origin to the layout position times {CELLS_PER_MAP_CELL}",
+                "the town grid of \"{place}\" has its origin ({}, {}) in map cell ({}, {}), but the map layout puts the place at ({}, {}); move the place on the map, or the town ({CELLS_PER_MAP_CELL} cells to a map cell)",
                 origin.0, origin.1, map_cell.0, map_cell.1, laid_at.0, laid_at.1
             ),
             DataWarning::ShapeLengthDiffers {
@@ -271,8 +271,8 @@ fn condition_crossings<'a>(condition: &'a Condition, named: &mut Vec<&'a str>) {
 
 /// The warnings for a map layout file (place key to pixel position) against
 /// a world, with the map image `width` by `height` pixels: places with no
-/// position or off the map, then town grids whose origin is not in their
-/// place's map cell. A layout that cannot be read is an error.
+/// position or off the map, then town grids that do not reach
+/// their place's map cell. A layout that cannot be read is an error.
 pub fn map_layout_warnings(
     world: &World,
     layout: &str,
@@ -300,8 +300,16 @@ pub fn map_layout_warnings(
         let (Some(grid), Some(&laid_at)) = (&place.grid, placed.get(&place.key)) else {
             continue;
         };
-        let cell = grid.origin_cell().map_cell();
-        if (i64::from(cell.x), i64::from(cell.y)) != laid_at {
+        // A town reaches past the edges of a map cell, and its region may
+        // have been pulled either way.
+        let far = (grid.width() as i32 - 1, grid.depth() as i32 - 1);
+        let (cell, last) = (
+            grid.origin_cell().map_cell(),
+            grid.origin_cell().offset(far.0, far.1).map_cell(),
+        );
+        let over = (i64::from(cell.x)..=i64::from(last.x)).contains(&laid_at.0)
+            && (i64::from(cell.y)..=i64::from(last.y)).contains(&laid_at.1);
+        if !over {
             warnings.push(DataWarning::TownOffItsMapCell {
                 place: place.key.clone(),
                 origin: grid.origin,

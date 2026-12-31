@@ -325,6 +325,10 @@ pub enum CommandError {
     /// [`Command::AutoResolve`], [`Command::ChooseFate`] and
     /// [`Command::PayBloodPrice`] are accepted.
     InFight,
+    /// Only what is in the hands can be changed in the middle of a fight.
+    NotInAFight,
+    /// There is no other weapon to take in hand.
+    NoOtherWeapon,
     /// Nobody in the fight would take a blood price, or not any more.
     NoBloodPrice,
     /// There is no fight to play a round of.
@@ -515,6 +519,8 @@ impl fmt::Display for CommandError {
             | CommandError::NotHere) => describe_world_and_travel(error, f),
             error @ (CommandError::PylgrymDead
             | CommandError::InFight
+            | CommandError::NotInAFight
+            | CommandError::NoOtherWeapon
             | CommandError::NoFight
             | CommandError::StillNear(_)
             | CommandError::NotYourFighter { .. }

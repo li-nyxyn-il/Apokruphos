@@ -106,6 +106,11 @@ pub enum Doing {
         of: u32,
     },
     Guarding,
+    /// Putting one weapon away and taking another in hand.
+    Changing {
+        left: u32,
+        of: u32,
+    },
     /// Reaching out to take hold of someone.
     Grabbing {
         left: u32,
@@ -318,12 +323,42 @@ impl Live {
         let pace = match body.doing {
             Doing::Winding { .. } | Doing::Grabbing { .. } => pace.winding,
             Doing::Speaking { .. } => pace.speaking,
-            Doing::Recovering { .. } => pace.recovering,
+            Doing::Recovering { .. } | Doing::Changing { .. } => pace.recovering,
             Doing::Guarding => pace.guarding,
             Doing::Ready if sprint && wind > 0 => pace.sprinting,
+            Doing::Ready if sprint => pace.spent,
             Doing::Ready => 100,
         };
         pace * seat / 100
+    }
+
+    /// Whether the player, or the horse under them, has no breath left to
+    /// sprint with.
+    pub fn is_spent(&self, fight: &Fight) -> bool {
+        self.player_body(fight).is_some_and(|(fighter, _)| {
+            let horse = fighter.ridden().map(|horse| horse.fatigue);
+            horse.unwrap_or(fighter.fatigue) == 0
+        })
+    }
+
+    /// `key` has changed what is in their hands, a weapon of this kind if it
+    /// is known. Whatever they were in the middle of is off, they let go of
+    /// whom they hold, and it takes a moment.
+    pub(in crate::combat) fn rearm(&mut self, fight: &Fight, key: ActorKey, kind: Option<&str>) {
+        let (Some(fighter), Some(body)) = (fight.fighter(key), self.bodies.get_mut(&key)) else {
+            return;
+        };
+        body.handling = rules().handling(fighter, kind);
+        let of = rules().change_weapon;
+        body.doing = match body.doing {
+            // No quicker way out of what they are still getting over.
+            slow @ Doing::Recovering { left, .. } if left > of => slow,
+            _ => Doing::Changing { left: of, of },
+        };
+        (body.pressed, body.held, body.holds) = (0, 0, false);
+        if self.player == Some(key) {
+            self.grip = None;
+        }
     }
 
     fn player_body<'a>(&'a self, fight: &'a Fight) -> Option<(&'a Combatant, &'a Body)> {
@@ -585,7 +620,7 @@ impl Live {
                 Doing::Winding { .. } | Doing::Grabbing { .. } => rules().pace.winding,
                 Doing::Speaking { .. } => rules().pace.speaking,
                 Doing::Guarding => rules().pace.guarding,
-                Doing::Recovering { .. } => rules().pace.recovering,
+                Doing::Recovering { .. } | Doing::Changing { .. } => rules().pace.recovering,
                 Doing::Ready => 100,
             };
             let pace = i64::from(pace * slowed / 100);
@@ -669,7 +704,10 @@ impl Live {
                     of,
                     what,
                 },
-                Doing::Recovering { left, .. } if left <= 1 => Doing::Ready,
+                Doing::Recovering { left, .. } | Doing::Changing { left, .. } if left <= 1 => {
+                    Doing::Ready
+                }
+                Doing::Changing { left, of } => Doing::Changing { left: left - 1, of },
                 Doing::Recovering { left, of } => Doing::Recovering { left: left - 1, of },
                 other => other,
             };

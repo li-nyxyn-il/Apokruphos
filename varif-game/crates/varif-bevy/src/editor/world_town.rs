@@ -123,6 +123,9 @@ pub fn cells_between(a: (u32, u32), b: (u32, u32)) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// The most cells a grid may be across: 4 km.
+const MAX_SIDE: u32 = 2000;
+
 const LOW: egui::Color32 = egui::Color32::from_rgb(70, 112, 64);
 const HIGH: egui::Color32 = egui::Color32::from_rgb(214, 196, 140);
 const BLOCKED: egui::Color32 = egui::Color32::from_rgb(40, 34, 32);
@@ -161,25 +164,20 @@ pub fn town_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) 
     };
     let grid = world.doc.world().towns[town].clone();
 
-    // ---- How the grid sits on the ground (step 69) ----
+    // ---- How the grid sits on the ground ----
+    let on_ground = grid.stamp == StampMode::Ground;
     ui.horizontal(|ui| {
-        ui.label("Sits on the ground");
-        let mut stamp = grid.stamp;
-        ui.radio_value(&mut stamp, StampMode::Terraced, "Terraced")
-            .on_hover_text("A flat base, graded back to the ground round it");
-        ui.radio_value(&mut stamp, StampMode::Draped, "Draped")
-            .on_hover_text("Each height stands on the ground under it");
-        if stamp != grid.stamp {
-            let mut after = grid.clone();
-            after.stamp = stamp;
-            *status = match world.doc.set_town(town, after) {
-                Ok(()) => format!("{} is now {stamp:?}. It is not saved yet.", place.name),
-                Err(message) => message,
-            };
+        if on_ground {
+            ui.weak(
+                "It stands on the world's own ground. Its heights are the ground's: \
+                 shape them with the terrain brushes. The World view builds on it in place.",
+            );
         }
         ui.toggle_value(&mut world.preview.open, "3D preview");
     });
-    let grid = world.doc.world().towns[town].clone();
+    if on_ground && world.painter.layer == Layer::Height {
+        world.painter.layer = Layer::Walkable;
+    }
 
     // ---- The brush ----
     let painter = &mut world.painter;
@@ -190,6 +188,9 @@ pub fn town_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) 
             (Layer::Ramp, "Ramp"),
             (Layer::Sites, "Sites"),
         ] {
+            if on_ground && layer == Layer::Height {
+                continue;
+            }
             if ui.selectable_label(painter.layer == layer, label).clicked() {
                 painter.layer = layer;
             }
@@ -235,9 +236,9 @@ pub fn town_view(ui: &mut egui::Ui, world: &mut WorldMode, status: &mut String) 
         let current = (grid.width(), grid.depth());
         let (mut width, mut depth) = painter.size_for(&place.key, current);
         ui.label("Size");
-        let wide = ui.add(egui::DragValue::new(&mut width).range(1..=256));
+        let wide = ui.add(egui::DragValue::new(&mut width).range(1..=MAX_SIDE));
         ui.label("×");
-        let deep = ui.add(egui::DragValue::new(&mut depth).range(1..=256));
+        let deep = ui.add(egui::DragValue::new(&mut depth).range(1..=MAX_SIDE));
         if wide.changed() || deep.changed() {
             painter.size = Some(TypedSize {
                 place: place.key.clone(),
@@ -705,9 +706,6 @@ mod tests {
         state.world.doc.set_town(new, grown).unwrap();
 
         let mut screen = sthepenhall(&mut state);
-        state.world.painter.layer = Layer::Height;
-        state.world.painter.height = 2;
-        screen.drag(&mut state, &[(20, 15), (21, 15), (22, 15)]);
         state.world.painter.layer = Layer::Walkable;
         state.world.painter.open = false;
         screen.drag(&mut state, &[(25, 0), (25, 1), (25, 2)]);
@@ -722,9 +720,8 @@ mod tests {
             .unwrap();
         let grid = place.grid.as_ref().unwrap();
         assert_eq!((grid.width(), grid.depth()), (30, 20));
-        assert_eq!(grid.height_at(21, 15), Some(2));
         assert!(!grid.walkable(25, 1));
-        assert_eq!(grid.height, painted.height);
+        assert_eq!(grid.stamp, StampMode::Ground);
         assert_eq!(grid.walkable, painted.walkable);
         assert_eq!(grid.sites, painted.sites);
     }

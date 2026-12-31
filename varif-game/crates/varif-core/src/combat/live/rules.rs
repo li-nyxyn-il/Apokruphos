@@ -104,6 +104,8 @@ pub struct Grapples {
 pub struct Paces {
     pub running: u32,
     pub sprinting: u32,
+    /// Sprinting with no fatigue left.
+    pub spent: u32,
     pub winding: u32,
     pub guarding: u32,
     pub recovering: u32,
@@ -157,6 +159,8 @@ pub struct CombatRules {
     pub name_carries: u32,
     /// Ticks it takes to get down from a horse.
     pub get_down: u32,
+    /// Ticks it takes to change what is in the hands.
+    pub change_weapon: u32,
     /// Ticks of sprinting that cost a point of fatigue.
     pub sprint_ticks: u32,
     /// Ticks of holding a bow drawn that cost a point of fatigue.

@@ -22,6 +22,9 @@
 //! - **Spirits.** [`WARD_KEY`] raises a ward, [`NAME_KEY`] calls a friend's
 //!   name, which wards them, and [`RITE_KEY`] speaks the rite at the spirit the
 //!   view is on ([`Words`]).
+//! - **Changing weapons.** [`WEAPON_KEY`] takes the next weapon of the
+//!   party's in hand ([`change_weapon`]). The packs, the journal and the other
+//!   pages open as they do out of a fight, which waits meanwhile.
 //! - **Pausing.** Space stops and starts the time. Everything waits, the
 //!   camera comes loose ([`crate::render::view3d::skirmish`]) and the pointer
 //!   comes back.
@@ -48,7 +51,7 @@ use varif_core::combat::{ActiveFight, ActorKey, Side, Stands};
 use varif_core::space::ChunkCoord;
 use varif_core::{Bubble, Chunk, Event, World as VarifWorld, WorldCell, WorldGen};
 
-use super::commands::{CommandRefused, CoreEvent};
+use super::commands::{CommandRefused, CoreEvent, GameCommand};
 use super::level::{ActiveBubble, FreeWalk, WorldGround};
 use super::playback::PlaybackQueue;
 use super::travel::{MapOpen, OpenPages};
@@ -84,6 +87,9 @@ pub const RITE_KEY: KeyCode = KeyCode::KeyR;
 
 /// Calls the name of whom the player's orders go to, or of the nearest friend.
 pub const NAME_KEY: KeyCode = KeyCode::KeyX;
+
+/// Takes the next weapon in hand.
+pub const WEAPON_KEY: KeyCode = KeyCode::KeyZ;
 
 /// Tells the player's people how to fight, in the order of [`Style::ALL`].
 pub const STYLE_KEYS: [KeyCode; 4] = [
@@ -189,11 +195,7 @@ pub fn cells_of(spot: Spot) -> DVec2 {
 
 /// True while a fight in real time is on and nobody has won it.
 pub fn is_live(world: &VarifWorld) -> bool {
-    world.fights_live()
-        && world
-            .fight
-            .as_ref()
-            .is_some_and(|active| active.fight.outcome.is_none())
+    world.fight_goes_on_live()
 }
 
 /// The way from `from` to `to`, both in cells, clockwise from north in
@@ -370,6 +372,22 @@ fn way_of(yaw: f32) -> Way {
     Way::of(whole(sin), whole(-cos)).unwrap_or(Way::EAST)
 }
 
+/// The player puts away what they fight with and takes the next weapon.
+pub fn change_weapon(
+    world: &VarifWorld,
+    commands: &mut MessageWriter<GameCommand>,
+    refused: &mut MessageWriter<CommandRefused>,
+) {
+    match world.next_weapon(None) {
+        Ok(change) => {
+            commands.write_batch(change.into_iter().map(GameCommand));
+        }
+        Err(error) => {
+            refused.write(CommandRefused(error));
+        }
+    }
+}
+
 /// Reads the player's hands: see the module.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn read_hands(
@@ -378,14 +396,26 @@ pub(super) fn read_hands(
     mut pointer: Option<ResMut<PointerMode>>,
     game: Res<GameWorld>,
     pages: OpenPages,
+    mut read: Local<bool>,
     mut skirmish: ResMut<Skirmish>,
+    (mut commands, mut refused): (MessageWriter<GameCommand>, MessageWriter<CommandRefused>),
 ) {
+    let shown = !pages.any();
+    let was_read = std::mem::replace(&mut *read, !shown);
     let active = game.0.fight.as_ref().filter(|_| is_live(&game.0));
     let Some(active) = active else {
         return;
     };
-    let shown = !pages.any();
     let pressed = |key| keys.as_ref().is_some_and(|keys| keys.just_pressed(key));
+    if let Some(pointer) = pointer.as_mut().filter(|_| was_read && shown) {
+        // Back from a page, the fight goes on at once.
+        if !skirmish.paused {
+            pointer.set_if_neq(PointerMode::Look);
+        }
+    }
+    if shown && pressed(WEAPON_KEY) {
+        change_weapon(&game.0, &mut commands, &mut refused);
+    }
     if shown && pressed(PAUSE_KEY) {
         skirmish.paused = !skirmish.paused;
         if let Some(pointer) = pointer.as_mut() {

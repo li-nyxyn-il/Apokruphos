@@ -76,6 +76,7 @@ pub mod lighting;
 pub mod local_lights;
 pub mod look;
 pub mod meadow;
+pub(crate) mod mind;
 pub mod mob_model;
 pub mod models;
 pub mod orders;

@@ -74,6 +74,7 @@ pub fn built_in_ground(seed: u64) -> WorldGen {
     let maps = built_in_height()
         .and_then(|height| WorldMaps::with_height(height, BIOME_PNG, BIOME_RON, BIOME_TABLE))
         .and_then(|maps| maps.with_overlay(varif_core::bundled::OVERLAY))
+        .and_then(|maps| maps.with_landforms(varif_core::bundled::LANDFORMS))
         .expect("the built-in maps read");
     let edits = TerrainEdits::from_files(&varif_core::bundled::edits(), &maps.table)
         .expect("the built-in terrain edits read");

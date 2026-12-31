@@ -293,7 +293,9 @@ impl Water {
 
     /// The ground's height at a cell, in sixteenths of a step, with the water
     /// and its banks: `natural` where there is none near.
-    pub fn shape(&self, cell: WorldCell, natural: i64, least: i32) -> i64 {
+    /// `laid_back` is how many cells from the water higher ground is let
+    /// down to it: [`BANK`], or a few where cliffs stand by the river.
+    pub fn shape(&self, cell: WorldCell, natural: i64, least: i32, laid_back: i32) -> i64 {
         if self.0.is_none() {
             return natural;
         }
@@ -306,7 +308,9 @@ impl Water {
                 // The bank stands a step over the water for two cells, to
                 // hold it in; past that it may rise or fall a step a cell.
                 floor = floor.max(level + SUB - (off - 2 * SUB).max(0));
-                roof = roof.min(level + off.max(SUB));
+                if off <= i64::from(laid_back) * SUB {
+                    roof = roof.min(level + off.max(SUB));
+                }
             }
         });
         // The floor last: at a bend of a steep river the bank has water above
@@ -418,7 +422,7 @@ fn inside(shore: &[(i32, i32)], cell: WorldCell) -> bool {
 
 /// How far a cell is from a line, in sixteenths of a cell; and how far along
 /// the line the nearest point is, out of its whole length.
-fn off_line(cell: WorldCell, a: WorldCell, b: WorldCell) -> (i64, i64, i64) {
+pub(crate) fn off_line(cell: WorldCell, a: WorldCell, b: WorldCell) -> (i64, i64, i64) {
     let (dx, dy) = (i64::from(b.x - a.x), i64::from(b.y - a.y));
     let (px, py) = (i64::from(cell.x - a.x), i64::from(cell.y - a.y));
     let whole = dx * dx + dy * dy;
@@ -434,7 +438,12 @@ fn off_line(cell: WorldCell, a: WorldCell, b: WorldCell) -> (i64, i64, i64) {
 }
 
 /// The blocks of `size` cells within `reach` cells of a line.
-fn near_blocks(a: WorldCell, b: WorldCell, reach: i32, size: i32) -> impl Iterator<Item = Block> {
+pub(crate) fn near_blocks(
+    a: WorldCell,
+    b: WorldCell,
+    reach: i32,
+    size: i32,
+) -> impl Iterator<Item = Block> {
     let span =
         |a: i32, b: i32| (a.min(b) - reach).div_euclid(size)..=(a.max(b) + reach).div_euclid(size);
     // From a block's middle to its corner is under three quarters its side.
