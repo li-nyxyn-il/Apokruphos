@@ -1404,11 +1404,10 @@ fn sleeping_and_packing_up_are_done_at_the_things_of_the_camp() {
             camp.tents.len() <= tents && !camp.bedrolls.is_empty(),
             "{camp:?}"
         );
-        assert_eq!(
-            prompt(&mut app),
-            None,
-            "by the fire there is nothing to use"
-        );
+        let mut away = camp.fires[0].at;
+        away.x += 12;
+        go_to(&mut app, away);
+        assert_eq!(prompt(&mut app), None, "outside there is nothing to use");
 
         go_to(&mut app, camp.bedrolls[0]);
         assert_eq!(prompt(&mut app).as_deref(), Some("E: lie down to sleep"));
