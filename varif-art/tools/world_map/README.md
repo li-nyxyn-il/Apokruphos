@@ -41,6 +41,21 @@ Give it a data folder whose `height.png` has **not** had the pass yet: a second 
 
 `finer_pass_river.json` is the Yhl'vyn traced from the drawn map, from Atzh Lake to Sthepenhall. The numbers that shape the ground stand together near the top of the script.
 
+## The three ranges, the gorge and the buttes
+
+These go on after the finer pass. They need numpy, scipy, pillow and numba, and about a minute.
+
+```
+python3 varif-art/tools/world_map/landforms.py <data folder> <new folder>
+python3 varif-art/tools/world_map/ranges_pass.py <data folder> <new folder>
+```
+
+1. `landforms.py` draws the low road's gorge, the road's line and the Yhl'vyn through it, and the buttes. It writes `landforms.ron`, `roads.ron` and `water.ron`.
+2. `ranges_pass.py` reads the gorge's course from there and writes `height.png` with the three ranges round it. Give it a map that has **not** had this pass yet. It stops if the coast or the highest point would move.
+3. Copy `height.png` and `landforms.ron` into `varif-game/data/world/maps/`, and `roads.ron` and `water.ron` into `varif-game/data/world/`. Then run `landforms.py` once more on that data and copy its files again, because where a butte may stand depends on the new heights.
+
+After a sculpt in Blender that keeps these mountains, only `landforms.py` is needed. Both write to the new folder and never touch the originals. Each range's crest is a list of points and heights near the top of `ranges_pass.py`; the gorge's width, bends and camping places are near the top of `landforms.py`.
+
 ## Starting again
 
 ```

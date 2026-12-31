@@ -37,9 +37,20 @@ fn main() {
         embed(&dir, &Path::new(&out).join(target));
     }
     let maps = Path::new(&manifest).join("../../data/world/maps");
-    embed_overlay(&maps, &Path::new(&out).join("overlay.rs"));
+    println!("cargo:rerun-if-changed={}", maps.display());
+    let out = Path::new(&out);
+    embed_one(
+        &maps.join("overlay.png"),
+        "include_bytes",
+        &out.join("overlay.rs"),
+    );
+    embed_one(
+        &maps.join("landforms.ron"),
+        "include_str",
+        &out.join("landforms.rs"),
+    );
     if env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "wasm32") {
-        pack_height(&maps, &Path::new(&out).join("height.packed"));
+        pack_height(&maps, &out.join("height.packed"));
     }
 }
 
@@ -69,20 +80,19 @@ fn pack_height(maps: &Path, target: &Path) {
     fs::write(target, packed).expect("write the packed height map");
 }
 
-/// Writes `target` as the bytes of the maps folder's `overlay.png`, or as
-/// `None` where it has none. Watching the folder covers the file's coming and
-/// going.
-fn embed_overlay(maps: &Path, target: &Path) {
-    println!("cargo:rerun-if-changed={}", maps.display());
-    let source = match maps.join("overlay.png").canonicalize() {
+/// Writes `target` as a file of the maps folder, put in with the macro
+/// `include`, or as `None` where the folder has no such file. Watching the
+/// folder covers the file's coming and going.
+fn embed_one(file: &Path, include: &str, target: &Path) {
+    let source = match file.canonicalize() {
         Ok(path) => {
             let text = path.display().to_string();
             let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
-            format!("Some(include_bytes!({text:?}))")
+            format!("Some({include}!({text:?}))")
         }
         Err(_) => "None".to_string(),
     };
-    fs::write(target, source).expect("write the embedded overlay");
+    fs::write(target, source).expect("write the embedded map file");
 }
 
 /// Writes `target` as a slice of (file stem, include_str!) pairs for every
