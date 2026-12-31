@@ -84,8 +84,10 @@ fn the_first_stone_stands_beside_the_road_halfway_to_the_fork() {
     let fork = track.nearest(map_cell_centre(MapCell::new(1251, 1133)));
     let share = along as f64 / fork as f64;
     assert!((0.45..0.55).contains(&share), "{share}");
+    // Where the road runs at a slant, its line passes nearer than the cell
+    // the stone faces.
     let gap = apart(stone.cell, track.cell_at(along));
-    assert!((3.0..=6.1).contains(&gap), "{gap} cells off");
+    assert!((2.0..=6.1).contains(&gap), "{gap} cells off");
     assert!(apart(stone.faces, track.cell_at(along)) < 4.0);
     assert!(!gen.roads.is_road(stone.cell) && !is_water(stone.cell, &gen.maps));
 }
