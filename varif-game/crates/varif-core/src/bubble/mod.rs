@@ -42,7 +42,7 @@ use crate::command::{Command, CommandError, Event};
 use crate::data::WorldFile;
 use crate::ids::{PersonId, PlaceId};
 use crate::maps::{WorldMaps, STEP_METRES};
-use crate::offroad::{step_quarters, step_terrain, MacroField, QUARTERS_PER_MINUTE};
+use crate::offroad::{quarters_by, step_quarters, step_terrain, MacroField, QUARTERS_PER_MINUTE};
 use crate::road_raster::{RoadLine, RoadNet};
 use crate::roam::{MobInstance, CATCH_UP_MINUTES};
 use crate::save::GroundSave;

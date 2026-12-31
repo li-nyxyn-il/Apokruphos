@@ -24,6 +24,7 @@ use crate::bubble::WorldGen;
 use crate::chunk::{ground_height_coarse, SUB_STEPS};
 use crate::encounter::encounter_tables;
 use crate::mob::MobId;
+use crate::ranges::{plenty, share};
 use crate::rng::{derive, roll_chance, roll_range};
 use crate::space::WorldCell;
 
@@ -133,7 +134,8 @@ fn herd_of(gen: &WorldGen, minute: u64, (x, y): (i32, i32)) -> Option<Herd> {
         let fields = [field, season, square[0], square[1], n];
         derive(gen.seed, DOMAIN_HERDS, &fields)
     };
-    let roll = (draw(HERD_KIND, 0) % 100) as u32;
+    let roll = draw(HERD_KIND, 0) % 1_000_000;
+    let day = minute / (24 * 60);
     (0..ANCHOR_TRIES).find_map(|n| {
         let at = draw(HERD_ANCHOR, n);
         let side = HERD_SQUARE as u64;
@@ -142,10 +144,13 @@ fn herd_of(gen: &WorldGen, minute: u64, (x, y): (i32, i32)) -> Option<Herd> {
             y * HERD_SQUARE + ((at >> 32) % side) as i32,
         );
         let table = encounter_tables().get(gen.maps.biome_at(anchor)?)?;
+        // One country has many and the next none ([`crate::ranges`]).
+        let plenty = plenty(gen.seed, day, anchor);
         let mut left = roll;
         let kind = table.herds.iter().find(|kind| {
-            let is_it = left < kind.chance;
-            left = left.saturating_sub(kind.chance);
+            let chance = u64::from(kind.chance) * plenty * share(gen.seed, day, &kind.mob, anchor);
+            let is_it = left < chance;
+            left = left.saturating_sub(chance);
             is_it
         })?;
         if !is_open(gen, anchor) {

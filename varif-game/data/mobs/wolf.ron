@@ -13,6 +13,7 @@ MobDef(
     damage: (3, 8),
     damage_kind: Pierce,
     combat_speed: 20,
+    walk: 18,
     morale: 55,
     hostile: true,
     // Combat spec 7 placeholder: a predator may kill followers; the

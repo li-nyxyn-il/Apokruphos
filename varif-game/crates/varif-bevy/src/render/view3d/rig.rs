@@ -35,8 +35,8 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use varif_core::WorldCell;
 
-use super::company::SADDLE;
 use super::ground::{cell_position, GroundOrigin, TerrainStream, ViewFocus};
+use super::mounts::SADDLE;
 use super::params::{CanvasLayout, GroundView, MouseAndKeys, ViewHolders};
 use super::terrain::{surface_height, CELL_METRES, STEP_HEIGHT};
 use crate::game::GameWorld;

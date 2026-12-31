@@ -117,6 +117,8 @@ impl World {
                     | Command::FillFlasks
                     | Command::CatchRain
                     | Command::Harvest { .. }
+                    | Command::Tame { .. }
+                    | Command::Ride { .. }
                     | Command::LiftHaunt { .. }
                     | Command::SpeakRite { .. }
                     | Command::SetWatch { .. }
@@ -267,6 +269,8 @@ impl World {
             Command::FillFlasks => self.fill_flasks(),
             Command::CatchRain => self.catch_rain(),
             Command::Harvest { carcass } => self.harvest(carcass),
+            Command::Tame { mob, who } => self.tame(&mob, who),
+            Command::Ride { name } => self.ride_animal(&name),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::SetWatch { watcher } => self.set_watch(watcher),
             Command::SetJob { person, job } => self.set_job(person, job),

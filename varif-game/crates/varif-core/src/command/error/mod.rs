@@ -114,6 +114,16 @@ pub enum CommandError {
     NothingToGather,
     /// The party carries all it can.
     NoRoomInPacks,
+    /// Nobody tames this species, or this one is tame already.
+    NeverTame(MobId),
+    /// The player is not good enough with animals for this species: it takes
+    /// this rank of [`crate::Skill::AnimalHandling`].
+    ShiesFromYou {
+        mob: MobId,
+        rank: u32,
+    },
+    /// The party has no food to hold out to it.
+    NothingToFeed(MobId),
     /// They are out on an errand already.
     OnAnErrand(PersonId),
     /// They do not fight, so they do not hunt.
@@ -427,7 +437,8 @@ pub enum CommandError {
     UnknownPlaceKey(String),
     /// The person has no topic with this id.
     UnknownTopic(String),
-    /// Walking a road cell by cell is on foot only for now.
+    /// A caravan does not go a cell at a time, and some orders are for a party
+    /// on foot only.
     NotOnFoot,
     /// The party does not own what this way of travelling takes.
     CannotTravel(crate::stable::Missing),
@@ -501,6 +512,9 @@ impl fmt::Display for CommandError {
             | CommandError::NotInTheWild
             | CommandError::NothingToGather
             | CommandError::NoRoomInPacks
+            | CommandError::NeverTame(_)
+            | CommandError::ShiesFromYou { .. }
+            | CommandError::NothingToFeed(_)
             | CommandError::OnAnErrand(_)
             | CommandError::DoesNotHunt(_)
             | CommandError::NobodySent

@@ -828,7 +828,7 @@ fn the_company_goes_with_the_party_on_foot_on_horses_and_in_wagons() {
         };
         let train = train.iter(world).copied().collect();
         (
-            count(|t| matches!(t, Train::Horse(_)), &train),
+            count(|t| matches!(t, Train::Horse(..)), &train),
             count(|t| matches!(t, Train::Ox(_)), &train),
             count(|t| matches!(t, Train::Wagon(_)), &train),
         )

@@ -21,7 +21,7 @@ use varif_core::text::person_name;
 use varif_core::trade::{regard_words, DEAL_MINUTES};
 use varif_core::{
     arms, trade_book, Command, EquipSlot, Event, Offer, PersonId, TradeView, World as VarifWorld,
-    HORSE, OX,
+    OX,
 };
 
 use super::hud::{BlocksTaps, BUTTON, INK};
@@ -225,12 +225,12 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
         weight += " That is too much to set off with.";
     }
     let own = || -> Vec<Row> {
-        let animals = world.party_animals(HORSE).chain(world.party_animals(OX));
+        let animals = world.party_mounts().chain(world.party_animals(OX));
         let animals = animals.map(|animal| Row {
             name: animal.name.clone(),
             note: match animal.mob.as_str() {
-                HORSE => "a horse, walks with you".to_string(),
-                _ => "an ox, walks with you".to_string(),
+                OX => "an ox, walks with you".to_string(),
+                _ => format!("a {}, walks with you", animal.mob.name().to_lowercase()),
             },
             item: animal.name.clone(),
             leave: true,

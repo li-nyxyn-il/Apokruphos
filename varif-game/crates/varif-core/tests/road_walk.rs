@@ -131,6 +131,16 @@ fn camp(worlds: [&mut World; 2]) {
     }
 }
 
+/// Plays the fight that is on to its end, and leaves the fallen.
+fn fight_out(world: &mut World) {
+    world.apply(Command::AutoResolve).unwrap();
+    let due = |world: &World| world.fight.as_ref()?.fates_due.first().copied();
+    while let Some(fighter) = due(world) {
+        let fate = varif_core::combat::Fate::Leave;
+        world.apply(Command::ChooseFate { fighter, fate }).unwrap();
+    }
+}
+
 /// The road encounters in `events`, by day.
 fn encounters(events: &[Event]) -> Vec<String> {
     events
@@ -186,7 +196,7 @@ fn walking_yhlgrym_to_atzhaim_cell_by_cell_matches_fast_travel() {
             match fast.apply(Command::Travel { to: atzhaim, time }) {
                 Ok(events) => fast_met.extend(encounters(&events)),
                 Err(CommandError::InFight) => {
-                    fast.apply(Command::AutoResolve).unwrap();
+                    fight_out(&mut fast);
                 }
                 Err(e) => panic!("fast travel refused: {e}"),
             }
@@ -200,7 +210,7 @@ fn walking_yhlgrym_to_atzhaim_cell_by_cell_matches_fast_travel() {
                     next += 1;
                 }
                 Err(BubbleError::Refused(CommandError::InFight)) => {
-                    walking.apply(Command::AutoResolve).unwrap();
+                    fight_out(&mut walking);
                 }
                 Err(e) => panic!("step {next} refused: {e}"),
             }
@@ -393,16 +403,17 @@ fn steps_that_cannot_be_taken_change_nothing() {
         bubble.step(&mut world, &gen, path[3]),
         Err(BubbleError::NotNextDoor)
     );
-    // On horseback.
-    common::travel_by(&mut world, TravelMode::Horse);
-    let horse = world.clone();
+    // With a caravan.
+    common::travel_by(&mut world, TravelMode::Caravan);
+    let caravan = world.clone();
     assert_eq!(
         bubble.step(&mut world, &gen, path[2]),
         Err(BubbleError::Refused(CommandError::NotOnFoot))
     );
-    assert_eq!(world, horse);
+    assert_eq!(world, caravan);
     world.travel_mode = TravelMode::OnFoot;
     world.animals.clear();
+    world.wagons.clear();
     assert_eq!(world, before);
     assert_eq!(bubble, kept);
 
@@ -425,4 +436,26 @@ fn steps_that_cannot_be_taken_change_nothing() {
     assert_eq!(bubble.party, next);
     assert_eq!((world.journey, world.off_road), (None, None));
     assert_eq!(world.party_at, place(&world, "yhlgrym"));
+}
+
+/// Riding goes along the road by hand too, in half the minutes.
+#[test]
+fn a_ride_along_the_road_takes_half_as_long() {
+    let mut world = first_leg();
+    common::without_encounters(&mut world);
+    at_the_gate(&mut world, "yhlgrym", "atzhaim");
+    let gen = ground(&world);
+    let path = road_path(&gen, "yhlgrym", "atzhaim");
+    let atzhaim = place(&world, "atzhaim");
+    common::travel_by(&mut world, TravelMode::Horse);
+    let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+    bubble.set_out(&mut world, &gen, atzhaim).unwrap();
+    let start = now(&world);
+    for &cell in &path[1..8_000] {
+        step_alone(&mut bubble, &mut world, &gen, cell).unwrap();
+    }
+    let walked = u64::from(world.journey.unwrap().walked.walk_minutes());
+    assert!(walked > 100);
+    assert_eq!(world.travel_mode, TravelMode::Horse);
+    assert_eq!((now(&world) - start) * 2, walked);
 }

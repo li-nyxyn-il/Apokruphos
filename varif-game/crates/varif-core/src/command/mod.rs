@@ -542,6 +542,18 @@ pub enum Command {
     /// Cut the meat from this carcass, as much as the party can carry. A
     /// front end goes by [`crate::Bubble::harvest`].
     Harvest { carcass: u32 },
+    /// The player holds out a ration of food to a wild animal of this species,
+    /// which takes it if they are good enough with animals, and follows them
+    /// once it has had enough ([`crate::taming`]). The world has no ground, so
+    /// it takes the animal at its word: a front end goes by
+    /// [`crate::Bubble::tame`].
+    Tame {
+        mob: MobId,
+        who: crate::taming::WildId,
+    },
+    /// The player gets up on the party's animal called `name`, and everyone
+    /// rides ([`TravelMode::Horse`]).
+    Ride { name: String },
     /// Animals of this species come upon the party where it is, as a
     /// hostile road encounter does: a fight they opened, played by their
     /// temperament. For quests and story events, and tests. `count` is

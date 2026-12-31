@@ -32,7 +32,7 @@ use crate::command::{
     AdvanceKind, Command, CommandError, Event, CAMP_FIRE_RESILIENCE, PACK_UP_HOURS,
 };
 use crate::ids::{PersonId, PlaceId, SiteId};
-use crate::mob::{Animal, HORSE};
+use crate::mob::Animal;
 use crate::offroad::{step_quarters, QUARTERS_PER_MINUTE};
 use crate::provisions::{Night, Portion, TENT};
 use crate::space::WorldCell;
@@ -434,8 +434,7 @@ impl World {
         for animal in std::mem::take(&mut self.animals) {
             let owner = animal.owner;
             let with_us = self.people[owner.index()].in_party;
-            let rides =
-                animal.mob.as_str() == HORSE && !animal.condition.dead && !ridden.contains(&owner);
+            let rides = animal.is_mount() && !ridden.contains(&owner);
             if with_us && !rides && !animal.condition.dead {
                 spare.push(animal);
             } else {

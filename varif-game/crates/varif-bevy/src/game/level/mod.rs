@@ -15,9 +15,10 @@ use std::sync::Arc;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use varif_core::taming::Wild;
 use varif_core::{
     back_to_the_road, travel_across, travel_toward, Bubble, BubbleError, Crossed, Event, PlaceId,
-    World as VarifWorld, WorldCell, WorldGen,
+    TravelMode, World as VarifWorld, WorldCell, WorldGen,
 };
 
 use super::camp_plan::CampPlan;
@@ -41,6 +42,16 @@ use crate::View;
 /// second (3 cells/s = 6 m/s, matching spec §2.3).
 /// PLACEHOLDER.
 pub const WALK_CELLS_PER_SECOND: f32 = 3.0;
+
+/// How many times as fast as a walk the party goes: twice when it rides, as
+/// on the road ([`TravelMode::pace`]). PLACEHOLDER.
+pub(super) fn gait(world: &VarifWorld) -> f32 {
+    if world.away() && world.travel_mode == TravelMode::Horse {
+        2.0
+    } else {
+        1.0
+    }
+}
 
 /// The generated world (`WorldGen`) for the active [`WorldGeneration`], shared
 /// between [`LevelPlugin`] (for [`Bubble`] drop-in / stepping / pull-out) and
@@ -100,6 +111,8 @@ pub enum LevelAction {
     /// Gather what stands on this cell, or fill the flasks there
     /// ([`Bubble::gather`]).
     Gather(WorldCell),
+    /// Hold out food to this wild animal ([`Bubble::tame`]).
+    Tame(Wild),
     /// Cut up the carcass with this id ([`Bubble::harvest`]).
     Harvest(u32),
 }
@@ -691,7 +704,7 @@ fn read_level_keys(
         return;
     };
     let pace = settings.as_deref().copied().unwrap_or_default().walk_pace();
-    let rate = WALK_CELLS_PER_SECOND * if sprint { pace as f32 } else { 1.0 };
+    let rate = WALK_CELLS_PER_SECOND * gait(&game.0) * if sprint { pace as f32 } else { 1.0 };
     let far = rate * time.delta_secs();
     if let Some(mut plan) = plan.filter(|plan| plan.is_showing()) {
         plan.shift(way * far);
@@ -1103,7 +1116,7 @@ fn apply_level_actions(
                     }
                 }
             }
-            LevelAction::Gather(_) | LevelAction::Harvest(_) => {
+            LevelAction::Gather(_) | LevelAction::Harvest(_) | LevelAction::Tame(_) => {
                 if busy {
                     continue;
                 }
@@ -1113,6 +1126,7 @@ fn apply_level_actions(
                 let gathered = match *action {
                     LevelAction::Gather(cell) => active.gather(&mut game.0, &ground.gen, cell),
                     LevelAction::Harvest(id) => active.harvest(&mut game.0, id),
+                    LevelAction::Tame(wild) => active.tame(&mut game.0, &ground.gen, wild),
                     _ => continue,
                 };
                 match gathered {

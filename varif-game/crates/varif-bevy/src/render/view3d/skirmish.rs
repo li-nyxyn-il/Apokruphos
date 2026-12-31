@@ -33,15 +33,15 @@ use bevy::camera::primitives::MeshAabb;
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use varif_core::combat::live::{Doing, CELL};
+use varif_core::combat::ActiveFight;
 use varif_core::combat::{ActorKey, Combatant, Side, Standing};
-use varif_core::{mob, Material, MobId, Season, WorldCell};
+use varif_core::{mob, Material, MobId, Season, World as VarifWorld, WorldCell, HORSE};
 
 use super::arms::{arms_of, pose_of, through, Held, ARROW_HEIGHT, DRAW, HAND};
-use super::camp::beast_mesh;
-use super::company::SADDLE;
 use super::fight_tags::OverHead;
 use super::ground::GroundOrigin;
 use super::look::PointerMode;
+use super::mounts::{mount_kind, saddle_of, Mounts};
 use super::params::{GroundView, MouseAndKeys};
 use super::party_model::{facing_rotation, BODY_HEIGHT, SURFACE_ID_PARTY};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode, RigPose};
@@ -488,7 +488,7 @@ struct Shape {
 pub(crate) struct Shapes {
     bodies: BTreeMap<String, Shape>,
     held: BTreeMap<Held, Handle<Mesh>>,
-    horse: Option<Handle<Mesh>>,
+    mounts: Mounts,
     arrow: Option<Handle<Mesh>>,
     arm: Option<Handle<Mesh>>,
 }
@@ -544,6 +544,12 @@ type FighterParts<'w, 's> = Query<
     Without<HeldShape>,
 >;
 
+/// The species fighter `key` rides.
+fn mount_under(active: &ActiveFight, world: &VarifWorld, key: ActorKey) -> &'static str {
+    let rider = active.person_of(key);
+    rider.map_or(HORSE, |id| mount_kind(world, id))
+}
+
 /// Draws everyone in the fight, what they hold and the arrows, each frame
 /// between the last tick and the next.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -568,9 +574,11 @@ pub(crate) fn draw_the_fight(
     for arrow in &arrows {
         commands.entity(arrow).despawn();
     }
-    let active = game.as_ref().and_then(|game| game.0.fight.as_ref());
-    let live = active.and_then(|active| Some((active, active.live.as_ref()?)));
-    let (Some((active, live)), Some(skirmish)) = (live, skirmish) else {
+    let live = game.as_ref().and_then(|game| {
+        let active = game.0.fight.as_ref()?;
+        Some((&game.0, active, active.live.as_ref()?))
+    });
+    let (Some((world, active, live)), Some(skirmish)) = (live, skirmish) else {
         for (entity, ..) in &fighters {
             commands.entity(entity).despawn();
         }
@@ -615,7 +623,7 @@ pub(crate) fn draw_the_fight(
         };
         let mut feet = feet_position(&place, last.height, *origin);
         if fighter.ridden().is_some() {
-            feet.y += SADDLE;
+            feet.y += saddle_of(mount_under(active, world, *key));
         }
         let mut rotation = facing_rotation(last.heading);
         let mine = marks.iter().filter(|mark| mark.target == *key);
@@ -722,8 +730,9 @@ pub(crate) fn draw_the_fight(
             (kind, mesh.clone())
         });
         let horse = fighter.mount.as_ref().map(|_| {
-            let made = || meshes.add(beast_mesh(&ground.palette));
-            shapes.horse.get_or_insert_with(made).clone()
+            let kind = mount_under(active, world, key);
+            let mesh = shapes.mounts.mesh(kind, &ground.palette, &mut meshes);
+            (mesh, saddle_of(kind))
         });
         commands
             .spawn((
@@ -741,11 +750,11 @@ pub(crate) fn draw_the_fight(
                 Name::new("Fighter"),
             ))
             .with_children(|parent| {
-                if let Some(mesh) = horse {
+                if let Some((mesh, saddle)) = horse {
                     parent.spawn((
                         Mesh3d(mesh),
                         MeshMaterial3d(material.0.clone()),
-                        Transform::from_translation(Vec3::NEG_Y * SADDLE),
+                        Transform::from_translation(Vec3::NEG_Y * saddle),
                         // From the top of the creatures' own.
                         SurfaceObjectId(PERSON_ID_BASE - 1 - n as u16),
                         Visibility::Hidden,
@@ -795,7 +804,8 @@ pub(crate) fn draw_the_fight(
             .fight
             .fighter(by)
             .is_some_and(|f| f.ridden().is_some());
-        let height = height + if rides { SADDLE } else { 0.0 };
+        let saddle = || saddle_of(mount_under(active, world, by));
+        let height = height + if rides { saddle() } else { 0.0 };
         let feet = feet_position(&place, height + ARROW_HEIGHT, *origin);
         commands.spawn((
             Mesh3d(mesh.clone()),

@@ -4,7 +4,7 @@ use crate::game::testing::first_leg;
 use crate::game::travel::TravelPlugin;
 use crate::game::{GamePlugin, InsertWorld};
 use bevy::window::WindowResolution;
-use varif_core::DebugCommand;
+use varif_core::{DebugCommand, HORSE};
 
 const IDLE: HudState = HudState {
     camped: false,

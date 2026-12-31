@@ -30,7 +30,7 @@ use varif_core::{
 use super::camp_plan::CampPlan;
 use super::commands::CommandRefused;
 use super::level::{
-    price, send, FreeWalk, LevelAction, LevelState, NEAREST_NOTE, WALK_CELLS_PER_SECOND,
+    gait, price, send, FreeWalk, LevelAction, LevelState, NEAREST_NOTE, WALK_CELLS_PER_SECOND,
 };
 use super::marks::SelectedPin;
 use super::mode::Mode;
@@ -129,7 +129,7 @@ impl AutoWalk {
         if world.ride.is_some() {
             return refused(CommandError::InCaravan);
         }
-        if world.travel_mode != TravelMode::OnFoot {
+        if world.travel_mode == TravelMode::Caravan {
             return refused(CommandError::NotOnFoot);
         }
         let there = !world.away() && goal == Goal::Place(world.party_at);
@@ -593,7 +593,7 @@ pub(super) fn walk_the_way(
 
     // Never faster than the ground can be drawn.
     let pace = settings.as_deref().copied().unwrap_or_default().walk_pace();
-    let far = WALK_CELLS_PER_SECOND * pace as f32 * time.delta_secs();
+    let far = WALK_CELLS_PER_SECOND * gait(&game.0) * pace as f32 * time.delta_secs();
     let from = walk.offset;
     if let (Some(way), Some(stream)) = (on.steer(&look, party, from), stream) {
         let ahead = from + way.clamp_length_max(far + 4.0);

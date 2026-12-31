@@ -447,6 +447,14 @@ pub struct World {
     /// again ([`crate::gather`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gathered: Vec<crate::gather::Gathered>,
+    /// The wild animals that have eaten from the player's hand today
+    /// ([`crate::taming`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fed: Vec<crate::taming::Fed>,
+    /// The animals the party has tamed, as they were out in the wild, so that
+    /// none is found there again.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub tamed: BTreeSet<crate::taming::WildId>,
     /// Those of the company who are out scouting, foraging or hunting
     /// ([`crate::errands`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

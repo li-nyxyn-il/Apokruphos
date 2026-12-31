@@ -614,13 +614,20 @@ impl Thinker<'_> {
         !in_the_way && sees(self.ground, self.body.at, there.at)
     }
 
-    /// Away from everyone near, the way that is open. `None` with nowhere to
-    /// go.
+    /// Away from everyone near, the way that is open, until there is ground
+    /// enough between them. There it stands and looks back, and runs again
+    /// when they come near enough. `None` with nowhere to go.
     fn run(&self, mut mind: Mind) -> Option<Act> {
         let far = i64::from(rules().run_for) * CELL;
-        let (_, nearest) = self.live.nearest_foe(self.fight, self.me)?;
-        if nearest >= far {
-            return Some(Act::still(mind));
+        let (them, nearest) = self.live.nearest_foe(self.fight, self.me)?;
+        let stands = mind.run.is_none() && nearest >= i64::from(rules().let_go_at) * CELL;
+        if nearest >= far || stands {
+            mind.run = None;
+            let back = self.live.bodies.get(&them);
+            return Some(Act {
+                facing: back.and_then(|them| Way::between(self.body.at, them.at)),
+                ..Act::still(mind)
+            });
         }
         if mind.look == 0 || mind.run.is_none() {
             let mut away = (0, 0);

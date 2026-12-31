@@ -35,7 +35,7 @@ impl World {
         if self.ride.is_some() {
             return Err(CommandError::InCaravan);
         }
-        if self.travel_mode != TravelMode::OnFoot {
+        if self.travel_mode == TravelMode::Caravan {
             return Err(CommandError::NotOnFoot);
         }
         let (journey, starting) = self.journey_toward(to)?;
@@ -82,7 +82,7 @@ impl World {
         if self.ride.is_some() {
             return Err(CommandError::InCaravan);
         }
-        if self.travel_mode != TravelMode::OnFoot {
+        if self.travel_mode == TravelMode::Caravan {
             return Err(CommandError::NotOnFoot);
         }
         if self.camped {
@@ -103,7 +103,7 @@ impl World {
         let total = off.carry + quarters;
         let minutes = total / per_minute;
         let activity = Activity::Travel {
-            mode: TravelMode::OnFoot,
+            mode: self.travel_mode,
             terrain,
         };
         if !self.can_afford_fatigue(activity, minutes) {

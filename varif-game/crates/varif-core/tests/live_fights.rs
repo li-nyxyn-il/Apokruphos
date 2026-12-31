@@ -719,6 +719,24 @@ fn every_weapon_has_a_chance_and_numbers_tell() {
     assert!(won[0] > 15 && won[1] > 5 && won[2] < 5, "{won:?}");
 }
 
+/// PLACEHOLDER balance: a pack of wolves does not lose heart while it is led
+/// (Casimir, 31 Dec 2026), and three people with swords still see the
+/// biggest pack off.
+#[test]
+fn a_pack_of_wolves_can_be_beaten() {
+    let wins = |many| {
+        let wolves = Band {
+            many,
+            arm: "wolf",
+            archetype: Archetype::PackHunter,
+            morale: 55,
+        };
+        let won = |&seed: &u64| bout(Band::of(3, "sword"), wolves, seed) == Some(Side::PARTY);
+        (0..20).filter(won).count()
+    };
+    assert!(wins(5) > 14);
+}
+
 /// Two of the species `mob` come for the party, who stand on open ground.
 fn on_the_ground(mob: &str) -> World {
     let mut world = load_world(FIRST_LEG).unwrap();

@@ -14,7 +14,7 @@ use crate::deeds::{Deed, FoeKind};
 use crate::faction::{FactionId, RoleId};
 use crate::favor::{Beyond, KILL_THE_YIELDED};
 use crate::ids::PersonId;
-use crate::mob::{mob, MobId, HORSE};
+use crate::mob::{mob, MobId};
 use crate::skills::TENDING_TENTHS;
 use crate::units::TravelMode;
 use crate::world::{TimeMode, World};
@@ -253,12 +253,16 @@ impl World {
         Some(Mount::new(mob(&horse.mob)?, &horse.condition))
     }
 
+    /// The animal `id` rides when the party rides.
+    pub fn mount_of(&self, id: PersonId) -> Option<&crate::mob::Animal> {
+        Some(&self.animals[self.horse_of(id)?])
+    }
+
     /// Where in [`World::animals`] the horse `id` rides is: the first living
     /// one they own.
     fn horse_of(&self, id: PersonId) -> Option<usize> {
-        self.animals.iter().position(|animal| {
-            animal.owner == id && animal.mob.as_str() == HORSE && !animal.condition.dead
-        })
+        let theirs = |animal: &crate::mob::Animal| animal.owner == id && animal.is_mount();
+        self.animals.iter().position(theirs)
     }
 
     /// The party as it goes into a fight: the player first, then the living

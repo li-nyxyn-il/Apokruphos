@@ -70,6 +70,18 @@ pub(super) fn road_line(world: &World, event: &Event) -> String {
                 mob.name().to_lowercase()
             )
         }
+        Event::AteFromHand { mob, .. } => format!(
+            "The {} eats from your hand and stays by you.",
+            mob.name().to_lowercase()
+        ),
+        Event::Tamed { mob, name } => {
+            let kind = mob.name().to_lowercase();
+            let rides = match crate::mob::is_ridden(mob) {
+                true => " It will carry a rider.",
+                false => "",
+            };
+            format!("The {kind} follows you now. You call it {name}.{rides}")
+        }
         Event::CarcassSpoiled { mob, .. } => format!("The {} carcass has spoiled.", mob.name()),
         Event::SpiritBanished { mob, .. } => format!("The {} is banished.", mob.name()),
         Event::KryptidBodySlain { mob, .. } => format!(

@@ -60,6 +60,7 @@ pub mod lighting;
 pub mod maps;
 pub mod marks;
 pub mod materials;
+pub mod migration;
 pub mod mob;
 pub mod models;
 pub mod moon;
@@ -74,6 +75,7 @@ pub mod pump;
 pub mod pylgrym;
 pub mod quest;
 pub mod quest_data;
+pub mod ranges;
 pub mod region;
 pub mod replay;
 pub mod rites;
@@ -98,6 +100,7 @@ pub mod standing_camp;
 pub mod staying;
 pub mod sun;
 pub mod talks;
+pub mod taming;
 pub mod terrain_textures;
 pub mod text;
 pub mod tongues;
@@ -270,10 +273,12 @@ pub use replay::{Replay, ReplayEntry, ReplayError};
 pub use rng::{
     derive, mix, roll_chance, roll_range, Rng, DOMAIN_ENCOUNTER, DOMAIN_FIGHT, DOMAIN_GROUND,
 };
-pub use road_raster::{road_end, gate_cell, gate_exit, water_crossings, RoadLine, RoadNet, GATE_EXIT};
 pub use road_path::{
     crossed, downhill_way, easy_ground, lay_by_hand, line_distance, stretches, walkable_way,
     OnTheWay, RoadGround,
+};
+pub use road_raster::{
+    gate_cell, gate_exit, road_end, water_crossings, RoadLine, RoadNet, GATE_EXIT,
 };
 pub use road_shape::{
     draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,

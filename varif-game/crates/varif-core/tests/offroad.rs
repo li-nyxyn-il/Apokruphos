@@ -271,7 +271,7 @@ fn off_the_road_the_party_camps_but_joins_a_road_to_travel_it() {
     );
     world.apply(travel).unwrap();
     on_the_road(&mut world, "yhlgrym", "atzhaim", 600);
-    common::travel_by(&mut world, varif_core::TravelMode::Horse);
+    common::travel_by(&mut world, varif_core::TravelMode::Caravan);
     assert_eq!(
         world.apply(Command::StepOffRoad {
             cell,

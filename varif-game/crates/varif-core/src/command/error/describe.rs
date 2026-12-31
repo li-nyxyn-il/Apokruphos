@@ -95,6 +95,19 @@ pub(super) fn describe_world_and_travel(
         ),
         CommandError::NotInTheWild => write!(f, "that is done out in the wild, not in a town"),
         CommandError::NothingToGather => write!(f, "there is nothing to gather there now"),
+        CommandError::NeverTame(mob) => {
+            write!(f, "the {} cannot be tamed", mob.name().to_lowercase())
+        }
+        CommandError::ShiesFromYou { mob, rank } => write!(
+            f,
+            "the {} shies from your hand; taming one takes rank {rank} of Animal Handling",
+            mob.name().to_lowercase()
+        ),
+        CommandError::NothingToFeed(mob) => write!(
+            f,
+            "you have no food to hold out to the {}",
+            mob.name().to_lowercase()
+        ),
         CommandError::OnAnErrand(id) => write!(f, "person {} is out on an errand", id.0),
         CommandError::DoesNotHunt(id) => write!(f, "person {} does not hunt", id.0),
         CommandError::NobodySent => write!(f, "nobody was named to be sent"),
@@ -445,7 +458,7 @@ pub(super) fn describe_the_rest(error: &CommandError, f: &mut fmt::Formatter<'_>
         ),
         CommandError::NotInCaravan => write!(f, "the party is not with a caravan"),
         CommandError::NoCaravan(to) => write!(f, "no caravan leaves here today for {to}"),
-        CommandError::NotOnFoot => write!(f, "walking the road is on foot only"),
+        CommandError::NotOnFoot => write!(f, "that way is on foot only"),
         CommandError::NotOnARoad => write!(f, "there is no road here to step off"),
         CommandError::OffTheRoad => write!(f, "the party is off the road"),
         CommandError::NotOffRoad => write!(f, "the party is not off the road"),

@@ -33,12 +33,13 @@ use std::collections::VecDeque;
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use varif_core::{
-    cell_walkable, cells_join, Errand, ErrandLeg, PersonId, TravelMode, World as VarifWorld,
-    WorldCell, PEOPLE_PER_WAGON,
+    cell_walkable, cells_join, Animal, Errand, ErrandLeg, PersonId, TravelMode,
+    World as VarifWorld, WorldCell, HORSE, PEOPLE_PER_WAGON,
 };
 
-use super::camp::{beast_mesh, open_wagon_mesh};
+use super::camp::open_wagon_mesh;
 use super::ground::{TerrainStream, ViewFocus};
+use super::mounts::{kind_of, mount_kind, saddle_of, Mounts};
 use super::params::{GroundView, ViewHolders};
 use super::party_model::facing_rotation;
 use super::rig::{feet_height, feet_position, CameraRig};
@@ -47,8 +48,6 @@ use super::terrain::CELL_METRES;
 use super::townsfolk::{spot, Townsperson, Walker, PERSON_ID_BASE};
 use crate::game::GameWorld;
 
-/// How high a rider's feet are off the ground, in metres.
-pub const SADDLE: f32 = 0.75;
 /// The same for someone sitting in a wagon.
 const WAGON_SEAT: f32 = 0.65;
 
@@ -73,6 +72,11 @@ const OX_ASIDE: f64 = 0.24;
 /// How many people, and wagons, are drawn at most.
 const MOST_PEOPLE: usize = 40;
 const MOST_WAGONS: u32 = 6;
+/// How many led animals are drawn, two and two, how far one pair keeps behind
+/// the next, and how far each to its side, in cells.
+const MOST_LED: usize = 8;
+const LED_APART: f64 = 1.9;
+const LED_ASIDE: f64 = 0.75;
 /// Those of the five who stay beside the player when there are seats.
 const AT_THE_PLAYERS_SIDE: usize = 2;
 
@@ -91,8 +95,20 @@ pub(super) struct Place {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Travellers {
     pub(super) people: Vec<Place>,
-    /// Whether the player sits on a horse.
+    /// Whether the player rides, and the species they ride.
     pub player_rides: bool,
+    pub(super) mount: Option<&'static str>,
+    /// The party's animals that nobody rides, where they walk behind it.
+    pub(super) led: Vec<Led>,
+}
+
+/// An animal the party leads.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Led {
+    pub name: String,
+    /// Its species.
+    pub kind: &'static str,
+    pub at: (WorldCell, Vec2),
 }
 
 impl Travellers {
@@ -256,6 +272,21 @@ fn lie_behind(here: DVec2, way: DVec2, length: f64, joins: impl Fn(DVec2, DVec2)
     best.1
 }
 
+/// The animals the party leads, for it to go `mounted` or on foot: those that
+/// can be ridden and are not.
+fn led_by(world: &VarifWorld, mounted: bool) -> Vec<&Animal> {
+    let people = world.company_here();
+    let ridden = |animal: &&Animal| {
+        let theirs = |&id: &PersonId| world.mount_of(id).is_some_and(|own| own == *animal);
+        mounted && people.iter().chain(&world.player_id()).any(theirs)
+    };
+    world
+        .party_mounts()
+        .filter(|animal| !ridden(animal))
+        .take(MOST_LED)
+        .collect()
+}
+
 /// Someone on the trail.
 #[derive(Clone, Copy, Debug)]
 struct Member {
@@ -274,6 +305,14 @@ struct Member {
 pub(crate) struct March {
     trail: Trail,
     members: Vec<Member>,
+    led: Vec<LedAt>,
+}
+
+/// Where an animal that is led was last drawn, and which way it went.
+struct LedAt {
+    name: String,
+    at: DVec2,
+    way: DVec2,
 }
 
 /// Someone out on an errand, as they were last drawn.
@@ -384,7 +423,10 @@ fn company_of(world: &VarifWorld) -> (Vec<PersonId>, Vec<PersonId>) {
 /// An animal or a wagon, counted from the head of the trail.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Train {
-    Horse(usize),
+    /// Under one of the company, and its species.
+    Horse(usize, &'static str),
+    /// One that is led.
+    Led(usize, &'static str),
     Ox(usize),
     Wagon(usize),
 }
@@ -398,7 +440,7 @@ pub(crate) fn move_the_company(
     lapse: Option<Res<super::time_lapse::TimeLapse>>,
     (game, rig): (Option<Res<GameWorld>>, Option<Res<CameraRig>>),
     mut meshes: ResMut<Assets<Mesh>>,
-    mut made: Local<Option<[Handle<Mesh>; 2]>>,
+    (mut made, mut mounts): (Local<Option<Handle<Mesh>>>, Local<Mounts>),
     (mut march, mut runners): (Local<March>, Local<Runners>),
     time: Res<Time>,
     mut travellers: ResMut<Travellers>,
@@ -408,6 +450,7 @@ pub(crate) fn move_the_company(
     let mut wanted: Vec<(Train, Transform)> = Vec::new();
     travellers.people.clear();
     travellers.player_rides = false;
+    travellers.led.clear();
     let world = game.as_ref().map(|game| &game.0);
     let elsewhere = holders.strategy.is_some_and(|s| s.active)
         || holders.tactical.is_some_and(|view| view.engaged())
@@ -457,6 +500,8 @@ pub(crate) fn move_the_company(
         }
         .min(MOST_WAGONS);
         travellers.player_rides = mounted;
+        let player = world.player_id();
+        travellers.mount = player.map(|id| mount_kind(world, id));
 
         let (front, behind, sit) = seated(&five, &rest, wagons);
         let end_of_front = front
@@ -478,7 +523,13 @@ pub(crate) fn move_the_company(
         });
         let slots: Vec<(PersonId, (f64, f64))> = fronts.chain(behinds).collect();
         let longest = slots.iter().map(|(_, slot)| slot.0);
-        let length = longest.fold(end_of_train, f64::max) + 2.0;
+        let last = longest.fold(end_of_train, f64::max);
+        let led = if in_town || world.ride.is_some() {
+            Vec::new()
+        } else {
+            led_by(world, mounted)
+        };
+        let length = last + LED_APART * led.len().div_ceil(2) as f64 + 2.0;
 
         // The wagons stand where the fight found them.
         let stands = march.trail.head().filter(|_| world.fights_live());
@@ -496,11 +547,16 @@ pub(crate) fn move_the_company(
             march.trail =
                 Trail::through((0..=steps as u32).map(|i| end.lerp(party, f64::from(i) / steps)));
             march.members.clear();
+            march.led.clear();
         }
         if ready || !jumped {
             let step = march.trail.go(party);
             march.trail.keep(length + 4.0);
-            let March { trail, members } = &mut *march;
+            let March {
+                trail,
+                members,
+                led: led_at,
+            } = &mut *march;
             *members = slots
                 .iter()
                 .map(|&(id, slot)| {
@@ -510,7 +566,8 @@ pub(crate) fn move_the_company(
                 .collect();
             for (index, member) in members.iter().enumerate() {
                 let at = on_cells(member.at);
-                let raised = if mounted { SADDLE } else { 0.0 };
+                let kind = mount_kind(world, member.id);
+                let raised = if mounted { saddle_of(kind) } else { 0.0 };
                 travellers.people.push(Place {
                     id: member.id,
                     at,
@@ -521,8 +578,50 @@ pub(crate) fn move_the_company(
                     let foot = feet_position(&spot(at.0, at.1), member.height, *origin);
                     let turned = facing_rotation(member.heading);
                     let horse = Transform::from_translation(foot).with_rotation(turned);
-                    wanted.push((Train::Horse(index), horse));
+                    wanted.push((Train::Horse(index, kind), horse));
                 }
+            }
+            let stood = std::mem::take(led_at);
+            for (index, &animal) in led.iter().enumerate() {
+                let back = last + LED_APART * (1.0 + (index / 2) as f64);
+                let way = trail.way(back);
+                let right = DVec2::new(-way.y, way.x);
+                let side = if index.is_multiple_of(2) { -1.0 } else { 1.0 };
+                let middle = trail.at(back);
+                let beside = middle + right * side * LED_ASIDE;
+                let behind = if footing.joins(middle, beside) {
+                    beside
+                } else {
+                    middle
+                };
+                // It stands while the party is no farther off than it would
+                // walk behind, so that the player can go up to it.
+                let before = stood.iter().find(|led| led.name == animal.name);
+                let (at, way) = match before {
+                    Some(led) if led.at.distance(party) <= back + LED_APART => (led.at, led.way),
+                    Some(led) => {
+                        let nearer = 1.0 - (-3.0 * time.delta_secs_f64()).exp();
+                        let at = led.at.lerp(behind, nearer);
+                        (at, (behind - led.at).normalize_or(way))
+                    }
+                    None => (behind, way),
+                };
+                let Some(ground) = footing.height(at) else {
+                    continue;
+                };
+                let name = animal.name.clone();
+                led_at.push(LedAt { name, at, way });
+                let at = on_cells(at);
+                let foot = feet_position(&spot(at.0, at.1), ground, *origin);
+                let turned = facing_rotation(heading_of(way));
+                let kind = kind_of(&animal.mob);
+                let stands = Transform::from_translation(foot).with_rotation(turned);
+                wanted.push((Train::Led(index, kind), stands));
+                travellers.led.push(Led {
+                    name: animal.name.clone(),
+                    kind,
+                    at,
+                });
             }
             let mut sitters = sit.iter();
             for wagon in 0..wagons as usize {
@@ -572,20 +671,18 @@ pub(crate) fn move_the_company(
         }
     }
     for (thing, transform) in wanted {
-        let [beast, wagon] = made.get_or_insert_with(|| {
-            [
-                beast_mesh(&ground.palette),
-                open_wagon_mesh(&ground.palette),
-            ]
-            .map(|mesh| meshes.add(mesh))
-        });
+        let mut beast = |kind| mounts.mesh(kind, &ground.palette, &mut meshes);
         let (mesh, index) = match thing {
-            Train::Horse(index) => (beast, index),
-            Train::Ox(index) => (beast, 60 + index),
-            Train::Wagon(index) => (wagon, 80 + index),
+            Train::Horse(index, kind) => (beast(kind), index),
+            Train::Led(index, kind) => (beast(kind), 50 + index),
+            Train::Ox(index) => (beast(HORSE), 60 + index),
+            Train::Wagon(index) => {
+                let new = || meshes.add(open_wagon_mesh(&ground.palette));
+                (made.get_or_insert_with(new).clone(), 80 + index)
+            }
         };
         commands.spawn((
-            Mesh3d(mesh.clone()),
+            Mesh3d(mesh),
             MeshMaterial3d(material.0.clone()),
             transform,
             // From the top of the creatures' own, which they seldom reach.

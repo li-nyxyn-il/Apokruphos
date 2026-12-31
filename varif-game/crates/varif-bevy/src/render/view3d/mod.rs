@@ -77,6 +77,7 @@ pub mod local_lights;
 pub mod look;
 pub mod mob_model;
 pub mod models;
+pub(crate) mod mounts;
 pub mod orders;
 pub(crate) mod params;
 pub mod party_model;
@@ -347,6 +348,7 @@ impl Plugin for View3dPlugin {
         townsfolk::build_talking(app);
         town_labels::build_town_labels(app);
         forage::build_foraging(app);
+        mounts::build_mounts(app);
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
         effects::build_effects_passes(app);

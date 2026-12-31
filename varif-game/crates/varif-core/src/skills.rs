@@ -44,10 +44,11 @@ pub enum Skill {
     Wayfaring,
     Tending,
     Rites,
+    AnimalHandling,
 }
 
 impl Skill {
-    pub const ALL: [Skill; 8] = [
+    pub const ALL: [Skill; 9] = [
         Skill::Blade,
         Skill::Spear,
         Skill::Bow,
@@ -56,6 +57,7 @@ impl Skill {
         Skill::Wayfaring,
         Skill::Tending,
         Skill::Rites,
+        Skill::AnimalHandling,
     ];
 
     pub fn name(self) -> &'static str {
@@ -68,6 +70,7 @@ impl Skill {
             Skill::Wayfaring => "Wayfaring",
             Skill::Tending => "Tending",
             Skill::Rites => "Rites",
+            Skill::AnimalHandling => "Animal Handling",
         }
     }
 
@@ -82,6 +85,9 @@ impl Skill {
             Skill::Wayfaring => "The road tires you a tenth less",
             Skill::Tending => "Wounds in your party heal a tenth faster",
             Skill::Rites => "5 more on the odds of a rite, once you know the litany",
+            Skill::AnimalHandling => {
+                "wild animals you hold food out to take to you sooner, a bison from rank 2"
+            }
         }
     }
 }
@@ -118,7 +124,7 @@ fn path_of(background: &str) -> [Skill; 3] {
     } else if has(&["trade", "merchant", "stall", "carries", "road"]) {
         [Skill::Wayfaring, Skill::Riding, Skill::Brawl]
     } else if has(&["farm", "field"]) {
-        [Skill::Brawl, Skill::Tending, Skill::Wayfaring]
+        [Skill::Brawl, Skill::Tending, Skill::AnimalHandling]
     } else {
         [Skill::Brawl, Skill::Wayfaring, Skill::Tending]
     }
