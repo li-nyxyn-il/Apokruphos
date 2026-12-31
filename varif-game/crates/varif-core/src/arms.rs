@@ -208,6 +208,15 @@ fn weapon_named(item: &Item) -> Option<&'static Item> {
     good.item.weapon().map(|_| &good.item)
 }
 
+impl crate::Character {
+    /// The weapon they fight with: the one in the main hand, else the one in
+    /// the other.
+    pub fn held_weapon(&self) -> Option<&Item> {
+        let mut held = HANDS.iter().filter_map(|hand| self.in_slot(*hand));
+        held.find(|item| item.weapon().is_some())
+    }
+}
+
 impl Item {
     /// Its numbers in a fight, when it is a weapon.
     pub fn weapon(&self) -> Option<Weapon> {
@@ -280,10 +289,7 @@ impl World {
     /// Puts their usual weapon in the hand of someone who has none in
     /// either, if that hand is free.
     pub(crate) fn take_up_arms(&mut self, id: PersonId) {
-        let armed = |sheet: &crate::Character| {
-            let mut held = HANDS.iter().filter_map(|hand| sheet.in_slot(*hand));
-            held.any(|item| item.weapon().is_some())
-        };
+        let armed = |sheet: &crate::Character| sheet.held_weapon().is_some();
         let sheet = self.person(id).and_then(|person| person.sheet.as_ref());
         if sheet.is_none_or(armed) {
             return;
