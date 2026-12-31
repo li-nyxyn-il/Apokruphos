@@ -184,7 +184,7 @@ trunk serve --address 0.0.0.0    # http://localhost:8080, or this computer's add
 | `crates/varif-bevy` | The Bevy game (`cargo bevy`) and the editor (`cargo bevy -- --edit`) |
 | `crates/varif-cli` | The command-line front end and rules tester (`varif`) |
 | `crates/varif-gen` | Authoring generators the game never calls: the NPC generator behind `varif gen-npcs` |
-| `data/world/` | The world data, split into seven files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron` (with shapes and any crossings), `cast.ron`, `dialogue.ron` and `towns.ron` (the town grids, placeholders for now) |
+| `data/world/` | The world data, split into eight files the loader joins into one world file: `start.ron`, `regions.ron`, `places.ron`, `roads.ron` (with shapes and any crossings), `cast.ron`, `dialogue.ron`, `towns.ron` (the town grids, placeholders for now) and `water.ron` (rivers and lakes) |
 | `data/world/maps/` | The height map (`height.png`, 16-bit grey, black at sea level) and biome map (`biome.png`, indexed colour) the ground is generated from, each with a sidecar (`height.ron`, `biome.ron`) giving its scale, offset and, for height, the height of white; and the biome table (`biome_table.ron`), the 12 biomes and their map colours. The height map is Casimir's rough whole-world sculpt; the biome map is temporary until he paints the real one. How to import a later export, and how to keep the 40,000-foot peak, is in [`data/world/maps/README.md`](data/world/maps/README.md). An optional `overlay.png` lays farmland and marsh over the biomes: an indexed PNG of `biome.png`'s size with no sidecar of its own, painted in the table's `overlays` colours and in its `unpainted` colour elsewhere |
 | `data/people/` | One file per person made or edited in the NPC editor, `<key>.ron` |
 | `data/gen/npcs.ron` | The NPC generator's data: regions, Lines, given names, held-back and reserved names, roles, address titles and dialogue lines, each with a status |
@@ -320,7 +320,7 @@ Plain `cargo bevy` is the game.
 
 **Where files go.**
 - Save writes one file per person, `data/people/<key>.ron`, beside the world folder.
-- People mode never writes the files in `data/world`. World mode writes `regions.ron`, `places.ron`, `roads.ron` and `towns.ron` there, and `data/map_layout.ron` beside it (see below). Quests mode writes one file per quest under `data/quests/<key>.ron`.
+- People mode never writes the files in `data/world`. World mode writes `regions.ron`, `places.ron`, `roads.ron`, `towns.ron` and `water.ron` there, and `data/map_layout.ron` beside it (see below). Quests mode writes one file per quest under `data/quests/<key>.ron`.
 - A people file replaces the person with the same key in `data/world/cast.ron`.
   - To change someone who is already there, such as Jhonnohj, open them, edit, and save.
   - The editor then says the copy in `world/cast.ron` is shadowed, and you can delete it by hand.
@@ -375,17 +375,22 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
 - **Notes, not comments.** The four files are rewritten whole below their opening comments, so a note on one entry goes in its `notes`. The comments that were on single entries are now their notes.
 - World mode saves only into a world folder, not a single world file.
 
-**World view.** The selector's fourth choice shows the actual world in 3D: the ground the game generates, with its terrain edits, roads and towns, from the whole map down to a single chunk.
+**World view.** The selector's fourth choice shows the actual world in 3D: the ground the game generates, with its terrain edits, roads, water and towns, from the whole map down to a single chunk.
 - **Getting about.** Drag to move, right-drag to turn and tip, and turn the wheel to close in on what is under the pointer. W A S D, Q and E work too (Shift is faster), and a double-click closes in. The buttons set how many miles the view is across.
 - **Go to** finds a place or a road by name, a chunk by its two numbers (`25973 30300`), or a cell (`cell 831150 969620`). The bar along the bottom says which chunk and cell the pointer is over, its height and its biome.
 - **Detail** sets how finely the ground is drawn. The ground is drawn in pieces that get coarser with distance, up to a limit, so the whole map costs the graphics card about as much as one street. The panel shows how many triangles that is. If it is slow, pick Low; for pictures, pick Highest.
-- **Colours:** the biomes, bands of height, where a person can walk (ramps yellow, cliffs red, blocked black), or the terrain edits (raised red, lowered blue, painted green).
+- **Colours:** the biomes, bands of height, the painted map laid over the ground (to trace its rivers and roads), where a person can walk (ramps yellow, cliffs red, blocked black), or the terrain edits (raised red, lowered blue, painted green).
 - **Terrain and biomes** is Terrain mode's brush, used on the ground itself: Raise, Lower, Smooth, Flatten and Paint biome, up to 48 cells from its middle. Hold it still to go on raising. Undo, Save, Bake and Clear region are the same ones as in Terrain mode, on the same edits.
 - **Roads** draws roads on the ground by hand. Click a place, click the ground to plant nodes, and click another place to finish. Between one node and the next the editor finds the most walkable way: round water, ledges and towns, along valleys, and up a mountain in switchbacks. That line is the road.
   - Click a road to pick it. Drag a node to move it, or drag the road itself to pull it another way; click the road to plant a node, and right-click a node to take it out. Only the stretches that touch the node are found again.
   - A picked road that only has its line on the strategic map can be laid on the ground: **Find the way** goes from end to end, and **Nodes from the map** plants nodes along the map's line first, so that the road keeps to it. Roads with no line at all are listed in the panel.
   - The panel says how long the road is, how much it climbs, and what it crosses: water (on bridges), ledges (with stairs) and towns.
   - Undo, Redo and Save roads are World mode's. A laid road's leagues, its shape on the map, and where its crossings and leaguestones stand follow from its line.
+- **Rivers** draws a river from its source to its mouth. Click where it rises, click on down, and end it with Enter, a double-click, or a click on the sea, a lake or another river. Between nodes it finds the way water would run, and then it lies in a bed of its own that never runs uphill.
+  - Drag a node, or the river itself, to pull it another way; right-click a node to take it out; click a node to set how wide the river is there.
+  - The panel says how long it is and how far it falls, and warns where it had to cut a deep gorge through rising ground.
+- **Lakes** makes one of two ways. **Fill a hollow** fills the low ground clicked to a depth, and says so if the water would run away. **Draw a shore** takes its corners by hand. A picked lake's corners can be dragged, and the height its water stands at changed.
+- Rivers and lakes are saved in `data/world/water.ron`, never in the height map: moving or deleting one gives back the ground it lay on. Roads cross them on bridges, nobody can walk into them, and the 3D view's travel map draws them (like roads, once the game is built again).
 - From far off heights are drawn up to 6 times over, or the mountains would look flat. "Raise heights from far off" turns that off.
 
 **Quests mode.** The selector's fifth choice authors branching quests stored in `data/quests/<key>.ron` (see `docs/quests/example-gate-word.ron` for a worked example).

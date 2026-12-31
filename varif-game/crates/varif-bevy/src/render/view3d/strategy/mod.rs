@@ -39,7 +39,7 @@ use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use bevy::window::PrimaryWindow;
 use varif_core::{
-    biome_of, ground_height_coarse, overlay_of, PlaceId, RoadLine, RoadNet, World as VarifWorld,
+    biome_of, far_water, ground_height_coarse, overlay_of, PlaceId, RoadLine, RoadNet, World as VarifWorld,
     WorldCell, WorldGen, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH, STEP_METRES, SUB_STEPS,
 };
 
@@ -508,6 +508,36 @@ pub fn road_polylines(
                 Some(pts) => (true, pts),
                 None => (false, vec![spots.of(road.a), spots.of(road.b)]),
             }
+        })
+        .collect()
+}
+
+/// The rivers and the shores of the lakes as map points, a map cell or more
+/// apart: narrower than the map can show, they are drawn as lines.
+pub fn water_polylines(gen: &WorldGen) -> Vec<Vec<Vec2>> {
+    let Some(water) = gen.maps.water.data() else {
+        return Vec::new();
+    };
+    let rivers = water
+        .rivers
+        .iter()
+        .map(|river| river.course.iter().map(|point| point.cell).collect());
+    let lakes = water.lakes.iter().map(|lake| {
+        let shore = lake.shore.iter().chain(lake.shore.first());
+        shore.map(|&(x, y)| WorldCell::new(x, y)).collect()
+    });
+    rivers
+        .chain(lakes)
+        .map(|cells: Vec<WorldCell>| {
+            let mut points: Vec<Vec2> = Vec::new();
+            for (i, &cell) in cells.iter().enumerate() {
+                let point = world_cell_to_map(cell);
+                let far = points.last().is_none_or(|last| last.distance(point) >= 1.0);
+                if far || i + 1 == cells.len() {
+                    points.push(point);
+                }
+            }
+            points
         })
         .collect()
 }

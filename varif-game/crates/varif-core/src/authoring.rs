@@ -22,6 +22,7 @@ use crate::data::{
 };
 use crate::region::Region;
 use crate::town::TownGrid;
+use crate::water::{LakeData, RiverData};
 use crate::world::{Place, Site};
 
 /// The data files being authored.
@@ -92,6 +93,8 @@ impl AuthoringDoc {
                 op.apply(&mut place.sites)
             }
             EditOp::Roads(op) => op.apply(&mut self.world.roads),
+            EditOp::Rivers(op) => op.apply(&mut self.world.water.rivers),
+            EditOp::Lakes(op) => op.apply(&mut self.world.water.lakes),
             EditOp::Regions(op) => op.apply(&mut self.world.regions),
             EditOp::Towns(op) => op.apply(&mut self.world.towns),
             EditOp::Start { before, after } => {
@@ -240,6 +243,8 @@ pub enum EditOp {
         op: ListOp<Site>,
     },
     Roads(ListOp<RoadData>),
+    Rivers(ListOp<RiverData>),
+    Lakes(ListOp<LakeData>),
     Regions(ListOp<Region>),
     Towns(ListOp<TownGrid>),
     Start {
@@ -278,6 +283,8 @@ impl EditOp {
                 op: op.inverse(),
             },
             EditOp::Roads(op) => EditOp::Roads(op.inverse()),
+            EditOp::Rivers(op) => EditOp::Rivers(op.inverse()),
+            EditOp::Lakes(op) => EditOp::Lakes(op.inverse()),
             EditOp::Regions(op) => EditOp::Regions(op.inverse()),
             EditOp::Towns(op) => EditOp::Towns(op.inverse()),
             EditOp::Start { before, after } => EditOp::Start {

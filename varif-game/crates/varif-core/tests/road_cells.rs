@@ -43,6 +43,7 @@ fn maps(width: u32, height: u32, metres: impl Fn(u32, u32) -> i32) -> WorldMaps 
         table: BiomeTable::from_text(TABLE).unwrap(),
         overlay: None,
         edits: varif_core::TerrainEdits::new(),
+        water: Default::default(),
     }
 }
 

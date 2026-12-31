@@ -544,6 +544,7 @@ mod tests {
             include_str!("../../../../data/world/cast.ron"),
             include_str!("../../../../data/world/dialogue.ron"),
             include_str!("../../tests/fixtures/small_towns.ron"),
+            include_str!("../../../../data/world/water.ron"),
         ))
         .unwrap();
         for person in &mut world.people {

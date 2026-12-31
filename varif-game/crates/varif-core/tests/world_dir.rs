@@ -17,6 +17,7 @@ const EMBEDDED: &str = varif_core::world_text!(
     include_str!("../../../data/world/cast.ron"),
     include_str!("../../../data/world/dialogue.ron"),
     include_str!("../../../data/world/towns.ron"),
+    include_str!("../../../data/world/water.ron"),
 );
 
 fn data() -> PathBuf {
@@ -77,6 +78,7 @@ fn the_part_texts_join_back_into_the_same_world() {
         &part("cast.ron"),
         &part("dialogue.ron"),
         &part("towns.ron"),
+        &part("water.ron"),
     );
     assert_eq!(parse_world_file(&joined).unwrap(), file);
 }

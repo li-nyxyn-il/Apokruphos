@@ -1,0 +1,11 @@
+// Part of the world data in data/world: the rivers and lakes, drawn over the
+// ground in the World view of the world editor (varif_core::water). A river is
+// its nodes, each a world cell and a width in cells, and its course: every
+// point's cell, water height and width, written as steps from the last. A lake
+// is the height of its water and the corners of its shore. There are none yet.
+//
+// Below these comments the file is written by the world editor (cargo bevy -- --edit).
+(
+rivers: [],
+lakes: [],
+)

@@ -41,7 +41,7 @@ is saved with its nodes and its line in world cells.
 
 ## 3. Rivers and lakes
 
-Rivers are drawn as a line with a width and a depth, and cut their bed into
+Rivers are drawn by nodes, each with a width, and cut their bed into
 the ground; a lake is an outline and a level. Both are kept in the world's
 data, over the painted maps, and are water to every rule that asks.
 

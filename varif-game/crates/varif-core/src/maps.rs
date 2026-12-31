@@ -31,6 +31,7 @@ use crate::edits::TerrainEdits;
 use crate::knowledge::MapCell;
 use crate::packed_heights::unpack;
 use crate::space::{WorldCell, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH};
+use crate::water::{Water, WaterData};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io::Cursor;
@@ -705,6 +706,9 @@ pub struct WorldMaps {
     /// read against `table`. Empty unless [`WorldMaps::with_edits`] adds
     /// some, and empty edits change nothing.
     pub edits: TerrainEdits,
+    /// Rivers and lakes, from the world file. Empty unless
+    /// [`WorldMaps::with_water`] adds some, and none change nothing.
+    pub water: Water,
 }
 
 impl WorldMaps {
@@ -742,6 +746,7 @@ impl WorldMaps {
             table,
             overlay: None,
             edits: TerrainEdits::new(),
+            water: Water::default(),
         })
     }
 
@@ -757,6 +762,12 @@ impl WorldMaps {
     /// have been read against these maps' biome table.
     pub fn with_edits(mut self, edits: TerrainEdits) -> WorldMaps {
         self.edits = edits;
+        self
+    }
+
+    /// These maps with the rivers and lakes of a world file on them.
+    pub fn with_water(mut self, water: &WaterData) -> WorldMaps {
+        self.water = Water::of(water);
         self
     }
 

@@ -63,7 +63,7 @@ use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use varif_core::{
-    biome_of, ground_height_coarse, overlay_of, Season, WorldCell, WorldGen, CHUNK_SIZE,
+    biome_of, far_water, overlay_of, Season, WorldCell, WorldGen, CHUNK_SIZE,
     STEP_METRES, SUB_STEPS,
 };
 
@@ -617,7 +617,7 @@ pub fn mesh_level(
             }
             let corners = corners_of(i, j).map(|(ci, cj)| at(ci, cj, h(ci, cj)));
             let middle = WorldCell::new(x + s / 2, y + s / 2);
-            let is_water = ground_height_coarse(gen.seed, &gen.maps, middle, frame.level) <= 0;
+            let is_water = far_water(gen.seed, &gen.maps, middle, frame.level);
             let normals = if is_water {
                 [[0.0, 1.0, 0.0]; 4]
             } else {

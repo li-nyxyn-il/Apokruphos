@@ -24,6 +24,7 @@ use crate::space::{CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH};
 use crate::staying::Reason;
 use crate::town::{check_town, CellPos, TownGrid};
 use crate::units::{Distance, GameMinutes, TravelMode};
+use crate::water::{check_water, WaterData};
 use crate::world::{Leaguestone, Person, Place, Road, SiteKind, TimeMode, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,6 +61,9 @@ pub struct WorldFile {
     /// The walkable maps of places with sites, one per place at most.
     #[serde(default)]
     pub towns: Vec<TownGrid>,
+    /// The rivers and lakes drawn over the ground ([`crate::water`]).
+    #[serde(default)]
+    pub water: WaterData,
 }
 
 /// Where and when a new game starts, as the world file writes it.
@@ -165,6 +169,12 @@ pub struct LeaguestoneData {
     pub at: Distance,
 }
 
+/// Whether a world cell is on the map.
+fn in_world(x: i32, y: i32) -> bool {
+    (0..MAP_WIDTH as i32 * CELLS_PER_MAP_CELL).contains(&x)
+        && (0..MAP_HEIGHT as i32 * CELLS_PER_MAP_CELL).contains(&y)
+}
+
 /// Refuses a road shape with a single point or a point off the map.
 fn check_road_shape(road: &RoadData) -> Result<(), DataError> {
     let bad = |problem: String| DataError::BadRoadShape {
@@ -188,11 +198,8 @@ fn check_road_shape(road: &RoadData) -> Result<(), DataError> {
             "has a line of a single cell; it needs at least two".to_string()
         ));
     }
-    let in_world = |&&(x, y): &&(i32, i32)| {
-        (0..MAP_WIDTH as i32 * CELLS_PER_MAP_CELL).contains(&x)
-            && (0..MAP_HEIGHT as i32 * CELLS_PER_MAP_CELL).contains(&y)
-    };
-    if let Some((x, y)) = road.line.iter().chain(&road.nodes).find(|p| !in_world(p)) {
+    let mut cells = road.line.iter().chain(&road.nodes);
+    if let Some((x, y)) = cells.find(|&&(x, y)| !in_world(x, y)) {
         return Err(bad(format!("has the cell ({x}, {y}), off the map")));
     }
     if crate::road_path::stretches(road).is_none() {
@@ -317,6 +324,8 @@ fn build_world(
     // Each town grid belongs to one place with sites, and is checked
     // against it. It is put on its place once the world is built.
     let grids = check_towns(&data, &place_ids)?;
+
+    check_water(&data.water, |cell| in_world(cell.x, cell.y)).map_err(DataError::BadWater)?;
 
     let start = &data.start;
     let date = Date::new(start.year, start.month, start.day).ok_or(DataError::BadStartDate {

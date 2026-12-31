@@ -267,6 +267,7 @@ pub const TEST_MAIN: &str = varif_core::world_text!(
     include_str!("../../../../data/world/cast.ron"),
     include_str!("../../../../data/world/dialogue.ron"),
     include_str!("../../../varif-core/tests/fixtures/small_towns.ron"),
+    include_str!("../../../../data/world/water.ron"),
 );
 
 /// A fresh empty folder under the system temp dir, removed when dropped

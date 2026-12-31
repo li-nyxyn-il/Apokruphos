@@ -139,13 +139,18 @@ pub(crate) fn sync_parchment_layer(
     let layer = RenderLayers::layer(PARCHMENT_LAYER);
     let roads = ground.as_deref().map(|g| &g.gen.roads);
 
-    // Draw road lines on the parchment layer (using shaped segments when available).
-    for (_, pts) in road_polylines(world, &spots, roads) {
+    // Draw road lines on the parchment layer (using shaped segments when
+    // available), over the rivers.
+    let (brown, blue) = (Color::srgb(0.35, 0.24, 0.14), Color::srgb(0.24, 0.4, 0.5));
+    let rivers = ground.as_deref().map(|g| water_polylines(&g.gen));
+    let rivers = rivers.into_iter().flatten().map(|pts| (pts, blue, 0.9));
+    let lines = road_polylines(world, &spots, roads).into_iter();
+    for (pts, colour, height) in rivers.chain(lines.map(|(_, pts)| (pts, brown, 1.0))) {
         for pair in pts.windows(2) {
             let line = segment(map_to_world(pair[0]), map_to_world(pair[1]));
             commands.spawn((
-                Sprite::from_color(Color::srgb(0.35, 0.24, 0.14), Vec2::new(line.length, 1.0)),
-                Transform::from_translation(line.centre.extend(1.0))
+                Sprite::from_color(colour, Vec2::new(line.length, 1.0)),
+                Transform::from_translation(line.centre.extend(height))
                     .with_rotation(Quat::from_rotation_z(line.angle))
                     .with_scale(Vec3::new(1.0, scale, 1.0)),
                 layer.clone(),

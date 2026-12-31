@@ -151,6 +151,8 @@ pub enum DataError {
         to: String,
         problem: String,
     },
+    /// What is wrong with a river or lake.
+    BadWater(String),
     DuplicateSite {
         place: String,
         site: String,
@@ -392,6 +394,7 @@ impl fmt::Display for DataError {
                 f,
                 "the shape of the road from \"{from}\" to \"{to}\" {problem}"
             ),
+            DataError::BadWater(problem) => write!(f, "{problem}"),
             DataError::DuplicateSite { place, site } => {
                 write!(f, "two sites in \"{place}\" share the key \"{site}\"")
             }

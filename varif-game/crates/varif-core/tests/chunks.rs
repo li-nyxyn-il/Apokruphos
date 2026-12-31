@@ -54,6 +54,7 @@ fn maps_at(
         table: BiomeTable::from_text(TABLE).unwrap(),
         overlay: None,
         edits: varif_core::TerrainEdits::new(),
+        water: Default::default(),
     }
 }
 

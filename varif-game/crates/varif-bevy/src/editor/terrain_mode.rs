@@ -31,8 +31,8 @@ use super::ground_preview::{CellGrid, GroundPreview};
 use super::world_view::CLOSE_LEVEL;
 use varif_core::{
     bake, clear, clear_preview, edits_file_stem, generate_chunk_stamped, height_base,
-    map_cell_centre, parse_world_file, read_world_dir, Brush, Chunk, ChunkCoord, ClearMode, Dab,
-    Leftover, MapCell, RoadNet, Sculptor, Stamps, TerrainEdits, WorldCell, WorldFile, WorldMaps,
+    map_cell_centre, parse_world_file, read_world_dir, water_changed, Brush, Chunk, ChunkCoord, ClearMode, Dab,
+    Leftover, MapCell, RoadNet, Sculptor, Stamps, TerrainEdits, Water, WorldCell, WorldFile, WorldMaps,
     CHUNK_SIZE, CLIFF, EDITS_DIR, RAMP, ROAD, STAMP, STEP_METRES, SUB_STEPS, WATER,
 };
 
@@ -119,7 +119,7 @@ pub struct Session {
     bare: WorldMaps,
     pub roads: Arc<RoadNet>,
     pub stamps: Arc<Stamps>,
-    /// The roads and the towns the ones above were made from.
+    /// The roads, the towns and the water the ones above were made from.
     laid: WorldFile,
     /// Each chunk's generated ground with the edits, as drawn.
     chunks: BTreeMap<ChunkCoord, Chunk>,
@@ -188,6 +188,7 @@ impl Session {
         let text =
             read_world_dir(world_dir).map_err(|e| format!("{}: {e}", world_dir.display()))?;
         let file = parse_world_file(&text).map_err(|e| e.to_string())?;
+        let maps = maps.with_water(&file.water);
         Ok(Session {
             world_dir: world_dir.to_path_buf(),
             seed,
@@ -213,12 +214,25 @@ impl Session {
             .or_insert_with(|| generate_chunk_stamped(coord, maps, roads, stamps))
     }
 
-    /// Lays the roads and the towns as `file` has them now, which World mode
-    /// and the World view change.
+    /// Lays the roads, the towns and the water as `file` has them now, which
+    /// World mode and the World view change.
     pub fn follow(&mut self, file: &WorldFile) {
-        let towns = self.laid.towns != file.towns || self.laid.places != file.places;
-        if !towns && self.laid.roads == file.roads {
+        let mut towns = self.laid.towns != file.towns || self.laid.places != file.places;
+        let water = self.laid.water != file.water;
+        if !towns && !water && self.laid.roads == file.roads {
             return;
+        }
+        if water {
+            let touched = water_changed(&self.laid.water, &file.water);
+            let laid = Water::of(&file.water);
+            self.bare.water = laid.clone();
+            self.sculptor.set_water(laid);
+            self.redraw(&touched);
+            // A town stands on the ground under it, water and all.
+            towns |= touched.iter().any(|chunk| {
+                let corners = [(0, 0), (31, 0), (0, 31), (31, 31), (16, 16)];
+                (corners.iter()).any(|&(x, y)| self.stamps.reserved(chunk.cell(x, y)))
+            });
         }
         self.laid = file.clone();
         let roads = RoadNet::of(file);
@@ -387,7 +401,9 @@ impl Session {
     /// cell's leftover in the chunks `lo` to `hi`.
     pub fn clear_offer(&self, lo: ChunkCoord, hi: ChunkCoord) -> Result<ClearOffer, String> {
         let maps_dir = self.world_dir.join("maps");
-        let fresh = WorldMaps::read(&maps_dir).map_err(|e| format!("world/maps: {e}"))?;
+        let fresh = WorldMaps::read(&maps_dir)
+            .map_err(|e| format!("world/maps: {e}"))?
+            .with_water(&self.laid.water);
         let base = base_of(&maps_dir)?;
         let leftovers = clear_preview(self.seed, self.sculptor.maps(), &fresh, lo, hi);
         Ok(ClearOffer {

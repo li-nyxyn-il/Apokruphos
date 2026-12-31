@@ -312,6 +312,7 @@ pub fn check_data(dir: &Path) -> Report {
                     }
                 };
                 if let Some(file) = &file {
+                    let maps = maps.with_water(&file.water);
                     let mut problems: Vec<String> = Vec::new();
                     for seed in CHECK_SEEDS {
                         for problem in stamp_problems(seed, file, &maps) {

@@ -18,7 +18,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use crate::chunk::{ground_height, is_water};
+use crate::chunk::{ground_height, hard_to_cut, is_water, EASY_CUT};
 use crate::data::RoadData;
 use crate::maps::WorldMaps;
 use crate::offroad::biome_terrain;
@@ -65,6 +65,9 @@ const STRAY: i32 = 3;
 const REACH: usize = 24;
 /// How many cells the last smoothing looks ahead for a straight way.
 const LOOK: usize = 48;
+/// How many cells a river runs straight at most. ASSUMPTION: about 50 m, a
+/// little more than a river is wide.
+const RIVER_LOOK: usize = 24;
 /// A straight piece may cost this many hundredths of the way it replaces:
 /// a road that turned for every bump would have twice the points.
 const EASE: i64 = 103;
@@ -115,12 +118,93 @@ impl RoadGround<'_> {
         }
     }
 
-    fn holds(&self, cell: WorldCell) -> bool {
+    /// Whether a cell is on the map.
+    pub(crate) fn holds(&self, cell: WorldCell) -> bool {
         self.maps.height.grid.pixel_of(cell).is_some()
     }
 }
 
-/// What a step `long` sixteenths of a cell costs between two spots.
+/// What a way is found for, over its ground.
+#[derive(Clone, Copy)]
+struct Errand<'a> {
+    ground: &'a RoadGround<'a>,
+    /// For a river, how it falls.
+    fall: Option<Fall>,
+}
+
+/// How a river falls from its source to its mouth.
+#[derive(Clone, Copy)]
+struct Fall {
+    /// The height of its mouth, in sixteenths of a metre.
+    mouth: i64,
+    /// How much higher ground costs a river twice as much to cross, in
+    /// sixteenths of a metre.
+    twice: i64,
+}
+
+/// What a sixteenth of a metre costs a river to climb, in sixteenths of a
+/// cell: it goes sixty cells round sooner than cut a metre deeper.
+const UPHILL: i64 = 60;
+/// A river's [`Fall::twice`] is at least this many metres, and more where it
+/// falls so far that the numbers would grow too big. ASSUMPTION: 64 m, so
+/// that it keeps to the floor of any valley worth the name.
+const TWICE: i64 = 64;
+const MOST_TWICES: i64 = 30;
+
+impl Fall {
+    fn between(source: i32, mouth: i32) -> Fall {
+        let far = i64::from(source - mouth).max(0);
+        Fall {
+            mouth: i64::from(mouth),
+            twice: (far / MOST_TWICES).max(TWICE * CELL),
+        }
+    }
+
+    /// What a sixteenth of a cell costs at this height. Every step down makes
+    /// the rest cheaper, so a river makes for the valley floor and stays on
+    /// it, and does not run along a hillside.
+    fn pace(&self, smooth: i32) -> i64 {
+        let above = (i64::from(smooth) - self.mouth).clamp(0, self.twice * (MOST_TWICES + 2));
+        let (times, part) = (above / self.twice, above % self.twice);
+        (OPEN << times) + (OPEN << times) * part / self.twice
+    }
+}
+
+impl Errand<'_> {
+    fn spot(&self, cell: WorldCell, lod: u32) -> Spot {
+        let spot = self.ground.spot(cell, lod);
+        let Some(fall) = self.fall else { return spot };
+        let hard = hard_to_cut(cell, 1 << lod);
+        let pace = fall.pace(spot.smooth) * hard / EASY_CUT;
+        let pace = match spot.pace {
+            TOWN => pace * TOWN / OPEN,
+            _ => pace,
+        };
+        Spot { pace, ..spot }
+    }
+
+    /// What a step `long` sixteenths of a cell costs from `a` to `b`.
+    fn step(&self, a: Spot, b: Spot, long: i64, ledges: bool) -> i64 {
+        match self.fall {
+            Some(_) => {
+                let up = i64::from(b.smooth - a.smooth).max(0);
+                (long + up * UPHILL) * (a.pace + b.pace) / 2
+            }
+            None => step_cost(a, b, long, ledges),
+        }
+    }
+
+    /// The least a climb or drop between two spots can cost.
+    fn least(&self, from: Spot, to: Spot) -> i64 {
+        let rise = i64::from(to.smooth - from.smooth);
+        match self.fall {
+            Some(_) => rise.max(0) * UPHILL * OPEN,
+            None => rise.abs() * CLIMB,
+        }
+    }
+}
+
+/// What a step `long` sixteenths of a cell costs a road between two spots.
 fn step_cost(a: Spot, b: Spot, long: i64, ledges: bool) -> i64 {
     let rise = i64::from(a.smooth - b.smooth).abs();
     let mut cost = long * (a.pace + b.pace) / 2 + rise * CLIMB + GRADE * rise * rise / long;
@@ -157,7 +241,7 @@ const MOVES: [(i32, i32, i64); 16] = [
 
 /// A box of lattice nodes round part of a way, `size` cells apart.
 struct Patch<'a> {
-    ground: &'a RoadGround<'a>,
+    errand: Errand<'a>,
     /// The lattice node that is node (0, 0) of the box.
     corner: (i32, i32),
     wide: i32,
@@ -191,7 +275,7 @@ impl Patch<'_> {
         }
         let (x, y) = self.node(index);
         let cell = self.base.offset(x * self.size, y * self.size);
-        let spot = self.ground.spot(cell, self.lod);
+        let spot = self.errand.spot(cell, self.lod);
         self.spots[index] = Some(spot);
         spot
     }
@@ -201,12 +285,13 @@ impl Patch<'_> {
         let (start, goal) = (self.index(from)?, self.index(to)?);
         let end = self.spot(goal);
         let size = i64::from(self.size);
+        let errand = self.errand;
         // Never more than the way costs: its length on open ground, and the
         // climb between the two.
         let left = |node: (i32, i32), spot: Spot| {
             let (dx, dy) = (i64::from(node.0 - to.0), i64::from(node.1 - to.1));
             let long = (CELL * CELL * (dx * dx + dy * dy)).isqrt();
-            long * size * OPEN + i64::from(spot.smooth - end.smooth).abs() * CLIMB
+            long * size * OPEN + errand.least(spot, end)
         };
         let mut best = vec![i64::MAX; self.open.len()];
         let mut came = vec![usize::MAX; self.open.len()];
@@ -237,7 +322,7 @@ impl Patch<'_> {
                     continue;
                 };
                 let there = self.spot(index);
-                let total = cost + step_cost(here, there, long * size, self.lod == 0);
+                let total = cost + errand.step(here, there, long * size, self.lod == 0);
                 if total < best[index] {
                     best[index] = total;
                     came[index] = at;
@@ -258,6 +343,31 @@ pub fn walkable_way(
     to: WorldCell,
     carry_on: &dyn Fn() -> bool,
 ) -> Option<Vec<WorldCell>> {
+    let fall = None;
+    way_for(Errand { ground, fall }, from, to, carry_on)
+}
+
+/// The way water would find from one cell down to another, as
+/// [`walkable_way`] gives a road's: along the valleys, uphill only where
+/// there is no way round.
+pub fn downhill_way(
+    ground: &RoadGround,
+    from: WorldCell,
+    to: WorldCell,
+    carry_on: &dyn Fn() -> bool,
+) -> Option<Vec<WorldCell>> {
+    let height = |cell| ground.stamps.height_coarse(cell, ground.maps, 0);
+    let fall = Some(Fall::between(height(from), height(to)));
+    way_for(Errand { ground, fall }, from, to, carry_on)
+}
+
+fn way_for(
+    errand: Errand,
+    from: WorldCell,
+    to: WorldCell,
+    carry_on: &dyn Fn() -> bool,
+) -> Option<Vec<WorldCell>> {
+    let ground = errand.ground;
     if !ground.holds(from) || !ground.holds(to) {
         return None;
     }
@@ -286,7 +396,7 @@ pub fn walkable_way(
     let corner = (end.0.min(0) - ROOM, end.1.min(0) - ROOM);
     let (wide, tall) = (end.0.abs() + 2 * ROOM + 1, end.1.abs() + 2 * ROOM + 1);
     let mut patch = Patch {
-        ground,
+        errand,
         corner,
         wide,
         tall,
@@ -306,16 +416,16 @@ pub fn walkable_way(
     while size > 1 {
         size /= FINER;
         lod -= 2;
-        way = finer(ground, from, &way, size, lod, goal(size), carry_on)?;
+        way = finer(errand, from, &way, size, lod, goal(size), carry_on)?;
     }
     let cells: Vec<WorldCell> = way.iter().map(|&(x, y)| from.offset(x, y)).collect();
-    Some(straighten(ground, &cells))
+    Some(straighten(errand, &cells))
 }
 
 /// A way found again on a lattice [`FINER`] times finer, keeping near it. It
 /// goes piece by piece, so a long way takes no more memory than a short one.
 fn finer(
-    ground: &RoadGround,
+    errand: Errand,
     base: WorldCell,
     coarse: &[(i32, i32)],
     size: i32,
@@ -323,6 +433,7 @@ fn finer(
     goal: (i32, i32),
     carry_on: &dyn Fn() -> bool,
 ) -> Option<Vec<(i32, i32)>> {
+    let ground = errand.ground;
     let last = coarse.len() - 1;
     let fine = |node: (i32, i32)| (node.0 * FINER, node.1 * FINER);
     let mut way = vec![(0, 0)];
@@ -349,7 +460,7 @@ fn finer(
         let wide = high(|n| n.0) + stray - corner.0 + 1;
         let tall = high(|n| n.1) + stray - corner.1 + 1;
         let mut patch = Patch {
-            ground,
+            errand,
             corner,
             wide,
             tall,
@@ -399,16 +510,16 @@ fn cells_between(a: WorldCell, b: WorldCell) -> impl Iterator<Item = WorldCell> 
 }
 
 /// What going straight from one cell to another costs.
-fn line_cost(ground: &RoadGround, a: WorldCell, b: WorldCell) -> i64 {
+fn line_cost(errand: Errand, a: WorldCell, b: WorldCell) -> i64 {
     let (dx, dy) = (i64::from(b.x - a.x), i64::from(b.y - a.y));
     let steps = dx.abs().max(dy.abs()).max(1);
     let long = ((CELL * CELL * (dx * dx + dy * dy)).isqrt() / steps).max(CELL);
     let mut last: Option<Spot> = None;
     let mut cost = 0;
     for cell in cells_between(a, b) {
-        let here = ground.spot(cell, 0);
+        let here = errand.spot(cell, 0);
         if let Some(last) = last.replace(here) {
-            cost += step_cost(last, here, long, true);
+            cost += errand.step(last, here, long, true);
         }
     }
     cost
@@ -417,23 +528,28 @@ fn line_cost(ground: &RoadGround, a: WorldCell, b: WorldCell) -> i64 {
 /// Pulls a way of cells straight wherever going straight is hardly harder, so
 /// that open ground is crossed in clean lines and only the points that
 /// matter are kept.
-fn straighten(ground: &RoadGround, cells: &[WorldCell]) -> Vec<WorldCell> {
+fn straighten(errand: Errand, cells: &[WorldCell]) -> Vec<WorldCell> {
     // What the way costs up to each cell.
     let mut upto = vec![0i64; cells.len()];
-    let mut here = ground.spot(cells[0], 0);
+    let mut here = errand.spot(cells[0], 0);
     for i in 1..cells.len() {
-        let next = ground.spot(cells[i], 0);
+        let next = errand.spot(cells[i], 0);
         let (a, b) = (cells[i - 1], cells[i]);
         let long = if a.x != b.x && a.y != b.y { 23 } else { CELL };
-        upto[i] = upto[i - 1] + step_cost(here, next, long, true);
+        upto[i] = upto[i - 1] + errand.step(here, next, long, true);
         here = next;
     }
+    let look = if errand.fall.is_some() {
+        RIVER_LOOK
+    } else {
+        LOOK
+    };
     let mut kept = vec![0];
     let mut at = 0;
     while at + 1 < cells.len() {
-        let mut ahead = LOOK.min(cells.len() - 1 - at);
+        let mut ahead = look.min(cells.len() - 1 - at);
         while ahead > 1 {
-            let cost = line_cost(ground, cells[at], cells[at + ahead]);
+            let cost = line_cost(errand, cells[at], cells[at + ahead]);
             if cost <= (upto[at + ahead] - upto[at]) * EASE / 100 {
                 break;
             }
@@ -442,16 +558,17 @@ fn straighten(ground: &RoadGround, cells: &[WorldCell]) -> Vec<WorldCell> {
         at += ahead.max(1);
         kept.push(at);
     }
-    // Then the points themselves, while one can be done without.
-    loop {
+    // Then the points themselves, while one can be done without. A river
+    // keeps its own: it goes straight nowhere for long.
+    while errand.fall.is_none() {
         let before = kept.len();
         let mut i = 1;
         while i + 1 < kept.len() {
             let (a, b) = (kept[i - 1], kept[i + 1]);
             if b - a <= 4 * LOOK
-                && line_cost(ground, cells[a], cells[b])
-                    <= (line_cost(ground, cells[a], cells[kept[i]])
-                        + line_cost(ground, cells[kept[i]], cells[b]))
+                && line_cost(errand, cells[a], cells[b])
+                    <= (line_cost(errand, cells[a], cells[kept[i]])
+                        + line_cost(errand, cells[kept[i]], cells[b]))
                         * EASE
                         / 100
             {

@@ -39,6 +39,7 @@
 use crate::maps::{MapGrid, WorldMaps, STEP_METRES};
 use crate::rng::{derive, DOMAIN_GROUND};
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
+use crate::water::far_width;
 
 /// Sixteenths of a height step: the fixed-point unit heights are blended in
 /// before they are rounded to whole steps.
@@ -131,6 +132,7 @@ const TAG_WARP_X: u64 = 2;
 const TAG_WARP_Y: u64 = 3;
 const TAG_DITHER: u64 = 4;
 const TAG_MACRO: u64 = 5;
+const TAG_SHORE: u64 = 6;
 
 /// The flag of a cell that is one step from a next-door cell: a walkable
 /// slope, drawn as a ramp.
@@ -138,9 +140,9 @@ pub const RAMP: u8 = 1;
 /// The flag of a cell that is more than one step from a next-door cell: a
 /// cliff edge, which a person cannot step across.
 pub const CLIFF: u8 = 2;
-/// The flag of a cell of water, which a person cannot stand on. Until the
-/// river and lake layer exists (Bevy world page, water crossings), the only
-/// water is the sea: ground whose painted height is at or below sea level.
+/// The flag of a cell of water, which a person cannot stand on: the sea
+/// (ground whose painted height is at or below sea level), or a river or lake
+/// ([`crate::water`]).
 pub const WATER: u8 = 4;
 /// The flag of a road cell (step 30, [`crate::road_raster`]): always
 /// walkable.
@@ -403,10 +405,55 @@ pub fn cells_join(a: (i16, u8), b: (i16, u8)) -> bool {
 /// True when a world cell is water: its painted height, blended between
 /// pixel centres, plus its terrain edit (step 67), is at or below sea
 /// level. So an edit can raise a shore out of the sea or sink a cell into
-/// it.
+/// it. Rivers and lakes are water whatever the ground.
 pub fn is_water(cell: WorldCell, maps: &WorldMaps) -> bool {
+    is_sea(cell, maps) || maps.water.wet(cell, 0)
+}
+
+fn is_sea(cell: WorldCell, maps: &WorldMaps) -> bool {
     painted_sub_steps(cell, maps) + edit_sub_steps(cell, maps) <= 0
 }
+
+/// The ground at a cell with the rivers, the lakes and their banks on it
+/// ([`crate::water`]), in sixteenths of a step. They stop at the sea.
+fn with_water(cell: WorldCell, maps: &WorldMaps, ground: i64, least: i32) -> i64 {
+    if maps.water.is_empty() || is_sea(cell, maps) {
+        return ground;
+    }
+    maps.water.shape(cell, ground, least)
+}
+
+/// The most [`shore_noise`] is, either way.
+pub(crate) const SHORE_NOISE: i64 = 256;
+
+/// How far a shore strays at a cell, the same in every world: a river is
+/// drawn on the map by hand, not made from the seed.
+pub(crate) fn shore_noise(cell: WorldCell) -> i64 {
+    let octave = Octave {
+        spacing: 12,
+        amplitude: SHORE_NOISE,
+    };
+    value_noise(0, TAG_SHORE, 0, octave, cell)
+}
+
+/// How hard the ground is for a river to cut at a cell, from 1 to 5 times
+/// [`EASY_CUT`], in patches from 100 m to 60 miles wide. It is what makes a
+/// river wander where the land is flat. At a `size` in cells only patches as
+/// big as that count.
+pub(crate) fn hard_to_cut(cell: WorldCell, size: i32) -> i64 {
+    let patches = [48, 480, 4800, 48_000].into_iter().zip(1..);
+    let hard = patches.map(|(spacing, octave)| {
+        let amplitude = EASY_CUT;
+        let patch = Octave { spacing, amplitude };
+        match spacing < size {
+            true => EASY_CUT,
+            false => EASY_CUT + value_noise(0, TAG_SHORE, octave, patch, cell),
+        }
+    });
+    EASY_CUT + hard.sum::<i64>() / 2
+}
+
+pub(crate) const EASY_CUT: i64 = 64;
 
 /// A cell's terrain edit (roadmap step 67), in sixteenths of a step: 0
 /// where the cell is unedited.
@@ -481,7 +528,8 @@ pub(crate) fn generate_chunk_with_heights(
 /// level: the painted height blended between pixel centres, plus the macro
 /// relief where the map is high, steep or mountain (spec D2), plus the
 /// seeded local relief, plus the cell's terrain edit in whole steps (step
-/// 67, spec §10.3), rounded to the nearest step. A cell off the maps
+/// 67, spec §10.3), with the rivers and lakes in it ([`crate::water`]),
+/// rounded to the nearest step. A cell off the maps
 /// takes the height of the nearest edge of the maps.
 pub fn ground_height(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i16 {
     let painted = painted_sub_steps(cell, maps);
@@ -492,7 +540,8 @@ pub fn ground_height(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i16 {
         .sum();
     let macro_relief = macro_sub_steps(seed, cell, maps, 1);
     let edit = edit_sub_steps(cell, maps);
-    let steps = (painted + macro_relief + relief + edit + SUB / 2).div_euclid(SUB);
+    let ground = with_water(cell, maps, painted + macro_relief + relief + edit, 0);
+    let steps = (ground + SUB / 2).div_euclid(SUB);
     steps.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
 }
 
@@ -505,7 +554,8 @@ pub const SUB_STEPS: i32 = SUB as i32;
 /// centres and the macro relief (spec D2, roadmap step 56), the same as
 /// [`ground_height`] without the seeded local relief of up to 4 steps and
 /// without rounding to a step. A cell's terrain edit (step 67) is in at
-/// every level, as it is in the near ground.
+/// every level, as it is in the near ground. So are rivers and lakes, with a
+/// river no narrower than the level can show ([`crate::water::far_width`]).
 ///
 /// `lod` is the far terrain's level: its samples are 2^`lod` cells apart,
 /// and a macro octave is left out once its lattice is less than twice that,
@@ -517,6 +567,7 @@ pub fn ground_height_coarse(seed: u64, maps: &WorldMaps, cell: WorldCell, lod: u
     let height = painted_sub_steps(cell, maps)
         + macro_sub_steps(seed, cell, maps, spacing)
         + edit_sub_steps(cell, maps);
+    let height = with_water(cell, maps, height, far_width(lod));
     height.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 

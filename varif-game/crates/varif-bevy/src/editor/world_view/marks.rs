@@ -4,7 +4,7 @@
 
 use bevy::math::{DVec2, DVec3};
 use bevy_egui::egui;
-use varif_core::{biome_of, is_water, ChunkCoord, MapCell, WorldCell, CHUNK_SIZE};
+use varif_core::{biome_of, is_water, ChunkCoord, MapCell, Water, WorldCell, CHUNK_SIZE};
 
 use super::camera::{cell_point, cell_under, ViewCamera, CELL};
 use super::{length, level_for, WorldView, MILE};
@@ -13,6 +13,7 @@ use crate::editor::world_map;
 use crate::editor::world_mode::WorldMode;
 
 const ROAD: egui::Color32 = egui::Color32::from_rgb(250, 205, 120);
+const RIVER: egui::Color32 = egui::Color32::from_rgb(95, 165, 215);
 const RIM: egui::Color32 = egui::Color32::from_rgb(20, 15, 12);
 const NAME: egui::Color32 = egui::Color32::from_rgb(250, 240, 215);
 const TOWN: egui::Color32 = egui::Color32::from_rgb(255, 130, 90);
@@ -64,8 +65,9 @@ pub fn place_marks(world: &WorldMode, session: &Session) -> Vec<PlaceMark> {
 /// The lines laid on the ground, kept while the view stands still.
 #[derive(Default)]
 pub struct Marks {
-    drawn_from: Option<(ViewCamera, f64, egui::Rect, super::Show, usize)>,
+    drawn_from: Option<(ViewCamera, f64, egui::Rect, super::Show, usize, Water)>,
     roads: Vec<Vec<egui::Pos2>>,
+    rivers: Vec<Vec<egui::Pos2>>,
     towns: Vec<Vec<egui::Pos2>>,
     grid: Vec<Vec<egui::Pos2>>,
 }
@@ -187,7 +189,8 @@ pub fn paint(
     };
     // The roads are shared, and changing one makes a new set of them.
     let roads = std::sync::Arc::as_ptr(&session.roads) as usize;
-    let from = Some((camera, view.drawn_tall, rect, view.show, roads));
+    let water = ground.maps.water.clone();
+    let from = Some((camera, view.drawn_tall, rect, view.show, roads, water));
     if view.marks.drawn_from != from {
         view.marks = Marks {
             drawn_from: from,
@@ -204,6 +207,7 @@ pub fn paint(
         }
     };
     lines(&marks.grid, 1.0, GRID);
+    lines(&marks.rivers, 1.8, RIVER);
     // Close to, the road itself shows, and the line would hide it.
     if camera.distance > 1500.0 {
         lines(&marks.roads, 3.5, RIM.gamma_multiply(0.6));
@@ -214,6 +218,7 @@ pub fn paint(
     lines(&marks.towns, 1.5, TOWN);
 
     view.roads.paint(painter, &drape, view.hover);
+    view.water.paint(painter, &drape, view.hover);
 
     if view.show.places {
         names(painter, &drape, &place_marks(world, session));
@@ -246,6 +251,14 @@ impl Marks {
             for line in session.roads.lines() {
                 let points = line.points.iter().map(|&cell| cell_point(cell));
                 marks.roads.extend(drape.line(points));
+            }
+        }
+        // Near enough, the river itself shows.
+        let rivers = drape.ground.maps.water.data();
+        if show.rivers && drape.camera.distance > 40_000.0 {
+            for river in rivers.iter().flat_map(|water| &water.rivers) {
+                let points = river.course.iter().map(|point| cell_point(point.cell));
+                marks.rivers.extend(drape.line(points));
             }
         }
         if show.towns {
@@ -382,7 +395,10 @@ fn describe(ground: &GroundNow, cell: WorldCell) -> String {
     let maps = &ground.maps;
     let town = ground.stamps.footprint(cell);
     if is_water(cell, maps) && town.is_none() {
-        return format!("{spot}   Sea");
+        return match maps.water.name_at(cell) {
+            Some(name) => format!("{spot}   {:.0} m   {name}", ground.metres(cell, 0)),
+            None => format!("{spot}   Sea"),
+        };
     }
     let mut words = format!("{spot}   {:.0} m", ground.metres(cell, 0));
     if let Some(biome) = biome_of(ground.seed, cell, maps) {

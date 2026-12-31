@@ -10,16 +10,19 @@
 //!   chunk or a cell by name or number.
 //! - **Tools** work on the ground under the pointer. Terrain and Paint biome
 //!   are Terrain mode's brushes, on the same ground and with the same undo
-//!   and files. Roads ([`roads`]) are World mode's, with its undo and files.
+//!   and files. Roads ([`roads`]), Rivers and Lakes ([`water`]) change the
+//!   world file, as World mode does, with its undo and files.
 //!
 //! [`camera`] is the arithmetic of the view, [`scene`] draws the picture and
 //! [`marks`] what is drawn over it.
 
 mod camera;
 mod marks;
+mod painted;
 mod roads;
 pub mod scene;
 mod tiles;
+mod water;
 
 use bevy::math::{DVec2, UVec2};
 use bevy_egui::egui;
@@ -44,6 +47,10 @@ pub enum Tool {
     Brush,
     /// Plants and moves the nodes of roads.
     Roads,
+    /// Plants and moves the nodes of rivers.
+    Rivers,
+    /// Fills hollows, and draws and moves the shores of lakes.
+    Lakes,
 }
 
 /// Where the view looks, what it shows and what is in the hand.
@@ -63,7 +70,10 @@ pub struct WorldView {
     /// ground is.
     tall_by_hand: Option<f64>,
     pub tool: Tool,
+    /// The tool as of the last frame, to let go of one that is put down.
+    worked_with: Tool,
     pub roads: roads::RoadTool,
+    pub water: water::WaterTool,
     show: Show,
     /// What is typed into "Go to".
     find: String,
@@ -86,6 +96,7 @@ pub struct WorldView {
 struct Show {
     places: bool,
     roads: bool,
+    rivers: bool,
     towns: bool,
     chunks: bool,
 }
@@ -102,10 +113,13 @@ impl Default for WorldView {
             look: Look::default(),
             tall_by_hand: None,
             tool: Tool::default(),
+            worked_with: Tool::default(),
             roads: roads::RoadTool::default(),
+            water: water::WaterTool::default(),
             show: Show {
                 places: true,
                 roads: true,
+                rivers: true,
                 towns: true,
                 chunks: true,
             },
@@ -253,6 +267,8 @@ pub fn panel(
                 (Tool::Move, "Move"),
                 (Tool::Brush, "Terrain and biomes"),
                 (Tool::Roads, "Roads"),
+                (Tool::Rivers, "Rivers"),
+                (Tool::Lakes, "Lakes"),
             ] {
                 ui.selectable_value(&mut view.tool, tool, label);
             }
@@ -270,6 +286,13 @@ pub fn panel(
                 ui.separator();
                 let region = view.chunks_in_view();
                 terrain_mode::file_controls(ui, terrain, region, status);
+            }
+            Tool::Rivers | Tool::Lakes => {
+                let lakes = view.tool == Tool::Lakes;
+                let go = view.water.panel(ui, lakes, world, status, actions);
+                if let Some((point, across)) = go {
+                    view.look_at(point, across);
+                }
             }
             Tool::Roads => {
                 if let Some(Ok(session)) = &terrain.session {
@@ -347,6 +370,7 @@ fn shown(ui: &mut egui::Ui, view: &mut WorldView) {
     ui.horizontal_wrapped(|ui| {
         ui.checkbox(&mut view.show.places, "Places");
         ui.checkbox(&mut view.show.roads, "Roads");
+        ui.checkbox(&mut view.show.rivers, "Rivers");
         ui.checkbox(&mut view.show.towns, "Town edges");
         ui.checkbox(&mut view.show.chunks, "Chunk grid");
     });
@@ -458,7 +482,23 @@ pub fn central(
         });
     }
 
+    if view.tool != Tool::Roads {
+        view.roads.put_down();
+    }
+    if view.worked_with != view.tool {
+        view.worked_with = view.tool;
+        view.water.put_down();
+    }
     let held = match (view.tool, &terrain.session) {
+        (Tool::Rivers | Tool::Lakes, Some(Ok(session))) => {
+            let mut tool = std::mem::take(&mut view.water);
+            let lakes = view.tool == Tool::Lakes;
+            tool.keys(ui, world, session, status);
+            let held = tool.point(view, lakes, world, session, &response, status);
+            tool.keep_up(world, session, status);
+            view.water = tool;
+            held
+        }
         (Tool::Roads, Some(Ok(session))) => {
             let mut tool = std::mem::take(&mut view.roads);
             tool.keys(ui);
@@ -467,10 +507,7 @@ pub fn central(
             view.roads = tool;
             held
         }
-        _ => {
-            view.roads.put_down();
-            false
-        }
+        _ => false,
     };
     get_about(ui, view, &response, share, held);
     if view.tool == Tool::Brush {
