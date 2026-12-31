@@ -39,7 +39,7 @@ use super::look::PointerMode;
 use super::params::{GroundView, MouseAndKeys};
 use super::party_model::{facing_rotation, BODY_HEIGHT, SURFACE_ID_PARTY};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode, RigPose};
-use super::rig::{EYE_HEIGHT, PIXELS_PER_LINE};
+use super::rig::{EYE_HEIGHT, PIXELS_PER_LINE, SHOULDER_OFFSET};
 use super::surface::SurfaceObjectId;
 use super::tactical::{painted, painted_as, FighterShape, STRUCK_SECONDS};
 use super::terrain::CELL_METRES;
@@ -64,9 +64,9 @@ const START_PITCH: f32 = 38.0;
 /// How high an arrow flies, and how far back a string is drawn, in metres.
 const ARROW_HEIGHT: f32 = 1.4;
 const DRAW: f32 = 0.45;
-/// How far aside the player's own camera stands in a fight, in metres.
-/// PLACEHOLDER.
-const SHOULDER: f32 = 1.1;
+/// How much farther aside the player's own camera stands in a fight than on
+/// the road ([`SHOULDER_OFFSET`]), in metres. PLACEHOLDER.
+const SHOULDER: f32 = 0.6;
 /// How much narrower the view is with a bow full drawn, and how long it takes
 /// to come in and go out. PLACEHOLDERS.
 const DRAWN_IN: f32 = 0.25;
@@ -154,10 +154,20 @@ impl FreeCamera {
         }
     }
 
-    /// How far to its right the player's own camera stands, in metres.
+    /// How far a fight moves the player's own camera to its right, in metres.
+    pub fn moves_aside(&self, mode: RigMode) -> f32 {
+        match mode {
+            RigMode::ThirdPerson => SHOULDER * self.shoulder,
+            RigMode::FirstPerson => 0.0,
+        }
+    }
+
+    /// How far to the right of the player it then stands, in metres.
     pub fn aside(&self, mode: RigMode) -> f32 {
-        let third = mode == RigMode::ThirdPerson;
-        SHOULDER * self.shoulder * f32::from(u8::from(third))
+        match mode {
+            RigMode::ThirdPerson => SHOULDER_OFFSET + self.moves_aside(mode),
+            RigMode::FirstPerson => 0.0,
+        }
     }
 
     /// The field of view, for a camera that came loose from one of `fov`.
