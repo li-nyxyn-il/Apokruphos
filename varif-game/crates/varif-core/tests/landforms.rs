@@ -27,6 +27,7 @@ fn level(metres: i32) -> WorldMaps {
         edits: varif_core::TerrainEdits::new(),
         water: Default::default(),
         landforms: Default::default(),
+        streams: Default::default(),
     }
 }
 

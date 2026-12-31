@@ -18,8 +18,9 @@
 //!   marked [`CLIFF`], and a person cannot step between them. This is the
 //!   town rule for heights ([`crate::TownGrid::connects`]); a generated ramp
 //!   is only a slope, never the town's stairs that join any step.
-//! - **Water.** Until the river and lake layer exists, a cell is [`WATER`]
-//!   where its painted height is at or below sea level: the sea.
+//! - **Water.** A cell is [`WATER`] where its painted height is at or below
+//!   sea level, and in the rivers and lakes of [`crate::water`] and the
+//!   streams and ponds of [`crate::streams`]. The ground is cut to hold them.
 //! - **Biome.** Each cell reads the biome map at a point moved a little from
 //!   itself: a smooth seeded warp and a per-cell seeded jitter. Borders
 //!   between biomes then wander and dither instead of following the map's
