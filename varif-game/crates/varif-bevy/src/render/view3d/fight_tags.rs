@@ -10,6 +10,7 @@ use bevy::window::PrimaryWindow;
 use varif_core::combat::{ActorKey, Standing};
 
 use super::tactical::{canvas_point, FighterShape, TacticalView, CAPSULE_HEIGHT};
+use crate::game::skirmish::Skirmish;
 use crate::game::Mode;
 use crate::render::camera::{
     fov_across, CanvasFit, CanvasGuard, CanvasSize, CanvasSubPixel, WorldCamera,
@@ -38,8 +39,25 @@ pub struct FighterTag(pub ActorKey);
 pub struct OverHead(pub f32);
 
 /// The name on a tag.
-#[derive(Component)]
-pub struct TagName;
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TagName(pub ActorKey);
+
+/// Points out the foe the view is held on ([`Skirmish::lock`]) by their name.
+pub(crate) fn mark_the_locked(
+    skirmish: Option<Res<Skirmish>>,
+    mut names: Query<(&TagName, &mut TextColor, &mut BackgroundColor)>,
+) {
+    let lock = skirmish.and_then(|skirmish| skirmish.lock);
+    for (name, mut ink, mut paper) in &mut names {
+        let (wanted, behind) = if lock == Some(name.0) {
+            (PANEL.with_alpha(1.0), INK)
+        } else {
+            (INK, PANEL)
+        };
+        ink.set_if_neq(TextColor(wanted));
+        paper.set_if_neq(BackgroundColor(behind));
+    }
+}
 
 /// How the canvas lies in the window.
 #[derive(SystemParam)]
@@ -153,7 +171,7 @@ pub(crate) fn hang_the_tags(
                     TextLayout::no_wrap(),
                     TextColor(INK),
                     BackgroundColor(PANEL),
-                    TagName,
+                    TagName(token.key),
                 ));
                 spawn_bar(tag, token, Val::Px(48.0), 7.0);
                 spawn_marks(tag, token.key);

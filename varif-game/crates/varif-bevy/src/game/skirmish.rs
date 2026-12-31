@@ -10,8 +10,17 @@
 //!   left button strikes or shoots the way they look, the right one guards,
 //!   and Shift sprints. The core plays a tick for every twentieth of a second
 //!   that passes ([`fight_on`]).
-//! - **Pausing.** Space stops and starts the time. Everything waits, and the
-//!   camera comes loose ([`crate::render::view3d::skirmish`]).
+//! - **Aiming.** A strike goes to what the middle of the view is over
+//!   ([`aimed`]), and a bow stays drawn while the button is held. [`LOCK_KEY`]
+//!   holds the view on a foe ([`Lock`]).
+//! - **Pausing.** Space stops and starts the time. Everything waits, the
+//!   camera comes loose ([`crate::render::view3d::skirmish`]) and the pointer
+//!   comes back.
+//! - **Orders.** The player's people fight as they were last told
+//!   ([`varif_core::combat::live::Style`]). [`STYLE_KEYS`] tell the one that
+//!   is chosen, or all of them, how to; [`STRIKE_KEY`] sends them at a foe;
+//!   and [`CHOOSE_KEY`] chooses the next. Paused, the mouse does as much
+//!   ([`crate::render::view3d::orders`]).
 //! - **Letting go.** [`LET_GO_KEY`] calls off the chase of those who run,
 //!   once they are far enough off. Nothing else ends it.
 
@@ -20,9 +29,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy::ecs::system::SystemParam;
+use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::math::DVec2;
 use bevy::prelude::*;
-use varif_core::combat::live::{Footing, Hand, Spot, Way, CELL, TICKS_PER_SECOND};
-use varif_core::combat::{ActorKey, Stands};
+use varif_core::combat::live::{Footing, Hand, Spot, Style, Tell, Way, CELL, TICKS_PER_SECOND};
+use varif_core::combat::{ActiveFight, ActorKey, Side, Stands};
 use varif_core::space::ChunkCoord;
 use varif_core::{Bubble, Chunk, Event, World as VarifWorld, WorldCell, WorldGen};
 
@@ -34,6 +45,8 @@ use super::world_res::GameWorld;
 use crate::render::view3d::ground::party_offset;
 use crate::render::view3d::look::PointerMode;
 use crate::render::view3d::rig::CameraRig;
+use crate::render::view3d::skirmish::FreeCamera;
+use crate::render::view3d::terrain::CELL_METRES;
 use crate::render::view3d::townsfolk::{Townsperson, Walker};
 use crate::settings::Settings;
 
@@ -42,6 +55,39 @@ pub const PAUSE_KEY: KeyCode = KeyCode::Space;
 
 /// Calls off the chase of those who run.
 pub const LET_GO_KEY: KeyCode = KeyCode::KeyL;
+
+/// Holds the view on a foe, or lets it go again.
+pub const LOCK_KEY: KeyCode = KeyCode::Tab;
+
+/// Tells the player's people how to fight, in the order of [`Style::ALL`].
+pub const STYLE_KEYS: [KeyCode; 4] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+];
+
+/// Sends them at the foe the view is on.
+pub const STRIKE_KEY: KeyCode = KeyCode::KeyF;
+
+/// Chooses the next of them to tell, and after the last all of them.
+pub const CHOOSE_KEY: KeyCode = KeyCode::KeyG;
+
+/// How far apart those sent to one place stand, in cells.
+const ABREAST: i64 = 2;
+
+/// How far the mouse goes sideways in one sweep, in pixels, to pass the lock
+/// to the next foe that way, and the seconds a sweep may take. PLACEHOLDERS.
+const SWEEP: f32 = 220.0;
+const SWEEP_SECONDS: f32 = 0.25;
+
+/// How near the next foe must be for the lock to pass to them when the last
+/// one goes down, in cells.
+const NEXT_WITHIN: f64 = 8.0;
+
+/// How far off the point is that the player aims at when nobody is under it,
+/// in cells.
+const AIMS_AT: f64 = 12.0;
 
 /// The most real time one frame plays, in seconds: a frame that took longer
 /// is not made up for.
@@ -54,9 +100,18 @@ pub struct Skirmish {
     /// Real time not yet played, in seconds: less than a tick.
     spare: f32,
     strike: bool,
+    hold: bool,
     guard: bool,
     sprint: bool,
     let_go: bool,
+    /// The foe the view is held on.
+    pub lock: Option<ActorKey>,
+    /// Whom a blow would strike if it landed now.
+    pub in_the_way: Vec<ActorKey>,
+    /// Whom the player's orders go to: one of their people, or all.
+    pub chosen: Option<ActorKey>,
+    /// Orders not yet given.
+    tells: Vec<Tell>,
     /// Where everyone stood a tick ago.
     before: BTreeMap<ActorKey, Spot>,
     /// The fight this is about.
@@ -74,13 +129,33 @@ impl Skirmish {
         self.let_go = true;
     }
 
+    /// The player tells the chosen what to do.
+    pub fn tell(&mut self, what: Tell) {
+        self.tells.push(what);
+    }
+
+    /// Whom an order goes to now, of those in `active` who take any.
+    pub fn told(&self, active: &ActiveFight) -> Vec<ActorKey> {
+        let live = active.live.iter();
+        live.flat_map(|live| {
+            let all = live.bodies.keys().copied();
+            all.filter(|key| live.takes_orders(&active.fight, *key))
+        })
+        .filter(|key| self.chosen.is_none_or(|chosen| chosen == *key))
+        .collect()
+    }
+
     /// Where `key` is now, between the last tick and the next, in cells from
     /// the world's corner.
-    pub fn place(&self, key: ActorKey, at: Spot) -> bevy::math::DVec2 {
-        let cells = |spot: Spot| bevy::math::DVec2::new(spot.x as f64, spot.y as f64) / CELL as f64;
+    pub fn place(&self, key: ActorKey, at: Spot) -> DVec2 {
         let before = self.before.get(&key).copied().unwrap_or(at);
-        cells(before).lerp(cells(at), f64::from(self.share()))
+        cells_of(before).lerp(cells_of(at), f64::from(self.share()))
     }
+}
+
+/// `spot` in cells from the world's corner.
+pub fn cells_of(spot: Spot) -> DVec2 {
+    DVec2::new(spot.x as f64, spot.y as f64) / CELL as f64
 }
 
 /// True while a fight in real time is on and nobody has won it.
@@ -90,6 +165,150 @@ pub fn is_live(world: &VarifWorld) -> bool {
             .fight
             .as_ref()
             .is_some_and(|active| active.fight.outcome.is_none())
+}
+
+/// The way from `from` to `to`, both in cells, clockwise from north in
+/// degrees.
+pub fn bearing(from: DVec2, to: DVec2) -> f32 {
+    let way = to - from;
+    way.x.atan2(-way.y).to_degrees().rem_euclid(360.0) as f32
+}
+
+/// How far `yaw` must turn to look along `to`, in degrees, -180 to 180.
+fn turn_to(yaw: f32, to: f32) -> f32 {
+    (to - yaw + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// The heading at which a camera `aside` cells to the right of `player` has
+/// `target` in the middle of its view.
+pub fn sighted(player: DVec2, target: DVec2, aside: f64) -> f32 {
+    let far = player.distance(target).max(aside * 1.5);
+    let turn = if far > 0.0 { (aside / far).asin() } else { 0.0 };
+    (bearing(player, target) - turn.to_degrees() as f32).rem_euclid(360.0)
+}
+
+/// Where the player at `player` aims, in cells, with a camera `aside` cells
+/// to their right that heads along `yaw`: at the nearest of `bodies`, each
+/// with its girth, that the middle of the view is over, or at the open ground
+/// ahead.
+pub fn aimed(
+    player: DVec2,
+    aside: f64,
+    yaw: f32,
+    bodies: impl Iterator<Item = (DVec2, f64)>,
+) -> DVec2 {
+    let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
+    let (ahead, right) = (DVec2::new(sin, -cos), DVec2::new(cos, sin));
+    let eye = player + right * aside;
+    let far = bodies
+        .filter_map(|(at, girth)| {
+            let far = (at - eye).dot(ahead);
+            let off = (at - eye).dot(right).abs();
+            (far > 0.0 && off <= girth).then_some(far)
+        })
+        .min_by(f64::total_cmp);
+    eye + ahead * far.unwrap_or(AIMS_AT)
+}
+
+/// The foes the lock may go to, with where they are now in cells: those of
+/// `active` still on their feet.
+fn foes<'a>(
+    active: &'a ActiveFight,
+    skirmish: &'a Skirmish,
+) -> impl Iterator<Item = (ActorKey, DVec2)> + 'a {
+    let live = active.live.iter();
+    live.flat_map(|live| &live.bodies)
+        .filter_map(|(&key, body)| {
+            let foe = active.fight.fighter(key)?;
+            let up = foe.is_up() && foe.side != Side::PARTY;
+            up.then(|| (key, skirmish.place(key, body.at)))
+        })
+}
+
+/// Reads [`LOCK_KEY`] and the sweeps of the mouse, and passes the lock on
+/// when whoever it is on goes down. While the fight is paused the key takes
+/// whomever the camera follows.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn hold_the_lock(
+    time: Res<Time>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    motion: Option<Res<AccumulatedMouseMotion>>,
+    (rig, free): (Option<Res<CameraRig>>, Option<Res<FreeCamera>>),
+    game: Res<GameWorld>,
+    pages: OpenPages,
+    mut swept: Local<(f32, f32)>,
+    mut skirmish: ResMut<Skirmish>,
+) {
+    let active = game.0.fight.as_ref().filter(|_| is_live(&game.0));
+    let me = active.and_then(|active| {
+        let live = active.live.as_ref()?;
+        Some(skirmish.place(live.player?, live.bodies.get(&live.player?)?.at))
+    });
+    let (Some(active), Some(me)) = (active, me) else {
+        if skirmish.lock.is_some() {
+            skirmish.lock = None;
+        }
+        return;
+    };
+    let yaw = rig.map_or(0.0, |rig| rig.yaw);
+    let foes: Vec<(ActorKey, DVec2)> = foes(active, &skirmish).collect();
+    let mut lock = skirmish.lock;
+    let pressed = !pages.any() && keys.as_ref().is_some_and(|k| k.just_pressed(LOCK_KEY));
+    // How far off the middle of the view, a cell off counting as 3 degrees.
+    let off = |at: DVec2| turn_to(yaw, bearing(me, at)).abs() + 3.0 * me.distance(at) as f32;
+    let nearest = |by: &dyn Fn(DVec2) -> f32| {
+        foes.iter()
+            .min_by(|a, b| by(a.1).total_cmp(&by(b.1)))
+            .map(|(key, _)| *key)
+    };
+    if pressed && skirmish.paused {
+        let followed = free.and_then(|free| free.follows);
+        lock = followed.filter(|key| foes.iter().any(|(foe, _)| foe == key));
+    } else if pressed {
+        lock = match lock {
+            Some(_) => None,
+            None => nearest(&off),
+        };
+    }
+    if let Some(gone) = lock.filter(|key| foes.iter().all(|(foe, _)| foe != key)) {
+        // On to the next, if one is near and still means it.
+        let far = |at: DVec2| me.distance(at) as f32;
+        lock = nearest(&far).filter(|key| {
+            let at = foes.iter().find(|(foe, _)| foe == key).map(|(_, at)| *at);
+            let near = at.is_some_and(|at| me.distance(at) <= NEXT_WITHIN);
+            *key != gone && near && !active.fight.ai.broken.contains(key)
+        });
+    }
+    let (went, since) = *swept;
+    let moved = motion.map_or(0.0, |motion| motion.delta.x);
+    let since = since + time.delta_secs();
+    *swept = if since > SWEEP_SECONDS || moved * went < 0.0 {
+        (moved, 0.0)
+    } else {
+        (went + moved, since)
+    };
+    if let (Some(from), false) = (lock, skirmish.paused) {
+        if swept.0.abs() >= SWEEP {
+            let side = swept.0.signum();
+            *swept = (0.0, 0.0);
+            let at = foes.iter().find(|(foe, _)| *foe == from).map(|(_, at)| *at);
+            let from_way = at.map_or(yaw, |at| bearing(me, at));
+            let next = foes
+                .iter()
+                .filter(|(key, _)| *key != from)
+                .map(|(key, at)| (turn_to(from_way, bearing(me, *at)) * side, *key))
+                .filter(|(turn, _)| *turn > 0.0)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            lock = next.map_or(lock, |(_, key)| Some(key));
+        }
+    }
+    if skirmish.lock != lock {
+        skirmish.lock = lock;
+    }
+    let sends = !pages.any() && keys.is_some_and(|keys| keys.just_pressed(STRIKE_KEY));
+    if let Some(foe) = lock.or_else(|| nearest(&off)).filter(|_| sends) {
+        skirmish.tell(Tell::Strike(foe));
+    }
 }
 
 /// Where the player of a party at `cell`, `offset` cells from its middle,
@@ -114,18 +333,41 @@ fn way_of(yaw: f32) -> Way {
 pub(super) fn read_hands(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
-    pointer: Option<Res<PointerMode>>,
+    mut pointer: Option<ResMut<PointerMode>>,
     game: Res<GameWorld>,
     pages: OpenPages,
     mut skirmish: ResMut<Skirmish>,
 ) {
-    if !is_live(&game.0) {
+    let active = game.0.fight.as_ref().filter(|_| is_live(&game.0));
+    let Some(active) = active else {
         return;
-    }
+    };
     let shown = !pages.any();
     let pressed = |key| keys.as_ref().is_some_and(|keys| keys.just_pressed(key));
     if shown && pressed(PAUSE_KEY) {
         skirmish.paused = !skirmish.paused;
+        if let Some(pointer) = pointer.as_mut() {
+            pointer.set_if_neq(if skirmish.paused {
+                PointerMode::Cursor
+            } else {
+                PointerMode::Look
+            });
+        }
+    }
+    let chosen = skirmish.chosen;
+    if chosen.is_some() && skirmish.told(active).is_empty() {
+        skirmish.chosen = None;
+    }
+    if shown && pressed(CHOOSE_KEY) {
+        skirmish.chosen = None;
+        let all = skirmish.told(active);
+        let next = all.iter().find(|key| chosen.is_none_or(|was| **key > was));
+        skirmish.chosen = next.copied();
+    }
+    for (key, style) in STYLE_KEYS.into_iter().zip(Style::ALL) {
+        if shown && pressed(key) {
+            skirmish.tell(Tell::Fight(style));
+        }
     }
     skirmish.let_go |= shown && pressed(LET_GO_KEY);
     // The click that takes hold of the view is not a blow.
@@ -133,6 +375,7 @@ pub(super) fn read_hands(
     let held = |button| buttons.as_ref().is_some_and(|b| b.pressed(button));
     let struck = |button| buttons.as_ref().is_some_and(|b| b.just_pressed(button));
     let fighting = looking && shown && !skirmish.paused;
+    skirmish.hold = fighting && held(MouseButton::Left);
     // Kept until a tick has seen it, however short the press.
     skirmish.strike |= fighting && struck(MouseButton::Left);
     skirmish.guard = fighting && held(MouseButton::Right);
@@ -202,6 +445,7 @@ impl Footing for Ground<'_> {
 pub(super) struct WhereTheyStand<'w, 's> {
     walk: Res<'w, FreeWalk>,
     rig: Option<Res<'w, CameraRig>>,
+    free: Option<Res<'w, FreeCamera>>,
     models: Query<'w, 's, (&'static Townsperson, &'static Walker)>,
 }
 
@@ -212,6 +456,31 @@ impl WhereTheyStand<'_, '_> {
 
     fn facing(&self) -> Way {
         way_of(self.rig.as_ref().map_or(0.0, |rig| rig.yaw))
+    }
+
+    /// Where the player's blows go: to whom the view is held on, or to what
+    /// is in the middle of it.
+    fn aim(&self, bubble: &Bubble, active: &ActiveFight, skirmish: &Skirmish) -> Way {
+        let Some(rig) = self.rig.as_deref() else {
+            return self.facing();
+        };
+        let me = cells_of(self.player(bubble));
+        let aside = self.free.as_ref().map_or(0.0, |free| free.aside(rig.mode));
+        let aside = f64::from(aside / CELL_METRES);
+        let locked = foes(active, skirmish).find(|(key, _)| Some(*key) == skirmish.lock);
+        let at = match locked {
+            Some((_, at)) => at,
+            None => aimed(
+                me,
+                aside,
+                rig.yaw,
+                foes(active, skirmish).map(|(key, at)| {
+                    let size = active.fight.fighters[&key].size;
+                    (at, 0.3 + 0.3 * f64::from(size.saturating_sub(1)))
+                }),
+            ),
+        };
+        way_of(bearing(me, at))
     }
 
     fn stands(&self, bubble: &Bubble) -> Stands {
@@ -281,9 +550,44 @@ pub(super) fn start_on_the_ground(
             open.set_if_neq(MapOpen(false));
         }
         if let Some(pointer) = pointer.as_mut() {
-            pointer.set_if_neq(PointerMode::Look);
+            pointer.set_if_neq(if saved {
+                PointerMode::Cursor
+            } else {
+                PointerMode::Look
+            });
         }
     }
+}
+
+/// Gives the chosen the orders the player has for them. Those sent to one
+/// place stand abreast there.
+fn give_the_orders(world: &mut VarifWorld, skirmish: &mut Skirmish) -> Vec<CommandRefused> {
+    let mut refused = Vec::new();
+    for what in std::mem::take(&mut skirmish.tells) {
+        let Some(active) = &world.fight else {
+            break;
+        };
+        let told = skirmish.told(active);
+        let player = active.live.as_ref().and_then(|live| {
+            let player = live.bodies.get(&live.player?)?;
+            Some(player.at)
+        });
+        let last = told.len() as i64 - 1;
+        for (n, key) in told.into_iter().enumerate() {
+            let what = match what {
+                Tell::Go(to) => {
+                    let way = player.and_then(|from| Way::between(from, to));
+                    let aside = (2 * n as i64 - last) * ABREAST * CELL / 2;
+                    Tell::Go(way.map_or(to, |way| to.along(way.turned(2), aside)))
+                }
+                what => what,
+            };
+            if let Err(error) = world.tell(key, what) {
+                refused.push(CommandRefused(error));
+            }
+        }
+    }
+    refused
 }
 
 /// Plays the fight on by the time that has passed.
@@ -322,13 +626,20 @@ pub(super) fn fight_on(
             }
         }
     }
+    refused.write_batch(give_the_orders(&mut game.0, &mut skirmish));
     if skirmish.paused || pages.any() {
         return;
     }
+    let facing = game
+        .0
+        .fight
+        .as_ref()
+        .map_or(Way::EAST, |active| stand.aim(bubble, active, &skirmish));
     let hand = |strike| Hand {
         at: stand.player(bubble),
-        facing: stand.facing(),
+        facing,
         strike,
+        hold: skirmish.hold,
         guard: skirmish.guard,
         sprint: skirmish.sprint,
     };
@@ -354,6 +665,35 @@ pub(super) fn fight_on(
                 refused.write(CommandRefused(error));
                 return;
             }
+        }
+    }
+    let active = game.0.fight.as_ref();
+    let live = active.and_then(|active| Some((active, active.live.as_ref()?)));
+    let in_the_way = live.map_or_else(Vec::new, |(active, live)| live.in_the_way(&active.fight));
+    if skirmish.in_the_way != in_the_way {
+        skirmish.in_the_way = in_the_way;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Over the shoulder too, a blow goes to what the middle of the view is
+    /// over, and a view held on someone has them there.
+    #[test]
+    fn the_middle_of_the_view_is_what_the_player_strikes_at() {
+        let me = DVec2::new(850_000.5, 940_000.5);
+        let foe = me + DVec2::new(2.0, -6.0);
+        let behind = me - DVec2::new(2.0, -6.0);
+        for aside in [0.0, 0.55] {
+            let yaw = sighted(me, foe, aside);
+            let bodies = [(behind, 0.3), (foe, 0.3)];
+            let at = aimed(me, aside, yaw, bodies.into_iter());
+            assert!(at.distance(foe) < 0.01, "{at} for {foe}");
+            // Looking past them is not looking at them.
+            let past = aimed(me, aside, yaw + 10.0, bodies.into_iter());
+            assert!(past.distance(foe) > 1.0);
         }
     }
 }

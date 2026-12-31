@@ -226,7 +226,7 @@ pub fn fight_cell(board: &Board, cell: WorldCell) -> Option<Cell> {
     inside.then_some(at)
 }
 
-fn chunk_height(stream: &TerrainStream, cell: WorldCell) -> Option<i16> {
+pub(super) fn chunk_height(stream: &TerrainStream, cell: WorldCell) -> Option<i16> {
     let chunk = stream.streamer.chunk(cell.chunk())?;
     let (x, y) = cell.in_chunk();
     Some(chunk.height(x, y))

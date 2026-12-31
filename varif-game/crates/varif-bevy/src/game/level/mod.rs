@@ -427,7 +427,11 @@ impl Plugin for LevelPlugin {
             )
             .add_systems(
                 Update,
-                (super::skirmish::read_hands, read_level_keys)
+                (
+                    super::skirmish::read_hands,
+                    super::skirmish::hold_the_lock,
+                    read_level_keys,
+                )
                     .chain()
                     .in_set(GameSet::Input)
                     .before(perform_actions)

@@ -38,10 +38,12 @@ use std::collections::BTreeMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use varif_core::combat::live::Style;
 use varif_core::combat::{ActorKey, Cell, Fate, Order, RangeBand, Side, Standing};
 use varif_core::{Command, Event, World as VarifWorld, NOT_BY_YOU};
 
 use super::hud::{BlocksTaps, BUTTON, INK, PANEL};
+use crate::game::skirmish::Skirmish;
 use crate::game::{CommandRefused, CoreEvent, GameCommand, GameSet, GameWorld, Mode};
 use crate::input::PointerGesture;
 
@@ -184,6 +186,8 @@ pub enum FightButton {
     Pay,
     /// Call off the chase of those who run, in a fight in real time.
     LetGo,
+    /// Tell the chosen how to fight, in a fight in real time.
+    Tell(Style),
     /// Play the rest of the playback at once.
     Skip,
     /// Step the playback speed.
@@ -217,6 +221,13 @@ impl Moment {
     }
 }
 
+/// True when one of the player's people can be told what to do, in a fight in
+/// real time.
+pub fn anyone_to_tell(world: &VarifWorld) -> bool {
+    let active = world.fight.as_ref();
+    active.is_some_and(|active| !Skirmish::default().told(active).is_empty())
+}
+
 /// The fallen foe whose fate the player chooses next: the first due.
 pub fn fate_due(world: &VarifWorld) -> Option<ActorKey> {
     world.fight.as_ref()?.fates_due.iter().next().copied()
@@ -245,7 +256,7 @@ pub fn spared_by_the_story(world: &VarifWorld) -> bool {
 }
 
 impl FightButton {
-    const ALL: [FightButton; 20] = [
+    const ALL: [FightButton; 24] = [
         FightButton::Defend,
         FightButton::Hold,
         FightButton::Flee,
@@ -259,6 +270,10 @@ impl FightButton {
         FightButton::Go,
         FightButton::Auto,
         FightButton::Pay,
+        FightButton::Tell(Style::Press),
+        FightButton::Tell(Style::Close),
+        FightButton::Tell(Style::Hold),
+        FightButton::Tell(Style::Back),
         FightButton::LetGo,
         FightButton::Skip,
         FightButton::Faster,
@@ -268,8 +283,8 @@ impl FightButton {
         FightButton::Fate(Fate::Leave),
     ];
 
-    fn label(self) -> &'static str {
-        match self {
+    fn label(self) -> String {
+        let words = match self {
             FightButton::Defend => "Defend",
             FightButton::Hold => "Hold",
             FightButton::Flee => "Flee",
@@ -287,7 +302,13 @@ impl FightButton {
             FightButton::Skip => "Skip",
             FightButton::Faster => "Faster",
             FightButton::Fate(fate) => fate.name(),
-        }
+            // With the key that does the same.
+            FightButton::Tell(style) => {
+                let key = Style::ALL.iter().position(|other| *other == style);
+                return format!("{} {}", key.unwrap_or(0) + 1, style.label());
+            }
+        };
+        words.into()
     }
 
     /// Whether it shows: the planning buttons while planning, the playback
@@ -298,7 +319,7 @@ impl FightButton {
         let wanted = match self {
             FightButton::Skip | FightButton::Faster => Moment::Playing,
             FightButton::Fate(_) => Moment::Choosing,
-            FightButton::LetGo => Moment::Live,
+            FightButton::LetGo | FightButton::Tell(_) => Moment::Live,
             // Before the first blow, however the fight goes.
             FightButton::Pay if moment == Moment::Live => Moment::Live,
             _ => Moment::Planning,
@@ -311,6 +332,7 @@ impl FightButton {
             FightButton::Fate(Fate::Capture) => could_be_taken(world),
             FightButton::Pay => world.kin_price().is_some(),
             FightButton::LetGo => world.may_let_them_go(),
+            FightButton::Tell(_) => anyone_to_tell(world),
             _ => true,
         }
     }
@@ -330,6 +352,7 @@ const PATH: Color = Color::srgb(0.3, 0.45, 0.6);
 const CHOSEN_PATH: Color = Color::srgb(0.45, 0.65, 0.9);
 const SLOT: Color = Color::srgb(0.15, 0.15, 0.2);
 const SLOT_FILLED: Color = Color::srgb(0.3, 0.26, 0.4);
+const CHOSEN_STYLE: Color = Color::srgb(0.2, 0.36, 0.62);
 const CHOSEN_ROW: Color = Color::srgba(0.35, 0.6, 0.95, 0.25);
 
 /// The fight screen.
@@ -366,6 +389,7 @@ impl Plugin for FightScreenPlugin {
                         size_field,
                         draw_field,
                         draw_timelines,
+                        draw_orders,
                         draw_status,
                         draw_health,
                         draw_marks,
@@ -524,6 +548,7 @@ type ButtonNodes<'w, 's> = Query<
 fn show_panel(
     game: Res<GameWorld>,
     screen: Res<FightScreen>,
+    skirmish: Option<Res<Skirmish>>,
     mut panels: PanelNodes,
     mut fields: FieldNodes,
     mut buttons: ButtonNodes,
@@ -570,10 +595,20 @@ fn show_panel(
     }
     let moment = Moment::of(&game.0, &screen);
     let barred = spared_by_the_story(&game.0);
+    // How those the player's orders go to fight now.
+    let styles: Vec<Style> = (|| {
+        let active = game.0.fight.as_ref()?;
+        let bodies = &active.live.as_ref()?.bodies;
+        let told = skirmish.as_ref()?.told(active);
+        Some(told.iter().map(|key| bodies[key].orders.style).collect())
+    })()
+    .unwrap_or_default();
     for (button, mut node, mut colour) in &mut buttons {
         // Greyed out, not hidden, so that the words beside it make sense.
         let fill = if barred && *button == FightButton::Fate(Fate::Kill) {
             SLOT
+        } else if matches!(button, FightButton::Tell(style) if styles.contains(style)) {
+            CHOSEN_STYLE
         } else {
             BUTTON
         };

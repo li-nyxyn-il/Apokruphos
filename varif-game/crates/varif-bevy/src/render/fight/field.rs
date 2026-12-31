@@ -1,11 +1,45 @@
 //! The fight panel's field and timelines: laying them out, sizing them and drawing them.
 
 use super::*;
-use crate::game::skirmish::Skirmish;
 use crate::render::view3d::look::PointerMode;
 
 /// What the top line says while a fight in real time is paused.
-pub const PAUSED: &str = "Paused. WASD, Q and E move the view, the right button turns it, and a click on someone follows them. Space goes on.";
+pub const PAUSED: &str = "Paused. Click someone to look at them. WASD, Q, E and the right button move the view. Space goes on.";
+
+/// What it says after that when there is someone to tell what to do.
+fn orders_line(world: &VarifWorld, screen: &FightScreen, skirmish: &Skirmish) -> String {
+    if !anyone_to_tell(world) {
+        return String::new();
+    }
+    let chosen = skirmish.chosen.zip(screen.board.as_ref());
+    let who = chosen.map_or("all your people", |(key, board)| board.name(key));
+    format!("\nOrders go to {who}. Right click a foe or the ground to send them there.")
+}
+
+/// What one of the player's people has been told, beside their health.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrderWords(pub ActorKey);
+
+/// Writes what each has been told.
+pub(super) fn draw_orders(
+    game: Res<GameWorld>,
+    screen: Res<FightScreen>,
+    mut words: Query<(&OrderWords, &mut Text)>,
+) {
+    let active = game.0.fight.as_ref();
+    let live = active.and_then(|active| active.live.as_ref());
+    for (OrderWords(key), mut text) in &mut words {
+        let orders = live.and_then(|live| Some(live.bodies.get(key)?.orders));
+        let foe = orders.and_then(|orders| orders.strike);
+        let wanted = match foe.zip(screen.board.as_ref()) {
+            Some((foe, board)) => format!("Goes for {}", board.name(foe)),
+            None => orders.map_or("", |orders| orders.style.label()).into(),
+        };
+        if text.0 != wanted {
+            text.0 = wanted;
+        }
+    }
+}
 
 /// What a laid-out field was built for: the fight, its size and its
 /// fighters.
@@ -142,6 +176,15 @@ pub(super) fn build_rows(
                 ))
                 .with_children(|row| {
                     spawn_health(row, token);
+                    if screen.live && !token.player {
+                        row.spawn((
+                            Text::new(""),
+                            TextFont::from_font_size(12.0),
+                            TextLayout::no_wrap(),
+                            TextColor(INK),
+                            OrderWords(token.key),
+                        ));
+                    }
                     // Nothing is planned in real time.
                     let steps = if screen.live { 0 } else { STEPS };
                     for n in 0..steps {
@@ -377,16 +420,20 @@ pub(super) fn draw_timelines(
     game: Res<GameWorld>,
     screen: Res<FightScreen>,
     book: Res<PlanBook>,
+    skirmish: Option<Res<Skirmish>>,
     mut rows: Query<(&TimelineRow, &mut BackgroundColor), Without<TimelineSlot>>,
     mut slots: SlotNodes,
     mut texts: Query<&mut Text>,
 ) {
-    let Some(fight) = game.0.fight.as_ref().map(|a| &a.fight) else {
+    let Some(active) = game.0.fight.as_ref() else {
         return;
     };
+    let fight = &active.fight;
     let planning = !screen.playing() && !screen.live;
+    let told = skirmish.map_or_else(Vec::new, |skirmish| skirmish.told(active));
     for (TimelineRow(key), mut colour) in &mut rows {
-        let wanted = if planning && book.selected == Some(*key) {
+        let chosen = planning && book.selected == Some(*key);
+        let wanted = if chosen || told.contains(key) {
             CHOSEN_ROW
         } else {
             Color::NONE
@@ -472,11 +519,11 @@ pub(super) fn draw_status(
     mut texts: Query<&mut Text, With<FightStatus>>,
 ) {
     let live = Moment::of(&game.0, &screen) == Moment::Live;
-    let paused = skirmish.is_some_and(|skirmish| skirmish.paused);
+    let paused = skirmish.filter(|skirmish| skirmish.paused);
     let looking = pointer.is_some_and(|pointer| *pointer == PointerMode::Look);
     let line = match (live, paused) {
-        (true, true) => PAUSED.to_string(),
-        (true, false) if !looking => "Click to take hold of your weapon.".to_string(),
+        (true, Some(skirmish)) => PAUSED.to_string() + &orders_line(&game.0, &screen, &skirmish),
+        (true, None) if !looking => "Click to take hold of your weapon.".to_string(),
         _ => status_line(&game.0, &screen, &book),
     };
     for mut text in &mut texts {

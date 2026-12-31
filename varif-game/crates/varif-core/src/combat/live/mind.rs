@@ -176,15 +176,69 @@ impl Thinker<'_> {
         self.body.at.distance(body.at) - radius(self.me) - radius(them)
     }
 
-    fn leash(&self) -> Option<i64> {
-        Some(i64::from(self.def.leash?) * LEASH * CELL)
+    fn ours(&self) -> bool {
+        self.me.side == Side::PARTY
+    }
+
+    fn style(&self) -> Style {
+        self.body.orders.style
+    }
+
+    /// Where the player stands, while they are on their feet.
+    fn player_at(&self) -> Option<Spot> {
+        self.live.player_body(self.fight).map(|(_, body)| body.at)
+    }
+
+    /// The ground it keeps to, by its middle and how far round it: that of
+    /// its post, or what the player's people have been told ([`Style`]).
+    fn ground_kept(&self) -> Option<(Spot, i64)> {
+        if !self.ours() {
+            let leash = i64::from(self.def.leash?) * LEASH * CELL;
+            return Some((self.body.home, leash));
+        }
+        let keeps = &rules().keeps;
+        match self.style() {
+            _ if self.body.orders.strike.is_some() => None,
+            Style::Press => None,
+            Style::Close => Some((self.player_at()?, i64::from(keeps.close) * CELL)),
+            Style::Hold => Some((self.body.home, i64::from(keeps.hold) * CELL)),
+            Style::Back => Some((self.body.at, 2 * CELL)),
+        }
+    }
+
+    /// Where it stands with nobody to fight, and how near that will do.
+    fn stands(&self) -> Option<(Spot, i64)> {
+        if !self.ours() {
+            return Some((self.ground_kept()?.0, CELL / 2));
+        }
+        let player = self.player_at();
+        match self.style() {
+            Style::Press | Style::Close => Some((player?, COMPANY)),
+            Style::Hold => Some((self.body.home, CELL / 2)),
+            Style::Back => {
+                let player = player?;
+                let foe = self.live.nearest_foe(self.fight, self.me)?.0;
+                let away = Way::between(self.live.bodies.get(&foe)?.at, player)?;
+                let back = i64::from(rules().keeps.back) * CELL;
+                Some((player.along(away, back), CELL))
+            }
+        }
     }
 
     /// Whom to go for: the nearest or the weakest, by what the fighter is
     /// like, with some loyalty to the one it is at already.
     fn pick_target(&self, mind: &Mind) -> Option<ActorKey> {
-        let lead = self.live.player_body(self.fight).map(|(_, body)| body.at);
-        let ours = self.me.side == Side::PARTY;
+        let told = self.body.orders.strike;
+        if let Some((them, _)) = told.and_then(|key| self.there(key)) {
+            if self.me.may_strike(them.key) && self.me.can_harm(them) {
+                return told;
+            }
+        }
+        let lead = self.player_at();
+        let ours = self.ours();
+        let kept = self.ground_kept();
+        // An arrow goes farther than the one who shoots it.
+        let shoots = ours && self.body.handling.shot.is_some();
         self.others()
             .filter(|(them, _)| {
                 them.side != self.me.side && self.me.may_strike(them.key) && self.me.can_harm(them)
@@ -196,8 +250,7 @@ impl Thinker<'_> {
                 !(ours && runs) || lead.is_none_or(|at| at.distance(body.at) <= CHASE)
             })
             .filter(|(_, body)| {
-                self.leash()
-                    .is_none_or(|leash| self.body.home.distance(body.at) <= leash)
+                shoots || kept.is_none_or(|(middle, far)| middle.distance(body.at) <= far)
             })
             .min_by_key(|(them, body)| {
                 let mut far = self.body.at.distance(body.at);
@@ -215,22 +268,12 @@ impl Thinker<'_> {
             .map(|(them, _)| them.key)
     }
 
-    /// Nobody to fight: the player's people stay by them, and a guard goes
-    /// back to where it stood.
+    /// Nobody to fight: each goes where they stand then ([`Thinker::stands`]).
     fn wait(&self, mut mind: Mind) -> Act {
-        let to = if self.me.side == Side::PARTY {
-            self.live.player_body(self.fight).map(|(_, body)| body.at)
-        } else {
-            self.leash().map(|_| self.body.home)
-        };
-        let near = if self.me.side == Side::PARTY {
-            COMPANY
-        } else {
-            CELL / 2
-        };
-        let go = to
-            .filter(|to| to.distance(self.body.at) > near)
-            .and_then(|to| self.go_to(&mut mind, to));
+        let go = self
+            .stands()
+            .filter(|(to, near)| to.distance(self.body.at) > *near)
+            .and_then(|(to, _)| self.go_to(&mut mind, to));
         Act {
             facing: go.map(|(way, _)| way),
             go,
@@ -247,7 +290,26 @@ impl Thinker<'_> {
             mind.look = LOOK_EVERY;
         }
         let towards = mind.way_round.unwrap_or(to);
-        Some((Way::between(self.body.at, towards)?, 100))
+        let way = Way::between(self.body.at, towards)?;
+        Some((self.past_friends(way, towards), 100))
+    }
+
+    /// `way`, or round whoever of its own side stands right in it: the player
+    /// gives way to nobody.
+    fn past_friends(&self, way: Way, to: Spot) -> Way {
+        let ahead = self.others().filter_map(|(them, there)| {
+            let friend = them.side == self.me.side && them.key != self.me.key;
+            let near = friend && self.gap(them, there) < CELL / 4;
+            let at_them = Way::between(self.body.at, there.at)?;
+            let before = there.at.distance(self.body.at) < to.distance(self.body.at);
+            (near && before && way.covers(at_them, 50)).then_some(at_them)
+        });
+        let Some(them) = ahead.into_iter().next() else {
+            return way;
+        };
+        // They are to its left when this is negative.
+        let side = i64::from(way.x) * i64::from(them.y) - i64::from(way.y) * i64::from(them.x);
+        way.turned(if side > 0 { 6 } else { 2 })
     }
 
     fn stand_guard(&self, mind: Mind) -> Act {
@@ -322,6 +384,9 @@ impl Thinker<'_> {
 
     /// Whether enough others are already at the one it goes for.
     fn crowded(&self, target: ActorKey, them: &Combatant, gap: i64) -> bool {
+        if self.body.orders.strike == Some(target) {
+            return false;
+        }
         let at_them = self
             .others()
             .filter(|(other, body)| {
@@ -390,10 +455,20 @@ impl Thinker<'_> {
         if drawing {
             return act;
         }
-        if clear && mind.rest == 0 {
+        let kept = self.ground_kept().filter(|_| self.ours());
+        let strays = |at: Spot| kept.is_some_and(|(middle, far)| middle.distance(at) > far);
+        let near = if self.ours() && self.style() == Style::Back {
+            i64::from(rules().keeps.back) * CELL
+        } else {
+            TOO_NEAR
+        };
+        if let (true, Some((middle, _))) = (strays(self.body.at), kept) {
+            act.go = self.go_to(&mut mind, middle);
+            act.mind = mind;
+        } else if clear && mind.rest == 0 {
             act.mind.rest = self.rest();
             act.strike = true;
-        } else if gap < TOO_NEAR {
+        } else if gap < near {
             // Straight back, or to a side where the back is to a wall.
             act.go = towards.and_then(|way| {
                 [4, 3, 5, 2, 6]
@@ -405,6 +480,11 @@ impl Thinker<'_> {
         } else if !clear {
             act.go = self.go_to(&mut mind, there.at);
             act.mind = mind;
+        }
+        // Not off the ground they keep, unless on the way back to it.
+        let off = |(way, _): &(Way, u32)| strays(self.body.at.along(*way, CELL / 4));
+        if !strays(self.body.at) {
+            act.go = act.go.filter(|go| !off(go));
         }
         act
     }

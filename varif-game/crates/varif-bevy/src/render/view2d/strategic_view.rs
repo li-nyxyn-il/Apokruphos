@@ -449,6 +449,7 @@ fn use_gestures(
                     selected.set_if_neq(SelectedPlace(hit.map(|index| PlaceId(index as u32))));
                 }
             }
+            PointerGesture::RightTap { .. } => {}
             PointerGesture::Drag { by } => {
                 // The map follows the finger, so the view moves the other way.
                 let moved = Vec2::new(-by.x, by.y) * to_canvas * scale;

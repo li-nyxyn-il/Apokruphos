@@ -33,12 +33,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod ground;
 mod mind;
+mod orders;
 mod rules;
 
 pub(crate) use ground::Reach;
 use ground::{sees, slide, solid};
 pub use ground::{Footing, Spot, Way, CELL};
 use mind::{Act, Mind};
+pub use orders::{Orders, Style, Tell};
 pub use rules::{rules, BlowRules, CombatRules, Handling, Paces, COMBAT_FILE};
 
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -71,6 +73,8 @@ pub struct Hand {
     pub facing: Way,
     /// They press to strike, or to draw and shoot.
     pub strike: bool,
+    /// They keep it pressed: a bow stays drawn until they let go.
+    pub hold: bool,
     pub guard: bool,
     pub sprint: bool,
 }
@@ -102,10 +106,18 @@ pub struct Body {
     pub handling: Handling,
     /// How far it went in the last tick, in 1024ths of a cell.
     pub went: (i64, i64),
-    /// Where it stood when the fight began.
-    home: Spot,
+    /// Where it stood when the fight began, or was told to stand.
+    pub home: Spot,
+    /// What the player has told them, for one of the player's people.
+    #[serde(default)]
+    pub orders: Orders,
     /// Ticks a press is still remembered.
     pressed: u32,
+    /// Ticks a bow has been held drawn, and whether it still is.
+    #[serde(default)]
+    held: u32,
+    #[serde(default)]
+    holds: bool,
     mind: Mind,
 }
 
@@ -118,9 +130,17 @@ impl Body {
             handling,
             went: (0, 0),
             home: at,
+            orders: Orders::default(),
             pressed: 0,
+            held: 0,
+            holds: false,
             mind: Mind::default(),
         }
+    }
+
+    /// Whether they keep a bow full drawn.
+    pub fn keeps_drawn(&self) -> bool {
+        self.held > 0 && matches!(self.doing, Doing::Winding { left: 1, .. })
     }
 }
 
@@ -216,6 +236,7 @@ impl Live {
             self.lose_heart(fight);
         }
         self.notice(fight);
+        self.forget_the_fallen(fight);
         let acts = self.decide(fight, ground);
         self.take_hand(fight, hand);
         for (key, act) in acts {
@@ -398,8 +419,16 @@ impl Live {
         } else {
             body.pressed.saturating_sub(1)
         };
+        let bow = body.handling.shot.is_some();
+        body.holds = bow && hand.hold;
+        if bow && hand.guard && matches!(body.doing, Doing::Winding { .. }) {
+            // They lower it again.
+            body.doing = Doing::Ready;
+            body.pressed = 0;
+        }
         if matches!(body.doing, Doing::Ready | Doing::Guarding) {
-            body.doing = if body.pressed > 0 {
+            body.held = 0;
+            body.doing = if body.pressed > 0 && !(bow && hand.guard) {
                 body.pressed = 0;
                 let of = body.handling.wind;
                 Doing::Winding { left: of, of }
@@ -413,6 +442,15 @@ impl Live {
         if sprints && self.tick.is_multiple_of(u64::from(rules().sprint_ticks)) {
             let fighter = fight.fighters.get_mut(&key).expect("checked");
             fighter.fatigue = fighter.fatigue.saturating_sub(1);
+        }
+        // Nobody holds a drawn bow for long.
+        if body.holds && matches!(body.doing, Doing::Winding { left: 1, .. }) {
+            body.held += 1;
+            let fighter = fight.fighters.get_mut(&key).expect("checked");
+            if body.held.is_multiple_of(rules().hold_ticks) {
+                fighter.fatigue = fighter.fatigue.saturating_sub(1);
+            }
+            body.holds = fighter.fatigue > 0;
         }
     }
 
@@ -499,6 +537,7 @@ impl Live {
                 continue;
             }
             body.doing = match body.doing {
+                held @ Doing::Winding { left: 1, .. } if body.holds => held,
                 Doing::Winding { left, .. } if left <= 1 => {
                     landing.push(key);
                     let of = body.handling.recover;
@@ -559,6 +598,33 @@ impl Live {
         found.sort_unstable();
         let most = body.handling.most;
         found.into_iter().take(most).map(|(_, key)| key).collect()
+    }
+
+    /// Whom the player would strike if a blow of theirs landed now, or an
+    /// arrow flew: the nearest first. What stands between is not looked at.
+    pub fn in_the_way(&self, fight: &Fight) -> Vec<ActorKey> {
+        let Some((me, body)) = self.player_body(fight) else {
+            return Vec::new();
+        };
+        if body.handling.shot.is_none() {
+            return self.in_reach(fight, me.key);
+        }
+        let mut found: Vec<(i64, ActorKey)> = self
+            .bodies
+            .iter()
+            .filter_map(|(&key, there)| {
+                let them = fight
+                    .fighter(key)
+                    .filter(|f| f.is_up() && f.key != me.key)?;
+                let far = body.at.distance(there.at);
+                // Where the arrow is when it is as far off as they are.
+                let past = body.at.along(body.facing, far);
+                let hit = past.distance(there.at) <= radius(them) + ARROW;
+                (hit && far <= body.handling.reach()).then_some((far, key))
+            })
+            .collect();
+        found.sort_unstable();
+        found.into_iter().take(1).map(|(_, key)| key).collect()
     }
 
     /// Moves every arrow on, up to the first body or wall in its way.

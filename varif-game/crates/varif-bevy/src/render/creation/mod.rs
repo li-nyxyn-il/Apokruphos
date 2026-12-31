@@ -673,7 +673,7 @@ fn find_presses(
                 }
             }
             PointerGesture::Drag { by } => scroll(&mut pages.p1(), -by.y),
-            PointerGesture::Zoom { .. } => {}
+            PointerGesture::RightTap { .. } | PointerGesture::Zoom { .. } => {}
         }
     }
 }
